@@ -230,6 +230,7 @@ const EntryThumbnail = ({
 
 interface MealCardProps {
   meal: {
+    typeId: string;
     name: string;
     type: string;
     entries: (FoodEntry | FoodEntryMeal)[];
@@ -602,8 +603,8 @@ const MealCard = ({
               )}
               <Button
                 size="default"
-                onClick={() => onCopyClick(meal.type)}
-                title={t('diary.copyAllToDate', 'Copy entire day to date')}
+                onClick={() => onCopyClick(meal.typeId)}
+                title={t('mealCopy.toDate', 'Copy meal to date')}
               >
                 <ClipboardCopy className="w-4 h-4" />
               </Button>
@@ -617,7 +618,7 @@ const MealCard = ({
               <CopyYesterdayButton
                 key={selectedDate}
                 name={meal.name}
-                mealType={meal.type}
+                mealType={meal.typeId}
                 targetDate={selectedDate}
                 choice={copyTimeChoice}
                 onEditPreference={onEditCopyPreference}

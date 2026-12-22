@@ -1,3 +1,4 @@
+import { mealTypeLabels } from '@workspace/shared';
 import { getLocalizedMealLabel } from '../constants/meals';
 import type { TFunction } from 'i18next';
 import type { FoodEntry } from '../types/foodEntries';
@@ -93,9 +94,29 @@ export function getFoodEntryMealTypeLabel(
   return getHistoricalMealTypeLabel(entry.meal_type, t);
 }
 
+export function getMealTypeLabels(types: MealType[], t: TFunction) {
+  return mealTypeLabels(
+    types,
+    (type) => getMealTypeDisplayLabel(type, t),
+    (name, type) =>
+      type.user_id == null
+        ? t('mealTypes.defaultLabel', {
+            name,
+            defaultValue: '{{name}} (Default)',
+          })
+        : t('mealTypes.customLabel', {
+            name,
+            defaultValue: '{{name}} (Custom)',
+          })
+  );
+}
+
 // Hidden categories still own diary entries. Only resolve a legacy name
 // when exactly one category matches it, including hidden categories.
-function entryMealTypeId(entry: FoodEntry, allMealTypes: MealType[]) {
+export function entryMealTypeId(
+  entry: Pick<FoodEntry, 'meal_type' | 'meal_type_id'>,
+  allMealTypes: MealType[]
+) {
   if (entry.meal_type_id) return entry.meal_type_id;
   const key = entry.meal_type?.trim().toLowerCase();
   if (!key) return null;

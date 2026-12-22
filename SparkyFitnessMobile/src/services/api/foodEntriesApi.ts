@@ -1,17 +1,19 @@
+import {
+  supportsMealCopies,
+  type MealCopyRequest,
+  type LastCookedFoodEntry,
+  type MoveDiaryEntriesBody,
+  type LastCookedFoodEntryResponse,
+  type CopyReviewedFoodEntriesFromUserPayload,
+  type CopySelectedFoodEntriesFromUserPayload,
+  type CopyReviewedFoodEntriesToUserPayload,
+  type CopySelectedFoodEntriesToUserPayload,
+} from '@workspace/shared';
 import { getDeviceTimezone } from '../../utils/dateUtils';
 import { apiFetch } from './apiClient';
 import { ApiError } from './errors';
 import type { FoodEntry } from '../../types/foodEntries';
 import type { ServerConfig } from '../storage';
-import type {
-  LastCookedFoodEntry,
-  MoveDiaryEntriesBody,
-  LastCookedFoodEntryResponse,
-  CopyReviewedFoodEntriesFromUserPayload,
-  CopySelectedFoodEntriesFromUserPayload,
-  CopyReviewedFoodEntriesToUserPayload,
-  CopySelectedFoodEntriesToUserPayload,
-} from '@workspace/shared';
 
 export interface CreateFoodEntryPayload {
   meal_type_id: string;
@@ -238,6 +240,35 @@ export async function moveDiaryEntries(
   });
 }
 
+export const canCopyMealsAtomically = (serverConfig: ServerConfig) =>
+  supportsMealCopies(
+    () =>
+      apiFetch<unknown>({
+        endpoint: '/api/v2/meal-copies/capabilities',
+        serviceName: 'Food Entries API',
+        operation: 'check meal copy support',
+        logResponseBody: false,
+        serverConfig,
+      }),
+    (error) =>
+      error instanceof ApiError && error.statusCode === 404
+        ? error.body
+        : undefined
+  );
+export const submitMealCopy = (
+  body: MealCopyRequest,
+  serverConfig: ServerConfig
+) =>
+  apiFetch<unknown>({
+    endpoint: '/api/v2/meal-copies',
+    serviceName: 'Food Entries API',
+    operation: 'copy meals',
+    method: 'POST',
+    body,
+    logResponseBody: false,
+    serverConfig,
+  });
+
 function withCopyTimezone<T extends { useCurrentTime?: boolean }>(payload: T) {
   return payload.useCurrentTime
     ? { ...payload, copyTimezone: getDeviceTimezone() }
@@ -254,7 +285,7 @@ export interface CopyFoodEntriesPayload {
 
 /**
  * Copies the food entries from one date/meal type into another date/meal type.
- * Meal types are matched by name (case-insensitive) server-side. The source
+ * Legacy endpoints accept meal type IDs as well as names. The source
  * entries are left untouched.
  */
 export const copyFoodEntries = async (

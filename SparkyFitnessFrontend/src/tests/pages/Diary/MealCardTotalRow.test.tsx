@@ -60,6 +60,7 @@ const renderMeal = () => {
   const props: ComponentProps<typeof MealCard> = {
     meal: {
       name: 'Breakfast',
+      typeId: 'breakfast-id',
       type: 'breakfast',
       entries: [
         {

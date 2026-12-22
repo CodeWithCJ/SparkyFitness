@@ -34,19 +34,18 @@ export function CopyYesterdayButton({
   onEditPreference?: () => void;
 }) {
   const { t } = useTranslation();
-  const { mutate, isPending } = useCopyFoodEntriesFromYesterdayMutation();
+  const { mutate, isPending, dialog } =
+    useCopyFoodEntriesFromYesterdayMutation();
   const [confirming, setConfirming] = useState(false);
   const changeLabel = t('diary.changeCopy', 'Change preference');
   const copy = (enabled: boolean) => {
     mutate(
       { mealType, targetDate, ...(enabled && { useCurrentTime: true }) },
       {
-        onSuccess: () =>
+        onSuccess: (notice) => {
+          if (!notice) return;
           toast({
-            title: t('diary.copiedYesterday', {
-              meal: name,
-              defaultValue: 'Copied {{meal}} from yesterday',
-            }),
+            ...notice,
             ...(choice &&
               onEditPreference && {
                 duration: 8000,
@@ -56,7 +55,8 @@ export function CopyYesterdayButton({
                   </ToastAction>
                 ),
               }),
-          }),
+          });
+        },
       }
     );
   };
@@ -75,6 +75,7 @@ export function CopyYesterdayButton({
       >
         <History className="w-4 h-4" />
       </Button>
+      {dialog}
       {confirming && choice && (
         <YesterdayChoiceDialog
           choice={choice}
