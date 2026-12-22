@@ -1,5 +1,6 @@
 import type { Tool } from 'ai';
 import { z } from 'zod';
+import { log } from '../../config/logging.js';
 import { canActForUser } from '../../utils/actForUser.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import { ERRORS, isToolErrorText } from './errors.js';
@@ -67,8 +68,34 @@ export function familyMemberIdOf(input: unknown): string | undefined {
   return id === undefined || id === OWN_ACCOUNT ? undefined : String(id);
 }
 
-const plain = (value: string) =>
-  value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+const unaccented = (value: string) =>
+  value.normalize('NFKD').replace(/\p{M}/gu, '');
+
+/**
+ * The words of a name that a message writes as a name. Many names are also
+ * everyday words ("I will have oats"), and each owner picks their own, so a
+ * word needs a capital. The first word of a sentence has one anyway: it counts
+ * only when more of the name follows.
+ */
+function nameWordsIn(message: string, name: string): string[] {
+  const parts = new Set(
+    unaccented(name)
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]{2,}/gu)
+  );
+  const text = unaccented(message);
+  const words = [...text.matchAll(/[\p{L}\p{N}]+/gu)];
+  const isPart = (word?: string) =>
+    !!word && /^\p{Lu}/u.test(word) && parts.has(word.toLowerCase());
+  return words
+    .filter(
+      ([word], i) =>
+        isPart(word) &&
+        (isPart(words[i + 1]?.[0]) ||
+          !/(^|[.!?…\n])[^\p{L}\p{N}]*$/u.test(text.slice(0, words[i].index)))
+    )
+    .map(([word]) => word.toLowerCase());
+}
 
 /**
  * Whether the user's own words say who a call is for. Right after working for
@@ -85,15 +112,14 @@ export function isNamedIn(
   if (!member) return false;
   if (member.email && text.toLowerCase().includes(member.email.toLowerCase()))
     return true;
-  const words = new Set(plain(text).match(/[\p{L}\p{N}]+/gu) ?? []);
-  const said = (m: FamilyMember) =>
-    (plain(m.name).match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => words.has(w));
-  const own = said(member);
+  const own = nameWordsIn(text, member.name);
   return (
     own.length > 0 &&
-    !members.some(
-      (m) => m.id !== memberId && own.every((word) => said(m).includes(word))
-    )
+    !members.some((m) => {
+      if (m.id === memberId) return false;
+      const theirs = nameWordsIn(text, m.name);
+      return own.every((word) => theirs.includes(word));
+    })
   );
 }
 
@@ -186,9 +212,14 @@ export function offerFamilyMembers(
         const id = familyMemberIdOf(input);
         if (id === undefined) return execute(withoutAccount(input), options);
         const member = members.find((m) => m.id === id);
+        if (!member) return ERRORS.NOT_A_FAMILY_MEMBER();
         // Read again on every call: a grant can end while a turn is running.
-        if (!member || !(await canActForUser(id, actorUserId))) {
-          return ERRORS.NOT_A_FAMILY_MEMBER();
+        try {
+          if (!(await canActForUser(id, actorUserId)))
+            return ERRORS.NOT_A_FAMILY_MEMBER();
+        } catch (error) {
+          log('error', 'Could not check family access for a chat tool:', error);
+          return ERRORS.DB_ERROR(error);
         }
         const target = (await toolsFor(id))[name];
         if (!target?.execute) return ERRORS.NOT_A_FAMILY_MEMBER();

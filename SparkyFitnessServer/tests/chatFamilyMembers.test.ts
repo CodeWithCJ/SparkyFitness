@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { buildChatToolSurface } from '../ai/tools/index.js';
 import {
@@ -7,6 +7,10 @@ import {
   isDestructiveToolCall,
 } from '../ai/chatToolApproval.js';
 import { familyMembersPrompt, isNamedIn } from '../ai/tools/familyMembers.js';
+import { canActForUser } from '../utils/actForUser.js';
+import { toolOpts } from './helpers/toolExecutionOptions.js';
+
+vi.mock('../utils/actForUser.js', () => ({ canActForUser: vi.fn() }));
 
 const ME = '00000000-0000-4000-b200-000000000001';
 const ALEX = '00000000-0000-4000-b200-000000000002';
@@ -122,6 +126,16 @@ describe('chat tools for a family member', () => {
         log_food: { food_name: 'oats', family_member_id: 'me' },
       }).success
     ).toBe(false);
+  });
+
+  it('returns an error to the model when the access check fails', async () => {
+    vi.mocked(canActForUser).mockRejectedValueOnce(new Error('no database'));
+    const { execute } = surface([
+      { id: ALEX, name: 'Alex' },
+    ]).sparky_manage_food;
+    expect(
+      await execute!({ action: 'list_diary', family_member_id: ALEX }, toolOpts)
+    ).toMatch(/^Error \[DB_ERROR\]/);
   });
 
   it('keeps asking before a delete, and before a write after outside results', () => {
@@ -242,6 +256,20 @@ describe('chat tools for a family member', () => {
       steps: [{ toolCalls: [{ toolName: names[0], input }] }],
     });
     expect(gate.restrictActiveTools(names)).toEqual(names);
+  });
+
+  it.each([
+    ['Log oats for Will', 'Will Smith', true],
+    ["Log oats for Will's breakfast", 'Will Smith', true],
+    ['Will Smith had oats', 'Will Smith', true],
+    ['I will have oats for my breakfast', 'Will Smith', false],
+    ['Will you log oats for me?', 'Will Smith', false],
+    ['Log eggs. Will oats fit too?', 'Will Smith', false],
+    ['log oats for will', 'Will Smith', false],
+    ['Log oats for my breakfast', 'my', false],
+    ['Can I have oats?', 'I', false],
+  ])('counts only a word written as a name: %s (%s)', (text, name, named) => {
+    expect(isNamedIn(text, ALEX, [{ id: ALEX, name }])).toBe(named);
   });
 
   it.each([

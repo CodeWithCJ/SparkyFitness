@@ -24,6 +24,7 @@ import chatRepository, {
   settleFailedApprovalTurn,
   getChatTurnStatus,
 } from '../models/chatRepository.js';
+import userRepository from '../models/userRepository.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 
 async function dbReachable(): Promise<boolean> {
@@ -346,19 +347,57 @@ describe.runIf(RUN)("chat in a family member's account", () => {
       }
     );
 
-    it('says whose entry an approval is about', async () => {
+    it('still lists the others when one row holds a bad permission', async () => {
       const sys = await getSystemClient();
-      const { id } = (
-        await sys
+      try {
+        // The list shows names, so it leaves out anyone without a profile.
+        await sys.query(
+          `INSERT INTO public.profiles (id, full_name)
+           SELECT unnest($1::uuid[]), 'Alex'`,
+          [[OWNER, REPORTS]]
+        );
+        await sys.query(
+          `INSERT INTO public.family_access
+             (owner_user_id, family_user_id, family_email, access_permissions, is_active, status)
+           VALUES ($1, $2, 'bad-row@example.test', '{"can_manage_diary": "maybe"}', true, 'active')`,
+          [REPORTS, DIARY]
+        );
+        const users = await userRepository.getAccessibleUsers(DIARY);
+        expect(users.map((user: { user_id: string }) => user.user_id)).toEqual([
+          OWNER,
+        ]);
+      } finally {
+        await sys.query(
+          "DELETE FROM public.family_access WHERE family_email = 'bad-row@example.test'"
+        );
+        await sys.query('DELETE FROM public.profiles WHERE id = ANY($1)', [
+          [OWNER, REPORTS],
+        ]);
+        sys.release();
+      }
+    });
+
+    it('says whose entry an approval is about', async () => {
+      const log = chatByName(DIARY, [OWNER]);
+      const entryOf = async (accountId: string, named: string) => {
+        await log('sparky_manage_food', {
+          ...logFood('2026-02-06'),
+          family_member_id: named,
+        });
+        const sys = await getSystemClient();
+        const { rows } = await sys
           .query(
             'SELECT id FROM food_entries WHERE user_id = $1 AND entry_date = $2',
-            [OWNER, DAY]
+            [accountId, '2026-02-06']
           )
-          .finally(() => sys.release())
-      ).rows[0];
-      const summary = (input: Record<string, unknown>, actor = DIARY) =>
-        signedInAs(actor, () =>
-          getFamilyApprovalSummary('sparky_manage_food', input, actor, [
+          .finally(() => sys.release());
+        return rows[0].id as string;
+      };
+      const id = await entryOf(OWNER, OWNER);
+      const ownId = await entryOf(DIARY, 'me');
+      const summary = (input: Record<string, unknown>) =>
+        signedInAs(DIARY, () =>
+          getFamilyApprovalSummary('sparky_manage_food', input, DIARY, [
             { id: OWNER, name: 'Alex' },
           ])
         );
@@ -373,19 +412,21 @@ describe.runIf(RUN)("chat in a family member's account", () => {
         text: expect.stringMatching(/^chat-family-oats.*\(Alex's account\)$/),
       });
       // An entry from the user's own diary is never described as Alex's.
-      const own = await getSystemClient();
-      const ownEntry = (
-        await own
-          .query(
-            'SELECT id FROM food_entries WHERE user_id = $1 AND entry_date = $2',
-            [DIARY, '2026-02-02']
-          )
-          .finally(() => own.release())
-      ).rows[0];
-      expect(await summary({ ...call, entry_id: ownEntry.id })).toEqual({
+      expect(await summary({ ...call, entry_id: ownId })).toEqual({
         kind: 'change',
         text: "Delete entry in Alex's account",
       });
+      // Someone who gives no access any more is still named on the card.
+      expect(
+        await signedInAs(OWNER, () =>
+          getFamilyApprovalSummary(
+            'sparky_manage_food',
+            { ...call, entry_id: ownId, family_member_id: DIARY },
+            OWNER,
+            [{ id: DIARY, name: 'Sam' }]
+          )
+        )
+      ).toEqual({ kind: 'change', text: "Delete entry in Sam's account" });
     });
   });
 

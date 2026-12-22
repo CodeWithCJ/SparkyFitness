@@ -173,16 +173,15 @@ export async function getFamilyApprovalSummary(
 ): Promise<ApprovalSummary | undefined> {
   const id = familyMemberIdOf(input);
   const member = familyMembers.find((m) => m.id === id);
-  if (!member || !(await canActForUser(member.id, actorUserId)))
-    return undefined;
+  if (!member) return undefined;
   const args = withoutAccount(input);
-  const summary = await getChatApprovalSummary(
-    name,
-    args,
-    member.id,
-    actorUserId,
-    true
+  // Without a grant their rows are not read, but the card still names them.
+  const allowed = await canActForUser(member.id, actorUserId).catch(
+    () => false
   );
+  const summary = allowed
+    ? await getChatApprovalSummary(name, args, member.id, actorUserId, true)
+    : undefined;
   const whose = `${familyMemberLabel(member)}'s account`;
   if (summary) return { ...summary, text: `${summary.text} (${whose})` };
   const action = text(row(args)?.action)
