@@ -102,6 +102,22 @@ describe('MfaRequirementGate', () => {
     expect(queryClient.getQueryData(mfaStatusQueryKey)).toEqual(status(true));
   });
 
+  it('keeps the setup screen when the connection drops partway', () => {
+    mockUseMfaRequirement.mockReturnValue({
+      status: status(false),
+      activeConfig: server('a'),
+    });
+    const { again } = renderGate();
+    expect(screen.getByText('setup screen')).toBeTruthy();
+    mockUseMfaRequirement.mockReturnValue({
+      status: null,
+      activeConfig: server('a'),
+    });
+    again();
+    expect(screen.getByText('setup screen')).toBeTruthy();
+    expect(screen.queryByText('the app')).toBeNull();
+  });
+
   it('lets go when the requirement is turned off meanwhile', () => {
     mockUseMfaRequirement.mockReturnValue({
       status: status(false),

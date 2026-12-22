@@ -8,7 +8,8 @@ import { normalizeUrl } from '../utils/serverUrl';
 // One notice at a time: every screen's queries fail together while the
 // requirement applies, and repeating the alert for each would bury the app.
 const NOTICE_INTERVAL_MS = 10 * 60 * 1000;
-let lastNoticeAt = -Infinity;
+// Kept per saved server, so a notice for one account never hides another's.
+const lastNoticeAt = new Map<string, number>();
 
 /**
  * True for the 403 the server answers while "Enforce MFA for all users" is
@@ -48,8 +49,11 @@ export function handleMfaEnrollmentRequired(
       return;
     }
     const now = Date.now();
-    if (now - lastNoticeAt < NOTICE_INTERVAL_MS) return;
-    lastNoticeAt = now;
+    const noticeKey = config?.id ?? '';
+    if (now - (lastNoticeAt.get(noticeKey) ?? -Infinity) < NOTICE_INTERVAL_MS) {
+      return;
+    }
+    lastNoticeAt.set(noticeKey, now);
     const url = config?.url ? normalizeUrl(config.url) : null;
     Alert.alert(
       i18n.t('mfaRequirement.title', {
@@ -80,5 +84,5 @@ export function handleMfaEnrollmentRequired(
 
 /** Lets the next requirement show its notice again (tests). */
 export function resetMfaEnrollmentNotice(): void {
-  lastNoticeAt = -Infinity;
+  lastNoticeAt.clear();
 }

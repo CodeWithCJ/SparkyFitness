@@ -13,6 +13,7 @@ import PasskeySettings from '@/pages/Settings/PasskeySettings';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/hooks/useAuth';
 import { useMfaStatusQuery } from '@/hooks/Auth/useAuth';
+import { usePreferences } from '@/contexts/PreferencesContext';
 import { PasswordFormState } from './SettingsPage';
 import { toast } from '@/hooks/use-toast';
 import { useState } from 'react';
@@ -23,6 +24,7 @@ import {
 
 export const AccountSecurity = () => {
   const { t } = useTranslation();
+  const { loggingLevel } = usePreferences();
   const { user } = useAuth();
   const { data: mfaStatus } = useMfaStatusQuery(user?.id);
   const [passwordForm, setPasswordForm] = useState<PasswordFormState>({
@@ -284,6 +286,7 @@ export const AccountSecurity = () => {
         <Separator />
         <MFASettings
           emailCodesAvailable={mfaStatus?.emailCodesAvailable ?? true}
+          loggingLevel={loggingLevel}
         />
       </AccordionContent>
     </AccordionItem>

@@ -14,6 +14,7 @@ import { ErrorBanner } from '../components/MfaForm';
 import {
   MfaSessionNotSavedError,
   enableEmailCodes,
+  fetchMfaStatus,
   finishTotpSetup,
   startTotpSetup,
   type TotpSetup,
@@ -89,6 +90,21 @@ export default function MfaSetupScreen({
     run(async () => {
       await enableEmailCodes(serverConfig);
       onDone();
+    });
+
+  // After setting it up on the website: ask the server and carry on if so.
+  const handleRecheck = () =>
+    run(async () => {
+      const latest = await fetchMfaStatus();
+      if (latest?.enrolled) {
+        onDone();
+        return;
+      }
+      setError(
+        t('mfaSetup.notSetUpYet', {
+          defaultValue: 'Two-step sign-in is not set up on this account yet.',
+        })
+      );
     });
 
   const handleVerify = () =>
@@ -202,6 +218,11 @@ export default function MfaSetupScreen({
             <Button variant="ghost" onPress={openWebsite}>
               {t('mfaSetup.openWebsite', {
                 defaultValue: 'Set it up on the website instead',
+              })}
+            </Button>
+            <Button variant="ghost" onPress={handleRecheck} disabled={busy}>
+              {t('mfaSetup.recheck', {
+                defaultValue: "I've set it up on the website",
               })}
             </Button>
           </>

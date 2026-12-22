@@ -605,8 +605,9 @@ router.get(
   authenticate,
   (req, res, next) => {
     try {
-      // authenticate worked this out for the session; impersonation and the
-      // demo account are never required to enrol.
+      // authenticate worked this out for the session; the demo account is never
+      // required to enrol, and an impersonation session follows the admin who
+      // started it.
       const state = req.mfaState ?? { required: false, enrolled: true };
       const body: MfaStatusResponse = {
         required: state.required,
@@ -658,6 +659,13 @@ router.post(
     if (typeof enabled !== 'boolean') {
       return res.status(400).json({ error: 'enabled must be a boolean.' });
     }
+    // Sign-in security is the person's own to change: a key (which this route
+    // stays open to before enrolment) must not be able to satisfy it for them.
+    if (req.viaApiKey) {
+      return res.status(403).json({
+        error: 'Sign-in security cannot be changed with an API key.',
+      });
+    }
     // Codes are sent by email, so without the server's email settings they
     // could never arrive and the person could not sign in again.
     if (enabled && !isSmtpConfigured()) {
@@ -678,21 +686,21 @@ router.post(
         );
       }
 
-      const user = await authService.getUser(req.authenticatedUserId);
-      const totpEnabled = !!user.mfa_totp_enabled;
-      const globalMfaState = enabled || totpEnabled;
+      // The authenticator app's own flag is left alone: it is set when setup
+      // starts, and the repository decides the global flag from a verified one.
       await authService.updateUserMfaSettings(
         req.authenticatedUserId,
         undefined, // mfaSecret
-        totpEnabled, // mfa_totp_enabled (specifically TOTP)
+        undefined, // mfa_totp_enabled
         enabled, // mfaEmailEnabled
         undefined, // mfaRecoveryCodes
         undefined // mfaEnforced
       );
+      const updated = await authService.getUser(req.authenticatedUserId);
       res.status(200).json({
         message: `Email MFA ${enabled ? 'enabled' : 'disabled'} successfully.`,
         mfaEmailEnabled: enabled,
-        twoFactorEnabled: globalMfaState,
+        twoFactorEnabled: !!updated.two_factor_enabled,
       });
     } catch (error) {
       log(

@@ -189,6 +189,15 @@ describe('admin audit log records the signed-in admin while a family account is 
     );
   });
 
+  it('refuses a string where the MFA requirement switch needs a boolean', async () => {
+    const res = await request(app)
+      .put('/admin/auth/settings/mfa-mandatory')
+      .send({ isMfaMandatory: 'true' });
+
+    expect(res.status).toBe(400);
+    expect(logAdminAction).not.toHaveBeenCalled();
+  });
+
   it.each(['/admin', '/admin/auth'])(
     'MFA reset under %s passes the admin to resetUserMfa',
     async (base) => {

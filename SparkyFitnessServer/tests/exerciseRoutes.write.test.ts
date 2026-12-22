@@ -388,13 +388,41 @@ describe('exercise create/update array-field normalization', () => {
       expect(leftovers()).toEqual([]);
     });
 
+    it('keeps a very long picture name inside the file system limit', async () => {
+      const res = await request(app)
+        .post('/exercises')
+        .field('exerciseData', exerciseData)
+        .attach('images', PNG_BYTES, {
+          filename: `${'a'.repeat(215)}.png`,
+          contentType: 'image/png',
+        });
+
+      expect(res.statusCode).toBeLessThan(300);
+      const stored = leftovers();
+      expect(stored).toHaveLength(1);
+      expect(Buffer.byteLength(stored[0] ?? '')).toBeLessThanOrEqual(255);
+    });
+
+    it('does not charge the picture budget for a save without pictures', async () => {
+      for (let i = 0; i < 40; i++) {
+        const res = await request(app)
+          .post('/exercises')
+          .field('exerciseData', exerciseData);
+        expect(res.statusCode).toBeLessThan(300);
+      }
+    });
+
     // Runs last: it spends what is left of this person's upload budget.
-    it('limits how many uploads one person can send', async () => {
+    it('limits how many requests with pictures one person can send', async () => {
       let last = 0;
       for (let i = 0; i < 40 && last !== 429; i++) {
         const res = await request(app)
           .post('/exercises')
-          .field('exerciseData', exerciseData);
+          .field('exerciseData', exerciseData)
+          .attach('images', PNG_BYTES, {
+            filename: `p${i}.png`,
+            contentType: 'image/png',
+          });
         last = res.statusCode;
       }
       expect(last).toBe(429);

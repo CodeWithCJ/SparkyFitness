@@ -24,23 +24,32 @@ export default function MfaRequirementGate({
   const needsSetup = !!status?.required && !status.enrolled;
 
   // The server this person was held at, kept after they enrol until Continue.
+  // The last status seen is kept with it, so losing the connection halfway
+  // (status goes null) does not take the screen, and the recovery codes on
+  // it, away.
   const [heldFor, setHeldFor] = useState<string | null>(null);
+  const [heldStatus, setHeldStatus] = useState<MfaStatusResponse | null>(null);
   let held = heldFor;
   if (needsSetup && configId && held !== configId) {
     setHeldFor(configId);
+    setHeldStatus(status);
     held = configId;
   } else if (held && (held !== configId || status?.required === false)) {
     // Another server took over, or the requirement was turned off.
     setHeldFor(null);
+    setHeldStatus(null);
     held = null;
+  } else if (held && status && status !== heldStatus) {
+    setHeldStatus(status);
   }
 
-  if (!activeConfig || !status || !held || held !== configId) {
+  const shownStatus = status ?? heldStatus;
+  if (!activeConfig || !shownStatus || !held || held !== configId) {
     return <>{children}</>;
   }
   return (
     <MfaSetupScreen
-      status={status}
+      status={shownStatus}
       serverConfig={activeConfig}
       onDone={() => {
         queryClient.setQueryData<MfaStatusResponse | null>(
@@ -48,6 +57,7 @@ export default function MfaRequirementGate({
           (old) => (old ? { ...old, enrolled: true } : old)
         );
         setHeldFor(null);
+        setHeldStatus(null);
       }}
     />
   );

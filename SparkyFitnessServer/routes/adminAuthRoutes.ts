@@ -97,8 +97,10 @@ router.get('/settings/mfa-mandatory', async (req, res, next) => {
  */
 router.put(
   '/settings/mfa-mandatory',
+  // A real JSON boolean only: isBoolean() also lets the strings "true" and "1"
+  // through, which would skip the admin check and still reach the database.
   body('isMfaMandatory')
-    .isBoolean()
+    .custom((value) => typeof value === 'boolean')
     .withMessage('isMfaMandatory must be a boolean value.'),
   async (req, res, next) => {
     const errors = validationResult(req);

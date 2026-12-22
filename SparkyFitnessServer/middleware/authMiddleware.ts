@@ -229,6 +229,7 @@ const authenticate = async <P extends ParamsDictionary>(
         setCachedSession(apiKeyToken, { session, readOnly: apiKeyReadOnly });
       }
     }
+    req.viaApiKey = !!apiKeyToken;
     if (session && session.user) {
       const impersonatedByRaw = (
         session.session as { impersonatedBy?: unknown } | undefined

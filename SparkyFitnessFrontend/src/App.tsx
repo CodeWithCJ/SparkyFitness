@@ -329,13 +329,14 @@ const Root = () => {
                       onDismiss={handleDismissAnnouncement}
                     />
                   </ErrorBoundary>
-                  <Toaster />
                 </WaterContainerProvider>
               </ActiveUserProvider>
             </ThemeProvider>
           </PreferencesProvider>
         </TooltipProvider>
       </MfaRequirementGate>
+      {/* Outside the gate, so the setup page can show its errors too. */}
+      <Toaster />
     </AuthProvider>
   );
 };

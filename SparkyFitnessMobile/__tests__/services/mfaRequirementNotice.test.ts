@@ -96,6 +96,25 @@ describe('MFA requirement handling', () => {
     expect(Linking.openURL).toHaveBeenCalledWith('https://sparky.example');
   });
 
+  it('keeps the notice cooldown apart for each saved account', async () => {
+    const refresh = jest.fn();
+    mockConfig.mockResolvedValue({
+      id: 'key-a',
+      authType: 'apiKey',
+      url: 'https://a.example/',
+    } as never);
+    handleMfaEnrollmentRequired(required(), refresh);
+    await flush();
+    mockConfig.mockResolvedValue({
+      id: 'key-b',
+      authType: 'apiKey',
+      url: 'https://b.example/',
+    } as never);
+    handleMfaEnrollmentRequired(required(), refresh);
+    await flush();
+    expect(Alert.alert).toHaveBeenCalledTimes(2);
+  });
+
   it('stays quiet for other errors', async () => {
     mockConfig.mockResolvedValue({ authType: 'session' } as never);
     const refresh = jest.fn();

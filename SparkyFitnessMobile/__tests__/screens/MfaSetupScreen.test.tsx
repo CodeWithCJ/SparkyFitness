@@ -13,6 +13,7 @@ import MfaSetupScreen from '../../src/screens/MfaSetupScreen';
 import {
   MfaSessionNotSavedError,
   enableEmailCodes,
+  fetchMfaStatus,
   finishTotpSetup,
   startTotpSetup,
 } from '../../src/services/api/mfaSetupApi';
@@ -35,6 +36,7 @@ jest.mock('../../src/services/api/mfaSetupApi', () => {
     startTotpSetup: jest.fn(),
     finishTotpSetup: jest.fn(),
     enableEmailCodes: jest.fn(),
+    fetchMfaStatus: jest.fn(),
   };
 });
 jest.mock('react-native-safe-area-context', () => ({
@@ -55,6 +57,7 @@ const setup = {
 const mockStart = jest.mocked(startTotpSetup);
 const mockFinish = jest.mocked(finishTotpSetup);
 const mockEmail = jest.mocked(enableEmailCodes);
+const mockStatus = jest.mocked(fetchMfaStatus);
 
 function renderScreen(emailCodesAvailable = false) {
   const onDone = jest.fn();
@@ -97,6 +100,33 @@ describe('MfaSetupScreen', () => {
     renderScreen();
     fireEvent.press(screen.getByText('Set up an authenticator app'));
     expect(mockStart).not.toHaveBeenCalled();
+  });
+
+  it('carries on once it has been set up on the website', async () => {
+    mockStatus.mockResolvedValue({
+      required: true,
+      enrolled: true,
+      emailCodesAvailable: false,
+    });
+    const { onDone } = renderScreen();
+    fireEvent.press(screen.getByText("I've set it up on the website"));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+  });
+
+  it('says so when the website setup is not done yet', async () => {
+    mockStatus.mockResolvedValue({
+      required: true,
+      enrolled: false,
+      emailCodesAvailable: false,
+    });
+    const { onDone } = renderScreen();
+    fireEvent.press(screen.getByText("I've set it up on the website"));
+    expect(
+      await screen.findByText(
+        'Two-step sign-in is not set up on this account yet.'
+      )
+    ).toBeTruthy();
+    expect(onDone).not.toHaveBeenCalled();
   });
 
   it('turns on email codes in one step when offered', async () => {

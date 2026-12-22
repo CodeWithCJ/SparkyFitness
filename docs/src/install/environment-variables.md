@@ -188,7 +188,7 @@ Route outgoing backend requests (such as OpenFoodFacts, Strava, or AI providers)
 - **`HTTPS_PROXY`**: Proxy URL for outbound HTTPS requests.
 - **`NO_PROXY`**: Comma-separated list of hostnames to bypass proxy (e.g., `localhost,127.0.0.1,sparkyfitness-garmin`).
 
-Weather and routing providers that a user adds themselves connect directly rather than through the proxy, so the server can keep checking which address they reach.
+Weather and routing providers kept under the public-only network policy connect directly rather than through the proxy, so the server can keep checking which address they reach. Providers that are allowed to use private networks (an admin's own, or with private-network access turned on) still go through the proxy.
 
 ### Module 11: 🧪 Public Demo Mode `[Backend]`
 

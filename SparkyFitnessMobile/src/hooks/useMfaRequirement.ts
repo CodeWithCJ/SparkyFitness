@@ -4,6 +4,7 @@ import { fetchMfaStatus } from '../services/api/mfaSetupApi';
 import type { ServerConfig } from '../services/storage';
 import { mfaStatusQueryKey } from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
+import { useRefetchOnForeground } from './useRefetchOnForeground';
 import { useServerConfigs } from './useServerConfigs';
 import { useServerConnection } from './useServerConnection';
 
@@ -28,5 +29,8 @@ export function useMfaRequirement(): {
     enabled,
   });
   useRefetchOnFocus(query.refetch, enabled);
+  // Returning to the app (an admin may have switched the requirement off, or
+  // the person enrolled on the website) asks again; navigation focus does not.
+  useRefetchOnForeground(query.refetch, enabled);
   return { status: enabled ? (query.data ?? null) : null, activeConfig };
 }

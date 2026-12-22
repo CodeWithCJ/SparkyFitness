@@ -10,28 +10,45 @@ vi.mock('../config/logging', () => ({ log: vi.fn() }));
 
 const USER_ID = '11111111-2222-3333-4444-555555555555';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function mockClient(): any {
+function mockClient() {
   return {
     query: vi.fn().mockResolvedValue({ rows: [], rowCount: 1 }),
     release: vi.fn(),
   };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function twoFactorQueries(client: any): string[] {
+function twoFactorQueries(client: ReturnType<typeof mockClient>): string[] {
   return client.query.mock.calls
     .map((call: unknown[]) => String(call[0]))
-    .filter((sql: string) => sql.includes('"two_factor"'));
+    .filter(
+      (sql: string) =>
+        sql.includes('"two_factor"') && !sql.includes('UPDATE "user"')
+    );
 }
 
 describe('updateUserMfaSettings and the two_factor row', () => {
+  it('counts only a verified authenticator setup toward the global flag', async () => {
+    const client = mockClient();
+    vi.mocked(getSystemClient).mockResolvedValue(client as never);
+    await userRepository.updateUserMfaSettings(
+      USER_ID,
+      undefined,
+      undefined,
+      false,
+      undefined,
+      undefined
+    );
+    const sql = String(client.query.mock.calls[0]?.[0]);
+    expect(sql).toContain('tf.verified IS TRUE');
+    expect(sql).not.toMatch(/two_factor_enabled = \(COALESCE\(\$2/);
+  });
+
   let client: ReturnType<typeof mockClient>;
 
   beforeEach(() => {
     vi.clearAllMocks();
     client = mockClient();
-    vi.mocked(getSystemClient).mockResolvedValue(client);
+    vi.mocked(getSystemClient).mockResolvedValue(client as never);
   });
 
   it('deletes the whole row when the secret is cleared (admin MFA reset)', async () => {

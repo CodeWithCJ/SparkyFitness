@@ -21,7 +21,7 @@ Why the sign-in and outbound-request rules work the way they do. Linked from the
 
 ## Outbound proxy and guarded agents
 
-`utils/outboundProxy.ts` gives axios requests proxy agents when `HTTP(S)_PROXY` is set. A provider URL a user saved (weather, routing) is resolved through the SSRF guard on every connection (`createGuardedAgents` in `utils/guardedAgents.ts`, from `resolveProviderEndpoint().lookup`). A proxy would resolve the name itself, past the guard, so the interceptor leaves guarded agents in place and those requests connect directly. That is how the `fetch` path (`createGuardedFetch`) already behaves. Agents are recognised by a `WeakSet`, not by "has any agent", so other custom agents (Garmin's keep-alive) still go through the proxy.
+`utils/outboundProxy.ts` gives axios requests proxy agents when `HTTP(S)_PROXY` is set. A provider URL kept under the public-only network policy (weather, routing) is resolved through the SSRF guard on every connection (`createGuardedAgents` in `utils/guardedAgents.ts`, from `resolveProviderEndpoint().lookup`). A proxy would resolve the name itself, past the guard, so the interceptor leaves guarded agents in place and those requests connect directly. A provider whose policy allows private networks (an admin's own, or one with private-network access turned on) has no guard to keep (`lookup` is undefined), so its requests still go through the proxy. That is how the `fetch` path (`createGuardedFetch`) already behaves. Agents are recognised by a `WeakSet`, not by "has any agent", so other custom agents (Garmin's keep-alive) still go through the proxy.
 
 ## OIDC group sync
 

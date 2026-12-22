@@ -925,7 +925,13 @@ const auth = betterAuth({
                   await oidcProviderRepository.getOidcProviderById(
                     accountProviderId
                   );
-                if (provider && provider.admin_group) {
+                // A switched-off provider grants nothing, even if its account
+                // still holds an old group claim.
+                if (
+                  provider &&
+                  provider.is_active !== false &&
+                  provider.admin_group
+                ) {
                   log(
                     'info',
                     `[AUTH] Syncing groups for user ${session.userId} using provider ${accountProviderId} (Admin Group: ${provider.admin_group})`

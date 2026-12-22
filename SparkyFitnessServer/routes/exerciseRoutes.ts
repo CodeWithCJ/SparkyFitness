@@ -83,17 +83,38 @@ const storage = multer.diskStorage({
     const safeName = path
       .basename(String(file.originalname ?? ''))
       .replace(/[^\w.-]/g, '_');
-    cb(null, `${randomUUID()}-${safeName}`);
+    // Keep the end of a long name (its extension) so the whole file name stays
+    // inside the 255 bytes a file system allows.
+    cb(null, `${randomUUID()}-${safeName.slice(-80)}`);
   },
 });
+const exerciseImageRateLimiter = createUserRateLimiter(30, 10 * 60_000);
+// The picture budget is charged when a request's first picture arrives, so a
+// save that sends no pictures never uses it.
+const pictureBudgetCharged = new WeakSet<object>();
+const pictureBudgetRetryAfter = new WeakMap<object, number>();
+const exerciseImageFilter: typeof imageFileFilter = (req, file, cb) => {
+  if (!pictureBudgetCharged.has(req)) {
+    pictureBudgetCharged.add(req);
+    const who = req as { authenticatedUserId?: string; userId?: string };
+    const retryAfter = exerciseImageRateLimiter.hit(
+      who.authenticatedUserId ?? who.userId ?? ''
+    );
+    if (retryAfter > 0) {
+      pictureBudgetRetryAfter.set(req, retryAfter);
+      cb(new Error('Picture upload budget used up'));
+      return;
+    }
+  }
+  imageFileFilter(req, file, cb);
+};
 // Exercise pictures: images only (JPEG, PNG, GIF, WebP), with the same size
 // and count limits as the other image uploads.
 const upload = multer({
   storage,
-  fileFilter: imageFileFilter,
+  fileFilter: exerciseImageFilter,
   limits: { fileSize: MAX_IMAGE_BYTES, files: MAX_IMAGE_COUNT },
 });
-const exerciseImageRateLimiter = createUserRateLimiter(30, 10 * 60_000);
 // The CSV import takes one text file; bound it so one request cannot fill the
 // disk or keep the import loop busy for long.
 const MAX_EXERCISE_CSV_BYTES = 5 * 1024 * 1024;
@@ -139,23 +160,13 @@ const uploadExerciseCsv: express.RequestHandler = (req, res, next) => {
  * Accepts up to MAX_IMAGE_COUNT exercise pictures under `images`. Refused
  * files answer 400 (not an image, too many) or 413 (too large) instead of
  * reaching the error handler, every file's first bytes must prove an allowed
- * image, and each person may send a limited number of these requests.
+ * image, and each person may send a limited number of requests with pictures.
  */
 function uploadExerciseImages<P>(
   req: express.Request<P>,
   res: express.Response,
   next: express.NextFunction
 ): void {
-  const retryAfter = exerciseImageRateLimiter.hit(
-    req.authenticatedUserId ?? req.userId
-  );
-  if (retryAfter > 0) {
-    res.set('Retry-After', String(retryAfter));
-    res.status(429).json({
-      error: 'Too many exercise picture uploads. Please try again shortly.',
-    });
-    return;
-  }
   upload.array('images', MAX_IMAGE_COUNT)(req, res, async (err: unknown) => {
     if (err) {
       const files = (req as { files?: unknown }).files;
@@ -170,10 +181,23 @@ function uploadExerciseImages<P>(
         });
         return;
       }
-      // imageFileFilter refuses a type that is not an allowed image.
-      res.status(400).json({
-        error: 'Exercise pictures must be JPEG, PNG, GIF or WebP images.',
-      });
+      const budgetRetryAfter = pictureBudgetRetryAfter.get(req);
+      if (budgetRetryAfter !== undefined) {
+        res.set('Retry-After', String(budgetRetryAfter));
+        res.status(429).json({
+          error: 'Too many exercise picture uploads. Please try again shortly.',
+        });
+        return;
+      }
+      // imageFileFilter refuses a type that is not an allowed image; anything
+      // else (a disk write that failed) is a server error.
+      if (err instanceof Error && err.message.startsWith('Unsupported image')) {
+        res.status(400).json({
+          error: 'Exercise pictures must be JPEG, PNG, GIF or WebP images.',
+        });
+        return;
+      }
+      next(err);
       return;
     }
     const files = (req as { files?: unknown }).files;

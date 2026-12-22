@@ -101,6 +101,14 @@ describe('Enforce MFA requirement', () => {
     ).toEqual({ required: true, enrolled: false });
   });
 
+  it('judges a session started on the demo account by the person who started it', async () => {
+    vi.stubEnv('SPARKY_FITNESS_DEMO_MODE', 'true');
+    const demo = { id: 'demo', email: 'demo@sparkyfitness.com' };
+    expect(
+      await getMfaState(demo, { id: 'admin-3', twoFactorEnabled: false })
+    ).toEqual({ required: true, enrolled: false });
+  });
+
   it('exempts the demo account', async () => {
     vi.stubEnv('SPARKY_FITNESS_DEMO_MODE', 'true');
     expect(

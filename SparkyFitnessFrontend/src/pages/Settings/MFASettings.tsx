@@ -10,7 +10,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Eye, EyeOff, Copy, RefreshCw, Lock } from 'lucide-react';
 import { authClient } from '@/lib/auth-client';
 import { toast } from '@/hooks/use-toast';
-import { log } from '@/utils/logging';
+import { log, type UserLoggingLevel } from '@/utils/logging';
 import { getUserLoggingLevel } from '@/utils/userPreferences';
 import QRCodeComponent from 'react-qr-code';
 
@@ -29,14 +29,19 @@ interface MFASettingsProps {
    * already has them on still sees the card, so it can turn them off.
    */
   emailCodesAvailable?: boolean;
+  /**
+   * The person's logging preference. The setup page shown before the app
+   * loads has no preferences yet and uses the default.
+   */
+  loggingLevel?: UserLoggingLevel;
 }
 
-const MFASettings = ({ emailCodesAvailable = true }: MFASettingsProps) => {
+const MFASettings = ({
+  emailCodesAvailable = true,
+  loggingLevel = getUserLoggingLevel(),
+}: MFASettingsProps) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  // Read directly rather than from PreferencesContext, so this card also
-  // works on the setup page shown before the app (and its providers) load.
-  const loggingLevel = getUserLoggingLevel();
   const [totpLoading, setTotpLoading] = useState(false);
   const [emailLoading, setEmailLoading] = useState(false);
   const [backupLoading, setBackupLoading] = useState(false);

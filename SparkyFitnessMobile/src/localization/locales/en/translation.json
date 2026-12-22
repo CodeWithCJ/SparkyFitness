@@ -14492,6 +14492,8 @@
     "useEmailCodes": "Use email codes instead",
     "openWebsite": "Set it up on the website instead",
     "couldNotOpenWebsite": "Could not open the website.",
+    "recheck": "I've set it up on the website",
+    "notSetUpYet": "Two-step sign-in is not set up on this account yet.",
     "authenticatorIntro": "Add this account to an authenticator app, then enter the 6-digit code it shows.",
     "openAuthenticator": "Open authenticator app",
     "noAuthenticatorApp": "No authenticator app was found. Copy the key and add it by hand.",

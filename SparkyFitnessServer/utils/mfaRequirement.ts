@@ -106,7 +106,13 @@ export async function getMfaState(
   user: MfaUserFields,
   impersonator?: MfaUserFields | null
 ): Promise<MfaState> {
-  if (typeof user.email === 'string' && isDemoEmail(user.email)) {
+  // The demo account cannot set up MFA, but a session someone else started on
+  // it is judged by that person.
+  if (
+    !impersonator &&
+    typeof user.email === 'string' &&
+    isDemoEmail(user.email)
+  ) {
     return { required: false, enrolled: true };
   }
   if (!(await isMfaMandatory())) {

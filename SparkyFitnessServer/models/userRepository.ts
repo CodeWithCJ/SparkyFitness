@@ -553,7 +553,17 @@ async function updateUserMfaSettings(
       UPDATE "user"
       SET mfa_totp_enabled = COALESCE($2, mfa_totp_enabled),
           mfa_email_enabled = COALESCE($3, mfa_email_enabled),
-          two_factor_enabled = (COALESCE($2, mfa_totp_enabled) OR COALESCE($3, mfa_email_enabled)),
+          -- Only a TOTP setup whose code was verified counts. mfa_totp_enabled is
+          -- set as soon as setup starts, so it cannot be copied into this flag.
+          two_factor_enabled = (
+            CASE WHEN $2 IS FALSE THEN FALSE
+                 ELSE EXISTS (
+                   SELECT 1 FROM "two_factor" tf
+                    WHERE tf.user_id = "user".id AND tf.verified IS TRUE
+                 )
+            END
+            OR COALESCE($3, mfa_email_enabled)
+          ),
           mfa_enforced = COALESCE($4, mfa_enforced),
           updated_at = now()
       WHERE id = $1
