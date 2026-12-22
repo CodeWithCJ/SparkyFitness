@@ -126,7 +126,8 @@ function stripNulls(val: unknown): unknown {
 
 /**
  * A blank or malformed `x-on-behalf-of-user-id` is refused: falling back to the
- * caller's own account would log someone else's data there.
+ * caller's own account would log someone else's data there. So is any from an
+ * OAuth app, which was approved for the caller's own account only.
  */
 function requireValidOnBehalfOf(
   req: express.Request,
@@ -134,6 +135,13 @@ function requireValidOnBehalfOf(
   next: express.NextFunction
 ): void {
   const target = req.headers['x-on-behalf-of-user-id'];
+  if (target !== undefined && req.mcpOAuth) {
+    res.status(403).json({
+      error:
+        'An app connected with OAuth can only work in your own account. Use an API key to act for a family member.',
+    });
+    return;
+  }
   if (target !== undefined && !isValidUuid(target)) {
     res.status(400).json({
       error: 'x-on-behalf-of-user-id must be one user ID (a UUID).',

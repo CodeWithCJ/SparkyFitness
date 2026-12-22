@@ -131,7 +131,8 @@ let testUserRole = 'admin';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function fakeAuthenticate(req: any, res: any, next: any) {
   const authz = req.headers.authorization;
-  if (authz === 'Bearer valid' || authz === 'Bearer readonly') {
+  if (['Bearer valid', 'Bearer readonly', 'Bearer oauth'].includes(authz)) {
+    if (authz === 'Bearer oauth') req.mcpOAuth = true;
     // 'readonly' stands in for a read-only API key (issue #2678).
     req.apiKeyReadOnly = authz === 'Bearer readonly';
     req.authenticatedUserId = TEST_USER;
@@ -980,6 +981,15 @@ describe('POST /mcp with x-on-behalf-of-user-id', () => {
 
     expect(res.status).toBe(403);
     expect(goalService.getUserGoals).not.toHaveBeenCalled();
+  });
+
+  it('refuses an app connected with OAuth', async () => {
+    const oauth = { Authorization: 'Bearer oauth' };
+    const res = await callTool(...goalCall, { ...onBehalfOf, ...oauth });
+
+    expect(res.status).toBe(403);
+    expect(goalService.getUserGoals).not.toHaveBeenCalled();
+    expect((await callTool(...goalCall, oauth)).status).toBe(200);
   });
 
   it.each(['', 'Bea', `${FAMILY_MEMBER}, ${FAMILY_MEMBER}`])(

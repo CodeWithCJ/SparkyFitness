@@ -242,6 +242,7 @@ To find the ID, call `GET https://<your-host>/api/identity/users/accessible-user
 - Food, exercise, water and measurement entries record you as the person who added them.
 - What is personal stays refused, as when you [chat in a switched profile](/features/family-friends-sharing#chat-in-a-switched-profile).
 - A read-only key stays read-only.
+- It needs an API key. An app you approved through OAuth only works in your own account, so the request is refused with a 403.
 - Without the header, MCP always works in your own account, even if you switched profiles on the web.
 
 ## If it does not work

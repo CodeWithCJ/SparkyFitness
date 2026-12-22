@@ -15,6 +15,8 @@ declare global {
       apiKeyReadOnly?: boolean;
       /** OAuth challenge to emit if all /mcp authentication methods fail. */
       mcpOAuthChallenge?: string;
+      /** True when an OAuth access token authenticated this /mcp request. */
+      mcpOAuth?: boolean;
     }
   }
 }

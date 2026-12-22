@@ -572,6 +572,114 @@ describe.runIf(RUN)('family delegation with stored grants', () => {
     }
   });
 
+  it('says a custom measurement change was refused when nothing was saved', async () => {
+    const sys = await getSystemClient();
+    try {
+      const { id } = (
+        await sys.query(
+          `INSERT INTO custom_categories
+             (user_id, name, frequency, measurement_type, data_type)
+           VALUES ($1, 'on-behalf-of-waist', 'Daily', 'cm', 'numeric')
+           RETURNING id`,
+          [OWNER]
+        )
+      ).rows[0];
+      await sys.query(
+        `INSERT INTO custom_measurements
+           (user_id, category_id, value, entry_date, entry_hour, entry_timestamp, source)
+         VALUES ($1, $2, '80', '2026-01-09', 0, '2026-01-09T00:00:00Z', 'manual')`,
+        [OWNER, id]
+      );
+      const res = await callMcpTool(
+        DELEGATES.reports[0],
+        'sparky_manage_checkin',
+        {
+          action: 'log_custom_metric',
+          category_name: 'on-behalf-of-waist',
+          value: 90,
+          entry_date: '2026-01-09',
+        }
+      );
+      expect(res.body.result.content[0].text).toMatch(/^Error \[FORBIDDEN\]/);
+      const saved = await sys.query(
+        'SELECT value FROM custom_measurements WHERE category_id = $1',
+        [id]
+      );
+      expect(saved.rows).toEqual([{ value: '80' }]);
+    } finally {
+      sys.release();
+    }
+  });
+
+  it("deletes a meal plan with its diary entries, or neither for a delegate's request", async () => {
+    const sys = await getSystemClient();
+    try {
+      const { id } = (
+        await sys.query(
+          `INSERT INTO meal_plan_templates
+             (user_id, plan_name, start_date, is_active)
+           VALUES ($1, 'on-behalf-of-plan', '2026-01-01', true) RETURNING id`,
+          [OWNER]
+        )
+      ).rows[0];
+      await sys.query(
+        `INSERT INTO food_entries
+           (user_id, food_id, meal_type_id, quantity, unit, entry_date, meal_plan_template_id)
+         SELECT $1, $2, mt.id, 100, 'g', '2099-01-01', $3
+           FROM meal_types mt WHERE mt.user_id IS NULL AND mt.name = 'breakfast'`,
+        [OWNER, foodId, id]
+      );
+      const left = async () => {
+        const result = await sys.query(
+          `SELECT (SELECT COUNT(*)::int FROM meal_plan_templates WHERE id = $1) AS plans,
+                  (SELECT COUNT(*)::int FROM food_entries
+                    WHERE user_id = $2 AND entry_date = '2099-01-01') AS entries`,
+          [id, OWNER]
+        );
+        return result.rows[0];
+      };
+      expect(await left()).toEqual({ plans: 1, entries: 1 });
+
+      // Seeing the plan takes the food library grant as well.
+      for (const [seesPlan, refusal] of [
+        [false, /^Error \[NOT_FOUND\]/],
+        [true, /^Error \[FORBIDDEN\]/],
+      ] as const) {
+        await sys.query(
+          `UPDATE family_access
+              SET access_permissions = access_permissions || $2::jsonb
+            WHERE family_user_id = $1`,
+          [
+            DELEGATES.diary[0],
+            JSON.stringify({ can_view_food_library: seesPlan }),
+          ]
+        );
+        const res = await callMcpTool(
+          DELEGATES.diary[0],
+          'sparky_manage_meal_plans',
+          { action: 'delete_meal_plan', plan_id: id }
+        );
+        expect(res.body.result.content[0].text).toMatch(refusal);
+        expect(await left()).toEqual({ plans: 1, entries: 1 });
+      }
+
+      const own = await callMcpTool(OWNER, 'sparky_manage_meal_plans', {
+        action: 'delete_meal_plan',
+        plan_id: id,
+      });
+      expect(own.body.result.content[0].text).toContain('Meal plan deleted.');
+      expect(await left()).toEqual({ plans: 0, entries: 0 });
+    } finally {
+      await sys.query(
+        `UPDATE family_access
+            SET access_permissions = access_permissions - 'can_view_food_library'
+          WHERE family_user_id = $1`,
+        [DELEGATES.diary[0]]
+      );
+      sys.release();
+    }
+  });
+
   it('records the delegate on a habit log', async () => {
     const actor = DELEGATES.checkin[0];
     const sys = await getSystemClient();
