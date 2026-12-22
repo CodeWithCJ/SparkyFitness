@@ -1,5 +1,7 @@
 import { renderHook, waitFor, act } from '@testing-library/react-native';
 import Toast from 'react-native-toast-message';
+import { accountGeneration } from '../../src/offline/accountGeneration';
+import { ApiError } from '../../src/services/api/errors';
 import { useCopyFoodEntries } from '../../src/hooks/useCopyFoodEntries';
 import { copyFoodEntries } from '../../src/services/api/foodEntriesApi';
 import {
@@ -10,6 +12,10 @@ import {
 
 jest.mock('../../src/services/api/foodEntriesApi', () => ({
   copyFoodEntries: jest.fn(),
+}));
+
+jest.mock('../../src/offline/accountGeneration', () => ({
+  accountGeneration: jest.fn(() => 1),
 }));
 
 jest.mock('../../src/services/storage', () => ({
@@ -107,10 +113,10 @@ describe('useCopyFoodEntries', () => {
   describe('copyMealToDays (#2920)', () => {
     const toDay = (targetDate: string) => ({ ...payload, targetDate });
 
-    test('copies to each day in order and keeps going past a failed day', async () => {
+    test('refreshes an unconfirmed day and continues without resending it', async () => {
       mockCopyFoodEntries
         .mockResolvedValueOnce(undefined)
-        .mockRejectedValueOnce(new Error('boom'))
+        .mockRejectedValueOnce(new Error('Lost reply'))
         .mockResolvedValueOnce(undefined);
       const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
       const onManySuccess = jest.fn();
@@ -138,7 +144,7 @@ describe('useCopyFoodEntries', () => {
         queryKey: ['dailySummary', '2026-05-18'],
         refetchType: 'all',
       });
-      expect(invalidateSpy).not.toHaveBeenCalledWith({
+      expect(invalidateSpy).toHaveBeenCalledWith({
         queryKey: ['dailySummary', '2026-05-17'],
         refetchType: 'all',
       });
@@ -146,11 +152,62 @@ describe('useCopyFoodEntries', () => {
       expect(Toast.show).toHaveBeenLastCalledWith(
         expect.objectContaining({
           type: 'error',
-          text2: expect.stringContaining('2026-05-17'),
+          text1: 'Confirmed 2 of 3 days',
+          text2: 'Check your diary before retrying: 2026-05-17',
         })
       );
       expect(result.current.isPending).toBe(false);
       invalidateSpy.mockRestore();
+    });
+
+    test('distinguishes a rejected date from a lost reply with no confirmed days', async () => {
+      mockCopyFoodEntries
+        .mockRejectedValueOnce(new ApiError('Forbidden', 403))
+        .mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
+      const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+      const onManySuccess = jest.fn();
+      const { result } = renderHook(
+        () => useCopyFoodEntries({ onManySuccess }),
+        {
+          wrapper: createQueryWrapper(queryClient),
+        }
+      );
+      await act(async () => {
+        await result.current.copyMealToDays([
+          toDay('2026-05-16'),
+          toDay('2026-05-17'),
+        ]);
+      });
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text1: 'Confirmed 0 of 2 days',
+          text2:
+            'Not copied: 2026-05-16\nCheck your diary before retrying: 2026-05-17',
+        })
+      );
+      expect(invalidate).toHaveBeenCalledWith(
+        expect.objectContaining({ queryKey: ['dailySummary', '2026-05-17'] })
+      );
+      expect(invalidate).not.toHaveBeenCalledWith(
+        expect.objectContaining({ queryKey: ['dailySummary', '2026-05-16'] })
+      );
+      expect(onManySuccess).not.toHaveBeenCalled();
+      expect(mockCopyFoodEntries).toHaveBeenCalledTimes(2);
+    });
+
+    test('does not refresh or notify a different account after losing a reply', async () => {
+      jest.mocked(accountGeneration).mockReturnValueOnce(0);
+      mockCopyFoodEntries.mockRejectedValueOnce(new Error('Lost reply'));
+      const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+      const { result } = renderHook(() => useCopyFoodEntries(), {
+        wrapper: createQueryWrapper(queryClient),
+      });
+      await act(async () => {
+        await result.current.copyMealToDays([toDay('2026-05-16')]);
+      });
+      expect(mockCopyFoodEntries).toHaveBeenCalledTimes(1);
+      expect(invalidate).not.toHaveBeenCalled();
+      expect(Toast.show).not.toHaveBeenCalled();
     });
 
     test('tells the person when the account cannot be read, and sends nothing', async () => {

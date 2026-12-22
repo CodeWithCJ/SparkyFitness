@@ -6898,7 +6898,8 @@
     "foodFailed": "Failed to copy food",
     "successDays_one": "Meal copied to {{count}} day",
     "successDays_other": "Meal copied to {{count}} days",
-    "failedDays": "Copied to {{copied}} of {{total}} days",
+    "confirmedDays": "Confirmed {{copied}} of {{total}} days",
+    "checkDays": "Check your diary before retrying: {{days}}",
     "failedDaysList": "Not copied: {{days}}"
   },
   "copyFromYesterday": {
