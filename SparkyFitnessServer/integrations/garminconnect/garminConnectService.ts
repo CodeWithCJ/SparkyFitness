@@ -240,8 +240,8 @@ async function resetWaterPushForNewAccount(userId: string): Promise<void> {
   // Loaded only here: this runs once, when the Garmin account changes.
   const waterPushRepo =
     await import('../../models/garminWaterPushRepository.js');
-  await waterPushRepo.clearPushes(userId);
   await waterPushRepo.setPushSetting(userId, false);
+  await waterPushRepo.clearPushes(userId);
 }
 
 async function handleGarminTokens(

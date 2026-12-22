@@ -7,7 +7,7 @@ SparkyFitness can send the water you log in it to your Garmin Connect account, s
 ## Turn it on
 
 ::: warning Check for drinks logged in both apps first
-The first send adds the last three days of water logged in SparkyFitness to Garmin, with no check against what Garmin already holds. A drink you already logged by hand in both apps is added a second time on Garmin, and turning this on later does not remove it. Remove the duplicate in Garmin Connect before switching on. The no-double-counting rule below only stops water going round in a loop once it is on.
+The first send adds the last three days of water logged in SparkyFitness to Garmin, with no check against what Garmin already holds. A drink you already logged by hand in both apps is added a second time on Garmin, and turning this on later does not remove it. The same happens if you switch sending off, log a drink in both apps, and switch it on again. Remove the duplicate in Garmin Connect before switching on. The no-double-counting rule below only stops water going round in a loop once it is on.
 :::
 
 1. Open **Settings** > **Developer & Integrations** > **Food & Exercise Data Providers** and find your Garmin Connect account.

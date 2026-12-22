@@ -337,7 +337,10 @@ router.post(
             `[GARMIN_SYNC] Processing metrics from Garmin. Available metrics: ${Object.keys(healthWellnessData.data || {}).join(', ')}`
           );
           // Garmin's hydration total includes the water this app sent it.
-          const measurementData = healthWellnessData.data;
+          // A copy, so garminRawData keeps what Garmin returned.
+          const measurementData = healthWellnessData.data
+            ? { ...healthWellnessData.data }
+            : healthWellnessData.data;
           if (measurementData && Array.isArray(measurementData.hydration)) {
             measurementData.hydration =
               (await garminWaterPush.subtractPushedWater(
