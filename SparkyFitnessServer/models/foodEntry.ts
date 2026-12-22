@@ -45,7 +45,7 @@ interface ReviewedSourceEntry extends FoodEntryInput {
   food_entry_meal_id: string | null;
 }
 
-interface SourceMealContainer {
+export interface SourceMealContainer {
   id: string;
   meal_template_id: string | null;
   entry_time: string | null;
@@ -1055,7 +1055,7 @@ async function getFoodEntriesByDateRange(
 }
 async function getFoodEntryByDetails(
   userId: string,
-  foodId: string,
+  foodId: string | null,
   mealType: string,
   entryDate: string,
   variantId: string | null,
@@ -1609,7 +1609,7 @@ async function bulkCreateFoodEntries(
 ) {
   log(
     'info',
-    `bulkCreateFoodEntries in foodEntry.js: entriesData: ${JSON.stringify(entriesData)}, authenticatedUserId: ${authenticatedUserId}`
+    `bulkCreateFoodEntries: inserting ${entriesData.length} food entries`
   );
   // For bulk create, assuming all entries belong to the same user,
   // and the first entry's user_id can be used for RLS context.

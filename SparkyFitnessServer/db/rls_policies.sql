@@ -40,6 +40,7 @@ BEGIN
     'family_access',
     'food_entries',
     'food_entry_meals',
+    'meal_copy_operations',
     'food_favorites',
     'food_source_sync_jobs',
     'food_source_sync_job_items',
@@ -989,6 +990,7 @@ WITH CHECK (
   )
 );
 SELECT create_diary_policy('food_entry_meals');
+SELECT create_diary_policy('meal_copy_operations');
 SELECT create_checkin_policy('sleep_entries');
 SELECT create_checkin_policy('sleep_entry_stages');
 SELECT create_diary_policy('water_intake');

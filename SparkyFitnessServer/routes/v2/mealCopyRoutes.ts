@@ -1,0 +1,80 @@
+import express from 'express';
+import { mealCopyRequestSchema } from '../../schemas/foodSchemas.js';
+import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
+import { createOrReplayMealCopy } from '../../services/mealCopyService.js';
+import { clearUserTdeeCache } from '../../services/AdaptiveTdeeService.js';
+
+const router = express.Router();
+router.use(checkPermissionMiddleware('diary'));
+
+/**
+ * @swagger
+ * /v2/meal-copies/capabilities:
+ *   get:
+ *     summary: Check for atomic diary copies before choosing a write endpoint
+ *     tags: [Food Entries]
+ *     responses:
+ *       200:
+ *         description: Atomic meal copies are supported
+ */
+router.get('/capabilities', (_req, res) => {
+  res.json({ atomic: true });
+});
+
+/**
+ * @swagger
+ * /v2/meal-copies:
+ *   post:
+ *     summary: Copy one meal to up to 31 dates, selected meals, or a whole day
+ *     description: Use a new UUID for a new serving. Retry the original selection with its original UUID. Counts are destination meals.
+ *     tags: [Food Entries]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [client_id, kind, sourceDate]
+ *             properties:
+ *               client_id: { type: string, format: uuid }
+ *               kind: { type: string, enum: [meal, day] }
+ *               sourceDate: { type: string, format: date }
+ *             oneOf:
+ *               - required: [sourceMealTypeId, targetMealTypeId, targetDates]
+ *                 properties:
+ *                   sourceMealTypeId: { type: string, format: uuid }
+ *                   targetMealTypeId: { type: string, format: uuid }
+ *                   targetDates: { type: array, minItems: 1, maxItems: 31, uniqueItems: true, items: {type: string, format: date} }
+ *                   useCurrentTime: { type: boolean, default: false, description: Single destination only }
+ *                   copyTimezone: { type: string, description: Device time zone for current time }
+ *               - required: [targetDate]
+ *                 properties:
+ *                   targetDate: { type: string, format: date }
+ *                   mealTypeIds: { type: array, minItems: 1, maxItems: 100, uniqueItems: true, items: {type: string, format: uuid}, description: Omit to copy the whole day }
+ *     responses:
+ *       201:
+ *         description: Committed. Returns copied and skippedEmpty counts and replayed false.
+ *       200:
+ *         description: Already committed. Returns the original counts and replayed true.
+ *       400:
+ *         description: Invalid selection or date
+ *       403:
+ *         description: Diary access denied
+ *       409:
+ *         description: The UUID was already used for another request
+ */
+router.post('/', async (req, res) => {
+  const parsed = mealCopyRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Invalid meal copy request.' });
+  }
+  const result = await createOrReplayMealCopy(
+    req.userId,
+    req.originalUserId || req.authenticatedUserId || req.userId,
+    parsed.data
+  );
+  if (result.copied && !result.replayed) clearUserTdeeCache(req.userId);
+  return res.status(result.replayed ? 200 : 201).json(result);
+});
+
+export default router;

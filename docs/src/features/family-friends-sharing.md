@@ -57,6 +57,12 @@ To copy in the other direction, open **Family Diaries**, choose a member and a m
 
 ---
 
+## Copying within a shared diary
+
+With **Manage Diary**, you can copy meals within the diary you are managing. When an app uses the atomic copy API, that diary keeps a record of the request and the number of meals copied or skipped. Retrying the same request leaves the original copy in place. Each diary keeps its own records.
+
+---
+
 ## Chat in a Switched Profile
 
 When you switch to someone's profile on the web, the AI assistant works in their account with your access:

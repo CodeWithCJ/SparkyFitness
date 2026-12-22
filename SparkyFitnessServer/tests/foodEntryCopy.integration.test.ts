@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import type { MealCopyRequest } from '@workspace/shared';
+import { createOrReplayMealCopy } from '../services/mealCopyService.js';
 import pg from 'pg';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import meals from '../models/foodEntryMealRepository.js';
@@ -45,6 +47,7 @@ describe.runIf(configured)('same-account meal copies', () => {
     await pool.query(`
       CREATE TABLE food_entry_meals (LIKE public.food_entry_meals INCLUDING DEFAULTS);
       CREATE TABLE food_entries (LIKE public.food_entries INCLUDING DEFAULTS);
+      CREATE TABLE meal_copy_operations (LIKE public.meal_copy_operations INCLUDING ALL);
       CREATE TABLE meal_types (LIKE public.meal_types INCLUDING DEFAULTS);
       CREATE TABLE user_meal_visibilities (LIKE public.user_meal_visibilities);
       CREATE TABLE foods (LIKE public.foods INCLUDING DEFAULTS);
@@ -517,4 +520,221 @@ describe.runIf(configured)('same-account meal copies', () => {
     },
     15000
   );
+
+  describe('atomic selections', () => {
+    const meal = (targetDates = ['2026-10-02']) => ({
+      kind: 'meal' as const,
+      sourceDate: '2026-10-01',
+      client_id: randomUUID(),
+      sourceMealTypeId: type,
+      targetMealTypeId: type,
+      targetDates,
+      useCurrentTime: false,
+    });
+    const day = (mealTypeIds?: string[]) => ({
+      kind: 'day' as const,
+      sourceDate: '2026-10-01',
+      targetDate: '2026-10-02',
+      client_id: randomUUID(),
+      mealTypeIds,
+    });
+    const batch = (selection: MealCopyRequest) =>
+      createOrReplayMealCopy(owner, owner, selection);
+    const destination = async () =>
+      (
+        await pool.query(`
+        SELECT (SELECT count(*)::int FROM food_entries WHERE entry_date <> '2026-10-01') AS foods,
+               (SELECT count(*)::int FROM food_entry_meals WHERE entry_date <> '2026-10-01') AS groups,
+               (SELECT count(*)::int FROM meal_copy_operations) AS receipts
+    `)
+      ).rows[0];
+    async function addType() {
+      const id = randomUUID();
+      await pool.query(
+        "INSERT INTO meal_types (id,name,user_id) VALUES ($1,'Breakfast',$2)",
+        [id, owner]
+      );
+      return id;
+    }
+
+    it('rolls back the last of 31 days including all groups and the receipt, then retries', async () => {
+      const selection = meal(
+        Array.from(
+          { length: 31 },
+          (_, i) => '2026-12-' + String(i + 1).padStart(2, '0')
+        )
+      );
+      await pool.query(
+        "ALTER TABLE food_entries ADD CONSTRAINT reject_last CHECK(entry_date <> '2026-12-31')"
+      );
+      await expect(batch(selection)).rejects.toThrow(/reject_last/);
+      expect(await destination()).toEqual({ foods: 0, groups: 0, receipts: 0 });
+      await pool.query('ALTER TABLE food_entries DROP CONSTRAINT reject_last');
+      expect(await batch(selection)).toEqual({
+        copied: 31,
+        skippedEmpty: 0,
+        replayed: false,
+      });
+      expect(await destination()).toEqual({
+        foods: 62,
+        groups: 62,
+        receipts: 1,
+      });
+      expect(
+        await batch({
+          ...selection,
+          targetDates: [...selection.targetDates].reverse(),
+        })
+      ).toEqual({ copied: 31, skippedEmpty: 0, replayed: true });
+      expect(await destination()).toEqual({
+        foods: 62,
+        groups: 62,
+        receipts: 1,
+      });
+    });
+
+    it('rolls back if the second populated meal fails, keeping same-name categories distinct on retry', async () => {
+      const other = await addType();
+      await pool.query(
+        `INSERT INTO food_entries (user_id,meal_type_id,entry_date,unit,quantity,food_id)
+        VALUES ($1,$2,'2026-10-01','cup',2,$3)`,
+        [owner, other, foods[0]]
+      );
+      const selection = day([type, other]);
+      const last = [type, other].sort()[1];
+      await pool.query(
+        `ALTER TABLE food_entries ADD CONSTRAINT reject_second CHECK(entry_date <> '2026-10-02' OR meal_type_id <> '${last}')`
+      );
+      await expect(batch(selection)).rejects.toThrow(/reject_second/);
+      expect(await destination()).toEqual({ foods: 0, groups: 0, receipts: 0 });
+      await pool.query(
+        'ALTER TABLE food_entries DROP CONSTRAINT reject_second'
+      );
+      expect(await batch(selection)).toEqual({
+        copied: 2,
+        skippedEmpty: 0,
+        replayed: false,
+      });
+      expect(await destination()).toEqual({ foods: 3, groups: 2, receipts: 1 });
+      const result = await pool.query(
+        "SELECT meal_type_id, variant_id FROM food_entries WHERE entry_date='2026-10-02' AND food_entry_meal_id IS NULL"
+      );
+      expect(result.rows).toEqual([{ meal_type_id: other, variant_id: null }]);
+      expect(await batch(day())).toEqual({
+        copied: 2,
+        skippedEmpty: 0,
+        replayed: false,
+      });
+      expect(await destination()).toEqual({ foods: 6, groups: 4, receipts: 2 });
+    });
+
+    it('counts valid empty meals and replays the original counts after the source changes', async () => {
+      const other = await addType();
+      const selection = day([other, type]);
+      expect(await batch(selection)).toEqual({
+        copied: 1,
+        skippedEmpty: 1,
+        replayed: false,
+      });
+      const empty = day([other]);
+      expect(await batch(empty)).toEqual({
+        copied: 0,
+        skippedEmpty: 1,
+        replayed: false,
+      });
+      await pool.query(
+        'UPDATE food_entries SET meal_type_id=$1 WHERE entry_date=$2',
+        [other, selection.sourceDate]
+      );
+      expect(await batch(empty)).toEqual({
+        copied: 0,
+        skippedEmpty: 1,
+        replayed: true,
+      });
+      await pool.query('DELETE FROM meal_types WHERE id=$1', [type]);
+      expect(await batch({ ...selection, mealTypeIds: [type, other] })).toEqual(
+        { copied: 1, skippedEmpty: 1, replayed: true }
+      );
+      expect(await destination()).toEqual({ foods: 2, groups: 2, receipts: 2 });
+    });
+
+    it('distinguishes an unknown meal from an empty one and a changed request from a retry', async () => {
+      await expect(batch(day([type, randomUUID()]))).rejects.toMatchObject({
+        statusCode: 400,
+      });
+      await expect(
+        batch({ ...meal(), targetMealTypeId: randomUUID() })
+      ).rejects.toMatchObject({ statusCode: 400 });
+      expect(await destination()).toEqual({ foods: 0, groups: 0, receipts: 0 });
+      const selection = meal();
+      await batch(selection);
+      await expect(
+        batch({ ...selection, targetDates: ['2026-11-01'] })
+      ).rejects.toMatchObject({ statusCode: 409 });
+      expect(await destination()).toEqual({ foods: 2, groups: 2, receipts: 1 });
+    });
+
+    it('keeps the original minute on replay and creates a new serving for a new key', async () => {
+      const selection = {
+        ...meal(),
+        useCurrentTime: true,
+        copyTimezone: 'America/Los_Angeles',
+      };
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(new Date('2026-10-02T17:45:00Z'));
+        await batch(selection);
+        vi.advanceTimersByTime(60_000);
+        expect((await batch(selection)).replayed).toBe(true);
+        await batch({ ...selection, client_id: randomUUID() });
+        const { rows } =
+          await pool.query(`SELECT m.entry_time, e.entry_time AS food_time
+        FROM food_entries e JOIN food_entry_meals m ON e.food_entry_meal_id=m.id
+        WHERE e.entry_date='2026-10-02' ORDER BY e.entry_time`);
+        expect(rows).toEqual(
+          ['10:45:00', '10:45:00', '10:46:00', '10:46:00'].map((time) => ({
+            entry_time: time,
+            food_time: time,
+          }))
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps 100 g and 170 g shakes distinct at the same time, even with a matching food and variant', async () => {
+      await pool.query('DELETE FROM food_entries WHERE quantity=2');
+      await pool.query('UPDATE food_entries SET quantity=100');
+      await batch(meal());
+      await pool.query(
+        "UPDATE food_entries SET quantity=170 WHERE entry_date='2026-10-01'"
+      );
+      const request = meal();
+      await batch(request);
+      await batch(request);
+      const { rows } =
+        await pool.query(`SELECT count(DISTINCT food_entry_meal_id)::int AS groups, sum(quantity)::int AS grams
+        FROM food_entries WHERE entry_date='2026-10-02'`);
+      expect(rows).toEqual([{ groups: 2, grams: 270 }]);
+    });
+
+    it('serializes concurrent retries and independent copies in opposite date order', async () => {
+      const selection = meal(['2026-10-02', '2026-10-03']);
+      const reversed = {
+        ...selection,
+        targetDates: [...selection.targetDates].reverse(),
+      };
+      const results = await Promise.all([
+        batch(selection),
+        batch(reversed),
+        batch({ ...reversed, client_id: randomUUID() }),
+      ]);
+      expect(results.map((r) => r.replayed).sort()).toEqual([
+        false,
+        false,
+        true,
+      ]);
+      expect(await destination()).toEqual({ foods: 8, groups: 8, receipts: 2 });
+    });
+  });
 });

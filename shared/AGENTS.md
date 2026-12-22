@@ -10,6 +10,10 @@ _Last updated: 2026-12-21_
 - Validate changes from consuming packages (server, frontend, mobile), not in isolation.
 - Every schema change here potentially touches three packages.
 
+## Meal copies
+
+`schemas/api/MealCopy.api.zod.ts` defines the meal and day selections for the atomic copy API and counts populated and skipped destination meals. `schemas/database/MealCopyOperations.zod.ts` describes the receipt for replay.
+
 ## AI Coaches
 
 `src/coaches/` holds what the server job and the web Preview both read: `signals.ts` (the fixed list of numbers a rule may use, ids and kinds only), `rules.ts` (rule and override schemas, at most 8 rules of 4 conditions), `catalog.ts` (`BUILTIN_COACHES`: key, tool categories, default rules) and `evaluate.ts` (pure `evaluateCoachRules`, `mergeBuiltinRules`, `slotPartOf`). No user-facing text lives here; each app words coaches, signals and rules in its own locale files. API contract: `schemas/api/Coaches.api.zod.ts` (also `readChatCoachMessage` for a chat row's coach details); tables: `CoachProfile`, `UserCoaches`, `CoachNudges` in `schemas/database/`. `dailyOutlook.ts` works out the morning verdict in code, `suggestions.ts` is what a message proposes, and `templateText.ts` holds the fixed-message rules the server and both apps share: `coachTemplateKey` swaps a text that quotes a number the message lacks for its sibling (`weekly_no_target` for a weekly review with no calorie target; the server stores the result and the apps ask again for older messages), and `coachTemplateText` refuses an empty translation or one still holding a `{{placeholder}}`, so the web chat and the app's notifications show the saved text instead. `utils/loggingStreak.ts` is the logging streak used by the coaches and the assistant's streak tool.
