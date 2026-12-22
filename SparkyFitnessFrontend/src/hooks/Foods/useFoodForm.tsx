@@ -1551,6 +1551,9 @@ export function useCustomFoodForm({
       ...foodViewOptions(foodId),
       staleTime: 0,
     });
+    // Servings first: if they cannot be loaded, nothing else in the form
+    // changes either.
+    await loadExistingVariants({ failOnError: true });
     if (fresh) {
       setFormData((prev) => ({
         ...prev,
@@ -1561,7 +1564,6 @@ export function useCustomFoodForm({
       }));
       setImageItems(toSavedImages(fresh.images));
     }
-    await loadExistingVariants({ failOnError: true });
   }, [foodId, loadExistingVariants, queryClient]);
 
   const validateBeforeSave = useCallback(() => {

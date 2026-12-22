@@ -230,11 +230,30 @@ const CustomFoodForm = ({
             : 'default',
       });
     } catch {
+      // The server can save the food and then fail on a later step (meals or
+      // diary), so load what is saved now rather than keep values a save
+      // would write back.
+      let reloaded = false;
+      try {
+        await reloadFromServer();
+        reloaded = true;
+      } catch {
+        setSourceReloadFailed(true);
+      }
       toast({
         title: t(
           'foodDatabaseManager.failedToRefreshFoodFromSource',
           'Failed to refresh food data from source.'
         ),
+        description: reloaded
+          ? t(
+              'customFoodForm.sourceSyncFailedReloaded',
+              'The form now shows what is saved.'
+            )
+          : t(
+              'customFoodForm.sourceSyncFailedReloadFailed',
+              'Part of the sync may have been saved, but this form could not load it. Close and reopen it before making changes.'
+            ),
         variant: 'destructive',
       });
     } finally {
@@ -824,8 +843,8 @@ const CustomFoodForm = ({
               {sourceReloadFailed && (
                 <p className="text-sm text-destructive">
                   {t(
-                    'customFoodForm.sourceSyncReloadFailed',
-                    'The food was saved, but this form could not load the new values. Close and reopen it before making changes.'
+                    'customFoodForm.sourceSyncReopen',
+                    'This form could not load the synced values. Close and reopen it before making changes.'
                   )}
                 </p>
               )}

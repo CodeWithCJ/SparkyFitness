@@ -1043,7 +1043,11 @@ export function EditFoodMode({
       }),
       source: returnKey,
     });
-    navigation.goBack();
+    // Leaving during the sync already closed this screen; going back again
+    // would close the one below it.
+    if (navigation.getState().routes.some((route) => route.key === routeKey)) {
+      navigation.goBack();
+    }
   };
 
   const header = useScreenHeader({
