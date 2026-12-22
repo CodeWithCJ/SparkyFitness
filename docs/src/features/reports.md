@@ -22,6 +22,8 @@ The charts keep all days visible. Averages use earlier calendar days with food l
 
 In **Reports → Nutrition → Review days and tracking filter** on mobile, or **Reports → Nutrients** on the web, choose Off (the default), 25%, 50% or 75%. This skips days logged below that share of their own calorie budget. It estimates how much you tracked. A day without a goal skips the percentage check. The threshold is saved on the phone or in the browser.
 
+The filter applies to nutrition averages and their period comparisons. The separate question-driven **Compare** report uses its own day selection.
+
 On mobile, open a past day in the review list to mark it **Complete** or **Incomplete**, or choose **Automatic** to clear the override. On the web use the Food status in the diary. These decisions are saved on your server and take priority over the percentage. They cannot add an empty or unfinished day. Earlier servers without daily status use positive recorded calories to identify logged days.
 
 ## Mobile app

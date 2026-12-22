@@ -24,11 +24,16 @@ export function useNutritionReport({ window }: { window: ReportWindow }) {
   const points = eligible.map(
     (row) => row.point ?? { ...emptyNutritionPoint, date: row.date }
   );
-  const previousPoints = previous.isLoading
-    ? []
-    : previous.rows
-        .filter((row) => row.reason === 'included')
-        .map((row) => row.point ?? { ...emptyNutritionPoint, date: row.date });
+  const comparisonUnavailable =
+    !previous.isLoading && current.canEdit !== previous.canEdit;
+  const previousPoints =
+    previous.isLoading || comparisonUnavailable
+      ? []
+      : previous.rows
+          .filter((row) => row.reason === 'included')
+          .map(
+            (row) => row.point ?? { ...emptyNutritionPoint, date: row.date }
+          );
   const dayGoalSets = eligible.map((row) => row.dailyGoals);
   const seriesPoints = rows.map(
     (row) => row.point ?? { ...emptyNutritionPoint, date: row.date }
@@ -39,6 +44,8 @@ export function useNutritionReport({ window }: { window: ReportWindow }) {
     report: {
       rows,
       canEdit: current.canEdit,
+      serverConfigId: current.serverConfigId,
+      comparisonUnavailable,
       series: toCaloriesSeries(seriesPoints),
       points,
       previousPoints,

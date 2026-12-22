@@ -4,7 +4,16 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { NUTRITION_MINIMUM_PERCENTAGES } from '@workspace/shared';
 import { useAppPreferencesStore } from '../../stores/appPreferencesStore';
-import { saveFoodStatus } from '../../services/api/nutritionCompletenessApi';
+import {
+  fetchNutritionCompleteness,
+  saveFoodStatus,
+} from '../../services/api/nutritionCompletenessApi';
+import { getActiveServerConfig } from '../../services/storage';
+import { accountGeneration } from '../../offline/accountGeneration';
+import { ApiError } from '../../services/api/errors';
+import { formatLocalizedNumber } from '../../localization';
+import { getAppLocale } from '../../localization/i18n';
+import { formatDate } from '../../utils/dateUtils';
 import { nutritionCompletenessRoot } from '../../hooks/queryKeys';
 import type { useNutritionWindow } from '../../hooks/useNutritionWindow';
 import SegmentedControl from '../SegmentedControl';
@@ -12,22 +21,58 @@ import SegmentedControl from '../SegmentedControl';
 export default function NutritionAverageSettings({
   rows,
   canEdit,
-}: Pick<ReturnType<typeof useNutritionWindow>, 'rows' | 'canEdit'>) {
+  serverConfigId,
+}: Pick<
+  ReturnType<typeof useNutritionWindow>,
+  'rows' | 'canEdit' | 'serverConfigId'
+>) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const [displayAccount] = useState(accountGeneration);
   const minimum = useAppPreferencesStore((s) => s.nutritionMinimumPercent);
   const setMinimum = useAppPreferencesStore(
     (s) => s.setNutritionMinimumPercent
   );
   const client = useQueryClient();
   const save = useMutation({
-    mutationFn: saveFoodStatus,
+    mutationFn: async (input: Parameters<typeof saveFoodStatus>[0]) => {
+      const config = await getActiveServerConfig().catch(() => null);
+      if (
+        !config ||
+        config.id !== serverConfigId ||
+        displayAccount !== accountGeneration()
+      )
+        return 'refused';
+      try {
+        await saveFoodStatus(input, config);
+        return 'confirmed';
+      } catch (error) {
+        if (
+          error instanceof ApiError &&
+          [400, 401, 403, 404, 422].includes(error.statusCode)
+        )
+          return 'refused';
+        if (displayAccount !== accountGeneration()) return 'unconfirmed';
+        const latest = await fetchNutritionCompleteness(
+          input.entryDate,
+          input.entryDate,
+          config
+        ).catch(() => null);
+        const status = latest?.days
+          .find((day) => day.date === input.entryDate)
+          ?.categories.find((item) => item.category === 'food');
+        return status?.explicitStatus === input.status
+          ? 'confirmed'
+          : 'unconfirmed';
+      }
+    },
     retry: false,
     networkMode: 'always',
-    onSuccess: async () => {
+    onSuccess: async (result) => {
+      if (displayAccount !== accountGeneration()) return;
       await client.invalidateQueries({ queryKey: nutritionCompletenessRoot });
-      setSelected(null);
+      if (result === 'confirmed') setSelected(null);
     },
   });
   const labels = {
@@ -76,20 +121,26 @@ export default function NutritionAverageSettings({
             segments={NUTRITION_MINIMUM_PERCENTAGES.map((value) => ({
               key: String(value),
               label: value
-                ? `${value}%`
+                ? formatLocalizedNumber(value / 100, { style: 'percent' })
                 : t('common.off', { defaultValue: 'Off' }),
             }))}
           />
-          {save.isError && (
+          {save.data && save.data !== 'confirmed' && (
             <Text className="text-text-primary">
-              {t('nutritionReport.saveFailed', {
-                defaultValue: 'Could not save daily status.',
-              })}
+              {save.data === 'unconfirmed'
+                ? t('nutritionReport.saveUnconfirmed', {
+                    defaultValue:
+                      'Could not confirm the change. The latest daily status may not be available yet.',
+                  })
+                : t('nutritionReport.saveFailed', {
+                    defaultValue: 'Could not save daily status.',
+                  })}
             </Text>
           )}
           {[...rows].reverse().map(({ date, reason, status }) => {
             const editable =
               canEdit &&
+              serverConfigId != null &&
               reason !== 'unfinished' &&
               (reason !== 'unlogged' || status != null);
             return (
@@ -100,7 +151,9 @@ export default function NutritionAverageSettings({
                   onPress={() => setSelected(selected === date ? null : date)}
                   className="py-2 flex-row justify-between flex-wrap gap-1"
                 >
-                  <Text className="text-text-primary">{date}</Text>
+                  <Text className="text-text-primary">
+                    {formatDate(date, getAppLocale())}
+                  </Text>
                   <Text
                     className={
                       editable ? 'text-accent-primary' : 'text-text-secondary'

@@ -361,7 +361,19 @@ const NutritionReportScreen: React.FC<NutritionReportScreenProps> = ({
         <ReportInsights lines={insightLines} testIDPrefix="nutrition" />
       ) : null}
       {report?.rows && (
-        <NutritionAverageSettings rows={report.rows} canEdit={report.canEdit} />
+        <NutritionAverageSettings
+          rows={report.rows}
+          canEdit={report.canEdit}
+          serverConfigId={report.serverConfigId}
+        />
+      )}
+      {report?.comparisonUnavailable && (
+        <Text className="text-text-secondary">
+          {t('nutritionReport.comparisonUnavailable', {
+            defaultValue:
+              'Previous-period comparison unavailable because daily tracking status could not be loaded for both periods.',
+          })}
+        </Text>
       )}
       {isSectionShown('nutrition.chart') ? (
         <CaloriesBarChart

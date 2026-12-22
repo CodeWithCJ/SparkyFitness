@@ -53,10 +53,10 @@ export function useNutritionAverages({
   };
   const dates = useMemo(
     () =>
-      active && isDayString(startDate) && isDayString(endDate)
+      active && owner && isDayString(startDate) && isDayString(endDate)
         ? daysInRange(startDate, endDate)
         : [],
-    [startDate, endDate, active]
+    [startDate, endDate, active, owner]
   );
   // Keep each request within the diary API's 367-day limit.
   const status = useQueries({
@@ -67,7 +67,7 @@ export function useNutritionAverages({
         const end = dates[Math.min(dates.length, (index + 1) * 367) - 1]!;
         return {
           queryKey: [...dailyCompletenessKeys.all, 'range', owner, start, end],
-          queryFn: () => getDailyCompleteness(start, end),
+          queryFn: () => getDailyCompleteness(start, end, owner ?? undefined),
           retry: false,
         };
       }
@@ -100,6 +100,7 @@ export function useNutritionAverages({
     total: dates.length,
     minimum,
     setMinimum,
+    pending: status.some((query) => query.isLoading),
     unavailable: status.some((query) => query.isError),
   };
 }

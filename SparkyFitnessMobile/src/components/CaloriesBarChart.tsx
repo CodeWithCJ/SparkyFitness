@@ -401,8 +401,10 @@ const CaloriesBarChart: React.FC<CaloriesBarChartProps> = ({
           {t('nutritionReport.coverage', {
             defaultValue:
               '{{included}} of {{total}} days averaged · Faded bars excluded',
-            included: includedDays.filter(Boolean).length,
-            total: includedDays.length,
+            included: formatLocalizedNumber(
+              includedDays.filter(Boolean).length
+            ),
+            total: formatLocalizedNumber(includedDays.length),
           })}
         </Text>
       )}

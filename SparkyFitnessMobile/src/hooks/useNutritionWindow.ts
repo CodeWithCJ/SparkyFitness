@@ -5,6 +5,7 @@ import { fetchNutritionTrends } from '../services/api/reportsApi';
 import { fetchGoalsRange } from '../services/api/goalsApi';
 import { fetchDailySummaryRange } from '../services/api/dailySummaryApi';
 import { fetchNutritionCompleteness } from '../services/api/nutritionCompletenessApi';
+import { getActiveServerConfig } from '../services/storage';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useToday } from './useDeviceClock';
 import {
@@ -43,7 +44,15 @@ export function useNutritionWindow(
       },
       {
         queryKey: [...nutritionCompletenessRoot, startDate, endDate],
-        queryFn: () => fetchNutritionCompleteness(startDate, endDate),
+        queryFn: async () => {
+          const config = await getActiveServerConfig();
+          const response = await fetchNutritionCompleteness(
+            startDate,
+            endDate,
+            config ?? undefined
+          );
+          return { response, serverConfigId: config?.id ?? null };
+        },
         enabled,
         retry: false,
       },
@@ -56,7 +65,9 @@ export function useNutritionWindow(
   const rows = useMemo(() => {
     const points = new Map(trends.data?.map((point) => [point.date, point]));
     const budgets = new Map(balances.data?.days.map((row) => [row.date, row]));
-    const states = new Map(status.data?.days.map((day) => [day.date, day]));
+    const states = new Map(
+      status.data?.response.days.map((day) => [day.date, day])
+    );
     return daysInRange(startDate, endDate).map((date) => {
       const point = points.get(date);
       const dailyGoals = goals.data?.[date] ?? null;
@@ -111,6 +122,7 @@ export function useNutritionWindow(
     rows,
     available: !!trends.data,
     canEdit: !!status.data,
+    serverConfigId: status.data?.serverConfigId ?? null,
     isLoading:
       trends.isLoading ||
       goals.isLoading ||

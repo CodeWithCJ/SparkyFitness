@@ -53,6 +53,7 @@ it('applies the diary override, threshold and cutoff without counting gaps', asy
   await waitFor(() =>
     expect([...result.current.included]).toEqual(['2026-12-03'])
   );
+  expect(getDailyCompleteness).toHaveBeenCalledWith(dates[0], dates[3], 'test');
   expect(result.current.excluded).toEqual([
     '2026-12-01',
     '2026-12-02',

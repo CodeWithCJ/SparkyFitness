@@ -149,6 +149,7 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
           nutrientLabel={nutrientLabel}
           unit={unit}
           goal={goal}
+          includedDays={includedDays}
           onSelectDay={setSelectedDay}
           selectedDay={selectedDay}
         />
@@ -161,6 +162,16 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
             })}
           </Text>
 
+          <Text className="text-xs text-text-secondary">
+            {t('nutritionReport.coverage', {
+              defaultValue:
+                '{{included}} of {{total}} days averaged · Faded bars excluded',
+              included: formatLocalizedNumber(
+                includedDays.filter(Boolean).length
+              ),
+              total: formatLocalizedNumber(includedDays.length),
+            })}
+          </Text>
           <View className="flex-row justify-between py-2 border-b border-border-subtle">
             <Text className="text-text-secondary text-sm">
               {t('nutrientTrends.labels.dailyAverage', {

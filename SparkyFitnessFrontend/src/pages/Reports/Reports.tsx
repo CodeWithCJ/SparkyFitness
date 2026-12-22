@@ -768,7 +768,7 @@ const Reports = () => {
             <CustomReportsTab startDate={startDate} endDate={endDate} />
           </ChartErrorBoundary>
         </div>
-      ) : loading ? (
+      ) : loading || (activeTab === 'charts' && averages.pending) ? (
         <div>{t('reports.loadingReports', 'Loading reports...')}</div>
       ) : (
         <div className="w-full animate-in fade-in duration-500">
