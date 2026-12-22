@@ -98,8 +98,11 @@ export async function addShoppingItems(
     );
     // A food or recipe id only counts when the person can see it (row level
     // security answers for the connection), so an id cannot be probed.
-    const foodIds = [...new Set(items.map((i) => i.food_id).filter(Boolean))];
-    const mealIds = [...new Set(items.map((i) => i.meal_id).filter(Boolean))];
+    const lower = (id: string | null | undefined) => id?.toLowerCase() ?? '';
+    const distinct = (ids: (string | null | undefined)[]) =>
+      [...new Set(ids.map(lower))].filter(Boolean);
+    const foodIds = distinct(items.map((i) => i.food_id));
+    const mealIds = distinct(items.map((i) => i.meal_id));
     const visible = async (table: 'foods' | 'meals', ids: unknown[]) => {
       if (ids.length === 0) return new Set<string>();
       const sql = `SELECT id FROM ${table} WHERE id = ANY($1)`;
@@ -116,10 +119,8 @@ export async function addShoppingItems(
       lines,
       items.map((item) => ({
         ...item,
-        food_id:
-          item.food_id && seenFoods.has(item.food_id) ? item.food_id : null,
-        meal_id:
-          item.meal_id && seenMeals.has(item.meal_id) ? item.meal_id : null,
+        food_id: seenFoods.has(lower(item.food_id)) ? item.food_id : null,
+        meal_id: seenMeals.has(lower(item.meal_id)) ? item.meal_id : null,
       }))
     );
     if (lines.length + plan.inserts.length > SHOPPING_LIST_LIMITS.maxItems) {
