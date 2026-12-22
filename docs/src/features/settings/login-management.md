@@ -48,6 +48,8 @@ Two methods, each switched on its own:
 
 **Disable** turns a method off. Both ask for your password first; leave it blank when you sign in with SSO.
 
+If your admin requires two-step sign-in, a setup page with these methods opens after you sign in. Save the recovery codes it shows, then press **Continue**. The mobile app has the same setup screen: it opens your authenticator app for you. Email codes are offered only when the server can send email.
+
 ## Recovery codes
 
 When you turn on a method, save the recovery codes. They are the way back in if you lose your authenticator or your email. **Generate New Recovery Codes** replaces them, and the old set stops working. They are shown once.

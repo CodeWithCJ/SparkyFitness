@@ -3373,7 +3373,8 @@
       "totpEnabled": "Authenticator App is currently enabled.",
       "verificationCode": "Verification Code",
       "verify": "Verify & Enable",
-      "yourRecoveryCodes": "Your Recovery Codes"
+      "yourRecoveryCodes": "Your Recovery Codes",
+      "emailUnavailable": "Email codes aren't available: this server can't send email. Its admin needs to set the email host, user and password."
     },
     "passkey": {
       "add": "Add Passkey",
@@ -8674,7 +8675,14 @@
     "resendVerificationFailed": "Failed to resend verification email.",
     "checkInbox": "Account created! Please check your email and click the verification link before signing in.",
     "continueToApp": "Continue to App",
-    "backToLogin": "Back to Sign In"
+    "backToLogin": "Back to Sign In",
+    "mfaSetupRequired": {
+      "title": "Set up two-step sign-in",
+      "description": "Your server requires two-step sign-in for every account. Set up an authenticator app or email codes below to continue.",
+      "signOut": "Sign out",
+      "continue": "Continue",
+      "done": "Two-step sign-in is on. Save your recovery codes below, then continue."
+    }
   },
   "copied": "Copied!",
   "copyFoodEntryDialog": {

@@ -17,6 +17,11 @@ import {
 import { bridgeBearerAuthHeader } from '../utils/bearerAuthBridge.js';
 import { isAccountBanned } from '../utils/accountBan.js';
 import {
+  MFA_ENROLLMENT_REQUIRED,
+  getMfaState,
+  mustEnrollMfaFirst,
+} from '../utils/mfaRequirement.js';
+import {
   isApiKeyReadOnly,
   isRequestAllowedForReadOnlyKey,
 } from '../utils/apiKeyScope.js';
@@ -51,10 +56,12 @@ async function finishAuthentication<P extends ParamsDictionary>(
     log('warn', `Authentication: Refused deactivated account ${user.id}`);
     return res.status(403).json({ error: 'Account is deactivated.' });
   }
+  let impersonator: Awaited<
+    ReturnType<typeof userRepository.findAuthIdentityById>
+  > = null;
   if (impersonatedBy) {
     try {
-      const impersonator =
-        await userRepository.findAuthIdentityById(impersonatedBy);
+      impersonator = await userRepository.findAuthIdentityById(impersonatedBy);
       if (!impersonator) {
         log(
           'warn',
@@ -83,6 +90,27 @@ async function finishAuthentication<P extends ParamsDictionary>(
       `Authentication: Read-only API key refused for ${req.method} ${req.path}`
     );
     return res.status(403).json({ error: 'This API key is read-only.' });
+  }
+  try {
+    const mfaState = await getMfaState(user, impersonator);
+    req.mfaState = mfaState;
+    if (mustEnrollMfaFirst(mfaState, req.method, req.originalUrl ?? req.path)) {
+      return res.status(403).json({
+        error:
+          'Two-step sign-in is required on this server. Set it up to continue.',
+        code: MFA_ENROLLMENT_REQUIRED,
+      });
+    }
+  } catch (error) {
+    log(
+      'error',
+      `Authentication: Could not check the MFA requirement for ${user.id}:`,
+      error
+    );
+    res.set('Retry-After', String(authUnavailableRetryAfterSeconds));
+    return res
+      .status(503)
+      .json({ error: 'Authentication is temporarily unavailable.' });
   }
 
   req.apiKeyReadOnly = apiKeyReadOnly;
@@ -201,6 +229,7 @@ const authenticate = async <P extends ParamsDictionary>(
         setCachedSession(apiKeyToken, { session, readOnly: apiKeyReadOnly });
       }
     }
+    req.viaApiKey = !!apiKeyToken;
     if (session && session.user) {
       const impersonatedByRaw = (
         session.session as { impersonatedBy?: unknown } | undefined
@@ -209,7 +238,6 @@ const authenticate = async <P extends ParamsDictionary>(
         typeof impersonatedByRaw === 'string' && impersonatedByRaw.length > 0
           ? impersonatedByRaw
           : undefined;
-      req.viaApiKey = Boolean(apiKeyToken);
       return finishAuthentication(
         req,
         res,

@@ -4,6 +4,10 @@ import authService from '../services/authService.js';
 import globalSettingsRepository from '../models/globalSettingsRepository.js';
 import userRepository from '../models/userRepository.js';
 import { log } from '../config/logging.js';
+import {
+  TURN_ON_MFA_REQUIREMENT_REFUSED,
+  refusesTurningOnMfaRequirement,
+} from '../utils/mfaRequirement.js';
 import expressValidator from 'express-validator';
 const router = express.Router();
 const { body, validationResult } = expressValidator;
@@ -82,6 +86,8 @@ router.get('/settings/mfa-mandatory', async (req, res, next) => {
  *                   type: string
  *       400:
  *         description: Invalid request body.
+ *       409:
+ *         description: Turned on by an admin who has not set up two-step sign-in (code MFA_REQUIRED_FOR_ADMIN).
  *       401:
  *         description: Unauthorized.
  *       403:
@@ -91,8 +97,10 @@ router.get('/settings/mfa-mandatory', async (req, res, next) => {
  */
 router.put(
   '/settings/mfa-mandatory',
+  // A real JSON boolean only: isBoolean() also lets the strings "true" and "1"
+  // through, which would skip the admin check and still reach the database.
   body('isMfaMandatory')
-    .isBoolean()
+    .custom((value) => typeof value === 'boolean')
     .withMessage('isMfaMandatory must be a boolean value.'),
   async (req, res, next) => {
     const errors = validationResult(req);
@@ -101,6 +109,14 @@ router.put(
     }
     const { isMfaMandatory } = req.body;
     try {
+      if (
+        await refusesTurningOnMfaRequirement(
+          { ...req.user, id: req.authenticatedUserId },
+          isMfaMandatory
+        )
+      ) {
+        return res.status(409).json(TURN_ON_MFA_REQUIREMENT_REFUSED);
+      }
       await globalSettingsRepository.setMfaMandatorySetting(isMfaMandatory);
       await authService.logAdminAction(
         req.authenticatedUserId,
