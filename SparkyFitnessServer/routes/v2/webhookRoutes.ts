@@ -33,7 +33,51 @@ router.use(
   })
 );
 
-// Live cues are intentionally separate from persisted workout uploads.
+/**
+ * @swagger
+ * /v2/webhooks/workout-events:
+ *   post:
+ *     summary: Submit a client-reported live workout cue for your own account
+ *     description: The server checks the payload and its freshness, but does not verify that the workout transition occurred.
+ *     tags: [Webhooks]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             additionalProperties: false
+ *             required: [event, occurredAt, sessionId]
+ *             properties:
+ *               event:
+ *                 type: string
+ *                 enum: [workout.started, workout.set.started, workout.set.completed, workout.rest.started, workout.rest.completed, workout.completed]
+ *               occurredAt:
+ *                 type: integer
+ *                 format: int64
+ *                 minimum: 1
+ *                 description: Unix time in milliseconds.
+ *               sessionId:
+ *                 type: string
+ *                 minLength: 1
+ *                 maxLength: 128
+ *               setId:
+ *                 type: string
+ *                 minLength: 1
+ *                 maxLength: 128
+ *     responses:
+ *       204:
+ *         description: Valid cue accepted for best-effort delivery, or discarded because it was more than 15 seconds from server time.
+ *       400:
+ *         description: Invalid workout event payload.
+ *       401:
+ *         description: Authentication required.
+ *       403:
+ *         description: The request is not authorized for the authenticated user's own account.
+ */
 router.post('/workout-events', (req, res) => {
   const parsed = liveWorkoutEventSchema.safeParse(req.body);
   if (!parsed.success)

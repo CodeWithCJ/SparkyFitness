@@ -805,7 +805,11 @@ export interface ActiveWorkoutState {
       timeCapSeconds?: number | null;
     }
   ) => void;
-  startWorkoutAtSet: (session: PresetSessionResponse, setId: string) => void;
+  startWorkoutAtSet: (
+    session: PresetSessionResponse,
+    setId: string,
+    sourceServerConfigId?: string
+  ) => void;
   incrementIntervalRound: () => void;
   decrementIntervalRound: () => void;
   setIntervalReps: (reps: number) => void;
@@ -2224,7 +2228,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         sendWorkoutEvent(get(), 'workout.started', startedMs);
       },
 
-      startWorkoutAtSet: (session, setId) => {
+      startWorkoutAtSet: (session, setId, sourceServerConfigId) => {
         cancelCurrentRestNotification(get().rest);
         const steps = buildStepsFromSession(session);
         const targetIndex = steps.findIndex((s) => s.setId === setId);
@@ -2298,7 +2302,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           // Nor was it started from a preset this session — no update-preset
           // prompt on finish.
           sourcePresetId: null,
-          sourceServerConfigId: null,
+          sourceServerConfigId: sourceServerConfigId ?? null,
           workoutFormat: 'standard',
           timeCapSeconds: null,
           intervalPhases: [],
@@ -2752,6 +2756,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           rest.endsAt != null &&
           rest.endsAt <= Date.now();
         if (rest.state !== 'ready' && !restExpired) return false;
+        if (restExpired) get().markRestReady();
         get().completeSet(activeSetId);
         return true;
       },
@@ -2887,14 +2892,15 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const deltaMs = deltaSec * 1000;
 
         if (rest.state === 'resting' && rest.endsAt != null) {
+          const now = Date.now();
           const newEndsAt = rest.endsAt + deltaMs;
-          if (newEndsAt <= Date.now()) {
+          if (newEndsAt <= now) {
             // Shrunk past zero — same outcome as the countdown hitting zero.
             cancelCurrentRestNotification(rest);
             sendWorkoutEvent(
               state,
               'workout.rest.completed',
-              Date.now(),
+              Math.min(rest.endsAt, now),
               state.activeSetId
             );
             set({ rest: READY_REST });

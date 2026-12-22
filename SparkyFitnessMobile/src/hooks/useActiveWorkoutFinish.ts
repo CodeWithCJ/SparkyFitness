@@ -190,10 +190,11 @@ export function useActiveWorkoutFinish({
       // newer session that another device resumed or edited in between: the
       // server refuses with 409, the revision is refreshed once, and a stamp
       // that still fails falls back to the retry alert below.
-      const sessionId = useActiveWorkoutStore.getState().sessionId;
+      const finishedWorkout = useActiveWorkoutStore.getState();
+      const { sessionId } = finishedWorkout;
       if (sessionId != null) {
         const stampFinished = async (): Promise<boolean> => {
-          let revision = useActiveWorkoutStore.getState().session?.revision;
+          let revision = finishedWorkout.session?.revision;
           // A session restored from storage can lack the revision, and a
           // clean flush never fetches it: fetch the server's current one
           // first so this stamp is guarded too. Refuse rather than stamp
@@ -240,9 +241,10 @@ export function useActiveWorkoutFinish({
         // Capture the entry date before the async stamp: the store must
         // not be re-read afterwards, when the session may have been
         // swapped mid-stamp.
-        const entryDate = useActiveWorkoutStore.getState().session?.entry_date;
+        const entryDate = finishedWorkout.session?.entry_date;
         const stamped = await stampFinished();
         if (!stamped) {
+          if (useActiveWorkoutStore.getState().sessionId !== sessionId) return;
           // The sets reached the server but the connection went before the
           // finish did: queue the finish instead of asking for a retry.
           if (await finishOffline()) return;
@@ -274,15 +276,11 @@ export function useActiveWorkoutFinish({
           invalidateExerciseCache(queryClient, normalizeDate(entryDate));
         }
       }
-      const celebration = buildWorkoutCelebration(
-        useActiveWorkoutStore.getState()
-      );
-      sendWorkoutEvent(
-        useActiveWorkoutStore.getState(),
-        'workout.completed',
-        Date.now()
-      );
-      useActiveWorkoutStore.getState().clearWorkout();
+      sendWorkoutEvent(finishedWorkout, 'workout.completed', Date.now());
+      const activeWorkout = useActiveWorkoutStore.getState();
+      if (activeWorkout.sessionId !== sessionId) return;
+      const celebration = buildWorkoutCelebration(finishedWorkout);
+      activeWorkout.clearWorkout();
       if (celebration != null) {
         navigation.replace('WorkoutComplete', {
           ...celebration,

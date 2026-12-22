@@ -622,6 +622,12 @@ describe('activeWorkoutStore', () => {
       expect(useActiveWorkoutStore.getState().completeActiveSetIfReady()).toBe(
         true
       );
+      expect(sendWorkoutEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: 'session-1' }),
+        'workout.rest.completed',
+        FIXED_NOW + 60_000,
+        '102'
+      );
       expect(useActiveWorkoutStore.getState().completedSetIds['102']).toBe(
         FIXED_NOW + 61_000
       );

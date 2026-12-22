@@ -24,12 +24,22 @@ it('only sends opted-in, fresh, live events to the originating server', async ()
     'workout.started',
     Date.now()
   );
-  sendWorkoutEvent(state, 'workout.completed', Date.now());
+  sendWorkoutEvent(
+    { ...state, sourceServerConfigId: null },
+    'workout.started',
+    Date.now()
+  );
+  const now = Date.now();
+  sendWorkoutEvent(state, 'workout.set.started', now - 0.25, '12');
   await Promise.resolve();
   expect(apiFetch).toHaveBeenCalledTimes(1);
   expect(apiFetch).toHaveBeenCalledWith(
     expect.objectContaining({
-      body: expect.objectContaining({ event: 'workout.completed' }),
+      body: expect.objectContaining({
+        event: 'workout.set.started',
+        occurredAt: now,
+        setId: '12',
+      }),
     })
   );
 });

@@ -221,6 +221,7 @@ describe('useStartLiveWorkout', () => {
     appQueryClient.removeQueries({ queryKey: preferencesQueryKey });
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     mockCreateWorkout.mockResolvedValue(makeSession());
+    mockGetActiveServerConfig.mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -506,23 +507,33 @@ describe('useStartLiveWorkout', () => {
     // scoping), independent of the client-supplied exercises.
     expect(mockCreateWorkout).toHaveBeenCalledWith(
       expect.objectContaining({ workout_preset_id: 42 }),
-      { timeoutMs: 5_000 }
+      {
+        timeoutMs: 5_000,
+        serverConfig: expect.objectContaining({ id: 'config-1' }),
+      }
     );
   });
 
-  it('leaves the source preset link null for starts without a preset', async () => {
+  it('binds an ad hoc workout to its server without setting a preset link', async () => {
     const { result } = setup();
+    const serverConfig = {
+      id: 'config-1',
+      url: 'https://example.com',
+      apiKey: 'key',
+    };
+    mockGetActiveServerConfig.mockResolvedValue(serverConfig);
 
     await act(async () => {
       await result.current.startLiveWorkout({ exercises: EXERCISES });
     });
 
-    expect(mockGetActiveServerConfig).not.toHaveBeenCalled();
     expect(useActiveWorkoutStore.getState().sourcePresetId).toBeNull();
-    expect(useActiveWorkoutStore.getState().sourceServerConfigId).toBeNull();
+    expect(useActiveWorkoutStore.getState().sourceServerConfigId).toBe(
+      'config-1'
+    );
     expect(mockCreateWorkout).toHaveBeenCalledWith(
       expect.not.objectContaining({ workout_preset_id: expect.anything() }),
-      { timeoutMs: 5_000 }
+      { timeoutMs: 5_000, serverConfig }
     );
   });
 

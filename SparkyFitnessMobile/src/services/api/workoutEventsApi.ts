@@ -20,6 +20,7 @@ export function sendWorkoutEvent(
   const { sessionId, sourceServerConfigId } = state;
   if (
     !sessionId ||
+    !sourceServerConfigId ||
     state.pendingCreate ||
     !useAppPreferencesStore.getState().liveWorkoutEvents ||
     Math.abs(Date.now() - occurredAt) > WORKOUT_EVENT_MAX_AGE_MS
@@ -28,16 +29,12 @@ export function sendWorkoutEvent(
   const body: LiveWorkoutEvent = {
     event,
     sessionId,
-    occurredAt,
+    occurredAt: Math.round(occurredAt),
     setId: setId ?? undefined,
   };
   void getActiveServerConfig()
     .then((serverConfig) => {
-      if (
-        !serverConfig ||
-        (sourceServerConfigId && sourceServerConfigId !== serverConfig.id)
-      )
-        return;
+      if (sourceServerConfigId !== serverConfig?.id) return;
       return apiFetch<void>({
         serverConfig,
         endpoint: '/api/v2/webhooks/workout-events',

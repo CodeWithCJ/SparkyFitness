@@ -63,7 +63,7 @@ import {
   ensureNotificationPermission,
   maybePromptForExactAlarmPermission,
 } from '../services/notifications';
-import { getActiveServerConfig } from '../services/storage';
+import { getActiveServerConfig, type ServerConfig } from '../services/storage';
 import { getTodayDate } from '../utils/dateUtils';
 import { watchDemoFields } from '../utils/watchExerciseImages';
 import {
@@ -92,12 +92,16 @@ import type { RootStackParamList } from '../types/navigation';
  * once without it; the server then assigns the id as it always did.
  */
 async function createSessionForStart(
-  body: CreatePresetSessionRequest
+  body: CreatePresetSessionRequest,
+  serverConfig?: ServerConfig
 ): Promise<PresetSessionResponse> {
   // A server that answers slowly or not at all should not keep the person
   // waiting: past this the workout starts on the phone instead, and a create
   // that arrives late is harmless because it carries the same session id.
-  const options = { timeoutMs: START_CREATE_TIMEOUT_MS };
+  const options = {
+    timeoutMs: START_CREATE_TIMEOUT_MS,
+    ...(serverConfig ? { serverConfig } : {}),
+  };
   try {
     return await createWorkout(body, options);
   } catch (error) {
@@ -1142,10 +1146,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
         // Resolved before the create so a storage failure can't strand an
         // already-created session. Preset ids collide across servers, so the
         // link is only meaningful scoped to the active config.
-        const sourceServerConfigId =
-          sourcePresetId != null
-            ? (await getActiveServerConfig())?.id
-            : undefined;
+        const serverConfig = await getActiveServerConfig();
         const resolvedExercises = expandTimedFormatSets(
           exercises,
           workoutFormat,
@@ -1185,7 +1186,10 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
           !isServerKnownUnreachable();
         if (serverReachable) {
           try {
-            session = await createSessionForStart(createBody);
+            session = await createSessionForStart(
+              createBody,
+              serverConfig ?? undefined
+            );
             invalidateExerciseCache(queryClient, entryDate);
           } catch (error) {
             if (!serverMayBeDown(error)) {
@@ -1259,7 +1263,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
             startWeightUnit
           ),
           sourcePresetId,
-          sourceServerConfigId,
+          sourceServerConfigId: serverConfig?.id,
           workoutFormat,
           timeCapSeconds,
         });

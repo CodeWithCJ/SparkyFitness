@@ -10,6 +10,8 @@ import { useTranslation } from 'react-i18next';
 import { View, Text, TouchableOpacity, Share } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { isServerKnownUnreachable } from '../offline/connection';
+import { accountGeneration } from '../offline/accountGeneration';
+import { getActiveServerConfig } from '../services/storage';
 import { queueAfterConnectionFailure } from '../offline/queueAfterFailure';
 import { queueWorkoutUpdate } from '../offline/workoutHandOver';
 import { useQueryClient } from '@tanstack/react-query';
@@ -147,6 +149,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     ? 'pl-PL'
     : 'en-US';
   const [session, setSession] = useState(route.params.session);
+  const [sessionAccount] = useState(accountGeneration);
   // Time in each zone across the whole workout, from the zones the watch
   // stored per exercise. Null for a workout logged without one.
   const heartRateZones = useWorkoutHeartRateZones(session.exercises);
@@ -401,19 +404,23 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   // Seed the store from this saved session and enter the live screen. `atSetId`
   // starts the cursor on a specific set (the "Start workout here" long-press).
   const enterLiveWorkout = useCallback(
-    (atSetId?: string) => {
+    async (atSetId?: string) => {
+      const serverConfig = await getActiveServerConfig().catch(() => null);
+      if (sessionAccount !== accountGeneration()) return;
       // Chained so the exact-alarm prompt never stacks on top of the OS
       // notification-permission dialog.
       void ensureNotificationPermission().then(() =>
         maybePromptForExactAlarmPermission()
       );
       const store = useActiveWorkoutStore.getState();
-      if (atSetId != null) store.startWorkoutAtSet(session, atSetId);
-      else store.startWorkout(session);
+      if (atSetId != null)
+        store.startWorkoutAtSet(session, atSetId, serverConfig?.id);
+      else
+        store.startWorkout(session, { sourceServerConfigId: serverConfig?.id });
       armWatchForActiveSession(t);
       navigation.replace('ActiveWorkout');
     },
-    [session, navigation, t]
+    [session, sessionAccount, navigation, t]
   );
 
   // Start this workout, first resolving any other in-progress session through
@@ -426,12 +433,12 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         queryClient,
         {
           onGoToWorkout: () => navigation.navigate('ActiveWorkout'),
-          onClearAndStart: () => enterLiveWorkout(atSetId),
+          onClearAndStart: () => void enterLiveWorkout(atSetId),
         },
         t
       );
       if (prompted) return;
-      enterLiveWorkout(atSetId);
+      void enterLiveWorkout(atSetId);
     },
     [queryClient, navigation, enterLiveWorkout, t]
   );
@@ -450,13 +457,20 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const resumeWorkout = useCallback(async () => {
     if (isResumingWorkout) return;
     setIsResumingWorkout(true);
+    const serverConfig = await getActiveServerConfig().catch(() => null);
     try {
-      const reopened = await updateWorkout(session.id, {
-        finished_at: null,
-        ...(session.revision != null
-          ? { revision: Number(session.revision) }
-          : {}),
-      });
+      if (sessionAccount !== accountGeneration()) return;
+      const reopened = await updateWorkout(
+        session.id,
+        {
+          finished_at: null,
+          ...(session.revision != null
+            ? { revision: Number(session.revision) }
+            : {}),
+        },
+        serverConfig ?? undefined
+      );
+      if (sessionAccount !== accountGeneration()) return;
       const resumedEntryDate = reopened.entry_date ?? session.entry_date;
       if (resumedEntryDate != null) {
         invalidateExerciseCache(queryClient, normalizeDate(resumedEntryDate));
@@ -465,17 +479,18 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         maybePromptForExactAlarmPermission()
       );
       const store = useActiveWorkoutStore.getState();
-      store.startWorkout(reopened);
+      store.startWorkout(reopened, { sourceServerConfigId: serverConfig?.id });
       armWatchForActiveSession(t);
       navigation.replace('ActiveWorkout');
     } catch (error) {
+      if (sessionAccount !== accountGeneration()) return;
       if (serverMayBeDown(error)) {
         // No server (#1983): resume on this phone. Reopening is skipped; the
         // first save once the server is back presents the revision this
         // screen saw, so a change made elsewhere meanwhile is noticed, and
         // finishing stamps the session finished again.
         const store = useActiveWorkoutStore.getState();
-        store.startWorkout(session);
+        store.startWorkout(session, { sourceServerConfigId: serverConfig?.id });
         if (session.revision != null) {
           useActiveWorkoutStore.setState({
             offlineBaseRevision: Number(session.revision),
@@ -533,7 +548,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     } finally {
       setIsResumingWorkout(false);
     }
-  }, [isResumingWorkout, navigation, queryClient, session, t]);
+  }, [isResumingWorkout, navigation, queryClient, session, sessionAccount, t]);
 
   const beginResumeWorkout = useCallback(() => {
     const prompted = promptForActiveWorkoutConflict(
