@@ -434,8 +434,14 @@ async function findUserByPasswordResetToken(token: string) {
 async function markTwoFactorEnabled(userId: string) {
   const client = await getSystemClient();
   try {
-    // Only while a verified authenticator setup still exists, so an admin's
-    // reset (which deletes it) is never undone by a late repair.
+    await client.query('BEGIN');
+    // The user's row lock first, as an MFA reset holds it until it commits, so
+    // the check below reads what the reset left (a deleted authenticator
+    // setup) and never repairs the flag over a finished reset.
+    await client.query('SELECT 1 FROM "user" WHERE id = $1 FOR UPDATE', [
+      userId,
+    ]);
+    // Only while a verified authenticator setup still exists.
     await client.query(
       `UPDATE "user" SET two_factor_enabled = TRUE
         WHERE id = $1 AND two_factor_enabled IS NOT TRUE
@@ -445,6 +451,10 @@ async function markTwoFactorEnabled(userId: string) {
           )`,
       [userId]
     );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
   } finally {
     client.release();
   }
@@ -573,6 +583,10 @@ async function updateUserMfaSettings(
 ) {
   const client = await getSystemClient();
   try {
+    // One transaction: the UPDATE below locks the user's row until the commit,
+    // so a reset that deletes the authenticator is seen whole (never half
+    // done) by markTwoFactorEnabled, which takes the same lock.
+    await client.query('BEGIN');
     const query = `
       UPDATE "user"
       SET mfa_totp_enabled = COALESCE($2, mfa_totp_enabled),
@@ -624,7 +638,11 @@ async function updateUserMfaSettings(
       `;
       await client.query(twoFactorQuery, [userId, mfaSecret, mfaRecoveryCodes]);
     }
+    await client.query('COMMIT');
     return result.rowCount > 0;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
   } finally {
     client.release();
   }

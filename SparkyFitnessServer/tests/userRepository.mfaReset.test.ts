@@ -31,9 +31,12 @@ describe('markTwoFactorEnabled', () => {
     const client = mockClient();
     vi.mocked(getSystemClient).mockResolvedValue(client as never);
     await userRepository.markTwoFactorEnabled(USER_ID);
-    const sql = String(client.query.mock.calls[0]?.[0]);
-    expect(sql).toContain('tf.verified IS TRUE');
-    expect(client.query.mock.calls[0]?.[1]).toEqual([USER_ID]);
+    const sqls = client.query.mock.calls.map((call) => String(call[0]));
+    // The row lock comes before the check, inside one transaction.
+    expect(sqls[0]).toBe('BEGIN');
+    expect(sqls[1]).toContain('FOR UPDATE');
+    expect(sqls[2]).toContain('tf.verified IS TRUE');
+    expect(sqls[3]).toBe('COMMIT');
     expect(client.release).toHaveBeenCalled();
   });
 });
@@ -50,7 +53,11 @@ describe('updateUserMfaSettings and the two_factor row', () => {
       undefined,
       undefined
     );
-    const sql = String(client.query.mock.calls[0]?.[0]);
+    const sql = String(
+      client.query.mock.calls.find((call) =>
+        String(call[0]).includes('UPDATE "user"')
+      )?.[0]
+    );
     expect(sql).toContain('tf.verified IS TRUE');
     expect(sql).not.toMatch(/two_factor_enabled = \(COALESCE\(\$2/);
   });
@@ -61,6 +68,38 @@ describe('updateUserMfaSettings and the two_factor row', () => {
     vi.clearAllMocks();
     client = mockClient();
     vi.mocked(getSystemClient).mockResolvedValue(client as never);
+  });
+
+  it('runs a reset in one transaction, so it is seen whole', async () => {
+    await userRepository.updateUserMfaSettings(
+      USER_ID,
+      null,
+      false,
+      false,
+      [],
+      false
+    );
+    const sqls = client.query.mock.calls.map((call) => String(call[0]));
+    expect(sqls[0]).toBe('BEGIN');
+    expect(sqls[sqls.length - 1]).toBe('COMMIT');
+  });
+
+  it('rolls back when a step fails', async () => {
+    client.query
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+      .mockRejectedValueOnce(new Error('boom'));
+    await expect(
+      userRepository.updateUserMfaSettings(
+        USER_ID,
+        null,
+        false,
+        false,
+        [],
+        false
+      )
+    ).rejects.toThrow('boom');
+    expect(client.query).toHaveBeenCalledWith('ROLLBACK');
+    expect(client.release).toHaveBeenCalled();
   });
 
   it('deletes the whole row when the secret is cleared (admin MFA reset)', async () => {
