@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { format } from 'date-fns';
 import CopyFoodEntryDialog from '@/pages/Diary/CopyFoodEntryDialog';
 import { addDays, todayInZone } from '@workspace/shared';
 
@@ -8,11 +7,12 @@ jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
 
+let mockTimezone = 'UTC';
+
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
-    timezone: 'UTC',
+    timezone: mockTimezone,
     loggingLevel: 'ERROR',
-    formatDateInUserTimezone: (date: Date, fmt: string) => format(date, fmt),
   }),
 }));
 
@@ -40,6 +40,54 @@ const renderDialog = (foodName?: string) => {
 };
 
 describe('CopyFoodEntryDialog', () => {
+  afterEach(() => {
+    mockTimezone = 'UTC';
+    jest.useRealTimers();
+  });
+
+  it.each([
+    [
+      'America/Los_Angeles',
+      '2027-01-01T05:30:00Z',
+      'December 31st, 2026',
+      '2026-12-31',
+    ],
+    [
+      'Pacific/Kiritimati',
+      '2026-12-31T14:30:00Z',
+      'January 1st, 2027',
+      '2027-01-01',
+    ],
+  ])('opens on the day it submits in %s', (zone, instant, label, day) => {
+    jest.useFakeTimers().setSystemTime(new Date(instant));
+    mockTimezone = zone;
+    const onCopy = renderDialog();
+    expect(screen.getByText(label)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(onCopy).toHaveBeenCalledWith(day, 'lunch', null);
+  });
+
+  it('resets a previously chosen destination when the whole-day dialog reopens', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2027-01-01T05:30:00Z'));
+    mockTimezone = 'America/Los_Angeles';
+    const onCopy = jest.fn();
+    const dialog = (open: boolean) => (
+      <CopyFoodEntryDialog
+        isOpen={open}
+        onClose={jest.fn()}
+        onCopy={onCopy}
+        sourceMealType="all"
+      />
+    );
+    const view = render(dialog(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Tomorrow' }));
+    view.rerender(dialog(false));
+    view.rerender(dialog(true));
+    expect(screen.getByText('December 31st, 2026')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(onCopy).toHaveBeenCalledWith('2026-12-31', 'all', null);
+  });
+
   it('keeps the switch available across dates and resets the shortcut separately', () => {
     const change = jest.fn();
     const reset = jest.fn();

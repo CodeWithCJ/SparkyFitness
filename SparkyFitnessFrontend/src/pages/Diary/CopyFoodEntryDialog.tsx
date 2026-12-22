@@ -22,6 +22,7 @@ import { format } from 'date-fns';
 import {
   addDays as addCalendarDays,
   dayToPickerDate,
+  localDateToDay,
   pickMealTypeForTime,
   todayInZone,
   userHourMinute,
@@ -66,9 +67,11 @@ const CopyFoodEntryDialog = ({
   foodName,
 }: CopyFoodEntryDialogProps) => {
   const { t } = useTranslation();
-  const { formatDateInUserTimezone, loggingLevel, timezone } = usePreferences();
-  const [selectedDate, setSelectedDate] = useState<Date | undefined>(
-    new Date()
+  const { loggingLevel, timezone } = usePreferences();
+  // A picker date represents a calendar day, even when the browser and
+  // the diary are on opposite sides of midnight.
+  const [selectedDate, setSelectedDate] = useState<Date | undefined>(() =>
+    dayToPickerDate(todayInZone(timezone))
   );
   const [selectedMealType, setSelectedMealType] =
     useState<string>(sourceMealType);
@@ -114,6 +117,7 @@ const CopyFoodEntryDialog = ({
   if (isOpen !== prevIsOpen) {
     setPrevIsOpen(isOpen);
     if (isOpen) {
+      setSelectedDate(dayToPickerDate(todayInZone(timezone)));
       setSelectedMealType(sourceMealType);
       setQuickTarget(null);
     }
@@ -127,7 +131,7 @@ const CopyFoodEntryDialog = ({
           todayInZone(timezone),
           quickTarget === 'tomorrow' ? 1 : 0
         )
-      : formatDateInUserTimezone(selectedDate, 'yyyy-MM-dd');
+      : localDateToDay(selectedDate);
     return formattedDate;
   };
   const handleCopyClick = () => {
@@ -228,6 +232,7 @@ const CopyFoodEntryDialog = ({
               <PopoverContent className="w-auto p-0">
                 <Calendar
                   mode="single"
+                  defaultMonth={selectedDate}
                   selected={selectedDate}
                   onSelect={(date) => {
                     setSelectedDate(date);
