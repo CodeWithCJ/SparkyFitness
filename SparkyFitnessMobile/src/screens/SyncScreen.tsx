@@ -105,7 +105,11 @@ import {
   InsecureServerUrlError,
   serverSupportsMedicationSync,
 } from '../services/api/healthDataApi';
-import { metricsCoveredByGrant } from '../utils/healthPermissionGrants';
+import {
+  healthMetricPermissions,
+  metricsCoveredByGrant,
+  missingRequiredHealthMetricPermissions,
+} from '../utils/healthPermissionGrants';
 import { shareHealthDiagnosticReport } from '../services/healthDiagnosticService';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 
@@ -443,12 +447,21 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         // Carry every already-enabled permission too (both directions, every metric),
         // so this narrow toggle can never look like it revoked something else — see
         // loadAllEnabledPermissions in healthPermissionSets.ts.
-        const granted = await requestHealthPermissions(
-          [...(await loadAllEnabledPermissions()), ...metric.permissions],
+        // Only this metric's required permissions decide the toggle: an optional
+        // enrichment permission (or another metric's declined optional permission)
+        // never blocks enabling this metric.
+        const grantedPermissions = await requestGrantedHealthPermissions(
+          [
+            ...(await loadAllEnabledPermissions()),
+            ...healthMetricPermissions(metric),
+          ],
           {
             requireMedicationGrant: metric.id === 'medications',
           }
         );
+        const granted =
+          missingRequiredHealthMetricPermissions(metric, grantedPermissions)
+            .length === 0;
         if (!granted) {
           Alert.alert(
             t('syncScreen.permissionDenied.title', {
@@ -670,7 +683,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
 
     if (newValue) {
       const allPermissions = [
-        ...HEALTH_METRICS.flatMap((metric) => metric.permissions),
+        ...HEALTH_METRICS.flatMap((metric) => healthMetricPermissions(metric)),
         ...enabledWritebackPermissions(writebackStates),
       ];
       addLog(
@@ -681,22 +694,24 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
       try {
         const grantedPermissions =
           await requestGrantedHealthPermissions(allPermissions);
-        const granted = allPermissions.every((permission) =>
-          grantedPermissions.some(
-            (g) =>
-              g.recordType === permission.recordType &&
-              g.accessType === permission.accessType
-          )
+        const covered = metricsCoveredByGrant(
+          HEALTH_METRICS,
+          grantedPermissions
         );
+        const allWritebackRequiredGranted = WRITEBACK_METRICS.filter(
+          (metric) => writebackStates[metric.id] === true
+        ).every(
+          (metric) =>
+            missingRequiredWritebackPermissions(metric, grantedPermissions)
+              .length === 0
+        );
+        const granted =
+          covered.size === HEALTH_METRICS.length && allWritebackRequiredGranted;
 
         if (!granted) {
-          // Keep each metric whose own permissions were granted: one that
-          // was declined, or that this Health Connect can't grant, must not
-          // switch every other metric off.
-          const covered = metricsCoveredByGrant(
-            HEALTH_METRICS,
-            grantedPermissions
-          );
+          // Keep each metric whose own required permissions were granted: one
+          // that was declined, or that this Health Connect can't grant, must
+          // not switch every other metric off.
           const onlyWritebackDeclined = covered.size === HEALTH_METRICS.length;
           Alert.alert(
             t('syncScreen.permissionRequired.allTitle', {

@@ -7,7 +7,10 @@ import {
   within,
 } from '@testing-library/react-native';
 import Toast from 'react-native-toast-message';
-import type { ExerciseActivityQueryItem } from '@workspace/shared';
+import type {
+  ExerciseActivityQueryItem,
+  HeartRateZonesResponse,
+} from '@workspace/shared';
 
 import CardioSessionScreen from '../../src/screens/CardioSessionScreen';
 import { useCardioSessionDetail } from '../../src/hooks/useCardioSessionDetail';
@@ -45,6 +48,10 @@ jest.mock('react-native-toast-message', () => ({
 }));
 
 // The program badge reads the run program query; it has its own tests.
+jest.mock('../../src/components/recording/ActivityFitnessTestCard', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 jest.mock('../../src/components/recording/ProgramWorkoutBadge', () => ({
   __esModule: true,
   default: () => null,
@@ -176,6 +183,48 @@ jest.mock('../../src/components/exerciseStats/PaceChart', () => {
 const mockZoneBands = [{ minBpm: 0, maxBpm: 120, color: '#3b82f6' }];
 jest.mock('../../src/hooks/useHeartRateZoneBands', () => ({
   useHeartRateZoneBands: () => mockZoneBands,
+}));
+
+const DEFAULT_USER_HR_ZONES: HeartRateZonesResponse = {
+  settings: {
+    max_heart_rate: 190,
+    resting_heart_rate: null,
+    method: 'percent_max',
+    custom_floors: null,
+    display_zones: 5,
+  },
+  resolved: {
+    max_hr: 190,
+    max_hr_source: 'user',
+    resting_hr: null,
+    method: 'percent_max',
+    effective_method: 'percent_max',
+    zones: [
+      { zone: 1, lower_bpm: 95, upper_bpm: 113 },
+      { zone: 2, lower_bpm: 114, upper_bpm: 132 },
+      { zone: 3, lower_bpm: 133, upper_bpm: 151 },
+      { zone: 4, lower_bpm: 152, upper_bpm: 170 },
+      { zone: 5, lower_bpm: 171, upper_bpm: null },
+    ],
+  },
+};
+const mockUseHeartRateZones = jest.fn(
+  (
+    _enabled?: boolean
+  ): {
+    zones: HeartRateZonesResponse | undefined;
+    isLoading: boolean;
+    isError: boolean;
+    refetch: jest.Mock;
+  } => ({
+    zones: DEFAULT_USER_HR_ZONES,
+    isLoading: false,
+    isError: false,
+    refetch: jest.fn(),
+  })
+);
+jest.mock('../../src/hooks/useHeartRateZones', () => ({
+  useHeartRateZones: (enabled?: boolean) => mockUseHeartRateZones(enabled),
 }));
 
 jest.mock('../../src/components/exerciseStats/ActivityMetricChart', () => {
@@ -826,6 +875,9 @@ describe('CardioSessionScreen', () => {
         ).toBe('overlay Grade-adjusted pace');
 
         const heart = screen.getByTestId('activity-chart-summary-heartRate');
+        expect(within(heart).getByText('Min 140 bpm')).toBeTruthy();
+        expect(within(heart).getByText('Avg 144 bpm')).toBeTruthy();
+        expect(within(heart).getByText('Max 147 bpm')).toBeTruthy();
         expect(within(heart).getByText(/^Drift 4\.\d%$/)).toBeTruthy();
         expect(within(heart).getByText(/crept up against pace/)).toBeTruthy();
       });
@@ -990,6 +1042,7 @@ describe('CardioSessionScreen', () => {
       )
     ).toBeTruthy();
     expect(screen.getByTestId('heart-rate-chart')).toBeTruthy();
+    expect(screen.getByText('Min 130 bpm')).toBeTruthy();
     expect(screen.getByText('Avg 150 bpm')).toBeTruthy();
     expect(screen.getByText('Max 170 bpm')).toBeTruthy();
     expect(screen.getByText('Heart Rate Zones')).toBeTruthy();
@@ -1081,7 +1134,7 @@ describe('CardioSessionScreen', () => {
     );
   });
 
-  it('explains a missing route and still shows heart rate', () => {
+  it('explains a missing route and still shows heart rate and derived fallback zones', () => {
     mockDetail.mockReturnValue(detail({ route: [], zones: [] }));
     const screen = render(<CardioSessionScreen {...props()} />);
     expect(screen.getByText(/No GPS route stored/)).toBeTruthy();
@@ -1089,7 +1142,238 @@ describe('CardioSessionScreen', () => {
     // with scrubbing and laps.
     expect(screen.getByTestId('activity-chart-heartRate')).toBeTruthy();
     expect(screen.queryByTestId('heart-rate-chart')).toBeNull();
-    expect(screen.queryByText('Heart Rate Zones')).toBeNull();
+    // Derived from the two heart-rate samples (130 bpm at 0s -> Zone 2 for 1 min).
+    expect(screen.getByText('Heart Rate Zones')).toBeTruthy();
+    expect(screen.getByText('1 min')).toBeTruthy();
+    expect(screen.queryByTestId('heart-rate-zones-method')).toBeNull();
+  });
+
+  describe('client-side heart-rate zone fallback', () => {
+    beforeEach(() => {
+      mockUseHeartRateZones.mockReset();
+      mockUseHeartRateZones.mockReturnValue({
+        zones: DEFAULT_USER_HR_ZONES,
+        isLoading: false,
+        isError: false,
+        refetch: jest.fn(),
+      });
+    });
+
+    it('derives fallback 5-zone breakdown when detail.zones is empty and heartRate has >1 sample', () => {
+      const t0 = Date.UTC(2026, 8, 26, 7, 0, 0);
+      mockDetail.mockReturnValue(
+        detail({
+          route: [],
+          zones: [],
+          heartRate: [
+            { timestamp: t0, bpm: 100, elapsedMinutes: 0 }, // Zone 1 (60s)
+            { timestamp: t0 + 60_000, bpm: 120, elapsedMinutes: 1 }, // Zone 2 (60s)
+            { timestamp: t0 + 120_000, bpm: 140, elapsedMinutes: 2 }, // Zone 3 (60s)
+            { timestamp: t0 + 180_000, bpm: 160, elapsedMinutes: 3 }, // Zone 4 (60s)
+            { timestamp: t0 + 240_000, bpm: 175, elapsedMinutes: 4 }, // Zone 5 (60s)
+            { timestamp: t0 + 300_000, bpm: 175, elapsedMinutes: 5 },
+          ],
+        })
+      );
+      const screen = render(<CardioSessionScreen {...props()} />);
+      expect(mockUseHeartRateZones).toHaveBeenLastCalledWith(true);
+      expect(screen.getByText('Heart Rate Zones')).toBeTruthy();
+      expect(screen.getByText(/Zone 1/)).toBeTruthy();
+      expect(screen.getByText(/Zone 2/)).toBeTruthy();
+      expect(screen.getByText(/Zone 3/)).toBeTruthy();
+      expect(screen.getByText(/Zone 4/)).toBeTruthy();
+      expect(screen.getByText(/Zone 5/)).toBeTruthy();
+      expect(screen.queryByTestId('heart-rate-zones-method')).toBeNull();
+    });
+
+    it('prefers stored detail.zones whenever non-empty', () => {
+      mockDetail.mockReturnValue(
+        detail({
+          zones: [
+            {
+              zone: 4,
+              lowerBpm: 155,
+              upperBpm: 172,
+              seconds: 720,
+              share: 1,
+              method: 'device',
+            },
+          ],
+        })
+      );
+      const screen = render(<CardioSessionScreen {...props()} />);
+      expect(mockUseHeartRateZones).toHaveBeenLastCalledWith(false);
+      expect(screen.getByText('Heart Rate Zones')).toBeTruthy();
+      expect(screen.getByText(/Zone 4/)).toBeTruthy();
+      expect(screen.getByText('12 min')).toBeTruthy();
+      expect(screen.getByTestId('heart-rate-zones-method')).toBeTruthy();
+      expect(screen.queryByText(/Zone 2/)).toBeNull();
+    });
+
+    it('withholds fallback zones while stored or user HR zones are loading', () => {
+      mockDetail.mockReturnValue(
+        detail({ route: [], zones: [], isZonesLoading: true })
+      );
+      const loadingStored = render(<CardioSessionScreen {...props()} />);
+      expect(loadingStored.queryByText('Heart Rate Zones')).toBeNull();
+      loadingStored.unmount();
+
+      mockDetail.mockReturnValue(detail({ route: [], zones: [] }));
+      mockUseHeartRateZones.mockReturnValue({
+        zones: undefined,
+        isLoading: true,
+        isError: false,
+        refetch: jest.fn(),
+      });
+      const loadingUser = render(<CardioSessionScreen {...props()} />);
+      expect(loadingUser.queryByText('Heart Rate Zones')).toBeNull();
+    });
+
+    it('hides Heart Rate Zones when stored zones are empty and fewer than two HR samples exist', () => {
+      mockDetail.mockReturnValue(
+        detail({
+          route: [],
+          zones: [],
+          heartRate: [{ timestamp: 0, bpm: 130, elapsedMinutes: 0 }],
+        })
+      );
+      const screen = render(<CardioSessionScreen {...props()} />);
+      expect(screen.queryByText('Heart Rate Zones')).toBeNull();
+    });
+
+    it('falls back to shared default zones when user HR zones query settles without data', () => {
+      mockDetail.mockReturnValue(detail({ route: [], zones: [] }));
+      mockUseHeartRateZones.mockReturnValue({
+        zones: undefined,
+        isLoading: false,
+        isError: true,
+        refetch: jest.fn(),
+      });
+      const screen = render(<CardioSessionScreen {...props()} />);
+      expect(screen.getByText('Heart Rate Zones')).toBeTruthy();
+      expect(screen.getByText(/Zone 2/)).toBeTruthy();
+    });
+  });
+
+  describe('cycling speed stat tile', () => {
+    it('displays Speed in km/h or mph for cycling sessions and prefers avgSpeedMps', () => {
+      const ride = {
+        ...SESSION,
+        id: 'ride-speed-1',
+        exerciseName: 'Outdoor Cycling',
+        distanceMeters: 27_390,
+        distanceFormatted: 27.39,
+        durationMinutes: 104,
+        formattedPace: '3:48 /km',
+      } as ExerciseActivityQueryItem;
+      mockDetail.mockReturnValue(detail({ route: [] }));
+
+      const metric = render(<CardioSessionScreen {...props(ride)} />);
+      expect(metric.getByText('Speed')).toBeTruthy();
+      expect(metric.getByText('15.8 km/h')).toBeTruthy();
+      expect(metric.queryByText('3:48 /km')).toBeNull();
+      metric.unmount();
+
+      const imperial = render(
+        <CardioSessionScreen
+          {...({
+            ...props(ride),
+            route: {
+              key: 'CardioSession',
+              name: 'CardioSession',
+              params: {
+                session: { ...ride, avgSpeedMps: 5.5 },
+                distanceUnit: 'miles',
+              },
+            },
+          } as unknown as RootStackScreenProps<'CardioSession'>)}
+        />
+      );
+      expect(imperial.getByText('Speed')).toBeTruthy();
+      expect(imperial.getByText('12.3 mph')).toBeTruthy();
+    });
+
+    it('uses elapsed-time-weighted stream speed including stopped intervals when distance is absent', () => {
+      const indoorRide = {
+        ...SESSION,
+        id: 'ride-indoor-1',
+        exerciseName: 'Indoor Cycling',
+        distanceMeters: null,
+        distanceFormatted: null,
+        formattedPace: null,
+        durationMinutes: 30,
+      } as ExerciseActivityQueryItem;
+      // 10 min @ 6 m/s (0..590s) + 20 min stopped @ 0 m/s (600..1800s) => 2.0 m/s = 7.2 km/h.
+      const track = Array.from({ length: 181 }, (_, i) => ({
+        t: new Date(Date.UTC(2026, 8, 26, 7, 0, i * 10)).toISOString(),
+        speed: i < 60 ? 6 : 0,
+      }));
+      mockDetail.mockReturnValue(detail({ route: [], track }));
+      const screen = render(<CardioSessionScreen {...props(indoorRide)} />);
+      expect(screen.getByText('Speed')).toBeTruthy();
+      expect(screen.getByText('7.2 km/h')).toBeTruthy();
+    });
+
+    it('uses pre-downsampling rawDistanceSpan for 600-point bucketed tracks', () => {
+      const ride = {
+        ...SESSION,
+        id: 'ride-bucketed-1',
+        exerciseName: 'Indoor Cycling',
+        distanceMeters: null,
+        distanceFormatted: null,
+        formattedPace: null,
+        durationMinutes: 13,
+      } as ExerciseActivityQueryItem;
+      const t0 = Date.UTC(2026, 8, 26, 7, 0, 0);
+      const track = [
+        { t: new Date(t0).toISOString(), dist: 0 },
+        { t: new Date(t0 + 60 * 1000).toISOString(), dist: 360 },
+        ...Array.from({ length: 601 }, (_, i) => ({
+          t: new Date(t0 + (180 + i) * 1000).toISOString(),
+          dist: 360 + i * 6,
+        })),
+      ];
+      mockDetail.mockReturnValue(detail({ route: [], track }));
+      const screen = render(<CardioSessionScreen {...props(ride)} />);
+      expect(screen.getByText('Speed')).toBeTruthy();
+      // 3960 m / 780 s = 5.077 m/s = 18.3 km/h (not 16.6 km/h from bucket 0's end distance).
+      expect(screen.getByText('18.3 km/h')).toBeTruthy();
+      expect(screen.queryByText('16.6 km/h')).toBeNull();
+    });
+
+    it('reads numeric-string diaryEntry.avg_speed_mps safely', () => {
+      const ride = {
+        ...SESSION,
+        id: 'ride-diary-string',
+        exerciseName: 'Outdoor Cycling',
+        distanceMeters: null,
+        distanceFormatted: null,
+        formattedPace: null,
+        durationMinutes: 40,
+      } as ExerciseActivityQueryItem;
+      mockDetail.mockReturnValue(detail({ route: [] }));
+      const base = props(ride);
+      const screen = render(
+        <CardioSessionScreen
+          {...({
+            ...base,
+            route: {
+              ...base.route,
+              params: {
+                ...base.route.params,
+                diaryEntry: {
+                  id: 'ride-diary-string',
+                  avg_speed_mps: '4.52',
+                },
+              },
+            },
+          } as unknown as RootStackScreenProps<'CardioSession'>)}
+        />
+      );
+      expect(screen.getByText('Speed')).toBeTruthy();
+      // 4.52 m/s * 3.6 = 16.272 => 16.3 km/h.
+      expect(screen.getByText('16.3 km/h')).toBeTruthy();
+    });
   });
 
   it('leaves out the route card for a duration-only workout', () => {

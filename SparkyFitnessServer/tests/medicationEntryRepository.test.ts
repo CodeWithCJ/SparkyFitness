@@ -261,6 +261,31 @@ describe('medicationEntryRepository — references must belong to the caller', (
     );
   });
 
+  it.each([
+    ['custom fields', { custom_fields: {} }],
+    ['the time', { taken_at: '2026-12-13T09:00:00.000Z' }],
+    ['both', { taken_at: '2026-12-13T09:00:00.000Z', custom_fields: {} }],
+  ])(
+    'ends an assumed time only when the time changes (%s)',
+    async (_name, data) => {
+      mockClient.query.mockResolvedValueOnce({ rows: [{ id: entryId }] }); // UPDATE
+      await medicationEntryRepository.updateEntry(userId, entryId, data);
+      const sql = String(
+        mockClient.query.mock.calls.find((c: unknown[]) =>
+          String(c[0]).includes('UPDATE medication_entries')
+        )![0]
+      );
+      // One assignment: PostgreSQL refuses a column set twice.
+      expect(sql.match(/custom_fields = /g)).toHaveLength(1);
+      expect(sql.includes("- 'assumed_taken_at'")).toBe('taken_at' in data);
+      expect(
+        sql.includes(
+          "jsonb_build_object('assumed_taken_at', custom_fields->>'assumed_taken_at')"
+        )
+      ).toBe('custom_fields' in data);
+    }
+  );
+
   it('refuses to move an entry onto a schedule of another medication', async () => {
     mockClient.query
       .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read

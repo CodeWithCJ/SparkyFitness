@@ -11,11 +11,12 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { useCSSVariable } from 'uniwind';
-import type { CompositeScreenProps } from '@react-navigation/native';
-import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
-import { useNativeIOSTabsActive } from '../services/nativeTabBarPreference';
+import {
+  useNativeIOSHeadersActive,
+  useNativeIOSTabsActive,
+} from '../services/nativeTabBarPreference';
 import { useVerticalBar } from '../hooks/useVerticalBar';
 import { useNavigationActionGuard } from '../hooks/useNavigationActionGuard';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
@@ -46,12 +47,15 @@ import type { Exercise } from '../types/exercise';
 import { foodItemToFoodInfo } from '../types/foodInfo';
 import type { FoodItem } from '../types/foods';
 import type { Meal } from '../types/meals';
-import type { RootStackParamList, TabParamList } from '../types/navigation';
+import type { RootStackParamList } from '../types/navigation';
 
-type LibraryScreenProps = CompositeScreenProps<
-  BottomTabScreenProps<TabParamList, 'Library'>,
-  NativeStackScreenProps<RootStackParamList>
->;
+type LibraryScreenProps = {
+  navigation: NativeStackNavigationProp<RootStackParamList>;
+  /** Opened as a pushed screen (from the Recipes tab, which takes this tab's
+   * place) rather than as the tab itself: no status-bar room or big title,
+   * since the pushed screen has its own header. */
+  pushed?: boolean;
+};
 
 const RECENT_LIMIT = 4;
 
@@ -60,7 +64,10 @@ type RecentItem =
   | { type: 'food'; data: FoodItem }
   | { type: 'exercise'; data: Exercise };
 
-const LibraryScreen: React.FC<LibraryScreenProps> = ({ navigation }) => {
+const LibraryScreen: React.FC<LibraryScreenProps> = ({
+  navigation,
+  pushed = false,
+}) => {
   const { t } = useTranslation();
   const { status: storedProgram, enabled: programEnabled } = useRunProgram();
   const activeProgram = programEnabled ? storedProgram : null;
@@ -68,6 +75,11 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({ navigation }) => {
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding();
   const usesNativeTabs = useNativeIOSTabsActive();
+  const usesNativeHeader = useNativeIOSHeadersActive();
+  // Only the tab itself pads for the status bar; a pushed screen's header has.
+  const ownsTopInset = !pushed && !usesNativeTabs;
+  // The system adjusts the scroll insets under a native bar.
+  const nativeChrome = pushed ? usesNativeHeader : usesNativeTabs;
   const verticalBar = useVerticalBar();
   const accentColor = useCSSVariable('--color-accent-primary') as string;
   const mutedColor = useCSSVariable('--color-text-muted') as string;
@@ -215,7 +227,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({ navigation }) => {
     return (
       <View
         className="flex-1 bg-background"
-        style={usesNativeTabs ? undefined : { paddingTop: insets.top }}
+        style={ownsTopInset ? { paddingTop: insets.top } : undefined}
       >
         <OfflineLibrary
           onOpenWorkoutPresets={() =>
@@ -247,7 +259,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({ navigation }) => {
     return (
       <View
         className="flex-1 bg-background"
-        style={usesNativeTabs ? undefined : { paddingTop: insets.top }}
+        style={ownsTopInset ? { paddingTop: insets.top } : undefined}
       >
         <ServerStatusView />
       </View>
@@ -258,7 +270,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({ navigation }) => {
     return (
       <View
         className="flex-1 bg-background"
-        style={usesNativeTabs ? undefined : { paddingTop: insets.top }}
+        style={ownsTopInset ? { paddingTop: insets.top } : undefined}
       >
         <StatusView
           loading
@@ -275,18 +287,20 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({ navigation }) => {
       className="flex-1 bg-background"
       style={[
         { flex: 1 },
-        usesNativeTabs ? undefined : { paddingTop: insets.top },
+        ownsTopInset ? { paddingTop: insets.top } : undefined,
       ]}
       contentContainerStyle={{
         paddingHorizontal: 16,
         ...(!usesNativeTabs ? { paddingTop: 16 } : null),
         // Room under the large title beside a vertical bar.
-        ...(usesNativeTabs && verticalBar ? { paddingTop: 12 } : null),
+        ...(usesNativeTabs && !pushed && verticalBar
+          ? { paddingTop: 12 }
+          : null),
         paddingBottom: insets.bottom + activeWorkoutBarPadding + 16,
       }}
       scrollEventThrottle={16}
-      contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
-      automaticallyAdjustsScrollIndicatorInsets={usesNativeTabs}
+      contentInsetAdjustmentBehavior={nativeChrome ? 'automatic' : 'never'}
+      automaticallyAdjustsScrollIndicatorInsets={nativeChrome}
       refreshControl={
         <RefreshControl
           refreshing={isRefreshing}
@@ -295,7 +309,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({ navigation }) => {
         />
       }
     >
-      {!usesNativeTabs && (
+      {!usesNativeTabs && !pushed && (
         <View className="mb-6">
           <Text className="text-2xl font-bold text-text-primary">
             {t('screens.library.title', { defaultValue: 'Library' })}

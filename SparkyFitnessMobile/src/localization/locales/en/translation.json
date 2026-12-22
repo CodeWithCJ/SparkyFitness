@@ -3018,6 +3018,9 @@
     "healthActivityTypeAll": "All activities",
     "healthActivityTypeSearch": "Search activities",
     "keepOnPhone": "Keep on this phone",
+    "saveConflictTitle": "Workout changed elsewhere",
+    "saveConflictMessage": "The server has a different copy of this workout. Save this phone's sets anyway, or keep it on this phone to compare later?",
+    "savePhonesSets": "Save this phone's sets",
     "bodyweightPercentage": {
       "label": "Bodyweight %",
       "help": "Percentage of your body weight moved (e.g. 65% for push-ups)."
@@ -3300,7 +3303,22 @@
     },
     "unitPickerLabel": "Unit, {{unit}}",
     "notes": "Notes (optional)",
-    "notesPlaceholder": "e.g. the recipe, or how you prepare this"
+    "notesPlaceholder": "e.g. the recipe, or how you prepare this",
+    "nutrition": {
+      "perServing": "Per serving",
+      "wholeMeal": "Whole meal",
+      "total": "Total",
+      "protein": "Protein",
+      "carbs": "Carbs",
+      "fat": "Fat",
+      "grams": "{{value}} g",
+      "share": "({{percent}})"
+    },
+    "ingredientsTitle": "Ingredients",
+    "noIngredients": "Add the foods that go into this meal. Its nutrition is worked out from them.",
+    "importRecipe": "Import a recipe from a link, text or photo",
+    "fewerServings": "Fewer servings",
+    "moreServings": "More servings"
   },
   "nutrition": {
     "protein": "protein",
@@ -3498,6 +3516,10 @@
     "aiCoaches": {
       "title": "Coaches",
       "description": "AI coaches that watch your food, training and sleep and send a short message when something is worth saying."
+    },
+    "recipesTab": {
+      "title": "Recipes tab",
+      "description": "Show your recipes in place of the Library tab. Foods, exercises and the rest of Library stay one tap away."
     },
     "nutriScore": {
       "title": "Nutri-Score",
@@ -3927,6 +3949,7 @@
     "glycemicIndex": "Glycemic Index",
     "totalCarbs": "Total Carbs",
     "netCarbs": "Net Carbs",
+    "netCarbs_short": "Net Carbs",
     "glycemicIndexNone": "None",
     "glycemicIndexVeryLow": "Very Low",
     "glycemicIndexLow": "Low",
@@ -4003,6 +4026,41 @@
       }
     },
     "scanNutritionLabel": "Scan nutrition label",
+    "sourceSync": "Sync from source",
+    "sourceSyncing": "Syncing…",
+    "sourceSyncTitle": "Sync from source?",
+    "sourceSyncNow": "Sync now",
+    "sourceSyncNowDesc": "Every serving takes the source’s nutrition and servings the source lists are added. Your servings, default serving and name stay. Unsaved changes on this screen are discarded.",
+    "sourceSyncWithDiary": "Sync and update past diary entries",
+    "sourceSyncWithDiaryDesc": "Also rewrites the diary entries you logged with this food.",
+    "sourceSyncUpdated": "Synced from source",
+    "sourceSyncUnchanged": "Already matches the source",
+    "sourceSyncNotSynced": "Not synced",
+    "sourceSyncFailed": "Could not sync this food from its source.",
+    "sourceSyncUnconfirmed": "It may have been saved in part. Open the food again to check.",
+    "sourceSyncServingsUpdated_one": "{{count}} serving updated",
+    "sourceSyncServingsUpdated_other": "{{count}} servings updated",
+    "sourceSyncServingsAdded_one": "{{count}} added",
+    "sourceSyncServingsAdded_other": "{{count}} added",
+    "sourceSyncDiaryEntries_one": "{{count}} diary entry updated",
+    "sourceSyncDiaryEntries_other": "{{count}} diary entries updated",
+    "sourceSyncWarnings": {
+      "no_unit_conversion": "Some servings match nothing at the source and were left unchanged.",
+      "meal_serving_conversion": "Some meal ingredients could not be converted and were left unchanged.",
+      "diary_sync_superseded": "Some diary entries were not updated because the food changed during the sync.",
+      "meal_update_failed": "Your meals that use this food could not be updated.",
+      "diary_update_failed": "Past diary entries could not be updated."
+    },
+    "sourceSyncReasons": {
+      "no_active_provider": "No active provider is configured for this food’s source.",
+      "source_not_found": "The source no longer has this food.",
+      "source_changed": "The food’s source changed during the sync.",
+      "missing_core_nutrition": "The source has no calories or macros for this food.",
+      "no_unit_conversion": "None of this food’s servings match the source.",
+      "missing_variant": "This food has no serving to update.",
+      "provider_error": "Could not read from the source.",
+      "food_not_found": "Food not found in your library."
+    },
     "equivalentSizes": "Equivalent sizes",
     "selectUnit": "Select Unit",
     "unit": "unit",
@@ -6794,6 +6852,7 @@
     },
     "targetDate": "Target date",
     "targetMeal": "Target meal",
+    "chooseTargetMeal": "Choose a target meal",
     "copy": "Copy",
     "copying": "Copying...",
     "duplicateTitle": "Can't copy meal",
@@ -6890,7 +6949,9 @@
     "foodFailed": "Failed to copy food",
     "successDays_one": "Meal copied to {{count}} day",
     "successDays_other": "Meal copied to {{count}} days",
-    "failedDays": "Copied to {{copied}} of {{total}} days",
+    "confirmedDays_one": "Confirmed {{copied}} of {{count}} day",
+    "confirmedDays_other": "Confirmed {{copied}} of {{count}} days",
+    "checkDays": "Check your diary before retrying: {{days}}",
     "failedDaysList": "Not copied: {{days}}"
   },
   "copyFromYesterday": {
@@ -8748,6 +8809,9 @@
       "distance": "Distance",
       "duration": "Duration",
       "pace": "Pace",
+      "speed": "Speed",
+      "kmh": "{{value}} km/h",
+      "mph": "{{value}} mph",
       "avgHeartRate": "Avg heart rate",
       "avgHeartRateFrom": "Avg heart rate · {{source}}",
       "caloriesLabel": "Calories",
@@ -8755,6 +8819,7 @@
       "routeA11y": "Route of this workout, from the green dot to the red ring",
       "noRouteStored": "No GPS route stored. Indoor workouts do not have one, and a workout synced from another app only has a route if that app shared it.",
       "heartRate": "Heart Rate",
+      "minimum": "Min {{value}}",
       "average": "Avg {{value}}",
       "peak": "Max {{value}}",
       "onlyAverage": "Average heart rate {{value}}. Beat-by-beat samples were not stored.",
@@ -11644,6 +11709,14 @@
       "outdoor": "Outdoor",
       "inclineAdjusted": "Treadmill, {{incline}}% incline, adjusted",
       "inclineNotAdjusted": "Treadmill, {{incline}}% incline, not adjusted"
+    },
+    "fromActivity": {
+      "title": "Use as a fitness test",
+      "intro": "This run holds a hard stretch that can set your training paces. The fastest stretch of the required length counts, so on a short run it can include a warm-up or cool-down.",
+      "introIndoor": "This indoor run holds a hard stretch that can set your training paces. The fastest stretch of the required length counts, so on a short run it can include a warm-up or cool-down. With no incline given it is counted as run.",
+      "where": "From {{start}} to {{end}} into the run · Threshold {{threshold}}",
+      "save": "Save as my fitness test",
+      "saveFailed": "Could not save the fitness test. Try again."
     }
   },
   "routes": {
@@ -13675,6 +13748,131 @@
       "reasonNoCoaches": "No coach is switched on. Switch one on in the list below.",
       "reasonLimit": "Today's message limit is already reached.",
       "reasonNothing": "Nothing to say right now: no rule matches today's data, or the coaches already said it today."
+    }
+  },
+  "recipes": {
+    "title": "Recipe",
+    "prepTime": "Prep time (min)",
+    "cookTime": "Cook time (min)",
+    "tags": "Tags",
+    "sourceUrl": "Source link",
+    "steps": "Steps",
+    "stepNumber": "Step {{number}}",
+    "editor": {
+      "title": "Recipe (optional)",
+      "description": "Add steps, times and tags to keep this meal as a recipe. Nutrition still comes from the ingredients above.",
+      "tagsPlaceholder": "e.g., dinner, vegetarian, quick",
+      "noSteps": "No steps yet.",
+      "moveUp": "Move step up",
+      "moveDown": "Move step down",
+      "removeStep": "Remove step",
+      "stepPlaceholder": "What to do in this step",
+      "section": "Section",
+      "sectionShortPlaceholder": "Section (optional)",
+      "timer": "Timer (min)",
+      "addStep": "Add step"
+    },
+    "view": {
+      "prep": "Prep {{minutes}} min",
+      "cook": "Cook {{minutes}} min",
+      "total": "Total {{minutes}} min",
+      "timer": "{{minutes}} min {{seconds}} s",
+      "timerMinutes": "{{minutes}} min",
+      "openSource": "Open the original recipe"
+    },
+    "errors": {
+      "title": "Check the recipe",
+      "prepMinutes": "Prep time must be a whole number of minutes, up to a week.",
+      "cookMinutes": "Cook time must be a whole number of minutes, up to a week.",
+      "sourceUrl": "The source link must start with http:// or https://.",
+      "timer": "A step timer must be a number of minutes, up to a day.",
+      "steps": "One of the recipe steps is too long, or there are too many steps."
+    },
+    "tab": {
+      "title": "Recipes",
+      "newRecipe": "New recipe",
+      "openLibrary": "Open Library"
+    },
+    "library": {
+      "minutes": "{{minutes}} min",
+      "servings_one": "{{servings}} serv",
+      "servings_other": "{{servings}} serv",
+      "protein": "P {{grams}}g",
+      "carbs": "C {{grams}}g",
+      "fat": "F {{grams}}g",
+      "filterAll": "All",
+      "filterQuick": "Quick (20 min or less)",
+      "filterHighProtein": "High protein",
+      "importTitle": "Import a recipe",
+      "noFilterMatch": "No recipes match this filter",
+      "showAll": "Show all",
+      "importBodySources": "Paste a recipe link, text or a photo, or bring one in from your Mealie server, and match its ingredients to your foods.",
+      "importSource": "Link, text or photo",
+      "importMealie": "Import Mealie ingredients"
+    },
+    "scaler": {
+      "title": "Cook for",
+      "fewer": "Fewer servings",
+      "more": "More servings",
+      "servings_one": "{{servings}} serving",
+      "servings_other": "{{servings}} servings",
+      "note": "Amounts for cooking only. The saved recipe and its nutrition per serving do not change."
+    },
+    "import": {
+      "title": "Import a recipe",
+      "description": "Read a recipe from a web page, text or a photo. You then match each ingredient to a food before saving.",
+      "tabUrl": "Web link",
+      "tabText": "Paste text",
+      "tabPhoto": "Photo",
+      "urlLabel": "Recipe web address",
+      "urlHint": "Your server opens the page, so the recipe site sees your server rather than your browser. Pages without recipe data are read by your AI service, if one is set up.",
+      "textLabel": "Recipe text",
+      "textPlaceholder": "Paste the ingredients and steps",
+      "aiHint": "Read by your AI service.",
+      "photoLabel": "Photo of a recipe",
+      "takePhoto": "Take photo",
+      "choosePhoto": "Choose photo",
+      "cameraDenied": "Allow camera access in Settings to take a photo.",
+      "photoTooLarge": "That photo is larger than 10 MB.",
+      "photoFailed": "That photo could not be opened.",
+      "submit": "Read recipe",
+      "matchTitle_one": "Ingredients to match ({{count}})",
+      "matchTitle_other": "Ingredients to match ({{count}})",
+      "matchDescription": "Find the food for each line from the recipe. Nutrition comes from the foods you choose; lines you skip are not counted.",
+      "findFood": "Find food",
+      "findFoodFor": "Find food for {{line}}",
+      "skipLine": "Skip {{line}}",
+      "errors": {
+        "INVALID_URL": "Enter a web address starting with http:// or https://.",
+        "URL_BLOCKED": "That address is on a private network and cannot be read.",
+        "FETCH_FAILED": "The page could not be reached. Check the address and try again.",
+        "NOT_HTML": "That address is not a web page.",
+        "TOO_LARGE": "That page is too large to read.",
+        "NO_RECIPE_FOUND": "No recipe could be found there.",
+        "AI_UNAVAILABLE": "Set up an AI service in Settings to read recipes from text or photos.",
+        "AI_FAILED": "The AI service could not read the recipe. Try again.",
+        "IMAGE_UNREADABLE": "That photo could not be read. Try a smaller JPEG, PNG or WebP.",
+        "generic": "The recipe could not be read. Try again."
+      }
+    },
+    "addIngredient": {
+      "title": "Add ingredient",
+      "fromRecipe": "From the recipe: {{line}}",
+      "change": "Choose another food",
+      "portion": "Portion",
+      "amount": "Amount in {{unit}}",
+      "addToMeal": "Add to meal",
+      "searchPlaceholder": "Search your foods",
+      "search": "Search your foods",
+      "scan": "Scan a barcode",
+      "matching": "Matching foods",
+      "recent": "Recent foods",
+      "addFood": "Add {{name}}",
+      "noMatches": "None of your foods match.",
+      "moreSources": "Search online sources or create a food",
+      "protein": "P: {{value}} g",
+      "carbs": "C: {{value}} g",
+      "fat": "F: {{value}} g"
     }
   },
   "imageLightbox": {

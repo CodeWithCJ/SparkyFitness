@@ -1,9 +1,12 @@
+import { promises as fsp } from 'node:fs';
+import { parseFoodProviderImagePath } from '@workspace/shared';
 import { log } from '../config/logging.js';
 import {
   downloadImage,
   MAX_IMAGE_BYTES,
   type ImageDomain,
 } from './imageDownloader.js';
+import { resolveUploadPathWithinRoot } from './uploadsPath.js';
 
 /**
  * Normalizes a raw images value (jsonb column, request body, provider payload)
@@ -20,6 +23,15 @@ function toImageArray(value: unknown): string[] {
 
 function isRemoteImage(image: string): boolean {
   return /^https?:\/\//i.test(image);
+}
+
+/**
+ * A picture the localizer downloads: a remote URL, or a picture of a
+ * self-hosted recipe provider served through `/api/v2/food-provider-images`
+ * (#4031). The import limits count both.
+ */
+function isDownloadableImage(image: string): boolean {
+  return isRemoteImage(image) || parseFoodProviderImagePath(image) !== null;
 }
 
 /**
@@ -78,8 +90,60 @@ interface LocalizeImagesBudget {
 }
 
 interface LocalizeImagesOptions {
+  /**
+   * The person the entity belongs to. Provider pictures are fetched with the
+   * signed-in person's own provider access (`signedInUserIdOr`), falling back
+   * to this id outside a request. Without it, provider pictures are left as
+   * they are.
+   */
+  userId?: string;
   deadlineAt?: number;
   budget?: LocalizeImagesBudget;
+}
+
+/**
+ * For a picture served through the provider image route, the downloader
+ * options that open it through the provider's own fetch path (its base URL,
+ * credentials and network policy) instead of the public-only guard. Empty for
+ * an ordinary remote URL.
+ */
+async function providerImageOptions(
+  image: string,
+  userId: string | undefined
+): Promise<{
+  openResponse?: (
+    signal: AbortSignal | undefined,
+    deadlineAt: number
+  ) => Promise<Response>;
+  nameUrl?: () => string;
+}> {
+  const ref = parseFoodProviderImagePath(image);
+  if (!ref || userId === undefined) return {};
+  // Loaded on demand: the provider service reaches back into the models that
+  // call this localizer, so a top-level import would be a cycle.
+  const [{ openProviderImage }, { signedInUserIdOr }] = await Promise.all([
+    import('../services/foodProviderImageService.js'),
+    import('../db/poolManager.js'),
+  ]);
+  const actorUserId = signedInUserIdOr(userId);
+  let sourceUrl: string | undefined;
+  return {
+    openResponse: async (signal, deadlineAt) => {
+      const opened = await openProviderImage(
+        actorUserId,
+        ref.providerId,
+        ref.src,
+        ref.sig,
+        {
+          signal,
+          deadlineAt,
+        }
+      );
+      sourceUrl = opened.sourceUrl;
+      return opened.response;
+    },
+    nameUrl: () => sourceUrl ?? image,
+  };
 }
 
 async function localizeImages(
@@ -89,7 +153,12 @@ async function localizeImages(
   options: LocalizeImagesOptions = {}
 ): Promise<string[] | null> {
   const source = toImageArray(images);
-  if (source.length === 0 || !source.some(isRemoteImage)) {
+  // A provider picture needs someone whose provider access fetches it.
+  const canFetch = (image: string) =>
+    isRemoteImage(image) ||
+    (options.userId !== undefined &&
+      parseFoodProviderImagePath(image) !== null);
+  if (source.length === 0 || !source.some(canFetch)) {
     return null;
   }
 
@@ -99,10 +168,10 @@ async function localizeImages(
   // Indexes needing a download, capped so one payload can't fan out forever.
   const targets = source
     .map((image, index) => ({ image, index }))
-    .filter(({ image }) => isRemoteImage(image))
+    .filter(({ image }) => canFetch(image))
     .slice(0, MAX_REMOTE_DOWNLOADS);
 
-  if (targets.length < source.filter(isRemoteImage).length) {
+  if (targets.length < source.filter(canFetch).length) {
     log(
       'warn',
       `[imageLocalizer] ${domain}/${entityId} exceeded ${MAX_REMOTE_DOWNLOADS} remote images; the rest keep their original URLs`
@@ -175,6 +244,7 @@ async function localizeImages(
               onBytes: (bytes) => {
                 consumed += bytes;
               },
+              ...(await providerImageOptions(image, options.userId)),
             });
             changed = true;
           } catch (error) {
@@ -197,4 +267,37 @@ async function localizeImages(
   return changed ? localized : null;
 }
 
-export { localizeImages, toImageArray, isRemoteImage, resolveImageInput };
+/**
+ * True when every picture `localizeImages` saved for this write-back (an
+ * `/uploads/` path the original value did not hold) is still on disk. Checked
+ * by the write-back under the food's or meal's exclusive picture lock: removing
+ * a dropped picture takes the same lock, and a save of the same bytes lands on
+ * the same file name, so a file that cleanup removed in between must not be
+ * handed to the food or its diary rows.
+ */
+async function savedCopiesPresent(
+  originalImages: unknown,
+  localizedImages: string[]
+): Promise<boolean> {
+  const original = new Set(toImageArray(originalImages));
+  for (const image of localizedImages) {
+    if (original.has(image) || !image.startsWith('/uploads/')) continue;
+    const absolute = resolveUploadPathWithinRoot(image);
+    if (!absolute) return false;
+    const present = await fsp
+      .access(absolute)
+      .then(() => true)
+      .catch(() => false);
+    if (!present) return false;
+  }
+  return true;
+}
+
+export {
+  savedCopiesPresent,
+  localizeImages,
+  toImageArray,
+  isRemoteImage,
+  isDownloadableImage,
+  resolveImageInput,
+};

@@ -14,6 +14,8 @@ import {
   EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS,
   EXERCISE_ENTRY_MAX_SETS,
   EXERCISE_SESSION_MAX_EXERCISES,
+  MAX_WORKOUT_LAPS,
+  MAX_WORKOUT_TRACK_POINTS,
   WORKOUT_SESSION_MAX_TOTAL_SETS,
   WORKOUT_SESSION_STATUSES,
 } from '../../constants/exercise.ts';
@@ -984,7 +986,7 @@ export const attachExerciseEntryGpsTrackRequestSchema = z
         })
       )
       .min(2)
-      .max(50000),
+      .max(MAX_WORKOUT_TRACK_POINTS),
     laps: z
       .array(
         z.object({
@@ -993,7 +995,7 @@ export const attachExerciseEntryGpsTrackRequestSchema = z
           end_time: z.iso.datetime(),
         })
       )
-      .max(1000)
+      .max(MAX_WORKOUT_LAPS)
       .optional(),
   })
   .strict();
@@ -1017,7 +1019,7 @@ export const attachExerciseEntryLapsRequestSchema = z
         })
       )
       .min(1)
-      .max(1000)
+      .max(MAX_WORKOUT_LAPS)
       .refine(
         (laps) =>
           new Set(laps.map((lap) => lap.lap_index)).size === laps.length,

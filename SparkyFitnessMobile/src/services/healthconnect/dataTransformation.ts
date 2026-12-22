@@ -276,18 +276,6 @@ const VALUE_TRANSFORMERS: Record<string, ValueTransformer> = {
     return value !== null && date ? { value, date } : null;
   },
 
-  Power: (rec) => {
-    const value = extractNestedValue(rec, 'power', 'inWatts');
-    const date = getDateString(rec.startTime);
-    return value !== null && date ? { value, date } : null;
-  },
-
-  Speed: (rec) => {
-    const value = extractNestedValue(rec, 'speed', 'inMetersPerSecond');
-    const date = getDateString(rec.startTime);
-    return value !== null && date ? { value, date } : null;
-  },
-
   // Direct value records
   FloorsClimbed: (rec) => {
     const value = extractDirectValue(rec, 'floors');
@@ -636,7 +624,53 @@ const extractEnergyKcal = (
   return kcal != null && kcal > 0 ? tidyNumber(kcal) : undefined;
 };
 
+const createSeriesOrFlatTransformer =
+  (field: string, nestedUnitKey: string): DirectTransformer =>
+  (rec, _record, metricConfig, output) => {
+    const { unit, type } = metricConfig;
+    const tz = extractTimezoneMetadata(rec);
+    const samples = rec.samples as
+      (Record<string, unknown> & { time?: string })[] | undefined;
+
+    if (Array.isArray(samples)) {
+      for (const sample of samples) {
+        if (!sample || typeof sample !== 'object') continue;
+        const value = extractNestedValue(sample, field, nestedUnitKey);
+        if (value === null || !Number.isFinite(value)) continue;
+        const date = getDateString(sample.time ?? rec.startTime);
+        if (!date) continue;
+        output.push({
+          value: parseFloat(value.toFixed(2)),
+          type,
+          date,
+          unit,
+          source: HEALTH_CONNECT_SOURCE,
+          ...(sample.time ? { timestamp: sample.time } : {}),
+          ...tz,
+        });
+      }
+      return;
+    }
+
+    // Backward-compatible fallback for flat fixtures passing rec[field] directly.
+    const value = extractNestedValue(rec, field, nestedUnitKey);
+    const date = getDateString(rec.startTime);
+    if (value !== null && Number.isFinite(value) && date) {
+      output.push({
+        value: parseFloat(value.toFixed(2)),
+        type,
+        date,
+        unit,
+        source: HEALTH_CONNECT_SOURCE,
+        ...tz,
+      });
+    }
+  };
+
 const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
+  Power: createSeriesOrFlatTransformer('power', 'inWatts'),
+
+  Speed: createSeriesOrFlatTransformer('speed', 'inMetersPerSecond'),
   Nutrition: (rec, _record, _metricConfig, output) => {
     if (!rec.startTime) return;
     if (isOwnRecord(rec)) return; // don't re-import nutrition Sparky wrote
@@ -890,12 +924,17 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
     }
 
     // Exercise entries store distance in kilometers, but Health Connect
-    // returns aggregate session distance in meters.
-    let distanceKm = 0;
-    const distanceObj = rec.distance as Record<string, number> | undefined;
-    if (distanceObj?.inMeters != null && !isNaN(distanceObj.inMeters)) {
-      distanceKm = distanceObj.inMeters / 1000;
-    }
+    // returns aggregate session distance in meters. Omit `distance` when
+    // absent instead of sending `0`: on a cached or background re-sync where
+    // route consent cannot be prompted and no HC Distance record exists,
+    // sending `distance: 0` would overwrite a previously stored GPS-derived
+    // distance on the server, while omitting it preserves the existing value.
+    const distanceObj = rec.distance as Record<string, unknown> | undefined;
+    const distanceMeters =
+      typeof distanceObj?.inMeters === 'number' &&
+      Number.isFinite(distanceObj.inMeters)
+        ? distanceObj.inMeters
+        : undefined;
 
     const metadata = rec.metadata as { id?: string } | undefined;
 
@@ -911,7 +950,9 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
       activityType: activityTypeName,
       title: title,
       caloriesBurned: parseFloat(caloriesBurned.toFixed(2)),
-      distance: parseFloat(distanceKm.toFixed(2)),
+      ...(distanceMeters !== undefined
+        ? { distance: parseFloat((distanceMeters / 1000).toFixed(2)) }
+        : {}),
       ...(typeof rec.steps === 'number' &&
       Number.isFinite(rec.steps) &&
       rec.steps > 0

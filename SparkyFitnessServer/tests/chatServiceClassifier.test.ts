@@ -315,7 +315,7 @@ describe('getSystemPrompt dormant-domain listing', () => {
 describe('buildEscalationPrepareStep', () => {
   const toolNamesByCategory = {
     food: ['sparky_manage_food'],
-    exercise: ['sparky_manage_exercise', 'sparky_list_exercises'],
+    exercise: ['sparky_manage_exercise', 'sparky_search_exercises'],
     checkin: ['sparky_manage_checkin'],
     goals: ['sparky_manage_goals'],
     reports: ['sparky_get_report'],
@@ -334,7 +334,7 @@ describe('buildEscalationPrepareStep', () => {
     integrations: ['sparky_get_integrations'],
     synced_data: ['sparky_get_synced_data'],
     progress_photos: ['sparky_manage_progress_photos'],
-    dashboard: ['sparky_get_dashboard'],
+    dashboard: ['sparky_get_day_status'],
     barcode: ['sparky_get_barcode'],
   };
   const base = ['sparky_manage_food', 'sparky_enable_tools'];
@@ -367,7 +367,7 @@ describe('buildEscalationPrepareStep', () => {
       expect.arrayContaining([
         ...base,
         'sparky_manage_exercise',
-        'sparky_list_exercises',
+        'sparky_search_exercises',
       ])
     );
   });

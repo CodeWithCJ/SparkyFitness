@@ -71,8 +71,16 @@ jest.mock('@/components/FoodUnitSelector', () => {
 });
 
 jest.mock('@/components/FoodSearch/FoodSearchDialog', () => {
-  return function MockFoodSearchDialog() {
-    return <div data-testid="food-search-dialog">FoodSearchDialog</div>;
+  return function MockFoodSearchDialog(props: {
+    open?: boolean;
+    initialSearchTerm?: string;
+  }) {
+    return (
+      <div data-testid="food-search-dialog">
+        FoodSearchDialog
+        {props.open ? ` open:${props.initialSearchTerm ?? ''}` : ''}
+      </div>
+    );
   };
 });
 
@@ -426,6 +434,123 @@ describe('MealBuilder', () => {
     await waitFor(() => {
       expect(onSave).toHaveBeenCalledWith();
     });
+  });
+
+  it('loads recipe fields and saves them back with an added step', async () => {
+    mockGetMealById.mockResolvedValue({
+      id: 'meal1',
+      name: 'Soup',
+      description: '',
+      is_public: false,
+      serving_size: 1,
+      serving_unit: 'serving',
+      prep_minutes: 10,
+      cook_minutes: 20,
+      source_url: 'https://example.com/soup',
+      tags: ['Dinner'],
+      recipe_steps: [{ text: 'Chop', section: null, timer_seconds: null }],
+      foods: sampleFoods,
+    });
+    mockUpdateMeal.mockResolvedValue({ id: 'meal1' });
+
+    renderWithClient(<MealBuilder mealId="meal1" />);
+
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('Chop')).toBeInTheDocument();
+    });
+    expect(screen.getByLabelText('Prep time (min)')).toHaveValue('10');
+
+    fireEvent.click(screen.getByText('Add step'));
+    fireEvent.change(screen.getByLabelText('Step 2'), {
+      target: { value: 'Simmer' },
+    });
+    fireEvent.click(screen.getByText('Save Meal'));
+
+    await waitFor(() => {
+      expect(mockUpdateMeal).toHaveBeenCalledWith(
+        'meal1',
+        expect.objectContaining({
+          prep_minutes: 10,
+          cook_minutes: 20,
+          source_url: 'https://example.com/soup',
+          tags: ['Dinner'],
+          recipe_steps: [
+            { text: 'Chop', section: null, timer_seconds: null },
+            { text: 'Simmer', section: null, timer_seconds: null },
+          ],
+        }),
+        []
+      );
+    });
+  });
+
+  it('blocks saving a recipe with an invalid source link', async () => {
+    mockGetMealById.mockResolvedValue({
+      id: 'meal1',
+      name: 'Soup',
+      serving_size: 1,
+      serving_unit: 'serving',
+      foods: sampleFoods,
+    });
+
+    renderWithClient(<MealBuilder mealId="meal1" />);
+    await waitFor(() => {
+      expect(screen.getByDisplayValue('Soup')).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByLabelText('Source link'), {
+      target: { value: 'example.com/soup' },
+    });
+    fireEvent.click(screen.getByText('Save Meal'));
+
+    await waitFor(() => {
+      expect(mockToast).toHaveBeenCalledWith(
+        expect.objectContaining({ variant: 'destructive' })
+      );
+    });
+    expect(mockUpdateMeal).not.toHaveBeenCalled();
+  });
+
+  it('pre-fills a new meal from an imported recipe and lists ingredients to match', () => {
+    renderWithClient(
+      <MealBuilder
+        importedRecipe={{
+          method: 'structured',
+          name: 'Imported Soup',
+          description: 'Warming',
+          servings: 4,
+          prepMinutes: 10,
+          cookMinutes: 30,
+          sourceUrl: 'https://example.com/soup',
+          imageUrl: null,
+          tags: ['Dinner'],
+          steps: [{ text: 'Simmer', section: null, timer_seconds: null }],
+          ingredients: [
+            { text: '2 carrots', quantity: 2, unit: null, name: 'carrots' },
+            {
+              text: 'Salt to taste',
+              quantity: null,
+              unit: null,
+              name: 'Salt to taste',
+            },
+          ],
+        }}
+      />
+    );
+    expect(screen.getByDisplayValue('Imported Soup')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Simmer')).toBeInTheDocument();
+    expect(
+      screen.getByDisplayValue('https://example.com/soup')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Ingredients to match (2)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Skip Salt to taste'));
+    expect(screen.queryByText('Salt to taste')).toBeNull();
+    expect(screen.getByText('Ingredients to match (1)')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Find food'));
+    expect(screen.getByTestId('food-search-dialog')).toHaveTextContent(
+      'open:carrots'
+    );
   });
 
   // Regression: review fix #1.

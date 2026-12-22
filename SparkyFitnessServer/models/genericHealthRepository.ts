@@ -738,8 +738,8 @@ export async function upsertDailyHealthMetrics(
          lactate_threshold_speed_mps, walking_asymmetry_percentage, hill_score, race_prediction_5k_seconds,
          race_prediction_10k_seconds, race_prediction_half_marathon_seconds, race_prediction_marathon_seconds,
          recovery_time_hours, training_readiness_score, endurance_score, weekly_training_load, acute_training_load,
-         chronic_training_load, acwr_ratio, avg_stress_level, max_stress_level, body_battery_charged, body_battery_drained, body_battery_highest, body_battery_lowest, total_mindful_minutes, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, NOW())
+         chronic_training_load, acwr_ratio, avg_stress_level, max_stress_level, body_battery_charged, body_battery_drained, body_battery_highest, body_battery_lowest, total_mindful_minutes, total_calories_resting, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, NOW())
        ON CONFLICT (user_id, entry_date, source_provider)
        DO UPDATE SET
          device_name = COALESCE(EXCLUDED.device_name, daily_health_metrics.device_name),
@@ -771,6 +771,18 @@ export async function upsertDailyHealthMetrics(
              )
            THEN EXCLUDED.total_calories_captured_at
            ELSE daily_health_metrics.total_calories_captured_at
+         END,
+         -- The snapshot's resting part (Device Projection reads it against the
+         -- capture time) advances with it too, even to NULL when the newer
+         -- total has none.
+         total_calories_resting = CASE
+           WHEN EXCLUDED.total_calories IS NOT NULL
+             AND (
+               daily_health_metrics.total_calories_captured_at IS NULL
+               OR EXCLUDED.total_calories_captured_at > daily_health_metrics.total_calories_captured_at
+             )
+           THEN EXCLUDED.total_calories_resting
+           ELSE daily_health_metrics.total_calories_resting
          END,
          highly_active_seconds = COALESCE(EXCLUDED.highly_active_seconds, daily_health_metrics.highly_active_seconds),
          active_seconds = COALESCE(EXCLUDED.active_seconds, daily_health_metrics.active_seconds),
@@ -854,6 +866,10 @@ export async function upsertDailyHealthMetrics(
         metric.body_battery_highest ?? null,
         metric.body_battery_lowest ?? null,
         metric.total_mindful_minutes ?? null,
+        // Only ever stored as part of a total's snapshot.
+        metric.total_calories === null || metric.total_calories === undefined
+          ? null
+          : (metric.total_calories_resting ?? null),
       ]
     )) as { rows: DailyHealthMetrics[] };
     return res.rows[0];
@@ -1049,6 +1065,7 @@ export async function getDeviceTotalCaloriesByDateRange(
       `SELECT entry_date::text,
               source_provider,
               total_calories::float8,
+              total_calories_resting::float8 AS resting_calories,
               COALESCE(total_calories_captured_at, updated_at, created_at) AS captured_at
        FROM daily_health_metrics
        WHERE user_id = $1

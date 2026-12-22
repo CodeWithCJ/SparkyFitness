@@ -191,14 +191,14 @@ describe('published (flat) chatbot tool schemas', () => {
         'meal_type',
         'meal_type_id',
         'entry_date',
+        'date',
         'entry_time',
         'is_quick_food',
         'estimate_confidence',
         'meal_id',
         'meal_name',
-        'search_type',
-        'sort',
-        'used_only',
+        'ingredients',
+        'total_servings',
         'days',
         'keep_food_id',
         'remove_food_ids',
@@ -238,7 +238,6 @@ describe('published (flat) chatbot tool schemas', () => {
         'provider_type',
       ],
       actions: [
-        'search_food',
         'lookup_food_nutrition',
         'list_meal_types',
         'log_food',
@@ -246,7 +245,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'create_food',
         'search_meal',
         'log_meal',
-        'list_diary',
+        'create_meal',
         'delete_entry',
         'delete_food',
         'update_entry',
@@ -257,7 +256,6 @@ describe('published (flat) chatbot tool schemas', () => {
         'copy_from_yesterday',
         'save_as_meal_template',
         'log_water',
-        'get_nutritional_summary',
         'get_water_history',
         'list_frequent_foods',
         'find_duplicate_foods',
@@ -301,6 +299,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'images',
         'shared_with_public',
         'entry_date',
+        'date',
         'entry_time',
         'duration_minutes',
         'calories_burned',
@@ -323,24 +322,20 @@ describe('published (flat) chatbot tool schemas', () => {
         'end_date',
       ],
       actions: [
-        'search_exercises',
         'create_exercise',
         'update_exercise',
         'merge_exercises',
         'log_exercise',
-        'list_exercise_diary',
         'get_workout_presets',
         'get_workout_preset',
         'log_workout_preset',
         'log_workout',
         'update_exercise_entry',
         'delete_exercise_entry',
-        'get_exercise_details',
         'duplicate_exercise',
         'create_workout_preset',
         'update_workout_preset',
         'delete_workout_preset',
-        'get_exercise_progress',
         'suggest_alternatives',
         'rate_workout',
         'get_workout_coaching',
@@ -384,6 +379,7 @@ describe('published (flat) chatbot tool schemas', () => {
       properties: [
         'action',
         'entry_date',
+        'date',
         'weight',
         'weight_unit',
         'steps',
@@ -452,6 +448,8 @@ describe('published (flat) chatbot tool schemas', () => {
       properties: [
         'action',
         'target_date',
+        'date',
+        'entry_date',
         'start_date',
         'calories',
         'protein',
@@ -479,7 +477,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'custom_nutrients',
         'goal_directions',
       ],
-      actions: ['get_goals', 'set_goals', 'list_goal_timeline'],
+      actions: ['set_goals', 'list_goal_timeline'],
     },
     {
       name: 'manageProfileInput',
@@ -510,6 +508,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'action',
         'habit_id',
         'entry_date',
+        'date',
         'completed',
         'start_date',
         'end_date',
@@ -865,10 +864,96 @@ describe('strict discriminated-union validation schemas', () => {
     ).toBe(true);
   });
 
+  it('manageFoodSchema accepts create_meal with ingredients, servings, and custom serving_unit', () => {
+    const basic = manageFoodSchema.safeParse({
+      action: 'create_meal',
+      meal_name: 'Chicken Rice Bowl',
+      ingredients: [
+        {
+          food_id: '11111111-1111-4111-8111-111111111111',
+          quantity: 600,
+          unit: 'g',
+        },
+        { food_name: 'White Rice', quantity: 400, unit: 'g' },
+      ],
+      total_servings: 4,
+    });
+    expect(basic.success).toBe(true);
+
+    const jsonString = manageFoodSchema.safeParse({
+      action: 'create_meal',
+      meal_name: 'Tomato Soup',
+      ingredients: '[{"food_name":"Tomato","quantity":1000,"unit":"g"}]',
+      total_servings: 4,
+      serving_size: 250,
+      serving_unit: 'milliliters',
+      description: 'Batch soup',
+      notes: 'Simmer 30 minutes.',
+    });
+    expect(jsonString.success).toBe(true);
+    if (jsonString.success && jsonString.data.action === 'create_meal') {
+      expect(jsonString.data.serving_unit).toBe('ml');
+    }
+
+    expect(
+      manageFoodSchema.safeParse({
+        action: 'create_meal',
+        meal_name: 'Bad Servings',
+        ingredients: [{ food_name: 'Oats', quantity: 100, unit: 'g' }],
+        total_servings: 0,
+      }).success
+    ).toBe(false);
+
+    expect(
+      manageFoodSchema.safeParse({
+        action: 'create_meal',
+        meal_name: 'Bad Serving Unit',
+        ingredients: [{ food_name: 'Oats', quantity: 100, unit: 'g' }],
+        serving_unit: 'bucket',
+      }).success
+    ).toBe(false);
+
+    expect(
+      manageFoodSchema.safeParse({
+        action: 'create_meal',
+        meal_name: 'Bad Qty',
+        ingredients: [{ food_name: 'Oats', quantity: 0, unit: 'g' }],
+      }).success
+    ).toBe(false);
+  });
+
+  it('manageFoodSchema accepts optional serving fields on save_as_meal_template', () => {
+    const valid = manageFoodSchema.safeParse({
+      action: 'save_as_meal_template',
+      entry_date: '2026-06-10',
+      meal_type: 'dinner',
+      meal_name: 'Chili',
+      total_servings: 6,
+      serving_size: 300,
+      serving_unit: 'grams',
+    });
+    expect(valid.success).toBe(true);
+    if (valid.success && valid.data.action === 'save_as_meal_template') {
+      expect(valid.data.serving_unit).toBe('g');
+      expect(valid.data.total_servings).toBe(6);
+      expect(valid.data.serving_size).toBe(300);
+    }
+
+    expect(
+      manageFoodSchema.safeParse({
+        action: 'save_as_meal_template',
+        entry_date: '2026-06-10',
+        meal_type: 'dinner',
+        meal_name: 'Chili',
+        total_servings: -1,
+      }).success
+    ).toBe(false);
+  });
+
   it('manageFoodSchema rejects fields that do not belong to the action', () => {
     const result = manageFoodSchema.safeParse({
-      action: 'list_diary',
-      entry_date: '2026-06-11',
+      action: 'copy_from_yesterday',
+      target_date: '2026-06-11',
       quantity: 2,
     });
     expect(result.success).toBe(false);
@@ -913,15 +998,7 @@ describe('strict discriminated-union validation schemas', () => {
     ).toBe(true);
   });
 
-  it('manageExerciseSchema takes an equipment list for the search and alternatives filters', () => {
-    const search = manageExerciseSchema.safeParse({
-      action: 'search_exercises',
-      searchTerm: 'row',
-      equipment: ['barbell'],
-    });
-    expect(search.success && search.data).toMatchObject({
-      equipment: ['barbell'],
-    });
+  it('manageExerciseSchema takes an equipment list for the alternatives filter', () => {
     const alternatives = manageExerciseSchema.safeParse({
       action: 'suggest_alternatives',
       exercise_name: 'Bench Press',

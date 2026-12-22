@@ -32,7 +32,10 @@ import measurementRepository from '../models/measurementRepository.js';
 import reportRepository from '../models/reportRepository.js';
 import { getClient } from '../db/poolManager.js';
 import { sanitizeCustomNutrients } from '../utils/foodUtils.js';
-import { buildFoodEntrySnapshot } from '../utils/foodEntrySnapshot.js';
+import {
+  buildFoodEntrySnapshot,
+  copiedVariantId,
+} from '../utils/foodEntrySnapshot.js';
 import Papa from 'papaparse';
 import {
   type CopyReviewedFoodEntriesFromUserBody,
@@ -1500,14 +1503,14 @@ async function copyFoodEntries(
       sourceMealType
     );
     if (!sourceMealTypeId) {
-      throw new Error(`Invalid source meal type: ${sourceMealType}`);
+      throw copyStatusError('Invalid source meal type.', 400);
     }
     const targetMealTypeId = await resolveMealTypeId(
       authenticatedUserId,
       targetMealType
     );
     if (!targetMealTypeId) {
-      throw new Error(`Invalid target meal type: ${targetMealType}`);
+      throw copyStatusError('Invalid target meal type.', 400);
     }
     // 2. Fetch source entries by canonical id
     const sourceEntries = await foodRepository.getFoodEntriesByDateAndMealType(
@@ -1676,7 +1679,7 @@ async function copyFoodEntries(
           unit: entry.unit,
           entry_date: targetDate,
           entry_time: copyTime ?? entry.entry_time ?? null,
-          variant_id: entry.variant_id,
+          variant_id: copiedVariantId(entry),
           meal_plan_template_id: null,
           food_name: entry.food_name,
           brand_name: entry.brand_name,
@@ -1705,6 +1708,8 @@ async function copyFoodEntries(
           added_sugars: entry.added_sugars,
           glycemic_index: entry.glycemic_index,
           custom_nutrients: sanitizeCustomNutrients(entry.custom_nutrients),
+          allergens: entry.allergens ?? null,
+          traces: entry.traces ?? null,
           // The note travels with the entry it describes.
           notes: entry.notes ?? null,
           // Copying a day keeps the cooked weight with its quantity (#3534).
@@ -1856,7 +1861,7 @@ async function copyFoodEntriesFromUser(
           unit: entry.unit,
           entry_date: targetDate,
           entry_time: entry.entry_time ?? null,
-          variant_id: entry.variant_id,
+          variant_id: copiedVariantId(entry),
           meal_plan_template_id: null,
           food_name: entry.food_name,
           brand_name: entry.brand_name,
@@ -1885,6 +1890,8 @@ async function copyFoodEntriesFromUser(
           added_sugars: entry.added_sugars,
           glycemic_index: entry.glycemic_index,
           custom_nutrients: sanitizeCustomNutrients(entry.custom_nutrients),
+          allergens: entry.allergens ?? null,
+          traces: entry.traces ?? null,
           // The note travels with the entry it describes.
           notes: entry.notes ?? null,
           // Copying a day keeps the cooked weight with its quantity (#3534).
@@ -2232,7 +2239,7 @@ async function copyFoodEntriesToUser(
           unit: entry.unit,
           entry_date: targetDate,
           entry_time: entry.entry_time ?? null,
-          variant_id: entry.variant_id,
+          variant_id: copiedVariantId(entry),
           meal_plan_template_id: null,
           food_name: entry.food_name,
           brand_name: entry.brand_name,
@@ -2261,6 +2268,8 @@ async function copyFoodEntriesToUser(
           added_sugars: entry.added_sugars,
           glycemic_index: entry.glycemic_index,
           custom_nutrients: sanitizeCustomNutrients(entry.custom_nutrients),
+          allergens: entry.allergens ?? null,
+          traces: entry.traces ?? null,
           // The note travels with the entry it describes.
           notes: entry.notes ?? null,
           // Copying a day keeps the cooked weight with its quantity (#3534).
@@ -2557,11 +2566,50 @@ async function buildLeafFoodEntries(
       }
 
       // Fallback for deleted sub-meals (where child_meal_id is null or not found):
-      // Treat as a static custom food entry using its snapshot nutrients
+      // Treat as a static custom food entry using its snapshot nutrients.
+      // Stored snapshots hold full-recipe totals for `component.serving_size`,
+      // so scale by `quantity / serving_size` before applying the parent multiplier.
       countLeaf();
-      const fallbackQuantity = (Number(component.quantity) || 0) * multiplier;
+      const snapshotQuantity = Number(component.quantity) || 0;
+      const snapshotServingSize = Number(component.serving_size);
+      const snapshotQuantityInBaseUnit =
+        component.unit === 'serving' &&
+        component.serving_unit &&
+        component.serving_unit !== 'serving' &&
+        Number.isFinite(snapshotServingSize) &&
+        snapshotServingSize > 0
+          ? snapshotQuantity * snapshotServingSize
+          : snapshotQuantity;
+      const snapshotFraction =
+        Number.isFinite(snapshotServingSize) && snapshotServingSize > 0
+          ? snapshotQuantityInBaseUnit / snapshotServingSize
+          : 1;
+      const fallbackNutrientScale = multiplier * snapshotFraction;
+      const fallbackQuantity = snapshotQuantity * multiplier;
       const fallbackUnit = component.unit || 'serving';
+      const scaledCustomNutrients =
+        component.custom_nutrients &&
+        typeof component.custom_nutrients === 'object' &&
+        !Array.isArray(component.custom_nutrients)
+          ? Object.fromEntries(
+              Object.entries(component.custom_nutrients).map(([k, v]) => {
+                if (v === null || v === undefined || String(v).trim() === '') {
+                  return [k, v];
+                }
+                const n = Number(v);
+                return [k, Number.isFinite(n) ? n * fallbackNutrientScale : v];
+              })
+            )
+          : null;
       entries.push({
+        user_id: ctx.targetUserId,
+        created_by_user_id: ctx.actingUserId,
+        food_id: null,
+        variant_id: null,
+        meal_type_id: ctx.mealTypeId,
+        entry_date: ctx.entryDate,
+        entry_time: ctx.entryTime ?? null,
+        food_entry_meal_id: ctx.foodEntryMealId,
         food_name: component.food_name || 'Deleted Sub-Meal',
         quantity: fallbackQuantity,
         unit: fallbackUnit,
@@ -2569,35 +2617,39 @@ async function buildLeafFoodEntries(
         // scale by quantity / serving_size, so a null size dropped the row.
         serving_size: fallbackQuantity > 0 ? fallbackQuantity : 1,
         serving_unit: fallbackUnit,
-        calories: (Number(component.calories) || 0) * multiplier,
-        protein: (Number(component.protein) || 0) * multiplier,
-        carbs: (Number(component.carbs) || 0) * multiplier,
-        fat: (Number(component.fat) || 0) * multiplier,
-        saturated_fat: (Number(component.saturated_fat) || 0) * multiplier,
+        calories: (Number(component.calories) || 0) * fallbackNutrientScale,
+        protein: (Number(component.protein) || 0) * fallbackNutrientScale,
+        carbs: (Number(component.carbs) || 0) * fallbackNutrientScale,
+        fat: (Number(component.fat) || 0) * fallbackNutrientScale,
+        saturated_fat:
+          (Number(component.saturated_fat) || 0) * fallbackNutrientScale,
         polyunsaturated_fat:
-          (Number(component.polyunsaturated_fat) || 0) * multiplier,
+          (Number(component.polyunsaturated_fat) || 0) * fallbackNutrientScale,
         monounsaturated_fat:
-          (Number(component.monounsaturated_fat) || 0) * multiplier,
-        trans_fat: (Number(component.trans_fat) || 0) * multiplier,
-        cholesterol: (Number(component.cholesterol) || 0) * multiplier,
-        sodium: (Number(component.sodium) || 0) * multiplier,
-        potassium: (Number(component.potassium) || 0) * multiplier,
-        dietary_fiber: (Number(component.dietary_fiber) || 0) * multiplier,
-        sugars: (Number(component.sugars) || 0) * multiplier,
-        vitamin_a: (Number(component.vitamin_a) || 0) * multiplier,
-        vitamin_c: (Number(component.vitamin_c) || 0) * multiplier,
-        calcium: (Number(component.calcium) || 0) * multiplier,
-        iron: (Number(component.iron) || 0) * multiplier,
-        caffeine_mg: (Number(component.caffeine_mg) || 0) * multiplier,
-        water_ml: (Number(component.water_ml) || 0) * multiplier,
-        alcohol_g: (Number(component.alcohol_g) || 0) * multiplier,
+          (Number(component.monounsaturated_fat) || 0) * fallbackNutrientScale,
+        trans_fat: (Number(component.trans_fat) || 0) * fallbackNutrientScale,
+        cholesterol:
+          (Number(component.cholesterol) || 0) * fallbackNutrientScale,
+        sodium: (Number(component.sodium) || 0) * fallbackNutrientScale,
+        potassium: (Number(component.potassium) || 0) * fallbackNutrientScale,
+        dietary_fiber:
+          (Number(component.dietary_fiber) || 0) * fallbackNutrientScale,
+        sugars: (Number(component.sugars) || 0) * fallbackNutrientScale,
+        vitamin_a: (Number(component.vitamin_a) || 0) * fallbackNutrientScale,
+        vitamin_c: (Number(component.vitamin_c) || 0) * fallbackNutrientScale,
+        calcium: (Number(component.calcium) || 0) * fallbackNutrientScale,
+        iron: (Number(component.iron) || 0) * fallbackNutrientScale,
+        caffeine_mg:
+          (Number(component.caffeine_mg) || 0) * fallbackNutrientScale,
+        water_ml: (Number(component.water_ml) || 0) * fallbackNutrientScale,
+        alcohol_g: (Number(component.alcohol_g) || 0) * fallbackNutrientScale,
         added_sugars:
           component.added_sugars === null ||
           component.added_sugars === undefined
             ? null
-            : Number(component.added_sugars) * multiplier,
+            : Number(component.added_sugars) * fallbackNutrientScale,
         glycemic_index: component.glycemic_index || null,
-        custom_nutrients: component.custom_nutrients || null,
+        custom_nutrients: scaledCustomNutrients,
       });
       continue;
     }
@@ -2633,13 +2685,27 @@ async function buildLeafFoodEntries(
       continue;
     }
     const snapshot = buildFoodEntrySnapshot(food, variant);
+    const variantServingSize = Number(variant.serving_size);
+    const shouldScaleServingUnit =
+      component.unit === 'serving' &&
+      Boolean(variant.serving_unit) &&
+      variant.serving_unit !== 'serving' &&
+      Number.isFinite(variantServingSize) &&
+      variantServingSize > 0;
+    const leafQuantity =
+      (Number(component.quantity) || 0) *
+      (shouldScaleServingUnit ? variantServingSize : 1) *
+      multiplier;
+    const leafUnit = shouldScaleServingUnit
+      ? variant.serving_unit
+      : component.unit;
     entries.push({
       user_id: ctx.targetUserId,
       created_by_user_id: ctx.actingUserId,
       food_id: component.food_id,
       meal_type_id: ctx.mealTypeId,
-      quantity: (Number(component.quantity) || 0) * multiplier,
-      unit: component.unit,
+      quantity: leafQuantity,
+      unit: leafUnit,
       variant_id: variantId,
       entry_date: ctx.entryDate,
       entry_time: ctx.entryTime ?? null,
@@ -2742,7 +2808,7 @@ async function createFoodEntryMeal(
 ) {
   log(
     'info',
-    `createFoodEntryMeal in foodEntryService: authenticatedUserId: ${authenticatedUserId}, actingUserId: ${actingUserId}, mealData: ${JSON.stringify(mealData)}`
+    `createFoodEntryMeal in foodEntryService: authenticatedUserId: ${authenticatedUserId}, actingUserId: ${actingUserId}, meal_template_id: ${mealData.meal_template_id ?? null}, meal_type_id: ${mealData.meal_type_id ?? null}, entry_date: ${mealData.entry_date ?? null}, quantity: ${mealData.quantity ?? 1}, unit: ${mealData.unit ?? 'serving'}, foodCount: ${mealData.foods?.length ?? 0}`
   );
   try {
     const targetUserId = mealData.user_id || authenticatedUserId;
@@ -2773,6 +2839,7 @@ async function createFoodEntryMeal(
     let foodsToProcess = mealData.foods || [];
     let description = mealData.description || null;
     let name = mealData.name;
+    let fetchedTemplateTotalServings: number | undefined;
 
     // If a meal_template id is provided fetch the template for name, description, and foods if not provided.
     if (mealData.meal_template_id) {
@@ -2790,6 +2857,16 @@ async function createFoodEntryMeal(
         }
         if (!description && mealTemplate.description) {
           description = mealTemplate.description;
+        }
+        if (
+          mealData.entry_total_servings === undefined ||
+          mealData.entry_total_servings === null
+        ) {
+          fetchedTemplateTotalServings =
+            mealTemplate.serving_unit === 'serving'
+              ? Number(mealTemplate.total_servings) || 1.0
+              : (Number(mealTemplate.serving_size) || 1.0) *
+                (Number(mealTemplate.total_servings) || 1.0);
         }
         log(
           'info',
@@ -2820,7 +2897,8 @@ async function createFoodEntryMeal(
         quantity: Number(mealData.quantity) || 1.0,
         unit: mealData.unit || 'serving',
         legacy_serving_unit_math: useLegacyServingMath,
-        entry_total_servings: mealData.entry_total_servings,
+        entry_total_servings:
+          mealData.entry_total_servings ?? fetchedTemplateTotalServings,
       },
       authenticatedUserId
     );

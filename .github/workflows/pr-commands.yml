@@ -31,6 +31,7 @@ jobs:
         github.event.comment.user.login == github.repository_owner) &&
       contains(github.event.comment.body, '/bot')
     runs-on: ubuntu-latest
+    environment: pr-bot
     steps:
       # Command rules come from the default branch, never the PR head.
       - name: Check out command rules
@@ -42,6 +43,9 @@ jobs:
       - name: Post bot commands
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
+          # CodeRabbit ignores @coderabbitai commands posted by github-actions[bot];
+          # PR_BOT_TOKEN (from pr-bot) posts as a non-bot user when configured.
+          github-token: ${{ secrets.PR_BOT_TOKEN || github.token }}
           script: |
             const commands = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/pr-commands.cjs`);
             const comment = context.payload.comment;

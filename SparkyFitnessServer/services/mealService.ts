@@ -6,8 +6,12 @@ import mealPlanTemplateService from './mealPlanTemplateService.js';
 import mealTypeRepository from '../models/mealType.js';
 import { log } from '../config/logging.js';
 import { ValidationError } from '../utils/errors.js';
+import {
+  MEAL_RECIPE_FIELD_KEYS,
+  mealRecipeFieldsSchema,
+  roundMealServingValue,
+} from '@workspace/shared';
 import { sanitizeNumeric, sanitizeNutrientFields } from '../models/food.js';
-import { roundMealServingValue } from '@workspace/shared';
 import type { MealTypes } from '@workspace/shared';
 
 interface ServingFields {
@@ -127,6 +131,31 @@ function normalizeServingFields(
   // in this case, but normalize defensively for any caller that doesn't.
   if (data.serving_unit === 'serving' && data.serving_size !== undefined) {
     data.serving_size = 1;
+  }
+}
+/**
+ * Validates and normalizes the recipe fields (steps, times, tags, source) a
+ * meal create or update carries, in place. Only keys the caller sent are
+ * touched, so an update that omits them leaves the stored values alone.
+ */
+function normalizeRecipeFields(data: Record<string, unknown>) {
+  const present: Record<string, unknown> = {};
+  for (const key of MEAL_RECIPE_FIELD_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(data, key)) {
+      present[key] = data[key];
+    }
+  }
+  if (Object.keys(present).length === 0) return;
+  const parsed = mealRecipeFieldsSchema.safeParse(present);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const field = issue?.path.join('.') || 'recipe';
+    throw new ValidationError(
+      `Invalid recipe field ${field}: ${issue?.message ?? 'invalid value'}.`
+    );
+  }
+  for (const key of MEAL_RECIPE_FIELD_KEYS) {
+    if (key in present) data[key] = parsed.data[key];
   }
 }
 // Maximum linked-sub-meal nesting depth. A meal that links other meals may be
@@ -295,9 +324,11 @@ const RESOLVED_NUTRIENT_KEYS = [
   'added_sugars',
 ] as const;
 
-interface ResolvedChildSnapshot {
+export interface ResolvedChildSnapshot {
   serving_size: number;
   serving_unit: string;
+  child_serving_size: number;
+  total_servings: number;
   name: string;
   custom_nutrients: Record<string, number>;
   [key: string]: number | string | null | Record<string, number>;
@@ -311,8 +342,8 @@ interface ResolvedChildSnapshot {
 async function resolveChildMealSnapshot(
   userId: string,
   childMealId: string,
-  cache: Map<string, ResolvedChildSnapshot | null>,
-  depth: number
+  cache: Map<string, ResolvedChildSnapshot | null> = new Map(),
+  depth = 0
 ): Promise<ResolvedChildSnapshot | null> {
   if (cache.has(childMealId)) return cache.get(childMealId) ?? null;
   if (depth > MAX_MEAL_NESTING_DEPTH + 1) return null;
@@ -323,7 +354,8 @@ async function resolveChildMealSnapshot(
   if (!child) return null;
   const totals: Record<string, number> = {};
   for (const key of RESOLVED_NUTRIENT_KEYS) totals[key] = 0;
-  // A Nutri-Score input: one unknown ingredient leaves the total unknown.
+  // A Nutri-Score input: one unknown ingredient leaves added_sugars unknown,
+  // while other nutrients keep partial sums (matching web and mobile).
   let addedSugarsKnown = (child.foods || []).length > 0;
   const custom: Record<string, number> = {};
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -354,8 +386,9 @@ async function resolveChildMealSnapshot(
         for (const key of RESOLVED_NUTRIENT_KEYS) {
           totals[key] += (Number(sub[key]) || 0) * factor;
         }
-        if (sub.added_sugars === null || sub.added_sugars === undefined)
+        if (sub.added_sugars === null || sub.added_sugars === undefined) {
           addedSugarsKnown = false;
+        }
         addCustom(sub.custom_nutrients, factor);
         continue;
       }
@@ -363,29 +396,35 @@ async function resolveChildMealSnapshot(
 
     // Fallback for foods or deleted sub-meals (where child_meal_id is null or not found)
     const serving = Number(row.serving_size) || 1;
+    const servingMultiplier = isMealIngredient(row)
+      ? Number(row.child_meal_serving_size) || 1
+      : serving;
     const quantityInBaseUnit =
       row.unit === 'serving' &&
       row.serving_unit &&
       row.serving_unit !== 'serving'
-        ? (Number(row.quantity) || 0) *
-          (Number(row.child_meal_serving_size) || 1)
+        ? (Number(row.quantity) || 0) * servingMultiplier
         : Number(row.quantity) || 0;
     const per = serving > 0 ? quantityInBaseUnit / serving : 0;
     for (const key of RESOLVED_NUTRIENT_KEYS) {
       totals[key] += (Number(row[key]) || 0) * per;
     }
-    if (row.added_sugars === null || row.added_sugars === undefined)
+    if (row.added_sugars === null || row.added_sugars === undefined) {
       addedSugarsKnown = false;
+    }
     addCustom(row.custom_nutrients, per);
   }
-  const servingSize =
-    (Number(child.serving_size) || 1) * (Number(child.total_servings) || 1);
+  const childServingSize = Number(child.serving_size) || 1;
+  const totalServings = Number(child.total_servings) || 1;
+  const servingSize = childServingSize * totalServings;
   const snapshot: ResolvedChildSnapshot = {
     ...totals,
     added_sugars: addedSugarsKnown ? totals.added_sugars : null,
     custom_nutrients: custom,
     serving_size: servingSize,
     serving_unit: child.serving_unit || 'serving',
+    child_serving_size: childServingSize,
+    total_servings: totalServings,
     name: child.name,
   };
   cache.set(childMealId, snapshot);
@@ -437,6 +476,7 @@ async function createMeal(userId: string, mealData: CreateMealData) {
   try {
     mealData.user_id = userId;
     normalizeServingFields(mealData, { mode: 'create' });
+    normalizeRecipeFields(mealData);
     await validateMealIngredients(userId, mealData.foods, null);
     const newMeal = await mealRepository.createMeal(mealData);
     log(
@@ -565,6 +605,7 @@ async function updateMeal(
       updateData.serving_size = 1;
     }
     normalizeServingFields(updateData, { mode: 'update' });
+    normalizeRecipeFields(updateData);
     if (updateData.foods !== undefined) {
       await validateMealIngredients(userId, updateData.foods, mealId);
     }
@@ -1149,6 +1190,7 @@ export { getMealsNeedingReview };
 export { updateMealEntriesSnapshot };
 export { getMealDeletionImpact };
 export { createMealFromDiaryEntries };
+export { resolveChildMealSnapshot };
 export default {
   createMeal,
   getMeals,
@@ -1168,4 +1210,5 @@ export default {
   updateMealEntriesSnapshot,
   getMealDeletionImpact,
   createMealFromDiaryEntries,
+  resolveChildMealSnapshot,
 };

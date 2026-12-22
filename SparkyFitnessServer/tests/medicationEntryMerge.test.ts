@@ -519,3 +519,64 @@ describe('createEntry imported-dose merge', () => {
     expect(findCall('INSERT INTO medication_entries')).toBeDefined();
   });
 });
+
+describe('a dose whose time was only assumed', () => {
+  const noon = '2026-12-13T12:00:00.000Z';
+  const assumed = { assumed_taken_at: noon };
+
+  it('is added next to an imported dose near that time', async () => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM medications m')) return { rows: [medicationRow] };
+      if (sql.includes('SELECT id, medication_id, status, taken_at')) {
+        return {
+          rows: [
+            { ...syncedDose, id: 'imported', taken_at: '2026-12-13T12:03:00Z' },
+          ],
+        };
+      }
+      if (sql.includes('INSERT INTO medication_entries')) {
+        return { rows: [{ id: 'new' }] };
+      }
+      return { rows: [] };
+    });
+    const entry = await createEntry('user-1', {
+      ...manualDose,
+      taken_at: noon,
+      custom_fields: assumed,
+    });
+    expect(entry).toEqual({ id: 'new' });
+    expect(findCall('UPDATE medication_entries')).toBeUndefined();
+  });
+
+  it.each([
+    ['does not take an imported dose near it', noon, 'imported'],
+    ['matches again once a real time is set', '2026-12-13T12:05:00Z', 'manual'],
+  ])('%s', async (_name, takenAt, expected) => {
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT id, medication_id, status, taken_at')) {
+        return {
+          rows: [
+            {
+              ...manualDose,
+              id: 'manual',
+              taken_at: new Date(takenAt),
+              custom_fields: assumed,
+            },
+          ],
+        };
+      }
+      if (sql.includes('UPDATE medication_entries')) {
+        return { rows: [{ id: 'manual' }] };
+      }
+      if (sql.includes('INSERT INTO medication_entries')) {
+        return { rows: [{ id: 'imported' }] };
+      }
+      return { rows: [] };
+    });
+    const entry = await upsertSyncedEntry('user-1', {
+      ...syncedDose,
+      taken_at: '2026-12-13T12:03:00.000Z',
+    });
+    expect(entry).toEqual({ id: expected });
+  });
+});

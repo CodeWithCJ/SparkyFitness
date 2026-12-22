@@ -64,13 +64,44 @@ describe('buildFoodEntrySnapshot', () => {
 describe('foodRepository snapshot functions', () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let mockClient: any;
+  // A photo sync first takes the food's picture lock and reads the food's
+  // pictures (models/foodMisc.ts). Those two are answered here, so each
+  // test's queued answers still line up with the statements it is about.
+  let pictureStatements: Array<[string, unknown[] | undefined]>;
+  let statementOrder: string[];
+  let currentFoodImages: string[] | undefined;
   beforeEach(() => {
     mockClient = {
       query: vi.fn(),
       release: vi.fn(),
     };
-    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message
-    getClient.mockResolvedValue(mockClient);
+    pictureStatements = [];
+    statementOrder = [];
+    currentFoodImages = undefined;
+    vi.mocked(getClient).mockResolvedValue({
+      query: (sql: string, params?: unknown[]) => {
+        statementOrder.push(sql.trim().split('\n')[0]!.trim());
+        if (sql.startsWith('SELECT pg_advisory_xact_lock_shared')) {
+          pictureStatements.push([sql, params]);
+          return Promise.resolve({ rows: [] });
+        }
+        if (sql.startsWith('SELECT images FROM foods')) {
+          pictureStatements.push([sql, params]);
+          return Promise.resolve({
+            rows:
+              currentFoodImages === undefined
+                ? []
+                : [{ images: currentFoodImages }],
+          });
+        }
+        // Forwarded with the arguments it got, so `toHaveBeenCalledWith`
+        // on a statement without parameters still matches.
+        return params === undefined
+          ? mockClient.query(sql)
+          : mockClient.query(sql, params);
+      },
+      release: mockClient.release,
+    } as never);
   });
   afterEach(() => {
     vi.clearAllMocks();
@@ -345,6 +376,73 @@ describe('foodRepository snapshot functions', () => {
       expect(result.replacedEntryImages).toEqual([]);
     });
 
+    it("takes the food's picture lock and reads its pictures before locking the entries", async () => {
+      // A recipe picture save (#4031) moves diary entries to its local copy
+      // under the exclusive lock; this refresh must not put the route path
+      // back over it with a value read before that save finished.
+      mockSelectThenUpdate(1);
+
+      await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId.toUpperCase(),
+        variantId,
+        makeSnapshotData(),
+        true
+      );
+
+      expect(pictureStatements[0]).toEqual([
+        'SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))',
+        [`food-images:${foodId.toLowerCase()}`],
+      ]);
+      expect(pictureStatements[1]![1]).toEqual([foodId.toUpperCase()]);
+      const begin = statementOrder.indexOf('BEGIN');
+      const lock = statementOrder.findIndex((sql) =>
+        sql.startsWith('SELECT pg_advisory_xact_lock_shared')
+      );
+      const foodRead = statementOrder.indexOf(
+        'SELECT images FROM foods WHERE id = $1'
+      );
+      const entryLock = statementOrder.findIndex((sql) =>
+        sql.startsWith('SELECT id, quantity')
+      );
+      expect(lock).toBeGreaterThan(begin);
+      expect(foodRead).toBeGreaterThan(lock);
+      expect(entryLock).toBeGreaterThan(foodRead);
+    });
+
+    it('writes the pictures the food holds now, not the ones it was handed', async () => {
+      const routePath = `/api/v2/food-provider-images/p?src=%2Fa.png&sig=${'A'.repeat(43)}`;
+      currentFoodImages = ['/uploads/foods/f1/a_12345678_0123456789ab.png'];
+      mockSelectThenUpdate(1, [
+        ['/uploads/foods/f1/a_12345678_0123456789ab.png'],
+      ]);
+
+      const result = await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData({ images: [routePath] }),
+        true
+      );
+
+      expect(updateCall()[1][35]).toBe(JSON.stringify(currentFoodImages));
+      expect(result.replacedEntryImages).toEqual([]);
+    });
+
+    it('takes no picture lock for a nutrition-only sync', async () => {
+      mockClient.query.mockResolvedValue({ rowCount: 1 });
+
+      await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData({ images: ['/uploads/foods/f1/new.jpg'] }),
+        false
+      );
+
+      expect(pictureStatements).toEqual([]);
+    });
+
     it('leaves the photo column out entirely for a nutrition-only sync', async () => {
       // Every entry keeps the photo it is showing, custom or inherited, so the
       // statement must not bind the images parameter either — Postgres rejects
@@ -527,6 +625,83 @@ describe('foodRepository snapshot functions', () => {
         mockClient.query.mockClear();
       }
     });
+    it('skips the write when a bulk sync revision is older than the food', async () => {
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rows: [{ updated_at: '2026-01-01T00:00:02+00' }],
+        }) // variant lock
+        .mockResolvedValueOnce({
+          rows: [{ updated_at: '2026-01-01T00:00:02+00' }],
+        }) // food lock
+        .mockResolvedValueOnce({}); // ROLLBACK
+
+      const result = await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData(),
+        false,
+        {
+          foodUpdatedAt: '2026-01-01T00:00:00+00',
+          variantUpdatedAt: '2026-01-01T00:00:00+00',
+        }
+      );
+
+      expect(result).toEqual({
+        rowCount: 0,
+        replacedEntryImages: [],
+        syncedEntryIds: [],
+        superseded: true,
+      });
+      const sqls: string[] = mockClient.query.mock.calls.map(
+        ([sql]: [string]) => sql
+      );
+      expect(sqls.some((sql) => sql.includes('UPDATE food_entries'))).toBe(
+        false
+      );
+      expect(sqls[1]).toContain('FROM food_variants');
+      expect(sqls[1]).toContain('FOR SHARE');
+      expect(sqls[2]).toContain('FROM foods');
+      expect(sqls[2]).toContain('FOR SHARE');
+      expect(sqls).toContain('ROLLBACK');
+    });
+
+    it('keeps the write when the bulk sync revision still matches', async () => {
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rows: [{ updated_at: '2026-01-01T00:00:01+00' }],
+        }) // variant lock
+        .mockResolvedValueOnce({
+          rows: [{ updated_at: '2026-01-01T00:00:00+00' }],
+        }) // food lock
+        .mockResolvedValueOnce({ rows: [] }) // entry lock/select
+        .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE
+        .mockResolvedValueOnce({}); // COMMIT
+
+      const result = await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData(),
+        false,
+        {
+          foodUpdatedAt: '2026-01-01T00:00:00+00',
+          variantUpdatedAt: '2026-01-01T00:00:01+00',
+        }
+      );
+
+      expect(result.rowCount).toBe(1);
+      expect(
+        mockClient.query.mock.calls.map(([sql]: [string]) => sql)
+      ).toContain('COMMIT');
+      const update = sqlCalls().find(([sql]: [string]) =>
+        sql.includes('UPDATE food_entries')
+      ) as [string, unknown[]] | undefined;
+      expect(update?.[0]).toContain('UPDATE food_entries');
+    });
+
     it('should always release client on success', async () => {
       mockSelectThenUpdate(0);
       await foodRepository.updateFoodEntriesSnapshot(

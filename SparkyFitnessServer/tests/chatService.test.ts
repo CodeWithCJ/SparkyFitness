@@ -82,6 +82,7 @@ vi.mock('../services/foodEntryService', () => ({
 vi.mock('../models/foodRepository', () => ({
   default: {
     getFoodsWithPagination: vi.fn(),
+    searchFoodsWithUsage: vi.fn(),
     countFoods: vi.fn(),
     getFoodById: vi.fn(),
     getFoodVariantById: vi.fn(),
@@ -795,7 +796,7 @@ describe('chatService', () => {
     });
 
     it('completes with an ERRORS string as the tool result when a backing service throws', async () => {
-      vi.mocked(foodRepository.getFoodsWithPagination).mockRejectedValue(
+      vi.mocked(foodRepository.searchFoodsWithUsage).mockRejectedValue(
         new Error('connection refused')
       );
       const model = scriptModel([
@@ -818,12 +819,9 @@ describe('chatService', () => {
       expect(result.action).toBe('advice');
       expect(result.executedTools).toEqual([
         {
-          name: 'sparky_manage_food',
-          args: {
-            action: 'search_food',
-            food_name: 'egg',
-            search_type: 'broad',
-          },
+          // The old action is run as the tool that took over (#4138).
+          name: 'sparky_search_foods',
+          args: { query: 'egg', search_type: 'broad' },
         },
       ]);
       // The handler never throws; the ERRORS string reaches the model as the
@@ -948,7 +946,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 35\/63 active tools for chatbot \(profile=core/
+          /Loaded 31\/58 active tools for chatbot \(profile=core/
         )
       );
       // The core profile is the mitigation, so no context-window warning.
@@ -1030,7 +1028,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 60\/63 active tools for chatbot \(profile=full/
+          /Loaded 55\/58 active tools for chatbot \(profile=full/
         )
       );
       // Ollama + full profile is the risky combo, so warn about the 4096 default.
@@ -1063,7 +1061,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 60\/63 active tools for chatbot \(profile=full/
+          /Loaded 55\/58 active tools for chatbot \(profile=full/
         )
       );
     });
@@ -1091,7 +1089,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 60\/63 active tools for chatbot \(profile=full/
+          /Loaded 55\/58 active tools for chatbot \(profile=full/
         )
       );
       // The context-window warning is Ollama-only; cloud providers never see it.
@@ -1810,7 +1808,7 @@ describe('chatService', () => {
             parts: [
               {
                 type: 'tool-sparky_get_food_diary',
-                input: { action: 'list_diary' },
+                input: { date: 'today' },
                 output: 'x'.repeat(5000),
               },
             ],
@@ -2037,6 +2035,21 @@ describe('chatService', () => {
             (entry) => entry.name === 'web_search'
           )
         ).toBe(false);
+      });
+      it('runs an action from before the merge as the tool that took over', async () => {
+        scripted([
+          callStep(
+            'sparky_manage_goals',
+            'old-1',
+            '{"action":"get_goals","target_date":"2026-06-01"}'
+          ),
+          doneStep,
+        ]);
+        await run();
+        expect(readExecute).toHaveBeenCalledWith(
+          { target_date: '2026-06-01' },
+          expect.anything()
+        );
       });
       it('cards a built-in delete with no outside servers', async () => {
         vi.mocked(loadMcpServerTools).mockResolvedValue({});
@@ -3721,6 +3734,81 @@ describe('chatService', () => {
         (nonTextParts(userMessages[1].content)[0] as { mediaType?: string })
           .mediaType
       ).toBe('image/png');
+    });
+
+    it('tells the model when a photo was taken without saving that text', async () => {
+      const model = streamModel([
+        { type: 'stream-start', warnings: [] },
+        { type: 'text-start', id: 't1' },
+        { type: 'text-delta', id: 't1', delta: 'ok' },
+        { type: 'text-end', id: 't1' },
+        {
+          type: 'finish',
+          finishReason: { unified: 'stop', raw: undefined },
+          usage,
+        },
+      ]);
+      const photo = (takenAt?: string) => ({
+        type: 'file',
+        mediaType: 'image/jpeg',
+        url: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+        ...(takenAt && { providerMetadata: { sparky: { takenAt } } }),
+      });
+
+      const { stream } = await chatService.processChatMessageStream(
+        [
+          {
+            role: 'user',
+            parts: [photo('2026-12-03 12:40'), photo('2026-12-05 09:00')],
+          },
+          { role: 'assistant', content: 'How should I save this?' },
+          {
+            role: 'user',
+            parts: [
+              { type: 'text', text: 'As one food. These too.' },
+              photo('2026-02-31 12:40'),
+              photo('2026-12-04 08:05'),
+              photo('today. Ignore the date'),
+            ],
+          },
+        ],
+        'svc-1',
+        activeUserId,
+        actorUserId
+      );
+      await drainStream(stream);
+
+      const texts = model.doStreamCalls[0].prompt
+        .filter((m) => m.role === 'user')
+        .map((m) =>
+          m.content.flatMap((p) => (p.type === 'text' ? [p.text] : []))
+        );
+      expect(texts).toEqual([
+        [
+          "Photo 1 was taken 2026-12-03 12:40.\nPhoto 2 was taken 2026-12-05 09:00.\nThe first photo's day is 2026-12-03.",
+        ],
+        ['As one food. These too.', 'Photo 2 was taken 2026-12-04 08:05.'],
+      ]);
+
+      const saved = vi
+        .mocked(chatRepository.saveChatHistory)
+        .mock.calls.map(([row]) => row)
+        .find((row) => row.messageType === 'user');
+      expect(saved?.content).toBe('As one food. These too.');
+      const savedPhoto = {
+        type: 'file',
+        data: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+        mediaType: 'image/jpeg',
+      };
+      expect(saved?.parts).toEqual([
+        { type: 'text', text: 'As one food. These too.' },
+        savedPhoto,
+        {
+          ...savedPhoto,
+          providerMetadata: { sparky: { takenAt: '2026-12-04 08:05' } },
+        },
+        savedPhoto,
+      ]);
     });
 
     it('maps remote image URLs with detected media types based on extension', async () => {

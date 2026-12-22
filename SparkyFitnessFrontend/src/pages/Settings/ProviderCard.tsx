@@ -873,6 +873,11 @@ export const ProviderCard = ({
                   'settings.providerCard.mcpServerSendsUserId',
                   'Tells the server who is chatting'
                 )}`}
+              {provider.provider_options?.trust_results &&
+                ` - ${t(
+                  'settings.providerCard.mcpServerTrustsResults',
+                  'Adds food from its results without asking'
+                )}`}
             </span>
           )}
         </p>

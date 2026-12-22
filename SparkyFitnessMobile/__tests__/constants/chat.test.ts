@@ -16,6 +16,8 @@ describe('getToolDisplay', () => {
       defaultLabel: '',
       icon: 'exercise',
     });
+    expect(getToolDisplay('sparky_search_foods').icon).toBe('food');
+    expect(getToolDisplay('sparky_search_exercises').icon).toBe('exercise');
     expect(getToolDisplay('sparky_manage_checkin')).toEqual({
       labelKey: 'chat.tools.checkin',
       defaultLabel: '',
@@ -37,7 +39,7 @@ describe('getToolDisplay', () => {
   });
 
   it('uses the generic translated label for unmapped tool names', () => {
-    expect(getToolDisplay('sparky_search_foods')).toEqual({
+    expect(getToolDisplay('sparky_analyze_trends')).toEqual({
       labelKey: 'chat.tools.generic',
       defaultLabel: '',
       icon: 'wrench',

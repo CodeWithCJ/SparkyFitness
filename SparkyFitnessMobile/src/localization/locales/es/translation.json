@@ -92,6 +92,15 @@
       "subtitle": "Para gráficas de glucosa.",
       "saveFailed": "No se pudo guardar la unidad de glucosa.",
       "loadFailed": "No se pudo cargar la preferencia. Toca para reintentar."
+    },
+    "nutriScore": {
+      "regionSubtitle": "El envoltotio indica alto contenido de azucar, grasa, sodio o calorías.",
+      "regionNone": "Ninguno",
+      "regionBrazil": "Brasil (ANVISA)",
+      "regionChile": "Chile",
+      "regionMexico": "Méjico",
+      "saveFailed": "No se pudo guardar los ajustes de la etiqueta.",
+      "loadFailed": "No se pudo cargar la preferencia. Pulsa para reintentar."
     }
   },
   "common": {

@@ -89,15 +89,16 @@ Each person turns on each server for their own chat in **AI service settings** o
 
 Outside results are shown to the assistant only in the reply that read them. The raw result stays in the saved chat history, which you can delete. The assistant can read those details again, and should ask before repeating a call that changes data.
 
-In current apps, deletes in chat always ask for your approval through an **Allow / Deny** card. After reading an outside server, every change in that reply asks for approval. If a reply looks wrong or asks for something unexpected, tap **Deny** and delete that message.
+In current apps, deletes in chat always ask for your approval through an **Allow / Deny** card. After reading an outside server, every change in that reply asks for approval, unless the admin trusts that server (see below). If a reply looks wrong or asks for something unexpected, tap **Deny** and delete that message.
 
 ### Add a server
 
 1. Go to **Admin → Global Data Providers**, select **Add New Data Provider**, give it a name and choose the type **MCP tool server**. Only an admin can add or configure one. Each person chooses whether to use it in their own AI settings.
-2. Enter the server's URL, the address of its Streamable HTTP endpoint (for example `https://tools.example.com/mcp`), and a bearer token if the server needs one. When you edit a saved server, leave the token blank to keep the saved one. Changing its URL needs the token entered again and clears the ticked tools. A server that only speaks the older SSE transport, or that needs an OAuth sign-in, cannot be added.
+2. Enter the server's URL, the address of its Streamable HTTP endpoint (for example `https://tools.example.com/mcp`), and a bearer token if the server needs one. When you edit a saved server, leave the token blank to keep the saved one. Changing its URL needs the token entered again, clears the ticked tools and turns trust off. A server that only speaks the older SSE transport, or that needs an OAuth sign-in, cannot be added.
 3. Select **Load tools**. Every tool the server lists is shown. Tick the ones chat may use, up to 20 per server. A tool chat would leave out is listed with the reason and cannot be ticked. A tool you allowed earlier that the server no longer lists is marked, so you can untick it.
 4. Turn on **Tell the server who is chatting** only for a server that keeps data per person (see below).
-5. Turn on **Activate this provider** and save; chat reads only active servers. Nothing is allowed until you tick it, so a new server gives chat no tools until then. If a server changes a tool's name, description or input, chat stops using it until an admin loads the tools again and saves.
+5. Turn on **Trust this server's results** only for a server whose answers you would log food from without checking (see below).
+6. Turn on **Activate this provider** and save; chat reads only active servers. Nothing is allowed until you tick it, so a new server gives chat no tools until then. If a server changes a tool's name, description or input, chat stops using it until an admin loads the tools again and saves.
 
 A server on your own network works too, since only an admin adds one. Over plain `http` the token is sent unencrypted, so use `https` unless the network is one you trust.
 
@@ -113,6 +114,12 @@ A server on your own network works too, since only an admin adds one. Over plain
 ### Tell the server who is chatting
 
 With this on, each call carries the signed-in person's user ID in the `X-SparkyFitness-User-Id` header, so the server can keep each person's data apart. With it off, the server is not told who is chatting, so it cannot tell people apart. Either way, chat offers no outside tools after switching to a family member's profile: that person shared their data with you, not with the outside server. The server should accept the header only together with the token, since SparkyFitness does not sign it.
+
+### Trust this server's results
+
+Off by default. With it on, chat can add food and water from what this server returns without an **Allow / Deny** card, and can call the server's read-only tools again in the same reply, so "two Tim Tams and a coffee" after a nutrition lookup is logged straight away. It suits a read-only server the admin runs, such as a nutrition label lookup. A tool counts as read-only when its server marks it `readOnlyHint: true`.
+
+Everything else still asks: edits, deletes, a trusted server's other tools, tools from servers you haven't trusted, and any change after one of those servers or hosted web search has answered in the same reply. A trusted server's answer could still steer chat into adding a wrong entry, so trust only servers whose answers you would act on without checking.
 
 ### Limits and safety
 
