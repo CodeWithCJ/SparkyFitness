@@ -74,8 +74,9 @@ const unaccented = (value: string) =>
 /**
  * The words of a name that a message writes as a name. Many names are also
  * everyday words ("I will have oats"), and each owner picks their own, so a
- * word needs a capital. The first word of a sentence has one anyway: it counts
- * only when more of the name follows.
+ * word needs a capital and must not be part of a longer title ("Rose Hip Tea").
+ * The first word of a sentence has a capital anyway: it counts only when more
+ * of the name follows.
  */
 function nameWordsIn(message: string, name: string): string[] {
   const parts = new Set(
@@ -84,16 +85,29 @@ function nameWordsIn(message: string, name: string): string[] {
       .match(/[\p{L}\p{N}]{2,}/gu)
   );
   const text = unaccented(message);
-  const words = [...text.matchAll(/[\p{L}\p{N}]+/gu)];
-  const isPart = (word?: string) =>
-    !!word && /^\p{Lu}/u.test(word) && parts.has(word.toLowerCase());
-  return words
-    .filter(
-      ([word], i) =>
-        isPart(word) &&
-        (isPart(words[i + 1]?.[0]) ||
-          !/(^|[.!?…\n])[^\p{L}\p{N}]*$/u.test(text.slice(0, words[i].index)))
-    )
+  const isPart = (word?: string) => !!word && parts.has(word.toLowerCase());
+  const startsSentence = (index: number) =>
+    /(^|[.!?…\n])[^\p{L}\p{N}]*$/u.test(text.slice(0, index));
+  return [...text.matchAll(/[\p{L}\p{N}]+/gu)]
+    .filter(({ 0: word, index }) => {
+      if (!isPart(word) || !/^\p{Lu}/u.test(word)) return false;
+      // The capitalized words right next to it. More of the name may follow it,
+      // but not after a possessive ("Annie's Mac & Cheese").
+      const [, possessive, next] =
+        text
+          .slice(index + word.length)
+          .match(/^(['’]s)?[ -]+(\p{Lu}[\p{L}\p{N}]+)/u) ?? [];
+      if (next && (possessive || !isPart(next))) return false;
+      const before = text
+        .slice(0, index)
+        .match(/(?<![\p{L}\p{N}])(\p{Lu}[\p{L}\p{N}]+)(['’]s)?[ -]+$/u);
+      if (
+        before &&
+        (isPart(before[1]) ? before[2] : !startsSentence(before.index!))
+      )
+        return false;
+      return !!next || !startsSentence(index);
+    })
     .map(([word]) => word.toLowerCase());
 }
 

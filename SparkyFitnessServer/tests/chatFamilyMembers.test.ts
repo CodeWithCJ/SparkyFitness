@@ -268,6 +268,14 @@ describe('chat tools for a family member', () => {
     ['log oats for will', 'Will Smith', false],
     ['Log oats for my breakfast', 'my', false],
     ['Can I have oats?', 'I', false],
+    ['Log Rose Hip Tea for me', 'Rose Doe', false],
+    ['Log a Wild Rose bar for me', 'Rose Doe', false],
+    ["Add Dave's Killer Bread for me", 'Dave Doe', false],
+    ["Annie's Mac & Cheese for me", 'Annie Mac', false],
+    ['Log Rose Hip Tea for Rose', 'Rose Doe', true],
+    ['Give Rose two eggs', 'Rose Doe', true],
+    ["Here's Rose's lunch: two eggs", 'Rose Doe', true],
+    ['Log eggs for Rose. Log toast for me', 'Rose Doe', true],
   ])('counts only a word written as a name: %s (%s)', (text, name, named) => {
     expect(isNamedIn(text, ALEX, [{ id: ALEX, name }])).toBe(named);
   });
