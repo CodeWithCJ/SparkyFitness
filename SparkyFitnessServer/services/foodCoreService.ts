@@ -1366,12 +1366,28 @@ async function getFoodsNeedingReview(authenticatedUserId: string) {
   }
 }
 
+export interface PreloadedSnapshotSource {
+  food: FoodInput;
+  variants: FoodVariantInput[];
+  revision?: {
+    foodUpdatedAt: string;
+    variantUpdatedAt: Record<string, string>;
+  };
+}
+
+interface ExpectedSnapshotSourceRevision {
+  foodUpdatedAt: string;
+  variantUpdatedAt: string;
+}
+
 async function updateSnapshotForVariant(
   authenticatedUserId: string,
   food: FoodInput,
   variant: FoodVariantInput,
-  syncImages: boolean
-) {
+  syncImages: boolean,
+  onCommitted: (committedEntries: number) => void,
+  expectedSource?: ExpectedSnapshotSourceRevision
+): Promise<{ superseded: boolean }> {
   const newSnapshotData = {
     food_name: food.name,
     brand_name: food.brand,
@@ -1406,14 +1422,28 @@ async function updateSnapshotForVariant(
     allergens: variant.allergens ?? null,
     traces: variant.traces ?? null,
   };
-  const { replacedEntryImages, syncedEntryIds } =
-    await foodRepository.updateFoodEntriesSnapshot(
-      authenticatedUserId,
-      String(food.id),
-      String(variant.id),
-      newSnapshotData,
-      syncImages
-    );
+  const { replacedEntryImages, syncedEntryIds, rowCount, superseded } =
+    expectedSource
+      ? await foodRepository.updateFoodEntriesSnapshot(
+          authenticatedUserId,
+          String(food.id),
+          String(variant.id),
+          newSnapshotData,
+          syncImages,
+          expectedSource
+        )
+      : await foodRepository.updateFoodEntriesSnapshot(
+          authenticatedUserId,
+          String(food.id),
+          String(variant.id),
+          newSnapshotData,
+          syncImages
+        );
+  // The owner saved a newer revision after bulk sync prepared this snapshot.
+  // Leave their diary entries and ignore flag alone; the job reports it.
+  if (superseded) return { superseded: true };
+  const committedEntries = rowCount ?? 0;
+  onCommitted(committedEntries);
   // Diary-set photos the sync just overwrote are now referenced by nothing.
   // removeOrphanedImages re-checks each path against the diary before
   // unlinking, so a copy still in use elsewhere is left alone.
@@ -1436,6 +1466,7 @@ async function updateSnapshotForVariant(
     authenticatedUserId,
     String(variant.id)
   );
+  return { superseded: false };
 }
 /**
  * `syncImages` distinguishes the two "update past entries" choices: `true`
@@ -1443,56 +1474,131 @@ async function updateSnapshotForVariant(
  * the user set on individual diary entries), `false` rewrites nutrition only
  * and leaves every entry's photo exactly as it is.
  */
-async function updateFoodEntriesSnapshot(
+export class FoodEntriesSnapshotUpdateError extends Error {
+  readonly updatedEntries: number;
+  readonly code?: string;
+  readonly constraint?: string;
+
+  constructor(cause: unknown, updatedEntries: number) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = 'FoodEntriesSnapshotUpdateError';
+    this.updatedEntries = updatedEntries;
+    const fields =
+      typeof cause === 'object' && cause !== null
+        ? (cause as { code?: unknown; constraint?: unknown })
+        : {};
+    if (typeof fields.code === 'string') this.code = fields.code;
+    if (typeof fields.constraint === 'string') {
+      this.constraint = fields.constraint;
+    }
+  }
+}
+
+async function updateFoodEntriesSnapshotWithCount(
   authenticatedUserId: string,
   foodId: string,
   variantId: string,
-  syncImages: boolean = true
+  syncImages: boolean = true,
+  preloaded?: PreloadedSnapshotSource
 ) {
+  let updatedEntries = 0;
+  let superseded = false;
   try {
-    const food = await foodRepository.getFoodById(foodId, authenticatedUserId);
+    // Callers that just committed a refresh can pass the exact food/variant
+    // revision they wrote, instead of re-reading food and variants separately
+    // and risking a mixed snapshot from two owner edits.
+    const food = preloaded
+      ? preloaded.food
+      : await foodRepository.getFoodById(foodId, authenticatedUserId);
     if (!food) {
       throw new Error('Food not found.');
     }
     if (variantId) {
       // Single variant path
-      const variant = await foodRepository.getFoodVariantById(
-        variantId,
-        authenticatedUserId
-      );
+      const variant = preloaded
+        ? preloaded.variants.find(
+            (candidate) => String(candidate.id) === variantId
+          )
+        : await foodRepository.getFoodVariantById(
+            variantId,
+            authenticatedUserId
+          );
       if (!variant) {
         throw new Error('Food variant not found.');
       }
-      await updateSnapshotForVariant(
+      const variantResult = await updateSnapshotForVariant(
         authenticatedUserId,
         food,
         variant,
-        syncImages
+        syncImages,
+        (committedEntries) => {
+          updatedEntries += committedEntries;
+        },
+        preloaded?.revision
+          ? {
+              foodUpdatedAt: preloaded.revision.foodUpdatedAt,
+              variantUpdatedAt:
+                preloaded.revision.variantUpdatedAt[String(variant.id)] ?? '',
+            }
+          : undefined
       );
+      superseded = variantResult.superseded;
     } else {
       // All variants path
-      const variants = await foodRepository.getFoodVariantsByFoodId(
-        foodId,
-        authenticatedUserId
-      );
+      const variants = preloaded
+        ? preloaded.variants
+        : await foodRepository.getFoodVariantsByFoodId(
+            foodId,
+            authenticatedUserId
+          );
       for (const variant of variants) {
-        await updateSnapshotForVariant(
+        const variantResult = await updateSnapshotForVariant(
           authenticatedUserId,
           food,
           variant,
-          syncImages
+          syncImages,
+          (committedEntries) => {
+            updatedEntries += committedEntries;
+          },
+          preloaded?.revision
+            ? {
+                foodUpdatedAt: preloaded.revision.foodUpdatedAt,
+                variantUpdatedAt:
+                  preloaded.revision.variantUpdatedAt[String(variant.id)] ?? '',
+              }
+            : undefined
         );
+        superseded = variantResult.superseded || superseded;
       }
     }
-    return { message: 'Food entries updated successfully.' };
+    return {
+      message: 'Food entries updated successfully.',
+      updatedEntries,
+      superseded,
+    };
   } catch (error) {
     log(
       'error',
       `Error updating food entries snapshot for user ${authenticatedUserId}, food ${foodId}, variant ${variantId}:`,
       error
     );
-    throw error;
+    throw new FoodEntriesSnapshotUpdateError(error, updatedEntries);
   }
+}
+
+async function updateFoodEntriesSnapshot(
+  authenticatedUserId: string,
+  foodId: string,
+  variantId: string,
+  syncImages: boolean = true
+): Promise<{ message: string }> {
+  const { message } = await updateFoodEntriesSnapshotWithCount(
+    authenticatedUserId,
+    foodId,
+    variantId,
+    syncImages
+  );
+  return { message };
 }
 // `userId` is the active (possibly switched) data context — used to search the
 // local food library and load preferences. `credentialUserId` is the real
@@ -1963,7 +2069,7 @@ export { bulkCreateFoodVariants };
 export { getFoodDeletionImpact };
 export { importFoodsInBulk };
 export { getFoodsNeedingReview };
-export { updateFoodEntriesSnapshot };
+export { updateFoodEntriesSnapshot, updateFoodEntriesSnapshotWithCount };
 export { lookupBarcode };
 export { mapOpenFoodFactsProduct };
 export { mapFatSecretFood };
@@ -1990,6 +2096,7 @@ export default {
   importFoodsInBulk,
   getFoodsNeedingReview,
   updateFoodEntriesSnapshot,
+  updateFoodEntriesSnapshotWithCount,
   lookupBarcode,
   mapOpenFoodFactsProduct,
   mapFatSecretFood,

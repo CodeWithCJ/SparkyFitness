@@ -4,21 +4,17 @@ import path from 'path';
 import { authenticate } from '../middleware/authMiddleware.js';
 import { resolveUploadPathWithinRoot } from '../utils/uploadsPath.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
-import { log } from '../config/logging.js';
-import { clientRequestIdSchema, FOOD_IMPORT_MAX_ROWS } from '@workspace/shared';
+import {
+  clientRequestIdSchema,
+  FOOD_IMPORT_MAX_ROWS,
+  foodSourceRefreshResultSchema,
+  foodSourceSyncOptionsRequestSchema,
+} from '@workspace/shared';
 import { z } from 'zod';
 import foodService from '../services/foodService.js';
 import { findOpenFoodFactsPhoto } from '../services/foodCoreService.js';
 import foodRepository from '../models/foodRepository.js';
-import preferenceService from '../services/preferenceService.js';
-import externalProviderService from '../services/externalProviderService.js';
-import {
-  fetchProviderFoodDetails,
-  enrichWithCustomNutrients,
-  normalizeFoodForResponse,
-} from '../services/foodProviderDetailService.js';
-import { NormalizedFoodSchema } from '../schemas/foodSchemas.js';
-import { FoodWithProviderNutrients } from '../utils/foodUtils.js';
+import foodSourceSyncService from '../services/foodSourceSyncService.js';
 import labelScanService, {
   type LabelScanErrorCategory,
 } from '../services/labelScanService.js';
@@ -30,7 +26,6 @@ import type {
 import {
   FOOD_ESTIMATE_TEXT_MAX_LENGTH,
   foodPhotoScaleContextSchema,
-  isPublicFoodProvider,
 } from '@workspace/shared';
 import { backfillOffAllergens } from '../utils/backfillAllergens.js';
 import { resolveIsAdmin } from '../utils/adminCheck.js';
@@ -1454,14 +1449,14 @@ router.delete('/:id', authenticate, async (req, res, next) => {
  * @swagger
  * /foods/{id}/refresh-from-source:
  *   post:
- *     summary: Refresh food data from its source
+ *     summary: Sync one food from its source now
  *     tags: [Nutrition & Meals]
  *     description: >
- *       Re-fetches the food's details from the external data source it was
- *       originally imported from (identified by the food's provider_type and
- *       provider_external_id) and returns the updated data. Nothing is saved:
- *       the client applies the data to the open form and persists it on save.
- *       Only the owning user's own foods can be refreshed.
+ *       Runs the same sync as one item of a bulk "Sync from source" job, right
+ *       away, and saves it: every serving takes the source's values, servings
+ *       the source lists that the food lacks are added, and serving sizes,
+ *       units, the default serving and the food's name are kept. Only the
+ *       owning user's own foods can be synced.
  *     parameters:
  *       - in: path
  *         name: id
@@ -1469,137 +1464,89 @@ router.delete('/:id', authenticate, async (req, res, next) => {
  *           type: string
  *           format: uuid
  *         required: true
- *         description: The ID of the food to refresh.
+ *         description: The ID of the food to sync.
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               update_diary_entries:
+ *                 type: boolean
+ *               sync_diary_photos:
+ *                 type: boolean
  *     responses:
  *       200:
- *         description: The refreshed food data.
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 food:
- *                   $ref: '#/components/schemas/Food'
+ *         description: >
+ *           What the sync did: outcome (updated, unchanged, skipped with a
+ *           reason, or failed), warnings, and counts of servings updated and
+ *           added and diary entries updated.
  *       400:
- *         description: Food ID is required, the food has no external source, or no active provider is configured.
+ *         description: Invalid options.
  *       403:
- *         description: User does not own this food.
+ *         description: User does not own this food or is acting as a delegate.
  *       404:
- *         description: Food not found or no longer available at its source.
+ *         description: Food not found.
+ *       429:
+ *         description: The source asked to wait.
+ *       504:
+ *         description: The source took too long to answer.
  */
 router.post(
   '/:id/refresh-from-source',
   authenticate,
   async (req, res, next) => {
+    // Owner-only: provider credentials and the network-policy subject must come
+    // from the same user. A switched-profile delegate could otherwise borrow
+    // the owner's provider row or permission.
+    if (!req.authenticatedUserId || req.userId !== req.authenticatedUserId) {
+      return res.status(403).json({
+        error: 'Only the food owner can refresh foods from source.',
+      });
+    }
     const { id } = req.params;
     if (!id) {
       return res.status(400).json({ error: 'Food ID is required.' });
     }
+    const options = foodSourceSyncOptionsRequestSchema.safeParse(
+      req.body ?? {}
+    );
+    if (!options.success) {
+      return res.status(400).json({ error: 'Invalid sync options.' });
+    }
     try {
       // RLS-scoped fetch; null means the food is invisible to this data context.
       const food = await foodService.getFoodById(req.userId, id);
-      if (!food || !food.provider_type || !food.provider_external_id) {
+      if (!food) {
         return res.status(404).json({ error: 'Food not found.' });
       }
-      // Only the owner can refresh their own foods. The fetch above is
-      // RLS-scoped, so user_id is present for owned foods and null for
-      // system foods, which stay out of scope (no provider_external_id).
+      // Only the owner can sync their own foods; system foods have no owner.
       if (food.user_id !== req.userId) {
         return res
           .status(403)
           .json({ error: 'Forbidden: You do not own this food.' });
       }
-
-      const userPrefs = await preferenceService.getUserPreferences(
+      const result = await foodSourceSyncService.refreshFoodFromSourceNow(
         req.userId,
-        req.userId
+        id,
+        {
+          updateDiaryEntries: options.data.update_diary_entries === true,
+          syncDiaryPhotos: options.data.sync_diary_photos === true,
+        }
       );
-      const language = userPrefs?.language || 'en';
-
-      // The foods table only stores the source type and external id, so
-      // resolve the caller's active provider row for that type to pass along
-      // as providerId. If the user has more than one active provider of the
-      // same type, there is no way to tell which one the food was imported
-      // from; the first match wins and a warning is logged for visibility.
-      const providers =
-        await externalProviderService.getExternalDataProvidersForUser(
-          req.authenticatedUserId,
-          req.authenticatedUserId
-        );
-      const activeProviders = providers.filter(
-        (p) => p.provider_type === food.provider_type && p.is_active
-      );
-      if (activeProviders.length > 1) {
-        log(
-          'warn',
-          `Multiple active ${food.provider_type} providers for user ${req.authenticatedUserId}; using the first match.`,
-          activeProviders.map((p) => ({
-            id: p.id,
-            provider_name: p.provider_name,
-          }))
-        );
-      }
-      const providerId =
-        typeof activeProviders[0]?.id === 'string'
-          ? activeProviders[0].id
-          : undefined;
-      if (!isPublicFoodProvider(food.provider_type) && !providerId) {
-        return res.status(400).json({
-          error: `No active ${food.provider_type} provider is configured.`,
-        });
-      }
-
-      const refreshed = await fetchProviderFoodDetails({
-        credentialUserId: req.authenticatedUserId,
-        dataUserId: req.userId,
-        providerType: food.provider_type,
-        externalId: food.provider_external_id,
-        providerId,
-        language,
-      });
-      if (!refreshed) {
-        return res.status(404).json({ error: 'Food not found at source.' });
-      }
-
-      await enrichWithCustomNutrients(req.userId, [
-        refreshed,
-      ] as FoodWithProviderNutrients[]);
-
-      const normalized = NormalizedFoodSchema.parse(
-        normalizeFoodForResponse(refreshed)
-      );
-      res.status(200).json({ food: normalized });
+      res.status(200).json(foodSourceRefreshResultSchema.parse(result));
     } catch (error: unknown) {
       if (error instanceof Error && error.message === 'Food not found.') {
         return res.status(404).json({ error: 'Food not found.' });
       }
-      if (error instanceof Error && error.name === 'ZodError') {
-        log('error', 'refresh-from-source response validation failed:', error);
-        next(
-          Object.assign(new Error('Internal response validation failed'), {
-            status: 500,
-          })
-        );
-        return;
-      }
-      if (
+      const status =
         error instanceof Error &&
         typeof (error as unknown as Record<string, unknown>).status === 'number'
-      ) {
-        const status = (error as unknown as Record<string, unknown>)
-          .status as number;
-        if (status >= 500) {
-          // Server-side/upstream failure: keep the full error server-side and
-          // return a generic message so internal details (URLs, provider
-          // payloads) are not leaked to the client.
-          log('error', 'refresh-from-source upstream failure:', error);
-          res.status(status).json({
-            error: 'Failed to refresh food from source.',
-          });
-          return;
-        }
-        res.status(status).json({ error: error.message });
-        return;
+          ? ((error as unknown as Record<string, unknown>).status as number)
+          : null;
+      if (status === 429 || status === 504) {
+        return res.status(status).json({ error: (error as Error).message });
       }
       next(error);
     }

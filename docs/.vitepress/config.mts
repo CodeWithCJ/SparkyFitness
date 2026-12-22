@@ -187,6 +187,7 @@ export default defineConfig({
           collapsed: true,
           items: [
             { text: 'Food Database Manager', link: '/features/food/food-database-manager' },
+            { text: 'Sync from Source', link: '/features/food/sync-from-source' },
             { text: 'Food Search', link: '/features/food/food-search' },
             { text: 'Food from Online Sources', link: '/features/food/import-from-online' },
             { text: 'Custom Food Form', link: '/features/food/custom-food-form' },

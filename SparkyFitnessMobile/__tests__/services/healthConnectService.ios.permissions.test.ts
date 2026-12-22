@@ -7,7 +7,7 @@ jest.mock('../../src/services/healthkit/index', () => ({
 jest.mock('../../src/services/healthkit/preferences', () => ({
   ...jest.requireActual('../../src/services/healthkit/preferences'),
   // A current stored permission version must not stop iOS from asking.
-  loadHealthPreference: jest.fn().mockResolvedValue(5),
+  loadHealthPreference: jest.fn().mockResolvedValue(6),
 }));
 
 import { refreshEnabledMetricPermissions } from '../../src/services/healthConnectService.ios';

@@ -3,8 +3,10 @@ import { apiFetch } from './apiClient';
 import { postPayloadWithImages } from './imageUploadClient';
 import {
   foodPhotoLookupResponseSchema,
+  foodSourceRefreshResultSchema,
   type FoodHealthScore,
   type FoodPhotoLookupResponse,
+  type FoodSourceRefreshResult,
   type NutriScoreCategory,
 } from '@workspace/shared';
 import type { ImageUploadArgs } from '../../utils/pickerImages';
@@ -589,4 +591,22 @@ export const findOpenFoodFactsPhoto = async (
     method: 'GET',
   });
   return foodPhotoLookupResponseSchema.parse(response);
+};
+
+/**
+ * Syncs one food from the source it was imported from, on the server and right
+ * away (the same rules as the web's bulk sync), and reports what changed.
+ */
+export const syncFoodFromSource = async (
+  foodId: string,
+  updateDiaryEntries: boolean
+): Promise<FoodSourceRefreshResult> => {
+  const response = await apiFetch<unknown>({
+    endpoint: `/api/foods/${encodeURIComponent(foodId)}/refresh-from-source`,
+    serviceName: 'Foods API',
+    operation: 'sync food from source',
+    method: 'POST',
+    body: { update_diary_entries: updateDiaryEntries },
+  });
+  return foodSourceRefreshResultSchema.parse(response);
 };

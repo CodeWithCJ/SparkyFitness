@@ -93,10 +93,27 @@ export function getFoodEntryMealTypeLabel(
   return getHistoricalMealTypeLabel(entry.meal_type, t);
 }
 
+// Hidden categories still own diary entries. Only resolve a legacy name
+// when exactly one category matches it, including hidden categories.
+function entryMealTypeId(entry: FoodEntry, allMealTypes: MealType[]) {
+  if (entry.meal_type_id) return entry.meal_type_id;
+  const key = entry.meal_type?.trim().toLowerCase();
+  if (!key) return null;
+  const matches = allMealTypes.filter(
+    (type) => type.name.trim().toLowerCase() === key
+  );
+  return matches.length === 1 ? matches[0]!.id : null;
+}
+
+function historicalName(name: string | null | undefined) {
+  return name?.trim() || 'Other';
+}
+
 export function groupFoodEntriesByMealType(
   entries: FoodEntry[],
   mealTypes: MealType[],
-  includeEmpty = false
+  includeEmpty = false,
+  allMealTypes = mealTypes
 ): MealGroup[] {
   const typeMap = new Map<string, MealType>();
   for (const mt of mealTypes) {
@@ -117,20 +134,8 @@ export function groupFoodEntriesByMealType(
   >();
 
   for (const entry of entries) {
-    let matched: MealType | null = null;
-    if (entry.meal_type_id) {
-      // The id is canonical: resolve by id only. When it exists but does not
-      // resolve (deleted/hidden custom type), the entry falls through to the
-      // id-based historical fallback below — it is NEVER rematched to an
-      // active type that merely shares the name (a deleted custom "breakfast"
-      // must not merge into the system Breakfast group).
-      matched = typeMap.get(entry.meal_type_id) ?? null;
-    } else {
-      // Name-based matching is allowed only for entries without an id (legacy
-      // servers / pre-id records).
-      const name = ((entry.meal_type || 'other') as string).toLowerCase();
-      matched = mealTypes.find((m) => m.name.toLowerCase() === name) ?? null;
-    }
+    const id = entryMealTypeId(entry, allMealTypes);
+    const matched = id ? typeMap.get(id) : undefined;
     if (matched) {
       const key = matched.id;
       if (!groupMap.has(key)) {
@@ -138,18 +143,12 @@ export function groupFoodEntriesByMealType(
       }
       groupMap.get(key)!.entries.push(entry);
     } else {
-      // Blank names normalize to the synthetic "Other" group (display name
-      // capitalized, key normalized to lowercase) so the detail screen's
-      // `filterFoodEntriesByMealTypeId(..., 'other', ...)` matches.
-      const fallbackName =
-        entry.meal_type && entry.meal_type.trim() ? entry.meal_type : 'Other';
-      const key = entry.meal_type_id
-        ? `id:${entry.meal_type_id}`
-        : `name:${fallbackName.toLowerCase()}`;
+      const fallbackName = historicalName(entry.meal_type);
+      const key = id ? `id:${id}` : `name:${fallbackName.toLowerCase()}`;
       if (!fallbackGroups.has(key)) {
         fallbackGroups.set(key, {
           entries: [],
-          mealTypeId: entry.meal_type_id ?? null,
+          mealTypeId: id,
           name: fallbackName,
         });
       }
@@ -215,32 +214,26 @@ export function filterFoodEntriesByMealTypeId(
   entries: FoodEntry[],
   mealTypeId: string | null | undefined,
   mealTypeName: string,
-  mealTypes: MealType[]
+  allMealTypes: MealType[]
 ): FoodEntry[] {
-  const nameLower = mealTypeName.toLowerCase();
-  return entries.filter((entry) => {
-    if (entry.meal_type_id) {
-      if (mealTypeId) return entry.meal_type_id === mealTypeId;
-      return (
-        (
-          (entry.meal_type && entry.meal_type.trim()
-            ? entry.meal_type
-            : 'other') as string
-        ).toLowerCase() === nameLower
-      );
-    }
-    // Entry has no id: resolve its type by name against the active list first.
-    const entryName = (
-      (entry.meal_type && entry.meal_type.trim()
-        ? entry.meal_type
-        : 'other') as string
-    ).toLowerCase();
-    if (mealTypeId) {
-      const mt = mealTypes.find((m) => m.name.toLowerCase() === entryName);
-      return mt ? mt.id === mealTypeId : false;
-    }
-    return entryName === nameLower;
-  });
+  if (mealTypeId) {
+    return entries.filter(
+      (entry) => entryMealTypeId(entry, allMealTypes) === mealTypeId
+    );
+  }
+
+  const key = historicalName(mealTypeName).toLowerCase();
+  const matches = entries.filter(
+    (entry) => historicalName(entry.meal_type).toLowerCase() === key
+  );
+  // A name-only route can still identify a single deleted category.
+  // When groups share a display name (including the synthetic Other),
+  // the name-only section owns just the unresolved entries.
+  const ids = new Set(
+    matches.map((entry) => entryMealTypeId(entry, allMealTypes))
+  );
+  if (ids.size <= 1) return matches;
+  return matches.filter((entry) => !entryMealTypeId(entry, allMealTypes));
 }
 
 export function calculateEntryValue(

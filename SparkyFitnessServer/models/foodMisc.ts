@@ -509,13 +509,19 @@ async function updateFoodEntriesSnapshot(
   foodId: string,
   variantId: string,
   newSnapshotData: FoodEntrySnapshot,
-  syncImages: boolean = true
+  syncImages: boolean = true,
+  expectedSource?: {
+    foodUpdatedAt: string;
+    variantUpdatedAt: string;
+  }
 ): Promise<{
   rowCount: number;
   replacedEntryImages: string[];
   // The entries whose photos were read: the only image folders the caller may
   // clean up (a stored path can name any folder).
   syncedEntryIds: string[];
+  /** True when a newer food/variant revision skipped the propagation. */
+  superseded: boolean;
 }> {
   const client = await getClient(userId); // User-specific operation
   try {
@@ -547,6 +553,42 @@ async function updateFoodEntriesSnapshot(
                 typeof image === 'string' && image.length > 0
             )
           : [];
+      }
+    }
+
+    if (expectedSource) {
+      // Bulk sync propagates the revision it committed. Lock the variant then
+      // the food (the serving-edit lock order) and skip if the owner saved a
+      // newer edit first, so an older bulk propagation cannot overwrite a
+      // newer explicit diary refresh.
+      const variantRow = await client.query(
+        `SELECT updated_at::text AS updated_at
+           FROM food_variants
+          WHERE id = $1 AND food_id = $2
+          FOR SHARE`,
+        [variantId, foodId]
+      );
+      const foodRow = await client.query(
+        `SELECT updated_at::text AS updated_at
+           FROM foods
+          WHERE id = $1
+          FOR SHARE`,
+        [foodId]
+      );
+      const variantUpdatedAt = variantRow.rows[0]?.updated_at as
+        string | undefined;
+      const foodUpdatedAt = foodRow.rows[0]?.updated_at as string | undefined;
+      if (
+        variantUpdatedAt !== expectedSource.variantUpdatedAt ||
+        foodUpdatedAt !== expectedSource.foodUpdatedAt
+      ) {
+        await client.query('ROLLBACK');
+        return {
+          rowCount: 0,
+          replacedEntryImages: [],
+          syncedEntryIds: [],
+          superseded: true,
+        };
       }
     }
 
@@ -720,8 +762,9 @@ async function updateFoodEntriesSnapshot(
     const skippedIds = rows
       .map((row) => String(row.id))
       .filter((id) => !updatableIds.includes(id));
+    let skippedUpdated = 0;
     if (skippedIds.length > 0) {
-      await client.query(
+      const skippedResult = await client.query(
         `UPDATE food_entries
             SET allergens = $1::text[], traces = $2::text[]
           WHERE user_id = $3 AND id::text = ANY($4::text[])`,
@@ -732,18 +775,20 @@ async function updateFoodEntriesSnapshot(
           skippedIds,
         ]
       );
+      skippedUpdated = skippedResult.rowCount ?? 0;
     }
     // Committed before the caller unlinks anything: a file deleted for a
     // transaction that then rolled back would be gone with its row intact.
     await client.query('COMMIT');
 
     return {
-      rowCount: result.rowCount ?? 0,
+      rowCount: (result.rowCount ?? 0) + skippedUpdated,
       syncedEntryIds: rows.map((row) => String(row.id)),
       // Only report photos that actually stopped being referenced.
       replacedEntryImages: replacedEntryImages.filter(
         (image) => !images.includes(image)
       ),
+      superseded: false,
     };
   } catch (error) {
     // Best-effort: the connection may already be unusable, and the original

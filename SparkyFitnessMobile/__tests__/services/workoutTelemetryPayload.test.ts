@@ -69,11 +69,36 @@ describe('attachWorkoutTelemetry', () => {
       uuid: 'abc',
       gps_points: [{ t: '2026-08-04T09:00:00.000Z', lat: 1, lon: 2 }],
       hr_samples: [{ t: '2026-08-04T09:00:00.000Z', bpm: 120 }],
+      incomplete_series: ['power'],
     };
     attachWorkoutTelemetry(session, {
       gps_points: [{ t: '2026-08-04T09:00:00.000Z', lat: 1, lon: 2 }],
+      incomplete_series: ['power'],
     });
+    expect(session.incomplete_series).toEqual(['power']);
     expect(session.raw_data).toEqual({ uuid: 'abc' });
+  });
+
+  it('forwards sanitized incomplete_series in canonical order even without other telemetry', () => {
+    const session = makeSession();
+    session.raw_data = {
+      uuid: 'abc',
+      incomplete_series: ['power', 'invalid', 'speed', 'power'],
+    };
+    attachWorkoutTelemetry(session, {
+      incomplete_series: ['power', 'invalid', 'speed', 'power'],
+    });
+    expect(session.incomplete_series).toEqual(['speed', 'power']);
+    expect(session.raw_data).toEqual({ uuid: 'abc' });
+  });
+
+  it('ignores empty or unrecognized incomplete_series arrays', () => {
+    const session = makeSession();
+    const before = JSON.stringify(session);
+    attachWorkoutTelemetry(session, {
+      incomplete_series: ['unknown'],
+    });
+    expect(JSON.stringify(session)).toBe(before);
   });
 });
 

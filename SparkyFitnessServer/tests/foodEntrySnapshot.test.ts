@@ -625,6 +625,83 @@ describe('foodRepository snapshot functions', () => {
         mockClient.query.mockClear();
       }
     });
+    it('skips the write when a bulk sync revision is older than the food', async () => {
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rows: [{ updated_at: '2026-01-01T00:00:02+00' }],
+        }) // variant lock
+        .mockResolvedValueOnce({
+          rows: [{ updated_at: '2026-01-01T00:00:02+00' }],
+        }) // food lock
+        .mockResolvedValueOnce({}); // ROLLBACK
+
+      const result = await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData(),
+        false,
+        {
+          foodUpdatedAt: '2026-01-01T00:00:00+00',
+          variantUpdatedAt: '2026-01-01T00:00:00+00',
+        }
+      );
+
+      expect(result).toEqual({
+        rowCount: 0,
+        replacedEntryImages: [],
+        syncedEntryIds: [],
+        superseded: true,
+      });
+      const sqls: string[] = mockClient.query.mock.calls.map(
+        ([sql]: [string]) => sql
+      );
+      expect(sqls.some((sql) => sql.includes('UPDATE food_entries'))).toBe(
+        false
+      );
+      expect(sqls[1]).toContain('FROM food_variants');
+      expect(sqls[1]).toContain('FOR SHARE');
+      expect(sqls[2]).toContain('FROM foods');
+      expect(sqls[2]).toContain('FOR SHARE');
+      expect(sqls).toContain('ROLLBACK');
+    });
+
+    it('keeps the write when the bulk sync revision still matches', async () => {
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rows: [{ updated_at: '2026-01-01T00:00:01+00' }],
+        }) // variant lock
+        .mockResolvedValueOnce({
+          rows: [{ updated_at: '2026-01-01T00:00:00+00' }],
+        }) // food lock
+        .mockResolvedValueOnce({ rows: [] }) // entry lock/select
+        .mockResolvedValueOnce({ rowCount: 1 }) // UPDATE
+        .mockResolvedValueOnce({}); // COMMIT
+
+      const result = await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData(),
+        false,
+        {
+          foodUpdatedAt: '2026-01-01T00:00:00+00',
+          variantUpdatedAt: '2026-01-01T00:00:01+00',
+        }
+      );
+
+      expect(result.rowCount).toBe(1);
+      expect(
+        mockClient.query.mock.calls.map(([sql]: [string]) => sql)
+      ).toContain('COMMIT');
+      const update = sqlCalls().find(([sql]: [string]) =>
+        sql.includes('UPDATE food_entries')
+      ) as [string, unknown[]] | undefined;
+      expect(update?.[0]).toContain('UPDATE food_entries');
+    });
+
     it('should always release client on success', async () => {
       mockSelectThenUpdate(0);
       await foodRepository.updateFoodEntriesSnapshot(
