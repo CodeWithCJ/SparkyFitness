@@ -20,6 +20,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
+import { MEAL_SHARE_MAX_SERVINGS_PER_FOOD } from '@workspace/shared';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 type Service = typeof import('../services/mealShareService.js');
@@ -567,6 +568,25 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
         publisher,
       ]);
     }
+  });
+
+  it('refuses a food with more servings than a link may carry', async () => {
+    const many = await insertFood(
+      owner,
+      'Many servings',
+      false,
+      Array.from(
+        { length: MEAL_SHARE_MAX_SERVINGS_PER_FOOD + 1 },
+        (_, i): [number, string, number, boolean] => [i + 1, 'g', 10, i === 0]
+      )
+    );
+    const meal = await insertMeal(owner, 'Too many servings', [
+      { food: many.food, variant: many.variants[0], quantity: 1, unit: 'g' },
+    ]);
+    await expect(service.createLink(owner, meal, 14)).rejects.toMatchObject({
+      status: 422,
+      code: 'MEAL_SHARE_TOO_LARGE',
+    });
   });
 
   it('still links a public food when a serving the meal does not use is removed', async () => {

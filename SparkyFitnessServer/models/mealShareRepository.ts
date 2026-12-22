@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import {
@@ -223,24 +224,38 @@ const VARIANT_COLUMNS = [
   'traces',
 ] as const;
 
-async function insertExtraVariant(
+/**
+ * Adds a copied food's other servings in one statement and returns the new id
+ * for each snapshot ref. Ids are chosen here so each row is matched to its ref.
+ */
+async function insertExtraVariants(
   client: PoolClient,
   foodId: string,
-  variant: MealShareSnapshotVariant
-): Promise<string> {
-  const values = VARIANT_COLUMNS.map((column) => {
-    const value = variant[column];
-    if (column === 'custom_nutrients') return value ?? {};
-    if (column === 'source') return value ?? 'manual';
-    return value ?? null;
+  variants: readonly MealShareSnapshotVariant[]
+): Promise<Map<string, string>> {
+  const ids = new Map<string, string>();
+  if (variants.length === 0) return ids;
+  const params: unknown[] = [foodId];
+  const tuples = variants.map((variant) => {
+    const id = randomUUID();
+    ids.set(variant.ref, id);
+    const values = VARIANT_COLUMNS.map((column) => {
+      const value = variant[column];
+      if (column === 'custom_nutrients') return value ?? {};
+      if (column === 'source') return value ?? 'manual';
+      return value ?? null;
+    });
+    const start = params.length + 1;
+    params.push(id, ...values);
+    const slots = [id, ...values].map((_, i) => `$${start + i}`).join(', ');
+    return `(${slots}, $1, FALSE, now(), now())`;
   });
-  const placeholders = VARIANT_COLUMNS.map((_, i) => `$${i + 2}`).join(', ');
-  const { rows } = await client.query(
-    `INSERT INTO food_variants (food_id, ${VARIANT_COLUMNS.join(', ')}, is_default, created_at, updated_at)
-     VALUES ($1, ${placeholders}, FALSE, now(), now()) RETURNING id`,
-    [foodId, ...values]
+  await client.query(
+    `INSERT INTO food_variants (id, ${VARIANT_COLUMNS.join(', ')}, food_id, is_default, created_at, updated_at)
+     VALUES ${tuples.join(', ')}`,
+    params
   );
-  return rows[0].id as string;
+  return ids;
 }
 
 /** The servings each food is used with across the snapshot's meals. */
@@ -411,13 +426,12 @@ async function importSnapshot(
       });
       foodIds.set(food.ref, created.id as string);
       variantIds.set(main.ref, created.default_variant.id as string);
-      for (const variant of food.variants) {
-        if (variant === main) continue;
-        variantIds.set(
-          variant.ref,
-          await insertExtraVariant(client, created.id as string, variant)
-        );
-      }
+      const extra = await insertExtraVariants(
+        client,
+        created.id as string,
+        food.variants.filter((variant) => variant !== main)
+      );
+      for (const [ref, id] of extra) variantIds.set(ref, id);
     }
 
     const mealIds = new Map<string, string>();
