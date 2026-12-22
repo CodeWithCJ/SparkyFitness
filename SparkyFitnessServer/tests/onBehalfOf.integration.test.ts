@@ -663,7 +663,8 @@ describe.runIf(RUN)('family delegation with stored grants', () => {
         expect(await left()).toEqual({ plans: 1, entries: 1 });
       }
 
-      // A planned meal of two foods, one of them moved to a past day.
+      // A planned meal of two foods, one of them moved to a past day, and a food
+      // added to it by hand.
       await sys.query(
         `WITH meal AS (
            INSERT INTO food_entry_meals
@@ -675,8 +676,9 @@ describe.runIf(RUN)('family delegation with stored grants', () => {
          INSERT INTO food_entries
            (user_id, food_id, meal_type_id, quantity, unit, entry_date,
             meal_plan_template_id, food_entry_meal_id)
-         SELECT $1, $2, meal.meal_type_id, 100, 'g', day::date, $3, meal.id
-           FROM meal, unnest(ARRAY['2099-01-01', '2020-01-01']) AS day`,
+         SELECT $1, $2, meal.meal_type_id, 100, 'g', day::date, plan::uuid, meal.id
+           FROM meal, (VALUES ('2099-01-01', $3), ('2020-01-01', $3),
+                              ('2099-01-02', NULL)) AS food (day, plan)`,
         [OWNER, foodId, id]
       );
 
@@ -686,12 +688,16 @@ describe.runIf(RUN)('family delegation with stored grants', () => {
       });
       expect(own.body.result.content[0].text).toContain('Meal plan deleted.');
       expect(await left()).toEqual({ plans: 0, entries: 0 });
-      const moved = await sys.query(
-        `SELECT food_entry_meal_id FROM food_entries
-          WHERE user_id = $1 AND entry_date = '2020-01-01'`,
+      const kept = await sys.query(
+        `SELECT entry_date::text, food_entry_meal_id FROM food_entries
+          WHERE user_id = $1 AND entry_date IN ('2020-01-01', '2099-01-02')
+          ORDER BY entry_date`,
         [OWNER]
       );
-      expect(moved.rows).toEqual([{ food_entry_meal_id: null }]);
+      expect(kept.rows).toEqual([
+        { entry_date: '2020-01-01', food_entry_meal_id: null },
+        { entry_date: '2099-01-02', food_entry_meal_id: null },
+      ]);
       const meals = await sys.query(
         "SELECT 1 FROM food_entry_meals WHERE user_id = $1 AND name = 'on-behalf-of-planned-meal'",
         [OWNER]
