@@ -70,7 +70,8 @@ describe('OpenFoodFactsPhotoCard (#3287)', () => {
   });
 
   it('shows a different picture instead of saving one the user has not seen', async () => {
-    const OTHER = 'https://images.openfoodfacts.org/images/products/1/other.jpg';
+    const OTHER =
+      'https://images.openfoodfacts.org/images/products/1/other.jpg';
     mockFind.mockResolvedValueOnce({ status: 'found', image_url: PICTURE });
     mockFind.mockResolvedValueOnce({ status: 'found', image_url: OTHER });
     const onPhotoAdded = jest.fn();

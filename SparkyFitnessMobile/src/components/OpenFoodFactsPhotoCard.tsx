@@ -110,11 +110,11 @@ const OpenFoodFactsPhotoCard: React.FC<OpenFoodFactsPhotoCardProps> = ({
               'This food already has a photo. Pull to refresh to see it.',
           })
         : outcome === 'unavailable'
-        ? t('foodDetail.offPhoto.unavailable', {
-            defaultValue:
-              'Open Food Facts could not be asked. Check that it is switched on in your food providers.',
-          })
-        : null;
+          ? t('foodDetail.offPhoto.unavailable', {
+              defaultValue:
+                'Open Food Facts could not be asked. Check that it is switched on in your food providers.',
+            })
+          : null;
 
   return (
     <View className="bg-surface rounded-xl p-4 gap-3" testID="off-photo-card">
