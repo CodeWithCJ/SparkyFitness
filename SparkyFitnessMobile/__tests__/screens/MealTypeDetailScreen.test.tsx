@@ -11,6 +11,7 @@ import {
 import { usePreferences } from '../../src/hooks/usePreferences';
 import { useCopyFoodEntries } from '../../src/hooks/useCopyFoodEntries';
 import { useScreenHeader } from '../../src/hooks/useScreenHeader';
+import { notifyAccountChanged } from '../../src/offline/events';
 import type { FoodRowSelection } from '../../src/components/SwipeableFoodRow';
 import type { CopyMealSheetRef } from '../../src/components/CopyMealSheet';
 import type { FoodEntry } from '../../src/types/foodEntries';
@@ -21,6 +22,8 @@ import type { RootStackScreenProps } from '../../src/types/navigation';
 type ScreenProps = RootStackScreenProps<'MealTypeDetail'>;
 
 const mockPresentMealMove = jest.fn();
+const mockDismissMealCopy = jest.fn();
+const mockDismissMealMove = jest.fn();
 
 const mockNavigation = {
   navigate: jest.fn(),
@@ -122,7 +125,7 @@ jest.mock('../../src/components/CopyMealSheet', () => {
       ({ move }: { move?: unknown }, ref: React.Ref<CopyMealSheetRef>) => {
         ReactModule.useImperativeHandle(ref, () => ({
           present: move ? mockPresentMealMove : jest.fn(),
-          dismiss: jest.fn(),
+          dismiss: move ? mockDismissMealMove : mockDismissMealCopy,
         }));
         return <View testID={move ? 'move-sheet' : 'copy-sheet'} />;
       }
@@ -332,6 +335,21 @@ describe('MealTypeDetailScreen', () => {
     } finally {
       os.restore();
     }
+  });
+
+  it('dismisses the meal copy sheet on account change without waiting for a copy result', () => {
+    const view = renderScreen({
+      date: '2026-01-01',
+      mealTypeId: 'custom-pw',
+      mealType: 'Pre-Workout',
+    });
+    fireEvent.press(view.getByLabelText('Copy meal to another day'));
+    expect(mockDismissMealCopy).not.toHaveBeenCalled();
+
+    act(() => notifyAccountChanged());
+
+    expect(mockDismissMealCopy).toHaveBeenCalledTimes(1);
+    expect(mockDismissMealMove).not.toHaveBeenCalled();
   });
 
   it('opens recipient selection for the own canonical meal and preserves the other-day action', () => {

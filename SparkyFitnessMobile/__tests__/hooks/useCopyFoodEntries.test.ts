@@ -195,20 +195,31 @@ describe('useCopyFoodEntries', () => {
       expect(mockCopyFoodEntries).toHaveBeenCalledTimes(2);
     });
 
-    test('does not refresh or notify a different account after losing a reply', async () => {
-      jest.mocked(accountGeneration).mockReturnValueOnce(0);
-      mockCopyFoodEntries.mockRejectedValueOnce(new Error('Lost reply'));
-      const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
-      const { result } = renderHook(() => useCopyFoodEntries(), {
-        wrapper: createQueryWrapper(queryClient),
-      });
-      await act(async () => {
-        await result.current.copyMealToDays([toDay('2026-05-16')]);
-      });
-      expect(mockCopyFoodEntries).toHaveBeenCalledTimes(1);
-      expect(invalidate).not.toHaveBeenCalled();
-      expect(Toast.show).not.toHaveBeenCalled();
-    });
+    test.each(['success', 'lost reply'])(
+      'ignores a late %s after an account change and clears the pending state',
+      async (outcome) => {
+        jest.mocked(accountGeneration).mockReturnValueOnce(0);
+        if (outcome === 'success')
+          mockCopyFoodEntries.mockResolvedValueOnce(undefined);
+        else mockCopyFoodEntries.mockRejectedValueOnce(new Error('Lost reply'));
+        const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+        const onManySuccess = jest.fn();
+        const { result } = renderHook(
+          () => useCopyFoodEntries({ onManySuccess }),
+          { wrapper: createQueryWrapper(queryClient) }
+        );
+
+        await act(async () => {
+          await result.current.copyMealToDays([toDay('2026-05-16')]);
+        });
+
+        expect(mockCopyFoodEntries).toHaveBeenCalledTimes(1);
+        expect(invalidate).not.toHaveBeenCalled();
+        expect(onManySuccess).not.toHaveBeenCalled();
+        expect(Toast.show).not.toHaveBeenCalled();
+        expect(result.current.isPending).toBe(false);
+      }
+    );
 
     test('tells the person when the account cannot be read, and sends nothing', async () => {
       const { getActiveServerConfig } = jest.requireMock(
