@@ -928,7 +928,9 @@ async function deleteExerciseEntry(authenticatedUserId: any, id: any) {
       id,
       authenticatedUserId
     );
-    if (!entryOwnerId) {
+    // RLS also shows entries of anyone who gave the actor access, so the entry
+    // must belong to the account being worked in.
+    if (entryOwnerId !== authenticatedUserId) {
       throw new Error('Exercise entry not found.');
     }
     const entry = await exerciseEntryDb.getExerciseEntryById(id, entryOwnerId);

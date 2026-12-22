@@ -30,7 +30,7 @@ import {
 } from './webhookService.js';
 import measurementRepository from '../models/measurementRepository.js';
 import reportRepository from '../models/reportRepository.js';
-import { getClient } from '../db/poolManager.js';
+import { actorUserIdFor, getClient } from '../db/poolManager.js';
 import { sanitizeCustomNutrients } from '../utils/foodUtils.js';
 import {
   buildFoodEntrySnapshot,
@@ -1382,7 +1382,7 @@ async function deleteFoodEntry(authenticatedUserId: string, entryId: string) {
       try {
         await measurementRepository.recomputeWaterAggregateForUser(
           authenticatedUserId,
-          authenticatedUserId,
+          actorUserIdFor(authenticatedUserId),
           dateStr,
           source
         );
@@ -3009,7 +3009,7 @@ async function getFoodEntryMealMeta(
     foodEntryMealId,
     userId
   );
-  if (!row) return null;
+  if (!row || row.user_id !== userId) return null;
   return {
     id: row.id,
     quantity:
@@ -3303,6 +3303,7 @@ async function writeFoodEntryMeal(
             entry_total_servings: updatedMealData.entry_total_servings,
           },
           authenticatedUserId,
+          actingUserId,
           client
         );
       if (!updatedFoodEntryMeal) {
@@ -3923,7 +3924,7 @@ async function deleteFoodEntryMeal(
       await measurementRepository
         .recomputeWaterAggregateForUser(
           authenticatedUserId,
-          authenticatedUserId,
+          actorUserIdFor(authenticatedUserId),
           String(entry_date).substring(0, 10),
           source || 'manual'
         )

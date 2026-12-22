@@ -68,9 +68,9 @@ type ToolMap = Record<string, Tool>;
 // lands on whatever ends up last (see applyChatProviderTuning), and
 // tests/chatbotToolsIndex.test.ts pins the full/core surfaces against it.
 /**
- * Per-turn context for one chat turn. Chat passes one on every turn; MCP and
- * tests build without it, and then the tools act for the person they were
- * built for. Each builder reads only the fields it needs.
+ * Per-turn context for one chat turn. Chat passes one on every turn, MCP only
+ * the actor, for a family member's account. Built without it, the tools act for
+ * the person they were built for. Each builder reads only the fields it needs.
  */
 export interface ToolBuildContext {
   /**
@@ -263,10 +263,11 @@ function stripNullValues(value: unknown): unknown {
   return value;
 }
 
-// Chat can work in a family member's account, so every tool runs with the
-// signed-in person fixed as the actor. Each tool is replaced rather than edited
-// so a tool object shared between builds never keeps another person's actor.
-function fixChatToolActor(
+// Chat and MCP can work in a family member's account, so every tool runs with
+// the signed-in person fixed as the actor. Each tool is replaced rather than
+// edited so a tool object shared between builds never keeps another person's
+// actor.
+function fixToolActor(
   tools: ToolMap,
   actorUserId: string,
   accountUserId: string
@@ -359,8 +360,8 @@ const toolCache = new Map<string, { tools: ToolMap; expiresAt: number }>();
 /**
  * Composes the in-process chatbot tool set for generateText/streamText.
  * Handlers close over `userId`, the account being worked in, and its IANA
- * timezone, used for "today" defaults and day bucketing. Chat tools act as
- * `ctx.actorUserId` in the database (see fixChatToolActor), so in a family
+ * timezone, used for "today" defaults and day bucketing. The tools act as
+ * `ctx.actorUserId` in the database (see fixToolActor), so in a family
  * member's account their Family Access grant applies; services that record who
  * made an entry get that person via actorUserIdFor.
  *
@@ -412,7 +413,10 @@ export function buildChatbotTools(
   }
   if (providerTuning) {
     applyChatProviderTuning(tools);
-    fixChatToolActor(tools, ctx?.actorUserId ?? userId, userId);
+  }
+  // MCP passes a context only when it acts in a family member's account.
+  if (providerTuning || ctx) {
+    fixToolActor(tools, ctx?.actorUserId ?? userId, userId);
   }
 
   if (!cacheable) return tools;
@@ -479,7 +483,7 @@ export function buildChatToolSurface(
   // active, so the marker is always sent regardless of per-request narrowing.
   Object.assign(tools, buildMetaTools());
   applyChatProviderTuning(tools);
-  fixChatToolActor(tools, ctx?.actorUserId ?? userId, userId);
+  fixToolActor(tools, ctx?.actorUserId ?? userId, userId);
 
   const surface: ChatToolSurface = { tools, toolNamesByCategory };
   if (!cacheable) return surface;

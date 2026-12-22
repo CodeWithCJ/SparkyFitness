@@ -12,9 +12,11 @@ import {
   registerRegistryTools,
   registerDevTools,
 } from '../ai/mcp/mcpAdapter.js';
+import onBehalfOfMiddleware from '../middleware/onBehalfOfMiddleware.js';
 import { resolveIsAdmin } from '../utils/adminCheck.js';
 import versionService from '../services/versionService.js';
 import chatService from '../services/chatService.js';
+import { isValidUuid } from '../utils/uuidUtils.js';
 import { TtlCache } from '../utils/ttlCache.js';
 import { isDevToolsEnabled } from '../models/globalSettingsRepository.js';
 
@@ -84,6 +86,7 @@ export function clampFutureProtocolVersion(req: express.Request): void {
 // request builds a fresh McpServer, so tools/list + tools/call each paid a
 // timezone query plus the full active-AI-setting fetch just to read one
 // profile string). Both change rarely; a settings edit lands within a minute.
+// Keyed by account too, for requests on behalf of a family member.
 const mcpContextCache = new TtlCache<{
   tz: string;
   profile: 'full' | 'core';
@@ -121,11 +124,35 @@ function stripNulls(val: unknown): unknown {
 }
 
 /**
+ * A blank or malformed `x-on-behalf-of-user-id` is refused: falling back to the
+ * caller's own account would log someone else's data there.
+ */
+function requireValidOnBehalfOf(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+): void {
+  const target = req.headers['x-on-behalf-of-user-id'];
+  if (target !== undefined && !isValidUuid(target)) {
+    res.status(400).json({
+      error: 'x-on-behalf-of-user-id must be one user ID (a UUID).',
+    });
+    return;
+  }
+  // Owner checks compare IDs as text, and the database returns lowercase.
+  if (target !== undefined)
+    req.headers['x-on-behalf-of-user-id'] = String(target).toLowerCase();
+  next();
+}
+
+router.post('/', requireValidOnBehalfOf, onBehalfOfMiddleware);
+
+/**
  * Stateless StreamableHTTP MCP endpoint; auth has already run by here.
  *
- * Scope to authenticatedUserId (the logged-in actor), not req.userId/activeUserId,
- * which would honor a delegation cookie. Unlike chat, MCP tools run without a
- * fixed actor, so building them for a delegated user would act as that user.
+ * Works in the signed-in person's own account unless the request names a family
+ * member in `x-on-behalf-of-user-id`, which onBehalfOfMiddleware checks. Without
+ * that header req.userId is not used: it follows the Profile Switcher cookie.
  *
  * A fresh McpServer + transport per request: the stateless transport is
  * single-use (its _hasHandledRequest guard throws on reuse).
@@ -133,18 +160,22 @@ function stripNulls(val: unknown): unknown {
 router.post('/', async (req, res) => {
   try {
     clampFutureProtocolVersion(req);
-    const userId = req.authenticatedUserId;
+    const actorUserId = req.authenticatedUserId;
+    const userId = req.headers['x-on-behalf-of-user-id']
+      ? req.userId
+      : actorUserId;
+    const forFamilyMember = userId !== actorUserId;
     // The profile is honored verbatim for every service type (unlike chat,
     // which only honors 'core' for self-hosted backends): a user who trimmed
     // their tool surface to 'core' wants the lean 20-tool list in MCP clients
     // too — MCP clients pay the full tool-list cost in their own context
     // window on every call, with no server-side prompt cache to soften it.
     const { tz, profile } = await mcpContextCache.getOrLoad(
-      userId,
+      `${actorUserId}:${userId}`,
       async () => {
         const [tz, activeSetting] = await Promise.all([
           loadUserTimezone(userId),
-          chatService.getActiveAiServiceSetting(userId, userId),
+          chatService.getActiveAiServiceSetting(actorUserId, actorUserId),
         ]);
         return {
           tz,
@@ -182,10 +213,15 @@ router.post('/', async (req, res) => {
     // A read-only API key only gets read tools; mixed tools refuse their
     // write actions at call time (ai/mcp/toolAccess.ts, issue #2678).
     const readOnly = req.apiKeyReadOnly === true;
-    registerRegistryTools(mcpServer, userId, tz, profile, { readOnly });
+    registerRegistryTools(mcpServer, userId, tz, profile, {
+      readOnly,
+      ...(forFamilyMember && { actorUserId }),
+    });
     // Admin-only dev tools, off by default; gating at registration keeps them
     // out of non-admins' tools/list. authenticate already populated req.user.
+    // They inspect the server, not one person's account.
     const devToolsAllowed =
+      !forFamilyMember &&
       ((await isDevToolsEnabled()) ||
         process.env.DEV_TOOLS_ENABLED === 'true') &&
       (await resolveIsAdmin(req.user, req.authenticatedUserId));

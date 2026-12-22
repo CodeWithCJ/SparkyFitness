@@ -427,6 +427,13 @@ async function upsertCheckInMeasurements(
         RETURNING *`;
     }
     const result = await client.query(query, values);
+    // Row-level security hides a row the actor may read but not change, so the
+    // update matches nothing instead of failing.
+    if (existingRecord.rows.length > 0 && result.rowCount === 0) {
+      throw Object.assign(new Error('Not allowed to change this check-in.'), {
+        code: '42501',
+      });
+    }
     return result.rows[0];
   } finally {
     client.release();

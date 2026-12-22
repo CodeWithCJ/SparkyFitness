@@ -15,6 +15,7 @@ import goalService from '../services/goalService.js';
 import userRepository from '../models/userRepository.js';
 import foodEntryService from '../services/foodEntryService.js';
 import foodEntryMealRepository from '../models/foodEntryMealRepository.js';
+import { canActForUser } from '../utils/actForUser.js';
 import { MCP_TOOL_READ_ACCESS } from '../ai/mcp/toolAccess.js';
 
 // buildChatbotTools loads every domain builder; real foodEntryService trips on
@@ -39,6 +40,7 @@ vi.mock('../services/nutrientGoalPreferenceService', () => ({
     getEffectiveGoalTypes: vi.fn().mockResolvedValue({}),
   },
 }));
+vi.mock('../utils/actForUser', () => ({ canActForUser: vi.fn() }));
 // Dev tools read the app-pool snapshot and a system client; mock the pool layer
 // so the suite stays DB-free. getPoolStats returns a fixed snapshot we assert on.
 const poolMocks = vi.hoisted(() => {
@@ -59,13 +61,18 @@ const poolMocks = vi.hoisted(() => {
     getRawOwnerPool: vi.fn(),
     endPool: vi.fn(),
     resetPool: vi.fn(),
+    withFixedActor: vi.fn((_actorUserId: string, work: () => unknown) =>
+      work()
+    ),
   };
 });
 vi.mock('../db/poolManager', () => ({
   getSystemClient: poolMocks.getSystemClient,
   getClient: poolMocks.getClient,
-  // MCP tools run without a fixed actor, so they act as the account itself.
+  // Without x-on-behalf-of-user-id MCP tools run with no fixed actor, so they
+  // act as the account itself.
   actorUserIdFor: (userId: string) => userId,
+  withFixedActor: poolMocks.withFixedActor,
   getPoolStats: poolMocks.getPoolStats,
   getRawOwnerPool: poolMocks.getRawOwnerPool,
   endPool: poolMocks.endPool,
@@ -119,7 +126,8 @@ function fakeAuthenticate(req: any, res: any, next: any) {
     // 'readonly' stands in for a read-only API key (issue #2678).
     req.apiKeyReadOnly = authz === 'Bearer readonly';
     req.authenticatedUserId = TEST_USER;
-    req.userId = TEST_USER;
+    // The Profile Switcher cookie moves userId, never authenticatedUserId.
+    req.userId = req.cookies.sparky_active_user_id ?? TEST_USER;
     req.activeUserId = TEST_USER;
     req.user = {
       id: TEST_USER,
@@ -775,5 +783,126 @@ describe('POST /mcp with a read-only API key (#2678)', () => {
     });
     expect(res.status).toBe(200);
     expect(res.body.result.content[0].text).not.toContain('READ_ONLY_API_KEY');
+  });
+});
+
+describe('POST /mcp with x-on-behalf-of-user-id', () => {
+  const FAMILY_MEMBER = '00000000-0000-4000-b000-0000000000ff';
+
+  function callTool(
+    name: string,
+    args: Record<string, unknown>,
+    headers: Record<string, string> = {}
+  ) {
+    return request(app)
+      .post('/mcp')
+      .set({ ...MCP_HEADERS, Authorization: 'Bearer valid', ...headers })
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      });
+  }
+
+  const onBehalfOf = { 'x-on-behalf-of-user-id': FAMILY_MEMBER };
+  const goalCall = [
+    'sparky_get_goal_snapshot',
+    { target_date: '2026-09-15' },
+  ] as const;
+
+  beforeEach(() => {
+    vi.mocked(canActForUser).mockResolvedValue(true);
+    vi.mocked(goalService.getUserGoals).mockResolvedValue({ calories: 2000 });
+  });
+
+  it("runs the tool in the family member's account as the signed-in person", async () => {
+    const res = await callTool(...goalCall, onBehalfOf);
+
+    expect(res.status).toBe(200);
+    expect(canActForUser).toHaveBeenCalledWith(FAMILY_MEMBER, TEST_USER);
+    expect(vi.mocked(goalService.getUserGoals).mock.calls[0][0]).toBe(
+      FAMILY_MEMBER
+    );
+    expect(poolMocks.withFixedActor).toHaveBeenCalledWith(
+      TEST_USER,
+      expect.any(Function)
+    );
+  });
+
+  it('accepts an uppercase ID', async () => {
+    await callTool(...goalCall, {
+      'x-on-behalf-of-user-id': FAMILY_MEMBER.toUpperCase(),
+    });
+
+    expect(vi.mocked(goalService.getUserGoals).mock.calls[0][0]).toBe(
+      FAMILY_MEMBER
+    );
+  });
+
+  it('refuses the request without access', async () => {
+    vi.mocked(canActForUser).mockResolvedValue(false);
+    const res = await callTool(...goalCall, onBehalfOf);
+
+    expect(res.status).toBe(403);
+    expect(goalService.getUserGoals).not.toHaveBeenCalled();
+  });
+
+  it.each(['', 'Bea', `${FAMILY_MEMBER}, ${FAMILY_MEMBER}`])(
+    'refuses %j instead of falling back to your own account',
+    async (target) => {
+      const res = await callTool(...goalCall, {
+        'x-on-behalf-of-user-id': target,
+      });
+
+      expect(res.status).toBe(400);
+      expect(goalService.getUserGoals).not.toHaveBeenCalled();
+    }
+  );
+
+  it('ignores a switched profile when the header is missing', async () => {
+    const res = await callTool(...goalCall, {
+      Cookie: `sparky_active_user_id=${FAMILY_MEMBER}`,
+    });
+
+    expect(res.status).toBe(200);
+    expect(vi.mocked(goalService.getUserGoals).mock.calls[0][0]).toBe(
+      TEST_USER
+    );
+    expect(poolMocks.withFixedActor).not.toHaveBeenCalled();
+  });
+
+  it('refuses a tool that only works in your own account', async () => {
+    const res = await callTool(
+      'sparky_manage_profile',
+      { action: 'get_profile' },
+      onBehalfOf
+    );
+
+    expect(res.body.result.isError).toBe(true);
+    expect(res.body.result.content[0].text).toMatch(/^Error \[FORBIDDEN\]/);
+  });
+
+  it('keeps a read-only key read-only', async () => {
+    const res = await callTool(
+      'sparky_manage_food',
+      { action: 'log_food' },
+      { ...onBehalfOf, Authorization: 'Bearer readonly' }
+    );
+
+    expect(res.body.result.content[0].text).toMatch(/READ_ONLY_API_KEY/);
+    expect(poolMocks.withFixedActor).not.toHaveBeenCalled();
+  });
+
+  it('leaves out the admin dev tools', async () => {
+    vi.stubEnv('DEV_TOOLS_ENABLED', 'true');
+    const res = await request(app)
+      .post('/mcp')
+      .set({ ...MCP_HEADERS, Authorization: 'Bearer valid', ...onBehalfOf })
+      .send({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+
+    expect(
+      res.body.result.tools.map((t: { name: string }) => t.name).sort()
+    ).toEqual(EXPECTED_TOOL_NAMES);
   });
 });

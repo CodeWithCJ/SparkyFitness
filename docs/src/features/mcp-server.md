@@ -96,7 +96,7 @@ Because the AI has access to all these tools, it can do things a standard app ca
 
 ## 🔐 Security & Privacy
 
-1.  **User Isolation (RLS)**: Normal MCP tools are restricted by PostgreSQL **Row Level Security**, scoped to the user authenticated by the API key. The AI can _only_ see data belonging to that user.
+1.  **User Isolation (RLS)**: Normal MCP tools are restricted by PostgreSQL **Row Level Security**, scoped to the user authenticated by the API key. The AI can _only_ see data belonging to that user and what others chose to share with them.
 2.  **Admin-Only Dev Tools**: A small set of optional developer/debugging tools is **off by default**. They require an admin API key, plus either the **Admin > System Settings** toggle or the `DEV_TOOLS_ENABLED=true` environment variable, which forces them on regardless of the stored setting. They run read-only as the non-owner app role with the admin's own Row Level Security context, not the owner pool; arbitrary SQL can rewrite that context and some tables carry no RLS, so results can include other accounts' data and server files cannot be read. Leave them disabled unless you are actively debugging.
 3.  **Read-only API keys**: Choose **Access: Read-only** when you generate a key for a client that should only read your data. Such a key only gets the tools that read, and tools that both read and write (such as `sparky_manage_food`) refuse their write actions. Outside MCP it can only make read requests. Keys created before this option existed keep full access.
 4.  **Local First**: If you run SparkyFitness locally, your data never leaves your infrastructure until you send it to your chosen AI provider (e.g., Anthropic or OpenAI).
@@ -220,6 +220,25 @@ _Note: for a local-dev server over plain HTTP, add `--allow-http` to the args an
     - Auth: Bearer
     - API Key: The API key from above
 4.  Save the options and refresh the web page. You can enable it on new chats through the Integration option.
+
+## Act for a Family Member
+
+If someone has given you access under **Family Access**, your client can work in their account with your own API key. Add their user ID to the request as an `x-on-behalf-of-user-id` header, next to `Authorization`:
+
+```json
+"headers": {
+  "Authorization": "Bearer <API_KEY>",
+  "x-on-behalf-of-user-id": "<their user ID>"
+}
+```
+
+To find the ID, call `GET https://<your-host>/api/identity/users/accessible-users` with the same API key. It lists everyone who has given you access.
+
+- Every tool in that request reads and writes their account, limited to what they allowed. Without access the request is refused with a 403.
+- Food, exercise, water and measurement entries record you as the person who added them.
+- What is personal stays refused, as when you [chat in a switched profile](/features/family-friends-sharing#chat-in-a-switched-profile).
+- A read-only key stays read-only.
+- Without the header, MCP always works in your own account, even if you switched profiles on the web.
 
 ## If it does not work
 
