@@ -17,6 +17,11 @@ import {
 import { bridgeBearerAuthHeader } from '../utils/bearerAuthBridge.js';
 import { isAccountBanned } from '../utils/accountBan.js';
 import {
+  MFA_ENROLLMENT_REQUIRED,
+  getMfaState,
+  mustEnrollMfaFirst,
+} from '../utils/mfaRequirement.js';
+import {
   isApiKeyReadOnly,
   isRequestAllowedForReadOnlyKey,
 } from '../utils/apiKeyScope.js';
@@ -83,6 +88,27 @@ async function finishAuthentication<P extends ParamsDictionary>(
       `Authentication: Read-only API key refused for ${req.method} ${req.path}`
     );
     return res.status(403).json({ error: 'This API key is read-only.' });
+  }
+  try {
+    const mfaState = await getMfaState(user, impersonatedBy);
+    req.mfaState = mfaState;
+    if (mustEnrollMfaFirst(mfaState, req.method, req.originalUrl ?? req.path)) {
+      return res.status(403).json({
+        error:
+          'Two-step sign-in is required on this server. Set it up to continue.',
+        code: MFA_ENROLLMENT_REQUIRED,
+      });
+    }
+  } catch (error) {
+    log(
+      'error',
+      `Authentication: Could not check the MFA requirement for ${user.id}:`,
+      error
+    );
+    res.set('Retry-After', String(authUnavailableRetryAfterSeconds));
+    return res
+      .status(503)
+      .json({ error: 'Authentication is temporarily unavailable.' });
   }
 
   req.apiKeyReadOnly = apiKeyReadOnly;

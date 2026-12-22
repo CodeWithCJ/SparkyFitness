@@ -12,6 +12,8 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { log } from '../../config/logging.js';
+import type { MfaStatusResponse } from '@workspace/shared';
+import { isSmtpConfigured } from '../../services/emailService.js';
 import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -558,6 +560,51 @@ router.get('/profiles/avatar/:filename', authenticate, (req, res, next) => {
 });
 /**
  * @swagger
+ * /identity/mfa-status:
+ *   get:
+ *     summary: Two-step sign-in requirement for the signed-in user
+ *     tags: [Identity & Security]
+ *     description: >
+ *       Whether the server requires two-step sign-in ("Enforce MFA for all
+ *       users"), whether the signed-in person already has it (TOTP or email
+ *       codes, or no password so they sign in only by passkey or SSO), and
+ *       whether email codes can be offered. Reachable before the person has
+ *       set up MFA.
+ *     responses:
+ *       200:
+ *         description: The requirement and the person's state.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               required: [required, enrolled, emailCodesAvailable]
+ *               properties:
+ *                 required:
+ *                   type: boolean
+ *                 enrolled:
+ *                   type: boolean
+ *                 emailCodesAvailable:
+ *                   type: boolean
+ *       401:
+ *         description: Not signed in.
+ */
+router.get('/mfa-status', authenticate, (req, res, next) => {
+  try {
+    // authenticate worked this out for the session; impersonation and the
+    // demo account are never required to enrol.
+    const state = req.mfaState ?? { required: false, enrolled: true };
+    const body: MfaStatusResponse = {
+      required: state.required,
+      enrolled: state.enrolled,
+      emailCodesAvailable: isSmtpConfigured(),
+    };
+    res.json(body);
+  } catch (error) {
+    next(error);
+  }
+});
+/**
+ * @swagger
  * /identity/mfa/email-toggle:
  *   post:
  *     summary: Toggle Email MFA
@@ -582,7 +629,7 @@ router.get('/profiles/avatar/:filename', authenticate, (req, res, next) => {
  *       200:
  *         description: MFA settings updated successfully.
  *       400:
- *         description: enabled is missing or not a boolean.
+ *         description: enabled is missing or not a boolean, or email codes were asked for while the server cannot send email.
  *       401:
  *         description: Current password is incorrect.
  */
@@ -594,6 +641,15 @@ router.post(
     const { enabled, currentPassword } = req.body ?? {};
     if (typeof enabled !== 'boolean') {
       return res.status(400).json({ error: 'enabled must be a boolean.' });
+    }
+    // Codes are sent by email, so without the server's email settings they
+    // could never arrive and the person could not sign in again.
+    if (enabled && !isSmtpConfigured()) {
+      return res.status(400).json({
+        error:
+          'Email codes are not available because this server cannot send email.',
+        code: 'EMAIL_MFA_UNAVAILABLE',
+      });
     }
     try {
       // Security: MFA settings must apply to the authenticated user

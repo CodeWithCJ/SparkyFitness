@@ -13,6 +13,12 @@ declare global {
       user: Record<string, unknown>;
       /** True when the request is authenticated by a read-only API key. Set by authMiddleware. */
       apiKeyReadOnly?: boolean;
+      /**
+       * The "Enforce MFA" state for this request: `required` is false while the
+       * switch is off and for impersonation and the demo account. Set by
+       * authMiddleware.
+       */
+      mfaState?: { required: boolean; enrolled: boolean };
       /** OAuth challenge to emit if all /mcp authentication methods fail. */
       mcpOAuthChallenge?: string;
     }

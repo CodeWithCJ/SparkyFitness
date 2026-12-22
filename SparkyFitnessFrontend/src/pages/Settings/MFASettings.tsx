@@ -11,7 +11,7 @@ import { Eye, EyeOff, Copy, RefreshCw, Lock } from 'lucide-react';
 import { authClient } from '@/lib/auth-client';
 import { toast } from '@/hooks/use-toast';
 import { log } from '@/utils/logging';
-import { usePreferences } from '@/contexts/PreferencesContext';
+import { getUserLoggingLevel } from '@/utils/userPreferences';
 import QRCodeComponent from 'react-qr-code';
 
 // Handle ESM/CJS interop where the default export might be an object
@@ -22,10 +22,21 @@ import { useToggleEmailMfaMutation } from '@/hooks/Settings/useProfile';
 import { getErrorMessage } from '@/utils/api';
 import { BetterAuthUser } from '@/types/auth';
 
-const MFASettings = () => {
+interface MFASettingsProps {
+  /**
+   * False when the server cannot send email: email codes are then not offered
+   * (a code that never arrives would lock the person out). An account that
+   * already has them on still sees the card, so it can turn them off.
+   */
+  emailCodesAvailable?: boolean;
+}
+
+const MFASettings = ({ emailCodesAvailable = true }: MFASettingsProps) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { loggingLevel } = usePreferences();
+  // Read directly rather than from PreferencesContext, so this card also
+  // works on the setup page shown before the app (and its providers) load.
+  const loggingLevel = getUserLoggingLevel();
   const [totpLoading, setTotpLoading] = useState(false);
   const [emailLoading, setEmailLoading] = useState(false);
   const [backupLoading, setBackupLoading] = useState(false);
@@ -449,7 +460,10 @@ const MFASettings = () => {
                   {t('settings.mfa.disable', 'Disable')}
                 </Button>
               ) : (
-                <Button onClick={handleEnableEmailMfa} disabled={emailLoading}>
+                <Button
+                  onClick={handleEnableEmailMfa}
+                  disabled={emailLoading || !emailCodesAvailable}
+                >
                   {emailLoading ? (
                     <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
                   ) : null}
@@ -467,10 +481,15 @@ const MFASettings = () => {
             </p>
           ) : (
             <p className="text-sm text-muted-foreground">
-              {t(
-                'settings.mfa.emailDisabled',
-                'Email Code MFA is currently disabled.'
-              )}
+              {emailCodesAvailable
+                ? t(
+                    'settings.mfa.emailDisabled',
+                    'Email Code MFA is currently disabled.'
+                  )
+                : t(
+                    'settings.mfa.emailUnavailable',
+                    "Email codes aren't available: this server can't send email. Its admin needs to set the email host, user and password."
+                  )}
             </p>
           )}
         </CardContent>

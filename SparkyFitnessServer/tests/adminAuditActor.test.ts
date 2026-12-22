@@ -51,6 +51,9 @@ vi.mock('../models/chatRepository.js', () => ({
 }));
 vi.mock('../models/globalSettingsRepository.js', () => ({
   default: { setMfaMandatorySetting: vi.fn() },
+  // Already on, so turning it on again is never refused here.
+  getMfaMandatorySetting: vi.fn().mockResolvedValue(true),
+  isMfaMandatory: vi.fn().mockResolvedValue(false),
 }));
 vi.mock('../models/externalProviderRepository.js', () => ({ default: {} }));
 vi.mock('../auth.js', () => ({

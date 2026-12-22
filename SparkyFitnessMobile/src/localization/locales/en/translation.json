@@ -14477,5 +14477,34 @@
     "suggestionAdaptive": "Adaptive TDEE: if your calorie target is adaptive, it may still be adjusting to your recent data.",
     "suggestionNoise": "Water and scale noise: salt, carbohydrates, training, sleep and hormones can hide a change for a week or two.",
     "suggestionMaintenance": "Time at maintenance: a planned stretch at maintenance calories is a reasonable choice too."
+  },
+  "mfaRequirement": {
+    "title": "Two-step sign-in required",
+    "keyBody": "Your server requires two-step sign-in, and an API key cannot set it up. Set it up on the website: this key works again once you have.",
+    "openWebsite": "Open website"
+  },
+  "mfaSetup": {
+    "title": "Set up two-step sign-in",
+    "startIntro": "Your server requires two-step sign-in for every account. Set up an authenticator app to continue.",
+    "passwordPlaceholder": "Your account password",
+    "passwordLabel": "Account password",
+    "setUpAuthenticator": "Set up an authenticator app",
+    "useEmailCodes": "Use email codes instead",
+    "openWebsite": "Set it up on the website instead",
+    "couldNotOpenWebsite": "Could not open the website.",
+    "authenticatorIntro": "Add this account to an authenticator app, then enter the 6-digit code it shows.",
+    "openAuthenticator": "Open authenticator app",
+    "noAuthenticatorApp": "No authenticator app was found. Copy the key and add it by hand.",
+    "keyHint": "No app opened? Copy this key and add it by hand:",
+    "copyKey": "Copy key",
+    "keyCopied": "Key copied",
+    "codeLabel": "6-digit code",
+    "verify": "Verify and turn on",
+    "doneIntro": "Two-step sign-in is on. Save your recovery codes: they are shown only once.",
+    "sessionNotSaved": "The app could not keep your sign-in. You will be asked to sign in again with a code.",
+    "copyCodes": "Copy recovery codes",
+    "codesCopied": "Recovery codes copied",
+    "continue": "Continue",
+    "failed": "Something went wrong. Please try again."
   }
 }

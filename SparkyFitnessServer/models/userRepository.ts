@@ -565,8 +565,16 @@ async function updateUserMfaSettings(
       mfaEmailEnabled,
       mfaEnforced,
     ]);
-    // Handle two_factor table updates
-    if (mfaSecret !== undefined || mfaRecoveryCodes !== undefined) {
+    // A null secret clears the authenticator app altogether (an admin's MFA
+    // reset). The whole row goes: one left behind, even without its secret,
+    // still counts as TOTP already set up, and Better Auth then refuses to
+    // set it up again (TOTP_ALREADY_ENABLED). Better Auth's own disable does
+    // the same.
+    if (mfaSecret === null) {
+      await client.query('DELETE FROM "two_factor" WHERE user_id = $1', [
+        userId,
+      ]);
+    } else if (mfaSecret !== undefined || mfaRecoveryCodes !== undefined) {
       const twoFactorQuery = `
         INSERT INTO "two_factor" (id, user_id, secret, backup_codes, created_at, updated_at)
         VALUES (gen_random_uuid(), $1, $2, $3, now(), now())

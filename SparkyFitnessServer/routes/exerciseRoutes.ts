@@ -16,6 +16,15 @@ import {
 import { log } from '../config/logging.js';
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import { createResponseAbortSignal } from '../utils/responseAbortSignal.js';
+import { ValidationError } from '../utils/errors.js';
+import {
+  imageFileFilter,
+  verifyUploadedImageFile,
+  MAX_IMAGE_BYTES,
+  MAX_IMAGE_COUNT,
+  type StagedFile,
+} from '../middleware/imageUpload.js';
+import { randomUUID } from 'crypto';
 
 import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
@@ -59,10 +68,22 @@ const storage = multer.diskStorage({
   },
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   filename: (req: any, file: any, cb: any) => {
-    cb(null, `${Date.now()}-${file.originalname}`);
+    // Strip any directory part and odd characters from the client's name, and
+    // prefix a random id so two uploads never share a name.
+    const safeName = path
+      .basename(String(file.originalname ?? ''))
+      .replace(/[^\w.-]/g, '_');
+    cb(null, `${randomUUID()}-${safeName}`);
   },
 });
-const upload = multer({ storage: storage });
+// Exercise pictures: images only (JPEG, PNG, GIF, WebP), with the same size
+// and count limits as the other image uploads.
+const upload = multer({
+  storage,
+  fileFilter: imageFileFilter,
+  limits: { fileSize: MAX_IMAGE_BYTES, files: MAX_IMAGE_COUNT },
+});
+const exerciseImageRateLimiter = createUserRateLimiter(30, 10 * 60_000);
 // The CSV import takes one text file; bound it so one request cannot fill the
 // disk or keep the import loop busy for long.
 const MAX_EXERCISE_CSV_BYTES = 5 * 1024 * 1024;
@@ -103,6 +124,67 @@ const uploadExerciseCsv: express.RequestHandler = (req, res, next) => {
     next(err);
   });
 };
+
+/**
+ * Accepts up to MAX_IMAGE_COUNT exercise pictures under `images`. Refused
+ * files answer 400 (not an image, too many) or 413 (too large) instead of
+ * reaching the error handler, every file's first bytes must prove an allowed
+ * image, and each person may send a limited number of these requests.
+ */
+function uploadExerciseImages<P>(
+  req: express.Request<P>,
+  res: express.Response,
+  next: express.NextFunction
+): void {
+  const retryAfter = exerciseImageRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many exercise picture uploads. Please try again shortly.',
+    });
+    return;
+  }
+  upload.array('images', MAX_IMAGE_COUNT)(req, res, async (err: unknown) => {
+    if (err) {
+      const files = (req as { files?: unknown }).files;
+      await cleanupUploadedFiles(files);
+      if (err instanceof multer.MulterError) {
+        const tooLarge =
+          (err as Error & { code?: string }).code === 'LIMIT_FILE_SIZE';
+        res.status(tooLarge ? 413 : 400).json({
+          error: tooLarge
+            ? `An exercise picture is too large (maximum ${MAX_IMAGE_BYTES / (1024 * 1024)} MB).`
+            : `Send at most ${MAX_IMAGE_COUNT} pictures in the "images" field.`,
+        });
+        return;
+      }
+      // imageFileFilter refuses a type that is not an allowed image.
+      res.status(400).json({
+        error: 'Exercise pictures must be JPEG, PNG, GIF or WebP images.',
+      });
+      return;
+    }
+    const files = (req as { files?: unknown }).files;
+    try {
+      for (const file of Array.isArray(files) ? (files as StagedFile[]) : []) {
+        await verifyUploadedImageFile(path.dirname(file.path), file);
+      }
+    } catch (verifyError) {
+      await cleanupUploadedFiles(files);
+      if (verifyError instanceof ValidationError) {
+        res.status(400).json({
+          error: 'Exercise pictures must be JPEG, PNG, GIF or WebP images.',
+        });
+        return;
+      }
+      next(verifyError);
+      return;
+    }
+    next();
+  });
+}
 
 type ParsedExerciseData =
   | { ok: true; data: ExerciseWriteArrayFields }
@@ -1065,49 +1147,44 @@ router.get('/:id', authenticate, async (req, res, next) => {
  *       500:
  *         description: Server error.
  */
-router.post(
-  '/',
-  authenticate,
-  upload.array('images', 10),
-  async (req, res, next) => {
-    try {
-      const parsed = parseExerciseData(req.body?.exerciseData);
-      if (!parsed.ok) {
-        // @ts-expect-error TS(2339): Property 'files' does not exist on type 'Request<{... Remove this comment to see the full error message
-        await cleanupUploadedFiles(req.files);
-        return res.status(400).json(parsed.body);
-      }
-      const exerciseData = parsed.data;
+router.post('/', authenticate, uploadExerciseImages, async (req, res, next) => {
+  try {
+    const parsed = parseExerciseData(req.body?.exerciseData);
+    if (!parsed.ok) {
       // @ts-expect-error TS(2339): Property 'files' does not exist on type 'Request<{... Remove this comment to see the full error message
-      const imagePaths = req.files
-        ? // @ts-expect-error TS(2339): Property 'files' does not exist on type 'Request<{... Remove this comment to see the full error message
-          req.files.map(
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            (file: any) =>
-              // @ts-expect-error TS(18046): 'exerciseData.name' is of type 'unknown' (passthrough field, not part of exerciseWriteArrayFieldsSchema).
-              `${exerciseData.name.replace(/[^a-zA-Z0-9]/g, '_')}/${file.filename}`
-          )
-        : [];
-
-      // A duplicated exercise carries the original's image references; keep
-      // them alongside any new uploads, as PUT does. Only library-relative
-      // paths or http(s) URLs are accepted, never traversal or absolute paths.
-      const carriedImages = (exerciseData.images ?? []).filter(
-        isSafeExerciseImageReference
-      );
-
-      const newExercise = await exerciseService.createExercise(req.userId, {
-        ...exerciseData,
-
-        user_id: req.userId,
-        images: [...carriedImages, ...imagePaths],
-      });
-      res.status(201).json(newExercise);
-    } catch (error) {
-      next(error);
+      await cleanupUploadedFiles(req.files);
+      return res.status(400).json(parsed.body);
     }
+    const exerciseData = parsed.data;
+    // @ts-expect-error TS(2339): Property 'files' does not exist on type 'Request<{... Remove this comment to see the full error message
+    const imagePaths = req.files
+      ? // @ts-expect-error TS(2339): Property 'files' does not exist on type 'Request<{... Remove this comment to see the full error message
+        req.files.map(
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (file: any) =>
+            // @ts-expect-error TS(18046): 'exerciseData.name' is of type 'unknown' (passthrough field, not part of exerciseWriteArrayFieldsSchema).
+            `${exerciseData.name.replace(/[^a-zA-Z0-9]/g, '_')}/${file.filename}`
+        )
+      : [];
+
+    // A duplicated exercise carries the original's image references; keep
+    // them alongside any new uploads, as PUT does. Only library-relative
+    // paths or http(s) URLs are accepted, never traversal or absolute paths.
+    const carriedImages = (exerciseData.images ?? []).filter(
+      isSafeExerciseImageReference
+    );
+
+    const newExercise = await exerciseService.createExercise(req.userId, {
+      ...exerciseData,
+
+      user_id: req.userId,
+      images: [...carriedImages, ...imagePaths],
+    });
+    res.status(201).json(newExercise);
+  } catch (error) {
+    next(error);
   }
-);
+});
 // Endpoint to import exercises from CSV (file upload)
 /**
  * @swagger
@@ -1323,7 +1400,7 @@ router.post(
 router.put(
   '/:id',
   authenticate,
-  upload.array('images', 10),
+  uploadExerciseImages,
   async (req, res, next) => {
     const { id } = req.params;
     const uuidRegex =

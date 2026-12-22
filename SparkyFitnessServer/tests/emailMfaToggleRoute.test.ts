@@ -1,4 +1,4 @@
-import { vi, beforeEach, describe, expect, it } from 'vitest';
+import { vi, afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'supertest'
 import request from 'supertest';
 import express from 'express';
@@ -45,6 +45,38 @@ describe('POST /api/identity/mfa/email-toggle', () => {
     vi.clearAllMocks();
     getUser.mockResolvedValue({ mfa_totp_enabled: false } as never);
     updateMfa.mockResolvedValue(undefined as never);
+    // Email codes need the server's email settings.
+    vi.stubEnv('SPARKY_FITNESS_EMAIL_HOST', 'smtp.example.test');
+    vi.stubEnv('SPARKY_FITNESS_EMAIL_USER', 'sparky');
+    vi.stubEnv('SPARKY_FITNESS_EMAIL_PASS', 'secret');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('refuses email codes when the email password is missing (the server could not log in to send)', async () => {
+    vi.stubEnv('SPARKY_FITNESS_EMAIL_PASS', '');
+
+    const res = await request(app)
+      .post('/api/identity/mfa/email-toggle')
+      .send({ enabled: true });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.code).toBe('EMAIL_MFA_UNAVAILABLE');
+    expect(updateMfa).not.toHaveBeenCalled();
+  });
+
+  it('refuses to enable email MFA while the server cannot send email', async () => {
+    vi.stubEnv('SPARKY_FITNESS_EMAIL_HOST', '');
+
+    const res = await request(app)
+      .post('/api/identity/mfa/email-toggle')
+      .send({ enabled: true });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.code).toBe('EMAIL_MFA_UNAVAILABLE');
+    expect(updateMfa).not.toHaveBeenCalled();
   });
 
   it('enables email MFA without asking for the password', async () => {
