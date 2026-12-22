@@ -37,7 +37,7 @@ export const mealShareErrorText = (t: TFunction, error: unknown): string => {
     case 'MEAL_SHARE_FOOD_UNAVAILABLE':
       return t(
         'mealShare.errors.foodUnavailable',
-        'A public food this meal uses is no longer available, so the copy cannot be added. Ask for a new link.'
+        'A public food or meal this meal uses is no longer available, so the copy cannot be added. Ask for a new link.'
       );
     case 'MEAL_SHARE_CHANGED':
       return t(

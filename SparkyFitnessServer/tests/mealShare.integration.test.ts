@@ -74,6 +74,8 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
   const owner = randomUUID();
   const recipient = randomUUID();
   const publisher = randomUUID();
+  // A second recipient, so the opener rate limit is not used up by one.
+  const taster = randomUUID();
   const ids: Record<string, string> = {};
   const uploadsDir = mkdtempSync(path.join(tmpdir(), 'meal-share-uploads-'));
   const previousUploadsDir =
@@ -153,7 +155,7 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
   beforeAll(async () => {
     db = ownerClient();
     await db.connect();
-    for (const id of [owner, recipient, publisher]) {
+    for (const id of [owner, recipient, publisher, taster]) {
       await db.query(
         'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
         [id, `meal-share-${id}@example.com`]
@@ -209,7 +211,7 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
     }
     rmSync(uploadsDir, { recursive: true, force: true });
     await db.query('DELETE FROM public."user" WHERE id = ANY($1::uuid[])', [
-      [owner, recipient, publisher],
+      [owner, recipient, publisher, taster],
     ]);
     await db.end();
     await pools?.endPool();
@@ -565,6 +567,64 @@ describe.skipIf(!dbAvailable)('meal share links', () => {
         publisher,
       ]);
     }
+  });
+
+  it('still links a public food when a serving the meal does not use is removed', async () => {
+    const yogurt = await insertFood(publisher, 'Public yogurt', true, [
+      [100, 'g', 60, true],
+      [1, 'cup', 150, false],
+    ]);
+    const meal = await insertMeal(owner, 'Yogurt bowl', [
+      {
+        food: yogurt.food,
+        variant: yogurt.variants[0],
+        quantity: 150,
+        unit: 'g',
+      },
+    ]);
+    const { code } = await service.createLink(owner, meal, 14);
+    await db.query('DELETE FROM food_variants WHERE id = $1', [
+      yogurt.variants[1],
+    ]);
+    expect((await service.preview(taster, code)).foods_to_copy).toBe(0);
+    const result = await service.redeem(taster, code);
+    const row = (
+      await db.query(
+        'SELECT food_id, variant_id FROM meal_foods WHERE meal_id = $1',
+        [result.meal_id]
+      )
+    ).rows[0];
+    expect(row).toEqual({
+      food_id: yogurt.food,
+      variant_id: yogurt.variants[0],
+    });
+  });
+
+  it('never copies a public meal its owner has since made private', async () => {
+    const shared = await insertMeal(publisher, 'Public dressing', [
+      { food: ids.milk, variant: ids.milkVariant, quantity: 30, unit: 'ml' },
+    ]);
+    await db.query('UPDATE meals SET is_public = TRUE WHERE id = $1', [shared]);
+    const meal = await insertMeal(owner, 'Salad', [
+      { child: shared, quantity: 1, unit: 'serving' },
+    ]);
+    const { code } = await service.createLink(owner, meal, 14);
+    expect((await service.preview(taster, code)).name).toBe('Salad');
+    await db.query('UPDATE meals SET is_public = FALSE WHERE id = $1', [
+      shared,
+    ]);
+    const unavailable = { status: 409, code: 'MEAL_SHARE_FOOD_UNAVAILABLE' };
+    await expect(service.preview(taster, code)).rejects.toMatchObject(
+      unavailable
+    );
+    await expect(service.redeem(taster, code)).rejects.toMatchObject(
+      unavailable
+    );
+    const copies = await db.query(
+      "SELECT COUNT(*)::int AS n FROM meals WHERE user_id = $1 AND name = 'Public dressing'",
+      [taster]
+    );
+    expect(copies.rows[0].n).toBe(0);
   });
 
   it('stops only the link generation the owner saw', async () => {

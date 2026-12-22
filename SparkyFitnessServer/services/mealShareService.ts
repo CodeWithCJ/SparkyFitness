@@ -49,11 +49,33 @@ const notYours = () =>
     'This meal uses meals or foods from another account that are not public, so it cannot be shared'
   );
 
+/**
+ * Removes copied photo files the meal does not use. When the meal's photos
+ * cannot be read, the files are kept: a stray file is better than a broken
+ * photo.
+ */
+async function removeUnusedCopies(
+  userId: string,
+  mealId: string,
+  images: string[]
+): Promise<void> {
+  if (images.length === 0) return;
+  let used: string[];
+  try {
+    used = await mealShareRepository.getMealImages(userId, mealId);
+  } catch (error) {
+    log('warn', `[meal-share] Kept photo copies for meal ${mealId}`, error);
+    return;
+  }
+  const keep = new Set(used);
+  await removeCopiedMealImages(images.filter((image) => !keep.has(image)));
+}
+
 const foodUnavailable = () =>
   new MealShareError(
     409,
     'MEAL_SHARE_FOOD_UNAVAILABLE',
-    'A public food this meal uses is no longer available, so the copy cannot be added. Ask for a new link.'
+    'A public food or meal this meal uses is no longer available, so the copy cannot be added. Ask for a new link.'
   );
 
 /** Identifies one link generation, so a stop never ends a newer link. */
@@ -290,6 +312,7 @@ export async function buildSnapshot(
     mealRefs.set(meal.id, mealRef);
     meals.push({
       ref: mealRef,
+      public_meal_id: meal.user_id === userId ? null : meal.id,
       name: String(meal.name),
       description: text(meal.description),
       notes: text(meal.notes),
@@ -569,8 +592,8 @@ export async function preview(
   code: string
 ): Promise<MealSharePreviewResponse> {
   const { snapshot, expiresAt } = await openLink(userId, code);
-  // The same check redeem makes: a public food since made private (or a
-  // serving since removed) cannot be linked, and is not copied either.
+  // The same check redeem makes: a public food or meal since made private (or
+  // a serving the meal uses since removed) is neither linked nor copied.
   if (await mealShareRepository.hasUnavailableLinkedFood(userId, snapshot)) {
     throw foodUnavailable();
   }
@@ -647,7 +670,9 @@ export async function redeem(
       }
     } catch (error) {
       log('warn', `[meal-share] Photos not added to meal ${meal.id}`, error);
-      await removeCopiedMealImages(images);
+      // The photos may have been set even though the answer was lost: remove
+      // only copies the meal is known not to use, and keep them if unsure.
+      await removeUnusedCopies(userId, meal.id, images);
     }
   }
   log(

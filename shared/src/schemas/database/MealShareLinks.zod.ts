@@ -70,6 +70,11 @@ export const mealShareSnapshotItemSchema = z.object({
 
 export const mealShareSnapshotMealSchema = z.object({
   ref: z.string(),
+  /**
+   * Set for a public meal another account owns: the copy is only made while
+   * that meal is still public. Null for the sender's own meals.
+   */
+  public_meal_id: z.string().nullable().default(null),
   name: z.string().min(1),
   description: z.string().nullable(),
   notes: z.string().nullable(),

@@ -243,29 +243,68 @@ async function insertExtraVariant(
   return rows[0].id as string;
 }
 
-/** A linked public food, if the person can still read it and its servings. */
-async function reusablePublicFood(
-  client: PoolClient,
-  food: MealShareSnapshotFood
-): Promise<Map<string, string> | null> {
-  if (!food.public_food_id) return null;
-  const variantIds = food.variants
-    .map((v) => v.public_variant_id)
-    .filter((id): id is string => !!id);
-  if (variantIds.length !== food.variants.length) return null;
-  const { rows } = await client.query(
-    `SELECT fv.id FROM food_variants fv JOIN foods f ON f.id = fv.food_id
-      WHERE f.id = $1 AND f.shared_with_public = TRUE AND fv.id = ANY($2::uuid[])`,
-    [food.public_food_id, variantIds]
-  );
-  if (rows.length !== variantIds.length) return null;
-  return new Map(food.variants.map((v) => [v.ref, v.public_variant_id!]));
+/** The servings each food is used with across the snapshot's meals. */
+function usedVariantRefs(
+  snapshot: MealShareSnapshot
+): Map<string, Set<string>> {
+  const used = new Map<string, Set<string>>();
+  for (const meal of snapshot.meals) {
+    for (const item of meal.items) {
+      if (item.kind !== 'food' || !item.food_ref) continue;
+      const refs = used.get(item.food_ref) ?? new Set<string>();
+      if (item.variant_ref) refs.add(item.variant_ref);
+      used.set(item.food_ref, refs);
+    }
+  }
+  return used;
 }
 
-/** A public food the link links to can no longer be linked as it stands. */
+/**
+ * A linked public food, if the person can still read it and the servings the
+ * meal uses: a serving the meal does not use may come and go.
+ */
+async function reusablePublicFood(
+  client: PoolClient,
+  food: MealShareSnapshotFood,
+  usedRefs: ReadonlySet<string>
+): Promise<Map<string, string> | null> {
+  if (!food.public_food_id) return null;
+  const needed = food.variants.filter((v) => usedRefs.has(v.ref));
+  if (needed.some((v) => !v.public_variant_id)) return null;
+  const variantIds = needed.map((v) => v.public_variant_id!);
+  const { rows } = await client.query(
+    `SELECT f.id,
+            (SELECT COUNT(*)::int FROM food_variants fv
+              WHERE fv.food_id = f.id AND fv.id = ANY($2::uuid[])) AS found
+       FROM foods f
+      WHERE f.id = $1 AND f.shared_with_public = TRUE`,
+    [food.public_food_id, variantIds]
+  );
+  if (!rows[0] || rows[0].found !== variantIds.length) return null;
+  return new Map(needed.map((v) => [v.ref, v.public_variant_id!]));
+}
+
+/** Whether every public meal of another account the link holds is still public. */
+async function publicMealsStillPublic(
+  client: PoolClient,
+  snapshot: MealShareSnapshot
+): Promise<boolean> {
+  const ids = snapshot.meals
+    .map((m) => m.public_meal_id)
+    .filter((id): id is string => !!id);
+  if (ids.length === 0) return true;
+  const { rows } = await client.query(
+    `SELECT COUNT(*)::int AS n FROM meals
+      WHERE id = ANY($1::uuid[]) AND is_public = TRUE`,
+    [ids]
+  );
+  return rows[0].n === new Set(ids).size;
+}
+
+/** A public food or meal the link holds is no longer available as it stands. */
 export class LinkedFoodUnavailableError extends Error {
   constructor() {
-    super('A linked public food is no longer available');
+    super('A linked public food or meal is no longer available');
     this.name = 'LinkedFoodUnavailableError';
   }
 }
@@ -280,8 +319,17 @@ async function hasUnavailableLinkedFood(
   snapshot: MealShareSnapshot
 ): Promise<boolean> {
   return asUser(userId, async (client) => {
+    if (!(await publicMealsStillPublic(client, snapshot))) return true;
+    const used = usedVariantRefs(snapshot);
     for (const food of snapshot.foods) {
-      if (food.public_food_id && !(await reusablePublicFood(client, food))) {
+      if (
+        food.public_food_id &&
+        !(await reusablePublicFood(
+          client,
+          food,
+          used.get(food.ref) ?? new Set()
+        ))
+      ) {
         return true;
       }
     }
@@ -323,11 +371,19 @@ async function importSnapshot(
       return null;
     }
     const snapshot = parsed.data;
+    if (!(await publicMealsStillPublic(client, snapshot))) {
+      throw new LinkedFoodUnavailableError();
+    }
+    const used = usedVariantRefs(snapshot);
     const foodIds = new Map<string, string>();
     const variantIds = new Map<string, string>();
     for (const food of snapshot.foods) {
       if (food.public_food_id) {
-        const linked = await reusablePublicFood(client, food);
+        const linked = await reusablePublicFood(
+          client,
+          food,
+          used.get(food.ref) ?? new Set()
+        );
         if (!linked) throw new LinkedFoodUnavailableError();
         foodIds.set(food.ref, food.public_food_id);
         for (const [ref, id] of linked) variantIds.set(ref, id);
@@ -456,7 +512,23 @@ async function setMealImages(
   });
 }
 
+/** A meal's current photos as the recipient sees them; [] when it is gone. */
+async function getMealImages(
+  userId: string,
+  mealId: string
+): Promise<string[]> {
+  return asUser(userId, async (client) => {
+    const { rows } = await client.query(
+      'SELECT images FROM meals WHERE id = $1 AND user_id = $2',
+      [mealId, userId]
+    );
+    const images = rows[0]?.images;
+    return Array.isArray(images) ? images.map(String) : [];
+  });
+}
+
 export default {
+  getMealImages,
   hasUnavailableLinkedFood,
   getFoodsWithVariants,
   setMealImages,

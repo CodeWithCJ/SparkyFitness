@@ -1,4 +1,4 @@
-import { promises as fsp } from 'node:fs';
+import { constants, promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { isSafePathSegment, UPLOADS_BASE_DIR } from '../utils/uploadsPath.js';
 import { toImageArray } from '../utils/imageLocalizer.js';
@@ -108,7 +108,7 @@ function uploadFilePath(image: string): string | null {
 
 /**
  * The first photo in the list that is a meal upload whose file is still on
- * disk, for a preview: a photo the sender has since removed is skipped.
+ * disk and readable, for a preview: a photo the sender has since removed is skipped.
  */
 export async function firstReadableSharedUpload(
   images: readonly string[]
@@ -117,7 +117,7 @@ export async function firstReadableSharedUpload(
     const file = uploadFilePath(image);
     if (!file) continue;
     try {
-      await fsp.access(file);
+      await fsp.access(file, constants.R_OK);
       return image;
     } catch {
       // Removed since the link was made: try the next one.
