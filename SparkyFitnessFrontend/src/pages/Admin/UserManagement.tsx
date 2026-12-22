@@ -212,7 +212,7 @@ const UserManagement: React.FC = () => {
       !window.confirm(
         t('admin.userManagement.seedSampleDataConfirm', {
           userName,
-          defaultValue: `Reset the sample data of ${userName}'s account? It deletes the account's food, water, workout, sleep, weight, medication, cycle and fasting records, then writes a fresh three-week set. The account and its login stay. Cycle setup and display choices go back to their defaults.`,
+          defaultValue: `Reset the sample data of ${userName}'s account? It deletes the account's food, water, workout, sleep, weight, medication, cycle, fasting, lab, immunization, symptom, mood, oral care, journal and chat records, then writes a fresh 120-day set. The account and its login stay. Cycle setup, goal settings and display choices go back to their defaults.`,
         })
       )
     )
@@ -226,7 +226,7 @@ const UserManagement: React.FC = () => {
       !window.confirm(
         t('admin.userManagement.removeSampleDataConfirm', {
           userName,
-          defaultValue: `Delete every food, water, workout, sleep, weight, medication, cycle and fasting record in ${userName}'s account? This cannot be undone. The account and its login stay. Cycle setup and display choices go back to their defaults.`,
+          defaultValue: `Delete every food, water, workout, sleep, weight, medication, cycle, fasting, lab, immunization, symptom, mood, oral care, journal and chat record in ${userName}'s account? This cannot be undone. The account and its login stay. Cycle setup, goal settings and display choices go back to their defaults.`,
         })
       )
     )
@@ -295,8 +295,8 @@ const UserManagement: React.FC = () => {
         ? 'admin.userManagement.bulkSeedConfirm'
         : 'admin.userManagement.bulkRemoveConfirm',
       action === 'seed'
-        ? 'Reset the sample data of {{count}} accounts? It deletes their food, water, workout, sleep, weight, medication, cycle and fasting records, then writes a fresh three-week set. The accounts and their logins stay. Cycle setup and display choices go back to their defaults.'
-        : 'Delete every diary and health record in {{count}} accounts? This cannot be undone. Their accounts and logins stay. Cycle setup and display choices go back to their defaults.',
+        ? 'Reset the sample data of {{count}} accounts? It deletes their food, water, workout, sleep, weight, medication, cycle, fasting, lab, immunization, symptom, mood, oral care, journal and chat records, then writes a fresh 120-day set. The accounts and their logins stay. Cycle setup, goal settings and display choices go back to their defaults.'
+        : 'Delete every diary and health record in {{count}} accounts? This cannot be undone. Their accounts and logins stay. Cycle setup, goal settings and display choices go back to their defaults.',
       (user) =>
         action === 'seed'
           ? seedSampleDataAsync({

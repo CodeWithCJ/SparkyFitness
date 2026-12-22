@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import * as LocationNext from 'expo-location/next';
 import * as TaskManager from 'expo-task-manager';
 
 jest.mock('expo-location', () => ({
@@ -113,6 +114,10 @@ describe('starting', () => {
     await startRecording({ activity: 'run', notification });
 
     expect(mockedLocation.requestForegroundPermissionsAsync).toHaveBeenCalled();
+    expect(LocationNext.Location.watchPosition).not.toHaveBeenCalled();
+    expect(
+      LocationNext.Location.ensureBackgroundSessionStarted
+    ).not.toHaveBeenCalled();
     expect(mockedLocation.startLocationUpdatesAsync).toHaveBeenCalledWith(
       GPS_RECORDING_TASK_NAME,
       expect.objectContaining({

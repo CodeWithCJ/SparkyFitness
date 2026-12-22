@@ -1,4 +1,5 @@
 import { getClient } from '../db/poolManager.js';
+import { lockSampleDataAccount } from '../utils/sampleDataLock.js';
 import {
   JOURNAL_LIST_MAX_LIMIT,
   isDayString,
@@ -358,6 +359,7 @@ async function createJournalEntry(
   const client = await getClient(userId, authenticatedUserId);
   try {
     await client.query('BEGIN');
+    await lockSampleDataAccount(client, userId);
     const result = await client.query(
       `INSERT INTO journal_entries
          (user_id, entry_date, entry_time, category, title, entry_text, tags, is_draft)
@@ -403,6 +405,7 @@ async function updateJournalEntry(
   const client = await getClient(userId, authenticatedUserId);
   try {
     await client.query('BEGIN');
+    await lockSampleDataAccount(client, userId);
     const assignments: string[] = [];
     const params: unknown[] = [id, userId];
     if (patch.entry_date !== undefined) {
@@ -482,6 +485,7 @@ async function deleteJournalEntry(
   const client = await getClient(userId, authenticatedUserId);
   try {
     await client.query('BEGIN');
+    await lockSampleDataAccount(client, userId);
     const photos = await client.query(
       `SELECT file_path FROM journal_entry_photos
         WHERE journal_entry_id = $1 AND user_id = $2`,
@@ -518,6 +522,8 @@ async function createJournalPhoto(
 ): Promise<JournalPhotoResponse> {
   const client = await getClient(userId, authenticatedUserId);
   try {
+    await client.query('BEGIN');
+    await lockSampleDataAccount(client, userId);
     const result = await client.query(
       `INSERT INTO journal_entry_photos
          (user_id, file_path, width, height, caption)
@@ -525,7 +531,11 @@ async function createJournalPhoto(
        RETURNING ${JOURNAL_PHOTO_COLUMNS}`,
       [userId, filePath, width, height, caption]
     );
+    await client.query('COMMIT');
     return mapPhotoRow(result.rows[0] as JournalPhotoRow);
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
   } finally {
     client.release();
   }
@@ -557,15 +567,21 @@ async function deleteJournalPhoto(
 ): Promise<string | null> {
   const client = await getClient(userId, authenticatedUserId);
   try {
+    await client.query('BEGIN');
+    await lockSampleDataAccount(client, userId);
     const result = await client.query(
       `DELETE FROM journal_entry_photos
         WHERE id = $1 AND user_id = $2
         RETURNING file_path`,
       [photoId, userId]
     );
+    await client.query('COMMIT');
     return (
       (result.rows[0] as { file_path: string } | undefined)?.file_path ?? null
     );
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
   } finally {
     client.release();
   }

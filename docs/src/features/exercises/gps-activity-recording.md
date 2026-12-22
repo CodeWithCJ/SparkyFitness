@@ -2,7 +2,7 @@
 
 ![The exercise card on the Diary](/screenshots/diary/cards/exercise.png)
 
-Record a walk, run or ride with your phone's GPS in the mobile app. It works on both iOS and Android, and recording continues with the screen locked.
+Record a walk, run or ride with your phone's GPS in the mobile app. It works on both iOS and Android, and recording continues with the screen locked. Recording also works on Android phones without Google Play Services, such as GrapheneOS.
 
 ---
 

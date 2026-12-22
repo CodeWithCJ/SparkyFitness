@@ -1,10 +1,12 @@
 import express from 'express';
 import foodIntegrationRoutes from './foodIntegrationRoutes.js';
+import foodSourceSyncRoutes from './foodSourceSyncRoutes.js';
 import foodCrudRoutes from './foodCrudRoutes.js';
 import foodEntryRoutes from './foodEntryRoutes.js';
 const router = express.Router();
 // Mount the new routers
 router.use('/', foodIntegrationRoutes);
+router.use('/source-sync', foodSourceSyncRoutes);
 router.use('/', foodCrudRoutes);
 /**
  * @swagger

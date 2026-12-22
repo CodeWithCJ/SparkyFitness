@@ -3934,6 +3934,7 @@
     "glycemicIndex": "Glycemic Index",
     "totalCarbs": "Total Carbs",
     "netCarbs": "Net Carbs",
+    "netCarbs_short": "Net Carbs",
     "glycemicIndexNone": "None",
     "glycemicIndexVeryLow": "Very Low",
     "glycemicIndexLow": "Low",
@@ -4010,6 +4011,41 @@
       }
     },
     "scanNutritionLabel": "Scan nutrition label",
+    "sourceSync": "Sync from source",
+    "sourceSyncing": "Syncing…",
+    "sourceSyncTitle": "Sync from source?",
+    "sourceSyncNow": "Sync now",
+    "sourceSyncNowDesc": "Every serving takes the source’s nutrition and servings the source lists are added. Your servings, default serving and name stay. Unsaved changes on this screen are discarded.",
+    "sourceSyncWithDiary": "Sync and update past diary entries",
+    "sourceSyncWithDiaryDesc": "Also rewrites the diary entries you logged with this food.",
+    "sourceSyncUpdated": "Synced from source",
+    "sourceSyncUnchanged": "Already matches the source",
+    "sourceSyncNotSynced": "Not synced",
+    "sourceSyncFailed": "Could not sync this food from its source.",
+    "sourceSyncUnconfirmed": "It may have been saved in part. Open the food again to check.",
+    "sourceSyncServingsUpdated_one": "{{count}} serving updated",
+    "sourceSyncServingsUpdated_other": "{{count}} servings updated",
+    "sourceSyncServingsAdded_one": "{{count}} added",
+    "sourceSyncServingsAdded_other": "{{count}} added",
+    "sourceSyncDiaryEntries_one": "{{count}} diary entry updated",
+    "sourceSyncDiaryEntries_other": "{{count}} diary entries updated",
+    "sourceSyncWarnings": {
+      "no_unit_conversion": "Some servings match nothing at the source and were left unchanged.",
+      "meal_serving_conversion": "Some meal ingredients could not be converted and were left unchanged.",
+      "diary_sync_superseded": "Some diary entries were not updated because the food changed during the sync.",
+      "meal_update_failed": "Your meals that use this food could not be updated.",
+      "diary_update_failed": "Past diary entries could not be updated."
+    },
+    "sourceSyncReasons": {
+      "no_active_provider": "No active provider is configured for this food’s source.",
+      "source_not_found": "The source no longer has this food.",
+      "source_changed": "The food’s source changed during the sync.",
+      "missing_core_nutrition": "The source has no calories or macros for this food.",
+      "no_unit_conversion": "None of this food’s servings match the source.",
+      "missing_variant": "This food has no serving to update.",
+      "provider_error": "Could not read from the source.",
+      "food_not_found": "Food not found in your library."
+    },
     "equivalentSizes": "Equivalent sizes",
     "selectUnit": "Select Unit",
     "unit": "unit",
@@ -11656,6 +11692,14 @@
       "outdoor": "Outdoor",
       "inclineAdjusted": "Treadmill, {{incline}}% incline, adjusted",
       "inclineNotAdjusted": "Treadmill, {{incline}}% incline, not adjusted"
+    },
+    "fromActivity": {
+      "title": "Use as a fitness test",
+      "intro": "This run holds a hard stretch that can set your training paces. The fastest stretch of the required length counts, so on a short run it can include a warm-up or cool-down.",
+      "introIndoor": "This indoor run holds a hard stretch that can set your training paces. The fastest stretch of the required length counts, so on a short run it can include a warm-up or cool-down. With no incline given it is counted as run.",
+      "where": "From {{start}} to {{end}} into the run · Threshold {{threshold}}",
+      "save": "Save as my fitness test",
+      "saveFailed": "Could not save the fitness test. Try again."
     }
   },
   "routes": {

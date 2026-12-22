@@ -7,6 +7,7 @@ import {
 import { log } from '../config/logging.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
 import format from 'pg-format';
+import { copiedVariantId } from '../utils/foodEntrySnapshot.js';
 import { sanitizeCustomNutrients } from '../utils/foodUtils.js';
 import { toImageArray } from '../utils/imageLocalizer.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
@@ -1385,7 +1386,7 @@ async function copyFoodEntriesWithReview({
           entry.unit,
           targetDate,
           entry.entry_time ?? null,
-          entry.variant_id,
+          copiedVariantId(entry),
           null,
           targetFoodEntryMealId,
           actingUserId,

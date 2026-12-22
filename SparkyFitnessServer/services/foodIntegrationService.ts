@@ -329,7 +329,8 @@ async function getMealieFoodDetails(
   baseUrl: string | undefined,
   apiKey: string | undefined,
   userId: string,
-  providerId: string | undefined
+  providerId: string | undefined,
+  signal?: AbortSignal
 ) {
   if (!baseUrl || !apiKey)
     throw new Error('Mealie server URL and API key are required.');
@@ -340,7 +341,9 @@ async function getMealieFoodDetails(
   try {
     const networkPolicy = await foodProviderPolicyFor(userId);
     const mealieService = new MealieService(baseUrl, apiKey, networkPolicy);
-    const mealieRecipe = await mealieService.getRecipeDetails(slug);
+    const mealieRecipe = await mealieService.getRecipeDetails(slug, {
+      signal,
+    });
     if (!mealieRecipe) {
       return null;
     }
@@ -419,7 +422,8 @@ async function getTandoorFoodDetails(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  providerId: any
+  providerId: any,
+  signal?: AbortSignal
 ) {
   log(
     'debug',
@@ -428,7 +432,9 @@ async function getTandoorFoodDetails(
   try {
     const networkPolicy = await foodProviderPolicyFor(userId);
     const tandoorService = new TandoorService(baseUrl, apiKey, networkPolicy);
-    const tandoorRecipe = await tandoorService.getRecipeDetails(id);
+    const tandoorRecipe = await tandoorService.getRecipeDetails(id, {
+      signal,
+    });
     if (!tandoorRecipe) {
       return null;
     }
@@ -494,7 +500,8 @@ async function getNorishFoodDetails(
   baseUrl: string | null | undefined,
   apiKey: string | null | undefined,
   userId: string,
-  providerId: string | null | undefined
+  providerId: string | null | undefined,
+  signal?: AbortSignal
 ) {
   log(
     'debug',
@@ -503,7 +510,9 @@ async function getNorishFoodDetails(
   try {
     const networkPolicy = await foodProviderPolicyFor(userId);
     const norishService = new NorishService(baseUrl, apiKey, networkPolicy);
-    const norishRecipe = await norishService.getRecipeDetails(id);
+    const norishRecipe = await norishService.getRecipeDetails(id, {
+      signal,
+    });
     if (!norishRecipe) {
       return null;
     }
