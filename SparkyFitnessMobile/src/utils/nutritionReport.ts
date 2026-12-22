@@ -93,7 +93,8 @@ export function buildNutritionInsights(
   current: NutritionTrendPoint[],
   previous: NutritionTrendPoint[],
   goals: (number | null)[],
-  macroGoalSeries?: MacroGoalSeries
+  macroGoalSeries?: MacroGoalSeries,
+  today?: string
 ): NutritionInsights {
   const logged = loggedPoints(current);
   const previousLogged = loggedPoints(previous);
@@ -159,7 +160,7 @@ export function buildNutritionInsights(
     highest: toExtreme(byCalories[byCalories.length - 1]),
     lowest: logged.length > 1 ? toExtreme(byCalories[0]) : null,
     weekdayCalories: weekdayCalories(logged),
-    streaks: loggingStreaks(current),
+    streaks: loggingStreaks(current, today),
     macroGoals: macroGoalProgress(current, macroGoalSeries),
   };
 }
@@ -180,7 +181,10 @@ const weekdayCalories = (logged: NutritionTrendPoint[]) => {
     }));
 };
 
-const loggingStreaks = (current: NutritionTrendPoint[]): LoggingStreaks => {
+const loggingStreaks = (
+  current: NutritionTrendPoint[],
+  today?: string
+): LoggingStreaks => {
   const flags = current.map((point) => numeric(point, 'calories') > 0);
   let longest = 0;
   let run = 0;
@@ -190,7 +194,7 @@ const loggingStreaks = (current: NutritionTrendPoint[]): LoggingStreaks => {
   }
   // Today is usually still empty in the morning, so it should not zero the streak.
   let end = flags.length - 1;
-  if (end >= 0 && !flags[end]) end -= 1;
+  if (end >= 0 && current[end].date === today && !flags[end]) end -= 1;
   let currentRun = 0;
   for (let i = end; i >= 0 && flags[i]; i -= 1) currentRun += 1;
   return { current: currentRun, longest };

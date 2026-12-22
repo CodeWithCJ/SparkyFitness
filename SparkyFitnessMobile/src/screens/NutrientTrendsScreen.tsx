@@ -50,6 +50,10 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
 
   const { data, isLoading, isError, today } = useNutritionTrends({ range });
   const { startDate, endDate } = trendRangeBounds(range, today);
+  const activeDay =
+    selectedDay && selectedDay >= startDate && selectedDay <= endDate
+      ? selectedDay
+      : null;
   const sources = useFoodEntriesRange({ startDate, endDate });
 
   // Map historical trend data to extract values for this specific nutrient
@@ -72,7 +76,8 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
     }
 
     const eligible = chartData.filter(
-      (point, index) => point.day < today && data[index].calories > 0
+      (point, index) =>
+        point.day < today && (data[index].calories > 0 || point.value !== 0)
     );
     const sum = eligible.reduce((acc, point) => acc + point.value, 0);
     const average = eligible.length ? sum / eligible.length : null;
@@ -150,7 +155,7 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
           unit={unit}
           goal={goal}
           onSelectDay={setSelectedDay}
-          selectedDay={selectedDay}
+          selectedDay={activeDay}
         />
 
         {/* Statistics Summary Card */}
@@ -236,8 +241,8 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
           nutrientKey={nutrientKey}
           nutrientLabel={nutrientLabel}
           unit={unit}
-          selectedDay={selectedDay}
-          selectedDayLabel={selectedDay ? formatTooltipDate(selectedDay) : ''}
+          selectedDay={activeDay}
+          selectedDayLabel={activeDay ? formatTooltipDate(activeDay) : ''}
           onClearDay={() => setSelectedDay(null)}
           onViewEntry={(entry) =>
             navigation.navigate('FoodEntryView', { entry })

@@ -114,9 +114,22 @@ describe('buildNutritionInsights extras', () => {
         point('2026-10-07', 0),
       ],
       [],
-      Array(7).fill(null)
+      Array(7).fill(null),
+      undefined,
+      '2026-10-07'
     );
     expect(insights.streaks).toEqual({ current: 3, longest: 3 });
+  });
+
+  it('ends the current streak when the last completed day was empty', () => {
+    const insights = buildNutritionInsights(
+      [point('2026-10-05', 1), point('2026-10-06', 0)],
+      [],
+      [null, null],
+      undefined,
+      '2026-10-07'
+    );
+    expect(insights.streaks).toEqual({ current: 0, longest: 1 });
   });
 
   it('compares average macros with the average goal on logged days with a goal', () => {
