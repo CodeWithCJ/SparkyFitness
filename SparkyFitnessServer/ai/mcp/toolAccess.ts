@@ -17,22 +17,16 @@ export type ToolReadAccess = 'read' | readonly string[];
 export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
   // exercise
   sparky_manage_exercise: [
-    'search_exercises',
     'search_free_exercise_db',
-    'list_exercise_diary',
     'get_workout_presets',
     'get_workout_preset',
-    'get_exercise_details',
-    'get_exercise_progress',
     'suggest_alternatives',
     'get_workout_coaching',
   ],
-  sparky_list_exercises: 'read',
   sparky_get_exercise_details: 'read',
   sparky_search_exercises: 'read',
   sparky_get_exercise_diary: 'read',
   sparky_get_daily_exercise_totals: 'read',
-  sparky_get_recent_exercise_entries: 'read',
   sparky_get_exercise_usage: 'read',
   sparky_get_exercise_progress: 'read',
   sparky_get_exercise_stats: 'read',
@@ -50,23 +44,18 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
   ],
   // food
   sparky_manage_food: [
-    'search_food',
     'lookup_food_nutrition',
     'list_meal_types',
     'search_meal',
-    'list_diary',
-    'get_nutritional_summary',
     'get_water_history',
     'list_frequent_foods',
     'find_duplicate_foods',
   ],
-  sparky_list_foods: 'read',
   sparky_get_food_details: 'read',
   sparky_search_foods: 'read',
   sparky_get_food_diary: 'read',
   sparky_get_nutrition_summary: 'read',
   sparky_get_day_status: 'read',
-  sparky_get_recent_food_entries: 'read',
   sparky_get_food_usage: 'read',
   sparky_manage_favorites: ['list_favorites'],
   sparky_manage_meal_plans: ['list_meal_plans', 'get_meal_plan'],
@@ -113,7 +102,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'get_metrics',
   ],
   // goals
-  sparky_manage_goals: ['get_goals', 'list_goal_timeline'],
+  sparky_manage_goals: ['list_goal_timeline'],
   sparky_get_goal_snapshot: 'read',
   // coaching
   sparky_get_health_summary: 'read',
@@ -137,7 +126,6 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
   // reports
   sparky_get_report: 'read',
   sparky_get_daily_report: 'read',
-  sparky_get_dashboard: 'read',
   sparky_compare_metrics: 'read',
   // medications
   sparky_manage_medications: [

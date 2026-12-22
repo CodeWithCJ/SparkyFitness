@@ -68,7 +68,7 @@ describe('MCP_TOOL_READ_ACCESS (#2678)', () => {
     ).toBe(false);
     expect(isToolCallAllowedReadOnly('sparky_manage_food', {})).toBe(false);
     expect(
-      isToolCallAllowedReadOnly('sparky_manage_food', { action: 'list_diary' })
+      isToolCallAllowedReadOnly('sparky_manage_food', { action: 'search_meal' })
     ).toBe(true);
     expect(isToolCallAllowedReadOnly('sparky_get_food_diary', {})).toBe(true);
     for (const action of ['list_frequent_foods', 'find_duplicate_foods']) {
@@ -81,19 +81,22 @@ describe('MCP_TOOL_READ_ACCESS (#2678)', () => {
 
   it('keeps a write wrapped at any depth away from read-only keys', () => {
     for (const args of [
-      { action: 'list_diary', list_diary: { delete_entry: { entry_id: 'e' } } },
       {
-        action: 'list_diary',
-        list_diary: { search_food: { action: 'merge_foods' } },
+        action: 'search_meal',
+        search_meal: { delete_entry: { entry_id: 'e' } },
       },
-      { action: 'list_diary', list_diary: { action: null } },
+      {
+        action: 'search_meal',
+        search_meal: { list_meal_types: { action: 'merge_foods' } },
+      },
+      { action: 'search_meal', search_meal: { action: null } },
     ]) {
       expect(isToolCallAllowedReadOnly('sparky_manage_food', args)).toBe(false);
     }
     expect(
       isToolCallAllowedReadOnly('sparky_manage_food', {
-        action: 'list_diary',
-        list_diary: { entry_date: 'today' },
+        action: 'search_meal',
+        search_meal: { entry_date: 'today' },
       })
     ).toBe(true);
   });

@@ -198,9 +198,6 @@ describe('published (flat) chatbot tool schemas', () => {
         'meal_name',
         'ingredients',
         'total_servings',
-        'search_type',
-        'sort',
-        'used_only',
         'days',
         'keep_food_id',
         'remove_food_ids',
@@ -240,7 +237,6 @@ describe('published (flat) chatbot tool schemas', () => {
         'provider_type',
       ],
       actions: [
-        'search_food',
         'lookup_food_nutrition',
         'list_meal_types',
         'log_food',
@@ -249,7 +245,6 @@ describe('published (flat) chatbot tool schemas', () => {
         'search_meal',
         'log_meal',
         'create_meal',
-        'list_diary',
         'delete_entry',
         'delete_food',
         'update_entry',
@@ -260,7 +255,6 @@ describe('published (flat) chatbot tool schemas', () => {
         'copy_from_yesterday',
         'save_as_meal_template',
         'log_water',
-        'get_nutritional_summary',
         'get_water_history',
         'list_frequent_foods',
         'find_duplicate_foods',
@@ -326,24 +320,20 @@ describe('published (flat) chatbot tool schemas', () => {
         'end_date',
       ],
       actions: [
-        'search_exercises',
         'create_exercise',
         'update_exercise',
         'merge_exercises',
         'log_exercise',
-        'list_exercise_diary',
         'get_workout_presets',
         'get_workout_preset',
         'log_workout_preset',
         'log_workout',
         'update_exercise_entry',
         'delete_exercise_entry',
-        'get_exercise_details',
         'duplicate_exercise',
         'create_workout_preset',
         'update_workout_preset',
         'delete_workout_preset',
-        'get_exercise_progress',
         'suggest_alternatives',
         'rate_workout',
         'get_workout_coaching',
@@ -455,6 +445,7 @@ describe('published (flat) chatbot tool schemas', () => {
       properties: [
         'action',
         'target_date',
+        'date',
         'start_date',
         'calories',
         'protein',
@@ -482,7 +473,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'custom_nutrients',
         'goal_directions',
       ],
-      actions: ['get_goals', 'set_goals', 'list_goal_timeline'],
+      actions: ['set_goals', 'list_goal_timeline'],
     },
     {
       name: 'manageProfileInput',
@@ -956,8 +947,8 @@ describe('strict discriminated-union validation schemas', () => {
 
   it('manageFoodSchema rejects fields that do not belong to the action', () => {
     const result = manageFoodSchema.safeParse({
-      action: 'list_diary',
-      entry_date: '2026-06-11',
+      action: 'copy_from_yesterday',
+      target_date: '2026-06-11',
       quantity: 2,
     });
     expect(result.success).toBe(false);
@@ -1002,15 +993,7 @@ describe('strict discriminated-union validation schemas', () => {
     ).toBe(true);
   });
 
-  it('manageExerciseSchema takes an equipment list for the search and alternatives filters', () => {
-    const search = manageExerciseSchema.safeParse({
-      action: 'search_exercises',
-      searchTerm: 'row',
-      equipment: ['barbell'],
-    });
-    expect(search.success && search.data).toMatchObject({
-      equipment: ['barbell'],
-    });
+  it('manageExerciseSchema takes an equipment list for the alternatives filter', () => {
     const alternatives = manageExerciseSchema.safeParse({
       action: 'suggest_alternatives',
       exercise_name: 'Bench Press',

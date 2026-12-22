@@ -1111,6 +1111,10 @@ export interface FoodUsageRow {
   provider_verified: boolean;
   images: unknown;
   notes: string | null;
+  // Inputs of the health score.
+  fruit_veg_legume_percent: number | string | null;
+  provider_nutriscore_grade: string | null;
+  nutri_score_category: string | null;
   times_used: number;
   last_used: string | null;
   default_variant: ({ id: string | null } & Record<string, unknown>) | null;
@@ -1222,6 +1226,7 @@ async function searchFoodsWithUsage(
     const rowsResult = await client.query(
       `SELECT
         f.id, f.name, f.brand, f.barcode, f.is_custom, f.user_id, f.shared_with_public, f.provider_external_id, f.provider_type, f.provider_verified, f.images, f.notes,
+        f.fruit_veg_legume_percent, f.provider_nutriscore_grade, f.nutri_score_category,
         COALESCE(u.times_used, 0) AS times_used,
         u.last_used,
         ${DEFAULT_VARIANT_JSON_SQL}
