@@ -972,6 +972,10 @@ function ComposerPhotoPickerButton({
                 type: 'image',
                 image: photo.dataUrl,
                 filename: photo.name,
+                // The one custom field the runtime keeps on a sent photo.
+                ...(photo.takenAt && {
+                  providerMetadata: { sparky: { takenAt: photo.takenAt } },
+                }),
               },
             ],
           });

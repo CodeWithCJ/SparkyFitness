@@ -35,7 +35,7 @@ export const AnalyzeFoodImageSchema = z
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .optional()
       .describe(
-        'Optional. Calendar day (YYYY-MM-DD) the user asked this to be logged for (e.g. "yesterday", "last Monday"). Omit for today; the meal card defaults to the user\'s current day.'
+        'Optional. Calendar day (YYYY-MM-DD) the user asked this to be logged for (e.g. "yesterday", "last Monday"), or, when they named none and the message says when the photo was taken, that day (the first photo\'s when there are several). Omit for today; the meal card defaults to the user\'s current day.'
       ),
   })
   .strict();
