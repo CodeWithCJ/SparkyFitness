@@ -20,6 +20,11 @@ import { watchAuthSchema } from './utils/authSchemaWatch.js';
 import { log } from './config/logging.js';
 import { authenticate, authenticateMcp } from './middleware/authMiddleware.js';
 import { isApiKeyAuthRouteBlocked } from './middleware/readOnlyApiKeyGuard.js';
+import {
+  adminAuthRouteNeedsMfaEnrolment,
+  isBetterAuthAdminRoute,
+} from './middleware/adminAuthMfaGate.js';
+import { MFA_ENROLLMENT_REQUIRED_CODE } from '@workspace/shared';
 import { requestLogger } from './middleware/requestLogger.js';
 import { applySignOutCookieCleanup } from './middleware/signOutCookieCleanup.js';
 import {
@@ -499,6 +504,34 @@ app.use(async (req, res, next) => {
       return res
         .status(403)
         .json({ error: 'API keys cannot perform account-level actions.' });
+    }
+
+    // Better Auth's admin routes never pass through `authenticate`, so the
+    // "Enforce MFA" rule is applied here for them.
+    if (isBetterAuthAdminRoute(req.path)) {
+      try {
+        const { auth } = authModule;
+        const session = await auth.api.getSession({
+          headers: fromNodeHeaders(req.headers),
+        });
+        if (await adminAuthRouteNeedsMfaEnrolment(session)) {
+          return res.status(403).json({
+            error:
+              'Two-step sign-in is required on this server. Set it up to continue.',
+            code: MFA_ENROLLMENT_REQUIRED_CODE,
+          });
+        }
+      } catch (error) {
+        log(
+          'error',
+          'Could not check the MFA requirement for an admin route:',
+          error
+        );
+        res.set('Retry-After', '5');
+        return res
+          .status(503)
+          .json({ error: 'Authentication is temporarily unavailable.' });
+      }
     }
 
     const handledMcpOAuthRequest = await interceptMcpOAuthAuthRequest(

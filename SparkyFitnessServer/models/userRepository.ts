@@ -553,17 +553,22 @@ async function updateUserMfaSettings(
       UPDATE "user"
       SET mfa_totp_enabled = COALESCE($2, mfa_totp_enabled),
           mfa_email_enabled = COALESCE($3, mfa_email_enabled),
-          -- Only a TOTP setup whose code was verified counts. mfa_totp_enabled is
-          -- set as soon as setup starts, so it cannot be copied into this flag.
-          two_factor_enabled = (
-            CASE WHEN $2 IS FALSE THEN FALSE
-                 ELSE EXISTS (
-                   SELECT 1 FROM "two_factor" tf
-                    WHERE tf.user_id = "user".id AND tf.verified IS TRUE
-                 )
-            END
-            OR COALESCE($3, mfa_email_enabled)
-          ),
+          -- Only a TOTP setup whose code was verified counts: mfa_totp_enabled
+          -- is set when setup starts. An explicit false (an admin's reset)
+          -- clears it. A flag that is already on while email codes were off
+          -- can only have come from the authenticator app (Better Auth sets it
+          -- a moment before it marks the setup verified), so it is kept.
+          two_factor_enabled = CASE
+            WHEN $2 IS FALSE THEN COALESCE($3, mfa_email_enabled)
+            ELSE (
+              EXISTS (
+                SELECT 1 FROM "two_factor" tf
+                 WHERE tf.user_id = "user".id AND tf.verified IS TRUE
+              )
+              OR COALESCE($3, mfa_email_enabled)
+              OR (two_factor_enabled AND NOT mfa_email_enabled)
+            )
+          END,
           mfa_enforced = COALESCE($4, mfa_enforced),
           updated_at = now()
       WHERE id = $1
