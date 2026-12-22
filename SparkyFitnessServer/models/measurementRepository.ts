@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import type {
   CustomMeasurementsResponse,
+  DatabaseCheckInMeasurementsMutator,
   DatabaseCustomCategoriesMutator,
 } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
@@ -347,14 +348,10 @@ async function deleteWaterIntake(id: any, userId: any) {
   }
 }
 async function upsertCheckInMeasurements(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entryDate: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  measurements: any
+  userId: string,
+  actingUserId: string,
+  entryDate: string,
+  measurements: DatabaseCheckInMeasurementsMutator
 ) {
   console.log('Incoming measurements:', measurements);
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
@@ -362,7 +359,7 @@ async function upsertCheckInMeasurements(
     let query;
     let values;
     // Filter out 'id' from measurements to prevent it from being upserted into numeric columns
-    const filteredMeasurements = { ...measurements };
+    const filteredMeasurements: Record<string, unknown> = { ...measurements };
     delete filteredMeasurements.id;
     // SECURITY: Whitelist allowed measurement columns to prevent SQL injection via dynamic keys
     const measurementKeys = Object.keys(filteredMeasurements).filter((key) => {

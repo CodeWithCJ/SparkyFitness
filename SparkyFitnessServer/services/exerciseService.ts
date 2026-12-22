@@ -921,8 +921,7 @@ async function updateExerciseEntry(
     throw error;
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteExerciseEntry(authenticatedUserId: any, id: any) {
+async function deleteExerciseEntry(authenticatedUserId: string, id: string) {
   try {
     const entryOwnerId = await exerciseEntryDb.getExerciseEntryOwnerId(
       id,

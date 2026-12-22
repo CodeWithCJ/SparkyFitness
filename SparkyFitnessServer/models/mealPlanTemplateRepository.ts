@@ -302,8 +302,7 @@ async function updateMealPlanTemplate(planId: any, planData: any) {
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteMealPlanTemplate(planId: any, userId: any) {
+async function deleteMealPlanTemplate(planId: string, userId: string) {
   const client = await getClient(userId); // User-specific operation
   try {
     // The assignments table will be cascade deleted due to the foreign key constraint
