@@ -237,19 +237,11 @@ async function prepareGarminTokens(
 }
 
 async function resetWaterPushForNewAccount(userId: string): Promise<void> {
-  try {
-    // Loaded only here: this runs once, when the Garmin account changes.
-    const waterPushRepo =
-      await import('../../models/garminWaterPushRepository.js');
-    await waterPushRepo.setPushSetting(userId, false);
-    await waterPushRepo.clearPushes(userId);
-  } catch (error: unknown) {
-    log(
-      'error',
-      `Could not reset the Garmin water push for user ${userId}:`,
-      error
-    );
-  }
+  // Loaded only here: this runs once, when the Garmin account changes.
+  const waterPushRepo =
+    await import('../../models/garminWaterPushRepository.js');
+  await waterPushRepo.clearPushes(userId);
+  await waterPushRepo.setPushSetting(userId, false);
 }
 
 async function handleGarminTokens(
@@ -275,6 +267,16 @@ async function handleGarminTokens(
 
     let savedProvider;
     if (provider && provider.id) {
+      if (
+        provider.external_user_id &&
+        tokens.external_user_id &&
+        provider.external_user_id !== tokens.external_user_id
+      ) {
+        // A different Garmin account: what was sent, and the opt-in to send,
+        // belonged to the old one. Done before the link changes, so a failure
+        // leaves the old link and a retry of the login does the reset again.
+        await resetWaterPushForNewAccount(userId);
+      }
       savedProvider =
         await externalProviderRepository.updateExternalDataProvider(
           provider.id,
@@ -282,15 +284,6 @@ async function handleGarminTokens(
           updateData
         );
       log('info', `Updated Garmin provider entry for user ${userId}.`);
-      if (
-        provider.external_user_id &&
-        tokens.external_user_id &&
-        provider.external_user_id !== tokens.external_user_id
-      ) {
-        // A different Garmin account: what was sent, and the opt-in to send,
-        // belonged to the old one.
-        await resetWaterPushForNewAccount(userId);
-      }
     } else {
       savedProvider =
         await externalProviderRepository.createExternalDataProvider(updateData);

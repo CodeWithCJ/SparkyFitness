@@ -32,6 +32,6 @@ Garmin is also a source of water for SparkyFitness. When the Garmin sync brings 
 
 ## Turning it off
 
-Switch the setting off. Nothing is removed from Garmin; remove the water there if you want it gone. SparkyFitness still remembers what it sent, so the Garmin sync keeps counting it once.
+Switch the setting off. Nothing is removed from Garmin, and you should leave the water there: SparkyFitness still remembers what it sent, so the Garmin sync keeps taking it off Garmin's total and counts it once. If you delete that water in Garmin, a day where Garmin then holds less than was sent can show no Garmin water at all. The warning under Turn it on is only about drinks logged in both apps before the first send.
 
 Only you can change this setting; family members acting on your behalf do not see it.

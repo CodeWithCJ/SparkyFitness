@@ -682,11 +682,13 @@ router.post(
           'garmin'
         );
       if (provider) {
+        // Reset first: a failure leaves the link in place, so retrying the
+        // unlink finds it and finishes the cleanup.
+        await garminWaterPush.resetForNewAccount(userId);
         await externalProviderRepository.deleteExternalDataProvider(
           provider.id,
           userId
         );
-        await garminWaterPush.resetForNewAccount(userId);
         res.status(200).json({
           success: true,
           message: 'Garmin Connect account unlinked successfully.',
