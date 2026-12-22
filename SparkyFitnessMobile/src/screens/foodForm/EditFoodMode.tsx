@@ -5,16 +5,10 @@ import Toast from 'react-native-toast-message';
 import { CommonActions } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  REFRESH_SCALABLE_FIELDS,
   getFoodPortionUnit,
-  getVariantRefreshRatio,
   parseNamedFoodPortion,
-  providerFieldWasReported,
-  scaleVariantNutrients,
   toStoredTotalCarbs,
-  variantsHaveEquivalentNutrients,
   type FoodHealthScore,
-  type ProviderFieldPresenceVariant,
 } from '@workspace/shared';
 import { useFoodLoggingPreferences } from '../../hooks/useFoodLoggingPreferences';
 import {
@@ -26,13 +20,10 @@ import ActionSheet, {
   type ActionSheetItem,
   type ActionSheetRef,
 } from '../../components/ActionSheet';
-import FoodForm, {
-  type FoodFormData,
-  type FoodFormSubmitMeta,
-} from '../../components/FoodForm';
-import Button from '../../components/ui/Button';
+import FoodForm, { type FoodFormData } from '../../components/FoodForm';
 import FoodImagePicker from '../../components/FoodImagePicker';
 import { ScanNutritionLabelButton } from './ScanNutritionLabelButton';
+import { SyncFromSourceButton } from './SyncFromSourceButton';
 import { usableFoodImages } from '../../utils/foodImages';
 import {
   pickerImagesDiffer,
@@ -50,7 +41,6 @@ import {
   fetchFoodHealthScore,
   fetchFoodVariants,
   deleteFoodVariant,
-  refreshFoodFromSource,
   setDefaultFoodVariant,
   updateFoodVariant,
   updateFood,
@@ -65,7 +55,6 @@ import type { FoodVariantDetail } from '../../types/foods';
 import type {
   EquivalentUnit,
   FoodUnitSelectionResult,
-  FoodUnitVariant,
 } from '../../types/foodUnitVariants';
 import {
   buildLocalUnitVariants,
@@ -295,71 +284,6 @@ export function EditFoodMode({
     }
   }
   const [currentVariantId, setCurrentVariantId] = useState(variantId);
-  const selectionVersionRef = useRef(0);
-  const [refreshedHiddenFields, setRefreshedHiddenFields] = useState<{
-    variantId: string | undefined;
-    polyunsaturated_fat?: number;
-    monounsaturated_fat?: number;
-    glycemic_index?: string;
-  } | null>(null);
-  const initialServingSize = parseDecimalInput(initialValues.servingSize ?? '');
-  const liveServingRef = useRef({
-    servingSize: initialValues.servingSize ?? '',
-    preciseServingSize: Number.isFinite(initialServingSize)
-      ? initialServingSize
-      : null,
-    servingUnit: initialValues.servingUnit ?? '',
-  });
-  const liveFiberRef = useRef<number | null>(
-    parseDecimalInput(initialValues.fiber ?? '')
-  );
-  const handleServingChange = useCallback(
-    (
-      servingSize: string,
-      servingUnit: string,
-      scaleRatio: number | null,
-      preciseServingSize: number | null
-    ) => {
-      liveServingRef.current = {
-        servingSize,
-        preciseServingSize,
-        servingUnit,
-      };
-      if (scaleRatio === null || scaleRatio === 1) return;
-      setRefreshedHiddenFields((current) => {
-        if (!current) return current;
-        const scale = (value: number | undefined): number | undefined =>
-          value === undefined
-            ? undefined
-            : Number((value * scaleRatio).toFixed(4));
-        return {
-          ...current,
-          polyunsaturated_fat: scale(current.polyunsaturated_fat),
-          monounsaturated_fat: scale(current.monounsaturated_fat),
-        };
-      });
-    },
-    []
-  );
-  const handleFiberChange = useCallback(
-    (_fiber: string, preciseFiber: number | null) => {
-      liveFiberRef.current = preciseFiber;
-    },
-    []
-  );
-  const [refreshPatch, setRefreshPatch] = useState<{
-    revision: number;
-    values: Partial<FoodFormData>;
-  } | null>(null);
-  const refreshRevisionRef = useRef(0);
-  const carbDisplayBasisRef = useRef(carbDisplayBasis);
-  useEffect(() => {
-    carbDisplayBasisRef.current = carbDisplayBasis;
-  }, [carbDisplayBasis]);
-  const stagedRefreshCarbBasisRef = useRef<typeof carbDisplayBasis | null>(
-    null
-  );
-  const [isRefreshingFromSource, setIsRefreshingFromSource] = useState(false);
   const [variantBaselineValues, setVariantBaselineValues] = useState<
     Partial<FoodFormData>
   >(() => {
@@ -372,353 +296,6 @@ export function EditFoodMode({
   const [currentCustomNutrients, setCurrentCustomNutrients] = useState<
     Record<string, string | number> | null | undefined
   >(customNutrients);
-
-  const sourceProviderType = item?.provider_type ?? null;
-  const sourceProviderExternalId = item?.provider_external_id ?? null;
-  const canRefreshFromSource = Boolean(
-    sourceProviderType && sourceProviderExternalId
-  );
-
-  const handleRefreshFromSource = useCallback(async () => {
-    if (!foodId || isRefreshingFromSource || isSubmitting) return;
-    const requestVariantId = currentVariantId;
-    const requestSelectionVersion = selectionVersionRef.current;
-    const servingAtStart = liveServingRef.current;
-    const carbDisplayBasisAtStart = carbDisplayBasisRef.current;
-    setIsRefreshingFromSource(true);
-    try {
-      const { food: refreshed } = await refreshFoodFromSource(foodId);
-      const carbBasisChanged =
-        carbDisplayBasisRef.current !== carbDisplayBasisAtStart;
-      if (
-        selectionVersionRef.current !== requestSelectionVersion ||
-        carbBasisChanged ||
-        liveServingRef.current.servingSize !== servingAtStart.servingSize ||
-        liveServingRef.current.preciseServingSize !==
-          servingAtStart.preciseServingSize ||
-        liveServingRef.current.servingUnit !== servingAtStart.servingUnit
-      ) {
-        Toast.show({
-          type: 'error',
-          text1: carbBasisChanged
-            ? t('foodForm.refreshBasisStale', {
-                defaultValue:
-                  'Carbohydrate display changed while refreshing. Try again.',
-              })
-            : t('foodForm.refreshStale', {
-                defaultValue:
-                  'The serving changed while refreshing. Try again.',
-              }),
-        });
-        return;
-      }
-      const providerVariant = refreshed.default_variant;
-      const baseVariant =
-        savedUnitVariants.find((variant) => variant.id === requestVariantId) ??
-        fallbackVariant;
-      const existingSize =
-        (servingAtStart.preciseServingSize ??
-          parseDecimalInput(servingAtStart.servingSize)) ||
-        parseDecimalInput(
-          String(baseVariant?.serving_size ?? initialValues.servingSize ?? '')
-        );
-      const existingUnit = (
-        servingAtStart.servingUnit.trim() ||
-        baseVariant?.serving_unit ||
-        initialValues.servingUnit ||
-        ''
-      ).trim();
-      if (
-        !providerVariant ||
-        !baseVariant ||
-        !(existingSize > 0) ||
-        !existingUnit
-      ) {
-        Toast.show({
-          type: 'error',
-          text1: t('foodForm.refreshFromSourceFailed', {
-            defaultValue: 'Could not refresh food from source.',
-          }),
-        });
-        return;
-      }
-      const providerType = refreshed.provider_type ?? sourceProviderType;
-      const providerVariantInput =
-        providerVariant as unknown as ProviderFieldPresenceVariant;
-      const providerVariantRecord = providerVariant as unknown as Record<
-        string,
-        unknown
-      >;
-      const coreFields = ['calories', 'protein', 'carbs', 'fat'] as const;
-      const coreNutritionMissing =
-        refreshed.has_core_nutrition === false ||
-        refreshed.has_calories === false ||
-        coreFields.some((field) => {
-          const value = providerVariantRecord[field];
-          return (
-            !providerFieldWasReported(
-              field,
-              providerVariantInput,
-              providerType
-            ) ||
-            typeof value !== 'number' ||
-            !Number.isFinite(value)
-          );
-        });
-      if (coreNutritionMissing) {
-        Toast.show({
-          type: 'error',
-          text1: t('foodForm.refreshFromSourceFailed', {
-            defaultValue: 'Could not refresh food from source.',
-          }),
-        });
-        return;
-      }
-      const savedBaseSize = parseDecimalInput(
-        String(baseVariant.serving_size ?? '')
-      );
-      const savedBaseUnit = String(baseVariant.serving_unit ?? '').trim();
-      const equivalentPeers =
-        savedBaseSize !== null &&
-        savedBaseSize > 0 &&
-        existingUnit === savedBaseUnit
-          ? savedUnitVariants
-              .filter(
-                (candidate) =>
-                  candidate.id !== baseVariant.id &&
-                  variantsHaveEquivalentNutrients(baseVariant, candidate)
-              )
-              .map((candidate) => {
-                const peerSize = parseDecimalInput(
-                  String(candidate.serving_size ?? '')
-                );
-                if (peerSize === null || peerSize <= 0) return candidate;
-                return {
-                  ...candidate,
-                  serving_size: Number(
-                    ((peerSize * existingSize) / savedBaseSize).toFixed(4)
-                  ),
-                };
-              })
-          : [];
-      const converted = getVariantRefreshRatio(
-        {
-          serving_size: providerVariant.serving_size,
-          serving_unit: providerVariant.serving_unit,
-        },
-        { serving_size: existingSize, serving_unit: existingUnit },
-        equivalentPeers
-      );
-      if (!converted) {
-        Toast.show({
-          type: 'error',
-          text1: t('foodForm.refreshUnitMismatch', {
-            defaultValue:
-              "Cannot convert the source serving to this food's serving unit.",
-          }),
-        });
-        return;
-      }
-      const reportedProviderVariant = { ...providerVariantRecord };
-      for (const field of REFRESH_SCALABLE_FIELDS) {
-        if (
-          !providerFieldWasReported(field, providerVariantInput, providerType)
-        ) {
-          delete reportedProviderVariant[field];
-        }
-      }
-      const scaled = scaleVariantNutrients(
-        reportedProviderVariant as unknown as FoodUnitVariant,
-        converted.ratio
-      );
-      const existingCustom =
-        currentCustomNutrients ?? baseVariant.custom_nutrients ?? null;
-      const providerCustom = (scaled.custom_nutrients ?? {}) as Record<
-        string,
-        string | number
-      >;
-      const mergedCustom: Record<string, string | number> = {
-        ...(existingCustom ?? {}),
-        ...providerCustom,
-      };
-      const nextVariant: FoodUnitVariant = {
-        ...baseVariant,
-        ...scaled,
-        id: baseVariant.id,
-        food_id: baseVariant.food_id,
-        is_default: baseVariant.is_default,
-        serving_size: existingSize,
-        serving_unit: existingUnit,
-        custom_nutrients:
-          Object.keys(mergedCustom).length > 0
-            ? mergedCustom
-            : baseVariant.custom_nutrients,
-      };
-      const scaledRecord = scaled as Record<string, unknown>;
-      const reportedScaled = (field: string): boolean =>
-        Object.prototype.hasOwnProperty.call(scaledRecord, field) &&
-        scaledRecord[field] !== undefined;
-      const providerReportedCarbs = reportedScaled('carbs');
-      const providerReportedFiber = reportedScaled('dietary_fiber');
-      const providerCarbs =
-        typeof scaledRecord.carbs === 'number' &&
-        Number.isFinite(scaledRecord.carbs)
-          ? scaledRecord.carbs
-          : null;
-      const refreshedTotalCarbs = providerReportedCarbs
-        ? providerCarbs
-        : typeof nextVariant.carbs === 'number'
-          ? nextVariant.carbs
-          : null;
-      // Use submission-precision fiber (provider value when reported, else the
-      // live draft value) so saving reconstructs the refreshed total.
-      const effectiveCarbsFiber = providerReportedFiber
-        ? (nextVariant.dietary_fiber ?? 0)
-        : (liveFiberRef.current ?? 0);
-      const carbsFiberConflict =
-        carbDisplayBasis === 'excluding_fiber' &&
-        (providerReportedCarbs || providerReportedFiber) &&
-        refreshedTotalCarbs !== null &&
-        effectiveCarbsFiber > refreshedTotalCarbs;
-      const nextValues = buildFormValuesFromVariant(
-        { ...nextVariant, dietary_fiber: effectiveCarbsFiber },
-        carbDisplayBasis
-      );
-      // Only fields the provider actually reported update the live draft;
-      // unsaved edits to omitted fields and Notes stay untouched.
-      const refreshedValues: Partial<FoodFormData> = {};
-      const copyField = <
-        K extends Exclude<keyof FoodFormData, 'nutriScoreCategory'>,
-      >(
-        formField: K,
-        reported: boolean
-      ): void => {
-        if (reported && nextValues[formField] !== undefined) {
-          refreshedValues[formField] = nextValues[formField] as FoodFormData[K];
-        }
-      };
-      copyField('calories', reportedScaled('calories'));
-      copyField('protein', reportedScaled('protein'));
-      copyField(
-        'carbs',
-        (providerReportedCarbs || providerReportedFiber) && !carbsFiberConflict
-      );
-      copyField('fat', reportedScaled('fat'));
-      copyField('fiber', providerReportedFiber && !carbsFiberConflict);
-      copyField('saturatedFat', reportedScaled('saturated_fat'));
-      copyField('transFat', reportedScaled('trans_fat'));
-      copyField('sodium', reportedScaled('sodium'));
-      copyField('sugars', reportedScaled('sugars'));
-      copyField('potassium', reportedScaled('potassium'));
-      copyField('cholesterol', reportedScaled('cholesterol'));
-      copyField('calcium', reportedScaled('calcium'));
-      copyField('iron', reportedScaled('iron'));
-      copyField('vitaminA', reportedScaled('vitamin_a'));
-      copyField('vitaminC', reportedScaled('vitamin_c'));
-      copyField('caffeineMg', reportedScaled('caffeine_mg'));
-      copyField('waterMl', reportedScaled('water_ml'));
-      copyField('alcoholG', reportedScaled('alcohol_g'));
-      copyField('addedSugars', reportedScaled('added_sugars'));
-      if (typeof refreshed.name === 'string' && refreshed.name.trim()) {
-        refreshedValues.name = refreshed.name;
-      }
-      if (typeof refreshed.brand === 'string' && refreshed.brand.trim()) {
-        refreshedValues.brand = refreshed.brand;
-      }
-      if (typeof refreshed.nutri_score_category === 'string') {
-        refreshedValues.nutriScoreCategory =
-          refreshed.nutri_score_category as FoodFormData['nutriScoreCategory'];
-      }
-      setRefreshedHiddenFields((previous) => {
-        const sameVariant = previous?.variantId === requestVariantId;
-        return {
-          variantId: requestVariantId,
-          polyunsaturated_fat: reportedScaled('polyunsaturated_fat')
-            ? nextVariant.polyunsaturated_fat
-            : sameVariant
-              ? previous?.polyunsaturated_fat
-              : undefined,
-          monounsaturated_fat: reportedScaled('monounsaturated_fat')
-            ? nextVariant.monounsaturated_fat
-            : sameVariant
-              ? previous?.monounsaturated_fat
-              : undefined,
-          glycemic_index: nextVariant.glycemic_index,
-        };
-      });
-      if (
-        Object.prototype.hasOwnProperty.call(refreshedValues, 'carbs') ||
-        Object.prototype.hasOwnProperty.call(refreshedValues, 'fiber')
-      ) {
-        stagedRefreshCarbBasisRef.current = carbDisplayBasisAtStart;
-      }
-      refreshRevisionRef.current += 1;
-      setRefreshPatch({
-        revision: refreshRevisionRef.current,
-        values: refreshedValues,
-      });
-      if (Object.keys(providerCustom).length > 0) {
-        // Only provider-reported keys replace the live draft; edits made to
-        // other custom nutrients while the request was pending stay intact.
-        setCurrentCustomNutrients((current) => ({
-          ...(current ?? baseVariant.custom_nutrients ?? {}),
-          ...providerCustom,
-        }));
-      }
-      const providerImage =
-        refreshed.images?.[0] ||
-        refreshed.image_source_url ||
-        refreshed.image_url;
-      if (providerImage) {
-        setPickerImages((current) =>
-          current.length === 0 ? toSavedImages([providerImage]) : current
-        );
-      }
-      if (carbsFiberConflict) {
-        Toast.show({
-          type: 'error',
-          text1: t('foodForm.refreshCarbsFiberConflict', {
-            defaultValue: 'Carbohydrates were not refreshed',
-          }),
-          text2: t('foodForm.refreshCarbsFiberConflictHint', {
-            defaultValue:
-              'The refreshed carbohydrates are lower than the fiber value kept for this food, so they could not be reconciled. Carbohydrates and fiber were left unchanged.',
-          }),
-        });
-      } else {
-        Toast.show({
-          type: 'success',
-          text1: t('foodForm.refreshedFromSource', {
-            defaultValue: 'Refreshed from source',
-          }),
-          text2: t('foodForm.refreshedFromSourceReview', {
-            defaultValue: 'Review the values and save to apply.',
-          }),
-        });
-      }
-    } catch {
-      Toast.show({
-        type: 'error',
-        text1: t('foodForm.refreshFromSourceFailed', {
-          defaultValue: 'Could not refresh food from source.',
-        }),
-      });
-    } finally {
-      setIsRefreshingFromSource(false);
-    }
-  }, [
-    carbDisplayBasis,
-    currentCustomNutrients,
-    currentVariantId,
-    fallbackVariant,
-    foodId,
-    initialValues,
-    isRefreshingFromSource,
-    isSubmitting,
-    savedUnitVariants,
-    sourceProviderType,
-    t,
-  ]);
 
   const [portionDraft, setPortionDraft] = useState<EditableFoodPortion[]>([]);
   const [portionSeeded, setPortionSeeded] = useState(false);
@@ -854,16 +431,6 @@ export function EditFoodMode({
         }
       }
 
-      const selectionChanged =
-        selection.kind !== 'existing' ||
-        selection.variant.id !== currentVariantId;
-      if (selectionChanged) {
-        selectionVersionRef.current += 1;
-        // Keep any staged refresh basis: a unit or variant change can keep or
-        // re-derive carbohydrate values from the saved food, so a later display
-        // basis change must still block Save until the form is refreshed again.
-        setRefreshedHiddenFields(null);
-      }
       if (selection.kind === 'existing') {
         setPendingUnitSelection(selection);
         setCurrentVariantId(selection.variant.id ?? variantId);
@@ -893,77 +460,18 @@ export function EditFoodMode({
 
   const isDraftSelection = pendingUnitSelection?.kind === 'draft';
 
-  const activeRefreshedFields =
-    refreshedHiddenFields?.variantId === currentVariantId
-      ? refreshedHiddenFields
-      : null;
-  const refreshedPolyunsaturatedFat =
-    activeRefreshedFields?.polyunsaturated_fat;
-  const refreshedMonounsaturatedFat =
-    activeRefreshedFields?.monounsaturated_fat;
-  const refreshedGlycemicIndex = activeRefreshedFields?.glycemic_index;
-
-  const withRefreshedHiddenFields = useCallback(
-    <T extends Partial<FoodUnitVariant>>(variant: T): T => {
-      if (!activeRefreshedFields) return variant;
-      return {
-        ...variant,
-        polyunsaturated_fat:
-          refreshedPolyunsaturatedFat ?? variant.polyunsaturated_fat,
-        monounsaturated_fat:
-          refreshedMonounsaturatedFat ?? variant.monounsaturated_fat,
-        glycemic_index: refreshedGlycemicIndex ?? variant.glycemic_index,
-      };
-    },
-    [
-      activeRefreshedFields,
-      refreshedGlycemicIndex,
-      refreshedMonounsaturatedFat,
-      refreshedPolyunsaturatedFat,
-    ]
-  );
-
-  const buildFormVariant = useCallback(
-    (
-      data: FoodFormData,
-      selection?: FoodUnitSelectionResult | null,
-      customNutrientsForVariant?: Record<string, string | number> | null,
-      retainedTotalCarbs?: number
-    ) => {
-      const variant = buildVariantFromFormData(
-        data,
-        selection,
-        customNutrientsForVariant
-      );
-      return withRefreshedHiddenFields({
-        ...variant,
-        carbs:
-          retainedTotalCarbs ??
-          toStoredTotalCarbs(
-            variant.carbs,
-            variant.dietary_fiber ?? 0,
-            carbDisplayBasis
-          ),
-      });
-    },
-    [carbDisplayBasis, withRefreshedHiddenFields]
-  );
-
   const buildGroupNutrition = useCallback(
     (
       data: FoodFormData,
-      snapshot: FoodVariantDetail | undefined,
-      retainedTotalCarbs?: number
+      snapshot: FoodVariantDetail | undefined
     ): Partial<FoodVariantDetail> => ({
       calories: parseDecimalInput(data.calories) || 0,
       protein: parseDecimalInput(data.protein) || 0,
-      carbs:
-        retainedTotalCarbs ??
-        toStoredTotalCarbs(
-          parseDecimalInput(data.carbs) || 0,
-          parseOptional(data.fiber) ?? 0,
-          carbDisplayBasis
-        ),
+      carbs: toStoredTotalCarbs(
+        parseDecimalInput(data.carbs) || 0,
+        parseOptional(data.fiber) ?? 0,
+        carbDisplayBasis
+      ),
       fat: parseDecimalInput(data.fat) || 0,
       dietary_fiber: parseOptional(data.fiber),
       saturated_fat: parseOptional(data.saturatedFat),
@@ -980,46 +488,16 @@ export function EditFoodMode({
       water_ml: parseOptional(data.waterMl),
       alcohol_g: parseOptional(data.alcoholG),
       added_sugars: parseOptional(data.addedSugars) ?? null,
-      polyunsaturated_fat:
-        refreshedPolyunsaturatedFat ?? snapshot?.polyunsaturated_fat,
-      monounsaturated_fat:
-        refreshedMonounsaturatedFat ?? snapshot?.monounsaturated_fat,
-      glycemic_index: refreshedGlycemicIndex ?? snapshot?.glycemic_index,
+      polyunsaturated_fat: snapshot?.polyunsaturated_fat,
+      monounsaturated_fat: snapshot?.monounsaturated_fat,
+      glycemic_index: snapshot?.glycemic_index,
       custom_nutrients:
         currentCustomNutrients ?? snapshot?.custom_nutrients ?? undefined,
     }),
-    [
-      carbDisplayBasis,
-      currentCustomNutrients,
-      refreshedGlycemicIndex,
-      refreshedMonounsaturatedFat,
-      refreshedPolyunsaturatedFat,
-    ]
+    [currentCustomNutrients, carbDisplayBasis]
   );
 
-  const handleSubmit = async (
-    data: FoodFormData,
-    meta?: FoodFormSubmitMeta
-  ) => {
-    if (isSubmitting || isRefreshingFromSource) {
-      return;
-    }
-    if (
-      stagedRefreshCarbBasisRef.current !== null &&
-      stagedRefreshCarbBasisRef.current !== carbDisplayBasisRef.current
-    ) {
-      Toast.show({
-        type: 'error',
-        text1: t('foodForm.refreshBasisChanged', {
-          defaultValue: 'Carbohydrate display changed since refresh.',
-        }),
-        text2: t('foodForm.refreshBasisChangedHint', {
-          defaultValue:
-            'Refresh from source again to review carbohydrates before saving.',
-        }),
-      });
-      return;
-    }
+  const handleSubmit = async (data: FoodFormData) => {
     if (!validateFoodForm(data)) {
       return;
     }
@@ -1040,7 +518,6 @@ export function EditFoodMode({
 
     const draftSelection =
       pendingUnitSelection?.kind === 'draft' ? pendingUnitSelection : null;
-    const retainedTotalCarbs = meta?.retainedTotalCarbs;
     if (!draftSelection && !variants) {
       // Without the current variant list we can't diff sibling rows: the active
       // row would be misclassified as a create and duplicate the existing variant.
@@ -1110,21 +587,6 @@ export function EditFoodMode({
         const snapshot = variants?.find(
           (variant) => variant.id === currentVariantId
         );
-        const snapshotForPortions =
-          snapshot && activeRefreshedFields
-            ? {
-                ...snapshot,
-                polyunsaturated_fat:
-                  activeRefreshedFields.polyunsaturated_fat ??
-                  snapshot.polyunsaturated_fat,
-                monounsaturated_fat:
-                  activeRefreshedFields.monounsaturated_fat ??
-                  snapshot.monounsaturated_fat,
-                glycemic_index:
-                  activeRefreshedFields.glycemic_index ??
-                  snapshot.glycemic_index,
-              }
-            : snapshot;
         const canScale = !!metricUnit;
         // Editing a named row changes that row; metric reference edits recalculate
         // all named sizes from the latest values without touching diary snapshots.
@@ -1149,15 +611,10 @@ export function EditFoodMode({
           return;
         if (!canScale && removedIds.length === 0) return;
         const source = {
-          ...snapshotForPortions,
-          ...buildFormVariant(
-            data,
-            pendingUnitSelection,
-            undefined,
-            retainedTotalCarbs
-          ),
+          ...snapshot,
+          ...buildVariantFromFormData(data, pendingUnitSelection),
           custom_nutrients:
-            currentCustomNutrients ?? snapshotForPortions?.custom_nutrients,
+            currentCustomNutrients ?? snapshot?.custom_nutrients,
         };
         if (canScale) {
           for (const portion of scalablePortions)
@@ -1208,11 +665,10 @@ export function EditFoodMode({
         const createdVariant = await createVariant(
           buildCreateFoodVariantPayload(
             foodId,
-            buildFormVariant(
+            buildVariantFromFormData(
               data,
               draftSelection,
-              currentCustomNutrients,
-              retainedTotalCarbs
+              currentCustomNutrients
             )
           )
         );
@@ -1236,11 +692,7 @@ export function EditFoodMode({
         invalidateFoodCaches(queryClient, foodId);
       } else {
         const activeSnapshot = variants?.find((v) => v.id === currentVariantId);
-        const groupNutrition = buildGroupNutrition(
-          data,
-          activeSnapshot,
-          retainedTotalCarbs
-        );
+        const groupNutrition = buildGroupNutrition(data, activeSnapshot);
 
         const activeRow: Partial<FoodVariantDetail> & { id?: string } = {
           id: currentVariantId,
@@ -1277,27 +729,15 @@ export function EditFoodMode({
         // the existing variant or save as a new one.
         // Custom nutrients sit outside the form fields; a change to them alone
         // still asks before overwriting the saved variant.
-        const activeStoredVariant = variants?.find(
+        const activeStoredCustom = variants?.find(
           (v) => v.id === currentVariantId
-        );
-        const activeStoredCustom = activeStoredVariant?.custom_nutrients;
-        const hiddenNutritionChanged =
-          (refreshedPolyunsaturatedFat !== undefined &&
-            (refreshedPolyunsaturatedFat ?? null) !==
-              (activeStoredVariant?.polyunsaturated_fat ?? null)) ||
-          (refreshedMonounsaturatedFat !== undefined &&
-            (refreshedMonounsaturatedFat ?? null) !==
-              (activeStoredVariant?.monounsaturated_fat ?? null)) ||
-          (refreshedGlycemicIndex !== undefined &&
-            (refreshedGlycemicIndex ?? null) !==
-              (activeStoredVariant?.glycemic_index ?? null));
+        )?.custom_nutrients;
         const nutritionChanged =
           hasFoodFormChanges(
             variantBaselineValues,
             data,
             FOOD_VARIANT_FIELDS
           ) ||
-          hiddenNutritionChanged ||
           (currentCustomNutrients != null &&
             !customNutrientsMatch(currentCustomNutrients, activeStoredCustom));
         let effectiveCurrentRows = currentRows;
@@ -1332,11 +772,10 @@ export function EditFoodMode({
             const createdVariant = await createVariant(
               buildCreateFoodVariantPayload(
                 foodId,
-                buildFormVariant(
+                buildVariantFromFormData(
                   data,
                   pendingSelection,
-                  currentCustomNutrients,
-                  retainedTotalCarbs
+                  currentCustomNutrients
                 )
               )
             );
@@ -1373,8 +812,7 @@ export function EditFoodMode({
             if (newSiblings.length > 0) {
               const groupNutrition = buildGroupNutrition(
                 data,
-                variants?.find((v) => v.id === currentVariantId),
-                retainedTotalCarbs
+                variants?.find((v) => v.id === currentVariantId)
               );
               await Promise.all(
                 newSiblings.map((eq) =>
@@ -1436,8 +874,6 @@ export function EditFoodMode({
                 });
               }
             }
-
-            stagedRefreshCarbBasisRef.current = null;
 
             isSavingRef.current = true;
             navigation.dispatch({
@@ -1562,8 +998,6 @@ export function EditFoodMode({
         }
       }
 
-      stagedRefreshCarbBasisRef.current = null;
-
       isSavingRef.current = true;
       navigation.dispatch({
         ...CommonActions.setParams({
@@ -1607,7 +1041,7 @@ export function EditFoodMode({
       label: SAVE_LABEL,
       busyLabel: SAVING_LABEL,
       busy: isSubmitting,
-      disabled: isSubmitting || isRefreshingFromSource,
+      disabled: isSubmitting,
       placement: 'native-only',
       onPress: () => submitRequestRef.current?.(),
       identifier: 'food-edit-save',
@@ -1619,47 +1053,31 @@ export function EditFoodMode({
       {header}
 
       <FoodForm
-        carbDisplayBasis={carbDisplayBasis}
-        onSubmit={(data, meta) => {
-          void handleSubmit(data, meta);
+        onSubmit={(data) => {
+          void handleSubmit(data);
         }}
         submitRequestRef={submitRequestRef}
         initialValues={initialValues}
-        onServingChange={handleServingChange}
-        onFiberChange={handleFiberChange}
-        refreshPatch={refreshPatch}
         nutritionLabelScan={params.pendingNutritionLabelScan}
         submitLabel={SAVE_LABEL}
         showNotes
         noteImages={savedNoteImages}
         isSubmitting={isSubmitting}
-        submitDisabled={isRefreshingFromSource}
         hideSubmitButton={usesNativeHeader}
         headerChildren={
           <View className="mb-4">
-            {canRefreshFromSource && (
-              <Button
-                variant="secondary"
-                className="mb-3"
-                disabled={isSubmitting || isRefreshingFromSource}
-                onPress={() => {
-                  void handleRefreshFromSource();
-                }}
-              >
-                {isRefreshingFromSource
-                  ? t('foodForm.refreshingFromSource', {
-                      defaultValue: 'Refreshing…',
-                    })
-                  : t('foodForm.refreshFromSource', {
-                      defaultValue: 'Refresh from source',
-                    })}
-              </Button>
-            )}
             <ScanNutritionLabelButton
               navigation={navigation}
               returnKey={routeKey}
               disabled={isSubmitting}
             />
+            {item.provider_type && item.provider_external_id ? (
+              <SyncFromSourceButton
+                foodId={foodId}
+                disabled={isSubmitting}
+                onSynced={() => navigation.goBack()}
+              />
+            ) : null}
             <FoodImagePicker
               items={pickerImages}
               onItemsChange={setPickerImages}

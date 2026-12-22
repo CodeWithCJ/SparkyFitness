@@ -44,7 +44,6 @@ import Switch from './ui/Switch';
 import { useActiveAiServiceSetting } from '../hooks/useActiveAiServiceSetting';
 import { useCustomNutrients } from '../hooks/useCustomNutrients';
 import { usePreferences } from '../hooks/usePreferences';
-import { useFoodLoggingPreferences } from '../hooks/useFoodLoggingPreferences';
 import { useServerConnection } from '../hooks';
 import { useUserAiConfigAllowed } from '../hooks/useUserAiConfigAllowed';
 import { requestAiUnitConversion } from '../services/api/aiConversionApi';
@@ -69,15 +68,12 @@ import {
   buildDisplayFormState,
   buildPreciseNumericValues,
   buildPreciseNumericValuesFromVariant,
-  carbsForDisplayBasis,
-  clampedTotalCarbsForDisplay,
   formatScaledInput,
   getScaledVariantNumericValue,
   isPositiveNumber,
   normalizeSelectedUnitSelection,
   scaleCompatibleDraftVariant,
   toPreciseFormString,
-  totalCarbsForDisplayBasis,
   type FoodFormData,
   type NumericFoodFormField,
 } from '../utils/foodFormState';
@@ -95,7 +91,6 @@ import {
   shouldOfferAiConversion,
   sodiumMgToSaltGrams,
   type AiConfidence,
-  type CarbDisplayBasis,
   type ConfidenceTone,
 } from '@workspace/shared';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
@@ -104,49 +99,14 @@ import { useEnergyInputText } from '../hooks/useEnergyInputText';
 
 export type { FoodFormData };
 
-export interface FoodFormRefreshPatch {
-  revision: number;
-  values: Partial<FoodFormData>;
-}
-
-export interface FoodFormSubmitMeta {
-  /**
-   * Stored total carbs when a clamped net display kept an unchanged total;
-   * callers must use this instead of adding fiber to the clamped net value.
-   */
-  retainedTotalCarbs?: number;
-}
-
 export interface FoodFormProps {
   initialValues?: Partial<FoodFormData>;
-  /**
-   * Stored total carbs when `initialValues.carbs` is a clamped net display
-   * derived from an unchanged total (fiber > total); clears on carbs/fiber/
-   * serving edits like the retained total tracked during editing.
-   */
-  initialRetainedTotalCarbs?: number;
-  /**
-   * Carbohydrate basis of the values this form reads and submits. Defaults to
-   * the account preference; callers whose values are already total
-   * carbohydrates (such as the photo estimate review) pass 'total'.
-   */
-  carbDisplayBasis?: CarbDisplayBasis;
-  /** Merge provider-refreshed values into the live draft without remounting. */
-  refreshPatch?: FoodFormRefreshPatch | null;
   nutritionLabelScan?: NutritionLabelScan;
-  onSubmit: (data: FoodFormData, meta?: FoodFormSubmitMeta) => void;
+  onSubmit: (data: FoodFormData) => void;
   submitRequestRef?: React.MutableRefObject<(() => void) | null>;
-  onServingChange?: (
-    servingSize: string,
-    servingUnit: string,
-    nutritionScaleRatio: number | null,
-    preciseServingSize: number | null
-  ) => void;
-  onFiberChange?: (fiber: string, preciseFiber: number | null) => void;
+  onServingChange?: (servingSize: string, servingUnit: string) => void;
   submitLabel?: string;
   isSubmitting?: boolean;
-  /** Extra non-busy reason to block submission (for example a pending refresh). */
-  submitDisabled?: boolean;
   hideSubmitButton?: boolean;
   /**
    * Show the food-level fields: the markdown notes and the Nutri-Score
@@ -250,13 +210,11 @@ type FieldRefName =
 function resolveCompatibleDraft(
   previous: FoodFormData,
   variant: FoodUnitVariant,
-  precise: Readonly<Partial<Record<NumericFoodFormField, number>>>,
-  carbDisplayBasis: CarbDisplayBasis = 'total'
+  precise: Readonly<Partial<Record<NumericFoodFormField, number>>>
 ): {
   form: FoodFormData;
   servingSize: number;
   precise: Partial<Record<NumericFoodFormField, number>>;
-  clampedNetCarbsTotal: number | null;
 } {
   const currentServingSize =
     precise.servingSize ?? parseDecimalInput(previous.servingSize);
@@ -268,14 +226,6 @@ function resolveCompatibleDraft(
     ...precise,
   };
   NUTRITION_FIELDS.forEach((field) => {
-    if (field === 'carbs') {
-      nextPrecise.carbs = carbsForDisplayBasis(
-        scaledVariant.carbs,
-        scaledVariant.dietary_fiber,
-        carbDisplayBasis
-      );
-      return;
-    }
     nextPrecise[field as NumericFoodFormField] = getScaledVariantNumericValue(
       field as Exclude<NumericFoodFormField, 'servingSize'>,
       scaledVariant
@@ -283,19 +233,9 @@ function resolveCompatibleDraft(
   });
   nextPrecise.servingSize = nextServingSize;
   return {
-    form: applyCompatibleDraftToFormState(
-      previous,
-      variant,
-      scaledVariant,
-      carbDisplayBasis
-    ),
+    form: applyCompatibleDraftToFormState(previous, variant, scaledVariant),
     servingSize: nextServingSize,
     precise: nextPrecise,
-    clampedNetCarbsTotal: clampedTotalCarbsForDisplay(
-      scaledVariant.carbs,
-      scaledVariant.dietary_fiber,
-      carbDisplayBasis
-    ),
   };
 }
 
@@ -308,17 +248,12 @@ const macroGrams = (text: string): number | null => {
 
 const FoodForm: React.FC<FoodFormProps> = ({
   initialValues,
-  initialRetainedTotalCarbs,
-  carbDisplayBasis: carbDisplayBasisProp,
-  refreshPatch,
   nutritionLabelScan,
   onSubmit,
   submitRequestRef,
   onServingChange,
-  onFiberChange,
   submitLabel,
   isSubmitting = false,
-  submitDisabled = false,
   hideSubmitButton = false,
   showNotes = false,
   showAutoScaleNutrition = false,
@@ -440,14 +375,9 @@ const FoodForm: React.FC<FoodFormProps> = ({
     enabled: userAiConfigAllowed === true,
   });
   const { preferences: userPreferences } = usePreferences();
-  const { carbDisplayBasis: preferredCarbDisplayBasis } =
-    useFoodLoggingPreferences();
-  const carbDisplayBasis = carbDisplayBasisProp ?? preferredCarbDisplayBasis;
   const useNetCarbs =
-    carbDisplayBasisProp !== undefined
-      ? carbDisplayBasis === 'excluding_fiber'
-      : userPreferences?.show_net_carbs === true ||
-        userPreferences?.carb_display_basis === 'excluding_fiber';
+    userPreferences?.show_net_carbs === true ||
+    userPreferences?.carb_display_basis === 'excluding_fiber';
   const aiEstimatesAvailable =
     userAiConfigAllowed === true &&
     !!activeAiServiceSetting &&
@@ -497,13 +427,6 @@ const FoodForm: React.FC<FoodFormProps> = ({
   const lastServingSizeRef = useRef(
     parseDecimalInput(initialValues?.servingSize ?? '')
   );
-  // Remembers total carbs across a total -> net switch that clamps the shown
-  // net carbs at zero (fiber > total), so switching back restores the total.
-  const clampedNetCarbsTotalRef = useRef<number | null>(
-    carbDisplayBasis === 'excluding_fiber' && initialRetainedTotalCarbs != null
-      ? initialRetainedTotalCarbs
-      : null
-  );
 
   // A compatible-unit draft selection changes the form inside a state updater,
   // which runs during render. The refs that go with it (the precise numeric
@@ -512,7 +435,6 @@ const FoodForm: React.FC<FoodFormProps> = ({
   // leaves them ahead of what Save reads.
   const [pendingCompatibleDraft, setPendingCompatibleDraft] = useState<{
     variant: FoodUnitVariant;
-    carbDisplayBasis: CarbDisplayBasis;
   } | null>(null);
   const latestFormRef = useRef(form);
   useLayoutEffect(() => {
@@ -523,40 +445,13 @@ const FoodForm: React.FC<FoodFormProps> = ({
     const next = resolveCompatibleDraft(
       latestFormRef.current,
       pendingCompatibleDraft.variant,
-      preciseNumericValuesRef.current,
-      pendingCompatibleDraft.carbDisplayBasis
+      preciseNumericValuesRef.current
     );
-    clampedNetCarbsTotalRef.current = next.clampedNetCarbsTotal;
     preciseNumericValuesRef.current = next.precise;
     if (isPositiveNumber(next.servingSize)) {
       lastServingSizeRef.current = next.servingSize;
     }
   }, [pendingCompatibleDraft]);
-  // Provider refreshes update the live draft (fields the provider reported
-  // only) without remounting, so unrelated edits such as notes and photos stay,
-  // and the current unit selection is not re-applied over the new numbers.
-  const [syncedRefreshRevision, setSyncedRefreshRevision] = useState<
-    number | null
-  >(null);
-  if (refreshPatch && syncedRefreshRevision !== refreshPatch.revision) {
-    setSyncedRefreshRevision(refreshPatch.revision);
-    setForm((previous) => ({ ...previous, ...refreshPatch.values }));
-  }
-  const appliedRefreshRevisionRef = useRef<number | null>(null);
-  useLayoutEffect(() => {
-    if (
-      !refreshPatch ||
-      appliedRefreshRevisionRef.current === refreshPatch.revision
-    ) {
-      return;
-    }
-    appliedRefreshRevisionRef.current = refreshPatch.revision;
-    clampedNetCarbsTotalRef.current = null;
-    preciseNumericValuesRef.current = {
-      ...preciseNumericValuesRef.current,
-      ...buildPreciseNumericValues(refreshPatch.values),
-    };
-  }, [refreshPatch]);
   const [hasTouchedAutoScale, setHasTouchedAutoScale] = useState(false);
 
   // Captured at the moment of an incompatible unit swap (the one that opens
@@ -638,18 +533,14 @@ const FoodForm: React.FC<FoodFormProps> = ({
         resolveCompatibleDraft(
           previous,
           variant,
-          preciseNumericValuesRef.current,
-          carbDisplayBasis
+          preciseNumericValuesRef.current
         ).form
     );
     // The refs that go with the new form are written after it commits.
-    setPendingCompatibleDraft({ variant, carbDisplayBasis });
+    setPendingCompatibleDraft({ variant });
   };
 
   const update = (field: keyof FoodFormData, value: string) => {
-    if (field === 'carbs' || field === 'fiber' || field === 'servingSize') {
-      clampedNetCarbsTotalRef.current = null;
-    }
     // Manual nutrition edits on an AI-tagged unit immediately take ownership
     // away from AI — the saved variant becomes 'manual' so it isn't mislabeled.
     // servingSize is intentionally excluded: that's a scale op, not a value
@@ -789,6 +680,12 @@ const FoodForm: React.FC<FoodFormProps> = ({
   };
 
   useEffect(() => {
+    if (form.servingSize || form.servingUnit) {
+      onServingChange?.(form.servingSize, form.servingUnit);
+    }
+  }, [form.servingSize, form.servingUnit, onServingChange]);
+
+  useEffect(() => {
     const servingSize = parseDecimalInput(form.servingSize);
     if (isPositiveNumber(servingSize)) {
       lastServingSizeRef.current = servingSize;
@@ -860,18 +757,12 @@ const FoodForm: React.FC<FoodFormProps> = ({
             resolveCompatibleDraft(
               previous,
               selection.variant,
-              preciseNumericValuesRef.current,
-              carbDisplayBasis
+              preciseNumericValuesRef.current
             ).form
         );
-        setPendingCompatibleDraft({
-          variant: selection.variant,
-          carbDisplayBasis,
-        });
+        setPendingCompatibleDraft({ variant: selection.variant });
       } else {
-        setForm((prev) =>
-          applyVariantToFormState(prev, selection.variant, carbDisplayBasis)
-        );
+        setForm((prev) => applyVariantToFormState(prev, selection.variant));
       }
     }
   }
@@ -881,92 +772,26 @@ const FoodForm: React.FC<FoodFormProps> = ({
   // updater above: an updater runs during render, and a discarded render must
   // not leave these refs ahead of the form that Save reads.
   const latestSelectionRef = useRef(selection);
-  const appliedSelectionKeyRef = useRef<string | null | undefined>(undefined);
-  const appliedCarbDisplayBasisRef = useRef(carbDisplayBasis);
   useLayoutEffect(() => {
     latestSelectionRef.current = selection;
   });
   useLayoutEffect(() => {
-    const previousSelectionKey = appliedSelectionKeyRef.current;
-    const selectionChanged = previousSelectionKey !== selectionKey;
-    const basisChanged =
-      appliedCarbDisplayBasisRef.current !== carbDisplayBasis;
-    appliedSelectionKeyRef.current = selectionKey;
-    appliedCarbDisplayBasisRef.current = carbDisplayBasis;
-
-    if (selectionChanged) {
-      const current = latestSelectionRef.current;
-      if (!current) {
-        // No selection on the first commit keeps a retained total seeded from
-        // the opened form; clearing an existing selection drops it.
-        if (previousSelectionKey != null) {
-          clampedNetCarbsTotalRef.current = null;
-        }
-        return;
-      }
-      if (current.kind === 'draft') {
-        // A compatible draft is resolved by the pending-draft effect, which
-        // sets the retained total; an incompatible swap keeps the nutrition
-        // (and any retained total) unchanged.
-        return;
-      }
-      clampedNetCarbsTotalRef.current = clampedTotalCarbsForDisplay(
-        current.variant.carbs,
-        current.variant.dietary_fiber,
-        carbDisplayBasis
-      );
-      const nextPrecise = {
-        ...preciseNumericValuesRef.current,
-        ...buildPreciseNumericValuesFromVariant(
-          current.variant,
-          carbDisplayBasis
-        ),
-      };
-      // An unknown value on the new variant must not keep the previous one.
-      if (
-        current.variant.added_sugars === null ||
-        current.variant.added_sugars === undefined
-      ) {
-        delete nextPrecise.addedSugars;
-      }
-      preciseNumericValuesRef.current = nextPrecise;
-      lastServingSizeRef.current = current.variant.serving_size;
-      return;
-    }
-
-    if (!basisChanged) return;
-    // A live basis change keeps the user's draft edits: convert only the
-    // displayed and precise carbohydrates to the new basis.
-    const draft = latestFormRef.current;
-    const carbs =
-      preciseNumericValuesRef.current.carbs ?? parseDecimalInput(draft.carbs);
-    if (!Number.isFinite(carbs)) return;
-    const fiber =
-      preciseNumericValuesRef.current.fiber ?? parseDecimalInput(draft.fiber);
-    const fiberValue = Number.isFinite(fiber) ? fiber : 0;
-    let nextCarbs: number;
-    if (carbDisplayBasis === 'excluding_fiber') {
-      const rawNetCarbs = carbs - fiberValue;
-      clampedNetCarbsTotalRef.current = rawNetCarbs < 0 ? carbs : null;
-      nextCarbs = Math.max(0, rawNetCarbs);
-    } else {
-      const clampedTotal = clampedNetCarbsTotalRef.current;
-      nextCarbs =
-        clampedTotal !== null && carbs === 0
-          ? clampedTotal
-          : carbs + fiberValue;
-      clampedNetCarbsTotalRef.current = null;
-    }
-    preciseNumericValuesRef.current = {
+    const current = latestSelectionRef.current;
+    if (!current || current.kind === 'draft') return;
+    const nextPrecise = {
       ...preciseNumericValuesRef.current,
-      carbs: nextCarbs,
+      ...buildPreciseNumericValuesFromVariant(current.variant),
     };
-    setForm((current) =>
-      current.carbs === draft.carbs
-        ? { ...current, carbs: formatFoodFormNumber(nextCarbs, 'nutrient') }
-        : current
-    );
-  }, [selectionKey, carbDisplayBasis]);
+    // An unknown value on the new variant must not keep the previous one.
+    if (
+      current.variant.added_sugars === null ||
+      current.variant.added_sugars === undefined
+    ) {
+      delete nextPrecise.addedSugars;
+    }
+    preciseNumericValuesRef.current = nextPrecise;
+    lastServingSizeRef.current = current.variant.serving_size;
+  }, [selectionKey]);
 
   const [syncedVariants, setSyncedVariants] = useState<
     FoodUnitVariant[] | null | undefined
@@ -1046,13 +871,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
     }
     if (nextSelection.kind === 'existing') {
       preciseNumericValuesRef.current = buildPreciseNumericValuesFromVariant(
-        nextSelection.variant,
-        carbDisplayBasis
-      );
-      clampedNetCarbsTotalRef.current = clampedTotalCarbsForDisplay(
-        nextSelection.variant.carbs,
-        nextSelection.variant.dietary_fiber,
-        carbDisplayBasis
+        nextSelection.variant
       );
       lastServingSizeRef.current = nextSelection.variant.serving_size;
     }
@@ -1082,7 +901,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
     }
 
     setForm((previous) =>
-      applyVariantToFormState(previous, nextSelection.variant, carbDisplayBasis)
+      applyVariantToFormState(previous, nextSelection.variant)
     );
   };
 
@@ -1117,7 +936,6 @@ const FoodForm: React.FC<FoodFormProps> = ({
     setSwapContext(null);
     setAutoScaleNutrition(false);
     setHasTouchedAutoScale(true);
-    clampedNetCarbsTotalRef.current = null;
     preciseNumericValuesRef.current = { servingSize: 1 };
     lastServingSizeRef.current = 1;
     setForm((previous) => {
@@ -1177,19 +995,11 @@ const FoodForm: React.FC<FoodFormProps> = ({
       setNewUnitName(null);
       return;
     }
-    const referenceValues = formWithPreciseValues();
-    const referenceCarbs =
-      clampedNetCarbsTotalRef.current ??
-      totalCarbsForDisplayBasis(
-        parseDecimalInput(referenceValues.carbs) || 0,
-        parseDecimalInput(referenceValues.fiber ?? '') || 0,
-        carbDisplayBasis
-      );
     const built = buildFoodUnitVariant({
       name: newUnitName,
       amount,
       reference: buildVariantFromFormData(
-        { ...referenceValues, carbs: String(referenceCarbs) },
+        formWithPreciseValues(),
         selectedUnitSelection,
         onCustomNutrientsChange
           ? Object.fromEntries(
@@ -1204,23 +1014,11 @@ const FoodForm: React.FC<FoodFormProps> = ({
     if (!built) throw new Error('No serving to measure the unit against');
     const variant = typedUnitDraft(built);
     const draft: FoodUnitSelectionResult = { kind: 'draft', variant };
-    clampedNetCarbsTotalRef.current = clampedTotalCarbsForDisplay(
-      variant.carbs,
-      variant.dietary_fiber,
-      carbDisplayBasis
-    );
-    preciseNumericValuesRef.current = buildPreciseNumericValuesFromVariant(
-      variant,
-      carbDisplayBasis
-    );
+    preciseNumericValuesRef.current =
+      buildPreciseNumericValuesFromVariant(variant);
     lastServingSizeRef.current = 1;
     setForm((previous) => ({
-      ...applyCompatibleDraftToFormState(
-        previous,
-        variant,
-        variant,
-        carbDisplayBasis
-      ),
+      ...applyCompatibleDraftToFormState(previous, variant, variant),
       servingSize: '1',
     }));
     if (variant.custom_nutrients) {
@@ -1349,22 +1147,11 @@ const FoodForm: React.FC<FoodFormProps> = ({
         alcoholG: anchor.alcohol_g,
         addedSugars: anchor.added_sugars ?? undefined,
       };
-      const scaledAnchorFiber = Number.isFinite(anchor.dietary_fiber)
-        ? (anchor.dietary_fiber as number) * ratio
-        : 0;
-      const hasAnchorCarbs = Number.isFinite(anchorNutritionByField.carbs);
-      const scaledAnchorCarbs = hasAnchorCarbs
-        ? (anchorNutritionByField.carbs as number) * ratio
-        : 0;
       NUTRITION_FIELDS.forEach((field) => {
         const anchorValue =
           anchorNutritionByField[field as NumericFoodFormField];
         if (!Number.isFinite(anchorValue)) return;
-        const scaled = (anchorValue as number) * ratio;
-        const next =
-          field === 'carbs'
-            ? carbsForDisplayBasis(scaled, scaledAnchorFiber, carbDisplayBasis)
-            : scaled;
+        const next = (anchorValue as number) * ratio;
         scaledNutrition[field] = formatScaledInput(next);
         scaledPreciseUpdates[field as NumericFoodFormField] = next;
       });
@@ -1382,32 +1169,24 @@ const FoodForm: React.FC<FoodFormProps> = ({
 
       // Apply scaled nutrition + clear banner. We don't change servingSize or
       // servingUnit — the row already has the user's chosen new unit.
-      clampedNetCarbsTotalRef.current = hasAnchorCarbs
-        ? clampedTotalCarbsForDisplay(
-            scaledAnchorCarbs,
-            scaledAnchorFiber,
-            carbDisplayBasis
-          )
-        : null;
       preciseNumericValuesRef.current = nextPreciseValues;
       setForm((prev) => ({ ...prev, ...scaledNutrition }));
       setShowManualUpdateBanner(false);
 
       // Build an AI-tagged draft variant so the parent screen's deferred-POST
       // pattern (FoodFormScreen.handleSubmit → buildVariantFromFormData) picks
-      // up source/ai_confidence. Variants carry total carbs while the form's
-      // displayed and precise values stay in the active display basis; on
-      // submit, buildVariantFromFormData spreads this variant first, then
-      // overwrites with the form's current numbers — so later manual edits
-      // override the AI nutrition while the provenance tag still survives
-      // unless update() explicitly clears it.
+      // up source/ai_confidence. The variant's nutrition is
+      // already correct; on submit, buildVariantFromFormData spreads this
+      // variant first, then overwrites with the form's current numbers — so
+      // later manual edits override the AI nutrition while the provenance
+      // tag still survives unless update() explicitly clears it.
       const aiVariant: FoodUnitVariant = {
         id: FORM_DRAFT_UNIT_ID,
         serving_size: fromAmount,
         serving_unit: context.fromUnit,
         calories: scaledPreciseUpdates.calories ?? 0,
         protein: scaledPreciseUpdates.protein ?? 0,
-        carbs: scaledAnchorCarbs,
+        carbs: scaledPreciseUpdates.carbs ?? 0,
         fat: scaledPreciseUpdates.fat ?? 0,
         dietary_fiber: scaledPreciseUpdates.fiber,
         saturated_fat: scaledPreciseUpdates.saturatedFat,
@@ -1624,47 +1403,14 @@ const FoodForm: React.FC<FoodFormProps> = ({
     );
   };
 
-  const submitForm = () => {
-    const retainedTotalCarbs =
-      carbDisplayBasis === 'excluding_fiber'
-        ? clampedNetCarbsTotalRef.current
-        : null;
-    const data = formWithPreciseValues();
-    if (retainedTotalCarbs !== null) {
-      onSubmit(data, { retainedTotalCarbs });
-      return;
-    }
-    onSubmit(data);
-  };
+  const submitForm = () => onSubmit(formWithPreciseValues());
 
-  const [appliedLabelScan, setAppliedLabelScan] = useState<{
-    scan: typeof nutritionLabelScan;
-    patch: Partial<FoodFormData> | null;
-    retainedTotalCarbs: number | null;
-  } | null>(null);
-  if (appliedLabelScan?.scan !== nutritionLabelScan) {
-    let patch: Partial<FoodFormData> | null = null;
-    let retainedTotalCarbs: number | null = null;
+  const [appliedLabelScan, setAppliedLabelScan] =
+    useState<typeof nutritionLabelScan>(undefined);
+  if (appliedLabelScan !== nutritionLabelScan) {
+    setAppliedLabelScan(nutritionLabelScan);
     if (nutritionLabelScan) {
-      const fiberFallback = parseDecimalInput(form.fiber) || 0;
-      patch = labelScanToNutritionPatch(nutritionLabelScan.result, {
-        carbDisplayBasis,
-        fallbackFiber: fiberFallback,
-      });
-      const scannedCarbs = nutritionLabelScan.result.carbs;
-      const scannedFiber =
-        typeof nutritionLabelScan.result.fiber === 'number' &&
-        Number.isFinite(nutritionLabelScan.result.fiber)
-          ? nutritionLabelScan.result.fiber
-          : fiberFallback;
-      retainedTotalCarbs =
-        typeof scannedCarbs === 'number' && Number.isFinite(scannedCarbs)
-          ? clampedTotalCarbsForDisplay(
-              scannedCarbs,
-              scannedFiber,
-              carbDisplayBasis
-            )
-          : null;
+      const patch = labelScanToNutritionPatch(nutritionLabelScan.result);
       const displayValues = buildDisplayFormState(patch);
       const displayPatch: Partial<FoodFormData> = {};
       for (const field of Object.keys(patch) as Exclude<
@@ -1677,141 +1423,21 @@ const FoodForm: React.FC<FoodFormProps> = ({
       // or replacing the selected variant and the rest of the live draft.
       setForm((previous) => ({ ...previous, ...displayPatch }));
     }
-    setAppliedLabelScan({
-      scan: nutritionLabelScan,
-      patch,
-      retainedTotalCarbs,
-    });
   }
 
   // Same rule as the selection refs above: the precise values for a scan are
-  // written after the render that shows it has committed. Use the live precise
-  // fiber when the scan omits fiber, since the displayed fiber may be rounded.
-  const appliedLabelScanEffectRef = useRef<typeof appliedLabelScan>(null);
+  // written after the render that shows it has committed.
   useLayoutEffect(() => {
-    if (appliedLabelScanEffectRef.current === appliedLabelScan) return;
-    appliedLabelScanEffectRef.current = appliedLabelScan;
-    const scan = appliedLabelScan?.scan;
-    if (!scan) return;
-    const fiberFallback =
-      preciseNumericValuesRef.current.fiber ?? parseDecimalInput(form.fiber);
-    const patch = labelScanToNutritionPatch(scan.result, {
-      carbDisplayBasis,
-      fallbackFiber: fiberFallback,
-    });
-    const scannedCarbs = scan.result.carbs;
-    const scannedFiber =
-      typeof scan.result.fiber === 'number' &&
-      Number.isFinite(scan.result.fiber)
-        ? scan.result.fiber
-        : fiberFallback;
-    clampedNetCarbsTotalRef.current =
-      typeof scannedCarbs === 'number' && Number.isFinite(scannedCarbs)
-        ? clampedTotalCarbsForDisplay(
-            scannedCarbs,
-            scannedFiber,
-            carbDisplayBasis
-          )
-        : null;
+    if (!nutritionLabelScan) return;
     preciseNumericValuesRef.current = {
       ...preciseNumericValuesRef.current,
-      ...buildPreciseNumericValues(patch),
+      ...buildPreciseNumericValues(
+        labelScanToNutritionPatch(nutritionLabelScan.result)
+      ),
     };
-  }, [appliedLabelScan, carbDisplayBasis, form.fiber]);
-
-  // Report the serving pair after every commit, below every layout effect that
-  // can write precise values (selection, refresh patch, compatible draft and
-  // label scan), so a caller refreshing from source scales to the serving Save
-  // will submit rather than the rounded display text.
-  const reportedServingRef = useRef<{
-    precise: number | null;
-    unit: string;
-  }>({
-    precise: (() => {
-      const initialPrecise =
-        buildPreciseNumericValues(initialValues).servingSize;
-      return initialPrecise !== undefined && Number.isFinite(initialPrecise)
-        ? initialPrecise
-        : null;
-    })(),
-    unit: initialValues?.servingUnit ?? '',
-  });
-  const lastReportedServingRef = useRef<{
-    servingSize: string;
-    servingUnit: string;
-    preciseServingSize: number | null;
-  } | null>(null);
-  useLayoutEffect(() => {
-    if (!(form.servingSize || form.servingUnit)) return;
-    const precise = preciseNumericValuesRef.current.servingSize;
-    const preciseServingSize =
-      precise !== undefined && Number.isFinite(precise) ? precise : null;
-    const previous = reportedServingRef.current;
-    const previousPrecisePositive =
-      previous.precise !== null && isPositiveNumber(previous.precise)
-        ? previous.precise
-        : null;
-    const nextPrecisePositive =
-      preciseServingSize !== null && isPositiveNumber(preciseServingSize)
-        ? preciseServingSize
-        : null;
-    // Only an auto-scaled serving-size edit rescales the nutrition values;
-    // unit relabels and serving switches report null.
-    const ratio =
-      autoScaleNutrition &&
-      previous.unit === form.servingUnit &&
-      previousPrecisePositive !== null &&
-      nextPrecisePositive !== null &&
-      previousPrecisePositive !== nextPrecisePositive
-        ? nextPrecisePositive / previousPrecisePositive
-        : null;
-    reportedServingRef.current = {
-      precise: nextPrecisePositive ?? previous.precise,
-      unit: form.servingUnit,
-    };
-    const last = lastReportedServingRef.current;
-    if (
-      last &&
-      last.servingSize === form.servingSize &&
-      last.servingUnit === form.servingUnit &&
-      last.preciseServingSize === preciseServingSize &&
-      ratio === null
-    ) {
-      return;
-    }
-    lastReportedServingRef.current = {
-      servingSize: form.servingSize,
-      servingUnit: form.servingUnit,
-      preciseServingSize,
-    };
-    onServingChange?.(
-      form.servingSize,
-      form.servingUnit,
-      ratio,
-      preciseServingSize
-    );
-  });
-
-  // Precise fiber can change without changing its displayed text (for example
-  // 5.14 vs 5.11 both show 5.1 after a serving switch or auto-scale), so report
-  // the submission-precision pair after any commit that changed it. Keep this
-  // below every layout effect that can write precise values (selection, refresh
-  // patch, compatible draft and label scan) so it reports the final pair.
-  const lastReportedFiberRef = useRef<{
-    fiber: string;
-    precise: number | null;
-  } | null>(null);
-  useLayoutEffect(() => {
-    const fiber = form.fiber ?? '';
-    const preciseFiber = preciseNumericValuesRef.current.fiber ?? null;
-    const last = lastReportedFiberRef.current;
-    if (last && last.fiber === fiber && last.precise === preciseFiber) return;
-    lastReportedFiberRef.current = { fiber, precise: preciseFiber };
-    onFiberChange?.(fiber, preciseFiber);
-  });
+  }, [nutritionLabelScan]);
 
   const handleSubmitPress = () => {
-    if (isSubmitting || submitDisabled) return;
     if (!needsManualUpdate) {
       submitForm();
       return;
@@ -2439,7 +2065,6 @@ const FoodForm: React.FC<FoodFormProps> = ({
             variant="primary"
             className="mt-2"
             loading={isSubmitting}
-            disabled={isSubmitting || submitDisabled}
             onPress={handleSubmitPress}
           >
             {resolvedSubmitLabel}

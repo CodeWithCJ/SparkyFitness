@@ -2,9 +2,11 @@
 // refreshes each selected personal food from its provider, then updates the
 // person's own meal snapshots and (when opted in) diary entries.
 
+import type { PoolClient } from 'pg';
 import {
   FOOD_SOURCE_SYNC_MAX_FOODS,
   type ActiveFoodSourceSyncResponse,
+  type FoodSourceRefreshResult,
   type FoodSourceSyncJob,
   type FoodSourceSyncJobResponse,
 } from '@workspace/shared';
@@ -171,6 +173,8 @@ interface ItemOutcome {
   reason: string | null;
   detail: unknown | null;
   diaryEntriesUpdated: number;
+  servingsUpdated?: number;
+  servingsAdded?: number;
   deferred?: false;
 }
 
@@ -201,6 +205,15 @@ function isRateLimitError(error: unknown): boolean {
   );
 }
 
+interface SyncFoodParams {
+  userId: string;
+  foodId: string;
+  options: { update_diary_entries: boolean; sync_diary_photos: boolean };
+  deadline: number;
+  /** For a job item: false once another worker took the item over. */
+  isClaimCurrent?: (client: PoolClient) => Promise<boolean>;
+}
+
 async function processSyncItem(
   job: {
     id: string;
@@ -213,14 +226,32 @@ async function processSyncItem(
   if (!item.provider_type) {
     return outcome('skipped', 'no_source');
   }
-  const food = await foodRepository.getFoodById(item.food_id, job.user_id);
-  if (!food || food.user_id !== job.user_id) {
+  return syncFoodFromSource({
+    userId: job.user_id,
+    foodId: item.food_id,
+    options: job.options,
+    deadline,
+    isClaimCurrent: (client) =>
+      foodSourceSyncRepository.isFoodSourceSyncItemClaimCurrent(client, item),
+  });
+}
+
+/**
+ * Refreshes one food from its provider and saves the result: the one path
+ * behind both a bulk job item and the single-food "Refresh from source".
+ */
+async function syncFoodFromSource(
+  params: SyncFoodParams
+): Promise<ProcessItemResult> {
+  const { userId, foodId, options, deadline, isClaimCurrent } = params;
+  const food = await foodRepository.getFoodById(foodId, userId);
+  if (!food || food.user_id !== userId) {
     return outcome('skipped', 'food_not_found');
   }
 
   const source = await resolveFoodProviderSource({
-    credentialUserId: job.user_id,
-    dataUserId: job.user_id,
+    credentialUserId: userId,
+    dataUserId: userId,
     food: food as unknown as ExistingFoodForSync,
   });
   if (!source.ok) {
@@ -228,7 +259,7 @@ async function processSyncItem(
   }
 
   const prefs = await preferenceService
-    .getUserPreferences(job.user_id, job.user_id)
+    .getUserPreferences(userId, userId)
     .catch(() => null);
   const language = prefs?.language || 'en';
 
@@ -241,8 +272,8 @@ async function processSyncItem(
   let timedOut = false;
   let abortTimer: ReturnType<typeof setTimeout> | undefined;
   const fetchPromise = fetchRefreshedProviderFood({
-    credentialUserId: job.user_id,
-    dataUserId: job.user_id,
+    credentialUserId: userId,
+    dataUserId: userId,
     providerType: source.providerType,
     externalId: source.externalId,
     providerId: source.providerId,
@@ -275,7 +306,7 @@ async function processSyncItem(
     if (timedOut || controller.signal.aborted) {
       log(
         'warn',
-        `Food source sync: provider fetch timed out for food ${item.food_id}; leaving it for the stale-claim sweep.`
+        `Food source sync: provider fetch timed out for food ${foodId}; leaving it for the stale-claim sweep.`
       );
       return { interrupted: true };
     }
@@ -286,7 +317,7 @@ async function processSyncItem(
     }
     log(
       'warn',
-      `Food source sync: provider fetch failed for food ${item.food_id}:`,
+      `Food source sync: provider fetch failed for food ${foodId}:`,
       error instanceof Error ? error.message : String(error)
     );
     return outcome('failed', 'provider_error');
@@ -300,15 +331,10 @@ async function processSyncItem(
   // Plan and apply against the latest food/variant rows under row locks, so
   // edits made while the provider request was in flight are not clobbered.
   const locked = await foodSourceSyncRepository.withLockedFoodForSync(
-    job.user_id,
-    item.food_id,
+    userId,
+    foodId,
     async ({ client, food: currentFood, variants: currentVariants }) => {
-      if (
-        !(await foodSourceSyncRepository.isFoodSourceSyncItemClaimCurrent(
-          client,
-          item
-        ))
-      ) {
+      if (isClaimCurrent && !(await isClaimCurrent(client))) {
         return { kind: 'lost_claim' as const };
       }
       const foodForSync = currentFood as unknown as ExistingFoodForSync;
@@ -327,7 +353,7 @@ async function processSyncItem(
       // provider_nutrients against the definitions visible here.
       const customNutrientDefinitions =
         await customNutrientService.getCustomNutrientDefinitions(
-          job.user_id,
+          userId,
           client
         );
       revalidateCustomNutrientMatches(
@@ -352,11 +378,12 @@ async function processSyncItem(
       await foodSourceSyncRepository.applyFoodSourceSyncPlanInTransaction(
         client,
         {
-          foodId: item.food_id,
+          foodId: foodId,
           defaultVariantId:
             typeof defaultVariant?.id === 'string' ? defaultVariant.id : '',
           foodUpdates: plan.foodUpdates,
           variantUpdates: plan.variantUpdates,
+          variantInserts: plan.variantInserts,
           providerGrade:
             typeof refreshed.provider_nutriscore_grade === 'string'
               ? refreshed.provider_nutriscore_grade
@@ -366,28 +393,11 @@ async function processSyncItem(
       // The diary snapshot uses the exact revision committed in this locked
       // transaction, not a later re-read of food and variants that could mix
       // two owner edits.
-      const revisionRows = (
-        await client.query(
-          `SELECT f.updated_at::text AS food_updated_at,
-                  v.id AS variant_id,
-                  v.updated_at::text AS variant_updated_at
-             FROM foods f
-             LEFT JOIN food_variants v ON v.food_id = f.id
-            WHERE f.id = $1`,
-          [item.food_id]
-        )
-      ).rows as Array<{
-        food_updated_at?: string | null;
-        variant_id?: string | null;
-        variant_updated_at?: string | null;
-      }>;
-      const foodUpdatedAt = revisionRows[0]?.food_updated_at;
-      const variantUpdatedAt: Record<string, string> = {};
-      for (const row of revisionRows) {
-        if (row.variant_id && row.variant_updated_at) {
-          variantUpdatedAt[String(row.variant_id)] = row.variant_updated_at;
-        }
-      }
+      const { foodUpdatedAt, variantUpdatedAt } =
+        await foodSourceSyncRepository.getFoodRevisionInTransaction(
+          client,
+          foodId
+        );
       const snapshotSource: PreloadedSnapshotSource = {
         food: {
           ...currentFood,
@@ -424,9 +434,9 @@ async function processSyncItem(
     // normal food update; it guards against overwriting a newer image value.
     trackBackgroundWork(
       foodRepository.localizeFoodImagesInBackground(
-        item.food_id,
+        foodId,
         plan.foodUpdates.images,
-        job.user_id
+        userId
       )
     );
   }
@@ -435,18 +445,18 @@ async function processSyncItem(
   // and templates read the live food, and other people's meals are untouched.
   const mealSnapshots =
     await foodSourceSyncRepository.updateOwnMealFoodSnapshotsForFood(
-      job.user_id,
-      item.food_id
+      userId,
+      foodId
     );
 
   let diaryEntriesUpdated = 0;
   let diarySyncSuperseded = false;
-  if (job.options.update_diary_entries) {
+  if (options.update_diary_entries) {
     const snapshot = await foodCoreService.updateFoodEntriesSnapshotWithCount(
-      job.user_id,
-      item.food_id,
+      userId,
+      foodId,
       '',
-      job.options.sync_diary_photos,
+      options.sync_diary_photos,
       snapshotSource
     );
     diaryEntriesUpdated = snapshot.updatedEntries ?? 0;
@@ -461,12 +471,56 @@ async function processSyncItem(
     warnings.push('diary_sync_superseded');
   }
   const detail = warnings.length > 0 ? { warnings } : null;
-  return outcome(
-    plan.hasChanges ? 'updated' : 'unchanged',
-    null,
-    detail,
-    diaryEntriesUpdated
-  );
+  return {
+    ...outcome(
+      plan.hasChanges ? 'updated' : 'unchanged',
+      null,
+      detail,
+      diaryEntriesUpdated
+    ),
+    servingsUpdated: plan.variantUpdates.length,
+    servingsAdded: plan.variantInserts.length,
+  };
+}
+
+/**
+ * The single-food "Refresh from source": runs the same sync as a bulk job item
+ * for one food, right away, and reports what changed.
+ */
+export async function refreshFoodFromSourceNow(
+  userId: string,
+  foodId: string,
+  options: { updateDiaryEntries: boolean; syncDiaryPhotos: boolean }
+): Promise<FoodSourceRefreshResult> {
+  const result = await syncFoodFromSource({
+    userId,
+    foodId,
+    options: {
+      update_diary_entries: options.updateDiaryEntries,
+      sync_diary_photos: options.updateDiaryEntries && options.syncDiaryPhotos,
+    },
+    deadline: Date.now() + FOOD_SOURCE_SYNC_ITEM_TIMEOUT_MS,
+  });
+  if ('interrupted' in result) {
+    throw Object.assign(new Error('The source took too long to answer.'), {
+      status: 504,
+    });
+  }
+  if (result.deferred) {
+    throw Object.assign(
+      new Error('The source asked to wait. Try again in a minute.'),
+      { status: 429 }
+    );
+  }
+  const detail = result.detail as { warnings?: string[] } | null;
+  return {
+    outcome: result.outcome,
+    reason: result.reason,
+    warnings: detail?.warnings ?? [],
+    servings_updated: result.servingsUpdated ?? 0,
+    servings_added: result.servingsAdded ?? 0,
+    diary_entries_updated: result.diaryEntriesUpdated,
+  };
 }
 
 async function processJob(
@@ -639,4 +693,5 @@ export default {
   getFoodSourceSyncJob,
   cancelFoodSourceSync,
   runFoodSourceSyncTick,
+  refreshFoodFromSourceNow,
 };

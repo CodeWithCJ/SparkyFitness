@@ -28,27 +28,6 @@ describe('labelScanToNutritionPatch', () => {
     });
   });
 
-  it('converts scanned total carbs to the net display basis', () => {
-    expect(
-      labelScanToNutritionPatch(
-        { carbs: 30.125, fiber: 5 },
-        { carbDisplayBasis: 'excluding_fiber' }
-      )
-    ).toEqual({ carbs: '25.125', fiber: '5' });
-    expect(
-      labelScanToNutritionPatch(
-        { carbs: 30 },
-        { carbDisplayBasis: 'excluding_fiber', fallbackFiber: 5 }
-      )
-    ).toEqual({ carbs: '25' });
-    expect(
-      labelScanToNutritionPatch(
-        { carbs: 30, fiber: 5 },
-        { carbDisplayBasis: 'total', fallbackFiber: 5 }
-      )
-    ).toEqual({ carbs: '30', fiber: '5' });
-  });
-
   it('ignores missing, invalid and non-nutrition values', () => {
     expect(
       labelScanToNutritionPatch({

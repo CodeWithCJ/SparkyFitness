@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   getVariantRefreshRatio,
   scaleVariantNutrients,
-} from '@workspace/shared';
+} from '../utils/foodVariantRefresh.js';
 import {
   foodSourceLinkMatches,
   planFoodRefresh,
@@ -93,9 +93,10 @@ describe('planFoodRefresh', () => {
     expect(defaultUpdate?.fields).not.toHaveProperty('serving_size');
     expect(defaultUpdate?.fields).not.toHaveProperty('serving_unit');
     expect(defaultUpdate?.fields).not.toHaveProperty('is_default');
+    // The person's name and brand stay; a sync never renames a food.
+    expect(plan.foodUpdates).not.toHaveProperty('name');
+    expect(plan.foodUpdates).not.toHaveProperty('brand');
     expect(plan.foodUpdates).toMatchObject({
-      name: 'New name',
-      brand: 'New brand',
       nutri_score_category: 'general',
       provider_nutriscore_grade: 'b',
       images: ['https://example.test/new.jpg'],
@@ -173,16 +174,173 @@ describe('planFoodRefresh', () => {
     });
   });
 
-  it('skips when the default serving unit cannot be converted', () => {
+  it('keeps a default the source cannot reach and adds the source serving', () => {
     const plan = planFoodRefresh({
       food,
       variants: [{ ...defaultVariant, serving_size: 1, serving_unit: 'cup' }],
       providerFood,
       providerType: 'openfoodfacts',
     });
-    expect(plan).toMatchObject({
-      action: 'skip',
-      reason: 'no_unit_conversion',
+    expect(plan.action).toBe('update');
+    expect(plan.variantUpdates).toEqual([]);
+    expect(plan.warnings).toEqual(['no_unit_conversion']);
+    expect(plan.variantInserts).toEqual([
+      expect.objectContaining({ serving_size: 100, serving_unit: 'g' }),
+    ]);
+  });
+
+  describe("servings the provider reports itself (USDA's '1 nut', '1 cup')", () => {
+    const usdaFood: ProviderFoodForSync = {
+      name: 'Pecans, salted',
+      default_variant: {
+        serving_size: 100,
+        serving_unit: 'g',
+        calories: 747,
+        protein: 9.6,
+        carbs: 12.2,
+        fat: 73.4,
+      },
+      variants: [
+        {
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 747,
+          protein: 9.6,
+          carbs: 12.2,
+          fat: 73.4,
+        },
+        {
+          serving_size: 1,
+          serving_unit: 'nut',
+          calories: 11,
+          protein: 0.1,
+          carbs: 0.2,
+          fat: 1.1,
+        },
+        {
+          serving_size: 1,
+          serving_unit: 'cup',
+          calories: 747,
+          protein: 9.6,
+          carbs: 12.2,
+          fat: 73.4,
+        },
+      ],
+    };
+    const stored = (
+      id: string,
+      size: number,
+      unit: string,
+      calories: number,
+      isDefault = false
+    ): ExistingVariantForSync => ({
+      id,
+      is_default: isDefault,
+      serving_size: size,
+      serving_unit: unit,
+      calories,
+      protein: 9.6,
+      carbs: 12.2,
+      fat: 73.4,
+    });
+
+    it('refreshes a count or volume serving from the same provider serving', () => {
+      const plan = planFoodRefresh({
+        food: { ...food, provider_type: 'usda' },
+        variants: [
+          stored('v-g', 100, 'g', 747, true),
+          // Edited by hand: the refresh brings back the provider's numbers.
+          { ...stored('v-nut', 2, 'Nut', 50), protein: 5, carbs: 5, fat: 5 },
+          stored('v-cup', 1, 'cup', 700),
+        ],
+        providerFood: usdaFood,
+        providerType: 'usda',
+      });
+      const byId = new Map(
+        plan.variantUpdates.map((update) => [update.id, update.fields])
+      );
+      // 2 nuts at the provider's 11 kcal per nut; unit case is ignored.
+      expect(byId.get('v-nut')).toMatchObject({
+        calories: 22,
+        protein: 0.2,
+        carbs: 0.4,
+        fat: 2.2,
+      });
+      expect(byId.get('v-cup')).toMatchObject({ calories: 747 });
+      expect(byId.has('v-g')).toBe(false);
+      expect(plan.warnings).toEqual([]);
+    });
+
+    it('refreshes a stored default the units cannot reach from the same provider serving', () => {
+      const plan = planFoodRefresh({
+        food: { ...food, provider_type: 'usda' },
+        variants: [stored('v-cup', 1, 'cup', 700, true)],
+        providerFood: usdaFood,
+        providerType: 'usda',
+      });
+      expect(plan.action).toBe('update');
+      expect(plan.variantUpdates).toEqual([
+        { id: 'v-cup', fields: { calories: 747 } },
+      ]);
+    });
+
+    it('adds the provider servings the food has no serving for, never as default', () => {
+      const plan = planFoodRefresh({
+        food: { ...food, provider_type: 'usda' },
+        // "1 cup" was deleted earlier; the provider still lists it.
+        variants: [stored('v-g', 100, 'g', 747, true)],
+        providerFood: usdaFood,
+        providerType: 'usda',
+      });
+      expect(plan.variantInserts).toEqual([
+        {
+          serving_size: 1,
+          serving_unit: 'nut',
+          fields: { calories: 11, protein: 0.1, carbs: 0.2, fat: 1.1 },
+        },
+        {
+          serving_size: 1,
+          serving_unit: 'cup',
+          fields: { calories: 747, protein: 9.6, carbs: 12.2, fat: 73.4 },
+        },
+      ]);
+      expect(plan.hasChanges).toBe(true);
+    });
+
+    it('reaches a volume serving through the provider volume serving', () => {
+      const plan = planFoodRefresh({
+        food: { ...food, provider_type: 'usda' },
+        variants: [
+          stored('v-g', 100, 'g', 747, true),
+          stored('v-ml', 120, 'ml', 1),
+          // A weighed portion of your own follows the per-gram values.
+          stored('v-piece', 1, 'piece (30 g)', 1),
+        ],
+        providerFood: usdaFood,
+        providerType: 'usda',
+      });
+      const byId = new Map(
+        plan.variantUpdates.map((update) => [update.id, update.fields])
+      );
+      // 120 ml is about half a cup (236.6 ml), and USDA's cup is 747 kcal.
+      expect(byId.get('v-ml')?.calories).toBeCloseTo(378.9, 1);
+      expect(byId.get('v-piece')?.calories).toBeCloseTo(224.1, 1);
+      expect(plan.warnings).toEqual([]);
+    });
+
+    it('still leaves a serving the provider does not report, with one warning', () => {
+      const plan = planFoodRefresh({
+        food: { ...food, provider_type: 'usda' },
+        variants: [
+          stored('v-g', 100, 'g', 747, true),
+          stored('v-piece', 1, 'piece', 99),
+          stored('v-handful', 1, 'handful', 99),
+        ],
+        providerFood: usdaFood,
+        providerType: 'usda',
+      });
+      expect(plan.variantUpdates).toEqual([]);
+      expect(plan.warnings).toEqual(['no_unit_conversion']);
     });
   });
 
@@ -196,7 +354,7 @@ describe('planFoodRefresh', () => {
     expect(plan.foodUpdates).not.toHaveProperty('images');
   });
 
-  it('re-derives non-default variants through direct, named-portion and peer conversions and warns otherwise', () => {
+  it('derives servings through direct and named-portion conversions and warns otherwise', () => {
     const provider = {
       ...providerFood.default_variant,
       serving_size: 100,
@@ -294,9 +452,10 @@ describe('planFoodRefresh', () => {
     expect(byId.get('v-oz')?.calories).toBeCloseTo(56.699, 2);
     // Named portion 240 g is 2.4 servings of the 100 g provider serving.
     expect(byId.get('v-cup')?.calories).toBe(480);
-    // v-piece scales via its equivalent peer v-peer-grams (240 g).
-    expect(byId.get('v-piece')?.calories).toBe(480);
-    // Unconvertible variant stays untouched (reported as a warning once).
+    expect(byId.get('v-peer-grams')?.calories).toBe(480);
+    // Count units the source does not list stay untouched (one warning), even
+    // when another serving happens to have the same nutrition.
+    expect(byId.has('v-piece')).toBe(false);
     expect(byId.has('v-unconvertible')).toBe(false);
     expect(plan.warnings).toEqual(['no_unit_conversion']);
   });
@@ -589,7 +748,7 @@ describe('foodSourceLinkMatches', () => {
 });
 
 describe('shared variant refresh helpers', () => {
-  it('computes direct, named-portion and peer ratios', () => {
+  it('computes direct and named-portion ratios', () => {
     expect(
       getVariantRefreshRatio(
         { serving_size: 100, serving_unit: 'g' },
@@ -602,13 +761,6 @@ describe('shared variant refresh helpers', () => {
         { serving_size: 1, serving_unit: 'cup (240 g)' }
       )?.ratio
     ).toBeCloseTo(2.4, 5);
-    expect(
-      getVariantRefreshRatio(
-        { serving_size: 100, serving_unit: 'g' },
-        { serving_size: 1, serving_unit: 'piece' },
-        [{ serving_size: 150, serving_unit: 'g' }]
-      )
-    ).toEqual({ ratio: 1.5, basis: 'equivalent_peer' });
     expect(
       getVariantRefreshRatio(
         { serving_size: 100, serving_unit: 'g' },

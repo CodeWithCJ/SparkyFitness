@@ -402,10 +402,7 @@ export function buildVariantFromInitialValues(
 export function buildFormValuesFromVariant(
   variant: FoodUnitVariant,
   carbDisplayBasis: CarbDisplayBasis = 'total'
-): Partial<FoodFormData> & {
-  polyunsaturatedFat?: string;
-  monounsaturatedFat?: string;
-} {
+): Partial<FoodFormData> {
   const displayCarbs = toDisplayCarbs(
     variant.carbs,
     variant.dietary_fiber ?? 0,
@@ -421,14 +418,6 @@ export function buildFormValuesFromVariant(
     fiber: variant.dietary_fiber != null ? String(variant.dietary_fiber) : '',
     saturatedFat:
       variant.saturated_fat != null ? String(variant.saturated_fat) : '',
-    polyunsaturatedFat:
-      variant.polyunsaturated_fat != null
-        ? String(variant.polyunsaturated_fat)
-        : '',
-    monounsaturatedFat:
-      variant.monounsaturated_fat != null
-        ? String(variant.monounsaturated_fat)
-        : '',
     transFat: variant.trans_fat != null ? String(variant.trans_fat) : '',
     sodium: variant.sodium != null ? String(variant.sodium) : '',
     sugars: variant.sugars != null ? String(variant.sugars) : '',
@@ -457,7 +446,6 @@ export async function persistFoodEdits({
   variantInitialCustomNutrients,
   foodInitialValues,
   carbDisplayBasis = 'total',
-  storedTotalCarbs,
 }: {
   queryClient: QueryClient;
   foodId: string;
@@ -469,8 +457,6 @@ export async function persistFoodEdits({
   variantInitialCustomNutrients?: Record<string, string | number> | null;
   foodInitialValues: Partial<FoodFormData>;
   carbDisplayBasis?: CarbDisplayBasis;
-  /** Stored total when the form retained an unchanged clamped net total. */
-  storedTotalCarbs?: number;
 }): Promise<boolean> {
   // Custom nutrients live outside the form fields, so a change to them alone
   // must still count as a variant change or it is never sent.
@@ -498,13 +484,11 @@ export async function persistFoodEdits({
         serving_unit: data.servingUnit || 'serving',
         calories: parseDecimalInput(data.calories) || 0,
         protein: parseDecimalInput(data.protein) || 0,
-        carbs:
-          storedTotalCarbs ??
-          toStoredTotalCarbs(
-            parseDecimalInput(data.carbs) || 0,
-            parseOptional(data.fiber) ?? 0,
-            carbDisplayBasis
-          ),
+        carbs: toStoredTotalCarbs(
+          parseDecimalInput(data.carbs) || 0,
+          parseOptional(data.fiber) ?? 0,
+          carbDisplayBasis
+        ),
         fat: parseDecimalInput(data.fat) || 0,
         dietary_fiber: parseOptional(data.fiber),
         saturated_fat: parseOptional(data.saturatedFat),

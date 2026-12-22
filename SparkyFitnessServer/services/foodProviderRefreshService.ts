@@ -1,5 +1,5 @@
 // Shared provider-source resolution and fetch used by both the single-food
-// refresh-from-source preview route and the background bulk sync worker.
+// refresh-from-source route and the background bulk sync worker.
 
 import { isPublicFoodProvider } from '@workspace/shared';
 import { log } from '../config/logging.js';

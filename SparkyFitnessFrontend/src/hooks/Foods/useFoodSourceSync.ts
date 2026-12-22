@@ -10,7 +10,9 @@ import {
   getActiveFoodSourceSync,
   getFoodSourceSyncJob,
   startFoodSourceSync,
+  syncFoodFromSource,
   type StartFoodSourceSyncPayload,
+  type SyncFoodFromSourcePayload,
 } from '@/api/Foods/foodSourceSyncService';
 import { useFoodEntryInvalidation } from '../useInvalidateKeys';
 
@@ -22,7 +24,8 @@ export const foodSourceSyncKeys = {
   job: (jobId: string) => [...foodSourceSyncKeys.all, 'job', jobId] as const,
 };
 
-function isJobActive(status: string | undefined): boolean {
+/** True while a job is queued or running. */
+export function isFoodSourceSyncActive(status: string | undefined): boolean {
   return status === 'queued' || status === 'running';
 }
 
@@ -52,7 +55,9 @@ export const useFoodSourceSyncJobQuery = (jobId: string | null) =>
       // A known job keeps polling until a terminal response arrives, including
       // after a failed first by-id fetch that left no data in the cache.
       if (!job) return FOOD_SOURCE_SYNC_POLL_MS;
-      return isJobActive(job.status) ? FOOD_SOURCE_SYNC_POLL_MS : false;
+      return isFoodSourceSyncActive(job.status)
+        ? FOOD_SOURCE_SYNC_POLL_MS
+        : false;
     },
   });
 
@@ -65,7 +70,9 @@ export const useStartFoodSourceSyncMutation = () => {
       queryClient.setQueryData(foodSourceSyncKeys.job(data.job.id), data);
       queryClient.setQueryData(
         foodSourceSyncKeys.active(),
-        isJobActive(data.job.status) ? { job: data.job } : { job: null }
+        isFoodSourceSyncActive(data.job.status)
+          ? { job: data.job }
+          : { job: null }
       );
     },
   });
@@ -79,7 +86,9 @@ export const useCancelFoodSourceSyncMutation = () => {
       queryClient.setQueryData(foodSourceSyncKeys.job(data.job.id), data);
       queryClient.setQueryData(
         foodSourceSyncKeys.active(),
-        isJobActive(data.job.status) ? { job: data.job } : { job: null }
+        isFoodSourceSyncActive(data.job.status)
+          ? { job: data.job }
+          : { job: null }
       );
     },
   });
@@ -97,6 +106,19 @@ export const useInvalidateAfterFoodSourceSync = () => {
   }, [invalidateFoodEntries, queryClient]);
 };
 
+/**
+ * The single-food "Sync from source" on the food form: saves on the server,
+ * then invalidates everything a bulk sync would.
+ */
+export const useSyncFoodFromSourceMutation = () => {
+  const invalidate = useInvalidateAfterFoodSourceSync();
+  return useMutation({
+    mutationFn: (payload: SyncFoodFromSourcePayload) =>
+      syncFoodFromSource(payload),
+    onSuccess: () => invalidate(),
+  });
+};
+
 /** Invalidates once each time a job reaches a terminal state. */
 export const useInvalidateOnSyncFinished = (
   jobId: string | null,
@@ -105,7 +127,8 @@ export const useInvalidateOnSyncFinished = (
 ) => {
   const invalidate = useInvalidateAfterFoodSourceSync();
   const queryClient = useQueryClient();
-  const finished = Boolean(jobId) && Boolean(status) && !isJobActive(status);
+  const finished =
+    Boolean(jobId) && Boolean(status) && !isFoodSourceSyncActive(status);
   useEffect(() => {
     if (!finished || !jobId) return;
     queryClient.setQueryData<ActiveFoodSourceSyncResponse>(

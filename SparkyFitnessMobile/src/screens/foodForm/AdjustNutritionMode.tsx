@@ -5,10 +5,7 @@ import { toDisplayCarbs, toStoredTotalCarbs } from '@workspace/shared';
 import Toast from 'react-native-toast-message';
 import { CommonActions } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
-import FoodForm, {
-  type FoodFormData,
-  type FoodFormSubmitMeta,
-} from '../../components/FoodForm';
+import FoodForm, { type FoodFormData } from '../../components/FoodForm';
 import Switch from '../../components/ui/Switch';
 import { ScanNutritionLabelButton } from './ScanNutritionLabelButton';
 import { usePreferences } from '../../hooks';
@@ -179,8 +176,7 @@ export function AdjustNutritionMode({
   const buildGroupNutrition = useCallback(
     (
       data: FoodFormData,
-      snapshot: FoodVariantDetail | undefined,
-      retainedTotalCarbs?: number | null
+      snapshot: FoodVariantDetail | undefined
     ): Partial<FoodVariantDetail> => {
       const fiber = parseOptional(data.fiber);
       const enteredCarbs = parseDecimalInput(data.carbs) || 0;
@@ -196,11 +192,9 @@ export function AdjustNutritionMode({
       return {
         calories: parseDecimalInput(data.calories) || 0,
         protein: parseDecimalInput(data.protein) || 0,
-        carbs:
-          retainedTotalCarbs ??
-          (carbsUnchanged
-            ? snapshot.carbs
-            : toStoredTotalCarbs(enteredCarbs, fiber ?? 0, carbDisplayBasis)),
+        carbs: carbsUnchanged
+          ? snapshot.carbs
+          : toStoredTotalCarbs(enteredCarbs, fiber ?? 0, carbDisplayBasis),
         fat: parseDecimalInput(data.fat) || 0,
         dietary_fiber: fiber,
         saturated_fat: parseOptional(data.saturatedFat),
@@ -273,10 +267,7 @@ export function AdjustNutritionMode({
   const showEquivalents =
     canUpdateVariant || params.returnTo === 'FoodEntryAdd';
 
-  const handleSubmit = async (
-    data: FoodFormData,
-    meta?: FoodFormSubmitMeta
-  ) => {
+  const handleSubmit = async (data: FoodFormData) => {
     if (isSubmitting) return;
     if (!validateFoodForm(data)) {
       return;
@@ -308,18 +299,6 @@ export function AdjustNutritionMode({
       let nextVariantId = currentVariantId;
       const draftSelection =
         pendingUnitSelection?.kind === 'draft' ? pendingUnitSelection : null;
-      const retainedTotalCarbs = meta?.retainedTotalCarbs;
-      const storedCarbsForSave =
-        retainedTotalCarbs ??
-        toStoredTotalCarbs(
-          parseDecimalInput(data.carbs) || 0,
-          parseOptional(data.fiber) ?? 0,
-          carbDisplayBasis
-        );
-      const persistenceData: FoodFormData =
-        carbDisplayBasis === 'excluding_fiber' || retainedTotalCarbs != null
-          ? { ...data, carbs: String(storedCarbsForSave) }
-          : data;
 
       // Adjust-entry-nutrition mode: the food entry itself always saves with
       // the chosen unit + nutrition inline (food_entries has inline columns).
@@ -328,6 +307,15 @@ export function AdjustNutritionMode({
       // this gate, every cross-unit estimate (AI or manual) would pollute the
       // user's saved-unit picker even when they didn't ask for it.
       if (draftSelection && foodId && updateFoodToggle) {
+        const storedCarbs = toStoredTotalCarbs(
+          parseDecimalInput(data.carbs) || 0,
+          parseOptional(data.fiber) ?? 0,
+          carbDisplayBasis
+        );
+        const persistenceData =
+          carbDisplayBasis === 'excluding_fiber'
+            ? { ...data, carbs: String(storedCarbs) }
+            : data;
         try {
           const createdVariant = await createVariant(
             buildCreateFoodVariantPayload(
@@ -370,6 +358,15 @@ export function AdjustNutritionMode({
 
       if (updateFoodToggle && canUpdateVariant) {
         try {
+          const storedCarbsForSave = toStoredTotalCarbs(
+            parseDecimalInput(data.carbs) || 0,
+            parseOptional(data.fiber) ?? 0,
+            carbDisplayBasis
+          );
+          const persistenceData =
+            carbDisplayBasis === 'excluding_fiber'
+              ? { ...data, carbs: String(storedCarbsForSave) }
+              : data;
           if (!nextVariantId && foodId) {
             // No saved variant exists for this food yet (e.g. entry was created
             // from an external search that stored nutrition inline). Create a new
@@ -394,11 +391,7 @@ export function AdjustNutritionMode({
               (eq) => !isBlankEquivalent(eq)
             );
             if (cleanEqFirst.length > 0) {
-              const groupNutrFirst = buildGroupNutrition(
-                data,
-                undefined,
-                retainedTotalCarbs
-              );
+              const groupNutrFirst = buildGroupNutrition(data, undefined);
               await Promise.all(
                 cleanEqFirst.map((eq) =>
                   createFoodVariant({
@@ -443,7 +436,6 @@ export function AdjustNutritionMode({
                 variantInitialCustomNutrients: currentCustomNutrients,
                 foodInitialValues: initialValues,
                 carbDisplayBasis,
-                storedTotalCarbs: retainedTotalCarbs,
               });
             }
           } else if (nextVariantId) {
@@ -515,11 +507,7 @@ export function AdjustNutritionMode({
                     (eq) => !isBlankEquivalent(eq)
                   );
                   if (cleanEq.length > 0) {
-                    const groupNutr = buildGroupNutrition(
-                      data,
-                      undefined,
-                      retainedTotalCarbs
-                    );
+                    const groupNutr = buildGroupNutrition(data, undefined);
                     await Promise.all(
                       cleanEq.map((eq) =>
                         createFoodVariant({
@@ -615,7 +603,6 @@ export function AdjustNutritionMode({
                     matchingDbVariant.custom_nutrients,
                   foodInitialValues: initialValues,
                   carbDisplayBasis,
-                  storedTotalCarbs: retainedTotalCarbs,
                 });
                 if (!saved) {
                   invalidateFoodCaches(queryClient, foodId);
@@ -643,11 +630,7 @@ export function AdjustNutritionMode({
             const activeSnapshot = variants.find(
               (v) => v.id === equivDiffVariantId
             );
-            const groupNutrition = buildGroupNutrition(
-              data,
-              activeSnapshot,
-              retainedTotalCarbs
-            );
+            const groupNutrition = buildGroupNutrition(data, activeSnapshot);
 
             const activeRow: Partial<FoodVariantDetail> & { id?: string } = {
               id: equivDiffVariantId,
@@ -724,8 +707,6 @@ export function AdjustNutritionMode({
       navigation.dispatch({
         ...CommonActions.setParams({
           adjustedValues: data,
-          adjustedCarbDisplayBasis: carbDisplayBasis,
-          adjustedTotalCarbs: retainedTotalCarbs,
           adjustedUnitSelection: nextUnitSelection,
           adjustedCustomNutrients: currentCustomNutrients ?? null,
           // For external foods on the FoodEntryAdd path, return equivalents so
@@ -775,11 +756,9 @@ export function AdjustNutritionMode({
       {header}
 
       <FoodForm
-        carbDisplayBasis={carbDisplayBasis}
         onSubmit={handleSubmit}
         submitRequestRef={submitRequestRef}
         initialValues={initialValues}
-        initialRetainedTotalCarbs={params.initialRetainedTotalCarbs}
         nutritionLabelScan={params.pendingNutritionLabelScan}
         submitLabel={SAVE_LABEL}
         isSubmitting={isSubmitting}

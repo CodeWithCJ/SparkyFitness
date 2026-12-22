@@ -39,6 +39,24 @@ export const foodSourceSyncItemSchema = z.object({
 
 export type FoodSourceSyncItem = z.infer<typeof foodSourceSyncItemSchema>;
 
+/**
+ * Answer of the single-food "Refresh from source" (POST
+ * /api/foods/:id/refresh-from-source): the same sync as one bulk item, already
+ * saved.
+ */
+export const foodSourceRefreshResultSchema = z.object({
+  outcome: z.enum(foodSourceSyncItemOutcomeValues),
+  reason: z.string().nullable(),
+  warnings: z.array(z.string()),
+  servings_updated: z.number().int(),
+  servings_added: z.number().int(),
+  diary_entries_updated: z.number().int(),
+});
+
+export type FoodSourceRefreshResult = z.infer<
+  typeof foodSourceRefreshResultSchema
+>;
+
 export const foodSourceSyncJobSchema = z.object({
   id: z.string().uuid(),
   status: z.enum(foodSourceSyncJobStatusValues),
@@ -75,18 +93,3 @@ export const activeFoodSourceSyncResponseSchema = z.object({
 export type ActiveFoodSourceSyncResponse = z.infer<
   typeof activeFoodSourceSyncResponseSchema
 >;
-
-/** User-facing reason codes reported on a skipped or failed item. */
-export const foodSourceSyncReasonLabels: Record<string, string> = {
-  no_source: 'No source linked',
-  food_not_found: 'Food not found in your library',
-  no_active_provider: 'No active provider is configured',
-  source_not_found: 'Not found at source',
-  source_changed: 'Source link changed during sync',
-  missing_core_nutrition: 'Source has no core nutrition',
-  no_unit_conversion: 'Serving unit cannot be converted',
-  missing_variant: 'Food has no serving to update',
-  provider_error: 'Could not read from the provider',
-  update_failed: 'Could not save the refreshed food',
-  worker_timeout: 'Processing timed out',
-};

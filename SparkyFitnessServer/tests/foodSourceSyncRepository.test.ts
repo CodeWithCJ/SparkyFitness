@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getClient } from '../db/poolManager.js';
 import {
+  applyFoodSourceSyncPlanInTransaction,
   updateOwnMealFoodSnapshotsForFood,
   withLockedFoodForSync,
 } from '../models/foodSourceSyncRepository.js';
+import type { PoolClient } from 'pg';
 
 vi.mock('../db/poolManager.js', () => ({
   getClient: vi.fn(),
@@ -157,5 +159,41 @@ describe('updateOwnMealFoodSnapshotsForFood', () => {
     ).toBe(false);
     expect(query).toHaveBeenCalledWith('COMMIT');
     expect(release).toHaveBeenCalledOnce();
+  });
+});
+
+describe('applyFoodSourceSyncPlanInTransaction', () => {
+  it('adds a provider serving as a non-default imported serving', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    await applyFoodSourceSyncPlanInTransaction(
+      { query } as unknown as PoolClient,
+      {
+        foodId: 'food-1',
+        defaultVariantId: 'v-default',
+        foodUpdates: {},
+        variantUpdates: [],
+        variantInserts: [
+          {
+            serving_size: 1,
+            serving_unit: 'nut',
+            fields: {
+              calories: 11,
+              custom_nutrients: { Zinc: 0.1 },
+              not_a_column: 5,
+            },
+          },
+        ],
+      }
+    );
+    const insert = query.mock.calls.find(([sql]) =>
+      String(sql).includes('INSERT INTO food_variants')
+    );
+    expect(insert).toBeDefined();
+    const [sql, values] = insert as [string, unknown[]];
+    expect(sql).toContain(
+      'food_id, serving_size, serving_unit, calories, custom_nutrients, is_default, source'
+    );
+    expect(sql).toContain("FALSE, 'imported'");
+    expect(values).toEqual(['food-1', 1, 'nut', 11, '{"Zinc":0.1}']);
   });
 });

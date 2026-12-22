@@ -27,7 +27,6 @@ import {
   updateFood,
   updateFoodVariant,
   deleteFoodVariant,
-  refreshFoodFromSource,
   updateFoodEntriesSnapshot,
 } from '../../src/services/api/foodsApi';
 import type { FoodHealthScore } from '@workspace/shared';
@@ -71,18 +70,15 @@ jest.mock('../../src/hooks', () => ({
 
 // The account's "share new foods publicly" default (#2435).
 let mockShareFoodsPublic = false;
-let mockCarbDisplayBasis: 'total' | 'excluding_fiber' = 'total';
 jest.mock('../../src/hooks/useFoodLoggingPreferences', () => ({
   useFoodLoggingPreferences: () => ({
     quantityMode: 'current',
-    carbDisplayBasis: mockCarbDisplayBasis,
     shareFoodsPublic: mockShareFoodsPublic,
     shareExercisesPublic: false,
   }),
 }));
 afterEach(() => {
   mockShareFoodsPublic = false;
-  mockCarbDisplayBasis = 'total';
 });
 
 jest.mock('../../src/hooks/useSaveFood', () => ({
@@ -136,7 +132,6 @@ jest.mock('../../src/services/api/foodsApi', () => {
       return { ...saved, ...updated, default_variant: saved.default_variant };
     }),
     updateFoodEntriesSnapshot: jest.fn(() => Promise.resolve()),
-    refreshFoodFromSource: jest.fn(),
     fetchFoodVariants: jest.fn(() => Promise.resolve([])),
     fetchFoodHealthScore: jest.fn(() => Promise.resolve(undefined)),
     saveFood: jest.fn(),
@@ -3316,7 +3311,6 @@ describe('FoodFormScreen', () => {
         payload: {
           params: {
             adjustedValues: mockSubmittedFoodFormData,
-            adjustedCarbDisplayBasis: 'total',
             adjustedUnitSelection: {
               kind: 'existing',
               variant: expect.objectContaining({
@@ -3541,7 +3535,6 @@ describe('FoodFormScreen', () => {
         payload: {
           params: {
             adjustedValues: mockSubmittedFoodFormData,
-            adjustedCarbDisplayBasis: 'total',
             adjustedUnitSelection: {
               kind: 'existing',
               variant: expect.objectContaining({
@@ -4587,211 +4580,5 @@ describe('FoodFormScreen', () => {
     });
     expect(mockCreateVariant).not.toHaveBeenCalled();
     expect(navigation.dispatch).not.toHaveBeenCalled();
-  });
-  const providerRefreshFood = {
-    id: 'food-1',
-    name: 'Greek Yogurt',
-    brand: 'Brand Co',
-    provider_type: 'openfoodfacts',
-    provider_external_id: '123',
-    has_core_nutrition: true,
-    has_calories: true,
-    default_variant: {
-      serving_size: 100,
-      serving_unit: 'g',
-      calories: 120,
-      protein: 10,
-      carbs: 8,
-      fat: 4,
-      dietary_fiber: 2,
-      provider_nutrients: {
-        'energy kcal': 120,
-        proteins: 10,
-        carbohydrates: 8,
-        fat: 4,
-        fiber: 2,
-      },
-    },
-  };
-
-  const renderProviderEditScreen = () => {
-    mockUseFoodVariants.mockReturnValue({
-      variants: [
-        {
-          id: 'variant-1',
-          food_id: 'food-1',
-          serving_size: 100,
-          serving_unit: 'g',
-          calories: 120,
-          protein: 10,
-          carbs: 8,
-          fat: 4,
-          dietary_fiber: 2,
-          is_default: true,
-        },
-      ] as any,
-      isLoading: false,
-      isError: false,
-    });
-    mockSubmittedFoodFormData = {
-      ...mockSubmittedFoodFormData,
-      name: 'Greek Yogurt',
-      brand: 'Brand Co',
-      servingSize: '100',
-      servingUnit: 'g',
-      calories: '120',
-      protein: '10',
-      carbs: '8',
-      fat: '4',
-      fiber: '2',
-    };
-    const params = {
-      mode: 'edit-food' as const,
-      item: {
-        id: 'food-1',
-        name: 'Greek Yogurt',
-        brand: 'Brand Co',
-        servingSize: 100,
-        servingUnit: 'g',
-        calories: 120,
-        protein: 10,
-        carbs: 8,
-        fat: 4,
-        source: 'local',
-        provider_type: 'openfoodfacts',
-        provider_external_id: '123',
-        originalItem: {} as any,
-      },
-      initialValues: {
-        name: 'Greek Yogurt',
-        brand: 'Brand Co',
-        servingSize: '100',
-        servingUnit: 'g',
-        calories: '120',
-        protein: '10',
-        carbs: '8',
-        fat: '4',
-        fiber: '2',
-      },
-      returnKey: 'FoodDetail-key',
-      foodId: 'food-1',
-      variantId: 'variant-1',
-      customNutrients: null,
-    };
-    const screen = renderScreen(params);
-    const rerender = () =>
-      screen.rerender(
-        <SafeAreaProvider initialMetrics={{ insets, frame }}>
-          <FoodFormScreen
-            navigation={navigation}
-            route={
-              {
-                key: 'FoodForm-key',
-                name: 'FoodForm',
-                params,
-              } as any
-            }
-          />
-        </SafeAreaProvider>
-      );
-    return { screen, rerender };
-  };
-
-  it('blocks saving a source refresh after the carbohydrate display basis changes', async () => {
-    jest.mocked(refreshFoodFromSource).mockResolvedValue({
-      food: providerRefreshFood,
-    } as any);
-    const { screen, rerender } = renderProviderEditScreen();
-
-    fireEvent.press(screen.getByText('Refresh from source'));
-    await waitFor(() =>
-      expect(mockToast.show).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'success',
-          text1: 'Refreshed from source',
-        })
-      )
-    );
-
-    mockCarbDisplayBasis = 'excluding_fiber';
-    rerender();
-    fireEvent.press(screen.getByText('Save'));
-
-    await waitFor(() =>
-      expect(mockToast.show).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'error',
-          text1: 'Carbohydrate display changed since refresh.',
-        })
-      )
-    );
-    expect(updateFood).not.toHaveBeenCalled();
-    expect(updateFoodVariant).not.toHaveBeenCalled();
-  });
-
-  it('keeps the carbohydrate-basis guard after a draft unit change', async () => {
-    jest.mocked(refreshFoodFromSource).mockResolvedValue({
-      food: providerRefreshFood,
-    } as any);
-    const { screen, rerender } = renderProviderEditScreen();
-
-    fireEvent.press(screen.getByText('Refresh from source'));
-    await waitFor(() =>
-      expect(mockToast.show).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'success',
-          text1: 'Refreshed from source',
-        })
-      )
-    );
-
-    fireEvent.press(screen.getByText('Select Converted Unit'));
-    mockCarbDisplayBasis = 'excluding_fiber';
-    rerender();
-    fireEvent.press(screen.getByText('Save'));
-
-    await waitFor(() =>
-      expect(mockToast.show).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'error',
-          text1: 'Carbohydrate display changed since refresh.',
-        })
-      )
-    );
-    expect(updateFood).not.toHaveBeenCalled();
-    expect(updateFoodVariant).not.toHaveBeenCalled();
-  });
-
-  it('rejects a source refresh response when the carbohydrate display basis changes while it loads', async () => {
-    let resolveRefresh: ((value: any) => void) | undefined;
-    jest.mocked(refreshFoodFromSource).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveRefresh = resolve;
-        }) as any
-    );
-    const { screen, rerender } = renderProviderEditScreen();
-
-    fireEvent.press(screen.getByText('Refresh from source'));
-    await waitFor(() => expect(refreshFoodFromSource).toHaveBeenCalled());
-
-    mockCarbDisplayBasis = 'excluding_fiber';
-    rerender();
-    await act(async () => {
-      resolveRefresh?.({ food: providerRefreshFood });
-    });
-
-    await waitFor(() =>
-      expect(mockToast.show).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'error',
-          text1: 'Carbohydrate display changed while refreshing. Try again.',
-        })
-      )
-    );
-    expect(
-      mockFoodForm.mock.calls[mockFoodForm.mock.calls.length - 1]?.[0]
-        ?.refreshPatch
-    ).toBeNull();
   });
 });

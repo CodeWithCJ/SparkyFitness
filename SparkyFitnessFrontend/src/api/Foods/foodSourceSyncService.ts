@@ -1,7 +1,9 @@
 import {
   activeFoodSourceSyncResponseSchema,
+  foodSourceRefreshResultSchema,
   foodSourceSyncJobResponseSchema,
   type ActiveFoodSourceSyncResponse,
+  type FoodSourceRefreshResult,
   type FoodSourceSyncJobResponse,
 } from '@workspace/shared';
 import { apiCall } from '../api';
@@ -25,6 +27,28 @@ export const startFoodSourceSync = async (
     },
   });
   return foodSourceSyncJobResponseSchema.parse(response);
+};
+
+export interface SyncFoodFromSourcePayload {
+  foodId: string;
+  updateDiaryEntries: boolean;
+}
+
+/**
+ * Syncs one food from its source right away (the same rules as a bulk job)
+ * and reports what changed. The food is saved by the server.
+ */
+export const syncFoodFromSource = async (
+  payload: SyncFoodFromSourcePayload
+): Promise<FoodSourceRefreshResult> => {
+  const response = await apiCall(
+    `/foods/${encodeURIComponent(payload.foodId)}/refresh-from-source`,
+    {
+      method: 'POST',
+      body: { update_diary_entries: payload.updateDiaryEntries },
+    }
+  );
+  return foodSourceRefreshResultSchema.parse(response);
 };
 
 /** The person's queued or running sync job, if any. */

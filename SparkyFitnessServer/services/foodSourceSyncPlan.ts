@@ -5,13 +5,15 @@
 import {
   REFRESH_SCALABLE_FIELDS,
   getVariantRefreshRatio,
-  parseNamedFoodPortion,
+  matchProviderServing,
   providerFieldWasReported,
   scaleVariantNutrients,
-  variantsHaveEquivalentNutrients,
+  servingUnitKey,
+  toFiniteNumber,
+  toPositiveNumber,
   type RefreshNutrientValues,
   type RefreshVariantInput,
-} from '@workspace/shared';
+} from '../utils/foodVariantRefresh.js';
 import { toImageArray } from '../utils/imageLocalizer.js';
 
 const CORE_FIELDS = ['calories', 'protein', 'carbs', 'fat'] as const;
@@ -75,12 +77,20 @@ export interface VariantUpdatePlan {
   fields: Record<string, unknown>;
 }
 
+/** A serving the provider reports that the food does not have yet. */
+export interface VariantInsertPlan {
+  serving_size: number;
+  serving_unit: string;
+  fields: Record<string, unknown>;
+}
+
 export interface FoodSyncPlan {
   action: 'skip' | 'update';
   /** Skip reason code when action is 'skip'. */
   reason?: string;
   foodUpdates: Record<string, unknown>;
   variantUpdates: VariantUpdatePlan[];
+  variantInserts: VariantInsertPlan[];
   warnings: string[];
   hasChanges: boolean;
 }
@@ -100,42 +110,6 @@ export function foodSourceLinkMatches(
   );
 }
 
-function toFiniteNumber(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null;
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : null;
-}
-
-function toPositiveNumber(value: unknown): number | null {
-  const numeric = toFiniteNumber(value);
-  return numeric !== null && numeric > 0 ? numeric : null;
-}
-
-function roundScaled(value: number, precision: number = 4): number {
-  return Number(value.toFixed(precision));
-}
-
-/**
- * A stored default may be a named portion ("1 bar (40 g)"). Normalize its
- * serving to the explicit metric definition before deriving other variants so
- * the refresh ratio also works from that source.
- */
-function refreshServingBasis(variant: ExistingVariantForSync): {
-  serving_size: number | string | null | undefined;
-  serving_unit: string;
-} {
-  const unit = String(variant.serving_unit ?? '');
-  const portion = parseNamedFoodPortion(unit);
-  if (!portion) {
-    return { serving_size: variant.serving_size, serving_unit: unit };
-  }
-  const count = toPositiveNumber(variant.serving_size) ?? 1;
-  return {
-    serving_size: roundScaled(portion.amount * count),
-    serving_unit: portion.unit,
-  };
-}
-
 function customNutrientsChanged(
   existing: Record<string, string | number> | null | undefined,
   next: Record<string, string | number>
@@ -147,22 +121,33 @@ function customNutrientsChanged(
   return nextKeys.some((key) => before[key] !== next[key]);
 }
 
+/** One provider serving with the values it reported. */
+interface ProviderServing {
+  serving_size: number;
+  serving_unit: string;
+  values: RefreshNutrientValues;
+}
+
 /**
- * Plans the update for a stored food from a refreshed provider food.
+ * Plans a "Sync from source" for a stored food. The provider is the source of
+ * truth for nutrition; the person's choices about the food stay theirs.
  *
  * Rules:
  * - Core nutrition must be reported by the provider; otherwise skip the food.
- * - Missing or zero custom nutrients keep the stored values (the shared
- *   enrichment helper already skips absent/<= 0 matches).
- * - Missing non-core standard nutrients keep the stored value; a reported 0
- *   replaces it.
- * - The stored default serving size/unit and `is_default` flags never change;
- *   provider values are rescaled to the stored serving, or the food is skipped
- *   with `no_unit_conversion` when the units cannot be converted.
- * - Other variants are re-derived from the refreshed default; a variant whose
- *   unit cannot be converted (directly, via a named portion, or via an
- *   equivalent peer) is left untouched with a `no_unit_conversion` warning.
- * - Images are filled only when the food has none.
+ * - Each stored serving takes its values from the provider serving with the
+ *   same unit ("2 nut" from the provider's "1 nut"), else from any provider
+ *   serving its unit converts to (weight to weight, volume to volume, or a
+ *   named portion such as "piece (30 g)"), trying the provider's default
+ *   first. A serving matching neither keeps its values (a `no_unit_conversion`
+ *   warning); servings the provider dropped are kept the same way.
+ * - Values the provider reports overwrite the stored ones, including edits;
+ *   values it does not report keep the stored value. Custom nutrients merge
+ *   over the stored map, and only positive provider amounts count.
+ * - A provider serving whose unit the food has no serving for is added. A
+ *   serving deleted earlier therefore comes back.
+ * - Serving sizes, units and which serving is the default never change.
+ * - The food's name and brand are kept; photos are filled only when the food
+ *   has none.
  */
 export function planFoodRefresh(params: {
   food: ExistingFoodForSync;
@@ -176,12 +161,12 @@ export function planFoodRefresh(params: {
     action: 'skip',
     foodUpdates: {},
     variantUpdates: [],
+    variantInserts: [],
     warnings: [],
     hasChanges: false,
   };
 
-  const defaultVariant = variants.find((variant) => variant.is_default);
-  if (!defaultVariant) {
+  if (!variants.some((variant) => variant.is_default)) {
     return { ...empty, reason: 'missing_variant' };
   }
   const providerDefault =
@@ -191,35 +176,12 @@ export function planFoodRefresh(params: {
   if (!providerDefault) {
     return { ...empty, reason: 'missing_core_nutrition' };
   }
-
-  const providerSize = toPositiveNumber(providerDefault.serving_size);
-  const providerUnit = String(providerDefault.serving_unit ?? '');
-  const existingSize = toPositiveNumber(defaultVariant.serving_size);
-  const existingUnit = String(defaultVariant.serving_unit ?? '');
-  if (
-    providerSize === null ||
-    !providerUnit ||
-    existingSize === null ||
-    !existingUnit
-  ) {
-    return { ...empty, reason: 'no_unit_conversion' };
-  }
   if (
     providerFood.has_core_nutrition === false ||
     providerFood.has_calories === false
   ) {
     return { ...empty, reason: 'missing_core_nutrition' };
   }
-  // Direct conversions and stored named-portion units (e.g. "bar (40 g)")
-  // share the same ratio helper used for other variants.
-  const defaultConversion = getVariantRefreshRatio(
-    { serving_size: providerSize, serving_unit: providerUnit },
-    { serving_size: existingSize, serving_unit: existingUnit }
-  );
-  if (!defaultConversion) {
-    return { ...empty, reason: 'no_unit_conversion' };
-  }
-
   for (const core of CORE_FIELDS) {
     if (
       !providerFieldWasReported(core, providerDefault, providerType) ||
@@ -229,143 +191,64 @@ export function planFoodRefresh(params: {
     }
   }
 
-  const ratio = defaultConversion.ratio;
-
-  // Scaled provider standard nutrient values (only fields the provider
-  // reported; missing fields keep the stored value).
-  const scaledProvider: Record<string, unknown> = {};
-  for (const field of REFRESH_SCALABLE_FIELDS) {
-    if (!providerFieldWasReported(field, providerDefault, providerType))
-      continue;
-    const value = toFiniteNumber(providerDefault[field]);
-    if (value === null) continue;
-    scaledProvider[field] = roundScaled(value * ratio);
+  // Provider servings, default first, one per unit.
+  const servings: ProviderServing[] = [];
+  const seenUnits = new Set<string>();
+  for (const candidate of [providerDefault, ...(providerFood.variants ?? [])]) {
+    const size = toPositiveNumber(candidate.serving_size);
+    const unit = String(candidate.serving_unit ?? '').trim();
+    const key = servingUnitKey(unit);
+    if (size === null || !key || seenUnits.has(key)) continue;
+    seenUnits.add(key);
+    servings.push({
+      serving_size: size,
+      serving_unit: unit,
+      values: providerServingValues(candidate, providerType),
+    });
   }
+  if (servings.length === 0) {
+    return { ...empty, reason: 'no_unit_conversion' };
+  }
+
   let providerAbv: number | null = null;
   if (providerFieldWasReported('abv_percent', providerDefault, providerType)) {
     const abv = toFiniteNumber(providerDefault.abv_percent);
     if (abv !== null) providerAbv = abv;
   }
 
-  // Matched custom nutrients are merged onto the stored map; values the
-  // provider did not match (or matched at <= 0) keep the stored value.
-  const providerCustom = providerDefault.custom_nutrients ?? {};
-  const mergedCustom: Record<string, string | number> = {
-    ...(defaultVariant.custom_nutrients ?? {}),
-  };
-  const matchedCustomDefaultBasis: Record<string, number> = {};
-  for (const [name, raw] of Object.entries(providerCustom)) {
-    const numeric = toFiniteNumber(raw);
-    if (numeric === null || numeric <= 0) continue;
-    const scaledCustom = roundScaled(numeric * ratio);
-    mergedCustom[name] = scaledCustom;
-    matchedCustomDefaultBasis[name] = scaledCustom;
-  }
-  const customMatches = Object.keys(matchedCustomDefaultBasis).length;
-
-  const defaultScaled: Record<string, unknown> = { ...scaledProvider };
-  if (customMatches > 0) defaultScaled.custom_nutrients = mergedCustom;
-  if (providerAbv !== null) defaultScaled.abv_percent = providerAbv;
-  // Non-default variants only receive fields the provider actually reported;
-  // their own values for omitted fields stay untouched.
-  const variantReportedScaled: RefreshNutrientValues = {
-    ...(scaledProvider as RefreshNutrientValues),
-  };
-  if (customMatches > 0) {
-    variantReportedScaled.custom_nutrients = matchedCustomDefaultBasis;
-  }
-
-  const defaultFields: Record<string, unknown> = {};
-  for (const [field, value] of Object.entries(defaultScaled)) {
-    if (field === 'custom_nutrients') {
-      if (
-        customNutrientsChanged(
-          defaultVariant.custom_nutrients,
-          value as Record<string, string | number>
-        )
-      ) {
-        defaultFields.custom_nutrients = value;
-      }
-      continue;
-    }
-    const existingValue = toFiniteNumber(defaultVariant[field]);
-    if (existingValue === null || existingValue !== value) {
-      defaultFields[field] = value;
-    }
-  }
-
+  const warnings = new Set<string>();
   const variantUpdates: VariantUpdatePlan[] = [];
-  if (Object.keys(defaultFields).length > 0) {
-    variantUpdates.push({ id: defaultVariant.id, fields: defaultFields });
-  }
-
-  const warnings: string[] = [];
   for (const variant of variants) {
-    if (variant.id === defaultVariant.id || variant.is_default) continue;
-    const peers = variants.filter(
-      (candidate) =>
-        candidate.id !== variant.id &&
-        candidate.id !== defaultVariant.id &&
-        variantsHaveEquivalentNutrients(variant, candidate)
-    );
-    const converted = getVariantRefreshRatio(
-      refreshServingBasis(defaultVariant),
-      {
-        serving_size: variant.serving_size,
-        serving_unit: variant.serving_unit,
-      },
-      peers
-    );
-    if (!converted) {
-      warnings.push('no_unit_conversion');
+    const source = providerServingFor(servings, variant);
+    if (!source) {
+      warnings.add('no_unit_conversion');
       continue;
     }
-    const scaled = scaleVariantNutrients(
-      variantReportedScaled,
-      converted.ratio
+    const fields = variantFieldUpdates(
+      variant,
+      scaleVariantNutrients(source.serving.values, source.ratio),
+      providerAbv
     );
-    const fields: Record<string, unknown> = {};
-    for (const [field, value] of Object.entries(scaled)) {
-      if (field === 'abv_percent') continue;
-      if (field === 'custom_nutrients') {
-        const mergedVariantCustom = {
-          ...(variant.custom_nutrients ?? {}),
-          ...((value as Record<string, string | number> | undefined) ?? {}),
-        };
-        if (
-          customNutrientsChanged(variant.custom_nutrients, mergedVariantCustom)
-        ) {
-          fields.custom_nutrients = mergedVariantCustom;
-        }
-        continue;
-      }
-      const existingValue = toFiniteNumber(variant[field]);
-      if (existingValue === null || existingValue !== (value as number)) {
-        fields[field] = value;
-      }
-    }
-    if (providerAbv !== null) {
-      const existingAbv = toFiniteNumber(variant.abv_percent);
-      if (existingAbv === null || existingAbv !== providerAbv) {
-        fields.abv_percent = providerAbv;
-      }
-    }
     if (Object.keys(fields).length > 0) {
       variantUpdates.push({ id: variant.id, fields });
     }
   }
 
+  const storedUnits = new Set(
+    variants.map((variant) => servingUnitKey(variant.serving_unit))
+  );
+  const variantInserts: VariantInsertPlan[] = servings
+    .filter((serving) => !storedUnits.has(servingUnitKey(serving.serving_unit)))
+    .map((serving) => ({
+      serving_size: serving.serving_size,
+      serving_unit: serving.serving_unit,
+      fields: {
+        ...serving.values,
+        ...(providerAbv !== null ? { abv_percent: providerAbv } : {}),
+      },
+    }));
+
   const foodUpdates: Record<string, unknown> = {};
-  const providerName =
-    typeof providerFood.name === 'string' ? providerFood.name.trim() : '';
-  if (providerName && providerName !== food.name) {
-    foodUpdates.name = providerName;
-  }
-  const providerBrand =
-    typeof providerFood.brand === 'string' ? providerFood.brand.trim() : '';
-  if (providerBrand && providerBrand !== (food.brand ?? '')) {
-    foodUpdates.brand = providerBrand;
-  }
   if (
     typeof providerFood.nutri_score_category === 'string' &&
     providerFood.nutri_score_category &&
@@ -390,7 +273,6 @@ export function planFoodRefresh(params: {
       providerFood.provider_nutriscore_grade;
   }
 
-  // Photos are fill-only: never replace a photo the person already has.
   const existingImages = toImageArray(existingFoodImages(food.images));
   if (existingImages.length === 0) {
     const providerImages = toImageArray(providerFood.images ?? null);
@@ -404,15 +286,97 @@ export function planFoodRefresh(params: {
 
   const hasChanges =
     Object.keys(foodUpdates).length > 0 ||
-    variantUpdates.some((update) => Object.keys(update.fields).length > 0);
+    variantUpdates.length > 0 ||
+    variantInserts.length > 0;
 
   return {
     action: 'update',
     foodUpdates,
     variantUpdates,
-    warnings,
+    variantInserts,
+    warnings: [...warnings],
     hasChanges,
   };
+}
+
+/**
+ * The provider serving a stored serving takes its values from, and the factor
+ * from it to the stored serving: the same unit first, then any serving the
+ * unit converts to, in provider order (default first).
+ */
+function providerServingFor(
+  servings: ProviderServing[],
+  variant: ExistingVariantForSync
+): { serving: ProviderServing; ratio: number } | null {
+  const sameUnit = matchProviderServing(servings, variant);
+  if (sameUnit) return sameUnit;
+  for (const serving of servings) {
+    const converted = getVariantRefreshRatio(serving, {
+      serving_size: variant.serving_size,
+      serving_unit: variant.serving_unit,
+    });
+    if (converted) return { serving, ratio: converted.ratio };
+  }
+  return null;
+}
+
+/** The standard and custom nutrients the provider reported on a serving. */
+function providerServingValues(
+  serving: ProviderVariantForSync,
+  providerType: string | null
+): RefreshNutrientValues {
+  const values: Record<string, unknown> = {};
+  for (const field of REFRESH_SCALABLE_FIELDS) {
+    if (!providerFieldWasReported(field, serving, providerType)) continue;
+    const value = toFiniteNumber(serving[field]);
+    if (value !== null) values[field] = value;
+  }
+  const custom: Record<string, number> = {};
+  for (const [name, raw] of Object.entries(serving.custom_nutrients ?? {})) {
+    const numeric = toFiniteNumber(raw);
+    if (numeric !== null && numeric > 0) custom[name] = numeric;
+  }
+  if (Object.keys(custom).length > 0) values.custom_nutrients = custom;
+  return values as RefreshNutrientValues;
+}
+
+/**
+ * The fields of a stored serving that change to `scaled`. Custom nutrients
+ * merge over the stored ones; ABV (a property of the liquid) is copied, not
+ * scaled.
+ */
+function variantFieldUpdates(
+  variant: ExistingVariantForSync,
+  scaled: Partial<RefreshNutrientValues>,
+  providerAbv: number | null
+): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  for (const [field, value] of Object.entries(scaled)) {
+    if (field === 'abv_percent') continue;
+    if (field === 'custom_nutrients') {
+      const mergedVariantCustom = {
+        ...(variant.custom_nutrients ?? {}),
+        ...((value as Record<string, string | number> | undefined) ?? {}),
+      };
+      if (
+        customNutrientsChanged(variant.custom_nutrients, mergedVariantCustom)
+      ) {
+        fields.custom_nutrients = mergedVariantCustom;
+      }
+      continue;
+    }
+    const existingValue = toFiniteNumber(variant[field]);
+    if (existingValue === null || existingValue !== (value as number)) {
+      fields[field] = value;
+    }
+  }
+  if (providerAbv !== null) {
+    const existingAbv = toFiniteNumber(variant.abv_percent);
+    if (existingAbv === null || existingAbv !== providerAbv) {
+      fields.abv_percent = providerAbv;
+    }
+  }
+  return fields;
 }
 
 /** Stored `images` can be a jsonb array, null, or a legacy single URL. */

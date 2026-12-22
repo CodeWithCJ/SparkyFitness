@@ -1,12 +1,9 @@
 import type { FoodFormData } from '../../src/utils/foodFormState';
 import type { FoodUnitVariant } from '../../src/types/foodUnitVariants';
 import {
-  applyCompatibleDraftToFormState,
   applyVariantToFormState,
   buildDisplayFormState,
   buildPreciseNumericValuesFromVariant,
-  clampedTotalCarbsForDisplay,
-  totalCarbsForDisplayBasis,
   getScaledVariantNumericValue,
   scaleCompatibleDraftVariant,
   NUMERIC_FOOD_FORM_FIELDS,
@@ -194,73 +191,5 @@ describe('foodFormState — abv_percent is not ratio-scaled', () => {
     // Sanity check the ratio really did apply to alcohol_g, so this isn't
     // vacuously true because nothing scaled.
     expect(scaled.alcohol_g).toBeCloseTo(12 * 3.5);
-  });
-});
-
-describe('foodFormState — carbohydrate display basis', () => {
-  it('applyVariantToFormState shows net carbs for excluding_fiber and keeps fiber', () => {
-    const next = applyVariantToFormState(
-      baseForm,
-      makeVariant({ carbs: 30, dietary_fiber: 5 }),
-      'excluding_fiber'
-    );
-    expect(next.carbs).toBe('25');
-    expect(next.fiber).toBe('5');
-  });
-
-  it('applyVariantToFormState keeps total carbs by default', () => {
-    const next = applyVariantToFormState(
-      baseForm,
-      makeVariant({ carbs: 30, dietary_fiber: 5 })
-    );
-    expect(next.carbs).toBe('30');
-  });
-
-  it('buildPreciseNumericValuesFromVariant uses displayed carbs for excluding_fiber', () => {
-    const precise = buildPreciseNumericValuesFromVariant(
-      makeVariant({ carbs: 30, dietary_fiber: 5 }),
-      'excluding_fiber'
-    );
-    expect(precise.carbs).toBe(25);
-    expect(precise.fiber).toBe(5);
-  });
-
-  it('buildPreciseNumericValuesFromVariant keeps unrounded net carbs', () => {
-    const precise = buildPreciseNumericValuesFromVariant(
-      makeVariant({ carbs: 20.125, dietary_fiber: 5 }),
-      'excluding_fiber'
-    );
-    expect(precise.carbs).toBe(15.125);
-  });
-
-  it('applyCompatibleDraftToFormState converts total draft carbs to the display basis', () => {
-    const draft = makeVariant({
-      id: undefined,
-      serving_size: 100,
-      carbs: 30,
-      dietary_fiber: 5,
-    });
-    const next = applyCompatibleDraftToFormState(
-      baseForm,
-      draft,
-      draft,
-      'excluding_fiber'
-    );
-    expect(next.carbs).toBe('25');
-    expect(next.fiber).toBe('5');
-  });
-
-  it('totalCarbsForDisplayBasis inverts net carbs without rounding', () => {
-    expect(totalCarbsForDisplayBasis(20.125, 5, 'excluding_fiber')).toBe(
-      25.125
-    );
-    expect(totalCarbsForDisplayBasis(20.125, 5, 'total')).toBe(20.125);
-  });
-
-  it('clampedTotalCarbsForDisplay returns the total only when net clamps at zero', () => {
-    expect(clampedTotalCarbsForDisplay(3, 5, 'excluding_fiber')).toBe(3);
-    expect(clampedTotalCarbsForDisplay(5, 5, 'excluding_fiber')).toBeNull();
-    expect(clampedTotalCarbsForDisplay(30, 5, 'excluding_fiber')).toBeNull();
-    expect(clampedTotalCarbsForDisplay(3, 5, 'total')).toBeNull();
   });
 });

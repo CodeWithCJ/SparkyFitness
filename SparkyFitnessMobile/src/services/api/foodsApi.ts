@@ -1,10 +1,11 @@
 import type { ServerConfig } from '../storage';
 import { apiFetch } from './apiClient';
 import { postPayloadWithImages } from './imageUploadClient';
-import type {
-  FoodHealthScore,
-  NormalizedFood,
-  NutriScoreCategory,
+import {
+  foodSourceRefreshResultSchema,
+  type FoodHealthScore,
+  type FoodSourceRefreshResult,
+  type NutriScoreCategory,
 } from '@workspace/shared';
 import type { ImageUploadArgs } from '../../utils/pickerImages';
 import { putCacheRows } from '../../offline/cacheStore';
@@ -570,17 +571,19 @@ export const deleteFood = async (
 };
 
 /**
- * Re-fetches a food's data from its external provider as a preview. Nothing is
- * saved: the edit form applies the values locally and the normal save writes
- * them (then offers to sync past diary entries).
+ * Syncs one food from the source it was imported from, on the server and right
+ * away (the same rules as the web's bulk sync), and reports what changed.
  */
-export const refreshFoodFromSource = async (
-  foodId: string
-): Promise<{ food: NormalizedFood }> => {
-  return apiFetch<{ food: NormalizedFood }>({
+export const syncFoodFromSource = async (
+  foodId: string,
+  updateDiaryEntries: boolean
+): Promise<FoodSourceRefreshResult> => {
+  const response = await apiFetch<unknown>({
     endpoint: `/api/foods/${encodeURIComponent(foodId)}/refresh-from-source`,
     serviceName: 'Foods API',
-    operation: 'refresh food from source',
+    operation: 'sync food from source',
     method: 'POST',
+    body: { update_diary_entries: updateDiaryEntries },
   });
+  return foodSourceRefreshResultSchema.parse(response);
 };

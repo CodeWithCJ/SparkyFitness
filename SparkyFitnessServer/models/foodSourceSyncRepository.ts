@@ -2,14 +2,18 @@ import type { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import {
   GRADED_VARIANT_FIELDS,
-  getVariantRefreshRatio,
-  scaleVariantNutrients,
   type FoodSourceSyncItemOutcome,
   type FoodSourceSyncItemStatus,
   type FoodSourceSyncJobStatus,
   type FoodSourceSyncOptions,
 } from '@workspace/shared';
 import { lockServingsThenFood } from './providerGradeInvalidation.js';
+import {
+  REFRESH_SCALABLE_FIELDS,
+  getVariantRefreshRatio,
+  scaleVariantNutrients,
+  toPositiveNumber,
+} from '../utils/foodVariantRefresh.js';
 
 /** How long a finished job stays readable before it is swept. */
 export const FOOD_SOURCE_SYNC_RETENTION_DAYS = 7;
@@ -730,17 +734,24 @@ export interface FoodSourceSyncVariantUpdate {
   fields: Record<string, unknown>;
 }
 
+export interface FoodSourceSyncVariantInsert {
+  serving_size: number;
+  serving_unit: string;
+  fields: Record<string, unknown>;
+}
+
 export interface ApplyFoodSourceSyncPlanParams {
   foodId: string;
   defaultVariantId: string;
   foodUpdates: Record<string, unknown>;
   variantUpdates: FoodSourceSyncVariantUpdate[];
+  /** Provider servings the food did not have; added as non-default servings. */
+  variantInserts?: FoodSourceSyncVariantInsert[];
   providerGrade?: string | null;
 }
 
+// A sync never renames a food, so name and brand are not writable here.
 const SYNC_FOOD_COLUMNS: Record<string, { column: string; json?: boolean }> = {
-  name: { column: 'name' },
-  brand: { column: 'brand' },
   nutri_score_category: { column: 'nutri_score_category' },
   fruit_veg_legume_percent: { column: 'fruit_veg_legume_percent' },
   provider_nutriscore_grade: { column: 'provider_nutriscore_grade' },
@@ -748,27 +759,7 @@ const SYNC_FOOD_COLUMNS: Record<string, { column: string; json?: boolean }> = {
 };
 
 const SYNC_VARIANT_COLUMNS = new Set<string>([
-  'calories',
-  'protein',
-  'carbs',
-  'fat',
-  'saturated_fat',
-  'polyunsaturated_fat',
-  'monounsaturated_fat',
-  'trans_fat',
-  'cholesterol',
-  'sodium',
-  'potassium',
-  'dietary_fiber',
-  'sugars',
-  'added_sugars',
-  'vitamin_a',
-  'vitamin_c',
-  'calcium',
-  'iron',
-  'caffeine_mg',
-  'water_ml',
-  'alcohol_g',
+  ...REFRESH_SCALABLE_FIELDS,
   'abv_percent',
   'custom_nutrients',
 ]);
@@ -901,6 +892,28 @@ export async function applyFoodSourceSyncPlanInTransaction(
     );
   }
 
+  for (const insert of params.variantInserts ?? []) {
+    const columns = ['food_id', 'serving_size', 'serving_unit'];
+    const values: unknown[] = [
+      foodId,
+      insert.serving_size,
+      insert.serving_unit,
+    ];
+    const placeholders = ['$1', '$2', '$3'];
+    for (const [field, value] of Object.entries(insert.fields)) {
+      if (!SYNC_VARIANT_COLUMNS.has(field) || value === undefined) continue;
+      const isJson = field === 'custom_nutrients';
+      columns.push(field);
+      values.push(isJson ? JSON.stringify(value) : value);
+      placeholders.push(`$${values.length}${isJson ? '::jsonb' : ''}`);
+    }
+    await client.query(
+      `INSERT INTO food_variants (${columns.join(', ')}, is_default, source)
+       VALUES (${placeholders.join(', ')}, FALSE, 'imported')`,
+      values
+    );
+  }
+
   const providerGrade =
     typeof params.providerGrade === 'string' && params.providerGrade.trim()
       ? params.providerGrade.trim()
@@ -922,6 +935,43 @@ export async function applyFoodSourceSyncPlanInTransaction(
   }
 }
 
+/**
+ * The food's and its servings' `updated_at`, read inside the sync's locked
+ * transaction, so a later diary update can tell whether the food changed again.
+ */
+export async function getFoodRevisionInTransaction(
+  client: PoolClient,
+  foodId: string
+): Promise<{
+  foodUpdatedAt: string | undefined;
+  variantUpdatedAt: Record<string, string>;
+}> {
+  const result = await client.query(
+    `SELECT f.updated_at::text AS food_updated_at,
+            v.id AS variant_id,
+            v.updated_at::text AS variant_updated_at
+       FROM foods f
+       LEFT JOIN food_variants v ON v.food_id = f.id
+      WHERE f.id = $1`,
+    [foodId]
+  );
+  const rows = result.rows as Array<{
+    food_updated_at?: string | null;
+    variant_id?: string | null;
+    variant_updated_at?: string | null;
+  }>;
+  const variantUpdatedAt: Record<string, string> = {};
+  for (const row of rows) {
+    if (row.variant_id && row.variant_updated_at) {
+      variantUpdatedAt[String(row.variant_id)] = row.variant_updated_at;
+    }
+  }
+  return {
+    foodUpdatedAt: rows[0]?.food_updated_at ?? undefined,
+    variantUpdatedAt,
+  };
+}
+
 export interface MealFoodSnapshotUpdateResult {
   updated: number;
   skippedConversion: number;
@@ -938,12 +988,6 @@ interface MealFoodSnapshotSourceRow {
   variant_size: number | string | null;
   variant_unit: string | null;
   [column: string]: unknown;
-}
-
-function positiveNumber(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null;
-  const numeric = Number(value);
-  return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
 }
 
 /**
@@ -1000,9 +1044,9 @@ export async function updateOwnMealFoodSnapshotsForFood(
     let skippedConversion = 0;
     for (const row of rows.rows as MealFoodSnapshotSourceRow[]) {
       let ratio = 1;
-      const variantSize = positiveNumber(row.variant_size);
+      const variantSize = toPositiveNumber(row.variant_size);
       const variantUnit = row.variant_unit?.trim() ?? '';
-      const savedSize = positiveNumber(row.saved_size);
+      const savedSize = toPositiveNumber(row.saved_size);
       const savedUnit = row.saved_unit?.trim() ?? '';
       // The meal reader fills a missing saved field from the variant
       // (COALESCE), so convert against that same effective basis.
@@ -1122,5 +1166,6 @@ export default {
   failFoodSourceSyncJob,
   withLockedFoodForSync,
   applyFoodSourceSyncPlanInTransaction,
+  getFoodRevisionInTransaction,
   updateOwnMealFoodSnapshotsForFood,
 };

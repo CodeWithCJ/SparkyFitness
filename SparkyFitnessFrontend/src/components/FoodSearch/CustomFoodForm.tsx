@@ -21,7 +21,7 @@ import { useCustomNutrients } from '@/hooks/Foods/useCustomNutrients';
 import { VariantCard } from './VariantCard';
 import { NamedPortionEditor, NamedPortionSummary } from './NamedPortionEditor';
 import { useCustomFoodForm } from '@/hooks/Foods/useFoodForm';
-import { useRefreshFoodFromSourceMutation } from '@/hooks/Foods/useFoods';
+import { useSyncFoodFromSourceMutation } from '@/hooks/Foods/useFoodSourceSync';
 import { getProviderDisplayName } from '@/utils/foodProviderLabels';
 import { useActiveAIService } from '@/hooks/AI/useAIServiceSettings';
 import { useUserAiConfigAllowed } from '@/hooks/AI/useUserAiConfigAllowed';
@@ -34,6 +34,7 @@ import {
   parseNamedFoodPortion,
   type FoodPortionDefinition,
 } from '@workspace/shared';
+import type { FoodSourceRefreshResult } from '@workspace/shared';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from '@/hooks/use-toast';
 import {
@@ -135,7 +136,7 @@ const CustomFoodForm = ({
     manualUnitConversionPending,
     aiEstimatedUnits,
     updateField,
-    applyProviderRefresh,
+    reloadFromServer,
     addVariant,
     addNamedPortion,
     applyTypedUnit,
@@ -181,23 +182,93 @@ const CustomFoodForm = ({
       )) &&
     hasContributableBarcode(formData.barcode);
 
-  const {
-    mutateAsync: refreshFoodFromSource,
-    isPending: isRefreshingFromSource,
-  } = useRefreshFoodFromSourceMutation();
+  const { mutateAsync: syncFoodFromSource, isPending: isRefreshingFromSource } =
+    useSyncFoodFromSourceMutation();
+  const [confirmSourceSync, setConfirmSourceSync] = useState(false);
+  const [syncDiaryEntries, setSyncDiaryEntries] = useState(false);
 
+  // Saves on the server with the same rules as a bulk sync, then reloads the
+  // form from what was saved.
   const handleRefreshFromSource = async () => {
     if (!food?.id) return;
+    setConfirmSourceSync(false);
     try {
-      const result = await refreshFoodFromSource(food.id);
-      if (result) {
-        // Applies the fresh data to the open form; nothing lands in the DB
-        // until the user saves (which also offers syncing logged entries).
-        applyProviderRefresh(result.food);
-      }
+      const result = await syncFoodFromSource({
+        foodId: food.id,
+        updateDiaryEntries: syncDiaryEntries,
+      });
+      await reloadFromServer();
+      toast({
+        title: sourceSyncTitle(result.outcome),
+        description: sourceSyncSummary(result),
+        variant:
+          result.outcome === 'failed' || result.outcome === 'skipped'
+            ? 'destructive'
+            : 'default',
+      });
     } catch {
-      // Toasted by the global mutation error handler.
+      toast({
+        title: t(
+          'foodDatabaseManager.failedToRefreshFoodFromSource',
+          'Failed to refresh food data from source.'
+        ),
+        variant: 'destructive',
+      });
     }
+  };
+
+  const sourceSyncTitle = (outcome: FoodSourceRefreshResult['outcome']) => {
+    switch (outcome) {
+      case 'updated':
+        return t('customFoodForm.sourceSyncUpdated', 'Synced from source');
+      case 'unchanged':
+        return t(
+          'customFoodForm.sourceSyncUnchanged',
+          'Already matches the source'
+        );
+      case 'skipped':
+        return t('customFoodForm.sourceSyncSkipped', 'Not synced');
+      default:
+        return t(
+          'foodDatabaseManager.failedToRefreshFoodFromSource',
+          'Failed to refresh food data from source.'
+        );
+    }
+  };
+
+  const sourceSyncSummary = (result: FoodSourceRefreshResult): string => {
+    if (result.outcome === 'skipped' || result.outcome === 'failed') {
+      return result.reason
+        ? t(`foodSourceSync.reasons.${result.reason}`, result.reason)
+        : '';
+    }
+    const parts = [
+      t('customFoodForm.sourceSyncServingsUpdated', {
+        count: result.servings_updated,
+        defaultValue: '{{count}} servings updated',
+      }),
+      t('customFoodForm.sourceSyncServingsAdded', {
+        count: result.servings_added,
+        defaultValue: '{{count}} added',
+      }),
+    ];
+    if (result.diary_entries_updated > 0) {
+      parts.push(
+        t('customFoodForm.sourceSyncDiaryEntries', {
+          count: result.diary_entries_updated,
+          defaultValue: '{{count}} diary entries updated',
+        })
+      );
+    }
+    if (result.warnings.includes('no_unit_conversion')) {
+      parts.push(
+        t(
+          'foodSourceSync.warnings.no_unit_conversion',
+          'Some servings could not be converted and were left unchanged.'
+        )
+      );
+    }
+    return parts.join(' · ');
   };
 
   // Only already-saved photos can be embedded in a note: a staged file exists
@@ -477,7 +548,7 @@ const CustomFoodForm = ({
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={handleRefreshFromSource}
+                      onClick={() => setConfirmSourceSync(true)}
                       disabled={isRefreshingFromSource}
                       className="flex items-center gap-1.5 shrink-0 mt-1 w-full"
                     >
@@ -771,6 +842,43 @@ const CustomFoodForm = ({
                 )
               : t('customFoodForm.syncConfirmationConfirm', 'Update')
           }
+        />
+      )}
+
+      {confirmSourceSync && (
+        <ConfirmationDialog
+          open={confirmSourceSync}
+          onOpenChange={(open) => {
+            if (!open) setConfirmSourceSync(false);
+          }}
+          onConfirm={() => void handleRefreshFromSource()}
+          title={t('customFoodForm.sourceSyncTitle', 'Sync from source?')}
+          description={
+            <div className="space-y-3">
+              <p>
+                {t(
+                  'customFoodForm.sourceSyncDescription',
+                  'Every serving takes the source’s nutrition and servings the source lists are added. Your servings, default serving and name stay. This saves right away; unsaved changes in this form are discarded.'
+                )}
+              </p>
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="source-sync-diary"
+                  checked={syncDiaryEntries}
+                  onCheckedChange={(checked) =>
+                    setSyncDiaryEntries(checked === true)
+                  }
+                />
+                <Label htmlFor="source-sync-diary">
+                  {t(
+                    'foodSourceSync.updateDiaryEntries',
+                    'Update past diary entries'
+                  )}
+                </Label>
+              </div>
+            </div>
+          }
+          confirmLabel={t('customFoodForm.sourceSyncConfirm', 'Sync now')}
         />
       )}
 

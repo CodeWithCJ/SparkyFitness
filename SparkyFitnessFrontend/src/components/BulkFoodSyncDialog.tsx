@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import {
   FOOD_SOURCE_SYNC_MAX_FOODS,
-  foodSourceSyncReasonLabels,
   type FoodSourceSyncItem,
   type FoodSourceSyncJob,
 } from '@workspace/shared';
@@ -34,17 +33,15 @@ import {
   useFoodSourceSyncJobQuery,
   useInvalidateOnSyncFinished,
   useStartFoodSourceSyncMutation,
+  isFoodSourceSyncActive,
 } from '@/hooks/Foods/useFoodSourceSync';
 
 interface BulkFoodSyncDialogProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Selected foods the person owns that have a linked source. */
   foods: Food[];
   onStarted?: (foodIds: string[]) => void;
-}
-
-function isActiveStatus(status: string | undefined): boolean {
-  return status === 'queued' || status === 'running';
 }
 
 function warningList(detail: unknown): string[] {
@@ -108,7 +105,7 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
 
   const handleOpenChange = (open: boolean) => {
     if (!open) {
-      if (jobStatus && !isActiveStatus(jobStatus)) {
+      if (jobStatus && !isFoodSourceSyncActive(jobStatus)) {
         setJobId(null);
       }
       setRetryTargets(null);
@@ -127,20 +124,10 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
 
   useInvalidateOnSyncFinished(jobPollId, job?.status, handleFinished);
 
-  const syncableFoods = useMemo(
-    () =>
-      foods.filter(
-        (food) =>
-          Boolean(food.provider_type) && Boolean(food.provider_external_id)
-      ),
-    [foods]
-  );
-
   const startTargets = useMemo(
     () =>
-      retryTargets ??
-      syncableFoods.map((food) => ({ id: food.id, name: food.name })),
-    [retryTargets, syncableFoods]
+      retryTargets ?? foods.map((food) => ({ id: food.id, name: food.name })),
+    [retryTargets, foods]
   );
   const syncLimitExceeded = startTargets.length > FOOD_SOURCE_SYNC_MAX_FOODS;
 
@@ -185,15 +172,12 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
 
   const reasonLabel = (reason: string | null): string => {
     if (!reason) return '';
-    return t(
-      `foodSourceSync.reasons.${reason}`,
-      foodSourceSyncReasonLabels[reason] ?? reason
-    );
+    return t(`foodSourceSync.reasons.${reason}`, reason);
   };
 
   const hasJob = Boolean(job);
   const cancelRequested = Boolean(job?.cancel_requested);
-  const jobActive = isActiveStatus(job?.status);
+  const jobActive = isFoodSourceSyncActive(job?.status);
   const progressPercent =
     job && job.total_items > 0
       ? Math.min(100, Math.round((job.processed_items / job.total_items) * 100))
@@ -278,7 +262,7 @@ const BulkFoodSyncDialog: React.FC<BulkFoodSyncDialogProps> = ({
             <DialogDescription>
               {t(
                 'foodSourceSync.description',
-                'Refresh the selected foods from the provider they came from. Names, brands and nutrition are updated to match the provider. Your default serving and unit stay the same; provider values are rescaled to match. Photos are only added when a food has none.'
+                'Refresh the selected foods from the provider they came from. Every serving takes the provider’s nutrition, and servings the provider lists that a food lacks are added. Names, brands, serving sizes and the default serving stay as you set them. Photos are only added when a food has none.'
               )}
             </DialogDescription>
           </DialogHeader>

@@ -10,8 +10,6 @@ import {
 } from './foodUnitLocalization';
 import {
   FOOD_FORM_UNIT_GROUPS,
-  toDisplayCarbs,
-  type CarbDisplayBasis,
   type NutriScoreCategory,
 } from '@workspace/shared';
 import type { TFunction } from 'i18next';
@@ -260,53 +258,9 @@ export function normalizeSelectedUnitSelection(
   };
 }
 
-/**
- * Unrounded carbohydrates in the display basis for the form's precise mirror.
- * Display text is rounded by formatFoodFormNumber separately.
- */
-export function carbsForDisplayBasis(
-  totalCarbs: number,
-  fiber: number | null | undefined,
-  carbDisplayBasis: CarbDisplayBasis = 'total'
-): number {
-  if (carbDisplayBasis !== 'excluding_fiber') return totalCarbs;
-  const fiberValue = Math.max(0, Number(fiber) || 0);
-  return Math.max(0, totalCarbs - fiberValue);
-}
-
-/**
- * Unrounded inverse of carbsForDisplayBasis: converts displayed/entered carbs
- * back to the stored total without rounding intermediate precision.
- */
-export function totalCarbsForDisplayBasis(
-  displayCarbs: number,
-  fiber: number | null | undefined,
-  carbDisplayBasis: CarbDisplayBasis = 'total'
-): number {
-  const carbs = Math.max(0, Number(displayCarbs) || 0);
-  if (carbDisplayBasis !== 'excluding_fiber') return carbs;
-  return carbs + Math.max(0, Number(fiber) || 0);
-}
-
-/**
- * The stored total to restore when a net-carb display is clamped at zero.
- * Null when the display is not clamped.
- */
-export function clampedTotalCarbsForDisplay(
-  totalCarbs: number,
-  fiber: number | null | undefined,
-  carbDisplayBasis: CarbDisplayBasis = 'total'
-): number | null {
-  if (carbDisplayBasis !== 'excluding_fiber') return null;
-  const total = Math.max(0, Number(totalCarbs) || 0);
-  const fiberValue = Math.max(0, Number(fiber) || 0);
-  return total - fiberValue < 0 ? total : null;
-}
-
 export function applyVariantToFormState(
   previous: FoodFormData,
-  variant: FoodUnitVariant,
-  carbDisplayBasis: CarbDisplayBasis = 'total'
+  variant: FoodUnitVariant
 ): FoodFormData {
   return {
     ...previous,
@@ -314,14 +268,7 @@ export function applyVariantToFormState(
     servingUnit: variant.serving_unit,
     calories: formatFoodFormNumber(variant.calories, 'calories'),
     protein: formatFoodFormNumber(variant.protein, 'nutrient'),
-    carbs: formatFoodFormNumber(
-      toDisplayCarbs(
-        variant.carbs,
-        variant.dietary_fiber ?? 0,
-        carbDisplayBasis
-      ),
-      'nutrient'
-    ),
+    carbs: formatFoodFormNumber(variant.carbs, 'nutrient'),
     fat: formatFoodFormNumber(variant.fat, 'nutrient'),
     fiber: formatFoodFormNumber(variant.dietary_fiber, 'nutrient'),
     saturatedFat: formatFoodFormNumber(variant.saturated_fat, 'nutrient'),
@@ -357,22 +304,14 @@ export function applyVariantUnitToFormState(
 export function applyCompatibleDraftToFormState(
   previous: FoodFormData,
   variant: FoodUnitVariant,
-  scaledVariant: FoodUnitVariant,
-  carbDisplayBasis: CarbDisplayBasis = 'total'
+  scaledVariant: FoodUnitVariant
 ): FoodFormData {
   return {
     ...previous,
     servingUnit: variant.serving_unit,
     calories: formatFoodFormNumber(scaledVariant.calories, 'calories'),
     protein: formatFoodFormNumber(scaledVariant.protein, 'nutrient'),
-    carbs: formatFoodFormNumber(
-      carbsForDisplayBasis(
-        scaledVariant.carbs,
-        scaledVariant.dietary_fiber,
-        carbDisplayBasis
-      ),
-      'nutrient'
-    ),
+    carbs: formatFoodFormNumber(scaledVariant.carbs, 'nutrient'),
     fat: formatFoodFormNumber(scaledVariant.fat, 'nutrient'),
     fiber: formatFoodFormNumber(scaledVariant.dietary_fiber, 'nutrient'),
     saturatedFat: formatFoodFormNumber(scaledVariant.saturated_fat, 'nutrient'),
@@ -396,20 +335,13 @@ export function applyCompatibleDraftToFormState(
 }
 
 export function buildPreciseNumericValuesFromVariant(
-  variant: FoodUnitVariant,
-  carbDisplayBasis: CarbDisplayBasis = 'total'
+  variant: FoodUnitVariant
 ): Partial<Record<NumericFoodFormField, number>> {
   return buildPreciseNumericValues({
     servingSize: toPreciseFormString(variant.serving_size),
     calories: toPreciseFormString(variant.calories),
     protein: toPreciseFormString(variant.protein),
-    carbs: toPreciseFormString(
-      carbsForDisplayBasis(
-        variant.carbs,
-        variant.dietary_fiber,
-        carbDisplayBasis
-      )
-    ),
+    carbs: toPreciseFormString(variant.carbs),
     fat: toPreciseFormString(variant.fat),
     fiber: toPreciseFormString(variant.dietary_fiber),
     saturatedFat: toPreciseFormString(variant.saturated_fat),
