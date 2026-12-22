@@ -1,9 +1,12 @@
 import type { FoodFormData } from '../../src/utils/foodFormState';
 import type { FoodUnitVariant } from '../../src/types/foodUnitVariants';
 import {
+  applyCompatibleDraftToFormState,
   applyVariantToFormState,
   buildDisplayFormState,
   buildPreciseNumericValuesFromVariant,
+  clampedTotalCarbsForDisplay,
+  totalCarbsForDisplayBasis,
   getScaledVariantNumericValue,
   scaleCompatibleDraftVariant,
   NUMERIC_FOOD_FORM_FIELDS,
@@ -228,5 +231,36 @@ describe('foodFormState — carbohydrate display basis', () => {
       'excluding_fiber'
     );
     expect(precise.carbs).toBe(15.125);
+  });
+
+  it('applyCompatibleDraftToFormState converts total draft carbs to the display basis', () => {
+    const draft = makeVariant({
+      id: undefined,
+      serving_size: 100,
+      carbs: 30,
+      dietary_fiber: 5,
+    });
+    const next = applyCompatibleDraftToFormState(
+      baseForm,
+      draft,
+      draft,
+      'excluding_fiber'
+    );
+    expect(next.carbs).toBe('25');
+    expect(next.fiber).toBe('5');
+  });
+
+  it('totalCarbsForDisplayBasis inverts net carbs without rounding', () => {
+    expect(totalCarbsForDisplayBasis(20.125, 5, 'excluding_fiber')).toBe(
+      25.125
+    );
+    expect(totalCarbsForDisplayBasis(20.125, 5, 'total')).toBe(20.125);
+  });
+
+  it('clampedTotalCarbsForDisplay returns the total only when net clamps at zero', () => {
+    expect(clampedTotalCarbsForDisplay(3, 5, 'excluding_fiber')).toBe(3);
+    expect(clampedTotalCarbsForDisplay(5, 5, 'excluding_fiber')).toBeNull();
+    expect(clampedTotalCarbsForDisplay(30, 5, 'excluding_fiber')).toBeNull();
+    expect(clampedTotalCarbsForDisplay(3, 5, 'total')).toBeNull();
   });
 });

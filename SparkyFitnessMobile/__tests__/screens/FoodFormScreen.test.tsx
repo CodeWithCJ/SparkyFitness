@@ -3316,6 +3316,7 @@ describe('FoodFormScreen', () => {
         payload: {
           params: {
             adjustedValues: mockSubmittedFoodFormData,
+            adjustedCarbDisplayBasis: 'total',
             adjustedUnitSelection: {
               kind: 'existing',
               variant: expect.objectContaining({
@@ -3540,6 +3541,7 @@ describe('FoodFormScreen', () => {
         payload: {
           params: {
             adjustedValues: mockSubmittedFoodFormData,
+            adjustedCarbDisplayBasis: 'total',
             adjustedUnitSelection: {
               kind: 'existing',
               variant: expect.objectContaining({

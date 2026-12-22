@@ -2393,6 +2393,7 @@ describe('FoodForm carbohydrate display basis', () => {
       },
     };
     const onSubmit = jest.fn();
+    const onUnitSelectionChange = jest.fn((selection) => selection);
     const variant: FoodUnitVariant = {
       id: 'variant-1',
       food_id: 'food-1',
@@ -2419,7 +2420,7 @@ describe('FoodForm carbohydrate display basis', () => {
         unitSelector={{
           variants: [variant],
           selectedSelection: { kind: 'existing', variant },
-          onUnitSelectionChange: jest.fn(),
+          onUnitSelectionChange,
         }}
         onSubmit={onSubmit}
       />
@@ -2429,6 +2430,17 @@ describe('FoodForm carbohydrate display basis', () => {
     fireEvent.press(screen.getByText('Use Converted Unit'));
 
     await waitFor(() => expect(screen.getByDisplayValue('250')).toBeTruthy());
+    // The parent keeps the donor in total carbs so a later conversion does not
+    // subtract fiber a second time.
+    expect(onUnitSelectionChange).toHaveBeenCalledWith({
+      kind: 'draft',
+      variant: expect.objectContaining({
+        serving_size: 1,
+        serving_unit: 'kg',
+        carbs: 3,
+        dietary_fiber: 0.5,
+      }),
+    });
     fireEvent.press(screen.getByText('Add Food'));
     expect(onSubmit).toHaveBeenLastCalledWith(
       expect.objectContaining({ carbs: '250', fiber: '50' })
@@ -2473,6 +2485,218 @@ describe('FoodForm carbohydrate display basis', () => {
     expect(onSubmit).toHaveBeenLastCalledWith(
       expect.objectContaining({ carbs: '3', fiber: '5' })
     );
+  });
+
+  it('restores a total below fiber after selecting that variant under net carbs', async () => {
+    mockUserPreferences = {
+      carb_display_basis: 'excluding_fiber',
+      show_net_carbs: false,
+    };
+    const onSubmit = jest.fn();
+    const variantA: FoodUnitVariant = {
+      id: 'variant-a',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 100,
+      protein: 1,
+      carbs: 20,
+      fat: 2,
+      dietary_fiber: 5,
+    };
+    const variantB: FoodUnitVariant = {
+      ...variantA,
+      id: 'variant-b',
+      carbs: 3,
+    };
+    const variants = [variantA, variantB];
+    const renderWith = (selected: FoodUnitVariant) => (
+      <FoodForm
+        initialValues={{
+          name: 'Bran',
+          servingSize: '100',
+          servingUnit: 'g',
+          calories: '100',
+          protein: '1',
+          carbs: '15',
+          fat: '2',
+          fiber: '5',
+        }}
+        unitSelector={{
+          variants,
+          selectedSelection: { kind: 'existing', variant: selected },
+          onUnitSelectionChange: jest.fn(),
+        }}
+        onSubmit={onSubmit}
+      />
+    );
+    const screen = render(renderWith(variantA));
+    await waitFor(() => expect(screen.getByDisplayValue('15')).toBeTruthy());
+
+    screen.rerender(renderWith(variantB));
+    await waitFor(() => expect(screen.getByDisplayValue('0')).toBeTruthy());
+
+    mockUserPreferences = {
+      carb_display_basis: 'total',
+      show_net_carbs: false,
+    };
+    screen.rerender(renderWith(variantB));
+    await waitFor(() => expect(screen.getByDisplayValue('3')).toBeTruthy());
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ carbs: '3', fiber: '5' })
+    );
+  });
+
+  it('keeps the retained total when another field changes while net carbs are clamped', async () => {
+    mockUserPreferences = {
+      carb_display_basis: 'total',
+      show_net_carbs: false,
+    };
+    const onSubmit = jest.fn();
+    const renderForm = () => (
+      <FoodForm
+        initialValues={{
+          name: 'Bran',
+          servingSize: '100',
+          servingUnit: 'g',
+          calories: '10',
+          protein: '1',
+          carbs: '3',
+          fat: '2',
+          fiber: '5',
+        }}
+        onSubmit={onSubmit}
+      />
+    );
+    const screen = render(renderForm());
+
+    mockUserPreferences = {
+      carb_display_basis: 'excluding_fiber',
+      show_net_carbs: false,
+    };
+    screen.rerender(renderForm());
+    await waitFor(() => expect(screen.getByDisplayValue('0')).toBeTruthy());
+    fireEvent.changeText(screen.getByDisplayValue('Bran'), 'Bran flakes');
+
+    mockUserPreferences = {
+      carb_display_basis: 'total',
+      show_net_carbs: false,
+    };
+    screen.rerender(renderForm());
+    await waitFor(() => expect(screen.getByDisplayValue('3')).toBeTruthy());
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name: 'Bran flakes', carbs: '3', fiber: '5' })
+    );
+  });
+
+  it('converts a compatible draft clamped by fiber and restores its total', async () => {
+    mockUserPreferences = {
+      carb_display_basis: 'excluding_fiber',
+      show_net_carbs: false,
+    };
+    mockUnitSelectionPayload = {
+      kind: 'draft',
+      variant: {
+        serving_size: 100,
+        serving_unit: 'kg',
+        calories: 10,
+        protein: 1,
+        carbs: 3,
+        fat: 1,
+        dietary_fiber: 5,
+      },
+    };
+    const onSubmit = jest.fn();
+    const variant: FoodUnitVariant = {
+      id: 'variant-1',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 100,
+      protein: 1,
+      carbs: 30,
+      fat: 2,
+      dietary_fiber: 5,
+    };
+    const renderWith = () => (
+      <FoodForm
+        initialValues={{
+          name: 'Bran',
+          servingSize: '100',
+          servingUnit: 'g',
+          calories: '100',
+          protein: '1',
+          carbs: '25',
+          fat: '2',
+          fiber: '5',
+        }}
+        unitSelector={{
+          variants: [variant],
+          selectedSelection: { kind: 'existing', variant },
+          onUnitSelectionChange: jest.fn(),
+        }}
+        onSubmit={onSubmit}
+      />
+    );
+    const screen = render(renderWith());
+    await waitFor(() => expect(screen.getByDisplayValue('25')).toBeTruthy());
+    fireEvent.press(screen.getByText('Use Converted Unit'));
+    await waitFor(() => expect(screen.getByDisplayValue('0')).toBeTruthy());
+
+    mockUserPreferences = {
+      carb_display_basis: 'total',
+      show_net_carbs: false,
+    };
+    screen.rerender(renderWith());
+    await waitFor(() => expect(screen.getByDisplayValue('3')).toBeTruthy());
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ carbs: '3', fiber: '5' })
+    );
+  });
+
+  it('saves a typed unit with unrounded total carbs and shows net carbs', async () => {
+    mockUserPreferences = {
+      carb_display_basis: 'excluding_fiber',
+      show_net_carbs: false,
+    };
+    const onSubmit = jest.fn();
+    mockBottomSheetPicker.mockClear();
+    const screen = render(
+      <FoodForm
+        initialValues={{
+          name: 'Bran',
+          servingSize: '100',
+          servingUnit: 'g',
+          calories: '10',
+          protein: '1',
+          carbs: '20.125',
+          fat: '2',
+          fiber: '5',
+        }}
+        onSubmit={onSubmit}
+      />
+    );
+    const picker = () =>
+      mockBottomSheetPicker.mock.calls
+        .map(([props]) => props)
+        .filter((props) => props.createOption)
+        .at(-1);
+    const option = picker().createOption('My bottle');
+    act(() => picker().onSelect(option.value));
+    expect(screen.getByText('How much is 1 My bottle?')).toBeTruthy();
+    fireEvent.changeText(screen.getByLabelText('Portion amount'), '250');
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(screen.queryByText('How much is 1 My bottle?')).toBeNull()
+    );
+
+    fireEvent.press(screen.getByText('Add Food'));
+    const submitted = onSubmit.mock.calls.at(-1)?.[0];
+    expect(Number(submitted.carbs)).toBeCloseTo(50.3125, 4);
+    expect(Number(submitted.fiber)).toBeCloseTo(12.5, 4);
   });
 
   it('keeps unrounded carbohydrates across a basis round trip', async () => {

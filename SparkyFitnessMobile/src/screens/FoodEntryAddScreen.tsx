@@ -1293,6 +1293,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   const pendingEquivalentsRef = useRef<EquivalentUnit[] | null>(null);
 
   const adjustedFromNav = route.params?.adjustedValues;
+  const adjustedCarbBasisFromNav = route.params?.adjustedCarbDisplayBasis;
   const adjustedUnitSelectionFromNav = route.params?.adjustedUnitSelection;
   const adjustedCustomNutrientsFromNav = route.params?.adjustedCustomNutrients;
   const pendingEquivalentsFromNav = route.params?.pendingEquivalents;
@@ -1302,6 +1303,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     adjustedCustomNutrientsFromNav !== undefined;
   const [appliedNav, setAppliedNav] = useState<{
     values: typeof adjustedFromNav;
+    carbBasis: typeof adjustedCarbBasisFromNav;
     unitSelection: typeof adjustedUnitSelectionFromNav;
     customNutrients: typeof adjustedCustomNutrientsFromNav;
   } | null>(null);
@@ -1310,11 +1312,13 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   } else if (
     appliedNav === null ||
     appliedNav.values !== adjustedFromNav ||
+    appliedNav.carbBasis !== adjustedCarbBasisFromNav ||
     appliedNav.unitSelection !== adjustedUnitSelectionFromNav ||
     appliedNav.customNutrients !== adjustedCustomNutrientsFromNav
   ) {
     setAppliedNav({
       values: adjustedFromNav,
+      carbBasis: adjustedCarbBasisFromNav,
       unitSelection: adjustedUnitSelectionFromNav,
       customNutrients: adjustedCustomNutrientsFromNav,
     });
@@ -1383,7 +1387,12 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     }
 
     if (adjustedFromNav) {
-      setAdjustedValues(adjustedFromNav);
+      setAdjustedState({
+        values: adjustedFromNav,
+        basis:
+          adjustedCarbBasisFromNav ??
+          (showNetCarbs ? 'excluding_fiber' : 'total'),
+      });
     }
 
     if (
@@ -1405,6 +1414,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       ...(hasAdjustedFromNav
         ? {
             adjustedValues: undefined,
+            adjustedCarbDisplayBasis: undefined,
             adjustedUnitSelection: undefined,
             adjustedCustomNutrients: undefined,
           }
@@ -1416,6 +1426,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   }, [
     hasAdjustedFromNav,
     adjustedFromNav,
+    adjustedCarbBasisFromNav,
     adjustedUnitSelectionFromNav,
     adjustedCustomNutrientsFromNav,
     pendingEquivalentsFromNav,

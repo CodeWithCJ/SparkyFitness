@@ -48,6 +48,8 @@ import {
   getFoodPortionUnit,
   isCookedWeightUnit,
   toHourMinute,
+  toStoredTotalCarbs,
+  type CarbDisplayBasis,
 } from '@workspace/shared';
 import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
 import CookedWeightSection, {
@@ -246,6 +248,8 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
     selectedVariantId: string | undefined;
     quantityText: string;
     adjustedValues: FoodFormData | null;
+    /** Basis of the carbs in `adjustedValues` (the adjust screen's form basis). */
+    adjustedCarbBasis: CarbDisplayBasis;
     // Custom-nutrient overrides returned from the adjust screen. `undefined`
     // means "not adjusted" (fall back to the variant/entry snapshot).
     adjustedCustomNutrients: Record<string, string | number> | null | undefined;
@@ -262,6 +266,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
     selectedVariantId: entry.variant_id,
     quantityText: String(entry.quantity),
     adjustedValues: null,
+    adjustedCarbBasis: 'total',
     adjustedCustomNutrients: undefined,
   });
 
@@ -274,6 +279,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
     selectedVariantId,
     quantityText,
     adjustedValues,
+    adjustedCarbBasis,
     adjustedCustomNutrients,
   } = editState;
   const updateEdit = useCallback(
@@ -281,6 +287,11 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
       setEditState((prev) => ({ ...prev, ...patch })),
     []
   );
+
+  const { preferences } = usePreferences();
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
 
   const { mealTypes, defaultMealTypeId } = useMealTypes();
   const effectiveMealId = selectedMealId ?? defaultMealTypeId;
@@ -533,6 +544,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
 
   const displayValues = useMemo(() => {
     if (!adjustedValues) return activeVariant;
+    const fiber = parseOptional(adjustedValues.fiber);
     return {
       servingSize:
         parseDecimalInput(adjustedValues.servingSize) ||
@@ -540,9 +552,13 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
       servingUnit: adjustedValues.servingUnit || activeVariant.servingUnit,
       calories: parseDecimalInput(adjustedValues.calories) || 0,
       protein: parseDecimalInput(adjustedValues.protein) || 0,
-      carbs: parseDecimalInput(adjustedValues.carbs) || 0,
+      carbs: toStoredTotalCarbs(
+        parseDecimalInput(adjustedValues.carbs) || 0,
+        fiber ?? 0,
+        adjustedCarbBasis
+      ),
       fat: parseDecimalInput(adjustedValues.fat) || 0,
-      fiber: parseOptional(adjustedValues.fiber),
+      fiber,
       saturatedFat: parseOptional(adjustedValues.saturatedFat),
       sodium: parseOptional(adjustedValues.sodium),
       sugars: parseOptional(adjustedValues.sugars),
@@ -558,7 +574,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
       vitaminA: parseOptional(adjustedValues.vitaminA),
       vitaminC: parseOptional(adjustedValues.vitaminC),
     };
-  }, [adjustedValues, activeVariant]);
+  }, [adjustedValues, adjustedCarbBasis, activeVariant]);
 
   const quantity = parseDecimalInput(quantityText) || 0;
   // "Weighed it cooked" (#3534). The section is only mounted while editing,
@@ -662,6 +678,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
   }));
 
   const adjustedFromNav = route.params?.adjustedValues;
+  const adjustedCarbBasisFromNav = route.params?.adjustedCarbDisplayBasis;
   const adjustedUnitSelectionFromNav = route.params?.adjustedUnitSelection;
   const adjustedCustomNutrientsFromNav = route.params?.adjustedCustomNutrients;
   useEffect(() => {
@@ -722,7 +739,14 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
     }
 
     updateEdit({
-      ...(adjustedFromNav ? { adjustedValues: adjustedFromNav } : {}),
+      ...(adjustedFromNav
+        ? {
+            adjustedValues: adjustedFromNav,
+            adjustedCarbBasis:
+              adjustedCarbBasisFromNav ??
+              (showNetCarbs ? 'excluding_fiber' : 'total'),
+          }
+        : {}),
       ...(adjustedCustomNutrientsFromNav !== undefined
         ? { adjustedCustomNutrients: adjustedCustomNutrientsFromNav }
         : {}),
@@ -730,16 +754,19 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
     });
     navigation.setParams({
       adjustedValues: undefined,
+      adjustedCarbDisplayBasis: undefined,
       adjustedUnitSelection: undefined,
       adjustedCustomNutrients: undefined,
     });
   }, [
     adjustedFromNav,
+    adjustedCarbBasisFromNav,
     adjustedUnitSelectionFromNav,
     adjustedCustomNutrientsFromNav,
     entry.food_id,
     navigation,
     quantityLocked,
+    showNetCarbs,
     updateEdit,
     variants,
   ]);
@@ -946,6 +973,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
       selectedVariantId: mergedEntry.variant_id,
       quantityText: String(mergedEntry.quantity),
       adjustedValues: null,
+      adjustedCarbBasis: 'total',
       adjustedCustomNutrients: undefined,
     });
   }
@@ -1085,11 +1113,6 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
       '--color-macro-carbs',
       '--color-macro-fat',
     ]) as [string, string, string, string, string];
-
-  const { preferences } = usePreferences();
-  const showNetCarbs =
-    preferences?.show_net_carbs === true ||
-    preferences?.carb_display_basis === 'excluding_fiber';
 
   const viewCalories = roundedEnergy(
     scaledValue(entry.calories, entry),

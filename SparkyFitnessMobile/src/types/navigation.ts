@@ -5,6 +5,7 @@ import type { RunSummaryParams } from '../utils/runSummary';
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type {
+  CarbDisplayBasis,
   ExerciseActivityQueryItem,
   TagAction,
   FitnessTestType,
@@ -291,6 +292,7 @@ export type RootStackParamList = {
     item: FoodInfoItem;
     date?: string;
     adjustedValues?: FoodFormData;
+    adjustedCarbDisplayBasis?: CarbDisplayBasis;
     adjustedUnitSelection?: FoodUnitSelectionResult;
     adjustedCustomNutrients?: Record<string, string | number> | null;
     pendingEquivalents?: EquivalentUnit[];
@@ -317,6 +319,7 @@ export type RootStackParamList = {
   FoodEntryView: {
     entry: FoodEntry;
     adjustedValues?: FoodFormData;
+    adjustedCarbDisplayBasis?: CarbDisplayBasis;
     adjustedUnitSelection?: FoodUnitSelectionResult;
     adjustedCustomNutrients?: Record<string, string | number> | null;
   };
@@ -395,6 +398,8 @@ export type RootStackParamList = {
         mode: 'adjust-entry-nutrition';
         pendingNutritionLabelScan?: NutritionLabelScan;
         initialValues: Partial<FoodFormData>;
+        /** Basis of the returned `adjustedValues` carbs, captured on submit. */
+        adjustedCarbDisplayBasis?: CarbDisplayBasis;
         returnTo: 'FoodEntryAdd' | 'FoodEntryView';
         returnKey: string;
         foodId?: string;

@@ -70,12 +70,14 @@ import {
   buildPreciseNumericValues,
   buildPreciseNumericValuesFromVariant,
   carbsForDisplayBasis,
+  clampedTotalCarbsForDisplay,
   formatScaledInput,
   getScaledVariantNumericValue,
   isPositiveNumber,
   normalizeSelectedUnitSelection,
   scaleCompatibleDraftVariant,
   toPreciseFormString,
+  totalCarbsForDisplayBasis,
   type FoodFormData,
   type NumericFoodFormField,
 } from '../utils/foodFormState';
@@ -234,11 +236,13 @@ type FieldRefName =
 function resolveCompatibleDraft(
   previous: FoodFormData,
   variant: FoodUnitVariant,
-  precise: Readonly<Partial<Record<NumericFoodFormField, number>>>
+  precise: Readonly<Partial<Record<NumericFoodFormField, number>>>,
+  carbDisplayBasis: CarbDisplayBasis = 'total'
 ): {
   form: FoodFormData;
   servingSize: number;
   precise: Partial<Record<NumericFoodFormField, number>>;
+  clampedNetCarbsTotal: number | null;
 } {
   const currentServingSize =
     precise.servingSize ?? parseDecimalInput(previous.servingSize);
@@ -250,6 +254,14 @@ function resolveCompatibleDraft(
     ...precise,
   };
   NUTRITION_FIELDS.forEach((field) => {
+    if (field === 'carbs') {
+      nextPrecise.carbs = carbsForDisplayBasis(
+        scaledVariant.carbs,
+        scaledVariant.dietary_fiber,
+        carbDisplayBasis
+      );
+      return;
+    }
     nextPrecise[field as NumericFoodFormField] = getScaledVariantNumericValue(
       field as Exclude<NumericFoodFormField, 'servingSize'>,
       scaledVariant
@@ -257,9 +269,19 @@ function resolveCompatibleDraft(
   });
   nextPrecise.servingSize = nextServingSize;
   return {
-    form: applyCompatibleDraftToFormState(previous, variant, scaledVariant),
+    form: applyCompatibleDraftToFormState(
+      previous,
+      variant,
+      scaledVariant,
+      carbDisplayBasis
+    ),
     servingSize: nextServingSize,
     precise: nextPrecise,
+    clampedNetCarbsTotal: clampedTotalCarbsForDisplay(
+      scaledVariant.carbs,
+      scaledVariant.dietary_fiber,
+      carbDisplayBasis
+    ),
   };
 }
 
@@ -471,6 +493,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
   // leaves them ahead of what Save reads.
   const [pendingCompatibleDraft, setPendingCompatibleDraft] = useState<{
     variant: FoodUnitVariant;
+    carbDisplayBasis: CarbDisplayBasis;
   } | null>(null);
   const latestFormRef = useRef(form);
   useLayoutEffect(() => {
@@ -478,12 +501,13 @@ const FoodForm: React.FC<FoodFormProps> = ({
   });
   useLayoutEffect(() => {
     if (!pendingCompatibleDraft) return;
-    clampedNetCarbsTotalRef.current = null;
     const next = resolveCompatibleDraft(
       latestFormRef.current,
       pendingCompatibleDraft.variant,
-      preciseNumericValuesRef.current
+      preciseNumericValuesRef.current,
+      pendingCompatibleDraft.carbDisplayBasis
     );
+    clampedNetCarbsTotalRef.current = next.clampedNetCarbsTotal;
     preciseNumericValuesRef.current = next.precise;
     if (isPositiveNumber(next.servingSize)) {
       lastServingSizeRef.current = next.servingSize;
@@ -595,15 +619,18 @@ const FoodForm: React.FC<FoodFormProps> = ({
         resolveCompatibleDraft(
           previous,
           variant,
-          preciseNumericValuesRef.current
+          preciseNumericValuesRef.current,
+          carbDisplayBasis
         ).form
     );
     // The refs that go with the new form are written after it commits.
-    setPendingCompatibleDraft({ variant });
+    setPendingCompatibleDraft({ variant, carbDisplayBasis });
   };
 
   const update = (field: keyof FoodFormData, value: string) => {
-    clampedNetCarbsTotalRef.current = null;
+    if (field === 'carbs' || field === 'fiber' || field === 'servingSize') {
+      clampedNetCarbsTotalRef.current = null;
+    }
     // Manual nutrition edits on an AI-tagged unit immediately take ownership
     // away from AI — the saved variant becomes 'manual' so it isn't mislabeled.
     // servingSize is intentionally excluded: that's a scale op, not a value
@@ -814,10 +841,14 @@ const FoodForm: React.FC<FoodFormProps> = ({
             resolveCompatibleDraft(
               previous,
               selection.variant,
-              preciseNumericValuesRef.current
+              preciseNumericValuesRef.current,
+              carbDisplayBasis
             ).form
         );
-        setPendingCompatibleDraft({ variant: selection.variant });
+        setPendingCompatibleDraft({
+          variant: selection.variant,
+          carbDisplayBasis,
+        });
       } else {
         setForm((prev) =>
           applyVariantToFormState(prev, selection.variant, carbDisplayBasis)
@@ -844,9 +875,22 @@ const FoodForm: React.FC<FoodFormProps> = ({
     appliedCarbDisplayBasisRef.current = carbDisplayBasis;
 
     if (selectionChanged) {
-      clampedNetCarbsTotalRef.current = null;
       const current = latestSelectionRef.current;
-      if (!current || current.kind === 'draft') return;
+      if (!current) {
+        clampedNetCarbsTotalRef.current = null;
+        return;
+      }
+      if (current.kind === 'draft') {
+        // A compatible draft is resolved by the pending-draft effect, which
+        // sets the retained total; an incompatible swap keeps the nutrition
+        // (and any retained total) unchanged.
+        return;
+      }
+      clampedNetCarbsTotalRef.current = clampedTotalCarbsForDisplay(
+        current.variant.carbs,
+        current.variant.dietary_fiber,
+        carbDisplayBasis
+      );
       const nextPrecise = {
         ...preciseNumericValuesRef.current,
         ...buildPreciseNumericValuesFromVariant(
@@ -941,23 +985,6 @@ const FoodForm: React.FC<FoodFormProps> = ({
   const handleUnitSelectorSelection = async (
     selection: FoodUnitSelectionResult
   ) => {
-    // Auto-converted unit drafts come from a saved variant, so their carbs are
-    // total carbs. Convert them to the active display basis once, before the
-    // parent stores the selection, so later renders and Save agree.
-    const selectionForForm: FoodUnitSelectionResult =
-      selection.kind === 'draft' && selection.requiresNutritionUpdate !== true
-        ? {
-            ...selection,
-            variant: {
-              ...selection.variant,
-              carbs: carbsForDisplayBasis(
-                selection.variant.carbs,
-                selection.variant.dietary_fiber,
-                carbDisplayBasis
-              ),
-            },
-          }
-        : selection;
     // For incompatible swaps that surface the manual-update banner, capture
     // the unit so the inline AI button knows what it's converting FROM. The
     // scaling anchor itself is always the food's trusted default variant (see
@@ -979,8 +1006,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
     }
 
     const nextSelection = normalizeSelectedUnitSelection(
-      (await unitSelector?.onUnitSelectionChange?.(selectionForForm)) ??
-        selectionForForm
+      (await unitSelector?.onUnitSelectionChange?.(selection)) ?? selection
     );
 
     if (!nextSelection) return;
@@ -997,6 +1023,11 @@ const FoodForm: React.FC<FoodFormProps> = ({
     if (nextSelection.kind === 'existing') {
       preciseNumericValuesRef.current = buildPreciseNumericValuesFromVariant(
         nextSelection.variant,
+        carbDisplayBasis
+      );
+      clampedNetCarbsTotalRef.current = clampedTotalCarbsForDisplay(
+        nextSelection.variant.carbs,
+        nextSelection.variant.dietary_fiber,
         carbDisplayBasis
       );
       lastServingSizeRef.current = nextSelection.variant.serving_size;
@@ -1122,11 +1153,17 @@ const FoodForm: React.FC<FoodFormProps> = ({
       setNewUnitName(null);
       return;
     }
+    const referenceValues = formWithPreciseValues();
+    const referenceCarbs = totalCarbsForDisplayBasis(
+      parseDecimalInput(referenceValues.carbs) || 0,
+      parseDecimalInput(referenceValues.fiber ?? '') || 0,
+      carbDisplayBasis
+    );
     const built = buildFoodUnitVariant({
       name: newUnitName,
       amount,
       reference: buildVariantFromFormData(
-        formWithPreciseValues(),
+        { ...referenceValues, carbs: String(referenceCarbs) },
         selectedUnitSelection,
         onCustomNutrientsChange
           ? Object.fromEntries(
@@ -1141,12 +1178,23 @@ const FoodForm: React.FC<FoodFormProps> = ({
     if (!built) throw new Error('No serving to measure the unit against');
     const variant = typedUnitDraft(built);
     const draft: FoodUnitSelectionResult = { kind: 'draft', variant };
-    clampedNetCarbsTotalRef.current = null;
-    preciseNumericValuesRef.current =
-      buildPreciseNumericValuesFromVariant(variant);
+    clampedNetCarbsTotalRef.current = clampedTotalCarbsForDisplay(
+      variant.carbs,
+      variant.dietary_fiber,
+      carbDisplayBasis
+    );
+    preciseNumericValuesRef.current = buildPreciseNumericValuesFromVariant(
+      variant,
+      carbDisplayBasis
+    );
     lastServingSizeRef.current = 1;
     setForm((previous) => ({
-      ...applyCompatibleDraftToFormState(previous, variant, variant),
+      ...applyCompatibleDraftToFormState(
+        previous,
+        variant,
+        variant,
+        carbDisplayBasis
+      ),
       servingSize: '1',
     }));
     if (variant.custom_nutrients) {
@@ -1278,6 +1326,10 @@ const FoodForm: React.FC<FoodFormProps> = ({
       const scaledAnchorFiber = Number.isFinite(anchor.dietary_fiber)
         ? (anchor.dietary_fiber as number) * ratio
         : 0;
+      const hasAnchorCarbs = Number.isFinite(anchorNutritionByField.carbs);
+      const scaledAnchorCarbs = hasAnchorCarbs
+        ? (anchorNutritionByField.carbs as number) * ratio
+        : 0;
       NUTRITION_FIELDS.forEach((field) => {
         const anchorValue =
           anchorNutritionByField[field as NumericFoodFormField];
@@ -1304,25 +1356,32 @@ const FoodForm: React.FC<FoodFormProps> = ({
 
       // Apply scaled nutrition + clear banner. We don't change servingSize or
       // servingUnit — the row already has the user's chosen new unit.
-      clampedNetCarbsTotalRef.current = null;
+      clampedNetCarbsTotalRef.current = hasAnchorCarbs
+        ? clampedTotalCarbsForDisplay(
+            scaledAnchorCarbs,
+            scaledAnchorFiber,
+            carbDisplayBasis
+          )
+        : null;
       preciseNumericValuesRef.current = nextPreciseValues;
       setForm((prev) => ({ ...prev, ...scaledNutrition }));
       setShowManualUpdateBanner(false);
 
       // Build an AI-tagged draft variant so the parent screen's deferred-POST
       // pattern (FoodFormScreen.handleSubmit → buildVariantFromFormData) picks
-      // up source/ai_confidence. The variant's nutrition is
-      // already correct; on submit, buildVariantFromFormData spreads this
-      // variant first, then overwrites with the form's current numbers — so
-      // later manual edits override the AI nutrition while the provenance
-      // tag still survives unless update() explicitly clears it.
+      // up source/ai_confidence. Variants carry total carbs while the form's
+      // displayed and precise values stay in the active display basis; on
+      // submit, buildVariantFromFormData spreads this variant first, then
+      // overwrites with the form's current numbers — so later manual edits
+      // override the AI nutrition while the provenance tag still survives
+      // unless update() explicitly clears it.
       const aiVariant: FoodUnitVariant = {
         id: FORM_DRAFT_UNIT_ID,
         serving_size: fromAmount,
         serving_unit: context.fromUnit,
         calories: scaledPreciseUpdates.calories ?? 0,
         protein: scaledPreciseUpdates.protein ?? 0,
-        carbs: scaledPreciseUpdates.carbs ?? 0,
+        carbs: scaledAnchorCarbs,
         fat: scaledPreciseUpdates.fat ?? 0,
         dietary_fiber: scaledPreciseUpdates.fiber,
         saturated_fat: scaledPreciseUpdates.saturatedFat,

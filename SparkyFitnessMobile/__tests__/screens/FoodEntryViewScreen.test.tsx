@@ -3,7 +3,7 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { pressAction } from './helpers/nativeHeaderTestUtils';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import FoodEntryViewScreen from '../../src/screens/FoodEntryViewScreen';
-import { useMealTypes } from '../../src/hooks';
+import { useMealTypes, usePreferences } from '../../src/hooks';
 import {
   useCreateFoodVariant,
   useFoodVariants,
@@ -247,6 +247,9 @@ const mockUseUpdateFoodEntry = useUpdateFoodEntry as jest.MockedFunction<
   typeof useUpdateFoodEntry
 >;
 const mockUseProfile = useProfile as jest.MockedFunction<typeof useProfile>;
+const mockUsePreferences = usePreferences as jest.MockedFunction<
+  typeof usePreferences
+>;
 
 const insets = { top: 0, bottom: 0, left: 0, right: 0 };
 const frame = { x: 0, y: 0, width: 390, height: 844 };
@@ -294,6 +297,12 @@ describe('FoodEntryViewScreen', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUsePreferences.mockReturnValue({
+      preferences: undefined,
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    } as never);
     mockUseMealTypes.mockReturnValue({
       mealTypes: [
         { id: 'meal-1', name: 'breakfast', is_visible: true, sort_order: 1 },
@@ -735,6 +744,50 @@ describe('FoodEntryViewScreen', () => {
         })
       );
     });
+  });
+
+  it('converts returned net carbs back to total before saving an adjusted entry', async () => {
+    const screen = renderScreen({
+      adjustedCarbDisplayBasis: 'excluding_fiber',
+      adjustedValues: {
+        name: 'Greek Yogurt',
+        brand: 'Sparky',
+        servingSize: '1',
+        servingUnit: 'cup',
+        calories: '100',
+        protein: '15',
+        carbs: '25',
+        fat: '0',
+        fiber: '5',
+        saturatedFat: '',
+        sodium: '',
+        sugars: '',
+        transFat: '',
+        potassium: '',
+        calcium: '',
+        iron: '',
+        cholesterol: '',
+        vitaminA: '',
+        vitaminC: '',
+      },
+    });
+
+    await waitFor(() => {
+      expect(navigation.setParams).toHaveBeenCalledWith({
+        adjustedValues: undefined,
+        adjustedCarbDisplayBasis: undefined,
+        adjustedUnitSelection: undefined,
+        adjustedCustomNutrients: undefined,
+      });
+    });
+
+    pressAction(screen, navigation, 'Edit');
+    pressAction(screen, navigation, 'Done');
+
+    expect(mockUpdateEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ carbs: 30, dietary_fiber: 5 }),
+      expect.objectContaining({ carbs: 30, dietary_fiber: 5 })
+    );
   });
 
   it('offers a typed unit only on your own entry (#4161)', () => {

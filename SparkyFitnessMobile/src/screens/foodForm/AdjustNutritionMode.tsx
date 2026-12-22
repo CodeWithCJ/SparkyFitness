@@ -707,6 +707,7 @@ export function AdjustNutritionMode({
       navigation.dispatch({
         ...CommonActions.setParams({
           adjustedValues: data,
+          adjustedCarbDisplayBasis: carbDisplayBasis,
           adjustedUnitSelection: nextUnitSelection,
           adjustedCustomNutrients: currentCustomNutrients ?? null,
           // For external foods on the FoodEntryAdd path, return equivalents so

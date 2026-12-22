@@ -274,6 +274,35 @@ export function carbsForDisplayBasis(
   return Math.max(0, totalCarbs - fiberValue);
 }
 
+/**
+ * Unrounded inverse of carbsForDisplayBasis: converts displayed/entered carbs
+ * back to the stored total without rounding intermediate precision.
+ */
+export function totalCarbsForDisplayBasis(
+  displayCarbs: number,
+  fiber: number | null | undefined,
+  carbDisplayBasis: CarbDisplayBasis = 'total'
+): number {
+  const carbs = Math.max(0, Number(displayCarbs) || 0);
+  if (carbDisplayBasis !== 'excluding_fiber') return carbs;
+  return carbs + Math.max(0, Number(fiber) || 0);
+}
+
+/**
+ * The stored total to restore when a net-carb display is clamped at zero.
+ * Null when the display is not clamped.
+ */
+export function clampedTotalCarbsForDisplay(
+  totalCarbs: number,
+  fiber: number | null | undefined,
+  carbDisplayBasis: CarbDisplayBasis = 'total'
+): number | null {
+  if (carbDisplayBasis !== 'excluding_fiber') return null;
+  const total = Math.max(0, Number(totalCarbs) || 0);
+  const fiberValue = Math.max(0, Number(fiber) || 0);
+  return total - fiberValue < 0 ? total : null;
+}
+
 export function applyVariantToFormState(
   previous: FoodFormData,
   variant: FoodUnitVariant,
@@ -328,14 +357,22 @@ export function applyVariantUnitToFormState(
 export function applyCompatibleDraftToFormState(
   previous: FoodFormData,
   variant: FoodUnitVariant,
-  scaledVariant: FoodUnitVariant
+  scaledVariant: FoodUnitVariant,
+  carbDisplayBasis: CarbDisplayBasis = 'total'
 ): FoodFormData {
   return {
     ...previous,
     servingUnit: variant.serving_unit,
     calories: formatFoodFormNumber(scaledVariant.calories, 'calories'),
     protein: formatFoodFormNumber(scaledVariant.protein, 'nutrient'),
-    carbs: formatFoodFormNumber(scaledVariant.carbs, 'nutrient'),
+    carbs: formatFoodFormNumber(
+      carbsForDisplayBasis(
+        scaledVariant.carbs,
+        scaledVariant.dietary_fiber,
+        carbDisplayBasis
+      ),
+      'nutrient'
+    ),
     fat: formatFoodFormNumber(scaledVariant.fat, 'nutrient'),
     fiber: formatFoodFormNumber(scaledVariant.dietary_fiber, 'nutrient'),
     saturatedFat: formatFoodFormNumber(scaledVariant.saturated_fat, 'nutrient'),
