@@ -97,9 +97,13 @@ describe('ShoppingListScreen', () => {
 
   it('reads a typed line into a name, amount and unit', async () => {
     jest.mocked(fetchShoppingList).mockResolvedValue({ items: [] });
-    jest
-      .mocked(addShoppingListItems)
-      .mockResolvedValue({ items: [line({ quantity: 2 })] });
+    jest.mocked(addShoppingListItems).mockImplementation(async () => {
+      // The list is read again once the add settles.
+      jest
+        .mocked(fetchShoppingList)
+        .mockResolvedValue({ items: [line({ quantity: 2 })] });
+      return { items: [line({ quantity: 2 })] };
+    });
     const screen = renderScreen();
     await screen.findByText(/Nothing to buy/);
 
