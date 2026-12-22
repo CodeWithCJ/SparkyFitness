@@ -412,6 +412,38 @@ describe('meal share links', () => {
     ).toBe('jpeg');
   });
 
+  it('never hands a remote photo to the opener, even from an older snapshot', async () => {
+    if (!dbAvailable) return;
+    const meal = await insertMeal(owner, 'Remote photo', [
+      { food: ids.oats, variant: ids.oatsGram, quantity: 40, unit: 'g' },
+    ]);
+    await db.query('UPDATE meals SET images = $1::jsonb WHERE id = $2', [
+      JSON.stringify(['https://tracker.example.com/pixel.gif']),
+      meal,
+    ]);
+    const { code } = await service.createLink(owner, meal, 14);
+    const snapshot = (
+      await db.query(
+        'SELECT snapshot FROM meal_share_links WHERE meal_id = $1',
+        [meal]
+      )
+    ).rows[0].snapshot;
+    expect(snapshot.meals[0].images).toEqual([]);
+
+    // A snapshot stored before remote photos were dropped still carries one.
+    snapshot.meals[0].images = ['https://tracker.example.com/pixel.gif'];
+    await db.query(
+      'UPDATE meal_share_links SET snapshot = $1::jsonb WHERE meal_id = $2',
+      [JSON.stringify(snapshot), meal]
+    );
+    expect((await service.preview(recipient, code)).image).toBeNull();
+    const result = await service.redeem(recipient, code);
+    const copy = (
+      await db.query('SELECT images FROM meals WHERE id = $1', [result.meal_id])
+    ).rows[0];
+    expect(copy.images ?? []).toEqual([]);
+  });
+
   it('removes the link with its meal', async () => {
     if (!dbAvailable) return;
     const meal = await insertMeal(owner, 'Short lived', [

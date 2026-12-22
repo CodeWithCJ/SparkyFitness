@@ -47,7 +47,11 @@ const OpenSharedMealDialog = ({
   const redeem = useRedeemMealShare();
   const [failure, setFailure] = useState<string | null>(null);
   const shared = preview.data;
-  const sharedImage = resolveFoodImageSrc(shared?.image);
+  // Only this server's own meal uploads are shown before the copy is added,
+  // so opening a link never fetches a host the sender chose.
+  const sharedImage = shared?.image?.startsWith('/uploads/meals/')
+    ? resolveFoodImageSrc(shared.image)
+    : null;
 
   const add = () => {
     if (!code || !shared) return;
@@ -121,6 +125,7 @@ const OpenSharedMealDialog = ({
                     src={sharedImage}
                     alt=""
                     aria-hidden="true"
+                    referrerPolicy="no-referrer"
                     className="h-16 w-16 flex-shrink-0 rounded-md object-cover"
                     data-testid="shared-meal-image"
                     onError={(e) => {

@@ -1,24 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { shareableMealImages } from '../services/mealShareImages.js';
+import {
+  isSharedMealUpload,
+  shareableMealImages,
+} from '../services/mealShareImages.js';
 
 const MEAL = '7b1d2f4e-0c4a-4f43-9a51-6f0b8e2d9c11';
 
 describe('shareableMealImages', () => {
-  it('keeps the meal’s own uploads and remote photos', () => {
+  it('keeps only the meal’s own uploads, never a remote photo', () => {
     expect(
       shareableMealImages(
         [
-          `/uploads/meals/${MEAL}/dish.jpg`,
           'https://images.example.com/dish.png',
+          `/uploads/meals/${MEAL}/dish.jpg`,
           'http://images.example.com/old.png',
+          '//images.example.com/proto-relative.png',
         ],
         MEAL
       )
-    ).toEqual([
-      `/uploads/meals/${MEAL}/dish.jpg`,
-      'https://images.example.com/dish.png',
-      'http://images.example.com/old.png',
-    ]);
+    ).toEqual([`/uploads/meals/${MEAL}/dish.jpg`]);
   });
 
   it('leaves out other folders, nested or dotted paths and bare names', () => {
@@ -48,5 +48,21 @@ describe('shareableMealImages', () => {
     expect(shareableMealImages(many, MEAL)).toHaveLength(10);
     expect(shareableMealImages(null, MEAL)).toEqual([]);
     expect(shareableMealImages('not a list', MEAL)).toEqual([]);
+  });
+});
+
+describe('isSharedMealUpload', () => {
+  it('accepts a meal upload path and nothing else', () => {
+    expect(isSharedMealUpload(`/uploads/meals/${MEAL}/dish.jpg`)).toBe(true);
+    for (const value of [
+      'https://tracker.example.com/pixel.gif',
+      `/uploads/meals/${MEAL}/../../check-in/a.jpg`,
+      `/uploads/foods/${MEAL}/dish.jpg`,
+      `/uploads/meals/${MEAL}`,
+      null,
+      7,
+    ]) {
+      expect(isSharedMealUpload(value)).toBe(false);
+    }
   });
 });
