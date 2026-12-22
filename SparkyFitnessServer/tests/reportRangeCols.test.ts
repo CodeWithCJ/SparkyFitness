@@ -7,6 +7,7 @@ import {
 import { v4 as uuidv4 } from 'uuid';
 import { getClient } from '../db/poolManager.js';
 import { getDailyNutritionTotalsRange } from '../models/reportRepository.js';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 
 vi.mock('../db/poolManager', () => ({
   getClient: vi.fn(),
@@ -119,7 +120,9 @@ describe('getDailyNutritionTotalsRange select list', () => {
   // start summing a "water dose" from medication_entries) with nothing else
   // to catch it.
   it('does NOT select water_ml -- it is a sibling column, not a shared nutrient field', async () => {
-    const sql = await sqlOf();
+    // The food count's standalone-caffeine filter names water_ml without
+    // selecting it.
+    const sql = (await sqlOf()).replace(standaloneCaffeineSql('fe'), '');
     expect(FOOD_VARIANT_NUTRIENT_FIELDS).not.toContain('water_ml');
     expect(sql).not.toMatch(/\bas water_ml,?$/im);
     expect(sql).not.toContain('fe.water_ml');

@@ -78,8 +78,9 @@ export async function getDailySummary({
     userPreferences,
     calorieRuleHistory,
     measurements,
-    supplementTotals,
+    loggedSupplementTotals,
     deviceTotalRows,
+    standaloneCaffeineMg,
   ] = await Promise.all([
     goalService.getUserGoals(targetUserId, date, undefined, false),
     goalService.getUserGoals(targetUserId, date, undefined, true, {
@@ -160,7 +161,28 @@ export async function getDailySummary({
             return [];
           })
       : [],
+    foodRepository
+      .getStandaloneCaffeineMg(targetUserId, date)
+      .catch((error: unknown) => {
+        log(
+          'warn',
+          `Standalone caffeine fetch failed for user ${targetUserId} on ${date}, defaulting to 0:`,
+          error
+        );
+        return 0;
+      }),
   ]);
+
+  // Standalone synced caffeine is not in `foodEntries`, and clients work out the
+  // day's total as those rows plus `supplementTotals`, so it travels here.
+  const supplementTotals =
+    standaloneCaffeineMg > 0
+      ? {
+          ...loggedSupplementTotals,
+          caffeine_mg:
+            loggedSupplementTotals.caffeine_mg + standaloneCaffeineMg,
+        }
+      : loggedSupplementTotals;
 
   // Split once and reuse: the step-calorie query needs `activitySteps` to work out which
   // steps a logged workout already charged for, and the balance needs all three sums.

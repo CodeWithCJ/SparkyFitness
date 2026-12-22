@@ -43,6 +43,7 @@ import {
   healthMetricLabel,
   healthMetricUnitLabel,
 } from '@/utils/healthMetricLabels';
+import { isListedFood } from '@/utils/standaloneCaffeine';
 import {
   CheckInMeasurementsResponse,
   CustomMeasurementsResponse,
@@ -239,8 +240,14 @@ const ReportsTables = ({
     .sort((a, b) => new Date(b).getTime() - new Date(a).getTime())
     .forEach((date) => {
       const entries = groupedFoodData[date];
-      if (entries) foodDataWithTotals.push(...entries);
-      if (entries) {
+      const listed = entries?.filter(isListedFood) ?? [];
+      foodDataWithTotals.push(...listed);
+      // A day holding only synced caffeine gets a bare total row, and none at
+      // all when the caffeine column is hidden: it would be entirely blank.
+      if (
+        entries &&
+        (listed.length > 0 || visibleNutrients.includes('caffeine_mg'))
+      ) {
         // Calculate totals for the day directly from the already calculated values
         const dailyTotals = entries.reduce(
           (acc, entry) => {

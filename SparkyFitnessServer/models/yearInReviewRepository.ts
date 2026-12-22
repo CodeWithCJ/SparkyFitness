@@ -5,6 +5,7 @@ import {
   setVolumeSql,
   workoutSessionKeySql,
 } from '../utils/exerciseLoadSql.js';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 
 /** A diary entry that is a workout: not a device's calorie summary. */
 const WORKOUT_ENTRIES = `
@@ -93,6 +94,7 @@ async function getYearInReviewRows(
          FROM food_entries
         WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
           AND food_name IS NOT NULL
+          AND NOT ${standaloneCaffeineSql('food_entries')}
         GROUP BY food_name
         ORDER BY days DESC, name ASC
         LIMIT 3`,
@@ -101,7 +103,8 @@ async function getYearInReviewRows(
     const food = await client.query(
       `SELECT COUNT(DISTINCT entry_date)::int AS days
          FROM food_entries
-        WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3`,
+        WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+          AND NOT ${standaloneCaffeineSql('food_entries')}`,
       params
     );
     const steps = await client.query(

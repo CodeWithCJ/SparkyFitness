@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import type { SourceMealContainer } from './foodEntry.js';
 import type { FoodEntryInput } from '../types/nutrition.js';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 
 export type MealDestination = { targetDate: string; targetMealTypeId: string };
 export type MealCopySource = FoodEntryInput & {
@@ -87,6 +88,7 @@ export async function readMealCopySource(
        LEFT JOIN food_entry_meals m ON m.id = e.food_entry_meal_id AND m.user_id = e.user_id
       WHERE e.user_id = $1 AND e.entry_date = $2
         AND ($3::uuid[] IS NULL OR e.meal_type_id = ANY($3))
+        AND NOT ${standaloneCaffeineSql('e')}
       ORDER BY e.created_at, e.id`,
     [owner, sourceDate, ids ?? null]
   );

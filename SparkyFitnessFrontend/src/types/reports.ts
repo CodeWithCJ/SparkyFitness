@@ -44,6 +44,8 @@ export interface DailyFoodEntry {
   food_variants?: FoodVariant;
   custom_nutrients?: Record<string, number>; // Add custom_nutrients
   isTotal?: boolean;
+  /** A synced caffeine-only sample; counted in totals, not listed as food. */
+  is_standalone_caffeine?: boolean;
   calories?: number;
   protein?: number;
   carbs?: number;
