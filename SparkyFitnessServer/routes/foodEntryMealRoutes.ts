@@ -45,7 +45,7 @@ router.use(checkPermissionMiddleware('diary'));
  *       content:
  *         application/json:
  *           schema:
- *             $ref: '#/components/schemas/FoodEntryMeal'
+ *             $ref: '#/components/schemas/FoodEntryMealCreate'
  *     responses:
  *       201:
  *         description: The FoodEntryMeal was created successfully.
@@ -515,7 +515,7 @@ router.get('/:id', async (req, res, next) => {
  *       content:
  *         application/json:
  *           schema:
- *             $ref: '#/components/schemas/FoodEntryMeal'
+ *             $ref: '#/components/schemas/FoodEntryMealUpdate'
  *     responses:
  *       200:
  *         description: The FoodEntryMeal was updated successfully.

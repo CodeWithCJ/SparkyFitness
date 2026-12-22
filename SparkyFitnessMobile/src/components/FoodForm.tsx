@@ -632,7 +632,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
         const preciseValue =
           preciseNumericValuesRef.current[
             nutritionField as NumericFoodFormField
-          ] ?? parseDecimalInput(prev[nutritionField]);
+          ] ?? parseDecimalInput(prev[nutritionField] ?? '');
 
         if (!Number.isFinite(preciseValue)) {
           nutritionUpdates[nutritionField] = prev[nutritionField];
@@ -1133,6 +1133,8 @@ const FoodForm: React.FC<FoodFormProps> = ({
         fat: anchor.fat,
         fiber: anchor.dietary_fiber,
         saturatedFat: anchor.saturated_fat,
+        polyunsaturatedFat: anchor.polyunsaturated_fat,
+        monounsaturatedFat: anchor.monounsaturated_fat,
         transFat: anchor.trans_fat,
         sodium: anchor.sodium,
         sugars: anchor.sugars,
@@ -1190,6 +1192,8 @@ const FoodForm: React.FC<FoodFormProps> = ({
         fat: scaledPreciseUpdates.fat ?? 0,
         dietary_fiber: scaledPreciseUpdates.fiber,
         saturated_fat: scaledPreciseUpdates.saturatedFat,
+        polyunsaturated_fat: scaledPreciseUpdates.polyunsaturatedFat,
+        monounsaturated_fat: scaledPreciseUpdates.monounsaturatedFat,
         trans_fat: scaledPreciseUpdates.transFat,
         sodium: scaledPreciseUpdates.sodium,
         sugars: scaledPreciseUpdates.sugars,

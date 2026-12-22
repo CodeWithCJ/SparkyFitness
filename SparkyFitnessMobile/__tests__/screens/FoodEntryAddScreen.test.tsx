@@ -1951,6 +1951,100 @@ describe('FoodEntryAddScreen', () => {
     fat: 2,
   };
 
+  it.each(['variant-1', undefined])(
+    'shows the logged serving until a library serving is picked (logged variant %s)',
+    (variant_id) => {
+      // In the library variant-1 is now 1 cup. A deleted variant also has
+      // no live option for the grams recorded in the diary.
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo({ ...loggedYogurt, variant_id }),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+      });
+      expect(screen.getByText('g')).toBeTruthy();
+      expect(screen.getByText(/100 g per serving/)).toBeTruthy();
+      expect(screen.queryByText(/1 cup per serving/)).toBeNull();
+      fireEvent.changeText(screen.getByTestId('quantity-input'), '150');
+      fireEvent.press(screen.getByText('100 g (85 cal)'));
+      expect(screen.getByTestId('quantity-input').props.value).toBe('150');
+      fireEvent.press(screen.getByText('1 cup (100 cal)'));
+      expect(screen.getByText(/1 cup per serving/)).toBeTruthy();
+      fireEvent.changeText(screen.getByTestId('quantity-input'), '2');
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+        ingredient: expect.objectContaining({
+          variant_id: 'variant-1',
+          quantity: 2,
+          serving_size: 1,
+          unit: 'cup',
+          calories: 100,
+        }),
+        ingredientIndex: 0,
+      });
+    }
+  );
+
+  it('uses the adjusted logged serving and fat breakdown on re-entry and save', () => {
+    const ingredient = {
+      ...loggedYogurt,
+      variant_id: 'variant-1',
+      fat: 8,
+      polyunsaturated_fat: 2,
+      monounsaturated_fat: 4,
+    };
+    const screen = renderScreen({
+      item: mealIngredientDraftToFoodInfo(ingredient),
+      pickerMode: 'meal-builder',
+      ingredientIndex: 0,
+      adjustedValues: {
+        name: 'Yogurt',
+        servingSize: '50',
+        servingUnit: 'g',
+        calories: '43',
+        protein: '3',
+        carbs: '2',
+        fat: '4',
+        polyunsaturatedFat: '1',
+        monounsaturatedFat: '2',
+      },
+    });
+    expect(screen.getByText('50 g (43 cal)')).toBeTruthy();
+    expect(screen.getByText(/50 g per serving/)).toBeTruthy();
+    pressActionByAccessibilityLabel(screen, navigation, 'Adjust nutrition');
+    expect(navigation.navigate).toHaveBeenCalledWith(
+      'FoodForm',
+      expect.objectContaining({
+        initialValues: expect.objectContaining({
+          servingSize: '50',
+          servingUnit: 'g',
+          polyunsaturatedFat: '1',
+          monounsaturatedFat: '2',
+        }),
+        selectedUnitSelection: expect.objectContaining({
+          variant: expect.objectContaining({
+            serving_size: 50,
+            serving_unit: 'g',
+            polyunsaturated_fat: 1,
+            monounsaturated_fat: 2,
+          }),
+        }),
+      })
+    );
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+      ingredient: expect.objectContaining({
+        food_entry_id: 'logged-row',
+        variant_id: 'variant-1',
+        unit: 'g',
+        serving_size: 50,
+        fat: 4,
+        polyunsaturated_fat: 1,
+        monounsaturated_fat: 2,
+      }),
+      ingredientIndex: 0,
+    });
+  });
+
   it('keeps the logged variant when changing the amount of an equivalent serving', () => {
     // The picker groups these into one unit. Their allergen labels differ.
     mockUseFoodVariants.mockReturnValue({
