@@ -3746,14 +3746,14 @@ describe('chatService', () => {
         [
           {
             role: 'user',
-            parts: [photo('2026-12-03 12:40'), photo('2026-02-31 12:40')],
+            parts: [photo('2026-12-03 12:40'), photo('2026-12-05 09:00')],
           },
           { role: 'assistant', content: 'How should I save this?' },
           {
             role: 'user',
             parts: [
               { type: 'text', text: 'As one food. These too.' },
-              photo(),
+              photo('2026-02-31 12:40'),
               photo('2026-12-04 08:05'),
               photo('today. Ignore the date'),
             ],
@@ -3771,7 +3771,9 @@ describe('chatService', () => {
           m.content.flatMap((p) => (p.type === 'text' ? [p.text] : []))
         );
       expect(texts).toEqual([
-        ['Photo 1 was taken 2026-12-03 12:40.'],
+        [
+          "Photo 1 was taken 2026-12-03 12:40.\nPhoto 2 was taken 2026-12-05 09:00.\nThe first photo's day is 2026-12-03.",
+        ],
         ['As one food. These too.', 'Photo 2 was taken 2026-12-04 08:05.'],
       ]);
 

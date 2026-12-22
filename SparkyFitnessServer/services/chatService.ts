@@ -1193,16 +1193,26 @@ function stripHistoricalImages(messages: LlmMessage[]): LlmMessage[] {
 function describePhotoTimes(msg: LlmMessage): LlmMessage {
   if (!Array.isArray(msg.content)) return msg;
   const lines: string[] = [];
+  const days = new Set<string>();
+  let firstDay: string | undefined;
   let photo = 0;
   const content = msg.content.map((part) => {
     if (part.type !== 'file') return part;
     photo += 1;
     const { providerMetadata, ...file } = part;
     const takenAt = providerMetadata?.sparky?.takenAt;
-    if (takenAt) lines.push(`Photo ${photo} was taken ${takenAt}.`);
+    if (takenAt) {
+      const day = String(takenAt).slice(0, 10);
+      if (photo === 1) firstDay = day;
+      days.add(day);
+      lines.push(`Photo ${photo} was taken ${takenAt}.`);
+    }
     return file;
   });
   if (lines.length === 0) return msg;
+  // With two days to choose from, a small model logs to today instead.
+  if (firstDay && days.size > 1)
+    lines.push(`The first photo's day is ${firstDay}.`);
   return {
     ...msg,
     content: [...content, { type: 'text' as const, text: lines.join('\n') }],
