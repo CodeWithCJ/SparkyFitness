@@ -1,6 +1,6 @@
 import { renderHook, waitFor, act } from '@testing-library/react-native';
 import Toast from 'react-native-toast-message';
-import { accountGeneration } from '../../src/offline/accountGeneration';
+import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
 import { ApiError } from '../../src/services/api/errors';
 import { useCopyFoodEntries } from '../../src/hooks/useCopyFoodEntries';
 import { copyFoodEntries } from '../../src/services/api/foodEntriesApi';
@@ -12,10 +12,6 @@ import {
 
 jest.mock('../../src/services/api/foodEntriesApi', () => ({
   copyFoodEntries: jest.fn(),
-}));
-
-jest.mock('../../src/offline/accountGeneration', () => ({
-  accountGeneration: jest.fn(() => 1),
 }));
 
 jest.mock('../../src/services/storage', () => ({
@@ -89,6 +85,9 @@ describe('useCopyFoodEntries', () => {
 
     await waitFor(() => {
       expect(onSuccess).toHaveBeenCalledWith(payload);
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'success', text1: 'Meal copied' })
+      );
     });
   });
 
@@ -105,10 +104,56 @@ describe('useCopyFoodEntries', () => {
     });
 
     await waitFor(() => {
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', text1: 'Failed to copy meal' })
+      );
       expect(result.current.isPending).toBe(false);
     });
     expect(onSuccess).not.toHaveBeenCalled();
   });
+
+  test.each([
+    ['single-day', 'success'],
+    ['single-day', 'failure'],
+    ['multi-day', 'success'],
+    ['multi-day', 'failure'],
+  ] as const)(
+    'ignores a late %s %s after an account change',
+    async (mode, outcome) => {
+      const reply = Promise.withResolvers<void>();
+      mockCopyFoodEntries.mockReturnValueOnce(reply.promise);
+      const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+      const dismiss = jest.fn();
+      const { result } = renderHook(
+        () =>
+          useCopyFoodEntries({ onSuccess: dismiss, onManySuccess: dismiss }),
+        { wrapper: createQueryWrapper(queryClient) }
+      );
+
+      act(() => {
+        if (mode === 'single-day') result.current.copyMeal(payload);
+        else void result.current.copyMealToDays([payload]);
+      });
+      await waitFor(() => {
+        expect(mockCopyFoodEntries).toHaveBeenCalledTimes(1);
+        expect(result.current.isPending).toBe(true);
+      });
+
+      // Reauthentication clears the cache, but the old request can still settle
+      // after the next account has opened a new copy sheet.
+      act(() => {
+        queryClient.clear();
+        bumpAccountGeneration();
+        if (outcome === 'success') reply.resolve();
+        else reply.reject(new Error('Lost reply'));
+      });
+
+      await waitFor(() => expect(result.current.isPending).toBe(false));
+      expect(invalidate).not.toHaveBeenCalled();
+      expect(dismiss).not.toHaveBeenCalled();
+      expect(Toast.show).not.toHaveBeenCalled();
+    }
+  );
 
   describe('copyMealToDays (#2920)', () => {
     const toDay = (targetDate: string) => ({ ...payload, targetDate });
@@ -217,32 +262,6 @@ describe('useCopyFoodEntries', () => {
       expect(onManySuccess).not.toHaveBeenCalled();
       expect(mockCopyFoodEntries).toHaveBeenCalledTimes(2);
     });
-
-    test.each(['success', 'lost reply'])(
-      'ignores a late %s after an account change and clears the pending state',
-      async (outcome) => {
-        jest.mocked(accountGeneration).mockReturnValueOnce(0);
-        if (outcome === 'success')
-          mockCopyFoodEntries.mockResolvedValueOnce(undefined);
-        else mockCopyFoodEntries.mockRejectedValueOnce(new Error('Lost reply'));
-        const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
-        const onManySuccess = jest.fn();
-        const { result } = renderHook(
-          () => useCopyFoodEntries({ onManySuccess }),
-          { wrapper: createQueryWrapper(queryClient) }
-        );
-
-        await act(async () => {
-          await result.current.copyMealToDays([toDay('2026-05-16')]);
-        });
-
-        expect(mockCopyFoodEntries).toHaveBeenCalledTimes(1);
-        expect(invalidate).not.toHaveBeenCalled();
-        expect(onManySuccess).not.toHaveBeenCalled();
-        expect(Toast.show).not.toHaveBeenCalled();
-        expect(result.current.isPending).toBe(false);
-      }
-    );
 
     test('tells the person when the account cannot be read, and sends nothing', async () => {
       const { getActiveServerConfig } = jest.requireMock(

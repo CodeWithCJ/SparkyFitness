@@ -26,7 +26,9 @@ export function useCopyFoodEntries(options?: UseCopyFoodEntriesOptions) {
 
   const mutation = useMutation({
     mutationFn: (payload: CopyFoodEntriesPayload) => copyFoodEntries(payload),
-    onSuccess: (_data, payload) => {
+    onMutate: () => accountGeneration(),
+    onSuccess: (_data, payload, startedUnder) => {
+      if (startedUnder !== accountGeneration()) return;
       // Only the target day changes; the source day is left untouched.
       invalidateFoodCache(queryClient, payload.targetDate);
       Toast.show({
@@ -35,7 +37,8 @@ export function useCopyFoodEntries(options?: UseCopyFoodEntriesOptions) {
       });
       options?.onSuccess?.(payload);
     },
-    onError: () => {
+    onError: (_error, _payload, startedUnder) => {
+      if (startedUnder !== accountGeneration()) return;
       Toast.show({
         type: 'error',
         text1: t('foodEntryCopy.failed', {
