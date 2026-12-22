@@ -113,7 +113,7 @@ describe('SyncFromSourceButton', () => {
       outcome: 'updated',
       reason: null,
       warnings: ['diary_sync_superseded'],
-      servings_updated: 1,
+      servings_updated: 2,
       servings_added: 0,
       diary_entries_updated: 2,
     });
@@ -139,7 +139,7 @@ describe('SyncFromSourceButton', () => {
       expect(Toast.show).toHaveBeenCalledWith(
         expect.objectContaining({
           text2:
-            '1 serving updated · 0 added · 2 diary entries updated · Some diary entries were not updated because the food changed during the sync.',
+            '2 servings updated · 0 added · 2 diary entries updated · Some diary entries were not updated because the food changed during the sync.',
         })
       )
     );
