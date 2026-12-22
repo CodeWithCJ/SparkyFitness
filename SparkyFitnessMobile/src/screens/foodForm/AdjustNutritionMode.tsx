@@ -48,7 +48,7 @@ import {
   FOOD_VARIANT_FIELDS,
   buildFormValuesFromVariant,
   buildVariantFromFormData,
-  unsaturatedFatsFromForm,
+  unsaturatedFatsForEquivalents,
   confirmDiscardEquivalents,
   confirmVariantOverwrite,
   equivalentsDiffer,
@@ -212,7 +212,7 @@ export function AdjustNutritionMode({
         water_ml: parseOptional(data.waterMl),
         alcohol_g: parseOptional(data.alcoholG),
         added_sugars: parseOptional(data.addedSugars) ?? null,
-        ...unsaturatedFatsFromForm(data, snapshot),
+        ...unsaturatedFatsForEquivalents(data, snapshot),
         glycemic_index: snapshot?.glycemic_index,
         custom_nutrients:
           currentCustomNutrients ?? snapshot?.custom_nutrients ?? undefined,
@@ -395,7 +395,7 @@ export function AdjustNutritionMode({
               (eq) => !isBlankEquivalent(eq)
             );
             if (cleanEqFirst.length > 0) {
-              const groupNutrFirst = buildGroupNutrition(data, undefined);
+              const groupNutrFirst = buildGroupNutrition(data, createdVariant);
               await Promise.all(
                 cleanEqFirst.map((eq) =>
                   createFoodVariant({
@@ -511,7 +511,7 @@ export function AdjustNutritionMode({
                     (eq) => !isBlankEquivalent(eq)
                   );
                   if (cleanEq.length > 0) {
-                    const groupNutr = buildGroupNutrition(data, undefined);
+                    const groupNutr = buildGroupNutrition(data, createdVariant);
                     await Promise.all(
                       cleanEq.map((eq) =>
                         createFoodVariant({

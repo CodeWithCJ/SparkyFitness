@@ -78,7 +78,7 @@ import {
   FOOD_VARIANT_FIELDS,
   buildFormValuesFromVariant,
   buildVariantFromFormData,
-  unsaturatedFatsFromForm,
+  unsaturatedFatsForEquivalents,
   buildVariantFromInitialValues,
   confirmDiscardEquivalents,
   confirmSyncPastEntries,
@@ -491,7 +491,7 @@ export function EditFoodMode({
       water_ml: parseOptional(data.waterMl),
       alcohol_g: parseOptional(data.alcoholG),
       added_sugars: parseOptional(data.addedSugars) ?? null,
-      ...unsaturatedFatsFromForm(data, snapshot),
+      ...unsaturatedFatsForEquivalents(data, snapshot),
       glycemic_index: snapshot?.glycemic_index,
       custom_nutrients:
         currentCustomNutrients ?? snapshot?.custom_nutrients ?? undefined,
@@ -815,10 +815,7 @@ export function EditFoodMode({
               );
             });
             if (newSiblings.length > 0) {
-              const groupNutrition = buildGroupNutrition(
-                data,
-                variants?.find((v) => v.id === currentVariantId)
-              );
+              const groupNutrition = buildGroupNutrition(data, createdVariant);
               await Promise.all(
                 newSiblings.map((eq) =>
                   createFoodVariant({

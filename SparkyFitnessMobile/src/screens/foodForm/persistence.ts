@@ -307,6 +307,22 @@ export function unsaturatedFatsFromForm(
   };
 }
 
+// The server keeps the active serving's stored fats on an empty update.
+// Give equivalent rows the same values on insert, without filling in the
+// historical diary snapshot or replacing a zero supplied by the form.
+export function unsaturatedFatsForEquivalents(
+  data: FoodFormData,
+  serving?: FoodVariantDetail
+) {
+  const edited = unsaturatedFatsFromForm(data);
+  return {
+    polyunsaturated_fat:
+      edited.polyunsaturated_fat ?? serving?.polyunsaturated_fat,
+    monounsaturated_fat:
+      edited.monounsaturated_fat ?? serving?.monounsaturated_fat,
+  };
+}
+
 /** Builds a variant from the form values, carrying the given custom nutrients (else the base variant's). */
 export function buildVariantFromFormData(
   data: FoodFormData,
