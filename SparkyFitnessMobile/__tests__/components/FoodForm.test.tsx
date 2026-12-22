@@ -4,7 +4,10 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import FoodForm, { type FoodFormProps } from '../../src/components/FoodForm';
 import { requestAiUnitConversion } from '../../src/services/api/aiConversionApi';
 import { useEnergyUnit } from '../../src/hooks/useEnergyUnit';
-import type { FoodUnitVariant } from '../../src/types/foodUnitVariants';
+import type {
+  FoodUnitSelectionResult,
+  FoodUnitVariant,
+} from '../../src/types/foodUnitVariants';
 
 const mockBottomSheetPicker = jest.fn();
 const mockFoodUnitSelectorSheet = jest.fn();
@@ -1153,10 +1156,11 @@ describe('FoodForm', () => {
     });
   });
 
-  describe('AI unit conversion and added sugars', () => {
+  describe('AI unit conversion and nutrient values', () => {
     const renderAiConversion = (
       anchorAddedSugars: number | null,
-      onSubmit: jest.Mock = jest.fn()
+      onSubmit: jest.Mock,
+      controlled = true
     ) => {
       mockUserAiConfigAllowed = true;
       mockActiveAiServiceSetting = { provider: 'openai' };
@@ -1183,6 +1187,8 @@ describe('FoodForm', () => {
         protein: 0,
         carbs: 0,
         fat: 0,
+        dietary_fiber: 5,
+        sugars: 0,
         added_sugars: anchorAddedSugars,
       };
       (requestAiUnitConversion as jest.Mock).mockResolvedValue({
@@ -1190,31 +1196,39 @@ describe('FoodForm', () => {
         confidence: 'medium',
       });
 
-      const screen = render(
-        <FoodForm
-          showAutoScaleNutrition
-          initialAutoScaleNutritionEnabled
-          initialValues={{
-            name: 'Oats',
-            servingSize: '100',
-            servingUnit: 'g',
-            calories: '100',
-            protein: '0',
-            carbs: '0',
-            fat: '0',
-          }}
-          unitSelector={{
-            variants: [anchor],
-            selectedSelection: { kind: 'existing', variant: anchor },
-            onUnitSelectionChange: jest.fn(),
-          }}
-          onSubmit={onSubmit}
-        />
-      );
+      const scoop = {
+        ...anchor,
+        id: 'variant-scoop',
+        is_default: false,
+        serving_size: 1,
+        serving_unit: 'scoop',
+        sodium: 66,
+        added_sugars: 7,
+      };
+      const variants = [anchor, scoop];
+      // Adjust Nutrition passes the converted draft back into the form.
+      function Editor() {
+        const [selection, setSelection] =
+          React.useState<FoodUnitSelectionResult>({
+            kind: 'existing',
+            variant: scoop,
+          });
+        return (
+          <FoodForm
+            showAutoScaleNutrition
+            initialAutoScaleNutritionEnabled
+            initialValues={{ name: 'Oats' }}
+            unitSelector={{
+              variants,
+              selectedSelection: selection,
+              onUnitSelectionChange: controlled ? setSelection : undefined,
+            }}
+            onSubmit={onSubmit}
+          />
+        );
+      }
+      const screen = render(<Editor />);
       fireEvent.press(screen.getByText('Show more nutrients ▾'));
-      // Added Sugars is the last numeric input; the selected variant seeds it.
-      const numericInputs = screen.getAllByPlaceholderText('0');
-      fireEvent.changeText(numericInputs[numericInputs.length - 1], '7');
       return screen;
     };
 
@@ -1229,17 +1243,36 @@ describe('FoodForm', () => {
       await waitFor(() => expect(requestAiUnitConversion).toHaveBeenCalled());
     };
 
-    it('clears added sugars when the trusted anchor does not know them', async () => {
-      const screen = renderAiConversion(null);
-      expect(screen.getByDisplayValue('7')).toBeTruthy();
+    it.each([true, false])(
+      'clears unknown nutrients through conversion, rescaling and save (controlled: %s)',
+      async (controlled) => {
+        const onSubmit = jest.fn();
+        const screen = renderAiConversion(null, onSubmit, controlled);
+        expect(screen.getByLabelText('Sodium (mg)').props.value).toBe('66');
+        expect(screen.getByDisplayValue('7')).toBeTruthy();
 
-      await convertWithAi(screen);
+        await convertWithAi(screen);
 
-      await waitFor(() => {
-        expect(screen.getByDisplayValue('240')).toBeTruthy();
-        expect(screen.queryByDisplayValue('7')).toBeNull();
-      });
-    });
+        await screen.findByDisplayValue('240');
+        expect(screen.getByLabelText('Sodium (mg)').props.value).toBe('');
+        expect(addedSugarsInput(screen).props.value).toBe('');
+
+        // Auto-scale and Save both read the unrounded values behind the inputs.
+        fireEvent.changeText(screen.getByDisplayValue('1'), '2');
+        fireEvent.press(screen.getByText('Add Food'));
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            servingSize: '2',
+            servingUnit: 'cup',
+            calories: '480',
+            fiber: '24',
+            sugars: '0',
+            sodium: '',
+            addedSugars: '',
+          })
+        );
+      }
+    );
 
     it('scales a known zero added sugars instead of clearing it', async () => {
       const onSubmit = jest.fn();
@@ -1545,7 +1578,7 @@ describe('FoodForm', () => {
     );
   });
 
-  it('does not submit a previous added sugars value when the selected variant has none', () => {
+  it('clears previous nutrient values when the selected variant has none', () => {
     const onSubmit = jest.fn();
     const known: FoodUnitVariant = {
       id: 'variant-1',
@@ -1556,6 +1589,7 @@ describe('FoodForm', () => {
       protein: 10,
       carbs: 8,
       fat: 4,
+      sodium: 66,
       added_sugars: 7.25,
     };
     const unknown: FoodUnitVariant = {
@@ -1563,6 +1597,7 @@ describe('FoodForm', () => {
       id: 'variant-oz',
       serving_size: 1,
       serving_unit: 'oz',
+      sodium: undefined,
       added_sugars: null,
     };
     const initialValues = {
@@ -1592,7 +1627,7 @@ describe('FoodForm', () => {
     fireEvent.press(screen.getByText('Add Food'));
 
     expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({ addedSugars: '' })
+      expect.objectContaining({ sodium: '', addedSugars: '' })
     );
   });
 

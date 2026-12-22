@@ -736,6 +736,14 @@ const FoodForm: React.FC<FoodFormProps> = ({
   const selectionRequiresNutritionUpdate =
     selection?.kind === 'draft' ? selection.requiresNutritionUpdate : false;
 
+  // A completed estimate already describes the chosen serving. Reapplying
+  // it as a compatible unit conversion would turn missing nutrients into zeros.
+  const useVariantAsIs =
+    selection?.kind === 'existing' ||
+    (selection?.kind === 'draft' &&
+      !selection.requiresNutritionUpdate &&
+      selection.variant.source === 'ai_estimate');
+
   const selectionKey = selection
     ? `${selection.kind}|${selection.variant?.id}|${selection.variant?.serving_unit}|${selectionRequiresNutritionUpdate}`
     : null;
@@ -751,7 +759,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
             ? prev
             : { ...prev, servingUnit: selection.variant.serving_unit }
         );
-      } else if (selection.kind === 'draft') {
+      } else if (!useVariantAsIs) {
         setForm(
           (previous) =>
             resolveCompatibleDraft(
@@ -767,31 +775,20 @@ const FoodForm: React.FC<FoodFormProps> = ({
     }
   }
 
-  // The precise values and last serving size that go with an existing-variant
-  // selection are written after the render commits, not inside the state
-  // updater above: an updater runs during render, and a discarded render must
-  // not leave these refs ahead of the form that Save reads.
+  // Write the precise values after the render commits. A discarded render
+  // must not leave these refs ahead of the form that Save reads.
   const latestSelectionRef = useRef(selection);
   useLayoutEffect(() => {
     latestSelectionRef.current = selection;
   });
   useLayoutEffect(() => {
     const current = latestSelectionRef.current;
-    if (!current || current.kind === 'draft') return;
-    const nextPrecise = {
-      ...preciseNumericValuesRef.current,
-      ...buildPreciseNumericValuesFromVariant(current.variant),
-    };
-    // An unknown value on the new variant must not keep the previous one.
-    if (
-      current.variant.added_sugars === null ||
-      current.variant.added_sugars === undefined
-    ) {
-      delete nextPrecise.addedSugars;
-    }
-    preciseNumericValuesRef.current = nextPrecise;
+    if (!current || !useVariantAsIs) return;
+    preciseNumericValuesRef.current = buildPreciseNumericValuesFromVariant(
+      current.variant
+    );
     lastServingSizeRef.current = current.variant.serving_size;
-  }, [selectionKey]);
+  }, [selectionKey, useVariantAsIs]);
 
   const [syncedVariants, setSyncedVariants] = useState<
     FoodUnitVariant[] | null | undefined
@@ -1150,26 +1147,21 @@ const FoodForm: React.FC<FoodFormProps> = ({
       NUTRITION_FIELDS.forEach((field) => {
         const anchorValue =
           anchorNutritionByField[field as NumericFoodFormField];
-        if (!Number.isFinite(anchorValue)) return;
-        const next = (anchorValue as number) * ratio;
+        if (anchorValue == null || !Number.isFinite(anchorValue)) {
+          scaledNutrition[field] = '';
+          return;
+        }
+        const next = anchorValue * ratio;
         scaledNutrition[field] = formatScaledInput(next);
         scaledPreciseUpdates[field as NumericFoodFormField] = next;
       });
 
-      // Unknown added sugars on the anchor means unknown here too, not the
-      // value typed for the previous unit.
-      const nextPreciseValues = {
-        ...preciseNumericValuesRef.current,
+      // Replace all nutrient values so auto-scale and Save can't bring back
+      // a value from the previous unit when the trusted anchor lacks it.
+      preciseNumericValuesRef.current = {
+        servingSize: fromAmount,
         ...scaledPreciseUpdates,
       };
-      if (!Number.isFinite(anchor.added_sugars)) {
-        scaledNutrition.addedSugars = '';
-        delete nextPreciseValues.addedSugars;
-      }
-
-      // Apply scaled nutrition + clear banner. We don't change servingSize or
-      // servingUnit — the row already has the user's chosen new unit.
-      preciseNumericValuesRef.current = nextPreciseValues;
       setForm((prev) => ({ ...prev, ...scaledNutrition }));
       setShowManualUpdateBanner(false);
 
