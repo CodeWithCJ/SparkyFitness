@@ -648,8 +648,9 @@ async function updateMeal(
     const affectedTemplates =
       await mealPlanTemplateRepository.getMealPlanTemplatesByMealId(mealId);
     for (const template of affectedTemplates) {
-      // Only re-sync active templates
-      if (template.is_active) {
+      // Only re-sync active templates of this account: family access also shows
+      // other people's, which can't be changed from here.
+      if (template.is_active && template.user_id === userId) {
         log(
           'info',
           `Re-syncing meal plan template ${template.id} due to meal update.`

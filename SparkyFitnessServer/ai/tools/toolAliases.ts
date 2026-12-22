@@ -1,6 +1,7 @@
 import { ERRORS } from './errors.js';
 import type { ToolCallRepairFunction, ToolExecutionOptions, ToolSet } from 'ai';
 import { callRunsOnly } from '../mcp/toolAccess.js';
+import { FAMILY_MEMBER_FIELD, namedAccounts } from './familyMembers.js';
 
 /**
  * Old names of tools and `sparky_manage_*` actions that duplicated another
@@ -257,12 +258,19 @@ export const repairRemovedToolCall: ToolCallRepairFunction<ToolSet> = async ({
   } catch {
     return null;
   }
+  // Kept because the rewrite drops fields it doesn't know, and without this one
+  // the call would read the user's own account.
+  const accounts = [...namedAccounts(args)];
+  if (accounts.length > 1) return null;
   const resolved = resolveRemovedToolCall(toolCall.toolName, args);
   return resolved
     ? {
         ...toolCall,
         toolName: resolved.name,
-        input: JSON.stringify(resolved.args),
+        input: JSON.stringify({
+          ...resolved.args,
+          ...(accounts.length === 1 && { [FAMILY_MEMBER_FIELD]: accounts[0] }),
+        }),
       }
     : null;
 };

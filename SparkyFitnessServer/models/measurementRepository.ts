@@ -1366,6 +1366,14 @@ async function upsertCustomMeasurement(
       }
     }
     const result = await client.query(query, values);
+    // As for check-ins above: an update of a row the actor may only read
+    // matches nothing instead of failing.
+    if (result.rowCount === 0) {
+      throw Object.assign(
+        new Error('Not allowed to change this measurement.'),
+        { code: '42501', statusCode: 403 }
+      );
+    }
     if (inTransaction) await client.query('COMMIT');
     return result.rows[0];
   } catch (error) {

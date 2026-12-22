@@ -134,7 +134,10 @@ describe('chat tools for a family member', () => {
       { id: ALEX, name: 'Alex' },
     ]).sparky_manage_food;
     expect(
-      await execute!({ action: 'list_diary', family_member_id: ALEX }, toolOpts)
+      await execute!(
+        { action: 'search_meal', family_member_id: ALEX },
+        toolOpts
+      )
     ).toMatch(/^Error \[DB_ERROR\]/);
   });
 
@@ -238,7 +241,7 @@ describe('chat tools for a family member', () => {
         'not-applicable'
       );
       expect(
-        await ask(gate, { action: 'list_diary', family_member_id: ALEX })
+        await ask(gate, { action: 'search_meal', family_member_id: ALEX })
       ).toBe('not-applicable');
     }
   );

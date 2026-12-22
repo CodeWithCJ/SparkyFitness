@@ -50,7 +50,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * inside an action wrapper, where the schema would drop this one unseen and the
  * call would run in the user's own account.
  */
-function namedAccounts(value: unknown, found = new Set<unknown>()) {
+export function namedAccounts(value: unknown, found = new Set<unknown>()) {
   if (Array.isArray(value)) {
     for (const item of value) namedAccounts(item, found);
   } else if (isRecord(value)) {

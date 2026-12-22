@@ -16,6 +16,7 @@ import {
 import { buildChatbotTools } from '../ai/tools/index.js';
 import type { z } from 'zod';
 import { getFamilyApprovalSummary } from '../ai/chatApprovalSummary.js';
+import mealPlanTemplateService from '../services/mealPlanTemplateService.js';
 import chatRepository, {
   claimChatTurnPrompt,
   cancelChatTurn,
@@ -745,6 +746,83 @@ describe.runIf(RUN)("chat in a family member's account", () => {
 
     expect(active?.id).toBe(diaryServiceId);
     expect(listed.map((s: { id: string }) => s.id)).toEqual([diaryServiceId]);
+  });
+
+  it("keeps the owner's meal plan and its diary entries when a delegate changes the plan", async () => {
+    const sys = await getSystemClient();
+    try {
+      const { id } = (
+        await sys.query(
+          `INSERT INTO meal_plan_templates
+             (user_id, plan_name, start_date, is_active)
+           VALUES ($1, 'chat-family-plan', '2026-01-01', true) RETURNING id`,
+          [OWNER]
+        )
+      ).rows[0];
+      await sys.query(
+        `INSERT INTO meal_plan_template_assignments
+           (template_id, day_of_week, meal_type_id, item_type, food_id, quantity, unit)
+         SELECT $1, 1, mt.id, 'food', $2, 100, 'g'
+           FROM meal_types mt WHERE mt.user_id IS NULL AND mt.name = 'breakfast'`,
+        [id, foodId]
+      );
+      await sys.query(
+        `INSERT INTO food_entries
+           (user_id, food_id, meal_type_id, quantity, unit, entry_date, meal_plan_template_id)
+         SELECT $1, $2, mt.id, 100, 'g', '2099-01-01', $3
+           FROM meal_types mt WHERE mt.user_id IS NULL AND mt.name = 'breakfast'`,
+        [OWNER, foodId, id]
+      );
+
+      // Seeing the plan takes the food library grant as well.
+      for (const [seesPlan, refusal] of [
+        [false, /^Error \[NOT_FOUND\]/],
+        [true, /^Error \[FORBIDDEN\]/],
+      ] as const) {
+        await sys.query(
+          `UPDATE family_access
+              SET access_permissions = access_permissions || $2::jsonb
+            WHERE family_user_id = $1`,
+          [DIARY, JSON.stringify({ can_view_food_library: seesPlan })]
+        );
+        expect(
+          await chatByName(DIARY, [OWNER])('sparky_manage_meal_plans', {
+            action: 'delete_meal_plan',
+            plan_id: id,
+            family_member_id: OWNER,
+          })
+        ).toMatch(refusal);
+        await expect(
+          signedInAs(DIARY, () =>
+            mealPlanTemplateService.updateMealPlanTemplate(id, OWNER, {
+              plan_name: 'changed',
+              assignments: [],
+            })
+          )
+        ).rejects.toMatchObject({ statusCode: 403 });
+
+        const left = await sys.query(
+          `SELECT t.plan_name,
+                  (SELECT COUNT(*)::int FROM meal_plan_template_assignments
+                    WHERE template_id = t.id) AS assignments,
+                  (SELECT COUNT(*)::int FROM food_entries
+                    WHERE meal_plan_template_id = t.id) AS entries
+             FROM meal_plan_templates t WHERE t.id = $1`,
+          [id]
+        );
+        expect(left.rows).toEqual([
+          { plan_name: 'chat-family-plan', assignments: 1, entries: 1 },
+        ]);
+      }
+    } finally {
+      await sys.query(
+        `UPDATE family_access
+            SET access_permissions = access_permissions - 'can_view_food_library'
+          WHERE family_user_id = $1`,
+        [DIARY]
+      );
+      sys.release();
+    }
   });
 
   it("keeps run programs out of a family member's account", async () => {
