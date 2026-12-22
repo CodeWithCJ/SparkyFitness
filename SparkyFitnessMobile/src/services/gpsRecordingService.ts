@@ -574,20 +574,39 @@ export function hydrate(): Promise<void> {
   return hydrated;
 }
 
+/** Which producer delivered a batch of fixes. */
+type FixSource =
+  /** The framework watcher started for this recording. */
+  | { provider: 'framework'; recordingId: string | undefined }
+  /** The legacy OS location task. */
+  | { provider: 'legacy' };
+
 /**
  * Feeds a batch of fixes through the noise filter into the stored track.
- * `recordingId` names the recording the fixes were collected for; a batch
- * queued before that recording was discarded is dropped rather than stored in
- * the next one.
+ * `source` names the producer: a batch queued for a recording that has since
+ * been discarded, or one from the legacy task for a recording the framework
+ * provider owns, is dropped rather than stored in the wrong recording.
  */
 export function ingestFixes(
   fixes: readonly RawFix[],
-  recordingId?: string
+  source?: FixSource
 ): Promise<void> {
   return enqueue(async () => {
     await hydrate();
     if (!session) return;
-    if (recordingId !== undefined && session.id !== recordingId) return;
+    if (
+      source?.provider === 'framework' &&
+      source.recordingId !== undefined &&
+      session.id !== source.recordingId
+    ) {
+      return;
+    }
+    if (
+      source?.provider === 'legacy' &&
+      session.locationProvider === 'framework'
+    ) {
+      return;
+    }
     noteLatestFix(fixes);
     const firstTouched = Math.floor(points.length / CHUNK_SIZE);
     let added = 0;
@@ -1341,16 +1360,16 @@ function watchFrameworkLocation(): void {
     profile: LocationNext.LocationProfile.FITNESS,
     onPosition: (position) => {
       // ingestFixes is already serialized through the module's queue.
-      void ingestFixes([positionToRawFix(position)], recordingId).catch(
-        (error) => {
-          const message =
-            error instanceof Error ? error.message : String(error);
-          addLog(
-            `[GPS Recording] Could not store location fix: ${message}`,
-            'ERROR'
-          );
-        }
-      );
+      void ingestFixes([positionToRawFix(position)], {
+        provider: 'framework',
+        recordingId,
+      }).catch((error) => {
+        const message = error instanceof Error ? error.message : String(error);
+        addLog(
+          `[GPS Recording] Could not store location fix: ${message}`,
+          'ERROR'
+        );
+      });
     },
     onError: (error) => {
       addLog(
@@ -1472,7 +1491,7 @@ TaskManager.defineTask(GPS_RECORDING_TASK_NAME, async ({ data, error }) => {
   }
   const locations = (data as LocationTaskBody | undefined)?.locations;
   if (!locations || locations.length === 0) return;
-  await ingestFixes(locations.map(toRawFix));
+  await ingestFixes(locations.map(toRawFix), { provider: 'legacy' });
 });
 
 export interface StartRecordingOptions {

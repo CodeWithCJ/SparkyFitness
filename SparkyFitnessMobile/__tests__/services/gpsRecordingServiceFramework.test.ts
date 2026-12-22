@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as LocationNext from 'expo-location/next';
+import * as TaskManager from 'expo-task-manager';
 import { AppState } from 'react-native';
 
 jest.mock('expo-location', () => ({
@@ -94,6 +95,15 @@ function emitAppState(state: string): void {
 }
 
 let currentWatch: { dispose: jest.Mock; status: jest.Mock };
+
+// Captured at import: the task is registered at module scope, before the
+// beforeEach mock reset.
+const legacyTask = (
+  (TaskManager.defineTask as jest.Mock).mock.calls as [
+    string,
+    (body: { data?: unknown; error?: unknown }) => Promise<void>,
+  ][]
+).find(([name]) => name === GPS_RECORDING_TASK_NAME)?.[1];
 
 function position() {
   return {
@@ -216,6 +226,33 @@ describe('recording without Google Play Services', () => {
     // Waits for the queued ingest started by the watcher callback.
     await ingestFixes([]);
 
+    expect(getGpsRecordingSnapshot().points).toHaveLength(0);
+  });
+
+  it('drops a legacy task batch for a recording the framework provider owns', async () => {
+    await startRecording({ activity: 'run', notification });
+    const value = position();
+
+    await legacyTask?.({
+      data: {
+        locations: [
+          {
+            coords: {
+              latitude: value.coordinates.latitude,
+              longitude: value.coordinates.longitude,
+              altitude: value.altitude,
+              accuracy: value.horizontalAccuracy,
+              altitudeAccuracy: value.verticalAccuracy,
+              heading: value.heading,
+              speed: value.speed,
+            },
+            timestamp: value.timestamp,
+          },
+        ],
+      },
+    });
+
+    expect(legacyTask).toBeDefined();
     expect(getGpsRecordingSnapshot().points).toHaveLength(0);
   });
 
