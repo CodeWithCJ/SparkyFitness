@@ -47,6 +47,7 @@ import {
 import type { AiNetworkPolicy } from '../utils/outboundUrlPolicy.js';
 import {
   todayInZone,
+  isDayString,
   DatabaseCustomCategories,
   AiServiceSettings,
   SparkyChatHistory,
@@ -2189,8 +2190,14 @@ async function persistFailedApproval(
   }
 }
 
-const PHOTO_TAKEN_AT =
-  /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]) ([01]\d|2[0-3]):[0-5]\d$/;
+// The app sends 'YYYY-MM-DD HH:mm'. Anything else never reaches the model.
+function isPhotoTakenAt(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^.{10} ([01]\d|2[0-3]):[0-5]\d$/.test(value) &&
+    isDayString(value.slice(0, 10))
+  );
+}
 
 // Maps one client message part to a CoreMessage part; unknown parts fall back
 // to text.
@@ -2239,10 +2246,9 @@ function mapMessagePart(part: ChatMessagePart): ProcessedMessagePart {
       type: 'file' as const,
       data: url,
       mediaType: mediaType || 'image/jpeg',
-      ...(typeof takenAt === 'string' &&
-        PHOTO_TAKEN_AT.test(takenAt) && {
-          providerMetadata: { sparky: { takenAt } },
-        }),
+      ...(isPhotoTakenAt(takenAt) && {
+        providerMetadata: { sparky: { takenAt } },
+      }),
     };
   }
   // Fallback: treat unknown parts as text

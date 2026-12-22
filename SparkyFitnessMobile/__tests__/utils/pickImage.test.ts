@@ -170,6 +170,7 @@ describe('prepareChatImage', () => {
     null,
     {},
     { DateTimeOriginal: '0000:00:00 00:00:00' },
+    { DateTimeOriginal: '2026:02:31 12:40:00' },
     { DateTimeOriginal: '    :  :     :  :  ' },
     { DateTime: '2026:12:03 12:40:00' },
   ])('leaves out the capture time for %j', async (exif) => {

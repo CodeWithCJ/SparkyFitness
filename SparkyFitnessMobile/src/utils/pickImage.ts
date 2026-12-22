@@ -1,5 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
+import { isDayString } from '@workspace/shared';
 import { addLog } from '../services/LogService';
 
 /**
@@ -177,13 +178,13 @@ function normalizeChatPhotoName(
  * zeros when their clock is not set, which count as no time.
  */
 function readTakenAt(exif: ImageAsset['exif']): string | undefined {
-  const match =
-    /^(\d{4}):(0[1-9]|1[0-2]):(0[1-9]|[12]\d|3[01]) ([01]\d|2[0-3]):([0-5]\d)/.exec(
-      String(exif?.DateTimeOriginal ?? '')
-    );
+  const match = /^(\d{4}):(\d{2}):(\d{2}) ([01]\d|2[0-3]):([0-5]\d)/.exec(
+    String(exif?.DateTimeOriginal ?? '')
+  );
   if (!match) return undefined;
-  const [, year, month, day, hour, minute] = match;
-  return `${year}-${month}-${day} ${hour}:${minute}`;
+  const [, year, month, date, hour, minute] = match;
+  const day = `${year}-${month}-${date}`;
+  return isDayString(day) ? `${day} ${hour}:${minute}` : undefined;
 }
 
 export async function prepareChatImage(

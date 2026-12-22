@@ -3744,7 +3744,10 @@ describe('chatService', () => {
 
       const { stream } = await chatService.processChatMessageStream(
         [
-          { role: 'user', parts: [photo('2026-12-03 12:40')] },
+          {
+            role: 'user',
+            parts: [photo('2026-12-03 12:40'), photo('2026-02-31 12:40')],
+          },
           { role: 'assistant', content: 'How should I save this?' },
           {
             role: 'user',
@@ -3777,13 +3780,19 @@ describe('chatService', () => {
         .mock.calls.map(([row]) => row)
         .find((row) => row.messageType === 'user');
       expect(saved?.content).toBe('As one food. These too.');
+      const savedPhoto = {
+        type: 'file',
+        data: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+        mediaType: 'image/jpeg',
+      };
       expect(saved?.parts).toEqual([
         { type: 'text', text: 'As one food. These too.' },
-        expect.not.objectContaining({ providerMetadata: expect.anything() }),
-        expect.objectContaining({
+        savedPhoto,
+        {
+          ...savedPhoto,
           providerMetadata: { sparky: { takenAt: '2026-12-04 08:05' } },
-        }),
-        expect.not.objectContaining({ providerMetadata: expect.anything() }),
+        },
+        savedPhoto,
       ]);
     });
 
