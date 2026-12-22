@@ -566,6 +566,8 @@ test('a reminder for the same PR state is not posted twice', async () => {
   assert.deepEqual(result.results.errors, []);
 });
 
+// A merge state of `null` makes the sweep re-read; tests do not wait for real.
+const noWait = { sleep: async () => {} };
 const conflictingPr = (overrides = {}) =>
   makePr({ mergeable: false, mergeable_state: 'dirty', ...overrides });
 
@@ -612,10 +614,13 @@ test('the merge conflict notice is not repeated for the same head commit but is 
 });
 
 test('a PR whose merge state is unknown or clean gets no conflict notice', async () => {
-  const unknown = await run({
-    pulls: [makePr()],
-    refreshed: { 42: makePr({ mergeable: null, mergeable_state: 'unknown' }) },
-  });
+  const unknown = await run(
+    {
+      pulls: [makePr()],
+      refreshed: { 42: makePr({ mergeable: null, mergeable_state: 'unknown' }) },
+    },
+    noWait,
+  );
   assert.equal(unknown.calls.comments.length, 0);
   const clean = await run({
     pulls: [makePr()],
@@ -721,14 +726,106 @@ test('a drafted, unknown or clean merge state does not turn PR Readiness red for
     makePr({ mergeable: null, mergeable_state: 'unknown' }),
     makePr({ mergeable: true, mergeable_state: 'clean' }),
   ]) {
-    const result = await run({
-      pulls: [makePr()],
-      refreshed: { 42: refreshed },
-      comments: { 42: [validationComment([])] },
-    });
+    const result = await run(
+      {
+        pulls: [makePr()],
+        refreshed: { 42: refreshed },
+        comments: { 42: [validationComment([])] },
+      },
+      noWait,
+    );
     const status = result.calls.statuses.find((s) => s.context === 'PR Readiness #42');
     assert.doesNotMatch(status.description, /merge conflicts/);
   }
+});
+
+test('an unknown merge state is pending, never PASS, and clears an earlier PASS', async () => {
+  assert.deepEqual(followup.readinessStatus({ mergeUnknown: true }), {
+    state: 'pending',
+    description: 'Waiting: merge state not computed yet',
+  });
+  // Real blockers still win over an unknown merge state.
+  assert.equal(
+    followup.readinessStatus({ mergeUnknown: true, threads: [{}] }).state,
+    'failure',
+  );
+
+  const unknown = makePr({ mergeable: null, mergeable_state: 'unknown' });
+  const result = await run(
+    {
+      pulls: [makePr({ labels: [labelNamed('PASS')] })],
+      refreshed: { 42: unknown },
+      comments: { 42: [validationComment([])] },
+    },
+    noWait,
+  );
+  const status = result.calls.statuses.find((s) => s.context === 'PR Readiness #42');
+  assert.equal(status.state, 'pending');
+  assert.match(status.description, /merge state not computed yet/);
+  assert.deepEqual(result.calls.labelsAdded, []);
+  assert.deepEqual(result.calls.labelsRemoved, [{ number: 42, name: 'PASS' }]);
+  assert.equal(result.calls.comments.length, 0);
+  assert.deepEqual(result.results.errors, []);
+  // One read plus two re-reads, then it gives up until the next sweep.
+  assert.equal(result.calls.pullsGet.filter((n) => n === 42).length, 3);
+});
+
+test('a failed re-read keeps the unknown state, so the PR is not shown as ready', async () => {
+  let reads = 0;
+  const { github, calls } = makeGithub({
+    pulls: [makePr({ labels: [labelNamed('PASS')] })],
+    comments: { 42: [validationComment([])] },
+  });
+  github.rest.pulls.get = async () => {
+    if (++reads === 1) return { data: makePr({ mergeable: null, mergeable_state: 'unknown' }) };
+    throw new Error('rate limited');
+  };
+  const coreState = makeCore();
+  const results = await followup.runFollowup({
+    github,
+    context: { repo: { owner: 'owner', repo: 'repo' } },
+    core: coreState.core,
+    policy,
+    now: NOW,
+    sleep: async () => {},
+  });
+  assert.match(results.errors[0], /merge state: rate limited/);
+  const status = calls.statuses.find((s) => s.context === 'PR Readiness #42');
+  assert.equal(status.state, 'pending');
+  assert.match(status.description, /merge state not computed yet/);
+  assert.deepEqual(calls.labelsAdded, []);
+  assert.deepEqual(calls.labelsRemoved, [{ number: 42, name: 'PASS' }]);
+});
+
+test('a merge state that becomes known on a re-read is used', async () => {
+  let reads = 0;
+  const { github, calls } = makeGithub({
+    pulls: [makePr()],
+    comments: { 42: [validationComment([])] },
+  });
+  github.rest.pulls.get = async () => ({
+    data:
+      ++reads === 1
+        ? makePr({ mergeable: null, mergeable_state: 'unknown' })
+        : conflictingPr(),
+  });
+  const waits = [];
+  const coreState = makeCore();
+  await followup.runFollowup({
+    github,
+    context: { repo: { owner: 'owner', repo: 'repo' } },
+    core: coreState.core,
+    policy,
+    now: NOW,
+    sleep: async (ms) => waits.push(ms),
+  });
+  assert.equal(reads, 2);
+  assert.deepEqual(waits, [2000]);
+  const status = calls.statuses.find((s) => s.context === 'PR Readiness #42');
+  assert.equal(status.state, 'failure');
+  assert.match(status.description, /merge conflicts/);
+  assert.deepEqual(calls.labelsAdded, [{ number: 42, labels: ['FAIL'] }]);
+  assert.equal(calls.comments.length, 1);
 });
 
 test('an unreadable merge state is reported without stopping PR Readiness or the notice step', async () => {
