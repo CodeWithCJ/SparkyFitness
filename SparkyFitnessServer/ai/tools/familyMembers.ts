@@ -78,37 +78,51 @@ const unaccented = (value: string) =>
  * The first word of a sentence has a capital anyway: it counts only when more
  * of the name follows.
  */
-function nameWordsIn(message: string, name: string): string[] {
+function nameWordsIn(message: string, name: string): Set<string> {
   const parts = new Set(
     unaccented(name)
       .toLowerCase()
       .match(/[\p{L}\p{N}]{2,}/gu)
   );
+  const isPart = (word: string) => parts.has(word.toLowerCase());
+  const isTitle = (word?: string) => !!word && /^\p{Lu}./u.test(word);
+  // One pass, because a message can be very long: gaps[i] is the text between
+  // words i - 1 and i.
+  const words: string[] = [];
+  const gaps: string[] = [];
+  let end = 0;
   const text = unaccented(message);
-  const isPart = (word?: string) => !!word && parts.has(word.toLowerCase());
-  const startsSentence = (index: number) =>
-    /(^|[.!?…\n])[^\p{L}\p{N}]*$/u.test(text.slice(0, index));
-  return [...text.matchAll(/[\p{L}\p{N}]+/gu)]
-    .filter(({ 0: word, index }) => {
-      if (!isPart(word) || !/^\p{Lu}/u.test(word)) return false;
-      // The capitalized words right next to it. More of the name may follow it,
-      // but not after a possessive ("Annie's Mac & Cheese").
-      const [, possessive, next] =
-        text
-          .slice(index + word.length)
-          .match(/^(['’]s)?[ -]+(\p{Lu}[\p{L}\p{N}]+)/u) ?? [];
-      if (next && (possessive || !isPart(next))) return false;
-      const before = text
-        .slice(0, index)
-        .match(/(?<![\p{L}\p{N}])(\p{Lu}[\p{L}\p{N}]+)(['’]s)?[ -]+$/u);
+  for (const { 0: word, index } of text.matchAll(/[\p{L}\p{N}]+/gu)) {
+    gaps.push(text.slice(end, index));
+    words.push(word);
+    end = index + word.length;
+  }
+  const startsSentence = (i: number) => i === 0 || /[.!?…\n]/.test(gaps[i]);
+  const isPossessive = (i: number) =>
+    words[i] === 's' && /^['’]$/.test(gaps[i]);
+  const isAdjacent = (i: number) => i > 0 && /^[ -]+$/.test(gaps[i] ?? '');
+
+  const found = new Set<string>();
+  words.forEach((word, i) => {
+    if (!isPart(word) || !isTitle(word)) return;
+    // The capitalized words right next to it. More of the name may follow it,
+    // but not after a possessive ("Annie's Mac & Cheese").
+    const possessive = isPossessive(i + 1);
+    const after = possessive ? i + 2 : i + 1;
+    const next = isAdjacent(after) && isTitle(words[after]);
+    if (next && (possessive || !isPart(words[after]))) return;
+    if (isAdjacent(i)) {
+      const owner = isPossessive(i - 1);
+      const before = owner ? i - 2 : i - 1;
       if (
-        before &&
-        (isPart(before[1]) ? before[2] : !startsSentence(before.index!))
+        isTitle(words[before]) &&
+        (isPart(words[before]) ? owner : !startsSentence(before))
       )
-        return false;
-      return !!next || !startsSentence(index);
-    })
-    .map(([word]) => word.toLowerCase());
+        return;
+    }
+    if (next || !startsSentence(i)) found.add(word.toLowerCase());
+  });
+  return found;
 }
 
 /**
@@ -128,11 +142,11 @@ export function isNamedIn(
     return true;
   const own = nameWordsIn(text, member.name);
   return (
-    own.length > 0 &&
+    own.size > 0 &&
     !members.some((m) => {
       if (m.id === memberId) return false;
       const theirs = nameWordsIn(text, m.name);
-      return own.every((word) => theirs.includes(word));
+      return [...own].every((word) => theirs.has(word));
     })
   );
 }
