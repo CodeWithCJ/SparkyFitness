@@ -1978,7 +1978,12 @@
       "remaining2": "{{energyUnitString}} restantes",
       "bmrMeasured": "TMB: {{bmr}} {{energyUnit}} (medida)",
       "bmrAlgorithm": "TMB: {{bmr}} {{energyUnit}} (algoritmo)",
-      "goalWithBurned": "{{base}} + {{burned}} queimadas"
+      "goalWithBurned": "{{base}} + {{burned}} queimadas",
+      "deficitEstimate": "Déficit estimado: {{deficit}} {{energyUnit}} · ≈ {{grams}} g de gordura corporal",
+      "surplusEstimate": "Superávit estimado: {{surplus}} {{energyUnit}}",
+      "deficitEstimateNote": "Inclui o gasto em repouso. Estimativa aproximada, usando {{kcalPerKg}} kcal por kg. Não é orientação médica.",
+      "deficitEstimateTodayNote": "Inclui o gasto em repouso. Estimativa do dia inteiro, se você não comer mais nada hoje. Estimativa aproximada, usando {{kcalPerKg}} kcal por kg. Não é orientação médica.",
+      "deficitEstimateInfoLabel": "Sobre esta estimativa"
     },
     "editExerciseEntryDialog": {
       "setLabel": "Série",
@@ -2362,7 +2367,12 @@
       "linkError": "Falha ao vincular os treinos.",
       "unlinked": "Treinos desvinculados. Cada um volta a contar as próprias calorias.",
       "unlinkError": "Falha ao desvincular os treinos.",
-      "loadError": "Não foi possível carregar os treinos sincronizados."
+      "loadError": "Não foi possível carregar os treinos sincronizados.",
+      "actionSynced": "Vincular ao mesmo treino de outra fonte",
+      "titleSynced": "Vincular o mesmo treino de outra fonte",
+      "descriptionSynced": "Se outro app ou dispositivo também sincronizou este treino, vincule os dois para que as calorias contem uma vez só. As duas estimativas são mantidas.",
+      "noneSynced": "Nenhum treino de outra fonte encontrado neste dia.",
+      "otherWorkout": "O outro treino ({{value}})"
     },
     "vo2Estimate": {
       "include": "Usar na estimativa de VO₂ máx.",
@@ -3279,7 +3289,14 @@
     "sourceMarkers": {
       "legend": "Fontes:",
       "tooltip": "Fonte: {{source}}"
-    }
+    },
+    "bodyFatTrendSummary": "Tendência {{value}}",
+    "bodyFatTrendWithRate": "Tendência {{value}} · {{rate}} por semana",
+    "bodyFatTrendWithForecast": "Tendência {{value}} · Meta prevista para {{date}}",
+    "bodyFatTrendRateAndForecast": "Tendência {{value}} · {{rate}} por semana · Meta prevista para {{date}}",
+    "bodyFatGoal": "Meta {{goal}}",
+    "bodyFatGoalWithImpliedWeight": "Meta {{goal}} · cerca de {{weight}} com a sua massa magra atual (estimativa)",
+    "goalLine": "Meta"
   },
   "logExerciseEntryDialog": {
     "typeLabel": "Tipo",
@@ -3879,7 +3896,50 @@
       "calculatedMacroGrams": "= {{grams}} g",
       "referenceWeightRequired": "Informe um peso de referência para calcular as metas em g/kg.",
       "useLatestWeighIn": "Usar a última pesagem ({{weight}} {{unit}})",
-      "macroCalorieMismatch": "As calorias não batem com os macros (~{{expected}} {{energyUnit}})."
+      "macroCalorieMismatch": "As calorias não batem com os macros (~{{expected}} {{energyUnit}}).",
+      "bodyFatGoal": "Meta de gordura corporal",
+      "bodyFatGoalDescription": "Seu percentual de gordura corporal desejado, para recomposição corporal. O gráfico de % de gordura corporal em Relatórios mostra a meta como uma linha, projeta quando você vai alcançá-la e estima o peso correspondente com a sua massa magra atual.",
+      "bodyFatGoalMethodNote": "As medições de gordura corporal variam muito entre os métodos (balanças inteligentes, adipômetro, fórmulas com fita métrica, DEXA) e até de um dia para o outro na mesma balança. Compare medições de um único método, feitas sempre do mesmo jeito.",
+      "bodyFatGoalInputLabel": "Meta de gordura corporal (%)",
+      "bodyFatGoalInvalid": "Informe uma meta de gordura corporal de {{min}}% a {{max}}%.",
+      "bodyFatGoalSave": "Salvar meta de gordura corporal",
+      "bodyFatGoalClear": "Limpar",
+      "bodyFatGoalSaved": "Meta de gordura corporal salva.",
+      "bodyFatGoalSaveFailed": "Falha ao salvar a meta de gordura corporal.",
+      "goalWeightDateLabel": "Data da meta (opcional)",
+      "goalWeightDateHint": "Escolha um dia para ver o ritmo semanal necessário. Sua meta de calorias só muda se você decidir usar esse ritmo.",
+      "goalWeightPlanLoadFailed": "Falha ao carregar o plano da meta de peso.",
+      "goalWeightPlan": {
+        "calorieGoal": "meta de calorias",
+        "reached": "Você chegou a {{goal}}.",
+        "datePassed": "A data da sua meta ({{date}}) já passou. Escolha uma nova data para ver o ritmo necessário.",
+        "requiredLoss": "Para chegar a {{goal}} até {{date}}: perder {{pace}} {{unit}} por semana (cerca de {{energy}} {{energyUnit}} por dia abaixo da manutenção).",
+        "requiredGain": "Para chegar a {{goal}} até {{date}}: ganhar {{pace}} {{unit}} por semana (cerca de {{energy}} {{energyUnit}} por dia acima da manutenção).",
+        "setting": "Sua configuração atual ({{mode}}): cerca de {{pace}} {{unit}} por semana, chegando a {{goal}} por volta de {{date}}.",
+        "settingNoReach": "Sua configuração atual ({{mode}}) não aproxima você desta meta.",
+        "settingTooSlow": "Sua configuração atual ({{mode}}) aproxima você desta meta, mas devagar demais para alcançá-la em até dois anos.",
+        "noSetting": "Quando houver uma estimativa de manutenção e uma meta de calorias, elas serão comparadas com a sua data aqui.",
+        "onCourse": "Sua meta de calorias está no rumo certo para esta data.",
+        "onPath": "Você está dentro do planejado.",
+        "ahead_one": "{{count}} dia à frente do planejado.",
+        "ahead_other": "{{count}} dias à frente do planejado.",
+        "ahead_many": "{{count}} dias à frente do planejado.",
+        "behind_one": "{{count}} dia atrás do planejado.",
+        "behind_other": "{{count}} dias atrás do planejado.",
+        "behind_many": "{{count}} dias atrás do planejado.",
+        "wrongDirectionLoss": "Sua meta de calorias não está definida para perder peso, e esta meta exige perda.",
+        "wrongDirectionGain": "Sua meta de calorias não está definida para ganhar peso, e esta meta exige ganho.",
+        "paceYellow": "Esta data exige {{percent}}% do seu peso corporal por semana, um ritmo um pouco acelerado.",
+        "paceRed": "Esta data exige {{percent}}% do seu peso corporal por semana, um ritmo muito acelerado. Uma data mais distante é mais fácil de manter.",
+        "belowFloor": "Este ritmo deixaria as calorias abaixo do mínimo seguro.",
+        "belowFloorEarliest": "Este ritmo deixaria as calorias abaixo do mínimo seguro. A data mais próxima possível sem passar desse limite é por volta de {{date}}.",
+        "belowFloorOff": "Este ritmo deixaria as calorias abaixo do mínimo seguro padrão. Seu piso de segurança está desativado, então nada vai impedir isso.",
+        "useFastestAllowed": "Usar o ritmo mais rápido permitido: perder {{pace}} {{unit}} por semana",
+        "useLossPace": "Usar: perder {{pace}} {{unit}} por semana",
+        "useGainPace": "Usar: ganhar {{pace}} {{unit}} por semana",
+        "useHighCut": "Usar {{mode}}",
+        "switchToMaintain": "Mudar a meta de calorias para {{mode}}"
+      }
     },
     "mealDistribution": {
       "selectTemplate": "Selecione um modelo de distribuição",
@@ -8912,7 +8972,13 @@
     "zeppbridgeTestButton": "Testar conexão",
     "zeppbridgeDisconnectConfirm": "Tem certeza de que deseja desconectar o ZeppBridge? A integração fica desativada até você ativá-la de novo. Os dados já importados são mantidos.",
     "zeppbridgeThirdPartyNote": "Integração de terceiros: precisa do <repo>ZeppBridge</repo>, um projeto independente, sem suporte do SparkyFitness, rodando na sua própria máquina.",
-    "zeppbridgeDuplicateNote": "Se o app Zepp também grava no Apple Health ou no Health Connect e você sincroniza esse também aqui, a mesma noite ou o mesmo treino pode aparecer duas vezes. Use só um dos dois."
+    "zeppbridgeDuplicateNote": "Se o app Zepp também grava no Apple Health ou no Health Connect e você sincroniza esse também aqui, a mesma noite ou o mesmo treino pode aparecer duas vezes. Use só um dos dois.",
+    "garminWeightPushHint": "Toda noite são enviados os últimos três dias. Uma pesagem que o Garmin já tem é ignorada, para não duplicar um peso sincronizado.",
+    "garminWeightPushLabel": "Enviar meu peso e minha gordura corporal para o Garmin Connect",
+    "garminWeightPushNow": "Enviar agora",
+    "garminWeightPushResult": "Enviados: {{sent}}; já no Garmin: {{skipped}}",
+    "garminWeightPushRunError": "Não foi possível enviar seu peso para o Garmin.",
+    "garminWeightPushToggleError": "Não foi possível salvar a configuração de peso do Garmin."
   },
   "measurements": {
     "errorLoadingBmr": "Falha ao carregar a TMB mais recente.",
@@ -12848,7 +12914,7 @@
         }
       },
       "weekly_review": {
-        "weekly": "Sua semana: você seguiu sua meta em cerca de {{followed_target_percent}}% dela, ao longo de {{days_logged}} dias com registro.",
+        "weekly": "Sua semana: sua ingestão média ponderada foi de cerca de {{average_intake_percent_of_target}}% da sua meta de calorias, ao longo de {{days_logged}} dias com registro.",
         "weekly_no_target": "Nenhuma meta diária de calorias definida, então não há com o que comparar os seus {{days_logged}} dias registrados. Defina uma para ver o quanto você se aproxima dela."
       },
       "training": {
