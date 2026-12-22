@@ -7,6 +7,7 @@ import { getMealById } from '../models/mealRepository.js';
 import {
   addShoppingItems,
   listShoppingItems,
+  ShoppingListQuantityError,
 } from '../models/shoppingListRepository.js';
 
 /** Thrown when the recipe is not one the person can see. */
@@ -56,18 +57,19 @@ export function shoppingItemsForMeal(
       continue;
     }
     const quantity = Number(food.quantity);
+    const scaled =
+      Number.isFinite(quantity) && quantity > 0
+        ? Math.max(
+            0.001,
+            Math.round(((quantity * target) / yieldServings) * 1000) / 1000
+          )
+        : null;
+    if (scaled !== null && scaled > SHOPPING_LIST_LIMITS.maxQuantity) {
+      throw new ShoppingListQuantityError('That amount is too large.');
+    }
     items.push({
       name: name.slice(0, 200),
-      quantity:
-        Number.isFinite(quantity) && quantity > 0
-          ? Math.min(
-              SHOPPING_LIST_LIMITS.maxQuantity,
-              Math.max(
-                0.001,
-                Math.round(((quantity * target) / yieldServings) * 1000) / 1000
-              )
-            )
-          : null,
+      quantity: scaled,
       unit: food.unit ? food.unit.slice(0, 40) : null,
       food_id: isMeal ? null : (food.food_id ?? null),
       meal_id: meal.id,

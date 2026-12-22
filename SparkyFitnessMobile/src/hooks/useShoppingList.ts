@@ -70,11 +70,14 @@ export function useShoppingListMutations() {
     origin: ReturnType<typeof originOf>,
     list: ShoppingListResponse
   ) => {
-    if (
-      origin.generation === accountGeneration() &&
-      (!origin.query || origin.query === currentQuery())
-    ) {
+    if (origin.generation !== accountGeneration()) return;
+    const now = currentQuery();
+    if (origin.query === now) {
       queryClient.setQueryData(shoppingListQueryKey, list);
+    } else if (!origin.query && now) {
+      // The list was opened while this write was pending, so its first read
+      // may predate the write: read it again rather than overwrite it.
+      void queryClient.invalidateQueries({ queryKey: shoppingListQueryKey });
     }
   };
   const refresh = () =>

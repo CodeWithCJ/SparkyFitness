@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import {
+  AppState,
+  ScrollView,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -73,6 +79,15 @@ export default function CookModeScreen({
   // does not ring one again.
   const rung = useRef(new Set<string>());
   const pingedEnd = useRef<number | null>(null);
+  // Whether the app was out of front since that ping was set, so a ping the
+  // OS muted in the foreground never counts as heard.
+  const wasAway = useRef(false);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') wasAway.current = true;
+    });
+    return () => sub.remove();
+  }, []);
 
   const header = useScreenHeader({
     topInset: 'android-only',
@@ -99,7 +114,9 @@ export default function CookModeScreen({
       // heard; any other one that ended meanwhile still rings.
       const heard = done.every(
         (timer) =>
-          timer.endsAt === pingedEnd.current && tick - timer.endsAt > 2000
+          wasAway.current &&
+          timer.endsAt === pingedEnd.current &&
+          tick - timer.endsAt > 2000
       );
       if (!heard) {
         fireSuccessHaptic();
@@ -127,6 +144,7 @@ export default function CookModeScreen({
       return;
     }
     pingedEnd.current = null;
+    wasAway.current = AppState.currentState !== 'active';
     void scheduleCookingTimerNotification((nextEnd - Date.now()) / 1000).then(
       (scheduled) => {
         if (scheduled) pingedEnd.current = nextEnd;

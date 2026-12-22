@@ -119,8 +119,10 @@ export async function addShoppingItems(
       lines,
       items.map((item) => ({
         ...item,
-        food_id: seenFoods.has(lower(item.food_id)) ? item.food_id : null,
-        meal_id: seenMeals.has(lower(item.meal_id)) ? item.meal_id : null,
+        food_id:
+          seenFoods.has(lower(item.food_id)) ? lower(item.food_id) : null,
+        meal_id:
+          seenMeals.has(lower(item.meal_id)) ? lower(item.meal_id) : null,
       }))
     );
     if (lines.length + plan.inserts.length > SHOPPING_LIST_LIMITS.maxItems) {
