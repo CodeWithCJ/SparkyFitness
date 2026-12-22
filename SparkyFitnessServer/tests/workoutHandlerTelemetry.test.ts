@@ -1043,37 +1043,37 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
     expect(normalOptions.preserveExistingTelemetryColumns).toBeUndefined();
   });
 
-  it('merges existing stored power values atomically and retains unmatched stored failed-channel points chronologically', async () => {
+  it('losslessly preserves denser stored failed-channel readings at exact timestamps and remains idempotent across retries', async () => {
     const existingPoints = [
       { t: at(0), lat: 51.0, lon: 0.0, power: 220, hr: 140 },
+      // Denser stored readings within ±5 s of incoming t=0 and t=10 must ALL be
+      // retained verbatim at their original timestamps instead of thinned out.
+      { t: at(2), lat: 51.0001, lon: 0.0, power: 230, hr: 141 },
+      { t: at(11), lat: 51.0003, lon: 0.0, power: 250, hr: 144 },
       { t: at(12), lat: 51.0004, lon: 0.0, power: 255, hr: 145 },
-      // 10 s away from both incoming t=10 and t=30 (> 5 s): unmatched stored
-      // point carrying failed-channel `power` must be retained as coordinate-free
-      // with ONLY the failed channel (`power`), never stale coords or `hr`.
+      // Farther stored point carrying failed-channel `power` must be retained as
+      // coordinate-free with ONLY the failed channel (`power`), never stale coords or `hr`.
       { t: at(20), lat: 51.0007, lon: 0.0, power: 265, hr: 999, cad: 75 },
-      // Unmatched stored point without `power` must NOT be retained.
+      // Stored point without `power` must NOT be retained.
       { t: at(22), lat: 51.0008, lon: 0.0, hr: 888 },
       { t: at(30), lat: 51.001, lon: 0.0, power: 280, hr: 150 },
     ];
     mockAtomicWithExisting(existingPoints);
 
-    await workoutHandler.handle(
-      baseEntry({
-        source: 'Health Connect',
-        incomplete_series: ['power'],
-        gps_points: [
-          // Matches t=0 (0 s diff) -> restores power=220
-          { t: at(0), lat: 51.0, lon: 0.0, hr: 142 },
-          // Matches t=12 (2 s diff <= 5 s) -> restores power=255
-          { t: at(10), lat: 51.0004, lon: 0.0, hr: 147 },
-          // Explicit incoming power=310 must NOT be overwritten
-          { t: at(30), lat: 51.001, lon: 0.0, hr: 152, power: 310 },
-          // 15 s away from nearest stored point (> 5 s) -> stays null
-          { t: at(45), lat: 51.0015, lon: 0.0, hr: 155 },
-        ],
-      }),
-      makeCtx()
-    );
+    const partialUpload = baseEntry({
+      source: 'Health Connect',
+      incomplete_series: ['power'],
+      gps_points: [
+        // Exact match at t=0 -> absorbs stored power=220 onto incoming point
+        { t: at(0), lat: 51.0, lon: 0.0, hr: 142 },
+        // No exact match at t=10 -> power stays null while t=11 and t=12 survive verbatim
+        { t: at(10), lat: 51.0004, lon: 0.0, hr: 147 },
+        // Explicit incoming power=310 at exact match t=30 must NOT be overwritten
+        { t: at(30), lat: 51.001, lon: 0.0, hr: 152, power: 310 },
+        { t: at(45), lat: 51.0015, lon: 0.0, hr: 155 },
+      ],
+    });
+    await workoutHandler.handle(partialUpload, makeCtx());
 
     expect(
       telemetryRepo.persistWorkoutTrackAndLapsAtomically
@@ -1096,31 +1096,112 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
       heart_rate_bpm: number | null;
       cadence: number | null;
     }>;
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(8);
     expect(rows.map((r) => r.timestamp.toISOString())).toEqual([
       at(0),
+      at(2),
       at(10),
+      at(11),
+      at(12),
       at(20),
       at(30),
       at(45),
     ]);
-    expect(rows.map((r) => r.power_watts)).toEqual([220, 255, 265, 310, null]);
-    // Fresh HR from the re-sync is kept; unmatched stored point at t=20 carries
-    // ONLY the failed channel (`power`), leaving coords and non-failed fields null.
+    expect(rows.map((r) => r.power_watts)).toEqual([
+      220,
+      230,
+      null,
+      250,
+      255,
+      265,
+      310,
+      null,
+    ]);
+    // Fresh HR from the re-sync is kept on incoming points; retained stored points
+    // carry ONLY the failed channel (`power`), leaving coords and non-failed fields null.
     expect(rows.map((r) => r.heart_rate_bpm)).toEqual([
       142,
+      null,
       147,
+      null,
+      null,
       null,
       152,
       155,
     ]);
-    expect(rows[2]).toMatchObject({
+    expect(rows[5]).toMatchObject({
       latitude: null,
       longitude: null,
       power_watts: 265,
       heart_rate_bpm: null,
       cadence: null,
     });
+
+    // Repeating the partial re-sync against the previously merged rows is
+    // idempotent: stored power points stay intact without accumulating duplicates.
+    const persistedAfterFirst = rows.map((r) => ({
+      t: r.timestamp.toISOString(),
+      lat: r.latitude,
+      lon: r.longitude,
+      power: r.power_watts,
+      hr: r.heart_rate_bpm,
+      cad: r.cadence,
+    }));
+    mockAtomicWithExisting(persistedAfterFirst);
+    await workoutHandler.handle(partialUpload, makeCtx());
+    const rowsAfterRetry = capturedAtomicPlans[1]?.gpsRows as typeof rows;
+    expect(rowsAfterRetry.map((r) => r.timestamp.toISOString())).toEqual(
+      rows.map((r) => r.timestamp.toISOString())
+    );
+    expect(rowsAfterRetry.map((r) => r.power_watts)).toEqual(
+      rows.map((r) => r.power_watts)
+    );
+  });
+
+  it('retains a full MAX_WORKOUT_TRACK_POINTS stored failed-channel series without subsampling against incoming points and skips overwriting HR zones when hr read failed', async () => {
+    const storedHr = Array.from(
+      { length: MAX_WORKOUT_TRACK_POINTS },
+      (_, i) => ({
+        t: new Date(Date.parse(at(0)) + i * 1_000 + 500).toISOString(),
+        lat: 51.0 + i * 0.00001,
+        lon: -0.1,
+        hr: 140 + (i % 20),
+      })
+    );
+    const incomingGps = Array.from(
+      { length: MAX_WORKOUT_TRACK_POINTS },
+      (_, i) => ({
+        t: new Date(Date.parse(at(0)) + i * 1_000).toISOString(),
+        lat: 51.0 + i * 0.00001,
+        lon: -0.1,
+      })
+    );
+    mockAtomicWithExisting(storedHr);
+
+    await workoutHandler.handle(
+      baseEntry({
+        source: 'Health Connect',
+        incomplete_series: ['hr'],
+        gps_points: incomingGps,
+      }),
+      makeCtx()
+    );
+
+    const rows = capturedAtomicPlans[0]?.gpsRows as Array<{
+      heart_rate_bpm: number | null;
+      latitude: number | null;
+    }>;
+    // Every stored HR reading and every incoming GPS point survives without subsampling.
+    expect(rows).toHaveLength(MAX_WORKOUT_TRACK_POINTS * 2);
+    expect(rows.filter((r) => r.heart_rate_bpm !== null)).toHaveLength(
+      MAX_WORKOUT_TRACK_POINTS
+    );
+    expect(rows.filter((r) => r.latitude !== null)).toHaveLength(
+      MAX_WORKOUT_TRACK_POINTS
+    );
+    // Because `hr` was explicitly marked incomplete and no dedicated `hr_samples`
+    // arrived, previously stored exercise_entry_hr_zones must NOT be overwritten.
+    expect(telemetryRepo.bulkInsertExerciseEntryHrZones).not.toHaveBeenCalled();
   });
 
   it('preserves existing stored GPS route geometry atomically, lets explicit incoming values win, and retains unmatched coordinate-free samples', async () => {

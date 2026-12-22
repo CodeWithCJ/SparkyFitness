@@ -299,11 +299,11 @@ export async function bulkInsertExerciseEntryGpsPoints(
     await client.query('BEGIN');
     try {
       // Lock target parent exercise_entries rows in deterministic ascending id
-      // order so concurrent full GPS uploads and partial/merge uploads
-      // serialize cleanly (ON CONFLICT DO UPDATE on an existing row skips FK
-      // FOR KEY SHARE when exercise_entry_id is unchanged).
+      // order with FOR NO KEY UPDATE so concurrent GPS/lap/telemetry writers
+      // serialize cleanly without conflicting with foreign-key FOR KEY SHARE
+      // locks taken by standalone child-table inserts (e.g. Strava laps).
       const locked = (await client.query(
-        'SELECT id FROM exercise_entries WHERE id = ANY($1::uuid[]) AND user_id = $2 ORDER BY id FOR UPDATE',
+        'SELECT id FROM exercise_entries WHERE id = ANY($1::uuid[]) AND user_id = $2 ORDER BY id FOR NO KEY UPDATE',
         [entryIds, userId]
       )) as { rows: { id: string }[] };
       const lockedIds = new Set(locked.rows.map((row) => row.id.toLowerCase()));
@@ -390,14 +390,15 @@ export async function _getGpsPointsForExerciseEntryWithClient(
 }
 
 /**
- * Atomically locks the parent `exercise_entries` row (`FOR UPDATE`),
+ * Atomically locks the parent `exercise_entries` row (`FOR NO KEY UPDATE`),
  * optionally reads any existing `exercise_entry_gps_points` on the same
  * connection, runs `buildPlan` to compute track and/or lap writes against that
  * locked state, and upserts both tables inside one transaction.
  *
  * Keeps track merges and track-dependent lap derivation/writes under a single
  * row lock so concurrent syncs or route attaches cannot interleave between the
- * track write and the lap write.
+ * track write and the lap write, while allowing foreign-key `FOR KEY SHARE`
+ * checks from standalone child-table inserts without deadlocking.
  */
 export async function persistWorkoutTrackAndLapsAtomically(
   userId: string,
@@ -413,7 +414,7 @@ export async function persistWorkoutTrackAndLapsAtomically(
     await client.query('BEGIN');
     try {
       const locked = (await client.query(
-        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE',
         [exerciseEntryId, userId]
       )) as { rows: { id: string }[] };
       if (locked.rows.length === 0) {

@@ -384,7 +384,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
     expect(results[0].lap_index).toBe(1);
   });
 
-  it('bulkInsertExerciseEntryGpsPoints locks parent exercise_entries FOR UPDATE in sorted order and groups flat points into one row per workout', async () => {
+  it('bulkInsertExerciseEntryGpsPoints locks parent exercise_entries FOR NO KEY UPDATE in sorted order and groups flat points into one row per workout', async () => {
     const statements: string[] = [];
     mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
       const trimmed = sql.trim();
@@ -442,7 +442,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
 
     expect(statements[0]).toBe('BEGIN');
     expect(statements[1]).toBe(
-      'SELECT id FROM exercise_entries WHERE id = ANY($1::uuid[]) AND user_id = $2 ORDER BY id FOR UPDATE'
+      'SELECT id FROM exercise_entries WHERE id = ANY($1::uuid[]) AND user_id = $2 ORDER BY id FOR NO KEY UPDATE'
     );
     // Deduplicated and sorted ascending before locking to prevent deadlocks.
     expect(mockQuery.mock.calls[1]?.[1]).toEqual([['ex-1', 'ex-2'], 'user-1']);
@@ -576,7 +576,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
     expect(results).toEqual([]);
     expect(statements).toEqual([
       'BEGIN',
-      'SELECT id FROM exercise_entries WHERE id = ANY($1::uuid[]) AND user_id = $2 ORDER BY id FOR UPDATE',
+      'SELECT id FROM exercise_entries WHERE id = ANY($1::uuid[]) AND user_id = $2 ORDER BY id FOR NO KEY UPDATE',
       'ROLLBACK',
     ]);
     expect(mockClient.release).toHaveBeenCalledTimes(1);
@@ -681,7 +681,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
   });
 
   describe('persistWorkoutTrackAndLapsAtomically', () => {
-    it('locks exercise_entries FOR UPDATE, reads existing track, upserts merged track and laps, and commits in one transaction', async () => {
+    it('locks exercise_entries FOR NO KEY UPDATE, reads existing track, upserts merged track and laps, and commits in one transaction', async () => {
       const statements: string[] = [];
       let persistedJson = '';
       mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
@@ -689,7 +689,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
         statements.push(trimmed);
         if (
           trimmed.includes(
-            'FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE'
+            'FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE'
           )
         ) {
           return { rows: [{ id: 'ex-1' }] };
@@ -793,7 +793,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
       expect(getClient).toHaveBeenCalledWith('user-1', 'actor-1');
       expect(statements[0]).toBe('BEGIN');
       expect(statements[1]).toBe(
-        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE'
+        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE'
       );
       expect(mockQuery.mock.calls[1]?.[1]).toEqual(['ex-1', 'user-1']);
       expect(statements[2]).toContain(
@@ -819,7 +819,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
       mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
         const trimmed = sql.trim();
         statements.push(trimmed);
-        if (trimmed.includes('FOR UPDATE')) {
+        if (trimmed.includes('FOR NO KEY UPDATE')) {
           return { rows: [{ id: 'ex-1' }] };
         }
         if (trimmed.startsWith('INSERT INTO exercise_entry_gps_points')) {
@@ -877,7 +877,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
       expect(buildPlan).toHaveBeenCalledWith([]);
       expect(statements).toEqual([
         'BEGIN',
-        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE',
         expect.stringContaining('INSERT INTO exercise_entry_gps_points'),
         expect.stringContaining('INSERT INTO exercise_entry_laps'),
         'COMMIT',
@@ -892,7 +892,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
       mockQuery.mockImplementation(async (sql: string) => {
         const trimmed = sql.trim();
         statements.push(trimmed);
-        if (trimmed.includes('FOR UPDATE')) {
+        if (trimmed.includes('FOR NO KEY UPDATE')) {
           return { rows: [{ id: 'ex-1' }] };
         }
         if (trimmed.includes('SELECT * FROM exercise_entry_gps_points')) {
@@ -944,7 +944,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
 
       expect(statements).toEqual([
         'BEGIN',
-        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE',
         'SELECT * FROM exercise_entry_gps_points WHERE exercise_entry_id = $1',
         expect.stringContaining('INSERT INTO exercise_entry_laps'),
         'COMMIT',
@@ -959,7 +959,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
       mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
         const trimmed = sql.trim();
         statements.push(trimmed);
-        if (trimmed.includes('FOR UPDATE')) {
+        if (trimmed.includes('FOR NO KEY UPDATE')) {
           return { rows: [{ id: 'ex-1' }] };
         }
         if (trimmed.startsWith('INSERT INTO exercise_entry_gps_points')) {
@@ -1001,7 +1001,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
 
       expect(statements).toEqual([
         'BEGIN',
-        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE',
         'SELECT * FROM exercise_entry_gps_points WHERE exercise_entry_id = $1',
         expect.stringContaining('INSERT INTO exercise_entry_gps_points'),
         'COMMIT',
@@ -1032,7 +1032,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
       expect(buildPlan).not.toHaveBeenCalled();
       expect(statements).toEqual([
         'BEGIN',
-        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE',
         'ROLLBACK',
       ]);
       expect(mockClient.release).toHaveBeenCalledTimes(1);
@@ -1043,7 +1043,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
       mockQuery.mockImplementation(async (sql: string) => {
         const trimmed = sql.trim();
         statements.push(trimmed);
-        if (trimmed.includes('FOR UPDATE')) {
+        if (trimmed.includes('FOR NO KEY UPDATE')) {
           return { rows: [{ id: 'ex-1' }] };
         }
         return { rows: [] };
@@ -1063,7 +1063,7 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
 
       expect(statements).toEqual([
         'BEGIN',
-        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE',
         'SELECT * FROM exercise_entry_gps_points WHERE exercise_entry_id = $1',
         'ROLLBACK',
       ]);

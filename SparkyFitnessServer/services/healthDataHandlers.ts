@@ -2174,16 +2174,21 @@ function sortTimedPoints<T extends { t: string }>(
 }
 
 /**
- * Preserves previously stored per-point values for any series the client
- * reported as failed (`incomplete_series`):
- * 1. Copies nearest stored values within `TRACK_MERGE_WINDOW_MS` (±5 s) onto
- *    incoming points whenever the incoming point omits that field.
- * 2. Retains unmatched stored points (`> TRACK_MERGE_WINDOW_MS` from every
- *    incoming point) that carry at least one finite reading for a failed
- *    channel, keeping ONLY `t` and the failed-channel sensor fields so explicit
- *    incoming route/series values remain authoritative.
- * 3. Never truncates a legacy stored track that already exceeded
- *    `MAX_WORKOUT_TRACK_POINTS`.
+ * Losslessly preserves previously stored per-point readings for any series the
+ * client reported as failed (`incomplete_series`):
+ * 1. When a stored point carries finite readings for failed channel(s) at the
+ *    exact same timestamp (`ms`) as an incoming point, copies those readings
+ *    onto the incoming point whenever the incoming point omitted that channel
+ *    (explicit finite incoming values always win at that exact instant).
+ * 2. Retains every stored reading for a failed channel that was not absorbed
+ *    onto an exact-timestamp incoming point — including denser stored points
+ *    within `TRACK_MERGE_WINDOW_MS` of an incoming point — as a standalone
+ *    coordinate-free point carrying ONLY `t` and the unabsorbed failed-channel
+ *    fields, without subsampling against `incomingPoints.length`.
+ * 3. Repeated partial re-syncs with the same failed channel are idempotent:
+ *    only stored points carrying a finite reading for a channel in
+ *    `incompleteSeries` are retained, so prior non-failed points never
+ *    accumulate across retries.
  */
 function mergeIncompleteSeriesIntoPoints(
   incomingPoints: readonly TelemetryGpsPoint[],
@@ -2193,81 +2198,82 @@ function mergeIncompleteSeriesIntoPoints(
   const sortedIncoming = sortTimedPoints(incomingPoints);
   const sortedExisting = sortTimedPoints(existingPoints);
 
-  const lookupHr = incompleteSeries.has('hr')
-    ? createNearestValueLookup(existingPoints, (p) => p.hr)
-    : null;
-  const lookupSpeed = incompleteSeries.has('speed')
-    ? createNearestValueLookup(existingPoints, (p) => p.speed)
-    : null;
-  const lookupPower = incompleteSeries.has('power')
-    ? createNearestValueLookup(existingPoints, (p) => p.power)
-    : null;
-  const lookupCad = incompleteSeries.has('cad')
-    ? createNearestValueLookup(existingPoints, (p) => p.cad)
-    : null;
+  type MergedIncomingEntry = {
+    ms: number;
+    point: MergedGpsPoint;
+    explicitHr: boolean;
+    explicitSpeed: boolean;
+    explicitPower: boolean;
+    explicitCad: boolean;
+  };
 
-  const mergedIncoming: Array<{ ms: number; point: MergedGpsPoint }> =
-    sortedIncoming.map(({ ms, point }) => {
-      const hr =
-        !hasFiniteField(point.hr) && lookupHr !== null
-          ? lookupHr(ms)
-          : point.hr;
-      const speed =
-        !hasFiniteField(point.speed) && lookupSpeed !== null
-          ? lookupSpeed(ms)
-          : point.speed;
-      const power =
-        !hasFiniteField(point.power) && lookupPower !== null
-          ? lookupPower(ms)
-          : point.power;
-      const cad =
-        !hasFiniteField(point.cad) && lookupCad !== null
-          ? lookupCad(ms)
-          : point.cad;
-      if (
-        hr === point.hr &&
-        speed === point.speed &&
-        power === point.power &&
-        cad === point.cad
-      ) {
-        return { ms, point };
-      }
-      return { ms, point: { ...point, hr, speed, power, cad } };
-    });
-
-  const effectiveLimit = Math.max(
-    MAX_WORKOUT_TRACK_POINTS,
-    sortedExisting.length
+  const mergedIncoming: MergedIncomingEntry[] = sortedIncoming.map(
+    ({ ms, point }) => ({
+      ms,
+      point: { ...point },
+      explicitHr: hasFiniteField(point.hr),
+      explicitSpeed: hasFiniteField(point.speed),
+      explicitPower: hasFiniteField(point.power),
+      explicitCad: hasFiniteField(point.cad),
+    })
   );
-  const remainingBudget = Math.max(0, effectiveLimit - mergedIncoming.length);
-  if (remainingBudget === 0 || sortedExisting.length === 0) {
-    return mergedIncoming.map((entry) => entry.point);
+
+  const incomingByMs = new Map<number, MergedIncomingEntry[]>();
+  for (const entry of mergedIncoming) {
+    const bucket = incomingByMs.get(entry.ms);
+    if (bucket) {
+      bucket.push(entry);
+    } else {
+      incomingByMs.set(entry.ms, [entry]);
+    }
   }
 
-  const unmatchedStored: Array<{ ms: number; point: MergedGpsPoint }> = [];
-  let incomingCursor = 0;
-  for (const { ms, point: ep } of sortedExisting) {
-    while (
-      incomingCursor + 1 < sortedIncoming.length &&
-      Math.abs(sortedIncoming[incomingCursor + 1].ms - ms) <=
-        Math.abs(sortedIncoming[incomingCursor].ms - ms)
-    ) {
-      incomingCursor += 1;
+  const absorbField = (
+    exactIncoming: readonly MergedIncomingEntry[],
+    field: 'hr' | 'speed' | 'power' | 'cad',
+    explicitKey:
+      'explicitHr' | 'explicitSpeed' | 'explicitPower' | 'explicitCad',
+    storedValue: number | null
+  ): number | null => {
+    if (storedValue === null) return null;
+    if (exactIncoming.some((entry) => entry[explicitKey])) {
+      return null;
     }
-    const nearestGapMs =
-      sortedIncoming.length > 0
-        ? Math.abs(sortedIncoming[incomingCursor].ms - ms)
-        : Infinity;
-    if (nearestGapMs <= TRACK_MERGE_WINDOW_MS) continue;
+    const target = exactIncoming.find(
+      (entry) => !hasFiniteField(entry.point[field])
+    );
+    if (target) {
+      target.point[field] = storedValue;
+      return null;
+    }
+    if (exactIncoming.some((entry) => entry.point[field] === storedValue)) {
+      return null;
+    }
+    return storedValue;
+  };
 
-    const hr = incompleteSeries.has('hr') ? finiteOrNull(ep.hr) : null;
-    const speed = incompleteSeries.has('speed') ? finiteOrNull(ep.speed) : null;
-    const power = incompleteSeries.has('power') ? finiteOrNull(ep.power) : null;
-    const cad = incompleteSeries.has('cad') ? finiteOrNull(ep.cad) : null;
+  const retainedStored: Array<{ ms: number; point: MergedGpsPoint }> = [];
+  for (const { ms, point: ep } of sortedExisting) {
+    let hr = incompleteSeries.has('hr') ? finiteOrNull(ep.hr) : null;
+    let speed = incompleteSeries.has('speed') ? finiteOrNull(ep.speed) : null;
+    let power = incompleteSeries.has('power') ? finiteOrNull(ep.power) : null;
+    let cad = incompleteSeries.has('cad') ? finiteOrNull(ep.cad) : null;
     if (hr === null && speed === null && power === null && cad === null) {
       continue;
     }
-    unmatchedStored.push({
+
+    const exactIncoming = incomingByMs.get(ms);
+    if (exactIncoming) {
+      hr = absorbField(exactIncoming, 'hr', 'explicitHr', hr);
+      speed = absorbField(exactIncoming, 'speed', 'explicitSpeed', speed);
+      power = absorbField(exactIncoming, 'power', 'explicitPower', power);
+      cad = absorbField(exactIncoming, 'cad', 'explicitCad', cad);
+    }
+
+    if (hr === null && speed === null && power === null && cad === null) {
+      continue;
+    }
+    retainedStored.push({
       ms,
       point: {
         t: ep.t,
@@ -2289,12 +2295,11 @@ function mergeIncompleteSeriesIntoPoints(
     });
   }
 
-  if (unmatchedStored.length === 0) {
+  if (retainedStored.length === 0) {
     return mergedIncoming.map((entry) => entry.point);
   }
 
-  const keptUnmatched = capChronological(unmatchedStored, remainingBudget);
-  return mergeChronological(mergedIncoming, keptUnmatched);
+  return mergeChronological(mergedIncoming, retainedStored);
 }
 
 /**
@@ -2560,12 +2565,20 @@ async function persistWorkoutTelemetry(
   }
 
   // Zones need the whole series, so fall back to the HR carried on the
-  // trackpoints when no dedicated series was sent.
+  // trackpoints when no dedicated series was sent. If the client explicitly
+  // reported that the heart-rate read failed (`incomplete_series` includes
+  // 'hr') and sent no dedicated `hr_samples`, do not overwrite previously
+  // stored time-in-zone rows with estimates from merged trackpoints (clients
+  // compute 5-zone bars on the fly when no stored zones exist yet).
+  const hrSeriesIncomplete =
+    incompleteSeries.has('hr') && hrSamples.length === 0;
   const zoneSamples: HrSample[] = hrSamples.length
     ? hrSamples
-    : trackPointsForZones
-        .filter((p) => typeof p.hr === 'number' && Number.isFinite(p.hr))
-        .map((p) => ({ t: p.t, bpm: p.hr as number }));
+    : hrSeriesIncomplete
+      ? []
+      : trackPointsForZones
+          .filter((p) => typeof p.hr === 'number' && Number.isFinite(p.hr))
+          .map((p) => ({ t: p.t, bpm: p.hr as number }));
 
   // Apple already summed these on the workout. Re-bucketing the series with
   // Sparky's settings would disagree, including by dropping time below zone 1

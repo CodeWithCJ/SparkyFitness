@@ -49,7 +49,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getClient).mockResolvedValue(client as never);
   client.query.mockImplementation(async (sql: string) =>
-    String(sql).includes('FOR UPDATE')
+    String(sql).includes('FOR NO KEY UPDATE')
       ? { rows: [{ id: entryId }] }
       : { rows: [] }
   );
@@ -63,7 +63,7 @@ beforeEach(() => {
 });
 
 describe('attachGpsTrackToExerciseEntry', () => {
-  it('locks exercise_entries FOR UPDATE before modifying track, laps, and summary in one transaction', async () => {
+  it('locks exercise_entries FOR NO KEY UPDATE before modifying track, laps, and summary in one transaction', async () => {
     await attachGpsTrackToExerciseEntry(userId, 'actor-1', entryId, {
       points,
       laps: [{ lap_index: 7, start_time: points[0].t, end_time: points[5].t }],
@@ -72,7 +72,7 @@ describe('attachGpsTrackToExerciseEntry', () => {
     expect(client.query).toHaveBeenNthCalledWith(1, 'BEGIN');
     expect(client.query).toHaveBeenNthCalledWith(
       2,
-      'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+      'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE',
       [entryId, userId]
     );
     expect(client.query).toHaveBeenCalledWith(
@@ -115,7 +115,7 @@ describe('attachGpsTrackToExerciseEntry', () => {
     expect(client.release).toHaveBeenCalled();
   });
 
-  it('rolls back with 404 without modifying track or laps when the entry is deleted before the FOR UPDATE lock', async () => {
+  it('rolls back with 404 without modifying track or laps when the entry is deleted before the FOR NO KEY UPDATE lock', async () => {
     client.query.mockResolvedValue({ rows: [] });
 
     await expect(
@@ -125,7 +125,7 @@ describe('attachGpsTrackToExerciseEntry', () => {
     expect(client.query).toHaveBeenNthCalledWith(1, 'BEGIN');
     expect(client.query).toHaveBeenNthCalledWith(
       2,
-      'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+      'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE',
       [entryId, userId]
     );
     expect(client.query).toHaveBeenLastCalledWith('ROLLBACK');
