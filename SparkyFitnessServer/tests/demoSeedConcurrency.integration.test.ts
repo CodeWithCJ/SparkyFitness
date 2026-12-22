@@ -536,7 +536,7 @@ describe.runIf(RUN)('demo account across server instances', () => {
 
   it('resets seeded challenges even if a host handoff changed their owner', async () => {
     const [a] = instances;
-    const [{ id: demoId }] = await users();
+    const demoId = await a.demo.seedDemoUser();
     const { rows: seeded } = await db.query<{ id: string }>(
       'SELECT id FROM challenges WHERE owner_user_id = $1 ORDER BY id LIMIT 1',
       [demoId]

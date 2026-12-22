@@ -36,6 +36,10 @@ import {
   demoSeedChallengeIds,
   insertFamilyAndChallenges,
 } from './demoSeed/familySeedData.js';
+import {
+  UPLOADS_BASE_DIR,
+  resolveUploadPathWithinRoot,
+} from '../utils/uploadsPath.js';
 
 import crypto from 'crypto';
 
@@ -147,15 +151,6 @@ export function getDemoCredentials(): {
 }
 
 /**
- * Safely removes any uploaded files on disk associated with the demo user.
- */
-function getBaseUploadsDir(): string {
-  return process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY
-    ? path.resolve(process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY)
-    : path.resolve(process.cwd(), 'uploads');
-}
-
-/**
  * Removes journal photo files after the cleanup transaction has committed.
  * Doing this before COMMIT would lose the bytes if the transaction rolled back.
  */
@@ -164,12 +159,11 @@ async function removeJournalPhotoFiles(
 ): Promise<void> {
   if (filePaths.length === 0) return;
   try {
-    const baseUploadsDir = getBaseUploadsDir();
-    const allowedJournalDir = path.resolve(baseUploadsDir, 'journal');
+    const allowedJournalDir = path.resolve(UPLOADS_BASE_DIR, 'journal');
     for (const filePath of filePaths) {
-      const relativePath = filePath.replace(/^\/?uploads\//, '');
-      const resolvedPath = path.resolve(baseUploadsDir, relativePath);
+      const resolvedPath = resolveUploadPathWithinRoot(filePath);
       if (
+        resolvedPath &&
         resolvedPath.startsWith(allowedJournalDir + path.sep) &&
         fs.existsSync(resolvedPath)
       ) {
@@ -181,12 +175,15 @@ async function removeJournalPhotoFiles(
   }
 }
 
+/**
+ * Safely removes any uploaded files on disk associated with the demo user.
+ */
 async function removeDemoUploadedFiles(
   client: PoolClient,
   userId: string
 ): Promise<void> {
   try {
-    const baseUploadsDir = getBaseUploadsDir();
+    const baseUploadsDir = UPLOADS_BASE_DIR;
 
     // Clean food entries image folders for demo user
     const foodEntryRes = await client.query(
@@ -263,14 +260,6 @@ export async function cleanDemoUserData(
   // Clean filesystem upload directories for demo user first
   await removeDemoUploadedFiles(client, userId);
 
-  const journalRes = await client.query(
-    'SELECT file_path FROM journal_entry_photos WHERE user_id = $1',
-    [userId]
-  );
-  const journalPhotoPaths = (journalRes.rows as { file_path?: unknown }[])
-    .map((row) => row.file_path)
-    .filter((filePath): filePath is string => typeof filePath === 'string');
-
   // Remove the seeded family accounts, their access links and the seeded
   // challenges before the rest of the demo data goes.
   await cleanupFamilyAndChallengeSeed(client, userId);
@@ -286,9 +275,15 @@ export async function cleanDemoUserData(
     [userId]
   );
 
-  await client.query('DELETE FROM journal_entry_photos WHERE user_id = $1', [
-    userId,
-  ]);
+  // Delete and capture in one statement: only rows this statement removes are unlinked.
+  const journalRes = await client.query(
+    'DELETE FROM journal_entry_photos WHERE user_id = $1 RETURNING file_path',
+    [userId]
+  );
+  const journalPhotoPaths = (journalRes.rows as { file_path?: unknown }[])
+    .map((row) => row.file_path)
+    .filter((filePath): filePath is string => typeof filePath === 'string');
+
   await client.query('DELETE FROM journal_entries WHERE user_id = $1', [
     userId,
   ]);

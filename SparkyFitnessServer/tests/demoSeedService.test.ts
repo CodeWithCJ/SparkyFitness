@@ -15,8 +15,8 @@ import {
   removeSampleDataForUser,
 } from '../services/demoSeedService.js';
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
+import { UPLOADS_BASE_DIR } from '../utils/uploadsPath.js';
 import userRepository from '../models/userRepository.js';
 import * as poolManager from '../db/poolManager.js';
 import {
@@ -600,17 +600,14 @@ describe('Demo Mode Infrastructure', () => {
     ).toBe(true);
     expect(
       sql.some((text) =>
-        text.includes('SELECT file_path FROM journal_entry_photos')
+        text.includes(
+          'DELETE FROM journal_entry_photos WHERE user_id = $1 RETURNING file_path'
+        )
       )
     ).toBe(true);
     expect(sql.some((text) => text.includes('DELETE FROM verification'))).toBe(
       true
     );
-    expect(
-      sql.some((text) =>
-        text.includes('DELETE FROM journal_entry_photos WHERE user_id = $1')
-      )
-    ).toBe(true);
     expect(
       sql.some((text) =>
         text.includes('DELETE FROM challenges WHERE id = ANY($1::uuid[])')
@@ -909,24 +906,22 @@ describe('Demo Mode Infrastructure', () => {
   });
 
   it('unlinks journal photo files only after cleanup commits', async () => {
-    const uploadsDir = await fs.promises.mkdtemp(
-      path.join(os.tmpdir(), 'sparky-demo-journal-')
+    const journalRoot = path.join(UPLOADS_BASE_DIR, 'journal');
+    await fs.promises.mkdir(journalRoot, { recursive: true });
+    const journalDir = await fs.promises.mkdtemp(
+      path.join(journalRoot, 'demo-test-')
     );
-    const previousUploadsDir =
-      process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY;
-    process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY = uploadsDir;
+    const photoPath = path.join(journalDir, 'photo.jpg');
+    await fs.promises.writeFile(photoPath, 'photo');
+    const storedPath = `uploads/journal/${path.basename(journalDir)}/photo.jpg`;
     try {
-      const journalDir = path.join(uploadsDir, 'journal', 'mock-user-id');
-      await fs.promises.mkdir(journalDir, { recursive: true });
-      const photoPath = path.join(journalDir, 'photo.jpg');
-      await fs.promises.writeFile(photoPath, 'photo');
-
       const makeClient = (failOnDelete = false) => ({
         query: vi.fn().mockImplementation(async (sql: string) => {
-          if (sql.includes('SELECT file_path FROM journal_entry_photos')) {
-            return {
-              rows: [{ file_path: 'uploads/journal/mock-user-id/photo.jpg' }],
-            };
+          if (
+            sql.includes('DELETE FROM journal_entry_photos') &&
+            sql.includes('RETURNING file_path')
+          ) {
+            return { rows: [{ file_path: storedPath }] };
           }
           if (failOnDelete && sql.includes('DELETE FROM food_entries')) {
             throw new Error('rollback');
@@ -950,13 +945,8 @@ describe('Demo Mode Infrastructure', () => {
       await removeSampleDataForUser('mock-user-id');
       expect(fs.existsSync(photoPath)).toBe(false);
     } finally {
-      if (previousUploadsDir === undefined) {
-        delete process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY;
-      } else {
-        process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY =
-          previousUploadsDir;
-      }
-      await fs.promises.rm(uploadsDir, { recursive: true, force: true });
+      await fs.promises.rm(journalDir, { recursive: true, force: true });
+      await fs.promises.rmdir(journalRoot).catch(() => {});
     }
   });
 });
