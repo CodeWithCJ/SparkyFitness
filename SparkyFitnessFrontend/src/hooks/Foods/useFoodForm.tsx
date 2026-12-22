@@ -1773,6 +1773,9 @@ export function useCustomFoodForm({
     const isProviderImport =
       !food?.id && !!food?.provider_type && !!food?.provider_external_id;
     if (barcode && !isProviderImport) {
+      // The save counts as running during this lookup, so nothing else (such
+      // as a sync from source) starts against the values it already holds.
+      setLoading(true);
       try {
         const lookup = await queryClient.fetchQuery(
           searchBarcodeV2Options(
@@ -1793,6 +1796,8 @@ export function useCustomFoodForm({
         }
       } catch (err) {
         console.error('Barcode conflict check failed:', err);
+      } finally {
+        setLoading(false);
       }
     }
 
