@@ -533,7 +533,18 @@ export function hydrate(): Promise<void> {
               );
             }
             session = { ...stored, locationProvider: 'framework' };
-            await persistSession();
+            // A failed save must not stop capture: the session in memory
+            // already uses the framework provider, and the next save stores it.
+            try {
+              await persistSession();
+            } catch (error) {
+              const message =
+                error instanceof Error ? error.message : String(error);
+              addLog(
+                `[GPS Recording] Could not save location provider: ${message}`,
+                'WARNING'
+              );
+            }
             publish();
           }
           // Start the native background session from the saved notification
