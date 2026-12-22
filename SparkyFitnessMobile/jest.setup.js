@@ -54,6 +54,27 @@ jest.mock('radon-ide', () => ({
   preview: jest.fn(),
 }));
 
+// `expo-location/next` loads a native module Jest does not have. The app only
+// uses it on Android phones without Play Services; tests that cover that path
+// override this mock.
+jest.mock('expo-location/next', () => ({
+  LocationProfile: {
+    DEFAULT: 'default',
+    AUTOMOTIVE_NAVIGATION: 'automotiveNavigation',
+    OTHER_NAVIGATION: 'otherNavigation',
+    FITNESS: 'fitness',
+    AIRBORNE: 'airborne',
+    LOW_POWER: 'lowPower',
+  },
+  Location: {
+    getPosition: jest.fn(),
+    watchPosition: jest.fn(),
+    ensureBackgroundSessionStarted: jest.fn(),
+    stopBackgroundSession: jest.fn(),
+    getBackgroundSessionStatus: jest.fn(),
+  },
+}));
+
 // Mock expo-asset
 jest.mock('expo-asset', () => ({
   Asset: {
