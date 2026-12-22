@@ -89,6 +89,19 @@ describe('routeNeedsConsent', () => {
     );
     expect(source).toContain('putString("type", "CONSENT_REQUIRED")');
   });
+
+  it('patches ReactExerciseSessionRecord.parseExerciseRoute to omit null altitude and accuracy', () => {
+    const patch = readFileSync(
+      join(
+        __dirname,
+        '../../../patches/react-native-health-connect@4.1.3.patch'
+      ),
+      'utf8'
+    );
+    expect(patch).toContain('it.horizontalAccuracy?.let');
+    expect(patch).toContain('it.verticalAccuracy?.let');
+    expect(patch).toContain('it.altitude?.let');
+  });
 });
 
 describe('collectSessionRoute', () => {
@@ -203,17 +216,20 @@ describe('collectSessionRoute', () => {
     expect(JSON.parse(stored)).toMatchObject({ value: 'denied' });
   });
 
-  it('does not re-prompt a session denied recently', async () => {
+  it('does not re-prompt a session denied recently but still notifies caller to avoid permanent caching', async () => {
     AsyncStorage.getItem.mockResolvedValue(
       JSON.stringify({ value: 'denied', storedAtMs: Date.now() })
     );
+    const onPossiblySpuriousDenial = jest.fn();
 
     const points = await collectSessionRoute(
       session({ exerciseRoute: { type: 'CONSENT_REQUIRED', route: [] } }),
-      true
+      true,
+      onPossiblySpuriousDenial
     );
 
     expect(requestExerciseRoute).not.toHaveBeenCalled();
+    expect(onPossiblySpuriousDenial).toHaveBeenCalledTimes(1);
     expect(points).toEqual([]);
   });
 
@@ -267,6 +283,45 @@ describe('collectSessionRoute', () => {
       true
     );
     expect(points).toHaveLength(1);
+  });
+
+  it('maps missing or null altitude and accuracy to null while preserving real zero altitude', async () => {
+    const points = await collectSessionRoute(
+      session({
+        exerciseRoute: {
+          type: 'DATA',
+          route: [
+            {
+              time: at(0),
+              latitude: 37.7,
+              longitude: -122.4,
+            },
+            {
+              time: at(10),
+              latitude: 37.7005,
+              longitude: -122.4,
+              altitude: null,
+              horizontalAccuracy: null,
+              verticalAccuracy: null,
+            },
+            {
+              time: at(20),
+              latitude: 37.701,
+              longitude: -122.4,
+              altitude: { inMeters: 0 },
+              horizontalAccuracy: { inMeters: 4.5 },
+              verticalAccuracy: { inMeters: 6 },
+            },
+          ],
+        },
+      }),
+      true
+    );
+
+    expect(points).toHaveLength(3);
+    expect(points[0]).toMatchObject({ alt: null, hacc: null, vacc: null });
+    expect(points[1]).toMatchObject({ alt: null, hacc: null, vacc: null });
+    expect(points[2]).toMatchObject({ alt: 0, hacc: 4.5, vacc: 6 });
   });
 });
 
@@ -487,5 +542,121 @@ describe('collectSessionTelemetry — heart-rate correlation', () => {
       interactive: false,
     });
     expect(bundle.hr_samples).toBeUndefined();
+    expect(bundle.incomplete).toBe(true);
+  });
+
+  it('preserves fulfilled route, heart rate, laps, and other series when one sibling series rejects', async () => {
+    const { addLog } = require('../../src/services/LogService') as {
+      addLog: jest.Mock;
+    };
+    readRecords.mockImplementation((type: string) => {
+      if (type === 'Power') {
+        return Promise.reject(new Error('API call quota exceeded'));
+      }
+      if (type === 'HeartRate') {
+        return Promise.resolve({
+          records: [
+            {
+              samples: [
+                { time: at(0), beatsPerMinute: 110 },
+                { time: at(60), beatsPerMinute: 150 },
+              ],
+            },
+          ],
+        });
+      }
+      if (type === 'Speed') {
+        return Promise.resolve({
+          records: [
+            {
+              samples: [
+                { time: at(0), speed: { inMetersPerSecond: 6.5 } },
+                { time: at(60), speed: { inMetersPerSecond: 7.5 } },
+              ],
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ records: [] });
+    });
+
+    const bundle = await collectSessionTelemetry(
+      session({
+        exerciseType: 8, // Biking
+        laps: [{ startTime: at(0), endTime: at(600) }],
+        exerciseRoute: {
+          type: 'DATA',
+          route: [
+            { time: at(0), latitude: 37.7, longitude: -122.4 },
+            { time: at(30), latitude: 37.701, longitude: -122.4 },
+            { time: at(60), latitude: 37.702, longitude: -122.4 },
+          ],
+        },
+      }),
+      { interactive: true }
+    );
+
+    // Power failed -> marked incomplete with incompleteSeries and warned, while route, HR, speed, laps survive.
+    expect(bundle.incomplete).toBe(true);
+    expect(bundle.incompleteSeries).toEqual(['power']);
+    expect(bundle.gps_points).toHaveLength(3);
+    expect(bundle.hr_samples).toHaveLength(2);
+    expect(bundle.laps).toHaveLength(1);
+    expect(bundle.telemetry).toMatchObject({
+      avg_heart_rate: 130,
+      max_heart_rate: 150,
+      avg_speed_mps: 7,
+      max_speed_mps: 7.5,
+    });
+    expect(bundle.routeDistanceMeters).toBeGreaterThan(200);
+    expect(addLog).toHaveBeenCalledWith(
+      expect.stringContaining('Failed to collect session Power telemetry'),
+      'WARNING'
+    );
+  });
+
+  it('computes outlier-filtered routeDistanceMeters before GPS downsampling', async () => {
+    // 2401 points (exceeds MAX_GPS_POINTS=2000 so downsampling runs) oscillating
+    // along a zigzag path: pre-downsample length is significantly larger than
+    // the thinned chord length, and an isolated teleport spike is ignored.
+    const route = Array.from({ length: 2401 }, (_, i) => {
+      // Alternate +/-0.0001 deg lon (~8.8 m) every second while moving north ~0.00005 deg/s (~5.5 m/s)
+      const isSpike = i === 1200;
+      return {
+        time: at(i),
+        latitude: isSpike ? 40.0 : 37.7 + i * 0.00005,
+        longitude: isSpike ? -100.0 : -122.4 + (i % 2 === 0 ? 0 : 0.0001),
+      };
+    });
+
+    const bundle = await collectSessionTelemetry(
+      session({
+        startTime: at(0),
+        endTime: at(2500),
+        exerciseRoute: { type: 'DATA', route },
+      }),
+      { interactive: false }
+    );
+
+    expect(bundle.gps_points.length).toBeLessThanOrEqual(2000);
+    // Straight north-south distance is ~13.3 km; zigzag pre-downsample is >24 km;
+    // the isolated 40.0/-100.0 spike (~2000 km away) must NOT inflate it.
+    expect(bundle.routeDistanceMeters).toBeGreaterThan(20_000);
+    expect(bundle.routeDistanceMeters).toBeLessThan(35_000);
+  });
+
+  it('omits routeDistanceMeters when fewer than 2 valid coordinates exist', async () => {
+    const bundle = await collectSessionTelemetry(
+      session({
+        exerciseRoute: {
+          type: 'DATA',
+          route: [{ time: at(0), latitude: 37.7, longitude: -122.4 }],
+        },
+      }),
+      { interactive: false }
+    );
+
+    expect(bundle.gps_points).toHaveLength(1);
+    expect(bundle.routeDistanceMeters).toBeUndefined();
   });
 });

@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   distanceToSegment,
   haversineMeters,
+  keepTrackPoints,
   localProjector,
   parseGpx,
+  pointsWithCoordinates,
+  routeBounds,
   routeDistanceMeters,
   routeElevationGainMeters,
   routeOverlapFraction,
@@ -430,5 +433,64 @@ describe('route comparison on hostile input', () => {
     const distinct = routesAreDistinct(zigzag, zigzag);
     expect(performance.now() - started).toBeLessThan(5_000);
     expect(distinct).toBe(false);
+  });
+});
+
+describe('keepTrackPoints mixed-track retention', () => {
+  it('preserves valid coordinate-free sensor points alongside GPS fixes while dropping bad coordinates and empty points', () => {
+    type TrackPoint = {
+      t: string;
+      lat?: number;
+      lon?: number;
+      hr?: number;
+      power?: number;
+      cad?: number;
+      speed?: number;
+    };
+    const mixed: TrackPoint[] = [
+      // Leading coordinate-free HR sample before first GPS fix
+      { t: 't0', hr: 128 },
+      // Valid GPS fixes
+      { t: 't1', lat: 40.0, lon: -74.0, hr: 135 },
+      // Interleaved coordinate-free sensor samples
+      { t: 't2', hr: 142, power: 245, cad: 170 },
+      { t: 't3', lat: undefined, lon: undefined, speed: 3.4 },
+      // Null Island (0,0) on an outdoor track must still be dropped
+      { t: 't4', lat: 0, lon: 0, hr: 145 },
+      // Half-coordinates, out-of-range, and non-finite coords must be dropped
+      { t: 't5', lat: 40.001, hr: 146 },
+      { t: 't6', lon: -74.0, hr: 147 },
+      { t: 't7', lat: 95, lon: -74.0, hr: 148 },
+      { t: 't8', lat: Number.NaN, lon: Number.NaN, hr: 149 },
+      // Empty coordinate-free points with no finite sensor reading must be dropped
+      { t: 't9' },
+      { t: 't10', hr: Number.NaN },
+      // Valid GPS fixes + spatial outlier (> 500 km away)
+      { t: 't11', lat: 40.001, lon: -74.0, hr: 150 },
+      { t: 't12', lat: 40.002, lon: -74.0, hr: 152 },
+      { t: 't13', lat: -33.8688, lon: 151.2093, hr: 155 },
+    ];
+
+    const kept = keepTrackPoints(mixed);
+    expect(kept).toEqual([
+      { t: 't0', hr: 128 },
+      { t: 't1', lat: 40.0, lon: -74.0, hr: 135 },
+      { t: 't2', hr: 142, power: 245, cad: 170 },
+      { t: 't3', speed: 3.4 },
+      { t: 't11', lat: 40.001, lon: -74.0, hr: 150 },
+      { t: 't12', lat: 40.002, lon: -74.0, hr: 152 },
+    ]);
+
+    // Map/geometry helpers cleanly consume the GPS subset without breaking.
+    const routePts = pointsWithCoordinates(kept);
+    expect(routePts.map((p) => p.t)).toEqual(['t1', 't11', 't12']);
+    expect(routeDistanceMeters(routePts)).toBeGreaterThan(200);
+    expect(routeBounds(routePts)).toEqual({
+      minLat: 40.0,
+      minLon: -74.0,
+      maxLat: 40.002,
+      maxLon: -74.0,
+    });
+    expect(simplifyRoute(routePts, 10).points).toHaveLength(2);
   });
 });

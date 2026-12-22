@@ -376,10 +376,6 @@ export const collectHealthData = async (
     }
   }
 
-  if (telemetry.interactive && provider.prepareInteractiveRead) {
-    await provider.prepareInteractiveRead(metrics, windows, telemetry);
-  }
-
   const results = await runTasksWithConcurrency(
     runMetrics,
     METRIC_FETCH_CONCURRENCY,

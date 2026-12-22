@@ -19,6 +19,9 @@
 
 import {
   processChartData,
+  processGpsPointsToChartData,
+  extractUnsampledHeartRateSamples,
+  extractUnsampledHeartRateSummary,
   extractElevationGain,
   getActivityIcon,
   getEventTypeLabel,
@@ -26,7 +29,14 @@ import {
   readActivityStatsFromRelational,
   formatDuration,
   formatPace,
+  formatSpeed,
+  computeElapsedAverageSpeedMps,
 } from '@/utils/activityReportUtil';
+import {
+  computeTimeInZones,
+  defaultHeartRateZones,
+  type GpsTrackPoint,
+} from '@workspace/shared';
 import { ActivityDetailsResponse } from '@/types/exercises';
 import { ChartDataPoint } from '@/types/reports';
 
@@ -729,5 +739,310 @@ describe('formatPace', () => {
 
   it('handles rounding when seconds round to 60', () => {
     expect(formatPace(5.999, 'km')).toBe('6:00 min/km');
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 11. processGpsPointsToChartData – GPS-hop speed & cumulative distance fallback
+// ═══════════════════════════════════════════════════════════════════════════════
+
+describe('processGpsPointsToChartData', () => {
+  const latAtMetersNorth = (meters: number) => 51.5 + meters / 111_194.9;
+  const isoAtSec = (sec: number) =>
+    new Date(Date.UTC(2026, 9, 6, 7, 0, sec)).toISOString();
+
+  it('derives cumulative distance, speed, and pace from coordinate-only GPS points', () => {
+    // 5 m/s northbound (18 km/h cycling) over 60 s with no device speed or dist
+    const points: GpsTrackPoint[] = [0, 15, 30, 45, 60].map((sec) => ({
+      t: isoAtSec(sec),
+      lat: latAtMetersNorth(sec * 5),
+      lon: -0.12,
+    }));
+
+    const result = processGpsPointsToChartData(points, identityConvert, 'km');
+    expect(result).toHaveLength(5);
+    expect(result[0]?.distance).toBeCloseTo(0, 3);
+    expect(result[4]?.distance).toBeCloseTo(0.3, 2); // 300 m = 0.3 km
+
+    // Points >= 30 s get 30 s-smoothed speed (~5.0 m/s) and pace (~3.33 min/km)
+    expect(result[2]?.speed).toBeCloseTo(5.0, 1);
+    expect(result[3]?.speed).toBeCloseTo(5.0, 1);
+    expect(result[4]?.speed).toBeCloseTo(5.0, 1);
+    expect(result[4]?.pace).toBeCloseTo(1000 / (5 * 60), 1);
+  });
+
+  it('converts derived GPS distance to miles when distanceUnit is miles', () => {
+    const toMiles = (value: number) => value * 0.621371;
+    const points: GpsTrackPoint[] = [0, 30, 60].map((sec) => ({
+      t: isoAtSec(sec),
+      lat: latAtMetersNorth(sec * 5),
+      lon: -0.12,
+    }));
+
+    const result = processGpsPointsToChartData(points, toMiles, 'miles');
+    expect(result[2]?.distance).toBeCloseTo(0.3 * 0.621371, 2);
+  });
+
+  it('preserves device-reported speed and distance verbatim (including 0 m/s stops)', () => {
+    const points: GpsTrackPoint[] = [
+      {
+        t: isoAtSec(0),
+        lat: latAtMetersNorth(0),
+        lon: -0.12,
+        dist: 100,
+        speed: 4.25,
+      },
+      {
+        t: isoAtSec(30),
+        lat: latAtMetersNorth(150),
+        lon: -0.12,
+        dist: 260,
+        speed: 0,
+      },
+      {
+        t: isoAtSec(60),
+        lat: latAtMetersNorth(300),
+        lon: -0.12,
+        dist: 410,
+        speed: 6.5,
+      },
+    ];
+
+    const result = processGpsPointsToChartData(points, identityConvert, 'km');
+    expect(result.map((p) => p.speed)).toEqual([4.25, 0, 6.5]);
+    expect(result.map((p) => p.distance)).toEqual([0, 0.16, 0.31]);
+  });
+
+  it('anchors on earliest device distance when leading points omit dist', () => {
+    const points: GpsTrackPoint[] = [
+      { t: isoAtSec(0), lat: latAtMetersNorth(0), lon: -0.12 },
+      { t: isoAtSec(30), lat: latAtMetersNorth(150), lon: -0.12, dist: 500 },
+      { t: isoAtSec(60), lat: latAtMetersNorth(300), lon: -0.12, dist: 650 },
+    ];
+
+    const result = processGpsPointsToChartData(points, identityConvert, 'km');
+    expect(result[0]?.distance).toBeCloseTo(0, 3);
+    expect(result[1]?.distance).toBeCloseTo(0, 3);
+    expect(result[2]?.distance).toBeCloseTo(0.15, 3);
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 12. formatSpeed & avgSpeedMps extraction
+// ═══════════════════════════════════════════════════════════════════════════════
+
+describe('formatSpeed', () => {
+  it('returns null for null, undefined, 0, negative, or non-finite values', () => {
+    expect(formatSpeed(null)).toBeNull();
+    expect(formatSpeed(undefined)).toBeNull();
+    expect(formatSpeed(0)).toBeNull();
+    expect(formatSpeed(-3)).toBeNull();
+    expect(formatSpeed(Number.NaN)).toBeNull();
+  });
+
+  it('formats m/s into km/h and mph to one decimal place', () => {
+    expect(formatSpeed(5, 'km')).toBe('18.0 km/h');
+    expect(formatSpeed(5, 'miles')).toBe('11.2 mph');
+  });
+
+  it('exposes avgSpeedMps from readActivityStatsFromRelational', () => {
+    const stats = readActivityStatsFromRelational({
+      duration_minutes: 30,
+      avg_speed_mps: 6.25,
+    });
+    expect(stats.avgSpeedMps).toBe(6.25);
+  });
+});
+
+describe('computeElapsedAverageSpeedMps', () => {
+  const makePoint = (
+    sec: number,
+    speed: number,
+    distance = 0
+  ): ChartDataPoint => ({
+    timestamp: Date.UTC(2026, 9, 6, 7, 0, sec),
+    activityDuration: sec / 60,
+    distance,
+    speed,
+    pace: speed > 0 ? 1000 / (speed * 60) : 0,
+    heartRate: null,
+    runCadence: 0,
+    elevation: null,
+  });
+
+  it('prefers distance divided by elapsed duration (including chart span when duration is null)', () => {
+    const chartData = [
+      makePoint(0, 5, 0),
+      makePoint(30, 0, 0.15),
+      makePoint(60, 0, 0.15),
+    ];
+    // 0.15 km over 60 s = 2.5 m/s (9.0 km/h), not 5.0 m/s (18.0 km/h)
+    expect(computeElapsedAverageSpeedMps(chartData, 0.15, null)).toBeCloseTo(
+      2.5,
+      5
+    );
+  });
+
+  it('includes zero-speed stopped intervals with elapsed-time weighting when distance is absent', () => {
+    // 30 s moving at 5 m/s + 30 s stopped at 0 m/s -> 2.5 m/s (9.0 km/h)
+    const chartData = [
+      makePoint(0, 5),
+      makePoint(15, 5),
+      makePoint(30, 0),
+      makePoint(60, 0),
+    ];
+    const avg = computeElapsedAverageSpeedMps(chartData, null, null);
+    expect(avg).toBeCloseTo(2.5, 5);
+    expect(formatSpeed(avg, 'km')).toBe('9.0 km/h');
+  });
+
+  it('returns null when all speed samples are 0 and distance is absent', () => {
+    const chartData = [makePoint(0, 0), makePoint(30, 0), makePoint(60, 0)];
+    expect(computeElapsedAverageSpeedMps(chartData, null, null)).toBeNull();
+  });
+});
+
+describe('extractUnsampledHeartRateSummary, extractUnsampledHeartRateSamples & legacy Strava elapsed_time', () => {
+  it('captures an index-1 peak across >100 provider samples even when processChartData downsamples it away', () => {
+    const rows: string[][] = [];
+    for (let i = 0; i < 120; i++) {
+      const hr = i === 1 ? 180 : i === 3 ? 98 : 120;
+      rows.push([String(T0 + i * 1000), String(hr)]);
+    }
+    const activityData = makeActivityData(
+      ['directTimestamp', 'directHeartRate'],
+      rows
+    );
+    const metrics = rows.map((r) => ({ metrics: r }));
+
+    // Downsampled chart drops index 1 and 3 (samplingRate = floor(120 / 50) = 2)
+    const sampled = processChartData(
+      metrics,
+      activityData,
+      'SILENT',
+      identityConvert,
+      'km'
+    );
+    expect(sampled.some((p) => p.heartRate === 180)).toBe(false);
+
+    const summary = extractUnsampledHeartRateSummary(metrics, activityData);
+    expect(summary).toEqual({ min: 98, avg: 120, max: 180 });
+  });
+
+  it('extracts all 7,201 1-second samples for a 2-hour provider workout so computeTimeInZones totals 7,200 s instead of 3,000 s while chart stays ~50 points', () => {
+    const rows: string[][] = Array.from({ length: 7201 }, (_, i) => [
+      String(T0 + i * 1000),
+      '140',
+    ]);
+    const activityData = makeActivityData(
+      ['directTimestamp', 'directHeartRate'],
+      rows
+    );
+    const metrics = rows.map((r) => ({ metrics: r }));
+    const floors = defaultHeartRateZones().floors;
+
+    // Chart data remains downsampled to ~50 points (51 points = 50 intervals of 144 s,
+    // which would be capped at 60 s each -> 3,000 s if fed into computeTimeInZones).
+    const sampledChart = processChartData(
+      metrics,
+      activityData,
+      'SILENT',
+      identityConvert,
+      'km'
+    );
+    expect(sampledChart).toHaveLength(51);
+    const downsampledZones = computeTimeInZones(
+      sampledChart.map((p) => ({
+        t: new Date(p.timestamp).toISOString(),
+        bpm: p.heartRate ?? 0,
+      })),
+      floors
+    );
+    expect(
+      downsampledZones.reduce((sum, z) => sum + z.seconds_in_zone, 0)
+    ).toBe(3000);
+
+    // Unsampled provider HR samples preserve every 1-second interval -> 7,200 s.
+    const unsampledSamples = extractUnsampledHeartRateSamples(
+      metrics,
+      activityData
+    );
+    expect(unsampledSamples).toHaveLength(7201);
+    const zones = computeTimeInZones(unsampledSamples, floors);
+    expect(zones).toEqual([
+      {
+        zone_index: 3,
+        zone_lower_bpm: 133,
+        zone_upper_bpm: 151,
+        seconds_in_zone: 7200,
+      },
+    ]);
+  });
+
+  it('extractUnsampledHeartRateSamples respects metricsIndex, filters invalid rows, and sorts by timestamp', () => {
+    const descriptors = [
+      'directTimestamp',
+      'directCadence',
+      'directHeartRate',
+      'sumDistance',
+    ];
+    const rows: string[][] = [
+      [String(T2), '85', '150', '1000'],
+      [String(T0), '80', '135', '0'],
+      ['not-a-timestamp', '82', '140', '200'],
+      [String(T1), '83', '0', '500'],
+      [String(T1 + 1000), '84', '145', 'not-a-distance'],
+      [String(T1), '84', '142', '500'],
+    ];
+    const activityData = makeActivityData(descriptors, rows);
+    const metrics = rows.map((r) => ({ metrics: r }));
+
+    expect(extractUnsampledHeartRateSamples(metrics, activityData)).toEqual([
+      { t: new Date(T0).toISOString(), bpm: 135 },
+      { t: new Date(T1).toISOString(), bpm: 142 },
+      { t: new Date(T2).toISOString(), bpm: 150 },
+    ]);
+  });
+
+  it('extractUnsampledHeartRateSamples returns [] when metrics or required descriptors are missing', () => {
+    expect(extractUnsampledHeartRateSamples([], undefined)).toEqual([]);
+    const missingHr = makeActivityData(
+      ['directTimestamp', 'sumDistance'],
+      [[String(T0), '0']]
+    );
+    expect(
+      extractUnsampledHeartRateSamples(
+        missingHr.activity?.details?.activityDetailMetrics,
+        missingHr
+      )
+    ).toEqual([]);
+  });
+
+  it('preserves Strava elapsed_time in readActivityStats so elapsed speed uses elapsed_time over moving_time', () => {
+    const activityData = {
+      activity: {
+        activity: {
+          sport_type: 'Ride',
+          distance: 10000,
+          moving_time: 1800,
+          elapsed_time: 3600,
+        },
+      },
+    } as unknown as ActivityDetailsResponse;
+
+    const stats = readActivityStats(activityData);
+    expect(stats.distance).toBe(10);
+    expect(stats.duration).toBe(30);
+    expect(stats.elapsedTimeSeconds).toBe(3600);
+    expect(
+      formatSpeed(
+        computeElapsedAverageSpeedMps(
+          [],
+          stats.distance,
+          stats.elapsedTimeSeconds ?? (stats.duration ?? 0) * 60
+        ),
+        'km'
+      )
+    ).toBe('10.0 km/h');
   });
 });
