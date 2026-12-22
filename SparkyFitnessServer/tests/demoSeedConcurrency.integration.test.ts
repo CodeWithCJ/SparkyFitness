@@ -71,7 +71,7 @@ async function startInstance(): Promise<Instance> {
 
 describe.runIf(RUN)('demo account across server instances', () => {
   const email = `demo-${randomUUID()}@race.test`;
-  const familyEmailPattern = `${email.split('@')[0]}.family.%@${email.split('@')[1]}`;
+  const familyEmailPattern = `${email.split('@')[0]}.family.%@demo.invalid`;
   let db: pg.Client;
   let instances: Instance[] = [];
 
@@ -177,6 +177,10 @@ describe.runIf(RUN)('demo account across server instances', () => {
                AND EXISTS (SELECT 1 FROM profiles p
                             WHERE p.id = "user".id AND p.bio = $3))`,
       [email, familyEmailPattern, DEMO_FAMILY_BIO_MARKER]
+    );
+    await db?.query(
+      `DELETE FROM verification
+        WHERE identifier = 'reset-password:demo-family-test'`
     );
     await db?.end().catch(() => {});
     for (const instance of instances) await instance.endPool();
@@ -312,10 +316,10 @@ describe.runIf(RUN)('demo account across server instances', () => {
           ORDER BY family_email`,
         [rows[0].id]
       );
-      const [local, domain] = email.split('@');
+      const local = email.split('@')[0];
       expect(links.map((link) => link.family_email)).toEqual(
         ['kenji', 'maria', 'sarah'].map(
-          (key) => `${local}.family.${key}@${domain}`
+          (key) => `${local}.family.${key}@demo.invalid`
         )
       );
       expect(
@@ -393,8 +397,32 @@ describe.runIf(RUN)('demo account across server instances', () => {
       ]
     );
 
+    const familyId = (
+      await db.query<{ id: string }>(
+        `SELECT u.id
+           FROM "user" u
+           JOIN profiles p ON p.id = u.id
+          WHERE p.bio = $1 AND LOWER(u.email) LIKE $2
+          LIMIT 1`,
+        [DEMO_FAMILY_BIO_MARKER, familyEmailPattern]
+      )
+    ).rows[0]!.id;
+    await db.query(
+      `INSERT INTO verification (identifier, value, expires_at)
+       VALUES ('reset-password:demo-family-test', $1, now() + interval '1 hour')`,
+      [familyId]
+    );
+
     await a.demo.resetDemoUserData();
 
+    expect(
+      (
+        await db.query(
+          `SELECT 1 FROM verification
+            WHERE identifier = 'reset-password:demo-family-test'`
+        )
+      ).rowCount
+    ).toBe(0);
     const afterReset = await sampleData(demoId);
     expect(afterReset.challenges).toBe(4);
     expect(afterReset.challenge_members).toBe(13);
@@ -441,6 +469,18 @@ describe.runIf(RUN)('demo account across server instances', () => {
     await db.query('DELETE FROM challenges WHERE id = $1', [manualChallengeId]);
     await db.query('DELETE FROM family_access WHERE id = $1', [manualAccessId]);
     await db.query('DELETE FROM "user" WHERE id = $1', [realId]);
+    const blockerId = randomUUID();
+    await db.query(
+      `INSERT INTO "user" (id, email, name, email_verified, created_at, updated_at)
+       VALUES ($1, $2, 'Fixture Blocker', true, now(), now())`,
+      [blockerId, `${email.split('@')[0]}.family.sarah@demo.invalid`]
+    );
+    await expect(a.demo.resetDemoUserData()).rejects.toThrow(
+      /fixture address already in use/
+    );
+    expect((await sampleData(demoId)).challenges).toBe(0);
+    expect(await users()).toHaveLength(1);
+    await db.query('DELETE FROM "user" WHERE id = $1', [blockerId]);
     await a.demo.resetDemoUserData();
     const restored = await sampleData(demoId);
     expect(restored.challenges).toBe(3);

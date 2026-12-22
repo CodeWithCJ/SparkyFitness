@@ -826,12 +826,12 @@ describe('demo seed family and challenges', () => {
     expect(a).toMatch(UUID_PATTERN);
 
     expect(demoFamilyEmail('Demo@SparkyFitness.com', 'sarah')).toBe(
-      'demo.family.sarah@sparkyfitness.com'
+      'demo.family.sarah@demo.invalid'
     );
     const longLocal = 'x'.repeat(70);
     const longEmail = demoFamilyEmail(`${longLocal}@race.test`, 'sarah');
     expect(longEmail.split('@')[0]!.length).toBeLessThanOrEqual(64);
-    expect(longEmail.endsWith('@race.test')).toBe(true);
+    expect(longEmail.endsWith('@demo.invalid')).toBe(true);
   });
 
   it('builds four family accounts with access permissions on three', () => {

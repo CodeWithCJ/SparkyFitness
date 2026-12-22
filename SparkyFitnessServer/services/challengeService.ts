@@ -1121,14 +1121,27 @@ async function recomputeMemberLocked(
   );
 }
 
-/** Scores the member-days waiting in the queue. Returns how many member runs it did. */
-export async function processScoreQueue(): Promise<number> {
+/**
+ * Scores the member-days waiting in the queue. Returns how many member runs it
+ * did. When `challengeIds` is given, only those challenges' queued days are
+ * taken, so a targeted caller (the demo seed) cannot lease unrelated work.
+ */
+export async function processScoreQueue(
+  challengeIds?: readonly string[]
+): Promise<number> {
   if (!(await challengesEnabled())) return 0;
-  const batches = await challengeRepository.takeQueuedDays(
-    SCORE_BATCH,
-    SCORE_QUIET_SECONDS,
-    SCORE_LEASE_SECONDS
-  );
+  const batches = challengeIds
+    ? await challengeRepository.takeQueuedDays(
+        SCORE_BATCH,
+        SCORE_QUIET_SECONDS,
+        SCORE_LEASE_SECONDS,
+        challengeIds
+      )
+    : await challengeRepository.takeQueuedDays(
+        SCORE_BATCH,
+        SCORE_QUIET_SECONDS,
+        SCORE_LEASE_SECONDS
+      );
   let done = 0;
   const challenges = new Map<string, ChallengeRow | null>();
   for (const [i, batch] of batches.entries()) {

@@ -352,6 +352,45 @@ describe('Demo Mode Infrastructure', () => {
       expect(mockClient.query).toHaveBeenCalledWith('COMMIT');
     });
 
+    it('refuses a reset before cleanup when a family fixture address is taken', async () => {
+      vi.mocked(userRepository.findUserByEmail).mockResolvedValueOnce({
+        id: 'mock-demo-id',
+        email: 'demo@sparkyfitness.com',
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any);
+      const mockClient = {
+        query: vi.fn().mockImplementation(async (sql: string) => {
+          if (sql.includes('SELECT bio FROM profiles')) {
+            return {
+              rows: [
+                {
+                  bio: 'SparkyFitness Demo Account — Daily sandbox resetting at 00:00 UTC',
+                },
+              ],
+            };
+          }
+          if (sql.includes('LOWER(email) = ANY')) {
+            return { rows: [{ email: 'demo.family.sarah@demo.invalid' }] };
+          }
+          return { rows: [] };
+        }),
+        release: vi.fn(),
+      };
+      vi.mocked(poolManager.getSystemClient).mockResolvedValueOnce(
+        mockClient as unknown as PoolClient
+      );
+
+      await expect(resetDemoUserData()).rejects.toThrow(
+        /fixture address already in use/
+      );
+      const sql = mockClient.query.mock.calls.map(([text]) => text);
+      expect(sql).toContain('ROLLBACK');
+      expect(
+        sql.some((text) => text.includes('DELETE FROM food_entries'))
+      ).toBe(false);
+      expect(mockClient.release).toHaveBeenCalled();
+    });
+
     it('safely constrains exercise image cleanup to exercise_entries directory', async () => {
       vi.mocked(userRepository.findUserByEmail).mockResolvedValueOnce({
         id: 'mock-demo-id',
@@ -555,6 +594,14 @@ describe('Demo Mode Infrastructure', () => {
           params[1] === 'mock-demo-id'
       )
     ).toBe(true);
+    expect(
+      sql.some((text) =>
+        text.includes('SELECT file_path FROM journal_entry_photos')
+      )
+    ).toBe(true);
+    expect(sql.some((text) => text.includes('DELETE FROM verification'))).toBe(
+      true
+    );
     expect(
       sql.some((text) =>
         text.includes(

@@ -31,7 +31,9 @@ import {
   insertLifestyleSeedData,
 } from './demoSeed/lifestyleSeedData.js';
 import {
+  assertDemoFamilyIdentitiesAvailable,
   cleanupFamilyAndChallengeSeed,
+  demoSeedChallengeIds,
   insertFamilyAndChallenges,
 } from './demoSeed/familySeedData.js';
 
@@ -190,6 +192,24 @@ async function removeDemoUploadedFiles(
       await fs.promises
         .rm(checkInDir, { recursive: true, force: true })
         .catch(() => {});
+    }
+
+    // Clean journal photo files for demo user, constrained to uploads/journal.
+    const journalRes = await client.query(
+      'SELECT file_path FROM journal_entry_photos WHERE user_id = $1',
+      [userId]
+    );
+    const allowedJournalDir = path.resolve(baseUploadsDir, 'journal');
+    for (const row of journalRes.rows) {
+      if (typeof row.file_path !== 'string') continue;
+      const relativePath = row.file_path.replace(/^\/?uploads\//, '');
+      const resolvedPath = path.resolve(baseUploadsDir, relativePath);
+      if (
+        resolvedPath.startsWith(allowedJournalDir + path.sep) &&
+        fs.existsSync(resolvedPath)
+      ) {
+        await fs.promises.unlink(resolvedPath).catch(() => {});
+      }
     }
 
     // Clean exercise entry image files for demo user safely constrained to exercise_entries directory
@@ -404,6 +424,25 @@ export async function cleanDemoUserData(
   ]);
 }
 
+/**
+ * Checks that the demo sandbox's generated family addresses are not owned by
+ * other accounts, before a reset deletes files or rows.
+ */
+async function assertDemoFamilyIdentitiesForAccount(
+  client: PoolClient,
+  userId: string
+): Promise<void> {
+  if (!isDemoMode()) return;
+  const emailRes = await client.query(
+    'SELECT email FROM "user" WHERE id = $1',
+    [userId]
+  );
+  const email: unknown = emailRes.rows[0]?.email;
+  if (typeof email === 'string' && isDemoEmail(email)) {
+    await assertDemoFamilyIdentitiesAvailable(client, userId, email);
+  }
+}
+
 let activeSeedPromise: Promise<string> | null = null;
 
 /**
@@ -435,6 +474,7 @@ export async function seedDemoUser(): Promise<string> {
         // Take the sample lock after the demo lock, before the account exists,
         // so a sample reset cannot interleave with this seed.
         await lockSampleDataAccount(client, userId);
+        await assertDemoFamilyIdentitiesAvailable(client, userId, email);
         await userRepository.createUser(
           userId,
           email,
@@ -465,6 +505,8 @@ export async function seedDemoUser(): Promise<string> {
               'Set SPARKY_FITNESS_DEMO_EMAIL to an address that is not in use.'
           );
         }
+
+        await assertDemoFamilyIdentitiesAvailable(client, userId, email);
 
         // Ensure the password hash matches the configured demo password in account table
         const updateRes = await client.query(
@@ -524,7 +566,7 @@ export async function seedDemoUser(): Promise<string> {
       const seededFamily = await populateDemoDataForUser(userId, client);
 
       await client.query('COMMIT');
-      if (seededFamily) await scoreSeededChallenges();
+      if (seededFamily) await scoreSeededChallenges(userId);
       log('info', `[DEMO] Demo data successfully initialized for ${email}`);
       return userId;
     } catch (error) {
@@ -585,10 +627,10 @@ export async function populateDemoDataForUser(
  * Scores the seeded challenge days right after the seed commits so the
  * Challenges page has standings without waiting for the next queue tick.
  */
-async function scoreSeededChallenges(): Promise<void> {
+async function scoreSeededChallenges(ownerUserId: string): Promise<void> {
   try {
     const { processScoreQueue } = await import('./challengeService.js');
-    await processScoreQueue();
+    await processScoreQueue(demoSeedChallengeIds(ownerUserId));
   } catch (error) {
     log('warn', '[DEMO] Challenge scoring after seed did not run:', error);
   }
@@ -629,6 +671,8 @@ export async function resetDemoUserData(): Promise<void> {
       return;
     }
 
+    await assertDemoFamilyIdentitiesAvailable(client, userId, email);
+
     log(
       'info',
       `[DEMO RESET] Performing daily scoped reset for demo user ${userId}...`
@@ -641,7 +685,7 @@ export async function resetDemoUserData(): Promise<void> {
     const seededFamily = await populateDemoDataForUser(userId, client);
 
     await client.query('COMMIT');
-    if (seededFamily) await scoreSeededChallenges();
+    if (seededFamily) await scoreSeededChallenges(userId);
     log(
       'info',
       `[DEMO RESET] Daily scoped reset completed successfully for demo user ${userId}`
@@ -743,6 +787,7 @@ export async function seedSampleDataForUser(
     // A removal and a reset on the same account take turns, so one of them
     // cannot delete rows the other is still writing.
     await lockSampleDataAccount(client, userId);
+    await assertDemoFamilyIdentitiesForAccount(client, userId);
 
     const today = todayInZone('UTC');
 
@@ -777,7 +822,7 @@ export async function seedSampleDataForUser(
     if (Number.isFinite(count)) foodEntries = count;
 
     await client.query('COMMIT');
-    if (seededFamily) await scoreSeededChallenges();
+    if (seededFamily) await scoreSeededChallenges(userId);
     return { days: seedDays, foodEntries };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});

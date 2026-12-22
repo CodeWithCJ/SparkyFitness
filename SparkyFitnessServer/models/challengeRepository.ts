@@ -770,11 +770,13 @@ export interface QueuedMemberDays {
  * them to come back when the lease runs out. SKIP LOCKED lets a second
  * instance take other rows at the same time. A day queued again while it is
  * being scored gets a new queued_at, so the ack leaves it for a later run.
+ * `challengeIds` limits the take to those challenges (a targeted seed run).
  */
 async function takeQueuedDays(
   limit: number,
   quietSeconds: number,
-  leaseSeconds: number
+  leaseSeconds: number,
+  challengeIds?: readonly string[]
 ): Promise<QueuedMemberDays[]> {
   return withSystem(async (client) => {
     const { rows } = await client.query(
@@ -782,6 +784,7 @@ async function takeQueuedDays(
          SELECT challenge_id, user_id, day
            FROM challenge_score_queue
           WHERE queued_at <= now() - make_interval(secs => $2)
+            AND ($4::uuid[] IS NULL OR challenge_id = ANY($4::uuid[]))
           ORDER BY queued_at
           LIMIT $1
           FOR UPDATE SKIP LOCKED
@@ -792,7 +795,7 @@ async function takeQueuedDays(
         WHERE q.challenge_id = t.challenge_id AND q.user_id = t.user_id AND q.day = t.day
        RETURNING q.challenge_id, q.user_id, TO_CHAR(q.day, 'YYYY-MM-DD') AS day,
                  q.queued_at::text AS claim`,
-      [limit, quietSeconds, leaseSeconds]
+      [limit, quietSeconds, leaseSeconds, challengeIds ?? null]
     );
     const grouped = new Map<string, QueuedMemberDays>();
     for (const row of rows as {

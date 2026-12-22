@@ -236,13 +236,14 @@ export function demoFamilyEmail(ownerEmail: string, key: string): string {
   const normalized = ownerEmail.trim().toLowerCase();
   const at = normalized.lastIndexOf('@');
   const local = at > 0 ? normalized.slice(0, at) : normalized;
-  const domain = at > 0 ? normalized.slice(at + 1) : 'example.com';
   const combined = `${local}.family.${key}`;
   const seed = hashString(normalized).toString(36).padStart(7, '0');
   // Keep the local part within the 64 character limit of the email format.
   const localPart =
     combined.length <= 64 ? combined : `demo.family.${key}.${seed}`;
-  return `${localPart}@${domain}`;
+  // Reserved non-deliverable TLD: no mailbox can receive recovery email for a
+  // fixture identity and take over its seeded family access.
+  return `${localPart}@demo.invalid`;
 }
 
 export function demoFamilyUserId(ownerUserId: string, key: string): string {
@@ -300,6 +301,33 @@ export function buildDemoFamilyAccounts(
       ? demoFamilyAccessId(ownerUserId, member.key)
       : null,
   }));
+}
+
+/**
+ * Fails before destructive work when an unrelated account owns one of the
+ * fixture addresses. Existing seeded fixtures reuse their deterministic ids
+ * and are allowed through for cleanup and replacement.
+ */
+export async function assertDemoFamilyIdentitiesAvailable(
+  client: PoolClient,
+  ownerUserId: string,
+  ownerEmail: string
+): Promise<void> {
+  const accounts = buildDemoFamilyAccounts(ownerUserId, ownerEmail);
+  const emails = accounts.map((account) => account.email.toLowerCase());
+  const ids = accounts.map((account) => account.userId);
+  const result = await client.query(
+    `SELECT email FROM "user"
+      WHERE LOWER(email) = ANY($1::text[])
+        AND NOT (id = ANY($2::uuid[]))`,
+    [emails, ids]
+  );
+  const taken = (result.rows as { email: string }[]).map((row) => row.email);
+  if (taken.length > 0) {
+    throw new Error(
+      `Cannot seed the demo family accounts: fixture address already in use by another account (${taken.join(', ')})`
+    );
+  }
 }
 
 export interface DemoChallengeSeed {
@@ -1017,6 +1045,12 @@ export async function cleanupFamilyAndChallengeSeed(
     'DELETE FROM family_access WHERE id = ANY($1::uuid[]) OR family_user_id = ANY($2::uuid[])',
     [accessIds, familyIds]
   );
+  // Better Auth does not tie verification tokens to the user row by a foreign
+  // key, and reset recreates the fixture with the same id; drop outstanding
+  // tokens so an old reset link cannot claim the new fixture.
+  await client.query('DELETE FROM verification WHERE value = ANY($1::text[])', [
+    familyIds,
+  ]);
   await client.query(
     `DELETE FROM "user"
       WHERE id = ANY($1::uuid[])

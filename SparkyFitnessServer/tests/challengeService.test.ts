@@ -681,6 +681,18 @@ describe('scoring jobs', () => {
       'gone',
     ]);
   });
+
+  it('can limit a queue run to specific challenges', async () => {
+    vi.mocked(isChallengesEnabled).mockResolvedValue(true);
+    repo.takeQueuedDays.mockResolvedValue([]);
+    expect(await service.processScoreQueue(['c1', 'c2'])).toBe(0);
+    expect(repo.takeQueuedDays).toHaveBeenCalledWith(
+      500,
+      service.SCORE_QUIET_SECONDS,
+      service.SCORE_LEASE_SECONDS,
+      ['c1', 'c2']
+    );
+  });
 });
 
 describe('review fixes (PR #3585)', () => {
