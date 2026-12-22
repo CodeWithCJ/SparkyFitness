@@ -97,7 +97,9 @@ export function useShoppingListMutations() {
   const addItems = useMutation({
     mutationFn: (items: NewShoppingListItem[]) => addShoppingListItems(items),
     onMutate: () => ({ origin: originOf() }),
-    onSuccess: (list, _vars, context) => context && setListFor(context.origin, list),
+    onSuccess: (list, _vars, context) => {
+      if (context) setListFor(context.origin, list);
+    },
     onError: showError,
   });
 
@@ -106,7 +108,7 @@ export function useShoppingListMutations() {
       addMealToShoppingList(body),
     onMutate: () => ({ origin: originOf() }),
     onSuccess: (list, _vars, context) => {
-      context && setListFor(context.origin, list);
+      if (context) setListFor(context.origin, list);
       Toast.show({
         type: 'success',
         text1: t('shoppingList.addedRecipe', {

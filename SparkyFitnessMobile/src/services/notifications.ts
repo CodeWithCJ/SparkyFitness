@@ -506,8 +506,7 @@ export async function initNotifications(): Promise<void> {
           // Muted only while the chime owns the cue, so the two never double up.
           shouldPlaySound: !(
             (isRestPing && willPlayRestCompleteSound()) ||
-            (kind === COOKING_TIMER_KIND &&
-              willPlayRestCompleteSound())
+            (kind === COOKING_TIMER_KIND && willPlayRestCompleteSound())
           ),
           shouldSetBadge: false,
         };
