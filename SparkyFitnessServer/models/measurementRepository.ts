@@ -429,6 +429,7 @@ async function upsertCheckInMeasurements(
     if (existingRecord.rows.length > 0 && result.rowCount === 0) {
       throw Object.assign(new Error('Not allowed to change this check-in.'), {
         code: '42501',
+        statusCode: 403,
       });
     }
     return result.rows[0];

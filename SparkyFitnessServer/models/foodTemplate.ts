@@ -65,8 +65,14 @@ async function deleteFoodEntriesByTemplateIdWithClient(
   const entryMealIds = entryMealsResult.rows.map((r) => r.food_entry_meal_id);
   // 2. Delete the food entries
   const result = await client.query(query, params);
-  // 3. Delete the orphaned food_entry_meals
+  // 3. Delete the orphaned food_entry_meals. A food that was moved out of one to
+  // a past day is detached first, so it stays in the diary on that day.
   if (entryMealIds.length > 0) {
+    await client.query(
+      `UPDATE food_entries SET food_entry_meal_id = NULL
+        WHERE food_entry_meal_id = ANY($1::uuid[]) AND entry_date < $2`,
+      [entryMealIds, today]
+    );
     await client.query(
       'DELETE FROM food_entry_meals WHERE id = ANY($1::uuid[])',
       [entryMealIds]

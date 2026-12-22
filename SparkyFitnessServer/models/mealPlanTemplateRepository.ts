@@ -342,6 +342,21 @@ async function deleteMealPlanTemplate(
   const client = await getClient(userId); // User-specific operation
   try {
     await client.query('BEGIN');
+    // Locked first, as an update does, so the two can't deadlock. Only the
+    // owner can lock it.
+    const locked = await client.query(
+      'SELECT 1 FROM meal_plan_templates WHERE id = $1 AND user_id = $2 FOR UPDATE',
+      [planId, userId]
+    );
+    if (locked.rows.length === 0) {
+      const visible = await client.query(
+        'SELECT 1 FROM meal_plan_templates WHERE id = $1 AND user_id = $2',
+        [planId, userId]
+      );
+      if (visible.rows.length > 0) throw planNotAllowedError();
+      await client.query('ROLLBACK');
+      return undefined;
+    }
     await deleteFoodEntriesByTemplateIdWithClient(
       client,
       planId,
@@ -353,14 +368,7 @@ async function deleteMealPlanTemplate(
       'DELETE FROM meal_plan_templates WHERE id = $1 AND user_id = $2 RETURNING *',
       [planId, userId]
     );
-    if (!result.rows[0]) {
-      const visible = await client.query(
-        'SELECT 1 FROM meal_plan_templates WHERE id = $1 AND user_id = $2',
-        [planId, userId]
-      );
-      if (visible.rows.length > 0) throw planNotAllowedError();
-    }
-    await client.query(result.rows[0] ? 'COMMIT' : 'ROLLBACK');
+    await client.query('COMMIT');
     return result.rows[0];
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});

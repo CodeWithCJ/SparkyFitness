@@ -663,12 +663,40 @@ describe.runIf(RUN)('family delegation with stored grants', () => {
         expect(await left()).toEqual({ plans: 1, entries: 1 });
       }
 
+      // A planned meal of two foods, one of them moved to a past day.
+      await sys.query(
+        `WITH meal AS (
+           INSERT INTO food_entry_meals
+             (user_id, created_by_user_id, updated_by_user_id, meal_type_id, name, entry_date)
+           SELECT $1, $1, $1, mt.id, 'on-behalf-of-planned-meal', '2099-01-01'
+             FROM meal_types mt WHERE mt.user_id IS NULL AND mt.name = 'breakfast'
+           RETURNING id, meal_type_id
+         )
+         INSERT INTO food_entries
+           (user_id, food_id, meal_type_id, quantity, unit, entry_date,
+            meal_plan_template_id, food_entry_meal_id)
+         SELECT $1, $2, meal.meal_type_id, 100, 'g', day::date, $3, meal.id
+           FROM meal, unnest(ARRAY['2099-01-01', '2020-01-01']) AS day`,
+        [OWNER, foodId, id]
+      );
+
       const own = await callMcpTool(OWNER, 'sparky_manage_meal_plans', {
         action: 'delete_meal_plan',
         plan_id: id,
       });
       expect(own.body.result.content[0].text).toContain('Meal plan deleted.');
       expect(await left()).toEqual({ plans: 0, entries: 0 });
+      const moved = await sys.query(
+        `SELECT food_entry_meal_id FROM food_entries
+          WHERE user_id = $1 AND entry_date = '2020-01-01'`,
+        [OWNER]
+      );
+      expect(moved.rows).toEqual([{ food_entry_meal_id: null }]);
+      const meals = await sys.query(
+        "SELECT 1 FROM food_entry_meals WHERE user_id = $1 AND name = 'on-behalf-of-planned-meal'",
+        [OWNER]
+      );
+      expect(meals.rows).toEqual([]);
     } finally {
       await sys.query(
         `UPDATE family_access
