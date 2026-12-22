@@ -51,15 +51,19 @@ const OpenFoodFactsPhotoCard: React.FC<OpenFoodFactsPhotoCardProps> = ({
     mutationFn: async () => {
       const fresh = await findOpenFoodFactsPhoto(foodId);
       if (fresh.status !== 'found' || !fresh.image_url) {
-        return { stale: fresh.status };
+        return { saved: false as const, status: fresh.status };
       }
       const updated = await updateFood(foodId, { images: [fresh.image_url] });
-      return { updated, imageUrl: fresh.image_url };
+      return {
+        saved: true as const,
+        updated,
+        imageUrl: fresh.image_url,
+      };
     },
     onSuccess: (result) => {
       setOffered(null);
-      if (!('updated' in result)) {
-        setOutcome(result.stale);
+      if (!result.saved) {
+        setOutcome(result.status);
         return;
       }
       const { updated, imageUrl } = result;
