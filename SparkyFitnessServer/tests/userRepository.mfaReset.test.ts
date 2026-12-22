@@ -26,6 +26,18 @@ function twoFactorQueries(client: ReturnType<typeof mockClient>): string[] {
     );
 }
 
+describe('markTwoFactorEnabled', () => {
+  it('only turns the flag on while a verified authenticator setup exists', async () => {
+    const client = mockClient();
+    vi.mocked(getSystemClient).mockResolvedValue(client as never);
+    await userRepository.markTwoFactorEnabled(USER_ID);
+    const sql = String(client.query.mock.calls[0]?.[0]);
+    expect(sql).toContain('tf.verified IS TRUE');
+    expect(client.query.mock.calls[0]?.[1]).toEqual([USER_ID]);
+    expect(client.release).toHaveBeenCalled();
+  });
+});
+
 describe('updateUserMfaSettings and the two_factor row', () => {
   it('counts only a verified authenticator setup toward the global flag', async () => {
     const client = mockClient();

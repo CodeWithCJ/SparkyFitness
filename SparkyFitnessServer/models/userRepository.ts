@@ -434,8 +434,15 @@ async function findUserByPasswordResetToken(token: string) {
 async function markTwoFactorEnabled(userId: string) {
   const client = await getSystemClient();
   try {
+    // Only while a verified authenticator setup still exists, so an admin's
+    // reset (which deletes it) is never undone by a late repair.
     await client.query(
-      'UPDATE "user" SET two_factor_enabled = TRUE WHERE id = $1 AND two_factor_enabled IS NOT TRUE',
+      `UPDATE "user" SET two_factor_enabled = TRUE
+        WHERE id = $1 AND two_factor_enabled IS NOT TRUE
+          AND EXISTS (
+            SELECT 1 FROM "two_factor" tf
+             WHERE tf.user_id = $1 AND tf.verified IS TRUE
+          )`,
       [userId]
     );
   } finally {
