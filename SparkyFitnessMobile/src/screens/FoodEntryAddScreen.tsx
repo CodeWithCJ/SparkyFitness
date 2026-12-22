@@ -791,8 +791,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     useCreateFoodVariant();
 
   const localVariantOptions = useMemo(
-    () => buildLocalVariantOptions(variants),
-    [variants]
+    () => buildLocalVariantOptions(variants, energyUnit),
+    [variants, energyUnit]
   );
   const localUnitVariants = useMemo(
     () => buildLocalUnitVariants(variants),
@@ -824,8 +824,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     ]
   );
   const externalVariantOptions = useMemo(
-    () => buildExternalVariantOptions(activeItem.externalVariants),
-    [activeItem.externalVariants]
+    () => buildExternalVariantOptions(activeItem.externalVariants, energyUnit),
+    [activeItem.externalVariants, energyUnit]
   );
   const externalUnitVariants = useMemo(
     () => buildExternalUnitVariants(activeItem.externalVariants),
@@ -933,7 +933,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       return [
         {
           id: selectedVariantId,
-          label: formatVariantLabel(fallbackVariant),
+          label: formatVariantLabel(fallbackVariant, energyUnit),
           quantityUnitLabel: formatQuantityUnitLabel(fallbackVariant),
           perServingLabel: formatVariantServingLabel(fallbackVariant),
           ...fallbackVariant,
@@ -959,7 +959,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       {
         id: selectedVariantOverride.id,
         label: formatVariantLabel(
-          unitVariantToDisplayValues(selectedVariantOverride)
+          unitVariantToDisplayValues(selectedVariantOverride),
+          energyUnit
         ),
         quantityUnitLabel: formatQuantityUnitLabel(
           unitVariantToDisplayValues(selectedVariantOverride)
@@ -973,6 +974,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     ];
   }, [
     activeItemVariant,
+    energyUnit,
     loggedIngredient,
     externalVariantOptions,
     isLocalFood,
@@ -1200,7 +1202,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           (option) => option.id !== identicalLibraryServing.id
         )
       : libraryPickerOptions;
-    const label = formatVariantLabel(displayValues);
+    const label = formatVariantLabel(displayValues, energyUnit);
     const sameLabel = options.some((option) => option.label === label);
     return [
       {
@@ -1220,6 +1222,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     ];
   }, [
     displayValues,
+    energyUnit,
     identicalLibraryServing,
     libraryPickerOptions,
     loggedIngredient,

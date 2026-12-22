@@ -1,4 +1,6 @@
 import {
+  type EnergyUnit,
+  energyFromKcal,
   FOOD_FORM_UNIT_GROUPS,
   FOOD_VARIANT_NUTRIENT_FIELDS,
   parseNamedFoodPortion,
@@ -14,6 +16,7 @@ import type {
 import type { CreateFoodVariantPayload } from '../services/api/foodsApi';
 import { formatLocalizedNumber } from '../localization';
 import i18n from '../localization/i18n';
+import { energyUnitLabel } from './energyUnit';
 import {
   formatLocalizedUnitQuantity,
   localizeFoodUnit,
@@ -585,10 +588,14 @@ export function formatVariantLabel(
     FoodDisplayValues,
     'servingSize' | 'servingUnit' | 'calories' | 'servingDescription'
   >,
+  energyUnit: EnergyUnit = 'kcal',
   equivalents?: EquivalentUnit[]
 ): string {
   const servingLabel = formatVariantServingLabel(values, equivalents);
-  return `${servingLabel} (${formatCaloriesForDisplay(values.calories)} cal)`;
+  const amount = formatCaloriesForDisplay(
+    energyFromKcal(values.calories, energyUnit)
+  );
+  return `${servingLabel} (${amount} ${energyUnitLabel(energyUnit, i18n.t)})`;
 }
 
 export function formatServingChoiceLabel(
@@ -704,7 +711,8 @@ export function resolveLocalPickerVariantId(
 }
 
 export function buildLocalVariantOptions(
-  variants?: FoodVariantDetail[]
+  variants?: FoodVariantDetail[],
+  energyUnit: EnergyUnit = 'kcal'
 ): FoodVariantOptionData[] {
   return getSelectableVariantGroups(variants, {
     expandEquivalents: true,
@@ -717,7 +725,7 @@ export function buildLocalVariantOptions(
 
     return {
       id: base.id,
-      label: formatVariantLabel(values, equivalents),
+      label: formatVariantLabel(values, energyUnit, equivalents),
       quantityUnitLabel: formatQuantityUnitLabel(values, equivalents),
       perServingLabel: formatVariantServingLabel(values, equivalents),
       servingSize: base.serving_size,
@@ -750,7 +758,8 @@ type ExternalOptionVariant = FoodVariantDetail & {
 };
 
 export function buildExternalVariantOptions(
-  variants?: ExternalFoodVariant[]
+  variants?: ExternalFoodVariant[],
+  energyUnit: EnergyUnit = 'kcal'
 ): FoodVariantOptionData[] {
   const optionVariants: ExternalOptionVariant[] = (variants ?? []).map(
     (variant, index) => ({
@@ -775,7 +784,7 @@ export function buildExternalVariantOptions(
         : undefined;
       return {
         id: base.id,
-        label: formatVariantLabel(values, weights),
+        label: formatVariantLabel(values, energyUnit, weights),
         quantityUnitLabel: formatQuantityUnitLabel(values, weights),
         perServingLabel: formatVariantServingLabel(values, weights),
         servingDescription,

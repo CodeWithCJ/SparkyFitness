@@ -6,6 +6,7 @@ import {
   within,
 } from '@testing-library/react-native';
 import Toast from 'react-native-toast-message';
+import { useEnergyUnit } from '../../src/hooks/useEnergyUnit';
 import FoodUnitSelectorSheet from '../../src/components/FoodUnitSelectorSheet';
 
 const mockIcon = jest.fn();
@@ -127,10 +128,34 @@ describe('FoodUnitSelectorSheet', () => {
 
     expect(screen.getByText('Select Unit')).toBeTruthy();
     expect(screen.queryByText('Available Units')).toBeNull();
-    expect(screen.queryByText('100 g (120 cal)')).toBeNull();
+    expect(screen.queryByText('100 g (120 kcal)')).toBeNull();
     expect(screen.queryByText('Custom')).toBeNull();
     expect(screen.queryByText('Custom unit...')).toBeNull();
     expect(screen.queryByText('Use Unit')).toBeNull();
+  });
+
+  it('updates both serving labels when the energy preference loads', () => {
+    const current = variants[0];
+    const logged = { ...current, protein: 6, isLoggedSnapshot: true as const };
+    const sheet = () => (
+      <FoodUnitSelectorSheet
+        variants={[logged, current]}
+        selectedVariantId={logged.id}
+        selectedSelection={{ kind: 'existing', variant: logged }}
+        onSelect={jest.fn()}
+        renderTrigger={() => <></>}
+      />
+    );
+    const screen = render(sheet());
+    expect(screen.getByText('100 g (120 kcal) — Logged')).toBeTruthy();
+    jest.mocked(useEnergyUnit).mockReturnValue('kJ');
+    try {
+      screen.rerender(sheet());
+      expect(screen.getByText('100 g (502 kJ) — Logged')).toBeTruthy();
+      expect(screen.getByText('100 g (502 kJ) — Current')).toBeTruthy();
+    } finally {
+      jest.mocked(useEnergyUnit).mockReturnValue('kcal');
+    }
   });
 
   it.each(['g', 'scoop'])(
@@ -317,7 +342,7 @@ describe('FoodUnitSelectorSheet', () => {
         backgroundColor: 'raised',
       })
     );
-    expect(screen.queryByText('100 g (120 cal)')).toBeNull();
+    expect(screen.queryByText('100 g (120 kcal)')).toBeNull();
   });
 
   it('immediately selects compatible units', async () => {

@@ -6,6 +6,7 @@ import {
 } from './helpers/nativeHeaderTestUtils';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
+import { useEnergyUnit } from '../../src/hooks/useEnergyUnit';
 import FoodEntryAddScreen from '../../src/screens/FoodEntryAddScreen';
 import { FooterSaveBar } from '../../src/components/FormScreenChrome';
 import { useMealTypes, useToggleFavorite } from '../../src/hooks';
@@ -351,7 +352,7 @@ jest.mock('../../src/components/FoodUnitSelectorSheet', () => {
             key={variant.id ?? `variant-${index}`}
             onPress={() => onSelect({ kind: 'existing', variant })}
           >
-            <Text>{`${variant.serving_size} ${variant.serving_unit} (${Math.round(variant.calories)} cal)`}</Text>
+            <Text>{`${variant.serving_size} ${variant.serving_unit} (${Math.round(variant.calories)} kcal)`}</Text>
           </Pressable>
         ))}
         <Pressable
@@ -1394,9 +1395,9 @@ describe('FoodEntryAddScreen', () => {
       const screen = renderScreen(params);
       fireEvent.changeText(screen.getByDisplayValue('600'), '800');
       if (path === 'handler') {
-        fireEvent.press(screen.getAllByText('50 g (70 cal)')[0]);
+        fireEvent.press(screen.getAllByText('50 g (70 kcal)')[0]);
         expect(screen.getByDisplayValue('800')).toBeTruthy();
-        fireEvent.press(screen.getAllByText('1 kg (900 cal)')[0]);
+        fireEvent.press(screen.getAllByText('1 kg (900 kcal)')[0]);
       } else {
         // Saved variants arrive from the existing API hook after the amount was edited.
         mockUseFoodVariants.mockReturnValue({
@@ -1724,10 +1725,10 @@ describe('FoodEntryAddScreen', () => {
       },
     });
     fireEvent.changeText(screen.getByDisplayValue('600'), '.');
-    fireEvent.press(screen.getAllByText('50 g (70 cal)')[0]);
+    fireEvent.press(screen.getAllByText('50 g (70 kcal)')[0]);
     expect(screen.getByTestId('quantity-input').props.value).toBe('.');
     fireEvent.changeText(screen.getByTestId('quantity-input'), '800');
-    fireEvent.press(screen.getAllByText('100 ml (120 cal)')[0]);
+    fireEvent.press(screen.getAllByText('100 ml (120 kcal)')[0]);
     expect(screen.getByTestId('quantity-input').props.value).toBe('');
     fireEvent.press(screen.getByText('Add Food'));
     expect(mockBuildMealIngredientDraft).not.toHaveBeenCalled();
@@ -1965,9 +1966,9 @@ describe('FoodEntryAddScreen', () => {
       expect(screen.getByText(/100 g per serving/)).toBeTruthy();
       expect(screen.queryByText(/1 cup per serving/)).toBeNull();
       fireEvent.changeText(screen.getByTestId('quantity-input'), '150');
-      fireEvent.press(screen.getByText('100 g (85 cal)'));
+      fireEvent.press(screen.getByText('100 g (85 kcal)'));
       expect(screen.getByTestId('quantity-input').props.value).toBe('150');
-      fireEvent.press(screen.getByText('1 cup (100 cal)'));
+      fireEvent.press(screen.getByText('1 cup (100 kcal)'));
       expect(screen.getByText(/1 cup per serving/)).toBeTruthy();
       fireEvent.changeText(screen.getByTestId('quantity-input'), '2');
       fireEvent.press(screen.getByText('Add Food'));
@@ -1992,6 +1993,31 @@ describe('FoodEntryAddScreen', () => {
     custom_nutrients: { iodine: 3 },
   };
 
+  it('displays both versions in kJ and returns the chosen serving in kcal', () => {
+    mockUseFoodVariants.mockReturnValue({
+      variants: [{ ...savedYogurt, id: 'variant-1', protein: 9 }],
+      isLoading: false,
+      isError: false,
+    });
+    jest.mocked(useEnergyUnit).mockReturnValue('kJ');
+    try {
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo(savedYogurt),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+      });
+      expect(screen.getByText('100 g (356 kJ) — Logged')).toBeTruthy();
+      fireEvent.press(screen.getByText('100 g (356 kJ) — Current'));
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+        ingredientIndex: 0,
+        ingredient: expect.objectContaining({ calories: 85, protein: 9 }),
+      });
+    } finally {
+      jest.mocked(useEnergyUnit).mockReturnValue('kcal');
+    }
+  });
+
   it.each([
     { protein: 9 },
     { custom_nutrients: { iodine: 6 } },
@@ -2013,8 +2039,8 @@ describe('FoodEntryAddScreen', () => {
         pickerMode: 'meal-builder',
         ingredientIndex: 0,
       });
-      expect(screen.getByText('100 g (85 cal) — Logged')).toBeTruthy();
-      fireEvent.press(screen.getByText('100 g (85 cal) — Current'));
+      expect(screen.getByText('100 g (85 kcal) — Logged')).toBeTruthy();
+      fireEvent.press(screen.getByText('100 g (85 kcal) — Current'));
       fireEvent.press(screen.getByText('Add Food'));
       expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
         ingredient: expect.objectContaining({
@@ -2057,7 +2083,7 @@ describe('FoodEntryAddScreen', () => {
         pickerMode: 'meal-builder',
         ingredientIndex: 0,
       });
-      expect(screen.getAllByText(/100 g \(85 cal\)/)).toHaveLength(count);
+      expect(screen.getAllByText(/100 g \(85 kcal\)/)).toHaveLength(count);
     }
   );
 
@@ -2131,7 +2157,7 @@ describe('FoodEntryAddScreen', () => {
         pickerMode: 'meal-builder',
         ingredientIndex: 0,
       });
-      expect(screen.getAllByText(/100 g \(85 cal\)/)).toHaveLength(
+      expect(screen.getAllByText(/100 g \(85 kcal\)/)).toHaveLength(
         protein === 6 ? 1 : 2
       );
       pressActionByAccessibilityLabel(screen, navigation, 'Adjust nutrition');
@@ -2188,7 +2214,7 @@ describe('FoodEntryAddScreen', () => {
         monounsaturatedFat: '2',
       },
     });
-    expect(screen.getByText('50 g (43 cal)')).toBeTruthy();
+    expect(screen.getByText('50 g (43 kcal)')).toBeTruthy();
     expect(screen.getByText(/50 g per serving/)).toBeTruthy();
     pressActionByAccessibilityLabel(screen, navigation, 'Adjust nutrition');
     expect(navigation.navigate).toHaveBeenCalledWith(
@@ -2261,7 +2287,7 @@ describe('FoodEntryAddScreen', () => {
       pickerMode: 'meal-builder',
       ingredientIndex: 0,
     });
-    fireEvent.press(screen.getByText('1 cup (100 cal)'));
+    fireEvent.press(screen.getByText('1 cup (100 kcal)'));
     fireEvent.press(screen.getByText('Add Food'));
     expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
       ingredient: expect.objectContaining({
@@ -3643,8 +3669,8 @@ describe('FoodEntryAddScreen', () => {
     });
 
     expect(screen.getByLabelText('Select Serving')).toBeTruthy();
-    expect(screen.getByText('1 portion (150 g) (180 cal)')).toBeTruthy();
-    expect(screen.getByText('100 g (120 cal)')).toBeTruthy();
+    expect(screen.getByText('1 portion (150 g) (180 kcal)')).toBeTruthy();
+    expect(screen.getByText('100 g (120 kcal)')).toBeTruthy();
   });
 
   it('keeps converted local units in the adjust flow and logs the returned variant', async () => {
@@ -4099,7 +4125,7 @@ describe('FoodEntryAddScreen', () => {
         }
 
         const switchServing = () => {
-          fireEvent.press(view.getAllByText('100 g (400 cal)')[0]);
+          fireEvent.press(view.getAllByText('100 g (400 kcal)')[0]);
         };
 
         if (scenario === 'switch-before-submit') {
@@ -5591,7 +5617,7 @@ describe('FoodEntryAddScreen', () => {
         useVariants([reference, cup]);
         const screen = renderScreen({ item: food });
         // The person picks cup before the last-portion answer has arrived.
-        fireEvent.press(screen.getByText('1 cup (240 cal)'));
+        fireEvent.press(screen.getByText('1 cup (240 kcal)'));
         expect(quantity(screen)).toBe('1');
 
         mockUseLastLoggedPortion.mockReturnValue({

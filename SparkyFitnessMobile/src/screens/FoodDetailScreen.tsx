@@ -6,6 +6,7 @@ import React, {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import {
   View,
   Text,
@@ -79,6 +80,7 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
   route,
 }) => {
   const { t } = useTranslation();
+  const energyUnit = useEnergyUnit();
   const { item, updatedItem, updatedSelectedVariantId, updatedBarcode } =
     route.params;
   const insets = useSafeAreaInsets();
@@ -234,12 +236,12 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
   }, [toggleFavorite, food.id, isFavorite]);
 
   const localVariantOptions = useMemo(
-    () => buildLocalVariantOptions(variants),
-    [variants]
+    () => buildLocalVariantOptions(variants, energyUnit),
+    [variants, energyUnit]
   );
   const externalVariantOptions = useMemo(
-    () => buildExternalVariantOptions(food.externalVariants),
-    [food.externalVariants]
+    () => buildExternalVariantOptions(food.externalVariants, energyUnit),
+    [food.externalVariants, energyUnit]
   );
   const variantOptions =
     localVariantOptions.length > 0
@@ -258,7 +260,7 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
 
   const selectedVariantLabel =
     variantOptions.find((option) => option.id === selectedVariantId)?.label ??
-    formatVariantLabel(displayValues);
+    formatVariantLabel(displayValues, energyUnit);
 
   const selectedVariant = useMemo(
     () => variants?.find((variant) => variant.id === selectedVariantId),

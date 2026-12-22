@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import React, {
   useCallback,
   useEffect,
@@ -106,6 +107,7 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
   existingUnits,
 }) => {
   const { t } = useTranslation();
+  const energyUnit = useEnergyUnit();
   const [query, setQuery] = useState('');
   const bottomSheetRef = useRef<BottomSheetModal>(null);
   const { sheetStyle } = useSheetEdgeInsets();
@@ -407,7 +409,7 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
     const label =
       current && variant.id === current.id
         ? formatServingChoiceLabel(
-            formatVariantLabel(unitVariantToDisplayValues(variant)),
+            formatVariantLabel(unitVariantToDisplayValues(variant), energyUnit),
             variant.isLoggedSnapshot ? 'logged' : 'current',
             t
           )

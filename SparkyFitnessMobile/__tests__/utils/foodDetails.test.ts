@@ -327,10 +327,10 @@ describe('selectDisplayVariant', () => {
 });
 
 describe('formatVariantLabel', () => {
-  test('formats as "{size} {unit} ({cal} cal)"', () => {
+  test('formats as "{size} {unit} ({cal} kcal)"', () => {
     expect(
       formatVariantLabel({ servingSize: 100, servingUnit: 'g', calories: 52 })
-    ).toBe('100 g (52 cal)');
+    ).toBe('100 g (52 kcal)');
   });
 
   test('prefers meaningful serving descriptions with gram weight', () => {
@@ -341,7 +341,7 @@ describe('formatVariantLabel', () => {
         servingDescription: '1 piece (15 g)',
         calories: 50,
       })
-    ).toBe('1 piece (15 g) (50 cal)');
+    ).toBe('1 piece (15 g) (50 kcal)');
   });
 });
 
@@ -416,7 +416,7 @@ describe('buildLocalVariantOptions', () => {
     expect(options).toHaveLength(1);
     expect(options[0]).toMatchObject({
       id: 'v-1',
-      label: '150 g (78 cal)',
+      label: '150 g (78 kcal)',
       servingSize: 150,
       servingUnit: 'g',
       calories: 78,
@@ -445,7 +445,7 @@ describe('buildLocalVariantOptions', () => {
 
     expect(options[0]).toMatchObject({
       id: 'v-piece',
-      label: '1 piece (15 g) (50 cal)',
+      label: '1 piece (15 g) (50 kcal)',
       quantityUnitLabel: 'piece (15 g)',
       servingSize: 1,
       servingUnit: 'piece',
@@ -479,15 +479,15 @@ describe('buildLocalVariantOptions', () => {
     expect(options).toEqual([
       expect.objectContaining({
         id: 'v-portion',
-        label: '1 portion (150 g) (180 cal)',
+        label: '1 portion (150 g) (180 kcal)',
       }),
       expect.objectContaining({
         id: 'v-portion-grams',
-        label: '150 g (180 cal)',
+        label: '150 g (180 kcal)',
       }),
       expect.objectContaining({
         id: 'v-reference',
-        label: '100 g (120 cal)',
+        label: '100 g (120 kcal)',
       }),
     ]);
   });
@@ -608,8 +608,8 @@ describe('buildExternalVariantOptions', () => {
     ]);
 
     expect(options.map((option) => option.label)).toEqual([
-      '1 package (200 g) (100 cal)',
-      '1 package (400 g) (200 cal)',
+      '1 package (200 g) (100 kcal)',
+      '1 package (400 g) (200 kcal)',
     ]);
   });
 
@@ -625,8 +625,8 @@ describe('buildExternalVariantOptions', () => {
     ]);
 
     expect(options.map((option) => option.id)).toEqual(['ext-0', 'ext-1']);
-    expect(options[0].label).toBe('1 small (60 cal)');
-    expect(options[1].label).toBe('1 large (120 cal)');
+    expect(options[0].label).toBe('1 small (60 kcal)');
+    expect(options[1].label).toBe('1 large (120 kcal)');
   });
 
   test('groups a provider serving with its metric equivalent', () => {
@@ -661,8 +661,8 @@ describe('buildExternalVariantOptions', () => {
     ]);
 
     expect(options.map((option) => option.label)).toEqual([
-      '1 Fruit (4.9 g) (3 cal)',
-      '100 g (61 cal)',
+      '1 Fruit (4.9 g) (3 kcal)',
+      '100 g (61 kcal)',
     ]);
     expect(options[0].id).toBe('ext-0');
   });
@@ -696,7 +696,7 @@ describe('buildExternalVariantOptions', () => {
     expect(options).toHaveLength(2);
     expect(options[0]).toMatchObject({
       id: 'ext-0',
-      label: '1 serving (100 g) (125 cal)',
+      label: '1 serving (100 g) (125 kcal)',
       quantityUnitLabel: 'serving (100 g)',
       perServingLabel: '1 serving (100 g)',
     });
@@ -719,7 +719,7 @@ describe('buildExternalVariantOptions', () => {
       }),
     ]);
 
-    expect(options[0].label).toBe('1 serving (100 g) (125 cal)');
+    expect(options[0].label).toBe('1 serving (100 g) (125 kcal)');
   });
 
   test('shows the weight of a zero-calorie serving that another nutrient identifies', () => {
@@ -742,7 +742,7 @@ describe('buildExternalVariantOptions', () => {
 
     expect(options).toHaveLength(2);
     expect(options[0]).toMatchObject({
-      label: '1 serving (100 ml) (0 cal)',
+      label: '1 serving (100 ml) (0 kcal)',
       quantityUnitLabel: 'serving (100 ml)',
       perServingLabel: '1 serving (100 ml)',
     });
@@ -781,11 +781,11 @@ describe('buildExternalVariantOptions', () => {
 
     expect(options).toHaveLength(2);
     expect(options[0]).toMatchObject({
-      label: '3 oz (85 g) (140 cal)',
+      label: '3 oz (85 g) (140 kcal)',
       quantityUnitLabel: '3 oz',
     });
     expect(options[1]).toMatchObject({
-      label: '0.5 cup (120 g) (60 cal)',
+      label: '0.5 cup (120 g) (60 kcal)',
       quantityUnitLabel: '0.5 cup',
     });
   });
@@ -816,7 +816,7 @@ describe('buildExternalVariantOptions', () => {
     ]);
 
     expect(options[0]).toMatchObject({
-      label: '1 bottle (0 cal)',
+      label: '1 bottle (0 kcal)',
       quantityUnitLabel: 'bottle',
       perServingLabel: '1 bottle',
     });
@@ -841,7 +841,7 @@ describe('buildExternalVariantOptions', () => {
     ]);
 
     expect(options[0]).toMatchObject({
-      label: '1 almond (1.2 g) (7 cal)',
+      label: '1 almond (1.2 g) (7 kcal)',
       quantityUnitLabel: 'almond (1.2 g)',
     });
   });
@@ -866,7 +866,7 @@ describe('buildExternalVariantOptions', () => {
     ]);
 
     expect(options[0]).toMatchObject({
-      label: '1 glass (1 cal)',
+      label: '1 glass (1 kcal)',
       quantityUnitLabel: 'glass',
     });
   });
@@ -886,7 +886,7 @@ describe('buildExternalVariantOptions', () => {
     ]);
 
     expect(options[0]).toMatchObject({
-      label: '1 cup, chopped (95 cal)',
+      label: '1 cup, chopped (95 kcal)',
       quantityUnitLabel: '1 cup, chopped',
     });
   });

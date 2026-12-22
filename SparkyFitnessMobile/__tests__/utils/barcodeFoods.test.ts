@@ -130,7 +130,7 @@ describe('barcodeResultToFoodInfo', () => {
           servingSize: 100,
           servingUnit: unit,
           calories: 24,
-          label: `100 ${unit} (24 cal)`,
+          label: `100 ${unit} (24 kcal)`,
         })
       );
       expect(
@@ -218,11 +218,11 @@ describe('barcodeResultToFoodInfo', () => {
     expect(result).toMatchObject({ servingSize: 1, servingUnit: 'serving' });
     expect(options).toHaveLength(2);
     expect(options[0]).toMatchObject({
-      label: '1 serving (100 g) (125 cal)',
+      label: '1 serving (100 g) (125 kcal)',
       quantityUnitLabel: 'serving (100 g)',
     });
     expect(options[1]).toMatchObject({
-      label: '100 g (125 cal)',
+      label: '100 g (125 kcal)',
       servingSize: 100,
       servingUnit: 'g',
     });
