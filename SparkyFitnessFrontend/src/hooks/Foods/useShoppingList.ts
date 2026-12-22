@@ -61,11 +61,10 @@ export function useShoppingListMutations() {
     queryClient.setQueryData(shoppingListKey, list);
   // A write that settles after an account switch must not fill the next
   // account's cache with the previous account's list.
-  const setListIfSameAccount = (account: string | null | undefined) => (
-    list: ShoppingListResponse
-  ) => {
-    if (accountRef.current === account) setList(list);
-  };
+  const setListIfSameAccount =
+    (account: string | null | undefined) => (list: ShoppingListResponse) => {
+      if (accountRef.current === account) setList(list);
+    };
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: shoppingListKey });
   const optimistic = async (

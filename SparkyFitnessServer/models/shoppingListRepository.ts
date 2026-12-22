@@ -100,16 +100,14 @@ export async function addShoppingItems(
     // security answers for the connection), so an id cannot be probed.
     const foodIds = [...new Set(items.map((i) => i.food_id).filter(Boolean))];
     const mealIds = [...new Set(items.map((i) => i.meal_id).filter(Boolean))];
-    const visible = async (table: 'foods' | 'meals', ids: unknown[]) =>
-      new Set<string>(
-        ids.length === 0
-          ? []
-          : (
-              await client.query(`SELECT id FROM ${table} WHERE id = ANY($1)`, [
-                ids,
-              ])
-            ).rows.map((row: { id: string }) => String(row.id))
+    const visible = async (table: 'foods' | 'meals', ids: unknown[]) => {
+      if (ids.length === 0) return new Set<string>();
+      const sql = `SELECT id FROM ${table} WHERE id = ANY($1)`;
+      const found = await client.query(sql, [ids]);
+      return new Set<string>(
+        found.rows.map((row: { id: string }) => String(row.id))
       );
+    };
     const [seenFoods, seenMeals] = await Promise.all([
       visible('foods', foodIds),
       visible('meals', mealIds),
