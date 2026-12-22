@@ -483,6 +483,14 @@ const FoodForm: React.FC<FoodFormProps> = ({
     );
   }, [unitSelector?.variants]);
   const [isEstimatingAi, setIsEstimatingAi] = useState(false);
+  const aiEstimateRequestIdRef = useRef(0);
+  // The estimate belongs to the serving that was sent. Allow an immediate
+  // retry after an edit, even if the previous request is still in flight.
+  const invalidateAiEstimate = () => {
+    aiEstimateRequestIdRef.current += 1;
+    setIsEstimatingAi(false);
+  };
+
   // European labels print salt in grams where the food stores sodium in mg.
   // The unit only changes how the sodium field is typed; form.sodium stays
   // sodium (mg), so saving, auto-scaling and every consumer are unchanged.
@@ -541,6 +549,9 @@ const FoodForm: React.FC<FoodFormProps> = ({
   };
 
   const update = (field: keyof FoodFormData, value: string) => {
+    if (field === 'servingSize' || field === 'servingUnit') {
+      invalidateAiEstimate();
+    }
     // Manual nutrition edits on an AI-tagged unit immediately take ownership
     // away from AI — the saved variant becomes 'manual' so it isn't mislabeled.
     // servingSize is intentionally excluded: that's a scale op, not a value
@@ -623,6 +634,9 @@ const FoodForm: React.FC<FoodFormProps> = ({
         !isPositiveNumber(nextServingSize) ||
         !isPositiveNumber(previousServingSize)
       ) {
+        // A cleared size must not let Convert or Save reuse the last amount.
+        // lastServingSizeRef still provides the base for the next valid edit.
+        delete preciseNumericValuesRef.current.servingSize;
         return { ...prev, servingSize: value };
       }
 
@@ -831,6 +845,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
   const handleUnitSelectorSelection = async (
     selection: FoodUnitSelectionResult
   ) => {
+    invalidateAiEstimate();
     // For incompatible swaps that surface the manual-update banner, capture
     // the unit so the inline AI button knows what it's converting FROM. The
     // scaling anchor itself is always the food's trusted default variant (see
@@ -923,11 +938,9 @@ const FoodForm: React.FC<FoodFormProps> = ({
       : null;
   };
 
-  const aiEstimateRequestIdRef = useRef(0);
-
   /** Skip: the serving becomes one of the typed unit, its nutrients typed here. */
   const applyBlankTypedUnit = (name: string) => {
-    aiEstimateRequestIdRef.current += 1;
+    invalidateAiEstimate();
     setNewUnitName(null);
     setBlankTypedUnit(name);
     setSwapContext(null);
@@ -982,7 +995,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
   const saveTypedUnit = (amount: number) => {
     const unit = getFoodPortionUnit(form.servingUnit);
     if (newUnitName === null || !unit) return;
-    aiEstimateRequestIdRef.current += 1;
+    invalidateAiEstimate();
     // With a Named portions list it is one more row there.
     if (portions) {
       portions.onChange([
@@ -1215,6 +1228,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
 
       setSwapContext(null);
     } catch {
+      if (aiEstimateRequestIdRef.current !== requestId) return;
       const message = t('foodForm.ai.estimateFailed', {
         defaultValue: 'AI estimate failed.',
       });
@@ -1226,7 +1240,9 @@ const FoodForm: React.FC<FoodFormProps> = ({
         text2: message,
       });
     } finally {
-      setIsEstimatingAi(false);
+      if (aiEstimateRequestIdRef.current === requestId) {
+        setIsEstimatingAi(false);
+      }
     }
   };
 

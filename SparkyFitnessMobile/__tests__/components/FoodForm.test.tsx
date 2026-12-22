@@ -1,4 +1,5 @@
 import React from 'react';
+import Toast from 'react-native-toast-message';
 import { Alert, Dimensions } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import FoodForm, { type FoodFormProps } from '../../src/components/FoodForm';
@@ -1157,6 +1158,20 @@ describe('FoodForm', () => {
   });
 
   describe('AI unit conversion and nutrient values', () => {
+    const estimateFor = (fromAmount: number) => ({
+      fromAmount,
+      fromUnit: 'cup',
+      toUnit: 'g',
+      estimatedAmount: fromAmount * 240,
+      confidence: 'medium' as const,
+    });
+
+    const delayNextEstimate = () => {
+      const pending = Promise.withResolvers<ReturnType<typeof estimateFor>>();
+      jest.mocked(requestAiUnitConversion).mockReturnValueOnce(pending.promise);
+      return pending;
+    };
+
     const renderAiConversion = (
       anchorAddedSugars: number | null,
       onSubmit: jest.Mock,
@@ -1191,10 +1206,10 @@ describe('FoodForm', () => {
         sugars: 0,
         added_sugars: anchorAddedSugars,
       };
-      (requestAiUnitConversion as jest.Mock).mockResolvedValue({
-        estimatedAmount: 240,
-        confidence: 'medium',
-      });
+      jest
+        .mocked(requestAiUnitConversion)
+        .mockReset()
+        .mockImplementation(async ({ fromAmount }) => estimateFor(fromAmount));
 
       const scoop = {
         ...anchor,
@@ -1273,6 +1288,99 @@ describe('FoodForm', () => {
         );
       }
     );
+
+    it.each([true, false])(
+      'ignores an estimate for the previous size and retries with the edited size (controlled: %s)',
+      async (controlled) => {
+        const onSubmit = jest.fn();
+        const screen = renderAiConversion(null, onSubmit, controlled);
+        const first = delayNextEstimate();
+        await convertWithAi(screen);
+        fireEvent.changeText(screen.getByDisplayValue('1'), '2');
+        await act(async () => first.resolve(estimateFor(1)));
+
+        // A stale result could reset the visible size or only the precise
+        // value used for the next conversion and Save.
+        expect(screen.getByDisplayValue('2')).toBeTruthy();
+        expect(screen.queryByDisplayValue('240')).toBeNull();
+        fireEvent.press(screen.getByText('Convert with AI'));
+        expect(requestAiUnitConversion).toHaveBeenLastCalledWith(
+          expect.objectContaining({ fromAmount: 2, fromUnit: 'cup' })
+        );
+        await screen.findByDisplayValue('480');
+        fireEvent.press(screen.getByText('Add Food'));
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            servingSize: '2',
+            servingUnit: 'cup',
+            calories: '480',
+            sodium: '',
+            addedSugars: '',
+          })
+        );
+      }
+    );
+
+    it('requires a new serving size after the user clears it mid-estimate', async () => {
+      const screen = renderAiConversion(null, jest.fn());
+      const first = delayNextEstimate();
+      await convertWithAi(screen);
+      fireEvent.changeText(screen.getByDisplayValue('1'), '');
+      await act(async () => first.resolve(estimateFor(1)));
+      fireEvent.press(screen.getByText('Convert with AI'));
+      expect(requestAiUnitConversion).toHaveBeenCalledTimes(1);
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({ text1: 'Set a serving size first' })
+      );
+    });
+
+    it('keeps a saved unit selected while an earlier estimate finishes', async () => {
+      const onSubmit = jest.fn();
+      const screen = renderAiConversion(null, onSubmit);
+      const first = delayNextEstimate();
+      await convertWithAi(screen);
+
+      mockUnitSelectionPayload = {
+        kind: 'existing',
+        variant: {
+          id: 'variant-g',
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 100,
+          protein: 0,
+          carbs: 0,
+          fat: 0,
+        },
+      };
+      await act(async () => {
+        fireEvent.press(screen.getByText('Use Converted Unit'));
+      });
+      await act(async () => first.resolve(estimateFor(1)));
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          servingSize: '100',
+          servingUnit: 'g',
+          calories: '100',
+        })
+      );
+    });
+
+    it('ignores an old failure while the new estimate is pending', async () => {
+      const screen = renderAiConversion(null, jest.fn());
+      const first = delayNextEstimate();
+      const second = delayNextEstimate();
+      jest.mocked(Toast.show).mockClear();
+      await convertWithAi(screen);
+      fireEvent.changeText(screen.getByDisplayValue('1'), '2');
+      fireEvent.press(screen.getByText('Convert with AI'));
+
+      await act(async () => first.reject(new Error('Old estimate failed')));
+      expect(Toast.show).not.toHaveBeenCalled();
+      expect(screen.getByText('Estimating…')).toBeTruthy();
+      await act(async () => second.resolve(estimateFor(2)));
+      expect(screen.getByDisplayValue('480')).toBeTruthy();
+    });
 
     it('scales a known zero added sugars instead of clearing it', async () => {
       const onSubmit = jest.fn();
