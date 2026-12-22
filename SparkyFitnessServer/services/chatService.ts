@@ -61,6 +61,12 @@ import {
 } from '@workspace/shared';
 import { createHash, randomUUID } from 'node:crypto';
 
+// Set by the mobile app on a library photo: the local clock time where it was
+// taken, as `YYYY-MM-DD HH:mm`.
+interface PhotoMetadata {
+  sparky?: { takenAt?: unknown };
+}
+
 interface ChatMessagePart {
   // AI SDK tool parts arrive as `tool-<toolName>`; only sparky_ask_user is
   // interpreted (see mapMessagePart), the rest fall through to text.
@@ -72,6 +78,7 @@ interface ChatMessagePart {
   url?: string;
   image?: string;
   image_url?: { url: string };
+  providerMetadata?: PhotoMetadata | null;
   input?: unknown;
   output?: unknown;
   toolName?: string;
@@ -86,6 +93,7 @@ interface ProcessedMessagePart {
   text?: string;
   data?: string | Uint8Array | URL;
   mediaType?: string;
+  providerMetadata?: PhotoMetadata;
 }
 
 interface ChatMessage {
@@ -1178,6 +1186,28 @@ function stripHistoricalImages(messages: LlmMessage[]): LlmMessage[] {
   });
 }
 
+// Tells the model when each photo was taken. Only the model's copy gets the
+// text, so it never shows in the saved message. Runs before
+// stripHistoricalImages: a meal is often logged a turn or more after its photo.
+function describePhotoTimes(msg: LlmMessage): LlmMessage {
+  if (!Array.isArray(msg.content)) return msg;
+  const lines: string[] = [];
+  let photo = 0;
+  const content = msg.content.map((part) => {
+    if (part.type !== 'file') return part;
+    photo += 1;
+    const { providerMetadata, ...file } = part;
+    const takenAt = providerMetadata?.sparky?.takenAt;
+    if (takenAt) lines.push(`Photo ${photo} was taken ${takenAt}.`);
+    return file;
+  });
+  if (lines.length === 0) return msg;
+  return {
+    ...msg,
+    content: [...content, { type: 'text' as const, text: lines.join('\n') }],
+  };
+}
+
 // Token budget for the conversation-history window. A token budget is steadier
 // than a fixed message count: 20 short turns and 20 turns full of long pastes or
 // tool dumps cost wildly different amounts, and a count can't tell them apart.
@@ -2159,6 +2189,9 @@ async function persistFailedApproval(
   }
 }
 
+const PHOTO_TAKEN_AT =
+  /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]) ([01]\d|2[0-3]):[0-5]\d$/;
+
 // Maps one client message part to a CoreMessage part; unknown parts fall back
 // to text.
 function mapMessagePart(part: ChatMessagePart): ProcessedMessagePart {
@@ -2201,10 +2234,15 @@ function mapMessagePart(part: ChatMessagePart): ProcessedMessagePart {
       else if (cleanUrl.endsWith('.svg')) mediaType = 'image/svg+xml';
       else mediaType = 'image/jpeg';
     }
+    const takenAt = part.providerMetadata?.sparky?.takenAt;
     return {
       type: 'file' as const,
       data: url,
       mediaType: mediaType || 'image/jpeg',
+      ...(typeof takenAt === 'string' &&
+        PHOTO_TAKEN_AT.test(takenAt) && {
+          providerMetadata: { sparky: { takenAt } },
+        }),
     };
   }
   // Fallback: treat unknown parts as text
@@ -2326,7 +2364,7 @@ function buildLlmWindow(
   }
 
   const llmMessages = trimToTokenBudget(
-    stripHistoricalImages(msgs),
+    stripHistoricalImages(msgs.map(describePhotoTimes)),
     toolProfile === 'core'
       ? CORE_PROFILE_CONTEXT_TOKEN_BUDGET
       : CONTEXT_TOKEN_BUDGET

@@ -30,6 +30,8 @@ export type PickedChatImage = {
   dataUrl: string;
   name: string;
   mimeType: 'image/jpeg';
+  /** Local clock time where the photo was taken, as `YYYY-MM-DD HH:mm`. */
+  takenAt?: string;
 };
 
 /**
@@ -47,6 +49,7 @@ type ImageAsset = {
   width?: number;
   height?: number;
   fileName?: string | null;
+  exif?: ImagePicker.ImagePickerAsset['exif'];
 };
 
 function resizeActions(
@@ -168,6 +171,21 @@ function normalizeChatPhotoName(
   return `${withoutExt || `photo-${index + 1}`}.jpg`;
 }
 
+/**
+ * The only EXIF value that leaves the phone. It has no time zone and is not
+ * converted, so a meal keeps the day it was photographed on. Some cameras write
+ * zeros when their clock is not set, which count as no time.
+ */
+function readTakenAt(exif: ImageAsset['exif']): string | undefined {
+  const match =
+    /^(\d{4}):(0[1-9]|1[0-2]):(0[1-9]|[12]\d|3[01]) ([01]\d|2[0-3]):([0-5]\d)/.exec(
+      String(exif?.DateTimeOriginal ?? '')
+    );
+  if (!match) return undefined;
+  const [, year, month, day, hour, minute] = match;
+  return `${year}-${month}-${day} ${hour}:${minute}`;
+}
+
 export async function prepareChatImage(
   asset: ImageAsset,
   index = 0
@@ -184,11 +202,13 @@ export async function prepareChatImage(
   const base64 = processed.base64;
   if (!base64) throw new Error('Failed to encode photo for chat');
 
+  const takenAt = readTakenAt(asset.exif);
   return {
     uri: processed.uri,
     dataUrl: `data:image/jpeg;base64,${base64}`,
     name: normalizeChatPhotoName(asset.fileName, index),
     mimeType: 'image/jpeg',
+    ...(takenAt && { takenAt }),
   };
 }
 
@@ -207,6 +227,7 @@ export async function pickChatImagesFromLibrary(
     quality: 1,
     allowsMultipleSelection: cappedLimit > 1,
     selectionLimit: cappedLimit,
+    exif: true,
   });
   if (result.canceled) return [];
 
