@@ -1175,7 +1175,8 @@ describe('FoodForm', () => {
     const renderAiConversion = (
       anchorAddedSugars: number | null,
       onSubmit: jest.Mock,
-      controlled = true
+      controlled = true,
+      confirmSavedUnit?: () => Promise<boolean>
     ) => {
       mockUserAiConfigAllowed = true;
       mockActiveAiServiceSetting = { provider: 'openai' };
@@ -1236,7 +1237,19 @@ describe('FoodForm', () => {
             unitSelector={{
               variants,
               selectedSelection: selection,
-              onUnitSelectionChange: controlled ? setSelection : undefined,
+              onUnitSelectionChange: controlled
+                ? async (next) => {
+                    // Edit Food returns the current draft on Cancel.
+                    if (
+                      next.kind === 'existing' &&
+                      confirmSavedUnit &&
+                      !(await confirmSavedUnit())
+                    ) {
+                      return selection;
+                    }
+                    setSelection(next);
+                  }
+                : undefined,
             }}
             onSubmit={onSubmit}
           />
@@ -1334,12 +1347,7 @@ describe('FoodForm', () => {
       );
     });
 
-    it('keeps a saved unit selected while an earlier estimate finishes', async () => {
-      const onSubmit = jest.fn();
-      const screen = renderAiConversion(null, onSubmit);
-      const first = delayNextEstimate();
-      await convertWithAi(screen);
-
+    const selectSavedGrams = async (screen: ReturnType<typeof render>) => {
       mockUnitSelectionPayload = {
         kind: 'existing',
         variant: {
@@ -1355,6 +1363,50 @@ describe('FoodForm', () => {
       await act(async () => {
         fireEvent.press(screen.getByText('Use Converted Unit'));
       });
+    };
+
+    it('keeps the cup draft retryable when a saved unit switch is canceled', async () => {
+      const onSubmit = jest.fn();
+      const confirmation = Promise.withResolvers<boolean>();
+      const screen = renderAiConversion(
+        null,
+        onSubmit,
+        true,
+        () => confirmation.promise
+      );
+      const first = delayNextEstimate();
+      await convertWithAi(screen);
+      await selectSavedGrams(screen);
+
+      // The old estimate can finish while the discard dialog is open.
+      await act(async () =>
+        first.resolve({ ...estimateFor(1), estimatedAmount: 120 })
+      );
+      await act(async () => confirmation.resolve(false));
+      expect(screen.queryByDisplayValue('120')).toBeNull();
+      fireEvent.press(screen.getByText('Convert with AI'));
+      expect(requestAiUnitConversion).toHaveBeenCalledTimes(2);
+      expect(requestAiUnitConversion).toHaveBeenLastCalledWith(
+        expect.objectContaining({ fromAmount: 1, fromUnit: 'cup', toUnit: 'g' })
+      );
+      await screen.findByDisplayValue('240');
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          servingUnit: 'cup',
+          servingSize: '1',
+          calories: '240',
+        })
+      );
+    });
+
+    it('keeps a saved unit selected while an earlier estimate finishes', async () => {
+      const onSubmit = jest.fn();
+      const screen = renderAiConversion(null, onSubmit);
+      const first = delayNextEstimate();
+      await convertWithAi(screen);
+
+      await selectSavedGrams(screen);
       await act(async () => first.resolve(estimateFor(1)));
       fireEvent.press(screen.getByText('Add Food'));
       expect(onSubmit).toHaveBeenCalledWith(

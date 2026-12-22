@@ -846,42 +846,27 @@ const FoodForm: React.FC<FoodFormProps> = ({
     selection: FoodUnitSelectionResult
   ) => {
     invalidateAiEstimate();
-    // For incompatible swaps that surface the manual-update banner, capture
-    // the unit so the inline AI button knows what it's converting FROM. The
-    // scaling anchor itself is always the food's trusted default variant (see
-    // `trustedAnchor`) — not the pre-swap form state — so sequential AI
-    // estimates don't compound off each other.
-    if (
-      selection.kind === 'draft' &&
-      selection.requiresNutritionUpdate === true
-    ) {
-      const prevUnit = form.servingUnit;
-      if (prevUnit && prevUnit !== selection.variant.serving_unit) {
-        setSwapContext({ fromUnit: selection.variant.serving_unit });
-      } else {
-        setSwapContext(null);
-      }
-    } else {
-      // Any non-swap path invalidates the AI anchor.
-      setSwapContext(null);
-    }
-
     const nextSelection = normalizeSelectedUnitSelection(
       (await unitSelector?.onUnitSelectionChange?.(selection)) ?? selection
     );
 
     if (!nextSelection) return;
 
+    // Canceling “Discard unsaved equivalents?” returns the previous draft.
+    // Keep its conversion context, but ignore estimates started before the prompt.
+    const needsUpdate =
+      nextSelection.kind === 'draft' && nextSelection.requiresNutritionUpdate;
+    const fromUnit = nextSelection.variant.serving_unit;
+    if (!needsUpdate) {
+      setSwapContext(null);
+    } else if (fromUnit !== form.servingUnit) {
+      setSwapContext(form.servingUnit ? { fromUnit } : null);
+    }
+
     setSelectedUnitSelection(nextSelection);
-    setShowManualUpdateBanner(
-      Boolean(
-        nextSelection.kind === 'draft' && nextSelection.requiresNutritionUpdate
-      )
-    );
+    setShowManualUpdateBanner(Boolean(needsUpdate));
     if (nextSelection.kind === 'existing') {
       setSelectedSavedVariantId(nextSelection.variant.id);
-    }
-    if (nextSelection.kind === 'existing') {
       preciseNumericValuesRef.current = buildPreciseNumericValuesFromVariant(
         nextSelection.variant
       );
