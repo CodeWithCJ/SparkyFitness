@@ -1750,24 +1750,93 @@ async function getFoodEntriesBatch(
   }
 }
 
-// Most recent food entries with catalog name/brand. Backs the chatbot
-// sparky_get_recent_food_entries tool.
-async function getRecentFoodEntries(userId: string, limit: number) {
+export interface LatestDiaryPage {
+  // In order, newest first. A meal row is a logged meal; its ingredients are
+  // food rows of their own, as in the date-range diary.
+  rows: { kind: 'food' | 'meal'; entry: Record<string, unknown> }[];
+  totalCount: number;
+}
+
+// One page of the newest food and meal entries, optionally within a date
+// range, with the catalog name/brand of each food. The date, then the moment
+// it was logged, decide the order. Backs `latest` of the chatbot
+// sparky_get_food_diary tool.
+async function getLatestFoodDiaryPage(
+  userId: string,
+  {
+    startDate = null,
+    endDate = null,
+    limit,
+    offset,
+  }: {
+    startDate?: string | null;
+    endDate?: string | null;
+    limit: number;
+    offset: number;
+  }
+): Promise<LatestDiaryPage> {
   const client = await getClient(userId);
+  let rollbackFailed = false;
   try {
-    const result = await client.query(
+    const inRange = (alias: string) =>
+      `${alias}.user_id = $1
+         AND ($2::date IS NULL OR ${alias}.entry_date >= $2::date)
+         AND ($3::date IS NULL OR ${alias}.entry_date <= $3::date)`;
+    const range = [userId, startDate, endDate];
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const count = await client.query(
+      `SELECT (SELECT COUNT(*) FROM food_entries fe WHERE ${inRange('fe')})::int
+            + (SELECT COUNT(*) FROM food_entry_meals fem WHERE ${inRange('fem')})::int AS total`,
+      range
+    );
+    const page = await client.query(
+      `SELECT 'food' AS kind, fe.id, fe.entry_date, fe.created_at
+       FROM food_entries fe WHERE ${inRange('fe')}
+       UNION ALL
+       SELECT 'meal' AS kind, fem.id, fem.entry_date, fem.created_at
+       FROM food_entry_meals fem WHERE ${inRange('fem')}
+       ORDER BY entry_date DESC, created_at DESC, kind DESC, id DESC
+       LIMIT $4 OFFSET $5`,
+      [...range, limit, offset]
+    );
+    const keys: { kind: 'food' | 'meal'; id: string }[] = page.rows;
+    const idsOf = (kind: string) =>
+      keys.filter((key) => key.kind === kind).map((key) => key.id);
+    const foods = await client.query(
       `SELECT fe.*, mt.name AS meal_type, f.name AS food_name_from_catalog, f.brand AS brand_from_catalog
        FROM food_entries fe
        LEFT JOIN meal_types mt ON mt.id = fe.meal_type_id
        LEFT JOIN foods f ON f.id = fe.food_id
-       WHERE fe.user_id = $1
-       ORDER BY fe.entry_date DESC, fe.created_at DESC
-       LIMIT $2`,
-      [userId, limit]
+       WHERE fe.id = ANY($1::uuid[])`,
+      [idsOf('food')]
     );
-    return result.rows;
+    const meals = await client.query(
+      `SELECT fem.*, mt.name AS meal_type
+       FROM food_entry_meals fem
+       LEFT JOIN meal_types mt ON mt.id = fem.meal_type_id
+       WHERE fem.id = ANY($1::uuid[])`,
+      [idsOf('meal')]
+    );
+    await client.query('COMMIT');
+    const byId = new Map<string, Record<string, unknown>>(
+      [...foods.rows, ...meals.rows].map((row) => [row.id, row])
+    );
+    return {
+      rows: keys.flatMap(({ kind, id }) => {
+        const entry = byId.get(id);
+        return entry ? [{ kind, entry }] : [];
+      }),
+      totalCount: count.rows[0].total,
+    };
+  } catch (error) {
+    // A connection that cannot roll back is not given back to the pool.
+    rollbackFailed = await client.query('ROLLBACK').then(
+      () => false,
+      () => true
+    );
+    throw error;
   } finally {
-    client.release();
+    client.release(rollbackFailed || undefined);
   }
 }
 
@@ -1850,7 +1919,7 @@ export { getFoodEntryById };
 export { getFoodEntryComponentsByFoodEntryMealId };
 export { deleteFoodEntryComponentsByFoodEntryMealId };
 export { getFoodEntriesBatch };
-export { getRecentFoodEntries };
+export { getLatestFoodDiaryPage };
 export { getFoodUsage };
 
 /**
@@ -1896,7 +1965,7 @@ export default {
   getFoodEntryComponentsByFoodEntryMealId,
   deleteFoodEntryComponentsByFoodEntryMealId,
   getFoodEntriesBatch,
-  getRecentFoodEntries,
+  getLatestFoodDiaryPage,
   getFoodUsage,
   getLastCookedFoodEntry,
   getLastLoggedPortion,

@@ -82,6 +82,7 @@ vi.mock('../services/foodEntryService', () => ({
 vi.mock('../models/foodRepository', () => ({
   default: {
     getFoodsWithPagination: vi.fn(),
+    searchFoodsWithUsage: vi.fn(),
     countFoods: vi.fn(),
     getFoodById: vi.fn(),
     getFoodVariantById: vi.fn(),
@@ -795,7 +796,7 @@ describe('chatService', () => {
     });
 
     it('completes with an ERRORS string as the tool result when a backing service throws', async () => {
-      vi.mocked(foodRepository.getFoodsWithPagination).mockRejectedValue(
+      vi.mocked(foodRepository.searchFoodsWithUsage).mockRejectedValue(
         new Error('connection refused')
       );
       const model = scriptModel([
@@ -818,12 +819,9 @@ describe('chatService', () => {
       expect(result.action).toBe('advice');
       expect(result.executedTools).toEqual([
         {
-          name: 'sparky_manage_food',
-          args: {
-            action: 'search_food',
-            food_name: 'egg',
-            search_type: 'broad',
-          },
+          // The old action is run as the tool that took over (#4138).
+          name: 'sparky_search_foods',
+          args: { query: 'egg', search_type: 'broad' },
         },
       ]);
       // The handler never throws; the ERRORS string reaches the model as the
@@ -948,7 +946,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 35\/63 active tools for chatbot \(profile=core/
+          /Loaded 31\/58 active tools for chatbot \(profile=core/
         )
       );
       // The core profile is the mitigation, so no context-window warning.
@@ -1030,7 +1028,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 60\/63 active tools for chatbot \(profile=full/
+          /Loaded 55\/58 active tools for chatbot \(profile=full/
         )
       );
       // Ollama + full profile is the risky combo, so warn about the 4096 default.
@@ -1063,7 +1061,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 60\/63 active tools for chatbot \(profile=full/
+          /Loaded 55\/58 active tools for chatbot \(profile=full/
         )
       );
     });
@@ -1091,7 +1089,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 60\/63 active tools for chatbot \(profile=full/
+          /Loaded 55\/58 active tools for chatbot \(profile=full/
         )
       );
       // The context-window warning is Ollama-only; cloud providers never see it.
@@ -1810,7 +1808,7 @@ describe('chatService', () => {
             parts: [
               {
                 type: 'tool-sparky_get_food_diary',
-                input: { action: 'list_diary' },
+                input: { date: 'today' },
                 output: 'x'.repeat(5000),
               },
             ],
@@ -2037,6 +2035,21 @@ describe('chatService', () => {
             (entry) => entry.name === 'web_search'
           )
         ).toBe(false);
+      });
+      it('runs an action from before the merge as the tool that took over', async () => {
+        scripted([
+          callStep(
+            'sparky_manage_goals',
+            'old-1',
+            '{"action":"get_goals","target_date":"2026-06-01"}'
+          ),
+          doneStep,
+        ]);
+        await run();
+        expect(readExecute).toHaveBeenCalledWith(
+          { target_date: '2026-06-01' },
+          expect.anything()
+        );
       });
       it('cards a built-in delete with no outside servers', async () => {
         vi.mocked(loadMcpServerTools).mockResolvedValue({});
