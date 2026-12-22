@@ -3937,6 +3937,7 @@
     "glycemicIndex": "Glycemic Index",
     "totalCarbs": "Total Carbs",
     "netCarbs": "Net Carbs",
+    "netCarbs_short": "Net Carbs",
     "glycemicIndexNone": "None",
     "glycemicIndexVeryLow": "Very Low",
     "glycemicIndexLow": "Low",
@@ -6949,7 +6950,9 @@
     "foodFailed": "Failed to copy food",
     "successDays_one": "Meal copied to {{count}} day",
     "successDays_other": "Meal copied to {{count}} days",
-    "failedDays": "Copied to {{copied}} of {{total}} days",
+    "confirmedDays_one": "Confirmed {{copied}} of {{count}} day",
+    "confirmedDays_other": "Confirmed {{copied}} of {{count}} days",
+    "checkDays": "Check your diary before retrying: {{days}}",
     "failedDaysList": "Not copied: {{days}}",
     "jumpTitle": "Go to {{day}}?",
     "jumpMessage": "Open the day you copied to, or stay here to copy something else.",
@@ -11711,6 +11714,14 @@
       "outdoor": "Outdoor",
       "inclineAdjusted": "Treadmill, {{incline}}% incline, adjusted",
       "inclineNotAdjusted": "Treadmill, {{incline}}% incline, not adjusted"
+    },
+    "fromActivity": {
+      "title": "Use as a fitness test",
+      "intro": "This run holds a hard stretch that can set your training paces. The fastest stretch of the required length counts, so on a short run it can include a warm-up or cool-down.",
+      "introIndoor": "This indoor run holds a hard stretch that can set your training paces. The fastest stretch of the required length counts, so on a short run it can include a warm-up or cool-down. With no incline given it is counted as run.",
+      "where": "From {{start}} to {{end}} into the run · Threshold {{threshold}}",
+      "save": "Save as my fitness test",
+      "saveFailed": "Could not save the fitness test. Try again."
     }
   },
   "routes": {

@@ -32,7 +32,10 @@ import measurementRepository from '../models/measurementRepository.js';
 import reportRepository from '../models/reportRepository.js';
 import { getClient } from '../db/poolManager.js';
 import { sanitizeCustomNutrients } from '../utils/foodUtils.js';
-import { buildFoodEntrySnapshot } from '../utils/foodEntrySnapshot.js';
+import {
+  buildFoodEntrySnapshot,
+  copiedVariantId,
+} from '../utils/foodEntrySnapshot.js';
 import Papa from 'papaparse';
 import {
   type CopyReviewedFoodEntriesFromUserBody,
@@ -1676,7 +1679,7 @@ async function copyFoodEntries(
           unit: entry.unit,
           entry_date: targetDate,
           entry_time: copyTime ?? entry.entry_time ?? null,
-          variant_id: entry.variant_id,
+          variant_id: copiedVariantId(entry),
           meal_plan_template_id: null,
           food_name: entry.food_name,
           brand_name: entry.brand_name,
@@ -1705,6 +1708,8 @@ async function copyFoodEntries(
           added_sugars: entry.added_sugars,
           glycemic_index: entry.glycemic_index,
           custom_nutrients: sanitizeCustomNutrients(entry.custom_nutrients),
+          allergens: entry.allergens ?? null,
+          traces: entry.traces ?? null,
           // The note travels with the entry it describes.
           notes: entry.notes ?? null,
           // Copying a day keeps the cooked weight with its quantity (#3534).
@@ -1856,7 +1861,7 @@ async function copyFoodEntriesFromUser(
           unit: entry.unit,
           entry_date: targetDate,
           entry_time: entry.entry_time ?? null,
-          variant_id: entry.variant_id,
+          variant_id: copiedVariantId(entry),
           meal_plan_template_id: null,
           food_name: entry.food_name,
           brand_name: entry.brand_name,
@@ -1885,6 +1890,8 @@ async function copyFoodEntriesFromUser(
           added_sugars: entry.added_sugars,
           glycemic_index: entry.glycemic_index,
           custom_nutrients: sanitizeCustomNutrients(entry.custom_nutrients),
+          allergens: entry.allergens ?? null,
+          traces: entry.traces ?? null,
           // The note travels with the entry it describes.
           notes: entry.notes ?? null,
           // Copying a day keeps the cooked weight with its quantity (#3534).
@@ -2232,7 +2239,7 @@ async function copyFoodEntriesToUser(
           unit: entry.unit,
           entry_date: targetDate,
           entry_time: entry.entry_time ?? null,
-          variant_id: entry.variant_id,
+          variant_id: copiedVariantId(entry),
           meal_plan_template_id: null,
           food_name: entry.food_name,
           brand_name: entry.brand_name,
@@ -2261,6 +2268,8 @@ async function copyFoodEntriesToUser(
           added_sugars: entry.added_sugars,
           glycemic_index: entry.glycemic_index,
           custom_nutrients: sanitizeCustomNutrients(entry.custom_nutrients),
+          allergens: entry.allergens ?? null,
+          traces: entry.traces ?? null,
           // The note travels with the entry it describes.
           notes: entry.notes ?? null,
           // Copying a day keeps the cooked weight with its quantity (#3534).

@@ -1,5 +1,7 @@
 import type {
   CreateFitnessTestBody,
+  CreateFitnessTestFromActivityBody,
+  FitnessTestActivityCandidatesResponse,
   FitnessTestListResponse,
   FitnessTestResponse,
 } from '@workspace/shared';
@@ -49,4 +51,26 @@ export const deleteFitnessTest = (id: string): Promise<void> =>
     serviceName: SERVICE,
     operation: 'delete fitness test',
     method: 'DELETE',
+  });
+
+/** The tests a recorded run (a synced Garmin run) can count as; nothing is saved. */
+export const fetchFitnessTestCandidatesForActivity = (
+  exerciseEntryId: string
+): Promise<FitnessTestActivityCandidatesResponse> =>
+  apiFetch<FitnessTestActivityCandidatesResponse>({
+    endpoint: `/api/v2/fitness-tests/from-activity/${encodeURIComponent(exerciseEntryId)}`,
+    serviceName: SERVICE,
+    operation: 'fetch fitness test candidates for activity',
+  });
+
+/** Saves a recorded run as a test; the server measures it from the stored track. */
+export const createFitnessTestFromActivity = (
+  body: CreateFitnessTestFromActivityBody
+): Promise<FitnessTestResponse> =>
+  apiFetch<FitnessTestResponse>({
+    endpoint: '/api/v2/fitness-tests/from-activity',
+    serviceName: SERVICE,
+    operation: 'save fitness test from activity',
+    method: 'POST',
+    body,
   });

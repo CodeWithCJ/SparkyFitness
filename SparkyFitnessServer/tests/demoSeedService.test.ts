@@ -11,10 +11,20 @@ import {
   seedDemoUser,
   resetDemoUserData,
   purgeDemoUserIfExists,
+  seedSampleDataForUser,
+  removeSampleDataForUser,
 } from '../services/demoSeedService.js';
+import fs from 'fs';
+import path from 'path';
+import { UPLOADS_BASE_DIR } from '../utils/uploadsPath.js';
 import userRepository from '../models/userRepository.js';
 import * as poolManager from '../db/poolManager.js';
+import {
+  demoAiServiceId,
+  insertLifestyleSeedData,
+} from '../services/demoSeed/lifestyleSeedData.js';
 import type { Request, Response, NextFunction } from 'express';
+import type { PoolClient } from 'pg';
 
 vi.mock('../models/userRepository.js', () => ({
   default: {
@@ -272,10 +282,11 @@ describe('Demo Mode Infrastructure', () => {
 
       await seedDemoUser();
 
-      expect(order.slice(0, 3)).toEqual([
+      expect(order.slice(0, 4)).toEqual([
         'BEGIN',
         "SELECT pg_advisory_xact_lock(hashtext('sparkyfitness:demo'))",
         'findUserByEmail',
+        'SELECT pg_advisory_xact_lock(hashtext($1))',
       ]);
       expect(order.at(-1)).toBe('COMMIT');
     });
@@ -345,6 +356,45 @@ describe('Demo Mode Infrastructure', () => {
       expect(mockClient.query).toHaveBeenCalledWith('COMMIT');
     });
 
+    it('refuses a reset before cleanup when a family fixture address is taken', async () => {
+      vi.mocked(userRepository.findUserByEmail).mockResolvedValueOnce({
+        id: 'mock-demo-id',
+        email: 'demo@sparkyfitness.com',
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any);
+      const mockClient = {
+        query: vi.fn().mockImplementation(async (sql: string) => {
+          if (sql.includes('SELECT bio FROM profiles')) {
+            return {
+              rows: [
+                {
+                  bio: 'SparkyFitness Demo Account — Daily sandbox resetting at 00:00 UTC',
+                },
+              ],
+            };
+          }
+          if (sql.includes('LOWER(email) = ANY')) {
+            return { rows: [{ email: 'demo.family.sarah@demo.invalid' }] };
+          }
+          return { rows: [] };
+        }),
+        release: vi.fn(),
+      };
+      vi.mocked(poolManager.getSystemClient).mockResolvedValueOnce(
+        mockClient as unknown as PoolClient
+      );
+
+      await expect(resetDemoUserData()).rejects.toThrow(
+        /fixture address already in use/
+      );
+      const sql = mockClient.query.mock.calls.map(([text]) => text);
+      expect(sql).toContain('ROLLBACK');
+      expect(
+        sql.some((text) => text.includes('DELETE FROM food_entries'))
+      ).toBe(false);
+      expect(mockClient.release).toHaveBeenCalled();
+    });
+
     it('safely constrains exercise image cleanup to exercise_entries directory', async () => {
       vi.mocked(userRepository.findUserByEmail).mockResolvedValueOnce({
         id: 'mock-demo-id',
@@ -384,6 +434,224 @@ describe('Demo Mode Infrastructure', () => {
       await purgeDemoUserIfExists();
       expect(mockClient.release).toHaveBeenCalled();
     });
+  });
+
+  it('seeds 120 days by default and returns the food entry count', async () => {
+    const mockClient = {
+      query: vi.fn().mockImplementation(async (sql: string) => {
+        if (sql.includes('SELECT count(*)::int AS count')) {
+          return { rows: [{ count: 543 }] };
+        }
+        if (sql.includes('SELECT id, name FROM meal_types')) {
+          return {
+            rows: [
+              { id: 'meal-1', name: 'Breakfast' },
+              { id: 'meal-2', name: 'Lunch' },
+              { id: 'meal-3', name: 'Dinner' },
+              { id: 'meal-4', name: 'Snack' },
+            ],
+          };
+        }
+        if (sql.includes('RETURNING id')) {
+          return { rows: [{ id: 1 }] };
+        }
+        return { rows: [] };
+      }),
+      release: vi.fn(),
+    };
+    vi.mocked(poolManager.getSystemClient).mockResolvedValueOnce(
+      mockClient as unknown as PoolClient
+    );
+
+    const result = await seedSampleDataForUser('mock-user-id');
+
+    expect(result).toEqual({ days: 120, foodEntries: 543 });
+    const sql = mockClient.query.mock.calls.map(([text]) => text);
+    expect(sql[0]).toBe('BEGIN');
+    expect(sql.at(-1)).toBe('COMMIT');
+    expect(
+      sql.some((text) => text.includes('INSERT INTO journal_entries'))
+    ).toBe(true);
+    expect(
+      sql.some((text) => text.includes('INSERT INTO sparky_chat_history'))
+    ).toBe(true);
+    expect(
+      sql.some((text) => text.includes('INSERT INTO injection_entries'))
+    ).toBe(true);
+    expect(
+      sql.some(
+        (text) =>
+          text.includes('INSERT INTO ai_service_settings') ||
+          (text.includes('UPDATE user_preferences') &&
+            text.includes('active_ai_service_id'))
+      )
+    ).toBe(false);
+    expect(mockClient.release).toHaveBeenCalled();
+  });
+
+  it('writes the demo AI provider with a stable ID only when asked', async () => {
+    const queries: Array<{ sql: string; params: unknown[] }> = [];
+    const client = {
+      query: vi
+        .fn()
+        .mockImplementation(async (sql: string, params: unknown[] = []) => {
+          queries.push({ sql, params });
+          return { rows: [] };
+        }),
+    };
+
+    await insertLifestyleSeedData(
+      client as unknown as PoolClient,
+      'mock-user-id',
+      '2026-12-21'
+    );
+    expect(queries.some((q) => q.sql.includes('ai_service_settings'))).toBe(
+      false
+    );
+
+    queries.length = 0;
+    await insertLifestyleSeedData(
+      client as unknown as PoolClient,
+      'mock-user-id',
+      '2026-12-21',
+      true
+    );
+    const ai = queries.find((q) =>
+      q.sql.includes('INSERT INTO ai_service_settings')
+    );
+    expect(ai).toBeDefined();
+    expect(ai!.params[0]).toBe(demoAiServiceId('mock-user-id'));
+    expect(ai!.sql).toContain('is_public = true');
+    expect(ai!.sql).toContain('up.active_ai_service_id');
+    expect(
+      queries.some(
+        (q) =>
+          q.sql.includes('UPDATE user_preferences') &&
+          q.sql.includes('active_ai_service_id')
+      )
+    ).toBe(false);
+    expect(demoAiServiceId('mock-user-id')).toBe(ai!.params[0]);
+    expect(demoAiServiceId('other-user')).not.toBe(ai!.params[0]);
+  });
+
+  it('removes the newer sample records during cleanup', async () => {
+    vi.mocked(userRepository.findUserByEmail).mockResolvedValueOnce({
+      id: 'mock-demo-id',
+      email: 'demo@sparkyfitness.com',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
+    const mockClient = {
+      query: vi.fn().mockImplementation(async (sql: string) => {
+        if (sql.includes('SELECT bio FROM profiles')) {
+          return {
+            rows: [
+              {
+                bio: 'SparkyFitness Demo Account — Daily sandbox resetting at 00:00 UTC',
+              },
+            ],
+          };
+        }
+        if (sql.includes('RETURNING id')) {
+          return { rows: [{ id: 'mock-sample-id' }] };
+        }
+        return { rows: [] };
+      }),
+      release: vi.fn(),
+    };
+    vi.mocked(poolManager.getSystemClient).mockResolvedValueOnce(
+      mockClient as unknown as PoolClient
+    );
+
+    await resetDemoUserData();
+
+    const sql = mockClient.query.mock.calls.map(([text]) => text);
+    for (const table of [
+      'journal_entries',
+      'sparky_chat_history',
+      'injection_entries',
+    ]) {
+      expect(sql).toContain(`DELETE FROM ${table} WHERE user_id = $1`);
+    }
+    expect(
+      sql.some(
+        (text) =>
+          text.includes('UPDATE onboarding_data') &&
+          text.includes('target_weight')
+      )
+    ).toBe(true);
+    expect(
+      sql.some(
+        (text) =>
+          text.includes('UPDATE user_preferences') &&
+          text.includes("goal_mode = 'maintain'")
+      )
+    ).toBe(true);
+    expect(
+      mockClient.query.mock.calls.some(
+        ([text, params]) =>
+          typeof text === 'string' &&
+          text.includes(
+            'DELETE FROM ai_service_settings WHERE id = $1 AND user_id = $2'
+          ) &&
+          Array.isArray(params) &&
+          params[0] === demoAiServiceId('mock-demo-id') &&
+          params[1] === 'mock-demo-id'
+      )
+    ).toBe(true);
+    expect(
+      sql.some((text) =>
+        text.includes(
+          'DELETE FROM journal_entry_photos WHERE user_id = $1 RETURNING file_path'
+        )
+      )
+    ).toBe(true);
+    expect(sql.some((text) => text.includes('DELETE FROM verification'))).toBe(
+      true
+    );
+    expect(
+      sql.some((text) =>
+        text.includes('DELETE FROM challenges WHERE id = ANY($1::uuid[])')
+      )
+    ).toBe(true);
+    expect(
+      sql.some((text) =>
+        text.includes(
+          'DELETE FROM family_access WHERE id = ANY($1::uuid[]) OR family_user_id = ANY($2::uuid[])'
+        )
+      )
+    ).toBe(true);
+    expect(
+      mockClient.query.mock.calls.some(
+        ([text, params]) =>
+          typeof text === 'string' &&
+          text.includes('DELETE FROM "user"') &&
+          text.includes('p.bio = $2') &&
+          Array.isArray(params) &&
+          params[1] === 'SparkyFitness Demo Family Member'
+      )
+    ).toBe(true);
+  });
+
+  it('clamps the requested sample-data days to the supported range', async () => {
+    const mockClient = {
+      query: vi.fn().mockImplementation(async (sql: string) => {
+        if (sql.includes('SELECT count(*)::int AS count')) {
+          return { rows: [{ count: 0 }] };
+        }
+        if (sql.includes('RETURNING id')) {
+          return { rows: [{ id: 1 }] };
+        }
+        return { rows: [] };
+      }),
+      release: vi.fn(),
+    };
+    vi.mocked(poolManager.getSystemClient).mockResolvedValueOnce(
+      mockClient as unknown as PoolClient
+    );
+
+    const result = await seedSampleDataForUser('mock-user-id', 999);
+
+    expect(result.days).toBe(365);
   });
 
   describe('demo marker safety (fails closed)', () => {
@@ -544,6 +812,22 @@ describe('Demo Mode Infrastructure', () => {
       }
     });
 
+    it('blocks challenge mutations but allows reads', () => {
+      const read = run('/api/v2/challenges', 'GET');
+      expect(read.next).toHaveBeenCalled();
+      expect(read.res.status).not.toHaveBeenCalled();
+
+      for (const requestPath of [
+        '/api/v2/challenges/abc-123/leave',
+        '/api/v2/challenges/abc-123/invite',
+        '/api/v2/challenges',
+      ]) {
+        const write = run(requestPath, 'POST');
+        expect(write.next).not.toHaveBeenCalled();
+        expect(write.res.status).toHaveBeenCalledWith(403);
+      }
+    });
+
     it('blocks mutations under /api/identity but allows reads', () => {
       const write = run('/api/identity/profiles', 'PUT');
       expect(write.next).not.toHaveBeenCalled();
@@ -619,5 +903,82 @@ describe('Demo Mode Infrastructure', () => {
       expect(next).toHaveBeenCalled();
       expect(res.status).not.toHaveBeenCalled();
     });
+  });
+
+  it('removes uploaded files only after cleanup commits', async () => {
+    const suffix = `${process.pid}-${Date.now()}`;
+    const foodEntryId = `demo-test-food-${suffix}`;
+    const foodDir = path.join(UPLOADS_BASE_DIR, 'food_entries', foodEntryId);
+    await fs.promises.mkdir(foodDir, { recursive: true });
+    const foodPhoto = path.join(foodDir, 'photo.jpg');
+    await fs.promises.writeFile(foodPhoto, 'food');
+
+    const exerciseDir = path.join(UPLOADS_BASE_DIR, 'exercise_entries');
+    await fs.promises.mkdir(exerciseDir, { recursive: true });
+    const exerciseName = `demo-test-${suffix}.jpg`;
+    const exerciseFile = path.join(exerciseDir, exerciseName);
+    await fs.promises.writeFile(exerciseFile, 'exercise');
+
+    const journalRoot = path.join(UPLOADS_BASE_DIR, 'journal');
+    await fs.promises.mkdir(journalRoot, { recursive: true });
+    const journalDir = await fs.promises.mkdtemp(
+      path.join(journalRoot, 'demo-test-')
+    );
+    const journalPhoto = path.join(journalDir, 'photo.jpg');
+    await fs.promises.writeFile(journalPhoto, 'journal');
+    const storedPath = `uploads/journal/${path.basename(journalDir)}/photo.jpg`;
+
+    try {
+      const makeClient = (failOnDelete = false) => ({
+        query: vi.fn().mockImplementation(async (sql: string) => {
+          if (sql.includes('SELECT id FROM food_entries')) {
+            return { rows: [{ id: foodEntryId }] };
+          }
+          if (sql.includes('SELECT image_url FROM exercise_entries')) {
+            return {
+              rows: [
+                { image_url: `/uploads/exercise_entries/${exerciseName}` },
+              ],
+            };
+          }
+          if (
+            sql.includes('DELETE FROM journal_entry_photos') &&
+            sql.includes('RETURNING file_path')
+          ) {
+            return { rows: [{ file_path: storedPath }] };
+          }
+          if (failOnDelete && sql.includes('DELETE FROM food_entries')) {
+            throw new Error('rollback');
+          }
+          return { rows: [] };
+        }),
+        release: vi.fn(),
+      });
+
+      vi.mocked(poolManager.getSystemClient).mockResolvedValueOnce(
+        makeClient(true) as unknown as PoolClient
+      );
+      await expect(removeSampleDataForUser('mock-user-id')).rejects.toThrow(
+        'rollback'
+      );
+      expect(fs.existsSync(foodPhoto)).toBe(true);
+      expect(fs.existsSync(exerciseFile)).toBe(true);
+      expect(fs.existsSync(journalPhoto)).toBe(true);
+
+      vi.mocked(poolManager.getSystemClient).mockResolvedValueOnce(
+        makeClient() as unknown as PoolClient
+      );
+      await removeSampleDataForUser('mock-user-id');
+      expect(fs.existsSync(foodPhoto)).toBe(false);
+      expect(fs.existsSync(exerciseFile)).toBe(false);
+      expect(fs.existsSync(journalPhoto)).toBe(false);
+    } finally {
+      await fs.promises.rm(foodDir, { recursive: true, force: true });
+      await fs.promises.rm(exerciseFile, { force: true });
+      await fs.promises.rm(journalDir, { recursive: true, force: true });
+      await fs.promises.rmdir(path.dirname(foodDir)).catch(() => {});
+      await fs.promises.rmdir(exerciseDir).catch(() => {});
+      await fs.promises.rmdir(journalRoot).catch(() => {});
+    }
   });
 });

@@ -118,7 +118,10 @@ function continuousSegments(
       const dt = sample.seconds - previous.seconds;
       const dm = sample.meters - previous.meters;
       if (dt > options.maxGapSeconds || dm / dt > options.maxSpeedMps) {
-        if (current.length > 1) segments.push(current);
+        // A pause just before the gap or jump has no movement after it to
+        // close the stretch either, so trim it as at the end of the run.
+        const closed = withoutStationaryTail(current, lastMoved, options);
+        if (closed.length > 1) segments.push(closed);
         current = [];
         lastMoved = null;
       } else if (dm > EPSILON) {
@@ -140,8 +143,26 @@ function continuousSegments(
     if (!lastMoved) lastMoved = sample;
     current.push(sample);
   });
-  if (current.length > 1) segments.push(current);
+  // The same at the very end of the run.
+  const closed = withoutStationaryTail(current, lastMoved, options);
+  if (closed.length > 1) segments.push(closed);
   return segments;
+}
+
+/**
+ * A stretch without a stationary tail longer than a gap: the clock ran but
+ * nothing was covered, so it is a pause, not part of an effort.
+ */
+function withoutStationaryTail(
+  segment: EffortSample[],
+  lastMoved: EffortSample | null,
+  options: BestEffortOptions
+): EffortSample[] {
+  const end = segment[segment.length - 1];
+  if (!lastMoved || !end) return segment;
+  if (end.seconds - lastMoved.seconds <= options.maxGapSeconds) return segment;
+  const at = segment.indexOf(lastMoved);
+  return at < 0 ? segment : segment.slice(0, at + 1);
 }
 
 /** Seconds at which a segment has covered `meters`, as early as it first did. */
@@ -245,6 +266,105 @@ export function fastestEffort(
     }
   }
   return best;
+}
+
+/** Metres a segment had covered at `seconds`, interpolated between its samples. */
+function metersAtSeconds(
+  segment: readonly EffortSample[],
+  seconds: number
+): number {
+  let lo = 0;
+  let hi = segment.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((segment[mid] as EffortSample).seconds >= seconds) hi = mid;
+    else lo = mid + 1;
+  }
+  const hit = segment[lo] as EffortSample;
+  const before = segment[lo - 1];
+  if (!before || hit.seconds <= seconds) return hit.meters;
+  const ratio = (seconds - before.seconds) / (hit.seconds - before.seconds);
+  return before.meters + ratio * (hit.meters - before.meters);
+}
+
+/** The farthest any stretch of a fixed length went, and where it sits in the run. */
+export interface FarthestWindow {
+  durationSeconds: number;
+  /** Distance covered inside the stretch. */
+  meters: number;
+  /** Where the stretch starts and ends, from the run's first sample. */
+  startSeconds: number;
+  endSeconds: number;
+  /**
+   * Distance covered inside the stretch after `seconds` of it, for a split
+   * inside the window (the 30-minute test's 10-minute mark).
+   */
+  metersAfter: (seconds: number) => number;
+}
+
+/**
+ * The stretch of `durationSeconds` that covered the most distance, or null
+ * when no stretch without a pause, signal loss or GPS jump is that long. The
+ * distance covered is piecewise linear in where the stretch starts, so its
+ * maximum sits where the start or the end falls on a sample: checking both
+ * ends of every sample is exact, as in `fastestEffort`.
+ */
+export function farthestInDuration(
+  samples: readonly EffortSample[],
+  durationSeconds: number,
+  options: BestEffortOptions = GPS_EFFORT_OPTIONS
+): FarthestWindow | null {
+  if (!(durationSeconds > 0)) return null;
+  const clean = sanitize(samples);
+  if (clean.length < 2) return null;
+  const origin = clean[0] as EffortSample;
+
+  let best: {
+    segment: EffortSample[];
+    startSeconds: number;
+    meters: number;
+  } | null = null;
+  for (const segment of continuousSegments(clean, options)) {
+    const first = segment[0] as EffortSample;
+    const last = segment[segment.length - 1] as EffortSample;
+    if (last.seconds - first.seconds < durationSeconds - EPSILON) continue;
+    const consider = (startSeconds: number) => {
+      const endSeconds = startSeconds + durationSeconds;
+      if (
+        startSeconds < first.seconds - EPSILON ||
+        endSeconds > last.seconds + EPSILON
+      ) {
+        return;
+      }
+      const meters =
+        metersAtSeconds(segment, Math.min(endSeconds, last.seconds)) -
+        metersAtSeconds(segment, Math.max(startSeconds, first.seconds));
+      if (best && meters <= best.meters) return;
+      best = { segment, startSeconds, meters };
+    };
+    for (const sample of segment) {
+      consider(sample.seconds);
+      consider(sample.seconds - durationSeconds);
+    }
+  }
+  if (!best) return null;
+  const { segment, startSeconds, meters } = best as {
+    segment: EffortSample[];
+    startSeconds: number;
+    meters: number;
+  };
+  const startMeters = metersAtSeconds(segment, startSeconds);
+  return {
+    durationSeconds,
+    meters,
+    startSeconds: startSeconds - origin.seconds,
+    endSeconds: startSeconds + durationSeconds - origin.seconds,
+    metersAfter: (seconds: number) =>
+      metersAtSeconds(
+        segment,
+        startSeconds + Math.min(Math.max(seconds, 0), durationSeconds)
+      ) - startMeters,
+  };
 }
 
 /** The fastest stretch of each requested distance the run is long enough for. */

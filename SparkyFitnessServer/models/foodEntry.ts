@@ -7,6 +7,7 @@ import {
 import { log } from '../config/logging.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
 import format from 'pg-format';
+import { copiedVariantId } from '../utils/foodEntrySnapshot.js';
 import { sanitizeCustomNutrients } from '../utils/foodUtils.js';
 import { toImageArray } from '../utils/imageLocalizer.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
@@ -958,6 +959,8 @@ async function getFoodEntriesByDateAndMealType(
         fe.added_sugars,
         fe.glycemic_index,
         fe.custom_nutrients,
+        fe.allergens,
+        fe.traces,
         f.provider_verified,
         -- Per-entry override photo, plus the parent food's own images so the
         -- diary can fall back when the entry has no override of its own.
@@ -1195,7 +1198,9 @@ async function copyFoodEntriesWithReview({
         fe.alcohol_g,
         fe.added_sugars,
         fe.glycemic_index,
-        fe.custom_nutrients
+        fe.custom_nutrients,
+        fe.allergens,
+        fe.traces
        FROM food_entries fe
        WHERE fe.user_id = $1
          AND fe.entry_date = $2
@@ -1368,12 +1373,12 @@ async function copyFoodEntriesWithReview({
           cholesterol, sodium, potassium, dietary_fiber, sugars, vitamin_a,
           vitamin_c, calcium, iron, caffeine_mg, water_ml, alcohol_g,
           glycemic_index, custom_nutrients, notes, meal_id, added_sugars,
-          cooked_quantity
+          cooked_quantity, allergens, traces
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
           $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26,
           $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40,
-          $41, $42
+          $41, $42, $43, $44
         ) RETURNING *`,
         [
           targetUserId,
@@ -1383,7 +1388,7 @@ async function copyFoodEntriesWithReview({
           entry.unit,
           targetDate,
           entry.entry_time ?? null,
-          entry.variant_id,
+          copiedVariantId(entry),
           null,
           targetFoodEntryMealId,
           actingUserId,
@@ -1421,6 +1426,8 @@ async function copyFoodEntriesWithReview({
           // The cooked weight belongs to the copied quantity. A quantity
           // picked in the review no longer matches it, so it is dropped.
           copiedCookedQuantity(entry, quantityByEntryId.get(entry.id)),
+          entry.allergens ?? null,
+          entry.traces ?? null,
         ]
       );
       copiedEntries.push(...inserted.rows);
@@ -1478,6 +1485,8 @@ async function bulkCreateFoodEntriesWithClient(
 ) {
   const query = `
       INSERT INTO food_entries (
+        allergens,
+        traces,
         user_id, 
         food_id, 
         meal_type_id, 
@@ -1520,7 +1529,7 @@ async function bulkCreateFoodEntriesWithClient(
         notes,
         cooked_quantity
       )
-      VALUES %L RETURNING *`;
+      VALUES`;
   const values = entriesData.map((entry: FoodEntryInput) => [
     entry.user_id,
     entry.food_id,
@@ -1565,8 +1574,19 @@ async function bulkCreateFoodEntriesWithClient(
     sanitizeNotes(entry.notes) ?? null,
     entry.cooked_quantity ?? null,
   ]);
-  const formattedQuery = format(query, values);
-  const result = await client.query(formattedQuery);
+  // pg-format expands nested arrays into SQL value lists. Bind the first
+  // two columns as text[] through pg so an empty list stays distinct from NULL.
+  const labels = entriesData.flatMap((entry) => [
+    entry.allergens ?? null,
+    entry.traces ?? null,
+  ]);
+  const rows = values.map((row, i) =>
+    format('($%s, $%s, %L)', 2 * i + 1, 2 * i + 2, row)
+  );
+  const result = await client.query(
+    `${query} ${rows.join(', ')} RETURNING *`,
+    labels
+  );
   return result.rows;
 }
 
