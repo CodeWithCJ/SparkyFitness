@@ -86,7 +86,8 @@ export const REMOVED_ACTIONS: Readonly<
     },
     list_diary: {
       tool: 'sparky_get_food_diary',
-      args: { entry_date: 'date', ...RANGE, ...PAGE },
+      // Last, so entry_date wins over a different date.
+      args: { ...RANGE, ...PAGE, entry_date: 'date' },
       implied: () => ({ limit: 50 }),
     },
     get_nutritional_summary: {
@@ -106,7 +107,8 @@ export const REMOVED_ACTIONS: Readonly<
     },
     list_exercise_diary: {
       tool: 'sparky_get_exercise_diary',
-      args: { entry_date: 'date', ...RANGE, ...PAGE },
+      // Last, so entry_date wins over a different date.
+      args: { ...RANGE, ...PAGE, entry_date: 'date' },
       implied: () => ({ include_daily_energy: true, limit: 50 }),
     },
     get_exercise_details: {
@@ -121,7 +123,11 @@ export const REMOVED_ACTIONS: Readonly<
   sparky_manage_goals: {
     get_goals: {
       tool: 'sparky_get_goal_snapshot',
-      args: { date: 'target_date', target_date: 'target_date' },
+      args: {
+        date: 'target_date',
+        entry_date: 'target_date',
+        target_date: 'target_date',
+      },
     },
   },
 };
@@ -164,7 +170,7 @@ function liftNested(
  * and its action are current. A call that also carries another action (as a
  * nested object) is left alone, so an old read name never covers for a write.
  * With `onlyKnownArgs`, so is a call with a field the old action did not take
- * (paging aside):
+ * (paging aside, and `date` on a search):
  * for a guessed action, that field means the guess is wrong.
  */
 export function resolveRemovedToolCall(
@@ -197,6 +203,8 @@ export function resolveRemovedToolCall(
   if (!callRunsOnly(given, Object.keys(actions))) return null;
   const flat = liftNested(given, Object.keys(actions));
   const alias = actions[String(flat.action)];
+  // A day changes nothing for an action that never took one.
+  const takesDay = Object.keys(alias.args).some((key) => key.endsWith('_date'));
   if (
     onlyKnownArgs &&
     Object.keys(flat).some(
@@ -204,6 +212,7 @@ export function resolveRemovedToolCall(
         key !== 'action' &&
         key !== 'limit' &&
         key !== 'offset' &&
+        (key !== 'date' || takesDay) &&
         !isBlank(flat[key]) &&
         !Object.hasOwn(alias.args, key) &&
         !Object.values(alias.args).includes(key)

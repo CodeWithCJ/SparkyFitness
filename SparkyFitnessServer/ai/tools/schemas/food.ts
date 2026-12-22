@@ -1118,6 +1118,10 @@ export const manageFoodInput = z.object({
   entry_date: dateSchema
     .optional()
     .describe(withDayNote('Date for the entry (YYYY-MM-DD)')),
+  // Unpublished, it would be dropped and the call would fall back to today.
+  date: dateSchema
+    .optional()
+    .describe(withDayNote('Same as entry_date (not for copy_from_yesterday)')),
   entry_time: optionalEntryTimeSchema,
   is_quick_food: quickFoodSchema,
   estimate_confidence: estimateConfidenceSchema,

@@ -610,7 +610,7 @@ describe('sparky_get_goal_snapshot', () => {
       opts
     );
 
-  it.each(['target_date', 'date'])(
+  it.each(['target_date', 'date', 'entry_date'])(
     'refuses goals sent with %s instead of saving them from today',
     async (field) => {
       const result = await manage({
