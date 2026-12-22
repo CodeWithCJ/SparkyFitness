@@ -74,6 +74,30 @@ describe('CopyFoodEntryDialog', () => {
     expect(onCopy).toHaveBeenCalledWith(day, 'lunch', null);
   });
 
+  it('submits the displayed default if midnight passes without a render', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2027-01-01T23:59:00Z'));
+    const { onCopy } = openDialog();
+
+    jest.setSystemTime(new Date('2027-01-02T00:01:00Z'));
+    expect(screen.getByText('January 1st, 2027')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(onCopy).toHaveBeenCalledWith('2027-01-01', 'lunch', null);
+  });
+
+  it.each([
+    ['Today', '2027-01-02'],
+    ['Tomorrow', '2027-01-03'],
+    ['Now', '2027-01-02'],
+  ])('resolves %s at submit time across midnight', (shortcut, day) => {
+    jest.useFakeTimers().setSystemTime(new Date('2027-01-01T23:59:00Z'));
+    const { onCopy } = openDialog('Coffee');
+    fireEvent.click(screen.getByRole('button', { name: shortcut }));
+
+    jest.setSystemTime(new Date('2027-01-02T00:01:00Z'));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(onCopy).toHaveBeenCalledWith(day, 'lunch', shortcut.toLowerCase());
+  });
+
   it.each([
     ['default', 'December 31st, 2026', '2026-12-31'],
     ['Today', 'December 31st, 2026', '2026-12-31'],

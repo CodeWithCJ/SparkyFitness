@@ -115,8 +115,7 @@ const CopyFoodEntryDialog = ({
     }
   }
 
-  // Preferences may arrive while the dialog is open. Resolve relative days
-  // for display and again on submit in case midnight has passed.
+  // Recalculate the default on render so it follows late timezone updates.
   const targetDay = () => {
     if ('day' in target) return target.day;
     const today = todayInZone(timezone);
@@ -127,7 +126,9 @@ const CopyFoodEntryDialog = ({
 
   const handleCopyClick = () => {
     if (timeChoice?.retry) return;
-    const formattedDate = targetDay();
+    // Only explicit shortcuts follow the clock past midnight. Otherwise
+    // copy to the day the user sees in the dialog.
+    const formattedDate = quickTarget === null ? day : targetDay();
     if (formattedDate) {
       info(
         loggingLevel,
