@@ -48,24 +48,33 @@ const OpenFoodFactsPhotoCard: React.FC<OpenFoodFactsPhotoCardProps> = ({
   // barcode changed. Ask again at the moment of saving and use that answer,
   // so a newer photo is never replaced and the picture matches the product.
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (acceptedUrl: string) => {
       const fresh = await findOpenFoodFactsPhoto(foodId);
       if (fresh.status !== 'found' || !fresh.image_url) {
-        return { saved: false as const, status: fresh.status };
+        return { saved: false as const, status: fresh.status, nextUrl: null };
       }
-      const updated = await updateFood(foodId, { images: [fresh.image_url] });
+      // A different picture than the one shown was not accepted: show it.
+      if (fresh.image_url !== acceptedUrl) {
+        return {
+          saved: false as const,
+          status: fresh.status,
+          nextUrl: fresh.image_url,
+        };
+      }
+      const updated = await updateFood(foodId, { images: [acceptedUrl] });
       return {
         saved: true as const,
         updated,
-        imageUrl: fresh.image_url,
+        imageUrl: acceptedUrl,
       };
     },
     onSuccess: (result) => {
-      setOffered(null);
       if (!result.saved) {
+        setOffered(result.nextUrl);
         setOutcome(result.status);
         return;
       }
+      setOffered(null);
       const { updated, imageUrl } = result;
       onPhotoAdded(
         Array.isArray(updated.images) && updated.images.length > 0
@@ -95,7 +104,12 @@ const OpenFoodFactsPhotoCard: React.FC<OpenFoodFactsPhotoCardProps> = ({
       ? t('foodDetail.offPhoto.notFound', {
           defaultValue: 'Open Food Facts has no photo of this product.',
         })
-      : outcome === 'unavailable'
+      : outcome === 'has_photo'
+        ? t('foodDetail.offPhoto.hasPhoto', {
+            defaultValue:
+              'This food already has a photo. Pull to refresh to see it.',
+          })
+        : outcome === 'unavailable'
         ? t('foodDetail.offPhoto.unavailable', {
             defaultValue:
               'Open Food Facts could not be asked. Check that it is switched on in your food providers.',
@@ -129,7 +143,7 @@ const OpenFoodFactsPhotoCard: React.FC<OpenFoodFactsPhotoCardProps> = ({
             <Button
               variant="primary"
               className="flex-1"
-              onPress={() => save.mutate()}
+              onPress={() => save.mutate(offered)}
               disabled={save.isPending}
               testID="off-photo-use"
             >

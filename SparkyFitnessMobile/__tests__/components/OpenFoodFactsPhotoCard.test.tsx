@@ -69,6 +69,22 @@ describe('OpenFoodFactsPhotoCard (#3287)', () => {
     expect(onPhotoAdded).not.toHaveBeenCalled();
   });
 
+  it('shows a different picture instead of saving one the user has not seen', async () => {
+    const OTHER = 'https://images.openfoodfacts.org/images/products/1/other.jpg';
+    mockFind.mockResolvedValueOnce({ status: 'found', image_url: PICTURE });
+    mockFind.mockResolvedValueOnce({ status: 'found', image_url: OTHER });
+    const onPhotoAdded = jest.fn();
+    const screen = renderCard(onPhotoAdded);
+
+    fireEvent.press(screen.getByTestId('off-photo-find'));
+    fireEvent.press(await screen.findByTestId('off-photo-use'));
+
+    await waitFor(() => expect(mockFind).toHaveBeenCalledTimes(2));
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(onPhotoAdded).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('off-photo-use')).toBeTruthy();
+  });
+
   it('says so when Open Food Facts has no picture', async () => {
     mockFind.mockResolvedValue({ status: 'not_found', image_url: null });
     const screen = renderCard();
