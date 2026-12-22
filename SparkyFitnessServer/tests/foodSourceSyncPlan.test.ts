@@ -328,6 +328,40 @@ describe('planFoodRefresh', () => {
       expect(plan.warnings).toEqual([]);
     });
 
+    it('uses a same-size provider serving that was rounded on its own', () => {
+      const plan = planFoodRefresh({
+        food: { ...food, provider_type: 'usda' },
+        variants: [
+          stored('v-g', 100, 'g', 747, true),
+          stored('v-ten', 10, 'nut', 1),
+        ],
+        providerFood: {
+          ...usdaFood,
+          variants: [
+            ...(usdaFood.variants ?? []),
+            {
+              serving_size: 10,
+              serving_unit: 'nut',
+              calories: 105,
+              protein: 1,
+              carbs: 2,
+              fat: 11,
+            },
+          ],
+        },
+        providerType: 'usda',
+      });
+      const tenNuts = plan.variantUpdates.find(
+        (update) => update.id === 'v-ten'
+      );
+      // The provider's own 10-nut value, not 10 x its rounded 1-nut value.
+      expect(tenNuts?.fields.calories).toBe(105);
+      // Only one "nut" serving is added for the unit the food already has.
+      expect(
+        plan.variantInserts.filter((insert) => insert.serving_unit === 'nut')
+      ).toEqual([]);
+    });
+
     it('still leaves a serving the provider does not report, with one warning', () => {
       const plan = planFoodRefresh({
         food: { ...food, provider_type: 'usda' },

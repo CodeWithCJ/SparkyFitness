@@ -4008,6 +4008,11 @@
     "sourceSyncServingsAdded_other": "{{count}} added",
     "sourceSyncDiaryEntries_one": "{{count}} diary entry updated",
     "sourceSyncDiaryEntries_other": "{{count}} diary entries updated",
+    "sourceSyncWarnings": {
+      "no_unit_conversion": "Some servings match nothing at the source and were left unchanged.",
+      "meal_serving_conversion": "Some meal ingredients could not be converted and were left unchanged.",
+      "diary_sync_superseded": "Some diary entries were not updated because the food changed during the sync."
+    },
     "sourceSyncReasons": {
       "no_active_provider": "No active provider is configured for this food’s source.",
       "source_not_found": "The source no longer has this food.",

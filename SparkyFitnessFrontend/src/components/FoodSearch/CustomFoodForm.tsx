@@ -182,16 +182,20 @@ const CustomFoodForm = ({
       )) &&
     hasContributableBarcode(formData.barcode);
 
-  const { mutateAsync: syncFoodFromSource, isPending: isRefreshingFromSource } =
-    useSyncFoodFromSourceMutation();
+  const { mutateAsync: syncFoodFromSource } = useSyncFoodFromSourceMutation();
+  // Covers the server sync and the reload that follows, so the form cannot be
+  // saved with the values it showed before the sync.
+  const [isRefreshingFromSource, setIsRefreshingFromSource] = useState(false);
+  const formBusy = loading || isRefreshingFromSource;
   const [confirmSourceSync, setConfirmSourceSync] = useState(false);
   const [syncDiaryEntries, setSyncDiaryEntries] = useState(false);
 
   // Saves on the server with the same rules as a bulk sync, then reloads the
   // form from what was saved.
   const handleRefreshFromSource = async () => {
-    if (!food?.id) return;
+    if (!food?.id || formBusy) return;
     setConfirmSourceSync(false);
+    setIsRefreshingFromSource(true);
     try {
       const result = await syncFoodFromSource({
         foodId: food.id,
@@ -214,6 +218,8 @@ const CustomFoodForm = ({
         ),
         variant: 'destructive',
       });
+    } finally {
+      setIsRefreshingFromSource(false);
     }
   };
 
@@ -233,6 +239,28 @@ const CustomFoodForm = ({
           'foodDatabaseManager.failedToRefreshFoodFromSource',
           'Failed to refresh food data from source.'
         );
+    }
+  };
+
+  const sourceSyncWarning = (warning: string): string => {
+    switch (warning) {
+      case 'no_unit_conversion':
+        return t(
+          'foodSourceSync.warnings.no_unit_conversion',
+          'Some servings could not be converted and were left unchanged.'
+        );
+      case 'meal_serving_conversion':
+        return t(
+          'foodSourceSync.warnings.meal_serving_conversion',
+          'Some meal ingredients could not be converted to their saved serving and were left unchanged.'
+        );
+      case 'diary_sync_superseded':
+        return t(
+          'foodSourceSync.warnings.diary_sync_superseded',
+          'Some diary entries were not refreshed because the food changed during the sync.'
+        );
+      default:
+        return warning;
     }
   };
 
@@ -260,13 +288,8 @@ const CustomFoodForm = ({
         })
       );
     }
-    if (result.warnings.includes('no_unit_conversion')) {
-      parts.push(
-        t(
-          'foodSourceSync.warnings.no_unit_conversion',
-          'Some servings could not be converted and were left unchanged.'
-        )
-      );
+    for (const warning of result.warnings) {
+      parts.push(sourceSyncWarning(warning));
     }
     return parts.join(' · ');
   };
@@ -472,6 +495,10 @@ const CustomFoodForm = ({
                 canOfferContribution &&
                 submitter instanceof HTMLButtonElement &&
                 submitter.value === 'openfoodfacts-preview';
+              if (isRefreshingFromSource) {
+                event.preventDefault();
+                return;
+              }
               void handleSubmit(event);
             }}
             className="space-y-6"
@@ -549,7 +576,7 @@ const CustomFoodForm = ({
                       type="button"
                       variant="outline"
                       onClick={() => setConfirmSourceSync(true)}
-                      disabled={isRefreshingFromSource}
+                      disabled={formBusy}
                       className="flex items-center gap-1.5 shrink-0 mt-1 w-full"
                     >
                       {isRefreshingFromSource ? (
@@ -748,7 +775,7 @@ const CustomFoodForm = ({
               />
             </div>
 
-            <Button type="submit" disabled={loading} className="w-full">
+            <Button type="submit" disabled={formBusy} className="w-full">
               {loading
                 ? t('customFoodForm.saving', 'Saving...')
                 : food && food.id
@@ -760,7 +787,7 @@ const CustomFoodForm = ({
                 type="submit"
                 value="openfoodfacts-preview"
                 variant="outline"
-                disabled={loading}
+                disabled={formBusy}
                 className="w-full"
               >
                 {t(

@@ -108,6 +108,45 @@ describe('SyncFromSourceButton', () => {
     await waitFor(() => expect(mockSync).toHaveBeenCalledWith('food-1', true));
   });
 
+  it('reports the parts of a sync that did not apply', async () => {
+    mockSync.mockResolvedValue({
+      outcome: 'updated',
+      reason: null,
+      warnings: ['diary_sync_superseded'],
+      servings_updated: 1,
+      servings_added: 0,
+      diary_entries_updated: 2,
+    });
+    const onSyncingChange = jest.fn();
+    const client = new QueryClient();
+    const screen = render(
+      <QueryClientProvider client={client}>
+        <SyncFromSourceButton
+          foodId="food-1"
+          disabled={false}
+          onSyncingChange={onSyncingChange}
+          onSynced={jest.fn()}
+        />
+      </QueryClientProvider>
+    );
+
+    fireEvent.press(screen.getByText('Sync from source'));
+    fireEvent.press(
+      screen.getByText('sheet-Sync and update past diary entries')
+    );
+
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text2:
+            '1 serving updated · 0 added · 2 diary entries updated · Some diary entries were not updated because the food changed during the sync.',
+        })
+      )
+    );
+    expect(onSyncingChange).toHaveBeenCalledWith(true);
+    expect(onSyncingChange).toHaveBeenLastCalledWith(false);
+  });
+
   it('stays open and explains a skipped sync', async () => {
     mockSync.mockResolvedValue({
       outcome: 'skipped',

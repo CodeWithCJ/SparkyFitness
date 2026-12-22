@@ -17,6 +17,8 @@ import {
 interface SyncFromSourceButtonProps {
   foodId: string;
   disabled: boolean;
+  /** Reports the request in flight, so the screen can hold its own Save. */
+  onSyncingChange?: (syncing: boolean) => void;
   /** Called after the server saved the sync; the screen closes itself. */
   onSynced: () => void;
 }
@@ -29,6 +31,7 @@ interface SyncFromSourceButtonProps {
 export function SyncFromSourceButton({
   foodId,
   disabled,
+  onSyncingChange,
   onSynced,
 }: SyncFromSourceButtonProps) {
   const { t } = useTranslation();
@@ -100,8 +103,35 @@ export function SyncFromSourceButton({
     return parts.join(' · ');
   };
 
+  const setSyncing = (syncing: boolean) => {
+    setIsSyncing(syncing);
+    onSyncingChange?.(syncing);
+  };
+
+  const warningText = (warning: string): string => {
+    switch (warning) {
+      case 'no_unit_conversion':
+        return t('foodForm.sourceSyncWarnings.no_unit_conversion', {
+          defaultValue:
+            'Some servings match nothing at the source and were left unchanged.',
+        });
+      case 'meal_serving_conversion':
+        return t('foodForm.sourceSyncWarnings.meal_serving_conversion', {
+          defaultValue:
+            'Some meal ingredients could not be converted and were left unchanged.',
+        });
+      case 'diary_sync_superseded':
+        return t('foodForm.sourceSyncWarnings.diary_sync_superseded', {
+          defaultValue:
+            'Some diary entries were not updated because the food changed during the sync.',
+        });
+      default:
+        return warning;
+    }
+  };
+
   const sync = async (updateDiaryEntries: boolean) => {
-    setIsSyncing(true);
+    setSyncing(true);
     try {
       const result = await syncFoodFromSource(foodId, updateDiaryEntries);
       if (result.outcome === 'skipped' || result.outcome === 'failed') {
@@ -126,7 +156,13 @@ export function SyncFromSourceButton({
             : t('foodForm.sourceSyncUnchanged', {
                 defaultValue: 'Already matches the source',
               }),
-        text2: result.outcome === 'updated' ? summary(result) : undefined,
+        text2:
+          [
+            result.outcome === 'updated' ? summary(result) : '',
+            ...result.warnings.map(warningText),
+          ]
+            .filter(Boolean)
+            .join(' · ') || undefined,
       });
       onSynced();
     } catch {
@@ -137,7 +173,7 @@ export function SyncFromSourceButton({
         }),
       });
     } finally {
-      setIsSyncing(false);
+      setSyncing(false);
     }
   };
 

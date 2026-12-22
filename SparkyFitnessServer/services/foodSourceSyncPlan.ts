@@ -191,15 +191,16 @@ export function planFoodRefresh(params: {
     }
   }
 
-  // Provider servings, default first, one per unit.
+  // Provider servings, default first, one per size and unit: a provider can
+  // round "1 nut" and "10 nut" separately, so both stay available to match.
   const servings: ProviderServing[] = [];
-  const seenUnits = new Set<string>();
+  const seenServings = new Set<string>();
   for (const candidate of [providerDefault, ...(providerFood.variants ?? [])]) {
     const size = toPositiveNumber(candidate.serving_size);
     const unit = String(candidate.serving_unit ?? '').trim();
     const key = servingUnitKey(unit);
-    if (size === null || !key || seenUnits.has(key)) continue;
-    seenUnits.add(key);
+    if (size === null || !key || seenServings.has(`${size} ${key}`)) continue;
+    seenServings.add(`${size} ${key}`);
     servings.push({
       serving_size: size,
       serving_unit: unit,
@@ -234,11 +235,18 @@ export function planFoodRefresh(params: {
     }
   }
 
-  const storedUnits = new Set(
+  // One new serving per unit the food has no serving for (the first, so the
+  // provider's default size wins).
+  const coveredUnits = new Set(
     variants.map((variant) => servingUnitKey(variant.serving_unit))
   );
   const variantInserts: VariantInsertPlan[] = servings
-    .filter((serving) => !storedUnits.has(servingUnitKey(serving.serving_unit)))
+    .filter((serving) => {
+      const key = servingUnitKey(serving.serving_unit);
+      if (coveredUnits.has(key)) return false;
+      coveredUnits.add(key);
+      return true;
+    })
     .map((serving) => ({
       serving_size: serving.serving_size,
       serving_unit: serving.serving_unit,

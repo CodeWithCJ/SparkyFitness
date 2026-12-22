@@ -150,6 +150,8 @@ export function EditFoodMode({
   const usesNativeHeader = useNativeIOSHeadersActive();
   const queryClient = useQueryClient();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSourceSyncing, setIsSourceSyncing] = useState(false);
+  const isBusy = isSubmitting || isSourceSyncing;
   // A failed response may still mean the write committed, so a key sent once is
   // sent again on a retry even when the form is back at its initial value.
   const attemptedMetadataKeysRef = useRef(new Set<keyof UpdateFoodPayload>());
@@ -498,6 +500,9 @@ export function EditFoodMode({
   );
 
   const handleSubmit = async (data: FoodFormData) => {
+    // A sync from source saves the food itself; saving the form on top would
+    // write back the values shown before it.
+    if (isSourceSyncing) return;
     if (!validateFoodForm(data)) {
       return;
     }
@@ -1027,13 +1032,27 @@ export function EditFoodMode({
 
   const submitRequestRef = useRef<(() => void) | null>(null);
 
+  // After a sync from source the server has saved the food: hand the detail
+  // screen the new score the same way a normal save does, then close.
+  const handleSourceSynced = async () => {
+    const healthScore = await fetchFoodHealthScore(foodId);
+    isSavingRef.current = true;
+    navigation.dispatch({
+      ...CommonActions.setParams({
+        updatedItem: { ...item, healthScore: healthScore ?? null },
+      }),
+      source: returnKey,
+    });
+    navigation.goBack();
+  };
+
   const header = useScreenHeader({
     topInset: 'android-only',
     title: t('foodForm.editTitle', { defaultValue: 'Edit Food' }),
     left: {
       kind: 'dismiss',
       onPress: () => navigation.goBack(),
-      disabled: isSubmitting,
+      disabled: isBusy,
       identifier: 'food-edit-cancel',
     },
     right: {
@@ -1041,7 +1060,7 @@ export function EditFoodMode({
       label: SAVE_LABEL,
       busyLabel: SAVING_LABEL,
       busy: isSubmitting,
-      disabled: isSubmitting,
+      disabled: isBusy,
       placement: 'native-only',
       onPress: () => submitRequestRef.current?.(),
       identifier: 'food-edit-save',
@@ -1062,26 +1081,27 @@ export function EditFoodMode({
         submitLabel={SAVE_LABEL}
         showNotes
         noteImages={savedNoteImages}
-        isSubmitting={isSubmitting}
+        isSubmitting={isBusy}
         hideSubmitButton={usesNativeHeader}
         headerChildren={
           <View className="mb-4">
             <ScanNutritionLabelButton
               navigation={navigation}
               returnKey={routeKey}
-              disabled={isSubmitting}
+              disabled={isBusy}
             />
             {item.provider_type && item.provider_external_id ? (
               <SyncFromSourceButton
                 foodId={foodId}
                 disabled={isSubmitting}
-                onSynced={() => navigation.goBack()}
+                onSyncingChange={setIsSourceSyncing}
+                onSynced={() => void handleSourceSynced()}
               />
             ) : null}
             <FoodImagePicker
               items={pickerImages}
               onItemsChange={setPickerImages}
-              disabled={isSubmitting}
+              disabled={isBusy}
             />
           </View>
         }
