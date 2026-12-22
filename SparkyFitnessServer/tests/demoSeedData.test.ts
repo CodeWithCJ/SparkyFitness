@@ -175,13 +175,29 @@ describe('demo seed health history', () => {
     expect(types).toEqual(
       new Set(['16:8 Intermittent Fast', '20:4 Warrior', '24h Fast'])
     );
-    for (const fast of completed) {
+    for (let i = 0; i < completed.length; i++) {
+      const fast = completed[i]!;
       expect(fast.endTime).not.toBeNull();
-      expect(fast.endTime!.getTime()).toBeGreaterThan(
-        fast.targetEndTime.getTime() - 1
-      );
       expect(fast.durationMinutes).not.toBeNull();
+      expect(fast.durationMinutes!).toBe(
+        Math.round(
+          (fast.endTime!.getTime() - fast.startTime.getTime()) / 60_000
+        )
+      );
       expect(fast.durationMinutes!).toBeGreaterThanOrEqual(16 * 60 - 1);
+      if (fast.endTime!.getTime() < fast.targetEndTime.getTime()) {
+        expect(fast.fastingType).toBe('24h Fast');
+        expect(fast.outcome).toBe('ended_early');
+        expect(fast.endReason).toBe('chose_to_end');
+      } else {
+        expect(fast.outcome).toBe('completed');
+        expect(fast.endReason).toBe('target_reached');
+      }
+      if (i > 0) {
+        expect(completed[i - 1]!.endTime!.getTime()).toBeLessThanOrEqual(
+          fast.startTime.getTime()
+        );
+      }
       const daysAgo = Math.floor(
         (Date.parse(`${TODAY}T00:00:00Z`) - fast.endTime!.getTime()) /
           86_400_000
@@ -307,7 +323,16 @@ describe('demo seed health history', () => {
     expect(steps.reduce((sum, block) => sum + block.steps, 0)).toBe(
       vitals[0].steps
     );
-    expect(steps.every((block) => block.seconds === 3600)).toBe(true);
+    expect(
+      steps.every(
+        (block) =>
+          block.seconds ===
+          Math.min(3600, Math.max(60, Math.floor(block.steps * 0.6)))
+      )
+    ).toBe(true);
+    expect(steps.every((block) => block.steps * 60 >= 40 * block.seconds)).toBe(
+      true
+    );
   });
 });
 

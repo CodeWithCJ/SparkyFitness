@@ -895,7 +895,8 @@ async function saveMemberDays(
   scores: DailyScoreInput[],
   cards: ChallengeActivityCardInput[],
   lock: PoolClient | undefined,
-  periods: readonly { start: string; end: string }[]
+  periods: readonly { start: string; end: string }[],
+  challengeCreatedAt?: Date
 ): Promise<void> {
   // On the connection that holds the member's scoring lock: if it was lost
   // (and the lock with it) the save fails instead of landing after a newer
@@ -905,12 +906,20 @@ async function saveMemberDays(
   await run(async (client) => {
     // KEY SHARE waits for the FOR UPDATE that the freeze (and join, leave,
     // rules and invite changes) take: a freeze that committed first is seen
-    // here, one that comes after waits and reads what this saves.
+    // here, one that comes after waits and reads what this saves. The
+    // created_at fence skips a challenge replaced since this run read it
+    // (daily seed reset). It is read as a JS Date (millisecond precision), so
+    // match the stored timestamp within a 1 ms window on either side.
     const challenge = await client.query(
       `SELECT ARRAY(SELECT TO_CHAR(p, 'YYYY-MM-DD')
                       FROM unnest(frozen_period_starts) AS p) AS frozen
-         FROM challenges WHERE id = $1 FOR KEY SHARE`,
-      [challengeId]
+         FROM challenges
+        WHERE id = $1
+          AND ($2::timestamptz IS NULL
+               OR created_at BETWEEN $2::timestamptz - interval '1 millisecond'
+                                 AND $2::timestamptz + interval '1 millisecond')
+        FOR KEY SHARE`,
+      [challengeId, challengeCreatedAt ?? null]
     );
     if (!challenge.rowCount) return;
     const member = await client.query(
@@ -1038,7 +1047,8 @@ async function insertResults(
   challengeId: string,
   periodStart: string,
   periodEnd: string,
-  build: (scores: ChallengeDailyScoreRow[]) => ResultInput[]
+  build: (scores: ChallengeDailyScoreRow[]) => ResultInput[],
+  challengeCreatedAt?: Date
 ): Promise<boolean> {
   return inTransaction(async (client) => {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
@@ -1046,10 +1056,18 @@ async function insertResults(
     ]);
     // Under the lock leaving and joining take: if the members are not the
     // ones the standings were worked out from (someone left or joined since),
-    // nothing is frozen and the next run works them out again.
-    await client.query('SELECT id FROM challenges WHERE id = $1 FOR UPDATE', [
-      challengeId,
-    ]);
+    // nothing is frozen and the next run works them out again. A challenge
+    // replaced since the caller read it is also refused.
+    const challenge = await client.query(
+      `SELECT id FROM challenges
+        WHERE id = $1
+          AND ($2::timestamptz IS NULL
+               OR created_at BETWEEN $2::timestamptz - interval '1 millisecond'
+                                 AND $2::timestamptz + interval '1 millisecond')
+        FOR UPDATE`,
+      [challengeId, challengeCreatedAt ?? null]
+    );
+    if (!challenge.rowCount) return false;
     // Challenge row first, then member rows: the order leaving, joining and
     // a save take them (a save rechecks the marker under them).
     const current = await client.query(
@@ -1110,11 +1128,20 @@ async function listOpenChallenges(): Promise<ChallengeRow[]> {
   });
 }
 
-async function markEnded(challengeId: string): Promise<void> {
+async function markEnded(
+  challengeId: string,
+  challengeCreatedAt?: Date
+): Promise<void> {
   await withSystem((client) =>
     client.query(
-      'UPDATE challenges SET ended_at = now(), updated_at = now() WHERE id = $1 AND ended_at IS NULL',
-      [challengeId]
+      `UPDATE challenges
+          SET ended_at = now(), updated_at = now()
+        WHERE id = $1
+          AND ended_at IS NULL
+          AND ($2::timestamptz IS NULL
+               OR created_at BETWEEN $2::timestamptz - interval '1 millisecond'
+                                 AND $2::timestamptz + interval '1 millisecond')`,
+      [challengeId, challengeCreatedAt ?? null]
     )
   );
 }

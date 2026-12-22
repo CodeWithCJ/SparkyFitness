@@ -15,6 +15,10 @@ import {
 } from '../services/demoSeedService.js';
 import userRepository from '../models/userRepository.js';
 import * as poolManager from '../db/poolManager.js';
+import {
+  demoAiServiceId,
+  insertLifestyleSeedData,
+} from '../services/demoSeed/lifestyleSeedData.js';
 import type { Request, Response, NextFunction } from 'express';
 import type { PoolClient } from 'pg';
 
@@ -274,10 +278,11 @@ describe('Demo Mode Infrastructure', () => {
 
       await seedDemoUser();
 
-      expect(order.slice(0, 3)).toEqual([
+      expect(order.slice(0, 4)).toEqual([
         'BEGIN',
         "SELECT pg_advisory_xact_lock(hashtext('sparkyfitness:demo'))",
         'findUserByEmail',
+        'SELECT pg_advisory_xact_lock(hashtext($1))',
       ]);
       expect(order.at(-1)).toBe('COMMIT');
     });
@@ -433,14 +438,65 @@ describe('Demo Mode Infrastructure', () => {
     expect(
       sql.some(
         (text) =>
-          text.includes('UPDATE user_preferences') &&
-          text.includes('active_ai_service_id')
+          text.includes('INSERT INTO ai_service_settings') ||
+          (text.includes('UPDATE user_preferences') &&
+            text.includes('active_ai_service_id'))
       )
-    ).toBe(true);
+    ).toBe(false);
     expect(mockClient.release).toHaveBeenCalled();
   });
 
+  it('writes the demo AI provider with a stable ID only when asked', async () => {
+    const queries: Array<{ sql: string; params: unknown[] }> = [];
+    const client = {
+      query: vi
+        .fn()
+        .mockImplementation(async (sql: string, params: unknown[] = []) => {
+          queries.push({ sql, params });
+          return { rows: [] };
+        }),
+    };
+
+    await insertLifestyleSeedData(
+      client as unknown as PoolClient,
+      'mock-user-id',
+      '2026-12-21'
+    );
+    expect(queries.some((q) => q.sql.includes('ai_service_settings'))).toBe(
+      false
+    );
+
+    queries.length = 0;
+    await insertLifestyleSeedData(
+      client as unknown as PoolClient,
+      'mock-user-id',
+      '2026-12-21',
+      true
+    );
+    const ai = queries.find((q) =>
+      q.sql.includes('INSERT INTO ai_service_settings')
+    );
+    expect(ai).toBeDefined();
+    expect(ai!.params[0]).toBe(demoAiServiceId('mock-user-id'));
+    expect(ai!.sql).toContain('is_public = true');
+    expect(ai!.sql).toContain('up.active_ai_service_id');
+    expect(
+      queries.some(
+        (q) =>
+          q.sql.includes('UPDATE user_preferences') &&
+          q.sql.includes('active_ai_service_id')
+      )
+    ).toBe(false);
+    expect(demoAiServiceId('mock-user-id')).toBe(ai!.params[0]);
+    expect(demoAiServiceId('other-user')).not.toBe(ai!.params[0]);
+  });
+
   it('removes the newer sample records during cleanup', async () => {
+    vi.mocked(userRepository.findUserByEmail).mockResolvedValueOnce({
+      id: 'mock-demo-id',
+      email: 'demo@sparkyfitness.com',
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
     const mockClient = {
       query: vi.fn().mockImplementation(async (sql: string) => {
         if (sql.includes('SELECT bio FROM profiles')) {
@@ -491,9 +547,12 @@ describe('Demo Mode Infrastructure', () => {
       mockClient.query.mock.calls.some(
         ([text, params]) =>
           typeof text === 'string' &&
-          text.includes('DELETE FROM ai_service_settings') &&
+          text.includes(
+            'DELETE FROM ai_service_settings WHERE id = $1 AND user_id = $2'
+          ) &&
           Array.isArray(params) &&
-          params[1] === 'Sparky Demo AI'
+          params[0] === demoAiServiceId('mock-demo-id') &&
+          params[1] === 'mock-demo-id'
       )
     ).toBe(true);
     expect(

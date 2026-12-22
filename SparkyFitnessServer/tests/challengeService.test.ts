@@ -511,9 +511,10 @@ describe('scoring jobs', () => {
       expect.any(String),
       '2026-11-13'
     );
-    const [, userId, from, to, scores, cards] =
+    const [, userId, from, to, scores, cards, , , createdAt] =
       repo.saveMemberDays.mock.calls[0]!;
     expect([userId, from, to]).toEqual(['amy', '2026-11-10', '2026-11-13']);
+    expect(createdAt).toEqual(new Date('2026-11-01T00:00:00Z'));
     const tue = scores.find((s) => s.day === '2026-11-10')!;
     expect(tue.effort).toBe(60); // 30 min in zone 3
     expect(tue.step_points).toBe(10);
@@ -584,8 +585,9 @@ describe('scoring jobs', () => {
     // Wednesday: the window has passed
     vi.setSystemTime(new Date('2026-11-18T01:00:00Z'));
     expect(await service.finalizePeriods()).toBe(1);
-    const [, start, end, build] = repo.insertResults.mock.calls[0]!;
+    const [, start, end, build, createdAt] = repo.insertResults.mock.calls[0]!;
     expect([start, end]).toEqual(['2026-11-09', '2026-11-15']);
+    expect(createdAt).toEqual(new Date('2026-11-01T00:00:00Z'));
     // The freeze hands the builder the scores it read under its lock
     const rows = build(await repo.getDailyScores(challenge().id, start, end));
     expect(rows.map((r) => [r.user_id, r.rank, r.is_winner])).toEqual([

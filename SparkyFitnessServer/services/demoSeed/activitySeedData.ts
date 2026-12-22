@@ -1247,6 +1247,15 @@ export async function insertActivitySeedData(
   );
 
   // Workout presets, each with its own set of lifts and three working sets.
+  // Link exercises by the IDs seeded above, not by name: cleanup can keep an
+  // exercise owned by another account, and matching by name would attach both.
+  const presets: ReadonlyArray<{
+    name: string;
+    exerciseKeys: readonly string[];
+  }> = [
+    { name: 'Push day', exerciseKeys: ['bench', 'ohp', 'incline'] },
+    { name: 'Full body', exerciseKeys: ['squat', 'row', 'deadlift'] },
+  ];
   await client.query(
     `INSERT INTO workout_presets (user_id, name, description, is_public)
      VALUES
@@ -1254,26 +1263,38 @@ export async function insertActivitySeedData(
      ($1, 'Full body', 'Squat, row and deadlift', false)`,
     [userId]
   );
+  const presetExerciseParams: string[] = [userId];
+  const presetExerciseValues: string[] = [];
+  for (const preset of presets) {
+    for (const key of preset.exerciseKeys) {
+      const exerciseId = exerciseIds.get(key);
+      if (!exerciseId) continue;
+      presetExerciseParams.push(preset.name, exerciseId);
+      presetExerciseValues.push(
+        `($${presetExerciseParams.length - 1}::text, $${presetExerciseParams.length}::uuid)`
+      );
+    }
+  }
   await client.query(
-    `WITH inserted AS (
+    `WITH chosen(preset_name, exercise_id) AS (
+       VALUES ${presetExerciseValues.join(', ')}
+     ),
+     inserted AS (
        INSERT INTO workout_preset_exercises (workout_preset_id, exercise_id)
-       SELECT p.id, e.id
-         FROM workout_presets p
+       SELECT p.id, c.exercise_id
+         FROM chosen c
+         JOIN workout_presets p
+           ON p.user_id = $1
+          AND p.name = c.preset_name
          JOIN exercises e
            ON e.user_id = $1
-          AND e.name = ANY(
-            CASE
-              WHEN p.name = 'Push day' THEN ARRAY['Barbell Bench Press', 'Overhead Press', 'Incline Dumbbell Press']
-              ELSE ARRAY['Back Squat', 'Bent-Over Barbell Row', 'Conventional Deadlift']
-            END
-          )
-        WHERE p.user_id = $1
+          AND e.id = c.exercise_id
        RETURNING id
      )
      INSERT INTO workout_preset_exercise_sets (
        workout_preset_exercise_id, set_number, set_type, reps
      )
      SELECT id, s, 'Working Set', 10 FROM inserted, generate_series(1, 3) AS s`,
-    [userId]
+    presetExerciseParams
   );
 }

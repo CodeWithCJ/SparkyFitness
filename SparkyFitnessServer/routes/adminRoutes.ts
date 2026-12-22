@@ -1445,7 +1445,8 @@ router.delete('/external-data-providers/global/:id', async (req, res, next) => {
  *       workouts, sleep, weight, fasting, medication, lab, immunization,
  *       symptom, mood, oral care, cycle, journal and chat records, spanning the
  *       past 120 days by default so trends and reports have history. The
- *       account, its login and its settings stay. Available only in demo mode,
+ *       account and its login stay; cycle setup, goal settings and display
+ *       choices go back to their defaults. Available only in demo mode,
  *       because it wipes the target account's records.
  *     tags: [System & Admin]
  *     security:
@@ -1513,7 +1514,8 @@ router.post(
  *       journal and chat records, and clears the sampled goal weight and
  *       weekly calorie rule. It is the undo for the seed button, but it cannot
  *       tell seeded records from the person's own, so it clears all of them.
- *       The account, its login and its settings stay.
+ *       The account and its login stay; cycle setup, goal settings and
+ *       display choices go back to their defaults.
  *     tags: [System & Admin]
  *     security:
  *       - cookieAuth: []

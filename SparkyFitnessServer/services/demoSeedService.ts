@@ -19,7 +19,6 @@ import { createDefaultNutrientPreferencesForUser } from './nutrientDisplayPrefer
 import { lockWaterAggregates } from '../models/measurementRepository.js';
 import {
   DEFAULT_DEMO_SEED_DAYS,
-  DEMO_AI_SERVICE_NAME,
   normalizeSeedDays,
 } from './demoSeed/seedUtils.js';
 import { insertHealthSeedData } from './demoSeed/healthSeedData.js';
@@ -27,6 +26,7 @@ import { insertClinicalSeedData } from './demoSeed/clinicalSeedData.js';
 import { insertActivitySeedData } from './demoSeed/activitySeedData.js';
 import { insertNutritionSeedData } from './demoSeed/nutritionSeedData.js';
 import {
+  demoAiServiceId,
   insertGoalsAndOnboarding,
   insertLifestyleSeedData,
 } from './demoSeed/lifestyleSeedData.js';
@@ -86,6 +86,16 @@ async function lockDemoAccount(client: PoolClient): Promise<void> {
   await client.query(
     "SELECT pg_advisory_xact_lock(hashtext('sparkyfitness:demo'))"
   );
+}
+
+/** Same per-account lock a sample reset or removal takes. */
+async function lockSampleDataAccount(
+  client: PoolClient,
+  userId: string
+): Promise<void> {
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+    `sparkyfitness:sample:${userId}`,
+  ]);
 }
 
 // Generated once per process when no server secret is configured, so the
@@ -244,8 +254,8 @@ export async function cleanDemoUserData(
     userId,
   ]);
   await client.query(
-    'DELETE FROM ai_service_settings WHERE user_id = $1 AND service_name = $2',
-    [userId, DEMO_AI_SERVICE_NAME]
+    'DELETE FROM ai_service_settings WHERE id = $1 AND user_id = $2',
+    [demoAiServiceId(userId), userId]
   );
   await client.query('DELETE FROM cycle_daily_entries WHERE user_id = $1', [
     userId,
@@ -422,6 +432,9 @@ export async function seedDemoUser(): Promise<string> {
       if (!user) {
         log('info', `[DEMO] Creating demo user account: ${email}`);
         userId = uuidv4();
+        // Take the sample lock after the demo lock, before the account exists,
+        // so a sample reset cannot interleave with this seed.
+        await lockSampleDataAccount(client, userId);
         await userRepository.createUser(
           userId,
           email,
@@ -438,6 +451,8 @@ export async function seedDemoUser(): Promise<string> {
         await stampDemoMarker(userId);
       } else {
         userId = user.id;
+        // Same order as resetDemoUserData: demo lock first, then sample lock.
+        await lockSampleDataAccount(client, userId);
 
         // Verify safety marker before modifying credentials or wiping data
         if (!(await hasDemoMarker(client, userId))) {
@@ -541,23 +556,28 @@ export async function populateDemoDataForUser(
   const today = day ?? todayInZone('UTC');
   const seedDays = normalizeSeedDays(days);
 
+  // Family members, their access, the challenges and the demo AI provider
+  // belong to the demo sandbox only: other accounts that use the sample-data
+  // reset keep theirs and keep their AI settings.
+  let demoEmail: string | null = null;
+  if (isDemoMode()) {
+    const emailRes = await client.query(
+      'SELECT email FROM "user" WHERE id = $1',
+      [userId]
+    );
+    const email: unknown = emailRes.rows[0]?.email;
+    if (typeof email === 'string' && isDemoEmail(email)) demoEmail = email;
+  }
+
   await insertGoalsAndOnboarding(client, userId, today);
   await insertHealthSeedData(client, userId, today, seedDays);
   await insertClinicalSeedData(client, userId, today, seedDays);
   await insertActivitySeedData(client, userId, today, seedDays);
   await insertNutritionSeedData(client, userId, today, seedDays);
-  await insertLifestyleSeedData(client, userId, today);
+  await insertLifestyleSeedData(client, userId, today, demoEmail !== null);
 
-  // Family members, their access and the challenges belong to the demo
-  // sandbox only: other accounts that use the sample-data reset keep theirs.
-  if (!isDemoMode()) return false;
-  const emailRes = await client.query(
-    'SELECT email FROM "user" WHERE id = $1',
-    [userId]
-  );
-  const email: unknown = emailRes.rows[0]?.email;
-  if (typeof email !== 'string' || !isDemoEmail(email)) return false;
-  await insertFamilyAndChallenges(client, userId, email, today);
+  if (!demoEmail) return false;
+  await insertFamilyAndChallenges(client, userId, demoEmail, today);
   return true;
 }
 
@@ -598,9 +618,7 @@ export async function resetDemoUserData(): Promise<void> {
     await lockDemoAccount(client);
     // A sample reset or removal on this account takes the same per-account
     // lock, so the daily reset cannot interleave with one.
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-      `sparkyfitness:sample:${userId}`,
-    ]);
+    await lockSampleDataAccount(client, userId);
     // Also false when a purge removed the account while this waited.
     if (!(await hasDemoMarker(client, userId))) {
       await client.query('ROLLBACK');
@@ -724,9 +742,7 @@ export async function seedSampleDataForUser(
     await client.query('BEGIN');
     // A removal and a reset on the same account take turns, so one of them
     // cannot delete rows the other is still writing.
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-      `sparkyfitness:sample:${userId}`,
-    ]);
+    await lockSampleDataAccount(client, userId);
 
     const today = todayInZone('UTC');
 
@@ -783,9 +799,7 @@ export async function removeSampleDataForUser(userId: string): Promise<void> {
   try {
     await client.query('BEGIN');
     // Wait for a reset of the same account to finish first (see above).
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-      `sparkyfitness:sample:${userId}`,
-    ]);
+    await lockSampleDataAccount(client, userId);
     await cleanDemoUserData(client, userId);
     await client.query('COMMIT');
   } catch (error) {

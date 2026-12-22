@@ -348,7 +348,9 @@ export function buildStepsSamplesForDay(
       samples.push({
         t: sampleTime(day, hour * 60),
         steps,
-        seconds: 3600,
+        // Walking credit needs at least 40 steps/min (dailyStrain.ts), so
+        // spread the block at ~100 steps/min instead of over the full hour.
+        seconds: Math.min(3600, Math.max(60, Math.floor(steps * 0.6))),
       });
     }
   });
@@ -716,6 +718,19 @@ export function buildFastingLogs(
     }
     const start = new Date(`${addDays(day, -1)}T20:00:00Z`);
     start.setUTCMinutes(intBetween(`${day}:fast:start`, 0, 45));
+    // A 24h fast can run into the next evening's fast. End the previous fast
+    // at this one's start so generated completed fasts never overlap.
+    const previous = fasts[fasts.length - 1];
+    if (previous?.endTime && previous.endTime > start) {
+      previous.endTime = new Date(start);
+      previous.durationMinutes = Math.round(
+        (start.getTime() - previous.startTime.getTime()) / 60_000
+      );
+      if (start < previous.targetEndTime) {
+        previous.outcome = 'ended_early';
+        previous.endReason = 'chose_to_end';
+      }
+    }
     const end = new Date(start.getTime() + actualMinutes * 60_000);
     const targetEnd = new Date(start.getTime() + targetMinutes * 60_000);
     fasts.push({

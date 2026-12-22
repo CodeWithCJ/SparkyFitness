@@ -7,6 +7,12 @@ import {
   insertRows,
   type SeedSqlValue,
 } from './seedUtils.js';
+import { demoSeedUuid } from './familySeedData.js';
+
+/** Stable ID for the provider seeded into the demo sandbox, so cleanup removes only it. */
+export function demoAiServiceId(userId: string): string {
+  return demoSeedUuid(userId, 'ai-service', 'demo');
+}
 
 // ---------------------------------------------------------------------------
 // Goals, onboarding targets and weekly goal mode
@@ -372,7 +378,8 @@ export function buildChatMessages(today: string): ChatMessageSeed[] {
 export async function insertLifestyleSeedData(
   client: PoolClient,
   userId: string,
-  today: string
+  today: string,
+  seedDemoAiService: boolean = false
 ): Promise<void> {
   const now = new Date();
 
@@ -529,36 +536,36 @@ export async function insertLifestyleSeedData(
     }
   );
 
-  // The chat panel only shows when an active AI service row exists. Add the
-  // demo provider only when the account has no active provider of its own.
-  await client.query(
-    `INSERT INTO ai_service_settings (
-       id, user_id, service_type, service_name, custom_url, is_active, is_public,
-       system_prompt, model_name, created_at, updated_at
-     )
-     SELECT $1, $2, 'openai', $3, NULL, true, false, $4, 'gpt-4o-mini', NOW(), NOW()
-      WHERE NOT EXISTS (
-        SELECT 1 FROM ai_service_settings
-         WHERE user_id = $2 AND is_active = true AND is_public = false
-      )`,
-    [
-      uuidv4(),
-      userId,
-      DEMO_AI_SERVICE_NAME,
-      'You are Sparky, a helpful fitness and nutrition coach.',
-    ]
-  );
-
-  // Point the account at its active provider when no provider is selected yet.
-  // Deleting the seeded row later clears the pointer (ON DELETE SET NULL).
-  await client.query(
-    `UPDATE user_preferences
-        SET active_ai_service_id = (
-              SELECT id FROM ai_service_settings
-               WHERE user_id = $1 AND is_active = true AND is_public = false
-               ORDER BY (service_name = $2) DESC, created_at ASC
-               LIMIT 1)
-      WHERE user_id = $1 AND active_ai_service_id IS NULL`,
-    [userId, DEMO_AI_SERVICE_NAME]
-  );
+  // Only the demo sandbox gets a provider, and only when no active private
+  // provider or global default already resolves. Ordinary accounts keep their
+  // AI settings untouched. The resolver falls back to an active private row,
+  // so no user_preferences pointer is needed.
+  if (seedDemoAiService) {
+    await client.query(
+      `INSERT INTO ai_service_settings (
+         id, user_id, service_type, service_name, custom_url, is_active, is_public,
+         system_prompt, model_name, created_at, updated_at
+       )
+       SELECT $1, $2, 'openai', $3, NULL, true, false, $4, 'gpt-4o-mini', NOW(), NOW()
+        WHERE NOT EXISTS (
+          SELECT 1 FROM ai_service_settings
+           WHERE is_active = true
+             AND ((is_public = false AND user_id = $2) OR is_public = true)
+        )
+        AND NOT EXISTS (
+          SELECT 1
+            FROM user_preferences up
+            JOIN ai_service_settings selected
+              ON selected.id = up.active_ai_service_id
+             AND selected.is_active = true
+           WHERE up.user_id = $2
+        )`,
+      [
+        demoAiServiceId(userId),
+        userId,
+        DEMO_AI_SERVICE_NAME,
+        'You are Sparky, a helpful fitness and nutrition coach.',
+      ]
+    );
+  }
 }

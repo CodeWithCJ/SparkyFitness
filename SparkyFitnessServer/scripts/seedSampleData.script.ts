@@ -13,8 +13,9 @@ dotenv.config({ path: path.resolve(here, '../../.env') });
  *
  *   npx tsx scripts/seedSampleData.script.ts you@example.com [days]
  *
- * It clears the account's records first, like the button does. The account,
- * its login and its settings stay.
+ * It clears the account's records first, like the button does. The account
+ * and its login stay; cycle setup, goal settings and display choices go back
+ * to their defaults.
  */
 
 async function main(): Promise<number> {
@@ -53,7 +54,9 @@ async function main(): Promise<number> {
   console.log(
     `This replaces every food, water, workout, sleep, weight, medication, cycle, fasting, lab, immunization, symptom, mood, oral care, journal and chat record in ${email}.`
   );
-  console.log('The account, its login and its settings stay.');
+  console.log(
+    'The account and its login stay; cycle setup, goal settings and display choices go back to their defaults.'
+  );
 
   const result = await seedSampleDataForUser(user.id, days);
 
