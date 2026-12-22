@@ -1158,7 +1158,7 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
     );
   });
 
-  it('retains a full MAX_WORKOUT_TRACK_POINTS stored failed-channel series without subsampling against incoming points and skips overwriting HR zones when hr read failed', async () => {
+  it('preserves the existing stored track untouched instead of growing past MAX_WORKOUT_TRACK_POINTS when a partial re-sync would exceed budget, and skips overwriting HR zones when hr read failed', async () => {
     const storedHr = Array.from(
       { length: MAX_WORKOUT_TRACK_POINTS },
       (_, i) => ({
@@ -1187,21 +1187,128 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
       makeCtx()
     );
 
-    const rows = capturedAtomicPlans[0]?.gpsRows as Array<{
-      heart_rate_bpm: number | null;
-      latitude: number | null;
-    }>;
-    // Every stored HR reading and every incoming GPS point survives without subsampling.
-    expect(rows).toHaveLength(MAX_WORKOUT_TRACK_POINTS * 2);
-    expect(rows.filter((r) => r.heart_rate_bpm !== null)).toHaveLength(
-      MAX_WORKOUT_TRACK_POINTS
-    );
-    expect(rows.filter((r) => r.latitude !== null)).toHaveLength(
-      MAX_WORKOUT_TRACK_POINTS
-    );
+    // Lossless merge of 50,000 + 50,000 disjoint points would exceed
+    // MAX_WORKOUT_TRACK_POINTS: leave the stored track untouched so zero stored
+    // HR readings are lost and repeated shifted partial syncs cannot grow the row.
+    expect(capturedAtomicPlans[0]?.gpsRows).toBeUndefined();
     // Because `hr` was explicitly marked incomplete and no dedicated `hr_samples`
     // arrived, previously stored exercise_entry_hr_zones must NOT be overwritten.
     expect(telemetryRepo.bulkInsertExerciseEntryHrZones).not.toHaveBeenCalled();
+
+    // When disjoint incoming + stored fits within MAX_WORKOUT_TRACK_POINTS,
+    // every incoming GPS point and every stored HR reading merges losslessly.
+    const half = Math.floor(MAX_WORKOUT_TRACK_POINTS / 2);
+    mockAtomicWithExisting(storedHr.slice(0, half));
+    await workoutHandler.handle(
+      baseEntry({
+        source: 'Health Connect',
+        incomplete_series: ['hr'],
+        gps_points: incomingGps.slice(0, half),
+      }),
+      makeCtx()
+    );
+    const mergedRows = capturedAtomicPlans[1]?.gpsRows as Array<{
+      heart_rate_bpm: number | null;
+      latitude: number | null;
+    }>;
+    expect(mergedRows).toHaveLength(half * 2);
+    expect(mergedRows.filter((r) => r.heart_rate_bpm !== null)).toHaveLength(
+      half
+    );
+    expect(mergedRows.filter((r) => r.latitude !== null)).toHaveLength(half);
+    expect(telemetryRepo.bulkInsertExerciseEntryHrZones).not.toHaveBeenCalled();
+  });
+
+  it('merges duplicate-timestamp buckets in linear O(n + m) time without quadratic scans', async () => {
+    const sameInstant = at(0);
+    const storedHr = Array.from(
+      { length: MAX_WORKOUT_TRACK_POINTS },
+      (_, i) => ({
+        t: sameInstant,
+        hr: 120 + (i % 50),
+      })
+    );
+    const incomingSpeed = Array.from(
+      { length: MAX_WORKOUT_TRACK_POINTS },
+      () => ({
+        t: sameInstant,
+        speed: 4.2,
+      })
+    );
+    mockAtomicWithExisting(storedHr);
+
+    const startMs = Date.now();
+    await workoutHandler.handle(
+      baseEntry({
+        source: 'Health Connect',
+        incomplete_series: ['hr'],
+        gps_points: incomingSpeed,
+      }),
+      makeCtx()
+    );
+    const elapsedMs = Date.now() - startMs;
+
+    const rows = capturedAtomicPlans[0]?.gpsRows as Array<{
+      heart_rate_bpm: number | null;
+      speed_mps: number | null;
+    }>;
+    expect(rows).toHaveLength(MAX_WORKOUT_TRACK_POINTS);
+    expect(rows.every((r) => r.heart_rate_bpm !== null)).toBe(true);
+    expect(rows.every((r) => r.speed_mps === 4.2)).toBe(true);
+    // Strict linear time (50k + 50k completes well under 5 s; quadratic would hang).
+    expect(elapsedMs).toBeLessThan(5_000);
+  });
+
+  it('retains dense coordinate-free HR readings within 5 seconds of stored GPS fixes and passes all of them to HR zone derivation', async () => {
+    const existingRoute = [
+      { t: at(0), lat: 51.0, lon: -0.1, alt: 10 },
+      { t: at(5), lat: 51.0002, lon: -0.1, alt: 11 },
+    ];
+    mockAtomicWithExisting(existingRoute);
+
+    await workoutHandler.handle(
+      baseEntry({
+        source: 'Health Connect',
+        gps_points: [
+          { t: at(1), hr: 110 },
+          { t: at(2), hr: 145 },
+          { t: at(3), hr: 165 },
+          { t: at(4), hr: 175 },
+        ],
+      }),
+      makeCtx()
+    );
+
+    const rows = capturedAtomicPlans[0]?.gpsRows as Array<{
+      timestamp: Date;
+      latitude: number | null;
+      heart_rate_bpm: number | null;
+    }>;
+    expect(rows.map((r) => r.timestamp.toISOString())).toEqual([
+      at(0),
+      at(1),
+      at(2),
+      at(3),
+      at(4),
+      at(5),
+    ]);
+    expect(rows.map((r) => r.heart_rate_bpm)).toEqual([
+      null,
+      110,
+      145,
+      165,
+      175,
+      null,
+    ]);
+    expect(rows[0].latitude).toBe(51.0);
+    expect(rows[5].latitude).toBe(51.0002);
+    // All four dense HR readings (spanning multiple HR zones) participate in zone derivation.
+    expect(telemetryRepo.bulkInsertExerciseEntryHrZones).toHaveBeenCalledTimes(
+      1
+    );
+    const zoneRows = (telemetryRepo.bulkInsertExerciseEntryHrZones as Mock).mock
+      .calls[0][2] as Array<{ zone_index: number }>;
+    expect(zoneRows.length).toBeGreaterThanOrEqual(2);
   });
 
   it('preserves existing stored GPS route geometry atomically, lets explicit incoming values win, and retains unmatched coordinate-free samples', async () => {

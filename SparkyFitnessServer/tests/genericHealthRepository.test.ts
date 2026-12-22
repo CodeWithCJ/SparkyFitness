@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { MAX_WORKOUT_TRACK_POINTS } from '@workspace/shared';
 import * as genericHealthRepo from '../models/genericHealthRepository.js';
 import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
 import { getClient } from '../db/poolManager.js';
@@ -1068,6 +1069,63 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
         'ROLLBACK',
       ]);
       expect(mockClient.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects tracks exceeding MAX_WORKOUT_TRACK_POINTS with TrackPointBudgetError and rolls back', async () => {
+      const statements: string[] = [];
+      mockQuery.mockImplementation(async (sql: string) => {
+        const trimmed = sql.trim();
+        statements.push(trimmed);
+        if (trimmed.includes('FOR NO KEY UPDATE')) {
+          return { rows: [{ id: 'ex-1' }] };
+        }
+        return { rows: [] };
+      });
+
+      const oversized = Array.from(
+        { length: MAX_WORKOUT_TRACK_POINTS + 1 },
+        (_, i) => ({
+          user_id: 'user-1',
+          exercise_entry_id: 'ex-1',
+          entry_date: '2026-07-29',
+          timestamp: new Date(Date.UTC(2026, 6, 29, 8, 0, i)),
+          latitude: 51.0,
+          longitude: -0.1,
+        })
+      );
+
+      await expect(
+        workoutTelemetryRepo.persistWorkoutTrackAndLapsAtomically(
+          'user-1',
+          'user-1',
+          'ex-1',
+          { readExistingTrack: true },
+          () => ({ gpsRows: oversized })
+        )
+      ).rejects.toBeInstanceOf(workoutTelemetryRepo.TrackPointBudgetError);
+
+      expect(statements).toEqual([
+        'BEGIN',
+        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE',
+        'SELECT * FROM exercise_entry_gps_points WHERE exercise_entry_id = $1',
+        'ROLLBACK',
+      ]);
+      expect(mockClient.release).toHaveBeenCalledTimes(1);
+
+      // Standalone bulkInsertExerciseEntryGpsPoints enforces the same ceiling.
+      statements.length = 0;
+      await expect(
+        workoutTelemetryRepo.bulkInsertExerciseEntryGpsPoints(
+          'user-1',
+          'user-1',
+          oversized
+        )
+      ).rejects.toBeInstanceOf(workoutTelemetryRepo.TrackPointBudgetError);
+      expect(statements).toEqual([
+        'BEGIN',
+        'SELECT id FROM exercise_entries WHERE id = ANY($1::uuid[]) AND user_id = $2 ORDER BY id FOR NO KEY UPDATE',
+        'ROLLBACK',
+      ]);
     });
   });
 

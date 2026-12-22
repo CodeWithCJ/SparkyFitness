@@ -17,8 +17,17 @@ import {
   ExerciseEntryHrZones,
   ExerciseEntryHrZonesInitializer,
   GpsTrackPoint,
+  MAX_WORKOUT_TRACK_POINTS,
   keepTrackPoints,
 } from '@workspace/shared';
+
+/** Raised when a repository write attempts to store more points than allowed. */
+export class TrackPointBudgetError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TrackPointBudgetError';
+  }
+}
 
 /**
  * One flat trackpoint row as every current caller (garminActivityProcessor.ts,
@@ -259,12 +268,18 @@ async function _upsertGroupedExerciseEntryGpsPointsWithClient(
   client: TelemetryDbClient,
   userId: string,
   byEntry: ReadonlyMap<string, { entry_date: string; points: GpsTrackPoint[] }>,
-  entryIds: readonly string[]
+  entryIds: readonly string[],
+  maxPointsPerEntry = MAX_WORKOUT_TRACK_POINTS
 ): Promise<ExerciseEntryGpsPoints[]> {
   const rows: ExerciseEntryGpsPoints[] = [];
   for (const exerciseEntryId of entryIds) {
     const group = byEntry.get(exerciseEntryId);
     if (!group || group.points.length === 0) continue;
+    if (group.points.length > maxPointsPerEntry) {
+      throw new TrackPointBudgetError(
+        `Workout track exceeds maximum point budget (${group.points.length} > ${maxPointsPerEntry}).`
+      );
+    }
     const res = (await client.query(
       `INSERT INTO exercise_entry_gps_points
         (user_id, exercise_entry_id, entry_date, points)
@@ -347,7 +362,8 @@ export async function _deleteExerciseEntryGpsPointsWithClient(
 export async function _bulkInsertExerciseEntryGpsPointsWithClient(
   client: TelemetryDbClient,
   userId: string,
-  points: FlatGpsPointRow[]
+  points: FlatGpsPointRow[],
+  maxPointsPerEntry = MAX_WORKOUT_TRACK_POINTS
 ): Promise<ExerciseEntryGpsPoints[]> {
   if (!points || points.length === 0) return [];
   const byEntry = groupTrackPointsByEntry(points);
@@ -357,7 +373,8 @@ export async function _bulkInsertExerciseEntryGpsPointsWithClient(
     client,
     userId,
     byEntry,
-    entryIds
+    entryIds,
+    maxPointsPerEntry
   );
 }
 
@@ -430,13 +447,18 @@ export async function persistWorkoutTrackAndLapsAtomically(
         : null;
       const existingPoints = existingRow ? existingRow.points : [];
 
+      const maxPointsForEntry = Math.max(
+        MAX_WORKOUT_TRACK_POINTS,
+        existingPoints.length
+      );
       const plan = await buildPlan(existingPoints);
       const gpsRows =
         plan.gpsRows && plan.gpsRows.length > 0
           ? await _bulkInsertExerciseEntryGpsPointsWithClient(
               client as unknown as TelemetryDbClient,
               userId,
-              plan.gpsRows
+              plan.gpsRows,
+              maxPointsForEntry
             )
           : [];
       const laps =
