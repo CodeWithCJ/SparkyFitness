@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { NOTES_MAX_LENGTH, barcodeValueSchema } from '@workspace/shared';
+import {
+  MEAL_SERVING_UNITS,
+  NOTES_MAX_LENGTH,
+  barcodeValueSchema,
+} from '@workspace/shared';
+import { normalizePortionUnit } from '../../../utils/foodPortionResolver.js';
 import {
   dateSchema,
   flagSchema,
@@ -22,6 +27,73 @@ import {
 // union members and the flat published input schema so both carry the same
 // bound as the editors on web and mobile.
 const notesSchema = z.string().max(NOTES_MAX_LENGTH).optional();
+
+// Meal serving model (shared by create_meal and save_as_meal_template).
+const mealServingUnitSchema = z.preprocess((value) => {
+  if (typeof value !== 'string') return value;
+  const normalized = normalizePortionUnit(value);
+  return normalized === '' ? undefined : normalized;
+}, z.enum(MEAL_SERVING_UNITS).optional());
+
+const mealTotalServingsSchema = z.coerce
+  .number()
+  .finite()
+  .gt(0, 'total_servings must be greater than 0');
+
+const mealServingSizeSchema = z.coerce
+  .number()
+  .finite()
+  .gt(0, 'serving_size must be greater than 0');
+
+export const mealIngredientItemSchema = z
+  .object({
+    food_id: z
+      .string()
+      .optional()
+      .describe('Internal food UUID from search_food (not an External ID)'),
+    food_name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('Exact food name in the database (alternative to food_id)'),
+    variant_id: z
+      .string()
+      .optional()
+      .describe('Optional serving variant UUID for this food'),
+    child_meal_id: z
+      .string()
+      .optional()
+      .describe(
+        'Optional UUID of an existing meal template to nest as an ingredient (alternative to food_id/food_name)'
+      ),
+    quantity: z.coerce
+      .number()
+      .finite()
+      .gt(0, 'Ingredient quantity must be greater than 0')
+      .describe('Amount of this ingredient for the WHOLE recipe batch'),
+    unit: z
+      .string()
+      .trim()
+      .min(1)
+      .max(50)
+      .optional()
+      .describe(
+        "Unit for quantity (e.g. 'g', 'ml', 'piece', 'serving'); defaults to 'serving'"
+      ),
+  })
+  .strict();
+
+export type MealIngredientInput = z.infer<typeof mealIngredientItemSchema>;
+
+// Mirrors presetExercisesInputSchema: accepts native JSON arrays or stringified
+// JSON arrays from smaller models, validated strictly inside the handler.
+const mealIngredientsInputSchema = z
+  .union([z.array(mealIngredientItemSchema), z.string()])
+  .describe(
+    'Ingredients for the WHOLE recipe batch as an array of objects (or JSON string): [{food_id?|food_name?|child_meal_id?, variant_id?, quantity, unit?}]'
+  );
 
 // Keep barcode as a string so leading zeroes survive. This matches the existing
 // barcode lookup contract rather than assuming a single barcode standard.
@@ -764,6 +836,44 @@ const copyFromYesterdaySchema = z
   })
   .strict();
 
+const createMealSchema = z
+  .object({
+    action: z.literal('create_meal'),
+    meal_name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .describe(
+        'Short, concise name for the meal template (2-4 words max, e.g. "Chicken Rice Bowl")'
+      ),
+    ingredients: mealIngredientsInputSchema,
+    total_servings: mealTotalServingsSchema
+      .optional()
+      .describe(
+        'How many servings the recipe yields (defaults to 1). Logging 1 serving scales all ingredients by 1 / total_servings.'
+      ),
+    serving_size: mealServingSizeSchema
+      .optional()
+      .describe(
+        "Quantity of one serving in serving_unit (e.g. 250 for 250 ml). Normalized to 1 when serving_unit is 'serving'."
+      ),
+    serving_unit: mealServingUnitSchema.describe(
+      "Unit for one meal serving: 'serving' (default), 'g', 'ml', 'oz', 'cup', 'tbsp', 'tsp', or 'piece'."
+    ),
+    description: z
+      .string()
+      .max(1000)
+      .optional()
+      .describe(
+        'Short tag or label (under 50 chars). Put recipe steps, instructions, or long details in notes, not description'
+      ),
+    notes: notesSchema.describe(
+      'Optional markdown reference note for the meal template (recipes, preparation instructions). Put detailed info here.'
+    ),
+  })
+  .strict();
+
 const saveAsMealTemplateSchema = z
   .object({
     action: z.literal('save_as_meal_template'),
@@ -784,6 +894,19 @@ const saveAsMealTemplateSchema = z
       .describe(
         'Short, concise name for the meal template (2-4 words max, e.g. "Chicken Rice Bowl")'
       ),
+    total_servings: mealTotalServingsSchema
+      .optional()
+      .describe(
+        'How many servings the saved diary entries yield as a recipe (defaults to 1).'
+      ),
+    serving_size: mealServingSizeSchema
+      .optional()
+      .describe(
+        "Quantity of one serving in serving_unit (defaults to 1; normalized to 1 when serving_unit is 'serving')."
+      ),
+    serving_unit: mealServingUnitSchema.describe(
+      "Unit for one meal serving: 'serving' (default), 'g', 'ml', 'oz', 'cup', 'tbsp', 'tsp', or 'piece'."
+    ),
     description: z
       .string()
       .max(1000)
@@ -888,6 +1011,7 @@ export const manageFoodSchema = z.discriminatedUnion('action', [
   createFoodSchema,
   searchMealSchema,
   logMealSchema,
+  createMealSchema,
   listDiarySchema,
   deleteEntrySchema,
   setFoodNotesSchema,
@@ -923,6 +1047,7 @@ export const manageFoodInput = z.object({
       'create_food',
       'search_meal',
       'log_meal',
+      'create_meal',
       'list_diary',
       'delete_entry',
       'delete_food',
@@ -985,7 +1110,7 @@ export const manageFoodInput = z.object({
     .min(0)
     .optional()
     .describe(
-      'For update_food_variant: updated serving size value. For create_food: the serving size the nutrients are for (> 0, needs serving_unit); quantity/unit then only give the amount logged.'
+      "For update_food_variant: updated serving size value. For create_food: the serving size the nutrients are for (> 0, needs serving_unit); quantity/unit then only give the amount logged. For create_meal/save_as_meal_template: size of one serving in serving_unit (> 0; normalized to 1 when serving_unit is 'serving')."
     ),
   serving_unit: z
     .string()
@@ -993,7 +1118,7 @@ export const manageFoodInput = z.object({
     .max(50)
     .optional()
     .describe(
-      'For update_food_variant: updated serving unit. For create_food: the serving unit the nutrients are for; a leading count such as "4 pieces" is split into serving_size 4, and without serving_size it is 1 for count units and 100 otherwise.'
+      'For update_food_variant: updated serving unit. For create_food: the serving unit the nutrients are for; a leading count such as "4 pieces" is split into serving_size 4, and without serving_size it is 1 for count units and 100 otherwise. For create_meal/save_as_meal_template: one of serving, g, ml, oz, cup, tbsp, tsp, piece (defaults to serving).'
     ),
   brand: z
     .string()
@@ -1048,6 +1173,15 @@ export const manageFoodInput = z.object({
     .max(200)
     .optional()
     .describe('Meal template name'),
+  ingredients: mealIngredientsInputSchema.optional(),
+  total_servings: z.coerce
+    .number()
+    .finite()
+    .gt(0)
+    .optional()
+    .describe(
+      'For create_meal/save_as_meal_template: how many servings the recipe yields (defaults to 1)'
+    ),
   // search
   search_type: searchTypeEnum
     .optional()
@@ -1153,9 +1287,9 @@ export const manageFoodInput = z.object({
     .string()
     .max(1000)
     .optional()
-    .describe('Description (for save_as_meal_template)'),
+    .describe('Description (for create_meal / save_as_meal_template)'),
   notes: notesSchema.describe(
-    'Markdown reference note (for create_food / save_as_meal_template / set_food_notes; empty string clears it)'
+    'Markdown reference note (for create_food / create_meal / save_as_meal_template / set_food_notes; empty string clears it)'
   ),
   // copy_from_yesterday
   target_date: optionalDateSchema.describe(

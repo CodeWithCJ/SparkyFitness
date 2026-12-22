@@ -26,6 +26,7 @@ export function useMealTypes(options?: {
         .filter((mt) => mt.is_visible)
         .sort((a, b) => a.sort_order - b.sort_order);
       return {
+        allMealTypes: data,
         mealTypes,
         defaultMealTypeId: getDefaultMealTypeId(mealTypes),
       };
@@ -33,6 +34,7 @@ export function useMealTypes(options?: {
   });
 
   return {
+    allMealTypes: query.data?.allMealTypes ?? [],
     mealTypes: query.data?.mealTypes ?? [],
     defaultMealTypeId: query.data?.defaultMealTypeId ?? null,
     isLoading: query.isLoading,

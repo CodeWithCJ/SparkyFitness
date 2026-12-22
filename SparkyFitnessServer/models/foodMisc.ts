@@ -1,4 +1,5 @@
 import { getClient, getSystemClient } from '../db/poolManager.js';
+import { holdImageSnapshotSource } from './diaryImageSnapshotLock.js';
 import { FOOD_VARIANT_NUTRIENT_FIELDS } from '@workspace/shared';
 import type { FoodVariantNutrientField } from '@workspace/shared';
 import type { FoodEntrySnapshot } from '../types/nutrition.js';
@@ -525,6 +526,31 @@ async function updateFoodEntriesSnapshot(
     // file: nothing would ever reference it again, and nothing would delete it.
     await client.query('BEGIN');
 
+    // The photos come from the food as it is inside this transaction, not as
+    // the caller read it earlier: a recipe picture save (#4031) that finished
+    // in between would otherwise have this refresh put the route path back
+    // over the local copy it just gave these entries. The food's picture lock
+    // makes a save in progress finish first, and a save that starts now wait
+    // and then move these entries itself (models/diaryImageSnapshotLock.ts).
+    // Taken before the entry row locks, in the order the save takes them.
+    let images = newSnapshotData.images ?? [];
+    if (syncImages) {
+      await holdImageSnapshotSource(client, 'food', foodId);
+      const food = await client.query(
+        'SELECT images FROM foods WHERE id = $1',
+        [foodId]
+      );
+      if (food.rows.length > 0) {
+        const stored: unknown = food.rows[0].images;
+        images = Array.isArray(stored)
+          ? stored.filter(
+              (image): image is string =>
+                typeof image === 'string' && image.length > 0
+            )
+          : [];
+      }
+    }
+
     // Locks the rows the UPDATE touches and reads what it needs from them:
     // each entry's current serving, so its logged quantity can be carried into
     // the new serving unit, and (when photos are synced) its diary-set photos.
@@ -720,7 +746,7 @@ async function updateFoodEntriesSnapshot(
         newSnapshotData.traces ?? null,
         // Postgres rejects a bind with more parameters than the statement
         // references, so $36 is only supplied when the SET clause uses it.
-        ...(syncImages ? [JSON.stringify(newSnapshotData.images ?? [])] : []),
+        ...(syncImages ? [JSON.stringify(images)] : []),
       ]
     );
     // Entries left out above keep their serving and nutrition, but allergen
@@ -750,7 +776,7 @@ async function updateFoodEntriesSnapshot(
       syncedEntryIds: rows.map((row) => String(row.id)),
       // Only report photos that actually stopped being referenced.
       replacedEntryImages: replacedEntryImages.filter(
-        (image) => !(newSnapshotData.images ?? []).includes(image)
+        (image) => !images.includes(image)
       ),
     };
   } catch (error) {

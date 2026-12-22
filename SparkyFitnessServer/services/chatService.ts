@@ -135,6 +135,7 @@ import {
   getChatToolServerNames,
   getChatToolServerIds,
   getChatToolTitles,
+  getTrustedChatTools,
   isMcpServerToolName,
   loadMcpServerTools,
 } from '../ai/tools/mcpServerTools.js';
@@ -697,7 +698,12 @@ async function prepareChatContext(
   // Auto mode only: tools held back from this turn's base selection (see
   // ON_DEMAND_TOOLS). Escalating their category still brings them in.
   heldBackTools: readonly string[] = [],
-  approvals = false
+  approvals = false,
+  // The signed-in person is an admin: their own AI service may then sit on a
+  // private network (a LAN Ollama), as in the chat call itself.
+  actorIsAdmin = false,
+  // Streaming chat: a described meal goes to the Meal Card (see getSystemPrompt).
+  mealCard = false
 ) {
   const switched = userId !== authenticatedUserId;
   const loadContextInputs = async () => {
@@ -784,6 +790,7 @@ async function prepareChatContext(
     foodResearchTool,
     latestUserText,
     outsideTools,
+    actorIsAdmin,
   };
 
   if (categoriesAreManual) {
@@ -857,7 +864,8 @@ async function prepareChatContext(
           [...selectedCategories],
           // Auto mode advertises the escalation tool; manual mode advertises the
           // tool selector as the way to widen.
-          !categoriesAreManual
+          !categoriesAreManual,
+          mealCard
         ),
         // Stable for the whole conversation: the web starts a new one per
         // account, so this keeps the cached prompt prefix intact.
@@ -917,7 +925,10 @@ export function getSystemPrompt(
   // sparky_enable_tools escalation tool. When false (a manual selection), the
   // dormant domains are a hard limit and the model is told to send the user to
   // the tool selector instead of attempting or claiming a dormant capability.
-  allowEscalation = true
+  allowEscalation = true,
+  // Streaming chat only: it can show the Meal Card a described meal goes to.
+  // Non-streaming POST /api/chat has no card, so it keeps the lookup flow.
+  mealCard = false
 ): string {
   const suffix = profile === 'core' ? 'core' : 'full';
   const filePath = path.join(__dirname, '../prompts', `chatbot-${suffix}.md`);
@@ -959,6 +970,16 @@ export function getSystemPrompt(
     if (existsSync(foodPath)) {
       content += '\n\n' + readFileSync(foodPath, 'utf-8').trim();
     }
+    if (mealCard && suffix === 'full') {
+      const mealCardPath = path.join(
+        __dirname,
+        '../prompts',
+        'chatbot-full-food-mealcard.md'
+      );
+      if (existsSync(mealCardPath)) {
+        content += '\n\n' + readFileSync(mealCardPath, 'utf-8').trim();
+      }
+    }
   }
 
   if (categories.has('coaching') && suffix === 'full') {
@@ -991,6 +1012,18 @@ export function getSystemPrompt(
     );
     if (existsSync(visionPath)) {
       content += '\n\n' + readFileSync(visionPath, 'utf-8').trim();
+    }
+    // When the food category is loaded, its meal-card rule already owns which
+    // described meals go to the card; this fragment covers the vision-only set.
+    if (mealCard && !categories.has('food')) {
+      const visionMealCardPath = path.join(
+        __dirname,
+        '../prompts',
+        'chatbot-full-vision-mealcard.md'
+      );
+      if (existsSync(visionMealCardPath)) {
+        content += '\n\n' + readFileSync(visionMealCardPath, 'utf-8').trim();
+      }
     }
   }
 
@@ -2363,7 +2396,8 @@ const KEYWORD_RULES: { category: ChatToolCategorySlug; keywords: RegExp }[] = [
   },
   {
     category: 'vision',
-    keywords: /\b(photo|picture|image|label|scan|barcode)\b/i,
+    keywords:
+      /\b(photo|picture|image|label|scan|barcode)\b|\b(?:estimate|describe|analy[sz]e)\s+(?:this|my|a|an|the)?\s*(?:meal|food|dish|plate|lunch|breakfast|dinner|snack)\b/i,
   },
   {
     category: 'profile',
@@ -2456,6 +2490,44 @@ export function hasImageParts(msg: ChatMessage): boolean {
   );
 }
 
+// Characters a tool result sends back, for the size log. An object result
+// (the meal estimate tools return one) is measured as JSON, not as
+// "[object Object]". Exported for unit testing.
+export function toolOutputSize(output: unknown): number {
+  if (output === null || output === undefined) return 0;
+  if (typeof output === 'string') return output.length;
+  try {
+    return JSON.stringify(output)?.length ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+// A meal described as a list of foods ("half a chicken breast, a handful of
+// greens, a slice of cheddar"), exported for unit testing. Three or more
+// comma, semicolon, plus, "and" or line separated items read as a described
+// meal, which should get the same review card as a photo (#1703).
+export function looksLikeMealList(text: string): boolean {
+  const items = text
+    .split(/,|;|\+|\n|\band\b|\bwith\b/i)
+    .map((item) => item.trim())
+    .filter((item) => /[a-z\u00C0-\uFFFF]/i.test(item));
+  return items.length >= 3;
+}
+
+// The categories a described meal adds to the keyword matches: food plus
+// vision (where sparky_estimate_meal_description lives), so it takes the
+// photo flow's review card. A list that matched only another domain (e.g.
+// "squats, lunges, planks") adds nothing. Exported for unit testing.
+export function mealListCategories(
+  text: string,
+  matched: ReadonlySet<ChatToolCategorySlug>
+): ChatToolCategorySlug[] {
+  if (!looksLikeMealList(text)) return [];
+  if (!matched.has('food') && matched.size > 0) return [];
+  return ['food', 'vision'];
+}
+
 // Pure keyword classification step, exported for unit testing. Intentionally
 // moderate (see KEYWORD_RULES comment): it favors precision over exhaustive
 // recall, and readily returns multiple categories for one message (e.g.
@@ -2477,7 +2549,9 @@ async function classifyUserIntent(
   serviceType: string,
   modelName: string,
   providerOptions?: Record<string, Record<string, JSONValue>>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  // Streaming chat only: a list of foods is routed to the Meal Card tools.
+  allowMealList = false
 ): Promise<ChatToolCategorySlug[]> {
   const lastUserMessage = [...messages]
     .reverse()
@@ -2497,6 +2571,12 @@ async function classifyUserIntent(
   if (hasRecentImage || hasImageParts(lastUserMessage)) {
     matchedCategories.add('vision');
     matchedCategories.add('food');
+  }
+  // A meal written as a list of foods takes the photo flow's review card.
+  if (allowMealList) {
+    for (const category of mealListCategories(text, matchedCategories)) {
+      matchedCategories.add(category);
+    }
   }
 
   // If we matched multiple clear keywords (e.g. food + exercise), return them immediately.
@@ -2706,7 +2786,9 @@ async function processChatMessage(
           content: '',
         }
       ),
-      heldBackChatTools(messages)
+      heldBackChatTools(messages),
+      false,
+      actorIsAdmin
     );
 
     if (messages.at(-1)?.role === 'user') {
@@ -2797,7 +2879,7 @@ async function processChatMessage(
                 }
               });
               const sizes = toolResults
-                .map((r) => `${r.toolName}=${String(r.output ?? '').length}c`)
+                .map((r) => `${r.toolName}=${toolOutputSize(r.output)}c`)
                 .join(' ');
               log('info', `[chat] tool result sizes: ${sizes}`);
             }
@@ -3462,7 +3544,8 @@ async function processChatMessageStream(
           authenticatedUserId,
           modelName
         ),
-        signal
+        signal,
+        true
       );
     }
 
@@ -3498,7 +3581,9 @@ async function processChatMessageStream(
         }
       ),
       heldBackChatTools(messages),
-      approvals
+      approvals,
+      actorIsAdmin,
+      true
     );
 
     const lastMessage = messages.at(-1);
@@ -3638,7 +3723,10 @@ async function processChatMessageStream(
       approvalSummaries,
       approvalSources: { ...approvalSources },
     });
-    const approvalGate = createChatApprovalGate(messages);
+    const approvalGate = createChatApprovalGate(
+      messages,
+      getTrustedChatTools(tools)
+    );
     if (!approvals) refuseUnrenderableApprovals(tools, messages);
 
     const chatProviderOptions = buildChatProviderOptions(
@@ -3751,7 +3839,7 @@ async function processChatMessageStream(
       onStepFinish({ toolResults }) {
         if (toolResults && toolResults.length > 0) {
           const sizes = toolResults
-            .map((r) => `${r.toolName}=${String(r.output ?? '').length}c`)
+            .map((r) => `${r.toolName}=${toolOutputSize(r.output)}c`)
             .join(' ');
           log('info', `[chat] tool result sizes: ${sizes}`);
         }

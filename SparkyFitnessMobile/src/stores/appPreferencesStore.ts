@@ -148,6 +148,7 @@ export const PREFERENCE_DEFAULTS = {
   healthTrendsCardVisible: true,
   mindfulnessCardVisible: true,
   oralCareCardVisible: false,
+  routinesCardVisible: false,
   labResultsCardVisible: true,
   challengesCardVisible: true,
   trainingLoadCardVisible: true,
@@ -165,6 +166,7 @@ export const PREFERENCE_DEFAULTS = {
   checkinRemindersEnabled: false,
   checkinReminderTimes: [DEFAULT_CHECKIN_REMINDER_TIME] as string[],
   oralCareRemindersEnabled: false,
+  routineRemindersEnabled: true,
   immunizationRemindersEnabled: true,
   coachNotificationsEnabled: true,
   mutedCoachNotificationIds: [] as string[],
@@ -273,6 +275,7 @@ export type AppPreferencesData = {
   healthTrendsCardVisible: boolean;
   mindfulnessCardVisible: boolean;
   oralCareCardVisible: boolean;
+  routinesCardVisible: boolean;
   labResultsCardVisible: boolean;
   challengesCardVisible: boolean;
   trainingLoadCardVisible: boolean;
@@ -290,6 +293,7 @@ export type AppPreferencesData = {
   checkinRemindersEnabled: boolean;
   checkinReminderTimes: string[];
   oralCareRemindersEnabled: boolean;
+  routineRemindersEnabled: boolean;
   immunizationRemindersEnabled: boolean;
   /** Phone notifications for AI coach messages (#2013). */
   coachNotificationsEnabled: boolean;
@@ -495,6 +499,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setHealthTrendsCardVisible: (value: boolean) => void;
   setMindfulnessCardVisible: (value: boolean) => void;
   setOralCareCardVisible: (value: boolean) => void;
+  setRoutinesCardVisible: (value: boolean) => void;
   setLabResultsCardVisible: (value: boolean) => void;
   setChallengesCardVisible: (value: boolean) => void;
   setTrainingLoadCardVisible: (value: boolean) => void;
@@ -513,6 +518,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setCheckinRemindersEnabled: (enabled: boolean) => void;
   setCheckinReminderTimes: (times: string[]) => void;
   setOralCareRemindersEnabled: (enabled: boolean) => void;
+  setRoutineRemindersEnabled: (enabled: boolean) => void;
   setImmunizationRemindersEnabled: (enabled: boolean) => void;
   setCoachNotificationsEnabled: (enabled: boolean) => void;
   setCoachNotificationMuted: (coachId: string, muted: boolean) => void;
@@ -709,6 +715,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       setMindfulnessCardVisible: (value) =>
         set({ mindfulnessCardVisible: value }),
       setOralCareCardVisible: (value) => set({ oralCareCardVisible: value }),
+      setRoutinesCardVisible: (value) => set({ routinesCardVisible: value }),
       setLabResultsCardVisible: (value) =>
         set({ labResultsCardVisible: value }),
       setChallengesCardVisible: (value) =>
@@ -739,6 +746,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ checkinReminderTimes: normalizeCheckinReminderTimes(times) }),
       setOralCareRemindersEnabled: (enabled) =>
         set({ oralCareRemindersEnabled: enabled }),
+      setRoutineRemindersEnabled: (enabled) =>
+        set({ routineRemindersEnabled: enabled }),
       setImmunizationRemindersEnabled: (enabled) =>
         set({ immunizationRemindersEnabled: enabled }),
       setCoachNotificationsEnabled: (enabled) =>
@@ -1044,6 +1053,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         healthTrendsCardVisible: state.healthTrendsCardVisible,
         mindfulnessCardVisible: state.mindfulnessCardVisible,
         oralCareCardVisible: state.oralCareCardVisible,
+        routinesCardVisible: state.routinesCardVisible,
         labResultsCardVisible: state.labResultsCardVisible,
         challengesCardVisible: state.challengesCardVisible,
         trainingLoadCardVisible: state.trainingLoadCardVisible,
@@ -1061,6 +1071,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         checkinRemindersEnabled: state.checkinRemindersEnabled,
         checkinReminderTimes: state.checkinReminderTimes,
         oralCareRemindersEnabled: state.oralCareRemindersEnabled,
+        routineRemindersEnabled: state.routineRemindersEnabled,
         immunizationRemindersEnabled: state.immunizationRemindersEnabled,
         coachNotificationsEnabled: state.coachNotificationsEnabled,
         mutedCoachNotificationIds: state.mutedCoachNotificationIds,

@@ -10,7 +10,8 @@ import measurementRepository from '../models/measurementRepository.js';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
 import customNutrientService from '../services/customNutrientService.js';
 import bmrService from '../services/bmrService.js';
-import { getAdaptiveActivityCalories } from '../services/adaptiveActivityService.js';
+import { getDailyActivity } from '../services/adaptiveActivityService.js';
+import { workoutsByDay } from './helpers/dailyActivity.js';
 import {
   allMacrosArePercentage,
   CALORIE_RULE_DEFAULTS,
@@ -379,9 +380,7 @@ describe('goalService g/kg weigh-in auto-updates', () => {
       exercise_calorie_percentage: 100,
       timezone: 'UTC',
     });
-    vi.mocked(getAdaptiveActivityCalories).mockResolvedValue(
-      new Map([[date, 500]])
-    );
+    vi.mocked(getDailyActivity).mockResolvedValue(workoutsByDay([[date, 500]]));
 
     const goals = await goalService.getUserGoalsForRange(
       'user-1',

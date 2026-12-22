@@ -302,13 +302,14 @@ describe('habitRepository', () => {
   const habitCall = (prefix: string) =>
     mockClient.query.mock.calls.find(([sql]: [string]) => sql.includes(prefix));
 
-  it('upsertHabitLog updates the existing row when one exists', async () => {
+  it('upsertHabitLog sets every row of the day when rows exist', async () => {
     mockClient.query.mockImplementation(async (sql: string) => {
       if (sql.includes('FROM custom_categories')) {
         return { rows: [{ id: 'habit-1' }] };
       }
-      if (sql.startsWith('SELECT id FROM custom_measurements')) {
-        return { rows: [{ id: 'cm-1' }] };
+      if (sql.trim().startsWith('UPDATE custom_measurements')) {
+        // A frequency that allows several entries a day: two rows updated.
+        return { rows: [], rowCount: 2 };
       }
       return { rows: [] };
     });
@@ -317,28 +318,39 @@ describe('habitRepository', () => {
       'user-1',
       'habit-1',
       '2026-06-11',
-      'true'
+      'false'
     );
 
     expect(habitStatements()).toEqual([
       'BEGIN',
       'SELECT id',
       'SELECT pg_advisory_xact_lock(lock_key)',
-      'SELECT id',
       'UPDATE custom_measurements',
       'COMMIT',
     ]);
+    const [checkSql, checkParams] = habitCall('FROM custom_categories');
+    expect(checkSql).toContain("data_type = 'boolean'");
+    expect(checkSql).toContain('FOR SHARE');
+    expect(checkParams).toEqual([
+      'habit-1',
+      'user-1',
+      expect.arrayContaining(['menstruation_flow']),
+      false,
+    ]);
     const [, lockParams] = habitCall('pg_advisory_xact_lock');
     expect(lockParams).toEqual(['user-1', ['habit-1'], ['2026-06-11']]);
-    const [, updateParams] = habitCall('UPDATE custom_measurements');
-    expect(updateParams).toEqual(['true', 'cm-1']);
+    const [updateSql, updateParams] = habitCall('UPDATE custom_measurements');
+    // By user, category and day, not one row id, so no stale 'true' row stays.
+    expect(updateSql).toContain('entry_date = $4');
+    expect(updateParams).toEqual(['false', 'user-1', 'habit-1', '2026-06-11']);
+    expect(habitCall('INSERT INTO custom_measurements')).toBeUndefined();
   });
 
   it('upsertHabitLog inserts when no row exists', async () => {
     mockClient.query.mockImplementation(async (sql: string) =>
       sql.includes('FROM custom_categories')
         ? { rows: [{ id: 'habit-1' }] }
-        : { rows: [] }
+        : { rows: [], rowCount: 0 }
     );
 
     await habitRepository.upsertHabitLog(
@@ -363,6 +375,27 @@ describe('habitRepository', () => {
         'light'
       )
     ).rejects.toThrow(/Habit category not found/);
+  });
+
+  it('upsertHabitLog requires the category to still be a routine when asked', async () => {
+    mockClient.query.mockResolvedValue({ rows: [] });
+    await expect(
+      habitRepository.upsertHabitLog(
+        'user-1',
+        'habit-1',
+        '2026-06-11',
+        'true',
+        { requireRoutine: true }
+      )
+    ).rejects.toThrow('Routine not found.');
+    const [checkSql, checkParams] = habitCall('FROM custom_categories');
+    expect(checkSql).toContain('($4::boolean = false OR is_routine = true)');
+    expect(checkParams).toEqual([
+      'habit-1',
+      'user-1',
+      expect.arrayContaining(['menstruation_flow']),
+      true,
+    ]);
   });
 
   it('getHabitHistory adds range clauses only for provided bounds', async () => {

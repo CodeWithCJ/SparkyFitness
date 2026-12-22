@@ -34,12 +34,21 @@ describe('skipStatementsThisInstallCannotRun', () => {
           "COMMENT ON SCHEMA public IS 'standard public schema';",
           'CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA public;',
           "COMMENT ON EXTENSION pg_stat_statements IS 'track statistics';",
+          // A superuser's extension a restore in place keeps: only its owner
+          // may comment it, and CREATE EXTENSION sets the same comment.
+          'CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public;',
+          'COMMENT ON EXTENSION "uuid-ossp" IS \'generate universally unique identifiers (UUIDs)\';',
           'CREATE TABLE public.t (v text);',
           'ALTER TABLE public.t OWNER TO sparky;',
           'ALTER FUNCTION public.f() OWNER TO someone_else;'
         ),
       ])
-    ).toBe(lines('CREATE TABLE public.t (v text);'));
+    ).toBe(
+      lines(
+        'CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public;',
+        'CREATE TABLE public.t (v text);'
+      )
+    );
   });
 
   it('drops grants and revokes naming a role this install lacks or the restoring user cannot act for, keeping the rest', async () => {

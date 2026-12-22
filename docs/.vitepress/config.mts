@@ -175,6 +175,7 @@ export default defineConfig({
             { text: 'Fasting & Mood', link: '/features/check-in/fasting-mood' },
             { text: 'Mindfulness', link: '/features/check-in/mindfulness' },
             { text: 'Oral Care', link: '/features/oral-care' },
+            { text: 'Routines', link: '/features/routines' },
             { text: 'Blood Pressure', link: '/features/check-in/blood-pressure' },
             { text: 'Sleep', link: '/features/check-in/sleep' },
             { text: 'Progress Photos', link: '/features/check-in/photos' },
@@ -218,6 +219,7 @@ export default defineConfig({
             { text: 'Bike Inventory', link: '/features/exercises/bike-inventory' },
             { text: 'Gym Machines', link: '/features/exercises/gym-machines' },
             { text: 'Plate Calculator', link: '/features/exercises/plate-calculator' },
+            { text: 'Fueling Plan', link: '/features/exercises/fueling-plan' },
             {
               text: 'Switching Units in a Workout',
               link: '/features/exercises/switching-units-in-a-workout',
@@ -345,6 +347,7 @@ export default defineConfig({
             { text: 'Hevy', link: '/features/settings/hevy' },
             { text: 'Canadian Nutrient File', link: '/features/settings/canadian-nutrient-file' },
             { text: 'Swedish Food Agency', link: '/features/settings/livsmedelsverket' },
+            { text: 'German Federal Food Code (BLS)', link: '/features/settings/bls' },
             { text: 'CookTool', link: '/features/settings/cooktool' },
             { text: 'NutrientGraph', link: '/features/settings/nutrientgraph' },
             { text: 'Food Info', link: '/features/settings/food-info' },

@@ -94,6 +94,7 @@ describe('FamilyMembersScreen', () => {
     });
     (useMealTypes as jest.Mock).mockReturnValue({
       mealTypes: [],
+      allMealTypes: [],
       isLoading: false,
       isError: false,
       refetch: jest.fn(),

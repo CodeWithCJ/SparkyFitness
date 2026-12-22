@@ -1098,6 +1098,43 @@ describe('runForegroundSync telemetry budget (#2191)', () => {
     expect(provider.prepareInteractiveRead).toBeUndefined();
   });
 
+  test('calls prepareInteractiveRead exactly once before readRaw (does not duplicate inside collectHealthData)', async () => {
+    const order: string[] = [];
+    const prepareInteractiveRead = jest.fn(async () => {
+      order.push('prepareInteractiveRead');
+    });
+    const readRaw = jest.fn(async () => {
+      order.push('readRaw');
+      return { records: [{ id: 'session-1' }] };
+    });
+    const provider = fakeProvider({
+      prepareInteractiveRead,
+      readRaw,
+    });
+
+    await runWithExerciseSession(provider);
+
+    expect(prepareInteractiveRead).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['prepareInteractiveRead', 'readRaw']);
+  });
+
+  test('collectHealthData does not invoke prepareInteractiveRead directly', async () => {
+    const prepareInteractiveRead = jest.fn().mockResolvedValue(undefined);
+    const provider = fakeProvider({ prepareInteractiveRead });
+    const exercise = metric({
+      id: 'exerciseSession',
+      recordType: 'ExerciseSession',
+      type: 'exercise_session',
+    });
+
+    await collectHealthData(provider, [exercise], windows, {
+      timeoutLabelPrefix: 'Test query',
+      telemetry: createTelemetryRunContext({ interactive: true }),
+    });
+
+    expect(prepareInteractiveRead).not.toHaveBeenCalled();
+  });
+
   test('readRaw receives the same run context as postProcessRaw', async () => {
     const provider = fakeProvider({
       readRaw: jest.fn().mockResolvedValue({ records: [{ id: 'session-1' }] }),

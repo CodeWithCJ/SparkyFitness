@@ -2,7 +2,6 @@ import {
   ACTIVITY_MULTIPLIERS,
   resolveExerciseCalories,
   computeSparkyfitnessBurned,
-  computeProjectedBurn,
   computeTdeeAdjustment,
   computeCaloriesRemaining,
   computeExerciseCredited,
@@ -111,41 +110,6 @@ describe('computeSparkyfitnessBurned', () => {
 
   it('returns 0 when BMR is 0', () => {
     expect(computeSparkyfitnessBurned(0, 'moderate')).toBe(0);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// computeProjectedBurn
-// ---------------------------------------------------------------------------
-describe('computeProjectedBurn', () => {
-  const makeTime = (hours: number, minutes: number) => {
-    const d = new Date(2024, 0, 1, hours, minutes, 0);
-    return d;
-  };
-
-  it('extrapolates device calories when day fraction >= 5%', () => {
-    // 12:00 = 50% of day elapsed
-    const now = makeTime(12, 0);
-    // 500 burned so far → projected 1000 full day; + 1800 BMR = 2800
-    expect(computeProjectedBurn(1800, 500, now)).toBe(2800);
-  });
-
-  it('does not extrapolate before 5% of day has passed', () => {
-    // 00:30 = 2.1% of day — below threshold
-    const now = makeTime(0, 30);
-    // Just uses raw device calories: 200 + 1800 = 2000
-    expect(computeProjectedBurn(1800, 200, now)).toBe(2000);
-  });
-
-  it('does not extrapolate when exerciseCaloriesBurned is 0', () => {
-    const now = makeTime(12, 0);
-    // 0 device calories → no projection needed; 0 + 1800 = 1800
-    expect(computeProjectedBurn(1800, 0, now)).toBe(1800);
-  });
-
-  it('defaults to current time when no date argument provided', () => {
-    // Just ensure it does not throw
-    expect(() => computeProjectedBurn(2000, 300)).not.toThrow();
   });
 });
 

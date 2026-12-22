@@ -25,6 +25,8 @@ A copy of the whole database and the uploads, made on a schedule or by hand. It 
 
 Press **Restore** on a row, or **Choose File** under **Restore Backup**, then confirm. The server replaces all current data with the file, signs you out, and you must restart the server by hand.
 
+When the database user cannot create databases (common on an external database) or cannot end every connection to the live database, the restore replaces the data in place, and the server first backs up your current data; that backup then appears in **Available Backups**, so you can go back to it.
+
 **Restore replaces every account, entry and setting.** Keep a second copy that this app never touches, and use the 3-2-1 rule: three copies, on two kinds of media, with one away from the machine.
 
 To restore when the server will not start, use the steps in [Manual Backup and Restore](/administration/manual_backup_restore).

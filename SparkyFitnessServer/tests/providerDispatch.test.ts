@@ -1681,6 +1681,33 @@ describe('dispatchAiRequest — model defaulting', () => {
     );
     expect(captured(m).body.model).toBe('llama3.2');
   });
+
+  it('openrouter text falls back to google/gemini-3.5-flash-lite', async () => {
+    const m = mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openrouter',
+          model_name: undefined,
+        }),
+      })
+    );
+    expect(captured(m).body.model).toBe('google/gemini-3.5-flash-lite');
+  });
+
+  it('openrouter vision falls back to google/gemini-3.5-flash-lite', async () => {
+    const m = mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openrouter',
+          model_name: undefined,
+        }),
+        images: [IMG],
+      })
+    );
+    expect(captured(m).body.model).toBe('google/gemini-3.5-flash-lite');
+  });
 });
 
 describe('dispatchAiRequest — models that reject temperature', () => {

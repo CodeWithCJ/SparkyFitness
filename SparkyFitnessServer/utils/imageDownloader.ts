@@ -39,15 +39,17 @@ function domainUploadsDir(domain: ImageDomain): string {
 // accept only raster image types/sizes before writing under the served uploads dir.
 const guardedFetch = createGuardedFetch(PUBLIC_ONLY_AI_NETWORK_POLICY);
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
-const MAX_REDIRECTS = 5;
+export const MAX_REDIRECTS = 5;
 const DEFAULT_IMAGE_DOWNLOAD_DEADLINE_MS = 30_000;
-const IMAGE_CONTENT_TYPE_EXTENSIONS = new Map<string, readonly string[]>([
-  ['image/png', ['.png']],
-  ['image/jpeg', ['.jpg', '.jpeg']],
-  ['image/gif', ['.gif']],
-  ['image/webp', ['.webp']],
-]);
-const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+export const IMAGE_CONTENT_TYPE_EXTENSIONS = new Map<string, readonly string[]>(
+  [
+    ['image/png', ['.png']],
+    ['image/jpeg', ['.jpg', '.jpeg']],
+    ['image/gif', ['.gif']],
+    ['image/webp', ['.webp']],
+  ]
+);
+export const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 async function fetchImageResponse(
   imageUrl: string,
@@ -109,6 +111,8 @@ async function fetchImageResponse(
   throw new Error('[imageDownloader] Image redirect resolution failed');
 }
 
+const MAX_IMAGE_STEM_LENGTH = 100;
+
 function resolveImageFileName(imageUrl: string, contentType: string): string {
   const allowedExtensions = IMAGE_CONTENT_TYPE_EXTENSIONS.get(contentType);
   if (!allowedExtensions) {
@@ -128,10 +132,13 @@ function resolveImageFileName(imageUrl: string, contentType: string): string {
     .update(imageUrl)
     .digest('hex')
     .slice(0, 8);
+  // Capped so the saved name, with both hashes and the extension, stays well
+  // under the 255-byte file name limit.
   const sourceStem =
     path
       .basename(sourceName, path.extname(sourceName))
-      .replace(/[^a-zA-Z0-9_-]/g, '_') || 'image';
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, MAX_IMAGE_STEM_LENGTH) || 'image';
 
   if (sourceName && allowedExtensions.includes(sourceExtension)) {
     return `${sourceStem}_${urlHash}${sourceExtension}`;
@@ -164,6 +171,21 @@ async function ensureUploadsDir(domain: ImageDomain) {
  * @returns The web-accessible path to the downloaded image.
  */
 interface DownloadImageOptions {
+  /**
+   * Opens the response itself instead of fetching `imageUrl` through the
+   * public-only guard, for a picture that needs the provider's own address
+   * policy and credentials (a self-hosted recipe provider). The content-type,
+   * size and write rules below still apply.
+   */
+  openResponse?: (
+    signal: AbortSignal | undefined,
+    deadlineAt: number
+  ) => Promise<Response>;
+  /**
+   * Read once the response is open: the absolute URL that names the saved
+   * file when `imageUrl` is not one.
+   */
+  nameUrl?: () => string;
   deadlineAt?: number;
   maxBytes?: number;
   onBytes?: (bytes: number) => void;
@@ -194,12 +216,14 @@ async function downloadImage(
   }
   await ensureUploadsDir(domain);
 
+  // Until the pipeline reads the body, a failed check must release it here;
+  // otherwise the upstream connection stays open until the deadline.
+  let response: Response | undefined;
+  let bodyOwnedByPipeline = false;
   try {
-    const response = await fetchImageResponse(
-      imageUrl,
-      deadlineAt,
-      options.signal
-    );
+    response = options.openResponse
+      ? await options.openResponse(options.signal, deadlineAt)
+      : await fetchImageResponse(imageUrl, deadlineAt, options.signal);
     if (!response.ok) {
       throw new Error(
         `[imageDownloader] Upstream returned status ${response.status}`
@@ -210,9 +234,11 @@ async function downloadImage(
       .split(';')[0]
       .trim()
       .toLowerCase();
-    const imageFileName = resolveImageFileName(imageUrl, contentType);
+    const imageFileName = resolveImageFileName(
+      options.nameUrl?.() ?? imageUrl,
+      contentType
+    );
     const entityUploadDir = path.join(domainUploadsDir(domain), entityId);
-    const localImagePath = path.join(entityUploadDir, imageFileName);
 
     await fsp.mkdir(entityUploadDir, { recursive: true });
 
@@ -228,6 +254,8 @@ async function downloadImage(
     }
 
     let downloaded = 0;
+    const contentHash = crypto.createHash('sha256');
+    bodyOwnedByPipeline = true;
     const source = Readable.fromWeb(
       response.body as unknown as NodeReadableStream
     );
@@ -247,6 +275,7 @@ async function downloadImage(
             `[imageDownloader] Image exceeds maximum size of ${maxBytes} bytes`
           );
         }
+        contentHash.update(chunk);
         yield chunk;
       }
     }
@@ -256,11 +285,21 @@ async function downloadImage(
     const pipelineSignal = options.signal
       ? AbortSignal.any([pipelineTimeoutSignal, options.signal])
       : pipelineTimeoutSignal;
+    // Written to a file of its own and moved into place only once complete,
+    // so a failed download never deletes a file another one finished. The
+    // name is short and independent of the picture's (a long source name
+    // plus a suffix could pass the file name limit), and starts with a dot,
+    // so the public uploads mount never serves a half-written picture.
+    const partialPath = path.join(
+      entityUploadDir,
+      `.${crypto.randomUUID()}.part`
+    );
+    let savedFileName = imageFileName;
     try {
       await pipeline(
         source,
         enforceSizeLimit,
-        fs.createWriteStream(localImagePath),
+        fs.createWriteStream(partialPath),
         { signal: pipelineSignal }
       );
       if (options.signal?.aborted) {
@@ -269,8 +308,29 @@ async function downloadImage(
       if (Date.now() >= deadlineAt) {
         throw new Error('[imageDownloader] Image download deadline exceeded');
       }
+      // The saved name also carries a hash of the bytes, so a file a diary
+      // entry already points at never changes: the same picture saved again
+      // lands on the same name with the same bytes, and a picture changed at
+      // the source under the same address gets a file of its own.
+      const extension = path.extname(imageFileName);
+      savedFileName = `${path.basename(imageFileName, extension)}_${contentHash
+        .digest('hex')
+        .slice(0, 12)}${extension}`;
+      const savedPath = path.join(entityUploadDir, savedFileName);
+      try {
+        await fsp.rename(partialPath, savedPath);
+      } catch (renameError) {
+        // Another download of the same bytes got there first (a platform that
+        // will not replace a file in use): keep the copy already saved.
+        const alreadySaved = await fsp
+          .access(savedPath)
+          .then(() => true)
+          .catch(() => false);
+        if (!alreadySaved) throw renameError;
+        await fsp.unlink(partialPath).catch(() => {});
+      }
     } catch (streamError) {
-      await fsp.unlink(localImagePath).catch(() => {});
+      await fsp.unlink(partialPath).catch(() => {});
       if (options.signal?.aborted) {
         throw new Error('[imageDownloader] Image download aborted', {
           cause: streamError,
@@ -288,8 +348,11 @@ async function downloadImage(
       throw streamError;
     }
 
-    return `/uploads/${domain}/${entityId}/${imageFileName}`; // Return web-accessible path
+    return `/uploads/${domain}/${entityId}/${savedFileName}`; // Return web-accessible path
   } catch (error) {
+    if (response?.body && !bodyOwnedByPipeline) {
+      await response.body.cancel().catch(() => {});
+    }
     const message = error instanceof Error ? error.message : String(error);
     log(
       'error',

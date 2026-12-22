@@ -1,5 +1,6 @@
 import { AppState, Platform } from 'react-native';
 import { HEALTH_METRICS, type HealthMetric } from '../HealthMetrics';
+import { healthMetricPermissions } from '../utils/healthPermissionGrants';
 import {
   syncHealthData,
   type HealthDataPayload,
@@ -247,7 +248,7 @@ export const runBackfill = async (
       // appears for types still undetermined. Android instead surfaces missing
       // grants per-read, and its history grant is handled above.
       const granted = await requestHealthPermissions(
-        metrics.flatMap((metric) => metric.permissions)
+        metrics.flatMap((metric) => healthMetricPermissions(metric))
       );
       if (!granted) {
         return {

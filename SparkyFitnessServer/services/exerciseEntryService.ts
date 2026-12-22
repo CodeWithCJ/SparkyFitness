@@ -14,6 +14,8 @@ import {
   EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY,
   EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS,
   instantToDay,
+  MAX_WORKOUT_LAPS,
+  MAX_WORKOUT_TRACK_POINTS,
   setsDurationMinutes,
   type AttachExerciseEntryGpsTrackRequest,
   type AttachExerciseEntryLapsRequest,
@@ -33,8 +35,10 @@ import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
 import {
   deriveLaps,
   deriveWorkoutTelemetry,
+  LapSampleWorkBudgetError,
+  MAX_LAP_SAMPLE_WORK,
+  type DerivedLap,
   type LapWindow,
-  type TelemetryGpsPoint,
 } from './workoutTelemetryDerivation.js';
 import {
   computeTimeInZones,
@@ -607,6 +611,23 @@ async function attachGpsTrackToExerciseEntry(
     throw error;
   }
 
+  if (track.points.length > MAX_WORKOUT_TRACK_POINTS) {
+    const error = new Error(
+      `GPS track cannot exceed ${MAX_WORKOUT_TRACK_POINTS} points.`
+    );
+    // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+    error.status = 400;
+    throw error;
+  }
+  if ((track.laps?.length ?? 0) > MAX_WORKOUT_LAPS) {
+    const error = new Error(
+      `GPS track cannot exceed ${MAX_WORKOUT_LAPS} laps.`
+    );
+    // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+    error.status = 400;
+    throw error;
+  }
+
   const hasInvalidTime =
     track.points.some((p) => !Number.isFinite(Date.parse(p.t))) ||
     (track.laps ?? []).some(
@@ -621,7 +642,7 @@ async function attachGpsTrackToExerciseEntry(
     throw error;
   }
 
-  const points: TelemetryGpsPoint[] = [...track.points].sort(
+  const points = [...track.points].sort(
     (a, b) => Date.parse(a.t) - Date.parse(b.t)
   );
   if (points.length < 2) {
@@ -633,19 +654,39 @@ async function attachGpsTrackToExerciseEntry(
   const lapWindows: LapWindow[] = [...(track.laps ?? [])]
     .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time))
     .map((lap, index) => ({ ...lap, lap_index: index + 1 }));
-  const laps = deriveLaps(lapWindows, points);
+  let laps: DerivedLap[];
+  try {
+    laps = deriveLaps(lapWindows, points);
+  } catch (err) {
+    if (err instanceof LapSampleWorkBudgetError) {
+      const error = new Error(
+        `GPS track laps exceed the maximum sample derivation budget (${MAX_LAP_SAMPLE_WORK}).`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    throw err;
+  }
   const derived = deriveWorkoutTelemetry(points);
 
   const client = await getClient(userId, actingUserId);
   try {
     await client.query('BEGIN');
-    // Route and lap writes for one entry take this row lock first, so a
-    // laps upload cannot read the old track state while a route attach is
-    // still uncommitted and then publish laps beside the new route.
-    await client.query(
-      'SELECT 1 FROM exercise_entries WHERE id = $1 FOR NO KEY UPDATE',
-      [exerciseEntryId]
-    );
+    // Route and lap writes for one entry take this row lock first, so
+    // concurrent route attaches, lap uploads, and health-data syncs
+    // (persistWorkoutTelemetry) serialize on the same parent row lock without
+    // blocking foreign-key FOR KEY SHARE checks from standalone child inserts.
+    const locked = (await client.query(
+      'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE',
+      [exerciseEntryId, userId]
+    )) as { rows: { id: string }[] };
+    if (locked.rows.length === 0) {
+      const error = new Error('Exercise entry not found.');
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 404;
+      throw error;
+    }
     await workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient(
       client,
       userId,
@@ -665,7 +706,8 @@ async function attachGpsTrackToExerciseEntry(
         horizontal_accuracy_meters: p.hacc ?? null,
         vertical_accuracy_meters: p.vacc ?? null,
         course_degrees: p.course ?? null,
-      }))
+      })),
+      MAX_WORKOUT_TRACK_POINTS
     );
     await client.query(
       'DELETE FROM exercise_entry_laps WHERE exercise_entry_id = $1',
@@ -786,7 +828,8 @@ async function attachLapsToExerciseEntry(
     // does not count.
     const track = (await client.query(
       `SELECT 1 FROM exercise_entry_gps_points
-        WHERE exercise_entry_id = $1 AND (points -> 0) ? 'lat'
+        WHERE exercise_entry_id = $1
+          AND ((points -> 0) ? 'lat' OR jsonb_path_exists(points, '$[*].lat'))
         LIMIT 1`,
       [exerciseEntryId]
     )) as { rows: unknown[] };
@@ -932,7 +975,8 @@ async function setExerciseEntryDistance(
     // treadmill distance can still be corrected.
     const track = (await client.query(
       `SELECT 1 FROM exercise_entry_gps_points
-        WHERE exercise_entry_id = $1 AND (points -> 0) ? 'lat'
+        WHERE exercise_entry_id = $1
+          AND ((points -> 0) ? 'lat' OR jsonb_path_exists(points, '$[*].lat'))
         LIMIT 1`,
       [exerciseEntryId]
     )) as { rows: unknown[] };

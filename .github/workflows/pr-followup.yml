@@ -5,7 +5,8 @@ name: PR Follow-up
 # there after 24 hours of inactivity, the PR is converted to draft with a comment
 # explaining how to resubmit. Each sweep also maintains a "PR Readiness #<number>"
 # commit status on the PR head: failure for open blockers, pending while CI is running,
-# and success when ready for review, so it clears after threads are resolved. Rules
+# and success when ready for review, so it clears after threads are resolved. A PASS or
+# FAIL label follows the same result (bot PRs are always PASS) for filtering. Rules
 # live in .github/scripts/pr-followup.cjs; manual dispatch from another branch is
 # skipped and the PR head is never checked out.
 #
@@ -18,6 +19,8 @@ name: PR Follow-up
 #     no-op relay for reviews and review-thread replies, which on fork PRs only get a
 #     read-only token.
 #   - a comment is posted on the PR (issue_comment always runs from the default branch).
+#   - a push to the default branch: a merge can leave other open PRs with merge
+#     conflicts, which no run on those PRs would notice. It sweeps every open PR.
 # Resolving a review thread starts no workflow on GitHub, so that alone shows at the
 # next activity or sweep. This status never fails PR Checks, so it cannot stay stuck red.
 # Read .github/workflows/README.md, "Why review state works this way", before changing
@@ -30,6 +33,8 @@ on:
     types: [completed]
   issue_comment:
     types: [created]
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -70,7 +75,7 @@ jobs:
           github.event.issue.state == 'open' &&
           github.event.comment.user.login != 'github-actions[bot]'))
     runs-on: ubuntu-latest
-    environment: sync-app
+    environment: pr-bot
     timeout-minutes: 15
     steps:
       - name: Check out follow-up rules
@@ -84,7 +89,7 @@ jobs:
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           # GITHUB_TOKEN and GitHub App tokens cannot convert fork PRs to draft.
-          DRAFT_TOKEN: ${{ secrets.PR_DRAFT_TOKEN }}
+          DRAFT_TOKEN: ${{ secrets.PR_BOT_TOKEN }}
           # Passed through env, never interpolated into the script, and validated there.
           RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           COMMENT_PR_NUMBER: ${{ github.event.issue.number }}
