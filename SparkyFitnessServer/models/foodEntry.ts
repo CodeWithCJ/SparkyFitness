@@ -958,6 +958,8 @@ async function getFoodEntriesByDateAndMealType(
         fe.added_sugars,
         fe.glycemic_index,
         fe.custom_nutrients,
+        fe.allergens,
+        fe.traces,
         f.provider_verified,
         -- Per-entry override photo, plus the parent food's own images so the
         -- diary can fall back when the entry has no override of its own.
@@ -1478,6 +1480,8 @@ async function bulkCreateFoodEntriesWithClient(
 ) {
   const query = `
       INSERT INTO food_entries (
+        allergens,
+        traces,
         user_id, 
         food_id, 
         meal_type_id, 
@@ -1520,7 +1524,7 @@ async function bulkCreateFoodEntriesWithClient(
         notes,
         cooked_quantity
       )
-      VALUES %L RETURNING *`;
+      VALUES`;
   const values = entriesData.map((entry: FoodEntryInput) => [
     entry.user_id,
     entry.food_id,
@@ -1565,8 +1569,19 @@ async function bulkCreateFoodEntriesWithClient(
     sanitizeNotes(entry.notes) ?? null,
     entry.cooked_quantity ?? null,
   ]);
-  const formattedQuery = format(query, values);
-  const result = await client.query(formattedQuery);
+  // pg-format expands nested arrays into SQL value lists. Bind the first
+  // two columns as text[] through pg so an empty list stays distinct from NULL.
+  const labels = entriesData.flatMap((entry) => [
+    entry.allergens ?? null,
+    entry.traces ?? null,
+  ]);
+  const rows = values.map((row, i) =>
+    format('($%s, $%s, %L)', 2 * i + 1, 2 * i + 2, row)
+  );
+  const result = await client.query(
+    `${query} ${rows.join(', ')} RETURNING *`,
+    labels
+  );
   return result.rows;
 }
 
