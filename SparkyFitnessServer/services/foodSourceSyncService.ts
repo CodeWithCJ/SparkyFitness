@@ -441,34 +441,54 @@ async function syncFoodFromSource(
     );
   }
 
+  // The food is saved from here on. A failure in the follow-up steps is
+  // reported as a warning on the saved result, not as a failed sync: callers
+  // must not treat the food as unchanged when it was updated.
+  const warnings = [...plan.warnings];
+
   // Own meal ingredient snapshots always follow the refreshed food; meal plans
   // and templates read the live food, and other people's meals are untouched.
-  const mealSnapshots =
-    await foodSourceSyncRepository.updateOwnMealFoodSnapshotsForFood(
-      userId,
-      foodId
+  try {
+    const mealSnapshots =
+      await foodSourceSyncRepository.updateOwnMealFoodSnapshotsForFood(
+        userId,
+        foodId
+      );
+    if (mealSnapshots.skippedConversion > 0) {
+      warnings.push('meal_serving_conversion');
+    }
+  } catch (error) {
+    log(
+      'error',
+      `Food source sync: meal snapshots failed for food ${foodId}:`,
+      error instanceof Error ? error.message : String(error)
     );
+    warnings.push('meal_update_failed');
+  }
 
   let diaryEntriesUpdated = 0;
-  let diarySyncSuperseded = false;
   if (options.update_diary_entries) {
-    const snapshot = await foodCoreService.updateFoodEntriesSnapshotWithCount(
-      userId,
-      foodId,
-      '',
-      options.sync_diary_photos,
-      snapshotSource
-    );
-    diaryEntriesUpdated = snapshot.updatedEntries ?? 0;
-    diarySyncSuperseded = snapshot.superseded;
-  }
-
-  const warnings = [...plan.warnings];
-  if (mealSnapshots.skippedConversion > 0) {
-    warnings.push('meal_serving_conversion');
-  }
-  if (diarySyncSuperseded) {
-    warnings.push('diary_sync_superseded');
+    try {
+      const snapshot = await foodCoreService.updateFoodEntriesSnapshotWithCount(
+        userId,
+        foodId,
+        '',
+        options.sync_diary_photos,
+        snapshotSource
+      );
+      diaryEntriesUpdated = snapshot.updatedEntries ?? 0;
+      if (snapshot.superseded) warnings.push('diary_sync_superseded');
+    } catch (error) {
+      log(
+        'error',
+        `Food source sync: diary update failed for food ${foodId}:`,
+        error instanceof Error ? error.message : String(error)
+      );
+      if (error instanceof FoodEntriesSnapshotUpdateError) {
+        diaryEntriesUpdated = error.updatedEntries;
+      }
+      warnings.push('diary_update_failed');
+    }
   }
   const detail = warnings.length > 0 ? { warnings } : null;
   return {

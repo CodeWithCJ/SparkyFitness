@@ -147,6 +147,22 @@ describe('SyncFromSourceButton', () => {
     expect(onSyncingChange).toHaveBeenLastCalledWith(false);
   });
 
+  it('closes the screen when the sync request fails, since it may have saved', async () => {
+    mockSync.mockRejectedValue(new Error('network'));
+    const { screen, onSynced } = renderButton();
+
+    fireEvent.press(screen.getByText('Sync from source'));
+    fireEvent.press(screen.getByText('sheet-Sync now'));
+
+    await waitFor(() => expect(onSynced).toHaveBeenCalled());
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'error',
+        text2: 'It may have been saved in part. Open the food again to check.',
+      })
+    );
+  });
+
   it('stays open and explains a skipped sync', async () => {
     mockSync.mockResolvedValue({
       outcome: 'skipped',

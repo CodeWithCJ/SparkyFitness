@@ -128,6 +128,14 @@ export function SyncFromSourceButton({
           defaultValue:
             'Some diary entries were not updated because the food changed during the sync.',
         });
+      case 'meal_update_failed':
+        return t('foodForm.sourceSyncWarnings.meal_update_failed', {
+          defaultValue: 'Your meals that use this food could not be updated.',
+        });
+      case 'diary_update_failed':
+        return t('foodForm.sourceSyncWarnings.diary_update_failed', {
+          defaultValue: 'Past diary entries could not be updated.',
+        });
       default:
         return warning;
     }
@@ -169,12 +177,21 @@ export function SyncFromSourceButton({
       });
       await onSynced();
     } catch {
+      // No answer means the server may still have saved the food, so the
+      // values on screen can be stale: refresh what shows the food and close
+      // this screen rather than let Save write them back.
+      invalidateFoodCaches(queryClient, foodId);
       Toast.show({
         type: 'error',
         text1: t('foodForm.sourceSyncFailed', {
           defaultValue: 'Could not sync this food from its source.',
         }),
+        text2: t('foodForm.sourceSyncUnconfirmed', {
+          defaultValue:
+            'It may have been saved in part. Open the food again to check.',
+        }),
       });
+      await onSynced();
     } finally {
       setSyncing(false);
     }

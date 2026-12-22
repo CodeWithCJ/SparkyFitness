@@ -297,6 +297,16 @@ const CustomFoodForm = ({
           'foodSourceSync.warnings.diary_sync_superseded',
           'Some diary entries were not refreshed because the food changed during the sync.'
         );
+      case 'meal_update_failed':
+        return t(
+          'foodSourceSync.warnings.meal_update_failed',
+          'Your meals that use this food could not be updated.'
+        );
+      case 'diary_update_failed':
+        return t(
+          'foodSourceSync.warnings.diary_update_failed',
+          'Past diary entries could not be updated.'
+        );
       default:
         return warning;
     }

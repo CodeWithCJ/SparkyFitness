@@ -726,15 +726,20 @@ export function useCustomFoodForm({
 
   const foodId = food?.id;
   const foodDefaultVariantId = food?.default_variant?.id;
-  // `failOnError` is for a reload of servings already saved: there a failed
-  // read must not swap in a blank serving that a later save would write over
-  // the saved ones, so the error goes to the caller and the form is kept.
+  // `reload` is for servings the server just saved: they are read fresh,
+  // not from the cache, and a failed read must not swap in a blank serving
+  // that a later save would write over the saved ones, so the error goes to
+  // the caller and the form is kept.
   const loadExistingVariants = useCallback(
-    (options: { failOnError?: boolean } = {}): Promise<void> => {
+    (options: { reload?: boolean } = {}): Promise<void> => {
       if (!foodId || !isUUID(foodId)) return Promise.resolve();
 
       return queryClient
-        .fetchQuery(foodVariantsOptions(foodId))
+        .fetchQuery(
+          options.reload
+            ? { ...foodVariantsOptions(foodId), staleTime: 0 }
+            : foodVariantsOptions(foodId)
+        )
         .then((data) => {
           let loaded: FormFoodVariant[];
 
@@ -785,7 +790,7 @@ export function useCustomFoodForm({
           });
         })
         .catch((err: unknown) => {
-          if (options.failOnError) throw err;
+          if (options.reload) throw err;
           console.error('Error loading variants:', err);
           const fallback = createDefaultFormVariant(customNutrients, {
             is_locked: autoScaleOnlineImports,
@@ -1553,7 +1558,7 @@ export function useCustomFoodForm({
     });
     // Servings first: if they cannot be loaded, nothing else in the form
     // changes either.
-    await loadExistingVariants({ failOnError: true });
+    await loadExistingVariants({ reload: true });
     if (fresh) {
       setFormData((prev) => ({
         ...prev,

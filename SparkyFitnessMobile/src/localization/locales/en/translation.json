@@ -4002,6 +4002,7 @@
     "sourceSyncUnchanged": "Already matches the source",
     "sourceSyncNotSynced": "Not synced",
     "sourceSyncFailed": "Could not sync this food from its source.",
+    "sourceSyncUnconfirmed": "It may have been saved in part. Open the food again to check.",
     "sourceSyncServingsUpdated_one": "{{count}} serving updated",
     "sourceSyncServingsUpdated_other": "{{count}} servings updated",
     "sourceSyncServingsAdded_one": "{{count}} added",
@@ -4011,7 +4012,9 @@
     "sourceSyncWarnings": {
       "no_unit_conversion": "Some servings match nothing at the source and were left unchanged.",
       "meal_serving_conversion": "Some meal ingredients could not be converted and were left unchanged.",
-      "diary_sync_superseded": "Some diary entries were not updated because the food changed during the sync."
+      "diary_sync_superseded": "Some diary entries were not updated because the food changed during the sync.",
+      "meal_update_failed": "Your meals that use this food could not be updated.",
+      "diary_update_failed": "Past diary entries could not be updated."
     },
     "sourceSyncReasons": {
       "no_active_provider": "No active provider is configured for this food’s source.",
