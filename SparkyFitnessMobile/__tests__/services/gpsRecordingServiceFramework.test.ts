@@ -201,6 +201,24 @@ describe('recording without Google Play Services', () => {
     });
   });
 
+  it('drops a fix from a discarded recording that reaches the next one', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    await startRecording({ activity: 'run', notification });
+    const { onPosition } = mockedWatchPosition.mock.calls[0][0] as {
+      onPosition: (value: ReturnType<typeof position>) => void;
+    };
+    await discardRecording();
+    now.mockReturnValue(2_000_000);
+    await startRecording({ activity: 'run', notification });
+    now.mockRestore();
+
+    onPosition(position());
+    // Waits for the queued ingest started by the watcher callback.
+    await ingestFixes([]);
+
+    expect(getGpsRecordingSnapshot().points).toHaveLength(0);
+  });
+
   it('logs a watcher error', async () => {
     await startRecording({ activity: 'run', notification });
     const { onError } = mockedWatchPosition.mock.calls[0][0] as {
@@ -617,6 +635,28 @@ describe('restoring a recording without Google Play Services', () => {
     );
     const stored = await AsyncStorage.getItem(SESSION_KEY);
     expect(JSON.parse(stored ?? '{}').locationProvider).toBe('framework');
+  });
+
+  it('keeps capturing a transferred legacy recording when saving it fails', async () => {
+    await AsyncStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify(sessionEntry({ locationProvider: 'legacy', notification }))
+    );
+    jest
+      .mocked(AsyncStorage.setItem)
+      .mockRejectedValueOnce(new Error('disk full'));
+
+    await hydrate();
+
+    expect(addLog).toHaveBeenCalledWith(
+      '[GPS Recording] Could not save location provider: disk full',
+      'WARNING'
+    );
+    expect(mockedEnsureStarted).toHaveBeenCalledTimes(1);
+    expect(mockedWatchPosition).toHaveBeenCalledTimes(1);
+    expect(getGpsRecordingSnapshot().session?.locationProvider).toBe(
+      'framework'
+    );
   });
 
   it('does not restart the watcher for an indoor recording', async () => {

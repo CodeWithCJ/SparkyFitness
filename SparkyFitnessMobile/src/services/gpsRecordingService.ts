@@ -574,11 +574,20 @@ export function hydrate(): Promise<void> {
   return hydrated;
 }
 
-/** Feeds a batch of fixes through the noise filter into the stored track. */
-export function ingestFixes(fixes: readonly RawFix[]): Promise<void> {
+/**
+ * Feeds a batch of fixes through the noise filter into the stored track.
+ * `recordingId` names the recording the fixes were collected for; a batch
+ * queued before that recording was discarded is dropped rather than stored in
+ * the next one.
+ */
+export function ingestFixes(
+  fixes: readonly RawFix[],
+  recordingId?: string
+): Promise<void> {
   return enqueue(async () => {
     await hydrate();
     if (!session) return;
+    if (recordingId !== undefined && session.id !== recordingId) return;
     noteLatestFix(fixes);
     const firstTouched = Math.floor(points.length / CHUNK_SIZE);
     let added = 0;
@@ -1325,17 +1334,23 @@ async function stopFrameworkSession(): Promise<void> {
 }
 
 function watchFrameworkLocation(): void {
+  // A watcher serves one recording: its fixes still queued after a Discard
+  // must not reach a recording started after it.
+  const recordingId = session?.id;
   frameworkWatch = LocationNext.Location.watchPosition({
     profile: LocationNext.LocationProfile.FITNESS,
     onPosition: (position) => {
       // ingestFixes is already serialized through the module's queue.
-      void ingestFixes([positionToRawFix(position)]).catch((error) => {
-        const message = error instanceof Error ? error.message : String(error);
-        addLog(
-          `[GPS Recording] Could not store location fix: ${message}`,
-          'ERROR'
-        );
-      });
+      void ingestFixes([positionToRawFix(position)], recordingId).catch(
+        (error) => {
+          const message =
+            error instanceof Error ? error.message : String(error);
+          addLog(
+            `[GPS Recording] Could not store location fix: ${message}`,
+            'ERROR'
+          );
+        }
+      );
     },
     onError: (error) => {
       addLog(
