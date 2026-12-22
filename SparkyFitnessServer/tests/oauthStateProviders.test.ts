@@ -134,9 +134,25 @@ describe.each(providers)('%s OAuth state', (_name, providerType, exchange) => {
     );
     expect(save).toBeDefined();
     expect(String(save?.[0])).toMatch(/WHERE id = \$\d+ AND user_id = \$\d+/);
-    expect(String(save?.[0])).not.toContain('provider_type =');
+    // The type is kept as a guard: a row edited to another provider while the
+    // token request was pending is not written.
+    expect(String(save?.[0])).toContain(`provider_type = '${providerType}'`);
     expect((save?.[1] as unknown[]).slice(-2)).toEqual([ROW_ID, ACTOR]);
     expect(release).toHaveBeenCalled();
+  });
+
+  it('refuses to report success when the row changed provider meanwhile', async () => {
+    const state = freshState();
+    query.mockImplementation(async (sql: string, values: unknown[] = []) => {
+      if (sql.includes('SET oauth_state = NULL')) {
+        return values[0] === state
+          ? { rows: [credentialRow], rowCount: 1 }
+          : { rows: [], rowCount: 0 };
+      }
+      // The save matches no row: it was changed to another provider.
+      return { rows: [], rowCount: 0 };
+    });
+    await expect(exchange(state, ACTOR)).rejects.toThrow(/could not be linked/);
   });
 
   it.each([

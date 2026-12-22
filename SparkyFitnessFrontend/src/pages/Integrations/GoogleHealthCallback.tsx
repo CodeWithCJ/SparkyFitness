@@ -17,6 +17,10 @@ const GoogleHealthCallback = () => {
   const { mutateAsync: linkGoogleHealthAccount } =
     useLinkGoogleHealthMutation();
   const processed = useRef(false);
+  const redirectTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  // Leaving the page (Back) before the redirect cancels it.
+  useEffect(() => () => clearTimeout(redirectTimer.current), []);
 
   useEffect(() => {
     // The state can be used once, so the callback runs once even if the page
@@ -54,7 +58,7 @@ const GoogleHealthCallback = () => {
         setMessage('Error linking Google Health account.');
       } finally {
         setLoading(false);
-        setTimeout(() => {
+        redirectTimer.current = setTimeout(() => {
           navigate('/settings');
         }, 1500);
       }

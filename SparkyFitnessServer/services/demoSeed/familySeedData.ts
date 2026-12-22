@@ -706,6 +706,7 @@ export async function insertFamilyAndChallenges(
       'date_of_birth',
       'gender',
       'bio',
+      'is_demo_account',
       'created_at',
       'updated_at',
     ],
@@ -716,6 +717,7 @@ export async function insertFamilyAndChallenges(
       account.dateOfBirth,
       account.gender,
       DEMO_FAMILY_BIO_MARKER,
+      true,
       now,
       now,
     ])

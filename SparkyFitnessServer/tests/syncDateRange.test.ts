@@ -90,6 +90,12 @@ describe('validateSyncDateRange', () => {
     );
   });
 
+  it('accepts a start of tomorrow sent alone (the person may be a day ahead)', () => {
+    expect(validateSyncDateRange('2026-12-23', undefined, optional).valid).toBe(
+      true
+    );
+  });
+
   it('accepts an end sent alone', () => {
     expect(validateSyncDateRange(undefined, '2026-12-01', optional).valid).toBe(
       true

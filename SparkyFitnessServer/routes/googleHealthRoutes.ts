@@ -81,6 +81,7 @@ router.get(
  *             type: object
  *             required:
  *               - code
+ *               - state
  *             properties:
  *               code:
  *                 type: string

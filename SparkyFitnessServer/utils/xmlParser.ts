@@ -142,7 +142,9 @@ export function parseXml(xmlString: string): XmlNode {
   function countElement() {
     elementCount += 1;
     if (elementCount > MAX_ELEMENT_COUNT) {
-      throw new Error('Failed to parse XML: document has too many elements');
+      throw new Error(
+        'Failed to parse XML: document exceeds maximum element count'
+      );
     }
   }
 

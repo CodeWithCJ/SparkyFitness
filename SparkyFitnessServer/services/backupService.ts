@@ -692,7 +692,8 @@ interface InstallRoles {
 }
 
 /** pg_dump's own \restrict and \unrestrict lines (the CR is kept by the line split). */
-const RESTRICT_LINE = /^\\(?:un)?restrict [A-Za-z0-9]+\r?$/;
+const RESTRICT_LINE =
+  /^\\(?:restrict [A-Za-z0-9]+\r?|unrestrict(?:\s[^\n]*)?)$/;
 
 /**
  * Drops the statements of a plain dump this install cannot run, never
@@ -755,19 +756,20 @@ interface InPlaceLoad {
 }
 
 /**
- * The first release of each PostgreSQL major version whose psql knows
- * \restrict (the fix for CVE-2025-8714); older clients stop with "invalid
- * command" on the first line of the load.
+ * The first release of each PostgreSQL major version whose psql both knows
+ * \restrict (CVE-2025-8714) and has the fix for CVE-2026-18408, a flaw in
+ * \unrestrict that let a dump get around restricted mode. Older clients are
+ * refused: they either stop with "invalid command" or can be got around.
  */
 const RESTRICT_MIN_MINOR: Readonly<Record<number, number>> = {
-  13: 22,
-  14: 19,
-  15: 14,
-  16: 10,
-  17: 6,
+  14: 24,
+  15: 19,
+  16: 15,
+  17: 11,
+  18: 5,
 };
 
-/** Whether this `psql --version` text names a client that knows \restrict. Unreadable text counts as yes: psql then decides. */
+/** Whether this `psql --version` text names a client that restricts a load safely. Unreadable text counts as yes: psql then decides. */
 function psqlKnowsRestrict(versionText: string): boolean {
   const match = versionText
     .replace(/^psql \(PostgreSQL\)\s*/, '')
@@ -775,7 +777,7 @@ function psqlKnowsRestrict(versionText: string): boolean {
   if (!match) return true;
   const major = Number(match[1]);
   const minor = Number(match[2] ?? 0);
-  if (major >= 18) return true;
+  if (major > 18) return true;
   const minimum = RESTRICT_MIN_MINOR[major];
   return minimum !== undefined && minor >= minimum;
 }
@@ -790,7 +792,7 @@ async function assertPsqlCanRestrict() {
   }
   if (!psqlKnowsRestrict(versionText)) {
     throw new Error(
-      `The PostgreSQL client tools on this server (${versionText.trim()}) are too old to restore a backup safely. Update them to 13.22, 14.19, 15.14, 16.10, 17.6, 18 or newer, then restore again. Nothing was changed.`
+      `The PostgreSQL client tools on this server (${versionText.trim()}) are too old to restore a backup safely. Update them to 14.24, 15.19, 16.15, 17.11, 18.5 or newer, then restore again. Nothing was changed.`
     );
   }
 }

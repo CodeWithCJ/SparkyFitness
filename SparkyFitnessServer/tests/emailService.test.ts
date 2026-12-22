@@ -566,7 +566,7 @@ describe('emailService', () => {
 
     it('still prints the email when no mail server is configured', async () => {
       const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-      resetTransporter();
+      resetTransporter({});
       await sendPasswordResetEmail(
         'user@example.com',
         'https://example.com/reset?token=SECRETTOKEN'

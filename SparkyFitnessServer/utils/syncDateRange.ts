@@ -55,7 +55,10 @@ export function validateSyncDateRange(
   }
 
   const today = moment().startOf('day');
-  const effectiveEnd = end ?? today;
+  // An omitted end is today, but never earlier than the start: the person's
+  // day can be ahead of this server's, and the services default the end to
+  // the person's own day. A start beyond tomorrow is refused below.
+  const effectiveEnd = end ?? (start?.isAfter(today) ? start : today);
   const effectiveStart = start ?? effectiveEnd;
 
   if (effectiveStart.isAfter(effectiveEnd)) {

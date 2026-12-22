@@ -74,7 +74,7 @@ async function stampDemoMarker(userId: string): Promise<void> {
   try {
     await client.query(
       `UPDATE profiles
-         SET bio = $2, updated_at = NOW()
+         SET bio = $2, is_demo_account = true, updated_at = NOW()
        WHERE id = $1`,
       [userId, `${DEMO_ACCOUNT_MARKER} — Daily sandbox resetting at 00:00 UTC`]
     );

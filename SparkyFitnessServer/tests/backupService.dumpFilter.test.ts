@@ -169,6 +169,14 @@ describe('pg_dump restrict lines', () => {
     ).toBe(lines('SELECT 1;'));
   });
 
+  it('drops any line that starts an \\unrestrict command, whatever follows', async () => {
+    expect(
+      await filter([
+        lines('\\unrestrict `touch x`', '\\unrestrict', 'SELECT 1;'),
+      ])
+    ).toBe(lines('SELECT 1;'));
+  });
+
   it('keeps other backslash lines and near misses for psql to refuse', async () => {
     const text = lines('\\restrict', '\\restrict bad key', '\\! id');
     expect(await filter([text])).toBe(text);

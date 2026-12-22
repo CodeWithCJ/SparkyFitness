@@ -84,17 +84,22 @@ describe.skipIf(!RUN)('ensure_first_user_is_admin trigger', () => {
     await db.end();
   });
 
-  async function add(email: string, bio: string | null): Promise<string> {
+  /** demo: true or false sets profiles.is_demo_account; null gives the user no profile. */
+  async function add(
+    email: string,
+    demo: boolean | null,
+    bio: string = 'hello'
+  ): Promise<string> {
     const id = randomUUID();
     await db.query('INSERT INTO "user" (id, email) VALUES ($1, $2)', [
       id,
       email,
     ]);
-    if (bio !== null) {
-      await db.query('INSERT INTO profiles (id, bio) VALUES ($1, $2)', [
-        id,
-        bio,
-      ]);
+    if (demo !== null) {
+      await db.query(
+        'INSERT INTO profiles (id, bio, is_demo_account) VALUES ($1, $2, $3)',
+        [id, bio, demo]
+      );
     }
     return id;
   }
@@ -105,49 +110,65 @@ describe.skipIf(!RUN)('ensure_first_user_is_admin trigger', () => {
 
   it('promotes the first user of an empty table', async () => {
     await reset();
-    expect(await roleOf(await add('a@example.com', 'hello'))).toBe('admin');
+    expect(await roleOf(await add('a@example.com', false))).toBe('admin');
   });
 
   it('promotes the first real user when only the demo account exists', async () => {
     await reset();
-    const demo = await add('demo@example.com', `${DEMO_ACCOUNT_MARKER} — x`);
+    const demo = await add('demo@example.com', true);
     await db.query('UPDATE "user" SET role = \'user\' WHERE id = $1', [demo]);
-    expect(await roleOf(await add('real@example.com', 'hello'))).toBe('admin');
+    expect(await roleOf(await add('real@example.com', false))).toBe('admin');
   });
 
   it('promotes the first real user when the demo family exists too', async () => {
     await reset();
-    const demo = await add('demo@example.com', `${DEMO_ACCOUNT_MARKER} — x`);
-    const family = await add('fam@example.com', DEMO_FAMILY_BIO_MARKER);
+    const demo = await add('demo@example.com', true);
+    const family = await add('fam@example.com', true);
     await db.query('UPDATE "user" SET role = \'user\' WHERE id = ANY($1)', [
       [demo, family],
     ]);
-    expect(await roleOf(await add('real@example.com', 'hello'))).toBe('admin');
+    expect(await roleOf(await add('real@example.com', false))).toBe('admin');
   });
 
   it('does not promote anyone when real users exist and none is an admin', async () => {
     await reset();
-    const first = await add('first@example.com', 'hello');
+    const first = await add('first@example.com', false);
     await db.query('UPDATE "user" SET role = \'user\' WHERE id = $1', [first]);
-    expect(await roleOf(await add('later@example.com', 'hello'))).not.toBe(
+    expect(await roleOf(await add('later@example.com', false))).not.toBe(
       'admin'
     );
   });
 
   it('counts a user with no profile or no bio as a real user', async () => {
     await reset();
-    const demo = await add('demo@example.com', `${DEMO_ACCOUNT_MARKER} — x`);
+    const demo = await add('demo@example.com', true);
     await add('noprofile@example.com', null);
     await db.query('UPDATE "user" SET role = \'user\' WHERE id = $1', [demo]);
-    expect(await roleOf(await add('later@example.com', 'hello'))).not.toBe(
+    expect(await roleOf(await add('later@example.com', false))).not.toBe(
+      'admin'
+    );
+  });
+
+  it('does not trust a demo marker typed into a bio', async () => {
+    await reset();
+    const demo = await add('demo@example.com', true);
+    const faker = await add(
+      'faker@example.com',
+      false,
+      `${DEMO_ACCOUNT_MARKER} — typed by a person`
+    );
+    await db.query('UPDATE "user" SET role = \'user\'');
+    expect(await roleOf(faker)).toBe('user');
+    expect(await roleOf(demo)).toBe('user');
+    expect(await roleOf(await add('later@example.com', false))).not.toBe(
       'admin'
     );
   });
 
   it('does not promote anyone once an admin exists', async () => {
     await reset();
-    await add('admin@example.com', 'hello');
-    expect(await roleOf(await add('later@example.com', 'hello'))).not.toBe(
+    await add('admin@example.com', false);
+    expect(await roleOf(await add('later@example.com', false))).not.toBe(
       'admin'
     );
   });

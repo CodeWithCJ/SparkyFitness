@@ -232,7 +232,10 @@ function parseExerciseLine(
     return null;
   }
 
+  // Completed sets and warmups become the entry's sets; targets only label
+  // them, so they get a budget of their own.
   const budget: SetBudget = { remaining: EXERCISE_ENTRY_MAX_SETS };
+  const targetBudget: SetBudget = { remaining: EXERCISE_ENTRY_MAX_SETS };
   let completedSets: LiftohistorySet[] = [];
   let warmupSets: LiftohistorySet[] = [];
   let targetSets: LiftohistorySet[] = [];
@@ -246,7 +249,7 @@ function parseExerciseLine(
         propertyMatch[2] ?? '',
         lineNumber,
         errors,
-        budget
+        propertyMatch[1] === 'target' ? targetBudget : budget
       );
       if (propertyMatch[1] === 'warmup') {
         warmupSets = sets;

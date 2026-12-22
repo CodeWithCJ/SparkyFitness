@@ -181,12 +181,12 @@ async function exchangeCodeForTokens(
     const expiresIn = Number(expires_in) || 3600;
     const tokenExpiresAt = new Date(Date.now() + expiresIn * 1000);
 
-    await client.query(
+    const saved = await client.query(
       `UPDATE external_data_providers
        SET encrypted_access_token = $1, access_token_iv = $2, access_token_tag = $3,
            encrypted_refresh_token = $4, refresh_token_iv = $5, refresh_token_tag = $6,
            scope = $7, token_expires_at = $8, external_user_id = $9, is_active = TRUE, updated_at = NOW()
-       WHERE id = $10 AND user_id = $11`,
+       WHERE id = $10 AND user_id = $11 AND provider_type = 'googlehealth'`,
       [
         encryptedAccessToken.encryptedText,
         encryptedAccessToken.iv,
@@ -201,6 +201,11 @@ async function exchangeCodeForTokens(
         ownerUserId,
       ]
     );
+    if (!saved.rowCount) {
+      throw new Error(
+        'Google Health account could not be linked: the provider changed while linking.'
+      );
+    }
     return { success: true, externalUserId: 'google' };
   } catch (error) {
     log(

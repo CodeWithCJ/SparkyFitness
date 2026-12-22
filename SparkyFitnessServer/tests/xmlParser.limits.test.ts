@@ -10,10 +10,14 @@ describe('parseXml element limit', () => {
   });
 
   it('refuses a document over the limit', () => {
-    expect(() => parseXml(doc(200_001))).toThrow(/too many elements/);
+    expect(() => parseXml(doc(200_001))).toThrow(
+      /exceeds maximum element count/
+    );
   });
 
   it('counts CDATA nodes too', () => {
-    expect(() => parseXml(doc(200_001, true))).toThrow(/too many elements/);
+    expect(() => parseXml(doc(200_001, true))).toThrow(
+      /exceeds maximum element count/
+    );
   });
 });

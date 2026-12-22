@@ -251,3 +251,19 @@ describe('parseLiftohistory set limits', () => {
     ).toHaveLength(1);
   });
 });
+
+describe('parseLiftohistory target sets', () => {
+  it('does not take target sets from the budget of the sets performed', () => {
+    const text = [
+      '2026-03-01 10:00:00 +00:00 / exercises: {',
+      '  Squat, Barbell / 100x5 185lb / warmup: 1x5 95lb / target: 100x5 185lb 120s',
+      '}',
+    ].join('\n');
+    const result = parseLiftohistory(text);
+    const squat = result.workouts[0]!.exercises[0]!;
+    expect(squat.completedSets).toHaveLength(100);
+    expect(squat.warmupSets).toHaveLength(1);
+    expect(squat.targetSets).toHaveLength(100);
+    expect(result.errors).toEqual([]);
+  });
+});
