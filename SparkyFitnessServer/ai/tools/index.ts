@@ -33,7 +33,6 @@ import { buildSyncedDataTools } from './syncedDataTools.js';
 import { buildProviderSyncTools } from './providerSyncTools.js';
 import { buildProgressPhotoTools } from './progressPhotoTools.js';
 import { buildBarcodeTools } from './barcodeTools.js';
-import { buildDashboardTools } from './dashboardTools.js';
 import { buildDayStatusTools } from './dayStatusTools.js';
 import { buildFavoritesTools } from './favoritesTools.js';
 import { buildFoodTools } from './foodTools.js';
@@ -165,7 +164,7 @@ const CATEGORY_BUILDERS: Record<
   ],
   reports: [
     (u, tz) => buildReportTools(u, tz),
-    (u, tz) => buildDashboardTools(u, tz),
+    (u, tz) => buildDayStatusTools(u, tz),
     (u, tz) => buildCompareTools(u, tz),
   ],
   medications: [(u, tz) => buildMedicationTools(u, tz)],

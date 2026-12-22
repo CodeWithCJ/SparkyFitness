@@ -25,6 +25,7 @@ import ServerGate from '../components/ServerGate';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useDailySummary, useServerConnection, useMealTypes } from '../hooks';
 import { useCopyFoodEntries } from '../hooks/useCopyFoodEntries';
+import { subscribeAccountChanged } from '../offline/events';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { formatDateLabel } from '../utils/dateUtils';
@@ -137,6 +138,12 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
       ),
     [isSystemMealType, summary, mealTypeName]
   );
+
+  useEffect(() => {
+    // Reauthentication can leave this screen mounted. Dismiss the old
+    // selection now, before a late response could close a new copy sheet.
+    return subscribeAccountChanged(() => copySheetRef.current?.dismiss());
+  }, []);
 
   const {
     copyMeal,

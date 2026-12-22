@@ -215,7 +215,7 @@ describe('outside chat approval policy', () => {
     expect(needsOutsideApproval('sparky_ask_user', {})).toBe(false);
     expect(needsOutsideApproval('sparky_enable_tools', {})).toBe(false);
     expect(
-      needsOutsideApproval('sparky_manage_food', { action: 'list_diary' })
+      needsOutsideApproval('sparky_manage_food', { action: 'search_meal' })
     ).toBe(false);
     expect(
       needsOutsideApproval('sparky_manage_food', { action: 'log_food' })
@@ -320,7 +320,7 @@ it.each([
   ],
   [
     'sparky_manage_food',
-    { action: 'list_diary', delete_food: { food_id: 'id' } },
+    { action: 'search_meal', delete_food: { food_id: 'id' } },
   ],
 ])('cards destructive or clearing calls: %s %j', (name, input) => {
   expect(isDestructiveToolCall(name, input)).toBe(true);
@@ -399,7 +399,7 @@ it.each([
   [{ action: 'update_food_variant', update_existing_entries: null }, false],
   [
     {
-      action: 'search_food',
+      action: 'lookup_food_nutrition',
       update_entry: {
         update_food_variant: { food_id: 'f', update_existing_entries: true },
       },
@@ -416,7 +416,7 @@ it.each([
 it("uses a wrapper's own action like the executor does", () => {
   expect(
     isDestructiveToolCall('sparky_manage_food', {
-      action: 'search_food',
+      action: 'lookup_food_nutrition',
       update_entry: { action: 'set_food_notes', food_id: 'f', notes: '' },
     })
   ).toBe(true);
@@ -435,7 +435,7 @@ it('cards food input nested too deep to inspect', () => {
   for (let i = 0; i < 40; i++) deep = { x: deep };
   expect(
     isDestructiveToolCall('sparky_manage_food', {
-      action: 'search_food',
+      action: 'lookup_food_nutrition',
       deep,
     })
   ).toBe(true);
@@ -506,7 +506,7 @@ describe('update_food wrappers', () => {
   it('requires outside approval when a read action wraps a write action', () => {
     expect(
       needsOutsideApproval('sparky_manage_food', {
-        action: 'search_food',
+        action: 'lookup_food_nutrition',
         update_entry: { action: 'set_food_notes', food_id: 'f', notes: 'x' },
       })
     ).toBe(true);
@@ -545,7 +545,9 @@ describe('update_food wrappers', () => {
       })
     ).toBe(false);
     expect(
-      isDestructiveToolCall('sparky_manage_goals', { action: 'get_goals' })
+      isDestructiveToolCall('sparky_manage_goals', {
+        action: 'list_goal_timeline',
+      })
     ).toBe(false);
   });
 });

@@ -137,6 +137,7 @@ import {
   type ToolBuildContext,
 } from '../ai/tools/index.js';
 import { CATEGORY_SUMMARIES } from '../ai/tools/metaTools.js';
+import { repairRemovedToolCall } from '../ai/tools/toolAliases.js';
 import {
   getChatToolServerNames,
   getChatToolServerIds,
@@ -2877,6 +2878,7 @@ async function processChatMessage(
           // via prepareStep if it turns out to need a dormant category.
           activeTools: activeToolNames,
           prepareStep,
+          repairToolCall: repairRemovedToolCall,
           providerOptions: chatProviderOptions,
           // Low temperature only for small local models (core profile); cloud and
           // full-profile Ollama keep provider defaults. Skipped entirely for
@@ -3816,6 +3818,7 @@ async function processChatMessageStream(
       // categories; sparky_enable_tools lets the model escalate mid-request
       // via prepareStep if it turns out to need a dormant category.
       activeTools: activeToolNames,
+      repairToolCall: repairRemovedToolCall,
       prepareStep: (options) => {
         approvalGate.prepareStep(options);
         const next = prepareStep?.(options) ?? {};

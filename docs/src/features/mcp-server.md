@@ -14,6 +14,8 @@ This page is about apps using SparkyFitness's tools. For the other direction, Sp
 
 The AI assistant can perform the following actions across different health domains. All tools automatically respect your **Unit Preferences** (e.g., converting lbs to kg or kcal to kJ).
 
+Some duplicate tools were merged, for example `sparky_get_dashboard` into `sparky_get_day_status`. Calls to the old names keep working for one release. If your client only allows named tools, reload its tool list and allow the new ones.
+
 ### 🥗 Nutrition & Food
 
 Track your diet, manage meals, and analyze your nutritional intake.
@@ -24,9 +26,9 @@ Track your diet, manage meals, and analyze your nutritional intake.
 | **Quick Add**          | `log_external_food` / `create_food` | "Quick add my restaurant tasting menu, ~1200 kcal — don't save it to my foods." |
 | **Meal Templates**     | `log_meal`                          | "Log my 'Standard Breakfast' for today."                                        |
 | **Water Tracking**     | `log_water`                         | "I drank 500ml of water."                                                       |
-| **Daily Diary**        | `list_diary`                        | "What have I eaten today?"                                                      |
+| **Daily Diary**        | `sparky_get_food_diary`             | "What have I eaten today?"                                                      |
 | **Copy Entries**       | `copy_from_yesterday`               | "Copy my breakfast from yesterday to today."                                    |
-| **Nutrition Analysis** | `get_nutritional_summary`           | "Give me a breakdown of my macros for the last 7 days."                         |
+| **Nutrition Analysis** | `sparky_get_nutrition_summary`      | "Give me a breakdown of my macros for the last 7 days."                         |
 | **Active Caffeine**    | `sparky_get_caffeine_kinetics`      | "How much caffeine is still active, and how much is left at bedtime?"           |
 | **Blood Alcohol**      | `sparky_get_blood_alcohol`          | "What is my estimated blood alcohol curve for today?"                           |
 
@@ -46,9 +48,9 @@ Manage your workouts, track strength progress, and use presets.
 | :-------------------- | :---------------------- | :----------------------------------------------------- |
 | **Log Workout**       | `log_exercise`          | "Log 3 sets of Bench Press at 80kg for 10 reps."       |
 | **Workout Presets**   | `log_workout_preset`    | "Start my 'Leg Day' workout."                          |
-| **Exercise Details**  | `get_exercise_details`  | "How do I perform a Bulgarian Split Squat?"            |
-| **Progress Tracking** | `get_exercise_progress` | "Show me my Bench Press progress over the last month." |
-| **Search Library**    | `search_exercises`      | "Find some advanced chest exercises using dumbbells."  |
+| **Exercise Details**  | `sparky_get_exercise_details` | "How do I perform a Bulgarian Split Squat?"            |
+| **Progress Tracking** | `sparky_get_exercise_progress` | "Show me my Bench Press progress over the last month." |
+| **Search Library**    | `sparky_search_exercises` | "Find some advanced chest exercises using dumbbells."  |
 | **Alternatives**      | `suggest_alternatives`  | "What can I do instead of bench press? Only dumbbells." |
 | **Rate a Workout**    | `rate_workout`          | "Yesterday's workout felt too hard; my knee hurt."     |
 | **Adaptive Coaching** | `get_workout_coaching`  | "Will my Push Day change next time, and why?"          |
@@ -79,6 +81,8 @@ Set targets and get consolidated performance reviews.
 
 - **Habit Tracking** (`sparky_manage_habits`): "Did I take my vitamins today?"
 - **Goal Management** (`sparky_manage_goals`): "Set a new weight goal of 175 lbs by July." or "Treat my calorie goal as a limit, not a minimum."
+- **Your Goals** (`sparky_get_goal_snapshot`): "What are my goals for today?"
+- **Today at a Glance** (`sparky_get_day_status`): "How many calories do I have left, and how many steps have I taken?"
 - **Weekly Reports** (`sparky_get_report`): "Give me a weekly performance summary."
 - **Profile Settings** (`sparky_manage_profile`): "Change my energy unit to kJ."
 

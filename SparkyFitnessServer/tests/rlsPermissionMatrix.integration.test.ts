@@ -489,9 +489,11 @@ describe.runIf(RUN)('RLS permission matrix', () => {
           );
           await sys.query(
             `INSERT INTO food_entries (user_id, meal_type_id, entry_date, quantity, unit, food_name,
-             serving_size, serving_unit, calories, food_id, variant_id, created_by_user_id)
+             serving_size, serving_unit, calories, food_id, variant_id, created_by_user_id, allergens, traces)
            SELECT $1, $2, $5, 150, 'g', f.name, v.serving_size, v.serving_unit,
-                  v.calories, f.id, v.id, $1
+                  v.calories, f.id, v.id, $1,
+                  CASE WHEN f.id = $3 THEN ARRAY['milk', 'soy'] END,
+                  CASE WHEN f.id = $3 THEN ARRAY[]::text[] ELSE ARRAY['sesame'] END
            FROM food_variants v JOIN foods f ON f.id = v.food_id
            WHERE f.id = $3 OR v.id = $4`,
             [OWNER, mealTypeId, foodId, variantId, sourceDate]
@@ -547,8 +549,11 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       ) {
         const client = await getClient(userId);
         try {
+          // Read the stored labels directly. The diary falls back to the
+          // current variant for NULL labels, but an empty list must stay empty.
           const { rows } = await client.query(
-            `SELECT food_name, food_id, variant_id, quantity::int, calories FROM food_entries
+            `SELECT food_name, food_id, variant_id, quantity::int, calories, allergens, traces
+           FROM food_entries
            WHERE user_id = $1 AND meal_type_id = $2 AND entry_date = $3
            ORDER BY calories`,
             [userId, targetMeal, targetDate]
@@ -560,6 +565,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
               variant_id: null,
               quantity,
               calories: 120,
+              allergens: ['milk', 'soy'],
+              traces: [],
             },
             {
               food_name: 'RLS snapshot source',
@@ -567,6 +574,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
               variant_id: variantId,
               quantity,
               calories: 165,
+              allergens: null,
+              traces: ['sesame'],
             },
           ]);
         } finally {
