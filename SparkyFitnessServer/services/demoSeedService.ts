@@ -538,6 +538,12 @@ export async function seedDemoUser(): Promise<string> {
           "UPDATE \"user\" SET role = 'user', updated_at = NOW() WHERE id = $1 AND role IS DISTINCT FROM 'user'",
           [userId]
         );
+        // Mark the account for the first-admin trigger (see
+        // 20261222120000_first_admin_ignores_demo_accounts.sql).
+        await client.query(
+          'UPDATE profiles SET is_demo_account = true WHERE id = $1',
+          [userId]
+        );
 
         // Ensure the password hash matches the configured demo password in account table
         const updateRes = await client.query(

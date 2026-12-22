@@ -11,7 +11,6 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEMO_ACCOUNT_MARKER } from '../middleware/demoGuardMiddleware.js';
-import { DEMO_FAMILY_BIO_MARKER } from '../services/demoSeed/familySeedData.js';
 
 const MIGRATION = readFileSync(
   new URL(
@@ -20,14 +19,6 @@ const MIGRATION = readFileSync(
   ),
   'utf8'
 );
-
-describe('first admin migration text', () => {
-  it('uses the same demo markers as the code', () => {
-    // The SQL cannot import the constants, so this fails if they drift apart.
-    expect(MIGRATION).toContain(`'${DEMO_ACCOUNT_MARKER}'`);
-    expect(MIGRATION).toContain(`'${DEMO_FAMILY_BIO_MARKER}'`);
-  });
-});
 
 function ownerClient() {
   return new pg.Client({
@@ -163,6 +154,38 @@ describe.skipIf(!RUN)('ensure_first_user_is_admin trigger', () => {
     expect(await roleOf(await add('later@example.com', false))).not.toBe(
       'admin'
     );
+  });
+
+  it('does not mark an account as a demo account because of a bio written before the migration', async () => {
+    const old = `${SCHEMA}_old`;
+    await db.query(`CREATE SCHEMA ${old}`);
+    try {
+      await db.query(`SET search_path TO ${old}`);
+      await db.query(
+        'CREATE TABLE "user" (id uuid PRIMARY KEY, email text, role text)'
+      );
+      await db.query(
+        'CREATE TABLE profiles (id uuid PRIMARY KEY REFERENCES "user"(id), bio text)'
+      );
+      const id = randomUUID();
+      await db.query('INSERT INTO "user" (id, email) VALUES ($1, $2)', [
+        id,
+        'forger@example.com',
+      ]);
+      await db.query('INSERT INTO profiles (id, bio) VALUES ($1, $2)', [
+        id,
+        `${DEMO_ACCOUNT_MARKER} — typed by a person`,
+      ]);
+      await db.query(MIGRATION);
+      const { rows } = await db.query(
+        'SELECT is_demo_account FROM profiles WHERE id = $1',
+        [id]
+      );
+      expect(rows[0].is_demo_account).toBe(false);
+    } finally {
+      await db.query(`SET search_path TO ${SCHEMA}`);
+      await db.query(`DROP SCHEMA ${old} CASCADE`);
+    }
   });
 
   it('does not promote anyone once an admin exists', async () => {

@@ -8,13 +8,16 @@
 -- still holds, so a fresh install behaves as before. An install that already
 -- has real users and no admin never promotes a later sign-up.
 --
--- is_demo_account is set only by the demo seed. No profile update writes it, so
--- (unlike profiles.bio, which anyone can edit) a person cannot mark their own
--- account as a demo account.
+-- is_demo_account is set only by the demo seed, which runs at startup in demo
+-- mode and marks the accounts it owns (an existing demo account is marked at
+-- its next seed). No profile update writes it, so (unlike profiles.bio, which
+-- anyone can edit) a person cannot mark their own account as a demo account,
+-- and nothing is guessed from text a person could have written before this
+-- migration.
 --
 -- The demo seed puts the accounts it creates back to the user role in the same
 -- transaction (the trigger overrides a role given in the INSERT).
--- Safe to run more than once: the backfill runs only when the column is added.
+-- Safe to run more than once.
 DO $$
 BEGIN
     IF NOT EXISTS (
@@ -25,13 +28,6 @@ BEGIN
     ) THEN
         ALTER TABLE profiles
             ADD COLUMN is_demo_account boolean NOT NULL DEFAULT false;
-        -- One time, for demo accounts made before the column existed. The
-        -- strings are DEMO_ACCOUNT_MARKER (services/demoSeedService.ts) and
-        -- DEMO_FAMILY_BIO_MARKER (services/demoSeed/familySeedData.ts).
-        UPDATE profiles
-           SET is_demo_account = true
-         WHERE strpos(COALESCE(bio, ''), 'SparkyFitness Demo Account') > 0
-            OR bio = 'SparkyFitness Demo Family Member';
     END IF;
 END $$;
 

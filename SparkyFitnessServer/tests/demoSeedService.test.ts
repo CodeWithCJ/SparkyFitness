@@ -740,6 +740,10 @@ describe('Demo Mode Infrastructure', () => {
         expect.stringContaining('UPDATE "user" SET role = \'user\''),
         ['demo-id']
       );
+      expect(mockClient.query).toHaveBeenCalledWith(
+        expect.stringContaining('is_demo_account = true'),
+        ['demo-id']
+      );
     });
 
     it('leaves the role of an account with no marker alone', async () => {
