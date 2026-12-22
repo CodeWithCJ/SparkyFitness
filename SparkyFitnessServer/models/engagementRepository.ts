@@ -1,4 +1,5 @@
 import { getClient } from '../db/poolManager.js';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 
 // Queries backing the chatbot engagement tools (sparky_check_engagement,
 // sparky_get_logging_streak, sparky_get_contextual_nudge). Streak counting and
@@ -124,7 +125,9 @@ async function getTodayActivityCounts(
   const client = await getClient(userId);
   try {
     const foodResult = await client.query(
-      'SELECT COUNT(*)::int AS count FROM food_entries WHERE user_id = $1 AND entry_date = $2::date',
+      `SELECT COUNT(*)::int AS count FROM food_entries
+        WHERE user_id = $1 AND entry_date = $2::date
+          AND NOT ${standaloneCaffeineSql('food_entries')}`,
       [userId, today]
     );
     const exerciseResult = await client.query(

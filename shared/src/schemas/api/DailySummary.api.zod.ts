@@ -146,6 +146,9 @@ export type AdjustedGoals = z.infer<typeof adjustedGoalsSchema>;
  * `NutritionSummaryCard` can render. It carried only the five macro fields until #2145,
  * which is exactly how a supplement's calcium could reach Reports and not the Diary.
  *
+ * `caffeine_mg` also carries the day's standalone synced caffeine (Apple Health samples
+ * kept out of `foodEntries`), so that diary rows plus these totals stay the day's intake.
+ *
  * `custom_nutrients` is the other half of that fix and the larger one. Only six of the
  * micronutrient catalog's entries map to a fixed column (calcium, iron, potassium, sodium,
  * vitamin_a, vitamin_c); magnesium, vitamin D, vitamin K, zinc and the B vitamins are all

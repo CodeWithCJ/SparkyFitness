@@ -14,6 +14,7 @@ import { log } from '../config/logging.js';
 import format from 'pg-format';
 import { copiedVariantId } from '../utils/foodEntrySnapshot.js';
 import { sanitizeCustomNutrients } from '../utils/foodUtils.js';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 import { toImageArray } from '../utils/imageLocalizer.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import type { FoodEntryInput, FoodEntrySnapshot } from '../types/nutrition.js';
@@ -890,6 +891,7 @@ async function getFoodEntriesByDate(userId: string, selectedDate: string) {
        LEFT JOIN food_variants fv ON fe.variant_id = fv.id
        LEFT JOIN foods f ON fe.food_id = f.id
        WHERE fe.user_id = $1 AND fe.entry_date = $2
+         AND NOT ${standaloneCaffeineSql('fe')}
        ORDER BY mt.sort_order ASC, fe.entry_time ASC NULLS LAST, fe.created_at`,
       [userId, selectedDate]
     );
@@ -962,6 +964,7 @@ async function getFoodEntriesByDateAndMealType(
        WHERE fe.user_id = $1
           AND fe.entry_date = $2
           AND (LOWER(mt.name) = LOWER($3) OR fe.meal_type_id::text = $3)
+          AND NOT ${standaloneCaffeineSql('fe')}
        ORDER BY fe.created_at ASC, fe.id ASC`,
       [userId, date, mealType]
     );
@@ -1034,6 +1037,7 @@ async function getFoodEntriesByDateRange(
        LEFT JOIN food_entry_meals fem ON fe.food_entry_meal_id = fem.id
        LEFT JOIN foods f ON fe.food_id = f.id
        WHERE fe.user_id = $1 AND fe.entry_date BETWEEN $2 AND $3
+         AND NOT ${standaloneCaffeineSql('fe')}
        ORDER BY fe.entry_date, mt.sort_order ASC`,
       [userId, startDate, endDate]
     );
@@ -1194,6 +1198,7 @@ async function copyFoodEntriesWithReview({
        WHERE fe.user_id = $1
          AND fe.entry_date = $2
          AND ${sourceFilter}
+         AND NOT ${standaloneCaffeineSql('fe')}
        FOR SHARE`,
       sourceParams
     )) as { rows: ReviewedSourceEntry[] };
@@ -1795,16 +1800,18 @@ async function getLatestFoodDiaryPage(
       `${alias}.user_id = $1
          AND ($2::date IS NULL OR ${alias}.entry_date >= $2::date)
          AND ($3::date IS NULL OR ${alias}.entry_date <= $3::date)`;
+    const foodInRange = `${inRange('fe')}
+         AND NOT ${standaloneCaffeineSql('fe')}`;
     const range = [userId, startDate, endDate];
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const count = await client.query(
-      `SELECT (SELECT COUNT(*) FROM food_entries fe WHERE ${inRange('fe')})::int
+      `SELECT (SELECT COUNT(*) FROM food_entries fe WHERE ${foodInRange})::int
             + (SELECT COUNT(*) FROM food_entry_meals fem WHERE ${inRange('fem')})::int AS total`,
       range
     );
     const page = await client.query(
       `SELECT 'food' AS kind, fe.id, fe.entry_date, fe.created_at
-       FROM food_entries fe WHERE ${inRange('fe')}
+       FROM food_entries fe WHERE ${foodInRange}
        UNION ALL
        SELECT 'meal' AS kind, fem.id, fem.entry_date, fem.created_at
        FROM food_entry_meals fem WHERE ${inRange('fem')}

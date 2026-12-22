@@ -15,6 +15,7 @@ import {
   supplementCustomTotals,
 } from './supplementSql.js';
 import { PREFERRED_DEFAULT_VARIANT_JOIN_SQL } from './providerGradeInvalidation.js';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 
 const DEFAULT_VARIANT_JSON_SQL = `
   json_build_object(
@@ -957,6 +958,31 @@ async function getNutrientDosesForWindow(
   }
 }
 
+/**
+ * The day's standalone synced caffeine (see standaloneCaffeineSql), scaled like
+ * the dose query. The diary reads leave these rows out, so the daily summary
+ * asks here.
+ */
+async function getStandaloneCaffeineMg(
+  userId: string,
+  date: string
+): Promise<number> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT SUM(fe.caffeine_mg * fe.quantity / NULLIF(fe.serving_size, 0))::numeric AS caffeine_mg
+       FROM food_entries fe
+       WHERE fe.user_id = $1
+         AND fe.entry_date = $2
+         AND ${standaloneCaffeineSql('fe')}`,
+      [userId, date]
+    );
+    return Number(result.rows[0]?.caffeine_mg) || 0;
+  } finally {
+    client.release();
+  }
+}
+
 export { getFoodDataProviderById };
 export { getRecentFoods };
 export { getTopFoods };
@@ -969,6 +995,7 @@ export { clearUserIgnoredUpdate };
 export { getFoodDerivedWaterMlForDate };
 export { getFoodDerivedWaterMlByDateRange };
 export { getNutrientDosesForWindow };
+export { getStandaloneCaffeineMg };
 export default {
   getFoodDataProviderById,
   getRecentFoods,
@@ -985,4 +1012,5 @@ export default {
   getFoodDerivedWaterMlForDate,
   getFoodDerivedWaterMlByDateRange,
   getNutrientDosesForWindow,
+  getStandaloneCaffeineMg,
 };

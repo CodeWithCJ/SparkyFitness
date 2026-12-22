@@ -5,6 +5,7 @@ import {
   setVolumeSql,
 } from '../utils/exerciseLoadSql.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 
 // Raw per-day values the compare report pairs up. Every query is user-scoped
 // (RLS via getClient) and dates stay calendar-day strings.
@@ -226,6 +227,7 @@ async function getFoodLoggedDays(
     `SELECT DISTINCT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day
        FROM food_entries
       WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+        AND NOT ${standaloneCaffeineSql('food_entries')}
       ORDER BY day ASC`,
     [userId, from, to]
   );
