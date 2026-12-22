@@ -521,6 +521,8 @@ AS $function$
                   WHERE w.linked_food_id = f.id AND w.user_id <> f.user_id)
       OR EXISTS (SELECT 1 FROM public.food_favorites fav
                   WHERE fav.food_id = f.id AND fav.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.shopping_list_items sl
+                  WHERE sl.food_id = f.id AND sl.user_id <> f.user_id)
       OR EXISTS (SELECT 1 FROM public.action_tags tag
                   WHERE tag.action->>'type' = 'food'
                     AND lower(tag.action->>'food_id') = f.id::text

@@ -1307,6 +1307,7 @@ async function getFoodDeletionImpact(
       otherUserFavoritesResult,
       otherUserRecipeMappingsResult,
       otherUserWaterContainersResult,
+      otherUserShoppingListResult,
     ] = await Promise.all([
       client.query(
         'SELECT COUNT(*) FROM meal_foods mf JOIN meals m ON mf.meal_id = m.id WHERE mf.food_id = $1 AND m.user_id = $2',
@@ -1359,6 +1360,10 @@ async function getFoodDeletionImpact(
            AND user_id != $2`,
         [foodId, authenticatedUserId]
       ),
+      systemClient.query(
+        'SELECT COUNT(*) FROM shopping_list_items WHERE food_id = $1 AND user_id != $2',
+        [foodId, authenticatedUserId]
+      ),
     ]);
 
     const mealFoodsCount =
@@ -1386,7 +1391,8 @@ async function getFoodDeletionImpact(
       parseInt(otherUserActionTagsResult.rows[0].count, 10) +
       parseInt(otherUserFavoritesResult.rows[0].count, 10) +
       parseInt(otherUserRecipeMappingsResult.rows[0].count, 10) +
-      parseInt(otherUserWaterContainersResult.rows[0].count, 10);
+      parseInt(otherUserWaterContainersResult.rows[0].count, 10) +
+      parseInt(otherUserShoppingListResult.rows[0].count, 10);
 
     let familySharedUsers: string[] = [];
     if (foodOwnerId === authenticatedUserId) {
