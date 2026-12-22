@@ -70,7 +70,7 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
     preferences?.show_net_carbs === true ||
     preferences?.carb_display_basis === 'excluding_fiber';
 
-  const { mealTypes } = useMealTypes();
+  const { mealTypes, allMealTypes } = useMealTypes();
 
   const [refreshing, setRefreshing] = useState(false);
 
@@ -103,9 +103,9 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
         summary?.foodEntries ?? [],
         mealTypeId,
         mealTypeName,
-        mealTypes
+        allMealTypes
       ),
-    [summary?.foodEntries, mealTypeId, mealTypeName, mealTypes]
+    [summary?.foodEntries, mealTypeId, mealTypeName, allMealTypes]
   );
   const moveSheetRef = useRef<CopyMealSheetRef>(null);
   const diarySelection = useDiaryEntrySelection({

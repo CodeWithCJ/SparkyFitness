@@ -402,7 +402,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     (date: string) => setSelectedDate(date),
     [setSelectedDate]
   );
-  const { mealTypes } = useMealTypes();
+  const { mealTypes, allMealTypes } = useMealTypes();
   const openMealTypeDetail = useCallback(
     (mealTypeId: string | null, mealTypeName: string, entries: FoodEntry[]) => {
       // Resolve the label from the canonical definition (ownership-aware); for
@@ -766,6 +766,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     const foodProps = {
       foodEntries: entries,
       mealTypes,
+      allMealTypes,
       goals: summary?.goals,
       calorieGoal: summary?.calorieGoal,
       onAddFood: () =>
