@@ -25,12 +25,22 @@ import {
   type StagedFile,
 } from '../middleware/imageUpload.js';
 import { randomUUID } from 'crypto';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { getClientIp } from '../utils/clientIp.js';
 
 import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const router = express.Router();
+// Per address, on top of the per-user upload limit below.
+const exerciseWriteRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
 
 const baseUploadsDir = process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY
   ? path.resolve(process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY)
@@ -1147,44 +1157,50 @@ router.get('/:id', authenticate, async (req, res, next) => {
  *       500:
  *         description: Server error.
  */
-router.post('/', authenticate, uploadExerciseImages, async (req, res, next) => {
-  try {
-    const parsed = parseExerciseData(req.body?.exerciseData);
-    if (!parsed.ok) {
+router.post(
+  '/',
+  exerciseWriteRateLimiter,
+  authenticate,
+  uploadExerciseImages,
+  async (req, res, next) => {
+    try {
+      const parsed = parseExerciseData(req.body?.exerciseData);
+      if (!parsed.ok) {
+        // @ts-expect-error TS(2339): Property 'files' does not exist on type 'Request<{... Remove this comment to see the full error message
+        await cleanupUploadedFiles(req.files);
+        return res.status(400).json(parsed.body);
+      }
+      const exerciseData = parsed.data;
       // @ts-expect-error TS(2339): Property 'files' does not exist on type 'Request<{... Remove this comment to see the full error message
-      await cleanupUploadedFiles(req.files);
-      return res.status(400).json(parsed.body);
+      const imagePaths = req.files
+        ? // @ts-expect-error TS(2339): Property 'files' does not exist on type 'Request<{... Remove this comment to see the full error message
+          req.files.map(
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            (file: any) =>
+              // @ts-expect-error TS(18046): 'exerciseData.name' is of type 'unknown' (passthrough field, not part of exerciseWriteArrayFieldsSchema).
+              `${exerciseData.name.replace(/[^a-zA-Z0-9]/g, '_')}/${file.filename}`
+          )
+        : [];
+
+      // A duplicated exercise carries the original's image references; keep
+      // them alongside any new uploads, as PUT does. Only library-relative
+      // paths or http(s) URLs are accepted, never traversal or absolute paths.
+      const carriedImages = (exerciseData.images ?? []).filter(
+        isSafeExerciseImageReference
+      );
+
+      const newExercise = await exerciseService.createExercise(req.userId, {
+        ...exerciseData,
+
+        user_id: req.userId,
+        images: [...carriedImages, ...imagePaths],
+      });
+      res.status(201).json(newExercise);
+    } catch (error) {
+      next(error);
     }
-    const exerciseData = parsed.data;
-    // @ts-expect-error TS(2339): Property 'files' does not exist on type 'Request<{... Remove this comment to see the full error message
-    const imagePaths = req.files
-      ? // @ts-expect-error TS(2339): Property 'files' does not exist on type 'Request<{... Remove this comment to see the full error message
-        req.files.map(
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (file: any) =>
-            // @ts-expect-error TS(18046): 'exerciseData.name' is of type 'unknown' (passthrough field, not part of exerciseWriteArrayFieldsSchema).
-            `${exerciseData.name.replace(/[^a-zA-Z0-9]/g, '_')}/${file.filename}`
-        )
-      : [];
-
-    // A duplicated exercise carries the original's image references; keep
-    // them alongside any new uploads, as PUT does. Only library-relative
-    // paths or http(s) URLs are accepted, never traversal or absolute paths.
-    const carriedImages = (exerciseData.images ?? []).filter(
-      isSafeExerciseImageReference
-    );
-
-    const newExercise = await exerciseService.createExercise(req.userId, {
-      ...exerciseData,
-
-      user_id: req.userId,
-      images: [...carriedImages, ...imagePaths],
-    });
-    res.status(201).json(newExercise);
-  } catch (error) {
-    next(error);
   }
-});
+);
 // Endpoint to import exercises from CSV (file upload)
 /**
  * @swagger
@@ -1399,10 +1415,11 @@ router.post(
  */
 router.put(
   '/:id',
+  exerciseWriteRateLimiter,
   authenticate,
   uploadExerciseImages,
   async (req, res, next) => {
-    const { id } = req.params;
+    const { id } = req.params as { id: string };
     const uuidRegex =
       /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
     if (!id || !uuidRegex.test(id)) {

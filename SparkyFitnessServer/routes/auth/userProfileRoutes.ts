@@ -7,6 +7,8 @@ import {
 import authService from '../../services/authService.js';
 import { menstruationStatusSchema } from '@workspace/shared';
 import { makeIpRateLimit } from '../../middleware/ipRateLimit.js';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { getClientIp } from '../../utils/clientIp.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'mult... Remove this comment to see the full error message
 import multer from 'multer';
 import path from 'path';
@@ -19,6 +21,15 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const router = express.Router();
+// The sign-in gate asks for this on open and on resume; keep a stuck client
+// from asking in a loop.
+const mfaStatusRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
 const baseUploadsDir = process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY
   ? path.resolve(process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY)
   : path.join(__dirname, '../../uploads');
@@ -588,21 +599,26 @@ router.get('/profiles/avatar/:filename', authenticate, (req, res, next) => {
  *       401:
  *         description: Not signed in.
  */
-router.get('/mfa-status', authenticate, (req, res, next) => {
-  try {
-    // authenticate worked this out for the session; impersonation and the
-    // demo account are never required to enrol.
-    const state = req.mfaState ?? { required: false, enrolled: true };
-    const body: MfaStatusResponse = {
-      required: state.required,
-      enrolled: state.enrolled,
-      emailCodesAvailable: isSmtpConfigured(),
-    };
-    res.json(body);
-  } catch (error) {
-    next(error);
+router.get(
+  '/mfa-status',
+  mfaStatusRateLimiter,
+  authenticate,
+  (req, res, next) => {
+    try {
+      // authenticate worked this out for the session; impersonation and the
+      // demo account are never required to enrol.
+      const state = req.mfaState ?? { required: false, enrolled: true };
+      const body: MfaStatusResponse = {
+        required: state.required,
+        enrolled: state.enrolled,
+        emailCodesAvailable: isSmtpConfigured(),
+      };
+      res.json(body);
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 /**
  * @swagger
  * /identity/mfa/email-toggle:
