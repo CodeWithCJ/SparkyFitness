@@ -19,6 +19,13 @@ import { getAllPhotosWithWeight } from '../services/checkInPhotoService.js';
 import { normalizeActionArgs } from './tools/dates.js';
 import { OWN_ACCOUNT_ONLY_TOOLS } from './tools/ownAccountOnlyTools.js';
 import { withFixedActor } from '../db/poolManager.js';
+import { canActForUser } from '../utils/actForUser.js';
+import {
+  familyMemberIdOf,
+  withoutAccount,
+  familyMemberLabel,
+  type FamilyMember,
+} from './tools/familyMembers.js';
 import {
   DESTRUCTIVE_ACTIONS,
   isDestructiveToolCall,
@@ -141,20 +148,61 @@ export async function getChatApprovalSummary(
   name: string,
   input: unknown,
   userId: string,
-  actorUserId: string = userId
+  actorUserId: string = userId,
+  ownRowsOnly = false
 ): Promise<ApprovalSummary | undefined> {
   if (!isDestructiveToolCall(name, input)) return undefined;
   // Same boundary as the tool itself: some repositories pin the actor to the
   // account owner, so a family member's chat must not read them at all.
   if (actorUserId !== userId && OWN_ACCOUNT_ONLY_TOOLS.has(name))
     return undefined;
-  return withFixedActor(actorUserId, () => summarize(name, input, userId));
+  return withFixedActor(actorUserId, () =>
+    summarize(name, input, userId, ownRowsOnly)
+  );
+}
+
+/**
+ * The summary for a call in a family member's account. It always says whose
+ * account it is, even when the row itself can't be named.
+ */
+export async function getFamilyApprovalSummary(
+  name: string,
+  input: unknown,
+  actorUserId: string,
+  familyMembers: readonly FamilyMember[]
+): Promise<ApprovalSummary | undefined> {
+  const id = familyMemberIdOf(input);
+  const member = familyMembers.find((m) => m.id === id);
+  if (!member || !(await canActForUser(member.id, actorUserId)))
+    return undefined;
+  const args = withoutAccount(input);
+  const summary = await getChatApprovalSummary(
+    name,
+    args,
+    member.id,
+    actorUserId,
+    true
+  );
+  const whose = `${familyMemberLabel(member)}'s account`;
+  if (summary) return { ...summary, text: `${summary.text} (${whose})` };
+  const action = text(row(args)?.action)
+    .replace(/[^a-z]+/gi, ' ')
+    .trim();
+  return {
+    text: action
+      ? `${action.charAt(0).toUpperCase()}${action.slice(1, 40)} in ${whose}`
+      : `A change in ${whose}`,
+    kind: 'change',
+  };
 }
 
 async function summarize(
   name: string,
   input: unknown,
-  userId: string
+  userId: string,
+  // The database also shows the signed-in person's rows here, and an ID could be
+  // one of those, so only a row known to be this account's is described.
+  ownRowsOnly: boolean
 ): Promise<ApprovalSummary | undefined> {
   const args =
     row(
@@ -357,6 +405,7 @@ async function summarize(
         break;
       }
     }
+    if (ownRowsOnly && target?.user_id !== userId) return undefined;
     const description = phrase ?? (target ? describe(target) : '');
     if (!description) return undefined;
     const clearNotes =

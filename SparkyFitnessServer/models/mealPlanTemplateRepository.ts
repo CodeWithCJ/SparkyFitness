@@ -302,14 +302,13 @@ async function updateMealPlanTemplate(planId: any, planData: any) {
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteMealPlanTemplate(planId: any, userId: any) {
+async function deleteMealPlanTemplate(planId: string, userId: string) {
   const client = await getClient(userId); // User-specific operation
   try {
     // The assignments table will be cascade deleted due to the foreign key constraint
     const result = await client.query(
-      'DELETE FROM meal_plan_templates WHERE id = $1 RETURNING *',
-      [planId]
+      'DELETE FROM meal_plan_templates WHERE id = $1 AND user_id = $2 RETURNING *',
+      [planId, userId]
     );
     return result.rows[0];
   } catch (error) {

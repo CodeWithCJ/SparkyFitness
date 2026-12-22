@@ -100,6 +100,7 @@ import {
 } from './schemas/common.js';
 import { normalizeActionArgs, normalizeDayKeywords } from './dates.js';
 import { actorUserIdFor } from '../../db/poolManager.js';
+import { pickByName } from './foodNameResolution.js';
 import { ValidationError } from '../../utils/errors.js';
 
 // Unrecognized root-level keys that are safe to drop in the small-model
@@ -2454,11 +2455,9 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                   userId,
                   undefined,
                   undefined
-                )) as Array<{ id: string; name: string }>;
-                const name = args.exercise_name.toLowerCase();
+                )) as Array<{ id: string; name: string; user_id?: unknown }>;
                 const found =
-                  rows.find((e) => String(e.name).toLowerCase() === name) ??
-                  rows[0];
+                  pickByName(rows, args.exercise_name, userId) ?? rows[0];
                 if (found) {
                   exerciseId = found.id;
                 } else if (

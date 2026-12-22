@@ -175,6 +175,7 @@ export function chatArgsPreview(
     .filter(
       ([key, value]) =>
         key !== 'action' &&
+        key !== 'family_member_id' &&
         value !== undefined &&
         (typeof value !== 'object' || value === null)
     )

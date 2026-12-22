@@ -1,6 +1,7 @@
 import { getChatApprovalSummary } from '../ai/chatApprovalSummary.js';
 vi.mock('../ai/chatApprovalSummary.js', () => ({
   getChatApprovalSummary: vi.fn(async () => undefined),
+  getFamilyApprovalSummary: vi.fn(async () => undefined),
 }));
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import { MockLanguageModelV3 } from 'ai/test';
@@ -25,6 +26,7 @@ import {
 } from '../ai/modelCapabilities.js';
 import measurementRepository from '../models/measurementRepository.js';
 import userRepository from '../models/userRepository.js';
+import { canActForUser } from '../utils/actForUser.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import foodRepository from '../models/foodRepository.js';
 import mealTypeRepository from '../models/mealType.js';
@@ -53,6 +55,7 @@ vi.mock('../services/coachChatContextService.js', () => ({
 }));
 vi.mock('../models/chatRepository');
 vi.mock('../models/userRepository');
+vi.mock('../utils/actForUser.js', () => ({ canActForUser: vi.fn() }));
 vi.mock('../models/measurementRepository');
 vi.mock('../models/preferenceRepository', () => ({
   default: {
@@ -2120,6 +2123,105 @@ describe('chatService', () => {
         expect(remove).toHaveBeenCalled();
         remove.mockRestore();
       });
+      // An approved delete resumes in a new request. If the grant ended in
+      // between, it must not fall back to the user's own account.
+      it.each([true, false])(
+        'runs an approved delete for a family member only with a grant (still granted: %s)',
+        async (granted) => {
+          const memberId = '00000000-0000-4000-8000-0000000000a1';
+          const entryId = '00000000-0000-4000-8000-000000000001';
+          vi.mocked(loadMcpServerTools).mockResolvedValue({});
+          vi.mocked(canActForUser).mockResolvedValue(granted);
+          vi.mocked(userRepository.getAccessibleUsers).mockResolvedValue(
+            granted ? [{ user_id: memberId, full_name: 'Alex' }] : []
+          );
+          const remove = vi
+            .spyOn(foodEntryService, 'deleteFoodEntry')
+            .mockResolvedValue(true as never);
+          const pendingDelete = {
+            type: 'tool-sparky_manage_food',
+            toolCallId: 'delete-1',
+            state: 'approval-requested',
+            input: {
+              action: 'delete_entry',
+              entry_id: entryId,
+              family_member_id: memberId,
+            },
+            approval: { id: 'delete-approval' },
+          };
+          vi.mocked(chatRepository.getChatHistoryEntryById).mockResolvedValue({
+            id: 'plain-row',
+            user_id: actorUserId,
+            message_type: 'assistant',
+            parts: [pendingDelete],
+          });
+          const model = scripted([doneStep]);
+          const { stream } = await chatService.processChatMessageStream(
+            [
+              userMessage,
+              {
+                role: 'assistant',
+                id: 'plain-row',
+                parts: [
+                  {
+                    ...pendingDelete,
+                    state: 'approval-responded',
+                    approval: { id: 'delete-approval', approved: true },
+                  },
+                ],
+              },
+            ] as Parameters<typeof chatService.processChatMessageStream>[0],
+            'svc-1',
+            actorUserId,
+            actorUserId,
+            false,
+            undefined,
+            undefined,
+            true
+          );
+          await drainStream(stream);
+
+          expect(remove.mock.calls).toEqual(
+            granted ? [[memberId, entryId]] : []
+          );
+          const system = JSON.stringify(model.doStreamCalls[0]?.prompt ?? '');
+          expect(system.includes('## Family members')).toBe(granted);
+          remove.mockRestore();
+        }
+      );
+      it.each([
+        { what: 'your own profile', approvals: true, offered: true },
+        { what: 'an app with no approval card', approvals: false },
+        { what: 'a switched profile', approvals: true, switched: true },
+      ])(
+        'offers family members by name only where chat can ask first: $what',
+        async ({ approvals, switched = false, offered = false }) => {
+          const memberId = '00000000-0000-4000-8000-0000000000a1';
+          vi.mocked(loadMcpServerTools).mockResolvedValue({});
+          vi.mocked(canActForUser).mockResolvedValue(true);
+          vi.mocked(userRepository.getAccessibleUsers).mockResolvedValue([
+            { user_id: memberId, full_name: 'Alex' },
+          ]);
+          const model = scripted([doneStep]);
+          const { stream } = await chatService.processChatMessageStream(
+            [userMessage] as Parameters<
+              typeof chatService.processChatMessageStream
+            >[0],
+            'svc-1',
+            switched ? memberId : actorUserId,
+            actorUserId,
+            false,
+            undefined,
+            undefined,
+            approvals
+          );
+          await drainStream(stream);
+
+          const sent = JSON.stringify(model.doStreamCalls[0]);
+          expect(sent.includes('## Family members')).toBe(offered);
+          expect(sent.includes('family_member_id')).toBe(offered);
+        }
+      );
       it('omits previous outside results from a new streaming turn and resets approval taint', async () => {
         const model = scripted([callStep('sparky_test_write'), doneStep]);
         await run([...tainted, { role: 'user', content: 'Save my plan.' }]);
