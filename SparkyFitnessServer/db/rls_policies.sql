@@ -501,16 +501,18 @@ $function$;
 -- the person opening it. SECURITY DEFINER because the row belongs to the
 -- link's owner (owner-only policy); it answers only for an exact sha256 of a
 -- 128-bit code, only while the link is live, and never returns the stored
--- (encrypted) code.
+-- (encrypted) code. The row is held FOR SHARE until the caller's transaction
+-- ends, so a copy that read it finishes before the owner's stop or new link.
 CREATE OR REPLACE FUNCTION public.meal_share_link_by_hash(p_code_hash text)
 RETURNS TABLE (meal_id uuid, user_id uuid, snapshot jsonb, expires_at timestamptz)
-LANGUAGE sql STABLE SECURITY DEFINER
+LANGUAGE sql VOLATILE SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $function$
   SELECT l.meal_id, l.user_id, l.snapshot, l.expires_at
     FROM public.meal_share_links l
    WHERE l.code_hash = p_code_hash
-     AND l.expires_at > NOW();
+     AND l.expires_at > NOW()
+     FOR SHARE;
 $function$;
 
 -- Foods: which of these foods, all owned by the current profile, does another

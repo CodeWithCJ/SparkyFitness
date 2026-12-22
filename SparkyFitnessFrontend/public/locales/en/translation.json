@@ -14356,6 +14356,9 @@
       "rateLimited": "Too many tries. Wait a few minutes and try again.",
       "tooLarge": "This meal uses too many foods or meals to share.",
       "notFound": "This meal was not found.",
+      "notYours": "This meal uses meals or foods from another account that are not public, so it cannot be shared.",
+      "foodUnavailable": "A public food this meal uses is no longer available, so the copy cannot be added. Ask for a new link.",
+      "changed": "A newer link was made for this meal, so this one was not stopped. Check the link shown now.",
       "generic": "Something went wrong. Try again."
     },
     "open": {

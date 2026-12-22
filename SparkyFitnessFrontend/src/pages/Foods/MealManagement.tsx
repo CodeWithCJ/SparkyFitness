@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { formatQuantityUnit } from '@/utils/formatQuantityUnit';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -131,9 +131,37 @@ const MealManagement: React.FC = () => {
   const [showRecipeImport, setShowRecipeImport] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
-  // A share link hands its code over in route state (SharedMealLink).
-  const sharedMealCode = (location.state as { sharedMealCode?: string } | null)
-    ?.sharedMealCode;
+  // A share link hands its code over in route state (SharedMealLink). The code
+  // is moved into this page's state and the history entry is replaced at
+  // once, so it survives neither Back nor a sign-out, and it is kept with the
+  // account it arrived for.
+  const routeSharedMealCode = (
+    location.state as { sharedMealCode?: string } | null
+  )?.sharedMealCode;
+  const [pendingSharedMeal, setPendingSharedMeal] = useState<{
+    code: string;
+    accountId: string | null;
+  } | null>(null);
+  if (
+    routeSharedMealCode !== undefined &&
+    pendingSharedMeal?.code !== routeSharedMealCode
+  ) {
+    setPendingSharedMeal({
+      code: routeSharedMealCode,
+      accountId: activeUserId ?? null,
+    });
+  }
+  useEffect(() => {
+    if (routeSharedMealCode === undefined) return;
+    navigate(location.pathname + location.search, {
+      replace: true,
+      state: null,
+    });
+  }, [routeSharedMealCode, navigate, location.pathname, location.search]);
+  const sharedMealCode =
+    pendingSharedMeal && pendingSharedMeal.accountId === (activeUserId ?? null)
+      ? pendingSharedMeal.code
+      : undefined;
   const [openSharedMeal, setOpenSharedMeal] = useState(false);
   // The account the meal belongs to is kept with it, so the dialog never
   // shows one account's meal or link after another signs in.
@@ -144,13 +172,7 @@ const MealManagement: React.FC = () => {
   } | null>(null);
   const closeSharedMeal = () => {
     setOpenSharedMeal(false);
-    // Replace the entry holding the code, so Back does not open it again.
-    if (sharedMealCode !== undefined) {
-      navigate(location.pathname + location.search, {
-        replace: true,
-        state: null,
-      });
-    }
+    setPendingSharedMeal(null);
   };
   const [searchParams, setSearchParams] = useSearchParams();
   const parsedRecipe = recipeImportPreviewRequestSchema.safeParse({

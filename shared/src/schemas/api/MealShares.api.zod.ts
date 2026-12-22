@@ -30,9 +30,13 @@ export const createMealShareBodySchema = z.object({
 export type CreateMealShareBody = z.input<typeof createMealShareBodySchema>;
 
 /** The new link. The server keeps the code encrypted, so its owner can copy it again. */
+/** Names one link generation, so stopping a link never ends a newer one. */
+export const mealShareLinkIdSchema = z.string().regex(/^[0-9a-f]{16}$/);
+
 export const mealShareLinkResponseSchema = z.object({
   code: mealShareCodeSchema,
   expires_at: z.string(),
+  link_id: mealShareLinkIdSchema,
 });
 export type MealShareLinkResponse = z.infer<typeof mealShareLinkResponseSchema>;
 
@@ -44,6 +48,7 @@ export const mealShareStatusResponseSchema = z.object({
   active: z.boolean(),
   expires_at: z.string().nullable(),
   code: mealShareCodeSchema.nullable(),
+  link_id: mealShareLinkIdSchema.nullable(),
 });
 export type MealShareStatusResponse = z.infer<
   typeof mealShareStatusResponseSchema

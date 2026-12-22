@@ -29,6 +29,21 @@ export const mealShareErrorText = (t: TFunction, error: unknown): string => {
         'mealShare.errors.tooLarge',
         'This meal uses too many foods or meals to share.'
       );
+    case 'MEAL_SHARE_NOT_YOURS':
+      return t(
+        'mealShare.errors.notYours',
+        'This meal uses meals or foods from another account that are not public, so it cannot be shared.'
+      );
+    case 'MEAL_SHARE_FOOD_UNAVAILABLE':
+      return t(
+        'mealShare.errors.foodUnavailable',
+        'A public food this meal uses is no longer available, so the copy cannot be added. Ask for a new link.'
+      );
+    case 'MEAL_SHARE_CHANGED':
+      return t(
+        'mealShare.errors.changed',
+        'A newer link was made for this meal, so this one was not stopped. Check the link shown now.'
+      );
     case 'MEAL_NOT_FOUND':
       return t('mealShare.errors.notFound', 'This meal was not found.');
     default:
@@ -49,11 +64,19 @@ export const useCreateMealShare = () => {
     mutationFn: (mealId: string) => mealSharesApi.createMealShare(mealId),
     // The status query is the one place the dialog reads the live link from:
     // the new link goes straight into it, and a later refresh replaces it.
-    onSuccess: (data, mealId) =>
+    onSuccess: async (data, mealId) => {
+      // A status read still in flight must not overwrite the new link.
+      await queryClient.cancelQueries({ queryKey: mealKeys.share(mealId) });
       queryClient.setQueryData<MealShareStatusResponse>(
         mealKeys.share(mealId),
-        { active: true, expires_at: data.expires_at, code: data.code }
-      ),
+        {
+          active: true,
+          expires_at: data.expires_at,
+          code: data.code,
+          link_id: data.link_id,
+        }
+      );
+    },
     // The dialog says what went wrong.
     meta: { silentError: true },
   });
@@ -62,8 +85,15 @@ export const useCreateMealShare = () => {
 export const useRevokeMealShare = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (mealId: string) => mealSharesApi.revokeMealShare(mealId),
-    onSuccess: (_data, mealId) =>
+    mutationFn: ({
+      mealId,
+      linkId,
+    }: {
+      mealId: string;
+      linkId: string | null;
+    }) => mealSharesApi.revokeMealShare(mealId, linkId),
+    // Refreshed after a stop, and after a refused one (a newer link exists).
+    onSettled: (_data, _error, { mealId }) =>
       queryClient.invalidateQueries({ queryKey: mealKeys.share(mealId) }),
     meta: {
       successMessage: i18n.t('mealShare.stopped', 'The link no longer works.'),

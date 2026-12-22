@@ -67,9 +67,12 @@ const ShareMealCopyDialog = ({
   const stopLink = () => {
     if (!meal) return;
     setFailure(null);
-    revoke.mutate(meal.id, {
-      onError: (error) => setFailure(mealShareErrorText(t, error)),
-    });
+    revoke.mutate(
+      { mealId: meal.id, linkId: status.data?.link_id ?? null },
+      {
+        onError: (error) => setFailure(mealShareErrorText(t, error)),
+      }
+    );
   };
 
   const copy = async () => {

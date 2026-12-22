@@ -16,13 +16,15 @@ import {
 } from '@workspace/shared';
 import mealRepository from '../models/mealRepository.js';
 import mealShareRepository, {
+  LinkedFoodUnavailableError,
   type EncryptedShareCode,
   type ShareFoodRow,
 } from '../models/mealShareRepository.js';
 import rateLimitWindowRepository from '../models/rateLimitWindowRepository.js';
 import {
   copySharedMealImages,
-  isSharedMealUpload,
+  firstReadableSharedUpload,
+  removeCopiedMealImages,
   shareableMealImages,
 } from './mealShareImages.js';
 import { log } from '../config/logging.js';
@@ -39,6 +41,23 @@ export class MealShareError extends Error {
     this.code = code;
   }
 }
+
+const notYours = () =>
+  new MealShareError(
+    422,
+    'MEAL_SHARE_NOT_YOURS',
+    'This meal uses meals or foods from another account that are not public, so it cannot be shared'
+  );
+
+const foodUnavailable = () =>
+  new MealShareError(
+    409,
+    'MEAL_SHARE_FOOD_UNAVAILABLE',
+    'A public food this meal uses is no longer available, so the copy cannot be added. Ask for a new link.'
+  );
+
+/** Identifies one link generation, so a stop never ends a newer link. */
+const linkIdOf = (codeHash: string) => codeHash.slice(0, 16);
 
 const mealNotFound = () =>
   new MealShareError(404, 'MEAL_NOT_FOUND', 'Meal not found');
@@ -161,6 +180,7 @@ function stringList(value: unknown): string[] | null {
 type MealRow = Record<string, unknown> & {
   id: string;
   user_id: string;
+  is_public?: boolean | null;
   foods?: Array<Record<string, unknown>>;
 };
 
@@ -232,6 +252,11 @@ export async function buildSnapshot(
             undefined,
             { snapshotOnly: true }
           )) as MealRow | undefined;
+          // Only the owner's meals and public ones are handed on: a meal the
+          // owner can read through family access is not theirs to give.
+          if (child && child.user_id !== userId && !child.is_public) {
+            throw notYours();
+          }
           // A linked meal the owner can no longer read stays a static row.
           if (child) mealRefValue = await visit(child, depth + 1);
         }
@@ -301,6 +326,9 @@ export async function buildSnapshot(
       }
       continue;
     }
+    // The owner's own foods are copied and public ones linked; a food the
+    // owner reads through family access is not theirs to give.
+    if (row.user_id !== userId && !row.shared_with_public) throw notYours();
     foods.push(snapshotFood(userId, row, fRef, variantRef));
   }
   // Ingredient rows pointing at a serving the food no longer has fall back to its default.
@@ -369,11 +397,12 @@ export async function createLink(
   await rateLimit(`meal-share:${userId}`, LINKS_PER_WINDOW, LINK_WINDOW_MS);
   const snapshot = await buildSnapshot(userId, mealId);
   const code = newShareCode();
+  const codeHash = hashShareCode(code);
   const expiresAt = new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000);
   await mealShareRepository.saveLink(
     userId,
     mealId,
-    hashShareCode(code),
+    codeHash,
     await encrypt(code, ENCRYPTION_KEY),
     snapshot,
     expiresAt
@@ -382,7 +411,11 @@ export async function createLink(
     'info',
     `[meal-share] Link made for meal ${mealId} (${snapshot.meals.length} meals, ${snapshot.foods.length} foods)`
   );
-  return { code, expires_at: expiresAt.toISOString() };
+  return {
+    code,
+    expires_at: expiresAt.toISOString(),
+    link_id: linkIdOf(codeHash),
+  };
 }
 
 /**
@@ -437,20 +470,43 @@ export async function getStatus(
 ): Promise<MealShareStatusResponse> {
   await requireOwnMeal(userId, mealId);
   const link = await mealShareRepository.getLiveLink(userId, mealId);
-  if (!link) return { active: false, expires_at: null, code: null };
+  if (!link) {
+    return { active: false, expires_at: null, code: null, link_id: null };
+  }
   return {
     active: true,
     expires_at: new Date(link.expires_at).toISOString(),
     code: await readStoredCode(link.code),
+    link_id: linkIdOf(link.code_hash),
   };
 }
 
+/**
+ * Stops the meal's link. Given `linkId`, only that generation is stopped: when
+ * another session has made a newer link since, the stop is refused (409)
+ * rather than ending a link that may already have been sent.
+ */
 export async function revokeLink(
   userId: string,
-  mealId: string
+  mealId: string,
+  linkId?: string
 ): Promise<void> {
   await requireOwnMeal(userId, mealId);
-  await mealShareRepository.deleteLink(userId, mealId);
+  const removed = await mealShareRepository.deleteLink(
+    userId,
+    mealId,
+    linkId ?? null
+  );
+  if (!removed && linkId) {
+    const live = await mealShareRepository.getLiveLink(userId, mealId);
+    if (live && linkIdOf(live.code_hash) !== linkId) {
+      throw new MealShareError(
+        409,
+        'MEAL_SHARE_CHANGED',
+        'A newer link has been made for this meal'
+      );
+    }
+  }
 }
 
 async function openLink(
@@ -513,6 +569,11 @@ export async function preview(
   code: string
 ): Promise<MealSharePreviewResponse> {
   const { snapshot, expiresAt } = await openLink(userId, code);
+  // The same check redeem makes: a public food since made private (or a
+  // serving since removed) cannot be linked, and is not copied either.
+  if (await mealShareRepository.hasUnavailableLinkedFood(userId, snapshot)) {
+    throw foodUnavailable();
+  }
   const root = snapshot.meals.find((m) => m.ref === snapshot.root)!;
   const foods = new Map(snapshot.foods.map((f) => [f.ref, f]));
   const mealNames = new Map(snapshot.meals.map((m) => [m.ref, m.name]));
@@ -540,12 +601,10 @@ export async function preview(
     serving_size: root.serving_size,
     serving_unit: root.serving_unit,
     total_servings: root.total_servings,
-    // Only this server's own uploads: never a URL the sender chose.
-    image: root.images.find(isSharedMealUpload) ?? null,
+    // Only this server's own uploads, and only one whose file is still there.
+    image: await firstReadableSharedUpload(root.images),
     items,
-    // The same check redeem makes: a public food made private, or a serving
-    // since removed, is copied instead of linked.
-    foods_to_copy: await mealShareRepository.countFoodsToCopy(userId, snapshot),
+    foods_to_copy: snapshot.foods.filter((f) => !f.public_food_id).length,
     linked_meals: snapshot.meals.length - 1,
     expires_at: expiresAt.toISOString(),
   };
@@ -555,19 +614,40 @@ export async function redeem(
   userId: string,
   code: string
 ): Promise<MealShareRedeemResponse> {
-  const { snapshot } = await openLink(userId, code);
-  const created = await mealShareRepository.importSnapshot(userId, snapshot);
+  // Counts the attempt and refuses a dead or malformed link early.
+  await openLink(userId, code);
+  let created: Awaited<ReturnType<typeof mealShareRepository.importSnapshot>>;
+  try {
+    // Reads the link again inside the copy's transaction and holds it, so a
+    // stop or a new link waits for this copy and is final once it answers.
+    created = await mealShareRepository.importSnapshot(
+      userId,
+      hashShareCode(code.trim())
+    );
+  } catch (error) {
+    if (error instanceof LinkedFoodUnavailableError) throw foodUnavailable();
+    throw error;
+  }
+  if (!created) throw linkInvalid();
+  const { snapshot } = created;
   // Photos are copied after the copy is saved: files are not part of the
   // transaction, and a photo that fails leaves the meal without it.
   for (const meal of created.meals) {
     if (meal.images.length === 0) continue;
+    let images: string[] = [];
     try {
-      const images = await copySharedMealImages(meal.images, meal.id);
-      if (images.length > 0) {
-        await mealShareRepository.setMealImages(userId, meal.id, images);
+      images = await copySharedMealImages(meal.images, meal.id);
+      if (
+        images.length > 0 &&
+        !(await mealShareRepository.setMealImages(userId, meal.id, images))
+      ) {
+        // The recipient already changed or removed the meal: keep their
+        // choice and leave no unreferenced files behind.
+        await removeCopiedMealImages(images);
       }
     } catch (error) {
       log('warn', `[meal-share] Photos not added to meal ${meal.id}`, error);
+      await removeCopiedMealImages(images);
     }
   }
   log(
