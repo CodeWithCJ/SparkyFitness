@@ -183,8 +183,24 @@ describe('removeOrphanedImages', () => {
     });
 
     expect(statements.some((sql) => sql.includes('pg_advisory'))).toBe(false);
-    expect(statements.some((sql) => sql.includes('FROM foods'))).toBe(false);
+    expect(
+      statements.some((sql) => sql.includes('FROM foods WHERE id = $2'))
+    ).toBe(false);
     expect(exists(own)).toBe(false);
+  });
+
+  it('keeps a diary photo a food still lists', async () => {
+    const shared = await upload('food_entries/entry-3/kept-by-food.jpg');
+    diaryRows.mockImplementation((sql) =>
+      String(sql).includes('FROM foods') ? [{ '?column?': 1 }] : []
+    );
+
+    await removeOrphanedImages([shared], [], {
+      domain: 'food_entries',
+      entityId: 'entry-3',
+    });
+
+    expect(exists(shared)).toBe(true);
   });
 
   it('accepts several owners and cleans only their folders', async () => {

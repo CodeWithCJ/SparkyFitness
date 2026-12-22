@@ -41,6 +41,8 @@ BEGIN
     'food_entries',
     'food_entry_meals',
     'food_favorites',
+    'food_source_sync_jobs',
+    'food_source_sync_job_items',
     'food_variants',
     'foods',
     'garmin_water_pushes',
@@ -943,6 +945,9 @@ SELECT create_diary_policy('gym_machines');
 SELECT create_owner_policy('custom_reports');
 SELECT create_owner_policy('user_webhooks');
 SELECT create_owner_policy('lab_report_scan_jobs');
+-- Bulk food source sync jobs belong to the person who started them: owner-only.
+SELECT create_owner_policy('food_source_sync_jobs');
+SELECT create_owner_policy('food_source_sync_job_items');
 -- NFC tag actions can span diary, check-in and medication data, so they are
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');

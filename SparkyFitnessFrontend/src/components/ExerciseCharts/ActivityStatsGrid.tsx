@@ -19,6 +19,7 @@ interface ActivityStatsGridProps {
   distance: string | null;
   duration: string | null;
   pace: string | null;
+  avgSpeed?: string | null;
   ascent: string | null;
   calories: string | null;
   heartRate: string | null;
@@ -38,6 +39,7 @@ export const ActivityStatsGrid = ({
   distance,
   duration,
   pace,
+  avgSpeed = null,
   ascent,
   calories,
   heartRate,
@@ -91,6 +93,19 @@ export const ActivityStatsGrid = ({
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{pace}</div>
+          </CardContent>
+        </Card>
+      )}
+      {avgSpeed !== null && (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1">
+            <CardTitle className="text-sm font-medium">
+              {t('reports.activityReport.avgSpeed', 'Avg Speed')}
+            </CardTitle>
+            <FaTachometerAlt className="h-5 w-5 text-emerald-500" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{avgSpeed}</div>
           </CardContent>
         </Card>
       )}

@@ -85,7 +85,7 @@ export async function backfillOffAllergens(
         const traces = result?.traces ?? [];
 
         await client.query(
-          'UPDATE food_variants SET allergens = $1, traces = $2 WHERE id = $3',
+          'UPDATE food_variants SET allergens = $1, traces = $2, updated_at = now() WHERE id = $3',
           [allergens, traces, row.variant_id]
         );
         updated++;

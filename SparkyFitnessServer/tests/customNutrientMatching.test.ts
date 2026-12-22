@@ -7,6 +7,7 @@ import {
 import {
   buildAliasIndex,
   applyCustomNutrientMatches,
+  revalidateCustomNutrientMatches,
   sanitizeCustomNutrients,
 } from '../utils/foodUtils.js';
 import { mapUsdaBarcodeProduct } from '../integrations/usda/usdaService.js';
@@ -195,6 +196,38 @@ describe('applyCustomNutrientMatches', () => {
       (variant as { custom_nutrients?: Record<string, number> })
         .custom_nutrients
     ).toEqual({ Magnesium: 18 });
+  });
+});
+
+describe('revalidateCustomNutrientMatches', () => {
+  it('drops a stale match after its definition is deleted', () => {
+    const variant = {
+      provider_nutrients: { 'Vitamin D': 10, Magnesium: 20 },
+      custom_nutrients: { 'Vitamin D': 10, Magnesium: 20 },
+    };
+    const food = { default_variant: variant };
+
+    revalidateCustomNutrientMatches(
+      [food],
+      [{ name: 'Magnesium', unit: 'mg', aliases: ['magnesium'] }]
+    );
+
+    expect(variant.custom_nutrients).toEqual({ Magnesium: 20 });
+  });
+
+  it('matches current definitions from the provider labels', () => {
+    const variant = {
+      provider_nutrients: { 'Vitamin D': 10 },
+      custom_nutrients: { 'Old Name': 99 },
+    };
+    const food = { default_variant: variant };
+
+    revalidateCustomNutrientMatches(
+      [food],
+      [{ name: 'Vitamin D', unit: 'µg', aliases: [] }]
+    );
+
+    expect(variant.custom_nutrients).toEqual({ 'Vitamin D': 10 });
   });
 });
 

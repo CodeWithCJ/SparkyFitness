@@ -18,6 +18,9 @@ import {
   recipeImportSyncPreviewSchema,
   recipeImportSyncRequestSchema,
   recipeImportSavedMappingsResponseSchema,
+  activeFoodSourceSyncResponseSchema,
+  createFoodSourceSyncRequestSchema,
+  foodSourceSyncJobResponseSchema,
   MAX_GOAL_MODE_WEEKLY_CHANGE_KG,
 } from '@workspace/shared';
 
@@ -85,6 +88,21 @@ const options = {
         RecipeImportSuggestionRequest: z.toJSONSchema(
           recipeImportSuggestionRequestSchema,
           { target: 'openapi-3.0', io: 'input' }
+        ),
+        FoodSourceSyncCreateRequest: z.toJSONSchema(
+          createFoodSourceSyncRequestSchema,
+          { target: 'openapi-3.0', io: 'input' }
+        ),
+        FoodSourceSyncJobResponse: z.toJSONSchema(
+          foodSourceSyncJobResponseSchema,
+          {
+            target: 'openapi-3.0',
+            io: 'output',
+          }
+        ),
+        ActiveFoodSourceSyncResponse: z.toJSONSchema(
+          activeFoodSourceSyncResponseSchema,
+          { target: 'openapi-3.0', io: 'output' }
         ),
         LabMarker: {
           type: 'object',
