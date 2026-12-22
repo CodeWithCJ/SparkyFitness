@@ -89,12 +89,18 @@ it('offers a synced run as a fitness test and saves the chosen one', async () =>
 
 it('keeps the save but stays put when the screen was left meanwhile', async () => {
   given(run, candidates);
-  mockIsFocused.mockReturnValue(false);
-  jest
-    .mocked(saveFitnessTestFromActivity)
-    .mockResolvedValue({ id: 'test-1' } as never);
+  let finishSave: (value: { id: string }) => void = () => undefined;
+  jest.mocked(saveFitnessTestFromActivity).mockReturnValue(
+    new Promise((resolve) => {
+      finishSave = resolve as typeof finishSave;
+    }) as never
+  );
   render(<ActivityFitnessTestCard exerciseEntryId="entry-1" unit="km" />);
   fireEvent.press(screen.getByTestId('activity-fitness-test-save-5k'));
+  await waitFor(() => expect(saveFitnessTestFromActivity).toHaveBeenCalled());
+  // The person leaves while the save is still pending.
+  mockIsFocused.mockReturnValue(false);
+  finishSave({ id: 'test-1' });
   await waitFor(() => expect(mockIsFocused).toHaveBeenCalled());
   expect(mockNavigate).not.toHaveBeenCalled();
 });

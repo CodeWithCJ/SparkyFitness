@@ -118,7 +118,10 @@ function continuousSegments(
       const dt = sample.seconds - previous.seconds;
       const dm = sample.meters - previous.meters;
       if (dt > options.maxGapSeconds || dm / dt > options.maxSpeedMps) {
-        if (current.length > 1) segments.push(current);
+        // A pause just before the gap or jump has no movement after it to
+        // close the stretch either, so trim it as at the end of the run.
+        const closed = withoutStationaryTail(current, lastMoved, options);
+        if (closed.length > 1) segments.push(closed);
         current = [];
         lastMoved = null;
       } else if (dm > EPSILON) {
@@ -140,17 +143,26 @@ function continuousSegments(
     if (!lastMoved) lastMoved = sample;
     current.push(sample);
   });
-  if (lastMoved && current.length > 1) {
-    // A pause at the very end has no movement after it to close the stretch,
-    // so trim it here: the clock ran but nothing was covered.
-    const end = current[current.length - 1] as EffortSample;
-    const moved = lastMoved as EffortSample;
-    if (end.seconds - moved.seconds > options.maxGapSeconds) {
-      current = current.slice(0, current.indexOf(moved) + 1);
-    }
-  }
-  if (current.length > 1) segments.push(current);
+  // The same at the very end of the run.
+  const closed = withoutStationaryTail(current, lastMoved, options);
+  if (closed.length > 1) segments.push(closed);
   return segments;
+}
+
+/**
+ * A stretch without a stationary tail longer than a gap: the clock ran but
+ * nothing was covered, so it is a pause, not part of an effort.
+ */
+function withoutStationaryTail(
+  segment: EffortSample[],
+  lastMoved: EffortSample | null,
+  options: BestEffortOptions
+): EffortSample[] {
+  const end = segment[segment.length - 1];
+  if (!lastMoved || !end) return segment;
+  if (end.seconds - lastMoved.seconds <= options.maxGapSeconds) return segment;
+  const at = segment.indexOf(lastMoved);
+  return at < 0 ? segment : segment.slice(0, at + 1);
 }
 
 /** Seconds at which a segment has covered `meters`, as early as it first did. */

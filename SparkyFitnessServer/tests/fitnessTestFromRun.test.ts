@@ -48,6 +48,18 @@ describe('farthestInDuration', () => {
     }));
     expect(farthestInDuration([...first, ...second], 720)).toBeNull();
   });
+
+  it('does not count a pause at the end of the stretch', () => {
+    // 10 minutes at 3.5 m/s, then 2 minutes standing still.
+    const paused = run([
+      [600, 3.5],
+      [120, 0],
+    ]);
+    expect(farthestInDuration(paused, 720)).toBeNull();
+    // The same pause followed by a signal gap and a later sample.
+    const later = [...paused, { seconds: 800, meters: 2100 }];
+    expect(farthestInDuration(later, 720)).toBeNull();
+  });
 });
 
 describe('measureFitnessTestFromRun', () => {
