@@ -793,12 +793,28 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     () => buildLocalUnitVariants(variants),
     [variants]
   );
+  // The picker merges equivalent servings. A logged row can have different
+  // labels or nutrition from that group's first variant, or no live link at
+  // all. Keep its snapshot until the user chooses a different serving.
+  const loggedIngredient =
+    pickerMode === 'meal-builder' &&
+    ingredientIndex != null &&
+    selectedVariantId === activeItem.variantId &&
+    'food_entry_id' in activeItem.originalItem
+      ? activeItem.originalItem
+      : undefined;
   const resolvedLocalPickerVariantId = useMemo(
     () =>
-      isLocalFood && !selectedVariantOverride
+      isLocalFood && !selectedVariantOverride && !loggedIngredient
         ? resolveLocalPickerVariantId(variants, selectedVariantId)
         : undefined,
-    [isLocalFood, selectedVariantId, selectedVariantOverride, variants]
+    [
+      isLocalFood,
+      selectedVariantId,
+      selectedVariantOverride,
+      variants,
+      loggedIngredient,
+    ]
   );
   const externalVariantOptions = useMemo(
     () => buildExternalVariantOptions(activeItem.externalVariants),
@@ -986,11 +1002,12 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         ? unitVariantToDisplayValues(selectedExternalVariant)
         : resolveFoodDisplayValues({
             item: activeItem,
-            selectedVariantId,
+            selectedVariantId: loggedIngredient ? undefined : selectedVariantId,
             localVariantOptions,
           }),
     [
       activeItem,
+      loggedIngredient,
       selectedVariantId,
       localVariantOptions,
       selectedExternalVariant,
@@ -1015,6 +1032,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       return selectedVariantOverride.custom_nutrients ?? null;
     }
 
+    if (loggedIngredient) return activeItem.customNutrients ?? null;
+
     if (isLocalFood && variants && selectedVariantId) {
       const selectedVariant = variants.find(
         (variant) => variant.id === selectedVariantId
@@ -1035,6 +1054,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     return undefined;
   }, [
     adjustedCustomNutrients,
+    loggedIngredient,
     activeItem.customNutrients,
     activeItem.variantId,
     selectedExternalVariant,
@@ -1445,7 +1465,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       if (quantityText.trim() !== '')
         setQuantityText(formatServingSizeDisplay(convertedQuantity));
     }
-  } else if (!selectedVariantId) {
+  } else if (!selectedVariantId && !loggedIngredient) {
     // "Labelled serving" (#3929): start from the serving a label names, if the food has one.
     const servingStart =
       startsFromSetting && quantityMode === 'serving'
@@ -2079,22 +2099,6 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     },
   });
 
-  const buildDraftFromCurrentValues = (
-    foodId: string,
-    variantId: string,
-    foodName: string,
-    brand?: string | null
-  ): MealIngredientDraft =>
-    buildMealIngredientDraft({
-      foodId,
-      variantId,
-      quantity,
-      unit: displayValues.servingUnit,
-      foodName,
-      brand,
-      values: displayValues,
-    });
-
   /**
    * A tag logs one of the food's saved servings on every tap, never this
    * screen's one-off changes. A unit picked here that the food does not have
@@ -2272,23 +2276,41 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       case 'local': {
         try {
           const variantId = selectedVariantId ?? activeItem.variantId;
-          if (!variantId) {
+          if (
+            loggedIngredient &&
+            !adjustedValues &&
+            !selectedVariantOverride &&
+            adjustedCustomNutrients === undefined
+          ) {
+            finishFoodSelection({ ...loggedIngredient, quantity });
+            return;
+          }
+          if (!variantId && !loggedIngredient) {
             throw new Error('Missing variant ID for local food');
           }
 
-          if (isActionTagMode) {
+          if (isActionTagMode && variantId) {
             await pickLocalFoodForActionTag(variantId);
             return;
           }
 
           if (!recipeSelectionCurrent()) return;
+          const draft = buildMealIngredientDraft({
+            foodId: activeItem.id || undefined,
+            variantId,
+            quantity,
+            foodName: adjustedValues?.name || activeItem.name,
+            brand: adjustedValues?.brand ?? activeItem.brand,
+            values: displayValues,
+          });
           finishFoodSelection(
-            buildDraftFromCurrentValues(
-              activeItem.id,
-              variantId,
-              adjustedValues?.name || activeItem.name,
-              adjustedValues?.brand ?? activeItem.brand
-            )
+            loggedIngredient
+              ? {
+                  ...loggedIngredient,
+                  ...draft,
+                  custom_nutrients: selectedCustomNutrients ?? undefined,
+                }
+              : draft
           );
         } catch {
           if (!recipeSelectionCurrent()) return;

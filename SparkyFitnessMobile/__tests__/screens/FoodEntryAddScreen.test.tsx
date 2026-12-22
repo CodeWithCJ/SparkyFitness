@@ -25,7 +25,11 @@ import { consumePendingContainerLinkSelection } from '../../src/services/waterCo
 import { consumePendingActionTagSelection } from '../../src/services/actionTagSelection';
 import { buildMealIngredientDraft } from '../../src/utils/mealBuilderDraft';
 import type { BarcodeLookupContext } from '../../src/utils/barcodeFoods';
-import { foodItemToFoodInfo, mealToFoodInfo } from '../../src/types/foodInfo';
+import {
+  foodItemToFoodInfo,
+  mealIngredientDraftToFoodInfo,
+  mealToFoodInfo,
+} from '../../src/types/foodInfo';
 import type { FoodInfoItem } from '../../src/types/foodInfo';
 import type { FoodItem } from '../../src/types/foods';
 import type { MealFood } from '../../src/types/meals';
@@ -43,7 +47,7 @@ let mockRecipeScope: string | null = 'owner-server';
 let mockUseRealStepperInput = false;
 const mockRecipeClient = new (jest.requireActual(
   '@tanstack/react-query'
-).QueryClient)();
+).QueryClient)({ defaultOptions: { queries: { gcTime: Infinity } } });
 const mockBarcodeSources = jest.fn();
 jest.mock('../../src/components/BarcodeSources', () => ({
   __esModule: true,
@@ -1931,6 +1935,126 @@ describe('FoodEntryAddScreen', () => {
       );
     });
   });
+
+  const loggedYogurt = {
+    food_entry_id: 'logged-row',
+    food_id: 'food-1',
+    food_name: 'Yogurt',
+    brand: null,
+    quantity: 100,
+    unit: 'g',
+    serving_size: 100,
+    serving_unit: 'g',
+    calories: 85,
+    protein: 6,
+    carbs: 4,
+    fat: 2,
+  };
+
+  it('keeps the logged variant when changing the amount of an equivalent serving', () => {
+    // The picker groups these into one unit. Their allergen labels differ.
+    mockUseFoodVariants.mockReturnValue({
+      variants: [
+        { ...loggedYogurt, id: 'other', allergens: ['egg'] },
+        { ...loggedYogurt, id: 'logged', allergens: ['milk'] },
+      ],
+      isLoading: false,
+      isError: false,
+    });
+    const ingredient = { ...loggedYogurt, variant_id: 'logged' };
+    const screen = renderScreen({
+      item: mealIngredientDraftToFoodInfo(ingredient),
+      pickerMode: 'meal-builder',
+      ingredientIndex: 0,
+    });
+    fireEvent.changeText(screen.getByTestId('quantity-input'), '150');
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+      ingredient: expect.objectContaining({
+        variant_id: 'logged',
+        quantity: 150,
+      }),
+      ingredientIndex: 0,
+    });
+  });
+
+  it('uses a different serving when the user explicitly picks it', () => {
+    const screen = renderScreen({
+      item: mealIngredientDraftToFoodInfo({
+        ...loggedYogurt,
+        variant_id: 'logged',
+      }),
+      pickerMode: 'meal-builder',
+      ingredientIndex: 0,
+    });
+    fireEvent.press(screen.getByText('1 cup (100 cal)'));
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+      ingredient: expect.objectContaining({
+        variant_id: 'variant-1',
+        unit: 'cup',
+        calories: 100,
+      }),
+      ingredientIndex: 0,
+    });
+  });
+
+  it.each(['food-1', undefined])(
+    'returns a nutrition adjustment without restoring a deleted variant (food %s)',
+    (food_id) => {
+      const ingredient = {
+        ...loggedYogurt,
+        food_id,
+        custom_nutrients: { iodine: 3 },
+        polyunsaturated_fat: 1,
+      };
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo(ingredient),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+        adjustedValues: {
+          name: 'Yogurt',
+          servingSize: '100',
+          servingUnit: 'g',
+          calories: '94',
+          protein: '8',
+          carbs: '4',
+          fat: '2',
+        },
+        adjustedCustomNutrients: { iodine: 6 },
+      });
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+        ingredient: expect.objectContaining({
+          ...ingredient,
+          variant_id: undefined,
+          calories: 94,
+          protein: 8,
+          custom_nutrients: { iodine: 6 },
+        }),
+        ingredientIndex: 0,
+      });
+    }
+  );
+
+  it.each(['food-1', undefined])(
+    'keeps a logged ingredient without a variant when editing its amount (food %s)',
+    (food_id) => {
+      // food-1 has a different serving in the library. The other row lost both links.
+      const ingredient = { ...loggedYogurt, food_id };
+      const screen = renderScreen({
+        item: mealIngredientDraftToFoodInfo(ingredient),
+        pickerMode: 'meal-builder',
+        ingredientIndex: 0,
+      });
+      fireEvent.changeText(screen.getByTestId('quantity-input'), '150');
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(mockSetPendingMealIngredientSelection).toHaveBeenCalledWith({
+        ingredient: { ...ingredient, quantity: 150 },
+        ingredientIndex: 0,
+      });
+    }
+  );
 
   it('stores a pending ingredient and pops back for local foods in meal-builder mode', async () => {
     const screen = renderScreen({

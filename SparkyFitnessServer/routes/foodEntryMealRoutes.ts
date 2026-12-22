@@ -527,6 +527,8 @@ router.get('/:id', async (req, res, next) => {
  *         description: User does not have permission to update this food entry meal.
  *       404:
  *         description: FoodEntryMeal not found.
+ *       409:
+ *         description: An ingredient ID is stale or repeated, or the saved labels cannot be matched unambiguously.
  */
 router.put('/:id', async (req, res, next) => {
   try {

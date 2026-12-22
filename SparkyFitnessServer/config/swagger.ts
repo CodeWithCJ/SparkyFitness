@@ -724,9 +724,17 @@ const options = {
               items: {
                 type: 'object',
                 properties: {
+                  food_entry_id: {
+                    type: 'string',
+                    format: 'uuid',
+                    nullable: true,
+                    description:
+                      'When editing a logged meal, return its component row ID to keep its saved labels. Send null for an added ingredient. Older clients may omit this field.',
+                  },
                   food_id: {
                     type: 'string',
                     format: 'uuid',
+                    nullable: true,
                     description: 'The ID of the food item.',
                   },
                   quantity: {
@@ -738,7 +746,7 @@ const options = {
                     description: 'The unit of measurement for the food item.',
                   },
                 },
-                required: ['food_id', 'quantity', 'unit'],
+                required: ['quantity', 'unit'],
               },
               description: 'A list of food items included in the meal.',
             },

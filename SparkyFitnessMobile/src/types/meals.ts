@@ -48,6 +48,8 @@ export interface MealFood {
 }
 
 export interface MealFoodPayload {
+  /** Only for logged meal edits. Null marks an ingredient added in the editor. */
+  food_entry_id?: string | null;
   item_type?: MealComponentType;
   food_id?: string;
   child_meal_id?: string;
