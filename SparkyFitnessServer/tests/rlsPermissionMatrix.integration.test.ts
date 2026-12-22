@@ -36,6 +36,8 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import exerciseDb from '../models/exercise.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
+import { deleteFoodAndDependencies } from '../models/food.js';
+import { copyFoodEntries } from '../services/foodEntryService.js';
 import {
   describe,
   it,
@@ -397,6 +399,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
 
   describe('unlinked diary nutrition snapshots', () => {
     let mealTypeId: string;
+    let linkedFoodId: string;
     let variantId: string;
     beforeAll(async () => {
       const sys = await getSystemClient();
@@ -410,9 +413,10 @@ describe.runIf(RUN)('RLS permission matrix', () => {
           'INSERT INTO foods (user_id, name) VALUES ($1, $2) RETURNING id',
           [OWNER, 'RLS snapshot source']
         );
+        linkedFoodId = food.rows[0].id;
         const variant = await sys.query(
           'INSERT INTO food_variants (food_id, serving_size, serving_unit, calories) VALUES ($1, 100, $2, 165) RETURNING id',
-          [food.rows[0].id, 'g']
+          [linkedFoodId, 'g']
         );
         variantId = variant.rows[0].id;
       } finally {
@@ -451,6 +455,66 @@ describe.runIf(RUN)('RLS permission matrix', () => {
         }
       }
     );
+
+    it('copies retained diary history alongside linked foods after a library deletion', async () => {
+      const sys = await getSystemClient();
+      try {
+        const food = await sys.query(
+          "INSERT INTO foods (user_id, name) VALUES ($1, 'Retired food') RETURNING id",
+          [OWNER]
+        );
+        const foodId = food.rows[0].id;
+        await sys.query(
+          "INSERT INTO food_variants (food_id, serving_size, serving_unit, calories) VALUES ($1, 100, 'g', 120)",
+          [foodId]
+        );
+        await sys.query(
+          `INSERT INTO food_entries (user_id, meal_type_id, entry_date, quantity, unit, food_name,
+             serving_size, serving_unit, calories, food_id, variant_id, created_by_user_id)
+           SELECT $1, $2, '2026-10-20', 150, 'g', f.name, v.serving_size, v.serving_unit,
+                  v.calories, f.id, v.id, $1
+           FROM food_variants v JOIN foods f ON f.id = v.food_id
+           WHERE f.id = $3 OR v.id = $4`,
+          [OWNER, mealTypeId, foodId, variantId]
+        );
+
+        // Keeping history can leave a variant id on a now unlinked diary row.
+        await deleteFoodAndDependencies(foodId, OWNER, '2026-10-21');
+        await copyFoodEntries(
+          OWNER,
+          OWNER,
+          '2026-10-20',
+          mealTypeId,
+          '2026-10-21',
+          mealTypeId
+        );
+
+        const { rows } = await sys.query(
+          `SELECT food_name, food_id, variant_id, quantity::int, calories FROM food_entries
+           WHERE user_id = $1 AND meal_type_id = $2 AND entry_date = '2026-10-21'
+           ORDER BY calories`,
+          [OWNER, mealTypeId]
+        );
+        expect(rows).toEqual([
+          {
+            food_name: 'Retired food',
+            food_id: null,
+            variant_id: null,
+            quantity: 150,
+            calories: 120,
+          },
+          {
+            food_name: 'RLS snapshot source',
+            food_id: linkedFoodId,
+            variant_id: variantId,
+            quantity: 150,
+            calories: 165,
+          },
+        ]);
+      } finally {
+        sys.release();
+      }
+    });
 
     it('rejects an independent variant pointer even for the diary owner', async () => {
       const client = await getClient(OWNER);
