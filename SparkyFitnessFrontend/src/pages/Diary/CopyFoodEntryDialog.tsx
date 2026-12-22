@@ -41,6 +41,11 @@ import { useMealTypes } from '@/hooks/Diary/useMealTypes';
 
 export type CopyQuickTarget = 'now' | 'today' | 'tomorrow';
 
+// An untouched dialog follows today. Clearing the calendar instead leaves
+// the destination empty until the user chooses a day.
+type CopyTarget =
+  { shortcut: CopyQuickTarget | null } | { day: string | undefined };
+
 interface CopyFoodEntryDialogProps {
   copyTimeChoice?: CopyTimeChoice;
   shortcut?: CopyTimeChoice;
@@ -68,41 +73,29 @@ const CopyFoodEntryDialog = ({
 }: CopyFoodEntryDialogProps) => {
   const { t } = useTranslation();
   const { loggingLevel, timezone } = usePreferences();
-  // A picker date represents a calendar day, even when the browser and
-  // the diary are on opposite sides of midnight.
-  const [selectedDate, setSelectedDate] = useState<Date | undefined>(() =>
-    dayToPickerDate(todayInZone(timezone))
-  );
-  const [selectedMealType, setSelectedMealType] =
-    useState<string>(sourceMealType);
-
+  const [target, setTarget] = useState<CopyTarget>({ shortcut: null });
+  const quickTarget = 'shortcut' in target ? target.shortcut : null;
+  const [mealChoice, setMealChoice] = useState<string | null>(sourceMealType);
   const { data: availableMealTypes } = useMealTypes();
 
   const isAllDayCopy = sourceMealType === 'all';
   const isSingleFood = foodName !== undefined;
   const timeChoice = isSingleFood || isAllDayCopy ? undefined : copyTimeChoice;
-  const [quickTarget, setQuickTarget] = useState<CopyQuickTarget | null>(null);
+  // Now follows the diary clock until the user chooses a meal themselves.
+  const selectedMealType =
+    mealChoice ??
+    pickMealTypeForTime(availableMealTypes ?? [], userHourMinute(timezone))
+      ?.name ??
+    sourceMealType;
+
   // Single foods have their own Now shortcut.
   const quickTargets: CopyQuickTarget[] = isSingleFood
     ? ['now', 'today', 'tomorrow']
     : ['today', 'tomorrow'];
 
-  const applyQuickTarget = (target: CopyQuickTarget) => {
-    // The picker shows the same preference-timezone day the copy submits.
-    const today = todayInZone(timezone);
-    setSelectedDate(
-      dayToPickerDate(target === 'tomorrow' ? addCalendarDays(today, 1) : today)
-    );
-    // Now also picks the meal for the current time of day; Today and Tomorrow
-    // keep the meal already chosen.
-    if (target === 'now') {
-      const mealType = pickMealTypeForTime(
-        availableMealTypes ?? [],
-        userHourMinute(timezone)
-      );
-      if (mealType) setSelectedMealType(mealType.name);
-    }
-    setQuickTarget(target);
+  const applyQuickTarget = (shortcut: CopyQuickTarget) => {
+    setTarget({ shortcut });
+    setMealChoice(shortcut === 'now' ? null : selectedMealType);
   };
 
   const quickTargetLabel = (target: CopyQuickTarget) => {
@@ -117,27 +110,25 @@ const CopyFoodEntryDialog = ({
   if (isOpen !== prevIsOpen) {
     setPrevIsOpen(isOpen);
     if (isOpen) {
-      setSelectedDate(dayToPickerDate(todayInZone(timezone)));
-      setSelectedMealType(sourceMealType);
-      setQuickTarget(null);
+      setTarget({ shortcut: null });
+      setMealChoice(sourceMealType);
     }
   }
 
-  const targetDay = (selectedDate: Date) => {
-    // Quick targets resolve against the preference timezone's calendar day,
-    // so a browser in another zone (or a DST change) can't shift them.
-    const formattedDate = quickTarget
-      ? addCalendarDays(
-          todayInZone(timezone),
-          quickTarget === 'tomorrow' ? 1 : 0
-        )
-      : localDateToDay(selectedDate);
-    return formattedDate;
+  // Preferences may arrive while the dialog is open. Resolve relative days
+  // for display and again on submit in case midnight has passed.
+  const targetDay = () => {
+    if ('day' in target) return target.day;
+    const today = todayInZone(timezone);
+    return target.shortcut === 'tomorrow' ? addCalendarDays(today, 1) : today;
   };
+  const day = targetDay();
+  const selectedDate = day ? dayToPickerDate(day) : undefined;
+
   const handleCopyClick = () => {
     if (timeChoice?.retry) return;
-    if (selectedDate) {
-      const formattedDate = targetDay(selectedDate);
+    const formattedDate = targetDay();
+    if (formattedDate) {
       info(
         loggingLevel,
         `Attempting to copy to date: ${formattedDate}, meal type: ${selectedMealType}`
@@ -231,12 +222,13 @@ const CopyFoodEntryDialog = ({
               </PopoverTrigger>
               <PopoverContent className="w-auto p-0">
                 <Calendar
+                  key={timezone}
                   mode="single"
                   defaultMonth={selectedDate}
                   selected={selectedDate}
                   onSelect={(date) => {
-                    setSelectedDate(date);
-                    setQuickTarget(null);
+                    setTarget({ day: date && localDateToDay(date) });
+                    setMealChoice(selectedMealType);
                     debug(loggingLevel, 'Selected date in dialog:', date);
                   }}
                 />
@@ -250,7 +242,7 @@ const CopyFoodEntryDialog = ({
               </Label>
               <Select
                 onValueChange={(value) => {
-                  setSelectedMealType(value);
+                  setMealChoice(value);
                   debug(loggingLevel, 'Selected meal type in dialog:', value);
                 }}
                 value={selectedMealType}
