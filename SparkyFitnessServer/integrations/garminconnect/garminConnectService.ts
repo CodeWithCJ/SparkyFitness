@@ -236,6 +236,22 @@ async function prepareGarminTokens(
   };
 }
 
+async function resetWaterPushForNewAccount(userId: string): Promise<void> {
+  try {
+    // Loaded only here: this runs once, when the Garmin account changes.
+    const waterPushRepo =
+      await import('../../models/garminWaterPushRepository.js');
+    await waterPushRepo.setPushSetting(userId, false);
+    await waterPushRepo.clearPushes(userId);
+  } catch (error: unknown) {
+    log(
+      'error',
+      `Could not reset the Garmin water push for user ${userId}:`,
+      error
+    );
+  }
+}
+
 async function handleGarminTokens(
   userId: string,
   tokensObj: GarminTokenPayload
@@ -266,6 +282,15 @@ async function handleGarminTokens(
           updateData
         );
       log('info', `Updated Garmin provider entry for user ${userId}.`);
+      if (
+        provider.external_user_id &&
+        tokens.external_user_id &&
+        provider.external_user_id !== tokens.external_user_id
+      ) {
+        // A different Garmin account: what was sent, and the opt-in to send,
+        // belonged to the old one.
+        await resetWaterPushForNewAccount(userId);
+      }
     } else {
       savedProvider =
         await externalProviderRepository.createExternalDataProvider(updateData);

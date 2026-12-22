@@ -101,6 +101,7 @@ vi.mock('../integrations/garminconnect/garminWaterPush.js', () => ({
     getPushStatus: vi.fn(),
     setPushEnabled: vi.fn(),
     pushWater: vi.fn(),
+    resetForNewAccount: vi.fn(),
     subtractPushedWater: vi.fn(async (_userId: string, h: unknown) => h),
   },
 }));

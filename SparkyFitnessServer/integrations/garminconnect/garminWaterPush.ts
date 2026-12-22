@@ -130,6 +130,16 @@ export async function subtractPushedWater(
   return kept;
 }
 
+/**
+ * Called when the Garmin account is unlinked or replaced by another one: what
+ * was sent belongs to the old account, and the owner's opt-in was for it, so
+ * the record is dropped and sending is off until it is turned on again.
+ */
+export async function resetForNewAccount(userId: string): Promise<void> {
+  await pushRepo.setPushSetting(userId, false);
+  await pushRepo.clearPushes(userId);
+}
+
 export function setPushEnabled(
   userId: string,
   enabled: boolean
@@ -193,6 +203,7 @@ export async function runScheduledWaterPush(): Promise<void> {
 export default {
   pushWater,
   subtractPushedWater,
+  resetForNewAccount,
   runScheduledWaterPush,
   getPushStatus,
   setPushEnabled,

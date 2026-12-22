@@ -349,7 +349,10 @@ def _nap_instant(value):
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)) and math.isfinite(value):
-        return datetime.fromtimestamp(value / 1000, tz=timezone.utc)
+        try:
+            return datetime.fromtimestamp(value / 1000, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
     if isinstance(value, str) and value.strip():
         try:
             parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))

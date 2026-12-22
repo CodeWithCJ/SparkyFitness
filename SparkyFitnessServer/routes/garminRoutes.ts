@@ -359,11 +359,12 @@ router.post(
           );
           let measurementServiceResult = {};
           if (processedHealthData.length > 0) {
-            measurementServiceResult = await measurementService.processHealthData(
-              processedHealthData,
-              userId,
-              userId
-            );
+            measurementServiceResult =
+              await measurementService.processHealthData(
+                processedHealthData,
+                userId,
+                userId
+              );
           }
           let processedSleepData = {};
           if (
@@ -685,6 +686,7 @@ router.post(
           provider.id,
           userId
         );
+        await garminWaterPush.resetForNewAccount(userId);
         res.status(200).json({
           success: true,
           message: 'Garmin Connect account unlinked successfully.',

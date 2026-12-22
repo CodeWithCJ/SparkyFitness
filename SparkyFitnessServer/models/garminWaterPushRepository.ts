@@ -28,6 +28,21 @@ export async function getPushSetting(userId: string): Promise<boolean> {
   }
 }
 
+/**
+ * Forgets what was sent, for when the Garmin account is unlinked or replaced:
+ * the next account is a different Garmin total that has received nothing.
+ */
+export async function clearPushes(userId: string): Promise<void> {
+  const client = await getClient(userId);
+  try {
+    await client.query('DELETE FROM garmin_water_pushes WHERE user_id = $1', [
+      userId,
+    ]);
+  } finally {
+    client.release();
+  }
+}
+
 export async function setPushSetting(
   userId: string,
   enabled: boolean

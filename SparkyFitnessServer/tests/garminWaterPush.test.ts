@@ -9,6 +9,7 @@ vi.mock('../models/garminWaterPushRepository.js', () => ({
   getUsersWithPushEnabled: vi.fn(),
   getSentWaterByDays: vi.fn(),
   deleteGarminWaterForDays: vi.fn(),
+  clearPushes: vi.fn(),
 }));
 vi.mock('../integrations/garminconnect/garminConnectService.js', () => ({
   default: { pushWaterChanges: vi.fn() },
@@ -94,6 +95,22 @@ describe('pushWater', () => {
     );
     expect(repo.upsertPushes).toHaveBeenCalledWith('u1', [
       { entry_date: '2026-12-04', water_ml: 500 },
+    ]);
+  });
+
+  it('records only the part Garmin took of a split change', async () => {
+    vi.mocked(repo.getWaterDaysToPush).mockResolvedValue([
+      { entry_date: '2026-12-04', water_ml: 12500, sent_ml: 0 },
+    ]);
+    vi.mocked(garminConnectService.pushWaterChanges).mockResolvedValue({
+      results: [{ date: '2026-12-04', status: 'partial', change_ml: 10000 }],
+      error: 'Garmin refused part of the water for 2026-12-04',
+    });
+    await expect(pushWater('u1', '2026-12-04')).rejects.toBeInstanceOf(
+      GarminWaterPushError
+    );
+    expect(repo.upsertPushes).toHaveBeenCalledWith('u1', [
+      { entry_date: '2026-12-04', water_ml: 10000 },
     ]);
   });
 
