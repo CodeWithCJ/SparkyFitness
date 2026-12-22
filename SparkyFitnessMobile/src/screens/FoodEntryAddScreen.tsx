@@ -82,7 +82,6 @@ import {
   evaluateArithmetic,
   convertMetricServingForPreference,
   toDisplayCarbs,
-  toStoredTotalCarbs,
   buildFoodUnitVariant,
   canAddFoodUnit,
   checkFoodUnitName,
@@ -197,6 +196,10 @@ import {
   hasOperator,
   parseDecimalInput,
 } from '../utils/numericInput';
+import {
+  clampedTotalCarbsForDisplay,
+  totalCarbsForDisplayBasis,
+} from '../utils/foodFormState';
 
 type FoodEntryAddScreenProps = RootStackScreenProps<'FoodEntryAdd'>;
 
@@ -590,13 +593,18 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   const [adjustedState, setAdjustedState] = useState<{
     values: FoodFormData;
     basis: 'total' | 'excluding_fiber';
+    totalCarbs: number | null;
   } | null>(null);
   const adjustedValues = adjustedState?.values ?? null;
   const setAdjustedValues = useCallback(
     (next: FoodFormData | null) => {
       setAdjustedState(
         next
-          ? { values: next, basis: showNetCarbs ? 'excluding_fiber' : 'total' }
+          ? {
+              values: next,
+              basis: showNetCarbs ? 'excluding_fiber' : 'total',
+              totalCarbs: null,
+            }
           : null
       );
     },
@@ -1064,11 +1072,13 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       servingUnit: adjustedValues.servingUnit || activeVariant.servingUnit,
       calories: parseDecimalInput(adjustedValues.calories) || 0,
       protein: parseDecimalInput(adjustedValues.protein) || 0,
-      carbs: toStoredTotalCarbs(
-        parseDecimalInput(adjustedValues.carbs) || 0,
-        parseOptional(adjustedValues.fiber) ?? 0,
-        adjustedState?.basis ?? 'total'
-      ),
+      carbs:
+        adjustedState?.totalCarbs ??
+        totalCarbsForDisplayBasis(
+          parseDecimalInput(adjustedValues.carbs) || 0,
+          parseOptional(adjustedValues.fiber) ?? 0,
+          adjustedState?.basis ?? 'total'
+        ),
       fat: parseDecimalInput(adjustedValues.fat) || 0,
       fiber: parseOptional(adjustedValues.fiber),
       saturatedFat: parseOptional(adjustedValues.saturatedFat),
@@ -1089,6 +1099,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   }, [
     adjustedValues,
     adjustedState?.basis,
+    adjustedState?.totalCarbs,
     activeVariant,
     isMealItem,
     effectiveMealFoods,
@@ -1294,6 +1305,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
 
   const adjustedFromNav = route.params?.adjustedValues;
   const adjustedCarbBasisFromNav = route.params?.adjustedCarbDisplayBasis;
+  const adjustedTotalCarbsFromNav = route.params?.adjustedTotalCarbs;
   const adjustedUnitSelectionFromNav = route.params?.adjustedUnitSelection;
   const adjustedCustomNutrientsFromNav = route.params?.adjustedCustomNutrients;
   const pendingEquivalentsFromNav = route.params?.pendingEquivalents;
@@ -1304,6 +1316,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   const [appliedNav, setAppliedNav] = useState<{
     values: typeof adjustedFromNav;
     carbBasis: typeof adjustedCarbBasisFromNav;
+    totalCarbs: typeof adjustedTotalCarbsFromNav;
     unitSelection: typeof adjustedUnitSelectionFromNav;
     customNutrients: typeof adjustedCustomNutrientsFromNav;
   } | null>(null);
@@ -1313,12 +1326,14 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     appliedNav === null ||
     appliedNav.values !== adjustedFromNav ||
     appliedNav.carbBasis !== adjustedCarbBasisFromNav ||
+    appliedNav.totalCarbs !== adjustedTotalCarbsFromNav ||
     appliedNav.unitSelection !== adjustedUnitSelectionFromNav ||
     appliedNav.customNutrients !== adjustedCustomNutrientsFromNav
   ) {
     setAppliedNav({
       values: adjustedFromNav,
       carbBasis: adjustedCarbBasisFromNav,
+      totalCarbs: adjustedTotalCarbsFromNav,
       unitSelection: adjustedUnitSelectionFromNav,
       customNutrients: adjustedCustomNutrientsFromNav,
     });
@@ -1392,6 +1407,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         basis:
           adjustedCarbBasisFromNav ??
           (showNetCarbs ? 'excluding_fiber' : 'total'),
+        totalCarbs: adjustedTotalCarbsFromNav ?? null,
       });
     }
 
@@ -1415,6 +1431,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         ? {
             adjustedValues: undefined,
             adjustedCarbDisplayBasis: undefined,
+            adjustedTotalCarbs: undefined,
             adjustedUnitSelection: undefined,
             adjustedCustomNutrients: undefined,
           }
@@ -1427,6 +1444,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     hasAdjustedFromNav,
     adjustedFromNav,
     adjustedCarbBasisFromNav,
+    adjustedTotalCarbsFromNav,
     adjustedUnitSelectionFromNav,
     adjustedCustomNutrientsFromNav,
     pendingEquivalentsFromNav,
@@ -2613,6 +2631,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   // Navigate to FoodForm in adjust-nutrition mode. Shared by the inline header
   // edit button (Android) and the native header Edit item (iOS).
   const handleAdjustNutrition = useCallback(() => {
+    const carbBasis = showNetCarbs ? 'excluding_fiber' : 'total';
     // Keep the variant metadata, but use the current form's nutrition for
     // both the variant selection and the separate custom-nutrient prop.
     const displayVariant: FoodUnitVariant = {
@@ -2641,6 +2660,12 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
             })),
           }
         : {}),
+      initialRetainedTotalCarbs:
+        clampedTotalCarbsForDisplay(
+          displayValues.carbs,
+          displayValues.fiber,
+          carbBasis
+        ) ?? undefined,
       initialValues: {
         name: adjustedValues?.name || activeItem.name,
         brand: adjustedValues?.brand ?? activeItem.brand ?? '',
@@ -2652,7 +2677,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           toDisplayCarbs(
             displayValues.carbs,
             displayValues.fiber ?? 0,
-            showNetCarbs ? 'excluding_fiber' : 'total'
+            carbBasis
           )
         ),
         fat: String(displayValues.fat),

@@ -26,7 +26,10 @@ import ActionSheet, {
   type ActionSheetItem,
   type ActionSheetRef,
 } from '../../components/ActionSheet';
-import FoodForm, { type FoodFormData } from '../../components/FoodForm';
+import FoodForm, {
+  type FoodFormData,
+  type FoodFormSubmitMeta,
+} from '../../components/FoodForm';
 import Button from '../../components/ui/Button';
 import FoodImagePicker from '../../components/FoodImagePicker';
 import { ScanNutritionLabelButton } from './ScanNutritionLabelButton';
@@ -924,7 +927,8 @@ export function EditFoodMode({
     (
       data: FoodFormData,
       selection?: FoodUnitSelectionResult | null,
-      customNutrientsForVariant?: Record<string, string | number> | null
+      customNutrientsForVariant?: Record<string, string | number> | null,
+      retainedTotalCarbs?: number
     ) => {
       const variant = buildVariantFromFormData(
         data,
@@ -933,11 +937,13 @@ export function EditFoodMode({
       );
       return withRefreshedHiddenFields({
         ...variant,
-        carbs: toStoredTotalCarbs(
-          variant.carbs,
-          variant.dietary_fiber ?? 0,
-          carbDisplayBasis
-        ),
+        carbs:
+          retainedTotalCarbs ??
+          toStoredTotalCarbs(
+            variant.carbs,
+            variant.dietary_fiber ?? 0,
+            carbDisplayBasis
+          ),
       });
     },
     [carbDisplayBasis, withRefreshedHiddenFields]
@@ -946,15 +952,18 @@ export function EditFoodMode({
   const buildGroupNutrition = useCallback(
     (
       data: FoodFormData,
-      snapshot: FoodVariantDetail | undefined
+      snapshot: FoodVariantDetail | undefined,
+      retainedTotalCarbs?: number
     ): Partial<FoodVariantDetail> => ({
       calories: parseDecimalInput(data.calories) || 0,
       protein: parseDecimalInput(data.protein) || 0,
-      carbs: toStoredTotalCarbs(
-        parseDecimalInput(data.carbs) || 0,
-        parseOptional(data.fiber) ?? 0,
-        carbDisplayBasis
-      ),
+      carbs:
+        retainedTotalCarbs ??
+        toStoredTotalCarbs(
+          parseDecimalInput(data.carbs) || 0,
+          parseOptional(data.fiber) ?? 0,
+          carbDisplayBasis
+        ),
       fat: parseDecimalInput(data.fat) || 0,
       dietary_fiber: parseOptional(data.fiber),
       saturated_fat: parseOptional(data.saturatedFat),
@@ -988,7 +997,10 @@ export function EditFoodMode({
     ]
   );
 
-  const handleSubmit = async (data: FoodFormData) => {
+  const handleSubmit = async (
+    data: FoodFormData,
+    meta?: FoodFormSubmitMeta
+  ) => {
     if (isSubmitting || isRefreshingFromSource) {
       return;
     }
@@ -1028,6 +1040,7 @@ export function EditFoodMode({
 
     const draftSelection =
       pendingUnitSelection?.kind === 'draft' ? pendingUnitSelection : null;
+    const retainedTotalCarbs = meta?.retainedTotalCarbs;
     if (!draftSelection && !variants) {
       // Without the current variant list we can't diff sibling rows: the active
       // row would be misclassified as a create and duplicate the existing variant.
@@ -1137,7 +1150,12 @@ export function EditFoodMode({
         if (!canScale && removedIds.length === 0) return;
         const source = {
           ...snapshotForPortions,
-          ...buildFormVariant(data, pendingUnitSelection),
+          ...buildFormVariant(
+            data,
+            pendingUnitSelection,
+            undefined,
+            retainedTotalCarbs
+          ),
           custom_nutrients:
             currentCustomNutrients ?? snapshotForPortions?.custom_nutrients,
         };
@@ -1190,7 +1208,12 @@ export function EditFoodMode({
         const createdVariant = await createVariant(
           buildCreateFoodVariantPayload(
             foodId,
-            buildFormVariant(data, draftSelection, currentCustomNutrients)
+            buildFormVariant(
+              data,
+              draftSelection,
+              currentCustomNutrients,
+              retainedTotalCarbs
+            )
           )
         );
         nextVariantId = createdVariant.id;
@@ -1213,7 +1236,11 @@ export function EditFoodMode({
         invalidateFoodCaches(queryClient, foodId);
       } else {
         const activeSnapshot = variants?.find((v) => v.id === currentVariantId);
-        const groupNutrition = buildGroupNutrition(data, activeSnapshot);
+        const groupNutrition = buildGroupNutrition(
+          data,
+          activeSnapshot,
+          retainedTotalCarbs
+        );
 
         const activeRow: Partial<FoodVariantDetail> & { id?: string } = {
           id: currentVariantId,
@@ -1305,7 +1332,12 @@ export function EditFoodMode({
             const createdVariant = await createVariant(
               buildCreateFoodVariantPayload(
                 foodId,
-                buildFormVariant(data, pendingSelection, currentCustomNutrients)
+                buildFormVariant(
+                  data,
+                  pendingSelection,
+                  currentCustomNutrients,
+                  retainedTotalCarbs
+                )
               )
             );
             nextVariantId = createdVariant.id;
@@ -1341,7 +1373,8 @@ export function EditFoodMode({
             if (newSiblings.length > 0) {
               const groupNutrition = buildGroupNutrition(
                 data,
-                variants?.find((v) => v.id === currentVariantId)
+                variants?.find((v) => v.id === currentVariantId),
+                retainedTotalCarbs
               );
               await Promise.all(
                 newSiblings.map((eq) =>
@@ -1587,8 +1620,8 @@ export function EditFoodMode({
 
       <FoodForm
         carbDisplayBasis={carbDisplayBasis}
-        onSubmit={(data) => {
-          void handleSubmit(data);
+        onSubmit={(data, meta) => {
+          void handleSubmit(data, meta);
         }}
         submitRequestRef={submitRequestRef}
         initialValues={initialValues}

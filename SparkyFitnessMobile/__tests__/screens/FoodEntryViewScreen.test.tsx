@@ -756,9 +756,9 @@ describe('FoodEntryViewScreen', () => {
         servingUnit: 'cup',
         calories: '100',
         protein: '15',
-        carbs: '25',
+        carbs: '15.1253',
         fat: '0',
-        fiber: '5',
+        fiber: '5.0001',
         saturatedFat: '',
         sodium: '',
         sugars: '',
@@ -784,9 +784,103 @@ describe('FoodEntryViewScreen', () => {
     pressAction(screen, navigation, 'Edit');
     pressAction(screen, navigation, 'Done');
 
-    expect(mockUpdateEntry).toHaveBeenCalledWith(
-      expect.objectContaining({ carbs: 30, dietary_fiber: 5 }),
-      expect.objectContaining({ carbs: 30, dietary_fiber: 5 })
+    const [payload, preview] = mockUpdateEntry.mock.calls.at(-1);
+    expect(payload.carbs).toBeCloseTo(20.1254, 6);
+    expect(payload.dietary_fiber).toBeCloseTo(5.0001, 6);
+    expect(preview.carbs).toBeCloseTo(20.1254, 6);
+  });
+
+  it('uses the retained total for a clamped adjusted entry', async () => {
+    const screen = renderScreen({
+      adjustedCarbDisplayBasis: 'excluding_fiber',
+      adjustedTotalCarbs: 3,
+      adjustedValues: {
+        name: 'Greek Yogurt',
+        brand: 'Sparky',
+        servingSize: '1',
+        servingUnit: 'cup',
+        calories: '100',
+        protein: '15',
+        carbs: '0',
+        fat: '0',
+        fiber: '5',
+        saturatedFat: '',
+        sodium: '',
+        sugars: '',
+        transFat: '',
+        potassium: '',
+        calcium: '',
+        iron: '',
+        cholesterol: '',
+        vitaminA: '',
+        vitaminC: '',
+      },
+    });
+
+    await waitFor(() => {
+      expect(navigation.setParams).toHaveBeenCalledWith(
+        expect.objectContaining({ adjustedTotalCarbs: undefined })
+      );
+    });
+
+    pressAction(screen, navigation, 'Edit');
+    pressAction(screen, navigation, 'Done');
+
+    const [payload, preview] = mockUpdateEntry.mock.calls.at(-1);
+    expect(payload).toEqual(
+      expect.objectContaining({ carbs: 3, dietary_fiber: 5 })
+    );
+    expect(preview).toEqual(
+      expect.objectContaining({ carbs: 3, dietary_fiber: 5 })
+    );
+  });
+
+  it('opens nutrition editing with net display carbs and a retained clamped total', () => {
+    mockUsePreferences.mockReturnValue({
+      preferences: {
+        carb_display_basis: 'excluding_fiber',
+        show_net_carbs: false,
+      },
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    } as never);
+    const screen = renderScreen({
+      entry: {
+        ...baseEntry,
+        food_id: null,
+        variant_id: null,
+        carbs: 30,
+        dietary_fiber: 5,
+      },
+    });
+    pressAction(screen, navigation, 'Edit');
+    fireEvent.press(screen.getByLabelText('Opens nutrition editing'));
+    expect(navigation.navigate).toHaveBeenLastCalledWith(
+      'FoodForm',
+      expect.objectContaining({
+        initialValues: expect.objectContaining({ carbs: '25' }),
+      })
+    );
+
+    navigation.navigate.mockClear();
+    const clamped = renderScreen({
+      entry: {
+        ...baseEntry,
+        food_id: null,
+        variant_id: null,
+        carbs: 3,
+        dietary_fiber: 5,
+      },
+    });
+    pressAction(clamped, navigation, 'Edit');
+    fireEvent.press(clamped.getByLabelText('Opens nutrition editing'));
+    expect(navigation.navigate).toHaveBeenLastCalledWith(
+      'FoodForm',
+      expect.objectContaining({
+        initialRetainedTotalCarbs: 3,
+        initialValues: expect.objectContaining({ carbs: '0' }),
+      })
     );
   });
 

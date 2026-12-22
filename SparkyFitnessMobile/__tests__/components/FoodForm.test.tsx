@@ -281,6 +281,42 @@ describe('FoodForm', () => {
     jest.restoreAllMocks();
   });
 
+  it('reports serving-size auto-scale ratios from precise serving sizes', async () => {
+    const onServingChange = jest.fn();
+    mockBottomSheetPicker.mockClear();
+    const screen = render(
+      <FoodForm
+        showAutoScaleNutrition
+        initialAutoScaleNutritionEnabled
+        convertServingSizeOnUnitChange
+        initialValues={{
+          name: 'Greek Yogurt',
+          servingSize: '100',
+          servingUnit: 'g',
+          calories: '100',
+          protein: '1',
+          carbs: '8',
+          fat: '2',
+        }}
+        onServingChange={onServingChange}
+        onSubmit={jest.fn()}
+      />
+    );
+
+    const unitPicker = mockBottomSheetPicker.mock.calls
+      .filter(([props]) => props.title === 'Select Unit')
+      .at(-1);
+    act(() => unitPicker![0].onSelect('oz'));
+    await waitFor(() => expect(screen.getByDisplayValue('3.5')).toBeTruthy());
+    onServingChange.mockClear();
+    fireEvent.changeText(screen.getByDisplayValue('3.5'), '5');
+
+    const reported = onServingChange.mock.calls.find(
+      ([size, , ratio]) => size === '5' && ratio != null
+    );
+    expect(reported?.[2]).toBeCloseTo(5 / (100 / 28.3495), 6);
+  });
+
   it('scales nutrition values when auto scale is enabled and serving size changes', () => {
     const screen = render(
       <FoodForm
@@ -2444,6 +2480,150 @@ describe('FoodForm carbohydrate display basis', () => {
     fireEvent.press(screen.getByText('Add Food'));
     expect(onSubmit).toHaveBeenLastCalledWith(
       expect.objectContaining({ carbs: '250', fiber: '50' })
+    );
+  });
+
+  it('reports a retained total when clamped net carbs submit', () => {
+    mockUserPreferences = {
+      carb_display_basis: 'excluding_fiber',
+      show_net_carbs: false,
+    };
+    const onSubmit = jest.fn();
+    const screen = render(
+      <FoodForm
+        initialValues={{
+          name: 'Bran',
+          servingSize: '100',
+          servingUnit: 'g',
+          calories: '10',
+          protein: '1',
+          carbs: '0',
+          fat: '2',
+          fiber: '5',
+        }}
+        initialRetainedTotalCarbs={3}
+        onSubmit={onSubmit}
+      />
+    );
+
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ carbs: '0', fiber: '5' }),
+      { retainedTotalCarbs: 3 }
+    );
+  });
+
+  it('uses a clamped retained total for typed-unit references and submission', async () => {
+    mockUserPreferences = {
+      carb_display_basis: 'excluding_fiber',
+      show_net_carbs: false,
+    };
+    const onSubmit = jest.fn();
+    const onUnitSelectionChange = jest.fn();
+    mockFoodUnitSelectorSheet.mockClear();
+    const variant: FoodUnitVariant = {
+      id: 'grams',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 10,
+      protein: 1,
+      carbs: 3,
+      fat: 2,
+      dietary_fiber: 5,
+    };
+    const screen = render(
+      <FoodForm
+        initialValues={{
+          name: 'Bran',
+          servingSize: '100',
+          servingUnit: 'g',
+          calories: '10',
+          protein: '1',
+          carbs: '0',
+          fat: '2',
+          fiber: '5',
+        }}
+        unitSelector={{
+          variants: [variant],
+          selectedSelection: { kind: 'existing', variant },
+          onUnitSelectionChange,
+        }}
+        onSubmit={onSubmit}
+      />
+    );
+    await waitFor(() => expect(screen.getByDisplayValue('0')).toBeTruthy());
+
+    act(() =>
+      mockFoodUnitSelectorSheet.mock.lastCall[0].onCreateUnit('My bottle')
+    );
+    expect(screen.getByText('How much is 1 My bottle?')).toBeTruthy();
+    fireEvent.changeText(screen.getByLabelText('Portion amount'), '100');
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() =>
+      expect(onUnitSelectionChange).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'draft',
+          variant: expect.objectContaining({ carbs: 3, dietary_fiber: 5 }),
+        })
+      )
+    );
+    await waitFor(() =>
+      expect(screen.queryByText('How much is 1 My bottle?')).toBeNull()
+    );
+
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ carbs: '0', fiber: '5' }),
+      { retainedTotalCarbs: 3 }
+    );
+  });
+
+  it('normalizes a label scan into the net display basis for display and submission', () => {
+    const onSubmit = jest.fn();
+    const initialValues = {
+      name: 'Yogurt',
+      servingSize: '170',
+      servingUnit: 'g',
+      calories: '120',
+      protein: '10',
+      carbs: '20',
+      fat: '4',
+      fiber: '5',
+    };
+    const renderWith = (nutritionLabelScan: {
+      result: Record<string, number>;
+      nonce: number;
+    }) => (
+      <FoodForm
+        initialValues={initialValues}
+        carbDisplayBasis="excluding_fiber"
+        nutritionLabelScan={nutritionLabelScan}
+        onSubmit={onSubmit}
+      />
+    );
+    const screen = render(
+      renderWith({
+        result: { carbs: 30.125, fiber: 5, serving_size: 100 },
+        nonce: 1,
+      })
+    );
+    expect(screen.getByDisplayValue('25.1')).toBeTruthy();
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ carbs: '25.125', fiber: '5' })
+    );
+
+    screen.rerender(
+      renderWith({
+        result: { carbs: 30, serving_size: 100 },
+        nonce: 2,
+      })
+    );
+    expect(screen.getByDisplayValue('25')).toBeTruthy();
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenLastCalledWith(
+      expect.objectContaining({ carbs: '25', fiber: '5' })
     );
   });
 

@@ -467,7 +467,10 @@ export function CreateFoodMode({
     </View>
   );
 
-  const handleSubmit = async (data: FoodFormData) => {
+  const handleSubmit = async (
+    data: FoodFormData,
+    retainedTotalCarbs?: number
+  ) => {
     if (!data.name.trim()) {
       Toast.show({
         type: 'error',
@@ -525,13 +528,15 @@ export function CreateFoodMode({
     const resolvedBarcode = showBarcodeField
       ? trimmedBarcode || null
       : (params.barcode ?? null);
-    const storedTotalCarbs = toStoredTotalCarbs(
-      parseDecimalInput(data.carbs) || 0,
-      parseOptional(data.fiber) ?? 0,
-      carbDisplayBasis
-    );
+    const storedTotalCarbs =
+      retainedTotalCarbs ??
+      toStoredTotalCarbs(
+        parseDecimalInput(data.carbs) || 0,
+        parseOptional(data.fiber) ?? 0,
+        carbDisplayBasis
+      );
     const normalizedData: FoodFormData =
-      carbDisplayBasis === 'excluding_fiber'
+      carbDisplayBasis === 'excluding_fiber' || retainedTotalCarbs != null
         ? { ...data, carbs: String(storedTotalCarbs) }
         : data;
     const saveFoodPayload = {
@@ -1167,8 +1172,8 @@ export function CreateFoodMode({
 
       <FoodForm
         carbDisplayBasis={carbDisplayBasis}
-        onSubmit={(data) => {
-          void handleSubmit(data);
+        onSubmit={(data, meta) => {
+          void handleSubmit(data, meta?.retainedTotalCarbs);
         }}
         onServingChange={handleServingChange}
         submitRequestRef={submitRequestRef}

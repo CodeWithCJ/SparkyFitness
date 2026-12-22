@@ -1,7 +1,9 @@
 import type { FoodFormData } from '../components/FoodForm';
 import type { LabelScanResult } from '../services/api/externalFoodSearchApi';
+import type { CarbDisplayBasis } from '@workspace/shared';
 import { toFormString } from '../types/foodInfo';
 import {
+  carbsForDisplayBasis,
   NUMERIC_FOOD_FORM_FIELDS,
   type NumericFoodFormField,
 } from './foodFormState';
@@ -39,9 +41,18 @@ const LABEL_NUMERIC_FIELDS = {
   keyof LabelScanResult
 >;
 
-/** Only recognized nutrition and serving fields may change an existing draft. */
+/**
+ * Only recognized nutrition and serving fields may change an existing draft.
+ * Scanned carbohydrates are totals, so convert them to the form's display
+ * basis; when the scan omits fiber, the live draft's fiber is the effective
+ * value for net carbs.
+ */
 export function labelScanToNutritionPatch(
-  result: NutritionLabelScan['result']
+  result: NutritionLabelScan['result'],
+  options?: {
+    carbDisplayBasis?: CarbDisplayBasis;
+    fallbackFiber?: number | null;
+  }
 ): Partial<FoodFormData> {
   const patch: Partial<FoodFormData> = {};
   for (const field of NUMERIC_FOOD_FORM_FIELDS) {
@@ -53,6 +64,17 @@ export function labelScanToNutritionPatch(
   }
   if (typeof result.serving_unit === 'string' && result.serving_unit.trim()) {
     patch.servingUnit = result.serving_unit;
+  }
+  if (options?.carbDisplayBasis === 'excluding_fiber' && patch.carbs) {
+    const scannedFiber =
+      patch.fiber !== undefined ? Number(patch.fiber) : options.fallbackFiber;
+    patch.carbs = String(
+      carbsForDisplayBasis(
+        Number(patch.carbs),
+        scannedFiber ?? 0,
+        options.carbDisplayBasis
+      )
+    );
   }
   return patch;
 }

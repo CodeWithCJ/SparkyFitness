@@ -293,6 +293,7 @@ export type RootStackParamList = {
     date?: string;
     adjustedValues?: FoodFormData;
     adjustedCarbDisplayBasis?: CarbDisplayBasis;
+    adjustedTotalCarbs?: number;
     adjustedUnitSelection?: FoodUnitSelectionResult;
     adjustedCustomNutrients?: Record<string, string | number> | null;
     pendingEquivalents?: EquivalentUnit[];
@@ -320,6 +321,7 @@ export type RootStackParamList = {
     entry: FoodEntry;
     adjustedValues?: FoodFormData;
     adjustedCarbDisplayBasis?: CarbDisplayBasis;
+    adjustedTotalCarbs?: number;
     adjustedUnitSelection?: FoodUnitSelectionResult;
     adjustedCustomNutrients?: Record<string, string | number> | null;
   };
@@ -398,6 +400,8 @@ export type RootStackParamList = {
         mode: 'adjust-entry-nutrition';
         pendingNutritionLabelScan?: NutritionLabelScan;
         initialValues: Partial<FoodFormData>;
+        /** Clamped net display's unchanged stored total when opening the form. */
+        initialRetainedTotalCarbs?: number;
         /** Basis of the returned `adjustedValues` carbs, captured on submit. */
         adjustedCarbDisplayBasis?: CarbDisplayBasis;
         returnTo: 'FoodEntryAdd' | 'FoodEntryView';
