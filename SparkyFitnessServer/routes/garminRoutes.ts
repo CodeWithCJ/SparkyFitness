@@ -733,6 +733,8 @@ router.post(
   '/sleep_data',
   authenticate,
   checkPermissionMiddleware('diary'),
+  // Sleep sessions belong to the check-in domain, as in the health sync.
+  checkPermissionMiddleware('checkin'),
   async (req, res, next) => {
     try {
       const userId = req.userId;
