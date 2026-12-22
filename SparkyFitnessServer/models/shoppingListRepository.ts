@@ -96,13 +96,40 @@ export async function addShoppingItems(
         food_id: textOrNull(row.food_id),
       })
     );
-    const plan = planShoppingListAdd(lines, items);
+    // A food or recipe id only counts when the person can see it (row level
+    // security answers for the connection), so an id cannot be probed.
+    const foodIds = [...new Set(items.map((i) => i.food_id).filter(Boolean))];
+    const mealIds = [...new Set(items.map((i) => i.meal_id).filter(Boolean))];
+    const visible = async (table: 'foods' | 'meals', ids: unknown[]) =>
+      new Set<string>(
+        ids.length === 0
+          ? []
+          : (
+              await client.query(`SELECT id FROM ${table} WHERE id = ANY($1)`, [
+                ids,
+              ])
+            ).rows.map((row: { id: string }) => String(row.id))
+      );
+    const [seenFoods, seenMeals] = await Promise.all([
+      visible('foods', foodIds),
+      visible('meals', mealIds),
+    ]);
+    const plan = planShoppingListAdd(
+      lines,
+      items.map((item) => ({
+        ...item,
+        food_id:
+          item.food_id && seenFoods.has(item.food_id) ? item.food_id : null,
+        meal_id:
+          item.meal_id && seenMeals.has(item.meal_id) ? item.meal_id : null,
+      }))
+    );
     if (lines.length + plan.inserts.length > SHOPPING_LIST_LIMITS.maxItems) {
       throw new ShoppingListFullError('The shopping list is full.');
     }
     for (const update of plan.updates) {
       if (
-        update.quantity != null &&
+        update.quantity !== null &&
         update.quantity > SHOPPING_LIST_LIMITS.maxQuantity
       ) {
         throw new ShoppingListQuantityError('That amount is too large.');

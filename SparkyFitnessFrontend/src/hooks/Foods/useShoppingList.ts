@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import i18n from 'i18next';
 import { HttpApiError } from '@/api/api';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import * as shoppingApi from '@/api/Foods/shoppingListService';
 import type {
   AddMealToShoppingListBody,
@@ -54,7 +54,9 @@ export function useShoppingListMutations() {
   const queryClient = useQueryClient();
   const { activeUserId } = useActiveUser();
   const accountRef = useRef(activeUserId);
-  accountRef.current = activeUserId;
+  useEffect(() => {
+    accountRef.current = activeUserId;
+  }, [activeUserId]);
   const setList = (list: ShoppingListResponse) =>
     queryClient.setQueryData(shoppingListKey, list);
   // A write that settles after an account switch must not fill the next
