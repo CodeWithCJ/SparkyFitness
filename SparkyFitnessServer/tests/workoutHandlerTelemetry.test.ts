@@ -43,6 +43,7 @@ vi.mock('../services/healthMetricSampleWriter.js', () => ({
   upsertSamplesByDay: vi.fn(),
 }));
 vi.mock('../models/measurementRepository.js', () => ({ default: {} }));
+vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 // The person's zones: a date of birth of 1990-08-04 on 2026-08-04 and nothing
 // set, so max heart rate is the age estimate (Nes, 188).
 vi.mock('../services/heartRateZoneService.js', async () => {
@@ -70,6 +71,7 @@ const activityDetailsRepository = (
   await import('../models/activityDetailsRepository.js')
 ).default;
 const telemetryRepo = await import('../models/workoutTelemetryRepository.js');
+const { log } = await import('../config/logging.js');
 const { upsertSamplesByDay } =
   await import('../services/healthMetricSampleWriter.js');
 
@@ -1321,36 +1323,28 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
       })
     );
     mockAtomicWithExisting(fullRoute);
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      await workoutHandler.handle(
-        baseEntry({
-          source: 'Health Connect',
-          gps_points: [
-            // Exact match at t=0 overlays cleanly onto the stored route point.
-            { t: at(0), hr: 145 },
-            // Two off-timestamp readings cannot be appended when route is at budget.
-            { t: at(1), hr: 150 },
-            { t: at(3), hr: 155 },
-          ],
-        }),
-        makeCtx()
-      );
-      const rows = capturedAtomicPlans[0]?.gpsRows as Array<{
-        heart_rate_bpm: number | null;
-      }>;
-      expect(rows).toHaveLength(MAX_WORKOUT_TRACK_POINTS);
-      expect(rows[0].heart_rate_bpm).toBe(145);
-      expect(
-        warnSpy.mock.calls.some((args) =>
-          String(args.join(' ')).includes(
-            'Dropped 2 coordinate-free sensor reading(s)'
-          )
-        )
-      ).toBe(true);
-    } finally {
-      warnSpy.mockRestore();
-    }
+    await workoutHandler.handle(
+      baseEntry({
+        source: 'Health Connect',
+        gps_points: [
+          // Exact match at t=0 overlays cleanly onto the stored route point.
+          { t: at(0), hr: 145 },
+          // Two off-timestamp readings cannot be appended when route is at budget.
+          { t: at(1), hr: 150 },
+          { t: at(3), hr: 155 },
+        ],
+      }),
+      makeCtx()
+    );
+    const rows = capturedAtomicPlans[0]?.gpsRows as Array<{
+      heart_rate_bpm: number | null;
+    }>;
+    expect(rows).toHaveLength(MAX_WORKOUT_TRACK_POINTS);
+    expect(rows[0].heart_rate_bpm).toBe(145);
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('Dropped 2 coordinate-free sensor reading(s)')
+    );
   });
 
   it('preserves existing stored GPS route geometry atomically, lets explicit incoming values win, and retains unmatched coordinate-free samples', async () => {
