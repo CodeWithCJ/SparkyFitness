@@ -2210,6 +2210,31 @@ function isPhotoTakenAt(value: unknown): value is string {
   );
 }
 
+const RAW_BASE64 = /^[A-Za-z0-9+/_\-\s]+={0,2}$/;
+
+/**
+ * The image a client part carries, only when it is sent inline: a `data:image/`
+ * URL or a raw base64 payload. Any other URL (http, https, a server path) gives
+ * null, so the server never downloads an image on a client's behalf. A raw
+ * base64 JPEG starts with `/9j/`, so a leading slash alone is not refused.
+ */
+export function inlineImageData(part: ChatMessagePart): string | null {
+  const candidate = part.image_url?.url || part.image || part.url;
+  if (typeof candidate !== 'string') return null;
+  const value = candidate.trim();
+  if (value.length === 0) return null;
+  let isUrl = true;
+  try {
+    new URL(value);
+  } catch {
+    isUrl = false;
+  }
+  // Anything that is not a URL must look like raw base64: a path such as
+  // /uploads/x.png would otherwise reach the model as if it were image data.
+  if (!isUrl) return RAW_BASE64.test(value) ? value : null;
+  return value.toLowerCase().startsWith('data:image/') ? value : null;
+}
+
 // Maps one client message part to a CoreMessage part; unknown parts fall back
 // to text.
 function mapMessagePart(part: ChatMessagePart): ProcessedMessagePart {
@@ -2230,28 +2255,16 @@ function mapMessagePart(part: ChatMessagePart): ProcessedMessagePart {
         part.mediaType?.startsWith('image/') ||
         part.url?.startsWith('data:image/')))
   ) {
-    const url = part.image_url?.url || part.image || part.url || '';
+    const url = inlineImageData(part);
     if (!url) {
       return { type: 'text' as const, text: '' };
     }
-    let mediaType =
+    const mediaType =
       part.mediaType ||
       part.mimeType ||
-      (url.startsWith('data:')
-        ? url.split(';')[0].replace('data:', '')
+      (url.toLowerCase().startsWith('data:')
+        ? url.split(';')[0].replace(/^data:/i, '')
         : undefined);
-
-    if (!mediaType && typeof url === 'string') {
-      const cleanUrl = url.split('?')[0].split('#')[0].toLowerCase();
-      if (cleanUrl.endsWith('.png')) mediaType = 'image/png';
-      else if (cleanUrl.endsWith('.webp')) mediaType = 'image/webp';
-      else if (cleanUrl.endsWith('.gif')) mediaType = 'image/gif';
-      else if (cleanUrl.endsWith('.jpg') || cleanUrl.endsWith('.jpeg'))
-        mediaType = 'image/jpeg';
-      else if (cleanUrl.endsWith('.avif')) mediaType = 'image/avif';
-      else if (cleanUrl.endsWith('.svg')) mediaType = 'image/svg+xml';
-      else mediaType = 'image/jpeg';
-    }
     const takenAt = part.providerMetadata?.sparky?.takenAt;
     return {
       type: 'file' as const,
@@ -2351,10 +2364,8 @@ function extractLatestImageDataUrl(messages: ChatMessage[]): string | null {
             part.mediaType?.startsWith('image/') ||
             part.url?.startsWith('data:image/')))
       ) {
-        const url = part.image_url?.url || part.image || part.url;
-        if (typeof url === 'string' && url.trim().length > 0) {
-          return url.trim();
-        }
+        const url = inlineImageData(part);
+        if (url) return url;
       }
     }
   }

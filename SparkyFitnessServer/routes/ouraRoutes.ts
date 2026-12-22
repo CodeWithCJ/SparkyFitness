@@ -12,6 +12,8 @@ import {
   startProviderSync,
 } from '../services/providerSyncClaim.js';
 import { publicErrorMessage } from '../utils/errors.js';
+import { validateSyncDateRange } from '../utils/syncDateRange.js';
+import { OAuthStateError } from '../utils/oauthState.js';
 const router = express.Router();
 /**
  * Resolves and validates the canonical Oura redirect URI.
@@ -122,13 +124,15 @@ router.post(
           .status(400)
           .json({ message: 'Authorization code not received.' });
       }
-      const { code, redirect_uri } = bodyResult.data;
-      const userId = req.userId;
+      const { code, state, redirect_uri } = bodyResult.data;
       const redirectUri = getOuraRedirectUri(redirect_uri);
+      const actorUserId =
+        req.originalUserId || req.authenticatedUserId || req.userId;
       const result = await ouraIntegrationService.exchangeCodeForTokens(
-        userId,
+        state,
         code,
-        redirectUri
+        redirectUri,
+        actorUserId
       );
       if (result.success) {
         res.status(200).json({ message: 'Oura account linked successfully.' });
@@ -136,6 +140,13 @@ router.post(
         res.status(500).json({ message: 'Failed to connect Oura account.' });
       }
     } catch (error) {
+      // One opaque 400 for every state failure; the reason stays server-side.
+      if (error instanceof OAuthStateError) {
+        log('warn', `Oura OAuth state rejected (${error.reason}).`);
+        return res
+          .status(400)
+          .json({ message: 'Invalid or expired authorization state.' });
+      }
       log(
         'error',
         `Error handling Oura OAuth callback: ${(error as Error).message}`
@@ -165,6 +176,13 @@ router.post(
         return res.status(400).json({ message: 'Invalid request body.' });
       }
       const { startDate, endDate } = bodyResult.data;
+
+      const rangeCheck = validateSyncDateRange(startDate, endDate, {
+        required: false,
+      });
+      if (!rangeCheck.valid) {
+        return res.status(400).json({ message: rangeCheck.error });
+      }
       const { dataSource, saveMockData } = await resolveMockDataOptions(
         bodyResult.data,
         req.authenticatedUserId

@@ -671,7 +671,7 @@ async function removeMember(
       [challengeId, heir]
     );
     await client.query(
-      'UPDATE challenges SET owner_user_id = $2, updated_at = now() WHERE id = $1',
+      'UPDATE challenges SET owner_user_id = $2, invite_code_hash = NULL, invite_expires_at = NULL, updated_at = now() WHERE id = $1',
       [challengeId, heir]
     );
     return 'host_passed';
@@ -705,7 +705,7 @@ async function rehostOrphans(): Promise<number> {
         [id, heir]
       );
       await client.query(
-        'UPDATE challenges SET owner_user_id = $2, updated_at = now() WHERE id = $1',
+        'UPDATE challenges SET owner_user_id = $2, invite_code_hash = NULL, invite_expires_at = NULL, updated_at = now() WHERE id = $1',
         [id, heir]
       );
       fixed += 1;

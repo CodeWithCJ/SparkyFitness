@@ -4,6 +4,7 @@ import { encrypt, decrypt, ENCRYPTION_KEY } from '../../security/encryption.js';
 import { log } from '../../config/logging.js';
 import { logRawResponse } from '../../utils/diagnosticLogger.js';
 import { withProviderTokenLock } from '../../models/externalProviderRepository.js';
+import { claimOAuthState, persistOAuthState } from '../../utils/oauthState.js';
 import { isPermissionRejection } from '../../services/providerFetchResult.js';
 
 function anonymizeGoogleHealthData(data: unknown): unknown {
@@ -94,16 +95,10 @@ function googleTimeToIso(t: unknown): string | null {
 async function getAuthorizationUrl(userId: string, redirectUri: string) {
   const client = await getSystemClient();
   try {
-    const result = await client.query(
-      `SELECT encrypted_app_id, app_id_iv, app_id_tag
-       FROM external_data_providers
-       WHERE user_id = $1 AND provider_type = 'googlehealth'`,
-      [userId]
-    );
-    if (result.rows.length === 0) {
-      throw new Error('Google Health client credentials not found for user.');
-    }
-    const { encrypted_app_id, app_id_iv, app_id_tag } = result.rows[0];
+    // One statement issues the nonce and returns the credentials, so the
+    // client_id in this URL always belongs to the row holding the nonce.
+    const { state, encrypted_app_id, app_id_iv, app_id_tag } =
+      await persistOAuthState(client, { userId, providerType: 'googlehealth' });
     const clientId = await decrypt(
       encrypted_app_id,
       app_id_iv,
@@ -117,7 +112,7 @@ async function getAuthorizationUrl(userId: string, redirectUri: string) {
       scope: GOOGLE_HEALTH_SCOPES,
       access_type: 'offline',
       prompt: 'consent', // force refresh_token to always be returned
-      state: userId,
+      state,
     });
     return `${GOOGLE_AUTH_URL}?${params.toString()}`;
   } finally {
@@ -126,29 +121,29 @@ async function getAuthorizationUrl(userId: string, redirectUri: string) {
 }
 
 async function exchangeCodeForTokens(
-  userId: string,
+  state: unknown,
   code: string,
-  redirectUri: string
+  redirectUri: string,
+  actorUserId: string
 ) {
   const client = await getSystemClient();
   try {
-    const providerResult = await client.query(
-      `SELECT encrypted_app_id, app_id_iv, app_id_tag, encrypted_app_key, app_key_iv, app_key_tag
-       FROM external_data_providers
-       WHERE user_id = $1 AND provider_type = 'googlehealth'`,
-      [userId]
-    );
-    if (providerResult.rows.length === 0) {
-      throw new Error('Google Health client credentials not found for user.');
-    }
+    // Consumes the single-use state before anything is decrypted or sent to
+    // Google; the claimed row is the one that gets the tokens.
     const {
+      id: providerRowId,
+      user_id: ownerUserId,
       encrypted_app_id,
       app_id_iv,
       app_id_tag,
       encrypted_app_key,
       app_key_iv,
       app_key_tag,
-    } = providerResult.rows[0];
+    } = await claimOAuthState(client, {
+      state,
+      providerType: 'googlehealth',
+      actorUserId,
+    });
     const clientId = await decrypt(
       encrypted_app_id,
       app_id_iv,
@@ -191,7 +186,7 @@ async function exchangeCodeForTokens(
        SET encrypted_access_token = $1, access_token_iv = $2, access_token_tag = $3,
            encrypted_refresh_token = $4, refresh_token_iv = $5, refresh_token_tag = $6,
            scope = $7, token_expires_at = $8, external_user_id = $9, is_active = TRUE, updated_at = NOW()
-       WHERE user_id = $10 AND provider_type = 'googlehealth'`,
+       WHERE id = $10 AND user_id = $11`,
       [
         encryptedAccessToken.encryptedText,
         encryptedAccessToken.iv,
@@ -202,7 +197,8 @@ async function exchangeCodeForTokens(
         scope,
         tokenExpiresAt,
         'google',
-        userId,
+        providerRowId,
+        ownerUserId,
       ]
     );
     return { success: true, externalUserId: 'google' };

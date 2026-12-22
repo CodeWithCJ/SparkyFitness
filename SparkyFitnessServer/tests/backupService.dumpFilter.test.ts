@@ -114,3 +114,63 @@ describe('skipStatementsThisInstallCannotRun', () => {
     ).toBe("INSERT INTO t VALUES ('café');\nSELECT 1;");
   });
 });
+
+describe('pg_dump restrict lines', () => {
+  it("drops the dump's own \\restrict and \\unrestrict lines", async () => {
+    expect(
+      await filter([
+        lines(
+          '\\restrict AbC123xyz',
+          'CREATE TABLE public.t (v text);',
+          '\\unrestrict AbC123xyz'
+        ),
+      ])
+    ).toBe(lines('CREATE TABLE public.t (v text);'));
+  });
+
+  it('drops them with a carriage return at the end of the line', async () => {
+    expect(
+      await filter([
+        '\\restrict AbC123xyz\r\nCREATE TABLE public.t (v text);\r\n\\unrestrict AbC123xyz\r\n',
+      ])
+    ).toBe('CREATE TABLE public.t (v text);\r\n');
+  });
+
+  it('keeps the same text inside COPY data', async () => {
+    const copy = lines(
+      'COPY public.t (v) FROM stdin;',
+      '\\restrict AbC123xyz',
+      '\\unrestrict AbC123xyz',
+      '\\.'
+    );
+    expect(await filter([copy])).toBe(copy);
+  });
+
+  it('filters again once the COPY block has ended', async () => {
+    expect(
+      await filter([
+        lines(
+          'COPY public.t (v) FROM stdin;',
+          'x',
+          '\\.',
+          '\\unrestrict AbC123xyz'
+        ),
+      ])
+    ).toBe(lines('COPY public.t (v) FROM stdin;', 'x', '\\.'));
+  });
+
+  it('finds the line when a chunk ends in the middle of it', async () => {
+    expect(
+      await filter([
+        '\\restr',
+        'ict AbC123xyz\nSELECT 1;\n\\unrest',
+        'rict AbC123xyz\n',
+      ])
+    ).toBe(lines('SELECT 1;'));
+  });
+
+  it('keeps other backslash lines and near misses for psql to refuse', async () => {
+    const text = lines('\\restrict', '\\restrict bad key', '\\! id');
+    expect(await filter([text])).toBe(text);
+  });
+});

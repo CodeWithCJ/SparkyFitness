@@ -688,6 +688,14 @@ export async function insertFamilyAndChallenges(
     ])
   );
 
+  // The first-user trigger can promote a row inserted while no admin exists;
+  // the family accounts are never admins, and this transaction has not
+  // committed yet, so they are never visible as one.
+  await client.query(
+    'UPDATE "user" SET role = \'user\' WHERE id = ANY($1::uuid[])',
+    [familyIds]
+  );
+
   await insertRows(
     client,
     'profiles',

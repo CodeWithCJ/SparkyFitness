@@ -13,6 +13,8 @@ declare global {
       user: Record<string, unknown>;
       /** True when the request is authenticated by a read-only API key. Set by authMiddleware. */
       apiKeyReadOnly?: boolean;
+      /** True when the request was authenticated with an API key (x-api-key or Bearer). Set by authMiddleware. */
+      viaApiKey?: boolean;
       /** OAuth challenge to emit if all /mcp authentication methods fail. */
       mcpOAuthChallenge?: string;
     }

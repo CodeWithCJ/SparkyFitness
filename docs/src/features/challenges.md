@@ -69,7 +69,7 @@ The host makes an **invite code** (a 22-character code, valid for 1 to 30 days) 
 
 To join, open the link, or choose **Join** and paste the code. Pasting a whole message that contains the code works too. Pick the display name other members will see. If you are not signed in, the link remembers the invite across sign-in. A wrong or expired code, a full challenge, or too many attempts each get their own message.
 
-You can leave a challenge at any time. If the host leaves, hosting passes to the member who joined earliest; when the last member leaves, the challenge is deleted.
+You can leave a challenge at any time. If the host leaves, hosting passes to the member who joined earliest, and the old invite code stops working (the new host can make one); when the last member leaves, the challenge is deleted.
 
 ## How scoring works
 

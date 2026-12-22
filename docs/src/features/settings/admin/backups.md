@@ -29,6 +29,8 @@ When the database user cannot create databases (common on an external database) 
 
 **Restore replaces every account, entry and setting.** Keep a second copy that this app never touches, and use the 3-2-1 rule: three copies, on two kinds of media, with one away from the machine.
 
+A restore only runs SQL and data from the backup: it uses the database tools in a restricted mode that refuses commands that would run programs on the server. A backup is still run as the database owner, so restore only backups you made yourself. A backup that holds a link (a shortcut to another folder) inside the uploads is refused, and the message names the entry. Restore needs recent PostgreSQL client tools (13.22, 14.19, 15.14, 16.10, 17.6, 18 or newer); the Docker image has them, and a manual install is told to update them.
+
 To restore when the server will not start, use the steps in [Manual Backup and Restore](/administration/manual_backup_restore).
 
 If it does not work, **Last Backup Status** shows the error from the run, and **Available Backups** stays empty. Check that the server can write to the **Backup Location**, and that the time is a valid `HH:MM`.

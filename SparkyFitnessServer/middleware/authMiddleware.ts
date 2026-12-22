@@ -209,6 +209,7 @@ const authenticate = async <P extends ParamsDictionary>(
         typeof impersonatedByRaw === 'string' && impersonatedByRaw.length > 0
           ? impersonatedByRaw
           : undefined;
+      req.viaApiKey = Boolean(apiKeyToken);
       return finishAuthentication(
         req,
         res,

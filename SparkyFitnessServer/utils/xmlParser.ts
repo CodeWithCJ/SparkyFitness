@@ -136,6 +136,15 @@ export function parseXml(xmlString: string): XmlNode {
   }
 
   const MAX_ELEMENT_DEPTH = 128;
+  const MAX_ELEMENT_COUNT = 200_000;
+  let elementCount = 0;
+
+  function countElement() {
+    elementCount += 1;
+    if (elementCount > MAX_ELEMENT_COUNT) {
+      throw new Error('Failed to parse XML: document has too many elements');
+    }
+  }
 
   function parseElement(depth = 0): XmlNode | null {
     if (depth > MAX_ELEMENT_DEPTH) {
@@ -154,6 +163,7 @@ export function parseXml(xmlString: string): XmlNode {
       if (cdataEnd !== -1) {
         const cdataText = cleanXml.slice(pos + 9, cdataEnd);
         pos = cdataEnd + 3;
+        countElement();
         return {
           tag: '',
           localName: '',
@@ -197,6 +207,7 @@ export function parseXml(xmlString: string): XmlNode {
     }
 
     pos++; // skip '<'
+    countElement();
     const tagStart = pos;
     while (pos < len && !/[\s/>]/.test(cleanXml[pos])) {
       pos++;

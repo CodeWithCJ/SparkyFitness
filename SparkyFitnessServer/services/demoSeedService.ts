@@ -501,7 +501,8 @@ export async function seedDemoUser(): Promise<string> {
           userId,
           email,
           hashedPassword,
-          fullName
+          fullName,
+          'user'
         );
         log('info', `[DEMO] Demo user account created with ID: ${userId}`);
         // Stamp the sandbox marker immediately, outside this transaction.
@@ -529,6 +530,14 @@ export async function seedDemoUser(): Promise<string> {
         }
 
         await assertDemoFamilyIdentitiesAvailable(client, userId, email);
+
+        // An install made before the demo account was kept from being an
+        // admin may have promoted it. Only after the marker check: an unmarked
+        // account belongs to a real person.
+        await client.query(
+          "UPDATE \"user\" SET role = 'user', updated_at = NOW() WHERE id = $1 AND role IS DISTINCT FROM 'user'",
+          [userId]
+        );
 
         // Ensure the password hash matches the configured demo password in account table
         const updateRes = await client.query(

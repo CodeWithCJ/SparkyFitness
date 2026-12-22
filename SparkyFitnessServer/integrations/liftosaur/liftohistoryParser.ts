@@ -18,6 +18,7 @@
  * grammar's token alternation) and surface per-line errors instead of throwing,
  * so one malformed record never aborts a whole sync.
  */
+import { EXERCISE_ENTRY_MAX_SETS } from '@workspace/shared';
 import {
   LiftohistoryExercise,
   LiftohistoryParseError,
@@ -206,6 +207,14 @@ function parseWorkoutRecord(
   return { workout, nextIndex: index };
 }
 
+/** The most sets one token like `100x5` may stand for. */
+const MAX_SETS_PER_TOKEN = 100;
+
+/** Sets an exercise line may still add before it reaches the entry limit. */
+interface SetBudget {
+  remaining: number;
+}
+
 /** Parse one `Name / 3x5 185lb / warmup: ... / target: ...` line. */
 function parseExerciseLine(
   line: string,
@@ -223,6 +232,7 @@ function parseExerciseLine(
     return null;
   }
 
+  const budget: SetBudget = { remaining: EXERCISE_ENTRY_MAX_SETS };
   let completedSets: LiftohistorySet[] = [];
   let warmupSets: LiftohistorySet[] = [];
   let targetSets: LiftohistorySet[] = [];
@@ -232,14 +242,19 @@ function parseExerciseLine(
     if (segment === '') continue;
     const propertyMatch = segment.match(/^(warmup|target):\s*(.+)$/);
     if (propertyMatch) {
-      const sets = parseSetList(propertyMatch[2] ?? '', lineNumber, errors);
+      const sets = parseSetList(
+        propertyMatch[2] ?? '',
+        lineNumber,
+        errors,
+        budget
+      );
       if (propertyMatch[1] === 'warmup') {
         warmupSets = sets;
       } else {
         targetSets = sets;
       }
     } else {
-      completedSets = parseSetList(segment, lineNumber, errors);
+      completedSets = parseSetList(segment, lineNumber, errors, budget);
     }
   }
 
@@ -256,7 +271,8 @@ function parseExerciseLine(
 function parseSetList(
   raw: string,
   lineNumber: number,
-  errors: LiftohistoryParseError[]
+  errors: LiftohistoryParseError[],
+  budget: SetBudget
 ): LiftohistorySet[] {
   const parts = splitSetTokens(raw);
   const sets: LiftohistorySet[] = [];
@@ -270,6 +286,21 @@ function parseSetList(
       });
       continue;
     }
+    if (parsed.count > MAX_SETS_PER_TOKEN) {
+      errors.push({
+        line: lineNumber,
+        message: `Set "${truncate(part, 60)}" has more than ${MAX_SETS_PER_TOKEN} sets and was skipped`,
+      });
+      continue;
+    }
+    if (parsed.count > budget.remaining) {
+      errors.push({
+        line: lineNumber,
+        message: `An exercise can have at most ${EXERCISE_ENTRY_MAX_SETS} sets; "${truncate(part, 60)}" was skipped`,
+      });
+      continue;
+    }
+    budget.remaining -= parsed.count;
     // A token like "3x5 185lb" represents `count` identical sets.
     for (let i = 0; i < parsed.count; i += 1) {
       sets.push({ ...parsed, count: 1 });
