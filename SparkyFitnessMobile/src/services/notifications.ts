@@ -506,7 +506,8 @@ export async function initNotifications(): Promise<void> {
           // Muted only while the chime owns the cue, so the two never double up.
           shouldPlaySound: !(
             (isRestPing && willPlayRestCompleteSound()) ||
-            (kind === COOKING_TIMER_KIND && AppState.currentState === 'active')
+            (kind === COOKING_TIMER_KIND &&
+              willPlayRestCompleteSound())
           ),
           shouldSetBadge: false,
         };
@@ -751,19 +752,20 @@ function createTimerDoneNotification(config: TimerDoneNotification) {
     await clearScheduled();
   };
 
-  const schedule = async (seconds: number): Promise<void> => {
+  /** True when a ping was actually scheduled and kept. */
+  const schedule = async (seconds: number): Promise<boolean> => {
     // Claim a generation before the first await, so a cancel or a newer
     // schedule made while the old ping is being cancelled makes this one stale.
     const token = ++generation;
     const isStale = () => token !== generation;
     await clearScheduled();
-    if (isStale()) return;
-    if (seconds <= 0) return;
-    if (!useAppPreferencesStore.getState().notificationsEnabled) return;
-    if (!(await hasNotificationPermission()) || isStale()) return;
+    if (isStale()) return false;
+    if (seconds <= 0) return false;
+    if (!useAppPreferencesStore.getState().notificationsEnabled) return false;
+    if (!(await hasNotificationPermission()) || isStale()) return false;
     try {
       await config.ensureChannel();
-      if (isStale()) return;
+      if (isStale()) return false;
       const id = await Notifications.scheduleNotificationAsync({
         content: {
           title: notificationCopy(config.titleKey, config.titleFallback),
@@ -780,11 +782,13 @@ function createTimerDoneNotification(config: TimerDoneNotification) {
       });
       if (isStale()) {
         await cancelId(id);
-        return;
+        return false;
       }
       scheduledId = id;
+      return true;
     } catch (err) {
       addLog(`${config.logName} failed: ${(err as Error).message}`, 'ERROR');
+      return false;
     }
   };
 

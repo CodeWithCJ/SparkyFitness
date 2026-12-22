@@ -16,13 +16,16 @@ import {
 import {
   addMealToShoppingList,
   shoppingItemsForMeal,
+  ShoppingListIngredientUnavailableError,
   ShoppingListMealNotFoundError,
 } from '../services/shoppingListService.js';
 
 vi.mock('../models/shoppingListRepository.js', () => {
   class ShoppingListFullError extends Error {}
+  class ShoppingListQuantityError extends Error {}
   return {
     ShoppingListFullError,
+    ShoppingListQuantityError,
     addShoppingItems: vi.fn(),
     clearShoppingItems: vi.fn(),
     deleteShoppingItem: vi.fn(),
@@ -100,7 +103,6 @@ describe('shoppingItemsForMeal', () => {
         quantity: 1,
         unit: 'serving',
       },
-      { food_id: 'f3', food_name: '  ', quantity: 1, unit: 'g' },
     ],
   };
 
@@ -121,6 +123,15 @@ describe('shoppingItemsForMeal', () => {
         meal_id: 'meal-1',
       },
     ]);
+  });
+
+  it('refuses an ingredient whose food has no readable name', () => {
+    expect(() =>
+      shoppingItemsForMeal({
+        ...meal,
+        foods: [{ food_id: 'f3', food_name: '  ', quantity: 1, unit: 'g' }],
+      })
+    ).toThrow(ShoppingListIngredientUnavailableError);
   });
 
   it('uses the recipe yield by default', () => {

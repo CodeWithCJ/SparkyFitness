@@ -13,6 +13,10 @@ jest.mock('@/api/Foods/shoppingListService', () => ({
   clearShoppingList: jest.fn(),
 }));
 
+jest.mock('@/contexts/ActiveUserContext', () => ({
+  useActiveUser: () => ({ activeUserId: 'user-1' }),
+}));
+
 const line = (overrides: Partial<ShoppingListItem>): ShoppingListItem => ({
   id: 'i1',
   name: 'Milk',

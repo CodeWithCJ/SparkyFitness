@@ -26,8 +26,8 @@ jest.mock('../../src/services/haptics', () => ({
   fireSuccessHaptic: jest.fn(),
 }));
 jest.mock('../../src/services/notifications', () => ({
-  scheduleCookingTimerNotification: jest.fn(async () => undefined),
-  cancelCookingTimerNotification: jest.fn(async () => undefined),
+  scheduleCookingTimerNotification: jest.fn(async () => true),
+  cancelCookingTimerNotification: jest.fn(async () => true),
 }));
 
 const meal = {

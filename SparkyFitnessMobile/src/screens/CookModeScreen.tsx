@@ -126,8 +126,12 @@ export default function CookModeScreen({
       void cancelCookingTimerNotification();
       return;
     }
-    pingedEnd.current = nextEnd;
-    void scheduleCookingTimerNotification((nextEnd - Date.now()) / 1000);
+    pingedEnd.current = null;
+    void scheduleCookingTimerNotification((nextEnd - Date.now()) / 1000).then(
+      (scheduled) => {
+        if (scheduled) pingedEnd.current = nextEnd;
+      }
+    );
   }, [nextEnd]);
   useEffect(() => () => void cancelCookingTimerNotification(), []);
 

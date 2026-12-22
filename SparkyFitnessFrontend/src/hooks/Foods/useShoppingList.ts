@@ -144,11 +144,14 @@ export function useShoppingListMutations() {
       const { previous } = await optimistic((list) => ({
         items: list.items.filter((item) => item.id !== id),
       }));
-      return { removed: previous?.items.find((item) => item.id === id) };
+      return {
+        removed: previous?.items.find((item) => item.id === id),
+        account: accountRef.current,
+      };
     },
     onError: (_error, _id, context) => {
       const removed = context?.removed;
-      if (!removed) return;
+      if (!removed || accountRef.current !== context.account) return;
       // Put back only the removed line.
       queryClient.setQueryData<ShoppingListResponse>(shoppingListKey, (list) =>
         list && !list.items.some((item) => item.id === removed.id)
