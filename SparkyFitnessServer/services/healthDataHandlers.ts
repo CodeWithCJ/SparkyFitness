@@ -2298,7 +2298,7 @@ function mergeIncompleteSeriesIntoPoints(
 function mergeMetricsOntoStoredRoute(
   existingPoints: readonly GpsTrackPoint[],
   incomingPoints: readonly TelemetryGpsPoint[]
-): MergedGpsPoint[] {
+): { points: MergedGpsPoint[]; droppedCount: number; limit: number } {
   const sortedExisting = sortTimedPoints(existingPoints);
   const sortedIncoming = sortTimedPoints(incomingPoints);
 
@@ -2371,12 +2371,27 @@ function mergeMetricsOntoStoredRoute(
     sortedExisting.length
   );
   const remainingBudget = Math.max(0, effectiveLimit - mergedRoute.length);
-  if (remainingBudget === 0 || unmatchedIncoming.length === 0) {
-    return mergedRoute.map((entry) => entry.point);
+  if (unmatchedIncoming.length === 0) {
+    return {
+      points: mergedRoute.map((entry) => entry.point),
+      droppedCount: 0,
+      limit: effectiveLimit,
+    };
+  }
+  if (remainingBudget === 0) {
+    return {
+      points: mergedRoute.map((entry) => entry.point),
+      droppedCount: unmatchedIncoming.length,
+      limit: effectiveLimit,
+    };
   }
 
   const keptUnmatched = capChronological(unmatchedIncoming, remainingBudget);
-  return mergeChronological(mergedRoute, keptUnmatched);
+  return {
+    points: mergeChronological(mergedRoute, keptUnmatched),
+    droppedCount: unmatchedIncoming.length - keptUnmatched.length,
+    limit: effectiveLimit,
+  };
 }
 
 function toFlatGpsPointRows(
@@ -2470,10 +2485,17 @@ async function persistWorkoutTelemetry(
               !incomingHasCoords &&
               existingPoints.some(pointHasCoordinates)
             ) {
-              effectiveGpsPoints = mergeMetricsOntoStoredRoute(
+              const mergedRoute = mergeMetricsOntoStoredRoute(
                 existingPoints,
                 gpsPoints
               );
+              effectiveGpsPoints = mergedRoute.points;
+              if (mergedRoute.droppedCount > 0) {
+                log(
+                  'warn',
+                  `[processHealthData] Dropped ${mergedRoute.droppedCount} coordinate-free sensor reading(s) for workout ${exerciseEntryId} because the stored route reached the track point budget (${mergedRoute.limit}).`
+                );
+              }
             } else if (incompleteSeries.size > 0) {
               const merged = mergeIncompleteSeriesIntoPoints(
                 gpsPoints,

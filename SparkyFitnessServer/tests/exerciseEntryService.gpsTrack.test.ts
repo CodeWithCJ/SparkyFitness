@@ -98,6 +98,7 @@ describe('attachGpsTrackToExerciseEntry', () => {
       workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient
     ).mock.calls[0];
     expect(gpsCall[2]).toHaveLength(6);
+    expect(gpsCall[3]).toBe(MAX_WORKOUT_TRACK_POINTS);
     expect(gpsCall[2][0]).toMatchObject({
       exercise_entry_id: entryId,
       entry_date: '2026-10-06',

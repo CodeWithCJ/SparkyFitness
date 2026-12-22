@@ -1311,6 +1311,48 @@ describe('workoutHandler — ingest caps and partial re-sync preservation', () =
     expect(zoneRows.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('logs a warning when coordinate-free sensor readings are dropped because the stored route fills the point budget', async () => {
+    const fullRoute = Array.from(
+      { length: MAX_WORKOUT_TRACK_POINTS },
+      (_, i) => ({
+        t: new Date(Date.parse(at(0)) + i * 2_000).toISOString(),
+        lat: 51.0 + i * 0.00001,
+        lon: -0.1,
+      })
+    );
+    mockAtomicWithExisting(fullRoute);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await workoutHandler.handle(
+        baseEntry({
+          source: 'Health Connect',
+          gps_points: [
+            // Exact match at t=0 overlays cleanly onto the stored route point.
+            { t: at(0), hr: 145 },
+            // Two off-timestamp readings cannot be appended when route is at budget.
+            { t: at(1), hr: 150 },
+            { t: at(3), hr: 155 },
+          ],
+        }),
+        makeCtx()
+      );
+      const rows = capturedAtomicPlans[0]?.gpsRows as Array<{
+        heart_rate_bpm: number | null;
+      }>;
+      expect(rows).toHaveLength(MAX_WORKOUT_TRACK_POINTS);
+      expect(rows[0].heart_rate_bpm).toBe(145);
+      expect(
+        warnSpy.mock.calls.some((args) =>
+          String(args.join(' ')).includes(
+            'Dropped 2 coordinate-free sensor reading(s)'
+          )
+        )
+      ).toBe(true);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   it('preserves existing stored GPS route geometry atomically, lets explicit incoming values win, and retains unmatched coordinate-free samples', async () => {
     const existingPoints = [
       {

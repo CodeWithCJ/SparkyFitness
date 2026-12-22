@@ -706,7 +706,8 @@ async function attachGpsTrackToExerciseEntry(
         horizontal_accuracy_meters: p.hacc ?? null,
         vertical_accuracy_meters: p.vacc ?? null,
         course_degrees: p.course ?? null,
-      }))
+      })),
+      MAX_WORKOUT_TRACK_POINTS
     );
     await client.query(
       'DELETE FROM exercise_entry_laps WHERE exercise_entry_id = $1',

@@ -1112,13 +1112,16 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
       ]);
       expect(mockClient.release).toHaveBeenCalledTimes(1);
 
-      // Standalone bulkInsertExerciseEntryGpsPoints enforces the same ceiling.
+      // Standalone bulkInsertExerciseEntryGpsPoints enforces an explicit caller
+      // ceiling while leaving callers without one (e.g. FIT up to 100k records,
+      // Garmin) unblocked.
       statements.length = 0;
       await expect(
         workoutTelemetryRepo.bulkInsertExerciseEntryGpsPoints(
           'user-1',
           'user-1',
-          oversized
+          oversized,
+          MAX_WORKOUT_TRACK_POINTS
         )
       ).rejects.toBeInstanceOf(workoutTelemetryRepo.TrackPointBudgetError);
       expect(statements).toEqual([
@@ -1126,6 +1129,37 @@ describe('Generic Health & Workout Telemetry Repositories', () => {
         'SELECT id FROM exercise_entries WHERE id = ANY($1::uuid[]) AND user_id = $2 ORDER BY id FOR NO KEY UPDATE',
         'ROLLBACK',
       ]);
+
+      // Without an explicit ceiling, valid >50k imports (e.g. FIT/Garmin) still succeed.
+      mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
+        const trimmed = sql.trim();
+        if (trimmed.includes('FROM exercise_entries')) {
+          return { rows: [{ id: 'ex-1' }] };
+        }
+        if (trimmed.startsWith('INSERT INTO exercise_entry_gps_points')) {
+          return {
+            rows: [
+              {
+                id: 'gps-1',
+                user_id: params?.[0],
+                exercise_entry_id: params?.[1],
+                entry_date: params?.[2],
+                points: JSON.parse(String(params?.[3] ?? '[]')),
+              },
+            ],
+          };
+        }
+        return { rows: [] };
+      });
+      const insertedLarge =
+        await workoutTelemetryRepo.bulkInsertExerciseEntryGpsPoints(
+          'user-1',
+          'user-1',
+          oversized
+        );
+      expect(insertedLarge[0].points).toHaveLength(
+        MAX_WORKOUT_TRACK_POINTS + 1
+      );
     });
   });
 

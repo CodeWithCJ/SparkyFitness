@@ -269,13 +269,16 @@ async function _upsertGroupedExerciseEntryGpsPointsWithClient(
   userId: string,
   byEntry: ReadonlyMap<string, { entry_date: string; points: GpsTrackPoint[] }>,
   entryIds: readonly string[],
-  maxPointsPerEntry = MAX_WORKOUT_TRACK_POINTS
+  maxPointsPerEntry?: number
 ): Promise<ExerciseEntryGpsPoints[]> {
   const rows: ExerciseEntryGpsPoints[] = [];
   for (const exerciseEntryId of entryIds) {
     const group = byEntry.get(exerciseEntryId);
     if (!group || group.points.length === 0) continue;
-    if (group.points.length > maxPointsPerEntry) {
+    if (
+      maxPointsPerEntry !== undefined &&
+      group.points.length > maxPointsPerEntry
+    ) {
       throw new TrackPointBudgetError(
         `Workout track exceeds maximum point budget (${group.points.length} > ${maxPointsPerEntry}).`
       );
@@ -302,7 +305,8 @@ async function _upsertGroupedExerciseEntryGpsPointsWithClient(
 export async function bulkInsertExerciseEntryGpsPoints(
   userId: string,
   actingUserId: string,
-  points: FlatGpsPointRow[]
+  points: FlatGpsPointRow[],
+  maxPointsPerEntry?: number
 ): Promise<ExerciseEntryGpsPoints[]> {
   if (!points || points.length === 0) return [];
   const byEntry = groupTrackPointsByEntry(points);
@@ -333,7 +337,8 @@ export async function bulkInsertExerciseEntryGpsPoints(
         client as unknown as TelemetryDbClient,
         userId,
         byEntry,
-        survivingIds
+        survivingIds,
+        maxPointsPerEntry
       );
       await client.query('COMMIT');
       return rows;
@@ -363,7 +368,7 @@ export async function _bulkInsertExerciseEntryGpsPointsWithClient(
   client: TelemetryDbClient,
   userId: string,
   points: FlatGpsPointRow[],
-  maxPointsPerEntry = MAX_WORKOUT_TRACK_POINTS
+  maxPointsPerEntry?: number
 ): Promise<ExerciseEntryGpsPoints[]> {
   if (!points || points.length === 0) return [];
   const byEntry = groupTrackPointsByEntry(points);
