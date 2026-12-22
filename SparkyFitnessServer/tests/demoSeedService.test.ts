@@ -905,18 +905,42 @@ describe('Demo Mode Infrastructure', () => {
     });
   });
 
-  it('unlinks journal photo files only after cleanup commits', async () => {
+  it('removes uploaded files only after cleanup commits', async () => {
+    const suffix = `${process.pid}-${Date.now()}`;
+    const foodEntryId = `demo-test-food-${suffix}`;
+    const foodDir = path.join(UPLOADS_BASE_DIR, 'food_entries', foodEntryId);
+    await fs.promises.mkdir(foodDir, { recursive: true });
+    const foodPhoto = path.join(foodDir, 'photo.jpg');
+    await fs.promises.writeFile(foodPhoto, 'food');
+
+    const exerciseDir = path.join(UPLOADS_BASE_DIR, 'exercise_entries');
+    await fs.promises.mkdir(exerciseDir, { recursive: true });
+    const exerciseName = `demo-test-${suffix}.jpg`;
+    const exerciseFile = path.join(exerciseDir, exerciseName);
+    await fs.promises.writeFile(exerciseFile, 'exercise');
+
     const journalRoot = path.join(UPLOADS_BASE_DIR, 'journal');
     await fs.promises.mkdir(journalRoot, { recursive: true });
     const journalDir = await fs.promises.mkdtemp(
       path.join(journalRoot, 'demo-test-')
     );
-    const photoPath = path.join(journalDir, 'photo.jpg');
-    await fs.promises.writeFile(photoPath, 'photo');
+    const journalPhoto = path.join(journalDir, 'photo.jpg');
+    await fs.promises.writeFile(journalPhoto, 'journal');
     const storedPath = `uploads/journal/${path.basename(journalDir)}/photo.jpg`;
+
     try {
       const makeClient = (failOnDelete = false) => ({
         query: vi.fn().mockImplementation(async (sql: string) => {
+          if (sql.includes('SELECT id FROM food_entries')) {
+            return { rows: [{ id: foodEntryId }] };
+          }
+          if (sql.includes('SELECT image_url FROM exercise_entries')) {
+            return {
+              rows: [
+                { image_url: `/uploads/exercise_entries/${exerciseName}` },
+              ],
+            };
+          }
           if (
             sql.includes('DELETE FROM journal_entry_photos') &&
             sql.includes('RETURNING file_path')
@@ -937,15 +961,23 @@ describe('Demo Mode Infrastructure', () => {
       await expect(removeSampleDataForUser('mock-user-id')).rejects.toThrow(
         'rollback'
       );
-      expect(fs.existsSync(photoPath)).toBe(true);
+      expect(fs.existsSync(foodPhoto)).toBe(true);
+      expect(fs.existsSync(exerciseFile)).toBe(true);
+      expect(fs.existsSync(journalPhoto)).toBe(true);
 
       vi.mocked(poolManager.getSystemClient).mockResolvedValueOnce(
         makeClient() as unknown as PoolClient
       );
       await removeSampleDataForUser('mock-user-id');
-      expect(fs.existsSync(photoPath)).toBe(false);
+      expect(fs.existsSync(foodPhoto)).toBe(false);
+      expect(fs.existsSync(exerciseFile)).toBe(false);
+      expect(fs.existsSync(journalPhoto)).toBe(false);
     } finally {
+      await fs.promises.rm(foodDir, { recursive: true, force: true });
+      await fs.promises.rm(exerciseFile, { force: true });
       await fs.promises.rm(journalDir, { recursive: true, force: true });
+      await fs.promises.rmdir(path.dirname(foodDir)).catch(() => {});
+      await fs.promises.rmdir(exerciseDir).catch(() => {});
       await fs.promises.rmdir(journalRoot).catch(() => {});
     }
   });

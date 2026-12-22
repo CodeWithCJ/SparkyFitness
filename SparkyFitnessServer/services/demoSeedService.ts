@@ -40,6 +40,7 @@ import {
   UPLOADS_BASE_DIR,
   resolveUploadPathWithinRoot,
 } from '../utils/uploadsPath.js';
+import { lockSampleDataAccount } from '../utils/sampleDataLock.js';
 
 import crypto from 'crypto';
 
@@ -94,16 +95,6 @@ async function lockDemoAccount(client: PoolClient): Promise<void> {
   );
 }
 
-/** Same per-account lock a sample reset or removal takes. */
-async function lockSampleDataAccount(
-  client: PoolClient,
-  userId: string
-): Promise<void> {
-  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-    `sparkyfitness:sample:${userId}`,
-  ]);
-}
-
 // Generated once per process when no server secret is configured, so the
 // credential stays stable for the lifetime of the server without ever being
 // derivable from the source.
@@ -150,98 +141,103 @@ export function getDemoCredentials(): {
   };
 }
 
-/**
- * Removes journal photo files after the cleanup transaction has committed.
- * Doing this before COMMIT would lose the bytes if the transaction rolled back.
- */
-async function removeJournalPhotoFiles(
-  filePaths: readonly string[]
-): Promise<void> {
-  if (filePaths.length === 0) return;
-  try {
-    const allowedJournalDir = path.resolve(UPLOADS_BASE_DIR, 'journal');
-    for (const filePath of filePaths) {
-      const resolvedPath = resolveUploadPathWithinRoot(filePath);
-      if (
-        resolvedPath &&
-        resolvedPath.startsWith(allowedJournalDir + path.sep) &&
-        fs.existsSync(resolvedPath)
-      ) {
-        await fs.promises.unlink(resolvedPath).catch(() => {});
-      }
-    }
-  } catch (error) {
-    log('warn', '[DEMO] Error removing journal photo files:', error);
-  }
+interface DeferredDemoFiles {
+  directories: string[];
+  files: string[];
 }
 
 /**
- * Safely removes any uploaded files on disk associated with the demo user.
+ * Collects upload paths for the account without touching disk. Deletion runs
+ * only after the cleanup transaction commits, so a rollback keeps the files.
  */
-async function removeDemoUploadedFiles(
+async function collectDemoUploadedFiles(
   client: PoolClient,
   userId: string
-): Promise<void> {
+): Promise<DeferredDemoFiles> {
+  const directories: string[] = [];
+  const files: string[] = [];
   try {
     const baseUploadsDir = UPLOADS_BASE_DIR;
 
-    // Clean food entries image folders for demo user
     const foodEntryRes = await client.query(
       'SELECT id FROM food_entries WHERE user_id = $1',
       [userId]
     );
-    for (const row of foodEntryRes.rows) {
-      const entryDir = path.join(baseUploadsDir, 'food_entries', row.id);
-      if (fs.existsSync(entryDir)) {
-        await fs.promises
-          .rm(entryDir, { recursive: true, force: true })
-          .catch(() => {});
+    const allowedFoodEntriesDir = path.resolve(baseUploadsDir, 'food_entries');
+    for (const row of foodEntryRes.rows as { id?: unknown }[]) {
+      if (typeof row.id !== 'string' && typeof row.id !== 'number') continue;
+      const entryDir = path.resolve(
+        baseUploadsDir,
+        'food_entries',
+        String(row.id)
+      );
+      if (entryDir.startsWith(allowedFoodEntriesDir + path.sep)) {
+        directories.push(entryDir);
       }
     }
 
-    // Clean custom foods image folders for demo user
     const foodsRes = await client.query(
       'SELECT id FROM foods WHERE user_id = $1',
       [userId]
     );
-    for (const row of foodsRes.rows) {
-      const foodDir = path.join(baseUploadsDir, 'foods', row.id);
-      if (fs.existsSync(foodDir)) {
-        await fs.promises
-          .rm(foodDir, { recursive: true, force: true })
-          .catch(() => {});
+    const allowedFoodsDir = path.resolve(baseUploadsDir, 'foods');
+    for (const row of foodsRes.rows as { id?: unknown }[]) {
+      if (typeof row.id !== 'string' && typeof row.id !== 'number') continue;
+      const foodDir = path.resolve(baseUploadsDir, 'foods', String(row.id));
+      if (foodDir.startsWith(allowedFoodsDir + path.sep)) {
+        directories.push(foodDir);
       }
     }
 
-    // Clean check-in photos for demo user
-    const checkInDir = path.join(baseUploadsDir, 'check-in', userId);
-    if (fs.existsSync(checkInDir)) {
-      await fs.promises
-        .rm(checkInDir, { recursive: true, force: true })
-        .catch(() => {});
+    const allowedCheckInDir = path.resolve(baseUploadsDir, 'check-in');
+    const checkInDir = path.resolve(baseUploadsDir, 'check-in', userId);
+    if (checkInDir.startsWith(allowedCheckInDir + path.sep)) {
+      directories.push(checkInDir);
     }
 
-    // Journal photo files are unlinked by the caller only after COMMIT.
-
-    // Clean exercise entry image files for demo user safely constrained to exercise_entries directory
     const allowedExerciseDir = path.resolve(baseUploadsDir, 'exercise_entries');
     const exerciseRes = await client.query(
       'SELECT image_url FROM exercise_entries WHERE user_id = $1 AND image_url IS NOT NULL',
       [userId]
     );
-    for (const row of exerciseRes.rows) {
+    for (const row of exerciseRes.rows as { image_url?: unknown }[]) {
       if (
         typeof row.image_url === 'string' &&
         row.image_url.startsWith('/uploads/exercise_entries/')
       ) {
-        const relativePath = row.image_url.replace(/^\/uploads\//, '');
-        const resolvedPath = path.resolve(baseUploadsDir, relativePath);
+        const resolvedPath = resolveUploadPathWithinRoot(row.image_url);
         if (
-          resolvedPath.startsWith(allowedExerciseDir + path.sep) &&
-          fs.existsSync(resolvedPath)
+          resolvedPath &&
+          resolvedPath.startsWith(allowedExerciseDir + path.sep)
         ) {
-          await fs.promises.unlink(resolvedPath).catch(() => {});
+          files.push(resolvedPath);
         }
+      }
+    }
+  } catch (error) {
+    log('warn', '[DEMO] Error collecting demo user upload files:', error);
+  }
+  return { directories, files };
+}
+
+/**
+ * Removes collected upload directories and files after the cleanup transaction
+ * has committed, so a rollback keeps the files its restored rows reference.
+ */
+async function removeDemoUploadedFiles(
+  deferred: DeferredDemoFiles
+): Promise<void> {
+  try {
+    for (const dir of deferred.directories) {
+      if (fs.existsSync(dir)) {
+        await fs.promises
+          .rm(dir, { recursive: true, force: true })
+          .catch(() => {});
+      }
+    }
+    for (const file of deferred.files) {
+      if (fs.existsSync(file)) {
+        await fs.promises.unlink(file).catch(() => {});
       }
     }
   } catch (error) {
@@ -256,9 +252,9 @@ async function removeDemoUploadedFiles(
 export async function cleanDemoUserData(
   client: PoolClient,
   userId: string
-): Promise<string[]> {
-  // Clean filesystem upload directories for demo user first
-  await removeDemoUploadedFiles(client, userId);
+): Promise<DeferredDemoFiles> {
+  // Collect upload paths now; unlink them only after the transaction commits.
+  const deferredFiles = await collectDemoUploadedFiles(client, userId);
 
   // Remove the seeded family accounts, their access links and the seeded
   // challenges before the rest of the demo data goes.
@@ -280,9 +276,14 @@ export async function cleanDemoUserData(
     'DELETE FROM journal_entry_photos WHERE user_id = $1 RETURNING file_path',
     [userId]
   );
-  const journalPhotoPaths = (journalRes.rows as { file_path?: unknown }[])
-    .map((row) => row.file_path)
-    .filter((filePath): filePath is string => typeof filePath === 'string');
+  const allowedJournalDir = path.resolve(UPLOADS_BASE_DIR, 'journal');
+  for (const row of journalRes.rows as { file_path?: unknown }[]) {
+    if (typeof row.file_path !== 'string') continue;
+    const resolvedPath = resolveUploadPathWithinRoot(row.file_path);
+    if (resolvedPath && resolvedPath.startsWith(allowedJournalDir + path.sep)) {
+      deferredFiles.files.push(resolvedPath);
+    }
+  }
 
   await client.query('DELETE FROM journal_entries WHERE user_id = $1', [
     userId,
@@ -442,7 +443,7 @@ export async function cleanDemoUserData(
   await client.query('DELETE FROM workout_presets WHERE user_id = $1', [
     userId,
   ]);
-  return journalPhotoPaths;
+  return deferredFiles;
 }
 
 /**
@@ -546,7 +547,7 @@ export async function seedDemoUser(): Promise<string> {
       }
 
       // Scoped clean of prior records before re-populating fresh daily data
-      const journalPhotoPaths = await cleanDemoUserData(client, userId);
+      const deferredFiles = await cleanDemoUserData(client, userId);
 
       // 1. Update profile with realistic demo user details (valid columns in `profiles`)
       await client.query(
@@ -587,7 +588,7 @@ export async function seedDemoUser(): Promise<string> {
       const seededFamily = await populateDemoDataForUser(userId, client);
 
       await client.query('COMMIT');
-      await removeJournalPhotoFiles(journalPhotoPaths);
+      await removeDemoUploadedFiles(deferredFiles);
       if (seededFamily) await scoreSeededChallenges(userId);
       log('info', `[DEMO] Demo data successfully initialized for ${email}`);
       return userId;
@@ -701,13 +702,13 @@ export async function resetDemoUserData(): Promise<void> {
     );
 
     // Strict scoped deletion for demo user only
-    const journalPhotoPaths = await cleanDemoUserData(client, userId);
+    const deferredFiles = await cleanDemoUserData(client, userId);
 
     // Re-seed fresh relative entries
     const seededFamily = await populateDemoDataForUser(userId, client);
 
     await client.query('COMMIT');
-    await removeJournalPhotoFiles(journalPhotoPaths);
+    await removeDemoUploadedFiles(deferredFiles);
     if (seededFamily) await scoreSeededChallenges(userId);
     log(
       'info',
@@ -747,12 +748,12 @@ export async function purgeDemoUserIfExists(): Promise<void> {
           'info',
           `[DEMO] Demo mode disabled — purging demo user ${email} (${user.id})...`
         );
-        const journalPhotoPaths = await cleanDemoUserData(client, user.id);
+        const deferredFiles = await cleanDemoUserData(client, user.id);
         // On this connection: a delete on another one would wait for the rows
         // this transaction has just deleted, and this transaction for it.
         await client.query('DELETE FROM "user" WHERE id = $1', [user.id]);
         await client.query('COMMIT');
-        await removeJournalPhotoFiles(journalPhotoPaths);
+        await removeDemoUploadedFiles(deferredFiles);
       } catch (error) {
         await client.query('ROLLBACK').catch(() => {});
         throw error;
@@ -829,7 +830,7 @@ export async function seedSampleDataForUser(
 
     // Start from a clean account, so a second run does not stack a second set
     // of records on the first.
-    const journalPhotoPaths = await cleanDemoUserData(client, userId);
+    const deferredFiles = await cleanDemoUserData(client, userId);
     const seededFamily = await populateDemoDataForUser(
       userId,
       client,
@@ -846,7 +847,7 @@ export async function seedSampleDataForUser(
     if (Number.isFinite(count)) foodEntries = count;
 
     await client.query('COMMIT');
-    await removeJournalPhotoFiles(journalPhotoPaths);
+    await removeDemoUploadedFiles(deferredFiles);
     if (seededFamily) await scoreSeededChallenges(userId);
     return { days: seedDays, foodEntries };
   } catch (error) {
@@ -870,9 +871,9 @@ export async function removeSampleDataForUser(userId: string): Promise<void> {
     await client.query('BEGIN');
     // Wait for a reset of the same account to finish first (see above).
     await lockSampleDataAccount(client, userId);
-    const journalPhotoPaths = await cleanDemoUserData(client, userId);
+    const deferredFiles = await cleanDemoUserData(client, userId);
     await client.query('COMMIT');
-    await removeJournalPhotoFiles(journalPhotoPaths);
+    await removeDemoUploadedFiles(deferredFiles);
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
