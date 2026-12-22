@@ -155,8 +155,17 @@ const DEMO_BLOCKED_PREFIXES = [
  * editing one is what accepts an operator-supplied base URL, and that is a
  * write. The list endpoints already strip `app_key` from everyone and
  * `app_id` from non-owners, so a read exposes no credential.
+ *
+ * `/api/v2/challenges` is read-only because seeded challenges have deterministic
+ * IDs that reset deletes and reinserts. Host handoff, invitations to outside
+ * accounts, or rule changes on those fixtures would either block reset or lose
+ * other users' memberships and scores when reset runs.
  */
-const DEMO_READONLY_PREFIXES = ['/api/identity', '/api/external-providers'];
+const DEMO_READONLY_PREFIXES = [
+  '/api/identity',
+  '/api/external-providers',
+  '/api/v2/challenges',
+];
 
 /**
  * Endpoints that ingest a file, image, or bulk document *without* multipart —

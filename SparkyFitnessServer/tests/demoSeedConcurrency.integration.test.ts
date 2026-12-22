@@ -534,6 +534,37 @@ describe.runIf(RUN)('demo account across server instances', () => {
     expect(missing).toEqual([]);
   });
 
+  it('resets seeded challenges even if a host handoff changed their owner', async () => {
+    const [a] = instances;
+    const [{ id: demoId }] = await users();
+    const { rows: seeded } = await db.query<{ id: string }>(
+      'SELECT id FROM challenges WHERE owner_user_id = $1 ORDER BY id LIMIT 1',
+      [demoId]
+    );
+    expect(seeded).toHaveLength(1);
+    const { rows: family } = await db.query<{ id: string }>(
+      'SELECT id FROM "user" WHERE email = $1',
+      [`${email.split('@')[0]}.family.sarah@demo.invalid`]
+    );
+    expect(family).toHaveLength(1);
+
+    await db.query('UPDATE challenges SET owner_user_id = $1 WHERE id = $2', [
+      family[0].id,
+      seeded[0].id,
+    ]);
+    await a.demo.resetDemoUserData();
+
+    const afterReset = await sampleData(demoId);
+    expect(afterReset.challenges).toBe(3);
+    expect(afterReset.challenge_members).toBe(12);
+    expect(afterReset.challenge_scores).toBe(132);
+    const { rows: restored } = await db.query<{ owner_user_id: string }>(
+      'SELECT owner_user_id FROM challenges WHERE id = $1',
+      [seeded[0].id]
+    );
+    expect(restored[0]?.owner_user_id).toBe(demoId);
+  });
+
   it('purges the account and its data when two instances purge at once', async () => {
     const [a, b] = instances;
     const [{ id }] = await users();

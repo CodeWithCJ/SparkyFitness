@@ -12,7 +12,11 @@ import {
   resetDemoUserData,
   purgeDemoUserIfExists,
   seedSampleDataForUser,
+  removeSampleDataForUser,
 } from '../services/demoSeedService.js';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import userRepository from '../models/userRepository.js';
 import * as poolManager from '../db/poolManager.js';
 import {
@@ -604,9 +608,12 @@ describe('Demo Mode Infrastructure', () => {
     );
     expect(
       sql.some((text) =>
-        text.includes(
-          'DELETE FROM challenges WHERE owner_user_id = $1 AND id = ANY($2::uuid[])'
-        )
+        text.includes('DELETE FROM journal_entry_photos WHERE user_id = $1')
+      )
+    ).toBe(true);
+    expect(
+      sql.some((text) =>
+        text.includes('DELETE FROM challenges WHERE id = ANY($1::uuid[])')
       )
     ).toBe(true);
     expect(
@@ -808,6 +815,22 @@ describe('Demo Mode Infrastructure', () => {
       }
     });
 
+    it('blocks challenge mutations but allows reads', () => {
+      const read = run('/api/v2/challenges', 'GET');
+      expect(read.next).toHaveBeenCalled();
+      expect(read.res.status).not.toHaveBeenCalled();
+
+      for (const requestPath of [
+        '/api/v2/challenges/abc-123/leave',
+        '/api/v2/challenges/abc-123/invite',
+        '/api/v2/challenges',
+      ]) {
+        const write = run(requestPath, 'POST');
+        expect(write.next).not.toHaveBeenCalled();
+        expect(write.res.status).toHaveBeenCalledWith(403);
+      }
+    });
+
     it('blocks mutations under /api/identity but allows reads', () => {
       const write = run('/api/identity/profiles', 'PUT');
       expect(write.next).not.toHaveBeenCalled();
@@ -883,5 +906,57 @@ describe('Demo Mode Infrastructure', () => {
       expect(next).toHaveBeenCalled();
       expect(res.status).not.toHaveBeenCalled();
     });
+  });
+
+  it('unlinks journal photo files only after cleanup commits', async () => {
+    const uploadsDir = await fs.promises.mkdtemp(
+      path.join(os.tmpdir(), 'sparky-demo-journal-')
+    );
+    const previousUploadsDir =
+      process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY;
+    process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY = uploadsDir;
+    try {
+      const journalDir = path.join(uploadsDir, 'journal', 'mock-user-id');
+      await fs.promises.mkdir(journalDir, { recursive: true });
+      const photoPath = path.join(journalDir, 'photo.jpg');
+      await fs.promises.writeFile(photoPath, 'photo');
+
+      const makeClient = (failOnDelete = false) => ({
+        query: vi.fn().mockImplementation(async (sql: string) => {
+          if (sql.includes('SELECT file_path FROM journal_entry_photos')) {
+            return {
+              rows: [{ file_path: 'uploads/journal/mock-user-id/photo.jpg' }],
+            };
+          }
+          if (failOnDelete && sql.includes('DELETE FROM food_entries')) {
+            throw new Error('rollback');
+          }
+          return { rows: [] };
+        }),
+        release: vi.fn(),
+      });
+
+      vi.mocked(poolManager.getSystemClient).mockResolvedValueOnce(
+        makeClient(true) as unknown as PoolClient
+      );
+      await expect(removeSampleDataForUser('mock-user-id')).rejects.toThrow(
+        'rollback'
+      );
+      expect(fs.existsSync(photoPath)).toBe(true);
+
+      vi.mocked(poolManager.getSystemClient).mockResolvedValueOnce(
+        makeClient() as unknown as PoolClient
+      );
+      await removeSampleDataForUser('mock-user-id');
+      expect(fs.existsSync(photoPath)).toBe(false);
+    } finally {
+      if (previousUploadsDir === undefined) {
+        delete process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY;
+      } else {
+        process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY =
+          previousUploadsDir;
+      }
+      await fs.promises.rm(uploadsDir, { recursive: true, force: true });
+    }
   });
 });

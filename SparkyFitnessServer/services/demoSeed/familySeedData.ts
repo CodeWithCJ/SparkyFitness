@@ -1037,10 +1037,12 @@ export async function cleanupFamilyAndChallengeSeed(
     (member) => member.hasFamilyAccess
   ).map((member) => demoFamilyAccessId(ownerUserId, member.key));
 
-  await client.query(
-    'DELETE FROM challenges WHERE owner_user_id = $1 AND id = ANY($2::uuid[])',
-    [ownerUserId, challengeIds]
-  );
+  // Delete by the deterministic seeded IDs, independent of the current owner:
+  // a host handoff must not leave a challenge behind that blocks re-seeding
+  // with the same primary key.
+  await client.query('DELETE FROM challenges WHERE id = ANY($1::uuid[])', [
+    challengeIds,
+  ]);
   await client.query(
     'DELETE FROM family_access WHERE id = ANY($1::uuid[]) OR family_user_id = ANY($2::uuid[])',
     [accessIds, familyIds]
