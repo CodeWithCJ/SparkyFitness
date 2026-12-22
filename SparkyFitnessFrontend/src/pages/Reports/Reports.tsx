@@ -141,7 +141,7 @@ const Reports = () => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('startDate')) return params.get('startDate')!;
     const date = new Date();
-    date.setDate(date.getDate() - 14);
+    date.setDate(date.getDate() - 365);
     return formatDateInUserTimezone(date, 'yyyy-MM-dd');
   });
 
