@@ -13,8 +13,10 @@ import {
 import { subscribeUploadsConfirmed } from '../offline/events';
 import { drainOutbox } from '../offline/syncEngine';
 import { serverMayBeDown } from '../utils/serverErrors';
+import { handleMfaEnrollmentRequired } from '../services/mfaRequirementNotice';
 import {
   dailySummaryRootQueryKey,
+  mfaStatusQueryKey,
   serverConnectionQueryKey,
 } from './queryKeys';
 
@@ -57,12 +59,24 @@ function runServerRecheck() {
   void queryClient.invalidateQueries({ queryKey: serverConnectionQueryKey });
 }
 
+// A refused request says this account must set up two-step sign-in: ask the
+// server again, so the setup screen takes over instead of every screen failing.
+function refreshMfaStatus() {
+  void queryClient.invalidateQueries({ queryKey: mfaStatusQueryKey });
+}
+
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
-    onError: (error, query) => recheckServerConnection(error, query.queryKey),
+    onError: (error, query) => {
+      recheckServerConnection(error, query.queryKey);
+      handleMfaEnrollmentRequired(error, refreshMfaStatus);
+    },
   }),
   mutationCache: new MutationCache({
-    onError: (error) => recheckServerConnection(error),
+    onError: (error) => {
+      recheckServerConnection(error);
+      handleMfaEnrollmentRequired(error, refreshMfaStatus);
+    },
   }),
   defaultOptions: {
     queries: {

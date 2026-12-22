@@ -425,6 +425,40 @@ async function findUserByPasswordResetToken(token: string) {
     client.release();
   }
 }
+/**
+ * Turns the global two-factor flag on once an authenticator code has been
+ * verified. Better Auth does this itself a moment before it marks the setup
+ * verified; a change to the email-codes switch that lands in that gap could
+ * lower it again, so the verify hook sets it once more afterwards.
+ */
+async function markTwoFactorEnabled(userId: string) {
+  const client = await getSystemClient();
+  try {
+    await client.query('BEGIN');
+    // The user's row lock first, as an MFA reset holds it until it commits, so
+    // the check below reads what the reset left (a deleted authenticator
+    // setup) and never repairs the flag over a finished reset.
+    await client.query('SELECT 1 FROM "user" WHERE id = $1 FOR UPDATE', [
+      userId,
+    ]);
+    // Only while a verified authenticator setup still exists.
+    await client.query(
+      `UPDATE "user" SET two_factor_enabled = TRUE
+        WHERE id = $1 AND two_factor_enabled IS NOT TRUE
+          AND EXISTS (
+            SELECT 1 FROM "two_factor" tf
+             WHERE tf.user_id = $1 AND tf.verified IS TRUE
+          )`,
+      [userId]
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 async function updateUserLastLogin(userId: string) {
   const client = await getSystemClient(); // System client for updating last login
   try {
@@ -549,11 +583,30 @@ async function updateUserMfaSettings(
 ) {
   const client = await getSystemClient();
   try {
+    // One transaction: the UPDATE below locks the user's row until the commit,
+    // so a reset that deletes the authenticator is seen whole (never half
+    // done) by markTwoFactorEnabled, which takes the same lock.
+    await client.query('BEGIN');
     const query = `
       UPDATE "user"
       SET mfa_totp_enabled = COALESCE($2, mfa_totp_enabled),
           mfa_email_enabled = COALESCE($3, mfa_email_enabled),
-          two_factor_enabled = (COALESCE($2, mfa_totp_enabled) OR COALESCE($3, mfa_email_enabled)),
+          -- Only a TOTP setup whose code was verified counts: mfa_totp_enabled
+          -- is set when setup starts. An explicit false (an admin's reset)
+          -- clears it. A flag that is already on while email codes were off
+          -- can only have come from the authenticator app (Better Auth sets it
+          -- a moment before it marks the setup verified), so it is kept.
+          two_factor_enabled = CASE
+            WHEN $2 IS FALSE THEN COALESCE($3, mfa_email_enabled)
+            ELSE (
+              EXISTS (
+                SELECT 1 FROM "two_factor" tf
+                 WHERE tf.user_id = "user".id AND tf.verified IS TRUE
+              )
+              OR COALESCE($3, mfa_email_enabled)
+              OR (two_factor_enabled AND NOT mfa_email_enabled)
+            )
+          END,
           mfa_enforced = COALESCE($4, mfa_enforced),
           updated_at = now()
       WHERE id = $1
@@ -565,8 +618,16 @@ async function updateUserMfaSettings(
       mfaEmailEnabled,
       mfaEnforced,
     ]);
-    // Handle two_factor table updates
-    if (mfaSecret !== undefined || mfaRecoveryCodes !== undefined) {
+    // A null secret clears the authenticator app altogether (an admin's MFA
+    // reset). The whole row goes: one left behind, even without its secret,
+    // still counts as TOTP already set up, and Better Auth then refuses to
+    // set it up again (TOTP_ALREADY_ENABLED). Better Auth's own disable does
+    // the same.
+    if (mfaSecret === null) {
+      await client.query('DELETE FROM "two_factor" WHERE user_id = $1', [
+        userId,
+      ]);
+    } else if (mfaSecret !== undefined || mfaRecoveryCodes !== undefined) {
       const twoFactorQuery = `
         INSERT INTO "two_factor" (id, user_id, secret, backup_codes, created_at, updated_at)
         VALUES (gen_random_uuid(), $1, $2, $3, now(), now())
@@ -577,7 +638,11 @@ async function updateUserMfaSettings(
       `;
       await client.query(twoFactorQuery, [userId, mfaSecret, mfaRecoveryCodes]);
     }
+    await client.query('COMMIT');
     return result.rowCount > 0;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
   } finally {
     client.release();
   }
@@ -672,6 +737,7 @@ export { updateUserStatus };
 export { updateUserFullName };
 export { updateUserOidcLink };
 export { updateUserMfaSettings };
+export { markTwoFactorEnabled };
 export { getMfaSettings };
 export { isOidcUser };
 export { ensureUserInitialization };
@@ -703,6 +769,7 @@ export default {
   updateUserFullName,
   updateUserOidcLink,
   updateUserMfaSettings,
+  markTwoFactorEnabled,
   getMfaSettings,
   isOidcUser,
   ensureUserInitialization,
