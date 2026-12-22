@@ -183,12 +183,16 @@ export async function runScheduledWaterPush(): Promise<void> {
       // Nothing changed: no claim, so the hour's Garmin sync is never
       // turned away for a push with nothing to send.
       if (!(await hasWaterToPush(user_id))) continue;
+      // Shutdown may have begun while that was read: start nothing new.
+      if (isShuttingDown()) break;
       // Claimed like a sync, so a push and a Garmin sync of the same account
       // never run at once: the sync reads Garmin's total only after the
       // push has recorded what it added.
       const started = await startProviderSync(
         { userId: user_id, providerId: provider_id },
         async () => {
+          // Begun while the claim was taken: skip, and the claim is released.
+          if (isShuttingDown()) return undefined;
           if (!(await pushRepo.getPushSetting(user_id))) return undefined;
           return pushWater(user_id);
         }
