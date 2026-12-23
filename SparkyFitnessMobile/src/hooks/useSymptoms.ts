@@ -254,13 +254,17 @@ export function useSymptomActions() {
   };
 
   const saveDefinition = useMutation({
-    mutationFn: (body: CreateSymptomDefinitionBody) =>
-      saveSymptomDefinition(body),
+    mutationFn: ({
+      quietWhenUnreachable: _quiet,
+      ...body
+    }: CreateSymptomDefinitionBody & {
+      /** The caller queues it with a log when the server cannot be reached. */
+      quietWhenUnreachable?: boolean;
+    }) => saveSymptomDefinition(body),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: symptomDefinitionsQueryKey }),
-    onError: (err) => {
-      // Unreachable is not a failure here: it is saved along with the log.
-      if (serverMayBeDown(err)) return;
+    onError: (err, variables) => {
+      if (variables.quietWhenUnreachable && serverMayBeDown(err)) return;
       onError(
         t('symptoms.saveDefinitionFailed', {
           defaultValue: 'Could not save the symptom',
@@ -301,13 +305,16 @@ export function useSymptomActions() {
     mutationFn: ({
       definition,
       queueOnly,
+      startedUnder,
       ...body
     }: CreateSymptomEntryBody & {
       /** The server was just found unreachable. */
       queueOnly?: boolean;
+      /** `accountGeneration()` from before the save's first request. */
+      startedUnder?: number;
       /** A built-in being logged for the first time. */
       definition?: CreateSymptomDefinitionBody;
-    }) => logSymptom(body, definition, queueOnly),
+    }) => logSymptom(body, definition, { queueOnly, startedUnder }),
     // The account and the server the episode is logged under, taken when the
     // save starts. An account change while it is on its way cancels every
     // nudge and clears the cache, so its answer must not schedule one

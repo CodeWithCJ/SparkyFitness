@@ -3,6 +3,7 @@
  * as-needed doses, injections, symptoms), with or without a connection.
  */
 import { newUuid } from '../utils/ids';
+import { accountGeneration } from './accountGeneration';
 import {
   isPendingEntryId,
   pendingEntryClientId,
@@ -75,14 +76,29 @@ export async function createOrQueue<T>(options: {
   queued: (pendingId: string) => T;
   /** The server was just found unreachable: keep it without trying again. */
   queueOnly?: boolean;
+  /** `accountGeneration()` from before the save's first request. */
+  startedUnder?: number;
 }): Promise<T> {
+  const { startedUnder } = options;
+  const accountChanged = () =>
+    startedUnder !== undefined && accountGeneration() !== startedUnder;
   const clientId = newUuid();
   const payload = { create: options.body, display: options.display };
   if (
     options.queueOnly &&
-    (await queueWellness(options.kind, clientId, options.entryDate, payload))
+    (await queueWellness(
+      options.kind,
+      clientId,
+      options.entryDate,
+      payload,
+      startedUnder
+    ))
   ) {
     return options.queued(pendingEntryId(clientId));
+  }
+  // Neither kept nor sent for whoever signed in meanwhile.
+  if (accountChanged()) {
+    throw new Error('The account changed. Nothing was saved.');
   }
   return sendOrQueue({
     kind: options.kind,

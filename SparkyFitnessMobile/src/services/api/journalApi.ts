@@ -83,9 +83,12 @@ export async function createJournalEntry(
   body: CreateJournalEntryRequest,
   serverConfig?: ServerConfig
 ): Promise<JournalEntryResponse> {
+  // Fixed before the first request, so a retry after an account or server
+  // switch cannot send the note anywhere else.
+  const target = serverConfig ?? (await getActiveServerConfig()) ?? undefined;
   const post = (value: CreateJournalEntryRequest) =>
     apiFetch<JournalEntryResponse>({
-      serverConfig,
+      serverConfig: target,
       endpoint: BASE,
       serviceName: SERVICE,
       operation: 'save journal entry',

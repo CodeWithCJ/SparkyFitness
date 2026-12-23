@@ -57,12 +57,18 @@ export async function keptRead<T>(
   collection: string,
   key: string,
   fetch: () => Promise<T>,
-  whenNeverKept?: T
+  whenNeverKept?: T,
+  /** False once a newer value has been written past this read. */
+  stillCurrent: () => boolean = () => true
 ): Promise<T> {
   const answer = await withOfflineFallback<Kept<T>>({
     fetch: async () => ({ value: await fetch() }),
-    store: (db, serverConfigId, kept) =>
-      putCacheRows(db, serverConfigId, collection, [{ key, payload: kept }]),
+    store: async (db, serverConfigId, kept) => {
+      if (!stillCurrent()) return;
+      await putCacheRows(db, serverConfigId, collection, [
+        { key, payload: kept },
+      ]);
+    },
     read: async (db, serverConfigId) => {
       const row = await getCacheRow(db, serverConfigId, collection, key);
       if (row) return row.payload as Kept<T>;

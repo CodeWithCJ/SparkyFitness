@@ -309,7 +309,7 @@ export async function readSymptomFreeDays(
 export function logSymptom(
   body: CreateSymptomEntryBody,
   definition?: CreateSymptomDefinitionBody,
-  queueOnly?: boolean
+  options: { queueOnly?: boolean; startedUnder?: number } = {}
 ): Promise<SymptomEntryResponse> {
   // The moment is fixed now, not when it happens to upload.
   const fixed: CreateSymptomEntryBody = {
@@ -326,7 +326,7 @@ export function logSymptom(
   return createOrQueue({
     kind: SYMPTOM_LOG,
     entryDate: day,
-    queueOnly,
+    ...options,
     body: { ...fixed, ...(definition && { definition }) },
     display: { symptom_name_snapshot: fixed.symptom_name_snapshot },
     send: async (clientId) => {

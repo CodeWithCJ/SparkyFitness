@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { serverMayBeDown } from '../utils/serverErrors';
+import { accountGeneration } from '../offline/accountGeneration';
 import { toastIfKeptOnPhone } from '../offline/savedOnPhoneToast';
 import { queuedCount } from '../offline/wellnessQueue';
 import {
@@ -324,6 +325,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
   };
 
   const saveEntry = async () => {
+    const startedUnder = accountGeneration();
     if (!symptomName.trim()) {
       Alert.alert(
         t('common.error', { defaultValue: 'Error' }),
@@ -367,7 +369,11 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       if (!entrySymptomId) {
         const body = definitionBodyFromChoice(selectedChoice);
         try {
-          entrySymptomId = (await saveDefinition.mutateAsync(body)).id;
+          const saved = await saveDefinition.mutateAsync({
+            ...body,
+            quietWhenUnreachable: true,
+          });
+          entrySymptomId = saved.id;
         } catch (error) {
           if (!serverMayBeDown(error)) return;
           // Saved along with the log once the server can be reached.
@@ -430,7 +436,9 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       toastIfKeptOnPhone(queuedBefore, t);
     } else {
       await logEntry.mutateAsync(
-        definition ? { ...payload, definition, queueOnly: true } : payload
+        definition
+          ? { ...payload, definition, queueOnly: true, startedUnder }
+          : payload
       );
       toastIfKeptOnPhone(queuedBefore, t);
     }

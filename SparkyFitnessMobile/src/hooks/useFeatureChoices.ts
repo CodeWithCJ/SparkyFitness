@@ -17,11 +17,15 @@ import { getOfflineDb } from '../offline/db';
 import { startedOn } from './queryOwner';
 import { serverOnScreen } from './serverOnScreen';
 
+/** Counts saved changes, so an older read does not overwrite a newer one. */
+let choiceWrites = 0;
+
 /** Keeps a saved change for the next start without a connection. */
 async function saveFeatureChoices(
   value: unknown,
   serverConfigId: string
 ): Promise<void> {
+  choiceWrites += 1;
   try {
     await putCacheRows(
       await getOfflineDb(),
@@ -45,12 +49,16 @@ export function useFeatureChoicesQuery() {
   return useQuery({
     queryKey: featureChoicesQueryKey,
     // Saved on the phone, so a feature turned off stays hidden offline.
-    queryFn: () =>
-      keptRead(
+    queryFn: () => {
+      const readUnder = choiceWrites;
+      return keptRead(
         CACHE_COLLECTIONS.featureChoices,
         SINGLE_DOCUMENT_KEY,
-        fetchFeatureChoices
-      ),
+        fetchFeatureChoices,
+        undefined,
+        () => choiceWrites === readUnder
+      );
+    },
   });
 }
 
