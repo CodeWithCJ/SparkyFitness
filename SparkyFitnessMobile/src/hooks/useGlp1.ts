@@ -287,7 +287,11 @@ export function useGlp1CheckIn(date: string) {
 
   // IDs added by a save that then failed. The categories query still has the
   // older list until it refetches, and an older server would add them again.
-  const createdCategoryIds = useRef(new Map<string, string>());
+  // Kept per account: another one's ids mean nothing to the server.
+  const createdCategories = useRef({
+    account: accountGeneration(),
+    ids: new Map<string, string>(),
+  });
 
   const kept = useKeptOnPhone();
   const save = useMutation({
@@ -299,15 +303,18 @@ export function useGlp1CheckIn(date: string) {
       );
       // One account for every metric: a switch partway stops the rest.
       const startedUnder = accountGeneration();
+      if (createdCategories.current.account !== startedUnder) {
+        createdCategories.current = { account: startedUnder, ids: new Map() };
+      }
+      const createdIds = createdCategories.current.ids;
       for (const metric of GLP1_CHECKIN_METRICS) {
         await saveScore({
           startedUnder,
           entryDate: date,
           categoryId:
-            createdCategoryIds.current.get(metric.categoryName) ??
+            createdIds.get(metric.categoryName) ??
             known?.find((c) => c.name === metric.categoryName)?.id,
-          onCategory: (id) =>
-            createdCategoryIds.current.set(metric.categoryName, id),
+          onCategory: (id) => createdIds.set(metric.categoryName, id),
           category: {
             name: metric.categoryName,
             display_name: metric.defaultLabel,

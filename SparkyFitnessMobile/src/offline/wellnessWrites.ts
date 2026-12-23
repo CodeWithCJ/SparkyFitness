@@ -173,6 +173,7 @@ export async function clearDailyCustomMeasurement(params: {
   const entityId = customEntity(entryDate, categoryId);
   // An entry only the phone has: there is no server id to remove.
   const local = id.startsWith('pending-');
+  const startedUnder = accountGeneration();
   // Kept, so a value saved again after the clear can still add the category.
   const category = await waitingCategory(categoryId);
   const payload = {
@@ -184,7 +185,13 @@ export async function clearDailyCustomMeasurement(params: {
   };
   if (
     local &&
-    (await queueWellness(CUSTOM_MEASUREMENT_SET, entityId, entryDate, payload))
+    (await queueWellness(
+      CUSTOM_MEASUREMENT_SET,
+      entityId,
+      entryDate,
+      payload,
+      startedUnder
+    ))
   ) {
     return;
   }
@@ -192,6 +199,7 @@ export async function clearDailyCustomMeasurement(params: {
     kind: CUSTOM_MEASUREMENT_SET,
     entityId,
     entryDate,
+    startedUnder,
     payload,
     send: () => deleteCustomMeasurement(id),
     queued: () => undefined,

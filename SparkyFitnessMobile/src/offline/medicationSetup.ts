@@ -44,6 +44,7 @@ import { notifyOutboxChanged } from './events';
 import { deleteUnconfirmedUnlessSending } from './outbox';
 import type { OutboxRow } from './types';
 import {
+  INJECTION_LOG,
   dropUnsent,
   MEDICATION_DOSE_SET,
   MEDICATION_PRN_LOG,
@@ -56,7 +57,6 @@ import {
   TITRATION_SETUP,
   waitingRow,
   waitingRows,
-  WELLNESS_KINDS,
   type DosePayload,
   type PrnDosePayload,
   type SetupPayload,
@@ -124,6 +124,18 @@ function save<T>(options: {
   });
 }
 
+const MEDICATION_KINDS = [
+  MEDICATION_SETUP,
+  SCHEDULE_SETUP,
+  PEN_SETUP,
+  TITRATION_SETUP,
+  STOCK_SET,
+  STOCK_REFILL,
+  MEDICATION_DOSE_SET,
+  MEDICATION_PRN_LOG,
+  INJECTION_LOG,
+];
+
 /**
  * Forgets what is waiting to be added to or logged against a medication that
  * is being deleted: the server removes all of that with it. A row on its way
@@ -134,7 +146,8 @@ async function dropReferences(id: string): Promise<void> {
   const serverConfigId = await getActiveServerConfigId();
   if (!serverConfigId) return;
   let removed = false;
-  for (const row of await waitingRows(...WELLNESS_KINDS)) {
+  // Only rows that can point at a medication: a note may quote anything.
+  for (const row of await waitingRows(...MEDICATION_KINDS)) {
     const own = row.kind === MEDICATION_SETUP && row.entityId === id;
     if (
       !own &&
