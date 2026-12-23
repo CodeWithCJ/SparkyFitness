@@ -23,6 +23,8 @@ import { addLog } from '../services/LogService';
 import { clearBackgroundWater } from '../services/backgroundWater';
 import { refreshClientCertificateHosts } from '../services/clientCertificate';
 import { clearAndroidWidgetSnapshots } from '../services/androidWidgetSyncService';
+import { clearIosTrackerWidgetSnapshots } from '../services/trackerWidgetStorage';
+import { endFastingActivity } from '../services/fastingLiveActivity';
 import { cancelMedicationRemindersForAccountChange } from '../services/medicationReminderService';
 import { cancelSymptomNudgesForAccountChange } from '../services/symptomReminderService';
 import { cancelFuelingSession } from '../services/fuelingReminders';
@@ -182,6 +184,13 @@ export function useAuth() {
         void clearAndroidWidgetSnapshots().catch((err: unknown) => {
           addLog(`Failed to clear the widget snapshots: ${err}`, 'WARNING');
         });
+        // The iOS fasting and medication snapshots name medicines.
+        endFastingActivity();
+        try {
+          clearIosTrackerWidgetSnapshots();
+        } catch (err) {
+          addLog(`Failed to clear the iOS widget snapshots: ${err}`, 'WARNING');
+        }
         // The Siri and Shortcuts copy holds the previous login and proxy
         // headers; the dashboard writes a fresh one once the new identity's
         // preferences and container load.

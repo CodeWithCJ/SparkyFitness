@@ -1856,6 +1856,8 @@
     "restTimerSubtitle": "Alert when a rest period ends, even in the background.",
     "fastingGoals": "Fasting Goals",
     "fastingGoalsSubtitle": "Alert when you reach your fasting goal.",
+    "fastingLiveTimer": "Fasting Timer",
+    "fastingLiveTimerSubtitle": "Show a live timer while you are fasting.",
     "medications": "Medications",
     "medicationReminders": "Medication Reminders",
     "medicationRemindersSubtitle": "Reminders for scheduled medications.",
@@ -14531,5 +14533,9 @@
     "codesCopied": "Recovery codes copied",
     "continue": "Continue",
     "failed": "Something went wrong. Please try again."
+  },
+  "fastingLiveTimer": {
+    "title": "Fasting",
+    "goalAt": "Goal at {{time}}"
   }
 }

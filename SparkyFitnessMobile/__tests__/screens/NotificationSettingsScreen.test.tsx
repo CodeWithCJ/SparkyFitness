@@ -136,14 +136,14 @@ function renderScreen() {
 }
 
 // Switch order with everything enabled and the banner mocked out:
-// [Allow Notifications, Rest Timer, Fasting Goals, Medication Reminders,
-//  Repeat Reminders, Hide Medication Names]. Rows after index 0 disappear
+// [Allow Notifications, Rest Timer, Fasting Goals, Fasting Timer,
+//  Medication Reminders, Repeat Reminders, Hide Medication Names]. Rows after index 0 disappear
 // when the master toggle is off; medication sub-rows require the medication
 // toggle. Indices below only address rows whose presence the test controls.
 const MASTER_SWITCH_INDEX = 0;
 const REST_TIMER_SWITCH_INDEX = 1;
 const FASTING_SWITCH_INDEX = 2;
-const MEDICATION_SWITCH_INDEX = 3;
+const MEDICATION_SWITCH_INDEX = 4;
 
 describe('NotificationSettingsScreen', () => {
   beforeEach(() => {
@@ -614,7 +614,8 @@ describe('NotificationSettingsScreen', () => {
     expect(switches[0].props.accessibilityLabel).toBe('Allow Notifications');
     expect(switches[1].props.accessibilityLabel).toBe('Rest Timer');
     expect(switches[2].props.accessibilityLabel).toBe('Fasting Goals');
-    expect(switches[3].props.accessibilityLabel).toBe('Medication Reminders');
+    expect(switches[3].props.accessibilityLabel).toBe('Fasting Timer');
+    expect(switches[4].props.accessibilityLabel).toBe('Medication Reminders');
   });
 
   describe('mood check-in reminders', () => {
