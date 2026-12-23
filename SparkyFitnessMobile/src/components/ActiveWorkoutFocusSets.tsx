@@ -686,10 +686,10 @@ const FocusSetRow = React.memo(function FocusSetRow({
             accessibilityLabel={t('activeWorkout.focus.hero.logSet', {
               defaultValue: 'Log set',
             })}
-            className="h-11 flex-1 items-center justify-center rounded-full bg-accent-primary active:opacity-80"
+            className="h-11 flex-1 items-center justify-center rounded-full bg-accent-fill active:opacity-80"
             style={logLocked ? { opacity: LOG_LOCKED_OPACITY } : undefined}
           >
-            <Text className="text-lg font-bold text-on-accent">
+            <Text className="text-lg font-bold text-white">
               {t('activeWorkout.focus.hero.logSet', {
                 defaultValue: 'Log set',
               })}

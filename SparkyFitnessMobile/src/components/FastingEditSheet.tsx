@@ -459,7 +459,7 @@ const FastingEditSheet = forwardRef<FastingEditSheetRef, FastingEditSheetProps>(
               <Pressable
                 onPress={handleSave}
                 disabled={isPending || !isValid}
-                className={`flex-row items-center justify-center rounded-xl py-3.5 mt-4 bg-accent-primary ${
+                className={`flex-row items-center justify-center rounded-xl py-3.5 mt-4 bg-accent-fill ${
                   isPending || !isValid ? 'opacity-50' : ''
                 }`}
               >

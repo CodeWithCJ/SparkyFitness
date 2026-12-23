@@ -924,7 +924,7 @@ export function JournalEditorModal({
                 accessibilityRole="button"
                 onPress={() => void save(false)}
                 disabled={saving || uploading}
-                className="flex-1 items-center rounded-lg bg-accent-primary py-3"
+                className="flex-1 items-center rounded-lg bg-accent-fill py-3"
               >
                 <Text className="text-sm font-semibold text-white">
                   {saving

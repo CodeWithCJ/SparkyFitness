@@ -224,7 +224,7 @@ function FocusWorkoutSummary({
               onPress={presetOffer.onUpdate}
               disabled={presetOffer.updating}
               accessibilityRole="button"
-              className={`h-12 flex-1 items-center justify-center rounded-full bg-accent-primary active:opacity-80 ${presetOffer.updating ? 'opacity-60' : ''}`}
+              className={`h-12 flex-1 items-center justify-center rounded-full bg-accent-fill active:opacity-80 ${presetOffer.updating ? 'opacity-60' : ''}`}
             >
               <Text className="text-[17px] font-bold text-white">
                 {t('workoutComplete.actions.update', {

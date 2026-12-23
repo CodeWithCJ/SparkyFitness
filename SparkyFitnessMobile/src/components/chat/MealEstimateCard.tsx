@@ -162,7 +162,7 @@ export default function MealEstimateCard({
         disabled={waitingForMealType}
         accessibilityRole="button"
         accessibilityState={{ disabled: waitingForMealType }}
-        className={`bg-accent-primary rounded-lg py-2.5 items-center${
+        className={`bg-accent-fill rounded-lg py-2.5 items-center${
           waitingForMealType ? ' opacity-50' : ''
         }`}
         testID="meal-estimate-review"
