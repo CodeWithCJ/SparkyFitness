@@ -137,6 +137,7 @@ import {
 } from '../ai/chatToolApproval.js';
 import {
   resolveChatWriteMode,
+  resolveTurnCoachId,
   WRITE_MODE_PROMPTS,
 } from '../ai/chatWriteMode.js';
 import { checkinReplacesSavedValue } from '../ai/checkinOverrides.js';
@@ -3651,13 +3652,8 @@ async function processChatMessageStream(
     // A non-empty toolCategories here is the user's explicit in-chat selection
     // (a strict ceiling); an empty one falls through to auto-classification.
     // In a coach's thread the coach's data access is the limit instead.
-    const coachContext = await getCoachChatContext(
-      userId,
-      authenticatedUserId,
-      coachId
-    );
     const answered = messages.at(-1);
-    const writeMode = await resolveChatWriteMode(
+    coachId = await resolveTurnCoachId(
       authenticatedUserId,
       coachId,
       answered?.role === 'assistant' &&
@@ -3665,6 +3661,12 @@ async function processChatMessageStream(
         ? answered.id
         : undefined
     );
+    const coachContext = await getCoachChatContext(
+      userId,
+      authenticatedUserId,
+      coachId
+    );
+    const writeMode = await resolveChatWriteMode(authenticatedUserId, coachId);
     const effectiveToolCategories =
       coachContext.toolCategories ?? toolCategories;
     const categoriesAreManual = Boolean(

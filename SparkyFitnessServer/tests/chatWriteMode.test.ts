@@ -7,7 +7,10 @@ import {
   refuseWritesWhenReadOnly,
   type ChatWriteRules,
 } from '../ai/chatToolApproval.js';
-import { resolveChatWriteMode } from '../ai/chatWriteMode.js';
+import {
+  resolveChatWriteMode,
+  resolveTurnCoachId,
+} from '../ai/chatWriteMode.js';
 import aiCoachRepository from '../models/aiCoachRepository.js';
 import chatRepository from '../models/chatRepository.js';
 import { getChatWriteMode } from '../models/chatWriteModeRepository.js';
@@ -44,30 +47,6 @@ describe('resolveChatWriteMode', () => {
       expect(await resolveChatWriteMode('u', 'coach')).toBe(expected);
     }
   );
-
-  it('follows the coach of the answered reply even when the client omits it', async () => {
-    vi.mocked(getChatWriteMode).mockResolvedValue('ask_for_edit_delete');
-    vi.mocked(chatRepository.getChatHistoryEntryById).mockResolvedValue({
-      metadata: { coach_id: 'saved' },
-    } as never);
-    vi.mocked(aiCoachRepository.getCoachById).mockResolvedValue(
-      coach('read_only')
-    );
-    expect(await resolveChatWriteMode('u', null, 'message')).toBe('read_only');
-  });
-
-  it('ignores a looser coach the client names for a reply that had none', async () => {
-    vi.mocked(getChatWriteMode).mockResolvedValue('read_only');
-    vi.mocked(chatRepository.getChatHistoryEntryById).mockResolvedValue({
-      metadata: {},
-    } as never);
-    vi.mocked(aiCoachRepository.getCoachById).mockResolvedValue(
-      coach('always_allow')
-    );
-    expect(await resolveChatWriteMode('u', 'coach', 'message')).toBe(
-      'read_only'
-    );
-  });
 
   it('is read only when the setting cannot be read', async () => {
     vi.mocked(getChatWriteMode).mockRejectedValue(new Error('down'));
@@ -108,6 +87,28 @@ function decide(rules: ChatWriteRules, name: string, input: unknown) {
 const logFood = { action: 'log_food' };
 const readFood = { action: 'search_meal' };
 
+describe('resolveTurnCoachId', () => {
+  const saved = (metadata: object) =>
+    vi
+      .mocked(chatRepository.getChatHistoryEntryById)
+      .mockResolvedValue({ metadata } as never);
+
+  it('keeps the named coach for a new message', async () => {
+    expect(await resolveTurnCoachId('u', 'named', undefined)).toBe('named');
+  });
+
+  it('answers a card as the coach saved with the reply', async () => {
+    saved({ coach_id: 'saved' });
+    expect(await resolveTurnCoachId('u', 'named', 'm')).toBe('saved');
+    expect(await resolveTurnCoachId('u', null, 'm')).toBe('saved');
+  });
+
+  it('answers a card of a reply without a coach as no coach', async () => {
+    saved({});
+    expect(await resolveTurnCoachId('u', 'named', 'm')).toBeNull();
+  });
+});
+
 describe('ask before every change', () => {
   const rules: ChatWriteRules = {
     mode: 'always_ask',
@@ -144,12 +145,16 @@ describe('always allow', () => {
     }
   });
 
-  it('runs them where no card can be shown, but not for a family member', async () => {
-    const { tools, run } = toolSet('sparky_manage_food');
+  it('still refuses them where no card can be shown', async () => {
+    const { tools, execute, run } = toolSet('sparky_manage_food');
     refuseUnrenderableApprovals(tools, [], undefined, rules);
-    expect(await run('sparky_manage_food', { action: 'delete_entry' })).toBe(
-      'ran'
-    );
+    expect(
+      await run('sparky_manage_food', { action: 'delete_entry' })
+    ).toContain('FORBIDDEN');
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('still cards a change in an unnamed family account', async () => {
     expect(
       await decide(rules, 'sparky_manage_food', {
         ...logFood,

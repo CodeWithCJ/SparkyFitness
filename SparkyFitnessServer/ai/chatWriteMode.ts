@@ -17,31 +17,36 @@ export const WRITE_MODE_PROMPTS: Readonly<
 };
 
 /**
+ * The coach a turn runs as. An answer to a card runs as the coach saved with
+ * that reply, not the one the client names, so it cannot be switched.
+ */
+export async function resolveTurnCoachId(
+  userId: string,
+  coachId: string | null | undefined,
+  answeredMessageId: string | undefined
+): Promise<string | null | undefined> {
+  if (!answeredMessageId) return coachId;
+  const saved = await chatRepository.getChatHistoryEntryById(
+    answeredMessageId,
+    userId
+  );
+  if (!saved) return coachId;
+  const stored = (saved.metadata as { coach_id?: unknown } | undefined)
+    ?.coach_id;
+  return typeof stored === 'string' ? stored : null;
+}
+
+/**
  * How this turn may change data: the coach's own choice, else the signed-in
- * person's setting. An answer to a card follows the coach saved with that
- * reply, not the one the client names, so it cannot be switched. Read only when
- * the setting cannot be read.
+ * person's setting. Read only when the setting cannot be read.
  */
 export async function resolveChatWriteMode(
   userId: string,
-  coachId: string | null | undefined,
-  continuedMessageId?: string
+  coachId: string | null | undefined
 ): Promise<ChatWriteMode> {
   try {
-    let turnCoachId = coachId;
-    if (continuedMessageId) {
-      const saved = await chatRepository.getChatHistoryEntryById(
-        continuedMessageId,
-        userId
-      );
-      if (saved) {
-        const stored = (saved.metadata as { coach_id?: unknown } | undefined)
-          ?.coach_id;
-        turnCoachId = typeof stored === 'string' ? stored : null;
-      }
-    }
-    const coach = turnCoachId
-      ? await aiCoachRepository.getCoachById(userId, turnCoachId)
+    const coach = coachId
+      ? await aiCoachRepository.getCoachById(userId, coachId)
       : undefined;
     return effectiveChatWriteMode(
       await getChatWriteMode(userId),

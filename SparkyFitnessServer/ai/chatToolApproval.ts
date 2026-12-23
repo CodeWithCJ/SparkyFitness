@@ -625,7 +625,11 @@ export function createChatApprovalGate(
   };
 }
 
-/** For chat that can't show a card: refuse every call that would need one. */
+/**
+ * For chat that can't show a card: refuse every call that would need one.
+ * Always allow does not loosen this, because what an outside or web result of
+ * the same request asked for could not be put to the person.
+ */
 export function refuseUnrenderableApprovals(
   tools: ToolSet,
   messages: readonly ApprovalMessage[],
@@ -645,17 +649,12 @@ export function refuseUnrenderableApprovals(
       execute: (input, options) => {
         if (
           (rules.mode === 'always_ask' && isWriteCall(name, input, rules)) ||
-          (rules.mode !== 'always_allow' &&
-            (isDestructiveToolCall(name, input) ||
-              isOverrideToolCall(name, input))) ||
+          isDestructiveToolCall(name, input) ||
+          isOverrideToolCall(name, input) ||
           (outsideSeen && needsOutsideApproval(name, input))
         )
           return refuse();
-        if (
-          rules.mode !== 'always_allow' &&
-          replacesSavedValue &&
-          name === 'sparky_manage_checkin'
-        ) {
+        if (replacesSavedValue && name === 'sparky_manage_checkin') {
           return replacesSavedValue(name, input).then((replaces) =>
             replaces ? refuse() : execute(input, options)
           );
