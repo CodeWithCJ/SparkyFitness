@@ -2,6 +2,7 @@ import { todayInZone } from '@workspace/shared';
 import goalRepository from '../models/goalRepository.js';
 import goalService from '../services/goalService.js';
 import preferenceService from '../services/preferenceService.js';
+import { goalCascadeEnd } from '../utils/goalCascade.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { normalizeDayKeywords } from './tools/dates.js';
 import { dayString } from './tools/formatting.js';
@@ -115,15 +116,16 @@ export async function goalChangeSummary(
   // Only these go on the goal timeline, so only they have a date.
   if (given.length === 0 && custom.length === 0) return parts.join(', ');
   parts.push(`from ${shortDay(startDate)}`);
-  // A goal from today on also replaces the ones scheduled after it.
+  // A goal from today on also replaces the ones scheduled in the next months.
   if (startDate >= today) {
     const timeline = await goalRepository.getGoalTimeline(userId);
-    if (
-      timeline.some(
-        (goal) => goal.goal_date && dayString(goal.goal_date) > startDate
-      )
-    )
-      parts.push('replacing later scheduled goals');
+    const end = goalCascadeEnd(startDate);
+    const replaced = timeline.some((goal) => {
+      if (!goal.goal_date) return false;
+      const day = dayString(goal.goal_date);
+      return day > startDate && day < end;
+    });
+    if (replaced) parts.push('replacing later scheduled goals');
   }
   return parts.join(', ');
 }

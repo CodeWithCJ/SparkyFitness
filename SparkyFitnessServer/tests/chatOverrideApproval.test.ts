@@ -380,3 +380,20 @@ it('gives a custom-nutrient goal change its date and schedule warning', async ()
     kind: 'change',
   });
 });
+
+it('does not warn about a scheduled goal beyond the six months', async () => {
+  vi.spyOn(goalRepository, 'getGoalTimeline').mockResolvedValue([
+    { goal_date: '2099-08-01' },
+  ] as never);
+  expect(
+    await getChatApprovalSummary(
+      'sparky_manage_goals',
+      {
+        action: 'set_goals',
+        custom_nutrients: { Choline: 400 },
+        start_date: '2099-01-01',
+      },
+      'u'
+    )
+  ).toEqual({ text: 'Choline → 400, from Jan 1', kind: 'change' });
+});
