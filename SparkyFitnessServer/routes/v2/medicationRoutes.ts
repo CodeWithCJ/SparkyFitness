@@ -2,6 +2,7 @@ import express, { RequestHandler } from 'express';
 import {
   CreateMedicationBodySchema,
   UpdateMedicationBodySchema,
+  UpdateMedicationStockBodySchema,
   CreateScheduleBodySchema,
   UpdateScheduleBodySchema,
   CreatePenBodySchema,
@@ -605,6 +606,30 @@ const updateMedication: RequestHandler = async (req, res, next) => {
   }
 };
 
+const updateMedicationStock: RequestHandler = async (req, res, next) => {
+  try {
+    const params = UuidParamSchema.safeParse(req.params);
+    if (!params.success) return badRequest(res, params.error);
+    const body = UpdateMedicationStockBodySchema.safeParse(req.body);
+    if (!body.success) return badRequest(res, body.error);
+    const found = await medicationRepository.updateStock(
+      req.userId,
+      params.data.id,
+      body.data
+    );
+    const med = found
+      ? await medicationRepository.getMedicationById(req.userId, params.data.id)
+      : null;
+    if (!med) {
+      res.status(404).json({ error: 'Medication not found' });
+      return;
+    }
+    res.json(med);
+  } catch (error) {
+    next(error);
+  }
+};
+
 const deleteMedication: RequestHandler = async (req, res, next) => {
   try {
     const params = UuidParamSchema.safeParse(req.params);
@@ -934,6 +959,31 @@ router.put(
   updateMedication
 );
 router.delete('/:id', deleteMedication);
+
+/**
+ * @swagger
+ * /v2/medications/{id}/stock:
+ *   put:
+ *     summary: Set, refill or stop tracking a medication's stock
+ *     tags: [Medications]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               quantity: { type: number, nullable: true }
+ *               add: { type: number }
+ *               units_per_dose: { type: number, nullable: true }
+ *               low_stock_threshold: { type: number, nullable: true }
+ *               low_stock_days: { type: integer, nullable: true }
+ *     responses:
+ *       200: { description: The medication with its stock_remaining }
+ *       404: { description: Medication not found }
+ */
+router.put('/:id/stock', updateMedicationStock);
 
 // --- Schedules ------------------------------------------------------------
 

@@ -446,6 +446,11 @@
       "dueToday": "{{name}} is due today.",
       "dueSoon_one": "{{name}} is due in {{count}} day.",
       "dueSoon_other": "{{name}} is due in {{count}} days."
+    },
+    "refill": {
+      "title": "Running low",
+      "body": "Time to refill {{name}}.",
+      "bodyHidden": "Time to refill a medication."
     }
   },
   "activeWorkout": {
@@ -2511,6 +2516,26 @@
       "saved": "Dose updated",
       "saveFailed": "Failed to save: {{error}}",
       "site": "Injection site"
+    },
+    "stock": {
+      "title": "Stock",
+      "low": "Low stock",
+      "out": "Out of stock",
+      "servings": "servings",
+      "units": "units",
+      "daysLeft_one": "About {{count}} day left",
+      "daysLeft_other": "About {{count}} days left",
+      "notTracked": "Count what you have and Sparky subtracts each dose you log as taken.",
+      "refill": "Refill",
+      "edit": "Edit stock",
+      "track": "Track stock",
+      "onHand": "On hand ({{unit}})",
+      "unitsPerDose": "Used per dose",
+      "lowThreshold": "Low at or below ({{unit}})",
+      "lowDays": "Low when days left reach",
+      "stop": "Stop tracking",
+      "added": "Amount added ({{unit}})",
+      "saveFailed": "Failed to update stock"
     }
   },
   "scheduleSummary": {

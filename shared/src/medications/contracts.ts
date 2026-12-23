@@ -73,6 +73,19 @@ export interface Medication {
   created_at: string;
   updated_at: string;
   schedules?: MedicationSchedule[];
+  /**
+   * Stock (#4413), written only through PUT /:id/stock. `stock_quantity` is
+   * what was counted at `stock_counted_at`; null means not tracked. Optional
+   * because a server older than the feature sends none of these.
+   */
+  stock_quantity?: number | null;
+  stock_counted_at?: string | null;
+  /** Stock units one dose uses when the dose unit is a mass or volume. */
+  stock_units_per_dose?: number | null;
+  low_stock_threshold?: number | null;
+  low_stock_days?: number | null;
+  /** The count minus the doses taken since it. May be below 0. */
+  stock_remaining?: number | null;
 }
 
 export interface MedicationSchedule extends SharedScheduleRule {
@@ -157,6 +170,19 @@ export interface CreateMedicationInput {
 }
 
 export type UpdateMedicationInput = Partial<CreateMedicationInput>;
+
+/**
+ * Body of PUT /:id/stock. An omitted key is left as stored. `quantity` is a
+ * fresh count (null stops tracking); `add` is a refill on top of what is left.
+ * Send at most one of the two.
+ */
+export interface UpdateMedicationStockInput {
+  quantity?: number | null;
+  add?: number;
+  units_per_dose?: number | null;
+  low_stock_threshold?: number | null;
+  low_stock_days?: number | null;
+}
 
 export interface MedicationEntry {
   id: string;

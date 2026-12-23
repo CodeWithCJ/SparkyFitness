@@ -127,6 +127,25 @@ export const UpdateMedicationBodySchema =
   MedicationFieldsSchema.partial().loose();
 export type UpdateMedicationBody = z.infer<typeof UpdateMedicationBodySchema>;
 
+// Stock (#4413). An omitted key is left as stored.
+const stockAmount = z.number().min(0).max(1_000_000);
+export const UpdateMedicationStockBodySchema = z
+  .object({
+    quantity: stockAmount.nullable().optional(),
+    add: stockAmount.positive().optional(),
+    units_per_dose: stockAmount.positive().nullable().optional(),
+    low_stock_threshold: stockAmount.nullable().optional(),
+    low_stock_days: z.number().int().min(0).max(365).nullable().optional(),
+  })
+  .strict()
+  .refine((body) => body.add === undefined || body.quantity === undefined, {
+    message: 'Send either quantity or add, not both',
+    path: ['add'],
+  });
+export type UpdateMedicationStockBody = z.infer<
+  typeof UpdateMedicationStockBodySchema
+>;
+
 // --------------------------------------------------------------------------
 // Pens / vials
 // --------------------------------------------------------------------------
