@@ -1125,18 +1125,31 @@ const IN_PLACE_LOCK_TIMEOUT = '15s';
  * restoreLock.liveDatabaseId).
  */
 /**
- * The restore lock is a session lock: once its connection is gone another
- * instance may start a restore, so this one must not change anything more.
+ * Takes the restore lock back on a new connection after the one holding it
+ * was lost past the commit of a restore in place, so the uploads can still
+ * follow. Only while no other restore holds it and the live database still
+ * carries this restore's comment (another restore that ran in between
+ * changed it); otherwise undefined, and the uploads stay staged.
  */
-async function assertStillLocked(client: pg.Client, what: string) {
+async function relockForUploads(
+  dbName: string,
+  comment: string
+): Promise<pg.Client | undefined> {
+  let client: pg.Client | undefined;
   try {
-    await client.query('SELECT 1');
-  } catch (error) {
-    throw new Error(
-      `The connection holding the restore lock was lost, so ${what}.`,
-      { cause: error }
+    client = await openOwnerClient();
+    const { rows } = await client.query<{ locked: boolean }>(
+      'SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked',
+      [restoreLockKey(dbName)]
     );
+    if (rows[0]!.locked && (await carriesComment(dbName, comment))) {
+      return client;
+    }
+  } catch (error) {
+    log('error', 'Taking the restore lock back failed:', error);
   }
+  await client?.end().catch(() => {});
+  return undefined;
 }
 
 function inPlaceStatements(
@@ -1266,6 +1279,8 @@ async function restoreHoldingLock(
   let stagingDb: string | undefined;
   let uploadsStaging: string | undefined;
   let endRestoreMark: (() => void) | undefined;
+  let committedComment: string | undefined;
+  let relocked: pg.Client | undefined;
   try {
     await fsp.access(backupFilePath, fsp.constants.R_OK);
     await assertPsqlCanRestrict();
@@ -1377,6 +1392,7 @@ async function restoreHoldingLock(
         blockersQuery!,
         lockPid
       );
+      committedComment = statements.comment;
       try {
         await loadDump(dumpPath, dbName, roles, statements);
       } catch (error) {
@@ -1431,10 +1447,23 @@ async function restoreHoldingLock(
         { cause: error }
       );
     }
-    await assertStillLocked(
-      client,
-      `the uploads were not moved. The database was restored; the restored uploads are in ${staged}`
+    // The restore lock is a session lock: once its connection is gone another
+    // instance may start a restore, so the uploads move only under the lock.
+    const holding = await client.query('SELECT 1').then(
+      () => true,
+      () => false
     );
+    if (!holding) {
+      relocked = committedComment
+        ? await relockForUploads(dbName, committedComment)
+        : undefined;
+      if (!relocked) {
+        throw new Error(
+          `The database was restored, but the connection holding the restore lock was lost and the lock could not be taken back for this restore, so the uploads were not moved. The restored uploads are in ${staged}; the previous ones are still in place.`
+        );
+      }
+      log('warn', 'Took the restore lock back after its connection was lost.');
+    }
     try {
       await swapUploads(staged, retiredUploads);
     } catch (error) {
@@ -1476,6 +1505,7 @@ async function restoreHoldingLock(
     return { success: false, error: describeError(error) };
   } finally {
     endRestoreMark?.();
+    await relocked?.end().catch(() => {});
     if (tempRestoreDir) {
       await fsp
         .rm(tempRestoreDir, { recursive: true, force: true })
