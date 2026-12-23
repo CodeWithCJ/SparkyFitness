@@ -20,6 +20,7 @@ import ZoomableChart from '@/components/ZoomableChart';
 import ReportsControls from '@/pages/Reports/ReportsControls';
 import WidgetGrid from '@/components/widgets/WidgetGrid';
 import {
+  DERIVED_BODY_CHART_WIDGET_KEYS,
   generateReportsMeasurementsDefaultLayouts,
   useMeasurementChartWidgets,
 } from '@/pages/Reports/MeasurementChartsGrid';
@@ -263,6 +264,11 @@ const Reports = () => {
       ? Number(profile.target_weight)
       : null,
     targetBodyFatPercent: parseBodyFatGoal(profile?.target_body_fat_percentage),
+    gender:
+      profile?.gender === 'male' || profile?.gender === 'female'
+        ? profile.gender
+        : null,
+    dateOfBirth: profile?.date_of_birth ?? null,
     startDate,
     endDate,
     customCategories,
@@ -524,6 +530,7 @@ const Reports = () => {
                 generateDefaultLayouts={
                   generateReportsMeasurementsDefaultLayouts
                 }
+                hiddenByDefault={DERIVED_BODY_CHART_WIDGET_KEYS}
               />
             </ChartErrorBoundary>
             <ChartErrorBoundary>

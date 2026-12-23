@@ -439,4 +439,66 @@ describe('useMeasurementChartWidgets', () => {
       screen.getByTestId('mock-custom-chart-Total Distance')
     ).toHaveTextContent('Total Distance (1 entries)');
   });
+
+  it('adds the derived body index charts, computable from recorded measurements', () => {
+    const { result } = renderHook(() =>
+      useMeasurementChartWidgets({
+        measurementData: [
+          {
+            entry_date: '2026-11-01',
+            weight: 70,
+            height: 175,
+            waist: 84,
+            hips: 98,
+            neck: 38,
+          },
+          // No height on this row: the series falls back to the most recent
+          // height in the range, so its BMI is still computable.
+          { entry_date: '2026-11-08', weight: 71, waist: 85 },
+        ] as never,
+        gender: 'male',
+        dateOfBirth: '1990-06-15',
+        startDate: '2026-11-01',
+        endDate: '2026-11-23',
+      })
+    );
+
+    const keys = result.current.map((w) => w.key);
+    expect(keys).toContain('bmi');
+    expect(keys).toContain('waist_to_height_ratio');
+    expect(keys).toContain('waist_to_hip_ratio');
+    expect(keys).toContain('relative_fat_mass');
+    expect(keys).toContain('body_fat_navy_percentage');
+
+    const bmi = result.current.find((w) => w.key === 'bmi');
+    expect(bmi?.title).toBe('BMI');
+    const waistToHeight = result.current.find(
+      (w) => w.key === 'waist_to_height_ratio'
+    );
+    expect(waistToHeight?.title).toBe('Waist-to-height ratio');
+  });
+
+  it('still offers the derived charts when the profile sex is unknown', () => {
+    const { result } = renderHook(() =>
+      useMeasurementChartWidgets({
+        measurementData: [
+          {
+            entry_date: '2026-11-01',
+            weight: 70,
+            height: 175,
+            waist: 84,
+            hips: 98,
+            neck: 38,
+          },
+        ] as never,
+        startDate: '2026-11-01',
+        endDate: '2026-11-23',
+      })
+    );
+
+    // BMI/waist-to-height need no sex, so their widgets are offered either way.
+    const keys = result.current.map((w) => w.key);
+    expect(keys).toContain('relative_fat_mass');
+    expect(keys).toContain('bmi');
+  });
 });

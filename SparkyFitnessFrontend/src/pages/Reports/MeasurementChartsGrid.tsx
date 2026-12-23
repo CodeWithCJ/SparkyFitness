@@ -30,13 +30,18 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import { info, error } from '@/utils/logging';
 import { formatWeight, formatMeasurement } from '@/utils/numberFormatting';
 import {
+  ageFromDateOfBirth,
   computeDailyWeightTrend,
+  computeDerivedBodyIndices,
   computeMeasurementTrend,
   computeWeightTrend,
   forecastGoalDate,
   getPrecision,
   impliedGoalWeight,
   summarizeWeightTrend,
+  waistToHipThreshold,
+  WAIST_TO_HEIGHT_REFERENCE,
+  type BodyFatGender,
 } from '@workspace/shared';
 import {
   calculateSmartYAxisDomain,
@@ -84,7 +89,25 @@ const METRIC_WIDGET_KEYS = [
   'bone_mass_kg',
   'body_water_percentage',
   'bmr',
+  'bmi',
+  'waist_to_height_ratio',
+  'waist_to_hip_ratio',
+  'relative_fat_mass',
+  'body_fat_navy_percentage',
 ] as const;
+
+/**
+ * Derived-index chart keys (#4440). They are widgets like the recorded
+ * metrics, so the existing Customize layout shows/hides them — hidden by
+ * default (`hiddenByDefault` in Reports) until a person restores them.
+ */
+export const DERIVED_BODY_CHART_WIDGET_KEYS: string[] = [
+  'bmi',
+  'waist_to_height_ratio',
+  'waist_to_hip_ratio',
+  'relative_fat_mass',
+  'body_fat_navy_percentage',
+];
 
 /**
  * Uniform default layout for the reports-measurements widget grid: the six
@@ -218,6 +241,10 @@ interface UseMeasurementChartWidgetsArgs {
   targetWeightKg?: number | null;
   /** Profile body fat goal in percent; draws the Body Fat % goal line. */
   targetBodyFatPercent?: number | null;
+  /** Sex from the profile, for the sex-specific derived indices (RFM, Navy, waist-to-hip reference). */
+  gender?: BodyFatGender | null;
+  /** Date of birth from the profile, for each row's age at its entry date. */
+  dateOfBirth?: string | null;
   startDate?: string;
   endDate?: string;
   customCategories?: CustomCategoriesResponse[];
@@ -234,6 +261,8 @@ export function useMeasurementChartWidgets({
   measurementData = EMPTY_MEASUREMENTS,
   targetWeightKg = null,
   targetBodyFatPercent = null,
+  gender = null,
+  dateOfBirth = null,
   startDate = '',
   endDate = '',
   customCategories = EMPTY_CUSTOM_CATEGORIES,
@@ -340,6 +369,40 @@ export function useMeasurementChartWidgets({
   }, [bodyFatTrendPoints, trendPoints, targetBodyFatPercent]);
 
   const chartData = React.useMemo(() => {
+    const numOrNull = (value: unknown): number | null => {
+      if (value == null) return null;
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : null;
+    };
+    // Height fallback for rows that record none (most historical check-ins
+    // carry only weight): the most recent height in the range, by entry
+    // date — the same most-recent convention the check-in body-fat
+    // calculation uses. There is no profile height to fall back to.
+    const fallbackHeightCm =
+      measurementData.reduce<{ date: string; height: number } | null>(
+        (latest, d) => {
+          const height = numOrNull(d.height);
+          if (height === null) return latest;
+          return latest === null || d.entry_date > latest.date
+            ? { date: d.entry_date, height }
+            : latest;
+        },
+        null
+      )?.height ?? null;
+    const derivedByDate = new Map(
+      measurementData.map((d) => [
+        d.entry_date,
+        computeDerivedBodyIndices({
+          weightKg: numOrNull(d.weight),
+          heightCm: numOrNull(d.height) ?? fallbackHeightCm,
+          waistCm: numOrNull(d.waist),
+          hipsCm: numOrNull(d.hips),
+          neckCm: numOrNull(d.neck),
+          gender,
+          ageYears: ageFromDateOfBirth(dateOfBirth, d.entry_date),
+        }),
+      ])
+    );
     const rows = measurementData.map((d) => ({
       ...d,
       date: d.entry_date,
@@ -415,6 +478,24 @@ export function useMeasurementChartWidgets({
       bmr: d.bmr
         ? Math.round(convertEnergy(Number(d.bmr), 'kcal', energyUnit))
         : 0,
+      // Derived indices (#4440): null inputs stay undefined so the series
+      // filters the row out (a gap), never a plotted 0.
+      bmi: derivedByDate.get(d.entry_date)?.bmi ?? undefined,
+      rawBmi: derivedByDate.get(d.entry_date)?.bmi ?? undefined,
+      waist_to_height_ratio:
+        derivedByDate.get(d.entry_date)?.waistToHeight ?? undefined,
+      rawWaistToHeight:
+        derivedByDate.get(d.entry_date)?.waistToHeight ?? undefined,
+      waist_to_hip_ratio:
+        derivedByDate.get(d.entry_date)?.waistToHip ?? undefined,
+      rawWaistToHip: derivedByDate.get(d.entry_date)?.waistToHip ?? undefined,
+      relative_fat_mass:
+        derivedByDate.get(d.entry_date)?.relativeFatMass ?? undefined,
+      rawRelativeFatMass:
+        derivedByDate.get(d.entry_date)?.relativeFatMass ?? undefined,
+      body_fat_navy_percentage:
+        derivedByDate.get(d.entry_date)?.navyBodyFat ?? undefined,
+      rawBodyFatNavy: derivedByDate.get(d.entry_date)?.navyBodyFat ?? undefined,
     }));
     return prepareTimeChartData(rows, chartScaleMode);
   }, [
@@ -430,6 +511,8 @@ export function useMeasurementChartWidgets({
     convertMeasurement,
     convertEnergy,
     chartScaleMode,
+    gender,
+    dateOfBirth,
   ]);
 
   const syncMethod = React.useMemo(() => createTimeSyncMethod(), []);
@@ -628,6 +711,73 @@ export function useMeasurementChartWidgets({
           `${Math.round(convertEnergy(val, 'kcal', energyUnit))} ${getEnergyUnitString(energyUnit)}`,
         axisTickFormat: (value: number) => value.toFixed(0),
       },
+      {
+        key: METRIC_WIDGET_KEYS[10],
+        titleKey: 'reports.bmi',
+        defaultTitle: 'BMI',
+        dataKey: 'bmi',
+        rawKey: 'rawBmi',
+        unit: 'kg/m²',
+        stroke: '#c0392b',
+        icon: Activity,
+        showHeaderIcon: false,
+        formatValue: (val: number) => val.toFixed(1),
+        axisTickFormat: (value: number) => value.toFixed(1),
+      },
+      {
+        key: METRIC_WIDGET_KEYS[11],
+        titleKey: 'reports.waistToHeightRatio',
+        defaultTitle: 'Waist-to-height ratio',
+        dataKey: 'waist_to_height_ratio',
+        rawKey: 'rawWaistToHeight',
+        unit: '',
+        stroke: '#16a085',
+        icon: Ruler,
+        showHeaderIcon: false,
+        referenceY: WAIST_TO_HEIGHT_REFERENCE,
+        formatValue: (val: number) => val.toFixed(2),
+        axisTickFormat: (value: number) => value.toFixed(2),
+      },
+      {
+        key: METRIC_WIDGET_KEYS[12],
+        titleKey: 'reports.waistToHipRatio',
+        defaultTitle: 'Waist-to-hip ratio',
+        dataKey: 'waist_to_hip_ratio',
+        rawKey: 'rawWaistToHip',
+        unit: '',
+        stroke: '#d35400',
+        icon: Ruler,
+        showHeaderIcon: false,
+        referenceY: waistToHipThreshold(gender),
+        formatValue: (val: number) => val.toFixed(2),
+        axisTickFormat: (value: number) => value.toFixed(2),
+      },
+      {
+        key: METRIC_WIDGET_KEYS[13],
+        titleKey: 'reports.relativeFatMass',
+        defaultTitle: 'Relative Fat Mass (estimate)',
+        dataKey: 'relative_fat_mass',
+        rawKey: 'rawRelativeFatMass',
+        unit: '%',
+        stroke: '#27ae60',
+        icon: Percent,
+        showHeaderIcon: false,
+        formatValue: (val: number) => `${val.toFixed(1)}%`,
+        axisTickFormat: (value: number) => value.toFixed(1),
+      },
+      {
+        key: METRIC_WIDGET_KEYS[14],
+        titleKey: 'reports.bodyFatNavyPercentage',
+        defaultTitle: 'Body Fat % (Navy estimate)',
+        dataKey: 'body_fat_navy_percentage',
+        rawKey: 'rawBodyFatNavy',
+        unit: '%',
+        stroke: '#2980b9',
+        icon: Percent,
+        showHeaderIcon: false,
+        formatValue: (val: number) => `${val.toFixed(1)}%`,
+        axisTickFormat: (value: number) => value.toFixed(1),
+      },
     ],
     [
       weightUnit,
@@ -635,6 +785,7 @@ export function useMeasurementChartWidgets({
       energyUnit,
       convertEnergy,
       getEnergyUnitString,
+      gender,
     ]
   );
 
@@ -710,7 +861,7 @@ export function useMeasurementChartWidgets({
       icon: metric.icon,
       render: () => (
         <ZoomableChart
-          title={`${t(metric.titleKey, metric.defaultTitle)} (${metric.unit})`}
+          title={`${t(metric.titleKey, metric.defaultTitle)}${metric.unit ? ` (${metric.unit})` : ''}`}
         >
           {(isMaximized, zoomLevel) => (
             <Card className={isMaximized ? 'h-full flex flex-col' : ''}>
@@ -719,7 +870,8 @@ export function useMeasurementChartWidgets({
                   {metric.showHeaderIcon && (
                     <metric.icon className="w-4 h-4 mr-2" />
                   )}
-                  {t(metric.titleKey, metric.defaultTitle)} ({metric.unit})
+                  {t(metric.titleKey, metric.defaultTitle)}
+                  {metric.unit ? ` (${metric.unit})` : ''}
                 </CardTitle>
                 {metric.key === 'body_fat_percentage' &&
                   bodyFatTrendSummary && (
@@ -944,6 +1096,20 @@ export function useMeasurementChartWidgets({
                             }}
                           />
                         )}
+                      {'referenceY' in metric && metric.referenceY != null && (
+                        <ReferenceLine
+                          y={metric.referenceY}
+                          stroke="hsl(var(--muted-foreground))"
+                          strokeDasharray="6 4"
+                          ifOverflow="extendDomain"
+                          label={{
+                            value: t('reports.referenceLine', 'Reference'),
+                            position: 'insideTopRight',
+                            fontSize: 10,
+                            fill: 'hsl(var(--muted-foreground))',
+                          }}
+                        />
+                      )}
                       {series(metric).some(
                         (d) => trendKeysFor(metric).trendKey in d
                       ) && (

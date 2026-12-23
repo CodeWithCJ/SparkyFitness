@@ -108,3 +108,202 @@ export const calculateBodyFatBmi = (
 
   return parseFloat(bfp.toFixed(1));
 };
+
+/**
+ * Derived body indices (#4440), computed at the point of use from measurements
+ * already recorded. Nothing here is stored: the check-in intentionally has no
+ * BMI field (see the web check-in form), so every surface derives these from
+ * weight/height/waist/hips/neck on read and a missing input yields `null`,
+ * never 0. Weight is in kg and lengths in cm unless a function says the two
+ * lengths only need to share a unit (the ratios are then unit-invariant).
+ */
+
+const positiveOrNull = (value: number | null | undefined): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : null;
+
+/** Body mass index: weight (kg) / height (m)^2. */
+export const calculateBmi = (
+  weightKg: number | null | undefined,
+  heightCm: number | null | undefined
+): number | null => {
+  const weight = positiveOrNull(weightKg);
+  const height = positiveOrNull(heightCm);
+  if (weight === null || height === null) return null;
+  const heightM = height / 100;
+  return weight / (heightM * heightM);
+};
+
+/** Adult WHO BMI categories, as ids; apps translate them. */
+export type BmiCategory =
+  | 'underweight'
+  | 'normal'
+  | 'overweight'
+  | 'obesity_1'
+  | 'obesity_2'
+  | 'obesity_3';
+
+/**
+ * The adult WHO category for a BMI. The same cut-offs apply to adults of any
+ * sex. When the person's age at the measurement is known and under 18 the
+ * adult category does not apply (children use age/sex percentiles instead),
+ * so this returns null; an unknown age still classifies, as the cut-offs are
+ * the adult default every other app shows.
+ */
+export const bmiCategory = (
+  bmi: number | null | undefined,
+  ageYears?: number | null
+): BmiCategory | null => {
+  if (bmi == null || !Number.isFinite(bmi) || bmi <= 0) return null;
+  if (typeof ageYears === 'number' && ageYears < 18) return null;
+  if (bmi < 18.5) return 'underweight';
+  if (bmi < 25) return 'normal';
+  if (bmi < 30) return 'overweight';
+  if (bmi < 35) return 'obesity_1';
+  if (bmi < 40) return 'obesity_2';
+  return 'obesity_3';
+};
+
+/** Waist-to-height reference: keep the waist under half the height. */
+export const WAIST_TO_HEIGHT_REFERENCE = 0.5;
+
+/** Waist / height. Both lengths must use the same unit. */
+export const calculateWaistToHeight = (
+  waist: number | null | undefined,
+  height: number | null | undefined
+): number | null => {
+  const w = positiveOrNull(waist);
+  const h = positiveOrNull(height);
+  if (w === null || h === null) return null;
+  return w / h;
+};
+
+/** Waist / hips. Both lengths must use the same unit. */
+export const calculateWaistToHip = (
+  waist: number | null | undefined,
+  hips: number | null | undefined
+): number | null => {
+  const w = positiveOrNull(waist);
+  const h = positiveOrNull(hips);
+  if (w === null || h === null) return null;
+  return w / h;
+};
+
+/**
+ * WHO waist-to-hip thresholds for substantially increased risk: 0.90 for men,
+ * 0.85 for women. Null without a known sex.
+ */
+export const waistToHipThreshold = (
+  gender: BodyFatGender | null | undefined
+): number | null =>
+  gender === 'male' ? 0.9 : gender === 'female' ? 0.85 : null;
+
+/**
+ * Relative Fat Mass (Woolcott & Bergman, 2018): an estimate of body-fat
+ * percentage from height and waist alone — men `64 - 20 * (height / waist)`,
+ * women `76 - 20 * (height / waist)`. Height and waist must share a unit.
+ */
+export const calculateRelativeFatMass = (
+  gender: BodyFatGender | null | undefined,
+  height: number | null | undefined,
+  waist: number | null | undefined
+): number | null => {
+  const h = positiveOrNull(height);
+  const w = positiveOrNull(waist);
+  if (h === null || w === null) return null;
+  if (gender === 'male') return 64 - 20 * (h / w);
+  if (gender === 'female') return 76 - 20 * (h / w);
+  return null;
+};
+
+/**
+ * The Navy estimate as a nullable convenience over `calculateBodyFatNavy`:
+ * missing inputs or a waist no larger than the neck give null instead of a
+ * throw or the 0 that function returns outside its domain.
+ */
+export const estimateBodyFatNavy = (
+  gender: BodyFatGender | null | undefined,
+  heightCm: number | null | undefined,
+  waistCm: number | null | undefined,
+  neckCm: number | null | undefined,
+  hipsCm?: number | null
+): number | null => {
+  if (!gender) return null;
+  const height = positiveOrNull(heightCm);
+  const waist = positiveOrNull(waistCm);
+  const neck = positiveOrNull(neckCm);
+  if (height === null || waist === null || neck === null) return null;
+  if (gender === 'female' && positiveOrNull(hipsCm) === null) return null;
+  try {
+    const result = calculateBodyFatNavy(
+      gender,
+      height,
+      waist,
+      neck,
+      hipsCm ?? undefined
+    );
+    return Number.isFinite(result) && result > 0 ? result : null;
+  } catch {
+    return null;
+  }
+};
+
+export interface DerivedBodyIndexInput {
+  weightKg?: number | null;
+  heightCm?: number | null;
+  waistCm?: number | null;
+  hipsCm?: number | null;
+  neckCm?: number | null;
+  gender?: BodyFatGender | null;
+  /** Age in whole years at the measurement, when known. */
+  ageYears?: number | null;
+}
+
+export interface DerivedBodyIndices {
+  bmi: number | null;
+  bmiCategory: BmiCategory | null;
+  waistToHeight: number | null;
+  waistToHip: number | null;
+  waistToHipThreshold: number | null;
+  relativeFatMass: number | null;
+  navyBodyFat: number | null;
+}
+
+/** The indices a surface can offer, in display order. */
+export const DERIVED_BODY_INDEX_KEYS = [
+  'bmi',
+  'waistToHeight',
+  'waistToHip',
+  'relativeFatMass',
+  'navyBodyFat',
+] as const;
+
+export type DerivedBodyIndexKey = (typeof DERIVED_BODY_INDEX_KEYS)[number];
+
+/** Every derived index for one set of measurements; each is null without its inputs. */
+export const computeDerivedBodyIndices = (
+  input: DerivedBodyIndexInput
+): DerivedBodyIndices => {
+  const bmi = calculateBmi(input.weightKg, input.heightCm);
+  const waistToHip = calculateWaistToHip(input.waistCm, input.hipsCm);
+  return {
+    bmi,
+    bmiCategory: bmiCategory(bmi, input.ageYears),
+    waistToHeight: calculateWaistToHeight(input.waistCm, input.heightCm),
+    waistToHip,
+    waistToHipThreshold: waistToHipThreshold(input.gender),
+    relativeFatMass: calculateRelativeFatMass(
+      input.gender,
+      input.heightCm,
+      input.waistCm
+    ),
+    navyBodyFat: estimateBodyFatNavy(
+      input.gender,
+      input.heightCm,
+      input.waistCm,
+      input.neckCm,
+      input.hipsCm
+    ),
+  };
+};

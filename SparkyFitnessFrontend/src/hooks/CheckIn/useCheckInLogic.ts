@@ -7,7 +7,11 @@ import { getMostRecentMeasurement } from '@/api/CheckIn/checkInService';
 import {
   calculateBodyFatBmi,
   calculateBodyFatNavy,
+  computeDerivedBodyIndices,
+  type BodyFatGender,
+  type DerivedBodyIndices,
 } from '@/services/bodyCompositionService';
+import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { userManagementService } from '@/api/Admin/userManagementService';
 import {
   useCustomCategories,
@@ -47,6 +51,7 @@ import {
   CustomMeasurementsResponse,
   UpdateCheckInMeasurementsRequest,
   UpdateCustomMeasurementsRequest,
+  ageFromDateOfBirth,
   calculateAge,
   isRawSeriesCategory,
   withoutHiddenCategories,
@@ -423,6 +428,34 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     }),
     [latestCheckIn]
   );
+
+  // Derived body indices (#4440): computed on read from the values in the
+  // form, falling back to the latest recorded value (the placeholders) for a
+  // field left empty — the same most-recent convention the body-fat
+  // calculation uses, so a day with only a weight still gets a BMI from the
+  // height recorded earlier. Height has no profile field to fall back to.
+  // Sex and age-at-the-selected-date come from the profile; age is worked out
+  // at the entry's date, not today, so history keeps the age it had then.
+  const { data: profile } = useProfileQuery(currentUserId);
+  const derivedIndices: DerivedBodyIndices = useMemo(() => {
+    const effective = (formValue: string, latest: number | null) => {
+      const parsed = formValue.trim() === '' ? NaN : parseFloat(formValue);
+      return Number.isFinite(parsed) ? parsed : latest;
+    };
+    const gender: BodyFatGender | null =
+      profile?.gender === 'male' || profile?.gender === 'female'
+        ? profile.gender
+        : null;
+    return computeDerivedBodyIndices({
+      weightKg: effective(weight, placeholders.weight),
+      heightCm: effective(height, placeholders.height),
+      waistCm: effective(waist, placeholders.waist),
+      hipsCm: effective(hips, placeholders.hips),
+      neckCm: effective(neck, placeholders.neck),
+      gender,
+      ageYears: ageFromDateOfBirth(profile?.date_of_birth, selectedDate),
+    });
+  }, [weight, height, waist, hips, neck, placeholders, profile, selectedDate]);
 
   const recentMeasurements = useMemo(() => {
     const allMeasurements: CombinedMeasurement[] = [];
@@ -869,6 +902,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     customNotes,
     customPlaceholders,
     customValues,
+    derivedIndices,
     handleCalculateBodyFat,
     handleDeleteMeasurementClick,
     handleSubmit,

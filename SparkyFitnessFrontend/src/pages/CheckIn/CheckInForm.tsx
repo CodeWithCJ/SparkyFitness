@@ -9,13 +9,19 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useTranslation } from 'react-i18next';
+import { useEffect, useState } from 'react';
 import { UnitInput } from '@/components/ui/UnitInput';
 import {
   CustomCategoriesResponse,
+  DERIVED_BODY_INDEX_KEYS,
   MIN_MEASURED_BMR_KCAL,
   MAX_MEASURED_BMR_KCAL,
+  WAIST_TO_HEIGHT_REFERENCE,
+  type DerivedBodyIndices,
+  type DerivedBodyIndexKey,
 } from '@workspace/shared';
 import { CheckInPlaceholders } from '@/types/checkin';
 import { History } from 'lucide-react';
@@ -84,7 +90,37 @@ const MeasurementField = ({
   </div>
 );
 
+const ALL_DERIVED_INDICES_VISIBLE: Record<DerivedBodyIndexKey, boolean> =
+  Object.fromEntries(
+    DERIVED_BODY_INDEX_KEYS.map((key) => [key, true])
+  ) as Record<DerivedBodyIndexKey, boolean>;
+
+function derivedIndicesStorageKey(activeUserId: string | undefined): string {
+  return `sparky.derivedBodyIndices.${activeUserId ?? 'anonymous'}`;
+}
+
+function readVisibleDerivedIndices(
+  activeUserId: string | undefined
+): Record<DerivedBodyIndexKey, boolean> {
+  try {
+    const raw = localStorage.getItem(derivedIndicesStorageKey(activeUserId));
+    if (!raw) return ALL_DERIVED_INDICES_VISIBLE;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return ALL_DERIVED_INDICES_VISIBLE;
+    const visible = new Set(parsed);
+    return Object.fromEntries(
+      DERIVED_BODY_INDEX_KEYS.map((key) => [key, visible.has(key)])
+    ) as Record<DerivedBodyIndexKey, boolean>;
+  } catch {
+    return ALL_DERIVED_INDICES_VISIBLE;
+  }
+}
+
 interface CheckInFormProps {
+  /** Derived indices for the values in the form; absent on surfaces that do not offer them. */
+  derivedIndices?: DerivedBodyIndices;
+  /** Whose derived-indices selection this is, so a shared browser keeps it per person. */
+  activeUserId?: string;
   bodyFatPercentage: string;
   // Required, not optional: optional props plus `set...?.()` calls previously let
   // these render as permanently-empty inputs without failing typecheck.
@@ -125,6 +161,8 @@ interface CheckInFormProps {
 }
 
 export const CheckInForm: React.FC<CheckInFormProps> = ({
+  derivedIndices,
+  activeUserId,
   bodyFatPercentage,
   muscleMassKg,
   boneMassKg,
@@ -166,6 +204,150 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
     measurementUnit: defaultMeasurementUnit,
   } = usePreferences();
   const { t } = useTranslation();
+
+  const [visibleDerivedIndices, setVisibleDerivedIndices] = useState(() =>
+    readVisibleDerivedIndices(activeUserId)
+  );
+  useEffect(() => {
+    setVisibleDerivedIndices(readVisibleDerivedIndices(activeUserId));
+  }, [activeUserId]);
+
+  const setDerivedIndexVisible = (
+    key: DerivedBodyIndexKey,
+    visible: boolean
+  ) => {
+    setVisibleDerivedIndices((prev) => {
+      const next = { ...prev, [key]: visible };
+      try {
+        localStorage.setItem(
+          derivedIndicesStorageKey(activeUserId),
+          JSON.stringify(DERIVED_BODY_INDEX_KEYS.filter((k) => next[k]))
+        );
+      } catch {
+        // Storage unavailable: the choice still applies for this visit.
+      }
+      return next;
+    });
+  };
+
+  const derivedIndexLabel = (key: DerivedBodyIndexKey): string => {
+    switch (key) {
+      case 'bmi':
+        return t('checkIn.derivedIndices.bmi', 'BMI');
+      case 'waistToHeight':
+        return t(
+          'checkIn.derivedIndices.waistToHeight',
+          'Waist-to-height ratio'
+        );
+      case 'waistToHip':
+        return t('checkIn.derivedIndices.waistToHip', 'Waist-to-hip ratio');
+      case 'relativeFatMass':
+        return t('checkIn.derivedIndices.relativeFatMass', 'Relative Fat Mass');
+      case 'navyBodyFat':
+        return t(
+          'checkIn.derivedIndices.navyBodyFat',
+          'Body Fat % (Navy estimate)'
+        );
+    }
+  };
+
+  const bmiCategoryLabel = (
+    category: NonNullable<DerivedBodyIndices['bmiCategory']>
+  ): string => {
+    switch (category) {
+      case 'underweight':
+        return t(
+          'checkIn.derivedIndices.bmiCategory.underweight',
+          'Underweight'
+        );
+      case 'normal':
+        return t('checkIn.derivedIndices.bmiCategory.normal', 'Normal');
+      case 'overweight':
+        return t('checkIn.derivedIndices.bmiCategory.overweight', 'Overweight');
+      case 'obesity_1':
+        return t(
+          'checkIn.derivedIndices.bmiCategory.obesity_1',
+          'Obesity class I'
+        );
+      case 'obesity_2':
+        return t(
+          'checkIn.derivedIndices.bmiCategory.obesity_2',
+          'Obesity class II'
+        );
+      case 'obesity_3':
+        return t(
+          'checkIn.derivedIndices.bmiCategory.obesity_3',
+          'Obesity class III'
+        );
+    }
+  };
+
+  const derivedIndexRows: { key: DerivedBodyIndexKey; text: string }[] = [];
+  if (derivedIndices) {
+    if (derivedIndices.bmi !== null && visibleDerivedIndices.bmi) {
+      const category = derivedIndices.bmiCategory
+        ? ` · ${bmiCategoryLabel(derivedIndices.bmiCategory)}`
+        : '';
+      derivedIndexRows.push({
+        key: 'bmi',
+        text: `${derivedIndices.bmi.toFixed(1)} kg/m²${category}`,
+      });
+    }
+    if (
+      derivedIndices.waistToHeight !== null &&
+      visibleDerivedIndices.waistToHeight
+    ) {
+      derivedIndexRows.push({
+        key: 'waistToHeight',
+        text: `${derivedIndices.waistToHeight.toFixed(2)} · ${t(
+          'checkIn.derivedIndices.waistToHeightReference',
+          'Reference {{reference}}',
+          { reference: WAIST_TO_HEIGHT_REFERENCE.toFixed(2) }
+        )}`,
+      });
+    }
+    if (
+      derivedIndices.waistToHip !== null &&
+      visibleDerivedIndices.waistToHip
+    ) {
+      const reference =
+        derivedIndices.waistToHipThreshold !== null
+          ? ` · ${t(
+              'checkIn.derivedIndices.waistToHipReference',
+              'Reference below {{threshold}}',
+              { threshold: derivedIndices.waistToHipThreshold.toFixed(2) }
+            )}`
+          : '';
+      derivedIndexRows.push({
+        key: 'waistToHip',
+        text: `${derivedIndices.waistToHip.toFixed(2)}${reference}`,
+      });
+    }
+    if (
+      derivedIndices.relativeFatMass !== null &&
+      visibleDerivedIndices.relativeFatMass
+    ) {
+      derivedIndexRows.push({
+        key: 'relativeFatMass',
+        text: `${derivedIndices.relativeFatMass.toFixed(1)}% · ${t(
+          'checkIn.derivedIndices.estimate',
+          'Estimate'
+        )}`,
+      });
+    }
+    if (
+      derivedIndices.navyBodyFat !== null &&
+      visibleDerivedIndices.navyBodyFat
+    ) {
+      derivedIndexRows.push({
+        key: 'navyBodyFat',
+        text: `${derivedIndices.navyBodyFat.toFixed(1)}% · ${t(
+          'checkIn.derivedIndices.estimate',
+          'Estimate'
+        )}`,
+      });
+    }
+  }
 
   return (
     <Card>
@@ -533,6 +715,70 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
               );
             })}
           </div>
+
+          {derivedIndices && (
+            <section
+              data-testid="derived-body-indices"
+              className="space-y-2 rounded-md border p-3"
+            >
+              <div>
+                <h3 className="text-sm font-medium">
+                  {t('checkIn.derivedIndices.title', 'Derived indices')}
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'checkIn.derivedIndices.hint',
+                    'Calculated from the measurements above. Body-fat values are estimates.'
+                  )}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                {DERIVED_BODY_INDEX_KEYS.map((key) => (
+                  <label
+                    key={key}
+                    htmlFor={`derived-index-toggle-${key}`}
+                    className="flex items-center gap-1.5 text-xs"
+                  >
+                    <Checkbox
+                      id={`derived-index-toggle-${key}`}
+                      checked={visibleDerivedIndices[key]}
+                      onCheckedChange={(checked) =>
+                        setDerivedIndexVisible(key, checked === true)
+                      }
+                    />
+                    {derivedIndexLabel(key)}
+                  </label>
+                ))}
+              </div>
+              {derivedIndexRows.length > 0 ? (
+                <dl className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                  {derivedIndexRows.map((row) => (
+                    <div
+                      key={row.key}
+                      data-testid={`derived-index-${row.key}`}
+                      className="flex items-baseline justify-between gap-2 text-sm"
+                    >
+                      <dt className="text-muted-foreground">
+                        {derivedIndexLabel(row.key)}
+                      </dt>
+                      <dd className="font-medium">{row.text}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                DERIVED_BODY_INDEX_KEYS.some(
+                  (key) => visibleDerivedIndices[key]
+                ) && (
+                  <p className="text-xs text-muted-foreground">
+                    {t(
+                      'checkIn.derivedIndices.missingInputs',
+                      'Enter weight and height (and waist/hips where needed) to see derived indices.'
+                    )}
+                  </p>
+                )
+              )}
+            </section>
+          )}
 
           <div className="flex justify-center">
             <Button type="submit" disabled={loading} size="sm">
