@@ -261,6 +261,7 @@ import ImmunizationReminderReconciler from './src/components/ImmunizationReminde
 import OralCareReminderReconciler from './src/components/OralCareReminderReconciler';
 import RoutineReminderReconciler from './src/components/RoutineReminderReconciler';
 import FastingGoalReconciler from './src/components/FastingGoalReconciler';
+import TrackerWidgetSync from './src/components/TrackerWidgetSync';
 import MfaRequirementGate from './src/components/MfaRequirementGate';
 import SymptomNudgeReconciler from './src/components/SymptomNudgeReconciler';
 import ChallengeWeekNotificationReconciler from './src/components/ChallengeWeekNotificationReconciler';
@@ -1891,6 +1892,7 @@ function AppContent() {
         <RoutineReminderReconciler />
         <ImmunizationReminderReconciler />
         <FastingGoalReconciler />
+        <TrackerWidgetSync />
         <SymptomNudgeReconciler />
         <ChallengeWeekNotificationReconciler />
         <SafeAreaToast />

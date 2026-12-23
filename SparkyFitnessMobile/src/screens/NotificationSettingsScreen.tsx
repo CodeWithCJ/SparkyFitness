@@ -62,6 +62,12 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
   const fastingGoalNotificationsEnabled = useAppPreferencesStore(
     (s) => s.fastingGoalNotificationsEnabled
   );
+  const fastingLiveTimerEnabled = useAppPreferencesStore(
+    (s) => s.fastingLiveTimerEnabled
+  );
+  const setFastingLiveTimerEnabled = useAppPreferencesStore(
+    (s) => s.setFastingLiveTimerEnabled
+  );
   const setFastingGoalNotificationsEnabled = useAppPreferencesStore(
     (s) => s.setFastingGoalNotificationsEnabled
   );
@@ -517,6 +523,27 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
                     })}
                     value={fastingGoalNotificationsEnabled}
                     onValueChange={setFastingGoalNotificationsEnabled}
+                  />
+                }
+              />
+            )}
+            {fastingOn && (
+              <SettingsRow
+                title={t('notificationSettings.fastingLiveTimer', {
+                  defaultValue: 'Fasting Timer',
+                })}
+                subtitle={t('notificationSettings.fastingLiveTimerSubtitle', {
+                  defaultValue: 'Show a live timer while you are fasting.',
+                })}
+                subtitleNumberOfLines={0}
+                rightAccessory={
+                  <Switch
+                    accessibilityLabel={t(
+                      'notificationSettings.fastingLiveTimer',
+                      { defaultValue: 'Fasting Timer' }
+                    )}
+                    value={fastingLiveTimerEnabled}
+                    onValueChange={setFastingLiveTimerEnabled}
                   />
                 }
               />

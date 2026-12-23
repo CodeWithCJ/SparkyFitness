@@ -235,7 +235,7 @@ async function writePendingActions(
   }
 }
 
-async function enqueuePendingAction(
+export async function enqueuePendingAction(
   record: PendingMedicationNotificationAction
 ): Promise<boolean> {
   return withPendingActionsLock(async () => {

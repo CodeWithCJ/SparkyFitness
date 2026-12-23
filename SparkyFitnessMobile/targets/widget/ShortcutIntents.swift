@@ -1,6 +1,8 @@
+import ActivityKit
 import AppIntents
 import Foundation
 import Security
+import UserNotifications
 import WidgetKit
 
 // Siri and Shortcuts actions that run without opening the app, then say what
@@ -60,6 +62,8 @@ private func copyShortcutItem(accessGroup: String?) -> (data: Data, accessGroup:
 private struct ShortcutConfig: Decodable {
     let baseUrl: String
     let headers: [String: String]
+    /// The saved server the login belongs to; absent from an older build.
+    let serverId: String?
     let containerId: Int?
     let containerName: String?
     let volumeLabel: String?
@@ -389,6 +393,78 @@ struct LogWeightIntent: AppIntent {
     }
 }
 
+/// Puts the server's current fast into the fasting widget's snapshot
+/// (fastingWidgetSnapshot.ts) after a start or end made with the app closed,
+/// and ends the Live Activity of a fast that is over.
+private enum FastingSnapshotWriter {
+    static func refresh(_ config: ShortcutConfig) async {
+        guard
+            let body = try? await ShortcutCall.send(config, method: "GET", path: "/api/fasting/current")
+        else { return }
+        // The server answers a literal null while there is no fast.
+        let fast = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        let eating = fast?["is_eating_window"] as? Bool == true
+        let startMs = milliseconds(fast?["start_time"])
+        let active = !eating && fast?["status"] as? String == "ACTIVE" && startMs > 0
+        if !active { await endFastingActivities() }
+
+        guard
+            let group = Bundle.main.object(forInfoDictionaryKey: "APP_GROUP_IDENTIFIER") as? String,
+            !group.isEmpty,
+            let defaults = UserDefaults(suiteName: group),
+            let text = defaults.string(forKey: "fastingSnapshot"),
+            var snapshot = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
+        else { return }
+        let minutesLeft = (fast?["eating_window_remaining_minutes"] as? NSNumber)?.doubleValue ?? 0
+        snapshot["state"] = eating ? "eating" : active ? "fasting" : "none"
+        snapshot["fastId"] = active ? (fast?["id"] as? String ?? "") : ""
+        snapshot["startMs"] = active ? startMs : 0
+        if eating && minutesLeft > 0 {
+            snapshot["targetMs"] = (Date().timeIntervalSince1970 + minutesLeft * 60) * 1000
+        } else {
+            snapshot["targetMs"] = active ? milliseconds(fast?["target_end_time"]) : 0
+        }
+        snapshot["canEnd"] = active && fast?["is_auto_calculated"] as? Bool != true
+        guard
+            let data = try? JSONSerialization.data(withJSONObject: snapshot),
+            let updated = String(data: data, encoding: .utf8)
+        else { return }
+        defaults.set(updated, forKey: "fastingSnapshot")
+        WidgetCenter.shared.reloadTimelines(ofKind: "fastingWidget")
+    }
+
+    private static func milliseconds(_ value: Any?) -> Double {
+        guard let text = value as? String else { return 0 }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        guard let date = formatter.date(from: text) ?? plain.date(from: text) else { return 0 }
+        return date.timeIntervalSince1970 * 1000
+    }
+
+    /// Only the app's process can reach its Live Activities; elsewhere the
+    /// list is empty and the app ends it when it next runs.
+    private static func endFastingActivities() async {
+        guard #available(iOS 16.2, *) else { return }
+        for activity in Activity<LiveActivityAttributes>.activities
+        where activity.attributes.url == "sparkyfitnessmobile://fasting" {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+    }
+}
+
+/// The attributes of the Live Activities `expo-widgets` starts, which keeps its
+/// own type internal. ActivityKit matches them by this name and shape: check
+/// both against `WidgetLiveActivity.swift` there after an Expo upgrade.
+struct LiveActivityAttributes: ActivityAttributes {
+    var url: String?
+
+    struct ContentState: Codable, Hashable {
+        var name: String
+        var props: String?
+    }
+}
+
 @available(iOS 16.0, *)
 struct StartFastIntent: AppIntent {
     static var title: LocalizedStringResource = "Start fast"
@@ -402,6 +478,13 @@ struct StartFastIntent: AppIntent {
 
     static var parameterSummary: some ParameterSummary {
         Summary("Start a \(\.$hours) hour fast")
+    }
+
+    init() {}
+
+    /// For the fasting widget, which starts a fast of the user's own length.
+    init(hours: Int) {
+        self.hours = hours
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
@@ -418,9 +501,18 @@ struct StartFastIntent: AppIntent {
                     "start_time": isoString(now),
                     "target_end_time": isoString(target),
                     "fasting_type": label,
+                    // Makes a repeated delivery start nothing new.
+                    "client_id": UUID().uuidString.lowercased(),
                 ]
             )
+            await FastingSnapshotWriter.refresh(config)
             return .result(dialog: "Started a \(hours) hour fast.")
+        } catch ShortcutCall.Failure.server(400) {
+            // A fast is already running; the widget now shows it.
+            if let config = try? ShortcutCall.config() {
+                await FastingSnapshotWriter.refresh(config)
+            }
+            return .result(dialog: "You are already fasting.")
         } catch let failure as ShortcutCall.Failure {
             return .result(dialog: IntentDialog(stringLiteral: failure.message))
         }
@@ -459,6 +551,7 @@ struct EndFastIntent: AppIntent {
                 config, method: "POST", path: "/api/fasting/end",
                 body: ["id": id, "start_time": startedAt, "end_time": isoString(Date())]
             )
+            await FastingSnapshotWriter.refresh(config)
             return .result(dialog: "Ended your fast.")
         } catch let failure as ShortcutCall.Failure {
             return .result(dialog: IntentDialog(stringLiteral: failure.message))
@@ -770,3 +863,259 @@ struct AnswerCoachQuestionIntent: AppIntent {
         }
     }
 }
+
+// MARK: - Medication widget
+
+/// Runs dose writes one after another, so a second tap lists the day after the
+/// first has written to it.
+private actor WidgetDoseQueue {
+    static let shared = WidgetDoseQueue()
+    private var tail: Task<Void, Never>?
+
+    func run(_ work: @escaping @Sendable () async -> Void) async {
+        let previous = tail
+        let next = Task {
+            await previous?.value
+            await work()
+        }
+        tail = next
+        await next.value
+    }
+}
+
+/// What the medication widget keeps in the app group: its snapshot
+/// (medicationWidgetSnapshot.ts), the last error, and the taps the app has yet
+/// to hear about (trackerWidgetStorage.ts).
+private enum WidgetDoseStore {
+    static var defaults: UserDefaults? {
+        guard
+            let group = Bundle.main.object(forInfoDictionaryKey: "APP_GROUP_IDENTIFIER") as? String,
+            !group.isEmpty
+        else { return nil }
+        return UserDefaults(suiteName: group)
+    }
+
+    static func snapshot() -> [String: Any]? {
+        guard let text = defaults?.string(forKey: "medicationSnapshot") else { return nil }
+        return (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
+    }
+
+    private static func save(_ object: Any, forKey key: String) {
+        guard
+            let data = try? JSONSerialization.data(withJSONObject: object),
+            let text = String(data: data, encoding: .utf8)
+        else { return }
+        defaults?.set(text, forKey: key)
+    }
+
+    static func mark(date: String, medicationId: String, scheduleId: String, status: String) {
+        guard var snapshot = snapshot(), let days = snapshot["days"] as? [[String: Any]] else { return }
+        snapshot["days"] = days.map { day -> [String: Any] in
+            guard day["date"] as? String == date, let doses = day["doses"] as? [[String: Any]] else { return day }
+            var day = day
+            day["doses"] = doses.map { dose -> [String: Any] in
+                guard dose["medicationId"] as? String == medicationId,
+                      dose["scheduleId"] as? String == scheduleId else { return dose }
+                var dose = dose
+                dose["status"] = status
+                return dose
+            }
+            return day
+        }
+        save(snapshot, forKey: "medicationSnapshot")
+    }
+
+    /// `"<medication>|<schedule>"` of the doses of `date` already logged.
+    static func loggedDoses(date: String) -> Set<String> {
+        let days = snapshot()?["days"] as? [[String: Any]] ?? []
+        let doses = days.first { $0["date"] as? String == date }?["doses"] as? [[String: Any]] ?? []
+        return Set(doses.filter { $0["status"] as? String != "pending" }.map {
+            "\($0["medicationId"] as? String ?? "")|\($0["scheduleId"] as? String ?? "")"
+        })
+    }
+
+    static func addResult(_ result: [String: Any]) {
+        var list: [[String: Any]] = []
+        if let text = defaults?.string(forKey: "widgetDoseResults"),
+           let parsed = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [[String: Any]] {
+            list = parsed
+        }
+        var entry = result
+        entry["id"] = UUID().uuidString
+        list.append(entry)
+        save(list, forKey: "widgetDoseResults")
+    }
+
+    static func setStatus(_ status: String?) {
+        if let status {
+            defaults?.set(status, forKey: "medicationWidgetStatus")
+        } else {
+            defaults?.removeObject(forKey: "medicationWidgetStatus")
+        }
+    }
+}
+
+/// The medication widget's Taken button. The day is listed first, so a dose
+/// already logged is not written again; anything this cannot settle is left to
+/// the app's retry queue, which knows how entries without a slot match.
+@available(iOS 16.0, *)
+struct MarkDoseTakenIntent: AppIntent {
+    static var title: LocalizedStringResource = "Mark dose taken"
+    static var openAppWhenRun: Bool = false
+    /// A widget button, not something to offer in Siri or Shortcuts.
+    static var isDiscoverable: Bool = false
+    static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @Parameter(title: "Medication")
+    var medicationId: String
+
+    @Parameter(title: "Schedule")
+    var scheduleId: String
+
+    @Parameter(title: "Date")
+    var date: String
+
+    init() {}
+
+    init(medicationId: String, scheduleId: String, date: String) {
+        self.medicationId = medicationId
+        self.scheduleId = scheduleId
+        self.date = date
+    }
+
+    func perform() async throws -> some IntentResult {
+        // A widget not yet redrawn after midnight must not log yesterday.
+        if date == localDateString() {
+            let medicationId = medicationId
+            let scheduleId = scheduleId
+            let date = date
+            let takenAt = isoString(Date())
+            await WidgetDoseQueue.shared.run {
+                await Self.log(medicationId, scheduleId, date, takenAt)
+            }
+        }
+        WidgetCenter.shared.reloadTimelines(ofKind: "medicationWidget")
+        return .result()
+    }
+
+    private static func log(_ medicationId: String, _ scheduleId: String, _ date: String, _ takenAt: String) async {
+        guard let config = ShortcutConfig.load(),
+              let snapshot = WidgetDoseStore.snapshot(),
+              let serverId = snapshot["serverId"] as? String,
+              // Doses of another saved server are never logged with this login.
+              !serverId.isEmpty, serverId == config.serverId
+        else {
+            WidgetDoseStore.setStatus("sign_in")
+            return
+        }
+        let userId = snapshot["userId"] as? String ?? ""
+        func leaveToApp(logged: Bool) {
+            WidgetDoseStore.addResult([
+                "medicationId": medicationId,
+                "scheduleId": scheduleId,
+                "entryDate": date,
+                "userId": userId.isEmpty ? NSNull() : userId as Any,
+                "serverId": serverId,
+                "takenAt": takenAt,
+                "logged": logged,
+            ])
+        }
+        func settle(_ status: String) async {
+            WidgetDoseStore.mark(date: date, medicationId: medicationId, scheduleId: scheduleId, status: status)
+            leaveToApp(logged: true)
+            WidgetDoseStore.setStatus(nil)
+            await cancelReminders(date: date)
+        }
+
+        do {
+            let medication = medicationId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+            let listed = try await ShortcutCall.send(
+                config, method: "GET",
+                path: "/api/v2/medications/entries?fromDate=\(date)&toDate=\(date)&medicationId=\(medication)"
+            )
+            // Anything but a JSON array (a proxy's 200 page) is a failed list.
+            guard let entries = (try? JSONSerialization.jsonObject(with: listed)) as? [[String: Any]] else {
+                throw ShortcutCall.Failure.unreachable
+            }
+            var slotless = false
+            for entry in entries {
+                let status = entry["status"] as? String ?? ""
+                guard status == "taken" || status == "skipped",
+                      entry["medication_id"] as? String == medicationId else { continue }
+                guard let schedule = entry["schedule_id"] as? String else {
+                    slotless = true
+                    continue
+                }
+                if schedule == scheduleId {
+                    await settle(status)
+                    return
+                }
+            }
+            // Which slot an entry without one fills depends on the slot times,
+            // which the app works out.
+            if slotless {
+                leaveToApp(logged: false)
+                WidgetDoseStore.setStatus("failed")
+                return
+            }
+            _ = try await ShortcutCall.send(
+                config, method: "POST", path: "/api/v2/medications/entries",
+                body: [
+                    "medication_id": medicationId,
+                    "schedule_id": scheduleId,
+                    "status": "taken",
+                    "entry_date": date,
+                    "taken_at": takenAt,
+                ]
+            )
+            await settle("taken")
+        } catch ShortcutCall.Failure.expired {
+            WidgetDoseStore.setStatus("expired")
+        } catch ShortcutCall.Failure.server(let status) where (400..<500).contains(status) {
+            // The server refused the dose itself; trying again would not help.
+            WidgetDoseStore.setStatus("failed")
+        } catch {
+            leaveToApp(logged: false)
+            WidgetDoseStore.setStatus("unreachable")
+        }
+    }
+
+    /// Cancels the reminders, repeats included, whose every dose is now logged.
+    /// Only the app's process sees them; otherwise the app cancels them later.
+    private static func cancelReminders(date: String) async {
+        let center = UNUserNotificationCenter.current()
+        let logged = WidgetDoseStore.loggedDoses(date: date)
+        func covered(_ content: UNNotificationContent) -> Bool {
+            var data = content.userInfo as? [String: Any] ?? [:]
+            if let nested = content.userInfo["body"] as? [String: Any], data["entryDate"] == nil {
+                data = nested
+            }
+            guard data["entryDate"] as? String == date else { return false }
+            var doses: [[String: Any]] = []
+            if let text = data["doses"] as? String {
+                doses = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [[String: Any]] ?? []
+            }
+            if doses.isEmpty, data["medicationId"] != nil { doses = [data] }
+            return !doses.isEmpty && doses.allSatisfy {
+                logged.contains("\($0["medicationId"] as? String ?? "")|\($0["scheduleId"] as? String ?? "")")
+            }
+        }
+        let pending = await center.pendingNotificationRequests()
+        center.removePendingNotificationRequests(
+            withIdentifiers: pending.filter { covered($0.content) }.map(\.identifier))
+        let delivered = await center.deliveredNotifications()
+        center.removeDeliveredNotifications(
+            withIdentifiers: delivered.filter { covered($0.request.content) }.map(\.request.identifier))
+    }
+}
+
+/// Runs these in the app's process, the only one that can reach the app's
+/// reminders and Live Activities.
+@available(iOS 17.0, *)
+extension MarkDoseTakenIntent: LiveActivityIntent {}
+
+@available(iOS 17.0, *)
+extension StartFastIntent: LiveActivityIntent {}
+
+@available(iOS 17.0, *)
+extension EndFastIntent: LiveActivityIntent {}
