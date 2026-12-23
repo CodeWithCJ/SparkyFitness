@@ -4292,8 +4292,8 @@
     "mockup": {
       "customChartsTitle": "Weight and calories",
       "customChartsBadge": "Dashboard",
-      "customChartsSeries": "2 series \u00b7 weekly",
-      "customChartsTrend": "Trend \u22120.3 kg/wk",
+      "customChartsSeries": "2 series · weekly",
+      "customChartsTrend": "Trend −0.3 kg/wk",
       "offlineBadge": "Offline",
       "offlineWaiting": "Waiting to upload",
       "offlineQueueItems": "1 workout, 2 foods, 1 drink",
@@ -9226,6 +9226,20 @@
         "indeterminate": "Downloading the on-device model. Label scans will use the server AI provider until this finishes.",
         "action": "Downloading…"
       }
+    },
+    "chatWrite": {
+      "title": "When Sparky wants to change your data",
+      "modes": {
+        "auto": "Ask before replacing or deleting",
+        "ask": "Ask before every change",
+        "read_only": "Read only"
+      },
+      "hints": {
+        "auto": "New entries save right away. Sparky asks before it changes or deletes something you already have.",
+        "ask": "Sparky also asks before adding anything new, such as food or water.",
+        "read_only": "Sparky can look at your data and answer questions, but can't change anything."
+      },
+      "saveError": "Could not save. Please try again."
     }
   },
   "customNutrients": {
@@ -13735,6 +13749,11 @@
       "reasonNoCoaches": "No coach is switched on. Switch one on in the list below.",
       "reasonLimit": "Today's message limit is already reached.",
       "reasonNothing": "Nothing to say right now: no rule matches today's data, or the coaches already said it today."
+    },
+    "writeMode": {
+      "title": "Changes to your data",
+      "same": "Same as Sparky",
+      "overruled": "Your main Sparky setting is stricter, so it applies."
     }
   },
   "recipes": {

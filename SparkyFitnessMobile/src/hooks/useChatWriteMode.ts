@@ -1,0 +1,42 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import Toast from 'react-native-toast-message';
+import type { ChatWriteMode, ChatWriteModeResponse } from '@workspace/shared';
+import {
+  fetchChatWriteMode,
+  saveChatWriteMode,
+} from '../services/api/chatWriteModeApi';
+import { chatWriteModeQueryKey } from './queryKeys';
+
+/** The person's "When Sparky wants to change your data" setting. */
+export function useChatWriteMode() {
+  const client = useQueryClient();
+  const { t } = useTranslation();
+  const queryKey = chatWriteModeQueryKey;
+  const query = useQuery({
+    queryKey,
+    queryFn: fetchChatWriteMode,
+    staleTime: 0,
+    retry: false,
+  });
+  const mutation = useMutation({
+    // One write at a time, so the last pick is the one stored.
+    scope: { id: 'chat-write-mode' },
+    mutationFn: saveChatWriteMode,
+    onMutate: async (mode: ChatWriteMode) => {
+      await client.cancelQueries({ queryKey });
+      client.setQueryData<ChatWriteModeResponse>(queryKey, { mode });
+    },
+    // Reload what the server has, whether or not the save worked.
+    onSettled: () => client.invalidateQueries({ queryKey }),
+    onError: () =>
+      Toast.show({
+        type: 'error',
+        text1: t('aiSettings.chatWrite.saveError', {
+          defaultValue: 'Could not save. Please try again.',
+        }),
+      }),
+  });
+  // Undefined while loading and on a server without the setting.
+  return { mode: query.data?.mode, save: mutation.mutate };
+}

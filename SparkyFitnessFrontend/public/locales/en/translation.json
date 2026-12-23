@@ -4055,6 +4055,21 @@
       "test": "Test",
       "testSuccess": "Webhook test succeeded.",
       "testFailed": "Webhook test failed."
+    },
+    "chatWrite": {
+      "title": "When Sparky wants to change your data",
+      "modes": {
+        "auto": "Ask before replacing or deleting",
+        "ask": "Ask before every change",
+        "read_only": "Read only"
+      },
+      "hints": {
+        "auto": "New entries save right away. Sparky asks before it changes or deletes something you already have.",
+        "ask": "Sparky also asks before adding anything new, such as food or water.",
+        "read_only": "Sparky can look at your data and answer questions, but can't change anything."
+      },
+      "loadError": "Could not load this chat setting.",
+      "saveError": "Could not save this chat setting."
     }
   },
   "admin": {
@@ -13561,6 +13576,11 @@
         "limit_reached": "Today's message limit is already reached.",
         "nothing_to_say": "Nothing to say right now: no rule matches today's data, or the coaches already said it today."
       }
+    },
+    "writeMode": {
+      "title": "Changes to your data",
+      "same": "Same as Sparky",
+      "overruled": "Your main Sparky setting is stricter, so it applies."
     }
   },
   "recipes": {

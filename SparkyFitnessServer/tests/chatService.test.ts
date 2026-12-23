@@ -54,6 +54,10 @@ vi.mock('../services/coachChatContextService.js', () => ({
     toolCategories: null,
   })),
 }));
+vi.mock('../models/chatWriteModeRepository.js', () => ({
+  getChatWriteMode: vi.fn(async () => 'auto'),
+  saveChatWriteMode: vi.fn(),
+}));
 vi.mock('../models/chatRepository');
 vi.mock('../models/userRepository');
 vi.mock('../utils/actForUser.js', () => ({ canActForUser: vi.fn() }));
@@ -2117,7 +2121,7 @@ describe('chatService', () => {
           );
         }
       );
-      it('runs deletes for clients without approval support', async () => {
+      it('refuses deletes for clients without approval support', async () => {
         const remove = vi
           .spyOn(foodEntryService, 'deleteFoodEntry')
           .mockResolvedValue(true as never);
@@ -2134,7 +2138,7 @@ describe('chatService', () => {
         expect(
           chunks.some((chunk) => chunk.type === 'tool-approval-request')
         ).toBe(false);
-        expect(remove).toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
         remove.mockRestore();
       });
       // An approved delete resumes in a new request. If the grant ended in

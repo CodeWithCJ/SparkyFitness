@@ -132,7 +132,14 @@ import type {
 import {
   createChatApprovalGate,
   refuseUnrenderableApprovals,
+  confirmApprovedCalls,
+  refuseWritesWhenReadOnly,
 } from '../ai/chatToolApproval.js';
+import {
+  resolveChatWriteMode,
+  WRITE_MODE_PROMPTS,
+} from '../ai/chatWriteMode.js';
+import { checkinReplacesSavedValue } from '../ai/checkinOverrides.js';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
@@ -152,6 +159,7 @@ import {
   getChatToolServerIds,
   getChatToolTitles,
   getTrustedChatTools,
+  getReadOnlyChatTools,
   isMcpServerToolName,
   loadMcpServerTools,
 } from '../ai/tools/mcpServerTools.js';
@@ -2839,6 +2847,7 @@ async function processChatMessage(
       authenticatedUserId,
       coachId
     );
+    const writeMode = await resolveChatWriteMode(authenticatedUserId, coachId);
     const effectiveToolCategories =
       coachContext.toolCategories ?? toolCategories;
     const categoriesAreManual = Boolean(
@@ -2874,7 +2883,11 @@ async function processChatMessage(
       aiService.chat_tool_profile,
       activeCategories,
       categoriesAreManual,
-      [aiService.system_prompt, coachContext.extraPrompt]
+      [
+        aiService.system_prompt,
+        coachContext.extraPrompt,
+        writeMode === 'auto' ? null : WRITE_MODE_PROMPTS[writeMode],
+      ]
         .filter((part) => part?.trim())
         .join('\n\n'),
       latestImageDataUrl,
@@ -2919,7 +2932,17 @@ async function processChatMessage(
     );
     const llmMessages = buildLlmWindow(conversationMessages, toolProfile);
 
-    refuseUnrenderableApprovals(tools, messages);
+    const writeRules = {
+      mode: writeMode,
+      readOnlyOutsideTools: getReadOnlyChatTools(tools),
+    };
+    refuseUnrenderableApprovals(
+      tools,
+      messages,
+      checkinReplacesSavedValue(userId, authenticatedUserId),
+      writeRules
+    );
+    refuseWritesWhenReadOnly(tools, writeRules);
 
     const executedToolsList: Array<{
       name: string;
@@ -3631,6 +3654,15 @@ async function processChatMessageStream(
       authenticatedUserId,
       coachId
     );
+    const answered = messages.at(-1);
+    const writeMode = await resolveChatWriteMode(
+      authenticatedUserId,
+      coachId,
+      answered?.role === 'assistant' &&
+        answered.parts?.some((part) => part.state === 'approval-responded')
+        ? answered.id
+        : undefined
+    );
     const effectiveToolCategories =
       coachContext.toolCategories ?? toolCategories;
     const categoriesAreManual = Boolean(
@@ -3670,7 +3702,11 @@ async function processChatMessageStream(
       aiService.chat_tool_profile,
       activeCategories,
       categoriesAreManual,
-      [aiService.system_prompt, coachContext.extraPrompt]
+      [
+        aiService.system_prompt,
+        coachContext.extraPrompt,
+        writeMode === 'auto' ? null : WRITE_MODE_PROMPTS[writeMode],
+      ]
         .filter((part) => part?.trim())
         .join('\n\n'),
       latestImageDataUrl,
@@ -3829,12 +3865,30 @@ async function processChatMessageStream(
       approvalSummaries,
       approvalSources: { ...approvalSources },
     });
+    const writeRules = {
+      mode: writeMode,
+      readOnlyOutsideTools: getReadOnlyChatTools(tools),
+    };
+    const replacesSavedValue = checkinReplacesSavedValue(
+      userId,
+      authenticatedUserId
+    );
     const approvalGate = createChatApprovalGate(
       messages,
       getTrustedChatTools(tools),
-      familyMembers
+      familyMembers,
+      replacesSavedValue,
+      writeRules
     );
-    if (!approvals) refuseUnrenderableApprovals(tools, messages);
+    if (approvals) confirmApprovedCalls(tools, writeMode);
+    else
+      refuseUnrenderableApprovals(
+        tools,
+        messages,
+        replacesSavedValue,
+        writeRules
+      );
+    refuseWritesWhenReadOnly(tools, writeRules);
 
     const chatProviderOptions = buildChatProviderOptions(
       aiService.service_type,

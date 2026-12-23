@@ -12,6 +12,11 @@ import {
   saveChatMcpServers,
 } from '../../src/services/api/chatMcpApi';
 jest.mock('../../src/services/api/chatMcpApi');
+import {
+  fetchChatWriteMode,
+  saveChatWriteMode,
+} from '../../src/services/api/chatWriteModeApi';
+jest.mock('../../src/services/api/chatWriteModeApi');
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
 import AiSettingsScreen from '../../src/screens/AiSettingsScreen';
@@ -80,6 +85,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   Platform.OS = originalPlatformOS;
   jest.mocked(fetchChatMcpServers).mockResolvedValue({ servers: [] });
+  jest.mocked(fetchChatWriteMode).mockResolvedValue({ mode: 'auto' });
+  jest.mocked(saveChatWriteMode).mockResolvedValue({ mode: 'read_only' });
   mockOnDeviceStatus = 'available';
   mockOnDeviceChecking = false;
   mockDownloadProgress = null;
@@ -347,4 +354,31 @@ it('reloads the list after a 409 instead of keeping the stale switch', async () 
   expect(
     screen.getByTestId(`chat-mcp-server-switch-${current[1].id}`).props.value
   ).toBe(false);
+});
+
+describe('how Sparky may change data', () => {
+  it('shows the saved choice and saves a new one', async () => {
+    const screen = renderScreen();
+    await screen.findByText(
+      'New entries save right away. Sparky asks before it changes or deletes something you already have.'
+    );
+    jest.mocked(fetchChatWriteMode).mockResolvedValue({ mode: 'read_only' });
+    fireEvent.press(screen.getAllByText('Read only')[0]!);
+    await screen.findByText(
+      "Sparky can look at your data and answer questions, but can't change anything."
+    );
+    expect(saveChatWriteMode).toHaveBeenCalledWith(
+      'read_only',
+      expect.anything()
+    );
+  });
+
+  it('is left out on a server without the setting', async () => {
+    jest
+      .mocked(fetchChatWriteMode)
+      .mockRejectedValue(new ApiError(404, 'Not found'));
+    const screen = renderScreen();
+    await waitFor(() => expect(fetchChatWriteMode).toHaveBeenCalled());
+    expect(screen.queryByTestId('chat-write-mode-section')).toBeNull();
+  });
 });

@@ -41,8 +41,7 @@ import {
   listImmunizations,
 } from '../../models/immunizationRepository.js';
 import { ERRORS } from './errors.js';
-import { normalizeActionArgs } from './dates.js';
-import { formatActionZodError, settleDate } from './crossActionKeys.js';
+import { formatActionZodError } from './crossActionKeys.js';
 import {
   formatConfirmation,
   formatJsonResult,
@@ -59,12 +58,16 @@ import {
 import { convertWeight, convertMeasurement } from './unitConversion.js';
 import {
   BIOMETRIC_METRICS,
-  metricsUnset,
   manageCheckinSchema,
   manageCheckinInput,
   type ManageCheckinInput,
 } from './schemas/checkin.js';
 import { actorUserIdFor } from '../../db/poolManager.js';
+import {
+  VALID_ACTIONS,
+  normalizeCheckinArgs,
+  toStoredBiometrics,
+} from './checkinArgs.js';
 
 interface BiometricsRow {
   entry_date: string;
@@ -121,24 +124,6 @@ interface CustomMeasurementEntryRow {
   created_at?: string | Date;
   [key: string]: unknown;
 }
-
-const VALID_ACTIONS = [
-  'log_biometrics',
-  'log_custom_metric',
-  'list_categories',
-  'create_category',
-  'log_mood',
-  'log_fasting',
-  'log_sleep',
-  'list_checkin_diary',
-  'get_fasting_status',
-  'get_biometrics_history',
-  'get_custom_metrics_history',
-  'get_oral_care_summary',
-  'log_blood_pressure',
-  'get_blood_pressure_summary',
-  'list_immunizations',
-];
 
 /** How many vaccines `list_immunizations` returns before it says it was cut off. */
 const LIST_IMMUNIZATIONS_LIMIT = 200;
@@ -375,117 +360,7 @@ Actions:
 - list_immunizations(start_date?, end_date?) — the vaccines the person has had, newest first: name, date given, dose, lot, who gave it, next-due date and whether it is overdue or due soon; start_date/end_date limit by the day it was given`,
       inputSchema: manageCheckinInput,
       execute: async (rawArgs) => {
-        // Empty placeholders (metrics [], "[]" or null; limit/offset null or
-        // "") must not pick the action or reach a strict schema without them.
-        const input: Record<string, unknown> = { ...rawArgs };
-        if ('metrics' in input && metricsUnset(input.metrics)) {
-          delete input.metrics;
-        }
-        for (const key of ['limit', 'offset']) {
-          const value = input[key];
-          if (
-            key in input &&
-            (value === null ||
-              value === undefined ||
-              (typeof value === 'string' && value.trim() === ''))
-          ) {
-            delete input[key];
-          }
-        }
-        const normalized = normalizeActionArgs(
-          input,
-          tz,
-          VALID_ACTIONS,
-          (args) => {
-            // Blood pressure first: a reading with a note (`notes`) would
-            // otherwise read as a mood check-in, whose schema then rejects the
-            // pressure fields.
-            if (
-              args.systolic_mmhg !== undefined ||
-              args.diastolic_mmhg !== undefined
-            ) {
-              return 'log_blood_pressure';
-            }
-            if (
-              args.mood_value !== undefined ||
-              args.energy_value !== undefined ||
-              args.focus_value !== undefined ||
-              (args.notes !== undefined && args.category_name === undefined)
-            ) {
-              return 'log_mood';
-            }
-            if (
-              args.sleep_score !== undefined ||
-              args.duration_seconds !== undefined ||
-              args.bedtime !== undefined ||
-              args.wake_time !== undefined
-            ) {
-              return 'log_sleep';
-            }
-            if (
-              args.start_time !== undefined ||
-              args.fasting_status !== undefined
-            ) {
-              return 'log_fasting';
-            }
-            if (args.category_name !== undefined && args.value !== undefined) {
-              return 'log_custom_metric';
-            }
-            if (
-              args.weight !== undefined ||
-              args.steps !== undefined ||
-              args.height !== undefined ||
-              args.body_fat !== undefined ||
-              args.neck !== undefined ||
-              args.waist !== undefined ||
-              args.hips !== undefined ||
-              args.muscle_mass !== undefined ||
-              args.bone_mass !== undefined ||
-              args.body_water !== undefined ||
-              args.bmr !== undefined
-            ) {
-              return 'log_biometrics';
-            }
-            if (args.category_name !== undefined) {
-              return 'create_category';
-            }
-            // null, "" and [] are how models leave a field unset.
-            const given = (value: unknown) =>
-              value !== undefined &&
-              value !== null &&
-              !(typeof value === 'string' && value.trim() === '') &&
-              !(Array.isArray(value) && value.length === 0);
-            if (
-              args.start_date ||
-              args.end_date ||
-              given(args.metrics) ||
-              (!args.entry_date &&
-                !args.date &&
-                (given(args.limit) || given(args.offset)))
-            ) {
-              return 'get_biometrics_history';
-            }
-            if (args.entry_date) {
-              return 'list_checkin_diary';
-            }
-            return 'list_checkin_diary'; // fallback
-          }
-        ) as Record<string, unknown>;
-
-        settleDate(normalized, manageCheckinSchema);
-        // Default missing entry_date to today's date string for logging actions
-        const loggingActions = [
-          'log_biometrics',
-          'log_mood',
-          'log_sleep',
-          'log_custom_metric',
-        ];
-        if (
-          normalized.entry_date === undefined &&
-          loggingActions.includes(normalized.action as string)
-        ) {
-          normalized.entry_date = todayInZone(tz);
-        }
+        const normalized = normalizeCheckinArgs(rawArgs, tz);
 
         const parsed = manageCheckinSchema.safeParse(normalized);
         if (!parsed.success) {
@@ -504,69 +379,10 @@ Actions:
                 actorUserIdFor(userId),
                 userId
               );
-              const defaultWeightUnit = prefs.default_weight_unit || 'kg';
-              const defaultMeasurementUnit =
-                prefs.default_measurement_unit || 'cm';
-
-              // Convert to standard units (kg, cm) for storage. These resolved
-              // units are also what the confirmation text reports: falling back
-              // to a literal 'kg'/'cm' there would tell the user a different
-              // unit than the one the value was actually interpreted as.
-              const mUnit = args.measurements_unit || defaultMeasurementUnit;
-              const wUnit = args.weight_unit || defaultWeightUnit;
-              const hUnit = args.height_unit || defaultMeasurementUnit;
-              const measurements: Record<string, number> = {};
-              if (isSet(args.weight)) {
-                measurements.weight = convertWeight(args.weight, wUnit, 'kg');
-              }
-              if (isSet(args.height)) {
-                measurements.height = convertMeasurement(
-                  args.height,
-                  hUnit,
-                  'cm'
-                );
-              }
-              if (isSet(args.body_fat)) {
-                measurements.body_fat_percentage = args.body_fat;
-              }
-              if (isSet(args.neck)) {
-                measurements.neck = convertMeasurement(args.neck, mUnit, 'cm');
-              }
-              if (isSet(args.waist)) {
-                measurements.waist = convertMeasurement(
-                  args.waist,
-                  mUnit,
-                  'cm'
-                );
-              }
-              if (isSet(args.hips)) {
-                measurements.hips = convertMeasurement(args.hips, mUnit, 'cm');
-              }
-              if (isSet(args.steps)) {
-                measurements.steps = args.steps;
-              }
-              // Smart-scale composition. Masses are stored in kg like weight;
-              // body water is already a percentage and needs no conversion.
-              if (isSet(args.muscle_mass)) {
-                measurements.muscle_mass_kg = convertWeight(
-                  args.muscle_mass,
-                  wUnit,
-                  'kg'
-                );
-              }
-              if (isSet(args.bone_mass)) {
-                measurements.bone_mass_kg = convertWeight(
-                  args.bone_mass,
-                  wUnit,
-                  'kg'
-                );
-              }
-              if (isSet(args.body_water)) {
-                measurements.body_water_percentage = args.body_water;
-              }
-              if (isSet(args.bmr)) {
-                measurements.bmr = args.bmr;
-              }
+              const { measurements, wUnit, mUnit, hUnit } = toStoredBiometrics(
+                args,
+                prefs
+              );
 
               await measurementService.upsertCheckInMeasurements(
                 userId,

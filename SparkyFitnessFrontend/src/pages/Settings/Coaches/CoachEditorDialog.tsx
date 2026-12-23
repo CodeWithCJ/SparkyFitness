@@ -1,3 +1,4 @@
+import { CoachWriteModeSelect } from './CoachWriteModeSelect';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, X } from 'lucide-react';
@@ -304,6 +305,7 @@ export function CoachEditorDialog({ open, onOpenChange, coach }: Props) {
     coach?.rules.rules.length ? coach.rules.rules : [newRule()]
   );
   const [aiRule, setAiRule] = useState(coach?.ai_rule ?? '');
+  const [writeMode, setWriteMode] = useState(coach?.write_mode ?? null);
 
   const canSave =
     name.trim().length > 0 &&
@@ -320,6 +322,7 @@ export function CoachEditorDialog({ open, onOpenChange, coach }: Props) {
       rules: { version: 1 as const, rules: mode === 'rules' ? rules : [] },
       ai_rule: mode === 'ai_judge' ? aiRule.trim() : null,
       enabled: coach?.enabled ?? true,
+      write_mode: writeMode,
     };
     const done = { onSuccess: () => onOpenChange(false) };
     if (coach?.id) update.mutate({ id: coach.id, body }, done);
@@ -393,6 +396,12 @@ export function CoachEditorDialog({ open, onOpenChange, coach }: Props) {
               })}
             </div>
           </div>
+
+          <CoachWriteModeSelect
+            id="coach-write-mode"
+            value={writeMode}
+            onChange={setWriteMode}
+          />
 
           <div className="space-y-2">
             <Label>{t('coaches.editor.when', 'When it should speak up')}</Label>

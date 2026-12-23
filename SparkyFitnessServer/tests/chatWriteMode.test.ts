@@ -1,0 +1,159 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { jsonSchema, tool, type ToolSet } from 'ai';
+import {
+  createChatApprovalGate,
+  refuseUnrenderableApprovals,
+  refuseWritesWhenReadOnly,
+  type ChatWriteRules,
+} from '../ai/chatToolApproval.js';
+import { resolveChatWriteMode } from '../ai/chatWriteMode.js';
+import aiCoachRepository from '../models/aiCoachRepository.js';
+import chatRepository from '../models/chatRepository.js';
+import { getChatWriteMode } from '../models/chatWriteModeRepository.js';
+
+vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+vi.mock('../models/chatWriteModeRepository.js', () => ({
+  getChatWriteMode: vi.fn(),
+}));
+vi.mock('../models/aiCoachRepository.js', () => ({
+  default: { getCoachById: vi.fn() },
+}));
+vi.mock('../models/chatRepository.js', () => ({
+  default: { getChatHistoryEntryById: vi.fn() },
+}));
+
+beforeEach(() => vi.resetAllMocks());
+
+const coach = (mode: 'ask' | 'read_only' | null) =>
+  ({ write_mode: mode }) as never;
+
+describe('resolveChatWriteMode', () => {
+  it.each([
+    ['auto', null, 'auto'],
+    ['auto', 'ask', 'ask'],
+    ['auto', 'read_only', 'read_only'],
+    ['ask', null, 'ask'],
+    ['ask', 'read_only', 'read_only'],
+    ['read_only', 'ask', 'read_only'],
+  ] as const)(
+    'takes the stricter of %s and the coach %s',
+    async (main, own, expected) => {
+      vi.mocked(getChatWriteMode).mockResolvedValue(main);
+      vi.mocked(aiCoachRepository.getCoachById).mockResolvedValue(coach(own));
+      expect(await resolveChatWriteMode('u', 'coach')).toBe(expected);
+    }
+  );
+
+  it('follows the coach of the answered reply even when the client omits it', async () => {
+    vi.mocked(getChatWriteMode).mockResolvedValue('auto');
+    vi.mocked(chatRepository.getChatHistoryEntryById).mockResolvedValue({
+      metadata: { coach_id: 'saved' },
+    } as never);
+    vi.mocked(aiCoachRepository.getCoachById).mockResolvedValue(
+      coach('read_only')
+    );
+    expect(await resolveChatWriteMode('u', null, 'message')).toBe('read_only');
+  });
+
+  it('is read only when the setting cannot be read', async () => {
+    vi.mocked(getChatWriteMode).mockRejectedValue(new Error('down'));
+    expect(await resolveChatWriteMode('u', null)).toBe('read_only');
+  });
+});
+
+function toolSet(...names: string[]) {
+  const execute = vi.fn(async () => 'ran');
+  const tools: ToolSet = Object.fromEntries(
+    names.map((name) => [
+      name,
+      tool({ inputSchema: jsonSchema({ type: 'object' }), execute }),
+    ])
+  );
+  const run = (name: string, input: unknown) =>
+    tools[name]!.execute!(input as never, {} as never);
+  return { tools, execute, run };
+}
+
+function decide(rules: ChatWriteRules, name: string, input: unknown) {
+  const gate = createChatApprovalGate(
+    [{ role: 'user', content: 'Go.' }],
+    new Map(),
+    [],
+    undefined,
+    rules
+  );
+  return gate.toolApproval({
+    toolCall: { type: 'tool-call', toolName: name, toolCallId: 'c', input },
+    tools: toolSet(name).tools,
+    messages: [],
+    toolsContext: {},
+    runtimeContext: undefined,
+  } as unknown as Parameters<typeof gate.toolApproval>[0]);
+}
+
+const logFood = { action: 'log_food' };
+const readFood = { action: 'search_meal' };
+
+describe('ask before every change', () => {
+  const rules: ChatWriteRules = {
+    mode: 'ask',
+    readOnlyOutsideTools: new Set(['mcp_lookup']),
+  };
+
+  it('cards adds and leaves reads alone', async () => {
+    expect(await decide(rules, 'sparky_manage_food', logFood)).toBe(
+      'user-approval'
+    );
+    expect(await decide(rules, 'sparky_manage_food', readFood)).toBe(
+      'not-applicable'
+    );
+    expect(await decide(rules, 'mcp_lookup', {})).toBe('not-applicable');
+    expect(await decide(rules, 'mcp_send', {})).toBe('user-approval');
+  });
+
+  it('refuses adds where no card can be shown', async () => {
+    const { tools, execute, run } = toolSet('sparky_manage_food');
+    refuseUnrenderableApprovals(tools, [], undefined, rules);
+    expect(await run('sparky_manage_food', logFood)).toContain('FORBIDDEN');
+    expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe('read only', () => {
+  const rules: ChatWriteRules = { mode: 'read_only' };
+
+  it('refuses every change when it runs, without a card', async () => {
+    const { tools, execute, run } = toolSet('sparky_manage_food', 'mcp_send');
+    refuseWritesWhenReadOnly(tools, rules);
+    for (const input of [
+      logFood,
+      { action: 'delete_entry' },
+      { action: 'search_meal', search_meal: { delete_entry: {} } },
+    ]) {
+      expect(await run('sparky_manage_food', input)).toContain('read only');
+      expect(await decide(rules, 'sparky_manage_food', input)).toBe(
+        'not-applicable'
+      );
+    }
+    expect(await run('mcp_send', {})).toContain('read only');
+    expect(execute).not.toHaveBeenCalled();
+    expect(await run('sparky_manage_food', readFood)).toBe('ran');
+  });
+
+  it('does not send tools that only write', () => {
+    const gate = createChatApprovalGate([], new Map(), [], undefined, rules);
+    expect(
+      gate.restrictActiveTools([
+        'sparky_manage_food',
+        'sparky_log_food_photo',
+        'sparky_get_food_diary',
+        'sparky_ask_user',
+        'mcp_send',
+      ])
+    ).toEqual([
+      'sparky_manage_food',
+      'sparky_get_food_diary',
+      'sparky_ask_user',
+    ]);
+  });
+});

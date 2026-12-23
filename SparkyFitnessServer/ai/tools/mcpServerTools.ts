@@ -820,6 +820,7 @@ const chatToolServerName = Symbol('chatToolServerName');
 const chatToolServerId = Symbol('chatToolServerId');
 const chatToolTitle = Symbol('chatToolTitle');
 const chatToolTrusted = Symbol('chatToolTrusted');
+const chatToolReadOnly = Symbol('chatToolReadOnly');
 type TrustedTool = { readOnly: boolean };
 
 export function getChatToolTitles(
@@ -878,6 +879,17 @@ export function getTrustedChatTools(
   );
 }
 
+/** Outside tools their server marks read-only, by chat name. */
+export function getReadOnlyChatTools(tools: Record<string, Tool>): Set<string> {
+  return new Set(
+    Object.entries(tools).flatMap(([name, current]) =>
+      (current as Tool & { [chatToolReadOnly]?: boolean })[chatToolReadOnly]
+        ? [name]
+        : []
+    )
+  );
+}
+
 function toChatTool(
   outsideTool: OutsideTool,
   { actorUserId }: McpServerToolContext
@@ -896,6 +908,7 @@ function toChatTool(
     [chatToolServerName]: server.provider_name,
     [chatToolServerId]: server.id,
     [chatToolTitle]: listed.name,
+    [chatToolReadOnly]: listed.readOnly,
     [chatToolTrusted]: outsideTool.trusted
       ? { readOnly: listed.readOnly }
       : undefined,

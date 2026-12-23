@@ -37,6 +37,9 @@ const updateBuiltin = jest.fn();
 const updateCustom = jest.fn();
 const remove = jest.fn();
 const preview = jest.fn();
+jest.mock('@/hooks/AI/useChatWriteMode', () => ({
+  useChatWriteMode: () => ({ mode: 'auto', saving: false, save: jest.fn() }),
+}));
 jest.mock('@/hooks/Coaches/useCoaches', () => ({
   useUpdateBuiltinCoach: () => ({ mutate: updateBuiltin, isPending: false }),
   useUpdateCustomCoach: () => ({ mutate: updateCustom, isPending: false }),

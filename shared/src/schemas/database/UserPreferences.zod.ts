@@ -39,6 +39,7 @@ import {
   BREASTFEEDING_MODES,
 } from '../../utils/lactationEnergy.ts';
 import { CALORIE_BURN_DEDUP_MODES } from '../../utils/calorieBurnDeduplication.ts';
+import { chatWriteModeSchema } from '../api/ChatWriteMode.api.zod.ts';
 
 export const SUPPORTED_TIME_FORMATS = ['HH:mm', 'h:mm A', 'h:mm a'] as const;
 export const SUPPORTED_DATE_FORMATS = [
@@ -90,6 +91,7 @@ export const userPreferencesSchema = z.object({
   adjust_macros_with_exercise: z.boolean().optional(),
   auto_update_macros_with_weigh_in: z.boolean().optional(),
   chat_mcp_server_ids: z.array(z.uuid()).default([]),
+  chat_write_mode: chatWriteModeSchema.default('auto'),
   voice_input_enabled: z.boolean().optional(),
   active_voice_ai_service_id: z.string().uuid().nullable().optional(),
   id: z.string(),

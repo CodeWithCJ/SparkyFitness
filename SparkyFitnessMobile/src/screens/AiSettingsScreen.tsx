@@ -1,6 +1,7 @@
 import Button from '../components/ui/Button';
 import AiServicesSection from '../components/AiServicesSection';
 import { useChatMcpServers } from '../hooks/useChatMcpServers';
+import ChatWriteModeSettings from '../components/ChatWriteModeSettings';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -135,6 +136,7 @@ const AiSettingsScreen: React.FC<AiSettingsScreenProps> = ({ navigation }) => {
           usesNativeHeader ? 'automatic' : 'never'
         }
       >
+        <ChatWriteModeSettings />
         {serversLoading && (
           <Text className="text-text-secondary text-sm">
             {t('aiSettings.chatMcp.loading', {

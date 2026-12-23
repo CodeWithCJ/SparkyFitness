@@ -63,6 +63,11 @@ jest.mock('../../src/hooks/useCustomMeasurements', () => ({
   }),
 }));
 
+let mockMainMode: string | undefined = 'auto';
+jest.mock('../../src/hooks/useChatWriteMode', () => ({
+  useChatWriteMode: () => ({ mode: mockMainMode, save: jest.fn() }),
+}));
+
 const mockUpdateBuiltin = jest.fn();
 let mockCoaches: unknown[] = [];
 let mockBuiltinPending = false;
@@ -117,6 +122,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   mockUpdateBuiltin.mockClear();
+  mockMainMode = 'auto';
   mockBuiltinPending = false;
 });
 
@@ -202,5 +208,40 @@ describe('CoachSettingsScreen coach settings', () => {
     renderScreen();
     expect(screen.queryByTestId('picker-Runs on')).toBeNull();
     expect(screen.queryByTestId('picker-Habit to focus on')).toBeNull();
+  });
+});
+
+describe('changes a coach may make', () => {
+  const coach = (writeMode?: 'ask' | 'read_only' | null) => ({
+    ...builtin('recovery', true),
+    ...(writeMode !== undefined ? { write_mode: writeMode } : {}),
+  });
+  const picker = () => screen.queryByTestId('picker-Changes to your data');
+
+  it('is left out on a server without the setting', () => {
+    mockCoaches = [coach()];
+    renderScreen();
+    expect(picker()).toBeNull();
+  });
+
+  it('saves the choice, and null for Same as Sparky', () => {
+    mockCoaches = [coach(null)];
+    renderScreen();
+    expect(picker()!.props.value).toBe('same');
+    picker()!.props.onSelect('read_only');
+    picker()!.props.onSelect('same');
+    expect(mockUpdateBuiltin.mock.calls).toEqual([
+      [{ key: 'recovery', body: { write_mode: 'read_only' } }],
+      [{ key: 'recovery', body: { write_mode: null } }],
+    ]);
+  });
+
+  it('says when the main setting is stricter', () => {
+    mockMainMode = 'read_only';
+    mockCoaches = [coach('ask')];
+    renderScreen();
+    expect(
+      screen.getByText('Your main Sparky setting is stricter, so it applies.')
+    ).toBeTruthy();
   });
 });

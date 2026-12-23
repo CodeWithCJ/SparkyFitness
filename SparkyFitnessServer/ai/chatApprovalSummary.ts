@@ -30,7 +30,11 @@ import {
   DESTRUCTIVE_ACTIONS,
   isDestructiveToolCall,
   isEntryRewrite,
+  isOverrideToolCall,
+  OVERRIDE_ACTIONS,
 } from './chatToolApproval.js';
+import { fieldChanges, goalChangeSummary, shortDay } from './changeSummary.js';
+import { findReplacedCheckinValues } from './checkinOverrides.js';
 
 export type ApprovalSummary = { text: string; kind: 'delete' | 'change' };
 type Row = Record<string, unknown>;
@@ -50,21 +54,6 @@ function rows(value: unknown): Row[] {
 function text(value: unknown): string {
   return typeof value === 'string' || typeof value === 'number'
     ? String(value).trim()
-    : '';
-}
-function shortDay(value: unknown): string {
-  const day =
-    value instanceof Date
-      ? value
-      : typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)
-        ? new Date(`${value.slice(0, 10)}T12:00:00Z`)
-        : undefined;
-  return day && Number.isFinite(day.getTime())
-    ? new Intl.DateTimeFormat('en', {
-        month: 'short',
-        day: 'numeric',
-        timeZone: 'UTC',
-      }).format(day)
     : '';
 }
 function describe(record: Row): string {
@@ -151,14 +140,46 @@ export async function getChatApprovalSummary(
   actorUserId: string = userId,
   ownRowsOnly = false
 ): Promise<ApprovalSummary | undefined> {
-  if (!isDestructiveToolCall(name, input)) return undefined;
+  if (name === 'sparky_manage_checkin') {
+    return checkinSummary(input, userId, actorUserId);
+  }
+  if (!isDestructiveToolCall(name, input) && !isOverrideToolCall(name, input))
+    return undefined;
   // Same boundary as the tool itself: some repositories pin the actor to the
   // account owner, so a family member's chat must not read them at all.
   if (actorUserId !== userId && OWN_ACCOUNT_ONLY_TOOLS.has(name))
     return undefined;
   return withFixedActor(actorUserId, () =>
-    summarize(name, input, userId, ownRowsOnly)
+    summarize(name, input, userId, actorUserId, ownRowsOnly)
   );
+}
+
+// Summaries with old and new values need more room than a name.
+const NAME_LIMIT = 80;
+const CHANGE_LIMIT = 240;
+
+const oneLine = (value: string, limit: number) =>
+  value
+    .replace(/\p{Cc}/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, limit);
+
+async function checkinSummary(
+  input: unknown,
+  userId: string,
+  actorUserId: string
+): Promise<ApprovalSummary | undefined> {
+  try {
+    const values = await findReplacedCheckinValues(input, userId, actorUserId);
+    if (values.length === 0) return undefined;
+    const changes = values
+      .map((value) => `${value.label} ${value.from} → ${value.to}`)
+      .join(', ');
+    return { text: oneLine(changes, CHANGE_LIMIT), kind: 'change' };
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -199,6 +220,7 @@ async function summarize(
   name: string,
   input: unknown,
   userId: string,
+  actorUserId: string,
   // The database also shows the signed-in person's rows here, and an ID could be
   // one of those, so only a row known to be this account's is described.
   ownRowsOnly: boolean
@@ -207,6 +229,7 @@ async function summarize(
     row(
       normalizeActionArgs(input, 'UTC', [
         ...(DESTRUCTIVE_ACTIONS[name] ?? []),
+        ...(OVERRIDE_ACTIONS[name] ?? []),
         'set_food_notes',
         'update_entry',
         'update_medication',
@@ -220,7 +243,9 @@ async function summarize(
   // Inference lives in each executor. Without that exact inference, an ID
   // cannot establish which operation (or target) will actually be used.
   if (!action) return undefined;
+  const override = Boolean(OVERRIDE_ACTIONS[name]?.includes(action));
   if (
+    !override &&
     !DESTRUCTIVE_ACTIONS[name]?.includes(action) &&
     !(
       name === 'sparky_manage_food' &&
@@ -246,6 +271,15 @@ async function summarize(
   let phrase: string | undefined;
   let kind: ApprovalSummary['kind'] = 'delete';
   try {
+    if (name === 'sparky_manage_goals') {
+      // Goal rows carry no owner to check against; the family card still names
+      // the account.
+      if (ownRowsOnly) return undefined;
+      const changes = await goalChangeSummary(args, userId, actorUserId);
+      return changes
+        ? { text: oneLine(changes, CHANGE_LIMIT), kind: 'change' }
+        : undefined;
+    }
     switch (name) {
       case 'sparky_manage_food':
         if (
@@ -256,7 +290,14 @@ async function summarize(
           target = row(
             await foodRepository.getFoodEntryById(id('entry_id'), userId)
           );
-        } else if (action === 'update_food_variant') {
+        } else if (action === 'update_entry' && id('entry_id')) {
+          target = row(
+            await foodRepository.getFoodEntryById(id('entry_id'), userId)
+          );
+        } else if (
+          action === 'update_food_variant' &&
+          isEntryRewrite(name, args)
+        ) {
           kind = 'change';
           const food = id('food_id')
             ? row(await foodRepository.getFoodById(id('food_id'), userId))
@@ -271,7 +312,15 @@ async function summarize(
             ['food', 'foods'],
             'the kept food'
           );
-        } else if (['delete_food', 'set_food_notes'].includes(action)) {
+        } else if (
+          [
+            'delete_food',
+            'set_food_notes',
+            'set_food_barcode',
+            'update_food',
+            'update_food_variant',
+          ].includes(action)
+        ) {
           target = row(
             id('food_id')
               ? await foodRepository.getFoodById(id('food_id'), userId)
@@ -322,13 +371,21 @@ async function summarize(
           );
           break;
         }
-        target = row(
-          action === 'delete_exercise_entry' && id('entry_id')
-            ? await getExerciseEntryById(id('entry_id'), userId)
-            : action === 'delete_workout_preset' && id('preset_id')
-              ? await getWorkoutPresetById(id('preset_id'), userId)
-              : undefined
-        );
+        if (action === 'update_exercise' && id('exercise_id')) {
+          target = row(
+            await exerciseDb.getExerciseById(id('exercise_id'), userId)
+          );
+        } else if (
+          ['delete_exercise_entry', 'update_exercise_entry'].includes(action) &&
+          id('entry_id')
+        ) {
+          target = row(await getExerciseEntryById(id('entry_id'), userId));
+        } else if (
+          ['delete_workout_preset', 'update_workout_preset'].includes(action) &&
+          id('preset_id')
+        ) {
+          target = row(await getWorkoutPresetById(id('preset_id'), userId));
+        }
         break;
       case 'sparky_manage_meal_plans':
         target = rows(await getMealPlanTemplatesByUserId(userId)).find(
@@ -391,7 +448,8 @@ async function summarize(
             'start_run_program',
             'realign_run_program',
             'set_run_program_schedule',
-          ].includes(action)
+          ].includes(action) ||
+          (action === 'set_run_program_schedule' && args.end_date !== null)
         )
           break;
         const program = await getRunProgram(userId);
@@ -408,16 +466,26 @@ async function summarize(
     const description = phrase ?? (target ? describe(target) : '');
     if (!description) return undefined;
     const clearNotes =
-      action === 'set_food_notes' ||
+      (action === 'set_food_notes' && text(args.notes) === '') ||
       (['update_entry', 'update_medication'].includes(action) &&
         (args.notes === null || args.notes === ''));
-    const summary = clearNotes ? `Clear notes on ${description}` : description;
+    if (override && !clearNotes && !phrase && target) {
+      const changes = fieldChanges(args, target);
+      return {
+        text: oneLine(
+          changes
+            ? `Change ${description}: ${changes}`
+            : `Change ${description}`,
+          CHANGE_LIMIT
+        ),
+        kind: 'change',
+      };
+    }
     return {
-      text: summary
-        .replace(/\p{Cc}/gu, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 80),
+      text: oneLine(
+        clearNotes ? `Clear notes on ${description}` : description,
+        NAME_LIMIT
+      ),
       kind: clearNotes ? 'change' : kind,
     };
   } catch {

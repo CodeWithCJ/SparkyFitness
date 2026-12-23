@@ -42,6 +42,8 @@ export interface UserCoachRow {
   settings: Record<string, unknown>;
   enabled: boolean;
   sort_order: number;
+  /** Null: the same as the person's own chat setting. */
+  write_mode: 'ask' | 'read_only' | null;
 }
 
 export interface CheckinCandidate {
@@ -79,7 +81,7 @@ const PROFILE_COLUMNS = `user_id, diet_type, foods_avoid, foods_prefer, tone, no
   paused_until::text AS paused_until, pause_reason, last_checkin_at`;
 
 const COACH_COLUMNS = `id, user_id, builtin_key, name, instructions, tool_categories,
-  mode, rules, ai_rule, settings, enabled, sort_order`;
+  mode, rules, ai_rule, settings, enabled, sort_order, write_mode`;
 
 /** Postgres prints a time as `08:00:00`; the app speaks `HH:MM`. */
 function toHourMinute(time: string): string {
@@ -163,18 +165,20 @@ async function upsertBuiltinCoach(
     enabled?: boolean;
     rules?: CoachRuleOverrides;
     settings?: Record<string, unknown>;
+    writeMode?: UserCoachRow['write_mode'];
   }
 ): Promise<UserCoachRow> {
   const client = await getClient(userId);
   try {
     const result = await client.query(
-      `INSERT INTO user_coaches (user_id, builtin_key, tool_categories, sort_order, enabled, rules, settings)
+      `INSERT INTO user_coaches (user_id, builtin_key, tool_categories, sort_order, enabled, rules, settings, write_mode)
        VALUES ($1, $2, $3, $4, COALESCE($5, false), COALESCE($6::jsonb, '{"version":1,"rules":[]}'::jsonb),
-               COALESCE($7::jsonb, '{}'::jsonb))
+               COALESCE($7::jsonb, '{}'::jsonb), $8)
        ON CONFLICT (user_id, builtin_key) WHERE builtin_key IS NOT NULL DO UPDATE SET
          enabled = COALESCE($5, user_coaches.enabled),
          rules = COALESCE($6::jsonb, user_coaches.rules),
          settings = user_coaches.settings || COALESCE($7::jsonb, '{}'::jsonb),
+         write_mode = CASE WHEN $9::boolean THEN $8 ELSE user_coaches.write_mode END,
          updated_at = now()
        RETURNING ${COACH_COLUMNS}`,
       [
@@ -185,6 +189,8 @@ async function upsertBuiltinCoach(
         patch.enabled ?? null,
         patch.rules ? JSON.stringify(patch.rules) : null,
         patch.settings ? JSON.stringify(patch.settings) : null,
+        patch.writeMode ?? null,
+        patch.writeMode !== undefined,
       ]
     );
     return result.rows[0] as UserCoachRow;
@@ -536,6 +542,8 @@ export interface CustomCoachInput {
   rules: CoachRules;
   aiRule: string | null;
   enabled: boolean;
+  /** Undefined keeps what is stored. */
+  writeMode?: UserCoachRow['write_mode'];
 }
 
 async function countCustomCoaches(userId: string): Promise<number> {
@@ -559,8 +567,8 @@ async function createCustomCoach(
   try {
     const result = await client.query(
       `INSERT INTO user_coaches
-         (user_id, name, instructions, tool_categories, mode, rules, ai_rule, enabled, sort_order)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 100)
+         (user_id, name, instructions, tool_categories, mode, rules, ai_rule, enabled, sort_order, write_mode)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 100, $9)
        RETURNING ${COACH_COLUMNS}`,
       [
         userId,
@@ -571,6 +579,7 @@ async function createCustomCoach(
         JSON.stringify(input.rules),
         input.aiRule,
         input.enabled,
+        input.writeMode ?? null,
       ]
     );
     return result.rows[0] as UserCoachRow;
@@ -589,7 +598,9 @@ async function updateCustomCoach(
   try {
     const result = await client.query(
       `UPDATE user_coaches SET name = $3, instructions = $4, tool_categories = $5,
-         mode = $6, rules = $7, ai_rule = $8, enabled = $9, updated_at = now()
+         mode = $6, rules = $7, ai_rule = $8, enabled = $9,
+         write_mode = CASE WHEN $11::boolean THEN $10 ELSE write_mode END,
+         updated_at = now()
        WHERE user_id = $1 AND id = $2 AND builtin_key IS NULL
        RETURNING ${COACH_COLUMNS}`,
       [
@@ -602,6 +613,8 @@ async function updateCustomCoach(
         JSON.stringify(input.rules),
         input.aiRule,
         input.enabled,
+        input.writeMode ?? null,
+        input.writeMode !== undefined,
       ]
     );
     return (result.rows[0] as UserCoachRow | undefined) ?? null;

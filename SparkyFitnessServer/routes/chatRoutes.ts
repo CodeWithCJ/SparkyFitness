@@ -45,6 +45,7 @@ import {
 } from '../utils/outboundUrlPolicy.js';
 import {
   chatApprovalCapabilitySchema,
+  updateChatWriteModeRequestSchema,
   updateChatMcpServersRequestSchema,
   testAiServiceConnectionRequestSchema,
   listOpenCodeGoModelsRequestSchema,
@@ -56,6 +57,10 @@ import {
   voiceAudioMimeTypeSchema,
   voiceTranscriptionRequestSchema,
 } from '@workspace/shared';
+import {
+  getChatWriteMode,
+  saveChatWriteMode,
+} from '../models/chatWriteModeRepository.js';
 const router = express.Router();
 /**
  * @swagger
@@ -130,6 +135,74 @@ router.put(
     try {
       const result = await updateChatMcpServers(req.userId, parsed.data);
       res.status(result.status).json(result.data);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * @swagger
+ * /chat/write-mode:
+ *   get:
+ *     summary: How Sparky chat may change the signed-in person's data
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: "mode is auto (ask before replacing or deleting), ask (before every change) or read_only."
+ *       403:
+ *         description: Only available for your own account.
+ *   put:
+ *     summary: Change how Sparky chat may change data
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [mode]
+ *             properties:
+ *               mode:
+ *                 type: string
+ *                 enum: [auto, ask, read_only]
+ *     responses:
+ *       200:
+ *         description: The saved mode.
+ *       400:
+ *         description: Invalid mode.
+ *       403:
+ *         description: Only available for your own account.
+ */
+router.get(
+  '/write-mode',
+  authenticate,
+  requireSelfActor,
+  async (req, res, next) => {
+    try {
+      res.json({ mode: await getChatWriteMode(req.userId) });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+router.put(
+  '/write-mode',
+  authenticate,
+  requireSelfActor,
+  async (req, res, next) => {
+    const parsed = updateChatWriteModeRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid mode.' });
+      return;
+    }
+    try {
+      await saveChatWriteMode(req.userId, parsed.data.mode);
+      res.json({ mode: parsed.data.mode });
     } catch (error) {
       next(error);
     }
