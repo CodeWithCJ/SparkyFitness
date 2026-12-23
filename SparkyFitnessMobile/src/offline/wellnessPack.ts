@@ -82,12 +82,19 @@ export async function refreshWellness(
 
   let kept = 0;
   let failed = 0;
-  const part = async (name: string, work: () => Promise<void>) => {
+  /** Collections a failed part may not have filled. */
+  const missed: string[] = [];
+  const part = async (
+    name: string,
+    collections: readonly string[],
+    work: () => Promise<void>
+  ) => {
     if (accountGeneration() !== startedUnder) return;
     try {
       await work();
       kept += 1;
     } catch (error) {
+      missed.push(...collections);
       // An older server without this route will not have it next time either.
       if (!(error instanceof ApiError && error.statusCode === 404)) {
         failed += 1;
@@ -96,7 +103,7 @@ export async function refreshWellness(
     }
   };
 
-  await part('Feature choices', async () => {
+  await part('Feature choices', [], async () => {
     const readUnder = featureChoiceWrites();
     const choices = await fetchFeatureChoices();
     // A change saved during the read is newer than this answer.
@@ -104,106 +111,136 @@ export async function refreshWellness(
       keep(CACHE_COLLECTIONS.featureChoices, SINGLE_DOCUMENT_KEY, choices)
     );
   });
-  await part('Medications', async () => {
-    const all = await listMedications();
-    await keep(CACHE_COLLECTIONS.medications, 'all', all);
-    await keep(
+  await part(
+    'Medications',
+    [
       CACHE_COLLECTIONS.medications,
-      'active',
-      await listMedications({ activeOnly: true })
-    );
-    for (const day of days) {
-      await put(
-        CACHE_COLLECTIONS.medicationEntriesDay,
-        day,
-        await listEntries({ fromDate: day, toDate: day })
-      );
-    }
-    for (const med of all.filter((m) => m.is_glp1 && m.is_active)) {
+      CACHE_COLLECTIONS.medicationEntriesDay,
+      CACHE_COLLECTIONS.injections,
+      CACHE_COLLECTIONS.pens,
+      CACHE_COLLECTIONS.siteSuggestion,
+    ],
+    async () => {
+      const all = await listMedications();
+      await keep(CACHE_COLLECTIONS.medications, 'all', all);
       await keep(
-        CACHE_COLLECTIONS.injections,
-        med.id,
-        await listInjections(med.id)
+        CACHE_COLLECTIONS.medications,
+        'active',
+        await listMedications({ activeOnly: true })
       );
-      await keep(CACHE_COLLECTIONS.pens, med.id, await listPens(med.id));
-      await keep(
-        CACHE_COLLECTIONS.siteSuggestion,
-        med.id,
-        await getSiteSuggestion(med.id)
-      );
+      for (const day of days) {
+        await put(
+          CACHE_COLLECTIONS.medicationEntriesDay,
+          day,
+          await listEntries({ fromDate: day, toDate: day })
+        );
+      }
+      for (const med of all.filter((m) => m.is_glp1 && m.is_active)) {
+        await keep(
+          CACHE_COLLECTIONS.injections,
+          med.id,
+          await listInjections(med.id)
+        );
+        await keep(CACHE_COLLECTIONS.pens, med.id, await listPens(med.id));
+        await keep(
+          CACHE_COLLECTIONS.siteSuggestion,
+          med.id,
+          await getSiteSuggestion(med.id)
+        );
+      }
     }
-  });
-  await part('Mood', async () => {
-    await keep(
-      CACHE_COLLECTIONS.moodOther,
-      'customMoods',
-      await fetchCustomMoods()
-    );
-    for (const day of days) {
+  );
+  await part(
+    'Mood',
+    [CACHE_COLLECTIONS.moodOther, CACHE_COLLECTIONS.moodDay],
+    async () => {
       await keep(
-        CACHE_COLLECTIONS.moodDay,
-        day,
-        await fetchMoodCheckinsForDate(day)
+        CACHE_COLLECTIONS.moodOther,
+        'customMoods',
+        await fetchCustomMoods()
       );
+      for (const day of days) {
+        await keep(
+          CACHE_COLLECTIONS.moodDay,
+          day,
+          await fetchMoodCheckinsForDate(day)
+        );
+      }
     }
-  });
-  await part('Measurements', async () => {
-    await keep(
+  );
+  await part(
+    'Measurements',
+    [
       CACHE_COLLECTIONS.measurementOther,
-      'categories',
-      await fetchCustomCategories()
-    );
-    await keep(
-      CACHE_COLLECTIONS.measurementOther,
-      `latest:${today}`,
-      await fetchLatestCheckInMeasurementsOnOrBefore(today)
-    );
-    for (const day of days) {
+      CACHE_COLLECTIONS.checkInDay,
+      CACHE_COLLECTIONS.customDay,
+    ],
+    async () => {
       await keep(
-        CACHE_COLLECTIONS.checkInDay,
-        day,
-        await fetchMeasurements(day)
+        CACHE_COLLECTIONS.measurementOther,
+        'categories',
+        await fetchCustomCategories()
       );
       await keep(
-        CACHE_COLLECTIONS.customDay,
-        day,
-        await fetchCustomMeasurementsByDate(day)
+        CACHE_COLLECTIONS.measurementOther,
+        `latest:${today}`,
+        await fetchLatestCheckInMeasurementsOnOrBefore(today)
       );
+      for (const day of days) {
+        await keep(
+          CACHE_COLLECTIONS.checkInDay,
+          day,
+          await fetchMeasurements(day)
+        );
+        await keep(
+          CACHE_COLLECTIONS.customDay,
+          day,
+          await fetchCustomMeasurementsByDate(day)
+        );
+      }
     }
-  });
-  await part('Previous custom values', async () => {
+  );
+  await part('Previous custom values', [], async () => {
     await keep(
       CACHE_COLLECTIONS.measurementOther,
       `latestCustom:${today}`,
       await fetchLatestManualCustomEntriesOnOrBefore(today)
     );
   });
-  await part('Symptoms', async () => {
-    await keep(
+  await part(
+    'Symptoms',
+    [
       CACHE_COLLECTIONS.symptomOther,
-      'definitions',
-      await fetchSymptomDefinitions()
-    );
-    await keep(
-      CACHE_COLLECTIONS.symptomOther,
-      'ongoing',
-      await fetchOngoingEpisodes()
-    );
-    for (const day of days) {
+      CACHE_COLLECTIONS.symptomDay,
+      CACHE_COLLECTIONS.symptomFreeDay,
+    ],
+    async () => {
+      await keep(
+        CACHE_COLLECTIONS.symptomOther,
+        'definitions',
+        await fetchSymptomDefinitions()
+      );
+      await keep(
+        CACHE_COLLECTIONS.symptomOther,
+        'ongoing',
+        await fetchOngoingEpisodes()
+      );
+      for (const day of days) {
+        await put(
+          CACHE_COLLECTIONS.symptomDay,
+          `${day}_${day}_0`,
+          await fetchSymptomEntriesDetailed(day, day)
+        );
+      }
       await put(
-        CACHE_COLLECTIONS.symptomDay,
-        `${day}_${day}_0`,
-        await fetchSymptomEntriesDetailed(day, day)
+        CACHE_COLLECTIONS.symptomFreeDay,
+        `${oldest}_${today}`,
+        await fetchSymptomFreeDays(oldest, today)
       );
     }
-    await put(
-      CACHE_COLLECTIONS.symptomFreeDay,
-      `${oldest}_${today}`,
-      await fetchSymptomFreeDays(oldest, today)
-    );
-  });
+  );
 
-  await part('Journal', async () => {
+  await part('Journal', [CACHE_COLLECTIONS.journal], async () => {
     await put(
       CACHE_COLLECTIONS.journal,
       JOURNAL_RECENT_KEY,
@@ -231,6 +268,7 @@ export async function refreshWellness(
     await put(CACHE_COLLECTIONS.pack, WELLNESS_PACK_KEY, {
       completedAt: Date.now(),
       complete: failed === 0,
+      missed,
     });
   }
 }

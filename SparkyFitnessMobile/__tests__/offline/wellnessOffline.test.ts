@@ -27,7 +27,10 @@ import {
   MEDICATION_DOSE_SET,
   type DosePayload,
 } from '../../src/offline/wellnessQueue';
-import { upsertCheckIn } from '../../src/services/api/measurementsApi';
+import {
+  fetchMeasurements,
+  upsertCheckIn,
+} from '../../src/services/api/measurementsApi';
 import {
   createEntry,
   deleteEntry,
@@ -37,6 +40,11 @@ import {
 } from '../../src/services/api/medicationsApi';
 import { ApiError } from '../../src/services/api/errors';
 import { accountGeneration } from '../../src/offline/accountGeneration';
+import { CACHE_COLLECTIONS } from '../../src/offline/collections';
+import {
+  readCheckInDay,
+  WELLNESS_PACK_KEY,
+} from '../../src/offline/wellnessReads';
 import { createOrQueue } from '../../src/offline/wellnessEntries';
 import { createTestDb } from '../helpers/offlineTestDb';
 import type { OfflineDb, OutboxRow } from '../../src/offline/types';
@@ -292,4 +300,19 @@ it('does not send a save once the account has changed', async () => {
     })
   ).rejects.toThrow('The account changed.');
   expect(send).not.toHaveBeenCalled();
+});
+
+it('reads a day the pack failed to save as unknown, unless a log waits', async () => {
+  await putCacheRows(db, 's1', CACHE_COLLECTIONS.pack, [
+    {
+      key: WELLNESS_PACK_KEY,
+      payload: { completedAt: 1, missed: [CACHE_COLLECTIONS.checkInDay] },
+    },
+  ]);
+  mock(fetchMeasurements).mockRejectedValue(offline());
+
+  await expect(readCheckInDay(DAY)).rejects.toThrow();
+  mock(upsertCheckIn).mockRejectedValue(offline());
+  await saveCheckIn({ entryDate: DAY, weight: 70 });
+  await expect(readCheckInDay(DAY)).resolves.toMatchObject({ weight: 70 });
 });

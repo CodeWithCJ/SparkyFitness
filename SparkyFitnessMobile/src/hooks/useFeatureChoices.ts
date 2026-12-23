@@ -12,6 +12,7 @@ import type { ServerConfig } from '../services/storage';
 import { featureChoicesQueryKey } from './queryKeys';
 import { CACHE_COLLECTIONS, SINGLE_DOCUMENT_KEY } from '../offline/collections';
 import { keptRead } from '../offline/wellnessReads';
+import { accountGeneration } from '../offline/accountGeneration';
 import { putCacheRows } from '../offline/cacheStore';
 import {
   featureChoiceWrites,
@@ -29,13 +30,15 @@ async function saveFeatureChoices(
   serverConfigId: string
 ): Promise<void> {
   noteFeatureChoiceWrite();
+  const account = accountGeneration();
   try {
     const db = await getOfflineDb();
-    await inFeatureChoiceOrder(() =>
-      putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.featureChoices, [
+    await inFeatureChoiceOrder(async () => {
+      if (accountGeneration() !== account) return;
+      await putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.featureChoices, [
         { key: SINGLE_DOCUMENT_KEY, payload: { value } },
-      ])
-    );
+      ]);
+    });
   } catch (error) {
     addLog(`Feature choices not saved on the phone: ${error}`, 'WARNING');
   }
@@ -54,12 +57,17 @@ export function useFeatureChoicesQuery() {
     // Saved on the phone, so a feature turned off stays hidden offline.
     queryFn: () => {
       const readUnder = featureChoiceWrites();
+      const account = accountGeneration();
       return keptRead(
         CACHE_COLLECTIONS.featureChoices,
         SINGLE_DOCUMENT_KEY,
         fetchFeatureChoices,
         undefined,
-        (write) => writeUnlessChanged(readUnder, write)
+        (write) =>
+          // The write can wait its turn, and the account change meanwhile.
+          writeUnlessChanged(readUnder, async () => {
+            if (accountGeneration() === account) await write();
+          })
       );
     },
   });

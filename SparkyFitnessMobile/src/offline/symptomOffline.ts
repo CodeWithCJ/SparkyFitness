@@ -49,20 +49,9 @@ import {
   type SymptomFreePayload,
   type SymptomPayload,
 } from './wellnessQueue';
-import { keptRead, WELLNESS_PACK_KEY } from './wellnessReads';
+import { keptRead, packCovers } from './wellnessReads';
 
 type CreateBody = NonNullable<SymptomPayload['create']>;
-
-async function packed(db: OfflineDb, serverConfigId: string): Promise<boolean> {
-  return Boolean(
-    await getCacheRow(
-      db,
-      serverConfigId,
-      CACHE_COLLECTIONS.pack,
-      WELLNESS_PACK_KEY
-    )
-  );
-}
 
 /** A log as it will look once uploaded. */
 export function localSymptomEntry(
@@ -209,7 +198,10 @@ export async function readSymptomEntries(
         key
       );
       if (exact) return exact.payload as SymptomEntryResponse[];
-      if (!(await packed(db, serverConfigId))) return null;
+      const known =
+        (await packCovers(db, serverConfigId, CACHE_COLLECTIONS.symptomDay)) ||
+        (await waitingRows(SYMPTOM_LOG)).length > 0;
+      if (!known) return null;
       return (await savedEntries(db, serverConfigId)).filter(inRange);
     },
   });
@@ -224,7 +216,9 @@ export async function readOngoingEpisodes(): Promise<SymptomEntryResponse[]> {
     CACHE_COLLECTIONS.symptomOther,
     'ongoing',
     () => fetchOngoingEpisodes(),
-    []
+    [],
+    undefined,
+    async () => (await waitingRows(SYMPTOM_LOG)).length > 0
   );
   // The server's list is already the ongoing ones; drop those ended since.
   return (await withWaiting(saved, isOngoing)).filter(
@@ -279,7 +273,13 @@ export async function readSymptomFreeDays(
       );
       const exact = lists.find((list) => list.key === key);
       if (exact) return exact.payload as SymptomFreeDayResponse[];
-      if (!(await packed(db, serverConfigId))) return null;
+      const known =
+        (await packCovers(
+          db,
+          serverConfigId,
+          CACHE_COLLECTIONS.symptomFreeDay
+        )) || (await waitingRows(SYMPTOM_FREE_SET)).length > 0;
+      if (!known) return null;
       // Saved ranges overlap, so a day is counted once.
       const byDay = new Map(
         lists

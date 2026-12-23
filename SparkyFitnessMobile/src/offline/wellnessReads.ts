@@ -25,7 +25,7 @@ import {
   type MoodEntry,
 } from '../services/api/moodApi';
 import { getTodayDate, normalizeDate } from '../utils/dateUtils';
-import type { OutboxRow } from './types';
+import type { OfflineDb, OutboxRow } from './types';
 import { getCacheRow, listCacheRows, putCacheRows } from './cacheStore';
 import { CACHE_COLLECTIONS } from './collections';
 import { withOfflineFallback } from './withOfflineFallback';
@@ -49,6 +49,26 @@ interface Kept<T> {
 }
 
 /**
+ * True when the pack has run and did not fail on this collection, so a key it
+ * holds nothing for is empty, not unknown.
+ */
+export async function packCovers(
+  db: OfflineDb,
+  serverConfigId: string,
+  collection: string
+): Promise<boolean> {
+  const marker = await getCacheRow(
+    db,
+    serverConfigId,
+    CACHE_COLLECTIONS.pack,
+    WELLNESS_PACK_KEY
+  );
+  if (!marker) return false;
+  const { missed } = marker.payload as { missed?: string[] };
+  return !missed?.includes(collection);
+}
+
+/**
  * A server read the phone keeps. `whenNeverKept` answers for a key that was
  * never saved, such as a day that began after the server went away, once the
  * offline pack has run.
@@ -59,7 +79,9 @@ export async function keptRead<T>(
   fetch: () => Promise<T>,
   whenNeverKept?: T,
   /** Runs the save, or skips it when a newer value was written past it. */
-  guard: (write: () => Promise<void>) => Promise<void> = (write) => write()
+  guard: (write: () => Promise<void>) => Promise<void> = (write) => write(),
+  /** True when a log for this key waits, to be shown even if unknown. */
+  hasWaiting: () => Promise<boolean> = async () => false
 ): Promise<T> {
   const answer = await withOfflineFallback<Kept<T>>({
     fetch: async () => ({ value: await fetch() }),
@@ -71,13 +93,10 @@ export async function keptRead<T>(
       const row = await getCacheRow(db, serverConfigId, collection, key);
       if (row) return row.payload as Kept<T>;
       if (whenNeverKept === undefined) return null;
-      const packed = await getCacheRow(
-        db,
-        serverConfigId,
-        CACHE_COLLECTIONS.pack,
-        WELLNESS_PACK_KEY
-      );
-      return packed ? { value: whenNeverKept } : null;
+      const known =
+        (await packCovers(db, serverConfigId, collection)) ||
+        (await hasWaiting());
+      return known ? { value: whenNeverKept } : null;
     },
   });
   return answer.value;
@@ -155,7 +174,10 @@ export async function readCheckInDay(
     CACHE_COLLECTIONS.checkInDay,
     date,
     () => fetchMeasurements(date),
-    {} as CheckInMeasurement
+    {} as CheckInMeasurement,
+    undefined,
+    async () =>
+      (await waitingRows(CHECK_IN_UPSERT)).some((row) => row.entityId === date)
   );
   const waiting = (await waitingRows(CHECK_IN_UPSERT)).find(
     (row) => row.entityId === date
@@ -200,7 +222,12 @@ export async function readCustomDay(
       byTimestamp
         ? fetchCustomMeasurementsByDate(date, true)
         : fetchCustomMeasurementsByDate(date),
-    []
+    [],
+    undefined,
+    async () =>
+      (await waitingRows(CUSTOM_MEASUREMENT_SET)).some(
+        (row) => row.entryDate === date
+      )
   );
   let entries = saved;
   for (const row of await waitingRows(CUSTOM_MEASUREMENT_SET)) {

@@ -29,7 +29,7 @@ import {
   removeOrQueue,
 } from './wellnessEntries';
 import { JOURNAL_LOG, waitingRows, type JournalPayload } from './wellnessQueue';
-import { keptRead, WELLNESS_PACK_KEY } from './wellnessReads';
+import { keptRead, packCovers } from './wellnessReads';
 import { withOfflineFallback } from './withOfflineFallback';
 
 /** The newest notes, drafts included, saved by the offline pack. */
@@ -118,13 +118,10 @@ export async function readJournalEntries(
         key
       );
       if (exact) return exact.payload as JournalEntriesListResponse;
-      const packed = await getCacheRow(
-        db,
-        serverConfigId,
-        CACHE_COLLECTIONS.pack,
-        WELLNESS_PACK_KEY
-      );
-      if (!packed) return null;
+      const known =
+        (await packCovers(db, serverConfigId, CACHE_COLLECTIONS.journal)) ||
+        (await waitingRows(JOURNAL_LOG)).length > 0;
+      if (!known) return null;
       // Made of every saved list, so a note seen once is not lost to a filter.
       const byId = new Map<string, JournalEntryResponse>();
       for (const row of await listCacheRows(
