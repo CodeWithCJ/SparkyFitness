@@ -2683,6 +2683,45 @@ describe('dispatchAiRequest — default request timeout', () => {
     );
     expect(timeoutSpy).toHaveBeenCalledWith(2_000);
   });
+
+  it('maxTimeoutMs caps a longer service timeout without extending a shorter one or the default', async () => {
+    mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openai',
+          request_timeout_seconds: 600,
+        }),
+        maxTimeoutMs: 60_000,
+      })
+    );
+    expect(timeoutSpy).toHaveBeenCalledWith(60_000);
+
+    timeoutSpy.mockClear();
+    mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openai',
+          request_timeout_seconds: 30,
+        }),
+        maxTimeoutMs: 120_000,
+      })
+    );
+    expect(timeoutSpy).toHaveBeenCalledWith(30_000);
+
+    timeoutSpy.mockClear();
+    mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openai',
+        }),
+        maxTimeoutMs: 120_000,
+      })
+    );
+    expect(timeoutSpy).toHaveBeenCalledWith(90_000);
+  });
 });
 
 describe('dispatchAiRequest — Perplexity 403 deprecation handling', () => {

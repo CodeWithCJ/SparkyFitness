@@ -135,9 +135,17 @@ describe('composeCoachMessage', () => {
         deadlineMs: Date.now() + 30_000,
         signal: controller.signal,
       });
+      expect(mocks.resolveTextAiProvider).toHaveBeenCalledWith(
+        'u1',
+        undefined,
+        expect.objectContaining({
+          deadlineMs: expect.any(Number),
+          signal: expect.any(AbortSignal),
+        })
+      );
       expect(mocks.dispatchAiRequest).toHaveBeenCalledWith(
         expect.objectContaining({
-          timeoutMs: 20_000,
+          maxTimeoutMs: 20_000,
           signal: controller.signal,
         })
       );
@@ -158,18 +166,41 @@ describe('composeCoachMessage', () => {
       expect(expired.source).toBe('template_fallback');
       expect(mocks.dispatchAiRequest).not.toHaveBeenCalled();
 
-      // A hung provider lookup does not overrun the delivery deadline.
+      // A hung provider lookup aborts its lookup signal and does not overrun the delivery deadline.
       mocks.dispatchAiRequest.mockClear();
+      let observedLookupSignal: AbortSignal | undefined;
       mocks.resolveTextAiProvider.mockImplementationOnce(
-        () => new Promise(() => undefined)
+        (_userId, _actorIsAdmin, options) => {
+          observedLookupSignal = options?.signal;
+          return new Promise(() => undefined);
+        }
       );
       const hungPromise = composeCoachMessage({
         ...input,
         deadlineMs: Date.now() + 5_000,
       });
+      expect(observedLookupSignal?.aborted).toBe(false);
       await vi.advanceTimersByTimeAsync(5_000);
       const hung = await hungPromise;
+      expect(observedLookupSignal?.aborted).toBe(true);
       expect(hung.source).toBe('template_fallback');
+      expect(mocks.dispatchAiRequest).not.toHaveBeenCalled();
+
+      // A PostgreSQL statement_timeout (57014) maps to template_fallback, not missing-provider template.
+      mocks.dispatchAiRequest.mockClear();
+      mocks.resolveTextAiProvider.mockRejectedValueOnce(
+        Object.assign(
+          new Error('canceling statement due to statement timeout'),
+          {
+            code: '57014',
+          }
+        )
+      );
+      const dbTimedOut = await composeCoachMessage({
+        ...input,
+        deadlineMs: Date.now() + 5_000,
+      });
+      expect(dbTimedOut.source).toBe('template_fallback');
       expect(mocks.dispatchAiRequest).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
@@ -492,7 +523,7 @@ describe('judgeCustomCoach', () => {
       });
       expect(mocks.dispatchAiRequest).toHaveBeenCalledWith(
         expect.objectContaining({
-          timeoutMs: 20_000,
+          maxTimeoutMs: 20_000,
           signal: controller.signal,
         })
       );
@@ -511,6 +542,25 @@ describe('judgeCustomCoach', () => {
           deadlineMs: Date.now() + 10_000,
         })
       ).toBeNull();
+      expect(mocks.dispatchAiRequest).not.toHaveBeenCalled();
+
+      // A hung lookup aborts its lookup signal and returns null at the deadline.
+      mocks.dispatchAiRequest.mockClear();
+      let judgeLookupSignal: AbortSignal | undefined;
+      mocks.resolveTextAiProvider.mockImplementationOnce(
+        (_userId, _actorIsAdmin, options) => {
+          judgeLookupSignal = options?.signal;
+          return new Promise(() => undefined);
+        }
+      );
+      const hungJudgePromise = judgeCustomCoach({
+        ...judge,
+        deadlineMs: Date.now() + 5_000,
+      });
+      expect(judgeLookupSignal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await hungJudgePromise).toBeNull();
+      expect(judgeLookupSignal?.aborted).toBe(true);
       expect(mocks.dispatchAiRequest).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();

@@ -17,6 +17,7 @@ import {
   bumpAccountGeneration,
 } from '../../src/offline/accountGeneration';
 import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
+import { catalogText } from '../helpers/catalogText';
 
 const mockFetchUnread = jest.fn();
 const mockFetchChoices = jest.fn();
@@ -331,7 +332,10 @@ describe('coachNotificationText', () => {
         })
       );
       expect(text.body).toBe(
-        'Masz 61% celu białka po treningu siłowym 1,5 godz. temu. Posiłek bogaty w białko pomoże w regeneracji.'
+        catalogText('pl', 'coaches.templates.recovery.protein_after_strength', {
+          protein_pct_of_goal: '61',
+          hours_since_strength: '1,5',
+        })
       );
     } finally {
       await i18n.changeLanguage('en');

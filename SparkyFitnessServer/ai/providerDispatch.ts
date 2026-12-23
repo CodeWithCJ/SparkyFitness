@@ -92,6 +92,8 @@ export interface DispatchRequest {
   temperature?: number;
   /** Default 90_000; 300_000 for custom-URL services (ollama, openai_compatible, custom). */
   timeoutMs?: number;
+  /** Optional upper bound on the resolved timeout; caps provider/default timeouts without extending them. */
+  maxTimeoutMs?: number;
   /** Optional caller abort signal (e.g. server shutdown) to cancel in-flight fetches and retry waits. */
   signal?: AbortSignal;
   /** Stable conversation identifier for providers that require session affinity. */
@@ -1492,15 +1494,30 @@ async function performOllama(
 }
 
 function resolveTimeout(req: DispatchRequest, family: ProviderFamily): number {
-  if (typeof req.timeoutMs === 'number') return req.timeoutMs;
-  const own = req.provider.request_timeout_seconds;
-  if (typeof own === 'number' && Number.isFinite(own) && own > 0) {
-    return Math.round(own * 1000);
+  let base: number;
+  if (typeof req.timeoutMs === 'number') {
+    base = req.timeoutMs;
+  } else {
+    const own = req.provider.request_timeout_seconds;
+    if (typeof own === 'number' && Number.isFinite(own) && own > 0) {
+      base = Math.round(own * 1000);
+    } else if (
+      family === 'ollama' ||
+      requiresCustomUrl(req.provider.service_type)
+    ) {
+      base = LOCAL_MODEL_TIMEOUT_MS;
+    } else {
+      base = DEFAULT_TIMEOUT_MS;
+    }
   }
-  if (family === 'ollama' || requiresCustomUrl(req.provider.service_type)) {
-    return LOCAL_MODEL_TIMEOUT_MS;
+  if (
+    typeof req.maxTimeoutMs === 'number' &&
+    Number.isFinite(req.maxTimeoutMs) &&
+    req.maxTimeoutMs > 0
+  ) {
+    return Math.min(base, req.maxTimeoutMs);
   }
-  return DEFAULT_TIMEOUT_MS;
+  return base;
 }
 
 export function extractJsonCandidate(text: string): unknown {

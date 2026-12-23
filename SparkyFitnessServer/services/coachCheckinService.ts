@@ -583,194 +583,219 @@ async function runWorkoutScanForUser(
   const since =
     claimed.since ??
     new Date(now.getTime() - FIRST_SCAN_LOOKBACK_MINUTES * 60_000);
-  const rows = await coachSignalRepository.getEntriesCreatedSince(
-    userId,
-    since
-  );
-  if (rows.length === 0) return;
-
-  const day = instantToDay(now, tz);
-  const { hour, minute } = instantHourMinute(now, tz);
-  const slot = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-  const [sentToday, zones] = await Promise.all([
-    aiCoachRepository.countNudgesForDay(userId, day),
-    heartRateZoneService.resolveZonesForUser(userId),
-  ]);
-  let budget = candidate.max_messages_per_day - sentToday;
-  if (budget <= 0) return;
-
-  // One workout per logged session: its entries share a preset entry id.
-  const sessions = new Map<string, typeof rows>();
-  for (const row of rows) {
-    if (
-      isPassiveEntry({
-        name: row.exercise_name,
-        durationMinutes: row.duration_minutes,
-      }) ||
-      isUnfinishedPresetSession(row.session) ||
-      isPlannedEntryRow({
-        source: row.source ?? null,
-        edited: row.edited ?? false,
-        sets: row.sets ?? null,
-        session: row.session ?? null,
-      })
-    ) {
-      continue;
-    }
-    const key = row.exercise_preset_entry_id ?? row.id;
-    sessions.set(key, [...(sessions.get(key) ?? []), row]);
-  }
-  if (sessions.size === 0) return;
-
-  const alreadyNudged = await aiCoachRepository.findNudgedExerciseEntryIds(
-    userId,
-    [...sessions.keys()]
-  );
-
-  const matrix = await exerciseStatsService
-    .getPersonalRecordMatrix(userId)
-    .catch(() => null);
-  const prDays = new Set(
-    matrix
-      ? [
-          ...matrix.cardioPRs.map((item) => item.achievedAt.slice(0, 10)),
-          ...matrix.strength1RMs.map((item) => item.achievedAt.slice(0, 10)),
-        ]
-      : []
-  );
-  const context = await loadMessageContext(userId);
-  const freshAfter = now.getTime() - WORKOUT_FRESH_HOURS * 3_600_000;
-
-  const pendingWorkouts: {
-    sessionKey: string;
-    first: RecentExerciseRow;
-    minutes: number;
-    signals: CoachSignalSnapshot;
-    matches: {
-      coach: UserCoachRow;
-      match: ReturnType<typeof evaluateCoachRules>[number];
-    }[];
-  }[] = [];
-
-  for (const [sessionKey, entries] of sessions) {
-    if (alreadyNudged.has(sessionKey)) continue;
-    const first = entries[0];
-    if (!first) continue;
-    const workout = describeWorkout(first, tz, zones.floors);
-    if (
-      workout.start.getTime() < freshAfter ||
-      workout.start.getTime() > now.getTime() + 3_600_000
-    ) {
-      continue;
-    }
-    const minutes = entries.reduce((sum, row) => sum + row.duration_minutes, 0);
-    const signals: CoachSignalSnapshot = {
-      workout_is_strength: workout.isStrength ? 1 : 0,
-      workout_is_cardio:
-        workout.isStrength || workout.sport === 'other' ? 0 : 1,
-      workout_duration_min: Math.round(minutes),
-      workout_hard: workout.hard ? 1 : 0,
-      workout_new_pr: prDays.has(first.entry_date.slice(0, 10)) ? 1 : 0,
-    };
-    const matches = coaches
-      .map((coach) => ({
-        coach,
-        match: evaluateCoachRules(rulesOf(coach), signals, {
-          part: slotPartOf(slot),
-          afterWorkout: true,
-        })[0],
-      }))
-      .filter(
-        (
-          entry
-        ): entry is {
-          coach: UserCoachRow;
-          match: ReturnType<typeof evaluateCoachRules>[number];
-        } => entry.match !== undefined
-      );
-    if (matches.length > 0) {
-      pendingWorkouts.push({ sessionKey, first, minutes, signals, matches });
-    }
-  }
-
-  const scanDeadline = Date.now() + USER_CHECKIN_AI_BUDGET_MS;
-  let interrupted = false;
-
-  for (let idx = 0; idx < pendingWorkouts.length; idx++) {
-    if (budget <= 0) break;
-    const remainingMs = scanDeadline - Date.now();
-    if (isShuttingDown() || remainingMs <= 0) {
-      interrupted = true;
-      break;
-    }
-    const pending = pendingWorkouts[idx]!;
-    const remainingWorkouts = Math.max(1, pendingWorkouts.length - idx);
-    const workoutTimeoutMs = Math.max(
-      1,
-      Math.floor(remainingMs / remainingWorkouts)
+  let completed = false;
+  let needsCursorRestore = false;
+  try {
+    const rows = await coachSignalRepository.getEntriesCreatedSince(
+      userId,
+      since
     );
-    const workoutEnd = Date.now() + workoutTimeoutMs;
-    let workoutSent = false;
+    if (rows.length === 0) {
+      completed = true;
+      return;
+    }
 
-    for (let c = 0; c < pending.matches.length; c++) {
-      if (budget <= 0) break;
-      const coachStartMs = Date.now();
-      const coachRemainingMs = workoutEnd - coachStartMs;
-      if (isShuttingDown() || coachRemainingMs <= 0) {
-        interrupted = true;
-        break;
+    const day = instantToDay(now, tz);
+    const { hour, minute } = instantHourMinute(now, tz);
+    const slot = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+    const [sentToday, zones] = await Promise.all([
+      aiCoachRepository.countNudgesForDay(userId, day),
+      heartRateZoneService.resolveZonesForUser(userId),
+    ]);
+    let budget = candidate.max_messages_per_day - sentToday;
+    if (budget <= 0) {
+      completed = true;
+      return;
+    }
+
+    // One workout per logged session: its entries share a preset entry id.
+    const sessions = new Map<string, typeof rows>();
+    for (const row of rows) {
+      if (
+        isPassiveEntry({
+          name: row.exercise_name,
+          durationMinutes: row.duration_minutes,
+        }) ||
+        isUnfinishedPresetSession(row.session) ||
+        isPlannedEntryRow({
+          source: row.source ?? null,
+          edited: row.edited ?? false,
+          sets: row.sets ?? null,
+          session: row.session ?? null,
+        })
+      ) {
+        continue;
       }
-      const { coach, match } = pending.matches[c]!;
-      const coachDeadlineMs =
-        coachStartMs +
-        Math.max(
-          1,
-          Math.floor(coachRemainingMs / (pending.matches.length - c))
-        );
-      const sent = await deliver(
-        userId,
-        tz,
-        {
-          coach,
-          ruleId: match.ruleId,
-          kind: match.rule.kind ?? 'gap',
-          because: match.because,
-          rule: match.rule,
-        },
-        pending.signals,
-        context,
-        { day, slot, exerciseEntryId: pending.sessionKey },
-        {
-          workout: pending.first.exercise_name ?? 'workout',
-          workout_minutes: Math.round(pending.minutes),
-        },
-        { deadlineMs: coachDeadlineMs, signal: shutdownSignal }
+      const key = row.exercise_preset_entry_id ?? row.id;
+      sessions.set(key, [...(sessions.get(key) ?? []), row]);
+    }
+    if (sessions.size === 0) {
+      completed = true;
+      return;
+    }
+
+    const alreadyNudged = await aiCoachRepository.findNudgedExerciseEntryIds(
+      userId,
+      [...sessions.keys()]
+    );
+
+    const matrix = await exerciseStatsService
+      .getPersonalRecordMatrix(userId)
+      .catch(() => null);
+    const prDays = new Set(
+      matrix
+        ? [
+            ...matrix.cardioPRs.map((item) => item.achievedAt.slice(0, 10)),
+            ...matrix.strength1RMs.map((item) => item.achievedAt.slice(0, 10)),
+          ]
+        : []
+    );
+    const context = await loadMessageContext(userId);
+    const freshAfter = now.getTime() - WORKOUT_FRESH_HOURS * 3_600_000;
+
+    const pendingWorkouts: {
+      sessionKey: string;
+      first: RecentExerciseRow;
+      minutes: number;
+      signals: CoachSignalSnapshot;
+      matches: {
+        coach: UserCoachRow;
+        match: ReturnType<typeof evaluateCoachRules>[number];
+      }[];
+    }[] = [];
+
+    for (const [sessionKey, entries] of sessions) {
+      if (alreadyNudged.has(sessionKey)) continue;
+      const first = entries[0];
+      if (!first) continue;
+      const workout = describeWorkout(first, tz, zones.floors);
+      if (
+        workout.start.getTime() < freshAfter ||
+        workout.start.getTime() > now.getTime() + 3_600_000
+      ) {
+        continue;
+      }
+      const minutes = entries.reduce(
+        (sum, row) => sum + row.duration_minutes,
+        0
       );
-      if (sent) {
-        budget -= 1;
-        workoutSent = true;
-        // One message per workout, whichever coach spoke.
-        break;
-      }
-      if (isShuttingDown()) {
-        interrupted = true;
-        break;
+      const signals: CoachSignalSnapshot = {
+        workout_is_strength: workout.isStrength ? 1 : 0,
+        workout_is_cardio:
+          workout.isStrength || workout.sport === 'other' ? 0 : 1,
+        workout_duration_min: Math.round(minutes),
+        workout_hard: workout.hard ? 1 : 0,
+        workout_new_pr: prDays.has(first.entry_date.slice(0, 10)) ? 1 : 0,
+      };
+      const matches = coaches
+        .map((coach) => ({
+          coach,
+          match: evaluateCoachRules(rulesOf(coach), signals, {
+            part: slotPartOf(slot),
+            afterWorkout: true,
+          })[0],
+        }))
+        .filter(
+          (
+            entry
+          ): entry is {
+            coach: UserCoachRow;
+            match: ReturnType<typeof evaluateCoachRules>[number];
+          } => entry.match !== undefined
+        );
+      if (matches.length > 0) {
+        pendingWorkouts.push({ sessionKey, first, minutes, signals, matches });
       }
     }
 
-    if (interrupted && !workoutSent) break;
-  }
+    const scanDeadline = Date.now() + USER_CHECKIN_AI_BUDGET_MS;
+    let scanStopped = false;
 
-  // Restore the scan cursor if shutdown or budget expiry cut off unfinished
-  // workouts; already-saved workouts are skipped via findNudgedExerciseEntryIds.
-  if (interrupted) {
-    await aiCoachRepository.unclaimEventScan(userId, since).catch((error) => {
-      log(
-        'warn',
-        'Coach workout scan: failed to restore interrupted scan cursor',
-        error
+    for (let idx = 0; idx < pendingWorkouts.length; idx++) {
+      if (budget <= 0) break;
+      const remainingMs = scanDeadline - Date.now();
+      if (isShuttingDown() || remainingMs <= 0) {
+        needsCursorRestore = true;
+        break;
+      }
+      const pending = pendingWorkouts[idx]!;
+      const remainingWorkouts = Math.max(1, pendingWorkouts.length - idx);
+      const workoutTimeoutMs = Math.max(
+        1,
+        Math.floor(remainingMs / remainingWorkouts)
       );
-    });
+      const workoutEnd = Date.now() + workoutTimeoutMs;
+
+      for (let c = 0; c < pending.matches.length; c++) {
+        if (budget <= 0) break;
+        const coachStartMs = Date.now();
+        if (isShuttingDown() || coachStartMs >= scanDeadline) {
+          scanStopped = true;
+          needsCursorRestore = true;
+          break;
+        }
+        const coachRemainingMs = workoutEnd - coachStartMs;
+        if (coachRemainingMs <= 0) {
+          // Only this workout's time share expired; restore the cursor for its
+          // unattempted coaches while continuing later workouts within the scan.
+          needsCursorRestore = true;
+          break;
+        }
+        const { coach, match } = pending.matches[c]!;
+        const coachDeadlineMs =
+          coachStartMs +
+          Math.max(
+            1,
+            Math.floor(coachRemainingMs / (pending.matches.length - c))
+          );
+        const sent = await deliver(
+          userId,
+          tz,
+          {
+            coach,
+            ruleId: match.ruleId,
+            kind: match.rule.kind ?? 'gap',
+            because: match.because,
+            rule: match.rule,
+          },
+          pending.signals,
+          context,
+          { day, slot, exerciseEntryId: pending.sessionKey },
+          {
+            workout: pending.first.exercise_name ?? 'workout',
+            workout_minutes: Math.round(pending.minutes),
+          },
+          { deadlineMs: coachDeadlineMs, signal: shutdownSignal }
+        );
+        if (sent) {
+          budget -= 1;
+          // One message per workout, whichever coach spoke.
+          break;
+        }
+        if (isShuttingDown()) {
+          scanStopped = true;
+          needsCursorRestore = true;
+          break;
+        }
+      }
+
+      if (scanStopped) break;
+    }
+
+    completed = true;
+  } finally {
+    // Restore the scan cursor if an error, shutdown, or budget expiry left
+    // unfinished workouts; already-saved workouts are skipped via
+    // findNudgedExerciseEntryIds.
+    if (!completed || needsCursorRestore) {
+      await aiCoachRepository.unclaimEventScan(userId, since).catch((error) => {
+        log(
+          'warn',
+          'Coach workout scan: failed to restore interrupted scan cursor',
+          error
+        );
+      });
+    }
   }
 }
 

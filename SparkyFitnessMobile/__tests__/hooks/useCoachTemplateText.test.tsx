@@ -5,6 +5,7 @@ import i18n from '../../src/localization/i18n';
 import en from '../../src/localization/locales/en/translation.json';
 import pl from '../../src/localization/locales/pl/translation.json';
 import { useCoachTemplateText } from '../../src/hooks/useCoachTemplateText';
+import { catalogText } from '../helpers/catalogText';
 
 let mockMessage: Record<string, unknown> = {};
 jest.mock('@assistant-ui/react-native', () => ({
@@ -118,7 +119,10 @@ describe('useCoachTemplateText', () => {
     const { getByText, rerender } = render(<TemplateText />);
     expect(
       getByText(
-        'Masz 61% celu białka po treningu siłowym 1,5 godz. temu. Posiłek bogaty w białko pomoże w regeneracji.'
+        catalogText('pl', 'coaches.templates.recovery.protein_after_strength', {
+          protein_pct_of_goal: '61',
+          hours_since_strength: '1,5',
+        })
       )
     ).toBeTruthy();
 

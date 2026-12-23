@@ -860,6 +860,89 @@ describe('runCoachCheckins', () => {
       expect(mocks.repo.unclaimEventScan).not.toHaveBeenCalled();
     });
 
+    it('continues to later workouts when only one workout allowance expires and still restores the cursor', async () => {
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(NOW);
+        const previousSince = new Date('2026-11-25T17:00:00Z');
+        mocks.repo.claimEventScan.mockResolvedValue({ since: previousSince });
+        mocks.repo.countNudgesForDay.mockResolvedValue(2); // 1 daily slot remaining
+        mocks.repo.listCoaches.mockResolvedValue([
+          {
+            ...recoveryRow,
+            id: 'c-slow-suggest',
+            builtin_key: null,
+            name: 'Plan watcher',
+            mode: 'rules',
+            ai_rule: null,
+            settings: {},
+            rules: {
+              version: 1,
+              rules: [
+                {
+                  id: 'slow_suggest_rule',
+                  when: 'after_workout',
+                  enabled: true,
+                  suggest: 'plan_changes',
+                  conditions: [
+                    { signal: 'workout_is_strength', op: 'eq', value: 1 },
+                  ],
+                },
+              ],
+            },
+          },
+          recoveryRow,
+        ]);
+        mocks.getEntriesCreatedSince.mockResolvedValue([
+          entry({ id: 'e1', exercise_preset_entry_id: 'session-1' }),
+          entry({ id: 'e2', exercise_preset_entry_id: 'session-2' }),
+        ]);
+        // Workout 1 gets 60s of the 120s scan budget; its first coach spends 61s
+        // in buildSuggestion and returns no suggestion, expiring only workout 1's share.
+        mocks.buildSuggestion
+          .mockImplementationOnce(async () => {
+            vi.advanceTimersByTime(61_000);
+            return { suggestion: null, facts: {} };
+          })
+          .mockResolvedValue({ suggestion: null, facts: {} });
+
+        await runCoachCheckins(NOW);
+
+        // Workout 2 must still run and deliver with the remaining ~59s and 1 daily slot.
+        expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledOnce();
+        const [, nudge] = mocks.repo.insertNudgeWithChatMessage.mock.calls[0];
+        expect(nudge).toMatchObject({ exerciseEntryId: 'session-2' });
+        // Workout 1 had an unattempted second coach, so the scan cursor is restored.
+        expect(mocks.repo.unclaimEventScan).toHaveBeenCalledWith(
+          'u1',
+          previousSince
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('restores the scan cursor and propagates the error when workout delivery throws', async () => {
+      const previousSince = new Date('2026-11-25T17:00:00Z');
+      mocks.repo.claimEventScan.mockResolvedValue({ since: previousSince });
+      mocks.repo.getProfile.mockResolvedValue({
+        max_messages_per_day: 3,
+        paused_until: null,
+        last_checkin_at: NOW,
+      });
+      mocks.getCoachSignals.mockResolvedValue({});
+      mocks.composeCoachMessage.mockRejectedValueOnce(
+        new Error('delivery boom')
+      );
+
+      await expect(runCheckinNow('u1', NOW)).rejects.toThrow('delivery boom');
+
+      expect(mocks.repo.unclaimEventScan).toHaveBeenCalledWith(
+        'u1',
+        previousSince
+      );
+    });
+
     it('evaluates standalone planned rows once edited or started, while skipping untouched ones', async () => {
       mocks.getEntriesCreatedSince.mockResolvedValue([
         entry({

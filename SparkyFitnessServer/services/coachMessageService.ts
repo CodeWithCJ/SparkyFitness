@@ -13,11 +13,13 @@ import {
   type JsonSchemaNode,
 } from '../ai/providerDispatch.js';
 import { resolveTextAiProvider } from '../ai/resolveTextAiProvider.js';
+import { isQueryDeadlineError } from '../db/queryDeadline.js';
 import type {
   CoachNudgeSource,
   CoachProfileRow,
 } from '../models/aiCoachRepository.js';
 import { log } from '../config/logging.js';
+import { runWithAbortSignal } from '../utils/abortScope.js';
 import { coachFactText } from './coachFactText.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -158,8 +160,10 @@ type ProviderLookupResult =
 
 /**
  * Resolves the text AI provider while honoring the caller's absolute deadline
- * and abort signal so slow DB/provider resolution cannot overrun the delivery
- * budget.
+ * and abort signal: bounds the underlying PostgreSQL statements via
+ * `SET LOCAL statement_timeout`, cancels further DB client checkouts through
+ * `runWithAbortSignal`, and races against the deadline so slow DB/provider
+ * resolution cannot overrun the delivery budget or accumulate held clients.
  */
 async function resolveProviderBeforeDeadline(
   userId: string,
@@ -172,28 +176,52 @@ async function resolveProviderBeforeDeadline(
   if (remainingMs !== undefined && remainingMs <= 0) {
     return { status: 'interrupted' };
   }
-  const lookup = resolveTextAiProvider(userId)
-    .then((resolved) => ({ status: 'ok' as const, resolved }))
-    .catch(() => ({ status: 'ok' as const, resolved: null }));
   if (remainingMs === undefined && !signal) {
-    return lookup;
+    return resolveTextAiProvider(userId)
+      .then((resolved) => ({ status: 'ok' as const, resolved }))
+      .catch(() => ({ status: 'ok' as const, resolved: null }));
   }
+
+  const lookupController = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let onAbort: (() => void) | undefined;
+  let resolveInterrupt: ((result: ProviderLookupResult) => void) | undefined;
+
+  const interrupted = new Promise<ProviderLookupResult>((resolve) => {
+    resolveInterrupt = resolve;
+  });
+
+  const abortLookup = () => {
+    if (!lookupController.signal.aborted) {
+      lookupController.abort(new Error('Provider lookup interrupted'));
+    }
+    resolveInterrupt?.({ status: 'interrupted' });
+  };
+
+  const onAbort = () => abortLookup();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  if (remainingMs !== undefined) {
+    timer = setTimeout(abortLookup, remainingMs);
+  }
+
+  const lookup = runWithAbortSignal(lookupController.signal, () =>
+    resolveTextAiProvider(userId, undefined, {
+      ...(deadlineMs !== undefined ? { deadlineMs } : {}),
+      signal: lookupController.signal,
+    })
+  )
+    .then((resolved) =>
+      lookupController.signal.aborted
+        ? { status: 'interrupted' as const }
+        : { status: 'ok' as const, resolved }
+    )
+    .catch((error) =>
+      lookupController.signal.aborted || isQueryDeadlineError(error)
+        ? { status: 'interrupted' as const }
+        : { status: 'ok' as const, resolved: null }
+    );
+
   try {
-    return await Promise.race([
-      lookup,
-      new Promise<ProviderLookupResult>((resolve) => {
-        onAbort = () => resolve({ status: 'interrupted' });
-        signal?.addEventListener('abort', onAbort, { once: true });
-        if (remainingMs !== undefined) {
-          timer = setTimeout(
-            () => resolve({ status: 'interrupted' }),
-            remainingMs
-          );
-        }
-      }),
-    ]);
+    return await Promise.race([lookup, interrupted]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
     if (onAbort) signal?.removeEventListener('abort', onAbort);
@@ -268,7 +296,7 @@ export async function composeCoachMessage(
     jsonSchema: MESSAGE_SCHEMA,
     schemaName: 'coach_message',
     temperature: MESSAGE_TEMPERATURE,
-    ...(remainingMs !== undefined ? { timeoutMs: remainingMs } : {}),
+    ...(remainingMs !== undefined ? { maxTimeoutMs: remainingMs } : {}),
     ...(input.signal ? { signal: input.signal } : {}),
   });
   if (!result.ok) {
@@ -405,7 +433,7 @@ export async function judgeCustomCoach(
     jsonSchema: JUDGE_SCHEMA,
     schemaName: 'coach_judge',
     temperature: MESSAGE_TEMPERATURE,
-    ...(remainingMs !== undefined ? { timeoutMs: remainingMs } : {}),
+    ...(remainingMs !== undefined ? { maxTimeoutMs: remainingMs } : {}),
     ...(input.signal ? { signal: input.signal } : {}),
   });
   if (!result.ok) {
