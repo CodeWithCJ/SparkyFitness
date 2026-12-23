@@ -6,6 +6,7 @@ const OPENCODE_GO_USER_AGENT = `${pkg.name}/${pkg.version} (https://github.com/C
 function getDefaultModel(serviceType?: string | null): string {
   switch (serviceType) {
     case 'openai':
+      return 'gpt-6-luna';
     case 'openai_compatible':
       return 'gpt-4o-mini';
     case 'opencode_go':
@@ -19,7 +20,7 @@ function getDefaultModel(serviceType?: string | null): string {
     case 'groq':
       return 'llama-3.3-70b-versatile';
     case 'openrouter':
-      return 'google/gemini-2.5-flash';
+      return 'google/gemini-3.5-flash-lite';
     case 'xai':
       return 'grok-4.3';
     case 'perplexity':
@@ -36,6 +37,7 @@ function getDefaultModel(serviceType?: string | null): string {
 function getDefaultVisionModel(serviceType?: string | null): string {
   switch (serviceType) {
     case 'openai':
+      return 'gpt-6-luna';
     case 'openai_compatible':
       return 'gpt-4.1-mini';
     case 'opencode_go':
@@ -49,7 +51,7 @@ function getDefaultVisionModel(serviceType?: string | null): string {
     case 'groq':
       return 'meta-llama/llama-4-scout-17b-16e-instruct';
     case 'openrouter':
-      return 'google/gemini-2.5-flash';
+      return 'google/gemini-3.5-flash-lite';
     case 'xai':
       return 'grok-4.3';
     case 'perplexity':

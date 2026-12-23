@@ -20,6 +20,7 @@ import {
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 import { addLog } from '../../src/services/LogService';
 import { initMoodCheckinNotificationResponses } from '../../src/services/moodCheckinNotificationHandler';
+import { initFuelingNotificationResponses } from '../../src/services/fuelingNotificationHandler';
 import { initSymptomNotificationActions } from '../../src/services/symptomNotificationHandler';
 import { initChallengeNotificationResponses } from '../../src/services/challengeNotificationHandler';
 import { initCoachNotificationResponses } from '../../src/services/coachNotificationHandler';
@@ -70,6 +71,10 @@ jest.mock('../../src/services/moodCheckinNotificationHandler', () => ({
   initMoodCheckinNotificationResponses: jest.fn(() => jest.fn()),
 }));
 
+jest.mock('../../src/services/fuelingNotificationHandler', () => ({
+  initFuelingNotificationResponses: jest.fn(() => jest.fn()),
+}));
+
 jest.mock('../../src/services/symptomNotificationHandler', () => ({
   initSymptomNotificationActions: jest.fn(() => jest.fn()),
 }));
@@ -80,6 +85,10 @@ jest.mock('../../src/services/challengeNotificationHandler', () => ({
 
 jest.mock('../../src/services/coachNotificationHandler', () => ({
   initCoachNotificationResponses: jest.fn(() => jest.fn()),
+}));
+
+jest.mock('../../src/services/routineNotificationHandler', () => ({
+  initRoutineNotificationResponses: jest.fn(() => jest.fn()),
 }));
 
 jest.mock('../../src/services/workoutLiveActivity', () => ({
@@ -224,6 +233,18 @@ describe('useAppStartup', () => {
   it('stops the mood check-in tap listener on unmount', async () => {
     const stop = jest.fn();
     (initMoodCheckinNotificationResponses as jest.Mock).mockReturnValue(stop);
+    const { unmount } = renderHook(() =>
+      useAppStartup({ shouldYieldObserverSync })
+    );
+    await waitFor(() => expect(initNotifications).toHaveBeenCalled());
+    expect(stop).not.toHaveBeenCalled();
+    unmount();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops the fueling reminder listener on unmount', async () => {
+    const stop = jest.fn();
+    (initFuelingNotificationResponses as jest.Mock).mockReturnValue(stop);
     const { unmount } = renderHook(() =>
       useAppStartup({ shouldYieldObserverSync })
     );

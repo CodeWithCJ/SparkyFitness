@@ -51,6 +51,11 @@ router.use((req, res, next) => {
   diaryPermissionMiddleware(req, res, next);
 });
 
+// Older clients select a meal by name, newer ones can send its ID.
+function isMealTypeSelector(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
 function registerActorScopedCopyRoute<T extends { familyUserId: string }>(
   path: string,
   schema: z.ZodType<T>,
@@ -364,6 +369,13 @@ router.post(
  *                 format: date
  *               targetMealType:
  *                 type: string
+ *               useCurrentTime:
+ *                 type: boolean
+ *                 default: false
+ *                 description: Use the current time of day on the selected target date.
+ *               copyTimezone:
+ *                 type: string
+ *                 description: IANA timezone for the current time of day. Defaults to the diary owner's timezone.
  *     responses:
  *       201:
  *         description: The food entries were copied successfully.
@@ -379,8 +391,13 @@ router.post(
   async (req, res, next) => {
     try {
       const { sourceDate, sourceMealType, targetDate, targetMealType } =
-        req.body;
-      if (!sourceDate || !sourceMealType || !targetDate || !targetMealType) {
+        req.body ?? {};
+      if (
+        !sourceDate ||
+        !isMealTypeSelector(sourceMealType) ||
+        !targetDate ||
+        !isMealTypeSelector(targetMealType)
+      ) {
         return res.status(400).json({
           error:
             'sourceDate, sourceMealType, targetDate, and targetMealType are required.',
@@ -393,7 +410,9 @@ router.post(
         sourceDate,
         sourceMealType,
         targetDate,
-        targetMealType
+        targetMealType,
+        req.body.useCurrentTime === true,
+        req.body.copyTimezone
       );
       clearUserTdeeCache(req.userId);
       res.status(201).json(copiedEntries);
@@ -909,6 +928,13 @@ router.post(
  *               targetDate:
  *                 type: string
  *                 format: date
+ *               useCurrentTime:
+ *                 type: boolean
+ *                 default: false
+ *                 description: Use the current time of day on the selected target date.
+ *               copyTimezone:
+ *                 type: string
+ *                 description: IANA timezone for the current time of day. Defaults to the diary owner's timezone.
  *     responses:
  *       201:
  *         description: The food entries were copied successfully.
@@ -923,8 +949,8 @@ router.post(
   checkPermissionMiddleware('diary'), // Add permission check
   async (req, res, next) => {
     try {
-      const { mealType, targetDate } = req.body;
-      if (!mealType || !targetDate) {
+      const { mealType, targetDate } = req.body ?? {};
+      if (!isMealTypeSelector(mealType) || !targetDate) {
         return res
           .status(400)
           .json({ error: 'mealType and targetDate are required.' });
@@ -934,7 +960,9 @@ router.post(
 
         req.originalUserId || req.userId,
         mealType,
-        targetDate
+        targetDate,
+        req.body.useCurrentTime === true,
+        req.body.copyTimezone
       );
       clearUserTdeeCache(req.userId);
       res.status(201).json(copiedEntries);

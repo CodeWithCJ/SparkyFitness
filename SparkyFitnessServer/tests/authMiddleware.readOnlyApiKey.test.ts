@@ -8,6 +8,14 @@ const { mockGetSession, mockGetApiKeyPermissions } = vi.hoisted(() => ({
   mockGetApiKeyPermissions: vi.fn(),
 }));
 
+// "Enforce MFA" reads its switch from the database; keep it off here.
+vi.mock('../models/globalSettingsRepository.js', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../models/globalSettingsRepository.js')
+  >()),
+  isMfaMandatory: vi.fn().mockResolvedValue(false),
+}));
+
 vi.mock('../auth.js', () => ({
   auth: {
     api: { getSession: mockGetSession },

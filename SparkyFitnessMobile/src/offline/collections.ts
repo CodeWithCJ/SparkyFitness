@@ -41,10 +41,26 @@ export const CACHE_COLLECTIONS = {
   loggedMeal: 'logged_meal',
   /** The person's meal types (one document). */
   mealTypes: 'meal_types',
+  /** The person's run program and place in it (one document). */
+  runProgram: 'run_program',
+  /** The person's own training programs (one document). */
+  customRunPrograms: 'custom_run_programs',
+  /** The training calendar for a range, keyed `<start>_<end>`. */
+  trainingCalendar: 'training_calendar',
+  /** The person's running goals (one document). */
+  runGoals: 'run_goals',
+  /** Fitness tests, newest first (one document). */
+  fitnessTests: 'fitness_tests',
+  /** Saved routes: the list under the single key, each route under its id. */
+  routes: 'routes',
+  /** Running shoes, keyed by the status asked for (`all` for none). */
+  shoes: 'shoes',
   /** The person's connected data providers (one document). */
   externalProviders: 'external_providers',
   /** The person's immunization records (one document). */
   immunizations: 'immunizations',
+  /** Routines with due/done/streak state, keyed by YYYY-MM-DD. */
+  routines: 'routines',
   /** The person's saved custom reports (one document). */
   customReports: 'custom_reports',
   /** Markers the offline pack writes about itself. */

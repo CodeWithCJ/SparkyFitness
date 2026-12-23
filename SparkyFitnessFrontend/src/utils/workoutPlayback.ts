@@ -30,6 +30,7 @@ import {
   type SetTargetExercise,
   type UpdatePresetSessionRequest,
   type WorkoutFormat,
+  emomRoundCount,
 } from '@workspace/shared';
 import type { WorkoutPreset, WorkoutPresetSet } from '@/types/workout';
 import type { Exercise } from '@/types/exercises';
@@ -39,7 +40,7 @@ import { generateClientId } from '@/utils/generateClientId';
 
 export const DEFAULT_REST_SECONDS = 90;
 export const WORKOUT_PLAYBACK_SET_GRID_CLASSES =
-  'grid w-full min-w-[48rem] grid-cols-4 gap-2 sm:grid-cols-[7rem_10rem_5rem_6rem_6rem_8rem] sm:gap-x-6 sm:gap-y-2';
+  'grid w-full grid-cols-4 gap-2 sm:min-w-[48rem] sm:grid-cols-[7rem_10rem_5rem_6rem_6rem_8rem] sm:gap-x-6 sm:gap-y-2';
 
 export type WorkoutPlaybackRestState = 'idle' | 'running' | 'paused';
 
@@ -81,7 +82,13 @@ export interface WorkoutPlaybackExerciseDraft {
   workout_plan_assignment_id?: string | number | null;
   // Progression fields
   progression_mode?:
-    'rep_goal' | 'fixed' | 'step_load' | 'manual' | string | null;
+    | 'rep_goal'
+    | 'fixed'
+    | 'step_load'
+    | 'manual'
+    | 'double_progression'
+    | string
+    | null;
   rep_goal?: number | null;
   increment_type?: 'weight' | 'reps' | string | null;
   increment_value?: number | null;
@@ -93,6 +100,9 @@ export interface WorkoutPlaybackExerciseDraft {
   deload_percent?: number | null;
   amrap_bonus_reps?: number | null;
   amrap_bonus_multiplier?: number | null;
+  /** Double progression: bottom of the rep range and the rep step. */
+  rep_range_min?: number | null;
+  rep_step?: number | null;
   /**
    * The first working set's weight when the ramp was applied (kg). Sets added
    * later continue the ramp from it, never from a weight typed today.
@@ -549,6 +559,8 @@ export function createWorkoutPlaybackDraftFromPreset(
         deload_percent: optionalNumber(exercise.deload_percent),
         amrap_bonus_reps: optionalNumber(exercise.amrap_bonus_reps),
         amrap_bonus_multiplier: optionalNumber(exercise.amrap_bonus_multiplier),
+        rep_range_min: optionalNumber(exercise.rep_range_min),
+        rep_step: optionalNumber(exercise.rep_step),
         sets: (() => {
           // An exercise saved without sets starts with one empty set, as on
           // mobile and the server (#4172), so it still gets its targets. The
@@ -584,7 +596,7 @@ export function createWorkoutPlaybackDraftFromPreset(
             preset.time_cap_seconds != null &&
             preset.time_cap_seconds >= 60
           ) {
-            const emomRounds = Math.floor(preset.time_cap_seconds / 60);
+            const emomRounds = emomRoundCount(preset.time_cap_seconds);
             if (emomRounds > baseSets.length) {
               baseSets = Array.from({ length: emomRounds }, (_, i) => {
                 const templateSet = baseSets[i % baseSets.length]!;
@@ -989,7 +1001,13 @@ export interface DraftExerciseTargets {
   engineIncrementKg: number | null;
 }
 
-const PROGRESSION_MODES = ['rep_goal', 'fixed', 'step_load', 'manual'] as const;
+const PROGRESSION_MODES = [
+  'rep_goal',
+  'fixed',
+  'step_load',
+  'manual',
+  'double_progression',
+] as const;
 
 /** The preset's progression and ramp settings the draft exercise carries. */
 function draftExerciseConfig(
@@ -1011,6 +1029,8 @@ function draftExerciseConfig(
     deload_percent: exercise.deload_percent ?? null,
     amrap_bonus_reps: exercise.amrap_bonus_reps ?? null,
     amrap_bonus_multiplier: exercise.amrap_bonus_multiplier ?? null,
+    rep_range_min: exercise.rep_range_min ?? null,
+    rep_step: exercise.rep_step ?? null,
   });
 }
 

@@ -25,6 +25,12 @@ async function grantGrantableFunctions(
     await client.query(`GRANT EXECUTE ON FUNCTION ${fn} TO ${appUser}`);
   }
 }
+/** Catalog tables (#3478) the app role may only read; fixed names, never input. */
+const FOOD_CATALOG_TABLES = [
+  'system.food_catalog_sources',
+  'system.food_catalog_items',
+];
+
 /** Grants application database permissions; the caller retains any supplied client. */
 async function grantPermissions(existingClient: PoolClient | null = null) {
   const client = existingClient || (await getSystemClient());
@@ -71,6 +77,21 @@ async function grantPermissions(existingClient: PoolClient | null = null) {
     await client.query(
       `GRANT SELECT ON system.schema_migrations TO ${appUser}`
     );
+    // The food catalog tables are read-only for the app role: catalog imports
+    // write them only through the owner pool, never through a user-scoped
+    // connection, so the app role gets SELECT alone. Only tables that exist
+    // are granted: this runs after the migrations, so at startup both always
+    // do, but the CI upgrade-path check runs this runner over an older
+    // migration set that predates them.
+    const { rows: catalogTables }: { rows: { name: string }[] } =
+      await client.query(
+        `SELECT t AS name FROM unnest($1::text[]) AS t
+         WHERE to_regclass(t) IS NOT NULL`,
+        [FOOD_CATALOG_TABLES]
+      );
+    for (const { name } of catalogTables) {
+      await client.query(`GRANT SELECT ON ${name} TO ${appUser}`);
+    }
     log('info', `Successfully ensured permissions for role: ${appUser}`);
   } catch (error) {
     log('error', 'Error granting permissions:', error);

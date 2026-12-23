@@ -1,5 +1,3 @@
-import http from 'node:http';
-import https from 'node:https';
 import axios from 'axios';
 import { z } from 'zod';
 import {
@@ -9,6 +7,7 @@ import {
 import { log } from '../config/logging.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import { describeError } from '../utils/errors.js';
+import { createGuardedAgents } from '../utils/guardedAgents.js';
 import type { ProviderEndpoint } from './providerEndpoint.js';
 import {
   resolveWeatherProvider,
@@ -156,12 +155,7 @@ export async function fetchWeatherAt(
         maxRedirects: 0,
         maxContentLength: MAX_RESPONSE_BYTES,
         // Names resolve through the SSRF guard on every connection.
-        ...(endpoint.lookup
-          ? {
-              httpAgent: new http.Agent({ lookup: endpoint.lookup }),
-              httpsAgent: new https.Agent({ lookup: endpoint.lookup }),
-            }
-          : {}),
+        ...(endpoint.lookup ? createGuardedAgents(endpoint.lookup) : {}),
       }
     );
     const parsed = hourlySchema.safeParse(response.data);
@@ -243,12 +237,7 @@ export async function fetchWeatherConditions(
       timeout: REQUEST_TIMEOUT_MS,
       maxRedirects: 0,
       maxContentLength: MAX_RESPONSE_BYTES,
-      ...(endpoint.lookup
-        ? {
-            httpAgent: new http.Agent({ lookup: endpoint.lookup }),
-            httpsAgent: new https.Agent({ lookup: endpoint.lookup }),
-          }
-        : {}),
+      ...(endpoint.lookup ? createGuardedAgents(endpoint.lookup) : {}),
     });
     const parsed = conditionsSchema.safeParse(response.data);
     if (!parsed.success) {

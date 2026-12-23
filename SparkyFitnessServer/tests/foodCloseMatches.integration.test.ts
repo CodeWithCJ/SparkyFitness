@@ -62,14 +62,17 @@ let renameId: string;
 let skyrId: string;
 let publicId: string;
 
-function manageFood(args: Record<string, unknown>) {
+function runFoodTool(name: string, args: Record<string, unknown>) {
   const tools = buildChatbotTools(OWNER, 'UTC', 'full', true, ['food'], false, {
     actorUserId: OWNER,
   });
   return dbContextStorage.run({ authenticatedUserId: OWNER }, () =>
-    tools.sparky_manage_food.execute!(args, toolOpts)
+    tools[name].execute!(args, toolOpts)
   ) as Promise<string>;
 }
+
+const manageFood = (args: Record<string, unknown>) =>
+  runFoodTool('sparky_manage_food', args);
 
 async function query(sql: string, params: unknown[]) {
   const sys = await getSystemClient();
@@ -127,11 +130,12 @@ describe.runIf(RUN)('close matches and update_food on a real database', () => {
   });
 
   it('lists the cut-off food for an exact search of the full name', async () => {
-    const result = await manageFood({
-      action: 'search_food',
-      food_name: FULL,
-      search_type: 'exact',
-    });
+    const result = JSON.parse(
+      await runFoodTool('sparky_search_foods', {
+        query: FULL,
+        search_type: 'exact',
+      })
+    ).note as string;
 
     expect(result).toContain(`No food is named exactly "${FULL}"`);
     expect(result.split('\n')[1]).toBe(

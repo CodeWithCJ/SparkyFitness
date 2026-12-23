@@ -8,6 +8,16 @@ import {
 } from '../../src/stores/appPreferencesStore';
 import { catalogText } from '../helpers/catalogText';
 
+let mockAiServiceSetting: { service_type: string } | null = {
+  service_type: 'openai',
+};
+jest.mock('../../src/hooks/useActiveAiServiceSetting', () => ({
+  useActiveAiServiceSetting: () => ({
+    data: mockAiServiceSetting,
+    isLoading: false,
+  }),
+}));
+
 const mockBottomSheetControls = {
   openCount: 0,
   isPresentBlocked: false,
@@ -366,6 +376,27 @@ describe('AddSheet', () => {
     act(() => ref.current?.present());
 
     expect(queryByText('Copy from yesterday')).toBeNull();
+  });
+
+  describe('describe meal (#1703)', () => {
+    afterEach(() => {
+      mockAiServiceSetting = { service_type: 'openai' };
+    });
+
+    it('is offered while AI is configured and runs its handler', () => {
+      mockAiServiceSetting = { service_type: 'openai' };
+      const onDescribeMeal = jest.fn();
+      const { getByText } = renderAddSheet({ onDescribeMeal });
+      fireEvent.press(getByText('Describe Meal'));
+      expect(onDescribeMeal).toHaveBeenCalledTimes(1);
+    });
+
+    it('is left out when no AI provider is configured', () => {
+      mockAiServiceSetting = null;
+      // The handler is passed, so only the missing AI provider hides it.
+      const { queryByText } = renderAddSheet({ onDescribeMeal: jest.fn() });
+      expect(queryByText('Describe Meal')).toBeNull();
+    });
   });
 
   describe('items of optional features', () => {

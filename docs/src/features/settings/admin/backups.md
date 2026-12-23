@@ -25,7 +25,11 @@ A copy of the whole database and the uploads, made on a schedule or by hand. It 
 
 Press **Restore** on a row, or **Choose File** under **Restore Backup**, then confirm. The server replaces all current data with the file, signs you out, and you must restart the server by hand.
 
+When the database user cannot create databases (common on an external database) or cannot end every connection to the live database, the restore replaces the data in place, and the server first backs up your current data; that backup then appears in **Available Backups**, so you can go back to it.
+
 **Restore replaces every account, entry and setting.** Keep a second copy that this app never touches, and use the 3-2-1 rule: three copies, on two kinds of media, with one away from the machine.
+
+A restore only runs SQL and data from the backup: it uses the database tools in a restricted mode that refuses commands that would run programs on the server. A backup is still run as the database owner, so restore only backups you made yourself. A backup that holds a link (a shortcut to another folder) inside the uploads is refused, and the message names the entry. Restore needs recent PostgreSQL client tools (14.24, 15.19, 16.15, 17.11, 18.5 or newer); the Docker image has them, and a manual install is told to update them.
 
 To restore when the server will not start, use the steps in [Manual Backup and Restore](/administration/manual_backup_restore).
 

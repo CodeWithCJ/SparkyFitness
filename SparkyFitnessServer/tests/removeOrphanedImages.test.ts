@@ -6,11 +6,13 @@ import { promises as fsp } from 'node:fs';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
-// The diary-reference check: no row holds the path unless a test says so.
-const diaryRows = vi.fn((): unknown[] => []);
+// The reference check: no row holds the path unless a test says so.
+const diaryRows = vi.fn((_sql?: string, _params?: unknown[]): unknown[] => []);
 vi.mock('../db/poolManager.js', () => ({
   getSystemClient: vi.fn(async () => ({
-    query: vi.fn(async () => ({ rows: diaryRows() })),
+    query: vi.fn(async (sql: string, params?: unknown[]) => ({
+      rows: diaryRows(sql, params),
+    })),
     release: vi.fn(),
   })),
 }));
@@ -110,6 +112,92 @@ describe('removeOrphanedImages', () => {
     await removeOrphanedImages([shared], [], {
       domain: 'food_entries',
       entityId: 'entry-1',
+    });
+
+    expect(exists(shared)).toBe(true);
+  });
+
+  it("checks and deletes a food's picture under its picture lock, asking the food too", async () => {
+    // The background save of a provider picture can land the same bytes on
+    // this file name and hand it out again (models/diaryImageSnapshotLock.ts).
+    const own = await upload('foods/food-a/locked.jpg');
+    const statements: string[] = [];
+    diaryRows.mockImplementation((sql) => {
+      statements.push(String(sql));
+      return [];
+    });
+
+    await removeOrphanedImages([own], [], {
+      domain: 'foods',
+      entityId: 'food-a',
+    });
+
+    expect(statements[0]).toBe('BEGIN');
+    expect(statements[1]).toContain('pg_advisory_xact_lock(');
+    expect(statements[2]).toContain('FROM food_entries');
+    expect(statements[2]).toContain('FROM foods WHERE id = $2::uuid');
+    expect(statements.at(-1)).toBe('COMMIT');
+    expect(exists(own)).toBe(false);
+  });
+
+  it('keeps a picture the food holds again by the time it is checked', async () => {
+    const own = await upload('foods/food-a/back.jpg');
+    diaryRows.mockImplementation((sql) =>
+      String(sql).includes('FROM foods') ? [{ '?column?': 1 }] : []
+    );
+
+    await removeOrphanedImages([own], [], {
+      domain: 'foods',
+      entityId: 'food-a',
+    });
+
+    expect(exists(own)).toBe(true);
+  });
+
+  it('keeps the file when the check fails', async () => {
+    const own = await upload('meals/meal-a/kept.jpg');
+    diaryRows.mockImplementation((sql) => {
+      if (String(sql).startsWith('SELECT 1')) throw new Error('db down');
+      return [];
+    });
+
+    await removeOrphanedImages([own], [], {
+      domain: 'meals',
+      entityId: 'meal-a',
+    });
+
+    expect(exists(own)).toBe(true);
+  });
+
+  it('takes no picture lock for a diary entry photo', async () => {
+    const own = await upload('food_entries/entry-2/photo.jpg');
+    const statements: string[] = [];
+    diaryRows.mockImplementation((sql) => {
+      statements.push(String(sql));
+      return [];
+    });
+
+    await removeOrphanedImages([own], [], {
+      domain: 'food_entries',
+      entityId: 'entry-2',
+    });
+
+    expect(statements.some((sql) => sql.includes('pg_advisory'))).toBe(false);
+    expect(
+      statements.some((sql) => sql.includes('FROM foods WHERE id = $2'))
+    ).toBe(false);
+    expect(exists(own)).toBe(false);
+  });
+
+  it('keeps a diary photo a food still lists', async () => {
+    const shared = await upload('food_entries/entry-3/kept-by-food.jpg');
+    diaryRows.mockImplementation((sql) =>
+      String(sql).includes('FROM foods') ? [{ '?column?': 1 }] : []
+    );
+
+    await removeOrphanedImages([shared], [], {
+      domain: 'food_entries',
+      entityId: 'entry-3',
     });
 
     expect(exists(shared)).toBe(true);

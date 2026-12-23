@@ -14,6 +14,7 @@ import workoutPlanTemplateService from '../../services/workoutPlanTemplateServic
 import workoutPresetRepository from '../../models/workoutPresetRepository.js';
 import type { WorkoutPlanAssignmentInput } from '../../models/workoutPlanTemplateRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
+import { actorUserIdFor } from '../../db/poolManager.js';
 import { findExerciseByExactName } from './exerciseLookup.js';
 import { formatConfirmation, formatList } from './formatting.js';
 import {
@@ -73,6 +74,7 @@ interface WorkoutPlanAssignmentRow {
 
 interface WorkoutPlanTemplateRow {
   id: string | number;
+  user_id?: string;
   plan_name: string;
   description?: string | null;
   is_active?: boolean;
@@ -216,7 +218,7 @@ async function resolvePlanAssignments(
       );
       if (!exercise) {
         throw new Error(
-          `Exercise with name "${item.exercise_name}" not found. Use sparky_manage_exercise search_exercises to find the exact name or ID.`
+          `Exercise with name "${item.exercise_name}" not found. Use sparky_search_exercises to find the exact name or ID.`
         );
       }
       exerciseId = String(exercise.id);
@@ -439,6 +441,14 @@ Actions:
                   userId,
                   args.plan_id
                 )) as unknown as WorkoutPlanTemplateRow;
+              // In a family member's account the database also shows the
+              // signed-in person's own plans, so the ID may be one of those.
+              if (
+                actorUserIdFor(userId) !== userId &&
+                plan.user_id !== userId
+              ) {
+                return ERRORS.NOT_FOUND('Workout plan', String(args.plan_id));
+              }
               const assignments = plan.assignments ?? [];
               const isSequential = plan.schedule_type === 'sequential';
 

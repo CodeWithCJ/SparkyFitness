@@ -1,5 +1,13 @@
 import { sanitizeCustomNutrients } from './foodUtils.js';
-import type { FoodEntrySnapshot } from '../types/nutrition.js';
+import type { FoodEntryInput, FoodEntrySnapshot } from '../types/nutrition.js';
+
+// Deleting a library food can leave its variant ID in the diary. Keep the
+// original row intact for review, but never copy a variant without its food.
+export function copiedVariantId(
+  entry: Pick<FoodEntryInput, 'food_id' | 'variant_id'>
+): string | null {
+  return entry.food_id ? (entry.variant_id ?? null) : null;
+}
 
 /**
  * The denormalized nutrition a `food_entries` row carries alongside its

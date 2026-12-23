@@ -504,4 +504,5 @@
     <string name="workout_new_set_side">%1$s · %2$s</string>
     <string name="workout_new_side_left">Links</string>
     <string name="workout_new_side_right">Rechts</string>
+    <string name="number_wheel_type_value">Geben Sie einen Wert ein</string>
 </resources>

@@ -12,6 +12,10 @@ import {
   listFitnessTests,
   UnknownExerciseEntryError,
 } from '../models/fitnessTestRepository.js';
+import {
+  createFitnessTestFromActivity,
+  getFitnessTestCandidatesForActivity,
+} from '../services/fitnessTestFromActivityService.js';
 
 vi.mock('../models/fitnessTestRepository.js', () => {
   class InvalidFitnessTestError extends Error {}
@@ -25,6 +29,11 @@ vi.mock('../models/fitnessTestRepository.js', () => {
     UnknownExerciseEntryError,
   };
 });
+
+vi.mock('../services/fitnessTestFromActivityService.js', () => ({
+  createFitnessTestFromActivity: vi.fn(),
+  getFitnessTestCandidatesForActivity: vi.fn(),
+}));
 
 let actingAs = 'test-user-id';
 const app = express();
@@ -212,5 +221,83 @@ describe('fitness test routes', () => {
     }
     expect(listFitnessTests).not.toHaveBeenCalled();
     expect(createFitnessTest).not.toHaveBeenCalled();
+  });
+
+  describe('from a recorded run', () => {
+    const entryId = '5c3e2d7a-1b4f-4c2a-9e8d-7f6a5b4c3d2e';
+
+    it('lists the tests a run can count as', async () => {
+      const result = {
+        exercise_entry_id: entryId,
+        test_date: '2026-12-19',
+        surface: 'outdoor',
+        candidates: [],
+        existing_test_id: null,
+      };
+      vi.mocked(getFitnessTestCandidatesForActivity).mockResolvedValue(
+        result as never
+      );
+      const res = await request(app).get(
+        `/api/v2/fitness-tests/from-activity/${entryId}`
+      );
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(result);
+      expect(getFitnessTestCandidatesForActivity).toHaveBeenCalledWith(
+        'test-user-id',
+        entryId,
+        'test-user-id'
+      );
+    });
+
+    it('answers 400 for an id that is not a uuid and 404 for a run that is not the persons', async () => {
+      const bad = await request(app).get(
+        '/api/v2/fitness-tests/from-activity/nope'
+      );
+      expect(bad.status).toBe(400);
+      vi.mocked(getFitnessTestCandidatesForActivity).mockRejectedValue(
+        new UnknownExerciseEntryError()
+      );
+      const missing = await request(app).get(
+        `/api/v2/fitness-tests/from-activity/${entryId}`
+      );
+      expect(missing.status).toBe(404);
+    });
+
+    it('saves a run as the chosen test', async () => {
+      vi.mocked(createFitnessTestFromActivity).mockResolvedValue(test as never);
+      const res = await request(app)
+        .post('/api/v2/fitness-tests/from-activity')
+        .send({ exercise_entry_id: entryId, test_type: '5k' });
+      expect(res.status).toBe(200);
+      expect(res.body.id).toBe(test.id);
+      expect(createFitnessTestFromActivity).toHaveBeenCalledWith(
+        'test-user-id',
+        { exercise_entry_id: entryId, test_type: '5k' },
+        'test-user-id'
+      );
+    });
+
+    it('answers 400 for a bad body or a run with no such test', async () => {
+      const bad = await request(app)
+        .post('/api/v2/fitness-tests/from-activity')
+        .send({ exercise_entry_id: entryId, test_type: 'marathon' });
+      expect(bad.status).toBe(400);
+      vi.mocked(createFitnessTestFromActivity).mockRejectedValue(
+        new InvalidFitnessTestError('no')
+      );
+      const none = await request(app)
+        .post('/api/v2/fitness-tests/from-activity')
+        .send({ exercise_entry_id: entryId, test_type: '30min' });
+      expect(none.status).toBe(400);
+    });
+
+    it('is owner-only', async () => {
+      actingAs = 'someone-else';
+      const res = await request(app).get(
+        `/api/v2/fitness-tests/from-activity/${entryId}`
+      );
+      expect(res.status).toBe(403);
+      expect(getFitnessTestCandidatesForActivity).not.toHaveBeenCalled();
+    });
   });
 });

@@ -184,6 +184,17 @@ export interface SparkyFoodMapping {
   };
 }
 
+/**
+ * The `Authorization` value for a Tandoor key: a key that already names its
+ * scheme (`Bearer ` or `Token `) is sent as given, any other is a bearer token.
+ * Shared by the API calls and the recipe picture fetch.
+ */
+export function tandoorAuthorizationHeader(apiKey: string): string {
+  return apiKey.startsWith('Bearer ') || apiKey.startsWith('Token ')
+    ? apiKey
+    : `Bearer ${apiKey}`;
+}
+
 class TandoorService {
   accessToken: string;
   baseUrl: string;
@@ -242,12 +253,7 @@ class TandoorService {
     url.searchParams.append('page', String(page));
     url.searchParams.append('page_size', String(pageSize));
     try {
-      const authHeader =
-        typeof this.accessToken === 'string' &&
-        (this.accessToken.startsWith('Bearer ') ||
-          this.accessToken.startsWith('Token '))
-          ? this.accessToken
-          : `Bearer ${this.accessToken}`;
+      const authHeader = tandoorAuthorizationHeader(this.accessToken);
       const response = await resolveFoodFetch(this.networkPolicy)(
         url.toString(),
         {
@@ -385,16 +391,15 @@ class TandoorService {
     url.searchParams.append('page_size', '250');
     this.propertyTypesPromise = (async () => {
       try {
-        const authHeader =
-          typeof this.accessToken === 'string' &&
-          (this.accessToken.startsWith('Bearer ') ||
-            this.accessToken.startsWith('Token '))
-            ? this.accessToken
-            : `Bearer ${this.accessToken}`;
+        const authHeader = tandoorAuthorizationHeader(this.accessToken);
+        const timeoutSignal = AbortSignal.timeout(30000);
         const response = await resolveFoodFetch(this.networkPolicy)(
           url.toString(),
           {
             method: 'GET',
+            signal: options.signal
+              ? AbortSignal.any([options.signal, timeoutSignal])
+              : timeoutSignal,
             headers: {
               Authorization: authHeader,
               Accept: 'application/json',
@@ -450,15 +455,13 @@ class TandoorService {
       throw new Error('Tandoor API key not provided.');
     }
     const url = `${this.baseUrl}/api/recipe/${encodeURIComponent(id)}/`;
-    const authHeader =
-      typeof this.accessToken === 'string' &&
-      (this.accessToken.startsWith('Bearer ') ||
-        this.accessToken.startsWith('Token '))
-        ? this.accessToken
-        : `Bearer ${this.accessToken}`;
+    const authHeader = tandoorAuthorizationHeader(this.accessToken);
+    const timeoutSignal = AbortSignal.timeout(30000);
     const response = await resolveFoodFetch(this.networkPolicy)(url, {
       method: 'GET',
-      signal: AbortSignal.timeout(30000),
+      signal: options.signal
+        ? AbortSignal.any([options.signal, timeoutSignal])
+        : timeoutSignal,
       headers: {
         Authorization: authHeader,
         Accept: 'application/json',

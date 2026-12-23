@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import nutrientGoalPreferenceRepository from '../models/nutrientGoalPreferenceRepository.js';
@@ -10,6 +11,7 @@ import {
   normalizeNutrientName,
   SUPPLEMENT_NUTRIENT_VIEW_GROUPS,
 } from '@workspace/shared';
+import type { CustomNutrientDef } from '../utils/foodUtils.js';
 
 interface CreateCustomNutrientPayload {
   name: string;
@@ -173,6 +175,41 @@ class CustomNutrientService {
       return result.rows;
     } finally {
       client.release();
+    }
+  }
+  /**
+   * The user's custom-nutrient definitions, shaped for provider matching.
+   * Pass `client` inside an existing transaction to read under its locks
+   * (bulk source sync locks these rows FOR SHARE before the food rows).
+   */
+  static async getCustomNutrientDefinitions(
+    userId: string,
+    client?: PoolClient
+  ): Promise<CustomNutrientDef[]> {
+    const executor = client ?? (await getClient(userId));
+    try {
+      const result = await executor.query(
+        `SELECT name, unit, aliases
+           FROM user_custom_nutrients
+          WHERE user_id = $1`,
+        [userId]
+      );
+      return (result.rows as Array<Record<string, unknown>>).flatMap((row) => {
+        if (typeof row.name !== 'string' || !row.name) return [];
+        return [
+          {
+            name: row.name,
+            unit: typeof row.unit === 'string' ? row.unit : null,
+            aliases: Array.isArray(row.aliases)
+              ? row.aliases.filter(
+                  (alias): alias is string => typeof alias === 'string'
+                )
+              : null,
+          },
+        ];
+      });
+    } finally {
+      if (!client) executor.release();
     }
   }
   /**
@@ -367,7 +404,8 @@ class CustomNutrientService {
                     THEN custom_nutrients - $1::text
                   ELSE (custom_nutrients - $1::text)
                     || jsonb_build_object($2::text, custom_nutrients -> $1::text)
-                END
+                END,
+                updated_at = now()
               WHERE custom_nutrients ? $1::text
                 AND food_id IN (SELECT id FROM foods WHERE user_id = $3)`,
             [previousName, name, userId]
@@ -462,8 +500,9 @@ class CustomNutrientService {
       );
       // 5. Remove from Food Database (Always - standardizes the library)
       await client.query(
-        `UPDATE food_variants SET custom_nutrients = custom_nutrients - $1
-         WHERE food_id IN (SELECT id FROM foods WHERE user_id = $2)`,
+        `UPDATE food_variants
+            SET custom_nutrients = custom_nutrients - $1, updated_at = now()
+          WHERE food_id IN (SELECT id FROM foods WHERE user_id = $2)`,
         [nutrientName, userId]
       );
       // 5b. Remove from supplement per-dose payloads (Always) - the medication-definition

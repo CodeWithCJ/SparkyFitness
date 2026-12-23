@@ -1,3 +1,4 @@
+import { isMfaEnrollmentRequiredError } from '../services/mfaRequirementNotice';
 import { ApiError } from '../services/api/errors';
 import { addLog } from '../services/LogService';
 import {
@@ -58,6 +59,11 @@ export function sendResultFromError(error: unknown): SendResult {
     return { outcome: 'needs_sign_in' };
   }
   if (serverMayBeDown(error)) return { outcome: 'retry', error: message };
+  // The server asks this account to set up two-step sign-in first. That is
+  // temporary: keep the row waiting so it goes once the person has enrolled.
+  if (isMfaEnrollmentRequiredError(error)) {
+    return { outcome: 'retry', error: message };
+  }
   if (error instanceof ApiError) {
     return {
       outcome: 'failed',
@@ -113,7 +119,7 @@ async function drainOnce(trigger: DrainTrigger): Promise<DrainSummary> {
   // is noticed before the next row is sent.
   const startedUnder = accountGeneration();
   const db = await getOfflineDb();
-  const now = Date.now();
+  let now = Date.now();
   await deleteOldSyncedOutbox(db, now);
   const serverConfigId = await getActiveServerConfigId();
   if (!serverConfigId) return { synced: 0, remaining: 0 };
@@ -155,9 +161,12 @@ async function drainOnce(trigger: DrainTrigger): Promise<DrainSummary> {
   let stopped = false;
 
   while (toVisit.length > 0 && !stopped) {
+    // Rows read again after an upload carry a newer stamp than the start.
+    now = Date.now();
     const waitingOnOthers: OutboxRow[] = [];
     const syncedBefore = synced;
-    for (const listed of toVisit) {
+    for (const queued of toVisit) {
+      let listed = queued;
       if (!isDue(listed, trigger, now)) continue;
       // Work made under an account is only sent while that same account is
       // known to be signed in: never under another one, and not while the
@@ -191,6 +200,12 @@ async function drainOnce(trigger: DrainTrigger): Promise<DrainSummary> {
           waitingOnOthers.push(listed);
           continue;
         }
+        // The row it waited on may have pointed this one at something new when
+        // it was confirmed (a run's follow-ups at the entry the server made):
+        // claim the current version, not the one listed at the start.
+        const current = await getOutboxRow(db, listed.id);
+        if (!current) continue;
+        listed = current;
       }
       const handler = getOutboxHandler(listed.kind);
       // Written by a newer build than this one: leave it for that build.
@@ -322,7 +337,16 @@ async function drainOnce(trigger: DrainTrigger): Promise<DrainSummary> {
     }
     // Go round again only if something was confirmed that a waiting row
     // may have been waiting for.
-    toVisit = synced > syncedBefore ? waitingOnOthers : [];
+    // Read again: the row that was confirmed may have pointed the rows waiting
+    // on it at something new (a run's follow-ups at the entry the server made),
+    // and the listed copy would then fail its claim until the next run.
+    toVisit = [];
+    if (synced > syncedBefore) {
+      for (const waiting of waitingOnOthers) {
+        const fresh = await getOutboxRow(db, waiting.id);
+        if (fresh) toVisit.push(fresh);
+      }
+    }
   }
 
   if (summariesOutdated && refreshScope) {

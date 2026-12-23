@@ -5,6 +5,7 @@ import {
   absorptionRate,
   serumLevelAt,
   simulateSerumCurve,
+  SERUM_CURVE_MAX_POINTS,
   suggestNextSite,
   GLP1_DRUG_PROFILES,
   INJECTION_SITES,
@@ -120,6 +121,40 @@ describe('GLP-1 PK helpers', () => {
     expect(peak.fraction).toBeCloseTo(1, 5);
     // tail is lower than the peak
     expect(curve[curve.length - 1].level).toBeLessThan(peak.level);
+  });
+
+  describe('bounded curve', () => {
+    const profile = { halfLifeDays: 7, tMaxDays: 1.5 };
+    const doses: DoseEvent[] = [{ day: 0, doseMg: 1 }];
+
+    it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+      'falls back to the default step for %s',
+      (step) => {
+        const curve = simulateSerumCurve(doses, profile, 0, 10, step);
+        expect(curve).toHaveLength(41);
+      }
+    );
+
+    it('widens a tiny step instead of exceeding the point cap', () => {
+      const curve = simulateSerumCurve(doses, profile, 0, 3650, 1e-9);
+      expect(curve.length).toBeLessThanOrEqual(SERUM_CURVE_MAX_POINTS);
+      expect(curve[curve.length - 1].day).toBeCloseTo(3650, 1);
+    });
+
+    it('returns nothing for a reversed or non-finite range', () => {
+      expect(simulateSerumCurve(doses, profile, 10, 0)).toEqual([]);
+      expect(simulateSerumCurve(doses, profile, Number.NaN, 5)).toEqual([]);
+      expect(
+        simulateSerumCurve(doses, profile, 0, Number.POSITIVE_INFINITY)
+      ).toEqual([]);
+    });
+
+    it('keeps a normal request unchanged', () => {
+      const curve = simulateSerumCurve(doses, profile, 0, 14, 0.25);
+      expect(curve).toHaveLength(57);
+      expect(curve[0].day).toBe(0);
+      expect(curve[56].day).toBe(14);
+    });
   });
 
   it('weekly dosing accumulates above a single dose', () => {

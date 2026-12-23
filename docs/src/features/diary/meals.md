@@ -77,6 +77,35 @@ A portion works by servings or by the finished cooked weight. A dish of **2,400 
 
 You can change the amounts or swap a food for the next cooking session. Past diary entries keep the nutrition they were saved with, and your local changes never rewrite the source recipe.
 
+### Keeping a meal as a recipe
+
+Any saved meal can also be a recipe. In the meal editor (web) or the meal form (mobile), the optional **Recipe** section adds:
+
+- **Prep time** and **Cook time** in minutes. The total is shown on the meal.
+- **Tags**, such as `dinner` or `vegetarian`. On the web meals library you can filter by tag, and a meal with recipe details shows a **Recipe** badge.
+- A **Source link** to the page the recipe came from (it must start with `http://` or `https://`).
+- **Steps** in order. Each step can have a section heading (for example **Sauce**) and a timer in minutes. Steps can be moved up and down or removed.
+
+Nutrition still comes from the meal's ingredients, so a recipe can be logged, planned and shared like any other meal. Opening the meal shows the recipe under its ingredients. A meal without any recipe details looks and behaves exactly as before.
+
+The meals library works as a recipe library. Each meal shows its photo, how many servings it makes, its energy and macros per serving and its total time. Filter it with the chips above the list: **Quick (20 min or less)** keeps recipes whose prep plus cook time is 20 minutes or less, **High protein** keeps recipes where protein gives at least 30% of the calories, and your most used tags follow. In the mobile app the library is under **Library → Meals**, or you can turn on the **Recipes tab** in **Settings → Features** to have it in place of the Library tab.
+
+Opening a recipe shows **Cook for** with the number of servings it makes. Use **−** and **+** to see every ingredient amount for a different number of servings, for example to double a recipe or cook a single portion. This only changes the amounts shown while you cook: the saved recipe, its nutrition per serving and what you log stay the same, and **Reset** goes back to the saved yield.
+
+Recipes imported from Mealie arrive with their steps, prep and cook times, tags and categories, and source link filled in.
+
+### Importing a recipe from a link, text or a photo
+
+Choose **Import a recipe** in the meals library (web) or **Link, text or photo** on the import card of the recipe library (mobile), then:
+
+- **Web link**: paste the address of a recipe page. Your SparkyFitness server opens the page, so the recipe site sees your server rather than your browser or phone. Most recipe sites publish their recipe as structured data (schema.org), which is read directly. A page without it is read by your AI service, if you have one set up. Addresses on a private network are refused unless you are an administrator.
+- **Paste text**: paste the ingredients and steps from anywhere. Your AI service reads them.
+- **Photo**: take or choose a photo of a cookbook page or recipe card (up to 10 MB). Your AI service reads it.
+
+In the mobile app, **Add Food** and **Find food** open an **Add ingredient** sheet over the meal editor. Before you type it lists your recent foods; as you type it searches your saved foods. Pick a food, choose one of its saved servings and the amount, and choose **Add to meal**. For a line from an imported recipe the amount is filled in from the line when its unit can be converted (grams to kilograms, teaspoons to tablespoons, or a plain count as that many servings). The barcode button and **Search online sources or create a food** open the full food search. The meal editor shows energy per serving (or for the whole meal, for one serving) and a bar for each macro with its share of the energy, on the web too.
+
+Nothing is saved yet. The meal editor opens with the name, description, servings, steps, times, tags, source link and photo filled in, and an **Ingredients to match** list holding each ingredient line from the recipe. Choose **Find food** on a line to search your foods with its name (on the web the amount from the line is filled in too); the line goes away once a food is added for it. Skip lines that need no food, such as water or salt to taste. Nutrition comes only from the foods you add, so check the amounts, then save the meal as usual.
+
 ## Custom meals
 
 A custom meal groups foods you already logged, so you add them together instead of one by one. Build it on [Custom Meals](/features/settings/custom-meals) and log it from the food search.

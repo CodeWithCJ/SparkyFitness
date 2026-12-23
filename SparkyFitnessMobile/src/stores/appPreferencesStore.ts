@@ -148,6 +148,7 @@ export const PREFERENCE_DEFAULTS = {
   healthTrendsCardVisible: true,
   mindfulnessCardVisible: true,
   oralCareCardVisible: false,
+  routinesCardVisible: false,
   labResultsCardVisible: true,
   challengesCardVisible: true,
   trainingLoadCardVisible: true,
@@ -165,6 +166,7 @@ export const PREFERENCE_DEFAULTS = {
   checkinRemindersEnabled: false,
   checkinReminderTimes: [DEFAULT_CHECKIN_REMINDER_TIME] as string[],
   oralCareRemindersEnabled: false,
+  routineRemindersEnabled: true,
   immunizationRemindersEnabled: true,
   coachNotificationsEnabled: true,
   mutedCoachNotificationIds: [] as string[],
@@ -236,6 +238,7 @@ export const PREFERENCE_DEFAULTS = {
   reportDefaultRange: DEFAULT_REPORT_RANGE as TrendRange,
   hiddenReportSections: [] as ReportSectionKey[],
   compareRecentQuestions: [] as CompareQuestion[],
+  weightPlateauDismissedEnd: {} as Record<string, string>,
   chatConversationId: null as string | null,
   chatConversationServiceId: null as string | null,
   reportNutrientOrder: [] as string[],
@@ -273,6 +276,7 @@ export type AppPreferencesData = {
   healthTrendsCardVisible: boolean;
   mindfulnessCardVisible: boolean;
   oralCareCardVisible: boolean;
+  routinesCardVisible: boolean;
   labResultsCardVisible: boolean;
   challengesCardVisible: boolean;
   trainingLoadCardVisible: boolean;
@@ -290,6 +294,7 @@ export type AppPreferencesData = {
   checkinRemindersEnabled: boolean;
   checkinReminderTimes: string[];
   oralCareRemindersEnabled: boolean;
+  routineRemindersEnabled: boolean;
   immunizationRemindersEnabled: boolean;
   /** Phone notifications for AI coach messages (#2013). */
   coachNotificationsEnabled: boolean;
@@ -409,6 +414,9 @@ export type AppPreferencesData = {
   /** Recent Compare questions, newest first (at most five). */
   compareRecentQuestions: CompareQuestion[];
   addCompareRecentQuestion: (q: CompareQuestion) => void;
+  /** End date of the last dismissed weight plateau, by account id. */
+  weightPlateauDismissedEnd: Record<string, string>;
+  setWeightPlateauDismissedEnd: (userId: string, day: string) => void;
   /** The Sparky chat conversation ID, kept across reopening the chat; null until first use. */
   chatConversationId: string | null;
   /** The AI provider the conversation ID was started with; a new provider starts a new conversation. */
@@ -493,6 +501,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setHealthTrendsCardVisible: (value: boolean) => void;
   setMindfulnessCardVisible: (value: boolean) => void;
   setOralCareCardVisible: (value: boolean) => void;
+  setRoutinesCardVisible: (value: boolean) => void;
   setLabResultsCardVisible: (value: boolean) => void;
   setChallengesCardVisible: (value: boolean) => void;
   setTrainingLoadCardVisible: (value: boolean) => void;
@@ -511,6 +520,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setCheckinRemindersEnabled: (enabled: boolean) => void;
   setCheckinReminderTimes: (times: string[]) => void;
   setOralCareRemindersEnabled: (enabled: boolean) => void;
+  setRoutineRemindersEnabled: (enabled: boolean) => void;
   setImmunizationRemindersEnabled: (enabled: boolean) => void;
   setCoachNotificationsEnabled: (enabled: boolean) => void;
   setCoachNotificationMuted: (coachId: string, muted: boolean) => void;
@@ -708,6 +718,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       setMindfulnessCardVisible: (value) =>
         set({ mindfulnessCardVisible: value }),
       setOralCareCardVisible: (value) => set({ oralCareCardVisible: value }),
+      setRoutinesCardVisible: (value) => set({ routinesCardVisible: value }),
       setLabResultsCardVisible: (value) =>
         set({ labResultsCardVisible: value }),
       setChallengesCardVisible: (value) =>
@@ -738,6 +749,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ checkinReminderTimes: normalizeCheckinReminderTimes(times) }),
       setOralCareRemindersEnabled: (enabled) =>
         set({ oralCareRemindersEnabled: enabled }),
+      setRoutineRemindersEnabled: (enabled) =>
+        set({ routineRemindersEnabled: enabled }),
       setImmunizationRemindersEnabled: (enabled) =>
         set({ immunizationRemindersEnabled: enabled }),
       setCoachNotificationsEnabled: (enabled) =>
@@ -909,6 +922,17 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
           hiddenReports: withMembership(state.hiddenReports, key, isHidden),
         })),
       setReportDefaultRange: (value) => set({ reportDefaultRange: value }),
+      setWeightPlateauDismissedEnd: (userId, day) =>
+        set((state) => ({
+          weightPlateauDismissedEnd: {
+            // An older build stored a single date, not a map.
+            ...(typeof state.weightPlateauDismissedEnd === 'object' &&
+            state.weightPlateauDismissedEnd
+              ? state.weightPlateauDismissedEnd
+              : {}),
+            [userId]: day,
+          },
+        })),
       addCompareRecentQuestion: (q) =>
         set((state) => ({
           compareRecentQuestions: withRecentQuestion(
@@ -1033,6 +1057,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         healthTrendsCardVisible: state.healthTrendsCardVisible,
         mindfulnessCardVisible: state.mindfulnessCardVisible,
         oralCareCardVisible: state.oralCareCardVisible,
+        routinesCardVisible: state.routinesCardVisible,
         labResultsCardVisible: state.labResultsCardVisible,
         challengesCardVisible: state.challengesCardVisible,
         trainingLoadCardVisible: state.trainingLoadCardVisible,
@@ -1050,6 +1075,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         checkinRemindersEnabled: state.checkinRemindersEnabled,
         checkinReminderTimes: state.checkinReminderTimes,
         oralCareRemindersEnabled: state.oralCareRemindersEnabled,
+        routineRemindersEnabled: state.routineRemindersEnabled,
         immunizationRemindersEnabled: state.immunizationRemindersEnabled,
         coachNotificationsEnabled: state.coachNotificationsEnabled,
         mutedCoachNotificationIds: state.mutedCoachNotificationIds,
@@ -1124,6 +1150,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         reportDefaultRange: state.reportDefaultRange,
         hiddenReportSections: state.hiddenReportSections,
         compareRecentQuestions: state.compareRecentQuestions,
+        weightPlateauDismissedEnd: state.weightPlateauDismissedEnd,
         chatConversationId: state.chatConversationId,
         chatConversationServiceId: state.chatConversationServiceId,
         reportNutrientOrder: state.reportNutrientOrder,

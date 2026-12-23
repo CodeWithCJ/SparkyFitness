@@ -1,10 +1,7 @@
 import type { FoodFormData } from '../components/FoodForm';
 import type { LabelScanResult } from '../services/api/externalFoodSearchApi';
 import { toFormString } from '../types/foodInfo';
-import {
-  NUMERIC_FOOD_FORM_FIELDS,
-  type NumericFoodFormField,
-} from './foodFormState';
+import type { NumericFoodFormField } from './foodFormState';
 
 export interface NutritionLabelScan {
   result: Partial<{
@@ -34,8 +31,11 @@ const LABEL_NUMERIC_FIELDS = {
   waterMl: 'water_ml',
   alcoholG: 'alcohol_g',
 } as const satisfies Record<
-  // The label-scan API does not return added sugars, so the form field stays manual.
-  Exclude<NumericFoodFormField, 'addedSugars'>,
+  // The scan API does not supply added sugars or the logged unsaturated fats.
+  Exclude<
+    NumericFoodFormField,
+    'addedSugars' | 'polyunsaturatedFat' | 'monounsaturatedFat'
+  >,
   keyof LabelScanResult
 >;
 
@@ -44,8 +44,9 @@ export function labelScanToNutritionPatch(
   result: NutritionLabelScan['result']
 ): Partial<FoodFormData> {
   const patch: Partial<FoodFormData> = {};
-  for (const field of NUMERIC_FOOD_FORM_FIELDS) {
-    if (field === 'addedSugars') continue;
+  for (const field of Object.keys(
+    LABEL_NUMERIC_FIELDS
+  ) as (keyof typeof LABEL_NUMERIC_FIELDS)[]) {
     const value = result[LABEL_NUMERIC_FIELDS[field]];
     if (typeof value === 'number' && Number.isFinite(value)) {
       patch[field] = String(value);

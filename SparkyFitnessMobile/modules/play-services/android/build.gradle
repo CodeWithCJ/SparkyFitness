@@ -1,0 +1,22 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.playservices'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.playservices"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  compileOnly 'com.facebook.react:react-android'
+  // The same version the watch-connectivity module resolves through
+  // play-services-wearable, so the app keeps one Play Services base version.
+  implementation 'com.google.android.gms:play-services-base:18.5.0'
+}

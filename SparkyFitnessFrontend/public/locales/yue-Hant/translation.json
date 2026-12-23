@@ -694,7 +694,8 @@
     "sparkyFitnessV": "SparkyFitness v{{version}}",
     "labs": "檢驗結果",
     "challenges": "挑戰",
-    "immunizations": "疫苗接種"
+    "immunizations": "疫苗接種",
+    "journal": "日誌"
   },
   "nutrition": {
     "calories": "熱量",
@@ -813,7 +814,12 @@
       "overrideHint": "留空就用計算出嚟嘅數值。最多 1500 kcal.",
       "overridePlaceholder": "用計算出嘅數值",
       "notMedicalAdvice": "呢個只係估算，唔係醫療建議。請教您嘅助產士或者醫生."
-    }
+    },
+    "calorieBurnDedupMode": "運動熱量去重",
+    "calorieBurnDedupModeHint": "同一運動喺呢度記錄、又由手錶或者健康 App 同步時，只計所選來源。關閉就兩邊加埋.",
+    "calorieBurnDedupModeOff": "關閉",
+    "calorieBurnDedupModePreferSparky": "優先採用 SparkyFitness 記錄嘅運動",
+    "calorieBurnDedupModePreferWearable": "優先採用穿戴裝置／同步嘅運動"
   },
   "aboutDialog": {
     "title": "關於 SparkyFitness",
@@ -988,7 +994,12 @@
       "remaining2": "仲剩 {{energyUnitString}}",
       "bmrMeasured": "BMR：{{bmr}} {{energyUnit}}（已量度）",
       "bmrAlgorithm": "BMR：{{bmr}} {{energyUnit}}（演算法）",
-      "goalWithBurned": "{{base}} + 已燒 {{burned}}"
+      "goalWithBurned": "{{base}} + 已燒 {{burned}}",
+      "deficitEstimate": "估算赤字：{{deficit}} {{energyUnit}} · 約 {{grams}} g 體脂",
+      "surplusEstimate": "估算盈餘：{{surplus}} {{energyUnit}}",
+      "deficitEstimateNote": "包括靜止消耗。按每公斤 {{kcalPerKg}} kcal 粗略估算，唔係醫療建議.",
+      "deficitEstimateTodayNote": "包括靜止消耗。如果今日再唔食嘢，就係全日估算。按每公斤 {{kcalPerKg}} kcal 粗略估算，唔係醫療建議.",
+      "deficitEstimateInfoLabel": "關於呢個估算"
     },
     "editExerciseEntryDialog": {
       "setLabel": "組數",
@@ -1236,7 +1247,8 @@
       "validationError": "第 {{rowNum}} 行：缺少必填嘅「記錄日期」或「運動名稱」，會跳過呢一行.",
       "copiedToClipboard": "「{{value}}」 已複製到剪貼簿.",
       "importError": "匯入運動歷史失敗，請重試.",
-      "partialImportError": "部分項目匯入唔到：{{details}}"
+      "partialImportError": "部分項目匯入唔到：{{details}}",
+      "partialBatchesImported": "{{total}} 條入面有 {{completed}} 條已經喺之前嘅批次匯入過."
     },
     "exerciseSearch": {
       "add": "加",
@@ -1371,7 +1383,12 @@
       "linkError": "連結運動失敗.",
       "unlinked": "已取消連結，各自再計自己嘅熱量.",
       "unlinkError": "取消連結失敗.",
-      "loadError": "載入唔到同步嘅運動."
+      "loadError": "載入唔到同步嘅運動.",
+      "actionSynced": "連結另一個來源嘅同一個運動",
+      "titleSynced": "連結另一個來源嘅同一個運動",
+      "descriptionSynced": "如果另一個 App 或者裝置都同步咗呢個運動，將兩個連結，熱量就只計一次。兩邊估算都會保留.",
+      "noneSynced": "今日搵唔到另一個來源嘅運動.",
+      "otherWorkout": "另一個運動（{{value}}）"
     },
     "vo2Estimate": {
       "include": "用於 VO2 max 估算",
@@ -1414,7 +1431,12 @@
     "presets": "預設",
     "startWorkout": "開始訓練",
     "stats": "統計",
-    "emptyPresetError": "冇動作嘅訓練預設係開唔到或者記錄唔到嘅."
+    "emptyPresetError": "冇動作嘅訓練預設係開唔到或者記錄唔到嘅.",
+    "garminError": "傳送唔到運動去 Garmin Connect.",
+    "garminSent": "已傳送到 Garmin Connect",
+    "garminSentHint": "{{name}} 下次同步會到達您嘅手錶，喺「訓練 → 運動」入面.",
+    "garminSentUnmatched": "{{name}} 下次同步會到達您嘅手錶。Garmin 搵唔到完全對應嘅：{{exercises}}。佢哋會作為一般步驟傳送，名稱寫喺備註.",
+    "sendToGarmin": "傳送到 Garmin"
   },
   "workoutPlansManager": {
     "addPlanButton": "新增長期訓練計劃",
@@ -1454,7 +1476,13 @@
     "activePlanLabel": "生效中嘅計劃：{{name}}",
     "failedToLoadActivePlan": "無法載入生效中嘅訓練計劃.",
     "currentOfTotal": "（{{current}}／{{total}}）",
-    "regenerationFailed": "已儲存，但更新日誌失敗。再試一次."
+    "regenerationFailed": "已儲存，但更新日誌失敗。再試一次.",
+    "garminError": "傳送唔到計劃去 Garmin Connect.",
+    "garminNothing": "冇運動可以傳送",
+    "garminSent": "已傳送到 Garmin Connect",
+    "garminSentHint": "由 {{from}} 至 {{to}} 嘅 {{days}} 次運動已經喺您嘅 Garmin 日曆，下次同步會到達您嘅手錶.",
+    "garminSentUnmatched": "由 {{from}} 至 {{to}} 嘅 {{days}} 次運動已經喺您嘅 Garmin 日曆。Garmin 搵唔到完全對應嘅：{{exercises}}。佢哋會作為一般步驟傳送，名稱寫喺備註.",
+    "sendToGarmin": "傳送未來 4 週去 Garmin"
   },
   "exerciseCard": {
     "title": "運動項目",
@@ -1590,6 +1618,10 @@
     "heartRateSource": {
       "watch": "手錶",
       "headphones": "耳機"
+    },
+    "calorieBurnExcluded": {
+      "badge": "唔計入",
+      "tooltip": "因為同另一個運動重疊，所以唔計入今日消耗."
     }
   },
   "foodSearchDialog": {
@@ -3210,7 +3242,9 @@
         "restingRange": "靜息心率必須係 {{min}} 至 {{max}} bpm 之間嘅整數.",
         "needsResting": "儲備心率區間需要靜息心率.",
         "customFloors": "每個區間嘅起始心率都要高過上一個，範圍 30 至 250 bpm."
-      }
+      },
+      "importGarmin": "從 Garmin 匯入",
+      "garminFailed": "讀唔到 Garmin Connect 嘅心率區."
     },
     "chatMcp": {
       "title": "外部工具",
@@ -3687,6 +3721,60 @@
       "title": "挑戰",
       "label": "允許呢個伺服器上嘅挑戰同群組排行榜",
       "help": "用戶可以發起挑戰、用邀請碼邀請其他人，並互相睇到對方嘅分數，但永遠睇唔到對方嘅日記。關閉之後，挑戰會隱藏、計分會停止，但唔會刪除任何資料."
+    },
+    "customFoodSource": {
+      "title": "自訂食材來源",
+      "configured": "已啟用",
+      "description": "為所有人設定一個全伺服器適用嘅 HTTP/JSON 食材搜尋來源。只有管理員可以改.",
+      "loading": "載入中…",
+      "loadError": "載入唔到自訂食材來源.",
+      "name": "顯示名稱",
+      "nameRequired": "輸入顯示名稱.",
+      "searchUrl": "搜尋 URL 模板",
+      "searchUrlHint": "用 http(s) URL，並放入雙大括號查詢佔位符嚟放搜尋文字：",
+      "urlRequired": "輸入包含查詢佔位符嘅 http(s) URL 模板.",
+      "method": "HTTP 方法",
+      "nutritionBasis": "營養計算基礎",
+      "perServing": "每份",
+      "per100g": "每 100 g",
+      "bodyTemplate": "要求主體模板（POST）",
+      "bodyTemplateHint": "POST 要求可選 JSON 主體。查詢佔位符會換成 URL 編碼後嘅搜尋文字.",
+      "headers": "標頭",
+      "addHeader": "加標頭",
+      "savedMasked": "已儲存嘅標頭值會隱藏。保持不變就保留，想改就覆寫.",
+      "noHeaders": "冇自訂標頭.",
+      "headerName": "標頭名稱",
+      "headerValue": "標頭值",
+      "removeHeader": "移除標頭",
+      "responseMapping": "回應對應",
+      "resultsPath": "結果路徑",
+      "resultsPathHint": "結果陣列嘅點分隔路徑。留空就係根陣列，或者頂層 `items` 陣列.",
+      "fieldId": "ID",
+      "fieldName": "名稱",
+      "fieldBrand": "品牌",
+      "fieldCalories": "熱量",
+      "fieldProtein": "蛋白質",
+      "fieldCarbs": "碳水",
+      "fieldFat": "脂肪",
+      "fieldFiber": "膳食纖維",
+      "fieldSugar": "糖",
+      "fieldServingSize": "份量",
+      "fieldServingUnit": "份量單位",
+      "sampleQuery": "範例搜尋",
+      "testing": "測試緊…",
+      "testSearch": "測試搜尋",
+      "saving": "儲存緊…",
+      "save": "儲存",
+      "delete": "移除來源",
+      "confirmDelete": "確認移除",
+      "cancel": "取消",
+      "previewTitle": "預覽",
+      "previewSummary": "返回 {{raw}} 項，對應到 {{mapped}} 項，跳過 {{skipped}} 項.",
+      "noResults": "冇符合嘅食材.",
+      "saveSuccess": "自訂食材來源已儲存.",
+      "saveError": "儲存唔到自訂食材來源.",
+      "deleteSuccess": "自訂食材來源已移除.",
+      "deleteError": "移除唔到自訂食材來源."
     }
   },
   "goals": {
@@ -3829,7 +3917,46 @@
       "referenceWeightRequired": "要填參考體重先計到 g/kg 目標.",
       "calculatedMacroGrams": "= {{grams}} g",
       "macroCaloriesSummary": "營養素總計：{{energy}} {{unit}}",
-      "macroCalorieMismatch": "卡路里同營養素唔對數（大約 {{expected}} {{energyUnit}}）."
+      "macroCalorieMismatch": "卡路里同營養素唔對數（大約 {{expected}} {{energyUnit}}）.",
+      "bodyFatGoal": "體脂目標",
+      "bodyFatGoalDescription": "您嘅目標體脂百分比，用於身體重組。報告入面嘅體脂%圖會將佢畫成目標線，推算您幾時達到，並按現有瘦體重估算對應嘅目標體重.",
+      "bodyFatGoalMethodNote": "體脂讀數因方法（智能磅、鉗子、軟尺公式、DEXA）而有好大差異，就算同一部磅，日與日之間都會變。請用同一方法、同一方式量度嘅讀數作比較.",
+      "bodyFatGoalInputLabel": "體脂目標（%）",
+      "bodyFatGoalInvalid": "請填 {{min}}% 至 {{max}}% 嘅體脂目標.",
+      "bodyFatGoalSave": "儲存體脂目標",
+      "bodyFatGoalClear": "清除",
+      "bodyFatGoalSaved": "體脂目標已儲存.",
+      "bodyFatGoalSaveFailed": "儲存唔到體脂目標.",
+      "goalWeightDateLabel": "目標日期（可選）",
+      "goalWeightDateHint": "揀一日，可以睇到需要幾快嘅每週節奏。您嘅熱量目標只會喺您選用呢個節奏時先改變.",
+      "goalWeightPlanLoadFailed": "載入唔到目標體重計劃.",
+      "goalWeightPlan": {
+        "calorieGoal": "熱量目標",
+        "reached": "您已經達到 {{goal}}.",
+        "datePassed": "您嘅目標日期（{{date}}）已經過咗。揀個新日期，再睇需要嘅節奏.",
+        "requiredLoss": "要喺 {{date}} 前達到 {{goal}}：每週減 {{pace}} {{unit}}（每日約較維持量少 {{energy}} {{energyUnit}}）.",
+        "requiredGain": "要喺 {{date}} 前達到 {{goal}}：每週增 {{pace}} {{unit}}（每日約較維持量多 {{energy}} {{energyUnit}}）.",
+        "setting": "您嘅 {{mode}} 設定：每週約 {{pace}} {{unit}}，大約喺 {{date}} 達到 {{goal}}.",
+        "settingNoReach": "您嘅 {{mode}} 設定唔會幫您向呢個目標推進.",
+        "settingTooSlow": "您嘅 {{mode}} 設定有向目標推進，但太慢，兩年內達唔到.",
+        "noSetting": "一旦有維持量估算同熱量目標，就會同您嘅日期比較.",
+        "onCourse": "您嘅熱量目標照計劃喺呢個日期達到.",
+        "onPath": "您正喺計劃軌道上.",
+        "wrongDirectionLoss": "您嘅熱量目標唔係減重方向；呢個目標需要減重.",
+        "wrongDirectionGain": "您嘅熱量目標唔係增重方向；呢個目標需要增重.",
+        "paceYellow": "呢個日期需要每週減您體重嘅 {{percent}}%，偏快.",
+        "paceRed": "呢個日期需要每週減您體重嘅 {{percent}}%，非常快。日期遲啲會比較易追.",
+        "belowFloor": "呢個節奏會令熱量低過安全下限.",
+        "belowFloorEarliest": "呢個節奏會令熱量低過安全下限。高於下限最早可以達到嘅日期大約係 {{date}}.",
+        "belowFloorOff": "呢個節奏會令熱量低過標準安全下限。您嘅安全下限已關閉，所以冇嘢會攔住佢.",
+        "useFastestAllowed": "用最快容許嘅：每週減 {{pace}} {{unit}}",
+        "useLossPace": "用每週減 {{pace}} {{unit}}",
+        "useGainPace": "用每週增 {{pace}} {{unit}}",
+        "useHighCut": "用 {{mode}}",
+        "switchToMaintain": "將熱量目標切換到 {{mode}}",
+        "ahead_other": "比計劃軌道超前 {{count}} 日.",
+        "behind_other": "比計劃軌道落後 {{count}} 日."
+      }
     },
     "mealDistribution": {
       "selectTemplate": "揀一套分配範本",
@@ -4429,7 +4556,30 @@
       "included": "母乳餵哺：已包括喺實測消耗",
       "stepLabel": "母乳餵哺："
     },
-    "fromExercise": "+{{grams}} g 來自運動"
+    "fromExercise": "+{{grams}} g 來自運動",
+    "completeness": {
+      "title": "今日完成度",
+      "loadError": "載入唔到每日完成度.",
+      "saveError": "更新唔到每日完成度.",
+      "clearError": "清除唔到每日完成度.",
+      "categories": {
+        "food": "食物",
+        "drinks": "飲品",
+        "medication": "藥物",
+        "supplements": "補充劑"
+      },
+      "statuses": {
+        "complete": "完成",
+        "completeNone": "今日冇",
+        "partial": "部分完成"
+      },
+      "unconfirmedLogged": "未確認 — 已記錄條目",
+      "unconfirmedEmpty": "未確認 — 未有記錄",
+      "clear": "清除",
+      "pillAria": "{{category}}：{{current}}。撳一下設為 {{next}}.",
+      "shortNone": "冇",
+      "shortPartial": "部分"
+    }
   },
   "foodDiary": {
     "title": "飲食日記",
@@ -5863,7 +6013,14 @@
     "sourceMarkers": {
       "legend": "來源：",
       "tooltip": "來源：{{source}}"
-    }
+    },
+    "bodyFatTrendSummary": "趨勢 {{value}}",
+    "bodyFatTrendWithRate": "趨勢 {{value}} · 每週 {{rate}}",
+    "bodyFatTrendWithForecast": "趨勢 {{value}} · 預計 {{date}} 達標",
+    "bodyFatTrendRateAndForecast": "趨勢 {{value}} · 每週 {{rate}} · 預計 {{date}} 達標",
+    "bodyFatGoal": "目標 {{goal}}",
+    "bodyFatGoalWithImpliedWeight": "目標 {{goal}} · 按現有瘦體重約 {{weight}}（估算）",
+    "goalLine": "目標"
   },
   "sleepHealth": {
     "hrvStatus": "HRV 心率變異度狀態",
@@ -8239,7 +8396,13 @@
     "zeppbridgeTestButton": "測試連接",
     "zeppbridgeDisconnectConfirm": "確定要中斷 ZeppBridge 嘅連接？呢個整合會停用，直到您再開啟為止。已經匯入嘅資料會保留.",
     "zeppbridgeThirdPartyNote": "第三方整合：需要 <repo>ZeppBridge</repo>，呢個係獨立項目，唔由 SparkyFitness 支援，要喺您自己嘅電腦運行.",
-    "zeppbridgeDuplicateNote": "如果 Zepp 應用程式同時寫入 Apple Health 或者 Health Connect，而您又喺呢度同步嗰邊，同一晚睡眠或者同一節運動可能會出現兩次。揀其中一個就得."
+    "zeppbridgeDuplicateNote": "如果 Zepp 應用程式同時寫入 Apple Health 或者 Health Connect，而您又喺呢度同步嗰邊，同一晚睡眠或者同一節運動可能會出現兩次。揀其中一個就得.",
+    "garminWeightPushHint": "每晚會傳最近三日。Garmin 已經有嘅磅重會跳過，同步到嘅磅重唔會重複.",
+    "garminWeightPushLabel": "將我嘅體重同體脂傳送到 Garmin Connect",
+    "garminWeightPushNow": "而家傳送",
+    "garminWeightPushResult": "已傳送 {{sent}}，{{skipped}} 已喺 Garmin",
+    "garminWeightPushRunError": "傳送唔到您嘅體重去 Garmin.",
+    "garminWeightPushToggleError": "儲存唔到 Garmin 磅重設定."
   },
   "mealCreation": {
     "convertToMeal": "由日記建立餐膳",
@@ -8722,7 +8885,7 @@
   "editFoodEntry": {
     "title": "編輯食材記錄",
     "description": "編輯食材記錄嘅數量同份量單位.",
-    "latestVariantNote": "注意：更新呢條記錄會用嗰個食材最新嘅變體詳情，而唔係原始快照.",
+    "latestVariantNote": "注意：數量、單位或者份量已改，所以儲存時會用食材最新詳情重新整理呢條目嘅營養，而唔係當時記錄嘅數值.",
     "quantity": "數量",
     "unit": "單位",
     "meal": "餐膳",
@@ -9171,7 +9334,16 @@
     "empty": "今日冇同步到任何穿戴裝置數據.",
     "skinTemp": "皮膚溫度",
     "weekly": "每週",
-    "low2": "（低：{{val}}）"
+    "low2": "（低：{{val}}）",
+    "runningFitness": "跑步體能",
+    "race5k": "5K",
+    "race10k": "10K",
+    "raceHalf": "半馬拉松",
+    "raceMarathon": "馬拉松",
+    "enduranceScore": "耐力",
+    "hillScore": "上坡",
+    "lactateThreshold": "乳酸閾值",
+    "bpmUnit": "bpm"
   },
   "drink_presets": {
     "title": "快速加入飲品預設",
@@ -10664,7 +10836,19 @@
       "scheduled": "已排程",
       "scheduledToday": "今日已排程",
       "upNext": "下一個",
-      "title": "{{title}} · {{minutes}} 分鐘"
+      "title": "{{title}} · {{minutes}} 分鐘",
+      "garminError": "傳送唔到運動去 Garmin Connect.",
+      "garminNothing": "冇運動可以傳送",
+      "garminSent": "已傳送到 Garmin Connect",
+      "garminSentHint": "{{name}} 下次同步會到達您嘅手錶，喺「訓練 → 運動」入面.",
+      "sendToGarmin": "傳送到 Garmin",
+      "garminWeekSent": "已傳送到 Garmin Connect",
+      "sendWeek": "本週傳送到 Garmin",
+      "alreadySent": "呢個計劃已經喺您嘅 Garmin 日曆入面.",
+      "sendWeekHint": "將計劃未來 7 日排定嘅運動放入您嘅 Garmin 日曆。再次傳送會取代原有，唔會加副本.",
+      "sendTreadmill": "室內跑傳送到 Garmin",
+      "sendTreadmillHint": "關閉配速目標，保留心率目標。室內時手錶靠加速度計估算配速，未經幾次戶外跑校準前係粗略估算，捉住扶手會再準確啲.",
+      "garminWeekSentHint_other": "{{count}} 次運動已經喺您嘅 Garmin 日曆，下次同步會到達您嘅手錶."
     },
     "calendar": {
       "done": "完成",
@@ -10689,7 +10873,10 @@
       "catchUpButton_other": "跳過 {{count}} 堂訓練",
       "tooFar_other": "您落後太多，靠跳過都追唔上：{{count}} 堂訓練排唔晒。加啲跑步日或者改目標日期.",
       "cutOff_other": "{{count}} 堂訓練排唔到目標日期之前.",
-      "showAll_other": "顯示全部 {{count}} 堂"
+      "showAll_other": "顯示全部 {{count}} 堂",
+      "sendAllToGarmin": "全部傳送到 Garmin",
+      "sentThrough": "已傳送到 Garmin，截至 {{date}}。再次傳送會取代原有內容.",
+      "sendAllToGarminTreadmill": "所有室內跑傳送到 Garmin"
     },
     "card": {
       "actionsHint": "跳過會唔做呢堂訓練。重新開始就返返第一堂.",
@@ -10747,7 +10934,8 @@
       "back": "動作",
       "intro": "跟一個每星期逐步加強嘅計劃。揀一個計劃睇內容，準備好就可以開始.",
       "ownOnly": "訓練計劃係個人嘅。切返去您自己嘅帳戶嚟睇您嘅計劃.",
-      "title": "訓練計劃"
+      "title": "訓練計劃",
+      "browseIntro": "下面瀏覽任何計劃，都唔會改您跟緊嘅嗰個."
     },
     "picker": {
       "current": "而家嘅計劃",
@@ -10756,7 +10944,12 @@
       "runsPerWeekHint": "第四次跑步係短距離輕鬆跑，所以長跑喺您每週入面佔嘅比例細啲.",
       "start": "開始計劃",
       "weeksRuns": "{{weeks}} 週，每週 {{runs}} 堂訓練",
-      "runsPerWeekOption_other": "每週 {{count}} 次跑"
+      "runsPerWeekOption_other": "每週 {{count}} 次跑",
+      "showWeeks": "顯示每週",
+      "hideWeeks": "隱藏各週",
+      "week": "第 {{week}} 週",
+      "workoutRun": "跑步 {{number}} · {{total}} 分鐘，當中強度 {{effort}} 分鐘",
+      "workoutWalk": "步行 {{number}} · {{total}} 分鐘，快步 {{effort}} 分鐘"
     },
     "programs": {
       "advancedMarathon": {
@@ -12572,7 +12765,7 @@
         }
       },
       "weekly_review": {
-        "weekly": "您呢個星期：喺 {{days_logged}} 個有記錄嘅日子，大約 {{followed_target_percent}}% 跟到目標.",
+        "weekly": "您呢個星期：喺 {{days_logged}} 個有記錄嘅日子，加權平均攝入大約係熱量目標嘅 {{average_intake_percent_of_target}}%.",
         "weekly_no_target": "未設定每日熱量目標，所以冇得同您已記錄嘅 {{days_logged}} 日比較。設定一個，就睇到您跟得有幾貼."
       },
       "training": {
@@ -12957,6 +13150,14 @@
       "regularity": "最近一星期您睡眠中段有幾穩定。30 分鐘內就滿分，90 分鐘或以上就 0 分.",
       "interruptions": "入睡之後醒住嘅時間同醒幾多次。如果您嘅來源冇提供，就改用睡眠效率.",
       "stages": "深層同 REM 睡眠所佔比例。佔分好少，因為穿戴裝置量睡眠階段只係大概."
+    },
+    "trend": {
+      "title": "歷史",
+      "loadFailed": "載入唔到您嘅分數歷史.",
+      "empty": "呢段時間仲未有分數.",
+      "rangeLabel": "顯示日數",
+      "sevenDays": "7 日",
+      "thirtyDays": "30 日"
     }
   },
   "bikes": {
@@ -13053,12 +13254,14 @@
       "add": "加入我嘅運動",
       "hideSessions": "收起訓練",
       "showSessions": "顯示訓練",
-      "summary": "一星期 {{days}} 日，{{sessions}} 個訓練輪住做"
+      "summary": "一星期 {{days}} 日，{{sessions}} 個訓練輪住做",
+      "minutes": "約 {{minutes}} 分鐘"
     },
     "entry": {
       "description": "第一次做力量訓練？揀一個分拆（例如全身、上／下、推／拉／腿），一步就加入您嘅預設同計劃.",
       "open": "瀏覽課程",
-      "title": "現成運動課程"
+      "title": "現成運動課程",
+      "finder": "搵返我嘅計劃"
     },
     "filters": {
       "any": "任何",
@@ -13090,7 +13293,8 @@
       "intro": "俾您起步嘅現成力量分拆。每個動作都有次數範圍：每組都做到上限，下次就會建議加少少重量。加入之後，您想點改都得.",
       "none": "冇課程符合呢啲篩選。試下改一改.",
       "ownOnly": "加入課程會改您自己嘅動作庫同計劃。請切換返您自己嘅帳戶再加入.",
-      "title": "運動課程"
+      "title": "運動課程",
+      "finder": "搵返我嘅計劃"
     },
     "sessions": {
       "arms": "手臂",
@@ -13171,6 +13375,31 @@
       "garage": "車房健身室",
       "gym": "健身室",
       "home": "屋企"
+    },
+    "finder": {
+      "title": "搵返我嘅計劃",
+      "intro": "答幾條問題，就會配到最接近嘅現成計劃，按您想訓練嘅時長同想重點練嘅肌肉去配合.",
+      "experience": "訓練經驗",
+      "minutes": "運動時長",
+      "focus": "重點肌肉",
+      "balanced": "均衡計劃",
+      "bestMatch": "最佳配對.",
+      "matches": "符合您所有要求.",
+      "differs": "最接近嘅配對：{{differences}}.",
+      "differsDays": "每週 {{days}} 日",
+      "differsGoal": "一個 {{goal}} 計劃",
+      "differsLevel": "一個 {{level}} 計劃",
+      "back": "運動計劃",
+      "beginnerYears": "初學，唔夠一年",
+      "intermediateYears": "中級，超過一年",
+      "minutesOption": "{{minutes}} 分鐘"
+    },
+    "focus": {
+      "core": "核心",
+      "chest": "胸部",
+      "arms": "手臂",
+      "shoulders": "肩部",
+      "legs": "腿部"
     }
   },
   "workoutPrograms": {
@@ -13252,5 +13481,227 @@
     "placeholder": "揀或者輸入單位",
     "useTyped": "用「{{name}}」",
     "noMatches": "冇符合嘅項目"
+  },
+  "journal": {
+    "overview": {
+      "daysUnit": "日",
+      "streak": "連續日數",
+      "entries": "條目",
+      "statsLabel": "日誌統計"
+    },
+    "categories": {
+      "reflection": "每日反思",
+      "fitness": "健身歷程",
+      "nutrition": "營養",
+      "wellness": "心理健康",
+      "general": "一般備註"
+    },
+    "promptCustomize": "自訂",
+    "promptEmpty": "仲未有提示問題。可以加您自己嘅問題.",
+    "startPage": "寫新頁",
+    "startPageHint": "您想點樣開始？",
+    "searchThoughts": "搜尋您嘅想法…",
+    "filters": "篩選",
+    "filtersStatus": "顯示",
+    "filtersPublished": "已發布",
+    "privacyTitle": "您嘅空間，您嘅故事.",
+    "privacyHint": "您嘅日誌屬於私人。坦誠少少，會更有幫助.",
+    "pictureAlt": "日誌圖片",
+    "yourDay": {
+      "title": "您嘅一日",
+      "hint": "呢個日期您記錄到嘅內容摘要.",
+      "nutrition": "營養",
+      "water": "水分",
+      "empty": "今日仲未記錄到嘢.",
+      "exerciseOne": "1 次運動",
+      "exerciseMany": "{{count}} 次運動"
+    },
+    "tagTooLong": "標籤最多 {{max}} 個字元.",
+    "tooManyTags": "一條目最多 {{max}} 個標籤.",
+    "discardConfirm": "關閉呢條目？未儲存嘅改動會消失.",
+    "cancel": "取消",
+    "maxPhotos": "一條目最多放 {{max}} 張圖片.",
+    "photoUploadError": "上傳圖片失敗.",
+    "editor": {
+      "editTitle": "編輯您嘅條目",
+      "newTitle": "新日誌條目",
+      "titleLabel": "條目標題",
+      "titlePlaceholder": "俾您嘅一日起個標題…",
+      "keepWriting": "繼續寫",
+      "preview": "預覽",
+      "uploading": "加圖片…",
+      "nothingWritten": "仲未寫到嘢.",
+      "contentLabel": "日誌內容",
+      "promptsTitle": "反思提示",
+      "noPrompts": "仲未有提示.",
+      "typeLabel": "條目類型",
+      "typePlaceholder": "揀類型或者自己輸入…",
+      "typeHint": "揀標準類型，或者自己寫任何名稱.",
+      "typeTooLong": "條目類型最多 {{max}} 個字元.",
+      "dateLabel": "日期",
+      "timeLabel": "時間",
+      "tagsTitle": "標籤",
+      "customTag": "自訂標籤",
+      "addTag": "加標籤…",
+      "add": "加",
+      "removeTag": "移除標籤 {{tag}}",
+      "saveDraft": "儲存為草稿",
+      "saveEntry": "儲存條目",
+      "emptyError": "儲存前請加標題或者文字.",
+      "titleTooLong": "標題最多 {{max}} 個字元.",
+      "textTooLong": "條目文字太長。請保持喺 {{max}} 個字元以內.",
+      "dateError": "請為呢條目揀日期同時間.",
+      "subtitle": "您嘅想法寫喺呢度。點寫都得.",
+      "formatting": "排版",
+      "previewLabel": "條目預覽",
+      "pictureWidth": "圖片闊度",
+      "linkAddress": "連結網址",
+      "linkPlaceholder": "貼上或者輸入網址…",
+      "insertLink": "插入連結",
+      "linkInvalid": "請用 https:// 或者 http:// 開頭嘅網址.",
+      "promptsHint": "需要少少靈感？",
+      "detailsLabel": "條目詳情",
+      "tipsTitle": "排版提示",
+      "tipsFormatting": "選取文字，再撳工具列掣。亦可以打 **bold**、*italic*、# Heading、- list 或者 - [ ] 待辦.",
+      "tipsPictures": "用 Ctrl/Cmd + V 貼上圖片，或者用「加圖片」。揀圖片可以拖角，或者用闊度滑桿。按 Backspace 移除.",
+      "privateNote": "私人內容，只有您自己睇到.",
+      "deleteEntry": "刪除條目",
+      "cancel": "取消",
+      "photoUploadWaiting": "請等當前圖片加完先.",
+      "photoInvalid": "圖片要係 JPG、PNG、GIF 或者 WebP.",
+      "photoTooLarge": "圖片不得大過 10 MB.",
+      "maxPhotos": "一條目最多放 {{max}} 張圖片."
+    },
+    "saveError": "儲存唔到日誌條目.",
+    "draft": "草稿",
+    "untitled": "無標題條目",
+    "close": "關閉",
+    "nav": {
+      "journal": "日誌",
+      "calendar": "日曆",
+      "insights": "洞察",
+      "drafts": "草稿"
+    },
+    "deleteConfirmTitle": "刪除呢條目？",
+    "deleteConfirmDescription": "呢條目同佢嘅圖片會被移除。呢個動作唔可以還原.",
+    "delete": "刪除",
+    "deleteError": "刪除唔到日誌條目.",
+    "searchLabel": "搜尋條目",
+    "searchPlaceholder": "搜尋條目…",
+    "allTypes": "所有類型",
+    "clearFilters": "清除篩選",
+    "loading": "載入條目…",
+    "loadError": "載入唔到日誌條目.",
+    "retry": "再試一次",
+    "emptyFiltered": "冇條目符合您嘅搜尋或者篩選.",
+    "emptyFilteredHint": "試下其他搜尋，或者清除篩選.",
+    "empty": "仲未有日誌條目.",
+    "emptyHint": "寫下您嘅一日、感受或者一件小成就.",
+    "newEntry": "新條目",
+    "today": "今日",
+    "draftsEmpty": "冇草稿.",
+    "draftsEmptyHint": "存為草稿嘅條目會喺呢度顯示，直到您寫完.",
+    "noEntriesOnDay": "呢日冇儲存條目.",
+    "writeForDay": "為呢一日寫條目",
+    "insights": {
+      "total": "條目總數",
+      "thisWeek": "本週",
+      "streak": "連續日數",
+      "words": "已寫字數",
+      "entryTypes": "條目類型",
+      "kindsOfEntries": "條目種類",
+      "empty": "儲存一條目就會喺呢度顯示.",
+      "topTags": "熱門標籤"
+    },
+    "starters": {
+      "gratitude": {
+        "name": "感恩清單",
+        "hint": "三件好事"
+      },
+      "dayPlan": {
+        "name": "今日計劃",
+        "hint": "簡單待辦清單"
+      }
+    },
+    "entryCountOne": "1 條目",
+    "loadingInsights": "載入洞察…",
+    "prompts": {
+      "whatWentWell": "今日有乜做得好？",
+      "grateful": "今日我感恩乜？",
+      "fitnessProgress": "我對自己嘅健身進展感覺點？",
+      "challenged": "今日有乜難倒我？",
+      "better": "有乜可以做得更好？",
+      "goals": "今日我達到健康目標未？",
+      "improveTomorrow": "明日我想改進一件乜？",
+      "customizeTitle": "自訂反思提示",
+      "customizeHint": "加、改或者移除編輯器入面見到嘅問題。改動會套用到您嘅帳號.",
+      "promptLabel": "提示 {{number}}",
+      "promptPlaceholder": "寫一條問題…",
+      "removePrompt": "移除提示 {{number}}",
+      "addPrompt": "加提示",
+      "resetDefaults": "還原預設",
+      "save": "儲存提示",
+      "saving": "儲存緊…",
+      "tooMany": "最多可以有 {{max}} 條提示.",
+      "tooLong": "每條提示最多 {{max}} 個字元.",
+      "emptyList": "仲未有提示。喺下面加您自己嘅問題.",
+      "loadError": "載入唔到反思提示.",
+      "saveError": "儲存唔到您嘅提示."
+    },
+    "saved": "條目已儲存",
+    "editEntry": "編輯條目",
+    "duplicate": "複製",
+    "ownerOnly": "日誌屬私人，只喺您自己帳號入面見到.",
+    "clearDateFilter": "清除日期篩選",
+    "overviewLabel": "日誌概覽",
+    "navLabel": "日誌檢視",
+    "categoryFilter": "按條目類型篩選",
+    "clearTypeFilter": "清除類型篩選",
+    "clearTag": "移除標籤篩選",
+    "tagsTitle": "標籤",
+    "loadingMore": "載入更多…",
+    "loadMore": "載入更多",
+    "statsLoadError": "載入唔到日誌洞察.",
+    "selectedDay": "呢日嘅條目",
+    "entryActions": "{{title}} 嘅操作",
+    "viewEntry": "檢視條目",
+    "updateError": "更新唔到日誌條目.",
+    "entryCountMany": "{{count}} 條目",
+    "wordCountOne": "1 字",
+    "wordCountMany": "{{count}} 字",
+    "pictureCountOne": "1 張圖片",
+    "pictureCountMany": "{{count}} 張圖片",
+    "calendar": {
+      "title": "日誌日曆",
+      "previousMonth": "上一個月",
+      "nextMonth": "下一個月",
+      "weekdays": {
+        "mon": "M",
+        "tue": "T",
+        "wed": "W",
+        "thu": "T",
+        "fri": "F",
+        "sat": "S",
+        "sun": "S"
+      }
+    },
+    "toolbar": {
+      "bold": "粗體",
+      "italic": "斜體",
+      "strike": "刪除線",
+      "heading": "標題",
+      "quote": "引言",
+      "bullets": "項目清單",
+      "numbers": "編號清單",
+      "checklist": "待辦清單",
+      "divider": "分隔線",
+      "addLink": "加連結",
+      "addPicture": "加圖片",
+      "choosePictures": "揀圖片"
+    },
+    "photoUploadWaiting": "請等當前圖片加完先.",
+    "photoInvalid": "圖片要係 JPG、PNG、GIF 或者 WebP.",
+    "photoTooLarge": "圖片不得大過 10 MB.",
+    "linkInvalid": "請用 https:// 或者 http:// 開頭嘅網址."
   }
 }

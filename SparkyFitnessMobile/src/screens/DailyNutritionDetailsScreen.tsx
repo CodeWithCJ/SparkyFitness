@@ -17,6 +17,7 @@ import { NUTRIENT_META, getNutrientLabel } from '../constants/nutrients';
 import NutritionMacroCard from '../components/NutritionMacroCard';
 import StatusView from '../components/StatusView';
 import Icon from '../components/Icon';
+import { formatNutrientGoalProgress } from '../utils/nutrientLocalization';
 import { dayCustomNutrient, dayStandardNutrient } from '../utils/nutrientUtils';
 import type { RootStackScreenProps } from '../types/navigation';
 import { formatLocalizedNumber } from '../localization';
@@ -284,35 +285,11 @@ const DailyNutritionDetailsScreen: React.FC<
       );
     }
 
-    const hasGoal = item.goal !== undefined && item.goal > 0;
+    const goal = item.goal;
+    const hasGoal = goal !== undefined && goal > 0;
     const progressPercent = hasGoal
-      ? Math.min(Math.round((item.consumed / (item.goal || 1)) * 100), 100)
+      ? Math.min(Math.round((item.consumed / goal) * 100), 100)
       : 0;
-
-    let subText = '';
-    if (hasGoal) {
-      const diff = item.goal! - item.consumed;
-      const remainingLabel =
-        diff > 0
-          ? t('dailyNutritionDetails.left', {
-              defaultValue: '{{value}}{{unit}} left',
-              value: formatLocalizedNumber(Math.round(diff)),
-              unit: item.unit,
-            })
-          : diff < 0
-            ? t('dailyNutritionDetails.over', {
-                defaultValue: '{{value}}{{unit}} over',
-                value: formatLocalizedNumber(Math.round(Math.abs(diff))),
-                unit: item.unit,
-              })
-            : t('dailyNutritionDetails.met', { defaultValue: 'met' });
-      const pct = Math.round((item.consumed / item.goal!) * 100);
-      subText = t('dailyNutritionDetails.percentRemaining', {
-        defaultValue: '{{percent}}% · {{remaining}}',
-        percent: pct,
-        remaining: remainingLabel,
-      });
-    }
 
     return (
       <TouchableOpacity
@@ -337,7 +314,7 @@ const DailyNutritionDetailsScreen: React.FC<
               {formatLocalizedNumber(Math.round(item.consumed))}
               {item.unit}
               {hasGoal &&
-                ` / ${formatLocalizedNumber(Math.round(item.goal!))}${item.unit}`}
+                ` / ${formatLocalizedNumber(Math.round(goal))}${item.unit}`}
             </Text>
             <Icon name="chevron-forward" size={14} color={progressTrackColor} />
           </View>
@@ -356,7 +333,9 @@ const DailyNutritionDetailsScreen: React.FC<
                 }}
               />
             </View>
-            <Text className="text-[10px] text-text-muted mt-1">{subText}</Text>
+            <Text className="text-[10px] text-text-muted mt-1">
+              {formatNutrientGoalProgress(t, item.consumed, goal, item.unit)}
+            </Text>
           </>
         )}
       </TouchableOpacity>

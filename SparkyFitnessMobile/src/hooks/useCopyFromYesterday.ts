@@ -16,10 +16,15 @@ import { invalidateFoodCache } from './invalidateFoodCache';
  * name, so sending the id avoids resolving to the wrong meal.
  */
 export type CopyFromYesterdayPayload =
-  | { kind: 'selected'; mealIds: string[]; targetDate: string }
+  | {
+      kind: 'selected';
+      mealIds: string[];
+      targetDate: string;
+      useCurrentTime?: boolean;
+    }
   | { kind: 'all'; targetDate: string };
 
-export function useCopyFromYesterday() {
+export function useCopyFromYesterday(changePreference?: () => void) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
 
@@ -42,6 +47,8 @@ export function useCopyFromYesterday() {
         await copyFoodEntriesFromYesterday(
           {
             mealType: mealId,
+            ...(payload.mealIds.length === 1 &&
+              payload.useCurrentTime && { useCurrentTime: true }),
             targetDate: payload.targetDate,
           },
           serverConfig ?? undefined
@@ -51,6 +58,18 @@ export function useCopyFromYesterday() {
     onSuccess: (_data, _payload) => {
       Toast.show({
         type: 'success',
+        ...(changePreference && {
+          text2: t('copyFromYesterday.changePreference', {
+            defaultValue: 'Change preference',
+          }),
+          visibilityTime: 8000,
+          props: {
+            onPress: () => {
+              Toast.hide();
+              changePreference();
+            },
+          },
+        }),
         text1: t('copyFromYesterday.success', {
           defaultValue: 'Copied from yesterday',
         }),

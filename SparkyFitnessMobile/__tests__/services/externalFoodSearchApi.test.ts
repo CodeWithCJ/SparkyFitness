@@ -2635,6 +2635,53 @@ describe('externalFoodSearchApi', () => {
       );
     });
 
+    test('sends a text-only description without an images key', async () => {
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(happyResponse),
+      });
+
+      await estimateFoodPhoto({
+        description: '  two eggs and toast  ',
+        totalWeight: 250,
+        weightUnit: 'g',
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          body: JSON.stringify({
+            description: 'two eggs and toast',
+            total_weight: 250,
+            weight_unit: 'g',
+          }),
+        })
+      );
+    });
+
+    test('rejects a request with neither images nor a description', async () => {
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+
+      await expect(estimateFoodPhoto({})).rejects.toMatchObject({
+        code: 'INVALID_REQUEST',
+      });
+      await expect(
+        estimateFoodPhoto({ description: '   ' })
+      ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    test('rejects a text-only description over the shared character limit', async () => {
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+
+      await expect(
+        estimateFoodPhoto({ description: 'a'.repeat(1001) })
+      ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
     test('omits optional snake_case fields when absent', async () => {
       mockGetActiveServerConfig.mockResolvedValue(testConfig);
       mockFetch.mockResolvedValue({

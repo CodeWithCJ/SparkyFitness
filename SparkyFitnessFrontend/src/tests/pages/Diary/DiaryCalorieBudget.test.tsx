@@ -44,6 +44,17 @@ jest.mock('@/hooks/useDailyCompleteness', () => ({
     isPending: false,
   }),
 }));
+jest.mock('@/hooks/Settings/useWebFeatures', () => ({
+  useWebFeatures: () => ({
+    isShown: () => true,
+    isEnabled: () => true,
+    hiddenCustomCategories: new Set<string>(),
+  }),
+}));
+jest.mock('@/hooks/CheckIn/useRoutines', () => ({
+  useRoutinesForDay: () => ({ data: { routines: [] } }),
+  useSetRoutineDone: () => ({ mutate: jest.fn() }),
+}));
 jest.mock('@/hooks/Diary/useDailyProgress', () => ({
   useDailySummary: () => ({
     data: {

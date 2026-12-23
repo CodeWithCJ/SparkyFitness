@@ -7,6 +7,17 @@ import {
   createApiKeyBodySchema,
 } from '@workspace/shared';
 const router = express.Router();
+
+/** An API key cannot create or delete API keys: a leaked key must not be able to mint a successor or remove the owner's other keys. */
+const requireInteractiveSession: express.RequestHandler = (req, res, next) => {
+  if (req.viaApiKey) {
+    return res.status(403).json({
+      error: 'Sign in to manage API keys. An API key cannot be used for this.',
+    });
+  }
+  next();
+};
+
 // auth is required lazily within handlers to avoid early initialization issues during migrations
 // const { auth } = require('../../auth');
 /**
@@ -45,6 +56,7 @@ const router = express.Router();
 router.post(
   '/user/generate-api-key',
   authenticate,
+  requireInteractiveSession,
   demoGuard,
   async (req, res, next) => {
     const parsed = createApiKeyBodySchema.safeParse(req.body ?? {});
@@ -117,6 +129,7 @@ router.post(
 router.delete(
   '/user/api-key/:apiKeyId',
   authenticate,
+  requireInteractiveSession,
   demoGuard,
   async (req, res, next) => {
     const { apiKeyId } = req.params;

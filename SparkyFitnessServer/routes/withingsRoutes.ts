@@ -12,6 +12,7 @@ import {
   SYNC_ALREADY_RUNNING_RESPONSE,
   startProviderSync,
 } from '../services/providerSyncClaim.js';
+import { validateSyncDateRange } from '../utils/syncDateRange.js';
 const router = express.Router();
 /**
  * @swagger
@@ -172,6 +173,13 @@ router.post(
     try {
       const userId = req.userId;
       const { startDate, endDate } = req.body || {};
+
+      const rangeCheck = validateSyncDateRange(startDate, endDate, {
+        required: false,
+      });
+      if (!rangeCheck.valid) {
+        return res.status(400).json({ message: rangeCheck.error });
+      }
       const { dataSource, saveMockData } = await resolveMockDataOptions(
         req.body,
         req.authenticatedUserId

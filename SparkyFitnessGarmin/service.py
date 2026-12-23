@@ -7,7 +7,13 @@ import os
 import re
 from datetime import date, datetime, timedelta, timezone
 
-logging.basicConfig(level=logging.DEBUG)
+logging.basicConfig(
+    level=getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO)
+)
+# Keep HTTP client and Garmin library loggers quiet: their request lines can
+# carry login tickets, even when this service runs at DEBUG.
+for _noisy in ("urllib3", "requests", "garminconnect", "garth", "httpx", "httpcore"):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 MOCK_DATA_DIR = "mock_data"
@@ -359,9 +365,26 @@ def seconds_to_minutes(s):
     return s / 60.0
 
 
+# The server always sends seven-day chunks, so this leaves room.
+MAX_RANGE_DAYS = 31
+
+
+def validate_date_range(start_date_str, end_date_str):
+    """Return (start, end) dates, or raise ValueError for a bad, reversed or too long range."""
+    try:
+        start_date = date.fromisoformat(start_date_str)
+        end_date = date.fromisoformat(end_date_str)
+    except (TypeError, ValueError):
+        raise ValueError("Dates must be in YYYY-MM-DD format.")
+    if end_date < start_date:
+        raise ValueError("start_date must be before or equal to end_date.")
+    if (end_date - start_date).days >= MAX_RANGE_DAYS:
+        raise ValueError(f"Date range cannot exceed {MAX_RANGE_DAYS} days.")
+    return start_date, end_date
+
+
 def get_dates_in_range(start_date_str, end_date_str):
-    start_date = date.fromisoformat(start_date_str)
-    end_date = date.fromisoformat(end_date_str)
+    start_date, end_date = validate_date_range(start_date_str, end_date_str)
     delta = timedelta(days=1)
     dates = []
     current_date = start_date

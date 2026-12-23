@@ -1,7 +1,12 @@
 import type { ServerConfig } from '../storage';
 import { apiFetch } from './apiClient';
 import { postPayloadWithImages } from './imageUploadClient';
-import type { FoodHealthScore, NutriScoreCategory } from '@workspace/shared';
+import {
+  foodSourceRefreshResultSchema,
+  type FoodHealthScore,
+  type FoodSourceRefreshResult,
+  type NutriScoreCategory,
+} from '@workspace/shared';
 import type { ImageUploadArgs } from '../../utils/pickerImages';
 import { putCacheRows } from '../../offline/cacheStore';
 import {
@@ -336,7 +341,11 @@ export interface UpdateFoodVariantPayload {
   added_sugars?: number | null;
   abv_percent?: number;
   glycemic_index?: string;
-  custom_nutrients?: Record<string, string | number>;
+  /**
+   * Omit the key to keep the stored custom nutrients. Send `null` to clear
+   * them. Send an object to sanitise and store it.
+   */
+  custom_nutrients?: Record<string, string | number> | null;
   is_default?: boolean;
   source?: 'manual' | 'ai_estimate' | 'imported';
   ai_confidence?: 'high' | 'medium' | 'low' | null;
@@ -559,4 +568,22 @@ export const deleteFood = async (
     operation: 'delete food',
     method: 'DELETE',
   });
+};
+
+/**
+ * Syncs one food from the source it was imported from, on the server and right
+ * away (the same rules as the web's bulk sync), and reports what changed.
+ */
+export const syncFoodFromSource = async (
+  foodId: string,
+  updateDiaryEntries: boolean
+): Promise<FoodSourceRefreshResult> => {
+  const response = await apiFetch<unknown>({
+    endpoint: `/api/foods/${encodeURIComponent(foodId)}/refresh-from-source`,
+    serviceName: 'Foods API',
+    operation: 'sync food from source',
+    method: 'POST',
+    body: { update_diary_entries: updateDiaryEntries },
+  });
+  return foodSourceRefreshResultSchema.parse(response);
 };
