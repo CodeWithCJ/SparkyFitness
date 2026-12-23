@@ -4374,6 +4374,19 @@ COMMENT ON COLUMN public.lab_results.report_id IS 'The imported report this resu
 
 
 --
+-- Name: meal_copy_operations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.meal_copy_operations (
+    user_id uuid NOT NULL,
+    client_id uuid NOT NULL,
+    request_hash text,
+    copied integer DEFAULT 0 NOT NULL,
+    skipped_empty integer DEFAULT 0 NOT NULL
+);
+
+
+--
 -- Name: meal_foods; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -8506,6 +8519,14 @@ ALTER TABLE ONLY public.lab_reports
 
 ALTER TABLE ONLY public.lab_results
     ADD CONSTRAINT lab_results_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: meal_copy_operations meal_copy_operations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meal_copy_operations
+    ADD CONSTRAINT meal_copy_operations_pkey PRIMARY KEY (user_id, client_id);
 
 
 --
@@ -12967,6 +12988,14 @@ ALTER TABLE ONLY public.lab_results
 
 
 --
+-- Name: meal_copy_operations meal_copy_operations_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meal_copy_operations
+    ADD CONSTRAINT meal_copy_operations_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: meal_foods meal_foods_child_meal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14959,6 +14988,12 @@ ALTER TABLE public.lab_reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.lab_results ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: meal_copy_operations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.meal_copy_operations ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: meal_foods; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -15275,6 +15310,13 @@ CREATE POLICY modify_policy ON public.lab_reports USING (((public.authenticated_
 --
 
 CREATE POLICY modify_policy ON public.lab_results USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
+
+
+--
+-- Name: meal_copy_operations modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.meal_copy_operations USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
 
 
 --
@@ -16451,6 +16493,13 @@ CREATE POLICY select_policy ON public.lab_reports FOR SELECT USING (public.has_c
 --
 
 CREATE POLICY select_policy ON public.lab_results FOR SELECT USING (public.has_checkin_read_access(user_id));
+
+
+--
+-- Name: meal_copy_operations select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.meal_copy_operations FOR SELECT USING (public.has_diary_read_access(user_id));
 
 
 --
@@ -18124,6 +18173,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.lab_reports TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.lab_results TO sparky_app;
+
+
+--
+-- Name: TABLE meal_copy_operations; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.meal_copy_operations TO sparky_app;
 
 
 --
