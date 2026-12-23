@@ -9282,6 +9282,28 @@
         "indeterminate": "Downloading the on-device model. Label scans will use the server AI provider until this finishes.",
         "action": "Downloading…"
       }
+    },
+    "chatWrite": {
+      "title": "When Sparky wants to change your data",
+      "modes": {
+        "always_allow": "Always allow",
+        "ask_for_edit_delete": "Ask before replacing or deleting",
+        "always_ask": "Ask before every change",
+        "read_only": "Read only"
+      },
+      "hints": {
+        "always_allow": "Sparky adds, changes and deletes right away, without asking.",
+        "ask_for_edit_delete": "New food, water and workouts save right away. Changing or deleting something you already have waits for your Allow.",
+        "always_ask": "Every change waits for your Allow, including new food and water.",
+        "read_only": "Sparky can look at your data and answer questions."
+      },
+      "limits": {
+        "always_allow": "No Allow or Deny step for your data, and no undo button. It still asks before changing a family member's data you didn't name, or after reading the web or an outside tool.",
+        "ask_for_edit_delete": "Doesn't ask before adding. Habit ticks, favorites and workout ratings also save without asking.",
+        "always_ask": "Doesn't ask just to read your data or answer questions.",
+        "read_only": "Can't add, change or delete anything. Buttons you tap yourself still work."
+      },
+      "saveError": "Could not save. Please try again."
     }
   },
   "customNutrients": {
@@ -13806,6 +13828,10 @@
       "reasonNoCoaches": "No coach is switched on. Switch one on in the list below.",
       "reasonLimit": "Today's message limit is already reached.",
       "reasonNothing": "Nothing to say right now: no rule matches today's data, or the coaches already said it today."
+    },
+    "writeMode": {
+      "title": "Changes to your data",
+      "same": "Same as Sparky"
     }
   },
   "recipes": {

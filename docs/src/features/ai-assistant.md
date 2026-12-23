@@ -6,7 +6,7 @@ Ask for a food, a workout, a measurement or an opinion on your data in plain wor
 
 1. Press the chat button in the bottom right corner, on any page.
 2. Type the request, or press the microphone and speak it.
-3. Read the answer, and confirm any entry before it reaches the diary.
+3. Read the answer. New entries are saved right away; before anything is replaced or deleted, choose **Allow** or **Deny** on the card.
 4. Press the trash icon to clear the thread.
 
 If the reply says no AI service is set, check **Settings → Developer & Integrations → AI Service** for an active provider; that is the one thing to check.
@@ -77,6 +77,34 @@ Multi-step food tasks keep their ingredient selections, portion variants, source
 
 This information belongs to the signed-in person and is not shared with family diary viewers.
 
+## When Sparky asks first
+
+Adding something new, such as a food, water or a workout, is saved right away. Sparky shows an **Allow / Deny** card before it replaces or deletes something you already have, with the old and new values where it can read them.
+
+| Sparky asks before                 | Examples                                                                   |
+| ---------------------------------- | -------------------------------------------------------------------------- |
+| Changing goals                     | Calories, protein, water or target weight, including goals scheduled later |
+| Editing something saved            | A diary entry, food, exercise, workout plan, medication or your profile    |
+| Replacing a value for the same day | A second weight today, sleep already logged, or a once-a-day measurement   |
+| Deleting or merging                | A diary entry, saved food, plan or photo                                   |
+
+Nothing changes until you choose **Allow**. Versions of the app that can't show the card, 1.12.1 and older, can still add entries but can't change or delete them from chat, even with **Always allow**.
+
+### Choose how careful Sparky is
+
+**When Sparky wants to change your data** is in **Settings → Developer & Integrations → AI Service** on the website and in the **AI** settings in the app. It is your own setting and covers Sparky chat, coach threads included.
+
+| Choice                           | Adding something new | Replacing or deleting |
+| -------------------------------- | -------------------- | --------------------- |
+| Always allow                     | Saved right away     | Done right away       |
+| Ask before replacing or deleting | Saved right away     | Asks first            |
+| Ask before every change          | Asks first           | Asks first            |
+| Read only                        | Refused              | Refused               |
+
+**Ask before replacing or deleting** is the default. **Always allow** has no undo button, and it still asks before changing a family member's data you didn't name, or after reading the web or an outside tool.
+
+Each [coach](/features/ai-coaches) is **Same as Sparky** unless you give it its own choice from the same list, which then applies in that coach's chat. The setting applies to the chat in SparkyFitness, not to other apps that connect to your server over MCP; give those a read-only API key.
+
 ## Tools from an outside MCP server
 
 An admin can give chat the tools of another MCP server, such as a notes app or a home automation server, so the assistant can use them next to its own.
@@ -89,7 +117,7 @@ Each person turns on each server for their own chat in **AI service settings** o
 
 Outside results are shown to the assistant only in the reply that read them. The raw result stays in the saved chat history, which you can delete. The assistant can read those details again, and should ask before repeating a call that changes data.
 
-In current apps, deletes in chat always ask for your approval through an **Allow / Deny** card. After reading an outside server, every change in that reply asks for approval, unless the admin trusts that server (see below). If a reply looks wrong or asks for something unexpected, tap **Deny** and delete that message.
+Unless you chose **Always allow**, deletes and changes to saved data ask for your approval through an **Allow / Deny** card (see [When Sparky asks first](#when-sparky-asks-first)). After reading an outside server, every change in that reply asks for approval, unless the admin trusts that server (see below). In **Ask before every change** and **Read only**, a tool from an outside server counts as only reading when the server marks it that way and the admin trusts that server. If a reply looks wrong or asks for something unexpected, tap **Deny** and delete that message.
 
 ### Add a server
 

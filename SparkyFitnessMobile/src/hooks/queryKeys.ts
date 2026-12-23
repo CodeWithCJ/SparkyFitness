@@ -679,6 +679,8 @@ export const glucoseContextQueryKeyRoot = ['glucoseContext'] as const;
 
 export const chatMcpServersQueryKey = ['chatMcpServers'] as const;
 
+export const chatWriteModeQueryKey = ['chatWriteMode'] as const;
+
 /** The user's immunization records, newest first. */
 export const immunizationsQueryKey = ['immunizations'] as const;
 

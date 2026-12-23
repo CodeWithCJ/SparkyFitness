@@ -18,6 +18,7 @@ import {
   getChatMcpServerIds,
   saveChatMcpServerChoice,
 } from '../models/chatMcpPreferenceRepository.js';
+import { saveChatWriteMode } from '../models/chatWriteModeRepository.js';
 
 vi.mock('../middleware/authMiddleware.js', () => ({
   authenticate: (req: Request, _res: Response, next: NextFunction) => {
@@ -49,6 +50,10 @@ vi.mock('../models/externalProviderRepository.js', () => ({
 vi.mock('../models/chatMcpPreferenceRepository.js', () => ({
   getChatMcpServerIds: vi.fn(),
   saveChatMcpServerChoice: vi.fn(),
+}));
+vi.mock('../models/chatWriteModeRepository.js', () => ({
+  getChatWriteMode: vi.fn(async () => 'ask_for_edit_delete'),
+  saveChatWriteMode: vi.fn(),
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 const app = express();
@@ -452,4 +457,33 @@ it('records a claimed approval continuation setup failure and returns its durabl
   );
   expect(response.status).toBe(422);
   expect(response.body).toEqual({ error });
+});
+
+describe('/api/chat/write-mode', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('reads and saves the owner setting, and rejects other values', async () => {
+    expect((await request(app).get('/api/chat/write-mode')).body).toEqual({
+      mode: 'ask_for_edit_delete',
+    });
+    const saved = await request(app)
+      .put('/api/chat/write-mode')
+      .send({ mode: 'read_only' });
+    expect(saved.body).toEqual({ mode: 'read_only' });
+    expect(saveChatWriteMode).toHaveBeenCalledWith('owner', 'read_only');
+    const bad = await request(app)
+      .put('/api/chat/write-mode')
+      .send({ mode: 'never' });
+    expect(bad.status).toBe(400);
+    expect(saveChatWriteMode).toHaveBeenCalledTimes(1);
+  });
+
+  it('is only for your own account', async () => {
+    const response = await request(app)
+      .put('/api/chat/write-mode')
+      .set('x-family', '1')
+      .send({ mode: 'ask_for_edit_delete' });
+    expect(response.status).toBe(403);
+    expect(saveChatWriteMode).not.toHaveBeenCalled();
+  });
 });

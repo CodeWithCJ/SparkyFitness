@@ -83,6 +83,24 @@ export interface SleepAggregatesInput {
   awake_sleep_seconds: number;
 }
 
+/** Which stored entry a sleep write updates, best match first. */
+const SAME_SESSION_SQL = `SELECT id, duration_in_seconds
+     FROM sleep_entries
+     WHERE user_id = $1
+       AND entry_date = $2
+       AND source = $3
+       AND (
+         $4::timestamptz IS NULL OR $5::timestamptz IS NULL
+         OR bedtime IS NULL OR wake_time IS NULL
+         OR (bedtime <= $5::timestamptz + make_interval(secs => $6)
+             AND wake_time >= $4::timestamptz - make_interval(secs => $6))
+       )
+     ORDER BY
+       COALESCE(EXTRACT(EPOCH FROM LEAST(wake_time, $5::timestamptz) - GREATEST(bedtime, $4::timestamptz)), 0) DESC,
+       updated_at DESC NULLS LAST,
+       id
+     LIMIT 1`;
+
 /**
  * Finds the stored entry a write for this session belongs to: same night and
  * source, and no more than the stage cluster gap (4 hours) apart, so a re-sync
@@ -117,22 +135,7 @@ async function findSameSessionEntryId(
 ): Promise<string | undefined> {
   await lockSleepNight(client, userId, entryDate, source);
   const result = await client.query(
-    `SELECT id
-     FROM sleep_entries
-     WHERE user_id = $1
-       AND entry_date = $2
-       AND source = $3
-       AND (
-         $4::timestamptz IS NULL OR $5::timestamptz IS NULL
-         OR bedtime IS NULL OR wake_time IS NULL
-         OR (bedtime <= $5::timestamptz + make_interval(secs => $6)
-             AND wake_time >= $4::timestamptz - make_interval(secs => $6))
-       )
-     ORDER BY
-       COALESCE(EXTRACT(EPOCH FROM LEAST(wake_time, $5::timestamptz) - GREATEST(bedtime, $4::timestamptz)), 0) DESC,
-       updated_at DESC NULLS LAST,
-       id
-     LIMIT 1
+    `${SAME_SESSION_SQL}
      FOR UPDATE`,
     [
       userId,
@@ -144,6 +147,32 @@ async function findSameSessionEntryId(
     ]
   );
   return result.rows[0]?.id;
+}
+
+/** The entry a write for this session would update, without locking it. */
+async function findSameSessionEntry(
+  userId: string,
+  entryDate: string,
+  source: string,
+  bedtime: string,
+  wakeTime: string
+): Promise<
+  { id: string; duration_in_seconds: number | string | null } | undefined
+> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(SAME_SESSION_SQL, [
+      userId,
+      entryDate,
+      source,
+      bedtime,
+      wakeTime,
+      SLEEP_STAGE_CLUSTER_GAP_MS / 1000,
+    ]);
+    return result.rows[0];
+  } finally {
+    client.release();
+  }
 }
 
 async function upsertSleepEntryUnscored(
@@ -1384,6 +1413,7 @@ export { deleteSleepEntryIfEmpty };
 export { getSleepEntriesWithAllDetailsByUserIdAndDateRange };
 export { deleteSleepEntriesByEntrySourceAndDate };
 export default {
+  findSameSessionEntry,
   upsertSleepEntry,
   upsertSleepStageEvent,
   mergeSleepStageEvents,
