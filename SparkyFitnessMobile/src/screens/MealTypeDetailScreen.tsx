@@ -157,7 +157,9 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
   // so it has no single real meal type to copy from (the server would match
   // nothing). Only offer copy for concrete meal types.
   const canCopy =
-    isConnected && entries.length > 0 && mealTypeName.toLowerCase() !== 'other';
+    isConnected &&
+    entries.length > 0 &&
+    (!!mealTypeId || mealTypeName.toLowerCase() !== 'other');
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

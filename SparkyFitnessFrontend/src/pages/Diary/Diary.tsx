@@ -1,3 +1,4 @@
+import { getMealTypeLabels } from '@/utils/mealTypeLabels';
 import { YesterdayChoiceDialog } from './CopyYesterdayButton';
 import { useCopyTime } from '@/hooks/Diary/useCopyTime';
 import { useState, useEffect, useMemo } from 'react';
@@ -178,7 +179,11 @@ const Diary = () => {
 
   const { mutateAsync: createFoodEntry } = useCreateFoodEntryMutation();
   const { mutateAsync: removeFoodEntry } = useDeleteFoodEntryMutation();
-  const { mutateAsync: copyFoodEntries } = useCopyFoodEntriesMutation();
+  const {
+    mutate: copyFoodEntries,
+    dialog: retryDialog,
+    isPending: copying,
+  } = useCopyFoodEntriesMutation();
   const { mutate: copySingleFoodEntry } = useCopySingleFoodEntryMutation();
   const [copyingEntry, setCopyingEntry] = useState<FoodEntry | null>(null);
   const { mutateAsync: deleteFoodEntryMeal } = useDeleteFoodEntryMealMutation();
@@ -244,9 +249,7 @@ const Diary = () => {
     quickTarget: CopyQuickTarget | null
   ) => {
     const entry = copyingEntry;
-    const mealType = availableMealTypes?.find(
-      (mt) => mt.name.toLowerCase() === targetMealType.toLowerCase()
-    );
+    const mealType = availableMealTypes?.find((mt) => mt.id === targetMealType);
     if (!entry || !mealType || !currentUserId) return;
     copySingleFoodEntry({
       ...buildFoodEntryCopyPayload(
@@ -266,30 +269,24 @@ const Diary = () => {
     debug(loggingLevel, 'Opening family copy dialog for meal type:', mealType);
   };
 
-  const handleCopyFoodEntries = async (
+  const handleCopyFoodEntries = (
     targetDate: string,
     targetMealType: string
   ) => {
-    debug(loggingLevel, 'Attempting to copy food entries.', {
-      selectedDate,
-      copySourceMealType,
-      targetDate,
-      targetMealType,
-    });
-    try {
-      await copyFoodEntries({
+    copyFoodEntries(
+      {
         sourceDate: selectedDate,
         sourceMealType: copySourceMealType,
         ...(dateCopyChoice.enabled && { useCurrentTime: true }),
         targetDate,
         targetMealType,
-      });
-      info(loggingLevel, 'Food entries copied successfully.');
-    } catch (err) {
-      error(loggingLevel, 'Error copying food entries:', err);
-    } finally {
-      setIsCopyDialogOpen(false);
-    }
+      },
+      {
+        onSuccess: (result) => {
+          if (result) setIsCopyDialogOpen(false);
+        },
+      }
+    );
   };
 
   const handleFoodSelect = async (item: Food | MealType, mealType: string) => {
@@ -534,10 +531,19 @@ const Diary = () => {
       });
     }
 
+    const labels = getMealTypeLabels(visibleMealTypes, t);
     for (const mealTypeObj of visibleMealTypes) {
+      const name = labels.get(mealTypeObj.id) ?? mealTypeObj.name;
+      const meal = getMealData(
+        mealTypeObj,
+        availableMealTypes ?? [],
+        foodEntries,
+        foodEntryMeals ?? [],
+        effectiveGoals
+      );
       list.push({
         key: mealWidgetKey(mealTypeObj.id),
-        title: mealTypeObj.name,
+        title: name,
         icon: UtensilsCrossed,
         seamless: true,
         render: () => (
@@ -545,20 +551,12 @@ const Diary = () => {
             copyTimeChoice={copyTimeChoice}
             onEditCopyPreference={() => setEditingCopyFor(activeUserId)}
             meal={{
-              ...getMealData(
-                mealTypeObj.name,
-                foodEntries,
-                foodEntryMeals ?? [],
-                effectiveGoals
-              ),
-              selectedDate: selectedDate,
+              ...meal,
+              name,
+              selectedDate,
               defaultTime: mealTypeObj.default_time ?? null,
             }}
-            totals={getMealTotals(
-              mealTypeObj.name,
-              foodEntries,
-              foodEntryMeals ?? []
-            )}
+            totals={getMealTotals(meal.entries)}
             onFoodSelect={handleFoodSelect}
             onEditEntry={handleEditEntry}
             selectedDate={selectedDate}
@@ -567,7 +565,9 @@ const Diary = () => {
             }
             getEntryNutrition={getEntryNutrition}
             onCopyClick={handleCopyClick}
-            onCopyEntry={setCopyingEntry}
+            onCopyEntry={(entry) =>
+              setCopyingEntry({ ...entry, meal_type_id: meal.typeId })
+            }
             onCopyFamilyClick={handleCopyFamilyClick}
             onConvertToMealClick={handleConvertToMealClick}
             energyUnit={energyUnit}
@@ -655,6 +655,7 @@ const Diary = () => {
     summaryData?.calorieBalance,
     calorieGoalPreference,
     visibleMealTypes,
+    availableMealTypes,
     activeUserId,
     copyTimeChoice,
     selectedDate,
@@ -745,7 +746,7 @@ const Diary = () => {
         />
       )}
 
-      {/* Copy Food Entry Dialog */}
+      {retryDialog}
       {isCopyDialogOpen && (
         <CopyFoodEntryDialog
           key={isCopyDialogOpen ? 'open' : 'closed'}
@@ -754,7 +755,9 @@ const Diary = () => {
           onCopy={handleCopyFoodEntries}
           copyTimeChoice={dateCopyChoice}
           shortcut={copyTimeChoice}
-          sourceMealType={copySourceMealType}
+          sourceDate={selectedDate}
+          sourceMealTypeId={copySourceMealType}
+          isPending={copying}
         />
       )}
 
@@ -763,7 +766,7 @@ const Diary = () => {
           isOpen={true}
           onClose={() => setCopyingEntry(null)}
           onCopy={handleCopySingleFood}
-          sourceMealType={copyingEntry.meal_type}
+          sourceMealTypeId={copyingEntry.meal_type_id ?? ''}
           foodName={copyingEntry.food_name ?? ''}
         />
       )}

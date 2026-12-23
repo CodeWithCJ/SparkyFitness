@@ -160,6 +160,7 @@ export interface FoodEntryMeal {
   user_id: string;
   meal_template_id?: string;
   meal_type: string;
+  meal_type_id?: string | null;
   entry_date: string;
   entry_time?: string | null;
   name: string;

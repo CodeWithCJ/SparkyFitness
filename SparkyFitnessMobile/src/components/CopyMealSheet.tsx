@@ -10,7 +10,6 @@ import {
 } from 'react';
 import { Platform, Text, TouchableOpacity, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import Toast from 'react-native-toast-message';
 import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
@@ -24,16 +23,22 @@ import {
 } from './ui/sheetChrome';
 import Icon from './Icon';
 import { useMealTypes } from '../hooks/useMealTypes';
-import { getLocalizedMealLabel } from '../constants/meals';
-import { getHistoricalMealTypeLabel } from '../utils/mealNutrition';
+import {
+  getHistoricalMealTypeLabel,
+  getMealTypeLabels,
+  entryMealTypeId,
+} from '../utils/mealNutrition';
 import { formatDateLabel } from '../utils/dateUtils';
 import { useCalendarPresentation } from '../utils/calendarLocalization';
-import { addDays, dayToPickerDate, localDateToDay } from '@workspace/shared';
+import {
+  MEAL_COPY_MAX_DAYS as MAX_COPY_DAYS,
+  addDays,
+  dayToPickerDate,
+  localDateToDay,
+} from '@workspace/shared';
 import type { CopyFoodEntriesPayload } from '../services/api/foodEntriesApi';
 
 const QUICK_TARGETS = ['now', 'today', 'tomorrow'] as const;
-/** The most days one meal is copied to at once (#2920). */
-const MAX_COPY_DAYS = 31;
 
 /**
  * A day picked in the calendar as a local YYYY-MM-DD day string. The picker
@@ -129,7 +134,11 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       null
     );
 
-    const { mealTypes, allMealTypes, defaultMealTypeId } = useMealTypes();
+    const {
+      mealTypes,
+      allMealTypes = mealTypes,
+      defaultMealTypeId,
+    } = useMealTypes();
     // The quick target the person tapped. It is about when to copy, so picking
     // another meal keeps it; picking a calendar day by hand clears it.
     const [quickTarget, setQuickTarget] = useState<QuickTarget | null>(null);
@@ -183,6 +192,15 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
     const canCopySeveralDays =
       onCopyMany != null && !move && source != null && !source.singleFood;
     const isSeveralDays = canCopySeveralDays && severalDays;
+    const sourceId =
+      source &&
+      entryMealTypeId(
+        {
+          meal_type: source.mealTypeName,
+          meal_type_id: source.mealTypeId ?? undefined,
+        },
+        allMealTypes
+      );
     // Copying a whole meal onto itself does nothing useful.
     const severalDayTargets = useMemo(
       () =>
@@ -191,10 +209,10 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
             !(
               source != null &&
               day === source.date &&
-              source.mealTypeId === targetMealTypeId
+              sourceId === targetMealTypeId
             )
         ),
-      [targetDates, source, targetMealTypeId]
+      [targetDates, source, sourceId, targetMealTypeId]
     );
 
     const applyQuickTarget = useCallback(
@@ -230,27 +248,11 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       [targetDate]
     );
 
-    const displayMealType = useCallback(
-      (mealType: { name: string; user_id: string | null }) => {
-        if (mealType.user_id != null) return mealType.name;
-        const key =
-          mealType.name.toLowerCase() === 'snack'
-            ? 'snacks'
-            : mealType.name.toLowerCase();
-        return getLocalizedMealLabel(t, key);
-      },
-      [t]
-    );
-
-    const sourceTitle = useMemo(() => {
-      if (!source) return '';
-      if (source.mealTypeId) {
-        const mt = mealTypes.find((m) => m.id === source.mealTypeId);
-        if (mt) return displayMealType(mt);
-      }
-      return getHistoricalMealTypeLabel(source.mealTypeName, t);
-    }, [source, mealTypes, displayMealType, t]);
-
+    const labels = getMealTypeLabels(mealTypes, t);
+    const sourceTitle = source
+      ? (sourceId && labels.get(sourceId)) ||
+        getHistoricalMealTypeLabel(source.mealTypeName, t)
+      : '';
     const needsChoice = !move && !source?.singleFood && !isSeveralDays;
     const waitingForChoice = needsChoice && !copyTime.visible;
     // A hidden meal can still be the source. Check the destination against
@@ -261,6 +263,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       waitingForChoice ||
       !source ||
       !targetType ||
+      (!move && !source.singleFood && !sourceId) ||
       (isSeveralDays ? severalDayTargets.length === 0 : !targetDate) ||
       (move
         ? move.isDestinationDisabled(targetDate, targetType.id)
@@ -268,7 +271,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
           !isSeveralDays &&
           !source.singleFood &&
           source.date === targetDate &&
-          source.mealTypeId === targetType.id);
+          sourceId === targetType.id);
 
     const handleCopy = useCallback(() => {
       if (actionDisabled) return;
@@ -292,39 +295,15 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
         return;
       }
 
-      // Whole-meal copies send names. The server resolves them against all
-      // categories, including those hidden from the destination picker.
-      const nameIsAmbiguous = (name: string) => {
-        const lower = name.trim().toLowerCase();
-        return (
-          allMealTypes.filter((mt) => mt.name.trim().toLowerCase() === lower)
-            .length > 1
-        );
-      };
-      if (
-        nameIsAmbiguous(source.mealTypeName) ||
-        nameIsAmbiguous(targetType.name)
-      ) {
-        Toast.show({
-          type: 'error',
-          text1: t('copyMeal.duplicateTitle', {
-            defaultValue: "Can't copy meal",
-          }),
-          text2: t('copyMeal.duplicateMessage', {
-            defaultValue:
-              'Duplicate meal-type names cannot currently be used for Copy Meal.',
-          }),
-        });
-        return;
-      }
+      if (!sourceId) return;
 
       if (isSeveralDays) {
         onCopyMany?.(
           severalDayTargets.map((day) => ({
             sourceDate: source.date,
-            sourceMealType: source.mealTypeName,
+            sourceMealType: sourceId,
             targetDate: day,
-            targetMealType: targetType.name,
+            targetMealType: targetType.id,
           }))
         );
         return;
@@ -333,9 +312,9 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       onCopy(
         {
           sourceDate: source.date,
-          sourceMealType: source.mealTypeName,
+          sourceMealType: sourceId,
           targetDate,
-          targetMealType: targetType.name,
+          targetMealType: targetType.id,
           ...(copyTime.enabled && { useCurrentTime: true }),
         },
         { targetMealTypeId: targetType.id, quickTarget }
@@ -346,13 +325,12 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       actionDisabled,
       targetDate,
       targetType,
-      allMealTypes,
+      sourceId,
       onCopy,
       onCopyMany,
       isSeveralDays,
       severalDayTargets,
       move,
-      t,
       quickTarget,
     ]);
 
@@ -550,7 +528,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
                       <TouchableOpacity
                         key={mt.id}
                         accessibilityRole="button"
-                        accessibilityLabel={displayMealType(mt)}
+                        accessibilityLabel={labels.get(mt.id)}
                         accessibilityState={{ selected: isSelected }}
                         onPress={() => setTargetMealTypeId(mt.id)}
                         activeOpacity={0.7}
@@ -567,7 +545,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
                               : 'text-text-primary'
                           }`}
                         >
-                          {displayMealType(mt)}
+                          {labels.get(mt.id)}
                         </Text>
                       </TouchableOpacity>
                     );

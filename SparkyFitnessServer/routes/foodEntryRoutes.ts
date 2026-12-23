@@ -1,5 +1,6 @@
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import express from 'express';
+import { log } from '../config/logging.js';
 import type { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
@@ -30,6 +31,22 @@ import {
   stagedFilesFrom,
 } from '../middleware/imageUpload.js';
 const router = express.Router();
+
+// Only successful HTTP calls indicate a client still needs these routes.
+// Never derive log text or rate-limit keys from user-controlled input.
+const warnedAt = new Map<string, number>();
+function warnLegacyCopy(
+  route: '/copy' | '/copy-yesterday' | '/copy-all' | '/copy-all-yesterday'
+) {
+  const now = Date.now();
+  const last = warnedAt.get(route);
+  if (last !== undefined && now - last < 60 * 60 * 1000) return;
+  warnedAt.set(route, now);
+  log(
+    'warn',
+    `Deprecated POST /api/food-entries${route}. Upgrade the client to use POST /api/v2/meal-copies.`
+  );
+}
 
 router.use(express.json());
 const actorScopedCopyPaths = new Set([
@@ -344,6 +361,7 @@ router.post(
  * @swagger
  * /food-entries/copy:
  *   post:
+ *     deprecated: true
  *     summary: Copy food entries from one meal to another
  *     tags: [Nutrition & Meals]
  *     description: Copies all food entries from a source meal on a specific date to a target meal on another date.
@@ -414,6 +432,7 @@ router.post(
         req.body.useCurrentTime === true,
         req.body.copyTimezone
       );
+      warnLegacyCopy('/copy');
       clearUserTdeeCache(req.userId);
       res.status(201).json(copiedEntries);
     } catch (error) {
@@ -910,6 +929,7 @@ router.post(
  * @swagger
  * /food-entries/copy-yesterday:
  *   post:
+ *     deprecated: true
  *     summary: Copy food entries from yesterday's meal
  *     tags: [Nutrition & Meals]
  *     description: Copies all food entries from a specific meal on the previous day to the same meal on a target date.
@@ -964,6 +984,7 @@ router.post(
         req.body.useCurrentTime === true,
         req.body.copyTimezone
       );
+      warnLegacyCopy('/copy-yesterday');
       clearUserTdeeCache(req.userId);
       res.status(201).json(copiedEntries);
     } catch (error) {
@@ -980,6 +1001,7 @@ router.post(
  * @swagger
  * /food-entries/copy-all:
  *   post:
+ *     deprecated: true
  *     summary: Copy all food entries from one day to another
  *     tags: [Nutrition & Meals]
  *     description: Copies every food entry across all meal slots from a source date to a target date.
@@ -1026,6 +1048,7 @@ router.post(
         sourceDate,
         targetDate
       );
+      warnLegacyCopy('/copy-all');
       clearUserTdeeCache(req.userId);
       res.status(201).json(copiedEntries);
     } catch (error) {
@@ -1037,6 +1060,7 @@ router.post(
  * @swagger
  * /food-entries/copy-all-yesterday:
  *   post:
+ *     deprecated: true
  *     summary: Copy all food entries from yesterday
  *     tags: [Nutrition & Meals]
  *     description: Copies every food entry from the previous day to a target date.
@@ -1075,6 +1099,7 @@ router.post(
           req.originalUserId || req.userId,
           targetDate
         );
+      warnLegacyCopy('/copy-all-yesterday');
       clearUserTdeeCache(req.userId);
       res.status(201).json(copiedEntries);
     } catch (error) {

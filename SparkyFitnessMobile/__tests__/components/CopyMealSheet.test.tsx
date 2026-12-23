@@ -1,6 +1,5 @@
 import React, { createRef } from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
-import Toast from 'react-native-toast-message';
 import CopyMealSheet, {
   type CopyMealSheetRef,
 } from '../../src/components/CopyMealSheet';
@@ -125,9 +124,9 @@ describe('CopyMealSheet', () => {
     expect(onCopy).toHaveBeenCalledWith(
       {
         sourceDate,
-        sourceMealType: 'Brunch',
+        sourceMealType: 'brunch-id',
         targetDate: sourceDate,
-        targetMealType: 'Breakfast',
+        targetMealType: 'breakfast-id',
       },
       expect.objectContaining({ targetMealTypeId: expect.any(String) })
     );
@@ -144,7 +143,7 @@ describe('CopyMealSheet', () => {
     expect(view.getByText('Copying...')).toBeTruthy();
   });
 
-  it('blocks a copy when the source name is ambiguous (duplicate names)', () => {
+  it('distinguishes two categories with the same name on both sides of a copy', () => {
     useMealTypesMock.mockReturnValue({
       mealTypes: ambiguousMealTypes,
       allMealTypes: ambiguousMealTypes,
@@ -152,42 +151,19 @@ describe('CopyMealSheet', () => {
     const onCopy = jest.fn();
     const ref = createRef<CopyMealSheetRef>();
     const view = render(<CopyMealSheet ref={ref} onCopy={onCopy} />);
-    const sourceDate = getTodayDate();
     act(() =>
-      ref.current?.present(sourceDate, 'breakfast-custom', 'Breakfast')
+      ref.current?.present(getTodayDate(), 'breakfast-custom', 'Breakfast')
     );
-
-    // Target Brunch is unambiguous but the SOURCE name "Breakfast" maps to two
-    // distinct ids — the copy must be blocked, never silently ambiguous.
-    fireEvent.press(view.getByText('Brunch'));
     fireEvent.press(view.getByLabelText('Copy'));
-
     expect(onCopy).not.toHaveBeenCalled();
-    expect(Toast.show).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'error' })
-    );
-  });
-
-  it('blocks a copy when the target name is ambiguous (duplicate names)', () => {
-    useMealTypesMock.mockReturnValue({
-      mealTypes: ambiguousMealTypes,
-      allMealTypes: ambiguousMealTypes,
-    });
-    const onCopy = jest.fn();
-    const ref = createRef<CopyMealSheetRef>();
-    const view = render(<CopyMealSheet ref={ref} onCopy={onCopy} />);
-    const sourceDate = getTodayDate();
-    act(() => ref.current?.present(sourceDate, 'brunch-id', 'Brunch'));
-
-    // Source Brunch is unambiguous but the selected target "Breakfast" maps to
-    // two distinct ids — blocked with a clear error instead of a wrong copy.
-    // Two chips share the name "Breakfast" (system + custom); pick the first.
-    fireEvent.press(view.getAllByText('Breakfast')[0]);
+    fireEvent.press(view.getByLabelText('Breakfast (Default)'));
     fireEvent.press(view.getByLabelText('Copy'));
-
-    expect(onCopy).not.toHaveBeenCalled();
-    expect(Toast.show).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'error' })
+    expect(onCopy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceMealType: 'breakfast-custom',
+        targetMealType: 'breakfast-id',
+      }),
+      expect.anything()
     );
   });
 
@@ -207,7 +183,7 @@ describe('CopyMealSheet', () => {
       target: 'Breakfast',
     },
   ])(
-    'blocks a whole-meal copy when a hidden category makes the $role name ambiguous',
+    'uses IDs even when a hidden category makes the $role name ambiguous',
     ({ hiddenId, sourceId, sourceName, target }) => {
       useMealTypesMock.mockReturnValue({
         mealTypes: ambiguousMealTypes.filter((mt) => mt.id !== hiddenId),
@@ -222,9 +198,13 @@ describe('CopyMealSheet', () => {
       fireEvent.press(view.getByLabelText(target));
       fireEvent.press(view.getByLabelText('Copy'));
 
-      expect(onCopy).not.toHaveBeenCalled();
-      expect(Toast.show).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'error', text1: "Can't copy meal" })
+      expect(onCopy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceMealType: sourceId,
+          targetMealType:
+            target === 'Brunch' ? 'brunch-id' : 'breakfast-custom',
+        }),
+        expect.anything()
       );
     }
   );
@@ -244,7 +224,7 @@ describe('CopyMealSheet', () => {
     act(() =>
       ref.current?.present(getTodayDate(), 'breakfast-custom', 'breakfast')
     );
-    expect(view.getByText('Copy meal: breakfast')).toBeTruthy();
+    expect(view.getByText('Copy meal: breakfast (Custom)')).toBeTruthy();
     expect(view.queryByText('Copy meal: Breakfast')).toBeNull();
   });
 
@@ -268,9 +248,9 @@ describe('CopyMealSheet', () => {
     expect(onCopy).toHaveBeenCalledWith(
       {
         sourceDate,
-        sourceMealType: 'my old meal',
+        sourceMealType: 'hidden-id',
         targetDate: getTodayDate(),
-        targetMealType: 'Breakfast',
+        targetMealType: 'breakfast-id',
       },
       { targetMealTypeId: 'breakfast-id', quickTarget: 'today' }
     );
@@ -345,10 +325,11 @@ describe('CopyMealSheet', () => {
     expect(mockShortcut.change).toHaveBeenCalledWith(false, false);
     expect(mockDateChoice.change).not.toHaveBeenCalled();
     fireEvent.press(view.getByTestId('copy-meal-quick-tomorrow'));
-    expect(
-      view.getByLabelText('Set eaten time to the current time of day').props
-        .value
-    ).toBe(true);
+    const toggle = view.getByLabelText(
+      'Set eaten time to the current time of day'
+    );
+    // React Native exposes the switch state as "on" on Android and "value" on iOS.
+    expect(toggle.props.on ?? toggle.props.value).toBe(true);
     expect(
       view.getByTestId('copy-meal-quick-tomorrow').props.accessibilityState
     ).toEqual({ selected: true });
@@ -357,10 +338,10 @@ describe('CopyMealSheet', () => {
     expect(onCopy).toHaveBeenCalledWith(
       {
         sourceDate,
-        sourceMealType: 'Brunch',
+        sourceMealType: 'brunch-id',
         targetDate: addDays(getTodayDate(), 1),
         useCurrentTime: true,
-        targetMealType: 'Brunch',
+        targetMealType: 'brunch-id',
       },
       expect.objectContaining({ targetMealTypeId: expect.any(String) })
     );
