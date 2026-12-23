@@ -25,6 +25,7 @@ import type {
 import { getTodayDate } from '../utils/dateUtils';
 import { changeOrQueue, createOrQueue, removeOrQueue } from './wellnessEntries';
 import { localMoodEntry, withCheckInFields } from './wellnessReads';
+import { accountGeneration } from './accountGeneration';
 import {
   CHECK_IN_UPSERT,
   CUSTOM_MEASUREMENT_SET,
@@ -65,6 +66,8 @@ const customEntity = (date: string, categoryId: string) =>
 export async function saveDailyCustomMeasurement(
   payload: SaveCustomMeasurementPayload
 ): Promise<void> {
+  // Taken before the first wait, so a save cannot move to another account.
+  const startedUnder = accountGeneration();
   const send = async () => {
     await saveCustomMeasurement(payload);
   };
@@ -86,6 +89,7 @@ export async function saveDailyCustomMeasurement(
     kind: CUSTOM_MEASUREMENT_SET,
     entityId,
     entryDate: payload.entry_date,
+    startedUnder,
     payload: {
       entryDate: payload.entry_date,
       categoryId: payload.category_id,
@@ -111,6 +115,7 @@ export async function saveScore(params: {
   onCategory?: (id: string) => void;
 }): Promise<void> {
   const { entryDate, category, value, onCategory } = params;
+  const startedUnder = accountGeneration();
   // While a score for this category waits under its phone id, later ones join
   // it, so the older one cannot upload over them.
   const phoneId = `${NEW_CATEGORY_PREFIX}${category.name}`;
@@ -125,6 +130,7 @@ export async function saveScore(params: {
     kind: CUSTOM_MEASUREMENT_SET,
     entityId: customEntity(entryDate, categoryId),
     entryDate,
+    startedUnder,
     payload: { entryDate, categoryId, value, ...(isNew && { category }) },
     send: async () => {
       let storedId = categoryId;

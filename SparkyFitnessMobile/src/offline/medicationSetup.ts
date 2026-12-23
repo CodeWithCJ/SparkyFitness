@@ -551,11 +551,18 @@ function stockUsed(
       const dose = row.payload as DosePayload;
       if (dose.medicationId !== medication.id) continue;
       const taken = dose.takenAt ? Date.parse(dose.takenAt) : row.updatedAt;
-      if (taken < countedAt) continue;
+      // A dose from before the count is already part of it.
+      const counts = (status: string | null | undefined, at: number) =>
+        status === 'taken' && at >= countedAt ? 1 : 0;
       // A changed saved dose counts only for what differs from before.
       const change =
-        (dose.status === 'taken' ? 1 : 0) -
-        (dose.seenEntryId ? (dose.seenStatus === 'taken' ? 1 : 0) : 0);
+        counts(dose.status, taken) -
+        (dose.seenEntryId
+          ? counts(
+              dose.seenStatus,
+              dose.seenTakenAt ? Date.parse(dose.seenTakenAt) : taken
+            )
+          : 0);
       if (dose.seenEntryId && dose.seenStatus === undefined) continue;
       if (change === 0) continue;
       used +=
@@ -582,7 +589,9 @@ function withStock(
   rows: readonly OutboxRow[]
 ): MedicationDetail {
   let next = { ...medication };
-  let countedAt = 0;
+  let countedAt = medication.stock_counted_at
+    ? Date.parse(medication.stock_counted_at)
+    : 0;
   // A count a refill waits for goes first, however the two are listed.
   const awaited = new Set(rows.map((row) => row.dependsOn));
   const ordered = [...rows].sort(

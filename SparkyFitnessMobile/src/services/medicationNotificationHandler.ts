@@ -1270,8 +1270,17 @@ async function handleNotificationAction(
   const clientIds = new Map(
     doses.map((d) => [`${d.medicationId}:${d.scheduleId}`, newUuid()])
   );
+  // Set once the server has said which of these doses are not logged yet.
+  let unloggedDoses: typeof doses | null = null;
   const finishOnPhone = async (): Promise<boolean> => {
-    const press = { status, doses, entryDate, takenAt, userId, clientIds };
+    const press = {
+      status,
+      doses: unloggedDoses ?? doses,
+      entryDate,
+      takenAt,
+      userId,
+      clientIds,
+    };
     if (!(await logOnPhone(press))) return false;
     await removePendingAction({ key, entryDate, doses, userId, serverId });
     await removeSnoozedReminder(key);
@@ -1380,6 +1389,7 @@ async function handleNotificationAction(
         );
 
         if (unlogged.length === 0) return 0;
+        unloggedDoses = unlogged;
 
         await Promise.all(
           unlogged.map((d) =>

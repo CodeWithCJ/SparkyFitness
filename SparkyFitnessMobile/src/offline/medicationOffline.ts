@@ -553,6 +553,7 @@ export async function changeEntry(
         takenAt: body.taken_at ?? null,
         seenEntryId: isPendingEntryId(id) ? undefined : id,
         seenStatus: entry.status,
+        seenTakenAt: entry.taken_at,
         name: entry.med_name_snapshot ?? undefined,
       },
       () => updateEntry(id, body)
@@ -646,6 +647,7 @@ export async function removeEntry(entry: MedicationEntry): Promise<void> {
         takenAt: null,
         seenEntryId: pendingId ? undefined : entry.id,
         seenStatus: entry.status,
+        seenTakenAt: entry.taken_at,
         name: entry.med_name_snapshot ?? undefined,
       },
       () => deleteEntry(entry.id)

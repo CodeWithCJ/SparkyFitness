@@ -75,9 +75,14 @@ const sendMedication = sendEntry<MedicationCreate, UpdateMedicationInput>({
       schedules?: { id: string; time_of_day?: string | null }[];
     };
     const pairs: [string, string | undefined][] = [[id, made.id]];
-    for (const [index, schedule] of (request.schedules ?? []).entries()) {
-      if (schedule.id) {
-        pairs.push([schedule.id, made.schedules?.[index]?.id]);
+    // A server that kept our id kept the schedule ids too, and a repeat may
+    // list them in another order, so they are only matched up by position when
+    // it picked its own.
+    if (made.id && made.id !== id) {
+      for (const [index, schedule] of (request.schedules ?? []).entries()) {
+        if (schedule.id) {
+          pairs.push([schedule.id, made.schedules?.[index]?.id]);
+        }
       }
     }
     await adoptIds(config, pairs);

@@ -19,6 +19,7 @@ import {
 } from '../../src/offline/medicationSetup';
 import {
   logEntry,
+  removeEntry,
   readMedicationEntries,
   readMedications,
 } from '../../src/offline/medicationOffline';
@@ -34,11 +35,13 @@ import { DOSE_HISTORY_KEY } from '../../src/offline/wellnessReads';
 import {
   createMedication,
   createSchedule,
+  deleteEntry,
   listEntries,
   listMedications,
   updateMedicationStock,
 } from '../../src/services/api/medicationsApi';
 import { ApiError } from '../../src/services/api/errors';
+import type { MedicationEntry } from '@workspace/shared';
 import { createTestDb } from '../helpers/offlineTestDb';
 import type { OfflineDb, OutboxRow } from '../../src/offline/types';
 
@@ -214,4 +217,88 @@ test('a dose taken before a waiting count is not subtracted from it', async () =
   await saveStock(med.id, { quantity: 30 });
 
   expect((await readMedications())[0].stock_remaining).toBe(30);
+});
+
+test('removing a dose from before the stored count does not refund it', async () => {
+  const stored = {
+    id: 'm1',
+    name: 'Iron',
+    dose_amount: 1,
+    stock_quantity: 30,
+    stock_remaining: 30,
+    stock_counted_at: '2026-12-22T09:00:00.000Z',
+    schedules: [],
+  };
+  mock(listMedications).mockResolvedValue([stored]);
+  mock(deleteEntry).mockRejectedValue(offline());
+
+  await removeEntry({
+    id: 'entry-1',
+    medication_id: 'm1',
+    schedule_id: 'sch',
+    entry_date: DAY,
+    status: 'taken',
+    taken_at: '2026-12-22T08:00:00.000Z',
+  } as MedicationEntry);
+
+  expect((await readMedications())[0].stock_remaining).toBe(30);
+});
+
+test('a refill behind a waiting count uploads after it', async () => {
+  await saveStock('m1', { quantity: 30 });
+  mock(updateMedicationStock).mockResolvedValue({ id: 'm1' });
+  await saveStock('m1', { add: 10 });
+  // Only the uploads are of interest, not the attempt made while offline.
+  mock(updateMedicationStock).mockClear();
+
+  await sendKind(STOCK_SET);
+  await sendKind(STOCK_REFILL);
+
+  expect(mock(updateMedicationStock).mock.calls.map((call) => call[1])).toEqual(
+    [
+      expect.objectContaining({ quantity: 30 }),
+      expect.objectContaining({ add: 10 }),
+    ]
+  );
+});
+
+test('a refill with no waiting count is sent straight away', async () => {
+  mock(updateMedicationStock).mockResolvedValue({ id: 'm1' });
+
+  await saveStock('m1', { add: 10 });
+
+  expect(updateMedicationStock).toHaveBeenCalledTimes(1);
+  expect(await rows()).toEqual([]);
+});
+
+test('a repeated create leaves schedule ids alone', async () => {
+  const storage = jest.requireMock('../../src/services/storage');
+  const med = await addMedication({
+    name: 'Iron',
+    schedules: [{ time_of_day: '08:00' }, { time_of_day: '20:00' }],
+  });
+  const row = (await rows()).find((r) => r.kind === MEDICATION_SETUP)!;
+  const ids = (
+    row.payload as { create: { schedules: { id: string }[] } }
+  ).create.schedules.map((s) => s.id);
+  for (const id of ids) {
+    await logEntry({
+      medication_id: med.id,
+      schedule_id: id,
+      status: 'taken',
+      entry_date: DAY,
+    });
+  }
+  mock(createMedication).mockResolvedValue({
+    id: med.id,
+    schedules: [{ id: ids[1] }, { id: ids[0] }],
+  });
+  const config = await storage.getActiveServerConfig();
+
+  await getOutboxHandler(row.kind)!.send(row, { serverConfig: config });
+
+  const kept = (await rows())
+    .filter((r) => r.kind === MEDICATION_DOSE_SET)
+    .map((r) => (r.payload as { scheduleId: string }).scheduleId);
+  expect(kept.sort()).toEqual([...ids].sort());
 });
