@@ -185,9 +185,16 @@ const MedicationReminderReconciler: React.FC = () => {
 
   // Refill reminders (#4413) follow the same switches. While it is not known
   // whether Medications is on, or the medicines have not loaded, what is
-  // scheduled stays.
+  // scheduled stays; a reminder setting turned off still cancels it.
   useEffect(() => {
-    if (featureState === 'unknown' && !noActiveServer) return;
+    if (
+      featureState === 'unknown' &&
+      !noActiveServer &&
+      medicationRemindersEnabled &&
+      notificationsEnabled
+    ) {
+      return;
+    }
     if (remindersActive && !medications) return;
     void syncRefillReminders({
       medications: remindersActive ? (medications ?? []) : [],
@@ -195,6 +202,7 @@ const MedicationReminderReconciler: React.FC = () => {
       hideNames: medicationReminderHideNames,
       today,
       timezone,
+      accountGeneration: readUnderAccount,
     });
   }, [
     medications,
@@ -202,6 +210,8 @@ const MedicationReminderReconciler: React.FC = () => {
     noActiveServer,
     activeServerId,
     remindersActive,
+    medicationRemindersEnabled,
+    notificationsEnabled,
     medicationReminderHideNames,
     today,
     timezone,

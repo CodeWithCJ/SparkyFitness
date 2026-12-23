@@ -275,7 +275,9 @@ export const useUpdateMedicationStockMutation = () => {
       id: string;
       body: UpdateMedicationStockInput;
     }) => medicationService.updateMedicationStock(id, body),
-    onSuccess: () =>
+    // Also after a failure: the change may have been saved and only the answer
+    // lost, so show the current amount before it is sent again.
+    onSettled: () =>
       queryClient.invalidateQueries({ queryKey: ['medications'] }),
     meta: {
       errorMessage: i18n.t(

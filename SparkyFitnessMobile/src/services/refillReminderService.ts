@@ -11,6 +11,7 @@ import {
 import { getActiveServerConfigId } from './storage';
 import { addLog } from './LogService';
 import { REFILL_REMINDER_KIND } from '../utils/refillReminders';
+import { accountGeneration } from '../offline/accountGeneration';
 
 /** One JSON map of reminder key -> when it fires (ms). */
 const STORAGE_KEY = '@Medications:refillReminders';
@@ -25,6 +26,8 @@ export interface RefillReminderInput {
   hideNames: boolean;
   today: string;
   timezone: string;
+  /** The account the medicines were read for. */
+  accountGeneration: number;
 }
 
 let queue: Promise<void> = Promise.resolve();
@@ -54,9 +57,38 @@ async function readFireTimes(): Promise<Record<string, number>> {
   }
 }
 
+async function dismissShown(): Promise<void> {
+  const shown = await Notifications.getPresentedNotificationsAsync();
+  await Promise.all(
+    shown
+      .filter((n) => n.request.content.data?.kind === REFILL_REMINDER_KIND)
+      .map((n) => Notifications.dismissNotificationAsync(n.request.identifier))
+  );
+}
+
+/** A reminder cancelled before it fired was never delivered. */
+async function forgetUndelivered(): Promise<void> {
+  const now = Date.now();
+  const stored = await readFireTimes();
+  await AsyncStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify(
+      Object.fromEntries(
+        Object.entries(stored).filter(([, fireAt]) => fireAt <= now)
+      )
+    )
+  );
+}
+
+async function cancelAll(): Promise<void> {
+  await cancelScheduled();
+  await forgetUndelivered();
+  await dismissShown();
+}
+
 /** Reminders name the previous account's medicines. */
 export function cancelRefillRemindersForAccountChange(): Promise<void> {
-  return enqueue(cancelScheduled);
+  return enqueue(cancelAll);
 }
 
 /**
@@ -66,8 +98,13 @@ export function cancelRefillRemindersForAccountChange(): Promise<void> {
  */
 export function syncRefillReminders(input: RefillReminderInput): Promise<void> {
   return enqueue(async () => {
+    // Read for an account that has been left since: not this one's medicines.
+    if (input.accountGeneration !== accountGeneration()) return;
+    if (!input.active || !(await hasNotificationPermission())) {
+      await cancelAll();
+      return;
+    }
     await cancelScheduled();
-    if (!input.active || !(await hasNotificationPermission())) return;
 
     const serverId = await getActiveServerConfigId();
     const stored = await readFireTimes();
@@ -81,7 +118,7 @@ export function syncRefillReminders(input: RefillReminderInput): Promise<void> {
     await ensureMedicationReminderChannel();
     for (const med of input.medications) {
       if (med.stock_quantity == null) continue;
-      const key = `${prefix}${med.id}:${med.stock_counted_at}`;
+      const key = `${prefix}${med.id}:${med.stock_counted_at}:${med.stock_quantity}`;
       const previous = stored[key];
       // Already delivered for this count.
       if (previous !== undefined && previous <= now) {
@@ -108,7 +145,8 @@ export function syncRefillReminders(input: RefillReminderInput): Promise<void> {
                 { name: med.display_name || med.name }
               ),
           sound: true,
-          data: { kind: REFILL_REMINDER_KIND, medicationId: med.id },
+          // Not `medicationId`: the dose reminders' cleanup claims those.
+          data: { kind: REFILL_REMINDER_KIND, refillMedicationId: med.id },
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,

@@ -5,6 +5,8 @@ import type { MedicationDetail } from '@workspace/shared';
 import { syncRefillReminders } from '../../src/services/refillReminderService';
 import { REFILL_REMINDER_KIND } from '../../src/utils/refillReminders';
 
+import { accountGeneration } from '../../src/offline/accountGeneration';
+
 jest.mock('../../src/services/storage', () => ({
   getActiveServerConfigId: jest.fn(async () => 'server-1'),
 }));
@@ -46,6 +48,7 @@ const sync = (over: { active?: boolean; hideNames?: boolean } = {}) =>
     hideNames: false,
     today: '2026-12-01',
     timezone: 'UTC',
+    accountGeneration: accountGeneration(),
     ...over,
   });
 
@@ -82,6 +85,16 @@ describe('refill reminder service', () => {
     await sync({ active: false });
     expect(mockCancel.mock.calls).toEqual([['refill_med-1']]);
     expect(mockSchedule).not.toHaveBeenCalled();
+  });
+
+  it('announces again when the first one was cancelled before it fired', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-01T12:00:00Z') });
+    await sync();
+    await sync({ active: false });
+    jest.setSystemTime(new Date('2026-12-02T12:00:00Z'));
+    await sync();
+    expect(mockSchedule).toHaveBeenCalledTimes(2);
+    jest.useRealTimers();
   });
 
   it('leaves the name out when names are hidden', async () => {

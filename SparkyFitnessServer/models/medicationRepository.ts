@@ -323,52 +323,70 @@ interface StockRow {
   stock_units_per_dose: number | null;
 }
 
+interface StockSnapshot {
+  stock_quantity: number | null;
+  stock_counted_at: Date | string | null;
+  /** The count minus the doses taken since; below 0 when more were taken. */
+  stock_remaining: number | null;
+}
+
 /**
- * What is left of each tracked medication: the counted quantity minus the
- * doses taken since the count. Null for one that is not tracked.
+ * What is left of each tracked medication. The count, its time and the doses
+ * since come from one statement, so a recount saved meanwhile cannot mix two
+ * counts. A medication that is not tracked has no entry.
  */
 async function loadStockRemaining(
   client: PoolClient,
   userId: string,
   meds: StockRow[]
-): Promise<Map<string, number | null>> {
+): Promise<Map<string, StockSnapshot>> {
   const tracked = meds.filter((m) => typeof m.stock_quantity === 'number');
-  const remaining = new Map<string, number | null>(
-    meds.map((m) => [m.id, m.stock_quantity ?? null])
-  );
-  if (tracked.length === 0) return remaining;
+  const snapshots = new Map<string, StockSnapshot>();
+  if (tracked.length === 0) return snapshots;
 
-  const used = await client.query(
-    `SELECT e.medication_id, e.dose_amount_snapshot, e.dose_unit_snapshot,
-            COUNT(*)::int AS doses
-       FROM medication_entries e
-       JOIN medications m ON m.id = e.medication_id AND m.user_id = e.user_id
-      WHERE e.user_id = $1
-        AND e.medication_id = ANY($2)
+  const result = await client.query(
+    `SELECT m.id AS medication_id, m.stock_quantity, m.stock_counted_at,
+            e.dose_amount_snapshot, e.dose_unit_snapshot,
+            COUNT(e.id)::int AS doses
+       FROM medications m
+       LEFT JOIN medication_entries e
+         ON e.medication_id = m.id AND e.user_id = m.user_id
         AND e.status IN ('taken', 'prn_taken')
         AND e.taken_at >= m.stock_counted_at
-      GROUP BY e.medication_id, e.dose_amount_snapshot, e.dose_unit_snapshot`,
+      WHERE m.user_id = $1 AND m.id = ANY($2)
+      GROUP BY m.id, e.dose_amount_snapshot, e.dose_unit_snapshot`,
     [userId, tracked.map((m) => m.id)]
   );
 
   const byId = new Map(tracked.map((m) => [m.id, m]));
-  for (const row of used.rows as {
+  for (const row of result.rows as {
     medication_id: string;
+    stock_quantity: number | null;
+    stock_counted_at: Date | string | null;
     dose_amount_snapshot: number | null;
     dose_unit_snapshot: string | null;
     doses: number;
   }[]) {
     const med = byId.get(row.medication_id);
-    const left = remaining.get(row.medication_id);
-    if (!med || typeof left !== 'number') continue;
-    const perDose = stockUnitsForDose(
-      med,
-      row.dose_amount_snapshot,
-      row.dose_unit_snapshot
-    );
-    remaining.set(row.medication_id, roundStock(left - perDose * row.doses));
+    if (!med) continue;
+    const before = snapshots.get(row.medication_id);
+    const left = before ? before.stock_remaining : row.stock_quantity;
+    const used =
+      row.doses === 0
+        ? 0
+        : row.doses *
+          stockUnitsForDose(
+            med,
+            row.dose_amount_snapshot,
+            row.dose_unit_snapshot
+          );
+    snapshots.set(row.medication_id, {
+      stock_quantity: row.stock_quantity,
+      stock_counted_at: row.stock_counted_at,
+      stock_remaining: left === null ? null : roundStock(left - used),
+    });
   }
-  return remaining;
+  return snapshots;
 }
 
 async function listMedications(
@@ -409,7 +427,8 @@ async function listMedications(
 
     return medsResult.rows.map((med: any) => ({
       ...med,
-      stock_remaining: stock.get(med.id) ?? null,
+      stock_remaining: null,
+      ...stock.get(med.id),
       schedules: schedulesByMedId[med.id] || [],
     }));
   } finally {
@@ -433,7 +452,8 @@ async function getMedicationById(userId: string, id: string) {
     const stock = await loadStockRemaining(client, userId, [med.rows[0]]);
     return {
       ...med.rows[0],
-      stock_remaining: stock.get(med.rows[0].id) ?? null,
+      stock_remaining: null,
+      ...stock.get(med.rows[0].id),
       schedules: schedules.rows,
     };
   } finally {
@@ -516,8 +536,8 @@ async function updateMedication(
 
 /**
  * Sets, refills or stops stock tracking. The row is locked so two refills add
- * up, and `stock_counted_at` moves only when the quantity does, so changing a
- * threshold never forgets the doses taken since the last count.
+ * up, and `stock_counted_at` moves only on a new count, so a refill or a
+ * changed threshold never forgets the doses taken since the last one.
  * Returns false when the medication does not exist.
  */
 async function updateStock(
@@ -546,15 +566,20 @@ async function updateStock(
       updates.push(`${column} = $${values.length}`);
     };
 
-    let quantity = data.quantity;
     if (data.add !== undefined) {
+      // A refill is added to the count and keeps its time, so a dose synced
+      // late (taken before the refill) is still subtracted. Doses beyond the
+      // count are written off first: what was bought is all there.
       const stock = await loadStockRemaining(client, userId, [med]);
-      quantity = roundStock(Math.max(stock.get(med.id) ?? 0, 0) + data.add);
-    }
-    if (quantity !== undefined) {
-      set('stock_quantity', quantity);
+      const snapshot = stock.get(med.id);
+      const counted = snapshot?.stock_quantity ?? 0;
+      const shortfall = Math.max(-(snapshot?.stock_remaining ?? 0), 0);
+      set('stock_quantity', roundStock(counted + shortfall + data.add));
+      if (!snapshot) updates.push('stock_counted_at = NOW()');
+    } else if (data.quantity !== undefined) {
+      set('stock_quantity', data.quantity);
       updates.push(
-        quantity === null
+        data.quantity === null
           ? 'stock_counted_at = NULL'
           : 'stock_counted_at = NOW()'
       );

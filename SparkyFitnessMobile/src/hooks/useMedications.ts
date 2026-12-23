@@ -129,7 +129,9 @@ export function useUpdateMedicationStock() {
       id: string;
       body: UpdateMedicationStockInput;
     }) => updateMedicationStock(id, body),
-    onSuccess: (_data, variables) => {
+    // Also after a failure: the change may have been saved and only the answer
+    // lost, so show the current amount before it is sent again.
+    onSettled: (_data, _error, variables) => {
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
       queryClient.invalidateQueries({
         queryKey: medicationDetailQueryKey(variables.id),

@@ -79,6 +79,8 @@ An **All**, **Meds** or **Supplements** filter narrows every view.
 
 The **Stock** card on a medicine or supplement (in **Cabinet** on the web, on the medicine's page in the app) tracks what you have left. A GLP-1 injection keeps its pen and vial inventory instead.
 
+![The Stock card: what is left, days left, Refill and Edit stock](/screenshots/medications/cards/stock.png)
+
 | Control | What it does |
 | --- | --- |
 | **Track stock** / **Edit stock** | **On hand** is what you have now. **Used per dose** appears when the dose is a weight or volume (500 mg) and you count tablets; empty means 1 |

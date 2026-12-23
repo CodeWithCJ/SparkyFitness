@@ -3,6 +3,7 @@ import {
   buildStockUpdate,
   getLowStockDay,
   getStockStatus,
+  stockDraftFrom,
   stockUnitsForDose,
   type StockMedication,
 } from '@workspace/shared';
@@ -96,6 +97,7 @@ describe('stock form', () => {
     unitsPerDose: '',
     lowThreshold: '4',
     lowDays: '',
+    openedQuantity: '10',
   };
 
   it('does not restart the count when only a warning level changes', () => {
@@ -131,11 +133,13 @@ describe('medicationRepository stock', () => {
       release: vi.fn(),
     } as never);
     query.mockImplementation(async (sql: string) => {
-      if (sql.includes('FROM medication_entries')) {
+      if (sql.includes('JOIN medication_entries')) {
         return {
           rows: [
             {
               medication_id: 'med-1',
+              stock_quantity: 30,
+              stock_counted_at: null,
               dose_amount_snapshot: 2,
               dose_unit_snapshot: 'tablet',
               doses: 3,
@@ -156,10 +160,10 @@ describe('medicationRepository stock', () => {
     expect(result?.stock_remaining).toBe(24);
   });
 
-  it('adds a refill to what is left and restarts the count', async () => {
+  it('adds a refill to the count and keeps its time', async () => {
     await medicationRepository.updateStock('user-1', 'med-1', { add: 30 });
-    expect(update()?.[0]).toContain('stock_counted_at = NOW()');
-    expect(update()?.[1]).toEqual(['med-1', 'user-1', 54]);
+    expect(update()?.[0]).not.toContain('stock_counted_at');
+    expect(update()?.[1]).toEqual(['med-1', 'user-1', 60]);
   });
 
   it('keeps the count when only a warning level changes', async () => {
@@ -167,5 +171,39 @@ describe('medicationRepository stock', () => {
       low_stock_threshold: 5,
     });
     expect(update()?.[0]).not.toContain('stock_counted_at');
+  });
+});
+
+describe('stock edge cases', () => {
+  const med = {
+    is_active: true,
+    is_glp1: false,
+    type_id: 'tablet',
+    dose_amount: 1,
+    dose_unit: 'tablet',
+    stock_quantity: 400,
+    stock_remaining: 400,
+    low_stock_days: 365,
+    schedules: [{ schedule_type_id: 'daily', start_date: '2026-01-01' }],
+  };
+
+  it('counts plural units by the dose amount', () => {
+    for (const dose_unit of ['patches', 'suppositories', 'gummies', 'puffs']) {
+      expect(stockUnitsForDose({ dose_unit }, 2)).toBe(2);
+    }
+  });
+
+  it('does not call stock that outlasts the forecast low', () => {
+    expect(getStockStatus(med, '2026-06-01', 'UTC')).toMatchObject({
+      daysLeft: 365,
+      level: 'ok',
+    });
+    expect(getLowStockDay(med, '2026-06-01', 'UTC')).toBe('2026-07-06');
+  });
+
+  it('does not send a quantity that only changed by a refresh', () => {
+    const draft = stockDraftFrom(med);
+    const body = buildStockUpdate({ ...med, stock_remaining: 399 }, draft);
+    expect(body).not.toHaveProperty('quantity');
   });
 });

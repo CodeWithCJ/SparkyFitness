@@ -58,11 +58,17 @@ export function isStockCountedByDoseAmount(med: {
   dose_unit: string | null;
 }): boolean {
   if (med.is_supplement) return true;
-  let unit = med.dose_unit?.trim().toLowerCase() ?? '';
-  if (unit.length > 2 && unit.endsWith('s') && !unit.endsWith('ss')) {
-    unit = unit.slice(0, -1);
-  }
-  return COUNTABLE_DOSE_UNITS.has(unit) || DIMENSIONLESS_DOSE_UNITS.has(unit);
+  const unit = med.dose_unit?.trim().toLowerCase() ?? '';
+  // "tablets", "patches", "suppositories" or "gummies" back to the singular.
+  const singulars = [
+    unit,
+    unit.replace(/s$/, ''),
+    unit.replace(/es$/, ''),
+    unit.replace(/ies$/, 'y'),
+  ];
+  return singulars.some(
+    (u) => COUNTABLE_DOSE_UNITS.has(u) || DIMENSIONLESS_DOSE_UNITS.has(u)
+  );
 }
 
 /** Stock units one dose of `doseAmount` in `doseUnit` uses up. */
@@ -95,18 +101,22 @@ function dailyUse(
   tz: string,
   days: number
 ): number[] {
-  const schedules = (med.schedules ?? []).filter(
-    (s) => s.schedule_type_id !== 'prn'
-  );
+  const schedules = (med.schedules ?? [])
+    .filter((s) => s.schedule_type_id !== 'prn')
+    .map((sched) => ({
+      sched,
+      // A schedule with no start date counts from the day it was made.
+      from:
+        !sched.start_date && sched.created_at
+          ? instantToDay(sched.created_at, tz)
+          : null,
+    }));
   const use: number[] = [];
   for (let i = 0; i < days; i++) {
     const day = addDays(today, i);
     let total = 0;
-    for (const sched of schedules) {
-      const fallbackStart = sched.created_at
-        ? instantToDay(sched.created_at, tz)
-        : null;
-      if (!sched.start_date && fallbackStart && day < fallbackStart) continue;
+    for (const { sched, from } of schedules) {
+      if (from && day < from) continue;
       if (!isScheduleDueOnDate(sched, day)) continue;
       total += stockUnitsForDose(med, sched.dose_amount ?? med.dose_amount);
     }
@@ -115,7 +125,13 @@ function dailyUse(
   return use;
 }
 
-/** Whole days, from `use[from]`, that `remaining` covers; null if never used. */
+/** Stands for "more than the forecast looks at". */
+const BEYOND_FORECAST = STOCK_FORECAST_DAYS + 1;
+
+/**
+ * Whole days, from `use[from]`, that `remaining` covers; null if never used.
+ * `BEYOND_FORECAST` when it lasts longer than the forecast.
+ */
 function coveredDays(
   use: number[],
   from: number,
@@ -123,13 +139,13 @@ function coveredDays(
 ): number | null {
   let left = remaining;
   let used = false;
-  for (let i = 0; i < STOCK_FORECAST_DAYS; i++) {
+  for (let i = 0; i < BEYOND_FORECAST; i++) {
     const today = use[from + i] ?? 0;
     if (today > 0) used = true;
     left = roundStock(left - today);
     if (left < 0) return i;
   }
-  return used ? STOCK_FORECAST_DAYS : null;
+  return used ? BEYOND_FORECAST : null;
 }
 
 export type StockLevel = 'ok' | 'low' | 'out';
@@ -166,10 +182,14 @@ export function getStockStatus(
   if (!isStockTrackable(med)) return null;
   if (med.stock_quantity == null || med.stock_remaining == null) return null;
   const remaining = Math.max(med.stock_remaining, 0);
-  const daysLeft = med.is_active
-    ? coveredDays(dailyUse(med, today, tz, STOCK_FORECAST_DAYS), 0, remaining)
+  const covered = med.is_active
+    ? coveredDays(dailyUse(med, today, tz, BEYOND_FORECAST), 0, remaining)
     : null;
-  return { remaining, daysLeft, level: levelFor(med, remaining, daysLeft) };
+  return {
+    remaining,
+    daysLeft: covered === null ? null : Math.min(covered, STOCK_FORECAST_DAYS),
+    level: levelFor(med, remaining, covered),
+  };
 }
 
 /**
@@ -205,16 +225,20 @@ export interface StockDraft {
   unitsPerDose: string;
   lowThreshold: string;
   lowDays: string;
+  /** `quantity` as the form was opened, to tell a recount from a refresh. */
+  openedQuantity: string;
 }
 
 export function stockDraftFrom(med: StockMedication): StockDraft {
   const text = (value: number | null | undefined) =>
     value == null ? '' : String(value);
+  const quantity =
+    med.stock_quantity == null
+      ? ''
+      : String(Math.max(med.stock_remaining ?? 0, 0));
   return {
-    quantity:
-      med.stock_quantity == null
-        ? ''
-        : String(Math.max(med.stock_remaining ?? 0, 0)),
+    quantity,
+    openedQuantity: quantity,
     unitsPerDose: text(med.stock_units_per_dose),
     lowThreshold: text(med.low_stock_threshold),
     lowDays: text(med.low_stock_days),
@@ -253,10 +277,7 @@ export function buildStockUpdate(
     low_stock_threshold: lowThreshold,
     low_stock_days: lowDays,
   };
-  if (
-    med.stock_quantity == null ||
-    draft.quantity !== stockDraftFrom(med).quantity
-  ) {
+  if (med.stock_quantity == null || draft.quantity !== draft.openedQuantity) {
     body.quantity = quantity;
   }
   return body;
