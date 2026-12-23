@@ -737,7 +737,11 @@ describe('fastingAutoCalculationService', () => {
         expect(fast?.start_time).toBe('2026-10-04T12:00:00.000Z');
         expect(
           fastingRepository.findCompletedFastEndingAfter
-        ).toHaveBeenCalledWith('user-123', dinnerTime);
+        ).toHaveBeenCalledWith(
+          'user-123',
+          dinnerTime,
+          new Date('2026-10-04T13:00:00Z')
+        );
       } finally {
         vi.useRealTimers();
       }

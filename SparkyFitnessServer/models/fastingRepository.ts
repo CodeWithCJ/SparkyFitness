@@ -228,10 +228,14 @@ async function hasOverlappingFast(
   }
 }
 
-/** The completed fast that ran past `instant` and ended last, if any. */
+/**
+ * The completed fast that ran past `instant` and ended last, if any. One dated
+ * to start after `startedBy` covers none of the time up to then.
+ */
 async function findCompletedFastEndingAfter(
   userId: string,
   instant: string | Date,
+  startedBy: string | Date,
   dbClient?: PoolClient
 ): Promise<{
   id: string;
@@ -246,9 +250,10 @@ async function findCompletedFastEndingAfter(
        WHERE user_id = $1
          AND status = 'COMPLETED'
          AND end_time > $2::timestamptz
+         AND start_time <= $3::timestamptz
        ORDER BY end_time DESC
        LIMIT 1`,
-      [userId, instant]
+      [userId, instant, startedBy]
     );
     return (
       (result.rows[0] as {

@@ -23,6 +23,7 @@ import org.json.JSONObject
 private const val KEY_ACTION = "action"
 private const val KEY_EPOCH = "epoch"
 private const val KEY_FAST = "fastId"
+private const val KEY_HOURS = "startHours"
 private const val WORK_NAME = "fasting-widget-change"
 const val FASTING_START = "start"
 const val FASTING_END = "end"
@@ -30,14 +31,22 @@ const val FASTING_END = "end"
 /**
  * Sends one start or end; a second tap while it runs is ignored. With
  * [fastId], an end applies only to that fast (the one the widget shows).
+ * [epoch] is the account a widget button was drawn for. The start's length is
+ * taken now, before an account change can replace the stored one.
  */
-fun enqueueFastingChange(context: Context, action: String, fastId: String? = null) {
+fun enqueueFastingChange(
+    context: Context,
+    action: String,
+    fastId: String? = null,
+    epoch: Long = TrackerWidgetStore.epoch(context),
+) {
     val request = OneTimeWorkRequestBuilder<FastingWorker>()
         .setInputData(
             workDataOf(
                 KEY_ACTION to action,
                 KEY_FAST to fastId,
-                KEY_EPOCH to TrackerWidgetStore.epoch(context),
+                KEY_EPOCH to epoch,
+                KEY_HOURS to (TrackerWidgetStore.fasting(context)?.startHours ?: 16),
             ),
         )
         .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
@@ -49,7 +58,8 @@ fun enqueueFastingChange(context: Context, action: String, fastId: String? = nul
 class FastingChangeAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val action = parameters[FastingWidget.ACTION_KEY] ?: return
-        enqueueFastingChange(context, action, parameters[FastingWidget.FAST_KEY])
+        val drawnFor = parameters[FastingWidget.EPOCH_KEY] ?: return
+        enqueueFastingChange(context, action, parameters[FastingWidget.FAST_KEY], drawnFor)
     }
 }
 
@@ -93,7 +103,7 @@ class FastingWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
         var sent: SparkyResponse? = null
         if (action == FASTING_START && !fasting) {
-            val hours = TrackerWidgetStore.fasting(context)?.startHours ?: 16
+            val hours = inputData.getInt(KEY_HOURS, 16)
             val now = Instant.now()
             sent = sparkyRequest(
                 config,

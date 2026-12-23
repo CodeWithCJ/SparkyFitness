@@ -603,7 +603,11 @@ private func endRunningFast(expecting: String?) async -> IntentDialog {
         )
         // The server may answer next with a fast worked out from meals, which
         // is not the one this timer counts.
-        await FastingSnapshotWriter.endFastingActivities()
+        // Not after a sign-out or switch: the timer shown is then the next account's.
+        if ShortcutConfig.load()?.serverId == config.serverId,
+           ShortcutConfig.load()?.headers == config.headers {
+            await FastingSnapshotWriter.endFastingActivities()
+        }
         await FastingSnapshotWriter.refresh(config)
         return "Ended your fast."
     } catch let failure as ShortcutCall.Failure {

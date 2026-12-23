@@ -134,8 +134,12 @@ abstract class FastingTileService(private val action: String) : SparkyTileServic
     }
 
     override fun onClick() {
-        enqueueFastingChange(applicationContext, action)
-        refresh()
+        val change = Runnable {
+            enqueueFastingChange(applicationContext, action)
+            refresh()
+        }
+        // Writing to the account needs the phone unlocked, as opening it does.
+        if (isLocked) unlockAndRun(change) else change.run()
     }
 }
 
