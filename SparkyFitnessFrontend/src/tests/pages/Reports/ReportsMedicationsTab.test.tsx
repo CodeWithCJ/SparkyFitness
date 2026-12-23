@@ -8,16 +8,18 @@ import {
   setWebFeatureOn,
 } from '@/tests/mocks/webFeatures';
 
+const defaultNutritionAverages = () => ({
+  included: new Set<string>(),
+  excluded: [] as string[],
+  minimum: 0,
+  total: 0,
+  pending: false,
+  unavailable: false,
+  setMinimum: jest.fn(),
+});
+const mockUseNutritionAverages = jest.fn(defaultNutritionAverages);
 jest.mock('@/hooks/Reports/useNutritionAverages', () => ({
-  useNutritionAverages: () => ({
-    included: new Set(),
-    excluded: [],
-    minimum: 0,
-    total: 0,
-    pending: false,
-    unavailable: false,
-    setMinimum: jest.fn(),
-  }),
+  useNutritionAverages: () => mockUseNutritionAverages(),
 }));
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
@@ -63,8 +65,13 @@ jest.mock('@/hooks/Foods/useCustomNutrients', () => ({
 jest.mock('@/hooks/CheckIn/useMood', () => ({
   useMoodEntries: () => mockLoaded(),
 }));
+const mockUseCalorieBalanceRange = jest.fn(() => ({
+  data: undefined,
+  isLoading: false,
+  isError: false,
+}));
 jest.mock('@/hooks/Reports/useReports', () => ({
-  useCalorieBalanceRange: () => ({ data: undefined, isLoading: false }),
+  useCalorieBalanceRange: () => mockUseCalorieBalanceRange(),
   useExerciseDashboardData: () => ({ data: undefined, isLoading: false }),
   useRawStressData: () => mockLoaded(),
   useReportsData: () => ({ data: mockReportsData, isLoading: false }),
@@ -106,12 +113,14 @@ const mockUseDailyGoalsRange = jest.fn<
     data?: Record<string, { calories?: number }>;
     isLoading?: boolean;
     isPlaceholderData?: boolean;
+    isError?: boolean;
   },
   []
 >(() => ({
   data: undefined,
   isLoading: false,
   isPlaceholderData: false,
+  isError: false,
 }));
 jest.mock('@/hooks/Goals/useGoals', () => ({
   useDailyGoalsRange: () => mockUseDailyGoalsRange(),
@@ -493,6 +502,12 @@ describe('Reports > Charts goals gate', () => {
       data: undefined,
       isLoading: false,
       isPlaceholderData: false,
+      isError: false,
+    });
+    mockUseCalorieBalanceRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: false,
     });
   });
 
@@ -501,6 +516,12 @@ describe('Reports > Charts goals gate', () => {
       data: undefined,
       isLoading: false,
       isPlaceholderData: false,
+      isError: false,
+    });
+    mockUseCalorieBalanceRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: false,
     });
   });
 
@@ -556,6 +577,90 @@ describe('Reports > Charts goals gate', () => {
     });
     renderReports('medications-reports');
     expect(screen.getByText('Medication report')).toBeInTheDocument();
+  });
+
+  it('shows an unavailable state when goals and balances fail with a threshold', () => {
+    mockUseNutritionAverages.mockImplementationOnce(() => ({
+      ...defaultNutritionAverages(),
+      minimum: 50,
+    }));
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isPlaceholderData: false,
+      isError: true,
+    });
+    mockUseCalorieBalanceRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+    });
+    renderReports('charts');
+    expect(
+      screen.getByText(
+        'Daily status unavailable. Using recorded calories only.'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        'Exclude days logged below this share of their calorie goal'
+      )
+    ).not.toBeInTheDocument();
+  });
+
+  it('also waits when only one of goals or balances fails with a threshold', () => {
+    mockUseNutritionAverages.mockImplementationOnce(() => ({
+      ...defaultNutritionAverages(),
+      minimum: 50,
+    }));
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: { '2026-11-01': { calories: 2000 } },
+      isLoading: false,
+      isPlaceholderData: false,
+      isError: false,
+    });
+    mockUseCalorieBalanceRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+    });
+    renderReports('charts');
+    expect(
+      screen.getByText(
+        'Daily status unavailable. Using recorded calories only.'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        'Exclude days logged below this share of their calorie goal'
+      )
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps the charts available without a threshold when goals and balances fail', () => {
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isPlaceholderData: false,
+      isError: true,
+    });
+    mockUseCalorieBalanceRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+    });
+    renderReports('charts');
+    expect(screen.queryByText('Loading reports...')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        'Daily status unavailable. Using recorded calories only.'
+      )
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Exclude days logged below this share of their calorie goal'
+      )
+    ).toBeInTheDocument();
   });
 });
 

@@ -188,8 +188,11 @@ const Reports = () => {
 
   // Folded into `loading` below so the calorie chart never paints raw goals first and
   // then jumps once the balance lands.
-  const { data: calorieBalanceByDate, isLoading: calorieBalanceLoading } =
-    useCalorieBalanceRange(startDate, endDate, activeUserId);
+  const {
+    data: calorieBalanceByDate,
+    isLoading: calorieBalanceLoading,
+    isError: calorieBalanceError,
+  } = useCalorieBalanceRange(startDate, endDate, activeUserId);
 
   // Der globale Ladezustand
   const loading =
@@ -240,6 +243,7 @@ const Reports = () => {
     data: goalData,
     isLoading: goalDataLoading,
     isPlaceholderData: goalDataIsPlaceholder,
+    isError: goalDataError,
   } = useDailyGoalsRange(startDate, endDate, true, true);
 
   const medicationMarks = useMedicationMarks({
@@ -280,6 +284,8 @@ const Reports = () => {
     goals: goalData,
     balances: calorieBalanceByDate,
   });
+  const goalDataUnavailableForAverages =
+    averages.minimum > 0 && (goalDataError || calorieBalanceError);
   const nutritionReportWidgets = useNutritionChartWidgets({
     includedDates: averages.included,
     startDate,
@@ -780,6 +786,13 @@ const Reports = () => {
         (activeTab === 'charts' &&
           (averages.pending || goalDataLoading || goalDataIsPlaceholder)) ? (
         <div>{t('reports.loadingReports', 'Loading reports...')}</div>
+      ) : activeTab === 'charts' && goalDataUnavailableForAverages ? (
+        <div>
+          {t(
+            'reports.statusUnavailable',
+            'Daily status unavailable. Using recorded calories only.'
+          )}
+        </div>
       ) : (
         <div className="w-full animate-in fade-in duration-500">
           {renderActiveContent()}
