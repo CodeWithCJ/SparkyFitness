@@ -164,6 +164,23 @@ describe('always allow', () => {
   });
 });
 
+describe('chat without cards', () => {
+  it('sees an outside result fetched during the same request', async () => {
+    const { tools, run } = toolSet('sparky_manage_food');
+    const steps: { toolResults: { toolName: string }[] }[] = [];
+    refuseUnrenderableApprovals(
+      tools,
+      [{ role: 'user', content: 'Go.' }],
+      undefined,
+      { mode: 'ask_for_edit_delete' },
+      () => steps
+    );
+    expect(await run('sparky_manage_food', logFood)).toBe('ran');
+    steps.push({ toolResults: [{ toolName: 'web_search' }] });
+    expect(await run('sparky_manage_food', logFood)).toContain('FORBIDDEN');
+  });
+});
+
 describe('read only', () => {
   const rules: ChatWriteRules = { mode: 'read_only' };
 

@@ -132,6 +132,7 @@ import type {
 import {
   createChatApprovalGate,
   refuseUnrenderableApprovals,
+  type ResultStep,
   confirmApprovedCalls,
   refuseWritesWhenReadOnly,
 } from '../ai/chatToolApproval.js';
@@ -2939,11 +2940,14 @@ async function processChatMessage(
       mode: writeMode,
       readOnlyOutsideTools: getReadOnlyChatTools(tools),
     };
+    // Outside results fetched during this request count too.
+    let requestSteps: readonly ResultStep[] = [];
     refuseUnrenderableApprovals(
       tools,
       messages,
       checkinReplacesSavedValue(userId, authenticatedUserId),
-      writeRules
+      writeRules,
+      () => requestSteps
     );
     refuseWritesWhenReadOnly(tools, writeRules);
 
@@ -2968,7 +2972,10 @@ async function processChatMessage(
           // categories; sparky_enable_tools lets the model escalate mid-request
           // via prepareStep if it turns out to need a dormant category.
           activeTools: activeToolNames,
-          prepareStep,
+          prepareStep: (options) => {
+            requestSteps = options.steps;
+            return prepareStep?.(options);
+          },
           repairToolCall: repairRemovedToolCall,
           providerOptions: chatProviderOptions,
           // Low temperature only for small local models (core profile); cloud and
@@ -3879,6 +3886,8 @@ async function processChatMessageStream(
       userId,
       authenticatedUserId
     );
+    // Outside results fetched during this request count too.
+    let requestSteps: readonly ResultStep[] = [];
     const approvalGate = createChatApprovalGate(
       messages,
       getTrustedChatTools(tools),
@@ -3892,7 +3901,8 @@ async function processChatMessageStream(
         tools,
         messages,
         replacesSavedValue,
-        writeRules
+        writeRules,
+        () => requestSteps
       );
     refuseWritesWhenReadOnly(tools, writeRules);
 
@@ -3945,6 +3955,7 @@ async function processChatMessageStream(
       activeTools: activeToolNames,
       repairToolCall: repairRemovedToolCall,
       prepareStep: (options) => {
+        requestSteps = options.steps;
         approvalGate.prepareStep(options);
         const next = prepareStep?.(options) ?? {};
         return {

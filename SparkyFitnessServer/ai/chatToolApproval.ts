@@ -29,7 +29,7 @@ export interface ApprovalPart {
   approval?: { id: string; approved?: boolean; reason?: string };
 }
 
-type ResultStep = {
+export type ResultStep = {
   toolResults?: ReadonlyArray<{ toolName: string }>;
   content?: ReadonlyArray<{ type: string; toolName?: string }>;
   toolCalls?: ReadonlyArray<{ toolName: string; input?: unknown }>;
@@ -634,9 +634,9 @@ export function refuseUnrenderableApprovals(
   tools: ToolSet,
   messages: readonly ApprovalMessage[],
   replacesSavedValue?: ReplacesSavedValue,
-  rules: ChatWriteRules = DEFAULT_WRITE_RULES
+  rules: ChatWriteRules = DEFAULT_WRITE_RULES,
+  currentSteps: () => readonly ResultStep[] = () => []
 ): void {
-  const outsideSeen = outsideResultSeen(messages);
   for (const [name, current] of Object.entries(tools)) {
     if (!current.execute) continue;
     const execute = current.execute;
@@ -651,7 +651,8 @@ export function refuseUnrenderableApprovals(
           (rules.mode === 'always_ask' && isWriteCall(name, input, rules)) ||
           isDestructiveToolCall(name, input) ||
           isOverrideToolCall(name, input) ||
-          (outsideSeen && needsOutsideApproval(name, input))
+          (needsOutsideApproval(name, input) &&
+            outsideResultSeen(messages, currentSteps()))
         )
           return refuse();
         if (replacesSavedValue && name === 'sparky_manage_checkin') {
