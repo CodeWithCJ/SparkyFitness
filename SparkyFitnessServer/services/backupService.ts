@@ -554,9 +554,12 @@ async function whySwapIsNotPossible(
  * DROP OWNED BY the owner, which drops what the owner owns here, so anything
  * another role owns would stay and clash with the backup's copy (objects of
  * extensions are left out: the backup only recreates an extension that is
- * missing). DROP OWNED also revokes what other roles granted the owner on
- * shared objects, other databases, tablespaces and server settings included,
- * which a restore of this database must not touch. Run on the live database.
+ * missing). DROP OWNED also revokes what the owner was granted on shared
+ * objects (other databases, tablespaces, server settings), which a restore of
+ * this database must not touch, but only grants it could revoke itself: those
+ * whose grantor is a role it acts as. Others' grants (a superuser's are
+ * recorded as the object owner's) stay, with a warning. Run on the live
+ * database.
  */
 async function inPlaceBlockersQuery(client: pg.Client): Promise<string> {
   const {
@@ -570,7 +573,8 @@ async function inPlaceBlockersQuery(client: pg.Client): Promise<string> {
       ? `UNION
        SELECT 'privileges on parameter ' || p.parname
          FROM pg_parameter_acl p, aclexplode(p.paracl) a
-        WHERE a.grantee = (SELECT oid FROM me)`
+        WHERE a.grantee = (SELECT oid FROM me)
+          AND pg_has_role((SELECT oid FROM me), a.grantor, 'USAGE')`
       : '';
   return `WITH me AS (SELECT oid FROM pg_roles WHERE rolname = current_user),
      user_schemas AS (
@@ -632,10 +636,12 @@ async function inPlaceBlockersQuery(client: pg.Client): Promise<string> {
        SELECT 'privileges on database ' || d.datname AS name
          FROM pg_database d, aclexplode(d.datacl) a
         WHERE a.grantee = (SELECT oid FROM me) AND d.datdba <> (SELECT oid FROM me)
+          AND pg_has_role((SELECT oid FROM me), a.grantor, 'USAGE')
        UNION
        SELECT 'privileges on tablespace ' || t.spcname
          FROM pg_tablespace t, aclexplode(t.spcacl) a
         WHERE a.grantee = (SELECT oid FROM me) AND t.spcowner <> (SELECT oid FROM me)
+          AND pg_has_role((SELECT oid FROM me), a.grantor, 'USAGE')
        ${parameterGrants}
      )
      SELECT name FROM (
