@@ -236,8 +236,8 @@ async function getClient(
     );
   }
   throwIfWorkAborted();
-  await refuseWorkDuringRestore();
   const workSignal = getWorkAbortSignal();
+  await raceWithAbortSignal(refuseWorkDuringRestore(), workSignal);
   const store = dbContextStorage.getStore();
   const actualAuthUserId =
     (store?.actorIsFixed && store.authenticatedUserId) ||
@@ -290,8 +290,8 @@ function withFixedActor<T>(actorUserId: string, work: () => T): T {
 }
 async function getSystemClient() {
   throwIfWorkAborted();
-  await refuseWorkDuringRestore();
   const workSignal = getWorkAbortSignal();
+  await raceWithAbortSignal(refuseWorkDuringRestore(), workSignal);
   const client = await retryOnConnectionError(
     () =>
       acquireWithAbortSignal(() => _getRawOwnerPool().connect(), workSignal),

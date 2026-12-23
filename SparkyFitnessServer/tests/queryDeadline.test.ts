@@ -140,7 +140,7 @@ describe('runReadOnlyWithDeadline', () => {
     expect(release).toHaveBeenCalledWith();
   });
 
-  it('aborts before submitting the read if the deadline expires right after SET LOCAL completes', async () => {
+  it('aborts before submitting the read and destroys the client if the deadline expires right after SET LOCAL completes', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-23T14:00:00.000Z'));
 
@@ -168,10 +168,9 @@ describe('runReadOnlyWithDeadline', () => {
     expect(calls).toEqual([
       'BEGIN READ ONLY',
       "SET LOCAL statement_timeout = '500ms'",
-      'ROLLBACK',
     ]);
     expect(release).toHaveBeenCalledTimes(1);
-    expect(release).toHaveBeenCalledWith();
+    expect(release).toHaveBeenCalledWith(true);
   });
 
   it('destroys the pooled client when BEGIN READ ONLY stalls past the deadline', async () => {
@@ -232,7 +231,7 @@ describe('runReadOnlyWithDeadline', () => {
     expect(release).toHaveBeenCalledWith(true);
   });
 
-  it('skips COMMIT and rolls back cleanly if the deadline expires after work finishes', async () => {
+  it('skips COMMIT and destroys the client when the deadline expires after work finishes', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-23T14:00:00.000Z'));
 
@@ -259,10 +258,58 @@ describe('runReadOnlyWithDeadline', () => {
       'BEGIN READ ONLY',
       "SET LOCAL statement_timeout = '200ms'",
       'SELECT 1',
+    ]);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledWith(true);
+  });
+
+  it('destroys the client if ROLLBACK stalls after a 57014 statement timeout', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-23T14:00:00.000Z'));
+
+    const timeoutErr = Object.assign(
+      new Error('canceling statement due to statement timeout'),
+      { code: '57014' }
+    );
+    let rejectRollback!: (err: Error) => void;
+    const calls: string[] = [];
+    const query = vi.fn().mockImplementation((sql: string) => {
+      calls.push(sql);
+      if (sql === 'SELECT slow') {
+        return Promise.reject(timeoutErr);
+      }
+      if (sql === 'ROLLBACK') {
+        return new Promise((_resolve, reject) => {
+          rejectRollback = reject;
+        });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    const release = vi.fn().mockImplementation((destroy?: boolean) => {
+      if (destroy) {
+        rejectRollback(new Error('Connection terminated unexpectedly'));
+      }
+    });
+
+    const pending = runReadOnlyWithDeadline(
+      { query, release },
+      { deadlineMs: Date.now() + 200 },
+      async (run) => run('SELECT slow')
+    );
+    const assertion = expect(pending).rejects.toThrow(
+      'canceling statement due to statement timeout'
+    );
+    await vi.advanceTimersByTimeAsync(200);
+    await assertion;
+
+    expect(calls).toEqual([
+      'BEGIN READ ONLY',
+      "SET LOCAL statement_timeout = '200ms'",
+      'SELECT slow',
       'ROLLBACK',
     ]);
     expect(release).toHaveBeenCalledTimes(1);
-    expect(release).toHaveBeenCalledWith();
+    expect(release).toHaveBeenCalledWith(true);
   });
 
   it('absorbs late rejection from a stalled query when client destruction closes the socket', async () => {

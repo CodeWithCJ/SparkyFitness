@@ -168,7 +168,7 @@ export async function runReadOnlyWithDeadline<T>(
   } catch (error) {
     if (inTransaction && !destroy) {
       try {
-        await client.query('ROLLBACK');
+        await runWire(() => client.query('ROLLBACK'));
       } catch {
         destroy = true;
       }

@@ -168,6 +168,44 @@ describe('connections inside stopped work', () => {
     }
   });
 
+  it('aborts getClient and getSystemClient if the initial restore check stalls', async () => {
+    const { restoreInProgress } = await import('../services/restoreLock.js');
+    const check = vi.mocked(restoreInProgress);
+    check.mockReset();
+    check.mockImplementation(() => new Promise(() => undefined));
+
+    try {
+      const appController = new AbortController();
+      const pendingApp = runWithAbortSignal(appController.signal, () =>
+        getClient('user-1')
+      );
+      await vi.waitFor(() => {
+        expect(check).toHaveBeenCalledTimes(1);
+      });
+      appController.abort(new Error('initial app restore check aborted'));
+      await expect(pendingApp).rejects.toThrow(
+        'initial app restore check aborted'
+      );
+      expect(appPool!.connect).not.toHaveBeenCalled();
+
+      const sysController = new AbortController();
+      const pendingSys = runWithAbortSignal(sysController.signal, () =>
+        getSystemClient()
+      );
+      await vi.waitFor(() => {
+        expect(check).toHaveBeenCalledTimes(2);
+      });
+      sysController.abort(new Error('initial sys restore check aborted'));
+      await expect(pendingSys).rejects.toThrow(
+        'initial sys restore check aborted'
+      );
+      expect(ownerPool!.connect).not.toHaveBeenCalled();
+    } finally {
+      check.mockReset();
+      check.mockResolvedValue(false);
+    }
+  });
+
   it('reports activity only for connections handed out', async () => {
     const onActivity = vi.fn();
     const controller = new AbortController();
