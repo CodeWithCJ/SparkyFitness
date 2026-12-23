@@ -14,6 +14,7 @@ import type {
 const mockBottomSheetPicker = jest.fn();
 const mockFoodUnitSelectorSheet = jest.fn();
 let mockUnitSelectionPayload: any;
+let mockCustomNutrients: { name: string; unit: string }[] = [];
 let mockUserAiConfigAllowed = false;
 let mockActiveAiServiceSetting: any = null;
 let mockUserPreferences: any = undefined;
@@ -76,7 +77,7 @@ jest.mock('../../src/hooks', () => ({
 }));
 jest.mock('../../src/hooks/useCustomNutrients', () => ({
   useCustomNutrients: () => ({
-    customNutrients: [],
+    customNutrients: mockCustomNutrients,
     isLoading: false,
     isError: false,
     refetch: jest.fn(),
@@ -265,6 +266,7 @@ describe('FoodForm', () => {
   beforeEach(() => {
     mockBottomSheetPicker.mockClear();
     mockFoodUnitSelectorSheet.mockClear();
+    mockCustomNutrients = [];
     mockUserAiConfigAllowed = false;
     mockActiveAiServiceSetting = null;
     mockUserPreferences = undefined;
@@ -1191,6 +1193,7 @@ describe('FoodForm', () => {
           protein: 0,
           carbs: 0,
           fat: 0,
+          custom_nutrients: { Zinc: 8 },
         },
         requiresNutritionUpdate: true,
       };
@@ -1207,6 +1210,7 @@ describe('FoodForm', () => {
         dietary_fiber: 5,
         sugars: 0,
         added_sugars: anchorAddedSugars,
+        custom_nutrients: { Zinc: 5 },
       };
       jest
         .mocked(requestAiUnitConversion)
@@ -1223,8 +1227,12 @@ describe('FoodForm', () => {
         added_sugars: 7,
       };
       const variants = [anchor, scoop];
-      // Adjust Nutrition passes the converted draft back into the form.
+      // Adjust Nutrition passes the converted draft back into the form and
+      // holds custom nutrients separately until Save.
       function Editor({ scan }: { scan?: NutritionLabelScan }) {
+        const [customNutrients, setCustomNutrients] = React.useState<
+          FoodFormProps['customNutrients']
+        >(scoop.custom_nutrients);
         const [selection, setSelection] =
           React.useState<FoodUnitSelectionResult>({
             kind: 'existing',
@@ -1236,6 +1244,8 @@ describe('FoodForm', () => {
             initialAutoScaleNutritionEnabled
             nutritionLabelScan={scan}
             initialValues={{ name: 'Oats' }}
+            customNutrients={customNutrients}
+            onCustomNutrientsChange={setCustomNutrients}
             unitSelector={{
               variants,
               selectedSelection: selection,
@@ -1248,11 +1258,12 @@ describe('FoodForm', () => {
                     ) {
                       return null;
                     }
+                    setCustomNutrients(next.variant.custom_nutrients ?? {});
                     setSelection(next);
                   }
                 : undefined,
             }}
-            onSubmit={onSubmit}
+            onSubmit={(data) => onSubmit({ ...data, customNutrients })}
           />
         );
       }
@@ -1274,6 +1285,15 @@ describe('FoodForm', () => {
       fireEvent.press(screen.getByText('Use Converted Unit'));
       fireEvent.press(await screen.findByText('Convert with AI'));
       await waitFor(() => expect(requestAiUnitConversion).toHaveBeenCalled());
+    };
+
+    const saveManualNutrition = (screen: ReturnType<typeof render>) => {
+      jest
+        .mocked(Alert.alert)
+        .mockImplementationOnce((_title, _message, buttons) => {
+          buttons?.find((button) => button.text === 'Save Anyway')?.onPress?.();
+        });
+      fireEvent.press(screen.getByText('Add Food'));
     };
 
     it.each([true, false])(
@@ -1339,6 +1359,41 @@ describe('FoodForm', () => {
       }
     );
 
+    it.each(['12.345', '0', ''])(
+      'keeps a manual added sugars edit of "%s" when an earlier estimate finishes',
+      async (value) => {
+        const onSubmit = jest.fn();
+        const screen = renderAiConversion(5, onSubmit);
+        const pending = delayNextEstimate();
+        await convertWithAi(screen);
+        fireEvent.changeText(addedSugarsInput(screen), value);
+        expect(screen.getByText('Convert with AI')).toBeTruthy();
+        await act(async () => pending.resolve(estimateFor(1)));
+
+        expect(addedSugarsInput(screen).props.value).toBe(value);
+        saveManualNutrition(screen);
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({ addedSugars: value, sodium: '66' })
+        );
+      }
+    );
+
+    it('keeps a custom nutrient edit through Save when an earlier estimate finishes', async () => {
+      mockCustomNutrients = [{ name: 'Zinc', unit: 'mg' }];
+      const onSubmit = jest.fn();
+      const screen = renderAiConversion(null, onSubmit);
+      const pending = delayNextEstimate();
+      await convertWithAi(screen);
+      fireEvent.changeText(screen.getByDisplayValue('8'), '19');
+      await act(async () => pending.resolve(estimateFor(1)));
+
+      expect(screen.getByDisplayValue('19')).toBeTruthy();
+      saveManualNutrition(screen);
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ customNutrients: { Zinc: 19 }, sodium: '66' })
+      );
+    });
+
     it.each([{ serving_size: 100, serving_unit: 'g' }, {}])(
       'keeps scanned nutrition through Save when an earlier estimate finishes (serving patch: %j)',
       async (serving) => {
@@ -1356,15 +1411,7 @@ describe('FoodForm', () => {
 
         expect(screen.getByDisplayValue('317')).toBeTruthy();
         expect(screen.getByLabelText('Sodium (mg)').props.value).toBe('0');
-        // A scan can be partial, so the existing manual-update prompt still applies.
-        jest
-          .mocked(Alert.alert)
-          .mockImplementationOnce((_title, _message, buttons) => {
-            buttons
-              ?.find((button) => button.text === 'Save Anyway')
-              ?.onPress?.();
-          });
-        fireEvent.press(screen.getByText('Add Food'));
+        saveManualNutrition(screen);
         expect(onSubmit).toHaveBeenCalledWith(
           expect.objectContaining({
             servingSize: String(serving.serving_size ?? 1),

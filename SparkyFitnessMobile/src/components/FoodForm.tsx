@@ -344,8 +344,18 @@ const FoodForm: React.FC<FoodFormProps> = ({
     });
   }
 
+  const [isEstimatingAi, setIsEstimatingAi] = useState(false);
+  const aiEstimateRequestIdRef = useRef(0);
+  // Serving and nutrient edits take precedence over an in-flight conversion.
+  // Ignore its response and allow an immediate retry.
+  const invalidateAiEstimate = () => {
+    aiEstimateRequestIdRef.current += 1;
+    setIsEstimatingAi(false);
+  };
+
   const updateCustomNutrient = (name: string, text: string) => {
     if (!DECIMAL_INPUT_REGEX.test(text)) return;
+    invalidateAiEstimate();
     // Build the next form from one consistent snapshot so the edited field and
     // every other field are read from the same object — no per-field stale reads.
     const nextForm = { ...customNutrientForm, [name]: text };
@@ -480,14 +490,6 @@ const FoodForm: React.FC<FoodFormProps> = ({
       null
     );
   }, [unitSelector?.variants]);
-  const [isEstimatingAi, setIsEstimatingAi] = useState(false);
-  const aiEstimateRequestIdRef = useRef(0);
-  // The estimate belongs to the serving that was sent. Allow an immediate
-  // retry after an edit, even if the previous request is still in flight.
-  const invalidateAiEstimate = () => {
-    aiEstimateRequestIdRef.current += 1;
-    setIsEstimatingAi(false);
-  };
 
   // European labels print salt in grams where the food stores sodium in mg.
   // The unit only changes how the sodium field is typed; form.sodium stays
@@ -547,7 +549,13 @@ const FoodForm: React.FC<FoodFormProps> = ({
   };
 
   const update = (field: keyof FoodFormData, value: string) => {
-    if (field === 'servingSize' || field === 'servingUnit') {
+    const isNutritionField =
+      field !== 'nutriScoreCategory' && NUTRITION_FIELDS.includes(field);
+    if (
+      field === 'servingSize' ||
+      field === 'servingUnit' ||
+      isNutritionField
+    ) {
       invalidateAiEstimate();
     }
     // Manual nutrition edits on an AI-tagged unit immediately take ownership
@@ -556,8 +564,6 @@ const FoodForm: React.FC<FoodFormProps> = ({
     // re-entry, and AI-then-auto-scale stays semantically "AI-sourced at the
     // original quantity". serving_unit changes route through the sheet, which
     // emits a fresh draft selection. Matches web's immediate-clear behavior.
-    const isNutritionField =
-      field !== 'nutriScoreCategory' && NUTRITION_FIELDS.includes(field);
     if (
       isNutritionField &&
       selectedUnitSelection &&
