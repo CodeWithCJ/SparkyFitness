@@ -35,6 +35,14 @@ export interface RegisterToolsOptions {
   readOnly?: boolean;
 }
 
+export interface RegisterRegistryToolsOptions extends RegisterToolsOptions {
+  /**
+   * The signed-in person, when `userId` is a family member's account. The tools
+   * then act as them in the database, so their Family Access grant applies.
+   */
+  actorUserId?: string;
+}
+
 // Registers a name->tool map onto an McpServer, reusing each tool's zod-4 schema
 // and execute(). Shared by the registry and dev-tool registration so both wrap
 // the plain-string return into MCP { content: [...] } identically.
@@ -99,7 +107,7 @@ export function registerRegistryTools(
   userId: string,
   tz: string,
   profile: 'full' | 'core' = 'full',
-  options: RegisterToolsOptions = {}
+  { actorUserId, ...options }: RegisterRegistryToolsOptions = {}
 ): void {
   // providerTuning=false: MCP publishes schemas over JSON-RPC, so the
   // chat-only provider settings (strict flag, Anthropic cache breakpoint)
@@ -108,7 +116,10 @@ export function registerRegistryTools(
     userId,
     tz,
     profile,
-    false
+    false,
+    undefined,
+    false,
+    actorUserId ? { actorUserId } : undefined
   ) as unknown as Record<string, RegistryTool>;
   registerToolMap(mcpServer, tools, options);
 }

@@ -360,6 +360,7 @@ const authenticateMcp = async <P extends ParamsDictionary>(
       ) {
         const user = await userRepository.findAuthIdentityById(subject);
         if (user) {
+          req.mcpOAuth = true;
           return finishAuthentication(
             req,
             res,
