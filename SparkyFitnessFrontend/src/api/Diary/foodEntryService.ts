@@ -213,22 +213,30 @@ export const copyFoodEntries = async (
   sourceDate: string,
   sourceMealType: string,
   targetDate: string,
-  targetMealType: string
+  targetMealType: string,
+  useCurrentTime?: boolean
 ): Promise<unknown> => {
   const response = await apiCall('/food-entries/copy', {
     method: 'POST',
-    body: { sourceDate, sourceMealType, targetDate, targetMealType },
+    body: {
+      sourceDate,
+      sourceMealType,
+      targetDate,
+      targetMealType,
+      useCurrentTime,
+    },
   });
   return response;
 };
 
 export const copyFoodEntriesFromYesterday = async (
   mealType: string,
-  targetDate: string
+  targetDate: string,
+  useCurrentTime?: boolean
 ): Promise<unknown> => {
   const response = await apiCall('/food-entries/copy-yesterday', {
     method: 'POST',
-    body: { mealType, targetDate },
+    body: { mealType, targetDate, useCurrentTime },
   });
   return response;
 };

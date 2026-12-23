@@ -12,6 +12,11 @@ class HeartRateZonesRequest(BaseModel):
     tokens: str
 
 
+class GearRequest(BaseModel):
+    user_id: str
+    tokens: str
+
+
 class WeighInItem(BaseModel):
     date: str
     weight_kg: float

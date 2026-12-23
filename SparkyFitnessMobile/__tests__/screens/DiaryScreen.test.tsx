@@ -1,6 +1,7 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render } from '@testing-library/react-native';
+import Toast from 'react-native-toast-message';
 import { Platform, RefreshControl } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import DiaryScreen from '../../src/screens/DiaryScreen';
@@ -27,6 +28,11 @@ import { EMPTY_SUPPLEMENT_TOTALS } from '@workspace/shared';
 import type { DailySummary, MacroSummary } from '../../src/types/dailySummary';
 import type { FoodEntry } from '../../src/types/foodEntries';
 import { buildSleepEntry } from '../helpers/sleepFixtures';
+
+jest.mock('react-native-toast-message', () => ({
+  __esModule: true,
+  default: { show: jest.fn() },
+}));
 
 type DiaryScreenProps = React.ComponentProps<typeof DiaryScreen>;
 type DateNavigatorProps = React.ComponentProps<typeof DateNavigatorComponent>;
@@ -89,7 +95,19 @@ jest.mock('../../src/hooks/useCustomMeasurements', () => ({
 // Categories of features turned off on purpose (Settings → Features).
 let mockHiddenCategories: ReadonlySet<string> = new Set();
 jest.mock('../../src/hooks/useMobileFeatures', () => ({
-  useMobileFeatures: () => ({ hiddenCustomCategories: mockHiddenCategories }),
+  useMobileFeatures: () => ({
+    hiddenCustomCategories: mockHiddenCategories,
+    isEnabled: () => true,
+  }),
+}));
+
+jest.mock('../../src/hooks/useRoutines', () => ({
+  useRoutinesForDay: jest.fn(() => ({
+    data: { date: '2026-12-20', routines: [] },
+    refetch: jest.fn().mockResolvedValue(undefined),
+  })),
+  useSetRoutineDone: jest.fn(() => ({ mutate: jest.fn(), isPending: false })),
+  routinesQueryKeyRoot: ['routines'],
 }));
 
 // Keep the sleep read independent of the UI fixture. The real
@@ -238,6 +256,23 @@ jest.mock('../../src/components/StatusView', () => {
   };
 });
 
+const mockCopyHook = jest.fn((_changePreference?: () => void) => ({
+  copyFromYesterday: jest.fn(),
+  isPending: false,
+}));
+jest.mock('../../src/hooks/useCopyFromYesterday', () => ({
+  useCopyFromYesterday: (changePreference?: () => void) =>
+    mockCopyHook(changePreference),
+}));
+jest.mock('../../src/hooks/useCopyTime', () => ({
+  useCopyTime: () => ({
+    visible: true,
+    enabled: true,
+    skipPrompt: false,
+    change: jest.fn(),
+  }),
+}));
+
 jest.mock('../../src/components/FoodSummary', () => {
   const { Pressable, View } = require('react-native');
   return {
@@ -275,10 +310,20 @@ jest.mock('../../src/components/CopyMealSheet', () => {
 });
 
 jest.mock('../../src/components/ExerciseSummary', () => {
-  const { View } = require('react-native');
+  const { View, Pressable } = require('react-native');
   return {
     __esModule: true,
-    default: () => <View testID="exercise-summary" />,
+    default: (props: {
+      exerciseEntries?: unknown[];
+      onPressWorkout?: (entry: unknown) => void;
+    }) => (
+      <View testID="exercise-summary">
+        <Pressable
+          testID="exercise-summary-open-first"
+          onPress={() => props.onPressWorkout?.(props.exerciseEntries?.[0])}
+        />
+      </View>
+    ),
   };
 });
 
@@ -857,6 +902,46 @@ describe('DiaryScreen custom queries', () => {
   });
 });
 
+it('keeps the original toast action after filling an empty day and changing dates', () => {
+  configureFamilyUsers([]);
+  configureConnection(true);
+  configureOnlineData();
+  mockUseSleepDay.mockReturnValue({
+    wakeUp: null,
+    naps: [],
+    bedTime: null,
+    isLoading: false,
+    isError: false,
+    isForbidden: false,
+    refetch: refetchSleep,
+  });
+  const types = {
+    mealTypes: [{ id: 'breakfast', name: 'Breakfast', is_visible: true }],
+  };
+  (useMealTypes as jest.Mock).mockReturnValueOnce(types);
+  const view = renderScreen();
+  expect(view.queryByTestId('exercise-summary')).toBeNull();
+  // The toast keeps the action from before the copy invalidated the summary.
+  const changePreference = mockCopyHook.mock.lastCall?.[0];
+  expect(changePreference).toBeDefined();
+  mockUseDailySummary.mockReturnValue({
+    summary: { ...baseSummary, foodEntries: [buildFoodEntry('copied')] },
+    isLoading: false,
+    isError: false,
+    refetch: refetchSummary,
+  } as ReturnType<typeof useDailySummary>);
+  (useMealTypes as jest.Mock).mockReturnValueOnce(types);
+  view.rerender(
+    <SafeAreaProvider initialMetrics={{ frame, insets }}>
+      <DiaryScreen navigation={mockNavigation} route={diaryRoute} />
+    </SafeAreaProvider>
+  );
+  expect(view.getByTestId('exercise-summary')).toBeTruthy();
+  act(() => useDiaryDateStore.getState().goToNextDay());
+  act(() => changePreference?.());
+  expect(view.getByText('copyFromYesterday.changePreference')).toBeTruthy();
+});
+
 describe('DiaryScreen sleep cards', () => {
   const napEntry = buildSleepEntry({
     id: 'nap-1',
@@ -881,6 +966,11 @@ describe('DiaryScreen sleep cards', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    // A test that puts a waiting workout on the day must not leak it into the next.
+    (useOfflineDiaryDay as jest.Mock).mockReturnValue({
+      saved: null,
+      waiting: [],
+    });
     useDiaryDateStore.setState({
       selectedDate: '2024-06-15',
       lastKnownToday: getTodayDate(),
@@ -929,6 +1019,49 @@ describe('DiaryScreen sleep cards', () => {
       saved: null,
       waiting: [],
     });
+  });
+
+  test('tapping a run that is waiting to upload says so instead of opening a screen that needs the server', () => {
+    configureSleep({ wakeUp: null, naps: [], bedTime: null });
+    (useOfflineDiaryDay as jest.Mock).mockReturnValue({
+      saved: null,
+      waiting: [
+        {
+          type: 'individual',
+          id: 'run-1',
+          name: 'Running',
+          exercise_id: null,
+          duration_minutes: 25,
+          calories_burned: 250,
+          entry_date: '2026-11-16',
+          notes: null,
+          distance: 5,
+          avg_heart_rate: null,
+          source: 'Manual',
+          sets: [],
+          exercise_snapshot: null,
+          activity_details: [],
+          superset_group: null,
+        },
+      ],
+      deleted: [],
+    });
+    (mockNavigation.navigate as jest.Mock).mockClear();
+
+    const { getByTestId } = renderScreen();
+    fireEvent.press(getByTestId('exercise-summary-open-first'));
+
+    expect(mockNavigation.navigate).not.toHaveBeenCalledWith(
+      'ActivityDetail',
+      expect.anything()
+    );
+    expect(mockNavigation.navigate).not.toHaveBeenCalledWith(
+      'CardioSession',
+      expect.anything()
+    );
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({ text1: 'offline.runWaitingTitle' })
+    );
   });
 
   test.each([false, true])(

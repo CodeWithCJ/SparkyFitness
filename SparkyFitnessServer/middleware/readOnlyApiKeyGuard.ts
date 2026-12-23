@@ -1,7 +1,4 @@
 import type { IncomingHttpHeaders } from 'node:http';
-import { fromNodeHeaders } from 'better-auth/node';
-import { auth } from '../auth.js';
-import { isMutatingMethod } from '../utils/apiKeyScope.js';
 
 interface AuthRouteRequest {
   method?: string;
@@ -10,7 +7,15 @@ interface AuthRouteRequest {
   headers: IncomingHttpHeaders;
 }
 
-const ALLOWED_API_KEY_AUTH_MUTATION_PATHS = new Set<string>();
+// The only Better Auth routes an API key may reach. Every other /api/auth/*
+// route manages the account itself (sessions, linked accounts, passkeys, keys,
+// two-factor, admin) and is for signed-in people only. Listing what key clients
+// need, rather than what they may not reach, keeps routes Better Auth adds
+// later closed to keys too.
+const API_KEY_AUTH_ALLOWED_ROUTES = new Set<string>([
+  'GET /api/auth/get-session',
+  'GET /api/auth/ok',
+]);
 
 function normalizeAuthPath(req: AuthRouteRequest): string {
   const raw = req.path ?? req.originalUrl?.split('?')[0] ?? '';
@@ -24,48 +29,28 @@ function normalizeAuthPath(req: AuthRouteRequest): string {
   return collapsed || '/';
 }
 
-function isBlockedApiKeyAuthPath(path: string): boolean {
-  return (
-    path === '/api/auth/passkey/generate-register-options' ||
-    path === '/api/auth/passkey/verify-registration' ||
-    path === '/api/auth/admin' ||
-    path.startsWith('/api/auth/admin/')
-  );
+function isAllowedApiKeyAuthRoute(method: string | undefined, path: string) {
+  const verb = (method ?? 'GET').toUpperCase();
+  // HEAD is answered like GET.
+  const asGet = verb === 'HEAD' ? 'GET' : verb;
+  return API_KEY_AUTH_ALLOWED_ROUTES.has(`${asGet} ${path}`);
 }
 
 /**
- * True when an API key sends a mutating request to Better Auth's own routes
- * (/api/auth/*), or any request to passkey registration or admin routes.
- * Those routes are handled by Better Auth directly and never pass through
- * `authenticate`, so API keys of any scope are restricted from account-level
- * actions here.
+ * True when a request that carries an API key goes to any of Better Auth's own
+ * routes (/api/auth/*) other than those in API_KEY_AUTH_ALLOWED_ROUTES. Those
+ * routes are handled by Better Auth directly and never pass through
+ * `authenticate`, so this is where API keys of any scope are kept to the routes
+ * key clients use. The key is not looked up: a request that sends one is
+ * treated as a key request whether or not the key is valid.
  *
  * Call after bridgeBearerAuthHeader, so a Bearer API key has become x-api-key.
  */
-export async function isApiKeyAuthRouteBlocked(
-  req: AuthRouteRequest
-): Promise<boolean> {
-  const path = normalizeAuthPath(req);
-  const restricted =
-    isBlockedApiKeyAuthPath(path) ||
-    (isMutatingMethod(req.method) &&
-      !ALLOWED_API_KEY_AUTH_MUTATION_PATHS.has(path));
-  if (!restricted) return false;
-  if (
-    typeof req.headers['x-api-key'] !== 'string' ||
-    !req.headers['x-api-key']
-  ) {
-    return false;
-  }
-  let session: Awaited<ReturnType<typeof auth.api.getSession>>;
-  try {
-    session = await auth.api.getSession({
-      headers: fromNodeHeaders(req.headers),
-    });
-  } catch {
-    // Invalid, disabled, expired or rate-limited key: Better Auth's handler
-    // rejects the request itself with the matching error.
-    return false;
-  }
-  return Boolean(session?.user);
+export function isApiKeyAuthRouteBlocked(req: AuthRouteRequest): boolean {
+  const apiKey = req.headers['x-api-key'];
+  const sendsApiKey =
+    (typeof apiKey === 'string' && apiKey !== '') ||
+    (Array.isArray(apiKey) && apiKey.length > 0);
+  if (!sendsApiKey) return false;
+  return !isAllowedApiKeyAuthRoute(req.method, normalizeAuthPath(req));
 }

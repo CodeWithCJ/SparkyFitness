@@ -3,6 +3,7 @@ import { emailLoginGuard } from './middleware/emailLoginGuard.js';
 import { passkeyLoginGuard } from './middleware/passkeyLoginGuard.js';
 import { magicLinkLoginGuard } from './middleware/magicLinkLoginGuard.js';
 import { restoreWriteFence } from './middleware/restoreWriteFence.js';
+import { blsImportJsonTooLarge } from './middleware/blsImportRequestLimit.js';
 import { UPLOAD_STAGING_DIR, isSafePathSegment } from './utils/uploadsPath.js';
 
 import fs from 'fs';
@@ -19,6 +20,12 @@ import { watchAuthSchema } from './utils/authSchemaWatch.js';
 import { log } from './config/logging.js';
 import { authenticate, authenticateMcp } from './middleware/authMiddleware.js';
 import { isApiKeyAuthRouteBlocked } from './middleware/readOnlyApiKeyGuard.js';
+import {
+  adminAuthRouteNeedsMfaEnrolment,
+  isBetterAuthAdminRoute,
+} from './middleware/adminAuthMfaGate.js';
+import { MFA_ENROLLMENT_REQUIRED_CODE } from '@workspace/shared';
+import { canonicalAuthPath } from './utils/canonicalAuthPath.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { applySignOutCookieCleanup } from './middleware/signOutCookieCleanup.js';
 import {
@@ -117,6 +124,7 @@ import labReportRoutesV2 from './routes/v2/labReportRoutes.js';
 import immunizationRoutesV2 from './routes/v2/immunizationRoutes.js';
 import heartRateZoneRoutesV2 from './routes/v2/heartRateZoneRoutes.js';
 import recipeImportRoutesV2 from './routes/v2/recipeImportRoutes.js';
+import foodProviderImageRoutesV2 from './routes/v2/foodProviderImageRoutes.js';
 import clinicalRecordRoutesV2 from './routes/v2/clinicalRecordRoutes.js';
 import runProgramRoutesV2 from './routes/v2/runProgramRoutes.js';
 import fitnessTestRoutesV2 from './routes/v2/fitnessTestRoutes.js';
@@ -339,6 +347,17 @@ app.use(
   demoRestrictionGuard,
   mcpRoutes
 );
+// The BLS import route is the one /api/ path the proxy lets take a large body
+// (an uploaded archive, docker/nginx.conf), and its only JSON body is
+// `{ url }`. This parser runs before authentication like every one here, so it
+// is capped far below the global limit and mounted first: a body it accepts is
+// marked as parsed and the global parser skips it, and one over the cap is
+// refused (413) before anything is buffered. Multipart uploads are not JSON
+// and pass through untouched.
+app.use('/api/foods/bls/bulk-import', express.json({ limit: '64kb' }));
+// An oversized body is answered with a message about this route, not the
+// shared handler's image-size one.
+app.use('/api/foods/bls/bulk-import', blsImportJsonTooLarge);
 // Middleware to parse JSON bodies for all incoming requests
 // Increased limit to 50mb to accommodate image uploads. A public demo instance
 // takes a much lower cap: the routes that need the headroom (image analysis,
@@ -375,6 +394,11 @@ app.use(
 app.use(async (req, res, next) => {
   if (req.originalUrl.startsWith('/api/auth') && betterAuthHandlerInstance) {
     const normalizedAuthPath = req.path.replace(/\/+$/, '');
+    // Route decisions below use the path as Better Auth will resolve it, not
+    // the raw one a dot-segment URL could dodge.
+    const canonicalPath = canonicalAuthPath(
+      req.originalUrl.split('?')[0] ?? req.path
+    );
 
     // 1. Skip interceptor for discovery routes - let them fall through to authRoutes.js
     const isDiscovery =
@@ -390,15 +414,16 @@ app.use(async (req, res, next) => {
     if (isDemoMode()) {
       // Prefix matches throughout: exact equality misses trailing-slash and
       // sub-path variants that Better Auth still routes.
-      const isRestrictedAuthPath = isDemoRestrictedAuthPath(req.path);
+      const isRestrictedAuthPath =
+        canonicalPath === null || isDemoRestrictedAuthPath(canonicalPath);
 
       // API keys are read-only for the sandbox rather than invisible: minting
       // one would outlive the daily reset, but listing the account's own keys
       // gives away nothing (Better Auth returns the key itself only at
       // creation) and blocking the read just makes the settings screen throw.
       const isApiKeyPath =
-        req.path === '/api/auth/api-key' ||
-        req.path.startsWith('/api/auth/api-key/');
+        canonicalPath === '/api/auth/api-key' ||
+        !!canonicalPath?.startsWith('/api/auth/api-key/');
       const isRestrictedApiKeyPath =
         isApiKeyPath && req.method.toUpperCase() !== 'GET';
 
@@ -416,7 +441,8 @@ app.use(async (req, res, next) => {
         '/api/auth/reset-password',
       ];
       const isRecoveryPath = recoveryPrefixes.some(
-        (prefix) => req.path === prefix || req.path.startsWith(prefix + '/')
+        (prefix) =>
+          canonicalPath === prefix || !!canonicalPath?.startsWith(prefix + '/')
       );
       if (
         isRecoveryPath &&
@@ -478,7 +504,7 @@ app.use(async (req, res, next) => {
     // API keys of any scope must not reach Better Auth's account-level
     // mutations, passkey registration, or admin routes. These routes never
     // pass through `authenticate`, so check here.
-    if (await isApiKeyAuthRouteBlocked(req)) {
+    if (isApiKeyAuthRouteBlocked(req)) {
       log(
         'warn',
         `[AUTH HANDLER] API key refused for ${req.method} ${req.path}`
@@ -486,6 +512,34 @@ app.use(async (req, res, next) => {
       return res
         .status(403)
         .json({ error: 'API keys cannot perform account-level actions.' });
+    }
+
+    // Better Auth's admin routes never pass through `authenticate`, so the
+    // "Enforce MFA" rule is applied here for them.
+    if (isBetterAuthAdminRoute(req.originalUrl.split('?')[0] ?? req.path)) {
+      try {
+        const { auth } = authModule;
+        const session = await auth.api.getSession({
+          headers: fromNodeHeaders(req.headers),
+        });
+        if (await adminAuthRouteNeedsMfaEnrolment(session)) {
+          return res.status(403).json({
+            error:
+              'Two-step sign-in is required on this server. Set it up to continue.',
+            code: MFA_ENROLLMENT_REQUIRED_CODE,
+          });
+        }
+      } catch (error) {
+        log(
+          'error',
+          'Could not check the MFA requirement for an admin route:',
+          error
+        );
+        res.set('Retry-After', '5');
+        return res
+          .status(503)
+          .json({ error: 'Authentication is temporarily unavailable.' });
+      }
     }
 
     const handledMcpOAuthRequest = await interceptMcpOAuthAuthRequest(
@@ -914,6 +968,7 @@ app.use('/api/v2/lab-reports', labReportRoutesV2);
 app.use('/api/v2/immunizations', immunizationRoutesV2);
 app.use('/api/v2/heart-rate-zones', heartRateZoneRoutesV2);
 app.use('/api/v2/recipe-imports', recipeImportRoutesV2);
+app.use('/api/v2/food-provider-images', foodProviderImageRoutesV2);
 app.use('/api/v2/clinical-records', clinicalRecordRoutesV2);
 app.use('/api/v2/run-program', runProgramRoutesV2);
 app.use('/api/v2/fitness-tests', fitnessTestRoutesV2);

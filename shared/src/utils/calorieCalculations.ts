@@ -238,28 +238,6 @@ export function computeSparkyfitnessBurned(
 }
 
 /**
- * Projects the current device burn rate to end-of-day.
- * Below MIN_DAY_FRACTION (5% of the day, ~72 min) we skip extrapolation
- * to avoid huge early-morning spikes.
- */
-export function computeProjectedBurn(
-  bmr: number,
-  exerciseCaloriesBurned: number,
-  now: Date = new Date()
-): number {
-  const MIN_DAY_FRACTION = 0.05;
-  const minutesSinceMidnight = now.getHours() * 60 + now.getMinutes();
-  const dayFraction = minutesSinceMidnight / (24 * 60);
-
-  const projectedDeviceCalories =
-    dayFraction >= MIN_DAY_FRACTION && exerciseCaloriesBurned > 0
-      ? Math.round(exerciseCaloriesBurned / dayFraction)
-      : exerciseCaloriesBurned;
-
-  return bmr + projectedDeviceCalories;
-}
-
-/**
  * Adjustment = projected full-day burn minus the TDEE baseline.
  * Positive → device projects more activity than expected.
  * Negative → less active day (only returned when allowNegative is true).

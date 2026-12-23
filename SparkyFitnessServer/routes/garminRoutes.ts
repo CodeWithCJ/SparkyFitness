@@ -8,7 +8,6 @@ import externalProviderRepository from '../models/externalProviderRepository.js'
 import measurementService from '../services/measurementService.js';
 import { parseGarminHealthMeasurements } from '../integrations/garminconnect/garminMeasurementMapping.js';
 import { log } from '../config/logging.js';
-import moment from 'moment';
 import garminService from '../services/garminService.js';
 import garminWeightPush from '../integrations/garminconnect/garminWeightPush.js';
 import {
@@ -31,6 +30,7 @@ import {
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import { getClientIp } from '../utils/clientIp.js';
+import { validateSyncDateRange } from '../utils/syncDateRange.js';
 const router = express.Router();
 const garminIpRateLimiter = rateLimit({
   windowMs: 60_000,
@@ -67,53 +67,6 @@ export const mfaAttemptLimiter = createUserRateLimiter(
   MFA_ATTEMPT_MAX,
   MFA_ATTEMPT_WINDOW_MS
 );
-// Date validation constants
-const MAX_DATE_RANGE_DAYS = 365; // Maximum allowed date range
-const DATE_FORMAT_REGEX = /^\d{4}-\d{2}-\d{2}$/; // YYYY-MM-DD format
-/**
- * Validate date parameters for Garmin sync endpoints
- * @param {string} startDate - Start date in YYYY-MM-DD format
- * @param {string} endDate - End date in YYYY-MM-DD format
- * @returns {{ valid: boolean, error?: string }} Validation result
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function validateDateRange(startDate: any, endDate: any) {
-  // Check required
-  if (!startDate || !endDate) {
-    return { valid: false, error: 'startDate and endDate are required.' };
-  }
-  // Check format
-  if (!DATE_FORMAT_REGEX.test(startDate) || !DATE_FORMAT_REGEX.test(endDate)) {
-    return { valid: false, error: 'Dates must be in YYYY-MM-DD format.' };
-  }
-  const start = moment(startDate, 'YYYY-MM-DD', true);
-  const end = moment(endDate, 'YYYY-MM-DD', true);
-  // Check valid dates
-  if (!start.isValid() || !end.isValid()) {
-    return { valid: false, error: 'Invalid date values provided.' };
-  }
-  // Check start is before or equal to end
-  if (start.isAfter(end)) {
-    return {
-      valid: false,
-      error: 'startDate must be before or equal to endDate.',
-    };
-  }
-  // Check date range limit
-  const daysDiff = end.diff(start, 'days');
-  if (daysDiff > MAX_DATE_RANGE_DAYS) {
-    return {
-      valid: false,
-      error: `Date range cannot exceed ${MAX_DATE_RANGE_DAYS} days.`,
-    };
-  }
-  // Check not too far in the future (allow 1 day buffer for timezone differences)
-  const tomorrow = moment().add(1, 'day').endOf('day');
-  if (end.isAfter(tomorrow)) {
-    return { valid: false, error: 'endDate cannot be in the future.' };
-  }
-  return { valid: true };
-}
 /**
  * @swagger
  * /integrations/garmin/login:
@@ -300,7 +253,9 @@ router.post(
         'debug',
         `[garminRoutes] Sync health_and_wellness received startDate: ${startDate}, endDate: ${endDate}`
       );
-      const dateValidation = validateDateRange(startDate, endDate);
+      const dateValidation = validateSyncDateRange(startDate, endDate, {
+        required: true,
+      });
       if (!dateValidation.valid) {
         return res.status(400).json({ error: dateValidation.error });
       }
@@ -313,8 +268,14 @@ router.post(
         );
       log(
         'debug',
-        `Raw healthWellnessData from Garmin microservice for user ${userId} from ${startDate} to ${endDate}:`,
-        healthWellnessData
+        `healthWellnessData from Garmin microservice for user ${userId} from ${startDate} to ${endDate}: ${Object.entries(
+          healthWellnessData?.data ?? {}
+        )
+          .map(
+            ([metric, value]) =>
+              `${metric}=${Array.isArray(value) ? value.length : 1}`
+          )
+          .join(', ')}`
       );
       // Process the raw healthWellnessData using garminService
       // This will handle storing raw stress data and derived mood
@@ -413,7 +374,9 @@ router.post(
         'debug',
         `[garminRoutes] Sync activities_and_workouts received startDate: ${startDate}, endDate: ${endDate}`
       );
-      const dateValidation = validateDateRange(startDate, endDate);
+      const dateValidation = validateSyncDateRange(startDate, endDate, {
+        required: true,
+      });
       if (!dateValidation.valid) {
         return res.status(400).json({ error: dateValidation.error });
       }
@@ -475,7 +438,9 @@ router.post(
         'debug',
         `[garminRoutes] Sync nutrition_diary received startDate: ${startDate}, endDate: ${endDate}`
       );
-      const dateValidation = validateDateRange(startDate, endDate);
+      const dateValidation = validateSyncDateRange(startDate, endDate, {
+        required: true,
+      });
       if (!dateValidation.valid) {
         return res.status(400).json({ error: dateValidation.error });
       }
@@ -523,6 +488,12 @@ router.post(
     try {
       const userId = req.userId;
       const { startDate, endDate } = req.body;
+      const rangeCheck = validateSyncDateRange(startDate, endDate, {
+        required: false,
+      });
+      if (!rangeCheck.valid) {
+        return res.status(400).json({ error: rangeCheck.error });
+      }
       const { dataSource, saveMockData } = await resolveMockDataOptions(
         req.body,
         req.authenticatedUserId
@@ -715,7 +686,9 @@ router.post(
           .status(400)
           .json({ error: 'Invalid sleepData format. Expected an array.' });
       }
-      const dateValidation = validateDateRange(startDate, endDate);
+      const dateValidation = validateSyncDateRange(startDate, endDate, {
+        required: true,
+      });
       if (!dateValidation.valid) {
         return res.status(400).json({ error: dateValidation.error });
       }

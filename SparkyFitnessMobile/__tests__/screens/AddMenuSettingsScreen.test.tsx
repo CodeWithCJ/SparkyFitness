@@ -60,6 +60,10 @@ jest.mock('../../src/hooks', () => ({
   useServerConnection: () => ({ isConnected: mockConnected }),
 }));
 
+jest.mock('../../src/hooks/useActiveAiServiceSetting', () => ({
+  useActiveAiServiceSetting: () => ({ data: { service_type: 'openai' } }),
+}));
+
 // The connected services; none unless a test says so.
 let mockSyncTypes: string[] = [];
 jest.mock('../../src/hooks/useManualSyncProviders', () => ({
@@ -126,6 +130,7 @@ describe('AddMenuSettingsScreen', () => {
       ADD_MENU_ITEM_KEYS.filter((key) => !isAddMenuSyncKey(key)).length - 4
     );
     expect(keys).not.toContain('food');
+    expect(keys).toContain('describeMeal');
   });
 
   test('groups the rows the way the sheet draws them', () => {
@@ -243,8 +248,14 @@ describe('AddMenuSettingsScreen', () => {
 
       const state = useAppPreferencesStore.getState();
       expect(
-        rowKeys(state.addMenuOrder, state.addMenuCards).slice(0, 4)
-      ).toEqual(['checkIn', 'symptoms', 'wellness', 'progressPhotos']);
+        rowKeys(state.addMenuOrder, state.addMenuCards).slice(0, 5)
+      ).toEqual([
+        'describeMeal',
+        'checkIn',
+        'symptoms',
+        'wellness',
+        'progressPhotos',
+      ]);
     });
 
     test('leave their tile empty, and are not offered for one', () => {
@@ -418,8 +429,8 @@ describe('AddMenuSettingsScreen', () => {
     );
 
     const state = useAppPreferencesStore.getState();
-    expect(rowKeys(state.addMenuOrder, state.addMenuCards).slice(0, 3)).toEqual(
-      ['checkIn', 'wellness', 'progressPhotos']
+    expect(rowKeys(state.addMenuOrder, state.addMenuCards).slice(0, 4)).toEqual(
+      ['describeMeal', 'checkIn', 'wellness', 'progressPhotos']
     );
   });
 

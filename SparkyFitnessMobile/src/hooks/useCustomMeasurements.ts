@@ -15,6 +15,7 @@ import {
   customMeasurementsRootQueryKey,
   customMeasurementsByDateQueryKey,
   latestManualCustomEntriesRootQueryKey,
+  routinesQueryKeyRoot,
   latestManualCustomEntriesQueryKey,
 } from './queryKeys';
 import { refreshHealthSyncCache } from './refreshHealthSyncCache';
@@ -45,6 +46,8 @@ function useInvalidateCustomCategories() {
     queryClient.invalidateQueries({
       queryKey: latestManualCustomEntriesRootQueryKey,
     });
+    // A category edit can add, change or remove a routine.
+    queryClient.invalidateQueries({ queryKey: routinesQueryKeyRoot });
   };
 }
 

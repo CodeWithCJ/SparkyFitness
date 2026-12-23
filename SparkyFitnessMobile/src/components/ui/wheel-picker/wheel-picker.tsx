@@ -21,6 +21,7 @@ import {
   FlatListProps,
   FlatList,
   Platform,
+  ScrollView,
 } from 'react-native';
 import styles from './wheel-picker.style';
 import WheelPickerItem from './wheel-picker-item';
@@ -225,53 +226,61 @@ const WheelPicker: React.FC<Props> = ({
         ]}
         className={selectedIndicatorClassName}
       />
-      <Animated.FlatList
-        {...flatListProps}
-        ref={flatListRef}
-        nestedScrollEnabled
-        removeClippedSubviews
-        windowSize={7}
-        initialNumToRender={Math.max(8, visibleRest * 4)}
-        maxToRenderPerBatch={12}
-        updateCellsBatchingPeriod={16}
-        style={styles.scrollView}
-        showsVerticalScrollIndicator={false}
-        onScroll={Animated.event(
-          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-          { useNativeDriver: true }
-        )}
-        onScrollEndDrag={handleScrollEndDrag}
-        onMomentumScrollBegin={handleMomentumScrollBegin}
-        onMomentumScrollEnd={handleMomentumScrollEnd}
-        snapToOffsets={offsets}
-        decelerationRate={decelerationRate}
-        initialScrollIndex={selectedIndex}
-        getItemLayout={(_, index) => ({
-          length: itemHeight,
-          offset: itemHeight * index,
-          index,
-        })}
-        data={paddedOptions}
-        keyExtractor={(item, index) =>
-          item ? `${item.value}-${item.text}-${index}` : `null-${index}`
-        }
-        renderItem={({ item: option, index }) => (
-          <WheelPickerItem
-            key={`option-${index}`}
-            index={index}
-            option={option}
-            style={itemStyle}
-            textStyle={itemTextStyle}
-            textClassName={itemTextClassName}
-            height={itemHeight}
-            currentScrollIndex={currentScrollIndex}
-            scaleFunction={scaleFunction}
-            rotationFunction={rotationFunction}
-            opacityFunction={opacityFunction}
-            visibleRest={visibleRest}
-          />
-        )}
-      />
+      {/*
+        The wheel is its own vertical scroll region even when the sheet or
+        screen around it scrolls. Reset React Native's plain-ScrollView context
+        so the list is not treated as a page list nested in that ScrollView
+        (VirtualizedLists warning in development; Modal resets it the same way).
+      */}
+      <ScrollView.Context.Provider value={null}>
+        <Animated.FlatList
+          {...flatListProps}
+          ref={flatListRef}
+          nestedScrollEnabled
+          removeClippedSubviews
+          windowSize={7}
+          initialNumToRender={Math.max(8, visibleRest * 4)}
+          maxToRenderPerBatch={12}
+          updateCellsBatchingPeriod={16}
+          style={styles.scrollView}
+          showsVerticalScrollIndicator={false}
+          onScroll={Animated.event(
+            [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+            { useNativeDriver: true }
+          )}
+          onScrollEndDrag={handleScrollEndDrag}
+          onMomentumScrollBegin={handleMomentumScrollBegin}
+          onMomentumScrollEnd={handleMomentumScrollEnd}
+          snapToOffsets={offsets}
+          decelerationRate={decelerationRate}
+          initialScrollIndex={selectedIndex}
+          getItemLayout={(_, index) => ({
+            length: itemHeight,
+            offset: itemHeight * index,
+            index,
+          })}
+          data={paddedOptions}
+          keyExtractor={(item, index) =>
+            item ? `${item.value}-${item.text}-${index}` : `null-${index}`
+          }
+          renderItem={({ item: option, index }) => (
+            <WheelPickerItem
+              key={`option-${index}`}
+              index={index}
+              option={option}
+              style={itemStyle}
+              textStyle={itemTextStyle}
+              textClassName={itemTextClassName}
+              height={itemHeight}
+              currentScrollIndex={currentScrollIndex}
+              scaleFunction={scaleFunction}
+              rotationFunction={rotationFunction}
+              opacityFunction={opacityFunction}
+              visibleRest={visibleRest}
+            />
+          )}
+        />
+      </ScrollView.Context.Provider>
     </View>
   );
 };

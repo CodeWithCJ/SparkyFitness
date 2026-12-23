@@ -1,4 +1,5 @@
 import { log } from '../../config/logging.js';
+import { DetailCache } from '../foodProviders/detailCache.js';
 import {
   type AiNetworkPolicy,
   createGuardedFetch,
@@ -13,11 +14,8 @@ function resolveFoodFetch(policy?: AiNetworkPolicy): typeof fetch {
     : fetch;
 }
 
-const norishRecipeCache = new Map<
-  string,
-  { data: NorishRecipe; expiry: number }
->();
 const CACHE_DURATION_MS = 5 * 60 * 1000; // 5 minutes
+const norishRecipeCache = new DetailCache(CACHE_DURATION_MS, 2000);
 // The nutrition is extra: a Norish slow to answer it must not hold up the recipe.
 const NUTRITION_TIMEOUT_MS = 10_000;
 
@@ -218,6 +216,17 @@ export interface SparkyFoodMapping {
   };
 }
 
+/**
+ * The credential header for a Norish key: a key that already names its scheme
+ * (`Bearer `) goes in `Authorization`, any other is an `x-api-key`. Shared by
+ * the API calls and the recipe picture fetch.
+ */
+export function norishAuthHeaders(apiKey: string): Record<string, string> {
+  return apiKey.startsWith('Bearer ')
+    ? { Authorization: apiKey }
+    : { 'x-api-key': apiKey };
+}
+
 class NorishService {
   accessToken: string;
   baseUrl: string;
@@ -247,9 +256,7 @@ class NorishService {
   }
 
   private authHeaders(): Record<string, string> {
-    return this.accessToken.startsWith('Bearer ')
-      ? { Authorization: this.accessToken }
-      : { 'x-api-key': this.accessToken };
+    return norishAuthHeaders(this.accessToken);
   }
 
   async searchRecipesPaginated(
@@ -349,10 +356,10 @@ class NorishService {
     const { skipCache = false, ...fetchOptions } = options;
     const cacheKey = `${this.baseUrl}:${this.accessToken}:${id}`;
     if (!skipCache) {
-      const cached = norishRecipeCache.get(cacheKey);
-      if (cached && Date.now() < cached.expiry) {
+      const cached = norishRecipeCache.get<NorishRecipe>(cacheKey);
+      if (cached !== undefined) {
         log('debug', `Returning cached details for Norish recipe: ${id}`);
-        return cached.data;
+        return cached;
       }
     }
     const url = `${this.baseUrl}/recipes/${encodeURIComponent(id)}`;
@@ -361,9 +368,12 @@ class NorishService {
       ...this.authHeaders(),
     };
 
+    const timeoutSignal = AbortSignal.timeout(30000);
     const response = await resolveFoodFetch(this.networkPolicy)(url, {
       method: 'GET',
-      signal: AbortSignal.timeout(30000),
+      signal: fetchOptions.signal
+        ? AbortSignal.any([fetchOptions.signal, timeoutSignal])
+        : timeoutSignal,
       headers: {
         ...authHeaders,
         ...fetchOptions.headers,
@@ -381,11 +391,9 @@ class NorishService {
     // Asked even where the recipe states its macros: the other nutrients
     // come from its ingredients.
     data.nutrition = await this.getRecipeNutrition(id, fetchOptions);
+    fetchOptions.signal?.throwIfAborted();
     log('debug', `Successfully retrieved details for Norish recipe: ${id}`);
-    norishRecipeCache.set(cacheKey, {
-      data,
-      expiry: Date.now() + CACHE_DURATION_MS,
-    });
+    norishRecipeCache.set(cacheKey, data, CACHE_DURATION_MS);
     return data;
   }
 
@@ -413,6 +421,7 @@ class NorishService {
   ): Promise<NorishNutrition | null> {
     const url = `${this.baseUrl}/recipes/${encodeURIComponent(id)}/nutrition`;
     try {
+      const timeoutSignal = AbortSignal.timeout(NUTRITION_TIMEOUT_MS);
       const response = await resolveFoodFetch(this.networkPolicy)(url, {
         method: 'GET',
         headers: {
@@ -420,9 +429,12 @@ class NorishService {
           ...this.authHeaders(),
           ...options.headers,
         } as HeadersInit,
-        signal: AbortSignal.timeout(NUTRITION_TIMEOUT_MS),
+        signal: options.signal
+          ? AbortSignal.any([options.signal, timeoutSignal])
+          : timeoutSignal,
       });
       if (!response.ok) {
+        options.signal?.throwIfAborted();
         log(
           'debug',
           `Norish nutrition for ${id} unavailable: ${response.status} ${response.statusText}`
@@ -430,8 +442,12 @@ class NorishService {
         return null;
       }
       const data: unknown = await response.json();
+      options.signal?.throwIfAborted();
       return isNorishNutrition(data) ? data : null;
     } catch (error) {
+      // A caller giving up must not fall back to null and cache the recipe
+      // without its nutrition; only an unavailable endpoint does that.
+      if (options.signal?.aborted) throw error;
       const msg = error instanceof Error ? error.message : String(error);
       log('error', `Error during Norish recipe nutrition retrieval: ${msg}`);
       return null;

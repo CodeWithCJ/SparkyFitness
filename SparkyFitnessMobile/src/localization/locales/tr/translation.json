@@ -5810,11 +5810,9 @@
   },
   "aiSettings": {
     "server": {
-      "title": "Sunucu yapay zekâ sağlayıcısı",
       "loading": "Kontrol ediliyor…",
       "error": "Yapay zekâ sağlayıcısı kontrol edilemedi.",
-      "none": "Yapılandırılmış yapay zekâ sağlayıcısı yok",
-      "description": "Aşağıdaki cihaz içi seçenek ele almadığı sürece etiket taramaları için kullanılır. Sağlayıcılar web uygulamasında kurulur."
+      "none": "Yapılandırılmış yapay zekâ sağlayıcısı yok"
     },
     "onDevice": {
       "title": "Cihaz içi (Apple Intelligence)",

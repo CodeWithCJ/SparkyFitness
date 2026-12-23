@@ -13,6 +13,14 @@ export const customCategoriesSchema = z.object({
   created_by_user_id: z.string().nullable(),
   updated_by_user_id: z.string().nullable(),
   display_name: z.string().nullable(),
+  is_routine: z.boolean().optional().nullable(),
+  routine_group: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+  schedule_type: z.string().optional().nullable(),
+  schedule_days_of_week: z.array(z.number().int()).optional().nullable(),
+  schedule_interval_days: z.number().int().optional().nullable(),
+  schedule_start_date: z.string().optional().nullable(),
+  reminder_times: z.array(z.string()).optional().nullable(),
 });
 
 export const customCategoriesInitializerSchema = z.object({
@@ -27,6 +35,14 @@ export const customCategoriesInitializerSchema = z.object({
   created_by_user_id: z.string().optional().nullable(),
   updated_by_user_id: z.string().optional().nullable(),
   display_name: z.string().optional().nullable(),
+  is_routine: z.boolean().optional().nullable(),
+  routine_group: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+  schedule_type: z.string().optional().nullable(),
+  schedule_days_of_week: z.array(z.number().int()).optional().nullable(),
+  schedule_interval_days: z.number().int().optional().nullable(),
+  schedule_start_date: z.string().optional().nullable(),
+  reminder_times: z.array(z.string()).optional().nullable(),
 });
 
 export const customCategoriesMutatorSchema = z.object({
@@ -41,6 +57,14 @@ export const customCategoriesMutatorSchema = z.object({
   created_by_user_id: z.string().optional().nullable(),
   updated_by_user_id: z.string().optional().nullable(),
   display_name: z.string().optional().nullable(),
+  is_routine: z.boolean().optional().nullable(),
+  routine_group: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+  schedule_type: z.string().optional().nullable(),
+  schedule_days_of_week: z.array(z.number().int()).optional().nullable(),
+  schedule_interval_days: z.number().int().optional().nullable(),
+  schedule_start_date: z.string().optional().nullable(),
+  reminder_times: z.array(z.string()).optional().nullable(),
 });
 
 export type DatabaseCustomCategories = z.infer<typeof customCategoriesSchema>;

@@ -1,6 +1,7 @@
 import {
   resolveGlp1Profile,
   simulateSerumCurve,
+  SERUM_CURVE_DEFAULT_STEP_DAYS,
   serumLevelAt,
   suggestNextSite,
   INJECTION_SITES,
@@ -114,7 +115,7 @@ async function getSerumCurve(
   const lastDay = doses[doses.length - 1].day;
   const fromDay = opts.fromDay ?? 0;
   const toDay = opts.toDay ?? lastDay + profile.halfLifeDays * 2;
-  const stepDays = opts.stepDays ?? 0.25;
+  const stepDays = opts.stepDays ?? SERUM_CURVE_DEFAULT_STEP_DAYS;
 
   const curve = simulateSerumCurve(doses, profile, fromDay, toDay, stepDays);
 

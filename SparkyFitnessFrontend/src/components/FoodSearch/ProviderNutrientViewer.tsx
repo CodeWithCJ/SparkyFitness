@@ -178,7 +178,7 @@ export const ProviderNutrientViewer = ({
             <span className="text-sm font-medium">
               {t(
                 'foodSearch.providerNutrientViewer.nutrientFieldsReportedBy',
-                'Nutrient fields reported by {{providerLabel}} ( {{length}})',
+                'Nutrient fields reported by {{providerLabel}} ({{length}})',
                 { providerLabel, length: providerNutrients.length }
               )}
             </span>

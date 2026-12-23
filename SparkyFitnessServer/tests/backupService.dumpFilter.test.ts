@@ -34,12 +34,21 @@ describe('skipStatementsThisInstallCannotRun', () => {
           "COMMENT ON SCHEMA public IS 'standard public schema';",
           'CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA public;',
           "COMMENT ON EXTENSION pg_stat_statements IS 'track statistics';",
+          // A superuser's extension a restore in place keeps: only its owner
+          // may comment it, and CREATE EXTENSION sets the same comment.
+          'CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public;',
+          'COMMENT ON EXTENSION "uuid-ossp" IS \'generate universally unique identifiers (UUIDs)\';',
           'CREATE TABLE public.t (v text);',
           'ALTER TABLE public.t OWNER TO sparky;',
           'ALTER FUNCTION public.f() OWNER TO someone_else;'
         ),
       ])
-    ).toBe(lines('CREATE TABLE public.t (v text);'));
+    ).toBe(
+      lines(
+        'CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public;',
+        'CREATE TABLE public.t (v text);'
+      )
+    );
   });
 
   it('drops grants and revokes naming a role this install lacks or the restoring user cannot act for, keeping the rest', async () => {
@@ -103,5 +112,73 @@ describe('skipStatementsThisInstallCannotRun', () => {
         bytes.subarray(cut + 20),
       ])
     ).toBe("INSERT INTO t VALUES ('café');\nSELECT 1;");
+  });
+});
+
+describe('pg_dump restrict lines', () => {
+  it("drops the dump's own \\restrict and \\unrestrict lines", async () => {
+    expect(
+      await filter([
+        lines(
+          '\\restrict AbC123xyz',
+          'CREATE TABLE public.t (v text);',
+          '\\unrestrict AbC123xyz'
+        ),
+      ])
+    ).toBe(lines('CREATE TABLE public.t (v text);'));
+  });
+
+  it('drops them with a carriage return at the end of the line', async () => {
+    expect(
+      await filter([
+        '\\restrict AbC123xyz\r\nCREATE TABLE public.t (v text);\r\n\\unrestrict AbC123xyz\r\n',
+      ])
+    ).toBe('CREATE TABLE public.t (v text);\r\n');
+  });
+
+  it('keeps the same text inside COPY data', async () => {
+    const copy = lines(
+      'COPY public.t (v) FROM stdin;',
+      '\\restrict AbC123xyz',
+      '\\unrestrict AbC123xyz',
+      '\\.'
+    );
+    expect(await filter([copy])).toBe(copy);
+  });
+
+  it('filters again once the COPY block has ended', async () => {
+    expect(
+      await filter([
+        lines(
+          'COPY public.t (v) FROM stdin;',
+          'x',
+          '\\.',
+          '\\unrestrict AbC123xyz'
+        ),
+      ])
+    ).toBe(lines('COPY public.t (v) FROM stdin;', 'x', '\\.'));
+  });
+
+  it('finds the line when a chunk ends in the middle of it', async () => {
+    expect(
+      await filter([
+        '\\restr',
+        'ict AbC123xyz\nSELECT 1;\n\\unrest',
+        'rict AbC123xyz\n',
+      ])
+    ).toBe(lines('SELECT 1;'));
+  });
+
+  it('drops any line that starts an \\unrestrict command, whatever follows', async () => {
+    expect(
+      await filter([
+        lines('\\unrestrict `touch x`', '\\unrestrict', 'SELECT 1;'),
+      ])
+    ).toBe(lines('SELECT 1;'));
+  });
+
+  it('keeps other backslash lines and near misses for psql to refuse', async () => {
+    const text = lines('\\restrict', '\\restrict bad key', '\\! id');
+    expect(await filter([text])).toBe(text);
   });
 });

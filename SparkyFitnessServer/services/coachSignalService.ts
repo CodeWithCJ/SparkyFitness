@@ -4,8 +4,10 @@ import {
   heartRateZoneFor,
   instantToDay,
   isPassiveEntry,
+  isPlannedEntryRow,
   loggingStreak,
   localDateTimeToUtc,
+  mainSleepEntry,
   type CoachDirection,
   type CoachCyclePhase,
   COACH_CYCLE_PHASES,
@@ -14,6 +16,7 @@ import {
 import coachSignalRepository, {
   type RecentExerciseRow,
 } from '../models/coachSignalRepository.js';
+import compareRepository from '../models/compareRepository.js';
 import engagementRepository from '../models/engagementRepository.js';
 import reportRepository from '../models/reportRepository.js';
 import sleepScienceRepository from '../models/sleepScienceRepository.js';
@@ -38,6 +41,11 @@ const HARD_ZONE = 4;
 const GOAL_STREAK_INITIAL_CHUNK_DAYS = 14;
 const GOAL_STREAK_MAX_CHUNK_DAYS = 90;
 const MAX_GOAL_STREAK_DAYS = 366;
+/** Today's mood is compared with the check-ins of this many days before it,
+ * and only once enough of those days have one. */
+const MOOD_BASELINE_DAYS = 14;
+const MIN_MOOD_BASELINE_DAYS = 3;
+const SYMPTOM_WINDOW_DAYS = 7;
 
 function percentOf(total: unknown, goal: unknown): number | null {
   const goalValue = Number(goal);
@@ -55,13 +63,35 @@ function hoursBetween(from: Date, to: Date): number {
   );
 }
 
-/** When a diary workout began, in the zone it was recorded in. */
+function sameDayInstant(
+  value: Date | string | null | undefined,
+  entryDate: string,
+  zone: string
+): Date | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return instantToDay(date, zone) === entryDate ? date : null;
+}
+
+/** When a diary workout happened, in the zone it was recorded in. Uses the
+ * explicit `entry_time` when present; otherwise prefers a recorded same-day
+ * timestamp (first set, session finish, or entry creation) before guessing
+ * noon for timeless backfilled rows. */
 function startOf(row: RecentExerciseRow, tz: string): Date {
-  const time = (row.entry_time ?? '12:00:00').slice(0, 5);
-  return localDateTimeToUtc(
-    `${row.entry_date}T${time}`,
-    row.record_timezone ?? tz
-  );
+  const zone = row.record_timezone ?? tz;
+  if (row.entry_time) {
+    return localDateTimeToUtc(
+      `${row.entry_date}T${row.entry_time.slice(0, 5)}`,
+      zone
+    );
+  }
+  const recorded =
+    sameDayInstant(row.first_set_at, row.entry_date, zone) ??
+    sameDayInstant(row.session_finished_at, row.entry_date, zone) ??
+    sameDayInstant(row.created_at, row.entry_date, zone);
+  if (recorded) return recorded;
+  return localDateTimeToUtc(`${row.entry_date}T12:00`, zone);
 }
 
 async function nutritionAndGoals(
@@ -118,6 +148,17 @@ export function describeWorkout(
   };
 }
 
+/** Whether a recent exercise row is a prefilled workout-plan entry that nobody
+ * has started yet (never counts as completed work for coach signals). */
+function isUnstartedPlanRow(row: RecentExerciseRow): boolean {
+  return isPlannedEntryRow({
+    source: row.source ?? null,
+    edited: row.edited ?? false,
+    sets: row.sets ?? null,
+    session: row.session ?? null,
+  });
+}
+
 async function workoutSignals(
   userId: string,
   tz: string,
@@ -127,7 +168,11 @@ async function workoutSignals(
   const [rows, zones] = await Promise.all([
     coachSignalRepository.getRecentExerciseSessions(
       userId,
-      addDays(today, -EXERCISE_LOOKBACK_DAYS)
+      addDays(today, -EXERCISE_LOOKBACK_DAYS),
+      // Include tomorrow's calendar date for workouts recorded in a forward
+      // timezone whose UTC instant is already in the past, while keeping
+      // future prefilled plan weeks out of the bounded scan.
+      addDays(today, 1)
     ),
     heartRateZoneService.resolveZonesForUser(userId),
   ]);
@@ -138,7 +183,8 @@ async function workoutSignals(
       isPassiveEntry({
         name: row.exercise_name,
         durationMinutes: row.duration_minutes,
-      })
+      }) ||
+      isUnstartedPlanRow(row)
     ) {
       continue;
     }
@@ -162,20 +208,69 @@ async function workoutSignals(
   };
 }
 
+interface SleepHistoryNight {
+  entry_date?: string | null;
+  duration_in_seconds?: number | string | null;
+  bedtime?: string | Date | null;
+  wake_time?: string | Date | null;
+  timeAsleepHours?: unknown;
+  sleepDurationHours?: unknown;
+}
+
+/** Shortest record that counts as a night rather than a nap. */
+const MIN_MAIN_SLEEP_HOURS = 3;
+
+const isNight = (hours: number) => hours >= MIN_MAIN_SLEEP_HOURS;
+
+/** Hours asleep per night, newest first, from the night that ended today
+ * back: one value per wake-up day (its main sleep, never a nap), and none at
+ * all when last night is not recorded yet, so an older night is never read
+ * as last night. Days are taken from the wake-up time in the person's zone,
+ * because sources date a night differently (a manual entry by its bedtime). */
+export function nightlySleepHours(
+  history: readonly SleepHistoryNight[],
+  today: string,
+  tz: string
+): number[] {
+  const isUpToToday = (day: string) => day <= today;
+  const byDay = new Map<string, SleepHistoryNight[]>();
+  for (const night of history) {
+    const wake = night.wake_time ? new Date(night.wake_time) : null;
+    const day =
+      wake && !Number.isNaN(wake.getTime())
+        ? instantToDay(wake, tz)
+        : night.entry_date?.slice(0, 10);
+    if (!day) continue;
+    byDay.set(day, [...(byDay.get(day) ?? []), night]);
+  }
+  // A record dated after today (a manual entry) is not a night yet.
+  const days = [...byDay.keys()].filter(isUpToToday).sort().reverse();
+  if (days[0] !== today) return [];
+  // A short record alone (an afternoon nap) is not last night yet.
+  const todayMain = mainSleepEntry(byDay.get(today) ?? []);
+  const todayHours = Number(
+    todayMain?.timeAsleepHours ?? todayMain?.sleepDurationHours
+  );
+  if (!(todayHours >= MIN_MAIN_SLEEP_HOURS)) return [];
+  return days
+    .map((day) => {
+      const main = mainSleepEntry(byDay.get(day) ?? []);
+      return Number(main?.timeAsleepHours ?? main?.sleepDurationHours);
+    })
+    .filter(isNight);
+}
+
 async function sleepAndLoad(
   userId: string,
-  tz: string
+  tz: string,
+  today: string
 ): Promise<CoachSignalSnapshot> {
   const [history, load] = await Promise.all([
     sleepScienceRepository.getSleepHistory(userId, 8, tz),
     reportService.getTrainingLoad(userId, userId),
   ]);
-  // Newest first, one per night. Last night against the nights before it.
-  const hours = (
-    history as { timeAsleepHours?: unknown; sleepDurationHours?: unknown }[]
-  )
-    .map((night) => Number(night.timeAsleepHours ?? night.sleepDurationHours))
-    .filter((value) => Number.isFinite(value) && value > 0);
+  // Last night against the nights before it.
+  const hours = nightlySleepHours(history as SleepHistoryNight[], today, tz);
   let sleepDiff: number | null = null;
   if (hours.length >= 4) {
     const [last, ...before] = hours;
@@ -264,6 +359,9 @@ export interface CoachSignalOptions {
   includeCycle?: boolean;
   includeStalls?: boolean;
   includeGoalStreaks?: boolean;
+  includeSteps?: boolean;
+  includeMoodTrend?: boolean;
+  includeSymptoms?: boolean;
 }
 
 async function personalRecordSignal(
@@ -361,6 +459,62 @@ async function moodSignal(
   return { mood_checkin_today: rows.length > 0 ? 1 : 0 };
 }
 
+/** Null until steps are recorded today: a phone that has not synced yet is not
+ * a day without walking. */
+async function stepsSignal(
+  userId: string,
+  today: string
+): Promise<CoachSignalSnapshot> {
+  const [steps, goalsByDay] = await Promise.all([
+    coachSignalRepository.getStepsForDay(userId, today),
+    goalService.getUserGoalsForRange(userId, today, today),
+  ]);
+  const goals =
+    (goalsByDay as Record<string, Record<string, unknown>>)[today] ?? {};
+  return {
+    steps_pct_of_goal:
+      steps === null ? null : percentOf(steps, goals.target_steps),
+  };
+}
+
+/** Manual check-ins only, as in Compare: Garmin's derived mood is inverted
+ * stress, not how the person said they feel. */
+async function moodTrendSignal(
+  userId: string,
+  today: string
+): Promise<CoachSignalSnapshot> {
+  const rows = await compareRepository.getManualMoodDays(
+    userId,
+    addDays(today, -MOOD_BASELINE_DAYS),
+    today
+  );
+  let current: number | null = null;
+  const before: number[] = [];
+  for (const row of rows) {
+    if (row.mood === null) continue;
+    if (row.day === today) current = row.mood;
+    else before.push(row.mood);
+  }
+  if (current === null || before.length < MIN_MOOD_BASELINE_DAYS) {
+    return { mood_pct_of_avg: null };
+  }
+  const average = before.reduce((sum, value) => sum + value, 0) / before.length;
+  return { mood_pct_of_avg: percentOf(current, average) };
+}
+
+async function symptomSignal(
+  userId: string,
+  today: string
+): Promise<CoachSignalSnapshot> {
+  return {
+    symptom_days_last_7: await coachSignalRepository.countSymptomDays(
+      userId,
+      addDays(today, -(SYMPTOM_WINDOW_DAYS - 1)),
+      today
+    ),
+  };
+}
+
 async function habitSignals(
   userId: string,
   habitId: string,
@@ -443,11 +597,20 @@ export async function getCoachSignals(
   if (options.includeCycle) {
     optional.push(settle('cycle', userId, cycleSignal(userId, today)));
   }
+  if (options.includeSteps) {
+    optional.push(settle('steps', userId, stepsSignal(userId, today)));
+  }
+  if (options.includeMoodTrend) {
+    optional.push(settle('mood trend', userId, moodTrendSignal(userId, today)));
+  }
+  if (options.includeSymptoms) {
+    optional.push(settle('symptoms', userId, symptomSignal(userId, today)));
+  }
   const parts = await Promise.all([
     ...optional,
     settle('nutrition', userId, nutritionAndGoals(userId, today)),
     settle('workouts', userId, workoutSignals(userId, tz, today, now)),
-    settle('sleep', userId, sleepAndLoad(userId, tz)),
+    settle('sleep', userId, sleepAndLoad(userId, tz, today)),
     settle('weight', userId, weightSignal(userId)),
     settle('logging', userId, loggingSignals(userId, today)),
   ]);

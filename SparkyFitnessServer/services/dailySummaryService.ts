@@ -12,11 +12,13 @@ import {
   preferencesOnDay,
 } from './calorieRuleHistoryService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
+import { getUsualActivityCalories } from './adaptiveActivityService.js';
 import { log } from '../config/logging.js';
 import {
   computeCalorieBalance,
   adaptiveTdeeForEstimateOf,
   applyExerciseCalorieBurnDedup,
+  deviceProjectionTotalOf,
   projectionExtraKcal,
   resolveBmrInputs,
   resolveDeviceProjectionSnapshot,
@@ -176,30 +178,27 @@ export async function getDailySummary({
   );
   const exerciseStats = exerciseBurn.stats;
 
-  const stepCalories = includeCheckin
-    ? await measurementRepository.getStepCaloriesForDate(
-        targetUserId,
-        date,
-        exerciseStats.activitySteps
-      )
-    : 0;
-
-  const dayDeviceTotal = deviceTotalRows[0];
   const timezone = userPreferences?.timezone || 'UTC';
-  const deviceProjectionSnapshot = resolveDeviceProjectionSnapshot({
-    date,
-    timezone,
-    deviceTotal: dayDeviceTotal
-      ? {
-          totalCalories: dayDeviceTotal.total_calories,
-          capturedAt: dayDeviceTotal.captured_at,
-        }
-      : null,
-  });
-
   const dayPreferences =
     userPreferences &&
     preferencesOnDay(userPreferences, calorieRuleHistory, date);
+  const [stepCalories, usualActivityCalories] = await Promise.all([
+    includeCheckin
+      ? measurementRepository.getStepCaloriesForDate(
+          targetUserId,
+          date,
+          exerciseStats.activitySteps
+        )
+      : 0,
+    getUsualActivityCalories(targetUserId, { date, timezone, includeCheckin }),
+  ]);
+
+  const deviceProjectionSnapshot = resolveDeviceProjectionSnapshot({
+    date,
+    timezone,
+    deviceTotal: deviceProjectionTotalOf(deviceTotalRows[0]),
+  });
+
   const calorieBalance = computeCalorieBalance({
     date,
     eatenCalories:
@@ -218,6 +217,7 @@ export async function getDailySummary({
     includeAdaptiveTdeeInEstimate:
       actorUserId === targetUserId || includeCheckin,
     ...deviceProjectionSnapshot,
+    usualActivityCalories,
   });
   const bmrInputs = resolveBmrInputs(userProfile, measurements, date);
   const measured = (value: unknown) => {

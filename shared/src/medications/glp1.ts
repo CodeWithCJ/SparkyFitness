@@ -177,6 +177,13 @@ export function serumLevelAt(
   return level;
 }
 
+/** The most points a modeled curve holds; a longer range gets a wider step. */
+export const SERUM_CURVE_MAX_POINTS = 5000;
+/** The smallest step between two points, in days. */
+export const SERUM_CURVE_MIN_STEP_DAYS = 0.01;
+/** The step used when none (or an unusable one) is given, in days. */
+export const SERUM_CURVE_DEFAULT_STEP_DAYS = 0.25;
+
 export interface SerumPoint {
   day: number;
   level: number;
@@ -193,10 +200,28 @@ export function simulateSerumCurve(
   profile: Pick<Glp1DrugProfile, 'halfLifeDays' | 'tMaxDays'>,
   fromDay: number,
   toDay: number,
-  stepDays = 0.25
+  stepDays: number = SERUM_CURVE_DEFAULT_STEP_DAYS
 ): SerumPoint[] {
+  if (!Number.isFinite(fromDay) || !Number.isFinite(toDay) || toDay < fromDay) {
+    return [];
+  }
+  let step =
+    Number.isFinite(stepDays) && stepDays > 0
+      ? stepDays
+      : SERUM_CURVE_DEFAULT_STEP_DAYS;
+  // A long history or a tiny step widens the step instead of growing the curve.
+  step = Math.max(
+    step,
+    SERUM_CURVE_MIN_STEP_DAYS,
+    (toDay - fromDay) / (SERUM_CURVE_MAX_POINTS - 1)
+  );
+  const count = Math.min(
+    SERUM_CURVE_MAX_POINTS,
+    Math.floor((toDay - fromDay) / step + 1e-9) + 1
+  );
   const raw: { day: number; level: number }[] = [];
-  for (let day = fromDay; day <= toDay + 1e-9; day += stepDays) {
+  for (let i = 0; i < count; i += 1) {
+    const day = fromDay + i * step;
     raw.push({
       day: Number(day.toFixed(4)),
       level: serumLevelAt(day, doses, profile),

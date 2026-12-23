@@ -101,6 +101,8 @@ export function presetFormReducer(
           deloadPercent: exercise.deload_percent ?? null,
           amrapBonusReps: exercise.amrap_bonus_reps ?? null,
           amrapBonusMultiplier: exercise.amrap_bonus_multiplier ?? null,
+          repRangeMin: exercise.rep_range_min ?? null,
+          repStep: exercise.rep_step ?? null,
           machineId: exercise.machine_id ?? null,
           machine: exercise.machine ?? null,
           sets: exercise.sets.map((set, setIdx) => ({

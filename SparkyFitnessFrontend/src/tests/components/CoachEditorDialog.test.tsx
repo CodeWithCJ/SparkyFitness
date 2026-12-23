@@ -73,6 +73,43 @@ describe('CoachEditorDialog', () => {
     expect(body.rules.rules[0].id).toMatch(/^[a-z][a-z0-9_]{0,39}$/);
   });
 
+  it('edits a rule on symptom days', () => {
+    open({
+      id: 'c1',
+      kind: 'custom',
+      builtin_key: null,
+      name: 'Rough week',
+      enabled: true,
+      mode: 'rules',
+      rules: {
+        version: 1,
+        rules: [
+          {
+            id: 'symptoms',
+            enabled: true,
+            when: 'evening',
+            conditions: [
+              { signal: 'symptom_days_last_7', op: 'gte', value: 3 },
+            ],
+          },
+        ],
+      },
+      ai_rule: null,
+      instructions: null,
+      tool_categories: ['checkin'],
+      settings: {},
+      unread: 0,
+    });
+    const value = screen.getByLabelText('Value');
+    expect(value).toHaveValue(3);
+    fireEvent.change(value, { target: { value: '4' } });
+    fireEvent.blur(value);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(update.mock.calls[0][0].body.rules.rules[0].conditions).toEqual([
+      { signal: 'symptom_days_last_7', op: 'gte', value: 4 },
+    ]);
+  });
+
   it('adds and removes rules', () => {
     open();
     fireEvent.click(screen.getByRole('button', { name: 'Add a rule' }));

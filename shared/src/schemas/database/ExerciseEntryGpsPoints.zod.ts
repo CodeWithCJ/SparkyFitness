@@ -5,10 +5,10 @@ export const exerciseEntryGpsPointsIdSchema = z.string();
 // Key names are abbreviated deliberately — these repeat thousands of times per
 // workout inside a single JSONB array, so short keys are a real size saving.
 // Only t is required; the migration's backfill uses jsonb_strip_nulls, so an
-// absent sensor simply omits its key rather than storing null. lat/lon are
-// omitted only on indoor tracks (treadmill, trainer) that carry per-second
-// telemetry without any GPS fix: a track that has real coordinates never mixes
-// in coordinate-less points (see keepTrackPoints in routeGeometry.ts).
+// absent sensor simply omits its key rather than storing null. lat/lon may be
+// omitted both on indoor tracks (treadmill, trainer) and on coordinate-free
+// sensor points interleaved inside a mixed outdoor track (see keepTrackPoints
+// in routeGeometry.ts).
 export const gpsTrackPointSchema = z.object({
   t: z.string(), // was timestamp
   lat: z.number().optional(), // was latitude

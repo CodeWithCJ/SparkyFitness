@@ -9,7 +9,10 @@ import {
   AMRAP_BONUS_REPS_MAX,
   DELOAD_PERCENT_MAX,
   DELOAD_PERCENT_MIN,
+  doubleProgressionRangeProblem,
   FAILURES_ALLOWED_MAX,
+  REP_RANGE_MIN_MAX,
+  REP_STEP_MAX,
 } from '../../types/progression.ts';
 import {
   EXERCISE_SESSION_MAX_EXERCISES,
@@ -52,7 +55,7 @@ export const workoutPresetExerciseResponseSchema = z.object({
   superset_group: z.number().int().nullable(),
   // Progression & Equipment Fields
   progression_mode: z
-    .enum(['rep_goal', 'fixed', 'step_load', 'manual'])
+    .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])
     .nullable()
     .optional(),
   rep_goal: z.number().int().nullable().optional(),
@@ -74,6 +77,13 @@ export const workoutPresetExerciseResponseSchema = z.object({
   deload_percent: z.number().nullable().optional(),
   amrap_bonus_reps: z.number().int().nullable().optional(),
   amrap_bonus_multiplier: z.number().nullable().optional(),
+  /**
+   * Double progression: bottom of the rep range (rep_goal is the top) and the
+   * reps each set goes up by; null = 8 to 12 and a step of 1. Optional: older
+   * servers omit them.
+   */
+  rep_range_min: z.number().int().nullable().optional(),
+  rep_step: z.number().int().nullable().optional(),
   /**
    * Library equipment for this exercise. Warm-up rounding uses it to pick the
    * dumbbell step instead of the plate step. Optional: older servers omit it.
@@ -139,6 +149,12 @@ export const workoutPresetSetRequestSchema = z.object({
   notes: z.string().nullable().optional(),
 });
 
+/** Why a double progression range is refused, by the field at fault. */
+export const DOUBLE_PROGRESSION_RANGE_MESSAGES = {
+  rep_goal: 'A double progression rep goal needs room for a range (2 or more)',
+  rep_range_min: 'The bottom of the rep range must be below the rep goal',
+} as const;
+
 /** workout_preset_exercises.ramp_increment is numeric(6,2). */
 export const RAMP_INCREMENT_MAX_KG = 9999.99;
 
@@ -151,7 +167,7 @@ export const workoutPresetExerciseRequestSchema = z
     superset_group: z.number().int().nullable().optional(),
     // Progression & Equipment Fields
     progression_mode: z
-      .enum(['rep_goal', 'fixed', 'step_load', 'manual'])
+      .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])
       .nullable()
       .optional(),
     rep_goal: z.number().int().positive().nullable().optional(),
@@ -192,6 +208,21 @@ export const workoutPresetExerciseRequestSchema = z
       .max(AMRAP_BONUS_MULTIPLIER_MAX)
       .nullable()
       .optional(),
+    // Double progression; ranges match the table checks.
+    rep_range_min: z
+      .number()
+      .int()
+      .positive()
+      .max(REP_RANGE_MIN_MAX)
+      .nullable()
+      .optional(),
+    rep_step: z
+      .number()
+      .int()
+      .positive()
+      .max(REP_STEP_MAX)
+      .nullable()
+      .optional(),
     /**
      * Gym machine (#3990). Left out keeps the link the same exercise had
      * before the save (older apps don't send it); null clears it.
@@ -209,6 +240,20 @@ export const workoutPresetExerciseRequestSchema = z
         code: z.ZodIssueCode.custom,
         message: 'Rep increment must be a whole number integer',
         path: ['increment_value'],
+      });
+    }
+    // A double progression range is at least one rep wide: the bottom stays
+    // under its top (the rep goal, or the default top when it is left empty).
+    const rangeProblem = doubleProgressionRangeProblem(
+      val.progression_mode,
+      val.rep_goal,
+      val.rep_range_min
+    );
+    if (rangeProblem) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: DOUBLE_PROGRESSION_RANGE_MESSAGES[rangeProblem],
+        path: [rangeProblem],
       });
     }
   });
@@ -233,6 +278,9 @@ function refinePresetTotalSets(
   }
 }
 
+/** A day: the longest time cap a preset can be created or changed with. */
+export const PRESET_TIME_CAP_MAX_SECONDS = 86400;
+
 export const workoutPresetCreateRequestSchema = z
   .object({
     // Ownership comes from the authenticated request (req.userId), never the
@@ -241,7 +289,13 @@ export const workoutPresetCreateRequestSchema = z
     description: z.string().nullable().optional(),
     is_public: z.boolean().optional(),
     workout_format: workoutFormatSchema.optional().default('standard'),
-    time_cap_seconds: z.number().int().positive().nullable().optional(),
+    time_cap_seconds: z
+      .number()
+      .int()
+      .positive()
+      .max(PRESET_TIME_CAP_MAX_SECONDS)
+      .nullable()
+      .optional(),
     exercises: z
       .array(workoutPresetExerciseRequestSchema)
       .max(EXERCISE_SESSION_MAX_EXERCISES)
@@ -256,7 +310,13 @@ export const workoutPresetUpdateRequestSchema = z
     description: z.string().nullable().optional(),
     is_public: z.boolean().optional(),
     workout_format: workoutFormatSchema.optional(),
-    time_cap_seconds: z.number().int().positive().nullable().optional(),
+    time_cap_seconds: z
+      .number()
+      .int()
+      .positive()
+      .max(PRESET_TIME_CAP_MAX_SECONDS)
+      .nullable()
+      .optional(),
     exercises: z
       .array(workoutPresetExerciseRequestSchema)
       .max(EXERCISE_SESSION_MAX_EXERCISES)

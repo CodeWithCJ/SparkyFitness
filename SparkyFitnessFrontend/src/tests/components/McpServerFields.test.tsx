@@ -428,7 +428,9 @@ describe('McpServerFields', () => {
     renderWithClient(
       <Harness initial={{ allowed_tools: saved, send_user_id: false }} />
     );
-    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(
+      screen.getByRole('switch', { name: 'Tell the server who is chatting' })
+    );
     expect(latest).toEqual({ allowed_tools: saved, send_user_id: true });
     expect(apiCall).not.toHaveBeenCalled();
   });
@@ -480,4 +482,66 @@ it('unticks a schema-only fingerprint change with an unchanged description', asy
   expect(await screen.findByText('Searches notes.')).toBeInTheDocument();
   expect(screen.getByRole('checkbox', { name: 'search' })).not.toBeChecked();
   expect(latest?.allowed_tools).toEqual([]);
+});
+
+describe('McpServerFields trust switch', () => {
+  beforeEach(() => {
+    latest = undefined;
+  });
+
+  it('leaves a server untrusted until the admin turns it on', () => {
+    renderWithClient(<Harness />);
+    const trust = screen.getByRole('switch', {
+      name: "Trust this server's results",
+    });
+    expect(trust).not.toBeChecked();
+
+    fireEvent.click(trust);
+
+    expect(latest).toEqual({
+      allowed_tools: [],
+      send_user_id: false,
+      trust_results: true,
+    });
+  });
+
+  it('shows a saved trusted server as trusted', () => {
+    renderWithClient(
+      <Harness
+        initial={{
+          allowed_tools: [],
+          send_user_id: false,
+          trust_results: true,
+        }}
+      />
+    );
+    expect(
+      screen.getByRole('switch', { name: "Trust this server's results" })
+    ).toBeChecked();
+  });
+
+  it('turns trust off when the server URL changes', () => {
+    renderWithClient(
+      <Harness
+        providerId="server-1"
+        initial={{
+          allowed_tools: [],
+          send_user_id: false,
+          trust_results: true,
+        }}
+      />
+    );
+    fireEvent.change(screen.getByLabelText('MCP server URL'), {
+      target: { value: 'https://other.example/mcp' },
+    });
+
+    expect(
+      screen.getByRole('switch', { name: "Trust this server's results" })
+    ).not.toBeChecked();
+    expect(latest).toEqual({
+      allowed_tools: [],
+      send_user_id: false,
+      trust_results: false,
+    });
+  });
 });

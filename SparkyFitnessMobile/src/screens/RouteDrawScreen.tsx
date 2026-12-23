@@ -29,6 +29,7 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import MapSurface from '../components/maps/MapSurface';
 import type { MapSurfaceHandle } from '../components/maps/mapSurfaceTypes';
 import { addLog } from '../services/LogService';
+import { getLastKnownPosition } from '../services/location/deviceLocation';
 import {
   saveDrawnRoute,
   saveRouteEdits,
@@ -154,10 +155,10 @@ const RouteDrawScreen: React.FC<Props> = ({ navigation, route: nav }) => {
     void (async () => {
       const permission = await Location.getForegroundPermissionsAsync();
       if (!permission.granted) return;
-      const last = await Location.getLastKnownPositionAsync();
+      const last = await getLastKnownPosition();
       if (!last) return;
       mapRef.current?.centerOn(
-        { lat: last.coords.latitude, lon: last.coords.longitude },
+        { lat: last.latitude, lon: last.longitude },
         0.03
       );
     })().catch(() => undefined);

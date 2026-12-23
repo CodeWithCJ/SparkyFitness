@@ -21,11 +21,13 @@ import {
   registerLocalizedNotificationPresentation,
 } from '../services/notifications';
 import { initMoodCheckinNotificationResponses } from '../services/moodCheckinNotificationHandler';
+import { initFuelingNotificationResponses } from '../services/fuelingNotificationHandler';
 import { initChallengeNotificationResponses } from '../services/challengeNotificationHandler';
 import { initCoachNotificationResponses } from '../services/coachNotificationHandler';
 import { initMedicationNotificationActions } from '../services/medicationNotificationHandler';
 import { initSymptomNotificationActions } from '../services/symptomNotificationHandler';
 import { initQuickActionNotificationHandler } from '../services/quickActionNotificationHandler';
+import { initRoutineNotificationResponses } from '../services/routineNotificationHandler';
 import { initWorkoutLiveActivity } from '../services/workoutLiveActivity';
 import { initRunLiveActivity } from '../services/runLiveActivity';
 import { ensureTimezoneBootstrapped } from '../services/api/preferencesApi';
@@ -83,10 +85,12 @@ export function useAppStartup({ shouldYieldObserverSync }: AppStartupArgs) {
     initWorkoutNotificationActions();
     initMedicationNotificationActions();
     const stopMoodCheckinResponses = initMoodCheckinNotificationResponses();
+    const stopFuelingResponses = initFuelingNotificationResponses();
     const stopSymptomActions = initSymptomNotificationActions();
     const stopChallengeResponses = initChallengeNotificationResponses();
     const stopCoachResponses = initCoachNotificationResponses();
     const stopQuickActions = initQuickActionNotificationHandler();
+    const stopRoutineResponses = initRoutineNotificationResponses();
 
     // Keeps the iOS Live Activity or Android ongoing notification in sync
     // with the active-workout store.
@@ -187,10 +191,12 @@ export function useAppStartup({ shouldYieldObserverSync }: AppStartupArgs) {
       cancelled = true;
       i18n.off('languageChanged', onLanguageChanged);
       stopMoodCheckinResponses();
+      stopFuelingResponses();
       stopSymptomActions();
       stopChallengeResponses();
       stopCoachResponses();
       stopQuickActions();
+      stopRoutineResponses();
       if (Platform.OS === 'ios') {
         stopObservers();
       }

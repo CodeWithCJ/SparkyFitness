@@ -91,6 +91,11 @@ export type MealieIngredientRecipe = z.infer<
   typeof mealieIngredientRecipeSchema
 >;
 
+/** The `Authorization` value for a Mealie API key (shared with the picture fetch). */
+export function mealieAuthorizationHeader(apiKey: string): string {
+  return `Bearer ${apiKey}`;
+}
+
 class MealieService {
   accessToken?: string;
   baseUrl: string;
@@ -161,16 +166,25 @@ class MealieService {
   }
   getRecipeDetails(
     slug: string,
-    options: { headers?: Record<string, string>; requireIngredients: true }
+    options: {
+      headers?: Record<string, string>;
+      signal?: AbortSignal;
+      requireIngredients: true;
+    }
   ): Promise<MealieIngredientRecipe>;
   getRecipeDetails(
     slug: string,
-    options?: { headers?: Record<string, string>; requireIngredients?: false }
+    options?: {
+      headers?: Record<string, string>;
+      signal?: AbortSignal;
+      requireIngredients?: false;
+    }
   ): Promise<MealieRecipe | null>;
   async getRecipeDetails(
     slug: string,
     options: {
       headers?: Record<string, string>;
+      signal?: AbortSignal;
       requireIngredients?: boolean;
     } = {}
   ): Promise<MealieRecipe | null> {
@@ -181,7 +195,7 @@ class MealieService {
         options.requireIngredients
           ? mealieIngredientRecipeSchema
           : mealieRecipeSchema,
-        { headers: options.headers }
+        { headers: options.headers, signal: options.signal }
       );
     } catch (error) {
       if (options.requireIngredients) throw error;
@@ -202,11 +216,14 @@ class MealieService {
     try {
       if (!this.accessToken) throw new Error('Missing credentials');
       failure = 'transport';
+      const timeoutSignal = AbortSignal.timeout(30000);
       const response = await resolveFoodFetch(this.networkPolicy)(url, {
         ...init,
-        signal: AbortSignal.timeout(30000),
+        signal: init.signal
+          ? AbortSignal.any([init.signal, timeoutSignal])
+          : timeoutSignal,
         headers: {
-          Authorization: 'Bearer ' + this.accessToken,
+          Authorization: mealieAuthorizationHeader(this.accessToken),
           Accept: 'application/json',
           'Content-Type': 'application/json',
           ...init.headers,

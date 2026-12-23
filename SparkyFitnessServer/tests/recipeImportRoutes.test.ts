@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   getSource: vi.fn(),
   previewNutritionSync: vi.fn(),
   syncNutrition: vi.fn(),
+  readRecipeSource: vi.fn(),
 }));
 vi.mock('../middleware/authMiddleware.js', () => ({
   authenticate: (req: Request, _res: Response, next: NextFunction) => {
@@ -23,6 +24,9 @@ vi.mock('../middleware/authMiddleware.js', () => ({
   },
 }));
 vi.mock('../services/recipeImportService.js', () => ({ default: state }));
+vi.mock('../services/recipeSourceService.js', () => ({
+  readRecipeSource: state.readRecipeSource,
+}));
 import router from '../routes/v2/recipeImportRoutes.js';
 import { RecipeImportError } from '../services/recipeImportMath.js';
 const app = express();
@@ -199,5 +203,40 @@ describe('recipe import route boundary', () => {
       error: 'Re-preview the changed recipe.',
       code: 'REMOTE_CHANGED',
     });
+  });
+  it('reads a recipe source for the owner and validates the body', async () => {
+    state.readRecipeSource.mockResolvedValue({ name: 'Soup' });
+    const ok = await request(app)
+      .post('/api/v2/recipe-imports/source')
+      .send({ kind: 'url', url: 'https://example.com/soup' });
+    expect(ok.status).toBe(200);
+    expect(state.readRecipeSource).toHaveBeenCalledWith('owner', {
+      kind: 'url',
+      url: 'https://example.com/soup',
+    });
+
+    const bad = await request(app)
+      .post('/api/v2/recipe-imports/source')
+      .send({ kind: 'image', image: 'abc', mimeType: 'image/gif' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe('INVALID_REQUEST');
+  });
+  it('passes a source error through with its status and code', async () => {
+    state.readRecipeSource.mockRejectedValue(
+      new RecipeImportError(403, 'URL_BLOCKED', 'private')
+    );
+    const response = await request(app)
+      .post('/api/v2/recipe-imports/source')
+      .send({ kind: 'url', url: 'http://10.0.0.1/' });
+    expect(response.status).toBe(403);
+    expect(response.body.code).toBe('URL_BLOCKED');
+  });
+  it('refuses a recipe source read for someone acting on behalf', async () => {
+    state.actor = 'delegate';
+    const response = await request(app)
+      .post('/api/v2/recipe-imports/source')
+      .send({ kind: 'text', text: 'Soup' });
+    expect(response.status).toBe(403);
+    expect(state.readRecipeSource).not.toHaveBeenCalled();
   });
 });

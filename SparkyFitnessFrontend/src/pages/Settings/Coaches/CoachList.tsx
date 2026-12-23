@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   MAX_CUSTOM_COACHES,
+  coachHabitCategories,
   getBuiltinCoach,
   type CoachCondition,
   type CoachView,
@@ -260,9 +261,7 @@ function BuiltinSettings({ coach }: { coach: CoachView }) {
     typeof coach.settings['focus_habit_id'] === 'string'
       ? coach.settings['focus_habit_id']
       : NO_HABIT;
-  const habits = categories.filter(
-    (category) => category.data_type === 'boolean'
-  );
+  const habits = coachHabitCategories(categories);
   return (
     <div className="flex flex-wrap items-end gap-4">
       {wanted.includes('weekday') && (

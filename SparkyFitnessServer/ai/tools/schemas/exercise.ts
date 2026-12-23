@@ -18,6 +18,8 @@ import {
   DELOAD_PERCENT_MAX,
   DELOAD_PERCENT_MIN,
   FAILURES_ALLOWED_MAX,
+  REP_RANGE_MIN_MAX,
+  REP_STEP_MAX,
   RIR_MAX,
   RIR_MIN,
   WORKOUT_LOCATION_MAX_LENGTH,
@@ -96,36 +98,6 @@ const exerciseSetSchema = z
       .optional()
       .describe('Reps in reserve (0 = failure, 0-10, halves allowed)'),
     notes: z.string().max(1000).optional().describe('Note for this set'),
-  })
-  .strict();
-
-const searchExercisesSchema = z
-  .object({
-    action: z.literal('search_exercises'),
-    searchTerm: z
-      .string()
-      .min(1)
-      .max(200)
-      .describe('Name or part of exercise name'),
-    muscleGroup: z
-      .string()
-      .optional()
-      .describe(
-        "Muscle group filter (canonical: 'abdominals', 'biceps', 'chest', 'quadriceps', etc.)"
-      ),
-    equipment: z
-      .preprocess(
-        splitNameList,
-        z.union([
-          z.string().trim().min(1).max(100),
-          z.array(z.string().trim().min(1).max(100)).max(20),
-        ])
-      )
-      .optional()
-      .describe(
-        "Equipment filter (canonical: 'barbell', 'dumbbell', 'cable', 'machine', 'body only', etc.)"
-      ),
-    ...paginationSchema.shape,
   })
   .strict();
 
@@ -440,13 +412,6 @@ const logExerciseSchema = z
   })
   .strict();
 
-const listExerciseDiarySchema = z
-  .object({
-    action: z.literal('list_exercise_diary'),
-    entry_date: dateSchema,
-  })
-  .strict();
-
 const getWorkoutPresetsSchema = z
   .object({
     action: z.literal('get_workout_presets'),
@@ -516,11 +481,11 @@ export const presetSetSchema = z
 // (matched by exercise_id); null clears it.
 const presetProgressionFields = {
   progression_mode: z
-    .enum(['rep_goal', 'fixed', 'step_load', 'manual'])
+    .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])
     .nullable()
     .optional()
     .describe(
-      'Between-session overload: rep_goal (total reps across working sets), fixed (reps per set), step_load (raise reps at the same load), manual (off)'
+      'Between-session overload: rep_goal (total reps across working sets), fixed (reps per set), step_load (raise reps at the same load), double_progression (reps per set climb from rep_range_min to rep_goal, then the weight goes up and the sets start at rep_range_min again), manual (off)'
     ),
   rep_goal: z.coerce
     .number()
@@ -528,7 +493,29 @@ const presetProgressionFields = {
     .positive()
     .nullable()
     .optional()
-    .describe('Total reps (rep_goal/step_load) or reps per set (fixed)'),
+    .describe(
+      'Total reps (rep_goal/step_load) or reps per set (fixed); for double_progression the top of the rep range'
+    ),
+  rep_range_min: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(REP_RANGE_MIN_MAX)
+    .nullable()
+    .optional()
+    .describe(
+      'double_progression only: bottom of the rep range, below rep_goal. Null = 8 (and a null rep_goal = 12)'
+    ),
+  rep_step: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(REP_STEP_MAX)
+    .nullable()
+    .optional()
+    .describe(
+      'double_progression only: reps each working set goes up by per session. Null = 1'
+    ),
   increment_type: z
     .enum(['weight', 'reps'])
     .nullable()
@@ -584,7 +571,7 @@ const presetProgressionFields = {
     .nullable()
     .optional()
     .describe(
-      'Percent taken off the weight on a deload, rounded down to a loadable weight. Null = 10'
+      'Percent taken off the weight on a deload, rounded down to a loadable weight. Null = 10 (5 for double_progression)'
     ),
   amrap_bonus_reps: z.coerce
     .number()
@@ -642,6 +629,30 @@ export const presetExerciseSchema = z
         path: ['increment_value'],
       });
     }
+    if (
+      val.progression_mode === 'double_progression' &&
+      typeof val.rep_goal === 'number' &&
+      typeof val.rep_range_min === 'number' &&
+      val.rep_range_min >= val.rep_goal
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'rep_range_min must be below rep_goal',
+        path: ['rep_range_min'],
+      });
+    }
+    if (
+      val.progression_mode === 'double_progression' &&
+      typeof val.rep_goal === 'number' &&
+      val.rep_goal < 2
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'A double_progression rep_goal needs room for a range (2 or more)',
+        path: ['rep_goal'],
+      });
+    }
   });
 
 export const presetExerciseArraySchema = z
@@ -663,7 +674,7 @@ export const presetExerciseArraySchema = z
 const presetExercisesInputSchema = z
   .union([presetExerciseArraySchema, z.string()])
   .describe(
-    'Exercises as an array of objects or a JSON string; each item is {exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}'
+    'Exercises as an array of objects or a JSON string; each item is {exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?, rep_range_min?, rep_step?}'
   );
 
 export type PresetExerciseInput = z.infer<typeof presetExerciseSchema>;
@@ -909,19 +920,6 @@ const deleteExerciseEntrySchema = z
   })
   .strict();
 
-const getExerciseDetailsSchema = z
-  .object({
-    action: z.literal('get_exercise_details'),
-    exercise_id: uuidSchema.optional().describe('UUID of the exercise'),
-    exercise_name: z
-      .string()
-      .min(1)
-      .max(200)
-      .optional()
-      .describe('Name of the exercise (alternative to ID)'),
-  })
-  .strict();
-
 const duplicateExerciseSchema = z
   .object({
     action: z.literal('duplicate_exercise'),
@@ -1056,7 +1054,7 @@ const updateWorkoutPresetSchema = z
       .describe(
         'Replacement exercises as an array of objects or a JSON string; when provided, REPLACES the entire exercise list, ' +
           'so call get_workout_preset first and include every exercise that should remain (not just the ones being changed). ' +
-          'Each item is {exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}'
+          'Each item is {exercise_id, sets?, superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?, rep_range_min?, rep_step?}'
       ),
   })
   .strict();
@@ -1066,26 +1064,6 @@ const deleteWorkoutPresetSchema = z
     action: z.literal('delete_workout_preset'),
     preset_id: presetIdSchema.describe('ID of the workout preset to delete'),
     confirmed: confirmedSchema,
-  })
-  .strict();
-
-const getExerciseProgressSchema = z
-  .object({
-    action: z.literal('get_exercise_progress'),
-    exercise_id: uuidSchema.optional().describe('UUID of the exercise'),
-    exercise_name: z
-      .string()
-      .min(1)
-      .max(200)
-      .optional()
-      .describe('Name of the exercise (alternative to ID)'),
-    start_date: dateSchema
-      .optional()
-      .describe(withDayNote('Start date for progress tracking')),
-    end_date: dateSchema
-      .optional()
-      .describe(withDayNote('End date for progress tracking')),
-    ...paginationSchema.shape,
   })
   .strict();
 
@@ -1125,7 +1103,7 @@ const rateWorkoutSchema = z
   .object({
     action: z.literal('rate_workout'),
     entry_id: uuidSchema.describe(
-      'Exercise diary entry UUID (from list_exercise_diary); identifies the workout session it belongs to'
+      'Exercise diary entry UUID (from sparky_get_exercise_diary); identifies the workout session it belongs to'
     ),
     scope: z
       .enum(['session', 'exercise'])
@@ -1182,24 +1160,20 @@ const getWorkoutCoachingSchema = z
   .strict();
 
 export const manageExerciseSchema = z.discriminatedUnion('action', [
-  searchExercisesSchema,
   createExerciseSchema,
   updateExerciseSchema,
   mergeExercisesSchema,
   logExerciseSchema,
-  listExerciseDiarySchema,
   getWorkoutPresetsSchema,
   getWorkoutPresetSchema,
   logWorkoutPresetSchema,
   logWorkoutSchema,
   updateExerciseEntrySchema,
   deleteExerciseEntrySchema,
-  getExerciseDetailsSchema,
   duplicateExerciseSchema,
   createWorkoutPresetSchema,
   updateWorkoutPresetSchema,
   deleteWorkoutPresetSchema,
-  getExerciseProgressSchema,
   suggestAlternativesSchema,
   rateWorkoutSchema,
   getWorkoutCoachingSchema,
@@ -1218,24 +1192,20 @@ const flatSetMetric = z.union([z.number(), z.string(), z.boolean()]).nullish();
 export const manageExerciseInput = z.object({
   action: z
     .enum([
-      'search_exercises',
       'create_exercise',
       'update_exercise',
       'merge_exercises',
       'log_exercise',
-      'list_exercise_diary',
       'get_workout_presets',
       'get_workout_preset',
       'log_workout_preset',
       'log_workout',
       'update_exercise_entry',
       'delete_exercise_entry',
-      'get_exercise_details',
       'duplicate_exercise',
       'create_workout_preset',
       'update_workout_preset',
       'delete_workout_preset',
-      'get_exercise_progress',
       'suggest_alternatives',
       'rate_workout',
       'get_workout_coaching',
@@ -1327,7 +1297,7 @@ export const manageExerciseInput = z.object({
       'Exercises as array of objects or JSON string — for log_workout / create_workout_preset / update_workout_preset. ' +
         'On log_workout each item is {exercise_id?|exercise_name?, notes?, duration_minutes?, calories_burned?, distance? (km), avg_heart_rate?, superset_group?, sets?:[{reps,weight,duration,distance,rest_time,set_type,rpe,rir,notes}]}, in the order done; null or "" means not set. ' +
         'On update_workout_preset this REPLACES the full exercise list, so call get_workout_preset first and include every exercise that should remain. ' +
-        'Each item is {exercise_id, sets?:[{reps,weight,duration,distance,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?}; items sharing the same superset_group are grouped as a superset. ' +
+        'Each item is {exercise_id, sets?:[{reps,weight,duration,distance,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?, rep_range_min?, rep_step?}; items sharing the same superset_group are grouped as a superset. ' +
         'progression_* / increment_* are between-session overload (increment_value is kg for weight); failures_allowed + deload_percent deload a lift after repeated missed sessions, and amrap_bonus_reps + amrap_bonus_multiplier give a bigger jump after a strong last AMRAP set. ramp_increment is kg added to each successive working set within ONE session (negative ramps down). ' +
         'On update, a progression or ramp field left out keeps the current value; null clears it.'
     ),
@@ -1345,7 +1315,7 @@ export const manageExerciseInput = z.object({
     .min(1)
     .max(200)
     .optional()
-    .describe('Search term — required for search_exercises'),
+    .describe('Search term — required for search_free_exercise_db'),
   muscleGroup: z
     .string()
     .optional()
@@ -1357,7 +1327,7 @@ export const manageExerciseInput = z.object({
     ])
     .optional()
     .describe(
-      "Equipment filter (e.g., 'Dumbbell', 'None') for search_exercises; comma-separated equipment the user has for suggest_alternatives; the exercise's equipment list for create_exercise / update_exercise (e.g. [\"barbell\"])"
+      "Equipment filter (e.g., 'Dumbbell', 'None') for search_free_exercise_db; comma-separated equipment the user has for suggest_alternatives; the exercise's equipment list for create_exercise / update_exercise (e.g. [\"barbell\"])"
     ),
   primary_muscles: z
     .union([z.array(z.string()), z.string()])
@@ -1492,6 +1462,8 @@ export const manageExerciseInput = z.object({
   entry_date: dateSchema
     .optional()
     .describe(withDayNote('Date for the entry (YYYY-MM-DD)')),
+  // Unpublished, it would be dropped and the call would fall back to today.
+  date: dateSchema.optional().describe(withDayNote('Same as entry_date')),
   entry_time: optionalEntryTimeSchema,
   duration_minutes: z.coerce
     .number()
@@ -1638,10 +1610,12 @@ export const manageExerciseInput = z.object({
       'Exercise diary entry UUID — for update_exercise_entry / delete_exercise_entry / rate_workout'
     ),
   // progress range
+  // No action reads a range. A single date sent here by mistake is taken as
+  // entry_date, so logging does not silently fall back to today.
   start_date: dateSchema
     .optional()
-    .describe(withDayNote('Start date for progress tracking')),
+    .describe(withDayNote('Not used, give entry_date')),
   end_date: dateSchema
     .optional()
-    .describe(withDayNote('End date for progress tracking')),
+    .describe(withDayNote('Not used, give entry_date')),
 });

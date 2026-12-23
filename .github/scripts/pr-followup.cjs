@@ -12,10 +12,27 @@
 // PR edit (title, body, labels) or PR Checks comment update; bot comments and
 // bot edits do not count as activity.
 //
+// A PR that GitHub reports as unmergeable because of conflicts with its base
+// branch gets one comment tagging the author (once per head commit), without
+// waiting for the idle time. GitHub runs no pull_request workflows on such a PR,
+// so none of the blockers above would ever notice it. A PR whose merge state
+// GitHub has not computed yet is left for the next sweep.
+//
+// The owner's own PRs get the status and the label too, but no reminder, conflict
+// notice or draft conversion.
+//
+// Each open, ready PR also carries a PASS or FAIL label that follows its readiness:
+// FAIL while blockers remain, PASS once ready, none while checks are pending and on
+// drafts. PRs from bots and our own automation are always PASS, so they stay in the
+// maintainer's review filter even when their checks fail. The label is set with the
+// workflow token, so it is a bot action and never counts as author activity.
+//
 // It also keeps a "PR Readiness #<number>" commit status on each scanned PR's head commit:
 // failure while blockers remain, pending while PR Checks or CI are still missing
 // or running, and success once ready. Every sweep recomputes it, so it clears
-// after a review thread is resolved or CI passes without a new commit.
+// after a review thread is resolved or CI passes without a new commit. A sweep can
+// be narrowed to one PR (`prNumber`) or to the open PRs at one head commit (`headSha`,
+// used when a CI Tests or PR Checks run finishes).
 
 const { createHash } = require('node:crypto');
 const { EXEMPT_ASSOCIATIONS } = require('./pr-policy.cjs');
@@ -28,6 +45,13 @@ const DRAFT_AFTER_HOURS = Math.round(DRAFT_AFTER_MS / (60 * 60 * 1000));
 const VALIDATION_MARKER = '<!-- pr-validation-bot -->';
 const REMINDER_MARKER = '<!-- pr-hygiene-reminder';
 const DRAFT_MARKER = '<!-- pr-hygiene-draft';
+const CONFLICT_MARKER = '<!-- pr-hygiene-conflict';
+const PASS_LABEL = 'PASS';
+const FAIL_LABEL = 'FAIL';
+const RESULT_LABELS = {
+  [PASS_LABEL]: { color: '1a7f37', description: 'Ready for maintainer review' },
+  [FAIL_LABEL]: { color: 'cf222e', description: 'Blockers open: PR Readiness is red' },
+};
 const SUCCESS_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
 const READINESS_CONTEXT = 'PR Readiness';
 // The context includes the PR number so two PRs that share a head SHA do not
@@ -298,8 +322,12 @@ function readinessStatus({
   ciNotStarted = false,
   threads = [],
   validationPending = false,
+  conflicting = false,
+  mergeUnknown = false,
 } = {}) {
   const failures = [];
+  // First, so the 140-character limit can never cut it.
+  if (conflicting) failures.push('merge conflicts with the base branch');
   if (requiredActions.length > 0) {
     const noun = requiredActions.length === 1 ? 'action' : 'actions';
     failures.push(
@@ -323,6 +351,9 @@ function readinessStatus({
   if (validationPending) waiting.push('PR Checks pending');
   if (ciPending.length > 0) waiting.push(`CI running (${runNames(ciPending)})`);
   if (ciNotStarted) waiting.push('CI has not started');
+  // Right after a push to the base branch GitHub has not recomputed other PRs yet;
+  // calling that "no conflict" would show a conflicting PR as ready.
+  if (mergeUnknown) waiting.push('merge state not computed yet');
   if (waiting.length > 0) {
     return {
       state: 'pending',
@@ -365,6 +396,32 @@ function hasReminder(comments, key) {
     (comment) =>
       isBotUser(comment.user) && String(comment.body || '').includes(marker),
   );
+}
+
+function conflictMarker(key) {
+  return `${CONFLICT_MARKER} key=${key} -->`;
+}
+
+function hasConflictNotice(comments, key) {
+  const marker = conflictMarker(key);
+  return (comments || []).some(
+    (comment) =>
+      isBotUser(comment.user) && String(comment.body || '').includes(marker),
+  );
+}
+
+/** GitHub reports the PR as unmergeable; `mergeable: null` means not computed yet. */
+function isConflicting(pull) {
+  return pull?.mergeable === false || pull?.mergeable_state === 'dirty';
+}
+
+function formatConflictNotice({ login, key, baseRef = 'main' }) {
+  return [
+    conflictMarker(key),
+    `@${login} this PR has merge conflicts with \`${escapeMarkdown(baseRef)}\`, so GitHub cannot merge it and CI does not run on it until they are resolved.`,
+    '',
+    `Please update your branch with \`${escapeMarkdown(baseRef)}\`, resolve the conflicts and push. Maintainers may wait to review this PR until then.`,
+  ].join('\n');
 }
 
 function blockerLines({ requiredActions, failedRuns, threads, validationUrl, prUrl }) {
@@ -488,7 +545,13 @@ async function listContentEdits(github, owner, repo, number) {
   return data?.repository?.pullRequest?.userContentEdits?.nodes || [];
 }
 
-async function collectPrState(github, owner, repo, pr) {
+async function collectPrState(
+  github,
+  owner,
+  repo,
+  pr,
+  { conflicting = false, mergeUnknown = false } = {},
+) {
   const [
     comments,
     reviews,
@@ -575,6 +638,8 @@ async function collectPrState(github, owner, repo, pr) {
     ciNotStarted,
     threads: openThreads,
     validationPending: !validationComment || validationStale,
+    conflicting,
+    mergeUnknown,
   });
   const lastActivityMs = computeLastActivityMs({
     createdAt: pr.created_at,
@@ -662,6 +727,171 @@ async function updateReadinessStatus(options) {
 }
 
 /**
+ * True when GitHub reports the PR as open, ready and unmergeable because of
+ * conflicts. The PR may have been drafted or closed since the sweep listed it.
+ */
+function hasMergeConflicts(pull) {
+  return Boolean(pull) && !pull.draft && pull.state !== 'closed' && isConflicting(pull);
+}
+
+/** GitHub has not computed the merge state yet (`mergeable: null`) on an open, ready PR. */
+function mergeStateUnknown(pull) {
+  return Boolean(pull) && !pull.draft && pull.state !== 'closed' && pull.mergeable === null;
+}
+
+const MERGE_STATE_RETRIES = 2;
+const MERGE_STATE_RETRY_MS = 2000;
+
+/**
+ * The PR as GitHub reports it now (merge state included), or null if it could not
+ * be read. Reading the PR makes GitHub compute a merge state it has not computed
+ * yet, so a short wait and a re-read usually turns `mergeable: null` into an answer.
+ */
+async function readPullState({ github, owner, repo, pr, results, core, sleep }) {
+  let data = null;
+  try {
+    for (let attempt = 0; attempt <= MERGE_STATE_RETRIES; attempt++) {
+      ({ data } = await github.rest.pulls.get({
+        owner,
+        repo,
+        pull_number: pr.number,
+      }));
+      if (!mergeStateUnknown(data) || attempt === MERGE_STATE_RETRIES) break;
+      await sleep(MERGE_STATE_RETRY_MS);
+    }
+    return data;
+  } catch (error) {
+    const message = error?.message || String(error);
+    results.errors.push(`#${pr.number} merge state: ${message}`);
+    core.warning(`PR #${pr.number}: merge state could not be read: ${message}`);
+    // A failed re-read keeps the last good read (an unknown state stays unknown, so the
+    // PR is not shown as ready); a failed first read leaves nothing to keep.
+    return data;
+  }
+}
+
+/**
+ * Tag the author once per head commit when the PR cannot merge because of
+ * conflicts. A failure is reported without stopping the rest of the sweep.
+ */
+async function remindAboutConflict({
+  github,
+  owner,
+  repo,
+  pr,
+  pull,
+  login,
+  comments,
+  dryRun,
+  results,
+  core,
+}) {
+  try {
+    if (!hasMergeConflicts(pull)) return;
+    const key = String(pull.head?.sha || pr.head?.sha || '');
+    if (!key || hasConflictNotice(comments, key)) return;
+    if (dryRun) {
+      results.conflicts.push(`#${pr.number} (dry run)`);
+      core.info(`[dry run] Would tell @${login} about merge conflicts on PR #${pr.number}.`);
+      return;
+    }
+    await github.rest.issues.createComment({
+      owner,
+      repo,
+      issue_number: pr.number,
+      body: formatConflictNotice({
+        login,
+        key,
+        baseRef: pull.base?.ref || pr.base?.ref || 'main',
+      }),
+    });
+    results.conflicts.push(`#${pr.number}`);
+    core.info(`Told @${login} about merge conflicts on PR #${pr.number}.`);
+  } catch (error) {
+    const message = error?.message || String(error);
+    results.errors.push(`#${pr.number} merge conflict notice: ${message}`);
+    core.warning(`PR #${pr.number}: merge conflict notice failed: ${message}`);
+  }
+}
+
+/** The result label a readiness state maps to; pending has none. */
+function resultLabelFor(readinessState) {
+  if (readinessState === 'success') return PASS_LABEL;
+  if (readinessState === 'failure') return FAIL_LABEL;
+  return null;
+}
+
+/**
+ * Keep exactly the PASS or FAIL label the PR should carry (`desired` is PASS, FAIL
+ * or null for none). Written only when it differs from the labels the list returned.
+ * A failure is reported without stopping the rest of the sweep.
+ */
+async function syncResultLabel({
+  github,
+  owner,
+  repo,
+  pr,
+  desired,
+  dryRun,
+  results,
+  core,
+  ensured,
+}) {
+  const current = (pr.labels || [])
+    .map((label) => (typeof label === 'string' ? label : label?.name))
+    .filter((name) => name === PASS_LABEL || name === FAIL_LABEL);
+  const stale = current.filter((name) => name !== desired);
+  const needsAdd = Boolean(desired) && !current.includes(desired);
+  if (stale.length === 0 && !needsAdd) return;
+  if (dryRun) {
+    results.labels.push(`#${pr.number} (${desired || 'cleared'}, dry run)`);
+    core.info(`[dry run] PR #${pr.number} label would be ${desired || 'cleared'}.`);
+    return;
+  }
+  try {
+    if (needsAdd) {
+      if (!ensured.has(desired)) {
+        try {
+          await github.rest.issues.createLabel({
+            owner,
+            repo,
+            name: desired,
+            ...RESULT_LABELS[desired],
+          });
+        } catch (error) {
+          if (error?.status !== 422) throw error; // already exists
+        }
+        ensured.add(desired);
+      }
+      await github.rest.issues.addLabels({
+        owner,
+        repo,
+        issue_number: pr.number,
+        labels: [desired],
+      });
+    }
+    for (const name of stale) {
+      try {
+        await github.rest.issues.removeLabel({
+          owner,
+          repo,
+          issue_number: pr.number,
+          name,
+        });
+      } catch (error) {
+        if (error?.status !== 404) throw error;
+      }
+    }
+    results.labels.push(`#${pr.number} (${desired || 'cleared'})`);
+    core.info(`PR #${pr.number}: label is ${desired || 'cleared'}.`);
+  } catch (error) {
+    const message = error?.message || String(error);
+    results.errors.push(`#${pr.number} ${PASS_LABEL}/${FAIL_LABEL} label: ${message}`);
+    core.warning(`PR #${pr.number}: label could not be updated: ${message}`);
+  }
+}
+
+/**
  * Convert a PR to draft. Uses `draftToken` when provided (needed for fork PRs
  * where GITHUB_TOKEN gets "Resource not accessible by integration"), otherwise
  * falls back to `github.graphql`.
@@ -710,8 +940,43 @@ async function convertPullRequestToDraft(github, pullRequestId, draftToken) {
 }
 
 /**
+ * The open PRs one sweep looks at: one PR by number (manual dispatch), the open
+ * PRs whose head is `headSha` (a finished CI or PR Checks run; GitHub leaves
+ * `workflow_run.pull_requests` empty for fork PRs, so the head SHA is the link),
+ * or every open PR (the scheduled sweep).
+ */
+async function listTargetPulls(github, owner, repo, { prNumber, headSha }) {
+  if (prNumber) {
+    const { data } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
+    return data && data.state === 'open' ? [data] : [];
+  }
+  const pulls = await github.paginate(github.rest.pulls.list, {
+    owner,
+    repo,
+    state: 'open',
+    per_page: 100,
+  });
+  if (headSha) return pulls.filter((pr) => pr.head?.sha === headSha);
+  return pulls;
+}
+
+/** A dispatch input or event value as a positive PR number, else null. */
+function parsePrNumber(value) {
+  const text = String(value ?? '').trim();
+  if (!/^[1-9][0-9]{0,9}$/.test(text)) return null;
+  return Number(text);
+}
+
+/** A full 40-character commit SHA, else null. */
+function parseHeadSha(value) {
+  const text = String(value ?? '').trim().toLowerCase();
+  return /^[0-9a-f]{40}$/.test(text) ? text : null;
+}
+
+/**
  * Sweep open PRs once. Returns a summary object; tests call this with mocked
  * GitHub APIs. `dryRun` logs the intended actions without writing anything.
+ * `prNumber` or `headSha` narrows the sweep to the matching open PRs.
  */
 async function runFollowup({
   github,
@@ -721,28 +986,42 @@ async function runFollowup({
   dryRun = false,
   now = Date.now(),
   draftToken = '',
+  prNumber = null,
+  headSha = null,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
   const { owner, repo } = context.repo;
-  const pulls = await github.paginate(github.rest.pulls.list, {
-    owner,
-    repo,
-    state: 'open',
-    per_page: 100,
-  });
+  const pulls = await listTargetPulls(github, owner, repo, { prNumber, headSha });
   const results = {
     scanned: pulls.length,
     skipped: [],
     readiness: [],
     reminders: [],
+    conflicts: [],
+    labels: [],
     drafted: [],
     errors: [],
   };
+  const ensuredLabels = new Set();
+  const labelOptions = (pr, desired) => ({
+    github,
+    owner,
+    repo,
+    pr,
+    desired,
+    dryRun,
+    results,
+    core,
+    ensured: ensuredLabels,
+  });
 
   for (const pr of pulls) {
     const login = pr.user?.login || '';
     const skip = (reason) => results.skipped.push(`#${pr.number} (${reason})`);
 
     if (pr.draft) {
+      // A PR drafted since it was labeled no longer belongs in the review filter.
+      await syncResultLabel(labelOptions(pr, null));
       skip('draft');
       continue;
     }
@@ -751,15 +1030,24 @@ async function runFollowup({
       continue;
     }
     if (isBotUser(pr.user) || policy.isAutomation(pr)) {
+      // Always PASS, so bot PRs stay in the maintainer's review filter whatever their checks say.
+      await syncResultLabel(labelOptions(pr, PASS_LABEL));
       skip('automation');
       continue;
     }
-    if (isOwnerPr(pr, owner) || policy.getExemption(pr).exempt) {
-      skip('owner or exempt');
-      continue;
-    }
+    // The owner's own PRs get the same PR Readiness status and PASS/FAIL label, but
+    // never a reminder, a conflict notice or a draft conversion.
+    const statusOnly = isOwnerPr(pr, owner) || policy.getExemption(pr).exempt;
 
     try {
+      // Read the merge state first: a conflict makes PR Readiness red, and GitHub
+      // runs no CI on a conflicting PR, so nothing else would flag it.
+      const pull = await readPullState({ github, owner, repo, pr, results, core, sleep });
+      if (pull && pull.head?.sha !== pr.head?.sha) {
+        // A push landed after the list was read; the next sweep handles the new head.
+        core.info(`PR #${pr.number} got a new head commit; skipping until the next sweep.`);
+        continue;
+      }
       const {
         comments,
         validationComment,
@@ -768,7 +1056,10 @@ async function runFollowup({
         openThreads,
         lastActivityMs,
         readiness,
-      } = await collectPrState(github, owner, repo, pr);
+      } = await collectPrState(github, owner, repo, pr, {
+        conflicting: hasMergeConflicts(pull),
+        mergeUnknown: mergeStateUnknown(pull),
+      });
 
       await updateReadinessStatus({
         github,
@@ -776,6 +1067,21 @@ async function runFollowup({
         repo,
         pr,
         readiness,
+        dryRun,
+        results,
+        core,
+      });
+      await syncResultLabel(labelOptions(pr, resultLabelFor(readiness.state)));
+      if (statusOnly) continue;
+
+      await remindAboutConflict({
+        github,
+        owner,
+        repo,
+        pr,
+        pull,
+        login,
+        comments,
         dryRun,
         results,
         core,
@@ -826,7 +1132,10 @@ async function runFollowup({
 
         // Re-read blockers right before converting: a resolved thread or a
         // successful CI re-run may have cleared them since the first read.
-        const fresh = await collectPrState(github, owner, repo, current);
+        const fresh = await collectPrState(github, owner, repo, current, {
+          conflicting: hasMergeConflicts(current),
+          mergeUnknown: mergeStateUnknown(current),
+        });
         await updateReadinessStatus({
           github,
           owner,
@@ -837,6 +1146,8 @@ async function runFollowup({
           results,
           core,
         });
+        // `current` was read after the first label write, so it shows the label as it is now.
+        await syncResultLabel(labelOptions(current, resultLabelFor(fresh.readiness.state)));
         if (
           fresh.requiredActions.length === 0 &&
           fresh.failedRuns.length === 0 &&
@@ -875,6 +1186,10 @@ async function runFollowup({
           };
 
           await convertPullRequestToDraft(github, current.node_id, draftToken);
+          // The label sync above may have just added one the fresh read does not show.
+          await syncResultLabel(
+            labelOptions({ ...current, labels: [PASS_LABEL, FAIL_LABEL] }, null),
+          );
 
           try {
             await github.rest.issues.createComment({
@@ -923,13 +1238,21 @@ async function runFollowup({
   }
 
   const list = (items) => (items.length > 0 ? ` — ${items.join(', ')}` : '');
+  const scope = prNumber
+    ? `PR #${prNumber}`
+    : headSha
+      ? `open PRs at ${headSha.slice(0, 7)}`
+      : 'all open PRs';
   const summary = [
     '## PR Follow-up',
     '',
+    `- Scope: ${scope}`,
     `- Open PRs scanned: **${results.scanned}**`,
     `- Skipped (draft, bot, maintainer or automation): **${results.skipped.length}**`,
     `- PR Readiness statuses updated: **${results.readiness.length}**${list(results.readiness)}`,
     `- Reminders posted: **${results.reminders.length}**${list(results.reminders)}`,
+    `- Merge conflict notices posted: **${results.conflicts.length}**${list(results.conflicts)}`,
+    `- PASS/FAIL labels updated: **${results.labels.length}**${list(results.labels)}`,
     `- Converted to draft: **${results.drafted.length}**${list(results.drafted)}`,
     ...(results.errors.length > 0
       ? [`- Errors: **${results.errors.length}** — ${results.errors.join('; ')}`]
@@ -960,5 +1283,11 @@ module.exports = {
   threadsNeedingAuthor,
   stateKey,
   reminderMarker,
+  conflictMarker,
+  isConflicting,
+  mergeStateUnknown,
+  resultLabelFor,
+  parsePrNumber,
+  parseHeadSha,
   runFollowup,
 };

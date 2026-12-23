@@ -41,6 +41,8 @@ BEGIN
     'food_entries',
     'food_entry_meals',
     'food_favorites',
+    'food_source_sync_jobs',
+    'food_source_sync_job_items',
     'food_variants',
     'foods',
     'garmin_weight_pushes',
@@ -766,6 +768,7 @@ CREATE POLICY modify_policy ON public.profiles FOR ALL TO PUBLIC USING (authenti
 -- calorie_cycling_mode and calorie_cycling_offsets inherit the existing preference read/write rules.
 -- use_move_ring_active_calories inherits the existing preference read/write rules.
 -- default_temperature_unit inherits the existing preference read/write rules.
+-- running_critical_power_watts inherits the existing preference read/write rules.
 -- oral_care_daily_target and oral_care_target_seconds inherit the existing preference read/write rules.
 -- bac_distribution_formula, bac_elimination_rate and bac_display_unit inherit the existing preference read/write rules.
 -- feature_choices (optional features per platform, #3487) inherits the existing preference read/write rules.
@@ -941,6 +944,9 @@ SELECT create_diary_policy('gym_machines');
 SELECT create_owner_policy('custom_reports');
 SELECT create_owner_policy('user_webhooks');
 SELECT create_owner_policy('lab_report_scan_jobs');
+-- Bulk food source sync jobs belong to the person who started them: owner-only.
+SELECT create_owner_policy('food_source_sync_jobs');
+SELECT create_owner_policy('food_source_sync_job_items');
 -- NFC tag actions can span diary, check-in and medication data, so they are
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');

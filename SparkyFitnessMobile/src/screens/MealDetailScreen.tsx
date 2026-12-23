@@ -12,6 +12,7 @@ import Icon from '../components/Icon';
 import Button from '../components/ui/Button';
 import FoodNutritionSummary from '../components/FoodNutritionSummary';
 import { NoteMarkdown } from '../components/NoteMarkdown';
+import RecipeDetailsCard from '../components/recipes/RecipeDetailsCard';
 import { usableFoodImages } from '../utils/foodImages';
 import SegmentedControl from '../components/SegmentedControl';
 import StatusView from '../components/StatusView';
@@ -532,6 +533,13 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
 
         {/* After the ingredients: the nutrition and the food list are what this
             screen is opened to check. */}
+        <RecipeDetailsCard
+          meal={meal}
+          images={usableFoodImages(meal.images)}
+          foods={effectiveFoods}
+          totalServings={meal.total_servings}
+        />
+
         {meal.notes ? (
           <View className="bg-surface rounded-xl p-4 shadow-sm">
             <Text className="text-text-secondary text-sm mb-2">

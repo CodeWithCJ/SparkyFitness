@@ -51,6 +51,9 @@ vi.mock('../models/chatRepository.js', () => ({
 }));
 vi.mock('../models/globalSettingsRepository.js', () => ({
   default: { setMfaMandatorySetting: vi.fn() },
+  // Already on, so turning it on again is never refused here.
+  getMfaMandatorySetting: vi.fn().mockResolvedValue(true),
+  isMfaMandatory: vi.fn().mockResolvedValue(false),
 }));
 vi.mock('../models/externalProviderRepository.js', () => ({ default: {} }));
 vi.mock('../auth.js', () => ({
@@ -184,6 +187,15 @@ describe('admin audit log records the signed-in admin while a family account is 
       action,
       expect.any(Object)
     );
+  });
+
+  it('refuses a string where the MFA requirement switch needs a boolean', async () => {
+    const res = await request(app)
+      .put('/admin/auth/settings/mfa-mandatory')
+      .send({ isMfaMandatory: 'true' });
+
+    expect(res.status).toBe(400);
+    expect(logAdminAction).not.toHaveBeenCalled();
   });
 
   it.each(['/admin', '/admin/auth'])(

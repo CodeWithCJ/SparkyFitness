@@ -5,27 +5,15 @@ description: Comprehensive tool for tracking and managing dietary intake.
 
 # Food Management Tool (`sparky_manage_food`)
 
-The `sparky_manage_food` tool is the primary interface for all nutrition tracking and management within SparkyFitness. It allows users and AI agents to search for food, log meals, create custom food items, and manage their daily food diary.
+The `sparky_manage_food` tool is the primary interface for all nutrition tracking and management within SparkyFitness. It allows users and AI agents to log food and meals, create custom food items, and edit their food diary. Reading saved foods and the diary has its own tools, see [Reading foods and the diary](#reading-foods-and-the-diary).
 
 **Tool Name:** `sparky_manage_food`
 
-**Description:** Primary tool for nutrition tracking. Use this to search for food, log meals, create custom food items, and manage your daily diary. Supports multi-turn conversations where you provide details one by one.
+**Description:** Primary tool for nutrition tracking. Use this to log food and meals, create custom food items, and edit your daily diary. Supports multi-turn conversations where you provide details one by one.
 
 ## Actions
 
 The `sparky_manage_food` tool supports the following actions:
-
-### `search_food`
-
-- **Description:** Search for existing food items in the database. Each result says how often and when the user last logged it in the last 90 days, ending on the same today the logging actions use. Only the active profile's own entries count.
-- **Parameters:**
-  - `food_name` (string): The name of the food item to search for.
-  - `search_type` (enum: "exact", "broad"): The type of search to perform.
-  - `sort` (enum, optional): `auto` (default) lists close name matches (exact, prefix, whole word) the user logged in the window first, most logged first, then the other matches. `relevance` orders by name match only, `most_used` and `recent` by how often and how lately the user logged the food, `name` A to Z.
-  - `used_only` (boolean, optional): `true` returns only foods logged in the window.
-- With `sort: "auto"`, when only some matches were logged, the reply starts with a line such as "3 of 12 matches were logged in the last 90 days; prefer those unless the user names another."
-- `sparky_search_foods` takes the same `sort` and `used_only` and returns `times_used` and `last_used` on every food (0 and null when not logged), plus `usage_window_days` and `used_count` (matches logged in the window) next to `total_count`.
-- An exact search with `used_only` that finds nothing says no food of that name was logged lately, instead of listing close matches.
 
 ### `list_frequent_foods`
 
@@ -121,11 +109,24 @@ The `sparky_manage_food` tool supports the following actions:
   - `unit` (string, optional): Unit for the meal template multiplier.
 - **Meal Type Requirement:** Provide at least one of `meal_type_id` or `meal_type`. When both are supplied, `meal_type_id` takes precedence.
 
-### `list_diary`
+### `create_meal`
 
-- **Description:** Retrieves all logged food and meal entries for a specific date.
+- **Description:** Creates a reusable meal template directly from saved foods (or linked sub-meals) with full-batch ingredient quantities and configurable servings, without logging anything to the diary.
 - **Parameters:**
-  - `entry_date` (string, YYYY-MM-DD, optional): The date to retrieve the diary for. Defaults to today.
+  - `meal_name` (string): The name for the new meal template.
+  - `ingredients` (array or JSON string, 1–100 items): Full-batch ingredient entries. Each item accepts:
+    - `food_id` (string, optional): Internal food UUID from `sparky_search_foods` (never a provider External ID).
+    - `food_name` (string, optional): Exact case-insensitive name of a saved food (alternative to `food_id`; on a miss, close matches are returned without creating the meal).
+    - `variant_id` (string, optional): Serving variant UUID for the food.
+    - `child_meal_id` (string, optional): UUID of an existing meal template to nest as a sub-meal (mutually exclusive with `food_id`, `food_name`, and `variant_id`).
+    - `quantity` (number): Positive amount for the whole recipe batch.
+    - `unit` (string, optional): Unit for `quantity` (defaults to `"serving"`). Convertible units (such as `kg` to `g`) are converted to the resolved variant's reference unit; incompatible units are rejected without guessing density.
+  - `total_servings` (number, optional, default `1`): How many servings the recipe yields (`> 0`). Logging 1 serving scales all ingredients by `1 / total_servings`.
+  - `serving_unit` (enum, optional, default `"serving"`): Unit for one meal serving — one of `serving`, `g`, `ml`, `oz`, `cup`, `tbsp`, `tsp`, or `piece`.
+  - `serving_size` (number, optional, default `1`): Size of one serving in `serving_unit` (`> 0`; normalized to `1` when `serving_unit` is `"serving"`).
+  - `description` (string, optional): Short label for the meal template.
+  - `notes` (string, optional): Markdown reference note (e.g., recipe or preparation steps).
+- **Validation & Returns:** All ingredients are validated before saving so a partial meal is never created. Returns a confirmation with ingredient count, serving yield, per-serving macro summary, and `meal_id`. Read-only API keys cannot run this action.
 
 ### `delete_entry`
 
@@ -165,5 +166,36 @@ The `sparky_manage_food` tool supports the following actions:
   - `meal_type_id` (string, optional): UUID of a built-in or custom meal type.
   - `meal_type` (string, optional): Backwards-compatible built-in fallback (e.g., 'breakfast', 'lunch', 'dinner', 'snacks').
   - `meal_name` (string): The name for the new meal template.
+  - `total_servings` (number, optional, default `1`): How many servings the saved diary entries yield as a recipe (`> 0`).
+  - `serving_unit` (enum, optional, default `"serving"`): Unit for one meal serving — one of `serving`, `g`, `ml`, `oz`, `cup`, `tbsp`, `tsp`, or `piece`.
+  - `serving_size` (number, optional, default `1`): Size of one serving in `serving_unit` (`> 0`; normalized to `1` when `serving_unit` is `"serving"`).
   - `description` (string, optional): A description for the meal template.
+  - `notes` (string, optional): Markdown reference note (e.g., recipe or preparation steps).
 - **Meal Type Requirement:** Provide at least one of `meal_type_id` or `meal_type`. When both are supplied, `meal_type_id` takes precedence.
+
+## Reading foods and the diary
+
+These tools only read and return JSON.
+
+### `sparky_search_foods`
+
+- **Description:** Searches the saved foods, or browses all of them when `query` is left out. Each food has `times_used` and `last_used` for the last 90 days (0 and null when not logged), counting only the active profile's own entries. `used_count` says how many matches were logged in that window. Unknown nutrients are left out, and so are those of 0 except calories, protein, carbs and fat; `sparky_get_food_details` returns every value.
+- **Parameters:**
+  - `query` (string, optional): Name or part of it.
+  - `search_type` (enum, optional): `broad` (default) matches part of the name or brand, `exact` only the whole name. An exact search with no hit (without `used_only`) lists close matches in `note`.
+  - `sort` (enum, optional): `auto` (default) lists close name matches (exact, prefix, whole word) the user logged in the window first, most logged first, then the other matches. `relevance` orders by name match only, `most_used` and `recent` by how often and how lately the user logged the food, `name` A to Z.
+  - `used_only` (boolean, optional): `true` returns only foods logged in the window.
+  - `limit` (default 20, at most 50), `offset`.
+
+### `sparky_get_food_diary`
+
+- **Description:** Logged foods and meals for a day or a range (default today, by date and entry time), with `total_calories` for the whole range (supplements are not included; `nutrition_warning` counts entries left out because their calories are unknown or their amount cannot be worked out).
+- **Parameters:**
+  - `date`, or `start_date` and `end_date` (YYYY-MM-DD, optional).
+  - `latest` (boolean, optional): Newest entries first in one `entries` list, across all dates unless dates are given. `total_calories` is not included.
+  - `limit` (default 20, at most 50), `offset`.
+
+### `sparky_get_nutrition_summary`
+
+- **Description:** Nutrition totals per day for a range.
+- **Parameters:** `date`, or `start_date` and `end_date`.

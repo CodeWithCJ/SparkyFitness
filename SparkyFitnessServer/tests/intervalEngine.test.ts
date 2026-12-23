@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
+  INTERVAL_MAX_ROUNDS,
+  PRESET_TIME_CAP_MAX_SECONDS,
   buildIntervalPhases,
+  emomRoundCount,
+  workoutPresetCreateRequestSchema,
+  workoutPresetUpdateRequestSchema,
   resolvePhaseAt,
   shiftPhasesForPause,
   type IntervalEngineConfig,
@@ -224,6 +229,71 @@ describe('Interval Engine — Unit Tests', () => {
 
       expect(shifted[2].startsAt).toBe(originalPhase2Start + 15000);
       expect(shifted[2].endsAt).toBe(originalPhase2End + 15000);
+    });
+  });
+
+  describe('round limits', () => {
+    const step = { exerciseName: 'Burpees', durationSec: 20, restSec: 10 };
+
+    it('caps EMOM rounds built from a huge time cap', () => {
+      const phases = buildIntervalPhases(
+        {
+          format: 'emom',
+          countdownSeconds: 0,
+          timeCapSeconds: 2_000_000_000,
+          steps: [step],
+        },
+        baseStartMs
+      );
+      expect(phases.at(-1)?.totalRounds).toBe(INTERVAL_MAX_ROUNDS);
+      expect(phases.length).toBeLessThanOrEqual(INTERVAL_MAX_ROUNDS * 3 + 2);
+    });
+
+    it('caps Tabata rounds', () => {
+      const phases = buildIntervalPhases(
+        {
+          format: 'tabata',
+          countdownSeconds: 0,
+          steps: [step],
+          tabataRounds: 1_000_000,
+        },
+        baseStartMs
+      );
+      expect(phases.at(-1)?.totalRounds).toBe(INTERVAL_MAX_ROUNDS);
+    });
+
+    it('uses the default minute for a non-positive or non-finite interval', () => {
+      expect(emomRoundCount(600, 0)).toBe(10);
+      expect(emomRoundCount(600, -5)).toBe(10);
+      expect(emomRoundCount(600, Number.NaN)).toBe(10);
+      expect(emomRoundCount(600)).toBe(10);
+      expect(emomRoundCount(600, 30)).toBe(20);
+      expect(emomRoundCount(Number.POSITIVE_INFINITY)).toBe(0);
+    });
+  });
+
+  describe('preset time cap', () => {
+    const base = { name: 'EMOM', workout_format: 'emom' as const };
+
+    it('refuses a time cap above a day on create and update', () => {
+      const tooLong = PRESET_TIME_CAP_MAX_SECONDS + 1;
+      expect(
+        workoutPresetCreateRequestSchema.safeParse({
+          ...base,
+          time_cap_seconds: tooLong,
+        }).success
+      ).toBe(false);
+      expect(
+        workoutPresetUpdateRequestSchema.safeParse({
+          time_cap_seconds: tooLong,
+        }).success
+      ).toBe(false);
+      expect(
+        workoutPresetCreateRequestSchema.safeParse({
+          ...base,
+          time_cap_seconds: PRESET_TIME_CAP_MAX_SECONDS,
+        }).success
+      ).toBe(true);
     });
   });
 });

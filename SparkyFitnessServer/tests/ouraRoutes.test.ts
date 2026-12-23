@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error TS(7016): no types for supertest
 import request from 'supertest';
 import express from 'express';
+import { OAuthStateError } from '../utils/oauthState.js';
 
 // Happy-path and validation coverage for the Oura integration router.
 // The permission gate itself is covered in integrationRoutesPermissionGating.test.ts.
@@ -113,12 +114,13 @@ describe('POST /oura/callback', () => {
   it('exchanges the code and reports success', async () => {
     const res = await request(app)
       .post('/oura/callback')
-      .send({ code: 'auth-code-1' });
+      .send({ code: 'auth-code-1', state: 'state-1' });
     expect(res.statusCode).toBe(200);
     expect(ouraIntegrationService.exchangeCodeForTokens).toHaveBeenCalledWith(
-      'user-1',
+      'state-1',
       'auth-code-1',
-      expect.stringContaining('/oura/callback')
+      expect.stringContaining('/oura/callback'),
+      'user-1'
     );
   });
 
@@ -126,13 +128,38 @@ describe('POST /oura/callback', () => {
     process.env.SPARKY_FITNESS_EXTRA_TRUSTED_ORIGINS = 'http://localhost:8080';
     const res = await request(app).post('/oura/callback').send({
       code: 'auth-code-1',
+      state: 'state-1',
       redirect_uri: 'http://localhost:8080/oura/callback',
     });
     expect(res.statusCode).toBe(200);
     expect(ouraIntegrationService.exchangeCodeForTokens).toHaveBeenCalledWith(
-      'user-1',
+      'state-1',
       'auth-code-1',
-      'http://localhost:8080/oura/callback'
+      'http://localhost:8080/oura/callback',
+      'user-1'
+    );
+  });
+
+  it('answers one 400 when the state is refused', async () => {
+    vi.mocked(
+      ouraIntegrationService.exchangeCodeForTokens
+    ).mockRejectedValueOnce(new OAuthStateError('unknown', 'no row'));
+    const res = await request(app)
+      .post('/oura/callback')
+      .send({ code: 'auth-code-1', state: 'forged' });
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toEqual({
+      message: 'Invalid or expired authorization state.',
+    });
+  });
+
+  it('passes a missing state on so the service answers it', async () => {
+    await request(app).post('/oura/callback').send({ code: 'auth-code-1' });
+    expect(ouraIntegrationService.exchangeCodeForTokens).toHaveBeenCalledWith(
+      undefined,
+      'auth-code-1',
+      expect.any(String),
+      'user-1'
     );
   });
 
@@ -201,6 +228,18 @@ describe('getOuraRedirectUri helper', () => {
     expect(getOuraRedirectUri('foo://alt.sparky.test/oura/callback')).toBe(
       'https://sparky.test/oura/callback'
     );
+  });
+});
+
+describe('POST /oura/sync date range', () => {
+  it('refuses a range over 365 days before claiming the account', async () => {
+    vi.mocked(startProviderSync).mockClear();
+    const res = await request(app)
+      .post('/oura/sync')
+      .send({ startDate: '2020-01-01', endDate: '2024-01-01' });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.message).toMatch(/cannot exceed 365 days/);
+    expect(startProviderSync).not.toHaveBeenCalled();
   });
 });
 

@@ -19,6 +19,16 @@ describe('normalizeFoodImagePath', () => {
     );
   });
 
+  it('keeps a provider image proxy path as-is', () => {
+    const path =
+      '/api/v2/food-provider-images/0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d?src=%2Fmedia%2Fx.jpg&sig=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+    expect(normalizeFoodImagePath(path)).toBe(path);
+    expect(usableFoodImages([path])).toEqual([path]);
+    expect(
+      externalFoodImage({ images: [], image_url: path, image_source_url: null })
+    ).toBe(path);
+  });
+
   it('treats empty-ish values as no image', () => {
     expect(normalizeFoodImagePath(null)).toBeNull();
     expect(normalizeFoodImagePath(undefined)).toBeNull();

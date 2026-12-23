@@ -52,6 +52,8 @@ import {
   rowKeys,
 } from '../utils/addMenu';
 import { useSideInsets } from '../hooks/useVerticalBar';
+import { useActiveAiServiceSetting } from '../hooks/useActiveAiServiceSetting';
+import { isFoodPhotoAvailable } from '../services/api/aiSettingsApi';
 
 export interface AddSheetRef {
   present: (options?: { initialMenu?: 'exercise' }) => void;
@@ -78,6 +80,7 @@ interface AddSheetProps {
   onAddMindfulness?: () => void;
   onAddOralCare?: () => void;
   onCopyFromYesterday?: () => void;
+  onDescribeMeal?: () => void;
   onRecordActivity?: () => void;
   onOpenCycle?: () => void;
   cycleLabel?: string;
@@ -117,6 +120,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       onAddMindfulness,
       onAddOralCare,
       onCopyFromYesterday,
+      onDescribeMeal,
       onRecordActivity,
       onOpenCycle,
       cycleLabel,
@@ -165,6 +169,12 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     // Cleared in onDismiss (the terminal signal), not at dismissal start, so a
     // Back press during the close animation is still swallowed by the sheet.
     const [isOpen, setIsOpen] = useState(false);
+    const { data: activeAiSetting } = useActiveAiServiceSetting({
+      enabled: isOpen,
+      staleTime: 0,
+    });
+    const describeMealAvailable =
+      !!onDescribeMeal && isFoodPhotoAvailable(activeAiSetting ?? null);
     useEffect(() => {
       if (!isOpen) return;
       setNowMs(Date.now());
@@ -612,6 +622,16 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         icon: ADD_MENU_ITEM_ICONS.scanFood,
         onPress: onBarcodeScan,
       },
+      describeMeal: describeMealAvailable
+        ? {
+            label: labelOf('describeMeal'),
+            hint: t('addSheet.describeMealHint', {
+              defaultValue: 'Type or speak',
+            }),
+            icon: ADD_MENU_ITEM_ICONS.describeMeal,
+            onPress: onDescribeMeal,
+          }
+        : undefined,
       checkIn: onStartCheckIn
         ? {
             label: labelOf('checkIn'),

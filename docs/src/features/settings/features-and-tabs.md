@@ -24,6 +24,7 @@ Its tab and its cards then leave the app on this website, and the row says the f
 | Fasting | The fasting card. The tab keeps mood |
 | Mindfulness | The Check-In tab and the meditation metrics in Compare |
 | AI coaches | The Coaches section and the check-in job |
+| Recipes tab | Mobile app only, off by default. Turned on, the Library tab becomes Recipes and the rest of Library is one tap away |
 
 Every switch except Cycle says **Only this website. The mobile app has its own switch.** Turning a feature off only hides it: nothing is deleted, and syncs and imports keep running. A link to a hidden page offers to turn it back on.
 

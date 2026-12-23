@@ -1,214 +1,243 @@
-import { vi, beforeEach, describe, expect, it } from 'vitest';
-import { syncUserGroups } from '../utils/oidcGroupSync.js';
+import { vi, beforeEach, afterEach, describe, expect, it } from 'vitest';
+import { syncUserGroups, type GroupSyncDeps } from '../utils/oidcGroupSync.js';
+
 vi.mock('jose', () => ({
-  decodeJwt: vi.fn((token) => {
+  decodeJwt: vi.fn((token: string) => {
     const parts = token.split('.');
-    if (parts.length < 2) return {};
-    try {
-      return JSON.parse(Buffer.from(parts[1], 'base64').toString());
-    } catch {
-      return {};
-    }
+    if (parts.length < 2) throw new Error('not a jwt');
+    return JSON.parse(Buffer.from(parts[1], 'base64').toString());
   }),
 }));
+
+type AccountRow = {
+  provider_id: string;
+  id_token?: string | null;
+  access_token?: string | null;
+};
+
+const createIdToken = (payload: Record<string, unknown>) => {
+  const header = Buffer.from(
+    JSON.stringify({ alg: 'RS256', typ: 'JWT' })
+  ).toString('base64');
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64');
+  return `${header}.${body}.signature`;
+};
+
 describe('oidcGroupSync', () => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let mockPool: any;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let mockUserRepository: any;
+  const userId = 'user-1';
+  let accounts: AccountRow[];
+  type Deps = Required<GroupSyncDeps>;
+  let query: ReturnType<typeof vi.fn<Deps['pool']['query']>>;
+  let getUserRole: ReturnType<
+    typeof vi.fn<Deps['userRepository']['getUserRole']>
+  >;
+  let updateUserRole: ReturnType<
+    typeof vi.fn<Deps['userRepository']['updateUserRole']>
+  >;
+  let getOidcProviderById: ReturnType<
+    typeof vi.fn<Deps['oidcProviderRepository']['getOidcProviderById']>
+  >;
+  let deps: GroupSyncDeps;
+
   beforeEach(() => {
-    mockPool = {
-      query: vi.fn(),
+    accounts = [];
+    // Behaves like the real query: only the account of the provider asked for.
+    query = vi.fn<Deps['pool']['query']>(async (_text, values) => ({
+      rows: accounts.filter(
+        (a) => values?.[0] === userId && a.provider_id === values?.[1]
+      ),
+    }));
+    getUserRole = vi
+      .fn<Deps['userRepository']['getUserRole']>()
+      .mockResolvedValue('user');
+    updateUserRole = vi.fn<Deps['userRepository']['updateUserRole']>();
+    getOidcProviderById = vi
+      .fn<Deps['oidcProviderRepository']['getOidcProviderById']>()
+      .mockResolvedValue(null);
+    deps = {
+      pool: { query },
+      userRepository: { getUserRole, updateUserRole },
+      oidcProviderRepository: { getOidcProviderById },
     };
-    mockUserRepository = {
-      getUserRole: vi.fn(),
-      updateUserRole: vi.fn(),
-    };
-    vi.clearAllMocks();
   });
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const createIdToken = (payload: any) => {
-    const header = Buffer.from(
-      JSON.stringify({ alg: 'RS256', typ: 'JWT' })
-    ).toString('base64');
-    const payloadStr = Buffer.from(JSON.stringify(payload)).toString('base64');
-    return `${header}.${payloadStr}.signature`;
-  };
-  it('should promote user to admin if they have the admin group claim', async () => {
-    const userId = 'user-1';
-    const adminGroup = 'Admins';
-    const idToken = createIdToken({ groups: ['Admins', 'Users'] });
-    mockPool.query.mockResolvedValue({
-      rows: [{ provider_id: 'oidc-authentik', id_token: idToken }],
-    });
-    mockUserRepository.getUserRole.mockResolvedValue('user');
-    await syncUserGroups(
-      { pool: mockPool, userRepository: mockUserRepository },
-      userId,
-      adminGroup
-    );
-    expect(mockUserRepository.updateUserRole).toHaveBeenCalledWith(
-      userId,
-      'admin'
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('promotes when the provider grants its own admin group', async () => {
+    accounts = [
+      {
+        provider_id: 'oidc-authentik',
+        id_token: createIdToken({ groups: ['Admins', 'Users'] }),
+      },
+    ];
+    await syncUserGroups(deps, userId, [
+      { accountProviderId: 'oidc-authentik', adminGroup: 'Admins' },
+    ]);
+    expect(updateUserRole).toHaveBeenCalledWith(userId, 'admin');
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('provider_id = $2'),
+      [userId, 'oidc-authentik']
     );
   });
-  it('should revoke admin role if user no longer has the admin group claim', async () => {
-    const userId = 'user-1';
-    const adminGroup = 'Admins';
-    const idToken = createIdToken({ groups: ['Users'] });
-    mockPool.query.mockResolvedValue({
-      rows: [{ provider_id: 'oidc-authentik', id_token: idToken }],
-    });
-    mockUserRepository.getUserRole.mockResolvedValue('admin');
-    await syncUserGroups(
-      { pool: mockPool, userRepository: mockUserRepository },
-      userId,
-      adminGroup
-    );
-    expect(mockUserRepository.updateUserRole).toHaveBeenCalledWith(
-      userId,
-      'user'
-    );
+
+  it('revokes when the provider answers without the admin group', async () => {
+    accounts = [
+      {
+        provider_id: 'oidc-authentik',
+        id_token: createIdToken({ groups: ['Users'] }),
+      },
+    ];
+    getUserRole.mockResolvedValue('admin');
+    await syncUserGroups(deps, userId, [
+      { accountProviderId: 'oidc-authentik', adminGroup: 'Admins' },
+    ]);
+    expect(updateUserRole).toHaveBeenCalledWith(userId, 'user');
   });
-  it('should do nothing if user already has the correct role', async () => {
-    const userId = 'user-1';
-    const adminGroup = 'Admins';
-    const idToken = createIdToken({ groups: ['Admins'] });
-    mockPool.query.mockResolvedValue({
-      rows: [{ provider_id: 'oidc-authentik', id_token: idToken }],
-    });
-    mockUserRepository.getUserRole.mockResolvedValue('admin');
-    await syncUserGroups(
-      { pool: mockPool, userRepository: mockUserRepository },
-      userId,
-      adminGroup
-    );
-    expect(mockUserRepository.updateUserRole).not.toHaveBeenCalled();
+
+  it('does nothing when the role already matches', async () => {
+    accounts = [
+      {
+        provider_id: 'oidc-authentik',
+        id_token: createIdToken({ groups: ['Admins'] }),
+      },
+    ];
+    getUserRole.mockResolvedValue('admin');
+    await syncUserGroups(deps, userId, [
+      { accountProviderId: 'oidc-authentik', adminGroup: 'Admins' },
+    ]);
+    expect(updateUserRole).not.toHaveBeenCalled();
   });
-  it('should handle missing groups claim gracefully', async () => {
-    const userId = 'user-1';
-    const adminGroup = 'Admins';
-    const idToken = createIdToken({ email: 'test@test.com' }); // No groups
-    mockPool.query.mockResolvedValue({
-      rows: [{ provider_id: 'oidc-authentik', id_token: idToken }],
-    });
-    mockUserRepository.getUserRole.mockResolvedValue('admin');
-    await syncUserGroups(
-      { pool: mockPool, userRepository: mockUserRepository },
-      userId,
-      adminGroup
-    );
-    expect(mockUserRepository.updateUserRole).toHaveBeenCalledWith(
-      userId,
-      'user'
-    );
+
+  it('treats a token without groups as an answer without the admin group', async () => {
+    accounts = [
+      {
+        provider_id: 'oidc-authentik',
+        id_token: createIdToken({ email: 'test@test.com' }),
+      },
+    ];
+    getUserRole.mockResolvedValue('admin');
+    await syncUserGroups(deps, userId, [
+      { accountProviderId: 'oidc-authentik', adminGroup: 'Admins' },
+    ]);
+    expect(updateUserRole).toHaveBeenCalledWith(userId, 'user');
   });
-  it('should use the first account with an id_token (most recent due to ORDER BY)', async () => {
-    const userId = 'user-1';
-    const adminGroup = 'Admins';
-    const olderIdToken = createIdToken({ groups: ['Users'] });
-    const newerIdToken = createIdToken({ groups: ['Admins'] });
-    // Mocks return from pool.query (ordered by updated_at DESC in the real query)
-    mockPool.query.mockResolvedValue({
-      rows: [
-        { provider_id: 'oidc-provider-new', id_token: newerIdToken },
-        { provider_id: 'oidc-provider-old', id_token: olderIdToken },
-      ],
-    });
-    mockUserRepository.getUserRole.mockResolvedValue('user');
-    await syncUserGroups(
-      { pool: mockPool, userRepository: mockUserRepository },
-      userId,
-      adminGroup
-    );
-    expect(mockUserRepository.updateUserRole).toHaveBeenCalledWith(
-      userId,
-      'admin'
-    );
-    expect(mockPool.query).toHaveBeenCalledWith(
-      expect.stringContaining('ORDER BY updated_at DESC'),
-      [userId]
-    );
+
+  it("ignores another provider's groups for a provider's admin group", async () => {
+    // The most recently used account is B, whose groups name A's admin group;
+    // A's own account does not have it.
+    accounts = [
+      {
+        provider_id: 'oidc-b',
+        id_token: createIdToken({ groups: ['sparky-admins'] }),
+      },
+      {
+        provider_id: 'oidc-a',
+        id_token: createIdToken({ groups: ['Users'] }),
+      },
+    ];
+    await syncUserGroups(deps, userId, [
+      { accountProviderId: 'oidc-a', adminGroup: 'sparky-admins' },
+    ]);
+    expect(updateUserRole).not.toHaveBeenCalledWith(userId, 'admin');
   });
-  it('should not allow substring matching if groups claim is a string', async () => {
-    const userId = 'user-1';
-    const adminGroup = 'admin';
-    // If it was treated as a string, "superadmin".includes("admin") would be true
-    const idToken = createIdToken({ groups: 'superadmin' });
-    mockPool.query.mockResolvedValue({
-      rows: [{ provider_id: 'oidc-authentik', id_token: idToken }],
-    });
-    mockUserRepository.getUserRole.mockResolvedValue('user');
-    await syncUserGroups(
-      { pool: mockPool, userRepository: mockUserRepository },
-      userId,
-      adminGroup
-    );
-    expect(mockUserRepository.updateUserRole).not.toHaveBeenCalled();
+
+  it('leaves the role alone when the provider has no linked account', async () => {
+    accounts = [
+      {
+        provider_id: 'oidc-b',
+        id_token: createIdToken({ groups: ['sparky-admins'] }),
+      },
+    ];
+    getUserRole.mockResolvedValue('admin');
+    await syncUserGroups(deps, userId, [
+      { accountProviderId: 'oidc-a', adminGroup: 'sparky-admins' },
+    ]);
+    expect(updateUserRole).not.toHaveBeenCalled();
   });
-  it('should skip group sync if the token is expired', async () => {
-    const userId = 'user-1';
-    const adminGroup = 'Admins';
+
+  it('keeps admin when any provider grants it', async () => {
+    accounts = [
+      {
+        provider_id: 'oidc-a',
+        id_token: createIdToken({ groups: ['Users'] }),
+      },
+      {
+        provider_id: 'oidc-b',
+        id_token: createIdToken({ groups: ['b-admins'] }),
+      },
+    ];
+    getUserRole.mockResolvedValue('admin');
+    await syncUserGroups(deps, userId, [
+      { accountProviderId: 'oidc-a', adminGroup: 'a-admins' },
+      { accountProviderId: 'oidc-b', adminGroup: 'b-admins' },
+    ]);
+    expect(updateUserRole).not.toHaveBeenCalled();
+  });
+
+  it('does not match a group name by substring', async () => {
+    accounts = [
+      {
+        provider_id: 'oidc-authentik',
+        id_token: createIdToken({ groups: 'superadmin' }),
+      },
+    ];
+    await syncUserGroups(deps, userId, [
+      { accountProviderId: 'oidc-authentik', adminGroup: 'admin' },
+    ]);
+    expect(updateUserRole).not.toHaveBeenCalled();
+  });
+
+  it('skips a provider whose token has expired', async () => {
     const now = Math.floor(Date.now() / 1000);
-    // Expired 1 hour ago
-    const idToken = createIdToken({
-      groups: ['Admins'],
-      exp: now - 3600,
-    });
-    mockPool.query.mockResolvedValue({
-      rows: [{ provider_id: 'oidc-authentik', id_token: idToken }],
-    });
-    mockUserRepository.getUserRole.mockResolvedValue('user');
-    await syncUserGroups(
-      { pool: mockPool, userRepository: mockUserRepository },
-      userId,
-      adminGroup
-    );
-    expect(mockUserRepository.updateUserRole).not.toHaveBeenCalled();
+    accounts = [
+      {
+        provider_id: 'oidc-authentik',
+        id_token: createIdToken({ groups: ['Users'], exp: now - 3600 }),
+      },
+    ];
+    getUserRole.mockResolvedValue('admin');
+    await syncUserGroups(deps, userId, [
+      { accountProviderId: 'oidc-authentik', adminGroup: 'Admins' },
+    ]);
+    expect(updateUserRole).not.toHaveBeenCalled();
   });
-  it('should fetch groups from UserInfo if id_token has no groups', async () => {
-    const userId = 'user-1';
-    const adminGroup = 'Admins';
-    const idToken = createIdToken({ email: 'test@test.com' }); // No groups
-    const accessToken = 'valid-access-token';
-    const mockOidcProviderRepository = {
-      getOidcProviderById: vi.fn().mockResolvedValue({
-        userInfoEndpoint: 'https://issuer.com/userinfo',
-      }),
-    };
-    mockPool.query.mockResolvedValue({
-      rows: [
-        {
-          provider_id: 'oidc-authelia',
-          id_token: idToken,
-          access_token: accessToken,
-        },
-      ],
+
+  it("asks the provider's own UserInfo with its own access token", async () => {
+    accounts = [
+      {
+        provider_id: 'oidc-b',
+        id_token: createIdToken({ email: 'b@test.com' }),
+        access_token: 'token-of-b',
+      },
+      {
+        provider_id: 'oidc-authelia',
+        id_token: createIdToken({ email: 'test@test.com' }),
+        access_token: 'token-of-authelia',
+      },
+    ];
+    getOidcProviderById.mockResolvedValue({
+      userInfoEndpoint: 'https://issuer.com/userinfo',
     });
-    mockUserRepository.getUserRole.mockResolvedValue('user');
-    // Mock global fetch for Node 20+
-    global.fetch = vi.fn().mockResolvedValue({
+    const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: vi.fn().mockResolvedValue({ groups: ['Admins'] }),
     });
-    await syncUserGroups(
-      {
-        pool: mockPool,
-        userRepository: mockUserRepository,
-        oidcProviderRepository: mockOidcProviderRepository,
-      },
-      userId,
-      adminGroup
-    );
-    expect(mockUserRepository.updateUserRole).toHaveBeenCalledWith(
-      userId,
-      'admin'
-    );
-    expect(global.fetch).toHaveBeenCalledWith(
-      'https://issuer.com/userinfo',
-      expect.any(Object)
-    );
-    // @ts-expect-error TS(2790): The operand of a 'delete' operator must be optiona... Remove this comment to see the full error message
-    delete global.fetch;
+    vi.stubGlobal('fetch', fetchMock);
+    await syncUserGroups(deps, userId, [
+      { accountProviderId: 'oidc-authelia', adminGroup: 'Admins' },
+    ]);
+    expect(updateUserRole).toHaveBeenCalledWith(userId, 'admin');
+    expect(getOidcProviderById).toHaveBeenCalledWith('oidc-authelia');
+    expect(fetchMock).toHaveBeenCalledWith('https://issuer.com/userinfo', {
+      headers: { Authorization: 'Bearer token-of-authelia' },
+    });
+  });
+
+  it('does nothing when no provider has an admin group to check', async () => {
+    await syncUserGroups(deps, userId, []);
+    expect(query).not.toHaveBeenCalled();
+    expect(updateUserRole).not.toHaveBeenCalled();
   });
 });

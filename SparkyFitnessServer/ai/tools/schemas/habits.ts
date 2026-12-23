@@ -53,6 +53,8 @@ export const manageHabitsInput = z.object({
   entry_date: dateSchema
     .optional()
     .describe(withDayNote('log_habit: date to log the habit for')),
+  // Unpublished, it would be dropped and the call would fall back to today.
+  date: dateSchema.optional().describe(withDayNote('Same as entry_date')),
   completed: z
     .boolean()
     .optional()

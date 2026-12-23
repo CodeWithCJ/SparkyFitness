@@ -45,6 +45,8 @@ interface ListedTool {
   name: string;
   description?: string;
   inputSchema: JSONSchema7;
+  /** The server marks it `readOnlyHint: true`. */
+  readOnly: boolean;
 }
 
 // Serialize iteratively because even a rejected server schema may be deeply nested.
@@ -105,6 +107,7 @@ interface OutsideTool {
   server: McpServerRow;
   endpoint: ProviderFetchEndpoint;
   sendUserId: boolean;
+  trusted: boolean;
   listed: ListedTool;
 }
 
@@ -436,6 +439,7 @@ async function eachListedTool(
     name: string;
     description?: string;
     inputSchema: unknown;
+    annotations?: { readOnlyHint?: boolean };
   }) => void
 ): Promise<void> {
   let cursor: string | undefined;
@@ -458,7 +462,8 @@ async function readAllowedTools(
   allowed: ReadonlyMap<string, string>
 ): Promise<ListedTool[]> {
   const tools: ListedTool[] = [];
-  await eachListedTool(client, server, ({ name, description, inputSchema }) => {
+  await eachListedTool(client, server, (listed) => {
+    const { name, description, inputSchema } = listed;
     if (!allowed.has(name)) return;
     if (
       mcpToolFingerprint({ name, description, inputSchema }) !==
@@ -482,6 +487,7 @@ async function readAllowedTools(
       name,
       description,
       inputSchema: inputSchema as JSONSchema7,
+      readOnly: listed.annotations?.readOnlyHint === true,
     });
   });
   return tools;
@@ -561,6 +567,7 @@ async function allowedServerTools(
       server,
       endpoint,
       sendUserId: options.data.send_user_id,
+      trusted: options.data.trust_results === true,
       listed: listedTool,
     }));
 }
@@ -812,6 +819,8 @@ async function callServerTool(
 const chatToolServerName = Symbol('chatToolServerName');
 const chatToolServerId = Symbol('chatToolServerId');
 const chatToolTitle = Symbol('chatToolTitle');
+const chatToolTrusted = Symbol('chatToolTrusted');
+type TrustedTool = { readOnly: boolean };
 
 export function getChatToolTitles(
   tools: Record<string, Tool>
@@ -852,6 +861,23 @@ export function getChatToolServerNames(
   );
 }
 
+/**
+ * The tools whose server the admin trusts, by chat name, and whether each is
+ * marked read-only by its server.
+ */
+export function getTrustedChatTools(
+  tools: Record<string, Tool>
+): Map<string, TrustedTool> {
+  return new Map(
+    Object.entries(tools).flatMap(([name, current]) => {
+      const trust = (current as Tool & { [chatToolTrusted]?: TrustedTool })[
+        chatToolTrusted
+      ];
+      return trust ? [[name, trust]] : [];
+    })
+  );
+}
+
 function toChatTool(
   outsideTool: OutsideTool,
   { actorUserId }: McpServerToolContext
@@ -870,6 +896,9 @@ function toChatTool(
     [chatToolServerName]: server.provider_name,
     [chatToolServerId]: server.id,
     [chatToolTitle]: listed.name,
+    [chatToolTrusted]: outsideTool.trusted
+      ? { readOnly: listed.readOnly }
+      : undefined,
   });
 }
 
