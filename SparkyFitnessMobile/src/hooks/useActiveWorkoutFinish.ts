@@ -191,6 +191,16 @@ export function useActiveWorkoutFinish({
       // Another run may have replaced this workout while the flush was
       // pending; never queue, stamp, emit or clear that replacement.
       if (workoutFinishRunKey(useActiveWorkoutStore.getState()) !== runKey) {
+        Toast.show({
+          type: 'error',
+          text1: t('workout.finishReplacedTitle', {
+            defaultValue: 'Earlier workout not finished',
+          }),
+          text2: t('workout.finishReplacedMessage', {
+            defaultValue:
+              'Another workout started before this one could be finished.',
+          }),
+        });
         return;
       }
       if (!ok) {

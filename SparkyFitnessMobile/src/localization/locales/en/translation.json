@@ -2997,6 +2997,8 @@
     "resumeFailedMessage": "Please try again.",
     "finishStampFailedTitle": "Could not mark the workout as finished",
     "finishStampFailedMessage": "Your sets were saved, but marking the workout finished failed. Retry to complete it.",
+    "finishReplacedTitle": "Earlier workout not finished",
+    "finishReplacedMessage": "Another workout started before this one could be finished.",
     "healthActivityType": "Health activity type",
     "healthActivityTypeAutomatic": "Automatic ({{type}})",
     "healthActivityTypeHintApple": "Used when your workouts are written to Apple Health.",

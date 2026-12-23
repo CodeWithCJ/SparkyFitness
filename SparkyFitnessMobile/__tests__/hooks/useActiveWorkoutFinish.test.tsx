@@ -1,5 +1,6 @@
 import React from 'react';
 import { act, renderHook } from '@testing-library/react-native';
+import Toast from 'react-native-toast-message';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { PresetSessionResponse } from '@workspace/shared';
 import {
@@ -203,6 +204,12 @@ describe('useActiveWorkoutFinish', () => {
     expect(mockQueueActiveWorkoutForUpload).not.toHaveBeenCalled();
     expect(safeGoBack).not.toHaveBeenCalled();
     expect(navigation.replace).not.toHaveBeenCalled();
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'error',
+        text1: 'Earlier workout not finished',
+      })
+    );
   });
 
   it('leaves a same-session replacement run live after stamping the finished run', async () => {
