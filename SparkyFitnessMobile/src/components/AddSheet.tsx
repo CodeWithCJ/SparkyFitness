@@ -12,6 +12,7 @@ import {
   LayoutAnimation,
   ActivityIndicator,
   StyleSheet,
+  useWindowDimensions,
 } from 'react-native';
 import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -135,6 +136,13 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     // The camera cutout and status icons sit in the safe area on the Duo's
     // folded and unfolded-portrait poses; keep the sheet clear of them.
     const sheetInsets = useSafeAreaInsets();
+    // Follows the window, so a rotation with the sheet open gives it the new
+    // height instead of the one it was measured at (#4438).
+    const { height: windowHeight } = useWindowDimensions();
+    const maxSheetHeight = Math.max(
+      windowHeight - sheetInsets.top - sheetInsets.bottom - 24,
+      0
+    );
     const side = useSideInsets();
     // Without a vertical bar the side insets are a notch: keep the content
     // clear of it as before. Beside a bar the sheet itself moves instead.
@@ -824,6 +832,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       <BottomSheetModal
         ref={bottomSheetRef}
         enableDynamicSizing
+        maxDynamicContentSize={maxSheetHeight}
         topInset={sheetInsets.top}
         style={{
           marginLeft: side.left,
