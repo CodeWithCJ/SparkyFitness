@@ -140,34 +140,160 @@ describe('runReadOnlyWithDeadline', () => {
     expect(release).toHaveBeenCalledWith();
   });
 
-  it('aborts before submitting the read if the deadline expires during SET LOCAL', async () => {
+  it('aborts before submitting the read if the deadline expires right after SET LOCAL completes', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-23T14:00:00.000Z'));
 
     const calls: string[] = [];
-    const query = vi.fn().mockImplementation(async (sql: string) => {
+    const query = vi.fn().mockImplementation((sql: string) => {
       calls.push(sql);
       if (sql.startsWith('SET LOCAL statement_timeout')) {
-        vi.advanceTimersByTime(150);
+        return Promise.resolve({ rows: [] }).then((res) => {
+          vi.setSystemTime(new Date('2026-12-23T14:00:01.000Z'));
+          return res;
+        });
       }
-      return { rows: [] };
+      return Promise.resolve({ rows: [] });
     });
     const release = vi.fn();
 
     await expect(
       runReadOnlyWithDeadline(
         { query, release },
-        { deadlineMs: Date.now() + 100 },
+        { deadlineMs: Date.now() + 500 },
         async (run) => run('SELECT too_late')
       )
     ).rejects.toBeInstanceOf(QueryDeadlineError);
 
     expect(calls).toEqual([
       'BEGIN READ ONLY',
-      "SET LOCAL statement_timeout = '100ms'",
+      "SET LOCAL statement_timeout = '500ms'",
       'ROLLBACK',
     ]);
     expect(release).toHaveBeenCalledTimes(1);
     expect(release).toHaveBeenCalledWith();
+  });
+
+  it('destroys the pooled client when BEGIN READ ONLY stalls past the deadline', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-23T14:00:00.000Z'));
+
+    const calls: string[] = [];
+    const query = vi.fn().mockImplementation((sql: string) => {
+      calls.push(sql);
+      return new Promise(() => undefined);
+    });
+    const release = vi.fn();
+
+    const pending = runReadOnlyWithDeadline(
+      { query, release },
+      { deadlineMs: Date.now() + 200 },
+      async (run) => run('SELECT never')
+    );
+    const assertion =
+      expect(pending).rejects.toBeInstanceOf(QueryDeadlineError);
+    await vi.advanceTimersByTimeAsync(200);
+    await assertion;
+
+    expect(calls).toEqual(['BEGIN READ ONLY']);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledWith(true);
+  });
+
+  it('destroys the pooled client without queuing ROLLBACK when SET LOCAL stalls past the deadline', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-23T14:00:00.000Z'));
+
+    const calls: string[] = [];
+    const query = vi.fn().mockImplementation((sql: string) => {
+      calls.push(sql);
+      if (sql.startsWith('SET LOCAL statement_timeout')) {
+        return new Promise(() => undefined);
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    const release = vi.fn();
+
+    const pending = runReadOnlyWithDeadline(
+      { query, release },
+      { deadlineMs: Date.now() + 100 },
+      async (run) => run('SELECT never')
+    );
+    const assertion =
+      expect(pending).rejects.toBeInstanceOf(QueryDeadlineError);
+    await vi.advanceTimersByTimeAsync(100);
+    await assertion;
+
+    expect(calls).toEqual([
+      'BEGIN READ ONLY',
+      "SET LOCAL statement_timeout = '100ms'",
+    ]);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledWith(true);
+  });
+
+  it('skips COMMIT and rolls back cleanly if the deadline expires after work finishes', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-23T14:00:00.000Z'));
+
+    const calls: string[] = [];
+    const query = vi.fn().mockImplementation((sql: string) => {
+      calls.push(sql);
+      return Promise.resolve({ rows: [{ ok: 1 }] });
+    });
+    const release = vi.fn();
+
+    await expect(
+      runReadOnlyWithDeadline(
+        { query, release },
+        { deadlineMs: Date.now() + 200 },
+        async (run) => {
+          const res = await run('SELECT 1');
+          vi.setSystemTime(new Date('2026-12-23T14:00:01.000Z'));
+          return res;
+        }
+      )
+    ).rejects.toBeInstanceOf(QueryDeadlineError);
+
+    expect(calls).toEqual([
+      'BEGIN READ ONLY',
+      "SET LOCAL statement_timeout = '200ms'",
+      'SELECT 1',
+      'ROLLBACK',
+    ]);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledWith();
+  });
+
+  it('absorbs late rejection from a stalled query when client destruction closes the socket', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-23T14:00:00.000Z'));
+
+    let rejectStalled!: (err: Error) => void;
+    const query = vi.fn().mockImplementation((sql: string) => {
+      if (sql === 'SELECT stalled') {
+        return new Promise((_resolve, reject) => {
+          rejectStalled = reject;
+        });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+    const release = vi.fn().mockImplementation((destroy?: boolean) => {
+      if (destroy) {
+        rejectStalled(new Error('Connection terminated unexpectedly'));
+      }
+    });
+
+    const pending = runReadOnlyWithDeadline(
+      { query, release },
+      { deadlineMs: Date.now() + 100 },
+      async (run) => run('SELECT stalled')
+    );
+    const assertion =
+      expect(pending).rejects.toBeInstanceOf(QueryDeadlineError);
+    await vi.advanceTimersByTimeAsync(100);
+    await assertion;
+
+    expect(release).toHaveBeenCalledWith(true);
   });
 });
