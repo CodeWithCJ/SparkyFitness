@@ -983,8 +983,11 @@ exit $code
           while (!fs.existsSync(loaded)) {
             await new Promise((r) => setTimeout(r, 20));
           }
-          await during();
-          fs.writeFileSync(go, '');
+          try {
+            await during();
+          } finally {
+            fs.writeFileSync(go, '');
+          }
         },
       };
     }
@@ -1046,6 +1049,7 @@ exit $code
 
       expect(result.success).toBe(false);
       expect(result.error).toContain('uploads were not moved');
+      expect(result.error).toContain('database comment still reads');
       expect(await liveRows()).toEqual(['restored']);
       expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
         'old.jpg',
