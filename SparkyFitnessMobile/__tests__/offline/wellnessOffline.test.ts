@@ -36,6 +36,7 @@ import {
   updateEntry,
 } from '../../src/services/api/medicationsApi';
 import { ApiError } from '../../src/services/api/errors';
+import { createOrQueue } from '../../src/offline/wellnessEntries';
 import { createTestDb } from '../helpers/offlineTestDb';
 import type { OfflineDb, OutboxRow } from '../../src/offline/types';
 
@@ -257,4 +258,21 @@ describe('a journal note written offline', () => {
     await expect(removeJournalNote(saved.id)).rejects.toThrow();
     expect(await rows()).toHaveLength(0);
   });
+});
+
+it('never sends a queue-only log that could not be kept', async () => {
+  await db.run(`DELETE FROM cache`);
+  const send = jest.fn();
+
+  await expect(
+    createOrQueue({
+      kind: 'symptom.log',
+      entryDate: DAY,
+      body: {},
+      send,
+      queued: (id) => id,
+      queueOnly: true,
+    })
+  ).rejects.toThrow();
+  expect(send).not.toHaveBeenCalled();
 });

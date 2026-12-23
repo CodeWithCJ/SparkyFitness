@@ -85,7 +85,8 @@ export async function createJournalEntry(
 ): Promise<JournalEntryResponse> {
   // Fixed before the first request, so a retry after an account or server
   // switch cannot send the note anywhere else.
-  const target = serverConfig ?? (await getActiveServerConfig()) ?? undefined;
+  const target = serverConfig ?? (await getActiveServerConfig());
+  if (!target) throw new Error('Server configuration not found.');
   const post = (value: CreateJournalEntryRequest) =>
     apiFetch<JournalEntryResponse>({
       serverConfig: target,
