@@ -24,6 +24,7 @@ interface CalorieWidgetNativeModule {
   /** The four below are absent in a build made before the fasting and medication widgets. */
   setFastingSnapshot?(json: string): Promise<void>;
   setMedicationSnapshot?(json: string): Promise<void>;
+  stopFastingTimer?(): Promise<void>;
   readDoseResults?(): Promise<string>;
   acknowledgeDoseResults?(ids: string[]): Promise<void>;
 }
@@ -62,6 +63,11 @@ export const CalorieWidgetBridge = {
   async setFastingSnapshot(json: string): Promise<void> {
     if (!nativeModule?.setFastingSnapshot) return;
     await nativeModule.setFastingSnapshot(json);
+  },
+  /** Takes the running fast's notification down without reading the fast. */
+  async stopFastingTimer(): Promise<void> {
+    if (!nativeModule?.stopFastingTimer) return;
+    await nativeModule.stopFastingTimer();
   },
   async setMedicationSnapshot(json: string): Promise<void> {
     if (!nativeModule?.setMedicationSnapshot) return;

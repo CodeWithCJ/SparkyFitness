@@ -75,7 +75,8 @@ class FastingWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         var current = current(config) ?: return TrackerWidgetStore.STATUS_UNREACHABLE
         if (!current.ok) return statusOf(current)
         // An unread body says nothing; only a literal null means no fast.
-        val body = current.body ?: return TrackerWidgetStore.STATUS_UNREACHABLE
+        val body = current.body?.takeIf(TrackerWidgetStore::isCurrentFast)
+            ?: return TrackerWidgetStore.STATUS_UNREACHABLE
         val fast = try {
             JSONObject(body)
         } catch (e: Exception) {
@@ -119,7 +120,8 @@ class FastingWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         // "there is already an active fast".
         if (sent != null) current = current(config) ?: return TrackerWidgetStore.STATUS_UNREACHABLE
         if (!current.ok) return statusOf(current)
-        val latest = current.body ?: return TrackerWidgetStore.STATUS_UNREACHABLE
+        val latest = current.body?.takeIf(TrackerWidgetStore::isCurrentFast)
+            ?: return TrackerWidgetStore.STATUS_UNREACHABLE
         TrackerWidgetStore.applyCurrentFast(context, latest, epoch)
         // A 400 on start means a fast was already running, which now shows.
         if (sent != null && !sent.ok && !(action == FASTING_START && sent.status == 400)) {

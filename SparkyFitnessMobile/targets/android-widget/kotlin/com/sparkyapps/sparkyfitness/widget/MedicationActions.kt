@@ -114,8 +114,8 @@ class MedicationWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val config = sparkyConfig(context) ?: return show(TrackerWidgetStore.STATUS_SIGN_IN)
         // Doses of another saved server or account are never logged with this login.
         if (serverId.isEmpty() || serverId != config.optString("serverId") ||
-            serverId != TrackerWidgetStore.medicationServerId(context) ||
-            userId != TrackerWidgetStore.medicationUserId(context)
+            serverId != TrackerWidgetStore.medications(context).serverId ||
+            userId != TrackerWidgetStore.medications(context).userId
         ) {
             return show(TrackerWidgetStore.STATUS_SIGN_IN)
         }
@@ -202,7 +202,7 @@ class MedicationWorker(context: Context, params: WorkerParameters) : CoroutineWo
      */
     private fun cancelReminders(context: Context, date: String) {
         try {
-            val logged = TrackerWidgetStore.doses(context, date)
+            val logged = TrackerWidgetStore.medications(context).doses(date)
                 .filter { it.status != "pending" }
                 .map { "${it.medicationId}|${it.scheduleId}" }
                 .toSet()

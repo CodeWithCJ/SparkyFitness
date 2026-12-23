@@ -61,6 +61,14 @@ export async function writeFastingWidgetSnapshot(
   BackgroundWaterModule?.reloadControls?.(FASTING_CONTROL_KINDS);
 }
 
+/**
+ * Turns the live timer off in what Android has stored, so its notification goes
+ * even while the fast cannot be read. iOS ends its Live Activity from the app.
+ */
+export async function stopStoredFastingTimer(): Promise<void> {
+  if (Platform.OS === 'android') await CalorieWidgetBridge.stopFastingTimer();
+}
+
 export async function writeMedicationWidgetSnapshot(
   snapshot: MedicationWidgetSnapshot
 ): Promise<void> {

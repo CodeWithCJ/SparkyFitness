@@ -407,6 +407,10 @@ private enum FastingSnapshotWriter {
               now?.headers == config.headers else { return }
         // The server answers a literal null while there is no fast.
         let fast = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        // A proxy's error page is neither: keep what was last known.
+        let none = String(data: body, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) == "null"
+        guard none || fast?["status"] is String else { return }
         let eating = fast?["is_eating_window"] as? Bool == true
         let startMs = milliseconds(fast?["start_time"])
         let active = !eating && fast?["status"] as? String == "ACTIVE" && startMs > 0

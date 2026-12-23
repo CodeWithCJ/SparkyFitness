@@ -85,12 +85,32 @@ internal object TrackerWidgetStore {
         prefs(context).edit().putString(KEY_FASTING, json).remove(KEY_FASTING_STATUS).commit()
     }
 
+    fun stopLiveTimer(context: Context): Boolean = synchronized(lock) {
+        val snapshot = try {
+            JSONObject(fastingJson(context) ?: return@synchronized true)
+        } catch (e: Exception) {
+            return@synchronized true
+        }
+        prefs(context).edit().putString(KEY_FASTING, snapshot.put("liveTimer", false).toString()).commit()
+    }
+
+    /**
+     * Whether [body] answers `/api/fasting/current`: a literal null for no fast,
+     * or a fast. A proxy's error page is neither.
+     */
+    fun isCurrentFast(body: String): Boolean = body.trim() == "null" ||
+        try {
+            JSONObject(body).has("status")
+        } catch (e: Exception) {
+            false
+        }
+
     /**
      * Takes the server's current fast (the body of `/api/fasting/current`) into
      * the snapshot, keeping the app's own settings.
      */
     fun applyCurrentFast(context: Context, body: String, epochAtStart: Long): Boolean = synchronized(lock) {
-        if (epoch(context) != epochAtStart) return false
+        if (epoch(context) != epochAtStart || !isCurrentFast(body)) return false
         val snapshot = try {
             JSONObject(fastingJson(context) ?: "{}")
         } catch (e: Exception) {
@@ -151,24 +171,24 @@ internal object TrackerWidgetStore {
         prefs(context).edit().putString(KEY_MEDICATION, json).remove(KEY_MEDICATION_STATUS).commit()
     }
 
-    fun medicationState(context: Context): String? = medicationObject(context)?.optString("state")
+    /** The medication snapshot as it was at one moment. */
+    class Medications(private val json: JSONObject?) {
+        val state: String? = json?.optString("state")
+        val serverId: String = json?.optString("serverId") ?: ""
+        val userId: String = json?.optString("userId") ?: ""
 
-    fun medicationServerId(context: Context): String = medicationObject(context)?.optString("serverId") ?: ""
+        private fun day(date: String): JSONObject? {
+            val days = json?.optJSONArray("days") ?: return null
+            return (0 until days.length())
+                .mapNotNull { days.optJSONObject(it) }
+                .firstOrNull { it.optString("date") == date }
+        }
 
-    fun medicationUserId(context: Context): String = medicationObject(context)?.optString("userId") ?: ""
+        fun hasDay(date: String): Boolean = day(date) != null
 
-    fun hasDay(context: Context, date: String): Boolean {
-        val days = medicationObject(context)?.optJSONArray("days") ?: return false
-        return (0 until days.length()).any { days.optJSONObject(it)?.optString("date") == date }
-    }
-
-    /** The doses of [date], or none for a day the app has not written. */
-    fun doses(context: Context, date: String): List<MedicationDose> {
-        val days = medicationObject(context)?.optJSONArray("days") ?: return emptyList()
-        for (i in 0 until days.length()) {
-            val day = days.optJSONObject(i) ?: continue
-            if (day.optString("date") != date) continue
-            val doses = day.optJSONArray("doses") ?: return emptyList()
+        /** The doses of [date], or none for a day the app has not written. */
+        fun doses(date: String): List<MedicationDose> {
+            val doses = day(date)?.optJSONArray("doses") ?: return emptyList()
             return (0 until doses.length()).mapNotNull { index ->
                 val dose = doses.optJSONObject(index) ?: return@mapNotNull null
                 MedicationDose(
@@ -181,8 +201,9 @@ internal object TrackerWidgetStore {
                 )
             }
         }
-        return emptyList()
     }
+
+    fun medications(context: Context) = Medications(medicationObject(context))
 
     fun markDose(context: Context, date: String, medicationId: String, scheduleId: String, status: String) =
         synchronized(lock) {

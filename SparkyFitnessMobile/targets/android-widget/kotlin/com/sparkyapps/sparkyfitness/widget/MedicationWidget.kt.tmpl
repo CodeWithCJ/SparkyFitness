@@ -66,15 +66,15 @@ class MedicationWidget : GlanceAppWidget() {
         currentState(WidgetLocale.LOCALE_RENDER_REVISION_STATE_KEY)
         val strings = WidgetLocale.localizedContext(context)
         val date = LocalDate.now().toString()
-        val doses = TrackerWidgetStore.doses(context, date)
+        // One read, so the buttons carry the account of the doses shown.
+        val medications = TrackerWidgetStore.medications(context)
+        val doses = medications.doses(date)
         val pending = TrackerWidgetStore.pendingDoses(context)
         val status = TrackerWidgetStore.medicationStatus(context)
-        val off = TrackerWidgetStore.medicationState(context) == "off"
+        val off = medications.state == "off"
         val due = doses.filter { it.status == "pending" }
         // A day the app has not written is not a day without doses.
-        val unwritten = !TrackerWidgetStore.hasDay(context, date)
-        val serverId = TrackerWidgetStore.medicationServerId(context)
-        val userId = TrackerWidgetStore.medicationUserId(context)
+        val unwritten = !medications.hasDay(date)
         val open = Intent(Intent.ACTION_VIEW, Uri.parse("sparkyfitnessmobile://medications"))
             .setPackage(context.packageName)
 
@@ -100,7 +100,7 @@ class MedicationWidget : GlanceAppWidget() {
                 due.isEmpty() -> Line(strings.getString(R.string.widget_medication_done))
                 else -> LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
                     items(due) { dose ->
-                        DoseRow(strings, dose, date, dose.key(date) in pending, serverId, userId)
+                        DoseRow(strings, dose, date, dose.key(date) in pending, medications.serverId, medications.userId)
                     }
                 }
             }
