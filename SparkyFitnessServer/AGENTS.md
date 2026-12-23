@@ -72,6 +72,7 @@ pnpm exec eslint routes/v2/foodRoutes.ts services/foodCoreService.ts
 
 - Glucose / CGM uses the existing generic health samples API and `health_metric_samples` RLS. `blood_glucose` samples store `mmol_l` plus optional source bundle attribution; `user_preferences.default_glucose_unit` is a validated display-only preference shared by mobile and web; setup and deployment notes are in `docs/src/features/cgm.md`.
 
+- Same-diary copies use `routes/v2/mealCopyRoutes.ts`, `services/mealCopyService.ts` and `models/mealCopyRepository.ts`. Check `expectedOwnerId` against the active diary before claiming a receipt. One owner-scoped UUID in `meal_copy_operations` covers every selected destination. Older food-entry routes and food tools share the writer and retain their original matching behavior.
 - Family diary copies: `foodEntryRoutes.ts` exposes actor-scoped reviewed and selected copies in both directions. `foodEntryService.ts` checks the real actor's copy grant; `models/foodEntry.ts` rechecks reviewed rows and writes the whole copy atomically. `GET /meal-types/family/:familyUserId` reads recipient meal types under the same copy permission without switching profiles. Existing web `/copy-to-user` stays context-scoped.
 
 - Barcode lookup retains the local/default/fallback behavior in `foodCoreService.ts`. `services/barcodeLookupService.ts` collects accessible source matches on demand; `routes/v2/barcodeRoutes.ts` exposes the read-only alternatives endpoint. Source comparison does not persist routing settings or preferences.
@@ -348,6 +349,8 @@ When searching, ignore noisy/generated directories unless you explicitly need th
 - Use `pnpm run test:coverage` after broad service, route, repository, middleware, or auth refactors
 
 ## Quick Routing
+
+- For meal-copy retry or rollback changes, run `tests/foodEntryCopy.integration.test.ts` against migrated PostgreSQL and `tests/mealCopyRoutes.test.ts`.
 
 - Recipe book (steps, times, tags, source on a saved meal): `routes/mealRoutes.ts` (multipart parses `tags` and `recipe_steps` as JSON), `services/mealService.ts` `normalizeRecipeFields` (shared `mealRecipeFieldsSchema`, 400 on a bad field), `models/mealRepository.ts` (every meal select returns the five columns; update uses key presence like `notes`), table checks in `db/migrations/20261128120000_add_recipe_fields_to_meals.sql`. Mealie imports map instructions, times, tags, categories and `orgURL` in `integrations/mealie/mealieRecipeDetails.ts`. Existing `meals` RLS covers them. `POST /api/v2/recipe-imports/source` (owner-only) reads a recipe from a link, text or photo through `services/recipeSourceService.ts` and saves nothing: `fetchRecipePage` uses `createGuardedFetch` with `resolveFoodProviderNetworkPolicy`, follows at most 5 redirects by hand and checks each again, 15 s, 3 MB, HTML only; `extractStructuredRecipe` reads schema.org JSON-LD; otherwise `readWithAi` asks the user's AI service (vision service for photos) for JSON; errors are `RecipeImportError` with a `RECIPE_SOURCE_ERROR_CODES` code.
 
