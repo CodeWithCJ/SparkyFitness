@@ -218,7 +218,8 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
     visible: Record<DerivedBodyIndexKey, boolean>;
   } | null>(null);
   const visibleDerivedIndices =
-    derivedIndexChoice?.userId === activeUserId
+    derivedIndexChoice !== null &&
+    derivedIndexChoice.userId === activeUserId
       ? derivedIndexChoice.visible
       : storedVisibleDerivedIndices;
 

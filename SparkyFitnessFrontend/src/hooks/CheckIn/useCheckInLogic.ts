@@ -61,7 +61,7 @@ import { useAuth } from '../useAuth';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { useSearchParams } from 'react-router-dom';
 import { isManualSeriesRow } from '@/utils/rawStressSeries';
-import { addDays, todayInZone } from '@workspace/shared';
+import { addDays, compareDays, todayInZone } from '@workspace/shared';
 import { sortRecentMeasurements } from '@/utils/recentMeasurements';
 
 /**
@@ -453,6 +453,39 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       profile?.gender === 'male' || profile?.gender === 'female'
         ? profile.gender
         : null;
+    // Pregnancy suppression, female profiles only (the query is gated the
+    // same way, and cached data must not leak across a profile change):
+    // unknown while the overview loads or fails suppresses the category —
+    // a hidden category beats one shown during pregnancy — and a loaded
+    // pregnancy suppresses only for dates inside it. The overview returns
+    // the *active* pregnancy whatever date was asked, so its start (LMP,
+    // else conception, else due date minus the 280-day term) and end bound
+    // the selected date here.
+    const pregnancy = pregnancyOverview?.pregnancy ?? null;
+    const dayOf = (value: string | null | undefined): string | null => {
+      if (!value) return null;
+      const match = /^(\d{4}-\d{2}-\d{2})/.exec(value);
+      return match ? match[1] : null;
+    };
+    const pregnancyStartDay =
+      dayOf(pregnancy?.lmp_date) ??
+      dayOf(pregnancy?.conception_date) ??
+      (dayOf(pregnancy?.due_date)
+        ? addDays(dayOf(pregnancy?.due_date) as string, -280)
+        : null);
+    const pregnancyEndDay = dayOf(pregnancy?.ended_on);
+    const withinPregnancy =
+      pregnancy === null
+        ? false
+        : pregnancyStartDay === null
+          ? true
+          : compareDays(selectedDate, pregnancyStartDay) >= 0 &&
+            (pregnancyEndDay === null ||
+              compareDays(selectedDate, pregnancyEndDay) <= 0);
+    const pregnant =
+      profile?.gender === 'female'
+        ? !pregnancyOverview || withinPregnancy
+        : false;
     return computeDerivedBodyIndices({
       weightKg: effective(weight, placeholders.weight),
       heightCm: effective(height, placeholders.height),
@@ -461,7 +494,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       neckCm: effective(neck, placeholders.neck),
       gender,
       ageYears: ageFromDateOfBirth(profile?.date_of_birth, selectedDate),
-      pregnant: Boolean(pregnancyOverview?.pregnancy),
+      pregnant,
     });
   }, [
     weight,
