@@ -1,4 +1,4 @@
-import { todayInZone } from '@workspace/shared';
+import { dayToUtcRange, todayInZone } from '@workspace/shared';
 import { normalizeActionArgs } from './dates.js';
 import { settleDate } from './crossActionKeys.js';
 import { convertMeasurement, convertWeight } from './unitConversion.js';
@@ -187,4 +187,35 @@ export function toStoredBiometrics(
   set('body_water_percentage', args.body_water);
   set('bmr', args.bmr);
   return { measurements, wUnit, mUnit, hUnit };
+}
+
+/**
+ * When a log_sleep call says the person slept. A missing side comes from the
+ * duration; with neither, they woke at 07:00 their time on entry_date.
+ */
+export function resolveSleepTimes(
+  args: {
+    entry_date: string;
+    bedtime?: string | null;
+    wake_time?: string | null;
+    duration_seconds?: number | null;
+  },
+  tz: string
+): { bedtime: string; wakeTime: string; duration: number } {
+  const duration = args.duration_seconds ?? 28800; // Default 8h
+  const shift = (from: string, seconds: number) =>
+    new Date(new Date(from).getTime() + seconds * 1000).toISOString();
+  let bedtime = args.bedtime || undefined;
+  let wakeTime = args.wake_time || undefined;
+  if (!bedtime && !wakeTime) {
+    // Local midnight + 7h is off by the shifted hour on DST-transition days,
+    // which is acceptable for a sleep-log default.
+    wakeTime = shift(
+      dayToUtcRange(args.entry_date, tz).start.toISOString(),
+      7 * 3600
+    );
+  }
+  bedtime ??= shift(wakeTime as string, -duration);
+  wakeTime ??= shift(bedtime, duration);
+  return { bedtime, wakeTime, duration };
 }

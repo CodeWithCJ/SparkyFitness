@@ -25,23 +25,14 @@ export function useChatWriteMode() {
     mutationFn: saveChatWriteMode,
     onMutate: async (mode: ChatWriteMode) => {
       await client.cancelQueries({ queryKey });
-      const previous = client.getQueryData<ChatWriteModeResponse>(queryKey);
       client.setQueryData<ChatWriteModeResponse>(queryKey, { mode });
-      return {
-        previous,
-        query: client.getQueryCache().find({ queryKey, exact: true }),
-      };
     },
-    // Reload what the server has, whether or not the save worked.
-    onSettled: () => client.invalidateQueries({ queryKey }),
-    onError: (_error, _mode, context) => {
-      // Never leave a mode on screen that the server did not confirm, and
-      // never put one account's mode into the next one's cache.
-      if (
-        context?.query &&
-        context.query === client.getQueryCache().find({ queryKey, exact: true })
-      )
-        client.setQueryData(queryKey, context.previous);
+    // Reload what the server has once the save worked.
+    onSuccess: () => client.invalidateQueries({ queryKey }),
+    onError: () => {
+      // The server may or may not have saved it, so show no mode until a read
+      // says which.
+      void client.resetQueries({ queryKey, exact: true });
       Toast.show({
         type: 'error',
         text1: t('aiSettings.chatWrite.saveError', {

@@ -1,7 +1,6 @@
 import { tool } from 'ai';
 import {
   addDays,
-  dayToUtcRange,
   instantForDay,
   todayInZone,
   utcOffsetMinutesFromIsoString,
@@ -66,6 +65,7 @@ import { actorUserIdFor } from '../../db/poolManager.js';
 import {
   VALID_ACTIONS,
   normalizeCheckinArgs,
+  resolveSleepTimes,
   toStoredBiometrics,
 } from './checkinArgs.js';
 
@@ -540,9 +540,6 @@ Actions:
             }
 
             case 'log_sleep': {
-              let bedtime = args.bedtime;
-              let wakeTime = args.wake_time;
-              const duration = args.duration_seconds ?? 28800; // Default 8h
               // An explicit ±HH:MM suffix on a caller-supplied timestamp is a
               // recording-zone claim worth stamping; generated defaults are
               // profile-tz wall clocks and stay unstamped (Z suffix → null).
@@ -550,31 +547,10 @@ Actions:
                 utcOffsetMinutesFromIsoString(args.bedtime) ??
                 utcOffsetMinutesFromIsoString(args.wake_time);
 
-              if (!bedtime && !wakeTime) {
-                // Default: wake time is 7 AM on entry_date in the user's
-                // timezone, bedtime is 8h before. Local midnight + 7h is off
-                // by the shifted hour on DST-transition days — acceptable for
-                // a sleep-log default.
-                const wake = new Date(
-                  dayToUtcRange(args.entry_date, tz).start.getTime() +
-                    7 * 3600 * 1000
-                );
-                const bed = new Date(wake.getTime() - duration * 1000);
-                wakeTime = wake.toISOString();
-                bedtime = bed.toISOString();
-              } else if (!bedtime && wakeTime) {
-                const wake = new Date(wakeTime);
-                const bed = new Date(wake.getTime() - duration * 1000);
-                bedtime = bed.toISOString();
-              } else if (bedtime && !wakeTime) {
-                const bed = new Date(bedtime);
-                const wake = new Date(bed.getTime() + duration * 1000);
-                wakeTime = wake.toISOString();
-              }
-
-              if (!bedtime || !wakeTime) {
-                throw new Error('Could not resolve bedtime and wake time.');
-              }
+              const { bedtime, wakeTime, duration } = resolveSleepTimes(
+                args,
+                tz
+              );
 
               await measurementService.processSleepEntry(
                 userId,

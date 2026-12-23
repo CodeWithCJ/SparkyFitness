@@ -11,6 +11,7 @@ import { canActForUser } from '../utils/actForUser.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import {
   normalizeCheckinArgs,
+  resolveSleepTimes,
   toStoredBiometrics,
 } from './tools/checkinArgs.js';
 import { familyMemberIdOf, withoutAccount } from './tools/familyMembers.js';
@@ -88,8 +89,8 @@ export async function findReplacedCheckinValues(
       return Object.entries(measurements).flatMap(([column, value]) => {
         const old = saved[column];
         if (old === null || old === undefined) return [];
-        // The column keeps every digit; this only absorbs float noise.
-        if (Math.abs(Number(old) - value) < 1e-6) return [];
+        // The column keeps every digit, so any other number is a replacement.
+        if (Number(old) === value) return [];
         // Enough decimals that the card never reads "80 kg → 80 kg".
         const digits =
           [1, 3].find(
@@ -105,30 +106,23 @@ export async function findReplacedCheckinValues(
       });
     }
     if (args.action === 'log_sleep') {
-      // The save updates a saved session of the same source and night, so any
-      // one that day asks.
-      const sessions: {
-        source: string;
-        duration_in_seconds: number | string | null;
-      }[] = await sleepRepository.getSleepEntriesByUserIdAndDateRange(
+      // The same rule the save uses, so a nap beside a saved night is an add.
+      const { bedtime, wakeTime } = resolveSleepTimes(args, tz);
+      const saved = await sleepRepository.findSameSessionEntry(
         accountId,
         args.entry_date,
-        args.entry_date
-      );
-      const saved = sessions.find(
-        (session) => session.source === (args.source || 'manual')
+        args.source || 'manual',
+        bedtime,
+        wakeTime
       );
       if (!saved) return [];
-      const hours = (seconds: number) => `${round(seconds / 3600)} h`;
-      const seconds =
-        args.bedtime && args.wake_time
-          ? (Date.parse(args.wake_time) - Date.parse(args.bedtime)) / 1000
-          : (args.duration_seconds ?? 28800);
+      // No new length is named: a session with stages keeps its own.
+      const hours = round(Number(saved.duration_in_seconds ?? 0) / 3600);
       return [
         {
           label: 'Sleep',
-          from: hours(Number(saved.duration_in_seconds ?? 0)),
-          to: hours(args.duration_seconds ?? seconds),
+          from: `saved session of ${hours} h`,
+          to: 'this log',
         },
       ];
     }

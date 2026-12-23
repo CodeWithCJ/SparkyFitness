@@ -315,7 +315,7 @@ it('checks a check-in that names your own account', async () => {
     family_member_id: 'me',
   };
   expect(
-    await findReplacedCheckinValues({ ...call, weight: 80.005 }, 'u')
+    await findReplacedCheckinValues({ ...call, weight: 80.0000001 }, 'u')
   ).toHaveLength(1);
   expect(
     await findReplacedCheckinValues(
@@ -326,16 +326,21 @@ it('checks a check-in that names your own account', async () => {
 });
 
 it('asks before a sleep log replaces a saved session', async () => {
-  const sessions = vi
-    .spyOn(sleepRepository, 'getSleepEntriesByUserIdAndDateRange')
-    .mockResolvedValue([]);
+  const find = vi
+    .spyOn(sleepRepository, 'findSameSessionEntry')
+    .mockResolvedValue(undefined);
   const call = { action: 'log_sleep', entry_date: '2026-12-22' };
   expect(await findReplacedCheckinValues(call, 'u')).toEqual([]);
-  sessions.mockResolvedValue([
-    { source: 'manual', duration_in_seconds: 27000 },
-  ]);
+  expect(find).toHaveBeenLastCalledWith(
+    'u',
+    '2026-12-22',
+    'manual',
+    '2026-12-21T23:00:00.000Z',
+    '2026-12-22T07:00:00.000Z'
+  );
+  find.mockResolvedValue({ id: 's1', duration_in_seconds: 27000 });
   expect(await findReplacedCheckinValues(call, 'u')).toEqual([
-    { label: 'Sleep', from: '7.5 h', to: '8 h' },
+    { label: 'Sleep', from: 'saved session of 7.5 h', to: 'this log' },
   ]);
 });
 
