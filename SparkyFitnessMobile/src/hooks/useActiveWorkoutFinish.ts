@@ -187,7 +187,10 @@ export function useActiveWorkoutFinish({
       });
       if (queued == null) return !liveRunIsFinished();
       if (!liveRunIsFinished()) return true;
-      const celebration = buildWorkoutCelebration(finishedWorkout, finishedAtMs);
+      const celebration = buildWorkoutCelebration(
+        finishedWorkout,
+        finishedAtMs
+      );
       useActiveWorkoutStore.getState().clearWorkout();
       Toast.show({
         type: 'info',
