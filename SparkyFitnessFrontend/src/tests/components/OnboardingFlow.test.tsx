@@ -149,6 +149,23 @@ describe('Onboarding step order', () => {
       expect(screen.getByText('step 12')).toBeInTheDocument();
       back();
       expect(screen.getByText('step 10')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('next'));
+      expect(screen.getByText('step 12')).toBeInTheDocument();
+    });
+
+    it('keeps the step when going back to the core questions', () => {
+      const { visited, back, rerender } = start();
+      expect(visited()).toEqual([...core, 'step 11', 'step 12']);
+
+      mockChoices.mockReturnValue(LOADING);
+      rerender();
+      act(() => jest.advanceTimersByTime(1000));
+      back();
+      back();
+      back();
+      expect(screen.getByText('step 10')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('next'));
+      expect(screen.getByText('step 11')).toBeInTheDocument();
     });
   });
 });
