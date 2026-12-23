@@ -195,7 +195,7 @@ interface SingleNutrientChartProps {
   chart: NutrientChartItem;
   chartData: WithTimestamp<NutritionData>[];
   yAxisDomain?: [number, number] | [number, string] | null;
-  average: number;
+  average: number | null;
   supplementAverage: number;
   customNutrients: UserCustomNutrient[];
   formatDateInUserTimezone: (date: Date | string, formatStr?: string) => string;
@@ -219,14 +219,16 @@ function renderNutrientChart({
   t,
 }: SingleNutrientChartProps) {
   const supplementShare =
-    average > 0 ? Math.round((supplementAverage / average) * 100) : 0;
+    average != null && average > 0
+      ? Math.round((supplementAverage / average) * 100)
+      : 0;
   const showSupplementShare = supplementAverage > 0;
 
   const formatAvg = (value: number) =>
     chart.key === 'calories'
       ? Math.round(value).toString()
       : formatNutrientValue(chart.key, value, customNutrients);
-  const formattedAverage = formatAvg(average);
+  const formattedAverage = average == null ? '—' : formatAvg(average);
 
   return (
     <ZoomableChart title={`${chart.label} (${chart.unit})`}>
@@ -353,6 +355,7 @@ function renderNutrientChart({
 }
 
 export interface UseNutritionChartWidgetsArgs {
+  includedDates?: ReadonlySet<string>;
   startDate: string;
   endDate: string;
   userId?: string | null;
@@ -376,6 +379,7 @@ export function useNutritionChartWidgets({
   startDate,
   endDate,
   userId,
+  includedDates,
   nutritionData = EMPTY_NUTRITION_DATA,
   customNutrients = EMPTY_CUSTOM_NUTRIENTS,
   goals,
@@ -547,6 +551,7 @@ export function useNutritionChartWidgets({
       icon: TrendingUp,
       render: () => (
         <NutritionPeriodSummary
+          includedDates={includedDates}
           nutritionData={nutritionData}
           customNutrients={customNutrients}
           goals={goals}
@@ -558,9 +563,14 @@ export function useNutritionChartWidgets({
     const nutrientWidgets: Widget[] = allNutritionCharts.map((chart) => {
       const chartData = prepareChartData(effectiveNutritionData, chart.key);
       const yAxisDomain = getYAxisDomain(chartData, chart.key);
-      const average = calculateAverage(chartData, chart.key);
+      const eligible = chartData.filter(
+        (point) => !includedDates || includedDates.has(point.date)
+      );
+      const average = eligible.length
+        ? calculateAverage(eligible, chart.key)
+        : null;
       const supplementAverage = calculateAverage(
-        chartData,
+        eligible,
         `supplement_${chart.key}`
       );
 
@@ -595,6 +605,7 @@ export function useNutritionChartWidgets({
     customNutrients,
     goals,
     calorieBalanceByDate,
+    includedDates,
     allNutritionCharts,
     prepareChartData,
     effectiveNutritionData,

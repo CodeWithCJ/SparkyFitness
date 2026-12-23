@@ -241,6 +241,7 @@ export const PREFERENCE_DEFAULTS = {
   chatConversationId: null as string | null,
   chatConversationServiceId: null as string | null,
   reportNutrientOrder: [] as string[],
+  nutritionMinimumPercent: 0,
   shownReportNutrients: [...DEFAULT_REPORT_NUTRIENTS] as string[],
   foodSearchOwnershipFilter: 'all' as OwnershipFilter,
   foodsLibraryOwnershipFilter: 'all' as OwnershipFilter,
@@ -422,6 +423,8 @@ export type AppPreferencesData = {
   startChatConversation: (serviceConfigId: string | null) => void;
   /** Order of the nutrients the Nutrition report can average; unknown ones follow in catalog order. */
   reportNutrientOrder: string[];
+  /** Minimum logged share of the calorie goal for historical averages. Zero disables the estimate. */
+  nutritionMinimumPercent: number;
   /** Nutrients (standard keys or custom names) the Nutrition report's "Your nutrients" card shows. */
   shownReportNutrients: string[];
   /** Whether the watch's double-tap gesture logs the current set. */
@@ -583,6 +586,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setReportHidden: (key: ReportKey, isHidden: boolean) => void;
   setReportDefaultRange: (value: TrendRange) => void;
   setReportSectionHidden: (key: ReportSectionKey, isHidden: boolean) => void;
+  setNutritionMinimumPercent: (value: number) => void;
   setReportNutrientOrder: (order: string[]) => void;
   setReportNutrientShown: (key: string, isShown: boolean) => void;
   resetReportCustomization: () => void;
@@ -949,6 +953,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
           chatConversationId: newUuid(),
           chatConversationServiceId: serviceConfigId,
         }),
+      setNutritionMinimumPercent: (value) =>
+        set({ nutritionMinimumPercent: value }),
       setReportNutrientOrder: (order) => set({ reportNutrientOrder: order }),
       setReportNutrientShown: (key, isShown) =>
         set((state) => ({
@@ -961,6 +967,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       resetReportCustomization: () =>
         set({
           reportNutrientOrder: [],
+          nutritionMinimumPercent: 0,
           shownReportNutrients: [...DEFAULT_REPORT_NUTRIENTS],
           reportOrder: [...REPORT_KEYS],
           hiddenReports: [],
@@ -1149,6 +1156,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         chatConversationId: state.chatConversationId,
         chatConversationServiceId: state.chatConversationServiceId,
         reportNutrientOrder: state.reportNutrientOrder,
+        nutritionMinimumPercent: state.nutritionMinimumPercent,
         shownReportNutrients: state.shownReportNutrients,
         foodSearchOwnershipFilter: state.foodSearchOwnershipFilter,
         foodsLibraryOwnershipFilter: state.foodsLibraryOwnershipFilter,

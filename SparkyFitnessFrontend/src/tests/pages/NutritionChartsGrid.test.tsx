@@ -199,6 +199,26 @@ describe('generateReportsNutrientsDefaultLayouts', () => {
 });
 
 describe('useNutritionChartWidgets kJ calculations', () => {
+  it('averages only eligible dates even if a later calorie bar is visible', () => {
+    const { result } = renderHook(() =>
+      useNutritionChartWidgets({
+        startDate: '2026-11-01',
+        endDate: '2026-11-02',
+        includedDates: new Set(['2026-11-01']),
+        nutritionData: [
+          { date: '2026-11-01', calories: 1000 },
+          { date: '2026-11-02', calories: 200 },
+        ] as NutritionData[],
+      })
+    );
+    render(
+      result.current
+        .find((widget) => widget.key === 'nutrient:calories')!
+        .render()
+    );
+    expect(screen.getByText('Avg: 4184 kJ')).toBeTruthy();
+  });
+
   it('correctly calculates kJ calorie goal (6,276 kJ) and 10% supplement share', () => {
     // 1,000 kcal eaten, 100 kcal from supplements, 500 kcal remaining
     const nutritionData: NutritionData[] = [
