@@ -345,6 +345,7 @@ export * from './schemas/database/ChallengeScoreQueue.zod.ts';
 export * from './schemas/database/RunPrograms.zod.ts';
 export * from './schemas/database/RunGoals.zod.ts';
 export * from './schemas/database/GarminWeightPushes.zod.ts';
+export * from './schemas/database/GarminWaterPushes.zod.ts';
 export * from './schemas/database/IntervalsNutritionPushes.zod.ts';
 export * from './schemas/database/BikeComponents.zod.ts';
 export * from './schemas/database/Bikes.zod.ts';

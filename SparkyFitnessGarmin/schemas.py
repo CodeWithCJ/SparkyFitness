@@ -31,6 +31,18 @@ class PushWeightRequest(BaseModel):
     entries: list[WeighInItem]
 
 
+class WaterChangeItem(BaseModel):
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    # Millilitres to add to Garmin's total for the day; negative takes away.
+    change_ml: float = Field(ge=-50000, le=50000)
+
+
+class PushWaterRequest(BaseModel):
+    user_id: str
+    tokens: str
+    entries: list[WaterChangeItem]
+
+
 class HealthAndWellnessRequest(BaseModel):
     user_id: str
     tokens: str

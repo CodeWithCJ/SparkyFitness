@@ -13,6 +13,7 @@ import { scheduledJobsDisabled } from '../utils/scheduledJobs.js';
 import { backfillSleepScores } from '../models/sleepScoreRepository.js';
 import { isShuttingDown } from '../utils/shutdownHooks.js';
 import { runNightlyWeightPush } from '../integrations/garminconnect/garminWeightPush.js';
+import { runScheduledWaterPush } from '../integrations/garminconnect/garminWaterPush.js';
 import { runNightlyNutritionPush } from '../integrations/intervals/intervalsNutritionPush.js';
 import {
   finalizePeriods,
@@ -132,6 +133,11 @@ export async function scheduleBackgroundJobs(): Promise<void> {
     }
   );
   scheduleJob('garmin-weight-push', '50 23 * * *', runNightlyWeightPush, {
+    noOverlap: true,
+  });
+  // Hourly, so a drink reaches the watch the same day; a person with no new
+  // drink costs one database read and no call to Garmin.
+  scheduleJob('garmin-water-push', '25 * * * *', runScheduledWaterPush, {
     noOverlap: true,
   });
   scheduleDemoMidnightReset();
