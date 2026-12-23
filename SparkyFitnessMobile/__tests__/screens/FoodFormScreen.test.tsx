@@ -4649,6 +4649,23 @@ describe('FoodFormScreen', () => {
     };
   }
 
+  it('signals cancellation instead of returning the previous draft when keeping unsaved equivalents', async () => {
+    const screen = renderScreen(buildEquivalentEditParams(1));
+    fireEvent.press(screen.getByText('Apply Equivalent Fixture'));
+    fireEvent.press(screen.getByText('Select Converted Unit'));
+    const { unitSelector }: FoodFormProps = mockFoodForm.mock.lastCall?.[0];
+    expect(unitSelector?.selectedSelection?.kind).toBe('draft');
+
+    answerSyncPrompt().mockImplementationOnce((_title, _message, buttons) => {
+      buttons?.find((button) => button.style === 'cancel')?.onPress?.();
+    });
+    const result = await unitSelector?.onUnitSelectionChange?.({
+      kind: 'existing',
+      variant: unitSelector.variants[1],
+    });
+    expect(result).toBeNull();
+  });
+
   it.each([
     ['en', 0],
     ['en', 1],

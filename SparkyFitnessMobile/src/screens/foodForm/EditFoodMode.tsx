@@ -419,7 +419,7 @@ export function EditFoodMode({
   const handleUnitSelectionChange = useCallback(
     async (
       selection: FoodUnitSelectionResult
-    ): Promise<FoodUnitSelectionResult> => {
+    ): Promise<FoodUnitSelectionResult | null> => {
       const isSwappingActive =
         selection.kind === 'existing' &&
         selection.variant.id !== currentVariantId;
@@ -429,9 +429,7 @@ export function EditFoodMode({
         equivalentsDiffer(equivalentDraft, equivalentBaseline)
       ) {
         const confirmed = await confirmDiscardEquivalents();
-        if (!confirmed) {
-          return pendingUnitSelection ?? selection;
-        }
+        if (!confirmed) return null;
       }
 
       if (selection.kind === 'existing') {
@@ -456,7 +454,6 @@ export function EditFoodMode({
       currentVariantId,
       equivalentDraft,
       equivalentBaseline,
-      pendingUnitSelection,
       carbDisplayBasis,
     ]
   );
