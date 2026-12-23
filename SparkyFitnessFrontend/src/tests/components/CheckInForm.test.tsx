@@ -245,10 +245,11 @@ describe('CheckInForm', () => {
       ).toHaveTextContent('0.55');
     });
 
-    it('hides an index the person unticks, and keeps the choice', () => {
-      render(
+    it('hides an index the person unticks, and keeps the choice across visits and people', () => {
+      const firstVisit = render(
         <CheckInForm
           {...defaultProps}
+          activeUserId="person-a"
           weight="70"
           height="175"
           derivedIndices={indicesFor(70, 84)}
@@ -259,6 +260,32 @@ describe('CheckInForm', () => {
 
       expect(screen.queryByTestId('derived-index-bmi')).not.toBeInTheDocument();
       expect(screen.getByTestId('derived-index-waistToHeight')).toBeVisible();
+
+      // Same person, later visit: the unticked index stays hidden.
+      firstVisit.unmount();
+      const secondVisit = render(
+        <CheckInForm
+          {...defaultProps}
+          activeUserId="person-a"
+          weight="70"
+          height="175"
+          derivedIndices={indicesFor(70, 84)}
+        />
+      );
+      expect(screen.queryByTestId('derived-index-bmi')).not.toBeInTheDocument();
+
+      // Another person on the same browser starts from the defaults.
+      secondVisit.unmount();
+      render(
+        <CheckInForm
+          {...defaultProps}
+          activeUserId="person-b"
+          weight="70"
+          height="175"
+          derivedIndices={indicesFor(70, 84)}
+        />
+      );
+      expect(screen.getByTestId('derived-index-bmi')).toBeVisible();
     });
 
     it('shows no derived rows without computable inputs', () => {

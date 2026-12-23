@@ -114,6 +114,13 @@ describe('calculateRelativeFatMass', () => {
     expect(calculateRelativeFatMass('male', 180, 0)).toBeNull();
     expect(calculateRelativeFatMass('female', -170, 85)).toBeNull();
   });
+
+  it('is null when the formula leaves its domain instead of going negative', () => {
+    // 64 - 20 * (200 / 60) is negative; 76 - 20 * (200 / 50) is negative too.
+    expect(calculateRelativeFatMass('male', 200, 60)).toBeNull();
+    expect(calculateRelativeFatMass('female', 200, 50)).toBeNull();
+    expect(calculateRelativeFatMass('male', 180, 90)).toBe(24);
+  });
 });
 
 describe('estimateBodyFatNavy', () => {
@@ -164,6 +171,17 @@ describe('computeDerivedBodyIndices', () => {
     expect(indices.waistToHip).toBeNull();
     expect(indices.relativeFatMass).toBeNull();
     expect(indices.navyBodyFat).toBeNull();
+  });
+
+  it('keeps the BMI value but drops the adult category in pregnancy', () => {
+    const indices = computeDerivedBodyIndices({
+      weightKg: 70,
+      heightCm: 175,
+      ageYears: 30,
+      pregnant: true,
+    });
+    expect(indices.bmi).not.toBeNull();
+    expect(indices.bmiCategory).toBeNull();
   });
 
   it('keeps the BMI value but drops the adult category for a minor', () => {

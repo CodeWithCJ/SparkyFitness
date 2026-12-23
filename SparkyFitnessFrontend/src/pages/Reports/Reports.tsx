@@ -530,6 +530,7 @@ const Reports = () => {
                 generateDefaultLayouts={
                   generateReportsMeasurementsDefaultLayouts
                 }
+                defaultHidden={DERIVED_BODY_CHART_WIDGET_KEYS}
                 hiddenByDefault={DERIVED_BODY_CHART_WIDGET_KEYS}
               />
             </ChartErrorBoundary>

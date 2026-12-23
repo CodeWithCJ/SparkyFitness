@@ -212,9 +212,16 @@ export const calculateRelativeFatMass = (
   const h = positiveOrNull(height);
   const w = positiveOrNull(waist);
   if (h === null || w === null) return null;
-  if (gender === 'male') return 64 - 20 * (h / w);
-  if (gender === 'female') return 76 - 20 * (h / w);
-  return null;
+  // A waist under a third of the height (or under a quarter for women) makes
+  // the formula go negative — outside its domain, so no estimate, never a
+  // negative percentage shown as one.
+  const result =
+    gender === 'male'
+      ? 64 - 20 * (h / w)
+      : gender === 'female'
+        ? 76 - 20 * (h / w)
+        : null;
+  return result !== null && result > 0 ? result : null;
 };
 
 /**
@@ -258,6 +265,8 @@ export interface DerivedBodyIndexInput {
   gender?: BodyFatGender | null;
   /** Age in whole years at the measurement, when known. */
   ageYears?: number | null;
+  /** Pregnant at the measurement: the adult BMI category does not apply (the numeric BMI still does). */
+  pregnant?: boolean;
 }
 
 export interface DerivedBodyIndices {
@@ -289,7 +298,7 @@ export const computeDerivedBodyIndices = (
   const waistToHip = calculateWaistToHip(input.waistCm, input.hipsCm);
   return {
     bmi,
-    bmiCategory: bmiCategory(bmi, input.ageYears),
+    bmiCategory: input.pregnant ? null : bmiCategory(bmi, input.ageYears),
     waistToHeight: calculateWaistToHeight(input.waistCm, input.heightCm),
     waistToHip,
     waistToHipThreshold: waistToHipThreshold(input.gender),
