@@ -99,6 +99,8 @@ import { useEnergyInputText } from '../hooks/useEnergyInputText';
 
 export type { FoodFormData };
 
+type UnitSelectionResponse = FoodUnitSelectionResult | null | void;
+
 export interface FoodFormProps {
   initialValues?: Partial<FoodFormData>;
   nutritionLabelScan?: NutritionLabelScan;
@@ -120,10 +122,10 @@ export interface FoodFormProps {
   unitSelector?: {
     variants: FoodUnitVariant[];
     selectedSelection?: FoodUnitSelectionResult | null;
+    /** Return null to cancel, a selection to override, or nothing to accept the pick. */
     onUnitSelectionChange?: (
       selection: FoodUnitSelectionResult
-    ) =>
-      Promise<FoodUnitSelectionResult | void> | FoodUnitSelectionResult | void;
+    ) => Promise<UnitSelectionResponse> | UnitSelectionResponse;
     /** Food id for the inline AI estimate path. Omit (or pass undefined) for
      *  unsaved foods — the sheet will then skip the persistent variant POST
      *  and emit the AI variant inline as a draft selection so the parent form
@@ -845,15 +847,16 @@ const FoodForm: React.FC<FoodFormProps> = ({
   const handleUnitSelectorSelection = async (
     selection: FoodUnitSelectionResult
   ) => {
+    // An estimate can finish while the discard prompt is open. Invalidate it
+    // immediately, but leave the edited form and its precise values alone on Cancel.
     invalidateAiEstimate();
+    const result = await unitSelector?.onUnitSelectionChange?.(selection);
     const nextSelection = normalizeSelectedUnitSelection(
-      (await unitSelector?.onUnitSelectionChange?.(selection)) ?? selection
+      result === undefined ? selection : result
     );
 
     if (!nextSelection) return;
 
-    // Canceling “Discard unsaved equivalents?” returns the previous draft.
-    // Keep its conversion context, but ignore estimates started before the prompt.
     const needsUpdate =
       nextSelection.kind === 'draft' && nextSelection.requiresNutritionUpdate;
     const fromUnit = nextSelection.variant.serving_unit;

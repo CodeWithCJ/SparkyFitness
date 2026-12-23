@@ -1239,13 +1239,12 @@ describe('FoodForm', () => {
               selectedSelection: selection,
               onUnitSelectionChange: controlled
                 ? async (next) => {
-                    // Edit Food returns the current draft on Cancel.
                     if (
                       next.kind === 'existing' &&
                       confirmSavedUnit &&
                       !(await confirmSavedUnit())
                     ) {
-                      return selection;
+                      return null;
                     }
                     setSelection(next);
                   }
@@ -1364,6 +1363,35 @@ describe('FoodForm', () => {
         fireEvent.press(screen.getByText('Use Converted Unit'));
       });
     };
+
+    it('preserves the edited serving and unknown nutrients when canceling after an estimate', async () => {
+      const onSubmit = jest.fn();
+      const cancel = jest.fn(async () => false);
+      const screen = renderAiConversion(null, onSubmit, true, cancel);
+      await convertWithAi(screen);
+      await screen.findByDisplayValue('240');
+      // The completed estimate describes one cup. Restoring it would undo this edit.
+      fireEvent.changeText(screen.getByDisplayValue('1'), '2');
+      await selectSavedGrams(screen);
+
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(screen.getByDisplayValue('480')).toBeTruthy();
+      expect(screen.getByLabelText('Sodium (mg)').props.value).toBe('');
+      expect(addedSugarsInput(screen).props.value).toBe('');
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          servingUnit: 'cup',
+          servingSize: '2',
+          calories: '480',
+          fiber: '24',
+          sugars: '0',
+          sodium: '',
+          potassium: '',
+          addedSugars: '',
+        })
+      );
+    });
 
     it('keeps the cup draft retryable when a saved unit switch is canceled', async () => {
       const onSubmit = jest.fn();
