@@ -28,7 +28,7 @@ import {
 } from '../services/api/symptomsApi';
 import { getActiveServerConfigId } from '../services/storage';
 import { getDeviceTimezone, getTodayDate } from '../utils/dateUtils';
-import { savedCopyReadable } from './accountGeneration';
+import { accountGeneration, savedCopyReadable } from './accountGeneration';
 import { getCacheRow, listCacheRows, putCacheRows } from './cacheStore';
 import { CACHE_COLLECTIONS, SINGLE_DOCUMENT_KEY } from './collections';
 import { getOfflineDb } from './db';
