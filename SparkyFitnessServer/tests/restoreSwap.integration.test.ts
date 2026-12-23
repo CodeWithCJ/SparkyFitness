@@ -951,6 +951,112 @@ exec "${realPsql}" "$@" < "${input}"
       ]);
     }, 120_000);
 
+    /**
+     * A psql that loads, then waits before it exits, so a test can end the
+     * restore lock's session between the commit and the upload move.
+     */
+    function psqlPausingAfterLoad() {
+      const bin = fs.mkdtempSync(path.join(root, 'bin-'));
+      const loaded = path.join(bin, 'loaded');
+      const go = path.join(bin, 'go');
+      const realPsql = execFileSync('sh', ['-c', 'command -v psql'])
+        .toString()
+        .trim();
+      fs.writeFileSync(
+        path.join(bin, 'psql'),
+        `#!/bin/sh
+if [ "$1" = "--version" ]; then exec "${realPsql}" "$@"; fi
+"${realPsql}" "$@"; code=$?
+touch "${loaded}"
+while [ ! -e "${go}" ]; do sleep 0.05; done
+exit $code
+`,
+        { mode: 0o755 }
+      );
+      const savedPath = process.env.PATH;
+      process.env.PATH = `${bin}:${savedPath}`;
+      return {
+        restore: () => {
+          process.env.PATH = savedPath;
+        },
+        async afterLoad(during: () => Promise<void>) {
+          while (!fs.existsSync(loaded)) {
+            await new Promise((r) => setTimeout(r, 20));
+          }
+          await during();
+          fs.writeFileSync(go, '');
+        },
+      };
+    }
+
+    const endRestoreLockSession = async () => {
+      const { rowCount } = await admin.query(
+        `SELECT pg_terminate_backend(l.pid) FROM pg_locks l
+          WHERE l.locktype = 'advisory' AND l.objsubid = 1 AND l.granted
+            AND ((l.classid::bigint << 32) | l.objid::bigint)
+                = hashtextextended($1, 0)`,
+        [restoreLock.restoreLockKey(DB_NAME)]
+      );
+      expect(rowCount).toBe(1);
+    };
+
+    it('takes the lock back to move the uploads when it is lost after the commit', async () => {
+      await resetLive();
+      const psql = psqlPausingAfterLoad();
+      try {
+        const restoring = backupService.performRestore(
+          restoredArchive('in-place-relock.tar.gz')
+        );
+        await psql.afterLoad(endRestoreLockSession);
+
+        expect(await restoring).toEqual({ success: true });
+      } finally {
+        psql.restore();
+      }
+      expect(await liveRows()).toEqual(['restored']);
+      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+        'new.jpg',
+      ]);
+    }, 120_000);
+
+    it('leaves the uploads staged when another holds the lock by then', async () => {
+      await resetLive();
+      const psql = psqlPausingAfterLoad();
+      let result: Awaited<ReturnType<typeof backupService.performRestore>>;
+      try {
+        const restoring = backupService.performRestore(
+          restoredArchive('in-place-relock-taken.tar.gz')
+        );
+        await psql.afterLoad(async () => {
+          await endRestoreLockSession();
+          // As another instance starting a restore would.
+          await admin.query(
+            'SELECT pg_advisory_lock(hashtextextended($1, 0))',
+            [restoreLock.restoreLockKey(DB_NAME)]
+          );
+        });
+        result = await restoring;
+      } finally {
+        psql.restore();
+        await admin.query(
+          'SELECT pg_advisory_unlock(hashtextextended($1, 0))',
+          [restoreLock.restoreLockKey(DB_NAME)]
+        );
+      }
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('uploads were not moved');
+      expect(await liveRows()).toEqual(['restored']);
+      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+        'old.jpg',
+      ]);
+      expect(
+        fs
+          .readdirSync(path.join(uploads, '_staging'))
+          .some((f) => f.startsWith('restored-'))
+      ).toBe(true);
+    }, 120_000);
+
     it('gives up, changing nothing, when a table stays locked', async () => {
       await resetLive();
       // A role the owner may not end, so its lock stays.
