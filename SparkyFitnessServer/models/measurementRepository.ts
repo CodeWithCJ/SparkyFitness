@@ -1,3 +1,4 @@
+import { withClient, type DatabaseClient } from '../db/clientScope.js';
 import type { PoolClient } from 'pg';
 import type {
   CustomMeasurementsResponse,
@@ -1914,15 +1915,13 @@ async function insertWaterIntakeLog(
   // must not rewrite history, following container_name's existing precedent.
   foodEntryId: string | null = null,
   hydrationFactor: number | null = null,
-  client?: PoolClient,
+  client?: DatabaseClient,
   // Mobile offline-queue idempotency key (water_intake_entries.client_id).
   clientId: string | null = null,
   // #2898: the meal a meal-linked drink logged.
   foodEntryMealId: string | null = null
 ) {
-  const ownClient = !client;
-  const activeClient = client ?? (await getClient(actingUserId));
-  try {
+  const insert = async (activeClient: DatabaseClient) => {
     const result = await activeClient.query(
       `INSERT INTO water_intake_entries
         (user_id, entry_date, water_ml, container_id, container_name, source, created_at, created_by_user_id, logged_at, food_entry_id, hydration_factor, client_id, food_entry_meal_id)
@@ -1944,9 +1943,10 @@ async function insertWaterIntakeLog(
       ]
     );
     return result.rows[0];
-  } finally {
-    if (ownClient) activeClient.release();
-  }
+  };
+  return client
+    ? insert(client)
+    : withClient({ targetUserId: userId, actorUserId: actingUserId }, insert);
 }
 
 /**
@@ -1993,7 +1993,7 @@ interface WaterAggregateKey {
  * locks here before the first write.
  */
 async function lockWaterAggregates(
-  client: PoolClient,
+  client: DatabaseClient,
   userId: string,
   keys: WaterAggregateKey[]
 ): Promise<void> {
@@ -2026,7 +2026,7 @@ async function lockWaterAggregates(
  * transaction (see upsertWaterIntakeSamples below).
  */
 async function recomputeWaterAggregate(
-  client: PoolClient,
+  client: DatabaseClient,
   userId: string,
   actingUserId: string,
   entryDate: string,
@@ -2422,19 +2422,13 @@ async function updateWaterIntakeLogTime(
   id: string,
   userId: string,
   loggedAt: string,
-  client?: PoolClient
+  client: DatabaseClient
 ) {
-  const ownClient = !client;
-  const activeClient = client ?? (await getClient(userId));
-  try {
-    const result = await activeClient.query(
-      'UPDATE water_intake_entries SET logged_at = $1 WHERE id = $2 AND user_id = $3 RETURNING *',
-      [loggedAt, id, userId]
-    );
-    return result.rows[0] || null;
-  } finally {
-    if (ownClient) activeClient.release();
-  }
+  const result = await client.query(
+    'UPDATE water_intake_entries SET logged_at = $1 WHERE id = $2 AND user_id = $3 RETURNING *',
+    [loggedAt, id, userId]
+  );
+  return result.rows[0] || null;
 }
 
 // Per-day water totals over an optional date range (both bounds optional;
@@ -2445,83 +2439,69 @@ async function getWaterTotalsByDateRange(
   startDate?: string,
   endDate?: string
 ) {
-  const client = await getClient(userId);
-  try {
-    let query = `
+  let query = `
       SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') as entry_date, SUM(water_ml) as total_ml
       FROM water_intake_entries
       WHERE user_id = $1
     `;
-    const queryParams: unknown[] = [userId];
-    let paramIdx = 2;
+  const queryParams: unknown[] = [userId];
 
-    if (startDate) {
-      query += ` AND entry_date >= $${paramIdx}`;
-      queryParams.push(startDate);
-      paramIdx++;
-    }
-    if (endDate) {
-      query += ` AND entry_date <= $${paramIdx}`;
-      queryParams.push(endDate);
-      paramIdx++;
-    }
-
-    query += ' GROUP BY entry_date ORDER BY entry_date ASC';
-
-    const result = await client.query(query, queryParams);
-    const rows = result.rows;
-
-    // Same opt-in gate as hydrationTotalsService.resolveWaterTotalsForDate
-    // (#1557, #1629), applied per-date here so the chatbot's water history
-    // and reports.trends agree with the Diary for an opted-in user.
-    const preferences = await preferenceRepository.getUserPreferences(userId);
-    if (!preferences?.add_food_water_to_intake || !startDate || !endDate) {
-      return rows;
-    }
-
-    const foodRows: Array<{
-      entry_date: string | Date;
-      food_ml: string | number;
-    }> = await foodRepository.getFoodDerivedWaterMlByDateRange(
-      userId,
-      startDate,
-      endDate
-    );
-    // entry_date rows to a plain YYYY-MM-DD key regardless of whether pg
-    // handed back a Date (raw column) or a string (TO_CHAR above).
-    // localDateToDay, not toISOString: pg parses a `date` column to local
-    // midnight, so converting through UTC lands on the previous day for every
-    // negative-offset zone -- food water would be credited to the wrong day.
-    const toDateKey = (value: string | Date): string =>
-      typeof value === 'string' ? value.slice(0, 10) : localDateToDay(value);
-
-    const foodMlByDate = new Map<string, number>(
-      foodRows.map((row) => [
-        toDateKey(row.entry_date),
-        Number(row.food_ml) || 0,
-      ])
-    );
-
-    const rowsTyped: Array<{
-      entry_date: string | Date;
-      total_ml: string | number;
-    }> = rows;
-    const mergedByDate = new Map<string, number>(
-      rowsTyped.map((row) => [
-        toDateKey(row.entry_date),
-        Number(row.total_ml) || 0,
-      ])
-    );
-    for (const [entryDate, foodMl] of foodMlByDate) {
-      mergedByDate.set(entryDate, (mergedByDate.get(entryDate) || 0) + foodMl);
-    }
-
-    return Array.from(mergedByDate.entries())
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([entry_date, total_ml]) => ({ entry_date, total_ml }));
-  } finally {
-    client.release();
+  if (startDate) {
+    queryParams.push(startDate);
+    query += ` AND entry_date >= $${queryParams.length}`;
   }
+  if (endDate) {
+    queryParams.push(endDate);
+    query += ` AND entry_date <= $${queryParams.length}`;
+  }
+
+  query += ' GROUP BY entry_date ORDER BY entry_date ASC';
+
+  const { rows } = await withClient({ targetUserId: userId }, (client) =>
+    client.query<{
+      entry_date: string | Date;
+      total_ml: string | number | null;
+    }>(query, queryParams)
+  );
+
+  // Same opt-in gate as hydrationTotalsService.resolveWaterTotalsForDate
+  // (#1557, #1629), applied per-date here so the chatbot's water history
+  // and reports.trends agree with the Diary for an opted-in user.
+  const preferences = await preferenceRepository.getUserPreferences(userId);
+  if (!preferences?.add_food_water_to_intake || !startDate || !endDate) {
+    return rows;
+  }
+
+  const foodRows: Array<{
+    entry_date: string | Date;
+    food_ml: string | number;
+  }> = await foodRepository.getFoodDerivedWaterMlByDateRange(
+    userId,
+    startDate,
+    endDate
+  );
+  // entry_date rows to a plain YYYY-MM-DD key regardless of whether pg
+  // handed back a Date (raw column) or a string (TO_CHAR above).
+  // localDateToDay, not toISOString: pg parses a `date` column to local
+  // midnight, so converting through UTC lands on the previous day for every
+  // negative-offset zone -- food water would be credited to the wrong day.
+  const toDateKey = (value: string | Date): string =>
+    typeof value === 'string' ? value.slice(0, 10) : localDateToDay(value);
+
+  const foodMlByDate = new Map<string, number>(
+    foodRows.map((row) => [toDateKey(row.entry_date), Number(row.food_ml) || 0])
+  );
+
+  const mergedByDate = new Map<string, number>(
+    rows.map((row) => [toDateKey(row.entry_date), Number(row.total_ml) || 0])
+  );
+  for (const [entryDate, foodMl] of foodMlByDate) {
+    mergedByDate.set(entryDate, (mergedByDate.get(entryDate) || 0) + foodMl);
+  }
+
+  return Array.from(mergedByDate.entries())
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([entry_date, total_ml]) => ({ entry_date, total_ml }));
 }
 
 /** Reads observed instants in one half-open local-day window, retaining source metadata. */
