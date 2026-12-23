@@ -18,6 +18,7 @@ import { fetchPlateInventory } from '../services/api/plateInventoryApi';
 import { fetchPreferences } from '../services/api/preferencesApi';
 import { ApiError } from '../services/api/errors';
 import { invalidateExerciseCache } from './invalidateExerciseCache';
+import { accountGeneration } from '../offline/accountGeneration';
 import { isServerKnownUnreachable } from '../offline/connection';
 import { buildOfflineStartSession } from '../offline/startOffline';
 import type {
@@ -109,6 +110,13 @@ async function createSessionForStart(
     const { id: _clientId, ...withoutId } = body;
     return createWorkout(withoutId, options);
   }
+}
+
+/** Identifies the active live run so a start that awaited I/O cannot
+ * overwrite another run that became live meanwhile. */
+function liveRunIdentity(): string {
+  const state = useActiveWorkoutStore.getState();
+  return `${state.sessionId ?? ''}|${String(activeWorkoutRunKey(state) ?? '')}`;
 }
 
 /** How long a live start waits for the server before starting offline. */
@@ -1136,6 +1144,26 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
       inFlightRef.current = true;
       liveWorkoutStartInFlight = true;
       setIsStarting(true);
+      const startAccount = accountGeneration();
+      const authorizedRun = liveRunIdentity();
+      const assertStartStillValid = () => {
+        if (accountGeneration() !== startAccount) {
+          throw new Error('Account changed while starting workout');
+        }
+        if (liveRunIdentity() !== authorizedRun) {
+          Toast.show({
+            type: 'error',
+            text1: t('liveWorkout.inProgressTitle', {
+              defaultValue: 'Workout in progress',
+            }),
+            text2: t('liveWorkout.inProgressMessage', {
+              defaultValue:
+                'You already have a workout in progress. Starting another clears it here. Any sets already saved stay in your diary.',
+            }),
+          });
+          throw new Error('Another live workout started');
+        }
+      };
       // Read alongside the create, and awaited before the live configs are
       // built from them (warm-up bar floor and step, #3835).
       const plateInventoryLoad = loadPlateInventoryForStart();
@@ -1160,6 +1188,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
           });
           throw new Error('Active server configuration unavailable');
         }
+        assertStartStillValid();
         const resolvedExercises = expandTimedFormatSets(
           exercises,
           workoutFormat,
@@ -1194,6 +1223,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
         };
         let session: PresetSessionResponse | null = null;
         let pendingCreate: PendingSessionCreate | undefined;
+        let startedOffline = false;
         const serverReachable =
           queryClient.getQueryData(serverConnectionQueryKey) === true &&
           !isServerKnownUnreachable();
@@ -1244,6 +1274,12 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
             workoutPresetId: sourcePresetId ?? null,
             workoutPlanAssignmentId: workoutPlanAssignmentId ?? null,
           };
+          startedOffline = true;
+        }
+        const storedPlates = await plateInventoryLoad;
+        const startWeightUnit = await weightUnitLoad;
+        assertStartStillValid();
+        if (startedOffline) {
           Toast.show({
             type: 'info',
             text1: t('offline.startedTitle', {
@@ -1255,8 +1291,6 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
             }),
           });
         }
-        const storedPlates = await plateInventoryLoad;
-        const startWeightUnit = await weightUnitLoad;
         // Chained so the exact-alarm prompt never stacks on top of the OS
         // notification-permission dialog.
         void ensureNotificationPermission().then(() =>

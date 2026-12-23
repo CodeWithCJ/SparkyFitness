@@ -40,6 +40,7 @@ import {
   SINGLE_DOCUMENT_KEY,
 } from '../../src/offline/collections';
 import { __setOfflineDbForTests } from '../../src/offline/db';
+import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
 import type { OfflineDb } from '../../src/offline/types';
 import { createTestDb } from '../helpers/offlineTestDb';
 import { createQueryWrapper, createTestQueryClient } from './queryTestUtils';
@@ -1548,5 +1549,76 @@ describe('useStartLiveWorkout', () => {
       paused: false,
       excludedPauseMs: 0,
     });
+  });
+  it('rejects a start whose create finishes after the account changed', async () => {
+    let finishCreate!: (session: PresetSessionResponse) => void;
+    mockCreateWorkout.mockImplementationOnce(
+      () =>
+        new Promise<PresetSessionResponse>((resolve) => {
+          finishCreate = resolve;
+        })
+    );
+    const { result, navigation } = setup();
+
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.startLiveWorkout({ exercises: EXERCISES });
+    });
+    await waitFor(() => expect(mockCreateWorkout).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      bumpAccountGeneration();
+      finishCreate(makeSession());
+      await pending;
+    });
+
+    expect(useActiveWorkoutStore.getState().sessionId).toBeNull();
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(result.current.isStarting).toBe(false);
+  });
+
+  it('does not replace another run started while the create was pending', async () => {
+    let finishCreate!: (session: PresetSessionResponse) => void;
+    mockCreateWorkout.mockImplementationOnce(
+      () =>
+        new Promise<PresetSessionResponse>((resolve) => {
+          finishCreate = resolve;
+        })
+    );
+    const { result, navigation } = setup();
+
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.startLiveWorkout({ exercises: EXERCISES });
+    });
+    await waitFor(() => expect(mockCreateWorkout).toHaveBeenCalledTimes(1));
+
+    const otherSession = makeSession();
+    otherSession.id = 'session-other';
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(otherSession, {
+        sourceServerConfigId: 'config-2',
+      });
+    });
+    const otherRunId = useActiveWorkoutStore.getState().runId;
+    mockToastShow.mockClear();
+
+    await act(async () => {
+      finishCreate(makeSession());
+      await pending;
+    });
+
+    const store = useActiveWorkoutStore.getState();
+    expect(store.sessionId).toBe('session-other');
+    expect(store.runId).toBe(otherRunId);
+    expect(store.sourceServerConfigId).toBe('config-2');
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(mockToastShow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'error',
+        text1: 'Workout in progress',
+      })
+    );
+    expect(result.current.isStarting).toBe(false);
   });
 });

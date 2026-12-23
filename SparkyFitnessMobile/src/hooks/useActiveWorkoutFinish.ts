@@ -17,6 +17,12 @@ import {
 import { ApiError } from '../services/api/errors';
 import { getWorkout, updateWorkout } from '../services/api/exerciseApi';
 import { checkServerConnection } from '../services/api/healthDataApi';
+import {
+  getAllServerConfigs,
+  getActiveServerConfig,
+  getActiveServerConfigId,
+  type ServerConfig,
+} from '../services/storage';
 import { queueActiveWorkoutForUpload } from '../offline/workoutHandOver';
 import { invalidateExerciseCache } from './invalidateExerciseCache';
 import { normalizeDate } from '../utils/dateUtils';
@@ -58,6 +64,31 @@ function rememberWorkoutCompletionRun(key: string): void {
 export function __resetActiveWorkoutFinishForTests(): void {
   finishingWorkoutRuns.clear();
   emittedWorkoutCompletionRuns.clear();
+}
+
+/** Resolves the server config a finished workout belongs to, without falling
+ * back to another active server when its own config is missing or unreadable. */
+async function resolveWorkoutServerConfig(
+  sourceServerConfigId: string | null
+): Promise<{ resolved: boolean; config?: ServerConfig }> {
+  if (sourceServerConfigId == null) return { resolved: true };
+  try {
+    const active = await getActiveServerConfig();
+    if (active?.id === sourceServerConfigId) {
+      return { resolved: true, config: active };
+    }
+  } catch {
+    // Fall through and try the saved config list.
+  }
+  try {
+    const configs = await getAllServerConfigs();
+    const match = configs.find((config) => config.id === sourceServerConfigId);
+    return match != null
+      ? { resolved: true, config: match }
+      : { resolved: false };
+  } catch {
+    return { resolved: false };
+  }
 }
 
 export function useActiveWorkoutFinish({
@@ -119,26 +150,43 @@ export function useActiveWorkoutFinish({
      * the queue resends it, recognises the phone's own earlier save, and
      * otherwise asks which copy to keep in Settings > Offline.
      */
-    async function finishOffline(keepOnPhone = false): Promise<boolean> {
+    async function finishOffline(
+      keepOnPhone = false,
+      expectedRunKey?: string
+    ): Promise<boolean> {
+      const finishedWorkout = useActiveWorkoutStore.getState();
+      const finishedRunKey =
+        expectedRunKey ?? workoutFinishRunKey(finishedWorkout);
+      const liveRunIsFinished = (): boolean =>
+        workoutFinishRunKey(useActiveWorkoutStore.getState()) ===
+        finishedRunKey;
+      if (!liveRunIsFinished()) return true;
       // A workout the server has never accepted (started offline, or refused
       // by a server too old for it) is always kept by queueing it: retrying
       // here could not succeed, and Discard would lose the whole workout.
-      const neverReachedServer =
-        useActiveWorkoutStore.getState().pendingCreate != null;
+      const neverReachedServer = finishedWorkout.pendingCreate != null;
       if (
         !keepOnPhone &&
         !neverReachedServer &&
         (await checkServerConnection())
       ) {
-        return false;
+        return !liveRunIsFinished();
       }
+      if (!liveRunIsFinished()) return true;
+      if (
+        finishedWorkout.sourceServerConfigId != null &&
+        (await getActiveServerConfigId().catch(() => null)) !==
+          finishedWorkout.sourceServerConfigId
+      ) {
+        return !liveRunIsFinished();
+      }
+      if (!liveRunIsFinished()) return true;
       const queued = await queueActiveWorkoutForUpload({
         finishedAt: new Date().toISOString(),
       });
-      if (queued == null) return false;
-      const celebration = buildWorkoutCelebration(
-        useActiveWorkoutStore.getState()
-      );
+      if (queued == null) return !liveRunIsFinished();
+      if (!liveRunIsFinished()) return true;
+      const celebration = buildWorkoutCelebration(finishedWorkout);
       useActiveWorkoutStore.getState().clearWorkout();
       Toast.show({
         type: 'info',
@@ -162,8 +210,8 @@ export function useActiveWorkoutFinish({
       return true;
     }
 
-    async function keepOnPhone(): Promise<void> {
-      if (await finishOffline(true)) return;
+    async function keepOnPhone(runKey?: string): Promise<void> {
+      if (await finishOffline(true, runKey)) return;
       Toast.show({
         type: 'error',
         text1: t('workout.saveError', {
@@ -204,7 +252,10 @@ export function useActiveWorkoutFinish({
         return;
       }
       if (!ok) {
-        if (await finishOffline()) return;
+        if (await finishOffline(false, runKey)) return;
+        if (workoutFinishRunKey(useActiveWorkoutStore.getState()) !== runKey) {
+          return;
+        }
         if (wasLastFailureConflict?.()) {
           const conflictState = useActiveWorkoutStore.getState();
           const conflictSessionId = conflictState.sessionId;
@@ -240,7 +291,7 @@ export function useActiveWorkoutFinish({
                 text: t('workout.keepOnPhone', {
                   defaultValue: 'Keep on this phone',
                 }),
-                onPress: () => void keepOnPhone(),
+                onPress: () => void keepOnPhone(runKey),
               },
               {
                 text: t('common.discardChanges', {
@@ -278,7 +329,7 @@ export function useActiveWorkoutFinish({
               text: t('workout.keepOnPhone', {
                 defaultValue: 'Keep on this phone',
               }),
-              onPress: () => void keepOnPhone(),
+              onPress: () => void keepOnPhone(runKey),
             },
             {
               text: t('common.discardChanges', {
@@ -319,7 +370,12 @@ export function useActiveWorkoutFinish({
       const finishedAtMs = Date.now();
       const finishedAt = new Date(finishedAtMs).toISOString();
       if (sessionId != null) {
+        const { resolved: serverConfigResolved, config: finishedServerConfig } =
+          await resolveWorkoutServerConfig(
+            finishedWorkout.sourceServerConfigId
+          );
         const stampFinished = async (): Promise<boolean> => {
+          if (!serverConfigResolved) return false;
           let revision = finishedWorkout.session?.revision;
           // A session restored from storage can lack the revision, and a
           // clean flush never fetches it: fetch the server's current one
@@ -327,7 +383,11 @@ export function useActiveWorkoutFinish({
           // unguarded.
           if (revision == null) {
             try {
-              revision = (await getWorkout(sessionId)).revision;
+              revision = (
+                finishedServerConfig
+                  ? await getWorkout(sessionId, finishedServerConfig)
+                  : await getWorkout(sessionId)
+              ).revision;
             } catch {
               return false;
             }
@@ -335,10 +395,21 @@ export function useActiveWorkoutFinish({
           }
           for (let stampAttempt = 0; stampAttempt < 2; stampAttempt += 1) {
             try {
-              await updateWorkout(sessionId, {
-                finished_at: finishedAt,
-                revision,
-              });
+              if (finishedServerConfig) {
+                await updateWorkout(
+                  sessionId,
+                  {
+                    finished_at: finishedAt,
+                    revision,
+                  },
+                  finishedServerConfig
+                );
+              } else {
+                await updateWorkout(sessionId, {
+                  finished_at: finishedAt,
+                  revision,
+                });
+              }
               return true;
             } catch (error) {
               if (
@@ -350,7 +421,11 @@ export function useActiveWorkoutFinish({
                 // save: adopt the server's current revision and retry once
                 // instead of presenting the stale revision again.
                 try {
-                  revision = (await getWorkout(sessionId)).revision;
+                  revision = (
+                    finishedServerConfig
+                      ? await getWorkout(sessionId, finishedServerConfig)
+                      : await getWorkout(sessionId)
+                  ).revision;
                   // A session without a revision cannot be guarded:
                   // refuse instead of stamping unguarded.
                   if (revision == null) return false;
@@ -375,7 +450,8 @@ export function useActiveWorkoutFinish({
           if (!liveRunIsFinished()) return;
           // The sets reached the server but the connection went before the
           // finish did: queue the finish instead of asking for a retry.
-          if (await finishOffline()) return;
+          if (await finishOffline(false, finishedRunKey)) return;
+          if (!liveRunIsFinished()) return;
           Alert.alert(
             t('workout.finishStampFailedTitle', {
               defaultValue: 'Could not mark the workout as finished',
