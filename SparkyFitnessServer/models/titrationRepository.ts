@@ -1,4 +1,5 @@
 import { getClient } from '../db/poolManager.js';
+import { findOwnRow, storedRowForTakenId } from './clientMintedRow.js';
 import type {
   CreateTitrationStepBody,
   UpdateTitrationStepBody,
@@ -17,10 +18,11 @@ async function createStep(
     const result = await client.query(
       `INSERT INTO medication_titration_steps (
          medication_id, user_id, dose_mg, dose_unit, start_date, planned_weeks,
-         step_order, status, is_taper, note, source, custom_fields)
+         step_order, status, is_taper, note, source, custom_fields, id)
        VALUES ($1,$2,$3, COALESCE($4,'mg'),$5,$6, COALESCE($7,0),
          COALESCE($8,'planned'), COALESCE($9, FALSE),$10, COALESCE($11,'manual'),
-         COALESCE($12,'{}'::jsonb))
+         COALESCE($12,'{}'::jsonb), COALESCE($13::uuid, gen_random_uuid()))
+       ON CONFLICT (id) DO NOTHING
        RETURNING ${STEP_COLS}`,
       [
         medicationId,
@@ -35,12 +37,27 @@ async function createStep(
         data.note ?? null,
         data.source ?? null,
         data.custom_fields ? JSON.stringify(data.custom_fields) : null,
+        data.id ?? null,
       ]
     );
-    return result.rows[0];
+    return (
+      result.rows[0] ??
+      (await storedRowForTakenId(
+        client,
+        userId,
+        'medication_titration_steps',
+        STEP_COLS,
+        data.id
+      ))
+    );
   } finally {
     client.release();
   }
+}
+
+/** The step a repeated create already made. */
+function findStep(userId: string, id: string) {
+  return findOwnRow(userId, 'medication_titration_steps', STEP_COLS, id);
 }
 
 async function listSteps(userId: string, medicationId: string) {
@@ -148,6 +165,7 @@ async function listStepsForUser(userId: string) {
 export { createStep, listSteps, listStepsForUser, updateStep, deleteStep };
 export default {
   createStep,
+  findStep,
   listSteps,
   listStepsForUser,
   updateStep,

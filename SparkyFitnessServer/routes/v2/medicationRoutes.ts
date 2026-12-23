@@ -557,6 +557,17 @@ const createMedication: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateMedicationBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // The app repeating a create whose reply was lost.
+    if (body.data.id) {
+      const stored = await medicationRepository.getMedicationById(
+        req.userId,
+        body.data.id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     const med = await medicationRepository.createMedication(
       req.userId,
       body.data
@@ -1003,6 +1014,17 @@ const addSchedule: RequestHandler = async (req, res, next) => {
     if (!params.success) return badRequest(res, params.error);
     const body = CreateScheduleBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // The app repeating a create whose reply was lost.
+    if (body.data.id) {
+      const stored = await medicationRepository.findSchedule(
+        req.userId,
+        body.data.id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     const schedule = await medicationRepository.addSchedule(
       req.userId,
       params.data.medicationId,
@@ -1100,6 +1122,17 @@ const createPen: RequestHandler = async (req, res, next) => {
     if (!params.success) return badRequest(res, params.error);
     const body = CreatePenBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // The app repeating a create whose reply was lost.
+    if (body.data.id) {
+      const stored = await medicationPenRepository.findPen(
+        req.userId,
+        body.data.id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     const pen = await medicationPenRepository.createPen(
       req.userId,
       params.data.medicationId,
@@ -1279,6 +1312,17 @@ const createStep: RequestHandler = async (req, res, next) => {
     if (!params.success) return badRequest(res, params.error);
     const body = CreateTitrationStepBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // The app repeating a create whose reply was lost.
+    if (body.data.id) {
+      const stored = await titrationRepository.findStep(
+        req.userId,
+        body.data.id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     const step = await titrationRepository.createStep(
       req.userId,
       params.data.medicationId,

@@ -116,6 +116,8 @@ export interface MedicationSchedule extends SharedScheduleRule {
 export type MedicationDetail = Medication & { schedules: MedicationSchedule[] };
 
 export interface CreateScheduleInput {
+  /** Picked by the mobile app so it can repeat the create; see `client_id`. */
+  id?: string;
   schedule_type_id: string;
   /** 'HH:MM' or 'HH:MM:SS'. Null for schedules without a fixed time (e.g. PRN). */
   time_of_day?: string | null;
@@ -138,9 +140,13 @@ export interface CreateScheduleInput {
 }
 
 /** source is set at creation and never updateable — the server ignores it on update. */
-export type UpdateScheduleInput = Partial<Omit<CreateScheduleInput, 'source'>>;
+export type UpdateScheduleInput = Partial<
+  Omit<CreateScheduleInput, 'source' | 'id'>
+>;
 
 export interface CreateMedicationInput {
+  /** Picked by the mobile app so it can repeat the create. */
+  id?: string;
   name: string;
   display_name?: string | null;
   type_id?: string | null;
@@ -169,7 +175,7 @@ export interface CreateMedicationInput {
   custom_fields?: Record<string, unknown>;
 }
 
-export type UpdateMedicationInput = Partial<CreateMedicationInput>;
+export type UpdateMedicationInput = Partial<Omit<CreateMedicationInput, 'id'>>;
 
 /**
  * Body of PUT /:id/stock. An omitted key is left as stored. `quantity` is a
@@ -182,6 +188,10 @@ export interface UpdateMedicationStockInput {
   units_per_dose?: number | null;
   low_stock_threshold?: number | null;
   low_stock_days?: number | null;
+  /** When `quantity` was counted, if that was before it is sent. */
+  counted_at?: string;
+  /** Repeats of the same refill are added once. */
+  refill_id?: string;
 }
 
 export interface MedicationEntry {
