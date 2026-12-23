@@ -98,6 +98,13 @@ describe('v2 meal copies', () => {
     });
     expect(clearUserTdeeCache).toHaveBeenCalledExactlyOnceWith(owner);
   });
+  it('clears the local diary owner cache when replaying a nonempty copy', async () => {
+    // A different server may have handled the original write.
+    const replay = { copied: 1, skippedEmpty: 0, replayed: true };
+    vi.mocked(createOrReplayMealCopy).mockResolvedValueOnce(replay);
+    await post(meal).expect(200, replay);
+    expect(clearUserTdeeCache).toHaveBeenCalledExactlyOnceWith(owner);
+  });
   it('reports a completed empty copy and its replay without invalidation', async () => {
     const result = { copied: 0, skippedEmpty: 1, replayed: false };
     const replay = { ...result, replayed: true };

@@ -92,7 +92,7 @@ router.post(
       req.originalUserId || req.authenticatedUserId || req.userId,
       res.locals.mealCopy
     );
-    if (result.copied && !result.replayed) clearUserTdeeCache(req.userId);
+    if (result.copied) clearUserTdeeCache(req.userId);
     return res.status(result.replayed ? 200 : 201).json(result);
   }
 );
