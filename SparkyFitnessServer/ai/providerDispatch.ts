@@ -147,16 +147,43 @@ const MAX_DETAIL_BODY_CHARS = 500;
 
 const MAX_FETCH_RETRIES = 3;
 const INITIAL_BACKOFF_MS = 2_000;
+const MIN_RETRY_HEADROOM_MS = 1_000;
+// Transient overload/rate-limit statuses that providers ask clients to retry:
+// 429 rate limit, 503 service unavailable (e.g. Gemini high-demand spikes),
+// and 529 overloaded (Anthropic).
+const RETRYABLE_HTTP_STATUSES = new Set([429, 503, 529]);
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Standard HTTP Retry-After header: delta-seconds or HTTP-date.
+function parseRetryAfterHeaderMs(
+  header: string | null | undefined,
+  nowMs: number
+): number | null {
+  if (!header) return null;
+  const trimmed = header.trim();
+  if (!trimmed) return null;
+  if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    if (!Number.isFinite(seconds) || seconds < 0) return null;
+    const ms = Math.ceil(seconds * 1000);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    return Math.max(0, dateMs - nowMs);
+  }
+  return null;
 }
 
 // Gemini embeds the wait time in the error body: "Please retry in 11.69562819s"
 function parseRetryAfterMs(body: string): number | null {
   const match = body.match(/retry in (\d+(?:\.\d+)?)s/i);
   if (match) {
-    return Math.ceil(parseFloat(match[1]) * 1000) + 500;
+    const ms = Math.ceil(parseFloat(match[1]) * 1000) + 500;
+    return Number.isFinite(ms) ? ms : null;
   }
   return null;
 }
@@ -1175,14 +1202,19 @@ function isTimeoutFailure(error: unknown): boolean {
   );
 }
 
-async function readResponse(response: Response): Promise<HttpOutcome> {
+async function readResponse(
+  response: Response,
+  preReadBody?: string
+): Promise<HttpOutcome> {
   if (!response.ok) {
-    let body = '';
-    try {
-      body = await response.text();
-    } catch (error) {
-      if (isTimeoutFailure(error)) return { error: timeoutError() };
-      // best-effort; body stays empty
+    let body = preReadBody ?? '';
+    if (preReadBody === undefined) {
+      try {
+        body = await response.text();
+      } catch (error) {
+        if (isTimeoutFailure(error)) return { error: timeoutError() };
+        // best-effort; body stays empty
+      }
     }
     // A 400 naming a request parameter is otherwise surfaced as raw JSON the
     // user has to decode; say it in a sentence instead.
@@ -1285,20 +1317,26 @@ async function performFetchWith(
   timeoutMs: number,
   dispatcher?: unknown
 ): Promise<HttpOutcome> {
+  const deadline = Date.now() + timeoutMs;
   let response: Response | undefined;
+  let preReadBody: string | undefined;
   for (let attempt = 0; attempt <= MAX_FETCH_RETRIES; attempt++) {
+    const remainingMs = attempt === 0 ? timeoutMs : deadline - Date.now();
+    if (remainingMs <= 0) {
+      return { error: timeoutError() };
+    }
+    preReadBody = undefined;
     try {
       response = await fetchImpl(built.url, {
         method: 'POST',
         headers: built.headers,
         body: JSON.stringify(built.body),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(remainingMs),
         // undici-only option; absent, fetch uses its usual dispatcher.
         ...(dispatcher ? { dispatcher } : {}),
       } as RequestInit);
     } catch (error) {
-      const name = (error as { name?: string } | null)?.name;
-      if (name === 'TimeoutError' || name === 'AbortError') {
+      if (isTimeoutFailure(error)) {
         return { error: timeoutError() };
       }
       const blockedError = getOutboundUrlBlockedError(error);
@@ -1321,23 +1359,37 @@ async function performFetchWith(
       };
     }
 
-    if (response.status === 429 && attempt < MAX_FETCH_RETRIES) {
+    if (
+      RETRYABLE_HTTP_STATUSES.has(response.status) &&
+      attempt < MAX_FETCH_RETRIES
+    ) {
       let body = '';
       try {
         body = await response.text();
-      } catch {
+      } catch (error) {
+        if (isTimeoutFailure(error)) return { error: timeoutError() };
         // best-effort
       }
-      await sleep(
-        parseRetryAfterMs(body) ?? INITIAL_BACKOFF_MS * Math.pow(2, attempt)
-      );
+      const nowMs = Date.now();
+      const delayMs =
+        parseRetryAfterHeaderMs(
+          response.headers?.get?.('retry-after'),
+          nowMs
+        ) ??
+        parseRetryAfterMs(body) ??
+        INITIAL_BACKOFF_MS * Math.pow(2, attempt);
+      if (deadline - nowMs - delayMs < MIN_RETRY_HEADROOM_MS) {
+        preReadBody = body;
+        break;
+      }
+      await sleep(delayMs);
       continue;
     }
 
     break;
   }
 
-  return readResponse(response!);
+  return readResponse(response!, preReadBody);
 }
 
 async function performOllama(

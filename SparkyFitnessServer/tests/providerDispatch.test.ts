@@ -2124,6 +2124,191 @@ describe('dispatchAiRequest — 429 rate-limit retry', () => {
       4
     );
   });
+
+  it('retries after a transient 503 service-unavailable response and succeeds', async () => {
+    let calls = 0;
+    global.fetch = vi.fn().mockImplementation(() => {
+      calls++;
+      if (calls === 1) {
+        return Promise.resolve({
+          ok: false,
+          status: 503,
+          text: async () =>
+            JSON.stringify({
+              error: {
+                code: 503,
+                message: 'This model is currently experiencing high demand.',
+                status: 'UNAVAILABLE',
+              },
+            }),
+          json: async () => ({}),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: async () => '',
+        json: async () => openAiBody(JSON.stringify(SAMPLE)),
+      });
+    }) as typeof global.fetch;
+
+    const promise = dispatchAiRequest(baseRequest());
+    await vi.runAllTimersAsync();
+    const result = await promise;
+
+    expect(result.ok).toBe(true);
+    expect(calls).toBe(2);
+  });
+
+  it('retries after an Anthropic 529 overloaded response and succeeds', async () => {
+    let calls = 0;
+    global.fetch = vi.fn().mockImplementation(() => {
+      calls++;
+      if (calls === 1) {
+        return Promise.resolve({
+          ok: false,
+          status: 529,
+          text: async () => '{"type":"overloaded_error"}',
+          json: async () => ({}),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: async () => '',
+        json: async () => openAiBody(JSON.stringify(SAMPLE)),
+      });
+    }) as typeof global.fetch;
+
+    const promise = dispatchAiRequest(baseRequest());
+    await vi.runAllTimersAsync();
+    const result = await promise;
+
+    expect(result.ok).toBe(true);
+    expect(calls).toBe(2);
+  });
+
+  it('honors numeric and HTTP-date Retry-After headers on 503 responses', async () => {
+    let calls = 0;
+    const setTimeoutSpy = vi.spyOn(global, 'setTimeout');
+    vi.setSystemTime(new Date('2026-12-23T14:00:00.000Z'));
+
+    global.fetch = vi.fn().mockImplementation(() => {
+      calls++;
+      if (calls === 1) {
+        return Promise.resolve({
+          ok: false,
+          status: 503,
+          headers: new Headers({ 'Retry-After': '5' }),
+          text: async () => 'Service Unavailable',
+          json: async () => ({}),
+        });
+      }
+      if (calls === 2) {
+        return Promise.resolve({
+          ok: false,
+          status: 503,
+          headers: new Headers({
+            'Retry-After': 'Wed, 23 Dec 2026 14:00:12 GMT',
+          }),
+          text: async () => 'Service Unavailable',
+          json: async () => ({}),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: async () => '',
+        json: async () => openAiBody(JSON.stringify(SAMPLE)),
+      });
+    }) as typeof global.fetch;
+
+    const promise = dispatchAiRequest(baseRequest());
+    await vi.runAllTimersAsync();
+    const result = await promise;
+
+    expect(result.ok).toBe(true);
+    expect(calls).toBe(3);
+    expect(setTimeoutSpy.mock.calls.some(([, ms]) => ms === 5_000)).toBe(true);
+    expect(setTimeoutSpy.mock.calls.some(([, ms]) => ms === 7_000)).toBe(true);
+  });
+
+  it('returns the 503 error immediately without double-reading when retry delay exceeds timeoutMs', async () => {
+    const textSpy = vi
+      .fn()
+      .mockResolvedValueOnce('High demand — retry later')
+      .mockRejectedValue(new TypeError('Body has already been read'));
+
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      headers: new Headers({ 'Retry-After': '120' }),
+      text: textSpy,
+      json: async () => ({}),
+    }) as typeof global.fetch;
+
+    const promise = dispatchAiRequest(baseRequest({ timeoutMs: 15_000 }));
+    await vi.runAllTimersAsync();
+    const result = await promise;
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.category).toBe('upstream_error');
+      expect(result.status).toBe(503);
+      expect(result.detail).toContain('High demand');
+    }
+    expect(textSpy).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores negative numeric Retry-After headers instead of treating them as past dates', async () => {
+    let calls = 0;
+    const setTimeoutSpy = vi.spyOn(global, 'setTimeout');
+
+    global.fetch = vi.fn().mockImplementation(() => {
+      calls++;
+      if (calls === 1) {
+        return Promise.resolve({
+          ok: false,
+          status: 503,
+          headers: new Headers({ 'Retry-After': '-5' }),
+          text: async () => 'Service Unavailable',
+          json: async () => ({}),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: async () => '',
+        json: async () => openAiBody(JSON.stringify(SAMPLE)),
+      });
+    }) as typeof global.fetch;
+
+    const promise = dispatchAiRequest(baseRequest());
+    await vi.runAllTimersAsync();
+    const result = await promise;
+
+    expect(result.ok).toBe(true);
+    expect(calls).toBe(2);
+    expect(setTimeoutSpy.mock.calls.some(([, ms]) => ms === 2_000)).toBe(true);
+    expect(setTimeoutSpy.mock.calls.some(([, ms]) => ms === 0)).toBe(false);
+  });
+
+  it('does not retry a 500 internal server error', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      text: async () => 'Internal server error',
+      json: async () => ({}),
+    }) as typeof global.fetch;
+
+    const result = await dispatchAiRequest(baseRequest());
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.status).toBe(500);
+    }
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('toStrictJsonSchema', () => {

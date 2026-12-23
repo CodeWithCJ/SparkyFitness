@@ -301,6 +301,22 @@ describe('coachNotificationText', () => {
     ).toBe('Message 1');
   });
 
+  it('interpolates weekly review notifications from average_intake_percent_of_target', () => {
+    const text = coachNotificationText(
+      message(1, {
+        builtin_key: 'weekly_review',
+        template_key: 'coaches.templates.weekly_review.weekly',
+        template_params: {
+          days_logged: 6,
+          average_intake_percent_of_target: 95,
+        },
+      })
+    );
+    expect(text.body).toBe(
+      'Your week: you followed your target on about 95% of it over 6 logged days.'
+    );
+  });
+
   it('falls back to the written text for a template this app does not know', () => {
     expect(
       coachNotificationText(
