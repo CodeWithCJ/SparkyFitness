@@ -4785,6 +4785,11 @@ CREATE TABLE public.medications (
     is_supplement boolean DEFAULT false NOT NULL,
     nutrients jsonb DEFAULT '{}'::jsonb NOT NULL,
     source_id text,
+    stock_quantity numeric,
+    stock_counted_at timestamp with time zone,
+    stock_units_per_dose numeric,
+    low_stock_threshold numeric,
+    low_stock_days integer,
     CONSTRAINT medications_nutrients_is_object CHECK ((jsonb_typeof(nutrients) = 'object'::text))
 );
 
