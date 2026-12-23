@@ -6,6 +6,8 @@ import {
 } from './helpers/nativeHeaderTestUtils';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
+import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import { useEnergyUnit } from '../../src/hooks/useEnergyUnit';
 import FoodEntryAddScreen from '../../src/screens/FoodEntryAddScreen';
 import { FooterSaveBar } from '../../src/components/FormScreenChrome';
@@ -1992,6 +1994,41 @@ describe('FoodEntryAddScreen', () => {
     monounsaturated_fat: 1,
     custom_nutrients: { iodine: 3 },
   };
+
+  it('refreshes both serving choices when the mounted screen changes language', async () => {
+    await initializeI18n('en');
+    const logged = {
+      ...savedYogurt,
+      serving_size: 1.5,
+      serving_unit: 'cup',
+      quantity: 1.5,
+      unit: 'cup',
+    };
+    mockUseFoodVariants.mockReturnValue({
+      variants: [{ ...logged, id: 'variant-1', protein: 9 }],
+      isLoading: false,
+      isError: false,
+    });
+    const screen = renderScreen({
+      item: mealIngredientDraftToFoodInfo(logged),
+      pickerMode: 'meal-builder',
+      ingredientIndex: 0,
+    });
+    expect(screen.getAllByText(/1\.5 cups \(85 kcal\)/)).toHaveLength(2);
+
+    try {
+      await act(async () => {
+        await i18n.changeLanguage('pl');
+      });
+      const serving = `1,5 ${catalogText('pl', 'foodUnit.unitPlurals.cup_few')} (85 ${catalogText('pl', 'common.kcalUnit')})`;
+      expect(screen.getAllByText(serving, { exact: false })).toHaveLength(2);
+      expect(screen.queryByText(/1\.5 cups \(85 kcal\)/)).toBeNull();
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
+  });
 
   it('displays both versions in kJ and returns the chosen serving in kcal', () => {
     mockUseFoodVariants.mockReturnValue({

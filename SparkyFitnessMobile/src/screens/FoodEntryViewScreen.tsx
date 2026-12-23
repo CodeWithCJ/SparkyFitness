@@ -340,7 +340,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
   }, [createdVariantOverride, entry, variants]);
 
   const variantPickerOptions = useMemo(() => {
-    const baseOptions = buildLocalVariantOptions(variants, energyUnit);
+    const baseOptions = buildLocalVariantOptions(t, variants, energyUnit);
 
     if (!createdVariantOverride?.id) {
       return baseOptions;
@@ -356,6 +356,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
       {
         id: createdVariantOverride.id,
         label: formatVariantLabel(
+          t,
           unitVariantToDisplayValues(createdVariantOverride),
           energyUnit
         ),
@@ -363,7 +364,7 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
       },
       ...baseOptions,
     ];
-  }, [createdVariantOverride, variants, energyUnit]);
+  }, [createdVariantOverride, variants, energyUnit, t]);
 
   const resolvedLocalPickerVariantId = useMemo(
     () =>

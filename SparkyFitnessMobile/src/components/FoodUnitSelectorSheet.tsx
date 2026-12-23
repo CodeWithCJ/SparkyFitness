@@ -418,7 +418,11 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
     const label =
       current && variant.id === current.id
         ? formatServingChoiceLabel(
-            formatVariantLabel(unitVariantToDisplayValues(variant), energyUnit),
+            formatVariantLabel(
+              t,
+              unitVariantToDisplayValues(variant),
+              energyUnit
+            ),
             variant.isLoggedSnapshot ? 'logged' : 'current',
             t
           )

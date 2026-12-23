@@ -1,3 +1,4 @@
+import i18n from '../../src/localization/i18n';
 import type { FoodInfoItem } from '../../src/types/foodInfo';
 import type { FoodVariantDetail } from '../../src/types/foods';
 import type { ExternalFoodVariant } from '../../src/types/externalFoods';
@@ -329,13 +330,17 @@ describe('selectDisplayVariant', () => {
 describe('formatVariantLabel', () => {
   test('formats as "{size} {unit} ({cal} kcal)"', () => {
     expect(
-      formatVariantLabel({ servingSize: 100, servingUnit: 'g', calories: 52 })
+      formatVariantLabel(i18n.t, {
+        servingSize: 100,
+        servingUnit: 'g',
+        calories: 52,
+      })
     ).toBe('100 g (52 kcal)');
   });
 
   test('prefers meaningful serving descriptions with gram weight', () => {
     expect(
-      formatVariantLabel({
+      formatVariantLabel(i18n.t, {
         servingSize: 1,
         servingUnit: 'piece',
         servingDescription: '1 piece (15 g)',
@@ -358,7 +363,7 @@ describe('buildLocalVariantOptions', () => {
     ];
 
     expect(
-      buildLocalVariantOptions(variants).map((option) => option.id)
+      buildLocalVariantOptions(i18n.t, variants).map((option) => option.id)
     ).toEqual(['portion', 'grams', 'milliliters']);
     expect(resolveLocalPickerVariantId(variants, 'grams')).toBe('grams');
     expect(resolveLocalPickerVariantId(variants, 'milliliters')).toBe(
@@ -378,7 +383,7 @@ describe('buildLocalVariantOptions', () => {
         }),
       ];
 
-      expect(buildLocalVariantOptions(variants)).toEqual(
+      expect(buildLocalVariantOptions(i18n.t, variants)).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ id: 'portion', servingSize: 1 }),
           expect.objectContaining({
@@ -396,11 +401,11 @@ describe('buildLocalVariantOptions', () => {
   );
 
   test('returns an empty list when variants is undefined', () => {
-    expect(buildLocalVariantOptions(undefined)).toEqual([]);
+    expect(buildLocalVariantOptions(i18n.t, undefined)).toEqual([]);
   });
 
   test('maps FoodVariantDetail shape (snake_case) to FoodDisplayValues shape (camelCase)', () => {
-    const options = buildLocalVariantOptions([
+    const options = buildLocalVariantOptions(i18n.t, [
       makeLocalVariant({
         id: 'v-1',
         serving_size: 150,
@@ -428,7 +433,7 @@ describe('buildLocalVariantOptions', () => {
   });
 
   test('keeps the metric equivalent in the label and as its own option', () => {
-    const options = buildLocalVariantOptions([
+    const options = buildLocalVariantOptions(i18n.t, [
       makeLocalVariant({
         id: 'v-piece',
         serving_size: 1,
@@ -455,7 +460,7 @@ describe('buildLocalVariantOptions', () => {
   });
 
   test('keeps the 100g reference visible when a named provider portion is available', () => {
-    const options = buildLocalVariantOptions([
+    const options = buildLocalVariantOptions(i18n.t, [
       makeLocalVariant({
         id: 'v-portion',
         serving_size: 1,
@@ -531,7 +536,7 @@ describe('convertEquivalentVariantQuantity', () => {
 
 describe('buildExternalVariantOptions', () => {
   test('keeps both metric references selectable when a portion shares their nutrition', () => {
-    const options = buildExternalVariantOptions([
+    const options = buildExternalVariantOptions(i18n.t, [
       makeExternalVariant({
         serving_size: 100,
         serving_unit: 'g',
@@ -562,7 +567,7 @@ describe('buildExternalVariantOptions', () => {
   test.each(['g', 'ml'])(
     'keeps the YAZIO 100 %s reference selectable beside an equally sized portion',
     (unit) => {
-      const options = buildExternalVariantOptions([
+      const options = buildExternalVariantOptions(i18n.t, [
         makeExternalVariant({
           serving_size: 100,
           serving_unit: unit,
@@ -590,11 +595,11 @@ describe('buildExternalVariantOptions', () => {
   );
 
   test('returns an empty list when variants is undefined', () => {
-    expect(buildExternalVariantOptions(undefined)).toEqual([]);
+    expect(buildExternalVariantOptions(i18n.t, undefined)).toEqual([]);
   });
 
   test('shows named servings with different metric weights separately', () => {
-    const options = buildExternalVariantOptions([
+    const options = buildExternalVariantOptions(i18n.t, [
       makeExternalVariant({
         serving_unit: 'package',
         serving_description: '1 package (200 g)',
@@ -614,7 +619,7 @@ describe('buildExternalVariantOptions', () => {
   });
 
   test('uses serving_description and assigns ext-{index} ids', () => {
-    const options = buildExternalVariantOptions([
+    const options = buildExternalVariantOptions(i18n.t, [
       makeExternalVariant({ serving_description: '1 small', calories: 60 }),
       makeExternalVariant({
         serving_size: 2,
@@ -630,7 +635,7 @@ describe('buildExternalVariantOptions', () => {
   });
 
   test('groups a provider serving with its metric equivalent', () => {
-    const options = buildExternalVariantOptions([
+    const options = buildExternalVariantOptions(i18n.t, [
       makeExternalVariant({
         serving_size: 1,
         serving_unit: 'Fruit',
@@ -678,7 +683,7 @@ describe('buildExternalVariantOptions', () => {
       carbs: 6.9,
       fat: 7,
     };
-    const options = buildExternalVariantOptions([
+    const options = buildExternalVariantOptions(i18n.t, [
       makeExternalVariant({
         ...offPortion,
         serving_size: 1,
@@ -704,7 +709,7 @@ describe('buildExternalVariantOptions', () => {
 
   test('reads a restated size by its number, not its spelling', () => {
     const portion = { calories: 125, protein: 9.5, carbs: 6.9, fat: 7 };
-    const options = buildExternalVariantOptions([
+    const options = buildExternalVariantOptions(i18n.t, [
       makeExternalVariant({
         ...portion,
         serving_size: 1,
@@ -725,7 +730,7 @@ describe('buildExternalVariantOptions', () => {
   test('shows the weight of a zero-calorie serving that another nutrient identifies', () => {
     // A diet drink: no calories, but enough sodium to set the amount.
     const dietDrink = { calories: 0, protein: 0, carbs: 0, fat: 0, sodium: 20 };
-    const options = buildExternalVariantOptions([
+    const options = buildExternalVariantOptions(i18n.t, [
       makeExternalVariant({
         ...dietDrink,
         serving_size: 100,
@@ -752,7 +757,7 @@ describe('buildExternalVariantOptions', () => {
     // FatSecret "3 oz" = 85 g: the 85 g is the whole serving, so "oz (85 g)"
     // beside the quantity would say one ounce weighs 85 g. Half a cup is the
     // same: "cup (120 g)" would say a whole cup weighs 120 g.
-    const options = buildExternalVariantOptions([
+    const options = buildExternalVariantOptions(i18n.t, [
       makeExternalVariant({
         serving_size: 3,
         serving_unit: 'oz',
@@ -794,7 +799,7 @@ describe('buildExternalVariantOptions', () => {
     // Water: every serving matches on nutrition, so the group says nothing
     // about which weight belongs to which serving.
     const water = { calories: 0, protein: 0, carbs: 0, fat: 0 };
-    const options = buildExternalVariantOptions([
+    const options = buildExternalVariantOptions(i18n.t, [
       makeExternalVariant({
         ...water,
         serving_size: 1,
@@ -825,7 +830,7 @@ describe('buildExternalVariantOptions', () => {
   test('keeps the weight a provider states for a small serving', () => {
     // FatSecret sends one almond with its own 1.2 g and the same values.
     const almond = { calories: 7, protein: 0.25, carbs: 0.26, fat: 0.6 };
-    const options = buildExternalVariantOptions([
+    const options = buildExternalVariantOptions(i18n.t, [
       makeExternalVariant({
         ...almond,
         serving_size: 1,
@@ -850,7 +855,7 @@ describe('buildExternalVariantOptions', () => {
     // A 125 ml glass and 100 ml of a drink with 1 kcal, 0.1 g of carbs and
     // 1 mg of sodium per 100 ml round to the same values.
     const trace = { calories: 1, protein: 0, carbs: 0.1, fat: 0, sodium: 1 };
-    const options = buildExternalVariantOptions([
+    const options = buildExternalVariantOptions(i18n.t, [
       makeExternalVariant({
         ...trace,
         serving_size: 1,
@@ -872,7 +877,7 @@ describe('buildExternalVariantOptions', () => {
   });
 
   test('keeps a provider description that says more than the size and unit', () => {
-    const options = buildExternalVariantOptions([
+    const options = buildExternalVariantOptions(i18n.t, [
       makeExternalVariant({
         serving_size: 1,
         serving_unit: 'cup',
@@ -894,7 +899,7 @@ describe('buildExternalVariantOptions', () => {
 
 describe('resolveFoodDisplayValues', () => {
   const item = makeItem({ calories: 52, servingSize: 100, servingUnit: 'g' });
-  const localOptions = buildLocalVariantOptions([
+  const localOptions = buildLocalVariantOptions(i18n.t, [
     makeLocalVariant({
       id: 'local-1',
       calories: 150,
@@ -902,7 +907,7 @@ describe('resolveFoodDisplayValues', () => {
       serving_unit: 'cup',
     }),
   ]);
-  const externalOptions = buildExternalVariantOptions([
+  const externalOptions = buildExternalVariantOptions(i18n.t, [
     makeExternalVariant({
       calories: 95,
       serving_size: 1,
@@ -1053,7 +1058,7 @@ describe('groupEquivalentVariants', () => {
     ];
 
     expect(
-      buildLocalVariantOptions(variants).map((option) => option.id)
+      buildLocalVariantOptions(i18n.t, variants).map((option) => option.id)
     ).toEqual(['with-space', 'without-space']);
   });
 
@@ -1364,13 +1369,9 @@ describe('every saved unit is its own picker option', () => {
   ];
 
   test('lists the equivalents of a gram serving (#3868)', () => {
-    expect(buildLocalVariantOptions(snowballs).map((o) => o.id)).toEqual([
-      'g28',
-      'serving',
-      'oz',
-      'piece',
-      'g100',
-    ]);
+    expect(
+      buildLocalVariantOptions(i18n.t, snowballs).map((o) => o.id)
+    ).toEqual(['g28', 'serving', 'oz', 'piece', 'g100']);
   });
 
   test('keeps a selected equivalent instead of snapping to the main unit', () => {

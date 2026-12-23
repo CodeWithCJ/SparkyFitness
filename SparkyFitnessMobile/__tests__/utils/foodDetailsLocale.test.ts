@@ -80,24 +80,28 @@ describe('foodDetails: INPUT vs DISPLAY formatting split', () => {
 
     test('formatVariantServingLabel localizes the serving quantity', async () => {
       await i18n.changeLanguage('en');
-      expect(formatVariantServingLabel(fractionalServingValues)).toBe(
+      expect(formatVariantServingLabel(i18n.t, fractionalServingValues)).toBe(
         '1.5 cups'
       );
 
       const plCup = `1,5 ${catalogText('pl', 'foodUnit.unitPlurals.cup_few')}`;
       await i18n.changeLanguage('pl');
-      expect(formatVariantServingLabel(fractionalServingValues)).toBe(plCup);
+      expect(formatVariantServingLabel(i18n.t, fractionalServingValues)).toBe(
+        plCup
+      );
     });
 
     test('formatVariantLabel localizes the serving quantity and calories', async () => {
       await i18n.changeLanguage('en');
-      expect(formatVariantLabel(fractionalServingValues)).toBe(
+      expect(formatVariantLabel(i18n.t, fractionalServingValues)).toBe(
         '1.5 cups (0.5 kcal)'
       );
 
       const plCupWithCal = `1,5 ${catalogText('pl', 'foodUnit.unitPlurals.cup_few')} (0,5 ${catalogText('pl', 'common.kcalUnit')})`;
       await i18n.changeLanguage('pl');
-      expect(formatVariantLabel(fractionalServingValues)).toBe(plCupWithCal);
+      expect(formatVariantLabel(i18n.t, fractionalServingValues)).toBe(
+        plCupWithCal
+      );
     });
   });
 
@@ -119,13 +123,13 @@ describe('foodDetails: INPUT vs DISPLAY formatting split', () => {
       ];
 
       await i18n.changeLanguage('en');
-      const enOptions = buildLocalVariantOptions(variants);
+      const enOptions = buildLocalVariantOptions(i18n.t, variants);
       expect(enOptions[0].perServingLabel).toBe('1.5 cups');
       expect(enOptions[0].label).toBe('1.5 cups (0.5 kcal)');
 
       const plCup = `1,5 ${catalogText('pl', 'foodUnit.unitPlurals.cup_few')}`;
       await i18n.changeLanguage('pl');
-      const plOptions = buildLocalVariantOptions(variants);
+      const plOptions = buildLocalVariantOptions(i18n.t, variants);
       expect(plOptions[0].perServingLabel).toBe(plCup);
       expect(plOptions[0].label).toBe(
         `${plCup} (0,5 ${catalogText('pl', 'common.kcalUnit')})`

@@ -1,3 +1,4 @@
+import i18n from '../../src/localization/i18n';
 import { barcodeResultToFoodInfo } from '../../src/utils/barcodeFoods';
 import {
   buildExternalVariantOptions,
@@ -88,7 +89,10 @@ describe('barcodeResultToFoodInfo', () => {
         { source: 'yazio', food: yazioFood },
         '1234567890123'
       );
-      const options = buildExternalVariantOptions(result.externalVariants);
+      const options = buildExternalVariantOptions(
+        i18n.t,
+        result.externalVariants
+      );
       expect(result).toMatchObject({
         source: 'external',
         provider_type: 'yazio',
@@ -123,8 +127,8 @@ describe('barcodeResultToFoodInfo', () => {
       };
       await persistExternalVariants(savedFood, result.externalVariants);
 
-      expect(buildLocalVariantOptions(savedVariants)).toHaveLength(2);
-      expect(buildLocalVariantOptions(savedVariants)).toContainEqual(
+      expect(buildLocalVariantOptions(i18n.t, savedVariants)).toHaveLength(2);
+      expect(buildLocalVariantOptions(i18n.t, savedVariants)).toContainEqual(
         expect.objectContaining({
           id: 'saved-reference',
           servingSize: 100,
@@ -213,7 +217,10 @@ describe('barcodeResultToFoodInfo', () => {
       { source: 'openfoodfacts', food: meatballs },
       '5056517325056'
     );
-    const options = buildExternalVariantOptions(result.externalVariants);
+    const options = buildExternalVariantOptions(
+      i18n.t,
+      result.externalVariants
+    );
 
     expect(result).toMatchObject({ servingSize: 1, servingUnit: 'serving' });
     expect(options).toHaveLength(2);

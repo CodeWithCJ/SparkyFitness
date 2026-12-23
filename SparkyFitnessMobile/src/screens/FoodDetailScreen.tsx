@@ -236,12 +236,12 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
   }, [toggleFavorite, food.id, isFavorite]);
 
   const localVariantOptions = useMemo(
-    () => buildLocalVariantOptions(variants, energyUnit),
-    [variants, energyUnit]
+    () => buildLocalVariantOptions(t, variants, energyUnit),
+    [variants, energyUnit, t]
   );
   const externalVariantOptions = useMemo(
-    () => buildExternalVariantOptions(food.externalVariants, energyUnit),
-    [food.externalVariants, energyUnit]
+    () => buildExternalVariantOptions(t, food.externalVariants, energyUnit),
+    [food.externalVariants, energyUnit, t]
   );
   const variantOptions =
     localVariantOptions.length > 0
@@ -260,7 +260,7 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
 
   const selectedVariantLabel =
     variantOptions.find((option) => option.id === selectedVariantId)?.label ??
-    formatVariantLabel(displayValues, energyUnit);
+    formatVariantLabel(t, displayValues, energyUnit);
 
   const selectedVariant = useMemo(
     () => variants?.find((variant) => variant.id === selectedVariantId),

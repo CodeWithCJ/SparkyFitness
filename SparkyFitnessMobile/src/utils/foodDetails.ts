@@ -15,7 +15,6 @@ import type {
 } from '../types/foodUnitVariants';
 import type { CreateFoodVariantPayload } from '../services/api/foodsApi';
 import { formatLocalizedNumber } from '../localization';
-import i18n from '../localization/i18n';
 import { energyUnitLabel } from './energyUnit';
 import {
   formatLocalizedUnitQuantity,
@@ -529,6 +528,7 @@ function describesServing(
 }
 
 export function formatVariantServingLabel(
+  t: TFunction,
   values: Pick<
     FoodDisplayValues,
     'servingSize' | 'servingUnit' | 'calories' | 'servingDescription'
@@ -542,14 +542,14 @@ export function formatVariantServingLabel(
   const servingLabel = formatLocalizedUnitQuantity(
     values.servingSize,
     values.servingUnit,
-    i18n.t
+    t
   );
   const metricEquivalent = !isMetricUnit(values.servingUnit)
     ? findMetricEquivalent(equivalents)
     : undefined;
 
   if (metricEquivalent) {
-    return `${servingLabel} (${formatLocalizedUnitQuantity(metricEquivalent.serving_size, metricEquivalent.serving_unit, i18n.t)})`;
+    return `${servingLabel} (${formatLocalizedUnitQuantity(metricEquivalent.serving_size, metricEquivalent.serving_unit, t)})`;
   }
 
   return servingLabel;
@@ -560,6 +560,7 @@ export function formatVariantServingLabel(
  * the redundant serving count, but retains a known metric equivalent.
  */
 export function formatQuantityUnitLabel(
+  t: TFunction,
   values: Pick<FoodDisplayValues, 'servingUnit' | 'servingDescription'> &
     Partial<Pick<FoodDisplayValues, 'servingSize'>>,
   equivalents?: EquivalentUnit[]
@@ -571,19 +572,17 @@ export function formatQuantityUnitLabel(
   const metricEquivalent = !isMetricUnit(values.servingUnit)
     ? findMetricEquivalent(equivalents)
     : undefined;
-  const unitLabel = localizeFoodUnit(
-    formatServingUnit(values.servingUnit),
-    i18n.t
-  );
+  const unitLabel = localizeFoodUnit(formatServingUnit(values.servingUnit), t);
 
   if (metricEquivalent) {
-    return `${unitLabel} (${formatLocalizedUnitQuantity(metricEquivalent.serving_size, metricEquivalent.serving_unit, i18n.t)})`;
+    return `${unitLabel} (${formatLocalizedUnitQuantity(metricEquivalent.serving_size, metricEquivalent.serving_unit, t)})`;
   }
 
   return unitLabel;
 }
 
 export function formatVariantLabel(
+  t: TFunction,
   values: Pick<
     FoodDisplayValues,
     'servingSize' | 'servingUnit' | 'calories' | 'servingDescription'
@@ -591,11 +590,11 @@ export function formatVariantLabel(
   energyUnit: EnergyUnit = 'kcal',
   equivalents?: EquivalentUnit[]
 ): string {
-  const servingLabel = formatVariantServingLabel(values, equivalents);
+  const servingLabel = formatVariantServingLabel(t, values, equivalents);
   const amount = formatCaloriesForDisplay(
     energyFromKcal(values.calories, energyUnit)
   );
-  return `${servingLabel} (${amount} ${energyUnitLabel(energyUnit, i18n.t)})`;
+  return `${servingLabel} (${amount} ${energyUnitLabel(energyUnit, t)})`;
 }
 
 export function formatServingChoiceLabel(
@@ -711,6 +710,7 @@ export function resolveLocalPickerVariantId(
 }
 
 export function buildLocalVariantOptions(
+  t: TFunction,
   variants?: FoodVariantDetail[],
   energyUnit: EnergyUnit = 'kcal'
 ): FoodVariantOptionData[] {
@@ -725,9 +725,9 @@ export function buildLocalVariantOptions(
 
     return {
       id: base.id,
-      label: formatVariantLabel(values, energyUnit, equivalents),
-      quantityUnitLabel: formatQuantityUnitLabel(values, equivalents),
-      perServingLabel: formatVariantServingLabel(values, equivalents),
+      label: formatVariantLabel(t, values, energyUnit, equivalents),
+      quantityUnitLabel: formatQuantityUnitLabel(t, values, equivalents),
+      perServingLabel: formatVariantServingLabel(t, values, equivalents),
       servingSize: base.serving_size,
       servingUnit: base.serving_unit,
       calories: base.calories,
@@ -758,6 +758,7 @@ type ExternalOptionVariant = FoodVariantDetail & {
 };
 
 export function buildExternalVariantOptions(
+  t: TFunction,
   variants?: ExternalFoodVariant[],
   energyUnit: EnergyUnit = 'kcal'
 ): FoodVariantOptionData[] {
@@ -784,9 +785,9 @@ export function buildExternalVariantOptions(
         : undefined;
       return {
         id: base.id,
-        label: formatVariantLabel(values, energyUnit, weights),
-        quantityUnitLabel: formatQuantityUnitLabel(values, weights),
-        perServingLabel: formatVariantServingLabel(values, weights),
+        label: formatVariantLabel(t, values, energyUnit, weights),
+        quantityUnitLabel: formatQuantityUnitLabel(t, values, weights),
+        perServingLabel: formatVariantServingLabel(t, values, weights),
         servingDescription,
         servingSize: base.serving_size,
         servingUnit: base.serving_unit,

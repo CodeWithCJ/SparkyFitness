@@ -11,6 +11,7 @@ import React, {
   useCallback,
   memo,
 } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { formatLocalizedNumber } from '../localization';
 import {
@@ -503,7 +504,10 @@ function originalEntryQuantity(item: FoodInfoItem): number | undefined {
 }
 
 /** The provider variant the "labelled serving" start begins from, if it has one. */
-function externalServingStartId(item: FoodInfoItem): string | undefined {
+function externalServingStartId(
+  item: FoodInfoItem,
+  t: TFunction
+): string | undefined {
   const external = item.externalVariants ?? [];
   const startVariants: StartingVariant[] = external.map((variant, index) => ({
     id: `ext-${index}`,
@@ -511,7 +515,7 @@ function externalServingStartId(item: FoodInfoItem): string | undefined {
     serving_unit: variant.serving_unit,
     serving_description: variant.serving_description,
   }));
-  const pickable = buildExternalVariantOptions(external).map(
+  const pickable = buildExternalVariantOptions(t, external).map(
     (option) => option.id
   );
   return labelledServingStart(startVariants, pickable)?.variantId;
@@ -775,7 +779,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     hasExternalVariants
       ? (item.variantId ??
           (startsFromSetting && quantityMode === 'serving'
-            ? externalServingStartId(item)
+            ? externalServingStartId(item, t)
             : undefined) ??
           'ext-0')
       : item.variantId
@@ -791,8 +795,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     useCreateFoodVariant();
 
   const localVariantOptions = useMemo(
-    () => buildLocalVariantOptions(variants, energyUnit),
-    [variants, energyUnit]
+    () => buildLocalVariantOptions(t, variants, energyUnit),
+    [variants, energyUnit, t]
   );
   const localUnitVariants = useMemo(
     () => buildLocalUnitVariants(variants),
@@ -824,8 +828,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     ]
   );
   const externalVariantOptions = useMemo(
-    () => buildExternalVariantOptions(activeItem.externalVariants, energyUnit),
-    [activeItem.externalVariants, energyUnit]
+    () =>
+      buildExternalVariantOptions(t, activeItem.externalVariants, energyUnit),
+    [activeItem.externalVariants, energyUnit, t]
   );
   const externalUnitVariants = useMemo(
     () => buildExternalUnitVariants(activeItem.externalVariants),
@@ -933,9 +938,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       return [
         {
           id: selectedVariantId,
-          label: formatVariantLabel(fallbackVariant, energyUnit),
-          quantityUnitLabel: formatQuantityUnitLabel(fallbackVariant),
-          perServingLabel: formatVariantServingLabel(fallbackVariant),
+          label: formatVariantLabel(t, fallbackVariant, energyUnit),
+          quantityUnitLabel: formatQuantityUnitLabel(t, fallbackVariant),
+          perServingLabel: formatVariantServingLabel(t, fallbackVariant),
           ...fallbackVariant,
         },
         ...baseOptions,
@@ -959,13 +964,16 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       {
         id: selectedVariantOverride.id,
         label: formatVariantLabel(
+          t,
           unitVariantToDisplayValues(selectedVariantOverride),
           energyUnit
         ),
         quantityUnitLabel: formatQuantityUnitLabel(
+          t,
           unitVariantToDisplayValues(selectedVariantOverride)
         ),
         perServingLabel: formatVariantServingLabel(
+          t,
           unitVariantToDisplayValues(selectedVariantOverride)
         ),
         ...unitVariantToDisplayValues(selectedVariantOverride),
@@ -975,6 +983,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   }, [
     activeItemVariant,
     energyUnit,
+    t,
     loggedIngredient,
     externalVariantOptions,
     isLocalFood,
@@ -1197,14 +1206,14 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           (option) => option.id !== identicalLibraryServing.id
         )
       : libraryPickerOptions;
-    const label = formatVariantLabel(displayValues, energyUnit);
+    const label = formatVariantLabel(t, displayValues, energyUnit);
     const sameLabel = options.some((option) => option.label === label);
     return [
       {
         id: LOGGED_SERVING,
         label: sameLabel ? formatServingChoiceLabel(label, 'logged', t) : label,
-        quantityUnitLabel: formatQuantityUnitLabel(displayValues),
-        perServingLabel: formatVariantServingLabel(displayValues),
+        quantityUnitLabel: formatQuantityUnitLabel(t, displayValues),
+        perServingLabel: formatVariantServingLabel(t, displayValues),
       },
       ...options.map((option) =>
         option.label === label
@@ -1231,10 +1240,10 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   );
   const quantityUnitLabel =
     matchedLabelOption?.quantityUnitLabel ??
-    formatQuantityUnitLabel(displayValues);
+    formatQuantityUnitLabel(t, displayValues);
   const perServingLabel =
     matchedLabelOption?.perServingLabel ??
-    formatVariantServingLabel(displayValues);
+    formatVariantServingLabel(t, displayValues);
 
   const pendingVariantToPersist = useMemo<FoodUnitVariant | null>(() => {
     if (!selectedVariantOverride) return null;
