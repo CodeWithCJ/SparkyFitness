@@ -27,6 +27,7 @@ import { cancelMedicationRemindersForAccountChange } from '../services/medicatio
 import { cancelSymptomNudgesForAccountChange } from '../services/symptomReminderService';
 import { cancelFuelingSession } from '../services/fuelingReminders';
 import { cancelImmunizationRemindersForAccountChange } from '../services/immunizationReminderService';
+import { cancelRefillRemindersForAccountChange } from '../services/refillReminderService';
 import { cancelRoutineRemindersForAccountChange } from '../services/routineReminderService';
 import { cancelCoachNotificationsForAccountChange } from '../services/coachNotificationService';
 import {
@@ -111,6 +112,8 @@ export function useAuth() {
       void cancelMedicationRemindersForAccountChange().catch((err: unknown) => {
         addLog(`Failed to cancel the medication reminders: ${err}`, 'WARNING');
       });
+      // Refill reminders name the previous account's medicines.
+      void cancelRefillRemindersForAccountChange();
       // Vaccine reminders name the previous account's vaccines and are kept
       // while the new account's records load, so they go here too, in their
       // own queue, before any await.

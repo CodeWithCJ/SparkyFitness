@@ -32,6 +32,7 @@ jest.mock('../../src/hooks/useMedications', () => ({
   useDeleteMedication: jest.fn(),
   useDeleteMedicationEntry: jest.fn(),
   useLogDose: jest.fn(),
+  useUpdateMedicationStock: () => ({ mutate: jest.fn(), isPending: false }),
 }));
 
 jest.mock('../../src/hooks/usePreferences', () => ({

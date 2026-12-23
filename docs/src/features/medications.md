@@ -75,6 +75,22 @@ A dose logged from an API key, a shortcut, the AI assistant or an MCP client can
 
 An **All**, **Meds** or **Supplements** filter narrows every view.
 
+## Stock
+
+The **Stock** card on a medicine or supplement (in **Cabinet** on the web, on the medicine's page in the app) tracks what you have left. A GLP-1 injection keeps its pen and vial inventory instead.
+
+| Control | What it does |
+| --- | --- |
+| **Track stock** / **Edit stock** | **On hand** is what you have now. **Used per dose** appears when the dose is a weight or volume (500 mg) and you count tablets; empty means 1 |
+| **Low at or below** | Marks the medicine **Low stock** at this amount |
+| **Low when days left reach** | Marks it **Low stock** when the schedule covers only this many days |
+| **Refill** | Adds what you bought to what is left |
+| **Stop tracking** | Removes the count and the warning levels |
+
+Every dose taken after the count is subtracted, however it was logged, and skipping or deleting it puts it back. Doses dated before the count are ignored. **About N days left** comes from the schedule, so an as-needed medicine has none.
+
+The list shows **Low stock** or **Out of stock**. The phone app also sends one reminder, at 9:00 on the day a medicine is expected to run low, while medication reminders are on.
+
 ## Adherence
 
 **Doses today** counts what you took out of what was due.

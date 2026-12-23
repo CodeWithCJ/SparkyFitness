@@ -14,6 +14,7 @@ import {
   listEntries,
   createMedication,
   updateMedication,
+  updateMedicationStock,
   deleteMedication,
   createSchedule,
   updateSchedule,
@@ -36,6 +37,7 @@ import { addLog } from '../services/LogService';
 import type {
   CreateMedicationInput,
   UpdateMedicationInput,
+  UpdateMedicationStockInput,
   CreateMedicationEntryInput,
   UpdateMedicationEntryInput,
   CreateScheduleInput,
@@ -108,6 +110,25 @@ export function useUpdateMedication() {
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: UpdateMedicationInput }) =>
       updateMedication(id, body),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
+      queryClient.invalidateQueries({
+        queryKey: medicationDetailQueryKey(variables.id),
+      });
+    },
+  });
+}
+
+export function useUpdateMedicationStock() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: UpdateMedicationStockInput;
+    }) => updateMedicationStock(id, body),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
       queryClient.invalidateQueries({

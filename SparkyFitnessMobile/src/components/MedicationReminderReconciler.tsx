@@ -11,6 +11,7 @@ import {
   cancelMedicationRemindersOfOtherServers,
   reconcileMedicationReminders,
 } from '../services/medicationReminderService';
+import { syncRefillReminders } from '../services/refillReminderService';
 import {
   maybePromptForExactAlarmPermission,
   registerLocalizedNotificationPresentation,
@@ -176,6 +177,32 @@ const MedicationReminderReconciler: React.FC = () => {
     medicationReminderRepeats,
     medicationReminderHideNames,
     medicationReminderConsolidate,
+    today,
+    timezone,
+    languageRevision,
+    readUnderAccount,
+  ]);
+
+  // Refill reminders (#4413) follow the same switches. While it is not known
+  // whether Medications is on, or the medicines have not loaded, what is
+  // scheduled stays.
+  useEffect(() => {
+    if (featureState === 'unknown' && !noActiveServer) return;
+    if (remindersActive && !medications) return;
+    void syncRefillReminders({
+      medications: remindersActive ? (medications ?? []) : [],
+      active: remindersActive,
+      hideNames: medicationReminderHideNames,
+      today,
+      timezone,
+    });
+  }, [
+    medications,
+    featureState,
+    noActiveServer,
+    activeServerId,
+    remindersActive,
+    medicationReminderHideNames,
     today,
     timezone,
     languageRevision,

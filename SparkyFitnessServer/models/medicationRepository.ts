@@ -4,7 +4,10 @@ import type {
   UpdateMedicationBody,
   CreateScheduleBody,
   UpdateScheduleBody,
+  UpdateMedicationStockBody,
 } from '../schemas/medicationSchemas.js';
+import type { PoolClient } from 'pg';
+import { roundStock, stockUnitsForDose } from '@workspace/shared';
 import type { MedicationSchedule } from '@workspace/shared';
 
 // Column lists kept in one place so SELECTs stay consistent.
@@ -12,7 +15,9 @@ const MED_COLS = `id, user_id, name, display_name, type_id, route_id,
   strength_value, strength_unit, dose_amount, dose_unit, rxnorm_rxcui, ndc,
   prescriber, pharmacy, rx_number, reason_text, effectiveness_rating,
   color, icon, photo_path, is_active, is_quick, is_glp1, is_supplement, nutrients, notes,
-  source, custom_fields, source_id, created_at, updated_at`;
+  source, custom_fields, source_id, stock_quantity, stock_counted_at,
+  stock_units_per_dose, low_stock_threshold, low_stock_days,
+  created_at, updated_at`;
 
 /** One medication read from a health store (Apple Health, iOS 26+). */
 export interface SyncedMedicationInput {
@@ -310,6 +315,62 @@ async function upsertSyncedMedication(
   }
 }
 
+interface StockRow {
+  id: string;
+  is_supplement: boolean;
+  dose_unit: string | null;
+  stock_quantity: number | null;
+  stock_units_per_dose: number | null;
+}
+
+/**
+ * What is left of each tracked medication: the counted quantity minus the
+ * doses taken since the count. Null for one that is not tracked.
+ */
+async function loadStockRemaining(
+  client: PoolClient,
+  userId: string,
+  meds: StockRow[]
+): Promise<Map<string, number | null>> {
+  const tracked = meds.filter((m) => typeof m.stock_quantity === 'number');
+  const remaining = new Map<string, number | null>(
+    meds.map((m) => [m.id, m.stock_quantity ?? null])
+  );
+  if (tracked.length === 0) return remaining;
+
+  const used = await client.query(
+    `SELECT e.medication_id, e.dose_amount_snapshot, e.dose_unit_snapshot,
+            COUNT(*)::int AS doses
+       FROM medication_entries e
+       JOIN medications m ON m.id = e.medication_id AND m.user_id = e.user_id
+      WHERE e.user_id = $1
+        AND e.medication_id = ANY($2)
+        AND e.status IN ('taken', 'prn_taken')
+        AND e.taken_at >= m.stock_counted_at
+      GROUP BY e.medication_id, e.dose_amount_snapshot, e.dose_unit_snapshot`,
+    [userId, tracked.map((m) => m.id)]
+  );
+
+  const byId = new Map(tracked.map((m) => [m.id, m]));
+  for (const row of used.rows as {
+    medication_id: string;
+    dose_amount_snapshot: number | null;
+    dose_unit_snapshot: string | null;
+    doses: number;
+  }[]) {
+    const med = byId.get(row.medication_id);
+    const left = remaining.get(row.medication_id);
+    if (!med || typeof left !== 'number') continue;
+    const perDose = stockUnitsForDose(
+      med,
+      row.dose_amount_snapshot,
+      row.dose_unit_snapshot
+    );
+    remaining.set(row.medication_id, roundStock(left - perDose * row.doses));
+  }
+  return remaining;
+}
+
 async function listMedications(
   userId: string,
   opts: { glp1Only?: boolean; activeOnly?: boolean } = {}
@@ -344,8 +405,11 @@ async function listMedications(
       schedulesByMedId[sched.medication_id].push(sched);
     }
 
+    const stock = await loadStockRemaining(client, userId, medsResult.rows);
+
     return medsResult.rows.map((med: any) => ({
       ...med,
+      stock_remaining: stock.get(med.id) ?? null,
       schedules: schedulesByMedId[med.id] || [],
     }));
   } finally {
@@ -366,7 +430,12 @@ async function getMedicationById(userId: string, id: string) {
        WHERE medication_id = $1 AND user_id = $2 ORDER BY time_of_day NULLS LAST, created_at ASC`,
       [id, userId]
     );
-    return { ...med.rows[0], schedules: schedules.rows };
+    const stock = await loadStockRemaining(client, userId, [med.rows[0]]);
+    return {
+      ...med.rows[0],
+      stock_remaining: stock.get(med.rows[0].id) ?? null,
+      schedules: schedules.rows,
+    };
   } finally {
     client.release();
   }
@@ -440,6 +509,78 @@ async function updateMedication(
 
     const result = await client.query(query, values);
     return result.rows[0] ?? null;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Sets, refills or stops stock tracking. The row is locked so two refills add
+ * up, and `stock_counted_at` moves only when the quantity does, so changing a
+ * threshold never forgets the doses taken since the last count.
+ * Returns false when the medication does not exist.
+ */
+async function updateStock(
+  userId: string,
+  id: string,
+  data: UpdateMedicationStockBody
+): Promise<boolean> {
+  const client = await getClient(userId);
+  try {
+    await client.query('BEGIN');
+    const current = await client.query(
+      `SELECT ${MED_COLS} FROM medications
+        WHERE id = $1 AND user_id = $2 FOR UPDATE`,
+      [id, userId]
+    );
+    const med = current.rows[0] as StockRow | undefined;
+    if (!med) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+
+    const updates: string[] = [];
+    const values: unknown[] = [id, userId];
+    const set = (column: string, value: unknown) => {
+      values.push(value);
+      updates.push(`${column} = $${values.length}`);
+    };
+
+    let quantity = data.quantity;
+    if (data.add !== undefined) {
+      const stock = await loadStockRemaining(client, userId, [med]);
+      quantity = roundStock(Math.max(stock.get(med.id) ?? 0, 0) + data.add);
+    }
+    if (quantity !== undefined) {
+      set('stock_quantity', quantity);
+      updates.push(
+        quantity === null
+          ? 'stock_counted_at = NULL'
+          : 'stock_counted_at = NOW()'
+      );
+    }
+    if (data.units_per_dose !== undefined) {
+      set('stock_units_per_dose', data.units_per_dose);
+    }
+    if (data.low_stock_threshold !== undefined) {
+      set('low_stock_threshold', data.low_stock_threshold);
+    }
+    if (data.low_stock_days !== undefined) {
+      set('low_stock_days', data.low_stock_days);
+    }
+
+    if (updates.length > 0) {
+      await client.query(
+        `UPDATE medications SET ${updates.join(', ')}, updated_at = NOW()
+          WHERE id = $1 AND user_id = $2`,
+        values
+      );
+    }
+    await client.query('COMMIT');
+    return true;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }
@@ -586,6 +727,7 @@ export {
   listMedications,
   getMedicationById,
   updateMedication,
+  updateStock,
   deleteMedication,
   addSchedule,
   updateSchedule,
@@ -598,6 +740,7 @@ export default {
   listMedications,
   getMedicationById,
   updateMedication,
+  updateStock,
   deleteMedication,
   addSchedule,
   updateSchedule,

@@ -13,6 +13,7 @@ import {
 import { CHALLENGE_WEEK_LEADER_KIND } from '../utils/challenges';
 import { IMMUNIZATION_REMINDER_KIND } from '../utils/immunizationReminders';
 import { ROUTINE_REMINDER_KIND } from '../utils/routineReminders';
+import { REFILL_REMINDER_KIND } from '../utils/refillReminders';
 import i18n from '../localization/i18n';
 import { fireSuccessHaptic } from './haptics';
 import {
@@ -464,6 +465,7 @@ export async function initNotifications(): Promise<void> {
           kind === ORAL_CARE_REMINDER_KIND ||
           kind === IMMUNIZATION_REMINDER_KIND ||
           kind === ROUTINE_REMINDER_KIND ||
+          kind === REFILL_REMINDER_KIND ||
           kind === CHALLENGE_WEEK_LEADER_KIND ||
           kind === FUELING_REMINDER_KIND ||
           kind === FUELING_DRINK_REMINDER_KIND;

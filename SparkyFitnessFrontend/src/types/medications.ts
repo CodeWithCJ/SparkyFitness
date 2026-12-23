@@ -49,6 +49,13 @@ export interface Medication {
   created_at: string;
   updated_at: string;
   schedules?: MedicationSchedule[] | CreateScheduleInput[];
+  /** Stock (#4413); see the shared Medication contract. */
+  stock_quantity?: number | null;
+  stock_counted_at?: string | null;
+  stock_units_per_dose?: number | null;
+  low_stock_threshold?: number | null;
+  low_stock_days?: number | null;
+  stock_remaining?: number | null;
 }
 
 export interface MedicationSchedule {

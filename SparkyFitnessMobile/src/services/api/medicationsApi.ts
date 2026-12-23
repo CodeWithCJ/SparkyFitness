@@ -7,6 +7,7 @@ import type {
   MedicationSchedule,
   CreateMedicationInput,
   UpdateMedicationInput,
+  UpdateMedicationStockInput,
   CreateMedicationEntryInput,
   UpdateMedicationEntryInput,
   CreateScheduleInput,
@@ -113,6 +114,18 @@ export const updateMedication = (
     endpoint: `/api/v2/medications/${id}`,
     serviceName: SERVICE_NAME,
     operation: 'update medication',
+    method: 'PUT',
+    body,
+  });
+
+export const updateMedicationStock = (
+  id: string,
+  body: UpdateMedicationStockInput
+): Promise<Medication> =>
+  apiFetch<Medication>({
+    endpoint: `/api/v2/medications/${id}/stock`,
+    serviceName: SERVICE_NAME,
+    operation: 'update medication stock',
     method: 'PUT',
     body,
   });

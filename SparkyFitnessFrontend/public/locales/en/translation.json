@@ -1186,7 +1186,27 @@
     "todayMedications": {
       "prn": "PRN"
     },
-    "glp1Name": "GLP-1"
+    "glp1Name": "GLP-1",
+    "stock": {
+      "title": "Stock",
+      "low": "Low stock",
+      "out": "Out of stock",
+      "servings": "servings",
+      "units": "units",
+      "daysLeft_one": "About {{count}} day left",
+      "daysLeft_other": "About {{count}} days left",
+      "notTracked": "Count what you have and Sparky subtracts each dose you log as taken.",
+      "refill": "Refill",
+      "edit": "Edit stock",
+      "track": "Track stock",
+      "onHand": "On hand ({{unit}})",
+      "unitsPerDose": "Used per dose",
+      "unitsPerDoseHint": "How many of what you counted one dose uses. Empty means 1.",
+      "lowThreshold": "Low at or below ({{unit}})",
+      "lowDays": "Low when days left reach",
+      "stop": "Stop tracking",
+      "added": "Amount added ({{unit}})"
+    }
   },
   "nav": {
     "diary": "Diary",
@@ -10758,7 +10778,9 @@
       "couldNotAddSchedule": "Could not add schedule.",
       "scheduleAdded": "Schedule added.",
       "couldNotDeleteSchedule": "Could not delete schedule.",
-      "scheduleDeleted": "Schedule deleted."
+      "scheduleDeleted": "Schedule deleted.",
+      "couldNotUpdateStock": "Could not update stock.",
+      "stockUpdated": "Stock updated."
     },
     "usePregnancy": {
       "failedToLoadAppointments": "Failed to load appointments.",
