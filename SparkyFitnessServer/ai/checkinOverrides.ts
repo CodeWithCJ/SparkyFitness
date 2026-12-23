@@ -4,6 +4,7 @@ import {
   getCheckInMeasurementsByDate,
   getCustomMeasurementEntriesByDate,
 } from '../models/measurementRepository.js';
+import sleepRepository from '../models/sleepRepository.js';
 import measurementService from '../services/measurementService.js';
 import preferenceService from '../services/preferenceService.js';
 import { canActForUser } from '../utils/actForUser.js';
@@ -39,11 +40,12 @@ const COLUMN_LABELS: Readonly<Record<string, string>> = {
   bmr: 'BMR',
 };
 
-const round = (value: number) => Math.round(value * 10) / 10;
+const round = (value: number, digits = 1) =>
+  Math.round(value * 10 ** digits) / 10 ** digits;
 
 /**
- * The saved values a log_biometrics or log_custom_metric call would replace:
- * those logs keep one value per day, so a second one overwrites the first.
+ * The saved values a log_biometrics, log_custom_metric or log_sleep call would
+ * replace: a second log overwrites what the day or the session already holds.
  * Empty for anything that only adds. Throws when the lookup fails.
  */
 export async function findReplacedCheckinValues(
@@ -73,14 +75,14 @@ export async function findReplacedCheckinValues(
         accountId
       );
       const { measurements, wUnit, mUnit } = toStoredBiometrics(args, prefs);
-      const shown = (column: string, value: number) => {
+      const shown = (column: string, value: number, digits: number) => {
         // convertWeight has no kg to g.
         if (WEIGHT_COLUMNS.has(column) && wUnit === 'g')
-          return `${round(value * 1000)} g`;
+          return `${round(value * 1000, digits)} g`;
         if (WEIGHT_COLUMNS.has(column))
-          return `${round(convertWeight(value, 'kg', wUnit))} ${wUnit}`;
+          return `${round(convertWeight(value, 'kg', wUnit), digits)} ${wUnit}`;
         if (LENGTH_COLUMNS.has(column))
-          return `${round(convertMeasurement(value, 'cm', mUnit))} ${mUnit}`;
+          return `${round(convertMeasurement(value, 'cm', mUnit), digits)} ${mUnit}`;
         return column.endsWith('percentage') ? `${value}%` : `${value}`;
       };
       return Object.entries(measurements).flatMap(([column, value]) => {
@@ -88,14 +90,47 @@ export async function findReplacedCheckinValues(
         if (old === null || old === undefined) return [];
         // The column keeps every digit; this only absorbs float noise.
         if (Math.abs(Number(old) - value) < 1e-6) return [];
+        // Enough decimals that the card never reads "80 kg → 80 kg".
+        const digits =
+          [1, 3].find(
+            (d) => shown(column, Number(old), d) !== shown(column, value, d)
+          ) ?? 6;
         return [
           {
             label: COLUMN_LABELS[column] ?? column,
-            from: shown(column, Number(old)),
-            to: shown(column, value),
+            from: shown(column, Number(old), digits),
+            to: shown(column, value, digits),
           },
         ];
       });
+    }
+    if (args.action === 'log_sleep') {
+      // The save updates a saved session of the same source and night, so any
+      // one that day asks.
+      const sessions: {
+        source: string;
+        duration_in_seconds: number | string | null;
+      }[] = await sleepRepository.getSleepEntriesByUserIdAndDateRange(
+        accountId,
+        args.entry_date,
+        args.entry_date
+      );
+      const saved = sessions.find(
+        (session) => session.source === (args.source || 'manual')
+      );
+      if (!saved) return [];
+      const hours = (seconds: number) => `${round(seconds / 3600)} h`;
+      const seconds =
+        args.bedtime && args.wake_time
+          ? (Date.parse(args.wake_time) - Date.parse(args.bedtime)) / 1000
+          : (args.duration_seconds ?? 28800);
+      return [
+        {
+          label: 'Sleep',
+          from: hours(Number(saved.duration_in_seconds ?? 0)),
+          to: hours(args.duration_seconds ?? seconds),
+        },
+      ];
     }
     if (args.action !== 'log_custom_metric') return [];
     const categories = (await measurementService.getCustomCategories(
@@ -121,15 +156,20 @@ export async function findReplacedCheckinValues(
     // Without an hour the writer may pick any of the day's readings, so any
     // one that differs counts. The save also replaces the note, with nothing
     // when the call has none.
-    const saved = entries.find(
+    const manual = entries.filter(
       (entry) =>
         entry.category_id === category.id &&
         entry.source === 'manual' &&
-        entry.value !== null &&
-        (entry.value !== to || (!!entry.notes && entry.notes !== args.notes))
+        entry.value !== null
+    );
+    const saved = manual.find(
+      (entry) =>
+        entry.value !== to || (!!entry.notes && entry.notes !== args.notes)
     );
     if (!saved || saved.value === null) return [];
-    return [{ label: category.name, from: saved.value, to }];
+    // With several readings the card cannot tell which one the save will take.
+    const from = manual.length > 1 ? 'a saved reading' : saved.value;
+    return [{ label: category.name, from, to }];
   });
 }
 

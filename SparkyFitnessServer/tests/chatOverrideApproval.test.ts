@@ -20,6 +20,7 @@ import measurementService from '../services/measurementService.js';
 import preferenceService from '../services/preferenceService.js';
 import goalService from '../services/goalService.js';
 import goalRepository from '../models/goalRepository.js';
+import sleepRepository from '../models/sleepRepository.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../utils/timezoneLoader.js', () => ({
@@ -36,13 +37,13 @@ vi.mock('../models/measurementRepository.js', async (importOriginal) => ({
 const ADD_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   sparky_manage_allergens: ['add_allergen'],
   sparky_manage_checkin: [
-    // These two ask when the day already holds a different value.
+    // These three ask when the day already holds a value they would replace.
     'log_biometrics',
     'log_custom_metric',
+    'log_sleep',
     'create_category',
     'log_mood',
     'log_fasting',
-    'log_sleep',
     'log_blood_pressure',
   ],
   sparky_manage_custom_nutrients: ['create_custom_nutrient'],
@@ -322,6 +323,20 @@ it('checks a check-in that names your own account', async () => {
       'u'
     )
   ).toEqual([{ label: 'Weight', from: '80000 g', to: '82000 g' }]);
+});
+
+it('asks before a sleep log replaces a saved session', async () => {
+  const sessions = vi
+    .spyOn(sleepRepository, 'getSleepEntriesByUserIdAndDateRange')
+    .mockResolvedValue([]);
+  const call = { action: 'log_sleep', entry_date: '2026-12-22' };
+  expect(await findReplacedCheckinValues(call, 'u')).toEqual([]);
+  sessions.mockResolvedValue([
+    { source: 'manual', duration_in_seconds: 27000 },
+  ]);
+  expect(await findReplacedCheckinValues(call, 'u')).toEqual([
+    { label: 'Sleep', from: '7.5 h', to: '8 h' },
+  ]);
 });
 
 it('shows old and new goal values on the card', async () => {

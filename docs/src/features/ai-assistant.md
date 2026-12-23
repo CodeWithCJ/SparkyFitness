@@ -85,7 +85,7 @@ Adding something new, such as a food, water or a workout, is saved right away. S
 | ---------------------------------- | -------------------------------------------------------------------------- |
 | Changing goals                     | Calories, protein, water or target weight, including goals scheduled later |
 | Editing something saved            | A diary entry, food, exercise, workout plan, medication or your profile    |
-| Replacing a value for the same day | A second weight today, or a custom measurement kept once a day or hour     |
+| Replacing a value for the same day | A second weight today, sleep already logged, or a once-a-day measurement   |
 | Deleting or merging                | A diary entry, saved food, plan or photo                                   |
 
 Nothing changes until you choose **Allow**. Versions of the app that can't show the card, 1.12.1 and older, can still add entries but can't change or delete them from chat.

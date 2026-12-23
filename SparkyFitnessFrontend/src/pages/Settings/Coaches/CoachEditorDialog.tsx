@@ -307,6 +307,9 @@ export function CoachEditorDialog({ open, onOpenChange, coach }: Props) {
   );
   const [aiRule, setAiRule] = useState(coach?.ai_rule ?? '');
   const [writeMode, setWriteMode] = useState(coach?.write_mode ?? null);
+  // The coach can refresh while the dialog is open, so comparing with it would
+  // read a change made elsewhere as one made here.
+  const [writeModeEdited, setWriteModeEdited] = useState(false);
   // Undefined on a server without the setting.
   const { mode: mainMode } = useChatWriteMode();
 
@@ -327,9 +330,7 @@ export function CoachEditorDialog({ open, onOpenChange, coach }: Props) {
       enabled: coach?.enabled ?? true,
       // Only when changed here, so an older draft cannot undo a stricter
       // choice made elsewhere in the meantime.
-      ...(writeMode !== (coach?.write_mode ?? null)
-        ? { write_mode: writeMode }
-        : {}),
+      ...(writeModeEdited ? { write_mode: writeMode } : {}),
     };
     const done = { onSuccess: () => onOpenChange(false) };
     if (coach?.id) update.mutate({ id: coach.id, body }, done);
@@ -408,7 +409,10 @@ export function CoachEditorDialog({ open, onOpenChange, coach }: Props) {
             <CoachWriteModeSelect
               id="coach-write-mode"
               value={writeMode}
-              onChange={setWriteMode}
+              onChange={(next) => {
+                setWriteMode(next);
+                setWriteModeEdited(true);
+              }}
             />
           )}
 
