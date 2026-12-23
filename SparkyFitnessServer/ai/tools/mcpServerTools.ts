@@ -820,7 +820,6 @@ const chatToolServerName = Symbol('chatToolServerName');
 const chatToolServerId = Symbol('chatToolServerId');
 const chatToolTitle = Symbol('chatToolTitle');
 const chatToolTrusted = Symbol('chatToolTrusted');
-const chatToolReadOnly = Symbol('chatToolReadOnly');
 type TrustedTool = { readOnly: boolean };
 
 export function getChatToolTitles(
@@ -879,13 +878,15 @@ export function getTrustedChatTools(
   );
 }
 
-/** Outside tools their server marks read-only, by chat name. */
+/**
+ * Outside tools that count as reading, by chat name: their server marks them
+ * read-only and the admin trusts that server. The mark alone is the server's
+ * own claim, so it never gets a call past Read only or a card.
+ */
 export function getReadOnlyChatTools(tools: Record<string, Tool>): Set<string> {
   return new Set(
-    Object.entries(tools).flatMap(([name, current]) =>
-      (current as Tool & { [chatToolReadOnly]?: boolean })[chatToolReadOnly]
-        ? [name]
-        : []
+    [...getTrustedChatTools(tools)].flatMap(([name, { readOnly }]) =>
+      readOnly ? [name] : []
     )
   );
 }
@@ -908,7 +909,6 @@ function toChatTool(
     [chatToolServerName]: server.provider_name,
     [chatToolServerId]: server.id,
     [chatToolTitle]: listed.name,
-    [chatToolReadOnly]: listed.readOnly,
     [chatToolTrusted]: outsideTool.trusted
       ? { readOnly: listed.readOnly }
       : undefined,

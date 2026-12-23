@@ -57,7 +57,8 @@ export async function findReplacedCheckinValues(
   if (memberId && !(await canActForUser(memberId, actorUserId))) return [];
   const tz = await loadUserTimezone(accountId);
   const parsed = manageCheckinSchema.safeParse(
-    normalizeCheckinArgs(memberId ? withoutAccount(input) : input, tz)
+    // The tool never sees the account field, "me" included.
+    normalizeCheckinArgs(withoutAccount(input), tz)
   );
   // A call the tool will reject writes nothing.
   if (!parsed.success) return [];
@@ -73,6 +74,9 @@ export async function findReplacedCheckinValues(
       );
       const { measurements, wUnit, mUnit } = toStoredBiometrics(args, prefs);
       const shown = (column: string, value: number) => {
+        // convertWeight has no kg to g.
+        if (WEIGHT_COLUMNS.has(column) && wUnit === 'g')
+          return `${round(value * 1000)} g`;
         if (WEIGHT_COLUMNS.has(column))
           return `${round(convertWeight(value, 'kg', wUnit))} ${wUnit}`;
         if (LENGTH_COLUMNS.has(column))
@@ -82,8 +86,8 @@ export async function findReplacedCheckinValues(
       return Object.entries(measurements).flatMap(([column, value]) => {
         const old = saved[column];
         if (old === null || old === undefined) return [];
-        // Stored values are rounded, so a repeat of the same log is no change.
-        if (Math.abs(Number(old) - value) < 0.01) return [];
+        // The column keeps every digit; this only absorbs float noise.
+        if (Math.abs(Number(old) - value) < 1e-6) return [];
         return [
           {
             label: COLUMN_LABELS[column] ?? column,
@@ -113,14 +117,18 @@ export async function findReplacedCheckinValues(
       value: string | null;
       notes: string | null;
     }[];
+    const to = String(args.value);
+    // Without an hour the writer may pick any of the day's readings, so any
+    // one that differs counts. The save also replaces the note, with nothing
+    // when the call has none.
     const saved = entries.find(
-      (entry) => entry.category_id === category.id && entry.source === 'manual'
+      (entry) =>
+        entry.category_id === category.id &&
+        entry.source === 'manual' &&
+        entry.value !== null &&
+        (entry.value !== to || (!!entry.notes && entry.notes !== args.notes))
     );
     if (!saved || saved.value === null) return [];
-    const to = String(args.value);
-    // The save also replaces the note, with nothing when the call has none.
-    if (saved.value === to && (!saved.notes || saved.notes === args.notes))
-      return [];
     return [{ label: category.name, from: saved.value, to }];
   });
 }

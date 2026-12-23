@@ -114,7 +114,7 @@ Each person turns on each server for their own chat in **AI service settings** o
 
 Outside results are shown to the assistant only in the reply that read them. The raw result stays in the saved chat history, which you can delete. The assistant can read those details again, and should ask before repeating a call that changes data.
 
-Deletes and changes to saved data always ask for your approval through an **Allow / Deny** card (see [When Sparky asks first](#when-sparky-asks-first)). After reading an outside server, every change in that reply asks for approval, unless the admin trusts that server (see below). If a reply looks wrong or asks for something unexpected, tap **Deny** and delete that message.
+Deletes and changes to saved data always ask for your approval through an **Allow / Deny** card (see [When Sparky asks first](#when-sparky-asks-first)). After reading an outside server, every change in that reply asks for approval, unless the admin trusts that server (see below). In **Ask before every change** and **Read only**, a tool from an outside server counts as only reading when the server marks it that way and the admin trusts that server. If a reply looks wrong or asks for something unexpected, tap **Deny** and delete that message.
 
 ### Add a server
 

@@ -20,6 +20,7 @@ import { normalizeActionArgs } from './tools/dates.js';
 import { OWN_ACCOUNT_ONLY_TOOLS } from './tools/ownAccountOnlyTools.js';
 import { withFixedActor } from '../db/poolManager.js';
 import { canActForUser } from '../utils/actForUser.js';
+import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import {
   familyMemberIdOf,
   withoutAccount,
@@ -225,20 +226,18 @@ async function summarize(
   // one of those, so only a row known to be this account's is described.
   ownRowsOnly: boolean
 ): Promise<ApprovalSummary | undefined> {
-  const args =
-    row(
-      normalizeActionArgs(input, 'UTC', [
-        ...(DESTRUCTIVE_ACTIONS[name] ?? []),
-        ...(OVERRIDE_ACTIONS[name] ?? []),
-        'set_food_notes',
-        'update_entry',
-        'update_medication',
-        'set_run_program_schedule',
-        // Same order as the executor's VALID_ACTIONS: the later one wins.
-        'update_food',
-        'update_food_variant',
-      ])
-    ) ?? {};
+  const actions = [
+    ...(DESTRUCTIVE_ACTIONS[name] ?? []),
+    ...(OVERRIDE_ACTIONS[name] ?? []),
+    'set_food_notes',
+    'update_entry',
+    'update_medication',
+    'set_run_program_schedule',
+    // Same order as the executor's VALID_ACTIONS: the later one wins.
+    'update_food',
+    'update_food_variant',
+  ];
+  const args = row(normalizeActionArgs(input, 'UTC', actions)) ?? {};
   const action = text(args.action);
   // Inference lives in each executor. Without that exact inference, an ID
   // cannot establish which operation (or target) will actually be used.
@@ -275,7 +274,15 @@ async function summarize(
       // Goal rows carry no owner to check against; the family card still names
       // the account.
       if (ownRowsOnly) return undefined;
-      const changes = await goalChangeSummary(args, userId, actorUserId);
+      // "today" is the account's day, not the UTC one the ids were read with.
+      const dated = row(
+        normalizeActionArgs(input, await loadUserTimezone(userId), actions)
+      );
+      const changes = await goalChangeSummary(
+        dated ?? args,
+        userId,
+        actorUserId
+      );
       return changes
         ? { text: oneLine(changes, CHANGE_LIMIT), kind: 'change' }
         : undefined;

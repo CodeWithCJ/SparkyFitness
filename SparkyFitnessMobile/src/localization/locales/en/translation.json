@@ -4292,8 +4292,8 @@
     "mockup": {
       "customChartsTitle": "Weight and calories",
       "customChartsBadge": "Dashboard",
-      "customChartsSeries": "2 series · weekly",
-      "customChartsTrend": "Trend −0.3 kg/wk",
+      "customChartsSeries": "2 series \u00b7 weekly",
+      "customChartsTrend": "Trend \u22120.3 kg/wk",
       "offlineBadge": "Offline",
       "offlineWaiting": "Waiting to upload",
       "offlineQueueItems": "1 workout, 2 foods, 1 drink",

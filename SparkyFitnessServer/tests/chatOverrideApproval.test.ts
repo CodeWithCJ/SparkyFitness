@@ -303,6 +303,27 @@ describe('replaced check-in values', () => {
   });
 });
 
+it('checks a check-in that names your own account', async () => {
+  vi.mocked(getCheckInMeasurementsByDate).mockResolvedValue({ weight: '80' });
+  vi.spyOn(preferenceService, 'getUserPreferences').mockResolvedValue({
+    default_weight_unit: 'kg',
+  });
+  const call = {
+    action: 'log_biometrics',
+    entry_date: '2026-12-22',
+    family_member_id: 'me',
+  };
+  expect(
+    await findReplacedCheckinValues({ ...call, weight: 80.005 }, 'u')
+  ).toHaveLength(1);
+  expect(
+    await findReplacedCheckinValues(
+      { ...call, weight: 82000, weight_unit: 'g' },
+      'u'
+    )
+  ).toEqual([{ label: 'Weight', from: '80000 g', to: '82000 g' }]);
+});
+
 it('shows old and new goal values on the card', async () => {
   vi.spyOn(goalService, 'getUserGoals').mockResolvedValue({
     protein: 192.5,

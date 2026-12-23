@@ -25,17 +25,22 @@ export function useChatWriteMode() {
     mutationFn: saveChatWriteMode,
     onMutate: async (mode: ChatWriteMode) => {
       await client.cancelQueries({ queryKey });
+      const previous = client.getQueryData<ChatWriteModeResponse>(queryKey);
       client.setQueryData<ChatWriteModeResponse>(queryKey, { mode });
+      return { previous };
     },
     // Reload what the server has, whether or not the save worked.
     onSettled: () => client.invalidateQueries({ queryKey }),
-    onError: () =>
+    onError: (_error, _mode, context) => {
+      // Never leave a mode on screen that the server did not confirm.
+      client.setQueryData(queryKey, context?.previous);
       Toast.show({
         type: 'error',
         text1: t('aiSettings.chatWrite.saveError', {
           defaultValue: 'Could not save. Please try again.',
         }),
-      }),
+      });
+    },
   });
   // Undefined while loading and on a server without the setting.
   return { mode: query.data?.mode, save: mutation.mutate };

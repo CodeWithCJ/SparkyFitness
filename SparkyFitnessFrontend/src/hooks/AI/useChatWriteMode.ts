@@ -22,7 +22,11 @@ export function useChatWriteMode() {
   });
   const mutation = useMutation({
     mutationFn: saveChatWriteMode,
-    onSuccess: (data) => client.setQueryData(queryKey, data),
+    // A read still running would put the old mode back over the saved one.
+    onSuccess: async (data) => {
+      await client.cancelQueries({ queryKey });
+      client.setQueryData(queryKey, data);
+    },
     meta: { errorMessage: t('settings.chatWrite.saveError') },
   });
   return {
