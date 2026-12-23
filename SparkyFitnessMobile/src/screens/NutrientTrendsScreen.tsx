@@ -7,8 +7,10 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import { getAppLocale, formatLocalizedNumber } from '../localization';
 import { useNutritionTrends } from '../hooks/useNutritionTrends';
 import { useFoodEntriesRange } from '../hooks/useFoodEntriesRange';
+import { useToday } from '../hooks/useDeviceClock';
 import {
   trendRangeBounds,
+  trendRangeForDay,
   trendRangeSegments,
   type TrendRange,
 } from '../utils/trendRange';
@@ -28,9 +30,13 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const { nutrientKey, nutrientLabel, unit, goal, initialDay } = route.params;
+  const today = useToday();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
-  const [range, setRange] = useState<TrendRange>('7d');
+  const [range, setRange] = useState<TrendRange>(() => {
+    if (!initialDay) return '7d';
+    return trendRangeForDay(initialDay, today) ?? '7d';
+  });
   const [selectedDay, setSelectedDay] = useState<string | null>(
     initialDay ?? null
   );
@@ -48,7 +54,7 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
     left: { kind: 'back' },
   });
 
-  const { data, isLoading, isError, today } = useNutritionTrends({ range });
+  const { data, isLoading, isError } = useNutritionTrends({ range });
   const { startDate, endDate } = trendRangeBounds(range, today);
   const activeDay =
     selectedDay && selectedDay >= startDate && selectedDay <= endDate
@@ -241,8 +247,8 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
           nutrientKey={nutrientKey}
           nutrientLabel={nutrientLabel}
           unit={unit}
-          selectedDay={activeDay}
-          selectedDayLabel={activeDay ? formatTooltipDate(activeDay) : ''}
+          selectedDay={selectedDay}
+          selectedDayLabel={selectedDay ? formatTooltipDate(selectedDay) : ''}
           onClearDay={() => setSelectedDay(null)}
           onViewEntry={(entry) =>
             navigation.navigate('FoodEntryView', { entry })

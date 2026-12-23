@@ -167,18 +167,42 @@ describe('buildNutrientAverages', () => {
     { sodium: 2300, custom_nutrients: { Creatine: 5 } },
   ] as never[];
 
-  it('averages the chosen nutrients over logged days and leaves out ones never eaten', () => {
+  it('averages the chosen nutrients over days with calories or that nutrient logged', () => {
     const result = buildNutrientAverages(
       [
         point('d1', 2000, { sodium: 2000, potassium: 3000 }),
-        point('d2', 0, { sodium: 9999 }),
+        point('d2', 0, { sodium: 1000 }),
+        point('d3', 0),
       ],
       [],
       goals,
       ['sodium', 'iron', 'potassium']
     );
     expect(result.map((r) => r.key)).toEqual(['sodium', 'potassium']);
-    expect(result[0].average).toBe(2000);
+    expect(result[0].average).toBe(1500);
+    expect(result[1].average).toBe(3000);
+  });
+
+  it('counts a zero-calorie day for a nutrient logged that day in means and goals', () => {
+    const caffeineGoals = [
+      { caffeine_mg: 200 },
+      { caffeine_mg: 200 },
+      { caffeine_mg: 200 },
+    ] as never[];
+    const [caffeine] = buildNutrientAverages(
+      [
+        point('d1', 0, { caffeine_mg: 80 }),
+        point('d2', 0),
+        point('d3', 2000, { caffeine_mg: 20 }),
+      ],
+      [point('p1', 0, { caffeine_mg: 50 })],
+      caffeineGoals,
+      ['caffeine_mg']
+    );
+    expect(caffeine.average).toBe(50);
+    expect(caffeine.goal).toBe(200);
+    expect(caffeine.goalPct).toBe(25);
+    expect(caffeine.change).toBe(0);
   });
 
   it('compares with the goal on logged days and the previous window', () => {

@@ -276,9 +276,10 @@ const goalFor = (goals: DailyGoals | null | undefined, key: string) => {
 };
 
 /**
- * Averages for a chosen list of nutrients, standard or custom, over the days anything was
- * logged. `goals` is indexed by the position of each point in `current`. A nutrient that
- * averaged zero is left out: it was not eaten, so a row of zeros says nothing.
+ * Averages for a chosen list of nutrients, standard or custom. A day counts toward one
+ * nutrient when anything was logged (calories above zero) or that nutrient itself was
+ * nonzero, matching the nutrient trend chart. A nutrient that averaged zero is left out:
+ * it was not eaten, so a row of zeros says nothing.
  */
 export function buildNutrientAverages(
   current: NutritionTrendPoint[],
@@ -286,17 +287,18 @@ export function buildNutrientAverages(
   goals: (DailyGoals | null | undefined)[],
   keys: readonly string[]
 ): NutrientAverage[] {
-  const logged = loggedPoints(current);
-  const previousLogged = loggedPoints(previous);
   const result: NutrientAverage[] = [];
   for (const key of keys) {
+    const eligible = (point: NutritionTrendPoint) =>
+      numeric(point, 'calories') > 0 || numeric(point, key) !== 0;
+    const logged = current.filter(eligible);
+    const previousLogged = previous.filter(eligible);
     const mean = meanOf(logged, key);
     if (mean <= 0) continue;
     const targets: number[] = [];
     current.forEach((point, index) => {
       const target = goalFor(goals[index], key);
-      if (numeric(point, 'calories') > 0 && target !== null)
-        targets.push(target);
+      if (eligible(point) && target !== null) targets.push(target);
     });
     const goal = average(targets);
     result.push({
