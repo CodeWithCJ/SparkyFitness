@@ -13,6 +13,8 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { useQueryClient } from '@tanstack/react-query';
+import { serverOnScreen } from '../hooks/serverOnScreen';
 import { useCSSVariable } from 'uniwind';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { FooterSaveBar } from '../components/FormScreenChrome';
@@ -65,6 +67,7 @@ const BRISTOL_TYPES = [1, 2, 3, 4, 5, 6, 7] as const;
 
 export default function SymptomLogScreen({ navigation, route }: Props) {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const locale = useAppLocale();
   const builtInLabels = getBuiltInSymptomLabels(t);
   const tr = (label: string) =>
@@ -326,6 +329,8 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
 
   const saveEntry = async () => {
     const startedUnder = accountGeneration();
+    // The definition and the log go to the server the screen is showing.
+    const serverConfig = serverOnScreen(queryClient) ?? undefined;
     if (!symptomName.trim()) {
       Alert.alert(
         t('common.error', { defaultValue: 'Error' }),
@@ -372,6 +377,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
           const saved = await saveDefinition.mutateAsync({
             ...body,
             quietWhenUnreachable: true,
+            ...(serverConfig && { serverConfig }),
           });
           entrySymptomId = saved.id;
         } catch (error) {
@@ -439,6 +445,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
         ...payload,
         ...(definition && { definition, queueOnly: true }),
         startedUnder,
+        ...(serverConfig && { serverConfig }),
       });
       toastIfKeptOnPhone(queuedBefore, t);
     }

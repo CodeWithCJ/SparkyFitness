@@ -10,7 +10,12 @@ import {
   IDENTITY_COLLECTION,
   IDENTITY_KEY,
 } from '../../src/offline/syncEngine';
-import { saveCheckIn } from '../../src/offline/wellnessWrites';
+import { saveCheckIn, saveScore } from '../../src/offline/wellnessWrites';
+import { logSymptom } from '../../src/offline/symptomOffline';
+import {
+  logSymptomEntry,
+  saveSymptomDefinition,
+} from '../../src/services/api/symptomsApi';
 import {
   createJournalNote,
   readJournalEntries,
@@ -29,6 +34,7 @@ import {
 } from '../../src/offline/wellnessQueue';
 import {
   fetchMeasurements,
+  saveCustomMeasurement,
   upsertCheckIn,
 } from '../../src/services/api/measurementsApi';
 import {
@@ -56,6 +62,7 @@ jest.mock('../../src/services/storage', () => ({
 jest.mock('../../src/services/api/journalApi');
 jest.mock('../../src/services/api/measurementsApi');
 jest.mock('../../src/services/api/medicationsApi');
+jest.mock('../../src/services/api/symptomsApi');
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
 
 const DAY = '2026-12-22';
@@ -68,6 +75,7 @@ beforeEach(async () => {
   jest.resetAllMocks();
   const storage = jest.requireMock('../../src/services/storage');
   mock(storage.getActiveServerConfigId).mockResolvedValue('s1');
+  mock(storage.getActiveServerConfig).mockResolvedValue({ id: 's1' });
   db = await createTestDb();
   __setOfflineDbForTests(db);
   __clearOutboxHandlersForTests();
@@ -315,4 +323,45 @@ it('reads a day the pack failed to save as unknown, unless a log waits', async (
   mock(upsertCheckIn).mockRejectedValue(offline());
   await saveCheckIn({ entryDate: DAY, weight: 70 });
   await expect(readCheckInDay(DAY)).resolves.toMatchObject({ weight: 70 });
+});
+
+describe('a save that needs two requests', () => {
+  const symptom = { symptom_name_snapshot: 'Headache' } as Parameters<
+    typeof logSymptom
+  >[0];
+  const definition = { name: 'headache' } as NonNullable<
+    Parameters<typeof logSymptom>[1]
+  >;
+
+  it('sends both to the server read at the start', async () => {
+    mock(saveSymptomDefinition).mockResolvedValue({ id: 'def' });
+    mock(logSymptomEntry).mockResolvedValue({ id: 'entry' });
+
+    await logSymptom(symptom, definition);
+
+    expect(mock(saveSymptomDefinition).mock.calls[0][1]).toEqual({ id: 's1' });
+    expect(mock(logSymptomEntry).mock.calls[0][1]).toEqual({ id: 's1' });
+  });
+
+  it('sends nothing when there is no server to read', async () => {
+    const storage = jest.requireMock('../../src/services/storage');
+    mock(storage.getActiveServerConfig).mockResolvedValue(null);
+
+    await expect(logSymptom(symptom, definition)).rejects.toThrow(
+      'Server configuration not found.'
+    );
+    await expect(
+      saveScore({
+        entryDate: DAY,
+        categoryId: 'c1',
+        category: { name: 'Nausea' } as Parameters<
+          typeof saveScore
+        >[0]['category'],
+        value: '2',
+      })
+    ).rejects.toThrow('Server configuration not found.');
+    expect(saveSymptomDefinition).not.toHaveBeenCalled();
+    expect(logSymptomEntry).not.toHaveBeenCalled();
+    expect(saveCustomMeasurement).not.toHaveBeenCalled();
+  });
 });

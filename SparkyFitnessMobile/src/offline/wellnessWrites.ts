@@ -26,6 +26,7 @@ import { getTodayDate } from '../utils/dateUtils';
 import { changeOrQueue, createOrQueue, removeOrQueue } from './wellnessEntries';
 import { localMoodEntry, withCheckInFields } from './wellnessReads';
 import { accountGeneration } from './accountGeneration';
+import { serverForSave } from './serverForSave';
 import {
   CHECK_IN_UPSERT,
   CUSTOM_MEASUREMENT_SET,
@@ -69,7 +70,7 @@ export async function saveDailyCustomMeasurement(
   // Taken before the first wait, so a save cannot move to another account.
   const startedUnder = accountGeneration();
   const send = async () => {
-    await saveCustomMeasurement(payload);
+    await saveCustomMeasurement(payload, await serverForSave(startedUnder));
   };
   // Only a once-a-day value is safe to repeat; a timed one adds a row.
   if (payload.entry_hour != null || payload.entry_timestamp || payload.notes) {
@@ -133,19 +134,24 @@ export async function saveScore(params: {
     startedUnder,
     payload: { entryDate, categoryId, value, ...(isNew && { category }) },
     send: async () => {
+      // The category and the score go to the same account.
+      const config = await serverForSave(startedUnder);
       let storedId = categoryId;
       if (isNew) {
-        storedId = await ensureCustomCategory(category);
+        storedId = await ensureCustomCategory(category, config);
         onCategory?.(storedId);
       }
-      await saveCustomMeasurement({
-        category_id: storedId,
-        value,
-        entry_date: entryDate,
-        entry_hour: null,
-        entry_timestamp: new Date().toISOString(),
-        notes: '',
-      });
+      await saveCustomMeasurement(
+        {
+          category_id: storedId,
+          value,
+          entry_date: entryDate,
+          entry_hour: null,
+          entry_timestamp: new Date().toISOString(),
+          notes: '',
+        },
+        config
+      );
     },
     queued: () => undefined,
   });

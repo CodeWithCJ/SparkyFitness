@@ -48,6 +48,7 @@ import {
   cancelOngoingEpisodeNudge,
 } from '../services/symptomReminderService';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
+import type { ServerConfig } from '../services/storage';
 import { serverOnScreen } from './serverOnScreen';
 import { accountGeneration } from '../offline/accountGeneration';
 import {
@@ -256,11 +257,13 @@ export function useSymptomActions() {
   const saveDefinition = useMutation({
     mutationFn: ({
       quietWhenUnreachable: _quiet,
+      serverConfig,
       ...body
     }: CreateSymptomDefinitionBody & {
+      serverConfig?: ServerConfig;
       /** The caller queues it with a log when the server cannot be reached. */
       quietWhenUnreachable?: boolean;
-    }) => saveSymptomDefinition(body),
+    }) => saveSymptomDefinition(body, serverConfig),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: symptomDefinitionsQueryKey }),
     onError: (err, variables) => {
@@ -306,15 +309,19 @@ export function useSymptomActions() {
       definition,
       queueOnly,
       startedUnder,
+      serverConfig,
       ...body
     }: CreateSymptomEntryBody & {
+      /** The server the save's first request went to. */
+      serverConfig?: ServerConfig;
       /** The server was just found unreachable. */
       queueOnly?: boolean;
       /** `accountGeneration()` from before the save's first request. */
       startedUnder?: number;
       /** A built-in being logged for the first time. */
       definition?: CreateSymptomDefinitionBody;
-    }) => logSymptom(body, definition, { queueOnly, startedUnder }),
+    }) =>
+      logSymptom(body, definition, { queueOnly, startedUnder, serverConfig }),
     // The account and the server the episode is logged under, taken when the
     // save starts. An account change while it is on its way cancels every
     // nudge and clears the cache, so its answer must not schedule one

@@ -26,11 +26,10 @@ import {
   saveSymptomDefinition,
   unmarkSymptomFreeDay,
 } from '../services/api/symptomsApi';
-import {
-  getActiveServerConfigId,
-  getActiveServerConfig,
-} from '../services/storage';
+import { getActiveServerConfigId } from '../services/storage';
 import { getDeviceTimezone, getTodayDate } from '../utils/dateUtils';
+import type { ServerConfig } from '../services/storage';
+import { serverForSave } from './serverForSave';
 import { accountGeneration, savedCopyReadable } from './accountGeneration';
 import { getCacheRow, listCacheRows, putCacheRows } from './cacheStore';
 import { CACHE_COLLECTIONS, SINGLE_DOCUMENT_KEY } from './collections';
@@ -318,7 +317,11 @@ export async function readSymptomFreeDays(
 export function logSymptom(
   body: CreateSymptomEntryBody,
   definition?: CreateSymptomDefinitionBody,
-  options: { queueOnly?: boolean; startedUnder?: number } = {}
+  options: {
+    queueOnly?: boolean;
+    startedUnder?: number;
+    serverConfig?: ServerConfig;
+  } = {}
 ): Promise<SymptomEntryResponse> {
   // The moment is fixed now, not when it happens to upload.
   const fixed: CreateSymptomEntryBody = {
@@ -336,23 +339,19 @@ export function logSymptom(
   return createOrQueue({
     kind: SYMPTOM_LOG,
     entryDate: day,
-    ...options,
+    queueOnly: options.queueOnly,
     startedUnder,
     body: { ...fixed, ...(definition && { definition }) },
     display: { symptom_name_snapshot: fixed.symptom_name_snapshot },
     send: async (clientId) => {
       // Both requests sign in with the account read here.
-      const config = (await getActiveServerConfig()) ?? undefined;
-      const stillSameAccount = () => {
-        if (accountGeneration() !== startedUnder) {
-          throw new Error('The account changed. The symptom was not logged.');
-        }
-      };
-      stillSameAccount();
+      const config = await serverForSave(startedUnder, options.serverConfig);
       const symptomId = definition
         ? (await saveSymptomDefinition(definition, config)).id
         : fixed.symptom_id;
-      stillSameAccount();
+      if (accountGeneration() !== startedUnder) {
+        throw new Error('The account changed. The symptom was not logged.');
+      }
       return logSymptomEntry(
         { ...fixed, symptom_id: symptomId, client_id: clientId },
         config
