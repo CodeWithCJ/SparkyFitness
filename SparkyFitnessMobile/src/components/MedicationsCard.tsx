@@ -140,6 +140,11 @@ const MedicationsCard: React.FC<MedicationsCardProps> = ({ navigation }) => {
                 preferences?.time_format
               )
             : undefined;
+        // A dose of this group being written by another surface makes the
+        // group's batch inert until that write reconciles.
+        const anySlotInFlight = group.pending.some((due) =>
+          isSlotInFlight(due)
+        );
         return (
           <View key={group.time ?? 'no-time'}>
             {group.time != null && (
@@ -166,7 +171,7 @@ const MedicationsCard: React.FC<MedicationsCardProps> = ({ navigation }) => {
                 {pendingCount > 0 && entries !== undefined && (
                   <TouchableOpacity
                     onPress={() => void markAll(group)}
-                    disabled={busyTime !== null}
+                    disabled={busyTime !== null || anySlotInFlight}
                     activeOpacity={0.6}
                     accessibilityRole="button"
                     accessibilityLabel={t(

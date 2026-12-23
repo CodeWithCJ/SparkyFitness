@@ -72,7 +72,7 @@ describe('MedicationTimeGroupsCard', () => {
 
   it('shows a row for each time with two or more pending doses', () => {
     const screen = render(
-      <MedicationTimeGroupsCard dueDoses={dueDoses} dose={dose} />
+      <MedicationTimeGroupsCard dueDoses={dueDoses} dose={dose} historyKnown />
     );
 
     expect(screen.getByText('Take at once')).toBeTruthy();
@@ -90,7 +90,7 @@ describe('MedicationTimeGroupsCard', () => {
       'UTC'
     );
     const screen = render(
-      <MedicationTimeGroupsCard dueDoses={single} dose={dose} />
+      <MedicationTimeGroupsCard dueDoses={single} dose={dose} historyKnown />
     );
 
     expect(screen.queryByText('Take at once')).toBeNull();
@@ -98,7 +98,7 @@ describe('MedicationTimeGroupsCard', () => {
 
   it('marks every pending dose at the time as taken in one action', async () => {
     const screen = render(
-      <MedicationTimeGroupsCard dueDoses={dueDoses} dose={dose} />
+      <MedicationTimeGroupsCard dueDoses={dueDoses} dose={dose} historyKnown />
     );
 
     await act(async () => {
@@ -117,7 +117,7 @@ describe('MedicationTimeGroupsCard', () => {
   it('disables the batch button while one of its doses is being written', () => {
     mockIsSlotInFlight.mockReturnValue(true);
     const screen = render(
-      <MedicationTimeGroupsCard dueDoses={dueDoses} dose={dose} />
+      <MedicationTimeGroupsCard dueDoses={dueDoses} dose={dose} historyKnown />
     );
 
     // Another surface owns one of the group's doses: pressing the batch is
@@ -134,7 +134,7 @@ describe('MedicationTimeGroupsCard', () => {
         : undefined
     );
     const screen = render(
-      <MedicationTimeGroupsCard dueDoses={dueDoses} dose={dose} />
+      <MedicationTimeGroupsCard dueDoses={dueDoses} dose={dose} historyKnown />
     );
 
     // Only Metformin is pending at 08:00, below the two-dose threshold.
@@ -148,9 +148,24 @@ describe('MedicationTimeGroupsCard', () => {
         : undefined
     );
     const screen = render(
-      <MedicationTimeGroupsCard dueDoses={dueDoses} dose={dose} />
+      <MedicationTimeGroupsCard dueDoses={dueDoses} dose={dose} historyKnown />
     );
 
     expect(screen.getByText('08:00')).toBeTruthy();
+  });
+
+  it('stays hidden while the entry history is unknown', () => {
+    // With no history every dose looks pending and logDosesBatch would
+    // no-op on the guess: the card waits instead of offering an inert
+    // batch, matching the dashboard card's entries !== undefined gate.
+    const screen = render(
+      <MedicationTimeGroupsCard
+        dueDoses={dueDoses}
+        dose={dose}
+        historyKnown={false}
+      />
+    );
+
+    expect(screen.queryByText('Take at once')).toBeNull();
   });
 });

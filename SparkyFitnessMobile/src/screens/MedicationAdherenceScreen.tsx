@@ -241,7 +241,11 @@ const MedicationAdherenceScreen: React.FC<MedicationAdherenceScreenProps> = ({
         pointerEvents={adherence.isPlaceholderData ? 'none' : 'auto'}
         style={adherence.isPlaceholderData ? { opacity: 0.5 } : undefined}
       >
-        <MedicationTimeGroupsCard dueDoses={dueDoses} dose={dose} />
+        <MedicationTimeGroupsCard
+          dueDoses={dueDoses}
+          dose={dose}
+          historyKnown={dayEntries !== undefined}
+        />
         {cards.medications && (
           <MedicationDoseListCard
             title={

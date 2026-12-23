@@ -15,6 +15,12 @@ interface MedicationTimeGroupsCardProps {
   /** Scheduled dose slots for the selected day (already subtype-filtered). */
   dueDoses: DueDose[];
   dose: ReturnType<typeof useLogDose>;
+  /**
+   * Whether the day's entry history is known. While it is unknown every
+   * dose looks pending and logDosesBatch would no-op on the guess, so the
+   * card stays hidden instead of offering an inert batch.
+   */
+  historyKnown: boolean;
 }
 
 /**
@@ -26,6 +32,7 @@ interface MedicationTimeGroupsCardProps {
 const MedicationTimeGroupsCard: React.FC<MedicationTimeGroupsCardProps> = ({
   dueDoses,
   dose,
+  historyKnown,
 }) => {
   const { t } = useTranslation();
   const { preferences } = usePreferences();
@@ -55,7 +62,7 @@ const MedicationTimeGroupsCard: React.FC<MedicationTimeGroupsCardProps> = ({
     [dose]
   );
 
-  if (groups.length === 0) return null;
+  if (!historyKnown || groups.length === 0) return null;
 
   return (
     <View className="bg-surface rounded-xl p-4 mb-3 shadow-sm">
