@@ -40,6 +40,11 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
   const [selectedDay, setSelectedDay] = useState<string | null>(
     initialDay ?? null
   );
+  // Captured at mount: an initial day outside every preset window keeps its
+  // label showing the no-data state; a day inside at mount clears on rollover.
+  const [initialDayOutsideWindows] = useState(
+    () => !!initialDay && trendRangeForDay(initialDay, today) === null
+  );
 
   const handleRangeChange = (next: TrendRange) => {
     setRange(next);
@@ -59,7 +64,9 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
   });
   const { startDate, endDate } = trendRangeBounds(range, today);
   const activeDay =
-    selectedDay && selectedDay >= startDate && selectedDay <= endDate
+    selectedDay &&
+    ((selectedDay >= startDate && selectedDay <= endDate) ||
+      (initialDayOutsideWindows && selectedDay === initialDay))
       ? selectedDay
       : null;
   const sources = useFoodEntriesRange({ startDate, endDate });

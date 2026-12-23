@@ -295,14 +295,17 @@ export function buildNutrientAverages(
   current: NutritionTrendPoint[],
   previous: NutritionTrendPoint[],
   goals: (DailyGoals | null | undefined)[],
-  keys: readonly string[]
+  keys: readonly string[],
+  prefiltered = false
 ): NutrientAverage[] {
   const result: NutrientAverage[] = [];
   for (const key of keys) {
     const eligible = (point: NutritionTrendPoint) =>
-      numeric(point, 'calories') > 0 || numeric(point, key) !== 0;
-    const logged = current.filter(eligible);
-    const previousLogged = previous.filter(eligible);
+      prefiltered ||
+      numeric(point, 'calories') > 0 ||
+      numeric(point, key) !== 0;
+    const logged = prefiltered ? current : current.filter(eligible);
+    const previousLogged = prefiltered ? previous : previous.filter(eligible);
     const mean = meanOf(logged, key);
     if (mean <= 0) continue;
     const targets: number[] = [];

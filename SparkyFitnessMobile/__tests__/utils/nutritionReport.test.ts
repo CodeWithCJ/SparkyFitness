@@ -183,6 +183,21 @@ describe('buildNutrientAverages', () => {
     expect(result[1].average).toBe(3000);
   });
 
+  it('keeps prefiltered included days even when the nutrient value is zero', () => {
+    const [potassium] = buildNutrientAverages(
+      [
+        point('d1', 0, { potassium: 0 }),
+        point('d2', 2000, { potassium: 2000 }),
+      ],
+      [],
+      [{ potassium: 3000 }, { potassium: 3000 }] as never[],
+      ['potassium'],
+      true
+    );
+    expect(potassium.average).toBe(1000);
+    expect(potassium.goal).toBe(3000);
+  });
+
   it('counts a zero-calorie day for a nutrient logged that day in means and goals', () => {
     const caffeineGoals = [
       { caffeine_mg: 200 },

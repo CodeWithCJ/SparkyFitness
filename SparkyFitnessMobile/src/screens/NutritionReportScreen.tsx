@@ -98,7 +98,8 @@ const NutritionReportScreen: React.FC<NutritionReportScreenProps> = ({
           report.points,
           report.previousPoints,
           report.dayGoalSets,
-          keys
+          keys,
+          true
         )
       : [];
   const nutrientRows = (items: NutrientAverage[]) =>

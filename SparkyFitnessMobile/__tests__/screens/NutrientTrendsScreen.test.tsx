@@ -104,6 +104,12 @@ describe('NutrientTrendsScreen selection', () => {
     mockToday = '2026-12-10';
   });
 
+  it('keeps an opened day outside every preset window labelled for Top Sources', () => {
+    const { getByTestId } = renderScreen('2026-08-01');
+    expect(getByTestId('chart-selected-day')).toHaveTextContent('2026-08-01');
+    expect(getByTestId('top-sources-day')).toHaveTextContent(/^2026-08-01\|/);
+  });
+
   it('clears the selected day in both the chart and Top Sources at midnight rollover', () => {
     const { getByTestId, rerender } = renderScreen('2026-12-04');
     expect(getByTestId('chart-selected-day')).toHaveTextContent('2026-12-04');
