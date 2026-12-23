@@ -15,6 +15,11 @@ import {
   type QueryClient,
 } from './queryTestUtils';
 
+jest.mock('../../src/services/storage', () => ({
+  ...jest.requireActual('../../src/services/storage'),
+  getActiveServerConfig: jest.fn(async () => ({ id: 's1' })),
+}));
+
 jest.mock('../../src/services/api/measurementsApi', () => ({
   fetchCustomCategories: jest.fn(),
   fetchCustomMeasurementsByDate: jest.fn(),

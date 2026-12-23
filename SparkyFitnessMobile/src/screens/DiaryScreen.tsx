@@ -838,7 +838,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         >
           {t('offline.diaryNote', {
             defaultValue:
-              'Food, workouts and runs from the last week are available offline. Sleep and the other entries need a connection.',
+              'Food, workouts and runs from the last week are available offline. Medications, mood, measurements and symptoms can be logged from the + button and the Dashboard. Sleep and the other entries need a connection.',
           })}
         </Text>
         {summary ? (

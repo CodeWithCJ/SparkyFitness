@@ -38,7 +38,7 @@ jest.mock('../../src/services/LogService', () => ({
 }));
 
 jest.mock('../../src/services/storage', () => ({
-  getActiveServerConfig: jest.fn(),
+  getActiveServerConfig: jest.fn(async () => ({ id: 's1' })),
   proxyHeadersToRecord: jest.requireActual('../../src/services/storage')
     .proxyHeadersToRecord,
 }));
@@ -214,11 +214,14 @@ describe('useCustomMeasurements', () => {
         });
       });
 
-      expect(mockSaveCustomMeasurement).toHaveBeenCalledWith({
-        category_id: 'cat-1',
-        value: 75,
-        entry_date: '2024-06-15',
-      });
+      expect(mockSaveCustomMeasurement).toHaveBeenCalledWith(
+        {
+          category_id: 'cat-1',
+          value: 75,
+          entry_date: '2024-06-15',
+        },
+        { id: 's1' }
+      );
       expect(spy).toHaveBeenCalledWith(
         expect.objectContaining({
           queryKey: customMeasurementsByDateQueryKey('2024-06-15'),

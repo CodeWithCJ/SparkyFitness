@@ -29,7 +29,7 @@ import {
   flushPendingMedicationNotificationActions,
   syncSnoozedMedicationReminders,
 } from './medicationNotificationHandler';
-import { listEntries } from './api/medicationsApi';
+import { readMedicationEntries } from '../offline/medicationOffline';
 
 const REPEAT_MINUTES = [10, 20, 30];
 // iOS keeps only the 64 soonest pending notifications, so base reminders get a
@@ -487,10 +487,12 @@ async function reconcileMedicationRemindersOnce(
     hasMismatchedEntryDate
   ) {
     try {
-      entries = await listEntries({
-        fromDate: today,
-        toDate: today,
-      });
+      // After a flush only the server knows the dose: an older saved day
+      // would bring its reminder back.
+      entries = await readMedicationEntries(
+        { fromDate: today, toDate: today },
+        { fresh: drainState.flushedDuringDrain }
+      );
     } catch (err) {
       addLog(
         `reconcileMedicationReminders failed to reload entries: ${(err as Error).message}`,

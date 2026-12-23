@@ -845,6 +845,15 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           />
         ) : null}
         {hydrationCardVisible ? renderHydrationGauge(daySummary) : null}
+        {medicationsCardVisible && isFeatureOn('medications') ? (
+          <MedicationsCard navigation={navigation} />
+        ) : null}
+        {symptomsCardVisible && isFeatureOn('symptoms') ? (
+          <SymptomsCard navigation={navigation} date={selectedDate} />
+        ) : null}
+        {moodCardVisible ? (
+          <MoodCard navigation={navigation} date={selectedDate} />
+        ) : null}
       </ScrollView>
     );
   };

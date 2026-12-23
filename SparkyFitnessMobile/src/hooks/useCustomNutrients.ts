@@ -40,7 +40,7 @@ export function useCustomNutrients({
 export function useEnsureCatalogNutrients() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ensureCatalogNutrients,
+    mutationFn: (catalogIds: string[]) => ensureCatalogNutrients(catalogIds),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: customNutrientsQueryKey });
     },

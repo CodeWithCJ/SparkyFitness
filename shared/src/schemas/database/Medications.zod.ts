@@ -73,6 +73,9 @@ const medicationsFieldsSchema = z.object({
   stock_units_per_dose: z.number().nullable(),
   low_stock_threshold: z.number().nullable(),
   low_stock_days: z.number().int().nullable(),
+  /** Client-minted key of the last refill applied, so a repeat adds nothing. */
+  // Not selected with the medication: only the refill itself reads it.
+  refill_ids: z.array(z.string().uuid()).optional(),
   created_at: z.date(),
   updated_at: z.date(),
 });

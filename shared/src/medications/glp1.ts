@@ -1,3 +1,4 @@
+import type { SerumCurveResponse } from './contracts.ts';
 /**
  * GLP-1 domain helpers shared by the server (glp1Service) and the web client (PK chart,
  * site rotation). Pure functions + published reference data — no DB, no side effects.
@@ -433,5 +434,106 @@ export function suggestNextSite(
   return {
     suggestedSiteId: suggested ?? candidates[0] ?? 'unknown',
     restingSiteIds,
+  };
+}
+
+/** What a modeled curve needs to know about a medication. */
+export interface SerumCurveMedication {
+  name: string;
+  custom_fields?: Record<string, unknown> | null;
+}
+
+export interface SerumCurveInjection {
+  injected_at: string | Date;
+  dose_mg: string | number | null;
+}
+
+/** The drug a medication is, by its name or what was picked for it. */
+export function serumCurveProfile(
+  med: SerumCurveMedication
+): Glp1DrugProfile | undefined {
+  const picked = med.custom_fields?.['glp1_drug'];
+  const profile =
+    resolveGlp1Profile(med.name) ??
+    (picked ? resolveGlp1Profile(String(picked)) : undefined);
+  if (profile || picked !== 'custom') return profile;
+  return {
+    id: 'custom',
+    displayName:
+      (med.custom_fields?.['custom_glp1_name'] as string) ||
+      med.name ||
+      'Custom GLP-1',
+    brands: [],
+    halfLifeDays: Number(med.custom_fields?.['custom_half_life_days']) || 7,
+    tMaxDays: Number(med.custom_fields?.['custom_t_max_days']) || 1.5,
+    cadence:
+      (med.custom_fields?.['custom_cadence'] as 'weekly' | 'daily') || 'weekly',
+  };
+}
+
+export const SERUM_CURVE_DISCLAIMER =
+  'Modeled estimate from published half-lives — not a measured blood level.';
+
+/**
+ * The modeled serum-level curve of a GLP-1 medication from its injections.
+ * The server answers with it and the app draws it with no connection. A PK
+ * model (Bateman one-compartment), not a measured value.
+ */
+export function buildSerumCurve(
+  med: SerumCurveMedication,
+  injections: readonly SerumCurveInjection[],
+  opts: { fromDay?: number; toDay?: number; stepDays?: number } = {},
+  now: Date = new Date()
+): SerumCurveResponse {
+  const profile = serumCurveProfile(med);
+  if (!profile || injections.length === 0) {
+    return {
+      drugId: profile?.id ?? null,
+      drugName: profile?.displayName ?? null,
+      curve: [],
+      currentLevelFraction: null,
+      doseDays: [],
+      anchorDate: null,
+      disclaimer: SERUM_CURVE_DISCLAIMER,
+    };
+  }
+
+  const time = (value: string | Date) => new Date(value).getTime();
+  const sorted = [...injections].sort(
+    (a, b) => time(a.injected_at) - time(b.injected_at)
+  );
+  // Day 0 is the earliest injection in the window.
+  const anchor = new Date(sorted[0]?.injected_at ?? now);
+  const dayOf = (at: Date) =>
+    (at.getTime() - anchor.getTime()) / (1000 * 60 * 60 * 24);
+  const doses: DoseEvent[] = sorted.map((injection) => ({
+    day: dayOf(new Date(injection.injected_at)),
+    doseMg: injection.dose_mg != null ? Number(injection.dose_mg) : 1,
+  }));
+
+  const lastDay = doses[doses.length - 1]?.day ?? 0;
+  const fromDay = opts.fromDay ?? 0;
+  const toDay = opts.toDay ?? lastDay + profile.halfLifeDays * 2;
+  const curve = simulateSerumCurve(
+    doses,
+    profile,
+    fromDay,
+    toDay,
+    opts.stepDays ?? SERUM_CURVE_DEFAULT_STEP_DAYS
+  );
+  const nowDay = dayOf(now);
+  const peak = curve.reduce((m, p) => Math.max(m, p.level), 0) || 1;
+
+  return {
+    drugId: profile.id,
+    drugName: profile.displayName,
+    curve,
+    currentLevelFraction:
+      nowDay >= fromDay && nowDay <= toDay
+        ? serumLevelAt(nowDay, doses, profile) / peak
+        : null,
+    doseDays: doses.map((d) => Number(d.day.toFixed(2))),
+    anchorDate: anchor.toISOString(),
+    disclaimer: SERUM_CURVE_DISCLAIMER,
   };
 }

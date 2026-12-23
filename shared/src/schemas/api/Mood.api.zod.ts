@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isDayString } from '../../utils/timezone.ts';
+import { clientRequestIdSchema } from './ClientRequestId.api.zod.ts';
 
 export const MOOD_RATING_MIN = 1;
 export const MOOD_RATING_MAX = 5;
@@ -51,6 +52,8 @@ export const moodCheckinCreateBodySchema = z.object({
   mood_tags: moodCheckinFieldsShape.mood_tags.optional(),
   entry_date: moodCheckinFieldsShape.entry_date.optional(),
   entry_timestamp: moodCheckinFieldsShape.entry_timestamp.optional(),
+  // Replay key from the mobile offline queue; a repeat answers the first row.
+  client_id: clientRequestIdSchema.optional(),
 });
 
 // v2 PUT: an absent field is kept and an explicit null clears it. entry_date and

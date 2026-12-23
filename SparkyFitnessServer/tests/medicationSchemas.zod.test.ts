@@ -70,6 +70,7 @@ describe('medication database schemas parse real rows', () => {
       notes: null,
       source: 'manual',
       source_id: null,
+      client_id: null,
       custom_fields: {},
     });
     expect(result.success).toBe(true);

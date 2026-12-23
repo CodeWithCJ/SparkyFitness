@@ -1,6 +1,11 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { cacheCount, cacheStats, getCacheRow } from '../offline/cacheStore';
+import {
+  cacheCount,
+  cacheStats,
+  getCacheRow,
+  listCacheRows,
+} from '../offline/cacheStore';
 import { CACHE_COLLECTIONS, PACK_COMPLETED_KEY } from '../offline/collections';
 import { getOfflineDb } from '../offline/db';
 import { subscribeOutboxChanged } from '../offline/events';
@@ -34,6 +39,9 @@ export interface OfflineStatus {
   foodsKept: number;
   mealsKept: number;
   foodDaysKept: number;
+  /** Medications, and days of their doses, kept for offline use. */
+  medicationsKept: number;
+  doseDaysKept: number;
 }
 
 const EMPTY: OfflineStatus = {
@@ -47,6 +55,8 @@ const EMPTY: OfflineStatus = {
   foodsKept: 0,
   mealsKept: 0,
   foodDaysKept: 0,
+  medicationsKept: 0,
+  doseDaysKept: 0,
 };
 
 async function readOfflineStatus(): Promise<OfflineStatus> {
@@ -79,6 +89,17 @@ async function readOfflineStatus(): Promise<OfflineStatus> {
     });
   }
   keptExercises.sort((a, b) => a.name.localeCompare(b.name));
+  const medications = await getCacheRow(
+    db,
+    serverConfigId,
+    CACHE_COLLECTIONS.medications,
+    'all'
+  );
+  const doseDays = await listCacheRows(
+    db,
+    serverConfigId,
+    CACHE_COLLECTIONS.medicationEntriesDay
+  );
   return {
     waiting,
     watchRuns: await readWaitingWatchRuns().catch(() => []),
@@ -94,6 +115,12 @@ async function readOfflineStatus(): Promise<OfflineStatus> {
       serverConfigId,
       CACHE_COLLECTIONS.diaryFoodDay
     ),
+    medicationsKept:
+      (medications?.payload as { value: unknown[] } | undefined)?.value
+        .length ?? 0,
+    // A range read is kept beside the days, and is not a day of its own.
+    doseDaysKept: doseDays.filter((row) => !row.key.startsWith('range:'))
+      .length,
   };
 }
 

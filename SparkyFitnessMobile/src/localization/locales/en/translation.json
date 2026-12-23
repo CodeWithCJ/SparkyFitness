@@ -2430,6 +2430,7 @@
       }
     },
     "adherence": {
+      "needsConnection": "Connect to see older days.",
       "screenTitle": "Adherence",
       "openTitle": "Adherence & log",
       "openSubtitle": "Checklist, streaks, month calendar and dose history",
@@ -13211,6 +13212,9 @@
     "cancelledReason": "Cancelled reason:"
   },
   "offline": {
+    "needsConnection": "This needs a connection.",
+    "savedTitle": "Saved on this phone",
+    "savedMessage": "It uploads when the server can be reached.",
     "keptAdded_one": "Pictures of {{count}} exercise will be kept offline",
     "keptAdded_other": "Pictures of {{count}} exercises will be kept offline",
     "keptRemoved_one": "{{count}} exercise no longer kept offline",
@@ -13239,7 +13243,7 @@
     "presetUpdateQueued": "Saved workout will be updated when you are back online",
     "presetUpdateSkipped": "Saved workout \"{{name}}\" was not updated because it was changed elsewhere",
     "presetUpdated": "Saved workout \"{{name}}\" updated",
-    "diaryNote": "Food, workouts and runs from the last week are available offline. Sleep and the other entries need a connection.",
+    "diaryNote": "Food, workouts and runs from the last week are available offline. Medications, mood, measurements and symptoms can be logged from the + button and the Dashboard. Sleep and the other entries need a connection.",
     "diaryNothingSaved": "Nothing saved for this day",
     "finishedTitle": "Saved on this phone",
     "finishedMessage": "It uploads when your server can be reached.",
@@ -13260,7 +13264,7 @@
     "notReadyMessage": "Connect to your server once so this phone can save what a workout needs.",
     "banner": "Offline: showing data saved on this phone",
     "bannerHint": "Checks the connection again",
-    "intro": "Workouts, recorded runs and rides, food, meals, new foods and drinks can be logged without a connection. They are kept on this phone and uploaded when your server can be reached.",
+    "intro": "Workouts, recorded runs and rides, food, meals, new foods, drinks, medications, mood, journal entries, measurements and symptoms can be logged without a connection. They are kept on this phone and uploaded when your server can be reached.",
     "waitingHeading": "Waiting to upload",
     "nothingWaiting": "Nothing is waiting",
     "nothingWaitingSubtitle": "Everything on this phone has been uploaded.",
@@ -13310,13 +13314,24 @@
       "saveSeparately": "Keep both"
     },
     "kind": {
+      "medicationSetup": "Medication",
+      "schedule": "Medication schedule",
+      "pen": "Pen or vial",
+      "titration": "Dose step",
+      "stock": "Medication stock",
       "workout": "Workout",
       "run": "Run",
       "watchRun": "Run on watch",
       "runFollowUp": "Run details",
       "food": "Food entry",
       "water": "Drink",
-      "other": "Saved change"
+      "other": "Saved change",
+      "measurement": "Measurements",
+      "journal": "Journal entry",
+      "mood": "Mood check-in",
+      "medication": "Medication dose",
+      "injection": "Injection",
+      "symptom": "Symptom log"
     },
     "libraryNote": "Workouts, exercises, foods, meals, training programs and the training calendar saved on this phone are available offline. Programs and plans can be changed once you are connected. Everything else in the Library needs a connection.",
     "foodHeading": "Food and water kept offline",
@@ -13330,7 +13345,23 @@
     "diaryDaysKeptTitle": "Diary days",
     "diaryDaysKeptValue_one": "{{count}} day of food",
     "diaryDaysKeptValue_other": "{{count}} days of food",
-    "keptOnPhoneMessage": "It uploads from Settings > Offline, which asks which copy to keep if the server has a different one."
+    "keptOnPhoneMessage": "It uploads from Settings > Offline, which asks which copy to keep if the server has a different one.",
+    "dose": {
+      "taken": "taken",
+      "skipped": "skipped",
+      "notLogged": "not logged",
+      "message": "On this phone {{name}} is {{status}}. It was logged differently on another device. Which one do you want to keep?",
+      "keepPhone": "Keep this phone’s",
+      "keepServer": "Keep the other"
+    },
+    "medicationsHeading": "Medications kept offline",
+    "medicationsIntro": "Your medications with their schedules, their doses of the last 90 days, and a GLP-1's injections, pens and dose plan are kept, so you can use them with no connection. They refresh whenever you are connected.",
+    "medicationsKeptTitle": "Medications",
+    "medicationsKeptValue_one": "{{count}} medication",
+    "medicationsKeptValue_other": "{{count}} medications",
+    "doseDaysKeptTitle": "Dose days",
+    "doseDaysKeptValue_one": "{{count}} day of doses",
+    "doseDaysKeptValue_other": "{{count}} days of doses"
   },
   "challenges": {
     "card": {

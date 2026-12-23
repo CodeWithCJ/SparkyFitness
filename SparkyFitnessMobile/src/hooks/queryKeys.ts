@@ -600,8 +600,9 @@ export const symptomEntriesDetailedQueryKey = (
 export const symptomOngoingQueryKey = ['symptomOngoing'] as const;
 export const symptomDefinitionsQueryKey = ['symptomDefinitions'] as const;
 export const symptomOptionsQueryKey = ['symptomOptions'] as const;
+export const symptomFreeDaysRootQueryKey = ['symptomFreeDays'] as const;
 export const symptomFreeDaysQueryKey = (fromDate: string, toDate: string) =>
-  ['symptomFreeDays', fromDate, toDate] as const;
+  [...symptomFreeDaysRootQueryKey, fromDate, toDate] as const;
 
 // --- Medications ---
 export const medicationsRootQueryKey = ['medications'] as const;

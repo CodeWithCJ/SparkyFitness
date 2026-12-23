@@ -10,8 +10,39 @@ import {
 import { addLog } from '../services/LogService';
 import type { ServerConfig } from '../services/storage';
 import { featureChoicesQueryKey } from './queryKeys';
+import { CACHE_COLLECTIONS, SINGLE_DOCUMENT_KEY } from '../offline/collections';
+import { keptRead } from '../offline/wellnessReads';
+import { accountGeneration } from '../offline/accountGeneration';
+import { putCacheRows } from '../offline/cacheStore';
+import {
+  featureChoiceWrites,
+  inFeatureChoiceOrder,
+  noteFeatureChoiceWrite,
+  writeUnlessChanged,
+} from '../offline/featureChoiceWrites';
+import { getOfflineDb } from '../offline/db';
 import { startedOn } from './queryOwner';
 import { serverOnScreen } from './serverOnScreen';
+
+/** Keeps a saved change for the next start without a connection. */
+async function saveFeatureChoices(
+  value: unknown,
+  serverConfigId: string
+): Promise<void> {
+  noteFeatureChoiceWrite();
+  const account = accountGeneration();
+  try {
+    const db = await getOfflineDb();
+    await inFeatureChoiceOrder(async () => {
+      if (accountGeneration() !== account) return;
+      await putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.featureChoices, [
+        { key: SINGLE_DOCUMENT_KEY, payload: { value } },
+      ]);
+    });
+  } catch (error) {
+    addLog(`Feature choices not saved on the phone: ${error}`, 'WARNING');
+  }
+}
 
 /**
  * The person's explicit feature choices (#3487), both platforms; the app
@@ -23,7 +54,22 @@ import { serverOnScreen } from './serverOnScreen';
 export function useFeatureChoicesQuery() {
   return useQuery({
     queryKey: featureChoicesQueryKey,
-    queryFn: fetchFeatureChoices,
+    // Saved on the phone, so a feature turned off stays hidden offline.
+    queryFn: () => {
+      const readUnder = featureChoiceWrites();
+      const account = accountGeneration();
+      return keptRead(
+        CACHE_COLLECTIONS.featureChoices,
+        SINGLE_DOCUMENT_KEY,
+        fetchFeatureChoices,
+        undefined,
+        (write) =>
+          // The write can wait its turn, and the account change meanwhile.
+          writeUnlessChanged(readUnder, async () => {
+            if (accountGeneration() === account) await write();
+          })
+      );
+    },
   });
 }
 
@@ -85,6 +131,7 @@ export function useSetMobileFeatureChoice() {
         queryClient.isFetching({ queryKey: featureChoicesQueryKey }) > 0;
       void queryClient.cancelQueries({ queryKey: featureChoicesQueryKey });
       queryClient.setQueryData(featureChoicesQueryKey, data);
+      void saveFeatureChoices(data, change.serverConfig.id);
       if (dropsARead) {
         void queryClient.invalidateQueries({
           queryKey: featureChoicesQueryKey,

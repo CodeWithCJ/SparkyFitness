@@ -30,6 +30,7 @@ export const symptomEntriesSchema = z.object({
   impact_timeline: z.unknown(),
   created_at: z.date().optional(),
   updated_at: z.date().optional(),
+  client_id: z.string().nullable(),
 });
 
 export const symptomEntriesInitializerSchema = z.object({
@@ -60,6 +61,7 @@ export const symptomEntriesInitializerSchema = z.object({
   impact_timeline: z.unknown().optional(),
   created_at: z.date().optional(),
   updated_at: z.date().optional(),
+  client_id: z.string().optional().nullable(),
 });
 
 export const symptomEntriesMutatorSchema =

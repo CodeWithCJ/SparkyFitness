@@ -1,0 +1,413 @@
+import { __setOfflineDbForTests } from '../../src/offline/db';
+import { putCacheRows } from '../../src/offline/cacheStore';
+import { listUnconfirmedOutbox } from '../../src/offline/outbox';
+import {
+  __clearOutboxHandlersForTests,
+  getOutboxHandler,
+} from '../../src/offline/handlers/registry';
+import { registerWellnessHandlers } from '../../src/offline/handlers/wellness';
+import {
+  IDENTITY_COLLECTION,
+  IDENTITY_KEY,
+} from '../../src/offline/syncEngine';
+import {
+  clearDailyCustomMeasurement,
+  saveCheckIn,
+  saveDailyCustomMeasurement,
+  saveScore,
+} from '../../src/offline/wellnessWrites';
+import { logSymptom } from '../../src/offline/symptomOffline';
+import {
+  logSymptomEntry,
+  saveSymptomDefinition,
+} from '../../src/services/api/symptomsApi';
+import {
+  createJournalNote,
+  readJournalEntries,
+  removeJournalNote,
+  updateJournalNote,
+} from '../../src/offline/journalOffline';
+import {
+  createJournalEntry,
+  fetchJournalEntries,
+  updateJournalEntry,
+} from '../../src/services/api/journalApi';
+import { logEntry, removeEntry } from '../../src/offline/medicationOffline';
+import {
+  MEDICATION_DOSE_SET,
+  type DosePayload,
+} from '../../src/offline/wellnessQueue';
+import {
+  createCustomCategory,
+  fetchMeasurements,
+  saveCustomMeasurement,
+  upsertCheckIn,
+} from '../../src/services/api/measurementsApi';
+import {
+  createEntry,
+  deleteEntry,
+  listEntries,
+  listMedications,
+  updateEntry,
+} from '../../src/services/api/medicationsApi';
+import { ApiError } from '../../src/services/api/errors';
+import { accountGeneration } from '../../src/offline/accountGeneration';
+import { CACHE_COLLECTIONS } from '../../src/offline/collections';
+import {
+  readCheckInDay,
+  WELLNESS_PACK_KEY,
+} from '../../src/offline/wellnessReads';
+import { createOrQueue } from '../../src/offline/wellnessEntries';
+import { createTestDb } from '../helpers/offlineTestDb';
+import type { OfflineDb, OutboxRow } from '../../src/offline/types';
+
+jest.mock('../../src/services/storage', () => ({
+  getActiveServerConfigId: jest.fn(async () => 's1'),
+  getActiveServerConfig: jest.fn(async () => ({ id: 's1' })),
+}));
+jest.mock('../../src/services/api/journalApi');
+jest.mock('../../src/services/api/measurementsApi');
+jest.mock('../../src/services/api/medicationsApi');
+jest.mock('../../src/services/api/symptomsApi');
+jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
+
+const DAY = '2026-12-22';
+const offline = () => new TypeError('Network request failed');
+const mock = (fn: unknown) => fn as jest.Mock;
+
+let db: OfflineDb;
+
+beforeEach(async () => {
+  jest.resetAllMocks();
+  const storage = jest.requireMock('../../src/services/storage');
+  mock(storage.getActiveServerConfigId).mockResolvedValue('s1');
+  mock(storage.getActiveServerConfig).mockResolvedValue({ id: 's1' });
+  db = await createTestDb();
+  __setOfflineDbForTests(db);
+  __clearOutboxHandlersForTests();
+  registerWellnessHandlers();
+  await putCacheRows(db, 's1', IDENTITY_COLLECTION, [
+    { key: IDENTITY_KEY, payload: { id: 'u1' } },
+  ]);
+});
+
+const rows = () => listUnconfirmedOutbox(db, 's1');
+const send = (row: OutboxRow) =>
+  getOutboxHandler(row.kind)!.send(row, { serverConfig: undefined });
+
+const dose = {
+  medication_id: 'm1',
+  schedule_id: 's1',
+  entry_date: DAY,
+  taken_at: `${DAY}T08:00:00.000Z`,
+};
+
+it('keeps both fields of two offline measurement saves', async () => {
+  mock(upsertCheckIn).mockRejectedValue(offline());
+  await saveCheckIn({ entryDate: DAY, weight: 70 });
+  await saveCheckIn({ entryDate: DAY, waist: 80 });
+
+  const [row, ...others] = await rows();
+  expect(others).toHaveLength(0);
+  expect(row.payload).toEqual({
+    entryDate: DAY,
+    fields: { weight: 70, waist: 80 },
+  });
+});
+
+it('does not queue a save the server refused', async () => {
+  mock(upsertCheckIn).mockRejectedValue(new ApiError('bad', 400, 'bad'));
+  await expect(saveCheckIn({ entryDate: DAY, weight: 70 })).rejects.toThrow();
+  expect(await rows()).toHaveLength(0);
+});
+
+describe('a scheduled dose logged offline', () => {
+  const queueTaken = async () => {
+    mock(createEntry).mockRejectedValueOnce(offline());
+    const entry = await logEntry({ ...dose, status: 'taken' });
+    const [row] = await rows();
+    return { entry, row };
+  };
+  const serverEntry = (patch: object) => ({
+    id: 'e9',
+    medication_id: 'm1',
+    schedule_id: 's1',
+    entry_date: DAY,
+    status: 'taken',
+    taken_at: dose.taken_at,
+    ...patch,
+  });
+
+  beforeEach(() => mock(listMedications).mockResolvedValue([]));
+
+  it('is created when the slot is empty', async () => {
+    const { row } = await queueTaken();
+    mock(listEntries).mockResolvedValue([]);
+    mock(createEntry).mockResolvedValue({ id: 'e1' });
+    expect(await send(row)).toEqual({ outcome: 'synced' });
+    expect(mock(createEntry).mock.calls[1][0]).toMatchObject({
+      status: 'taken',
+      client_id: (row.payload as DosePayload).clientId,
+    });
+  });
+
+  it('writes nothing when it was logged elsewhere the same way', async () => {
+    const { row } = await queueTaken();
+    mock(listEntries).mockResolvedValue([serverEntry({})]);
+    expect(await send(row)).toEqual({ outcome: 'synced' });
+    expect(createEntry).toHaveBeenCalledTimes(1);
+    expect(updateEntry).not.toHaveBeenCalled();
+  });
+
+  it('asks when it was logged elsewhere differently', async () => {
+    const { row } = await queueTaken();
+    mock(listEntries).mockResolvedValue([serverEntry({ status: 'skipped' })]);
+    expect(await send(row)).toEqual({ outcome: 'conflict' });
+    expect(updateEntry).not.toHaveBeenCalled();
+  });
+
+  it('overwrites once the person chose this phone', async () => {
+    const { row } = await queueTaken();
+    mock(listEntries).mockResolvedValue([serverEntry({ status: 'skipped' })]);
+    await send({
+      ...row,
+      payload: { ...(row.payload as DosePayload), force: true },
+    });
+    expect(updateEntry).toHaveBeenCalledWith(
+      'e9',
+      expect.objectContaining({ status: 'taken' }),
+      undefined
+    );
+  });
+
+  it('keeps the unlog when the send may have reached the server', async () => {
+    const { entry } = await queueTaken();
+    await removeEntry(entry);
+    const [row] = await rows();
+    expect(row.payload).toMatchObject({ status: null, submitted: true });
+  });
+
+  it('removes its own entry when the reply was lost, then unlogged', async () => {
+    const { entry, row } = await queueTaken();
+    await db.run(`UPDATE outbox SET attempts = 1 WHERE id = ?`, [row.id]);
+    await removeEntry(entry);
+    const [waiting] = await rows();
+    expect(waiting.kind).toBe(MEDICATION_DOSE_SET);
+    mock(listEntries).mockResolvedValue([
+      serverEntry({ client_id: (waiting.payload as DosePayload).clientId }),
+    ]);
+    await send(waiting);
+    expect(deleteEntry).toHaveBeenCalledWith('e9', undefined);
+  });
+});
+
+it('repeats an as-needed create under its key, then removes it', async () => {
+  mock(createEntry).mockRejectedValueOnce(offline());
+  const entry = await logEntry({
+    medication_id: 'm1',
+    status: 'prn_taken',
+    entry_date: DAY,
+  });
+  const [row] = await rows();
+  await db.run(`UPDATE outbox SET attempts = 1 WHERE id = ?`, [row.id]);
+  await removeEntry(entry);
+
+  const [waiting] = await rows();
+  mock(createEntry).mockResolvedValue({ id: 'e1' });
+  expect(await send(waiting)).toEqual({ outcome: 'synced' });
+  expect(mock(createEntry).mock.calls[1][0].client_id).toBe(row.entityId);
+  expect(deleteEntry).toHaveBeenCalledWith('e1', undefined);
+});
+
+describe('a journal note written offline', () => {
+  const note = {
+    entry_date: DAY,
+    entry_time: '09:00',
+    category: 'reflection',
+    title: 'Trail',
+    entry_text: 'Written with no signal',
+    tags: [],
+    is_draft: false,
+    photos: [],
+  };
+  const filters = { startDate: DAY, endDate: DAY };
+
+  beforeEach(() => {
+    mock(createJournalEntry).mockRejectedValue(offline());
+    mock(fetchJournalEntries).mockResolvedValue({
+      entries: [],
+      nextCursor: null,
+    });
+  });
+
+  it('shows at once and uploads as one note with the later edit', async () => {
+    const saved = await createJournalNote(note);
+    await updateJournalNote(saved.id, { ...note, title: 'Ridge' });
+
+    const listed = await readJournalEntries(filters);
+    expect(listed.entries.map((entry) => entry.title)).toEqual(['Ridge']);
+
+    const [row, ...others] = await rows();
+    expect(others).toHaveLength(0);
+    mock(createJournalEntry).mockResolvedValue({ id: 'server-1' });
+    mock(updateJournalEntry).mockResolvedValue({});
+    await send(row);
+
+    expect(createJournalEntry).toHaveBeenLastCalledWith(
+      { ...note, client_id: row.entityId },
+      undefined
+    );
+    expect(updateJournalEntry).toHaveBeenCalledWith(
+      'server-1',
+      { ...note, title: 'Ridge' },
+      undefined
+    );
+  });
+
+  it('keeps the removal when the send may have reached the server', async () => {
+    const saved = await createJournalNote(note);
+    await removeJournalNote(saved.id);
+
+    const [row] = await rows();
+    expect(row.payload).toMatchObject({ deleted: true, submitted: true });
+    expect((await readJournalEntries(filters)).entries).toHaveLength(0);
+  });
+
+  it('refuses an edit once the note has uploaded', async () => {
+    const saved = await createJournalNote(note);
+    await db.run(`UPDATE outbox SET status = 'synced'`);
+
+    await expect(updateJournalNote(saved.id, note)).rejects.toThrow();
+    await expect(removeJournalNote(saved.id)).rejects.toThrow();
+    expect(await rows()).toHaveLength(0);
+  });
+});
+
+it('never sends a queue-only log that could not be kept', async () => {
+  await db.run(`DELETE FROM cache`);
+  const send = jest.fn();
+
+  await expect(
+    createOrQueue({
+      kind: 'symptom.log',
+      entryDate: DAY,
+      body: {},
+      send,
+      queued: (id) => id,
+      queueOnly: true,
+    })
+  ).rejects.toThrow();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('does not send a save once the account has changed', async () => {
+  const send = jest.fn();
+
+  await expect(
+    createOrQueue({
+      kind: 'symptom.log',
+      entryDate: DAY,
+      body: {},
+      send,
+      queued: (id) => id,
+      startedUnder: accountGeneration() - 1,
+    })
+  ).rejects.toThrow('The account changed.');
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('reads a day the pack failed to save as unknown, unless a log waits', async () => {
+  await putCacheRows(db, 's1', CACHE_COLLECTIONS.pack, [
+    {
+      key: WELLNESS_PACK_KEY,
+      payload: { completedAt: 1, missed: [CACHE_COLLECTIONS.checkInDay] },
+    },
+  ]);
+  mock(fetchMeasurements).mockRejectedValue(offline());
+
+  await expect(readCheckInDay(DAY)).rejects.toThrow();
+  mock(upsertCheckIn).mockRejectedValue(offline());
+  await saveCheckIn({ entryDate: DAY, weight: 70 });
+  await expect(readCheckInDay(DAY)).resolves.toMatchObject({ weight: 70 });
+});
+
+describe('a save that needs two requests', () => {
+  const symptom = { symptom_name_snapshot: 'Headache' } as Parameters<
+    typeof logSymptom
+  >[0];
+  const definition = { name: 'headache' } as NonNullable<
+    Parameters<typeof logSymptom>[1]
+  >;
+
+  it('sends both to the server read at the start', async () => {
+    mock(saveSymptomDefinition).mockResolvedValue({ id: 'def' });
+    mock(logSymptomEntry).mockResolvedValue({ id: 'entry' });
+
+    await logSymptom(symptom, definition);
+
+    expect(mock(saveSymptomDefinition).mock.calls[0][1]).toEqual({ id: 's1' });
+    expect(mock(logSymptomEntry).mock.calls[0][1]).toEqual({ id: 's1' });
+  });
+
+  it('sends nothing when there is no server to read', async () => {
+    const storage = jest.requireMock('../../src/services/storage');
+    mock(storage.getActiveServerConfig).mockResolvedValue(null);
+
+    await expect(logSymptom(symptom, definition)).rejects.toThrow(
+      'Server configuration not found.'
+    );
+    await expect(
+      saveScore({
+        entryDate: DAY,
+        categoryId: 'c1',
+        category: { name: 'Nausea' } as Parameters<
+          typeof saveScore
+        >[0]['category'],
+        value: '2',
+      })
+    ).rejects.toThrow('Server configuration not found.');
+    expect(saveSymptomDefinition).not.toHaveBeenCalled();
+    expect(logSymptomEntry).not.toHaveBeenCalled();
+    expect(saveCustomMeasurement).not.toHaveBeenCalled();
+  });
+});
+
+describe('a score in a category only the phone has', () => {
+  const category = { name: 'Nausea' } as Parameters<
+    typeof saveScore
+  >[0]['category'];
+
+  it('keeps what adds the category through a clear and a new value', async () => {
+    mock(createCustomCategory).mockRejectedValue(offline());
+    await saveScore({ entryDate: DAY, category, value: '2' });
+    const categoryId = 'new:Nausea';
+
+    await clearDailyCustomMeasurement({
+      id: 'pending-x',
+      entryDate: DAY,
+      categoryId,
+    });
+    await saveDailyCustomMeasurement({
+      category_id: categoryId,
+      value: '5',
+      entry_date: DAY,
+    } as Parameters<typeof saveDailyCustomMeasurement>[0]);
+
+    const [row, ...others] = await rows();
+    expect(others).toHaveLength(0);
+    expect(row.payload).toMatchObject({ value: '5', category });
+  });
+
+  it('is not saved for another account than it was started for', async () => {
+    await expect(
+      saveScore({
+        entryDate: DAY,
+        category,
+        value: '2',
+        startedUnder: accountGeneration() - 1,
+      })
+    ).rejects.toThrow();
+    expect(createCustomCategory).not.toHaveBeenCalled();
+    expect(await rows()).toHaveLength(0);
+  });
+});
