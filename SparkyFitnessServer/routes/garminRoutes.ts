@@ -816,9 +816,11 @@ router.post(
  *               scope: { type: 'string', enum: [week, program], description: 'week (default) sends the next 7 days; program sends every workout the program has left.' }
  *     responses:
  *       200:
- *         description: '`{ status: "pushed", workouts: [{ date, name, workoutId, replaced }] }` or `{ status: "no_workout" }`.'
+ *         description: '`{ status: "pushed", workouts: [{ date, name, workoutId, replaced }], partial?, stoppedReason?, remainingWorkouts? }` or `{ status: "no_workout" }`.'
  *       400:
  *         description: Garmin is not linked or indoor is not a boolean.
+ *       409:
+ *         description: The Garmin link was removed or replaced before any batch was sent.
  */
 router.post(
   '/push-run-week',
@@ -837,12 +839,10 @@ router.post(
           .status(400)
           .json({ error: 'scope must be "week" or "program".' });
       }
-      const provider =
-        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
-          req.userId,
-          'garmin'
-        );
-      if (!provider || provider.user_id !== req.userId) {
+      const linkSession = await garminConnectService.pinGarminLinkSession(
+        req.userId
+      );
+      if (!linkSession) {
         return res
           .status(400)
           .json({ error: 'Garmin Connect account not found for this user.' });
@@ -851,7 +851,8 @@ router.post(
         req.userId,
         req.authenticatedUserId,
         indoor === true,
-        scope ?? 'week'
+        scope ?? 'week',
+        linkSession
       );
       res.status(200).json(result);
     } catch (error) {
@@ -957,11 +958,13 @@ router.post(
  *               weeks: { type: 'integer', minimum: 1, maximum: 12 }
  *     responses:
  *       200:
- *         description: '`{ status: "pushed", from, to, workouts, skipped }` or `{ status: "no_workout" }`.'
+ *         description: '`{ status: "pushed", from, to, workouts, skipped, partial?, stoppedReason?, remainingWorkouts? }` or `{ status: "no_workout" }`.'
  *       400:
  *         description: Garmin not linked, a sequential plan, or invalid input.
  *       404:
  *         description: Plan not found.
+ *       409:
+ *         description: The Garmin link was removed or replaced before any batch was sent.
  */
 router.post(
   '/push-strength-plan',
@@ -992,12 +995,10 @@ router.post(
           .status(400)
           .json({ error: `weeks must be between 1 and ${MAX_PLAN_WEEKS}.` });
       }
-      const provider =
-        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
-          req.userId,
-          'garmin'
-        );
-      if (!provider || provider.user_id !== req.userId) {
+      const linkSession = await garminConnectService.pinGarminLinkSession(
+        req.userId
+      );
+      if (!linkSession) {
         return res
           .status(400)
           .json({ error: 'Garmin Connect account not found for this user.' });
@@ -1005,7 +1006,8 @@ router.post(
       const result = await pushWorkoutPlanToGarmin(
         req.userId,
         planId as string | number | undefined,
-        weeks as number | undefined
+        weeks as number | undefined,
+        linkSession
       );
       if (result.status === 'not_found') {
         return res.status(404).json({ error: 'Workout plan not found.' });

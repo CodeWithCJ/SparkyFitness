@@ -95,4 +95,85 @@ describe('replaceGarminTokensIfUnchanged', () => {
     expect(statements(client)).toEqual(['BEGIN', 'SELECT', 'COMMIT']);
     expect(decrypt).not.toHaveBeenCalled();
   });
+
+  it('scopes the lock and save to the pinned provider row and external_user_id', async () => {
+    const client = mockClient([
+      { ...STORED_ROW, external_user_id: 'garmin-guid' },
+    ]);
+    vi.mocked(decrypt).mockResolvedValue('sent-tokens');
+
+    await expect(
+      replaceGarminTokensIfUnchanged('user-1', 'sent-tokens', UPDATE, {
+        providerId: 'provider-1',
+        externalUserId: 'garmin-guid',
+      })
+    ).resolves.toBe(true);
+
+    expect(client.query.mock.calls[1][0]).toMatch(/AND id = \$2/);
+    expect(client.query.mock.calls[1][1]).toEqual(['user-1', 'provider-1']);
+    expect(statements(client)).toEqual(['BEGIN', 'SELECT', 'UPDATE', 'COMMIT']);
+  });
+
+  it('refuses to overwrite when the row external_user_id changed in place', async () => {
+    const client = mockClient([
+      { ...STORED_ROW, external_user_id: 'garmin-guid-b' },
+    ]);
+    vi.mocked(decrypt).mockResolvedValue('sent-tokens');
+
+    await expect(
+      replaceGarminTokensIfUnchanged('user-1', 'sent-tokens', UPDATE, {
+        providerId: 'provider-1',
+        externalUserId: 'garmin-guid-a',
+      })
+    ).resolves.toBe(false);
+
+    expect(statements(client)).toEqual(['BEGIN', 'SELECT', 'COMMIT']);
+    expect(decrypt).not.toHaveBeenCalled();
+  });
+
+  it('preserves a verified external_user_id if a refreshed token falls back to the synthetic id', async () => {
+    const client = mockClient([
+      { ...STORED_ROW, external_user_id: 'garmin-guid-a' },
+    ]);
+    vi.mocked(decrypt).mockResolvedValue('sent-tokens');
+
+    await expect(
+      replaceGarminTokensIfUnchanged('user-1', 'sent-tokens', {
+        ...UPDATE,
+        external_user_id: 'garmin_user_user-1',
+      })
+    ).resolves.toBe(true);
+
+    expect(client.query.mock.calls[2][1]).toEqual([
+      'enc-new',
+      'iv',
+      'tag',
+      null,
+      'garmin-guid-a',
+      'provider-1',
+    ]);
+  });
+
+  it('preserves a per-link synthetic external_user_id on a generic fallback refresh', async () => {
+    const client = mockClient([
+      { ...STORED_ROW, external_user_id: 'garmin_user_user-1_link-uuid-1' },
+    ]);
+    vi.mocked(decrypt).mockResolvedValue('sent-tokens');
+
+    await expect(
+      replaceGarminTokensIfUnchanged('user-1', 'sent-tokens', {
+        ...UPDATE,
+        external_user_id: 'garmin_user_user-1',
+      })
+    ).resolves.toBe(true);
+
+    expect(client.query.mock.calls[2][1]).toEqual([
+      'enc-new',
+      'iv',
+      'tag',
+      null,
+      'garmin_user_user-1_link-uuid-1',
+      'provider-1',
+    ]);
+  });
 });

@@ -28,11 +28,18 @@ async function withProviderTokenLock<T>(
     await client.query('COMMIT');
   }
 }
+export interface ExpectedGarminLink {
+  providerId?: string;
+  externalUserId?: string | null;
+}
+
 /**
  * Saves Garmin tokens that the Garmin service refreshed during a request, but
  * only if the stored tokens are still the ones that request sent. A slower
  * request that started from older tokens would otherwise overwrite newer ones
- * saved in the meantime. Returns whether the tokens were saved.
+ * saved in the meantime. When `expectedLink` is given, the save is also scoped
+ * to that provider row and external_user_id so an in-flight batch can never
+ * overwrite a newly linked account. Returns whether the tokens were saved.
  */
 async function replaceGarminTokensIfUnchanged(
   userId: string,
@@ -43,20 +50,41 @@ async function replaceGarminTokensIfUnchanged(
     garth_dump_tag: string | null;
     token_expires_at: Date | null;
     external_user_id: string;
-  }
+  },
+  expectedLink?: ExpectedGarminLink
 ): Promise<boolean> {
   const client = await getClient(userId);
   try {
     return await withProviderTokenLock(client, async () => {
-      const { rows } = await client.query(
-        `SELECT id, encrypted_garth_dump, garth_dump_iv, garth_dump_tag
-         FROM external_data_providers
-         WHERE user_id = $1 AND provider_name = 'garmin'
-         FOR UPDATE`,
-        [userId]
-      );
+      const { rows } = expectedLink?.providerId
+        ? await client.query(
+            `SELECT id, external_user_id, encrypted_garth_dump, garth_dump_iv, garth_dump_tag
+             FROM external_data_providers
+             WHERE user_id = $1 AND provider_name = 'garmin' AND id = $2
+             FOR UPDATE`,
+            [userId, expectedLink.providerId]
+          )
+        : await client.query(
+            `SELECT id, external_user_id, encrypted_garth_dump, garth_dump_iv, garth_dump_tag
+             FROM external_data_providers
+             WHERE user_id = $1 AND provider_name = 'garmin'
+             FOR UPDATE`,
+            [userId]
+          );
       const row = rows[0];
       if (!row?.encrypted_garth_dump) return false;
+      if (
+        expectedLink?.providerId &&
+        String(row.id) !== String(expectedLink.providerId)
+      ) {
+        return false;
+      }
+      if (
+        expectedLink?.externalUserId !== undefined &&
+        (row.external_user_id ?? null) !== expectedLink.externalUserId
+      ) {
+        return false;
+      }
       const storedTokens = await decrypt(
         row.encrypted_garth_dump,
         row.garth_dump_iv,
@@ -64,6 +92,17 @@ async function replaceGarminTokensIfUnchanged(
         ENCRYPTION_KEY
       );
       if (storedTokens !== sentTokens) return false;
+      // Never downgrade an existing link's external_user_id (verified GUID or
+      // per-link synthetic id) back to the generic synthetic fallback when a
+      // refreshed token payload lacks `garmin_guid`.
+      const syntheticExternalUserId = `garmin_user_${userId}`;
+      const nextExternalUserId =
+        update.external_user_id === syntheticExternalUserId &&
+        typeof row.external_user_id === 'string' &&
+        row.external_user_id.length > 0 &&
+        row.external_user_id !== syntheticExternalUserId
+          ? row.external_user_id
+          : update.external_user_id;
       await client.query(
         `UPDATE external_data_providers
          SET encrypted_garth_dump = $1, garth_dump_iv = $2, garth_dump_tag = $3,
@@ -74,7 +113,7 @@ async function replaceGarminTokensIfUnchanged(
           update.garth_dump_iv,
           update.garth_dump_tag,
           update.token_expires_at,
-          update.external_user_id,
+          nextExternalUserId,
           row.id,
         ]
       );

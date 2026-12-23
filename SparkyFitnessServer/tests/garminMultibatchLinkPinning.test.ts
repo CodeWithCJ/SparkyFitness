@@ -1,0 +1,662 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import externalProviderRepository from '../models/externalProviderRepository.js';
+import { getRunProgram } from '../models/runProgramRepository.js';
+import { getWorkoutPlanTemplateById } from '../models/workoutPlanTemplateRepository.js';
+import { getWorkoutPresetById } from '../models/workoutPresetRepository.js';
+
+const { post } = vi.hoisted(() => ({ post: vi.fn() }));
+vi.mock('axios', () => ({
+  default: {
+    create: () => ({ post }),
+    isAxiosError: (err: unknown) =>
+      Boolean(err && typeof err === 'object' && 'isAxiosError' in err),
+  },
+}));
+vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+vi.mock('../utils/timezoneLoader.js', () => ({
+  loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
+}));
+vi.mock('../security/encryption.js', () => ({
+  ENCRYPTION_KEY: 'test-key',
+  encrypt: vi.fn(async (plain: string) => ({
+    encryptedText: `enc:${plain}`,
+    iv: 'iv',
+    tag: 'tag',
+  })),
+  decrypt: vi.fn(),
+}));
+vi.mock('../models/externalProviderRepository.js', () => ({
+  default: {
+    getExternalDataProviderByUserIdAndProviderName: vi.fn(),
+    getExternalDataProvidersByUserId: vi.fn(),
+    replaceGarminTokensIfUnchanged: vi.fn(),
+    updateExternalDataProvider: vi.fn(),
+    createExternalDataProvider: vi.fn(),
+  },
+}));
+vi.mock('../models/garminWaterPushRepository.js', () => ({
+  setPushSetting: vi.fn().mockResolvedValue(false),
+  clearPushes: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../models/runProgramRepository.js', () => ({
+  getRunProgram: vi.fn(),
+}));
+vi.mock('../models/workoutPlanTemplateRepository.js', () => ({
+  getActiveWorkoutPlanForDate: vi.fn(),
+  getWorkoutPlanTemplateById: vi.fn(),
+}));
+vi.mock('../models/workoutPresetRepository.js', () => ({
+  getWorkoutPresetById: vi.fn(),
+}));
+
+const { default: garminConnectService } =
+  await import('../integrations/garminconnect/garminConnectService.js');
+const { pushRunProgramWeekToGarmin, pushWorkoutPlanToGarmin } =
+  await import('../services/garminWorkoutPushService.js');
+
+interface StoredGarminRow {
+  id: string;
+  provider_name: string;
+  user_id: string;
+  external_user_id: string | null;
+  garth_dump: string | null;
+}
+
+function makeTokens(guid: string | null, seq: number) {
+  const claims: Record<string, unknown> = { exp: 1790000000 + seq };
+  if (guid) claims.garmin_guid = guid;
+  const payload = Buffer.from(JSON.stringify(claims)).toString('base64');
+  return {
+    di_token: `h.${payload}.s${seq}`,
+    di_refresh_token: `ref-${seq}`,
+    di_client_id: 'client-1',
+  };
+}
+
+function runResults(
+  workouts: { date: string; name: string }[],
+  offset = 0,
+  newTokens?: ReturnType<typeof makeTokens>
+) {
+  return {
+    data: {
+      results: workouts.map((w, idx) => ({
+        date: w.date,
+        name: w.name,
+        workout_id: offset + idx + 1,
+        replaced: false,
+      })),
+      ...(newTokens ? { new_tokens: newTokens } : {}),
+    },
+  };
+}
+
+function strengthResults(
+  workouts: { name: string; dates: string[] }[],
+  offset = 0,
+  newTokens?: ReturnType<typeof makeTokens>
+) {
+  return {
+    data: {
+      results: workouts.map((w, idx) => ({
+        name: w.name,
+        workout_id: offset + idx + 1,
+        replaced: false,
+        scheduled: w.dates,
+        unmatched: [],
+      })),
+      ...(newTokens ? { new_tokens: newTokens } : {}),
+    },
+  };
+}
+
+describe('multi-batch Garmin workout push link pinning', () => {
+  let activeRow: StoredGarminRow | null;
+  let extraRows: StoredGarminRow[];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-05T10:00:00Z'));
+
+    activeRow = {
+      id: 'prov-1',
+      provider_name: 'garmin',
+      user_id: 'user-1',
+      external_user_id: 'guid-account-a',
+      garth_dump: JSON.stringify(makeTokens('guid-account-a', 1)),
+    };
+    extraRows = [
+      {
+        id: 'prov-public-other',
+        provider_name: 'garmin',
+        user_id: 'other-user',
+        external_user_id: 'guid-other',
+        garth_dump: JSON.stringify(makeTokens('guid-other', 99)),
+      },
+    ];
+
+    vi.mocked(
+      externalProviderRepository.getExternalDataProvidersByUserId
+    ).mockImplementation(
+      async () => [...extraRows, ...(activeRow ? [activeRow] : [])] as never
+    );
+    vi.mocked(
+      externalProviderRepository.getExternalDataProviderByUserIdAndProviderName
+    ).mockImplementation(async () => activeRow as never);
+    vi.mocked(
+      externalProviderRepository.updateExternalDataProvider
+    ).mockImplementation(async (_id, _userId, updateData) => {
+      if (!activeRow) return null as never;
+      const plain =
+        (updateData.encrypted_garth_dump as string | undefined)?.replace(
+          /^enc:/,
+          ''
+        ) ?? activeRow.garth_dump;
+      activeRow = {
+        ...activeRow,
+        external_user_id: updateData.external_user_id,
+        garth_dump: plain,
+      };
+      return activeRow as never;
+    });
+    vi.mocked(
+      externalProviderRepository.replaceGarminTokensIfUnchanged
+    ).mockImplementation(async (userId, sentTokens, update, expectedLink) => {
+      if (!activeRow?.garth_dump) return false;
+      if (
+        expectedLink?.providerId &&
+        activeRow.id !== expectedLink.providerId
+      ) {
+        return false;
+      }
+      if (
+        expectedLink?.externalUserId !== undefined &&
+        activeRow.external_user_id !== expectedLink.externalUserId
+      ) {
+        return false;
+      }
+      if (activeRow.garth_dump !== sentTokens) return false;
+      const plain = update.encrypted_garth_dump?.replace(/^enc:/, '') ?? '';
+      const synthetic = `garmin_user_${userId}`;
+      const nextExternalUserId =
+        update.external_user_id === synthetic &&
+        activeRow.external_user_id &&
+        activeRow.external_user_id !== synthetic
+          ? activeRow.external_user_id
+          : update.external_user_id;
+      activeRow = {
+        ...activeRow,
+        garth_dump: plain,
+        external_user_id: nextExternalUserId,
+      };
+      return true;
+    });
+
+    vi.mocked(getRunProgram).mockResolvedValue({
+      id: 'p1',
+      program_id: 'custom:10k',
+      name: '10K build',
+      activity: 'run',
+      enabled: true,
+      next_index: 0,
+      workouts: Array.from({ length: 20 }, (_, i) => ({
+        week: Math.floor(i / 7),
+        day: i % 7,
+        plan: {
+          style: 'fastEasy',
+          steps: [{ kind: 'work', seconds: 600 }],
+        },
+      })),
+      adjustment_log: [],
+      effort_log: [],
+      completion_log: [],
+      run_days: [0, 1, 2, 3, 4, 5, 6],
+      start_date: null,
+      end_date: null,
+      last_done_date: null,
+      updated_at: '2026-12-01T00:00:00.000Z',
+    });
+    vi.mocked(getWorkoutPlanTemplateById).mockResolvedValue({
+      id: 9,
+      schedule_type: 'weekly',
+      start_date: '2026-11-01',
+      end_date: null,
+      assignments: Array.from({ length: 25 }, (_, i) => ({
+        id: i + 1,
+        day_of_week: i < 20 ? 1 : 4,
+        workout_preset_id: 100 + i,
+      })),
+    });
+    vi.mocked(getWorkoutPresetById).mockImplementation(async (id) => ({
+      name: `Preset ${id}`,
+      user_id: 'user-1',
+      exercises: [
+        {
+          exercise_name: 'Squat',
+          sets: [{ reps: 5, weight: '100', duration: null, rest_time: 120 }],
+        },
+      ],
+    }));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('pins at route entry, refuses missing garth_dump, and throws 409 on pre-batch-1 unlink', async () => {
+    activeRow = { ...activeRow!, garth_dump: null };
+    expect(
+      await garminConnectService.pinGarminLinkSession('user-1')
+    ).toBeNull();
+
+    activeRow = {
+      id: 'prov-1',
+      provider_name: 'garmin',
+      user_id: 'user-1',
+      external_user_id: 'guid-account-a',
+      garth_dump: JSON.stringify(makeTokens('guid-account-a', 1)),
+    };
+    const session = await garminConnectService.pinGarminLinkSession('user-1');
+    expect(session?.pinned?.providerId).toBe('prov-1');
+
+    activeRow = null;
+    await expect(
+      pushRunProgramWeekToGarmin('user-1', 'user-1', false, 'program', session!)
+    ).rejects.toMatchObject({
+      name: 'GarminLinkChangedError',
+      reason: 'link_removed',
+      statusCode: 409,
+    });
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('completes all run-program and strength-plan batches across normal token refreshes', async () => {
+    const refreshed = makeTokens('guid-account-a', 2);
+    const refreshedRaw = JSON.stringify(refreshed);
+    const sentTokens: string[] = [];
+
+    post.mockImplementation(
+      async (
+        _url,
+        body: { tokens: string; workouts: { date: string; name: string }[] }
+      ) => {
+        sentTokens.push(body.tokens);
+        return runResults(
+          body.workouts,
+          sentTokens.length * 100,
+          sentTokens.length === 1 ? refreshed : undefined
+        );
+      }
+    );
+
+    const runResult = await pushRunProgramWeekToGarmin(
+      'user-1',
+      'user-1',
+      false,
+      'program'
+    );
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(sentTokens[1]).toBe(refreshedRaw);
+    expect(runResult.status === 'pushed' && runResult.workouts).toHaveLength(
+      20
+    );
+    expect(runResult.status === 'pushed' && runResult.partial).toBeUndefined();
+
+    post.mockReset();
+    const refreshed3 = makeTokens('guid-account-a', 3);
+    const strengthTokens: string[] = [];
+    post.mockImplementation(
+      async (
+        _url,
+        body: { tokens: string; workouts: { name: string; dates: string[] }[] }
+      ) => {
+        strengthTokens.push(body.tokens);
+        return strengthResults(
+          body.workouts,
+          strengthTokens.length * 100,
+          strengthTokens.length === 1 ? refreshed3 : undefined
+        );
+      }
+    );
+
+    const planResult = await pushWorkoutPlanToGarmin('user-1', 9, 4);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(strengthTokens[1]).toBe(JSON.stringify(refreshed3));
+    expect(planResult.status === 'pushed' && planResult.workouts).toHaveLength(
+      25
+    );
+    expect(
+      planResult.status === 'pushed' && planResult.partial
+    ).toBeUndefined();
+  });
+
+  it('stops remaining batches and reports batch 1 when unlinked mid-send (run & strength)', async () => {
+    post.mockImplementation(
+      async (_url, body: { workouts: { date: string; name: string }[] }) => {
+        activeRow = null;
+        return runResults(body.workouts);
+      }
+    );
+    const runResult = await pushRunProgramWeekToGarmin(
+      'user-1',
+      'user-1',
+      false,
+      'program'
+    );
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(runResult).toMatchObject({
+      status: 'pushed',
+      partial: true,
+      stoppedReason: 'link_removed',
+      remainingWorkouts: 6,
+    });
+    expect(runResult.status === 'pushed' && runResult.workouts).toHaveLength(
+      14
+    );
+
+    post.mockReset();
+    activeRow = {
+      id: 'prov-1',
+      provider_name: 'garmin',
+      user_id: 'user-1',
+      external_user_id: 'guid-account-a',
+      garth_dump: JSON.stringify(makeTokens('guid-account-a', 1)),
+    };
+    post.mockImplementation(
+      async (_url, body: { workouts: { name: string; dates: string[] }[] }) => {
+        activeRow = null;
+        return strengthResults(body.workouts);
+      }
+    );
+    const planResult = await pushWorkoutPlanToGarmin('user-1', 9, 4);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(planResult).toMatchObject({
+      status: 'pushed',
+      from: '2026-12-07',
+      to: '2026-12-28',
+      partial: true,
+      stoppedReason: 'link_removed',
+      remainingWorkouts: 5,
+    });
+    expect(planResult.status === 'pushed' && planResult.workouts).toHaveLength(
+      20
+    );
+  });
+
+  it('stops before batch 2 and never writes to account B on in-place or new-row replacement', async () => {
+    const accountBTokens = JSON.stringify(makeTokens('guid-account-b', 1));
+    post.mockImplementation(
+      async (
+        _url,
+        body: { tokens: string; workouts: { date: string; name: string }[] }
+      ) => {
+        expect(body.tokens).not.toBe(accountBTokens);
+        activeRow = {
+          id: 'prov-1',
+          provider_name: 'garmin',
+          user_id: 'user-1',
+          external_user_id: 'guid-account-b',
+          garth_dump: accountBTokens,
+        };
+        return runResults(body.workouts, 0, makeTokens('guid-account-a', 2));
+      }
+    );
+
+    const runResult = await pushRunProgramWeekToGarmin(
+      'user-1',
+      'user-1',
+      false,
+      'program'
+    );
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(activeRow?.external_user_id).toBe('guid-account-b');
+    expect(activeRow?.garth_dump).toBe(accountBTokens);
+    expect(runResult).toMatchObject({
+      status: 'pushed',
+      partial: true,
+      stoppedReason: 'link_changed',
+      remainingWorkouts: 6,
+    });
+
+    // Unlink + relink (same Garmin GUID, new provider row id) on strength plan.
+    post.mockReset();
+    activeRow = {
+      id: 'prov-1',
+      provider_name: 'garmin',
+      user_id: 'user-1',
+      external_user_id: 'guid-account-a',
+      garth_dump: JSON.stringify(makeTokens('guid-account-a', 1)),
+    };
+    post.mockImplementation(
+      async (_url, body: { workouts: { name: string; dates: string[] }[] }) => {
+        activeRow = {
+          id: 'prov-2',
+          provider_name: 'garmin',
+          user_id: 'user-1',
+          external_user_id: 'guid-account-a',
+          garth_dump: JSON.stringify(makeTokens('guid-account-a', 5)),
+        };
+        return strengthResults(body.workouts);
+      }
+    );
+    const planResult = await pushWorkoutPlanToGarmin('user-1', 9, 4);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(planResult).toMatchObject({
+      status: 'pushed',
+      partial: true,
+      stoppedReason: 'link_changed',
+      remainingWorkouts: 5,
+    });
+  });
+
+  it('preserves batch 1, refuses to persist or repin, and stops batch 2 when refresh returns a conflicting verified garmin_guid', async () => {
+    const originalTokens = activeRow!.garth_dump;
+    const conflictingTokens = makeTokens('guid-account-b', 2);
+    post.mockImplementation(
+      async (_url, body: { workouts: { date: string; name: string }[] }) =>
+        runResults(body.workouts, 0, conflictingTokens)
+    );
+
+    const session = await garminConnectService.pinGarminLinkSession('user-1');
+    const result = await pushRunProgramWeekToGarmin(
+      'user-1',
+      'user-1',
+      false,
+      'program',
+      session!
+    );
+
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(
+      externalProviderRepository.replaceGarminTokensIfUnchanged
+    ).not.toHaveBeenCalled();
+    expect(activeRow?.external_user_id).toBe('guid-account-a');
+    expect(activeRow?.garth_dump).toBe(originalTokens);
+    expect(session?.pinned?.externalUserId).toBe('guid-account-a');
+    expect(result).toMatchObject({
+      status: 'pushed',
+      partial: true,
+      stoppedReason: 'link_changed',
+      remainingWorkouts: 6,
+    });
+    expect(result.status === 'pushed' && result.workouts).toHaveLength(14);
+  });
+
+  it('allows concurrent same-account sync refresh on a synthetic row and stops on handleGarminTokens relink', async () => {
+    // 1. Synthetic row where a concurrent sync refreshes tokens & upgrades to verified GUID
+    //    (causing CAS saved === false on batch 1) -> batch 2 still succeeds.
+    activeRow = {
+      id: 'prov-1',
+      provider_name: 'garmin',
+      user_id: 'user-1',
+      external_user_id: 'garmin_user_user-1',
+      garth_dump: JSON.stringify(makeTokens(null, 1)),
+    };
+    let batch = 0;
+    post.mockImplementation(
+      async (_url, body: { workouts: { date: string; name: string }[] }) => {
+        batch += 1;
+        if (batch === 1) {
+          // Concurrent sync already saved refreshed tokens with the verified GUID.
+          activeRow = {
+            ...activeRow!,
+            external_user_id: 'guid-account-a',
+            garth_dump: JSON.stringify(makeTokens('guid-account-a', 2)),
+          };
+          return runResults(body.workouts, 0, makeTokens('guid-account-a', 3));
+        }
+        return runResults(body.workouts, 100);
+      }
+    );
+
+    const upgraded = await pushRunProgramWeekToGarmin(
+      'user-1',
+      'user-1',
+      false,
+      'program'
+    );
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(upgraded.status === 'pushed' && upgraded.workouts).toHaveLength(20);
+    expect(upgraded.status === 'pushed' && upgraded.partial).toBeUndefined();
+
+    // 2. Synthetic row where a concurrent same-account sync rotates synthetic tokens
+    //    (still no GUID) -> batch 2 still succeeds without a false positive.
+    post.mockReset();
+    activeRow = {
+      id: 'prov-1',
+      provider_name: 'garmin',
+      user_id: 'user-1',
+      external_user_id: 'garmin_user_user-1',
+      garth_dump: JSON.stringify(makeTokens(null, 10)),
+    };
+    batch = 0;
+    post.mockImplementation(
+      async (_url, body: { workouts: { date: string; name: string }[] }) => {
+        batch += 1;
+        if (batch === 1) {
+          activeRow = {
+            ...activeRow!,
+            garth_dump: JSON.stringify(makeTokens(null, 11)),
+          };
+        }
+        return runResults(body.workouts, batch * 100);
+      }
+    );
+    const concurrentSynthetic = await pushRunProgramWeekToGarmin(
+      'user-1',
+      'user-1',
+      false,
+      'program'
+    );
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(
+      concurrentSynthetic.status === 'pushed' && concurrentSynthetic.workouts
+    ).toHaveLength(20);
+
+    // 3. Explicit in-place relink via handleGarminTokens without garmin_guid gets a
+    //    distinct synthetic link id -> batch 2 stops with link_changed.
+    post.mockReset();
+    activeRow = {
+      id: 'prov-1',
+      provider_name: 'garmin',
+      user_id: 'user-1',
+      external_user_id: 'garmin_user_user-1_initial',
+      garth_dump: JSON.stringify(makeTokens(null, 20)),
+    };
+    post.mockImplementation(
+      async (_url, body: { workouts: { date: string; name: string }[] }) => {
+        await garminConnectService.handleGarminTokens(
+          'user-1',
+          makeTokens(null, 21)
+        );
+        return runResults(body.workouts);
+      }
+    );
+    const relinked = await pushRunProgramWeekToGarmin(
+      'user-1',
+      'user-1',
+      false,
+      'program'
+    );
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(relinked).toMatchObject({
+      status: 'pushed',
+      partial: true,
+      stoppedReason: 'link_changed',
+      remainingWorkouts: 6,
+    });
+  });
+
+  it('revalidates the pinned link before retrying after a transient failure', async () => {
+    vi.useRealTimers();
+    const setTimeoutSpy = vi
+      .spyOn(globalThis, 'setTimeout')
+      .mockImplementation(((cb: () => void) => {
+        cb();
+        return 0 as unknown as ReturnType<typeof setTimeout>;
+      }) as typeof setTimeout);
+
+    try {
+      let calls = 0;
+      post.mockImplementation(
+        async (_url, body: { workouts: { date: string; name: string }[] }) => {
+          calls += 1;
+          if (calls === 1) {
+            return runResults(body.workouts);
+          }
+          // Batch 2 first attempt fails transiently; user unlinks before retry.
+          activeRow = null;
+          throw Object.assign(new Error('socket reset'), {
+            isAxiosError: true,
+            code: 'ECONNRESET',
+          });
+        }
+      );
+
+      const result = await pushRunProgramWeekToGarmin(
+        'user-1',
+        'user-1',
+        false,
+        'program'
+      );
+      // Batch 1 (call 1) + Batch 2 initial attempt (call 2); retry was blocked by revalidation.
+      expect(post).toHaveBeenCalledTimes(2);
+      expect(result).toMatchObject({
+        status: 'pushed',
+        partial: true,
+        stoppedReason: 'link_removed',
+        remainingWorkouts: 6,
+      });
+    } finally {
+      setTimeoutSpy.mockRestore();
+    }
+  });
+
+  it('does not discard accepted batch results if persisting refreshed tokens fails', async () => {
+    vi.mocked(
+      externalProviderRepository.replaceGarminTokensIfUnchanged
+    ).mockRejectedValueOnce(new Error('db blip'));
+
+    let calls = 0;
+    post.mockImplementation(
+      async (_url, body: { workouts: { date: string; name: string }[] }) => {
+        calls += 1;
+        return runResults(
+          body.workouts,
+          calls * 100,
+          calls === 1 ? makeTokens('guid-account-a', 2) : undefined
+        );
+      }
+    );
+
+    const result = await pushRunProgramWeekToGarmin(
+      'user-1',
+      'user-1',
+      false,
+      'program'
+    );
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(result.status === 'pushed' && result.workouts).toHaveLength(20);
+  });
+});
