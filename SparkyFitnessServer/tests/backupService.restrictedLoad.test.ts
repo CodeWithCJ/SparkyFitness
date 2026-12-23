@@ -77,7 +77,6 @@ describe('loadDump restricted mode', () => {
     await loadDump(dumpPath, 'live', ROLES, {
       before: 'SELECT 1;\n',
       after: 'SELECT 2;\n',
-      beforeCommit: async () => {},
       comment: 'restored',
     });
     const { stdin } = mocks.spawned[0]!;

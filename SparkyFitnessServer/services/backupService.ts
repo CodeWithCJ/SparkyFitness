@@ -751,8 +751,6 @@ function skipStatementsThisInstallCannotRun(roles: InstallRoles) {
 interface InPlaceLoad {
   before: string;
   after: string;
-  /** Runs once the whole dump went through; throwing rolls the load back. */
-  beforeCommit: () => Promise<void>;
   /** The database comment `after` sets, which tells that it committed. */
   comment: string;
 }
@@ -900,10 +898,7 @@ async function loadDump(
       yield `\\restrict ${restrictKey}\n`;
       if (inPlace) yield `BEGIN;\n${inPlace.before}`;
       yield* source;
-      if (inPlace) {
-        await inPlace.beforeCommit();
-        yield `${inPlace.after}COMMIT;\n`;
-      }
+      if (inPlace) yield `${inPlace.after}COMMIT;\n`;
     },
     psql.stdin
   );
@@ -1141,9 +1136,11 @@ async function assertStillLocked(client: pg.Client, what: string) {
 function inPlaceStatements(
   client: pg.Client,
   dbName: string,
-  blockersQuery: string
+  blockersQuery: string,
+  lockPid: number
 ): InPlaceLoad {
   const comment = restoreGenerationComment(randomBytes(8).toString('hex'));
+  const lockKey = client.escapeLiteral(restoreLockKey(dbName));
   return {
     comment,
     // The owner's own sessions (and those of roles it inherits) are ended
@@ -1175,12 +1172,25 @@ SELECT count(pg_terminate_backend(a.pid))
      SELECT 1 FROM pg_locks l
       WHERE l.pid = a.pid AND l.locktype = 'advisory' AND l.objsubid = 1
         AND ((l.classid::bigint << 32) | l.objid::bigint)
-            = hashtextextended(${client.escapeLiteral(restoreLockKey(dbName))}, 0));
+            = hashtextextended(${lockKey}, 0));
 DROP OWNED BY CURRENT_USER;
 `,
-    beforeCommit: () =>
-      assertStillLocked(client, 'the load was rolled back and nothing changed'),
-    after: `\nCOMMENT ON DATABASE ${client.escapeIdentifier(dbName)} IS ${client.escapeLiteral(comment)};\n`,
+    // Right before the commit, as part of the load: once the session holding
+    // the restore lock is gone another instance may start a restore.
+    after: `
+DO $lockcheck$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_locks l
+     WHERE l.pid = ${lockPid} AND l.locktype = 'advisory' AND l.objsubid = 1
+       AND l.granted
+       AND ((l.classid::bigint << 32) | l.objid::bigint)
+           = hashtextextended(${lockKey}, 0)) THEN
+    RAISE EXCEPTION 'The connection holding the restore lock was lost, so the load was rolled back and nothing changed.';
+  END IF;
+END
+$lockcheck$;
+COMMENT ON DATABASE ${client.escapeIdentifier(dbName)} IS ${client.escapeLiteral(comment)};\n`,
   };
 }
 
@@ -1352,7 +1362,15 @@ async function restoreHoldingLock(
     if (inPlace) {
       log('warn', `Restoring the backup into ${dbName} in place...`);
       // One transaction: a failure rolls back to the data as it was.
-      const statements = inPlaceStatements(client, dbName, blockersQuery!);
+      const {
+        rows: [{ pid: lockPid }],
+      } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      const statements = inPlaceStatements(
+        client,
+        dbName,
+        blockersQuery!,
+        lockPid
+      );
       try {
         await loadDump(dumpPath, dbName, roles, statements);
       } catch (error) {
