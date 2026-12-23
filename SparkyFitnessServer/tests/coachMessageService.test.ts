@@ -113,6 +113,100 @@ describe('composeCoachMessage', () => {
     expect((await composeCoachMessage(input)).source).toBe('template_fallback');
   });
 
+  it('preserves caller deadline across resolveTextAiProvider and falls back when expired', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-23T14:00:00.000Z'));
+      const controller = new AbortController();
+      mocks.resolveTextAiProvider.mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(10_000);
+        return {
+          provider: { service_type: 'openai' },
+          networkPolicy: {},
+        };
+      });
+      mocks.dispatchAiRequest.mockResolvedValue({
+        ok: true,
+        text: '',
+        json: { message: 'Keep it steady.' },
+      });
+      await composeCoachMessage({
+        ...input,
+        deadlineMs: Date.now() + 30_000,
+        signal: controller.signal,
+      });
+      expect(mocks.resolveTextAiProvider).toHaveBeenCalledWith(
+        'u1',
+        undefined,
+        expect.objectContaining({
+          deadlineMs: expect.any(Number),
+          signal: expect.any(AbortSignal),
+        })
+      );
+      expect(mocks.dispatchAiRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          maxTimeoutMs: 20_000,
+          signal: controller.signal,
+        })
+      );
+
+      // When resolveTextAiProvider consumes the entire deadline, fall back without dispatching.
+      mocks.dispatchAiRequest.mockClear();
+      mocks.resolveTextAiProvider.mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(15_000);
+        return {
+          provider: { service_type: 'openai' },
+          networkPolicy: {},
+        };
+      });
+      const expired = await composeCoachMessage({
+        ...input,
+        deadlineMs: Date.now() + 10_000,
+      });
+      expect(expired.source).toBe('template_fallback');
+      expect(mocks.dispatchAiRequest).not.toHaveBeenCalled();
+
+      // A hung provider lookup aborts its lookup signal and does not overrun the delivery deadline.
+      mocks.dispatchAiRequest.mockClear();
+      let observedLookupSignal: AbortSignal | undefined;
+      mocks.resolveTextAiProvider.mockImplementationOnce(
+        (_userId, _actorIsAdmin, options) => {
+          observedLookupSignal = options?.signal;
+          return new Promise(() => undefined);
+        }
+      );
+      const hungPromise = composeCoachMessage({
+        ...input,
+        deadlineMs: Date.now() + 5_000,
+      });
+      expect(observedLookupSignal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(5_000);
+      const hung = await hungPromise;
+      expect(observedLookupSignal?.aborted).toBe(true);
+      expect(hung.source).toBe('template_fallback');
+      expect(mocks.dispatchAiRequest).not.toHaveBeenCalled();
+
+      // A PostgreSQL statement_timeout (57014) maps to template_fallback, not missing-provider template.
+      mocks.dispatchAiRequest.mockClear();
+      mocks.resolveTextAiProvider.mockRejectedValueOnce(
+        Object.assign(
+          new Error('canceling statement due to statement timeout'),
+          {
+            code: '57014',
+          }
+        )
+      );
+      const dbTimedOut = await composeCoachMessage({
+        ...input,
+        deadlineMs: Date.now() + 5_000,
+      });
+      expect(dbTimedOut.source).toBe('template_fallback');
+      expect(mocks.dispatchAiRequest).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('caps a long answer at 400 characters', async () => {
     mocks.dispatchAiRequest.mockResolvedValue({
       ok: true,
@@ -403,6 +497,74 @@ describe('judgeCustomCoach', () => {
     const prompt = mocks.dispatchAiRequest.mock.calls[0][0].prompt as string;
     expect(prompt).toContain('water_pct_of_goal: 20');
     expect(prompt).not.toMatch(/steps_pct|mood_pct|symptom_days/);
+  });
+
+  it('preserves caller deadline across resolveTextAiProvider when judging a custom coach', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-23T14:00:00.000Z'));
+      const controller = new AbortController();
+      mocks.resolveTextAiProvider.mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(5_000);
+        return {
+          provider: { service_type: 'openai' },
+          networkPolicy: {},
+        };
+      });
+      mocks.dispatchAiRequest.mockResolvedValue({
+        ok: true,
+        text: '',
+        json: { speak: true, message: 'Drink more.' },
+      });
+      await judgeCustomCoach({
+        ...judge,
+        deadlineMs: Date.now() + 25_000,
+        signal: controller.signal,
+      });
+      expect(mocks.dispatchAiRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          maxTimeoutMs: 20_000,
+          signal: controller.signal,
+        })
+      );
+
+      mocks.dispatchAiRequest.mockClear();
+      mocks.resolveTextAiProvider.mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(15_000);
+        return {
+          provider: { service_type: 'openai' },
+          networkPolicy: {},
+        };
+      });
+      expect(
+        await judgeCustomCoach({
+          ...judge,
+          deadlineMs: Date.now() + 10_000,
+        })
+      ).toBeNull();
+      expect(mocks.dispatchAiRequest).not.toHaveBeenCalled();
+
+      // A hung lookup aborts its lookup signal and returns null at the deadline.
+      mocks.dispatchAiRequest.mockClear();
+      let judgeLookupSignal: AbortSignal | undefined;
+      mocks.resolveTextAiProvider.mockImplementationOnce(
+        (_userId, _actorIsAdmin, options) => {
+          judgeLookupSignal = options?.signal;
+          return new Promise(() => undefined);
+        }
+      );
+      const hungJudgePromise = judgeCustomCoach({
+        ...judge,
+        deadlineMs: Date.now() + 5_000,
+      });
+      expect(judgeLookupSignal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await hungJudgePromise).toBeNull();
+      expect(judgeLookupSignal?.aborted).toBe(true);
+      expect(mocks.dispatchAiRequest).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stays quiet with no AI provider, without calling anything', async () => {

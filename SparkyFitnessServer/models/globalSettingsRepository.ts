@@ -1,4 +1,9 @@
 import { getSystemClient } from '../db/poolManager.js';
+import {
+  isQueryDeadlineError,
+  runReadOnlyWithDeadline,
+  type QueryDeadlineOptions,
+} from '../db/queryDeadline.js';
 import { log } from '../config/logging.js';
 import {
   DEFAULT_MCP_OAUTH_ALLOWED_REDIRECT_URIS,
@@ -249,28 +254,39 @@ type BooleanSettingColumn =
  * that reason: `getSystemClient()` itself rejects when Postgres is down.
  */
 async function readBooleanSetting(
-  column: BooleanSettingColumn
+  column: BooleanSettingColumn,
+  options?: QueryDeadlineOptions
 ): Promise<boolean> {
-  let client;
+  const hasDeadline =
+    options !== undefined &&
+    (options.deadlineMs !== undefined || options.signal !== undefined);
   try {
-    client = await getSystemClient();
-    const result = await client.query(
-      `SELECT ${column} FROM global_settings WHERE id = 1`
-    );
-    return result.rows[0]?.[column] === true;
+    const client = await getSystemClient();
+    return await runReadOnlyWithDeadline(client, options, async (query) => {
+      const result = await query(
+        `SELECT ${column} FROM global_settings WHERE id = 1`
+      );
+      return result.rows[0]?.[column] === true;
+    });
   } catch (error) {
+    if (
+      hasDeadline &&
+      (options.signal?.aborted || isQueryDeadlineError(error))
+    ) {
+      throw error;
+    }
     log(
       'warn',
       `[GLOBAL SETTINGS REPO] Could not read ${column}; defaulting to false: ${error instanceof Error ? error.message : String(error)}`
     );
     return false;
-  } finally {
-    client?.release();
   }
 }
 
-async function isPrivateNetworkAiAllowed(): Promise<boolean> {
-  return readBooleanSetting('allow_private_network_ai');
+async function isPrivateNetworkAiAllowed(
+  options?: QueryDeadlineOptions
+): Promise<boolean> {
+  return readBooleanSetting('allow_private_network_ai', options);
 }
 async function isPrivateNetworkFoodProvidersAllowed(): Promise<boolean> {
   return readBooleanSetting('allow_private_network_food_providers');

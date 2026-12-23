@@ -6,6 +6,7 @@ import {
   isPrivateNetworkAiAllowed,
   isPrivateNetworkFoodProvidersAllowed,
 } from '../models/globalSettingsRepository.js';
+import type { QueryDeadlineOptions } from '../db/queryDeadline.js';
 
 const { Agent, buildConnector, Dispatcher1Wrapper } = undici;
 
@@ -95,7 +96,8 @@ export function deriveAiNetworkPolicy(
  */
 export async function resolveAiNetworkPolicy(
   aiService: AiServicePolicySource | null | undefined,
-  isAdmin: boolean
+  isAdmin: boolean,
+  options?: QueryDeadlineOptions
 ): Promise<AiNetworkPolicy> {
   const policy = deriveAiNetworkPolicy(aiService, isAdmin);
   if (policy.allowPrivateNetwork) {
@@ -104,7 +106,7 @@ export async function resolveAiNetworkPolicy(
   return deriveAiNetworkPolicy(
     aiService,
     isAdmin,
-    await isPrivateNetworkAiAllowed()
+    await isPrivateNetworkAiAllowed(options)
   );
 }
 
