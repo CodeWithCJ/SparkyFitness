@@ -11,6 +11,7 @@ import type { UIMessageChunk } from 'ai';
 import chatService, {
   mapUsageToMetadata,
   buildChatStopConditions,
+  inlineImageData,
 } from '../services/chatService.js';
 import { ASK_USER_TOOL_NAME } from '@workspace/shared';
 import chatRepository, {
@@ -3913,7 +3914,48 @@ describe('chatService', () => {
       ]);
     });
 
-    it('maps remote image URLs with detected media types based on extension', async () => {
+    it('maps inline images with the media type from the data URL', async () => {
+      const model = streamModel([
+        { type: 'stream-start', warnings: [] },
+        { type: 'text-start', id: 't1' },
+        { type: 'text-delta', id: 't1', delta: 'ok' },
+        { type: 'text-end', id: 't1' },
+        {
+          type: 'finish',
+          finishReason: { unified: 'stop', raw: undefined },
+          usage,
+        },
+      ]);
+
+      const { stream } = await chatService.processChatMessageStream(
+        [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Analyze this photo' },
+              {
+                type: 'image_url',
+                image_url: { url: 'data:image/webp;base64,UklGRg==' },
+              },
+            ],
+          },
+        ],
+        'svc-1',
+        activeUserId,
+        actorUserId
+      );
+      await drainStream(stream);
+
+      const prompt = model.doStreamCalls[0].prompt;
+      const userMessage = prompt.find((m) => m.role === 'user');
+      const filePart = (
+        userMessage?.content as Array<{ type: string; mediaType?: string }>
+      ).find((p) => p.type === 'file');
+      expect(filePart).toBeDefined();
+      expect(filePart?.mediaType).toBe('image/webp');
+    });
+
+    it('drops a remote image URL instead of fetching it', async () => {
       const model = streamModel(
         [
           { type: 'stream-start', warnings: [] },
@@ -3956,8 +3998,7 @@ describe('chatService', () => {
       const filePart = (
         userMessage?.content as Array<{ type: string; mediaType?: string }>
       ).find((p) => p.type === 'file');
-      expect(filePart).toBeDefined();
-      expect(filePart?.mediaType).toBe('image/webp');
+      expect(filePart).toBeUndefined();
     });
 
     it('trims old history to a token budget but always keeps the current turn', async () => {
@@ -4274,5 +4315,34 @@ describe('chatService', () => {
       expect(text).not.toContain('tool_calls');
       expect(text).toContain('"finish_reason":"stop"');
     });
+  });
+});
+
+describe('inlineImageData', () => {
+  it('accepts data image URLs and raw base64, including one starting with a slash', () => {
+    expect(
+      inlineImageData({
+        type: 'image_url',
+        image_url: { url: 'data:image/png;base64,AAAA' },
+      })
+    ).toBe('data:image/png;base64,AAAA');
+    expect(
+      inlineImageData({ type: 'image', image: ' /9j/4AAQSkZJRg== ' })
+    ).toBe('/9j/4AAQSkZJRg==');
+  });
+
+  it.each([
+    'https://example.com/a.png',
+    'http://169.254.169.254/latest',
+    'file:///etc/passwd',
+    'data:text/html;base64,AAAA',
+    '/uploads/chat/x.png',
+    'uploads/x.png',
+  ])('refuses %s', (url) => {
+    expect(inlineImageData({ type: 'image', url })).toBeNull();
+  });
+
+  it('returns null without an image', () => {
+    expect(inlineImageData({ type: 'image' })).toBeNull();
   });
 });

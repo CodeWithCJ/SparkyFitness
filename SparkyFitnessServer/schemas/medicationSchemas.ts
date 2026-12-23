@@ -1,4 +1,5 @@
 import { z } from 'zod/v4';
+import { SERUM_CURVE_MIN_STEP_DAYS } from '@workspace/shared';
 import { optionalNullableNumber, optionalNullableInt } from './schema.utils.js';
 
 const customFields = z.record(z.string(), z.unknown()).nullable().optional();
@@ -235,13 +236,29 @@ export const ListMedicationsQuerySchema = z
   .loose();
 export type ListMedicationsQuery = z.infer<typeof ListMedicationsQuerySchema>;
 
+const SERUM_CURVE_MAX_DAY = 36500;
+const serumCurveDay = z.coerce
+  .number()
+  .finite()
+  .min(-SERUM_CURVE_MAX_DAY)
+  .max(SERUM_CURVE_MAX_DAY);
+
 export const SerumCurveQuerySchema = z
   .object({
-    fromDay: z.coerce.number().optional(),
-    toDay: z.coerce.number().optional(),
-    stepDays: z.coerce.number().optional(),
+    fromDay: serumCurveDay.optional(),
+    toDay: serumCurveDay.optional(),
+    stepDays: z.coerce
+      .number()
+      .finite()
+      .min(SERUM_CURVE_MIN_STEP_DAYS)
+      .optional(),
   })
-  .loose();
+  .loose()
+  .refine(
+    (q) =>
+      q.fromDay === undefined || q.toDay === undefined || q.toDay >= q.fromDay,
+    { message: 'toDay must not be before fromDay', path: ['toDay'] }
+  );
 export type SerumCurveQuery = z.infer<typeof SerumCurveQuerySchema>;
 
 // --------------------------------------------------------------------------

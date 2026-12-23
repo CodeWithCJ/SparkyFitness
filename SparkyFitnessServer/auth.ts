@@ -463,6 +463,8 @@ const auth = betterAuth({
     enabled: isDemoMode() || !isEmailLoginDisabled(),
     requireEmailVerification: isSmtpConfigured(),
     minPasswordLength: 8,
+    // A reset signs the account out everywhere else; API keys are separate.
+    revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, url }) => {
       await sendPasswordResetEmail(
         user.email,

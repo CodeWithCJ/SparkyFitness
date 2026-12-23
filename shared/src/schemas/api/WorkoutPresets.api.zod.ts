@@ -278,6 +278,9 @@ function refinePresetTotalSets(
   }
 }
 
+/** A day: the longest time cap a preset can be created or changed with. */
+export const PRESET_TIME_CAP_MAX_SECONDS = 86400;
+
 export const workoutPresetCreateRequestSchema = z
   .object({
     // Ownership comes from the authenticated request (req.userId), never the
@@ -286,7 +289,13 @@ export const workoutPresetCreateRequestSchema = z
     description: z.string().nullable().optional(),
     is_public: z.boolean().optional(),
     workout_format: workoutFormatSchema.optional().default('standard'),
-    time_cap_seconds: z.number().int().positive().nullable().optional(),
+    time_cap_seconds: z
+      .number()
+      .int()
+      .positive()
+      .max(PRESET_TIME_CAP_MAX_SECONDS)
+      .nullable()
+      .optional(),
     exercises: z
       .array(workoutPresetExerciseRequestSchema)
       .max(EXERCISE_SESSION_MAX_EXERCISES)
@@ -301,7 +310,13 @@ export const workoutPresetUpdateRequestSchema = z
     description: z.string().nullable().optional(),
     is_public: z.boolean().optional(),
     workout_format: workoutFormatSchema.optional(),
-    time_cap_seconds: z.number().int().positive().nullable().optional(),
+    time_cap_seconds: z
+      .number()
+      .int()
+      .positive()
+      .max(PRESET_TIME_CAP_MAX_SECONDS)
+      .nullable()
+      .optional(),
     exercises: z
       .array(workoutPresetExerciseRequestSchema)
       .max(EXERCISE_SESSION_MAX_EXERCISES)

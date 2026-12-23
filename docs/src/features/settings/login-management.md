@@ -13,6 +13,8 @@ Change your email, your password, your passkeys and your second factor. All of i
 
 A message then says your password was changed, and the boxes empty.
 
+Resetting a forgotten password through the email link also signs you out of every other device. API keys keep working.
+
 ## Email and password
 
 | Control | What it does |

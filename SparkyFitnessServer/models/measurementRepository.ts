@@ -353,7 +353,6 @@ async function upsertCheckInMeasurements(
   entryDate: string,
   measurements: DatabaseCheckInMeasurementsMutator
 ) {
-  console.log('Incoming measurements:', measurements);
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
     let query;
@@ -712,8 +711,7 @@ async function updateCheckInMeasurements(
 ) {
   log(
     'info',
-    `[measurementRepository] updateCheckInMeasurements called with: userId=${userId}, actingUserId=${actingUserId}, entryDate=${entryDate}, updateData=`,
-    updateData
+    `[measurementRepository] updateCheckInMeasurements called with: userId=${userId}, actingUserId=${actingUserId}, entryDate=${entryDate}, fields=${Object.keys(updateData).join(',')}`
   );
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
@@ -738,11 +736,6 @@ async function updateCheckInMeasurements(
       SET ${fieldsToUpdate.join(', ')}, updated_at = now(), updated_by_user_id = $${fieldsToUpdate.length + 1}
       WHERE user_id = $${fieldsToUpdate.length + 2} AND entry_date = $${fieldsToUpdate.length + 3}
       RETURNING *`;
-    log('debug', `[measurementRepository] Executing query: ${query}`);
-    log(
-      'debug',
-      `[measurementRepository] Query values: ${JSON.stringify(values)}`
-    );
     const result = await client.query(query, values);
     if (result.rows[0]) {
       log(

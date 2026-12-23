@@ -11,6 +11,8 @@ import {
   startProviderSync,
 } from '../services/providerSyncClaim.js';
 import { publicErrorMessage } from '../utils/errors.js';
+import { OAuthStateError } from '../utils/oauthState.js';
+import { validateSyncDateRange } from '../utils/syncDateRange.js';
 const router = express.Router();
 // All Strava routes require authentication, and — when acting in a switched
 // family context — diary access to the active user.
@@ -26,8 +28,9 @@ router.get('/authorize', requireSelfActor, async (req, res) => {
   try {
     const userId = req.userId;
     const redirectUri =
-      req.query.redirect_uri ||
-      `${process.env.SPARKY_FITNESS_FRONTEND_URL}/strava/callback`;
+      typeof req.query.redirect_uri === 'string' && req.query.redirect_uri
+        ? req.query.redirect_uri
+        : `${process.env.SPARKY_FITNESS_FRONTEND_URL}/strava/callback`;
     const authUrl = await stravaIntegrationService.getAuthorizationUrl(
       userId,
       redirectUri
@@ -51,17 +54,26 @@ router.get('/authorize', requireSelfActor, async (req, res) => {
 // switched context (the router-level diary guard above does not).
 router.post('/callback', requireSelfActor, async (req, res) => {
   try {
-    const userId = req.userId;
-    const { code } = req.body;
+    const { code, state } = req.body;
     if (!code) {
       return res.status(400).json({ error: 'Authorization code is required.' });
     }
+    const actorUserId =
+      req.originalUserId || req.authenticatedUserId || req.userId;
     const result = await stravaIntegrationService.exchangeCodeForTokens(
-      userId,
-      code
+      state,
+      code,
+      actorUserId
     );
     res.json(result);
   } catch (error) {
+    // One opaque 400 for every state failure; the reason stays server-side.
+    if (error instanceof OAuthStateError) {
+      log('warn', `[stravaRoutes] OAuth state rejected (${error.reason}).`);
+      return res
+        .status(400)
+        .json({ error: 'Invalid or expired authorization state.' });
+    }
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
     log('error', `[stravaRoutes] Error exchanging code: ${error.message}`);
     res.status(500).json({ error: publicErrorMessage(error) });
@@ -75,6 +87,13 @@ router.post('/sync', async (req, res) => {
   try {
     const userId = req.userId;
     const { startDate, endDate } = req.body;
+
+    const rangeCheck = validateSyncDateRange(startDate, endDate, {
+      required: false,
+    });
+    if (!rangeCheck.valid) {
+      return res.status(400).json({ error: rangeCheck.error });
+    }
     const { dataSource, saveMockData } = await resolveMockDataOptions(
       req.body,
       req.authenticatedUserId

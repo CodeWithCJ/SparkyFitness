@@ -22,6 +22,9 @@ import { isIgnoredEquipment, normalizeEquipment } from './exerciseTaxonomy.ts';
  */
 /** Sets one exercise entry request may carry. */
 export const EXERCISE_ENTRY_MAX_SETS = 200;
+
+/** The most rounds an interval workout (Tabata, EMOM) builds, equal to the most sets an entry can save. */
+export const INTERVAL_MAX_ROUNDS = EXERCISE_ENTRY_MAX_SETS;
 /** Activity detail rows one exercise entry request may carry. */
 export const EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS = 100;
 /** Exercises one grouped workout session request may carry. */

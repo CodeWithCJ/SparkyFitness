@@ -1,3 +1,4 @@
+import { INTERVAL_MAX_ROUNDS } from '../constants/exercise.ts';
 import type { WorkoutFormat } from '../schemas/api/WorkoutPresets.api.zod.ts';
 
 export type IntervalPhaseKind = 'countdown' | 'work' | 'rest' | 'finished';
@@ -38,6 +39,29 @@ export const DEFAULT_TABATA_ROUNDS = 8;
 export const DEFAULT_EMOM_INTERVAL_SEC = 60;
 export const DEFAULT_COUNTDOWN_SEC = 5;
 
+function capRounds(rounds: number): number {
+  if (!Number.isFinite(rounds)) return 0;
+  return Math.min(Math.max(0, Math.floor(rounds)), INTERVAL_MAX_ROUNDS);
+}
+
+/**
+ * The number of EMOM rounds a time cap holds: one per interval, never more than
+ * INTERVAL_MAX_ROUNDS. A missing, non-finite or non-positive interval uses the
+ * default minute.
+ */
+export function emomRoundCount(
+  timeCapSeconds: number,
+  intervalSec?: number
+): number {
+  const interval =
+    typeof intervalSec === 'number' &&
+    Number.isFinite(intervalSec) &&
+    intervalSec > 0
+      ? intervalSec
+      : DEFAULT_EMOM_INTERVAL_SEC;
+  return capRounds(timeCapSeconds / interval);
+}
+
 /**
  * Builds the sequence of interval phases given configuration and a start timestamp.
  * All phase timestamps are absolute epoch milliseconds so backgrounding and resuming
@@ -55,9 +79,13 @@ export function buildIntervalPhases(
     tabataWorkSec = DEFAULT_TABATA_WORK_SEC,
     tabataRestSec = DEFAULT_TABATA_REST_SEC,
     tabataRounds = DEFAULT_TABATA_ROUNDS,
-    emomIntervalSec = DEFAULT_EMOM_INTERVAL_SEC,
+    emomIntervalSec: configuredEmomIntervalSec = DEFAULT_EMOM_INTERVAL_SEC,
     emomRounds,
   } = config;
+  const emomIntervalSec =
+    Number.isFinite(configuredEmomIntervalSec) && configuredEmomIntervalSec > 0
+      ? configuredEmomIntervalSec
+      : DEFAULT_EMOM_INTERVAL_SEC;
 
   const phases: IntervalPhase[] = [];
   let currentMs = startTimestampMs;
@@ -90,7 +118,7 @@ export function buildIntervalPhases(
   }
 
   if (format === 'tabata') {
-    const totalRounds = tabataRounds;
+    const totalRounds = capRounds(tabataRounds);
     for (let round = 1; round <= totalRounds; round++) {
       for (let sIdx = 0; sIdx < Math.max(1, steps.length); sIdx++) {
         const stepIdx = steps.length > 0 ? sIdx : null;
@@ -125,11 +153,12 @@ export function buildIntervalPhases(
     }
   } else if (format === 'emom') {
     // Determine total rounds for EMOM: from emomRounds, or derived from timeCapSeconds, or step count
-    const totalRounds =
+    const totalRounds = capRounds(
       emomRounds ??
-      (timeCapSeconds != null
-        ? Math.floor(timeCapSeconds / emomIntervalSec)
-        : Math.max(1, steps.length));
+        (timeCapSeconds != null
+          ? emomRoundCount(timeCapSeconds, emomIntervalSec)
+          : Math.max(1, steps.length))
+    );
 
     for (let round = 1; round <= totalRounds; round++) {
       const stepIdx = steps.length > 0 ? (round - 1) % steps.length : null;

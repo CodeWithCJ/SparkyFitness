@@ -366,6 +366,10 @@ describe('deriveGpsTrackMetrics', () => {
     expect(enriched[5].speed).toBeCloseTo(4.448, 1);
   });
 
+  // A quadratic scan over 20,000 samples takes seconds; a loaded CI runner
+  // takes a little over 100 ms for the linear one, so the limit sits between.
+  const LINEAR_TIME_LIMIT_MS = 1000;
+
   it('derives speed in linear time on tracks with 20,000 HR-only samples between GPS fixes (CWE-407)', () => {
     // 1 GPS start + 20,000 HR-only points (1 ms apart, within pause gap) + 1 GPS end at 40 s.
     const endpointsTrack: ActivityTrackSample[] = [
@@ -385,7 +389,7 @@ describe('deriveGpsTrackMetrics', () => {
       4.448,
       1
     );
-    expect(endpointsElapsedMs).toBeLessThan(100);
+    expect(endpointsElapsedMs).toBeLessThan(LINEAR_TIME_LIMIT_MS);
 
     // Adversarial quadratic case: 1 GPS start, 10,000 HR-only points, then
     // 10,000 GPS points whose anchor falls inside the HR-only block.
@@ -408,7 +412,7 @@ describe('deriveGpsTrackMetrics', () => {
 
     // First trailing GPS point (t=30.001 s) bridges to t=0 (~133.44 m / 30.001 s ≈ 4.448 m/s).
     expect(enrichedAdv[10_001].speed).toBeCloseTo(4.448, 1);
-    expect(advElapsedMs).toBeLessThan(100);
+    expect(advElapsedMs).toBeLessThan(LINEAR_TIME_LIMIT_MS);
   });
 });
 

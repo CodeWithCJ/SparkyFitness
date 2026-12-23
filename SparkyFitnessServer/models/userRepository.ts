@@ -8,7 +8,11 @@ async function createUser(
   userId: string,
   email: string,
   hashedPassword: string,
-  full_name: string
+  full_name: string,
+  // The first-user trigger can make a new row an admin and overrides a role in
+  // the INSERT, so a role that must not be admin is set by an UPDATE inside
+  // the same transaction: the account is never committed as admin.
+  role?: 'user'
 ) {
   const client = await getSystemClient(); // System client for user creation
   try {
@@ -18,6 +22,12 @@ async function createUser(
       'INSERT INTO "user" (id, email, name, image, email_verified, created_at, updated_at) VALUES ($1, $2, $3, $4, true, now(), now())',
       [userId, email, full_name, null]
     );
+    if (role) {
+      await client.query('UPDATE "user" SET role = $1 WHERE id = $2', [
+        role,
+        userId,
+      ]);
+    }
     // Insert into "account" for email/password.
     // account_id MUST be the user's id, not their email: Better Auth's
     // sign-in looks for `providerId === 'credential' && accountId === user.id`,

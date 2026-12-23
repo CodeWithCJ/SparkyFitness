@@ -22,6 +22,7 @@ import {
   startProviderSync,
 } from '../services/providerSyncClaim.js';
 import { publicErrorMessage } from '../utils/errors.js';
+import { validateSyncDateRange } from '../utils/syncDateRange.js';
 
 const router = express.Router();
 
@@ -232,6 +233,13 @@ router.post(
 
       const userId = req.userId;
       const { providerId, startDate, endDate } = parsed.data;
+
+      const rangeCheck = validateSyncDateRange(startDate, endDate, {
+        required: false,
+      });
+      if (!rangeCheck.valid) {
+        return res.status(400).json({ message: rangeCheck.error });
+      }
       const { dataSource, saveMockData } = await resolveMockDataOptions(
         req.body,
         req.authenticatedUserId

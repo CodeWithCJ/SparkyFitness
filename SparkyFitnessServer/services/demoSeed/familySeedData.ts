@@ -688,6 +688,14 @@ export async function insertFamilyAndChallenges(
     ])
   );
 
+  // The first-user trigger can promote a row inserted while no admin exists;
+  // the family accounts are never admins, and this transaction has not
+  // committed yet, so they are never visible as one.
+  await client.query(
+    'UPDATE "user" SET role = \'user\' WHERE id = ANY($1::uuid[])',
+    [familyIds]
+  );
+
   await insertRows(
     client,
     'profiles',
@@ -698,6 +706,7 @@ export async function insertFamilyAndChallenges(
       'date_of_birth',
       'gender',
       'bio',
+      'is_demo_account',
       'created_at',
       'updated_at',
     ],
@@ -708,6 +717,7 @@ export async function insertFamilyAndChallenges(
       account.dateOfBirth,
       account.gender,
       DEMO_FAMILY_BIO_MARKER,
+      true,
       now,
       now,
     ])

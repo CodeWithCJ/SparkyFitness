@@ -198,6 +198,8 @@ Runs an isolated demo account seeded with sample data that resets every 24 hours
 - **`SPARKY_FITNESS_DEMO_EMAIL`**: Email for the demo user. Defaults to `demo@sparkyfitness.com`.
 - **`SPARKY_FITNESS_DEMO_PASSWORD`**: Password for the demo user. If unset, a secure temporary password is generated on startup.
 
+The demo account and its family members are never admins, and the first real sign-up on a fresh install becomes the admin even when demo mode created the demo account first. If the demo account was the only admin of an older install, the next demo seed makes it a normal user; set `SPARKY_FITNESS_ADMIN_EMAIL` to the address that should be the admin.
+
 ### Module 12: 🛡️ Admin Policy Toggles `[Backend]`
 
 Each of these is also settable in the Admin UI, where it is stored in the database. Setting the environment variable to `true` forces the policy on regardless of what is stored; leaving it unset defers to the Admin UI. All default to off.

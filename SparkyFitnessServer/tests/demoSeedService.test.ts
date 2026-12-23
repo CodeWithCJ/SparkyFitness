@@ -695,6 +695,75 @@ describe('Demo Mode Infrastructure', () => {
       expect(mockClient.release).toHaveBeenCalled();
     });
 
+    it('creates the demo account with the plain user role', async () => {
+      process.env.SPARKY_FITNESS_DEMO_MODE = 'true';
+      vi.mocked(userRepository.findUserByEmail).mockResolvedValueOnce(null);
+      vi.mocked(userRepository.createUser).mockResolvedValueOnce('demo-id');
+      vi.mocked(poolManager.getSystemClient).mockResolvedValue({
+        query: vi
+          .fn()
+          .mockImplementation(async (sql: string) =>
+            sql.includes('RETURNING id')
+              ? { rows: [{ id: 'sample-id' }] }
+              : { rows: [] }
+          ),
+        release: vi.fn(),
+      } as never);
+
+      await seedDemoUser();
+
+      expect(userRepository.createUser).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.any(String),
+        expect.any(String),
+        expect.any(String),
+        'user'
+      );
+    });
+
+    it('puts a marked demo account that was promoted back to the user role', async () => {
+      process.env.SPARKY_FITNESS_DEMO_MODE = 'true';
+      vi.mocked(userRepository.findUserByEmail).mockResolvedValueOnce({
+        id: 'demo-id',
+        email: 'demo@sparkyfitness.com',
+      } as never);
+      const mockClient = clientWithBio(
+        'SparkyFitness Demo Account — Daily sandbox resetting at 00:00 UTC'
+      );
+      vi.mocked(poolManager.getSystemClient).mockResolvedValue(
+        mockClient as never
+      );
+
+      await seedDemoUser();
+
+      expect(mockClient.query).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE "user" SET role = \'user\''),
+        ['demo-id']
+      );
+      expect(mockClient.query).toHaveBeenCalledWith(
+        expect.stringContaining('is_demo_account = true'),
+        ['demo-id']
+      );
+    });
+
+    it('leaves the role of an account with no marker alone', async () => {
+      process.env.SPARKY_FITNESS_DEMO_MODE = 'true';
+      vi.mocked(userRepository.findUserByEmail).mockResolvedValueOnce({
+        id: 'real-user-id',
+        email: 'demo@sparkyfitness.com',
+      } as never);
+      const mockClient = clientWithBio(null);
+      vi.mocked(poolManager.getSystemClient).mockResolvedValueOnce(
+        mockClient as never
+      );
+
+      await expect(seedDemoUser()).rejects.toThrow(/not marked as a demo/i);
+      expect(mockClient.query).not.toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE "user" SET role'),
+        expect.anything()
+      );
+    });
+
     it('refuses to seed over an existing account with no marker', async () => {
       process.env.SPARKY_FITNESS_DEMO_MODE = 'true';
       vi.mocked(userRepository.findUserByEmail).mockResolvedValueOnce({
