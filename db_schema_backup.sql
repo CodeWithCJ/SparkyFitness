@@ -6086,11 +6086,13 @@ CREATE TABLE public.user_coaches (
     sort_order smallint DEFAULT 0 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    write_mode text,
     CONSTRAINT chk_user_coaches_ai_rule CHECK (((mode <> 'ai_judge'::text) OR (ai_rule IS NOT NULL))),
     CONSTRAINT chk_user_coaches_builtin_key CHECK (((builtin_key IS NULL) OR (builtin_key ~ '^[a-z][a-z0-9_]{0,39}$'::text))),
     CONSTRAINT chk_user_coaches_kind CHECK ((((builtin_key IS NOT NULL) AND (name IS NULL) AND (mode = 'rules'::text)) OR ((builtin_key IS NULL) AND (name IS NOT NULL)))),
     CONSTRAINT chk_user_coaches_lengths CHECK ((((name IS NULL) OR ((length(name) >= 1) AND (length(name) <= 40))) AND ((instructions IS NULL) OR (length(instructions) <= 1000)) AND ((ai_rule IS NULL) OR (length(ai_rule) <= 500)))),
-    CONSTRAINT chk_user_coaches_mode CHECK ((mode = ANY (ARRAY['rules'::text, 'ai_judge'::text])))
+    CONSTRAINT chk_user_coaches_mode CHECK ((mode = ANY (ARRAY['rules'::text, 'ai_judge'::text]))),
+    CONSTRAINT user_coaches_write_mode_check CHECK ((write_mode = ANY (ARRAY['always_allow'::text, 'ask_for_edit_delete'::text, 'always_ask'::text, 'read_only'::text])))
 );
 
 
@@ -6566,6 +6568,7 @@ CREATE TABLE public.user_preferences (
     running_critical_power_watts integer,
     garmin_push_weight boolean DEFAULT false NOT NULL,
     garmin_push_water boolean DEFAULT false NOT NULL,
+    chat_write_mode text DEFAULT 'ask_for_edit_delete'::text NOT NULL,
     CONSTRAINT check_energy_unit CHECK (((energy_unit)::text = ANY ((ARRAY['kcal'::character varying, 'kJ'::character varying])::text[]))),
     CONSTRAINT chk_user_preferences_glucose_unit CHECK ((default_glucose_unit = ANY (ARRAY['mmol/L'::text, 'mg/dL'::text]))),
     CONSTRAINT chk_user_preferences_oral_care_daily_target CHECK (((oral_care_daily_target >= 1) AND (oral_care_daily_target <= 6))),
@@ -6585,6 +6588,7 @@ CREATE TABLE public.user_preferences (
     CONSTRAINT user_preferences_calorie_safety_floor_value_check CHECK (((calorie_safety_floor_value >= 800) AND (calorie_safety_floor_value <= 5000))),
     CONSTRAINT user_preferences_carb_display_basis_check CHECK ((carb_display_basis = ANY (ARRAY['total'::text, 'excluding_fiber'::text]))),
     CONSTRAINT user_preferences_chart_scale_mode_check CHECK ((chart_scale_mode = ANY (ARRAY['time'::text, 'point'::text]))),
+    CONSTRAINT user_preferences_chat_write_mode_check CHECK ((chat_write_mode = ANY (ARRAY['always_allow'::text, 'ask_for_edit_delete'::text, 'always_ask'::text, 'read_only'::text]))),
     CONSTRAINT user_preferences_default_food_quantity_mode_check CHECK ((default_food_quantity_mode = ANY (ARRAY['current'::text, 'serving'::text, 'last_used'::text, 'blank'::text]))),
     CONSTRAINT user_preferences_default_food_serving_unit_check CHECK ((default_food_serving_unit = ANY (ARRAY['metric'::text, 'imperial'::text]))),
     CONSTRAINT user_preferences_default_temperature_unit_check CHECK ((default_temperature_unit = ANY (ARRAY['celsius'::text, 'fahrenheit'::text]))),
