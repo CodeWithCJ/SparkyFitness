@@ -1006,8 +1006,10 @@ exit $code
     it('takes the lock back to move the uploads when it is lost after the commit', async () => {
       await resetLive();
       const psql = psqlPausingAfterLoad();
+      let restoring:
+        ReturnType<typeof backupService.performRestore> | undefined;
       try {
-        const restoring = backupService.performRestore(
+        restoring = backupService.performRestore(
           restoredArchive('in-place-relock.tar.gz')
         );
         await psql.afterLoad(endRestoreLockSession);
@@ -1015,6 +1017,8 @@ exit $code
         expect(await restoring).toEqual({ success: true });
       } finally {
         psql.restore();
+        // Settled also when a step failed, so it never outlives the test.
+        await restoring?.catch(() => {});
       }
       expect(await liveRows()).toEqual(['restored']);
       expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
@@ -1026,8 +1030,10 @@ exit $code
       await resetLive();
       const psql = psqlPausingAfterLoad();
       let result: Awaited<ReturnType<typeof backupService.performRestore>>;
+      let restoring:
+        ReturnType<typeof backupService.performRestore> | undefined;
       try {
-        const restoring = backupService.performRestore(
+        restoring = backupService.performRestore(
           restoredArchive('in-place-relock-taken.tar.gz')
         );
         await psql.afterLoad(async () => {
@@ -1041,6 +1047,7 @@ exit $code
         result = await restoring;
       } finally {
         psql.restore();
+        await restoring?.catch(() => {});
         await admin.query(
           'SELECT pg_advisory_unlock(hashtextextended($1, 0))',
           [restoreLock.restoreLockKey(DB_NAME)]
