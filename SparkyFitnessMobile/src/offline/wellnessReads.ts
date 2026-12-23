@@ -57,7 +57,9 @@ interface Kept<T> {
 export async function packCovers(
   db: OfflineDb,
   serverConfigId: string,
-  collection: string
+  collection: string,
+  /** The first day asked about; the pack knows nothing from before its own. */
+  day?: string
 ): Promise<boolean> {
   const marker = await getCacheRow(
     db,
@@ -66,7 +68,11 @@ export async function packCovers(
     WELLNESS_PACK_KEY
   );
   if (!marker) return false;
-  const { missed } = marker.payload as { missed?: string[] };
+  const { missed, since } = marker.payload as {
+    missed?: string[];
+    since?: string;
+  };
+  if (day && since && day < since) return false;
   return !missed?.includes(collection);
 }
 
@@ -83,7 +89,9 @@ export async function keptRead<T>(
   /** Runs the save, or skips it when a newer value was written past it. */
   guard: (write: () => Promise<void>) => Promise<void> = (write) => write(),
   /** True when a log for this key waits, to be shown even if unknown. */
-  hasWaiting: () => Promise<boolean> = async () => false
+  hasWaiting: () => Promise<boolean> = async () => false,
+  /** The day `key` stands for, when it is one. */
+  day?: string
 ): Promise<T> {
   const answer = await withOfflineFallback<Kept<T>>({
     fetch: async () => ({ value: await fetch() }),
@@ -96,7 +104,7 @@ export async function keptRead<T>(
       if (row) return row.payload as Kept<T>;
       if (whenNeverKept === undefined) return null;
       const known =
-        (await packCovers(db, serverConfigId, collection)) ||
+        (await packCovers(db, serverConfigId, collection, day)) ||
         (await hasWaiting());
       return known ? { value: whenNeverKept } : null;
     },
@@ -179,7 +187,8 @@ export async function readCheckInDay(
     {} as CheckInMeasurement,
     undefined,
     async () =>
-      (await waitingRows(CHECK_IN_UPSERT)).some((row) => row.entityId === date)
+      (await waitingRows(CHECK_IN_UPSERT)).some((row) => row.entityId === date),
+    date
   );
   const waiting = (await waitingRows(CHECK_IN_UPSERT)).find(
     (row) => row.entityId === date
@@ -238,7 +247,8 @@ export async function readCustomDay(
     async () =>
       (await waitingRows(CUSTOM_MEASUREMENT_SET)).some(
         (row) => row.entryDate === date
-      )
+      ),
+    date
   );
   let entries = saved;
   for (const row of await waitingRows(CUSTOM_MEASUREMENT_SET)) {

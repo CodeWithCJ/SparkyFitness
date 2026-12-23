@@ -3,7 +3,6 @@
  * with no connection (#4263); see `offline/medicationSetup.ts`.
  */
 import type { UpdateMedicationInput } from '@workspace/shared';
-import { ensureCatalogNutrients } from '../../services/api/customNutrientsApi';
 import {
   createMedication,
   createPen,
@@ -21,7 +20,7 @@ import {
 import { getOfflineDb } from '../db';
 import {
   sendStock,
-  type CatalogNames,
+  withCatalog,
   type MedicationCreate,
   type PenBody,
   type StockSetPayload,
@@ -41,55 +40,29 @@ import { register, sendEntry } from './wellness';
 import type { ServerConfig } from '../../services/storage';
 
 type Config = ServerConfig | undefined;
-type Nutrients = NonNullable<UpdateMedicationInput['nutrients']>;
-
-/**
- * Sets up the catalog nutrients a supplement uses, and stores its amounts
- * under the names the server answers with: one it already had can differ.
- */
-async function withCatalog<T extends { nutrients?: Nutrients }>(
-  body: T & { catalog?: CatalogNames },
-  config: Config
-): Promise<T> {
-  const { catalog, ...request } = body;
-  if (!catalog || Object.keys(catalog).length === 0) return request as T;
-  const { resolved } = await ensureCatalogNutrients(
-    Object.keys(catalog),
-    config
-  );
-  const custom = { ...(body.nutrients?.custom_nutrients ?? {}) };
-  for (const entry of resolved) {
-    const local = catalog[entry.catalogId];
-    if (entry.fixedField || local === entry.name || !(local in custom)) {
-      continue;
-    }
-    custom[entry.name] = custom[local];
-    delete custom[local];
-  }
-  return {
-    ...request,
-    nutrients: { ...body.nutrients, custom_nutrients: custom },
-  } as unknown as T;
-}
 
 /**
  * A server from before the phone picked ids answers with its own. Everything
- * still waiting is pointed at that one.
+ * still waiting is pointed at those, all at once so a stop midway leaves none
+ * behind.
  */
-async function adoptId(
+async function adoptIds(
   config: Config,
-  from: string,
-  to: string | undefined
-): Promise<string> {
-  if (!to || to === from || !config) return from;
+  pairs: [from: string, to: string | undefined][]
+): Promise<void> {
+  const changed = pairs.filter(([from, to]) => !!to && to !== from);
+  if (changed.length === 0 || !config) return;
   const db = await getOfflineDb();
-  await db.run(
-    `UPDATE outbox
-     SET payload = REPLACE(payload, ?, ?), entity_id = REPLACE(entity_id, ?, ?)
-     WHERE server_config_id = ? AND status != 'synced'`,
-    [from, to, from, to, config.id]
-  );
-  return to;
+  await db.transaction(async (tx) => {
+    for (const [from, to] of changed) {
+      await tx.run(
+        `UPDATE outbox
+         SET payload = REPLACE(payload, ?, ?), entity_id = REPLACE(entity_id, ?, ?)
+         WHERE server_config_id = ? AND status != 'synced'`,
+        [from, to as string, from, to as string, config.id]
+      );
+    }
+  });
 }
 
 const sendMedication = sendEntry<MedicationCreate, UpdateMedicationInput>({
@@ -101,15 +74,14 @@ const sendMedication = sendEntry<MedicationCreate, UpdateMedicationInput>({
     )) as Awaited<ReturnType<typeof createMedication>> & {
       schedules?: { id: string; time_of_day?: string | null }[];
     };
-    const stored = await adoptId(config, id, made.id);
-    if (stored !== id) {
-      for (const [index, schedule] of (request.schedules ?? []).entries()) {
-        if (schedule.id) {
-          await adoptId(config, schedule.id, made.schedules?.[index]?.id);
-        }
+    const pairs: [string, string | undefined][] = [[id, made.id]];
+    for (const [index, schedule] of (request.schedules ?? []).entries()) {
+      if (schedule.id) {
+        pairs.push([schedule.id, made.schedules?.[index]?.id]);
       }
     }
-    return { id: stored };
+    await adoptIds(config, pairs);
+    return { id: made.id ?? id };
   },
   patch: async (id, patch, config) =>
     updateMedication(
@@ -139,7 +111,8 @@ function sendChild<C extends object, P extends object>(ops: {
           { ...body, id },
           sendConfig
         );
-        return { id: await adoptId(sendConfig, id, made.id) };
+        await adoptIds(sendConfig, [[id, made.id]]);
+        return { id: made.id ?? id };
       },
       patch: ops.patch,
       remove: ops.remove,

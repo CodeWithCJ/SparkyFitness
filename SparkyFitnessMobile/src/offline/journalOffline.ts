@@ -28,7 +28,12 @@ import {
   overlayEntries,
   removeOrQueue,
 } from './wellnessEntries';
-import { JOURNAL_LOG, waitingRows, type JournalPayload } from './wellnessQueue';
+import {
+  JOURNAL_LOG,
+  waitingRows,
+  type JournalPayload,
+  type EntryPayload,
+} from './wellnessQueue';
 import { keptRead, packCovers } from './wellnessReads';
 import { withOfflineFallback } from './withOfflineFallback';
 
@@ -140,11 +145,27 @@ export async function readJournalEntries(
       return { entries: [...byId.values()], nextCursor: null };
     },
   });
-  const entries = overlayEntries<JournalEntryResponse, CreateBody, PatchBody>(
+  const waiting = await waitingRows(JOURNAL_LOG);
+  const overlaid = overlayEntries<JournalEntryResponse, CreateBody, PatchBody>(
     saved.entries,
-    await waitingRows(JOURNAL_LOG),
+    waiting,
     (create, id, _display, row) => localJournalEntry(create, id, row.createdAt)
-  )
+  );
+  // An edit can move a note into this list (its day, category or tags), and it
+  // carries every field.
+  for (const row of waiting) {
+    const { create, patch, deleted } = row.payload as EntryPayload<
+      CreateBody,
+      CreateBody
+    >;
+    if (create || deleted || !patch?.entry_date || !patch.category) continue;
+    if (overlaid.some((entry) => entry.id === row.entityId)) continue;
+    overlaid.push({
+      ...localJournalEntry(patch, row.entityId, row.createdAt),
+      ...{ waiting_upload: true },
+    });
+  }
+  const entries = overlaid
     .filter((entry) => matchesJournalFilters(entry, filters))
     .sort(newestFirst);
   return { entries, nextCursor: saved.nextCursor };

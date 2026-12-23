@@ -281,6 +281,7 @@ export async function refreshWellness(
       completedAt: Date.now(),
       complete: failed === 0,
       missed,
+      since: oldest,
     });
   }
 }

@@ -567,6 +567,9 @@ async function updateMedication(
   }
 }
 
+/** How many refill keys are kept to recognise a repeated upload. */
+const REFILL_IDS_KEPT = 50;
+
 /**
  * Sets, refills or stops stock tracking. The row is locked so two refills add
  * up, and `stock_counted_at` moves only on a new count, so a refill or a
@@ -582,18 +585,18 @@ async function updateStock(
   try {
     await client.query('BEGIN');
     const current = await client.query(
-      `SELECT ${MED_COLS}, last_refill_id FROM medications
+      `SELECT ${MED_COLS}, refill_ids FROM medications
         WHERE id = $1 AND user_id = $2 FOR UPDATE`,
       [id, userId]
     );
     const med = current.rows[0] as
-      (StockRow & { last_refill_id: string | null }) | undefined;
+      (StockRow & { refill_ids: string[] | null }) | undefined;
     if (!med) {
       await client.query('ROLLBACK');
       return false;
     }
     // A repeat of a refill already added (its reply was lost).
-    if (data.refill_id && med.last_refill_id === data.refill_id) {
+    if (data.refill_id && med.refill_ids?.includes(data.refill_id)) {
       await client.query('COMMIT');
       return true;
     }
@@ -615,7 +618,14 @@ async function updateStock(
       const shortfall = Math.max(-(snapshot?.stock_remaining ?? 0), 0);
       set('stock_quantity', roundStock(counted + shortfall + data.add));
       if (!snapshot) updates.push('stock_counted_at = NOW()');
-      if (data.refill_id) set('last_refill_id', data.refill_id);
+      if (data.refill_id) {
+        values.push(data.refill_id);
+        // Every recent key, not only the last: another phone may refill
+        // between a refill and the retry of it.
+        updates.push(
+          `refill_ids = (array_prepend($${values.length}::uuid, refill_ids))[1:${REFILL_IDS_KEPT}]`
+        );
+      }
     } else if (data.quantity !== undefined) {
       set('stock_quantity', data.quantity);
       if (data.quantity === null) {

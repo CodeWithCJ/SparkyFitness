@@ -95,11 +95,11 @@ describe('a create the app repeats', () => {
 
 describe('stock sent after the fact', () => {
   const row = (over: Record<string, unknown> = {}) => ({
-    rows: [{ id: 'm1', stock_quantity: null, last_refill_id: null, ...over }],
+    rows: [{ id: 'm1', stock_quantity: null, refill_ids: [], ...over }],
   });
 
   it('adds a refill once however often it is sent', async () => {
-    const query = connection({ rows: [] }, row({ last_refill_id: REFILL }));
+    const query = connection({ rows: [] }, row({ refill_ids: [REFILL] }));
 
     await expect(
       medicationRepository.updateStock('u1', 'm1', {
@@ -107,6 +107,23 @@ describe('stock sent after the fact', () => {
         refill_id: REFILL,
       })
     ).resolves.toBe(true);
+    expect(statements(query).some((sql) => sql.startsWith('UPDATE'))).toBe(
+      false
+    );
+  });
+
+  it('recognises a refill retried after a later one', async () => {
+    const later = '33333333-3333-4333-8333-333333333333';
+    const query = connection(
+      { rows: [] },
+      row({ refill_ids: [later, REFILL] })
+    );
+
+    await medicationRepository.updateStock('u1', 'm1', {
+      add: 30,
+      refill_id: REFILL,
+    });
+
     expect(statements(query).some((sql) => sql.startsWith('UPDATE'))).toBe(
       false
     );

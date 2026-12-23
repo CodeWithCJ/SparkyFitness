@@ -190,3 +190,28 @@ test('days before the saved dose history are unknown, not empty', async () => {
     readMedicationEntries({ fromDate: '2026-09-30', toDate: DAY })
   ).rejects.toThrow('Network request failed');
 });
+
+test('a refill waits for a count that has not uploaded', async () => {
+  const med = await addMedication({ name: 'Iron' });
+  await saveStock(med.id, { quantity: 30 });
+  await saveStock(med.id, { add: 10 });
+
+  const waiting = await rows();
+  const of = (kind: string) => waiting.find((row) => row.kind === kind)!;
+  expect(of(STOCK_REFILL).dependsOn).toBe(of(STOCK_SET).id);
+  expect((await readMedications())[0].stock_quantity).toBe(40);
+});
+
+test('a dose taken before a waiting count is not subtracted from it', async () => {
+  const med = await addMedication({ name: 'Iron', dose_amount: 1 });
+  await logEntry({
+    medication_id: med.id,
+    schedule_id: 'sch',
+    status: 'taken',
+    entry_date: DAY,
+    taken_at: '2020-01-01T08:00:00.000Z',
+  });
+  await saveStock(med.id, { quantity: 30 });
+
+  expect((await readMedications())[0].stock_remaining).toBe(30);
+});

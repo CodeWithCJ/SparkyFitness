@@ -29,6 +29,7 @@ import {
   CHECK_IN_UPSERT,
   CUSTOM_MEASUREMENT_SET,
   NEW_CATEGORY_PREFIX,
+  waitingRow,
   waitingRows,
   type CustomMeasurementPayload,
   MOOD_LOG,
@@ -110,9 +111,15 @@ export async function saveScore(params: {
   onCategory?: (id: string) => void;
 }): Promise<void> {
   const { entryDate, category, value, onCategory } = params;
-  const categoryId = params.categoryId
-    ? String(params.categoryId)
-    : `${NEW_CATEGORY_PREFIX}${category.name}`;
+  // While a score for this category waits under its phone id, later ones join
+  // it, so the older one cannot upload over them.
+  const phoneId = `${NEW_CATEGORY_PREFIX}${category.name}`;
+  const waiting = await waitingRow(
+    CUSTOM_MEASUREMENT_SET,
+    customEntity(entryDate, phoneId)
+  );
+  const categoryId =
+    !waiting && params.categoryId ? String(params.categoryId) : phoneId;
   const isNew = categoryId.startsWith(NEW_CATEGORY_PREFIX);
   await sendOrQueue<void>({
     kind: CUSTOM_MEASUREMENT_SET,

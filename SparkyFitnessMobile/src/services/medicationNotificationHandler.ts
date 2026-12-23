@@ -19,7 +19,9 @@ import {
   listEntries,
   listMedications,
 } from './api/medicationsApi';
+import { accountGeneration } from '../offline/accountGeneration';
 import { withDoseLock } from '../offline/doseLock';
+import { newUuid } from '../utils/ids';
 import { logEntry, readMedications } from '../offline/medicationOffline';
 import { isUnsentMedication } from '../offline/medicationSetup';
 import { serverMayBeDown } from '../utils/serverErrors';
@@ -1220,9 +1222,12 @@ async function logOnPhone(press: {
   entryDate: string;
   takenAt: string | undefined;
   userId: string | null;
+  /** The replay key each dose was already sent under, if it was. */
+  clientIds: Map<string, string>;
 }): Promise<boolean> {
-  const { status, doses, entryDate, takenAt, userId } = press;
+  const { status, doses, entryDate, takenAt, userId, clientIds } = press;
   if (status !== 'taken' && status !== 'skipped') return false;
+  const startedUnder = accountGeneration();
   const saved = await readMedications();
   const logs = [];
   for (const { medicationId, scheduleId } of doses) {
@@ -1233,6 +1238,7 @@ async function logOnPhone(press: {
     logs.push({ medication, scheduleId });
   }
   for (const { medication, scheduleId } of logs) {
+    if (accountGeneration() !== startedUnder) return false;
     await logEntry(
       {
         medication_id: medication.id,
@@ -1240,8 +1246,10 @@ async function logOnPhone(press: {
         status,
         entry_date: entryDate,
         taken_at: takenAt,
+        client_id: clientIds.get(`${medication.id}:${scheduleId}`),
       },
-      medication.name
+      medication.name,
+      startedUnder
     );
   }
   return true;
@@ -1257,8 +1265,13 @@ async function handleNotificationAction(
   serverId: string | null = null
 ): Promise<boolean> {
   const takenAt = status === 'taken' ? new Date().toISOString() : undefined;
+  // One key per dose for every way it is sent, so a send whose answer was
+  // lost is not repeated as a second dose.
+  const clientIds = new Map(
+    doses.map((d) => [`${d.medicationId}:${d.scheduleId}`, newUuid()])
+  );
   const finishOnPhone = async (): Promise<boolean> => {
-    const press = { status, doses, entryDate, takenAt, userId };
+    const press = { status, doses, entryDate, takenAt, userId, clientIds };
     if (!(await logOnPhone(press))) return false;
     await removePendingAction({ key, entryDate, doses, userId, serverId });
     await removeSnoozedReminder(key);
@@ -1377,6 +1390,9 @@ async function handleNotificationAction(
                 status,
                 entry_date: entryDate,
                 taken_at: takenAt,
+                ...(d.scheduleId && {
+                  client_id: clientIds.get(`${d.medicationId}:${d.scheduleId}`),
+                }),
               },
               serverConfig
             )

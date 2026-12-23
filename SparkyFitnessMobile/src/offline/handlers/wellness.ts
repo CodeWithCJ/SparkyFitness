@@ -6,6 +6,7 @@ import { invalidateMedicationEntryCaches } from '../../hooks/invalidateMedicatio
 import { queryClient } from '../../hooks/queryClient';
 import {
   latestManualCustomEntriesRootQueryKey,
+  goalWeightPlanQueryKey,
   latestMeasurementsOnOrBeforeRootQueryKey,
   customMeasurementsByDateQueryKey,
   measurementsQueryKey,
@@ -24,6 +25,7 @@ import {
 } from '../../services/api/journalApi';
 import {
   deleteCustomMeasurement,
+  fetchCustomCategories,
   fetchCustomMeasurementsByDate,
   saveCustomMeasurement,
   upsertCheckIn,
@@ -92,6 +94,7 @@ import {
   type SymptomFreePayload,
   type SymptomPayload,
 } from '../wellnessQueue';
+import { refreshHealthSyncCache } from '../../hooks/refreshHealthSyncCache';
 import { ensureCustomCategory } from '../customCategory';
 import { registerMedicationSetupHandlers } from './medicationSetup';
 import { registerOutboxHandler } from './registry';
@@ -144,9 +147,19 @@ async function sendCustomMeasurement(
     row.payload as CustomMeasurementPayload;
   let { categoryId } = rest;
   if (categoryId.startsWith(NEW_CATEGORY_PREFIX)) {
-    // Cleared before it was ever added: nothing to remove.
-    if (value === null || !category) return;
-    categoryId = await ensureCustomCategory(category, config);
+    if (value !== null) {
+      if (!category) return;
+      categoryId = await ensureCustomCategory(category, config);
+    } else {
+      // An earlier try may have added the category and the value, so look for
+      // it. One that was never added has nothing to remove.
+      const name = categoryId.slice(NEW_CATEGORY_PREFIX.length);
+      const stored = (await fetchCustomCategories(config)).find(
+        (known) => known.name === name
+      );
+      if (!stored) return;
+      categoryId = String(stored.id);
+    }
   }
   if (value !== null) {
     await saveCustomMeasurement(
@@ -411,8 +424,10 @@ export function registerWellnessHandlers(): void {
     if (!row.entryDate) return;
     invalidate(
       measurementsQueryKey(row.entryDate),
-      latestMeasurementsOnOrBeforeRootQueryKey
+      latestMeasurementsOnOrBeforeRootQueryKey,
+      goalWeightPlanQueryKey
     );
+    refreshHealthSyncCache(queryClient);
   });
   register(CUSTOM_MEASUREMENT_SET, sendCustomMeasurement, (row) => {
     if (!row.entryDate) return;
@@ -420,6 +435,7 @@ export function registerWellnessHandlers(): void {
       customMeasurementsByDateQueryKey(row.entryDate),
       latestManualCustomEntriesRootQueryKey
     );
+    refreshHealthSyncCache(queryClient);
   });
   register(MOOD_LOG, sendMood, () => invalidate(moodEntriesRootQueryKey));
   register(JOURNAL_LOG, sendJournal, () => invalidate(journalRootQueryKey));

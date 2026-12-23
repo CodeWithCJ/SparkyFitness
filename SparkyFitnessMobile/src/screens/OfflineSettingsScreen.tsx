@@ -717,7 +717,7 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
         <Text className="text-sm text-text-secondary mb-2">
           {t('offline.medicationsIntro', {
             defaultValue:
-              'Your medications, their doses of the last week, and the injections and pens of a GLP-1 are kept, so you can log them with no connection. They refresh whenever you are connected.',
+              "Your medications with their schedules, their doses of the last 90 days, and a GLP-1's injections, pens and dose plan are kept, so you can use them with no connection. They refresh whenever you are connected.",
           })}
         </Text>
         <SettingsRowGroup>

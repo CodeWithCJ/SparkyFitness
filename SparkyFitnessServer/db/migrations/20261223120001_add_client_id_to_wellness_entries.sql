@@ -51,9 +51,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_journal_entries_user_client_id
   ON public.journal_entries USING btree (user_id, client_id)
   WHERE client_id IS NOT NULL;
 
--- A refill adds to the count, so a repeat must be recognised. The last one
--- applied is enough: the app sends a medication's refills one at a time.
+-- A refill adds to the count, so a repeat must be recognised, even after
+-- another phone has refilled in between. The newest keys are kept.
 ALTER TABLE public.medications
-  ADD COLUMN IF NOT EXISTS last_refill_id uuid;
+  ADD COLUMN IF NOT EXISTS refill_ids uuid[] NOT NULL DEFAULT '{}';
 
-COMMENT ON COLUMN public.medications.last_refill_id IS 'Client-minted key of the last stock refill applied, so a repeated upload is not added twice.';
+COMMENT ON COLUMN public.medications.refill_ids IS 'Client-minted keys of recent stock refills, newest first, so a repeated upload is not added twice.';

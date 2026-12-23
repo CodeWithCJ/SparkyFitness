@@ -159,7 +159,7 @@ export interface DosePayload {
   scheduleId: string;
   entryDate: string;
   /** Null: not logged. */
-  status: 'taken' | 'skipped' | null;
+  status: 'taken' | 'skipped' | 'snoozed' | null;
   takenAt: string | null;
   clientId: string;
   /** The stored entry the phone was looking at when it was first changed. */
@@ -172,6 +172,8 @@ export interface DosePayload {
   name?: string;
   /** Notes typed on a dose that has not uploaded yet. */
   notes?: string | null;
+  /** What `seenEntryId` held, so stock counts only what changes. */
+  seenStatus?: string;
 }
 
 /** A setup item added, changed or removed with no connection. */
@@ -236,6 +238,7 @@ const MERGES: Record<string, (waiting: unknown, next: unknown) => unknown> = {
       ...(old && {
         clientId: old.clientId,
         seenEntryId: old.seenEntryId,
+        seenStatus: old.seenStatus,
         ...(old.submitted && { submitted: true }),
       }),
     };
@@ -274,7 +277,8 @@ async function parentRow(
   };
   const rows = await waitingRows(
     ...PARENT_KINDS.map(([parent]) => parent),
-    STOCK_REFILL
+    STOCK_REFILL,
+    STOCK_SET
   );
   if (kind === STOCK_REFILL) {
     const ahead = rows.filter(
@@ -284,6 +288,11 @@ async function parentRow(
         (row.payload as SetupPayload).medicationId === fields.medicationId
     );
     if (ahead.length > 0) return ahead[ahead.length - 1].id;
+    // A count uploaded after the refill would write over it.
+    const count = rows.find(
+      (row) => row.kind === STOCK_SET && row.entityId === fields.medicationId
+    );
+    if (count) return count.id;
   }
   for (const [parent, keys] of PARENT_KINDS) {
     const wanted = keys.map((key) => fields[key]);

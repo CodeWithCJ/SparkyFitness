@@ -174,6 +174,7 @@ export async function readSymptomEntries(
   { overlapping = false }: { overlapping?: boolean } = {}
 ): Promise<SymptomEntryResponse[]> {
   const key = `${fromDate}_${toDate}_${overlapping ? 1 : 0}`;
+  const timezone = await profileTimezone();
   const inRange = (entry: SymptomEntryResponse) => {
     if (entry.entry_date >= fromDate && entry.entry_date <= toDate) return true;
     // An episode still going when the range starts covers it too.
@@ -181,7 +182,8 @@ export async function readSymptomEntries(
       overlapping &&
       entry.started_at != null &&
       entry.entry_date <= toDate &&
-      (entry.ended_at == null || entry.ended_at.slice(0, 10) >= fromDate)
+      (entry.ended_at == null ||
+        instantToDay(entry.ended_at, timezone) >= fromDate)
     );
   };
   const saved = await withOfflineFallback<SymptomEntryResponse[]>({
@@ -199,8 +201,12 @@ export async function readSymptomEntries(
       );
       if (exact) return exact.payload as SymptomEntryResponse[];
       const known =
-        (await packCovers(db, serverConfigId, CACHE_COLLECTIONS.symptomDay)) ||
-        (await waitingRows(SYMPTOM_LOG)).length > 0;
+        (await packCovers(
+          db,
+          serverConfigId,
+          CACHE_COLLECTIONS.symptomDay,
+          fromDate
+        )) || (await waitingRows(SYMPTOM_LOG)).length > 0;
       if (!known) return null;
       return (await savedEntries(db, serverConfigId)).filter(inRange);
     },

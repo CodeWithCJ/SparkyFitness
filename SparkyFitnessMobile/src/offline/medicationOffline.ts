@@ -74,6 +74,7 @@ import {
   waitingRow,
   waitingRows,
   type DosePayload,
+  type InjectionPayload,
 } from './wellnessQueue';
 import { DOSE_HISTORY_KEY, keptRead } from './wellnessReads';
 
@@ -382,17 +383,38 @@ export async function readTitration(
 export async function readSiteSuggestion(
   medicationId: string
 ): Promise<SiteSuggestionResponse> {
-  if (await isUnsentMedication(medicationId)) {
-    return {
-      ...suggestNextSite([]),
-      sites: INJECTION_SITES,
-      restDays: SITE_REST_DAYS,
-      activeSiteIds: null,
-    };
-  }
-  return keptRead(CACHE_COLLECTIONS.siteSuggestion, medicationId, () =>
-    getSiteSuggestion(medicationId)
+  const saved: SiteSuggestionResponse = (await isUnsentMedication(medicationId))
+    ? {
+        ...suggestNextSite([]),
+        sites: INJECTION_SITES,
+        restDays: SITE_REST_DAYS,
+        activeSiteIds: null,
+      }
+    : await keptRead(CACHE_COLLECTIONS.siteSuggestion, medicationId, () =>
+        getSiteSuggestion(medicationId)
+      );
+  const waiting = (await waitingRows(INJECTION_LOG)).some(
+    (row) =>
+      (row.payload as InjectionPayload).create?.medication_id === medicationId
   );
+  if (!waiting) return saved;
+  // The site just used must rest, though the server has not heard of it.
+  const now = Date.now();
+  const recent = (await readInjections(medicationId)).flatMap((injection) =>
+    injection.site
+      ? [
+          {
+            siteId: injection.site,
+            daysAgo:
+              (now - new Date(injection.injected_at).getTime()) / 86_400_000,
+          },
+        ]
+      : []
+  );
+  return {
+    ...saved,
+    ...suggestNextSite(recent, saved.activeSiteIds ?? undefined),
+  };
 }
 
 /** The server's curve, or the same model run on the phone's injections. */
@@ -416,7 +438,8 @@ export async function readSerumCurve(
 /** A scheduled slot's wanted state: taken, skipped or (null) not logged. */
 async function setDose(
   dose: Omit<DosePayload, 'clientId'>,
-  send: (clientId: string) => Promise<MedicationEntry | void>
+  send: (clientId: string) => Promise<MedicationEntry | void>,
+  options: { clientId?: string; startedUnder?: number } = {}
 ): Promise<MedicationEntry | undefined> {
   const entityId = doseEntityId(
     dose.medicationId,
@@ -425,7 +448,9 @@ async function setDose(
   );
   const waiting = await waitingRow(MEDICATION_DOSE_SET, entityId);
   const clientId =
-    (waiting?.payload as DosePayload | undefined)?.clientId ?? newUuid();
+    (waiting?.payload as DosePayload | undefined)?.clientId ??
+    options.clientId ??
+    newUuid();
   // Unlogging a dose only the phone has: nothing needs to be told.
   if (
     !dose.status &&
@@ -441,6 +466,7 @@ async function setDose(
     entityId,
     entryDate: dose.entryDate,
     payload: { ...dose, clientId },
+    startedUnder: options.startedUnder,
     send: () => send(clientId),
     queued: () => ({
       ...emptyEntry(
@@ -458,7 +484,9 @@ async function setDose(
 
 export async function logEntry(
   body: CreateMedicationEntryInput,
-  name?: string
+  name?: string,
+  /** The account the caller checked the dose against. */
+  startedUnder?: number
 ): Promise<MedicationEntry> {
   const entryDate = body.entry_date ?? getTodayDate();
   const { schedule_id: scheduleId, status } = body;
@@ -472,7 +500,8 @@ export async function logEntry(
         takenAt: body.taken_at ?? null,
         name,
       },
-      (clientId) => createEntry({ ...body, client_id: clientId })
+      (clientId) => createEntry({ ...body, client_id: clientId }),
+      { clientId: body.client_id ?? undefined, startedUnder }
     );
     // A dose that is being logged always answers with its entry.
     return saved as MedicationEntry;
@@ -523,6 +552,7 @@ export async function changeEntry(
         status,
         takenAt: body.taken_at ?? null,
         seenEntryId: isPendingEntryId(id) ? undefined : id,
+        seenStatus: entry.status,
         name: entry.med_name_snapshot ?? undefined,
       },
       () => updateEntry(id, body)
@@ -562,7 +592,9 @@ async function changeWaitingDose(
   if (!row) return false;
   const dose = row.payload as DosePayload;
   const status =
-    body.status === 'taken' || body.status === 'skipped'
+    body.status === 'taken' ||
+    body.status === 'skipped' ||
+    body.status === 'snoozed'
       ? body.status
       : dose.status;
   return queueWellness(
@@ -613,6 +645,7 @@ export async function removeEntry(entry: MedicationEntry): Promise<void> {
         status: null,
         takenAt: null,
         seenEntryId: pendingId ? undefined : entry.id,
+        seenStatus: entry.status,
         name: entry.med_name_snapshot ?? undefined,
       },
       () => deleteEntry(entry.id)

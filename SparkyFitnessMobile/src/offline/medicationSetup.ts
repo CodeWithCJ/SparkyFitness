@@ -33,6 +33,7 @@ import {
   updateSchedule,
   updateTitrationStep,
 } from '../services/api/medicationsApi';
+import { ensureCatalogNutrients } from '../services/api/customNutrientsApi';
 import { ApiError } from '../services/api/errors';
 import type { ServerConfig } from '../services/storage';
 import { getTodayDate } from '../utils/dateUtils';
@@ -72,6 +73,38 @@ export type MedicationCreate = CreateMedicationInput & {
 };
 
 // --- Saving -----------------------------------------------------------------
+
+type Nutrients = NonNullable<UpdateMedicationInput['nutrients']>;
+
+/**
+ * Sets up the catalog nutrients a supplement uses, and stores its amounts
+ * under the names the server answers with: one it already had can differ.
+ */
+export async function withCatalog<T extends { nutrients?: Nutrients }>(
+  body: T & { catalog?: CatalogNames },
+  serverConfig?: ServerConfig
+): Promise<T> {
+  const { catalog, ...request } = body;
+  if (!catalog || Object.keys(catalog).length === 0) return request as T;
+  const { resolved } = await ensureCatalogNutrients(
+    Object.keys(catalog),
+    serverConfig
+  );
+  const custom = { ...(body.nutrients?.custom_nutrients ?? {}) };
+  for (const entry of resolved) {
+    const local = catalog[entry.catalogId];
+    if (entry.fixedField || local === entry.name || !(local in custom)) {
+      continue;
+    }
+    // Two amounts under one name add up, as in the editor.
+    custom[entry.name] = (custom[entry.name] ?? 0) + custom[local];
+    delete custom[local];
+  }
+  return {
+    ...request,
+    nutrients: { ...body.nutrients, custom_nutrients: custom },
+  } as unknown as T;
+}
 
 function save<T>(options: {
   kind: string;
@@ -215,12 +248,11 @@ export function addMedication(body: MedicationCreate): Promise<Medication> {
       })),
     }),
   };
-  const { catalog, ...request } = create;
   return save<Medication>({
     kind: MEDICATION_SETUP,
     id,
     payload: { medicationId: id, create },
-    send: () => createMedication(request),
+    send: async () => createMedication(await withCatalog(create)),
     queued: () => localMedication(create, id),
   });
 }
@@ -237,7 +269,8 @@ export function changeMedication(
       medicationId: id,
       patch: { ...body, ...(catalog && { catalog }) },
     },
-    send: () => updateMedication(id, body),
+    send: async () =>
+      updateMedication(id, await withCatalog({ ...body, catalog })),
     queued: () => localMedication(body, id),
   });
 }
@@ -501,31 +534,44 @@ export function applySetup<T extends { id: string }>(
   return result;
 }
 
-/** How much of a medication's stock a waiting dose has already used. */
+/**
+ * How much more of a medication's stock the waiting doses use than the server
+ * already counts. Doses taken before a waiting count are part of that count.
+ */
 function stockUsed(
   medication: MedicationDetail,
-  rows: readonly OutboxRow[]
+  rows: readonly OutboxRow[],
+  countedAt: number
 ): number {
   let used = 0;
+  const uses = (override?: number | null) =>
+    stockUnitsForDose(medication, override ?? medication.dose_amount);
   for (const row of rows) {
     if (row.kind === MEDICATION_DOSE_SET) {
       const dose = row.payload as DosePayload;
-      if (
-        dose.medicationId !== medication.id ||
-        dose.status !== 'taken' ||
-        dose.seenEntryId
-      ) {
-        continue;
-      }
-      const override = medication.schedules?.find(
-        (schedule) => schedule.id === dose.scheduleId
-      )?.dose_amount;
-      used += stockUnitsForDose(medication, override ?? medication.dose_amount);
+      if (dose.medicationId !== medication.id) continue;
+      const taken = dose.takenAt ? Date.parse(dose.takenAt) : row.updatedAt;
+      if (taken < countedAt) continue;
+      // A changed saved dose counts only for what differs from before.
+      const change =
+        (dose.status === 'taken' ? 1 : 0) -
+        (dose.seenEntryId ? (dose.seenStatus === 'taken' ? 1 : 0) : 0);
+      if (dose.seenEntryId && dose.seenStatus === undefined) continue;
+      if (change === 0) continue;
+      used +=
+        change *
+        uses(
+          medication.schedules?.find(
+            (schedule) => schedule.id === dose.scheduleId
+          )?.dose_amount
+        );
     } else if (row.kind === MEDICATION_PRN_LOG) {
       const { create } = row.payload as PrnDosePayload;
-      if (create?.medication_id === medication.id) {
-        used += stockUnitsForDose(medication, medication.dose_amount);
-      }
+      if (create?.medication_id !== medication.id) continue;
+      const taken = create.taken_at
+        ? Date.parse(create.taken_at)
+        : row.createdAt;
+      if (taken >= countedAt) used += uses();
     }
   }
   return used;
@@ -536,7 +582,15 @@ function withStock(
   rows: readonly OutboxRow[]
 ): MedicationDetail {
   let next = { ...medication };
-  for (const row of rows) {
+  let countedAt = 0;
+  // A count a refill waits for goes first, however the two are listed.
+  const awaited = new Set(rows.map((row) => row.dependsOn));
+  const ordered = [...rows].sort(
+    (a, b) =>
+      Number(b.kind === STOCK_SET && awaited.has(b.id)) -
+      Number(a.kind === STOCK_SET && awaited.has(a.id))
+  );
+  for (const row of ordered) {
     if (row.kind !== STOCK_SET && row.kind !== STOCK_REFILL) continue;
     const { medicationId, body } = row.payload as StockSetPayload;
     if (medicationId !== medication.id) continue;
@@ -546,6 +600,7 @@ function withStock(
     } else if (body.quantity !== undefined) {
       next.stock_quantity = body.quantity;
       next.stock_remaining = body.quantity;
+      if (body.counted_at) countedAt = Date.parse(body.counted_at);
     }
     if (body.units_per_dose !== undefined) {
       next.stock_units_per_dose = body.units_per_dose;
@@ -560,7 +615,7 @@ function withStock(
   if (typeof next.stock_remaining === 'number') {
     next = {
       ...next,
-      stock_remaining: next.stock_remaining - stockUsed(next, rows),
+      stock_remaining: next.stock_remaining - stockUsed(next, rows, countedAt),
     };
   }
   return next;
