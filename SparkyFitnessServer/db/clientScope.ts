@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { log } from '../config/logging.js';
 import { throwIfWorkAborted } from '../utils/abortScope.js';
 import { getClient } from './poolManager.js';
 
@@ -31,6 +32,7 @@ export async function withTransaction<T>(
     await client.query('BEGIN');
     let result: T;
     try {
+      throwIfWorkAborted();
       result = await operation(client);
       throwIfWorkAborted();
     } catch (error) {
@@ -38,7 +40,11 @@ export async function withTransaction<T>(
         await client.query('ROLLBACK');
         discard = false;
       } catch {
-        // Discard the session below and preserve the original work failure.
+        // Database errors can include query parameters and user data.
+        log(
+          'error',
+          'Database ROLLBACK failed. Discarding the connection because the transaction state is unknown.'
+        );
       }
       throw error;
     }

@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { log } from '../config/logging.js';
 import { withClient, withTransaction } from '../db/clientScope.js';
 import { getClient } from '../db/poolManager.js';
 import { runWithAbortSignal } from '../utils/abortScope.js';
 
+vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../db/poolManager.js', () => ({ getClient: vi.fn() }));
 
 const context = { targetUserId: 'owner', actorUserId: 'delegate' };
@@ -20,6 +22,10 @@ function checkout(failingStatement?: string) {
 }
 
 describe('scoped app connections', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it('waits for the callback including an early return', async () => {
     const client = checkout();
     const result = await withClient(context, async (db) => {
@@ -63,15 +69,41 @@ describe('scoped app connections', () => {
     }
   );
 
-  it('discards after failed rollback without replacing the work error', async () => {
-    const client = checkout('ROLLBACK');
-    const failure = new Error('work');
+  it('logs a sanitized rollback failure and preserves the work error', async () => {
+    const client = checkout();
+    client.query
+      .mockResolvedValueOnce({ command: 'BEGIN' })
+      .mockRejectedValueOnce(new Error('private rollback details'));
+    const failure = new Error('private work details');
     await expect(
       withTransaction(context, async () => {
         throw failure;
       })
     ).rejects.toBe(failure);
+    expect(client.query.mock.calls.flat()).toEqual(['BEGIN', 'ROLLBACK']);
+    expect(log).toHaveBeenCalledExactlyOnceWith(
+      'error',
+      'Database ROLLBACK failed. Discarding the connection because the transaction state is unknown.'
+    );
     expect(client.release).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('skips the callback and rolls back if cancelled during BEGIN', async () => {
+    const client = checkout();
+    const stop = new AbortController();
+    const reason = new Error('cancelled during BEGIN');
+    client.query.mockImplementationOnce(async (sql) => {
+      stop.abort(reason);
+      return { command: sql };
+    });
+    const work = vi.fn();
+    await expect(
+      runWithAbortSignal(stop.signal, () => withTransaction(context, work))
+    ).rejects.toBe(reason);
+    expect(work).not.toHaveBeenCalled();
+    expect(client.query.mock.calls.flat()).toEqual(['BEGIN', 'ROLLBACK']);
+    expect(client.release).toHaveBeenCalledExactlyOnceWith(false);
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('rolls back work cancelled before commit', async () => {
