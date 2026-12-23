@@ -149,6 +149,57 @@ function profileLines(
   return lines.join('\n');
 }
 
+type ProviderLookupResult =
+  | {
+      status: 'ok';
+      resolved: Awaited<ReturnType<typeof resolveTextAiProvider>>;
+    }
+  | { status: 'interrupted' };
+
+/**
+ * Resolves the text AI provider while honoring the caller's absolute deadline
+ * and abort signal so slow DB/provider resolution cannot overrun the delivery
+ * budget.
+ */
+async function resolveProviderBeforeDeadline(
+  userId: string,
+  deadlineMs: number | undefined,
+  signal: AbortSignal | undefined
+): Promise<ProviderLookupResult> {
+  if (signal?.aborted) return { status: 'interrupted' };
+  const remainingMs =
+    deadlineMs !== undefined ? deadlineMs - Date.now() : undefined;
+  if (remainingMs !== undefined && remainingMs <= 0) {
+    return { status: 'interrupted' };
+  }
+  const lookup = resolveTextAiProvider(userId)
+    .then((resolved) => ({ status: 'ok' as const, resolved }))
+    .catch(() => ({ status: 'ok' as const, resolved: null }));
+  if (remainingMs === undefined && !signal) {
+    return lookup;
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      lookup,
+      new Promise<ProviderLookupResult>((resolve) => {
+        onAbort = () => resolve({ status: 'interrupted' });
+        signal?.addEventListener('abort', onAbort, { once: true });
+        if (remainingMs !== undefined) {
+          timer = setTimeout(
+            () => resolve({ status: 'interrupted' }),
+            remainingMs
+          );
+        }
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
+  }
+}
+
 export async function composeCoachMessage(
   input: ComposeCoachMessageInput
 ): Promise<ComposedCoachMessage> {
@@ -167,14 +218,15 @@ export async function composeCoachMessage(
     templateParams: template.params,
   });
 
-  if (
-    input.signal?.aborted ||
-    (input.deadlineMs !== undefined && input.deadlineMs - Date.now() <= 0)
-  ) {
-    return fallback('template_fallback');
-  }
-
-  const resolved = await resolveTextAiProvider(input.userId).catch(() => null);
+  // Rule-based coaches intentionally fall back to their fixed template on
+  // timeout or shutdown abort so the user still receives the matched nudge.
+  const lookup = await resolveProviderBeforeDeadline(
+    input.userId,
+    input.deadlineMs,
+    input.signal
+  );
+  if (lookup.status === 'interrupted') return fallback('template_fallback');
+  const resolved = lookup.resolved;
   if (!resolved) return fallback('template');
 
   const remainingMs =
@@ -307,14 +359,15 @@ function isSignalInCategories(signal: string, categories: string[]): boolean {
 export async function judgeCustomCoach(
   input: JudgeCoachInput
 ): Promise<string | null> {
-  if (
-    input.signal?.aborted ||
-    (input.deadlineMs !== undefined && input.deadlineMs - Date.now() <= 0)
-  ) {
-    return null;
-  }
-  const resolved = await resolveTextAiProvider(input.userId).catch(() => null);
-  if (!resolved) return null;
+  // Judged custom coaches have no fixed template, so timeout or shutdown abort
+  // stays quiet (null) rather than sending an unjudged fallback message.
+  const lookup = await resolveProviderBeforeDeadline(
+    input.userId,
+    input.deadlineMs,
+    input.signal
+  );
+  if (lookup.status === 'interrupted' || !lookup.resolved) return null;
+  const resolved = lookup.resolved;
   const remainingMs =
     input.deadlineMs !== undefined ? input.deadlineMs - Date.now() : undefined;
   if (

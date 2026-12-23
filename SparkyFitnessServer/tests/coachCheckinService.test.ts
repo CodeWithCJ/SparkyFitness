@@ -835,7 +835,6 @@ describe('runCoachCheckins', () => {
       );
       expect(mocks.repo.unclaimEventScan).toHaveBeenCalledWith(
         'u1',
-        NOW,
         previousSince
       );
     });
@@ -851,7 +850,6 @@ describe('runCoachCheckins', () => {
 
       expect(mocks.repo.unclaimEventScan).toHaveBeenCalledWith(
         'u1',
-        NOW,
         new Date(NOW.getTime() - 30 * 60_000)
       );
     });
@@ -1138,5 +1136,44 @@ describe('runCheckinNow', () => {
       121_000
     );
     expect(secondCall.signal).toBe(mocks.shutdownController.signal);
+  });
+
+  it('divides the check-in budget across all eligible coaches even when only 1 message slot remains', async () => {
+    mocks.repo.countNudgesForDay.mockResolvedValue(2); // max_messages_per_day = 3 -> budget = 1
+    mocks.repo.listCoaches.mockResolvedValue([
+      {
+        ...recoveryRow,
+        id: 'coach-judge',
+        builtin_key: null,
+        name: 'Custom judge',
+        mode: 'ai_judge',
+        ai_rule: 'Warn if recovery is low',
+        sort_order: 1,
+      },
+      {
+        ...recoveryRow,
+        id: 'coach-2',
+        builtin_key: 'nutrition',
+        sort_order: 2,
+        rules: { version: 1, rules: [] },
+      },
+    ]);
+    mocks.getCoachSignals.mockResolvedValue({
+      protein_pct_of_goal: 40,
+      fiber_pct_of_goal: 30,
+    });
+    // First coach (judged) returns null without spending the remaining slot.
+    mocks.judgeCustomCoach.mockResolvedValueOnce(null);
+
+    const startedAt = Date.now();
+    await runCoachCheckins(NOW);
+
+    expect(mocks.judgeCustomCoach).toHaveBeenCalledTimes(1);
+    const judgeCall = mocks.judgeCustomCoach.mock.calls[0]?.[0] as {
+      deadlineMs?: number;
+    };
+    expect((judgeCall.deadlineMs ?? 0) - startedAt).toBeGreaterThan(0);
+    expect((judgeCall.deadlineMs ?? 0) - startedAt).toBeLessThanOrEqual(61_000);
+    expect(mocks.composeCoachMessage).toHaveBeenCalledTimes(1);
   });
 });

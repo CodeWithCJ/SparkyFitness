@@ -896,22 +896,21 @@ async function claimEventScan(
 }
 
 /** Restores the event-scan cursor when shutdown or budget expiry interrupts a
- * scan before every workout in the claimed window finishes. Rewinds at most
- * back to `previousSince` (even if a concurrent scan claimed a later window
- * past `claimedAt`); already-saved workouts are skipped via
+ * scan before every workout in the claimed window finishes. Rewinds only
+ * backward to `previousSince` so overlapping restores always preserve the
+ * earliest unfinished lower bound; already-saved workouts are skipped via
  * `findNudgedExerciseEntryIds`. */
 async function unclaimEventScan(
   userId: string,
-  claimedAt: Date,
   previousSince: Date
 ): Promise<boolean> {
   const client = await getSystemClient();
   try {
     const result = await client.query(
       `UPDATE coach_profile
-       SET last_event_scan_at = LEAST(last_event_scan_at, $3)
-       WHERE user_id = $1 AND last_event_scan_at >= $2`,
-      [userId, claimedAt, previousSince]
+       SET last_event_scan_at = $2
+       WHERE user_id = $1 AND last_event_scan_at > $2`,
+      [userId, previousSince]
     );
     return result.rowCount === 1;
   } finally {

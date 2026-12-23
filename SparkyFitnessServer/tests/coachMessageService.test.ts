@@ -157,6 +157,20 @@ describe('composeCoachMessage', () => {
       });
       expect(expired.source).toBe('template_fallback');
       expect(mocks.dispatchAiRequest).not.toHaveBeenCalled();
+
+      // A hung provider lookup does not overrun the delivery deadline.
+      mocks.dispatchAiRequest.mockClear();
+      mocks.resolveTextAiProvider.mockImplementationOnce(
+        () => new Promise(() => undefined)
+      );
+      const hungPromise = composeCoachMessage({
+        ...input,
+        deadlineMs: Date.now() + 5_000,
+      });
+      await vi.advanceTimersByTimeAsync(5_000);
+      const hung = await hungPromise;
+      expect(hung.source).toBe('template_fallback');
+      expect(mocks.dispatchAiRequest).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

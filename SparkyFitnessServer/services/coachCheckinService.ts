@@ -508,14 +508,15 @@ async function runCheckinForUser(
     const nowMs = Date.now();
     const remainingMs = deadline - nowMs;
     if (isShuttingDown() || remainingMs <= 0) break;
-    // Divide the remaining check-in budget across eligible items so one slow or
-    // 503-retrying delivery cannot exhaust the slot before later coaches run.
+    // Divide the remaining check-in budget across all eligible items (not
+    // remaining message slots) so a judged/non-sending coach cannot consume the
+    // full remaining allowance when budget is 1 and starve later coaches.
     const remainingEligible = planned
       .slice(i)
       .filter(
         (entry) => !(entry.kind === 'win' && wins >= MAX_WINS_PER_DAY)
       ).length;
-    const shareCount = Math.max(1, Math.min(budget, remainingEligible));
+    const shareCount = Math.max(1, remainingEligible);
     const itemDeadlineMs =
       nowMs + Math.max(1, Math.floor(remainingMs / shareCount));
     const sent = await deliver(
@@ -703,10 +704,7 @@ async function runWorkoutScanForUser(
       break;
     }
     const pending = pendingWorkouts[idx]!;
-    const remainingWorkouts = Math.max(
-      1,
-      Math.min(budget, pendingWorkouts.length - idx)
-    );
+    const remainingWorkouts = Math.max(1, pendingWorkouts.length - idx);
     const workoutTimeoutMs = Math.max(
       1,
       Math.floor(remainingMs / remainingWorkouts)
@@ -766,15 +764,13 @@ async function runWorkoutScanForUser(
   // Restore the scan cursor if shutdown or budget expiry cut off unfinished
   // workouts; already-saved workouts are skipped via findNudgedExerciseEntryIds.
   if (interrupted) {
-    await aiCoachRepository
-      .unclaimEventScan(userId, now, since)
-      .catch((error) => {
-        log(
-          'warn',
-          'Coach workout scan: failed to restore interrupted scan cursor',
-          error
-        );
-      });
+    await aiCoachRepository.unclaimEventScan(userId, since).catch((error) => {
+      log(
+        'warn',
+        'Coach workout scan: failed to restore interrupted scan cursor',
+        error
+      );
+    });
   }
 }
 
