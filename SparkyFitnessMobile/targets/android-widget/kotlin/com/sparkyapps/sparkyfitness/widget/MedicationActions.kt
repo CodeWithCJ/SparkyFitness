@@ -90,7 +90,12 @@ class MedicationWorker(context: Context, params: WorkerParameters) : CoroutineWo
         withContext(Dispatchers.IO) {
             log(context, medicationId, scheduleId, date, takenAt, serverId, userId, epoch)
         }
-        TrackerWidgetStore.setDosePending(context, "$medicationId|$scheduleId|$date", false)
+        // After an account change the same key may belong to a newer tap.
+        synchronized(TrackerWidgetStore.lock) {
+            if (TrackerWidgetStore.epoch(context) == epoch) {
+                TrackerWidgetStore.setDosePending(context, "$medicationId|$scheduleId|$date", false)
+            }
+        }
         TrackerWidgetStore.redraw(context, MedicationWidget())
         return Result.success()
     }
@@ -112,6 +117,8 @@ class MedicationWorker(context: Context, params: WorkerParameters) : CoroutineWo
         fun show(status: String?) = ifCurrent { TrackerWidgetStore.setMedicationStatus(context, status) }
 
         val config = sparkyConfig(context) ?: return show(TrackerWidgetStore.STATUS_SIGN_IN)
+        // The next account's login is only stored after the epoch has moved.
+        if (TrackerWidgetStore.epoch(context) != epoch) return
         // Doses of another saved server or account are never logged with this login.
         if (serverId.isEmpty() || serverId != config.optString("serverId") ||
             serverId != TrackerWidgetStore.medications(context).serverId ||

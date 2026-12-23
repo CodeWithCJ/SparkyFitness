@@ -401,10 +401,13 @@ private enum FastingSnapshotWriter {
         guard
             let body = try? await ShortcutCall.send(config, method: "GET", path: "/api/fasting/current")
         else { return }
-        // Signed out or switched while the server answered: not this account's.
-        let now = ShortcutConfig.load()
-        guard now?.serverId == config.serverId, now?.baseUrl == config.baseUrl,
-              now?.headers == config.headers else { return }
+        // Signed out or switched while this waited: not this account's.
+        func isCurrent() -> Bool {
+            let now = ShortcutConfig.load()
+            return now?.serverId == config.serverId && now?.baseUrl == config.baseUrl
+                && now?.headers == config.headers
+        }
+        guard isCurrent() else { return }
         // The server answers a literal null while there is no fast.
         let fast = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
         // A proxy's error page is neither: keep what was last known.
@@ -414,7 +417,10 @@ private enum FastingSnapshotWriter {
         let eating = fast?["is_eating_window"] as? Bool == true
         let startMs = milliseconds(fast?["start_time"])
         let active = !eating && fast?["status"] as? String == "ACTIVE" && startMs > 0
-        if !active { await endFastingActivities() }
+        if !active {
+            await endFastingActivities()
+            guard isCurrent() else { return }
+        }
 
         guard
             let group = Bundle.main.object(forInfoDictionaryKey: "APP_GROUP_IDENTIFIER") as? String,

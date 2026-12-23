@@ -72,6 +72,8 @@ class FastingWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     /** The status to show, or null when the widget now shows the server's fast. */
     private fun change(context: Context, action: String?, epoch: Long): String? {
         val config = sparkyConfig(context) ?: return TrackerWidgetStore.STATUS_SIGN_IN
+        // The next account's login is only stored after the epoch has moved.
+        if (TrackerWidgetStore.epoch(context) != epoch) return null
         var current = current(config) ?: return TrackerWidgetStore.STATUS_UNREACHABLE
         if (!current.ok) return statusOf(current)
         // An unread body says nothing; only a literal null means no fast.
@@ -87,7 +89,7 @@ class FastingWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
         // The widget was behind: show what is running and end nothing.
         val expected = inputData.getString(KEY_FAST)
-        val outdated = action == FASTING_END && !expected.isNullOrEmpty() && fast?.optString("id") != expected
+        val outdated = action == FASTING_END && expected != null && fast?.optString("id") != expected
 
         var sent: SparkyResponse? = null
         if (action == FASTING_START && !fasting) {
