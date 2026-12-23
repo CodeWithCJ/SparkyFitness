@@ -1226,6 +1226,10 @@ exec "${realPsql}" "$@" < "${input}"
       let restoring: Promise<unknown> | undefined;
       try {
         await restoreLock.runAsWriteRequest(async () => {
+          const { rows: own } = await client.query(
+            'SELECT pg_backend_pid() AS pid'
+          );
+          const pid = (own as Array<{ pid: number }>)[0]!.pid;
           await client.query('BEGIN');
           await client.query("INSERT INTO t VALUES ('late')");
           restoring = backupService.performRestore(
@@ -1237,7 +1241,13 @@ exec "${realPsql}" "$@" < "${input}"
           // Committed now, it would miss the safety backup and then be
           // replaced by the load.
           await expect(client.query('COMMIT')).rejects.toThrow(/restore/i);
-          await client.query('ROLLBACK');
+          // Rolled back with the refusal, as a caller that commits in
+          // finally and releases right after never rolls back itself.
+          const { rows } = await admin.query(
+            'SELECT state FROM pg_stat_activity WHERE pid = $1',
+            [pid]
+          );
+          expect(rows).toEqual([{ state: 'idle' }]);
         });
       } finally {
         client.release();
