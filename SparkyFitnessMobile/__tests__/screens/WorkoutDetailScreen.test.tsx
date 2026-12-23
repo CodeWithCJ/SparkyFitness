@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
 import { catalogText } from '../helpers/catalogText';
 import WorkoutDetailScreen from '../../src/screens/WorkoutDetailScreen';
+import * as storage from '../../src/services/storage';
 import { usePreferences } from '../../src/hooks/usePreferences';
 import type { ActionSheetItem } from '../../src/components/ActionSheet';
 import {
@@ -543,17 +544,51 @@ describe('WorkoutDetailScreen', () => {
       expect(screen.getByLabelText('Add set to Bench Press')).toBeTruthy();
     });
 
-    it('starts the workout at the long-pressed set', () => {
+    it('starts the workout at the long-pressed set', async () => {
       const screen = renderScreen(buildSession());
       expandAndLongPressSet(screen);
 
       const start = mockSheet.props?.items.find((i) => i.key === 'start-here');
       expect(start).toBeDefined();
-      act(() => start!.onPress());
+      await act(async () => {
+        start!.onPress();
+      });
 
       expect(useActiveWorkoutStore.getState().sessionId).toBe('session-1');
       expect(useActiveWorkoutStore.getState().activeSetId).toBe('101');
       expect(mockNavigation.replace).toHaveBeenCalledWith('ActiveWorkout');
+    });
+
+    it('ignores a second start press while the first is resolving its server config', async () => {
+      let resolveConfig: (config: null) => void = () => undefined;
+      const configPromise = new Promise<null>((resolve) => {
+        resolveConfig = resolve;
+      });
+      const configLookup = jest
+        .spyOn(storage, 'getActiveServerConfig')
+        .mockImplementation(() => configPromise);
+      try {
+        const screen = renderScreen(buildSession());
+        expandAndLongPressSet(screen);
+
+        const start = mockSheet.props?.items.find(
+          (i) => i.key === 'start-here'
+        );
+        expect(start).toBeDefined();
+        act(() => start!.onPress());
+        act(() => start!.onPress());
+
+        expect(useActiveWorkoutStore.getState().sessionId).toBeNull();
+
+        await act(async () => {
+          resolveConfig(null);
+        });
+
+        expect(useActiveWorkoutStore.getState().sessionId).toBe('session-1');
+        expect(mockNavigation.replace).toHaveBeenCalledTimes(1);
+      } finally {
+        configLookup.mockRestore();
+      }
     });
 
     it('omits Start-workout-here while this session is already live', () => {

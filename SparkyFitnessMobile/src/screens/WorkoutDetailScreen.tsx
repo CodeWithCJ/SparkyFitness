@@ -401,24 +401,39 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     }, [session])
   );
 
+  const startInFlightRef = useRef(false);
+
   // Seed the store from this saved session and enter the live screen. `atSetId`
   // starts the cursor on a specific set (the "Start workout here" long-press).
   const enterLiveWorkout = useCallback(
     async (atSetId?: string) => {
-      const serverConfig = await getActiveServerConfig().catch(() => null);
-      if (sessionAccount !== accountGeneration()) return;
-      // Chained so the exact-alarm prompt never stacks on top of the OS
-      // notification-permission dialog.
-      void ensureNotificationPermission().then(() =>
-        maybePromptForExactAlarmPermission()
-      );
-      const store = useActiveWorkoutStore.getState();
-      if (atSetId != null)
-        store.startWorkoutAtSet(session, atSetId, serverConfig?.id);
-      else
-        store.startWorkout(session, { sourceServerConfigId: serverConfig?.id });
-      armWatchForActiveSession(t);
-      navigation.replace('ActiveWorkout');
+      if (startInFlightRef.current) return;
+      startInFlightRef.current = true;
+      try {
+        const serverConfig = await getActiveServerConfig().catch(() => null);
+        if (sessionAccount !== accountGeneration()) {
+          startInFlightRef.current = false;
+          return;
+        }
+        // Chained so the exact-alarm prompt never stacks on top of the OS
+        // notification-permission dialog.
+        void ensureNotificationPermission().then(() =>
+          maybePromptForExactAlarmPermission()
+        );
+        const store = useActiveWorkoutStore.getState();
+        if (atSetId != null)
+          store.startWorkoutAtSet(session, atSetId, serverConfig?.id);
+        else
+          store.startWorkout(session, {
+            sourceServerConfigId: serverConfig?.id,
+          });
+        armWatchForActiveSession(t);
+        navigation.replace('ActiveWorkout');
+        startInFlightRef.current = false;
+      } catch (error) {
+        startInFlightRef.current = false;
+        throw error;
+      }
     },
     [session, sessionAccount, navigation, t]
   );
@@ -579,26 +594,37 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     [canEdit]
   );
 
+  const startHereAtMenuTarget = useCallback(() => {
+    if (setMenuTargetId != null) beginWorkout(setMenuTargetId);
+  }, [beginWorkout, setMenuTargetId]);
+
   const setMenuItems = useMemo<ActionSheetItem[]>(() => {
     if (setMenuTargetId == null) return [];
-    const items: ActionSheetItem[] = [
+    return [
       {
         key: 'edit',
         label: t('common.edit', { defaultValue: 'Edit' }),
         onPress: startEditing,
       },
+      ...(isWorkoutActive
+        ? []
+        : [
+            {
+              key: 'start-here',
+              label: t('workoutDetail.actions.startHere', {
+                defaultValue: 'Start workout here',
+              }),
+              onPress: startHereAtMenuTarget,
+            },
+          ]),
     ];
-    if (!isWorkoutActive) {
-      items.push({
-        key: 'start-here',
-        label: t('workoutDetail.actions.startHere', {
-          defaultValue: 'Start workout here',
-        }),
-        onPress: () => beginWorkout(setMenuTargetId),
-      });
-    }
-    return items;
-  }, [setMenuTargetId, isWorkoutActive, startEditing, beginWorkout, t]);
+  }, [
+    setMenuTargetId,
+    isWorkoutActive,
+    startEditing,
+    startHereAtMenuTarget,
+    t,
+  ]);
 
   // "Save as preset": review-and-save through the preset create form,
   // prefilled from this session. Not gated on canEdit — templating a synced

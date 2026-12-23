@@ -1146,7 +1146,20 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
         // Resolved before the create so a storage failure can't strand an
         // already-created session. Preset ids collide across servers, so the
         // link is only meaningful scoped to the active config.
-        const serverConfig = await getActiveServerConfig();
+        const serverConfig = await getActiveServerConfig().catch(
+          (error: unknown) => {
+            Toast.show({
+              type: 'error',
+              text1: t('exerciseMutations.errors.saveWorkout', {
+                defaultValue: 'Failed to save workout',
+              }),
+              text2: t('common.tryAgain', {
+                defaultValue: 'Please try again.',
+              }),
+            });
+            throw error;
+          }
+        );
         const resolvedExercises = expandTimedFormatSets(
           exercises,
           workoutFormat,

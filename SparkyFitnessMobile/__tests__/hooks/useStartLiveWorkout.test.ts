@@ -665,6 +665,27 @@ describe('useStartLiveWorkout', () => {
     expect(navigation.replace).not.toHaveBeenCalled();
   });
 
+  it('toasts and leaves the store idle when reading the active server config rejects', async () => {
+    mockGetActiveServerConfig.mockRejectedValue(
+      new Error('keychain unavailable')
+    );
+    const { result, navigation } = setup();
+
+    await act(async () => {
+      await result.current.startLiveWorkout({ exercises: EXERCISES });
+    });
+
+    expect(mockToastShow).toHaveBeenCalledWith({
+      type: 'error',
+      text1: 'Failed to save workout',
+      text2: 'Please try again.',
+    });
+    expect(mockCreateWorkout).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(useActiveWorkoutStore.getState().sessionId).toBeNull();
+    expect(result.current.isStarting).toBe(false);
+  });
+
   describe('with a server that is set up but not answering', () => {
     let db: OfflineDb & { close(): void };
 

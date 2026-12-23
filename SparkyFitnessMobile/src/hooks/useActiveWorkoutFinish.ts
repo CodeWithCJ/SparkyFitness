@@ -7,8 +7,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
 import type { PresetSessionResponse } from '@workspace/shared';
 import type { WorkoutDurationSheetRef } from '../components/WorkoutDurationSheet';
-import type { CompletedSetMap } from '../stores/activeWorkoutStore';
-import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
+import {
+  activeWorkoutRunKey,
+  type ActiveWorkoutState,
+  type CompletedSetMap,
+  useActiveWorkoutStore,
+} from '../stores/activeWorkoutStore';
 import { ApiError } from '../services/api/errors';
 import { getWorkout, updateWorkout } from '../services/api/exerciseApi';
 import { checkServerConnection } from '../services/api/healthDataApi';
@@ -26,6 +30,28 @@ interface UseActiveWorkoutFinishArgs {
   flush: () => Promise<boolean>;
   durationSheetRef: React.RefObject<WorkoutDurationSheetRef | null>;
   safeGoBack: () => void;
+}
+
+const finishingWorkoutRuns = new Set<string>();
+const emittedWorkoutCompletionRuns = new Set<string>();
+const COMPLETION_RUN_MEMORY = 50;
+
+function workoutFinishRunKey(
+  state: Pick<ActiveWorkoutState, 'sessionId' | 'runId' | 'startedAt'>
+): string {
+  return `${state.sessionId ?? ''}|${String(activeWorkoutRunKey(state) ?? '')}`;
+}
+
+function rememberWorkoutCompletionRun(key: string): void {
+  emittedWorkoutCompletionRuns.add(key);
+  if (emittedWorkoutCompletionRuns.size <= COMPLETION_RUN_MEMORY) return;
+  const oldest = emittedWorkoutCompletionRuns.values().next().value;
+  if (oldest !== undefined) emittedWorkoutCompletionRuns.delete(oldest);
+}
+
+export function __resetActiveWorkoutFinishForTests(): void {
+  finishingWorkoutRuns.clear();
+  emittedWorkoutCompletionRuns.clear();
 }
 
 export function useActiveWorkoutFinish({
@@ -139,6 +165,17 @@ export function useActiveWorkoutFinish({
     }
 
     async function attempt(): Promise<void> {
+      const runKey = workoutFinishRunKey(useActiveWorkoutStore.getState());
+      if (finishingWorkoutRuns.has(runKey)) return;
+      finishingWorkoutRuns.add(runKey);
+      try {
+        await finishAttempt();
+      } finally {
+        finishingWorkoutRuns.delete(runKey);
+      }
+    }
+
+    async function finishAttempt(): Promise<void> {
       const ok = await flush();
       if (!ok) {
         if (await finishOffline()) return;
@@ -192,6 +229,8 @@ export function useActiveWorkoutFinish({
       // that still fails falls back to the retry alert below.
       const finishedWorkout = useActiveWorkoutStore.getState();
       const { sessionId } = finishedWorkout;
+      const finishedAtMs = Date.now();
+      const finishedAt = new Date(finishedAtMs).toISOString();
       if (sessionId != null) {
         const stampFinished = async (): Promise<boolean> => {
           let revision = finishedWorkout.session?.revision;
@@ -210,7 +249,7 @@ export function useActiveWorkoutFinish({
           for (let stampAttempt = 0; stampAttempt < 2; stampAttempt += 1) {
             try {
               await updateWorkout(sessionId, {
-                finished_at: new Date().toISOString(),
+                finished_at: finishedAt,
                 revision,
               });
               return true;
@@ -276,7 +315,14 @@ export function useActiveWorkoutFinish({
           invalidateExerciseCache(queryClient, normalizeDate(entryDate));
         }
       }
-      sendWorkoutEvent(finishedWorkout, 'workout.completed', Date.now());
+      const completedRunKey = workoutFinishRunKey(finishedWorkout);
+      if (
+        sessionId != null &&
+        !emittedWorkoutCompletionRuns.has(completedRunKey)
+      ) {
+        rememberWorkoutCompletionRun(completedRunKey);
+        sendWorkoutEvent(finishedWorkout, 'workout.completed', finishedAtMs);
+      }
       const activeWorkout = useActiveWorkoutStore.getState();
       if (activeWorkout.sessionId !== sessionId) return;
       const celebration = buildWorkoutCelebration(finishedWorkout);
