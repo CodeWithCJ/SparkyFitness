@@ -19,6 +19,18 @@ export type TransactionClient = DatabaseClient &
 
 type UserContext = { targetUserId: string; actorUserId?: string };
 
+// A legacy borrower may have returned an open transaction. PostgreSQL
+// accepts another BEGIN with a warning, so our COMMIT could persist its work.
+function requireIdleCheckout(client: PoolClient): PoolClient {
+  if (client.getTransactionStatus() === 'I') return client;
+  client.release(true);
+  log(
+    'error',
+    'Database checkout was not idle. Discarding the connection before starting work.'
+  );
+  throw new Error('Database connection was not idle at checkout');
+}
+
 async function runScoped<T>(
   client: PoolClient,
   operation: (db: TransactionClient) => Promise<T>
@@ -45,6 +57,13 @@ async function runScoped<T>(
       return Promise.reject(
         new TypeError('Expected SQL text and an optional array of values')
       );
+    }
+    // Cancellation can arrive between statements. Cleanup uses the owning
+    // client directly so ROLLBACK still runs when the work has stopped.
+    try {
+      throwIfWorkAborted();
+    } catch (error) {
+      return Promise.reject(error);
     }
     const result = borrowed.query<Row>(...args);
     // Observe both outcomes before the caller resumes. The caller still
@@ -76,7 +95,9 @@ export async function withClient<T>(
   { targetUserId, actorUserId }: UserContext,
   operation: (db: DatabaseClient) => Promise<T>
 ): Promise<T> {
-  const client: PoolClient = await getClient(targetUserId, actorUserId);
+  const client = requireIdleCheckout(
+    await getClient(targetUserId, actorUserId)
+  );
   let result: T;
   let discard: boolean;
   try {
@@ -103,7 +124,9 @@ export async function withTransaction<T>(
   { targetUserId, actorUserId }: UserContext,
   operation: (db: TransactionClient) => Promise<T>
 ): Promise<T> {
-  const client: PoolClient = await getClient(targetUserId, actorUserId);
+  const client = requireIdleCheckout(
+    await getClient(targetUserId, actorUserId)
+  );
   let discard = true;
   try {
     await client.query('BEGIN');

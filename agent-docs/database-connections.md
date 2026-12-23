@@ -39,7 +39,10 @@ return getTotals(targetUserId, actorUserId, entry.date);
 - Await each operation before starting the next on the same client. With `Promise.all` or `Promise.race`, one branch can finish the callback while a sibling still intends to write.
 - Never retain the client or its query function, start detached work, release the connection or issue `BEGIN`, `COMMIT` or `ROLLBACK` yourself.
 
-The helpers reject overlapping queries and close the borrowed client when the callback settles.
+Both helpers reject a checkout with a non-idle transaction status, log an error and discard the connection before starting work.
+Otherwise, a new caller could commit an earlier caller's unfinished transaction.
+
+The helpers check for cancellation before each borrowed query, reject overlapping queries and close the borrowed client when the callback settles.
 They wait for pending SQL before cleanup and reject an otherwise successful callback that returned early.
 Only a transaction can roll back writes already sent to PostgreSQL.
 
@@ -87,7 +90,8 @@ REQUIRE_TEST_DB=1 pnpm exec vitest run --no-file-parallelism tests/waterAggregat
 For another operation, follow [the hydration suite](../SparkyFitnessServer/tests/waterAggregateLock.integration.test.ts).
 The [fixture](../SparkyFitnessServer/tests/helpers/singleClientPool.ts) limits the isolated app pool to one connection, bounds checkout time, seeds through a separate owner connection and checks for held clients and waiters after each test.
 
-Verify actor isolation after success and rollback. Compare `pg_backend_pid()` across checkouts to prove PostgreSQL reused the same connection. A pool limited to one connection can still replace it.
+Verify actor isolation after success and rollback. Change both the target and the actor and assert their session settings on each side of the handoff.
+Compare `pg_backend_pid()` across checkouts to prove PostgreSQL reused the same connection. A pool limited to one connection can still replace it.
 
 **Register each new database integration test file in two places in [ci-tests.yml](../.github/workflows/ci-tests.yml).**
 

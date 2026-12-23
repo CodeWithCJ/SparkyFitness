@@ -5,6 +5,7 @@ import waterContainerRepository from '../models/waterContainerRepository.js';
 import foodRepository from '../models/foodRepository.js';
 import mealTypeRepository from '../models/mealType.js';
 import hydrationTotalsService from '../services/hydrationTotalsService.js';
+import { emitWebhookEvent } from '../services/webhookService.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { UpsertWaterIntakeBodySchema } from '../schemas/measurementSchemas.js';
 import { getClient } from '../db/poolManager.js';
@@ -31,6 +32,10 @@ vi.mock('../services/hydrationTotalsService.js', () => ({
   default: { resolveWaterTotalsForDate: vi.fn() },
 }));
 vi.mock('../db/poolManager.js', () => ({ getClient: vi.fn() }));
+vi.mock(import('../services/webhookService.js'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  emitWebhookEvent: vi.fn(),
+}));
 
 const USER = 'user-1';
 const DATE = '2026-10-17';
@@ -190,9 +195,19 @@ describe('upsertWaterIntake client_id (offline replay)', () => {
 
 describe('logWaterIntakeAmount client_id (offline replay)', () => {
   const mockClient = {
+    getTransactionStatus: () => 'I',
     query: vi.fn(),
     release: vi.fn(),
   };
+
+  function expectWaterLogged() {
+    expect(emitWebhookEvent).toHaveBeenCalledExactlyOnceWith(
+      USER,
+      'water.logged',
+      { entry_date: DATE, water_ml: TOTALS.water_ml },
+      'web'
+    );
+  }
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -205,7 +220,7 @@ describe('logWaterIntakeAmount client_id (offline replay)', () => {
     mockClient.query.mockReset();
     mockClient.query.mockResolvedValue({} as never);
     mockClient.release.mockReset();
-    mockGetClient.mockResolvedValue(mockClient as never);
+    mockGetClient.mockResolvedValue(mockClient);
   });
 
   it('logs the amount with the client id on a first request, in one transaction with the aggregate', async () => {
@@ -236,6 +251,7 @@ describe('logWaterIntakeAmount client_id (offline replay)', () => {
     expect(mockClient.query).toHaveBeenCalledWith('COMMIT');
     expect(mockClient.query).not.toHaveBeenCalledWith('ROLLBACK');
     expect(mockClient.release).toHaveBeenCalledTimes(1);
+    expectWaterLogged();
     expect(res).toEqual(TOTALS);
   });
 
@@ -253,6 +269,7 @@ describe('logWaterIntakeAmount client_id (offline replay)', () => {
 
     expect(insert).not.toHaveBeenCalled();
     expect(recomputeAggregate).not.toHaveBeenCalled();
+    expect(emitWebhookEvent).not.toHaveBeenCalled();
     expect(res).toEqual(TOTALS);
   });
 
@@ -279,6 +296,7 @@ describe('logWaterIntakeAmount client_id (offline replay)', () => {
     expect(recomputeAggregate).not.toHaveBeenCalled();
     expect(mockClient.query).toHaveBeenCalledWith('ROLLBACK');
     expect(mockClient.release).toHaveBeenCalledTimes(1);
+    expect(emitWebhookEvent).not.toHaveBeenCalled();
   });
 
   it('still surfaces other insert failures', async () => {
@@ -296,6 +314,7 @@ describe('logWaterIntakeAmount client_id (offline replay)', () => {
     ).rejects.toThrow('connection lost');
     expect(mockClient.query).toHaveBeenCalledWith('ROLLBACK');
     expect(mockClient.release).toHaveBeenCalledTimes(1);
+    expect(emitWebhookEvent).not.toHaveBeenCalled();
   });
 
   it('does not look anything up for requests without a client id', async () => {
@@ -304,6 +323,7 @@ describe('logWaterIntakeAmount client_id (offline replay)', () => {
     expect(find).not.toHaveBeenCalled();
     expect(insert).toHaveBeenCalledTimes(1);
     expect(recomputeAggregate).toHaveBeenCalledTimes(1);
+    expectWaterLogged();
   });
 });
 

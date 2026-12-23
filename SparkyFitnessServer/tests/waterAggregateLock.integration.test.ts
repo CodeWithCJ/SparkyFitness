@@ -25,7 +25,7 @@ import {
   beforeEach,
   vi,
 } from 'vitest';
-import { endPool, withFixedActor } from '../db/poolManager.js';
+import { endPool, getClient, withFixedActor } from '../db/poolManager.js';
 import measurementRepository from '../models/measurementRepository.js';
 import {
   type DatabaseClient,
@@ -493,6 +493,38 @@ describe.runIf(RUN)('hydration with one app connection', () => {
     expect(rows[0].pid).not.toBe(abandonedPid);
   });
 
+  for (const scope of [withClient, withTransaction]) {
+    it(`${scope.name} refuses a legacy checkout with an open transaction`, async () => {
+      const id = await drink();
+      const legacy = await getClient(user);
+      let pid: number;
+      try {
+        await legacy.query('BEGIN');
+        const result = await legacy.query(
+          'UPDATE water_intake_entries SET water_ml=999 WHERE id=$1 RETURNING pg_backend_pid() AS pid',
+          [id]
+        );
+        pid = result.rows[0].pid;
+      } finally {
+        // Simulate a legacy caller accidentally returning an open transaction.
+        legacy.release();
+      }
+      const work = vi.fn();
+      await expect(scope({ targetUserId: delegate }, work)).rejects.toThrow(
+        'idle'
+      );
+      expect(work).not.toHaveBeenCalled();
+      const { rows } = await withClient({ targetUserId: user }, (client) =>
+        client.query(
+          'SELECT water_ml, pg_backend_pid() AS pid FROM water_intake_entries WHERE id=$1',
+          [id]
+        )
+      );
+      expect(rows[0].pid).not.toBe(pid);
+      expect(rows[0].water_ml).toBe(200);
+    });
+  }
+
   it('resets actor and target on reuse and respects a fixed read-only delegate', async () => {
     const id = await drink();
     await db.query(
@@ -540,12 +572,14 @@ describe.runIf(RUN)('hydration with one app connection', () => {
     });
     // A pool of size one can replace its connection. Verify that even
     // after a real SQL error the next actor reuses the same backend.
+    const identitySql =
+      "SELECT pg_backend_pid() AS pid, current_setting('app.user_id') AS target, current_setting('app.authenticated_user_id') AS actor";
     let staleQuery!: DatabaseClient['query'];
     await expect(
-      withTransaction(context, async (client) => {
+      withTransaction({ targetUserId: user }, async (client) => {
         staleQuery = client.query;
-        const { rows } = await client.query('SELECT pg_backend_pid() AS pid');
-        expect(rows[0].pid).toBe(pid);
+        const { rows } = await client.query(identitySql);
+        expect(rows[0]).toEqual({ pid, target: user, actor: user });
         await client.query('SELECT 1/0');
       })
     ).rejects.toMatchObject({ code: '22012' });
@@ -554,9 +588,7 @@ describe.runIf(RUN)('hydration with one app connection', () => {
       { targetUserId: delegate },
       async (client) => {
         await expect(staleQuery('SELECT 1')).rejects.toThrow('closed');
-        return client.query(
-          "SELECT pg_backend_pid() AS pid, current_setting('app.user_id') AS target, current_setting('app.authenticated_user_id') AS actor"
-        );
+        return client.query(identitySql);
       }
     );
     expect(reset.rows[0]).toEqual({ pid, target: delegate, actor: delegate });

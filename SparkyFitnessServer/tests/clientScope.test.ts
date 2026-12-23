@@ -77,13 +77,14 @@ describe('scoped app connections', () => {
 
   it('only exposes live transaction status while the callback owns the checkout', async () => {
     const client = checkout();
-    client.getTransactionStatus.mockReturnValue('T');
     const status = await withTransaction(context, async (db) => {
+      client.getTransactionStatus.mockReturnValue('T');
       expect(db.getTransactionStatus()).toBe('T');
       return db.getTransactionStatus;
     });
+    client.getTransactionStatus.mockClear();
     expect(status).toThrow('closed');
-    expect(client.getTransactionStatus).toHaveBeenCalledTimes(1);
+    expect(client.getTransactionStatus).not.toHaveBeenCalled();
   });
 
   it('skips the callback if cancelled while awaiting checkout', async () => {
@@ -101,11 +102,15 @@ describe('scoped app connections', () => {
   });
 
   it.each(['T', 'E', null] as const)(
-    'discards a non-idle checkout (status %s) and rejects apparent success',
+    'discards a client left non-idle (status %s) and rejects apparent success',
     async (status) => {
       const client = checkout();
-      client.getTransactionStatus.mockReturnValue(status);
-      await expect(withClient(context, async () => 42)).rejects.toThrow('idle');
+      await expect(
+        withClient(context, async () => {
+          client.getTransactionStatus.mockReturnValue(status);
+          return 42;
+        })
+      ).rejects.toThrow('idle');
       expect(client.release).toHaveBeenCalledExactlyOnceWith(true);
       expect(log).toHaveBeenCalledExactlyOnceWith(
         'error',
@@ -116,10 +121,10 @@ describe('scoped app connections', () => {
 
   it('preserves the work error when discarding an open transaction', async () => {
     const client = checkout();
-    client.getTransactionStatus.mockReturnValue('T');
     const failure = new Error('private work details');
     await expect(
       withClient(context, async () => {
+        client.getTransactionStatus.mockReturnValue('T');
         throw failure;
       })
     ).rejects.toBe(failure);
@@ -147,6 +152,42 @@ describe('scoped app connections', () => {
   });
 
   for (const scope of [withClient, withTransaction]) {
+    it.each(['T', 'E', null] as const)(
+      `${scope.name} discards a non-idle checkout (status %s) before any work`,
+      async (status) => {
+        const client = checkout();
+        client.getTransactionStatus.mockReturnValue(status);
+        const work = vi.fn();
+        await expect(scope(context, work)).rejects.toThrow('idle');
+        expect(work).not.toHaveBeenCalled();
+        expect(client.query).not.toHaveBeenCalled();
+        expect(client.release).toHaveBeenCalledExactlyOnceWith(true);
+        expect(log).toHaveBeenCalledExactlyOnceWith(
+          'error',
+          expect.stringContaining('Discarding')
+        );
+      }
+    );
+
+    it(`${scope.name} refuses new SQL after cancellation inside the callback`, async () => {
+      const client = checkout();
+      const stop = new AbortController();
+      const reason = new Error('cancelled between statements');
+      await expect(
+        runWithAbortSignal(stop.signal, () =>
+          scope(context, async (db: DatabaseClient) => {
+            await db.query('read');
+            stop.abort(reason);
+            await db.query('write');
+          })
+        )
+      ).rejects.toBe(reason);
+      expect(client.query.mock.calls.flat()).toEqual(
+        scope === withTransaction ? ['BEGIN', 'read', 'ROLLBACK'] : ['read']
+      );
+      expect(client.release).toHaveBeenCalledExactlyOnceWith(false);
+    });
+
     it(`${scope.name} expires even a captured query function on return`, async () => {
       const client = checkout();
       const query = await scope(context, async (db: DatabaseClient) => {

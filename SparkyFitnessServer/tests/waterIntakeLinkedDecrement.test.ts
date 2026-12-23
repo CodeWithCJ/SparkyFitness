@@ -18,6 +18,7 @@ vi.mock('../models/preferenceRepository');
 vi.mock('../models/foodMisc');
 vi.mock('../db/poolManager.js', () => ({
   getClient: vi.fn().mockResolvedValue({
+    getTransactionStatus: () => 'I',
     query: vi.fn().mockResolvedValue({ rows: [] }),
     release: vi.fn(),
   }),

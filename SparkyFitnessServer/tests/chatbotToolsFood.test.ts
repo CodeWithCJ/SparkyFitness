@@ -7355,12 +7355,13 @@ describe('create_meal', () => {
 describe('log_water', () => {
   it('inserts a manual water entry and syncs the aggregated daily total', async () => {
     const mockClient = {
+      getTransactionStatus: () => 'I',
       query: vi.fn().mockResolvedValue({}),
       release: vi.fn(),
     };
     const getClientSpy = vi
       .spyOn(poolManager, 'getClient')
-      .mockResolvedValue(mockClient as any);
+      .mockResolvedValue(mockClient);
     vi.mocked(measurementRepository.insertWaterIntakeLog).mockResolvedValue({
       id: ENTRY_ID,
     });
@@ -10312,9 +10313,10 @@ describe('days sent under another name', () => {
 
   beforeEach(() => {
     const spy = vi.spyOn(poolManager, 'getClient').mockResolvedValue({
+      getTransactionStatus: () => 'I',
       query: vi.fn().mockResolvedValue({}),
       release: vi.fn(),
-    } as never);
+    });
     vi.mocked(measurementRepository.insertWaterIntakeLog).mockResolvedValue({
       id: ENTRY_ID,
     });
