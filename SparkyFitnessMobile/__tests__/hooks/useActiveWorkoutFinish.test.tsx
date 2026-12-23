@@ -409,6 +409,59 @@ describe('useActiveWorkoutFinish', () => {
     );
   });
 
+  it('uses the captured finish time for offline queueing and the completion screen', async () => {
+    const finishedAt = Date.parse('2026-12-23T10:30:00.000Z');
+    jest.setSystemTime(finishedAt);
+    mockCheckServerConnection.mockResolvedValue(false);
+    mockQueueActiveWorkoutForUpload.mockImplementationOnce(async () => {
+      jest.setSystemTime(finishedAt + 5000);
+      return 'row-1';
+    });
+    useActiveWorkoutStore.getState().startWorkout(makeSession(), {
+      workoutFormat: 'interval',
+    });
+    const { result, navigation } = renderFinishHook(async () => false);
+
+    await act(async () => {
+      await result.current.handleFinish();
+    });
+
+    expect(mockQueueActiveWorkoutForUpload).toHaveBeenCalledWith({
+      finishedAt: '2026-12-23T10:30:00.000Z',
+    });
+    expect(navigation.replace).toHaveBeenCalledWith(
+      'WorkoutComplete',
+      expect.objectContaining({ finishedAt })
+    );
+  });
+
+  it('offers retry if the connection check fails to read the server config', async () => {
+    mockCheckServerConnection.mockRejectedValueOnce(
+      new Error('storage unavailable')
+    );
+    const alertSpy = jest
+      .spyOn(Alert, 'alert')
+      .mockImplementation(() => undefined);
+
+    try {
+      const { result } = renderFinishHook(async () => false);
+      await act(async () => {
+        await result.current.handleFinish();
+      });
+
+      expect(mockQueueActiveWorkoutForUpload).not.toHaveBeenCalled();
+      expect(useActiveWorkoutStore.getState().sessionId).toBe('session-1');
+      expect(alertSpy).toHaveBeenCalledWith(
+        'Could not save your workout',
+        expect.any(String),
+        expect.arrayContaining([expect.objectContaining({ text: 'Retry' })]),
+        expect.any(Object)
+      );
+    } finally {
+      alertSpy.mockRestore();
+    }
+  });
+
   it('does not queue a finish under a different active server', async () => {
     const oldConfig = {
       id: 'config-old',

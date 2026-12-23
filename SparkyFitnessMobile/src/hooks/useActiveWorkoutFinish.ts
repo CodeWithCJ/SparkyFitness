@@ -165,12 +165,12 @@ export function useActiveWorkoutFinish({
       // by a server too old for it) is always kept by queueing it: retrying
       // here could not succeed, and Discard would lose the whole workout.
       const neverReachedServer = finishedWorkout.pendingCreate != null;
-      if (
-        !keepOnPhone &&
-        !neverReachedServer &&
-        (await checkServerConnection())
-      ) {
-        return !liveRunIsFinished();
+      if (!keepOnPhone && !neverReachedServer) {
+        try {
+          if (await checkServerConnection()) return !liveRunIsFinished();
+        } catch {
+          return !liveRunIsFinished();
+        }
       }
       if (!liveRunIsFinished()) return true;
       if (
@@ -181,12 +181,13 @@ export function useActiveWorkoutFinish({
         return !liveRunIsFinished();
       }
       if (!liveRunIsFinished()) return true;
+      const finishedAtMs = Date.now();
       const queued = await queueActiveWorkoutForUpload({
-        finishedAt: new Date().toISOString(),
+        finishedAt: new Date(finishedAtMs).toISOString(),
       });
       if (queued == null) return !liveRunIsFinished();
       if (!liveRunIsFinished()) return true;
-      const celebration = buildWorkoutCelebration(finishedWorkout);
+      const celebration = buildWorkoutCelebration(finishedWorkout, finishedAtMs);
       useActiveWorkoutStore.getState().clearWorkout();
       Toast.show({
         type: 'info',
@@ -489,7 +490,10 @@ export function useActiveWorkoutFinish({
       }
       if (!liveRunIsFinished()) return;
       const activeWorkout = useActiveWorkoutStore.getState();
-      const celebration = buildWorkoutCelebration(finishedWorkout);
+      const celebration = buildWorkoutCelebration(
+        finishedWorkout,
+        finishedAtMs
+      );
       activeWorkout.clearWorkout();
       if (celebration != null) {
         navigation.replace('WorkoutComplete', {
