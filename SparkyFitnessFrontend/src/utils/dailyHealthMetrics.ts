@@ -10,6 +10,13 @@ const NON_LOAD_FIELDS = [
   'resting_heart_rate',
   'vo2_max',
   'training_readiness_score',
+  'race_prediction_5k_seconds',
+  'race_prediction_10k_seconds',
+  'race_prediction_half_marathon_seconds',
+  'race_prediction_marathon_seconds',
+  'endurance_score',
+  'hill_score',
+  'lactate_threshold_bpm',
 ] as const satisfies readonly (keyof DailyHealthMetrics)[];
 
 /**
@@ -39,8 +46,8 @@ export const hasValidTrainingLoad = (row: DailyHealthMetrics): boolean => {
  * The table holds one row per provider per day, and the API orders only by
  * entry_date, so for a multi-provider user the first row is arbitrary -- often
  * an empty shell from a provider that synced something else that day (e.g. a
- * Garmin row holding only lactate_threshold, or a HealthKit row holding only
- * total_calories). Taking index 0 hid the card outright in that case.
+ * HealthKit row holding only total_calories). Taking index 0 hid the card
+ * outright in that case.
  *
  * Returns the first row with something worth showing, or undefined when no
  * provider reported any of these metrics for the day. The card is

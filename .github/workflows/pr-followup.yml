@@ -1,0 +1,126 @@
+name: PR Follow-up
+
+# Scheduled sweep for open, ready PRs from external contributors. A PR with open
+# blockers gets one reminder after 1 hour of inactivity. If the blockers are still
+# there after 24 hours of inactivity, the PR is converted to draft with a comment
+# explaining how to resubmit. Each sweep also maintains a "PR Readiness #<number>"
+# commit status on the PR head: failure for open blockers, pending while CI is running,
+# and success when ready for review, so it clears after threads are resolved. A PASS or
+# FAIL label follows the same result (bot PRs are always PASS) for filtering. Rules
+# live in .github/scripts/pr-followup.cjs; manual dispatch from another branch is
+# skipped and the PR head is never checked out.
+#
+# GitHub runs schedules on a best-effort basis and drops runs under load, worst at the
+# top of the hour, so the full sweep is offset from :00 and each PR is also re-checked
+# on its own activity:
+#   - a CI Tests, PR Checks or PR Review Activity run finishes (workflow_run runs from
+#     the default branch with this file's permissions, also for fork PRs; it looks only
+#     at the open PRs whose head is the finished run's commit). PR Review Activity is a
+#     no-op relay for reviews and review-thread replies, which on fork PRs only get a
+#     read-only token.
+#   - a comment is posted on the PR (issue_comment always runs from the default branch).
+#   - a push to the default branch: a merge can leave other open PRs with merge
+#     conflicts, which no run on those PRs would notice. It sweeps every open PR.
+# Resolving a review thread starts no workflow on GitHub, so that alone shows at the
+# next activity or sweep. This status never fails PR Checks, so it cannot stay stuck red.
+# Read .github/workflows/README.md, "Why review state works this way", before changing
+# the triggers, the concurrency group or the env-only inputs.
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *' # every 15 minutes, away from the top of the hour
+  workflow_run:
+    workflows: ['CI Tests', 'PR Checks', 'PR Review Activity']
+    types: [completed]
+  issue_comment:
+    types: [created]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Report what would happen without posting comments, updating statuses or converting PRs'
+        type: boolean
+        default: false
+      pr_number:
+        description: 'Only this PR number (leave empty for every open PR)'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+  issues: write
+  statuses: write
+
+# One queue per target: a pending run for one PR never replaces a pending run for another.
+concurrency:
+  group: pr-followup-${{ github.event.inputs.pr_number || github.event.issue.number || github.event.workflow_run.head_sha || 'all' }}
+  cancel-in-progress: false
+
+jobs:
+  followup:
+    name: Remind authors and draft inactive PRs
+    if: >-
+      github.repository == 'CodeWithCJ/SparkyFitness' &&
+      github.ref_name == github.event.repository.default_branch &&
+      (github.event_name != 'workflow_run' ||
+        github.event.workflow_run.event == 'pull_request' ||
+        github.event.workflow_run.event == 'pull_request_target' ||
+        github.event.workflow_run.event == 'pull_request_review' ||
+        github.event.workflow_run.event == 'pull_request_review_comment') &&
+      (github.event_name != 'issue_comment' ||
+        (github.event.issue.pull_request &&
+          github.event.issue.state == 'open' &&
+          github.event.comment.user.login != 'github-actions[bot]'))
+    runs-on: ubuntu-latest
+    environment: pr-bot
+    timeout-minutes: 15
+    steps:
+      - name: Check out follow-up rules
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Sweep open PRs
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          # GITHUB_TOKEN and GitHub App tokens cannot convert fork PRs to draft.
+          DRAFT_TOKEN: ${{ secrets.PR_BOT_TOKEN }}
+          # Passed through env, never interpolated into the script, and validated there.
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          COMMENT_PR_NUMBER: ${{ github.event.issue.number }}
+        with:
+          script: |
+            const policy = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/pr-policy.cjs`);
+            const followup = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/pr-followup.cjs`);
+            const inputs = context.payload.inputs || {};
+            const dryRun = inputs.dry_run === true || String(inputs.dry_run) === 'true';
+            const draftToken = process.env.DRAFT_TOKEN || '';
+            const prNumber = followup.parsePrNumber(
+              context.eventName === 'issue_comment'
+                ? process.env.COMMENT_PR_NUMBER
+                : inputs.pr_number,
+            );
+            if (context.eventName === 'issue_comment' && !prNumber) {
+              core.info('Comment is not on a pull request; nothing to check.');
+              return;
+            }
+            if (String(inputs.pr_number ?? '').trim() && !prNumber) {
+              core.setFailed(`pr_number must be a PR number, got "${inputs.pr_number}".`);
+              return;
+            }
+            const headSha =
+              context.eventName === 'workflow_run'
+                ? followup.parseHeadSha(process.env.RUN_HEAD_SHA)
+                : null;
+            if (context.eventName === 'workflow_run' && !headSha) {
+              core.info('Finished run has no usable head SHA; nothing to check.');
+              return;
+            }
+            await followup.runFollowup({
+              github, context, core, policy, dryRun, draftToken, prNumber, headSha,
+            });

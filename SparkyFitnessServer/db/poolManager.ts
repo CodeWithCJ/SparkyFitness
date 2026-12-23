@@ -61,6 +61,41 @@ function noteQueriesAsWorkActivity(pool: pg.Pool): void {
     }) as typeof client.query;
   });
 }
+const RESTORED_WHILE_RUNNING =
+  'A backup was restored while this work ran; it stopped so it does not write what it read before the restore.';
+
+/**
+ * A restore in place cannot end the sessions of a role the owner may not
+ * signal (the app role on a reduced-privilege install), so a connection a
+ * write request or job holds across it stays open. Its next query is refused
+ * while a restore runs and once the restored database is in, as a new
+ * connection would be. Callback and streaming queries (cursors, COPY) pass
+ * unchecked, and so do ROLLBACK and COMMIT, so stopped work can still end its
+ * transaction: one that touched a table blocks the load until it ends, so a
+ * transaction spanning a restore has written nothing.
+ */
+function refuseHeldQueriesAfterRestore(pool: pg.Pool): void {
+  pool.on('connect', (client) => {
+    const query = client.query.bind(client) as (...args: unknown[]) => unknown;
+    client.query = ((...args: unknown[]) => {
+      if (!(isWriteRequest() || isInsideWorkScope()) || !isCheckableQuery(args))
+        return query(...args);
+      return refuseWorkDuringRestore({
+        query: query as pg.ClientBase['query'],
+      }).then(() => query(...args));
+    }) as typeof client.query;
+  });
+}
+
+function isCheckableQuery(args: unknown[]): boolean {
+  const [first] = args;
+  if (typeof args.at(-1) === 'function') return false;
+  const config = first as { submit?: unknown; text?: unknown } | undefined;
+  if (typeof config?.submit === 'function') return false;
+  const text = typeof first === 'string' ? first : config?.text;
+  return typeof text === 'string' && !/^\s*(ROLLBACK|COMMIT|END)\b/i.test(text);
+}
+
 function createOwnerPoolInstance() {
   const newPool = new Pool({
     user: process.env.SPARKY_FITNESS_DB_USER,
@@ -79,6 +114,7 @@ function createOwnerPoolInstance() {
   });
   handleConnectionLoss(newPool, 'owner');
   noteQueriesAsWorkActivity(newPool);
+  refuseHeldQueriesAfterRestore(newPool);
   return newPool;
 }
 function createAppPoolInstance() {
@@ -99,6 +135,7 @@ function createAppPoolInstance() {
   });
   handleConnectionLoss(newPool, 'app');
   noteQueriesAsWorkActivity(newPool);
+  refuseHeldQueriesAfterRestore(newPool);
   trackPoolProgress(newPool);
   return newPool;
 }
@@ -186,7 +223,8 @@ async function getSystemClient() {
  * write into the restored database or race the uploads swap. A write request
  * or scheduled job still running once the restored database is in gets none
  * either, since it may write what it read before. A connection it already
- * holds is ended by the swap.
+ * holds is ended by the swap, or refused its next query after a restore in
+ * place (refuseHeldQueriesAfterRestore).
  */
 async function refuseWorkDuringRestore(
   connection?: Pick<pg.ClientBase, 'query'>
@@ -198,9 +236,7 @@ async function refuseWorkDuringRestore(
     );
   }
   if (restoredSinceAdmitted()) {
-    throw new Error(
-      'A backup was restored while this work ran; it stopped so it does not write what it read before the restore.'
-    );
+    throw new Error(RESTORED_WHILE_RUNNING);
   }
 }
 // The acquire can wait (queued behind a full pool, connect retries) past the

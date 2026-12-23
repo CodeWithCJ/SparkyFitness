@@ -66,6 +66,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -161,6 +163,7 @@ fun NewActiveWorkoutView(
   val stepIndex by workoutStore.stepIndex.collectAsState()
   val phase by workoutStore.phase.collectAsState()
   val watchCtx by checkInStore.watchContext.collectAsState()
+  val weightUnit by checkInStore.unit.collectAsState()
   val completedIds by workoutStore.completedSetIdsFlow.collectAsState()
   val loggedOrder by workoutStore.loggedSetOrder.collectAsState()
   val setValuesMap by workoutStore.setValuesFlow.collectAsState()
@@ -203,6 +206,7 @@ fun NewActiveWorkoutView(
 
   // Keep user on Set page when step changes or plan first arms
   LaunchedEffect(currentStep?.setId) {
+    keypadField = null // the phone moved on: an open sheet belongs to the set it was opened for
     val targetIdx = pageKinds.indexOf(NewWorkoutPageKind.SET)
     if (targetIdx >= 0 && pagerState.currentPage != targetIdx) {
       pagerState.scrollToPage(targetIdx)
@@ -218,6 +222,9 @@ fun NewActiveWorkoutView(
       prevHasDemo = hasDemo
     }
   }
+
+  // A unit switch from the phone closes an open sheet rather than reading its number in the new unit.
+  LaunchedEffect(weightUnit, watchCtx.distanceUnit) { keypadField = null }
 
   LaunchedEffect(currentStep?.plates) {
     if (currentStep?.plates == null && showingPlates) {
@@ -270,6 +277,13 @@ fun NewActiveWorkoutView(
     }
   }
 
+  // The bezel or crown moves through the pages like the Apple Watch's crown scroll.
+  val pageStep: (Int) -> Unit = { delta ->
+    coroutineScope.launch {
+      pagerState.animateScrollToPage((pagerState.targetPage + delta).coerceIn(0, pageKinds.lastIndex))
+    }
+  }
+
   Box(
     modifier = Modifier
       .fillMaxSize()
@@ -281,26 +295,32 @@ fun NewActiveWorkoutView(
       modifier = Modifier.fillMaxSize()
     ) { pagePos ->
       val kind = pageKinds.getOrElse(pagePos) { NewWorkoutPageKind.SET }
-      val pageActive = isCurrentPage && !anyOverlayOpen && pagerState.currentPage == pagePos
+      // Settled too, so a page takes the bezel back after a swipe that peeked at its neighbour.
+      val pageActive = isCurrentPage && !anyOverlayOpen && pagerState.currentPage == pagePos &&
+        !pagerState.isScrollInProgress
       when (kind) {
         NewWorkoutPageKind.DEMO -> {
           val ex = currentExercise
           if (ex != null && demoImages.isNotEmpty()) {
-            WorkoutDemoPage(
-              name = ex.name,
-              caption = listOfNotNull(ex.equipment, ex.muscle).joinToString(" · "),
-              images = demoImages,
-              animating = pageActive
-            )
+            Box(Modifier.fillMaxSize().wearRotaryStepper(pageActive, ROTARY_PAGE_PIXELS, pageStep)) {
+              WorkoutDemoPage(
+                name = ex.name,
+                caption = listOfNotNull(ex.equipment, ex.muscle).joinToString(" · "),
+                images = demoImages,
+                animating = pageActive
+              )
+            }
           }
         }
         NewWorkoutPageKind.METRICS -> {
-          WorkoutMetricsPage(
-            workoutStore = workoutStore,
-            watchCtx = watchCtx,
-            completedCount = completedIds.size,
-            totalCount = steps.size
-          )
+          Box(Modifier.fillMaxSize().wearRotaryStepper(pageActive, ROTARY_PAGE_PIXELS, pageStep)) {
+            WorkoutMetricsPage(
+              workoutStore = workoutStore,
+              watchCtx = watchCtx,
+              completedCount = completedIds.size,
+              totalCount = steps.size
+            )
+          }
         }
         NewWorkoutPageKind.SET -> {
           NewWorkoutSetScreen(
@@ -311,6 +331,8 @@ fun NewActiveWorkoutView(
             loggedCount = loggedOrder.size,
             setValuesMap = setValuesMap,
             isResting = phase == WorkoutSessionStore.Phase.REST,
+            isPageActive = pageActive,
+            onPageStep = pageStep,
             showsMetrics = topLineMetricsOverride ?: watchCtx.effectiveWorkoutTopLineIsMetrics,
             onToggleTopLine = {
               val cur = topLineMetricsOverride ?: watchCtx.effectiveWorkoutTopLineIsMetrics
@@ -366,6 +388,8 @@ fun NewActiveWorkoutView(
     if (editingPrevious) {
       EditPreviousSetOverlay(
         workoutStore = workoutStore,
+        keypadFirst = watchCtx.effectiveSetInputIsKeypad,
+        units = weightUnit to watchCtx.distanceUnit,
         onClose = { editingPrevious = false }
       )
     }
@@ -446,12 +470,13 @@ fun NewActiveWorkoutView(
       val vals = workoutStore.valuesFor(currentStep)
       val unit = workoutStore.weightUnit
       val carryFactor = if (workoutStore.usesMiles) 1093.6133 else 1000.0
+      val opened = remember(field) { workoutStore.sheetTarget() }
       val carrySuffix = stringResource(
         if (workoutStore.usesMiles) R.string.workout_new_unit_yd else R.string.workout_new_unit_m
       )
       val initialVal = when (field) {
         "weight" -> (vals.weightKg ?: 0.0).let { unit.displayedFromKg(it) }
-        "distance" -> ((vals.distanceKm ?: 0.05) * carryFactor * 10.0).roundToInt() / 10.0
+        "distance" -> (vals.distanceKm ?: 0.05) * carryFactor
         else -> vals.reps ?: 10.0
       }
       val titleStr = when (field) {
@@ -459,14 +484,17 @@ fun NewActiveWorkoutView(
         "distance" -> stringResource(R.string.run_keypad_distance, carrySuffix)
         else -> stringResource(R.string.workout_keypad_reps)
       }
-      WatchKeypadSheet(
+      WatchNumberSheet(
         title = titleStr,
         initialValue = initialVal,
+        range = setValueWheel(field, unit == WeightUnit.LBS, currentStep.bodyweight),
+        format = setValueFormat(field, currentStep.bodyweight),
         allowDecimal = field != "reps",
         allowNegative = field == "weight" && currentStep.bodyweight,
-        allowZero = field == "weight" && currentStep.bodyweight,
+        allowZero = setValueAllowsZero(field, currentStep.bodyweight),
+        startWithKeypad = watchCtx.effectiveSetInputIsKeypad,
         onConfirm = { entered ->
-          when (field) {
+          if (workoutStore.sheetTarget() == opened) when (field) {
             "weight" -> workoutStore.setValue(currentStep.setId, weightKg = unit.toKg(entered), notifyPhone = true)
             "distance" -> workoutStore.setValue(currentStep.setId, distanceKm = entered / carryFactor, notifyPhone = true)
             else -> workoutStore.setValue(currentStep.setId, reps = entered, notifyPhone = true)
@@ -751,6 +779,8 @@ private fun NewWorkoutSetScreen(
   loggedCount: Int,
   setValuesMap: Map<String, SetValues>,
   isResting: Boolean,
+  isPageActive: Boolean,
+  onPageStep: (Int) -> Unit,
   showsMetrics: Boolean,
   onToggleTopLine: () -> Unit,
   onOpenList: () -> Unit,
@@ -779,6 +809,7 @@ private fun NewWorkoutSetScreen(
   Column(
     modifier = Modifier
       .fillMaxSize()
+      .wearRotaryStepper(isPageActive, ROTARY_PAGE_PIXELS, onPageStep)
       .padding(horizontal = 16.dp)
       .padding(top = 30.dp, bottom = 24.dp),
     horizontalAlignment = Alignment.CenterHorizontally
@@ -1899,12 +1930,13 @@ private fun WorkoutMorePage(
 
   ScalingLazyColumn(
     state = listState,
+    rotaryScrollableBehavior = null,
     autoCentering = null,
     verticalArrangement = Arrangement.spacedBy(5.dp),
     contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 26.dp, bottom = 30.dp),
     modifier = Modifier
       .fillMaxSize()
-      .wearRotaryScroll(listState, isCurrentPage)
+      .wearRotaryScroll(listState, isCurrentPage, onTurnPastTop = onBackToSet)
   ) {
     item {
       Text(
@@ -2467,6 +2499,8 @@ private fun competitionPlateColor(kg: Double): Color = when {
 @Composable
 private fun EditPreviousSetOverlay(
   workoutStore: WorkoutSessionStore,
+  keypadFirst: Boolean,
+  units: Pair<WeightUnit, String?>,
   onClose: () -> Unit
 ) {
   val steps by workoutStore.steps.collectAsState()
@@ -2503,10 +2537,13 @@ private fun EditPreviousSetOverlay(
     } else {
       index = index.coerceIn(0, logged.lastIndex)
       selectedId = logged[index].setId
+      editingField = null
     }
   }
+  LaunchedEffect(units) { editingField = null }
 
-  val step = logged.getOrNull(index)
+  // By ID first, so unlogging another set doesn't unmount the open editor for a frame.
+  val step = logged.firstOrNull { it.setId == selectedId } ?: logged.getOrNull(index)
   if (step == null) {
     Box(
       modifier = Modifier.fillMaxSize().background(Color.Black).clickable { onClose() },
@@ -2531,24 +2568,33 @@ private fun EditPreviousSetOverlay(
     if (workoutStore.usesMiles) R.string.workout_new_unit_yd else R.string.workout_new_unit_m
   )
 
-  if (editingField != null) {
+  if (editingField != null && step.setId == selectedId) {
     val field = editingField!!
+    val opened = remember(field) { workoutStore.sheetTarget(step.setId) }
     val initialVal = when (field) {
       "weight" -> (curWeightKg ?: 0.0).let { unit.displayedFromKg(it) }
-      "distance" -> ((curDistKm ?: 0.05) * carryFactor * 10.0).roundToInt() / 10.0
+      "distance" -> (curDistKm ?: 0.05) * carryFactor
       else -> curReps ?: 10.0
     }
-    WatchKeypadSheet(
+    WatchNumberSheet(
       title = when (field) {
         "weight" -> stringResource(R.string.weight_keypad_title, unit.suffix)
         "distance" -> stringResource(R.string.run_keypad_distance, carrySuffix)
         else -> stringResource(R.string.workout_keypad_reps)
       },
       initialValue = initialVal,
+      range = setValueWheel(field, unit == WeightUnit.LBS, step.bodyweight),
+      format = setValueFormat(field, step.bodyweight),
       allowDecimal = field != "reps",
       allowNegative = field == "weight" && step.bodyweight,
-      allowZero = field == "weight" && step.bodyweight,
+      allowZero = setValueAllowsZero(field, step.bodyweight),
+      startWithKeypad = keypadFirst,
       onConfirm = { entered ->
+        // The phone can unlog this set or switch units before the next frame: check both live.
+        if (step.setId !in workoutStore.loggedSetOrder.value || workoutStore.sheetTarget(step.setId) != opened) {
+          editingField = null
+          return@WatchNumberSheet
+        }
         if (draftSetId != step.setId) {
           draftWeightKg = null
           draftReps = null
@@ -2755,6 +2801,7 @@ private fun ExerciseListOverlay(
 
   ScalingLazyColumn(
     state = listState,
+    rotaryScrollableBehavior = null,
     autoCentering = null,
     verticalArrangement = Arrangement.spacedBy(5.dp),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 36.dp),
@@ -3124,6 +3171,8 @@ fun WorkoutFinishSummaryView(
   var effortIdx by remember(summary.sessionId) { mutableIntStateOf(4) } // starts at 5 (1..10)
   var effortSaved by remember(summary.sessionId) { mutableStateOf(false) }
   var effortSkipped by remember(summary.sessionId) { mutableStateOf(false) }
+  // Tapping the rating gives it the bezel or crown; tapping it again gives it back to the list.
+  var effortCrown by remember(summary.sessionId) { mutableStateOf(false) }
   val effortScores = remember { (1..10).map { it.toDouble() } }
   val allConflicts by workoutStore.directWorkoutConflicts.collectAsState()
   val sessionConflicts = remember(allConflicts, summary.sessionId) {
@@ -3163,13 +3212,14 @@ fun WorkoutFinishSummaryView(
 
   ScalingLazyColumn(
     state = listState,
+    rotaryScrollableBehavior = null,
     autoCentering = null,
     verticalArrangement = Arrangement.spacedBy(4.dp),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 26.dp, bottom = 32.dp),
     modifier = Modifier
       .fillMaxSize()
       .background(Color.Black)
-      .wearRotaryScroll(listState, isCurrentPage = true)
+      .wearRotaryScroll(listState, isCurrentPage = !effortCrown)
   ) {
     item {
       Text(
@@ -3226,7 +3276,27 @@ fun WorkoutFinishSummaryView(
             )
           }
         } else if (!effortSkipped) {
+          // Saved, skipped or scrolled out of view: the list takes the bezel back.
+          DisposableEffect(Unit) {
+            onDispose { effortCrown = false }
+          }
           Row(
+            modifier = Modifier
+              .clip(RoundedCornerShape(10.dp))
+              .then(if (effortCrown) Modifier.border(2.dp, Color.White, RoundedCornerShape(10.dp)) else Modifier)
+              .semantics { selected = effortCrown }
+              .clickable {
+                Haptics.click()
+                effortCrown = !effortCrown
+              }
+              .wearRotaryStepper(isCurrentPage = effortCrown) { steps ->
+                val next = (effortIdx + steps).coerceIn(0, effortScores.lastIndex)
+                if (next != effortIdx) {
+                  effortIdx = next
+                  Haptics.click()
+                }
+              }
+              .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
@@ -3424,6 +3494,7 @@ private fun SetTypeOverlay(
 
   ScalingLazyColumn(
     state = listState,
+    rotaryScrollableBehavior = null,
     autoCentering = null,
     verticalArrangement = Arrangement.spacedBy(5.dp),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 36.dp),
@@ -3482,6 +3553,7 @@ private fun SwapExerciseOverlay(
 
   ScalingLazyColumn(
     state = listState,
+    rotaryScrollableBehavior = null,
     autoCentering = null,
     verticalArrangement = Arrangement.spacedBy(5.dp),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 36.dp),
@@ -3539,6 +3611,7 @@ private fun AddExerciseOverlay(
   val listState = rememberScalingLazyListState()
   ScalingLazyColumn(
     state = listState,
+    rotaryScrollableBehavior = null,
     autoCentering = null,
     verticalArrangement = Arrangement.spacedBy(5.dp),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 36.dp),
@@ -3694,6 +3767,20 @@ internal fun formatNumberClean(value: Double?, locale: Locale = Locale.getDefaul
     nf.format(rounded.toInt())
   } else {
     nf.format(value)
+  }
+}
+
+/** How a set value reads on the number wheel: a bodyweight set's weight as "+10", "−20" or BW. */
+@Composable
+internal fun setValueFormat(field: String, bodyweight: Boolean): (Double) -> String {
+  val bwLabel = stringResource(R.string.workout_new_bw_label)
+  return { value ->
+    when {
+      field != "weight" || !bodyweight -> formatNumberClean(value)
+      abs(value) < 1e-6 -> bwLabel
+      value > 0.0 -> "+${formatNumberClean(value)}"
+      else -> "−${formatNumberClean(abs(value))}"
+    }
   }
 }
 

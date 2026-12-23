@@ -317,6 +317,22 @@ const EditFoodEntryDialog = ({
 
   if (!entry) return null;
 
+  const cookedActive = cookedSectionShown && cookedEnabled && cookedResult;
+  // The raw quantity always comes from the same result as the cooked weight.
+  const savedQuantity = cookedActive ? cookedActive.rawQuantity : quantity;
+  const savedVariantId =
+    selectedVariant?.id === 'default-variant' ||
+    selectedVariant?.id === 'snapshot-variant'
+      ? entry.variant_id || null
+      : (selectedVariant?.id ?? null);
+  // Mirrors the server: a save that keeps the portion and serving keeps the
+  // logged nutrition; any change refreshes it from the food's current variant.
+  const keepsLoggedNutrition =
+    !isConverting &&
+    savedQuantity === Number(entry.quantity) &&
+    selectedVariant?.serving_unit === entry.unit &&
+    savedVariantId === (entry.variant_id ?? null);
+
   const handleSubmit = async (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
 
@@ -387,18 +403,12 @@ const EditFoodEntryDialog = ({
     }
 
     if (cookedSectionShown && cookedEnabled && !cookedResult) return;
-    const cookedActive = cookedSectionShown && cookedEnabled && cookedResult;
     try {
       const updateData = {
-        // The raw quantity always comes from the same result as the cooked weight.
-        quantity: cookedActive ? cookedResult.rawQuantity : quantity,
+        quantity: savedQuantity,
         unit: selectedVariant.serving_unit,
         meal_type_id: mealId,
-        variant_id:
-          selectedVariant.id === 'default-variant' ||
-          selectedVariant.id === 'snapshot-variant'
-            ? entry.variant_id || null
-            : selectedVariant.id,
+        variant_id: savedVariantId,
         entry_date:
           !entry.food_entry_meal_id &&
           entryDate &&
@@ -407,7 +417,7 @@ const EditFoodEntryDialog = ({
             : undefined,
         entry_time: entryTime || null,
         notes: entryNotes.trim() || null,
-        cooked_quantity: cookedActive ? cookedResult.cookedQuantity : null,
+        cooked_quantity: cookedActive ? cookedActive.cookedQuantity : null,
       };
 
       await updateFoodEntry({ id: entry.id, data: updateData });
@@ -422,10 +432,10 @@ const EditFoodEntryDialog = ({
     }
   };
 
-  // Use the converted variant for nutrition when converting, otherwise the selected variant
-  const activeVariant = isConverting
-    ? buildConvertedVariant()
+  const previewVariant = keepsLoggedNutrition
+    ? snapshotVariant
     : selectedVariant;
+  const activeVariant = isConverting ? buildConvertedVariant() : previewVariant;
   const nutrition = activeVariant
     ? calculateNutrition(activeVariant, quantity)
     : null;
@@ -446,14 +456,15 @@ const EditFoodEntryDialog = ({
               'Edit the quantity and serving unit for your food entry.'
             )}
           </DialogDescription>
-          {isFoodFound ? (
+          {isFoodFound && !keepsLoggedNutrition && (
             <p className="text-sm text-red-500 mt-2">
               {t(
                 'editFoodEntry.latestVariantNote',
-                'Note: Updating this entry will use the latest available variant details for the food, not the original snapshot.'
+                "Note: The quantity, unit or serving changed, so saving refreshes this entry's nutrition from the food's current details instead of the logged values."
               )}
             </p>
-          ) : (
+          )}
+          {!isFoodFound && (
             <p className="text-sm text-amber-600 dark:text-amber-400 mt-2">
               {t(
                 'editFoodEntry.deletedFoodNote',

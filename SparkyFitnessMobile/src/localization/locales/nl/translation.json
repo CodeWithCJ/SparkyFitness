@@ -2920,7 +2920,6 @@
   },
   "mealBuilder": {
     "linkedMeal": "Gekoppelde maaltijd",
-    "linkedMealWebEdit": "Bewerk dit sub-maaltijdingrediënt in de webapp.",
     "editTitle": "Maaltijd Bewerken",
     "createTitle": "Maaltijd Aanmaken",
     "loading": "Maaltijd laden...",
@@ -3207,7 +3206,6 @@
       "analyzing": "Etiket analyseren...",
       "retake": "Opnieuw",
       "usePhoto": "Foto Gebruiken",
-      "cropHelp": "Sleep de hoeken om het voedingswaardenetiket in te kaderen.",
       "cropPhoto": "Foto van voedingswaardenetiket",
       "cropMove": "Uitsnede van etiket verplaatsen",
       "cropTopLeft": "Hoekgreep linksboven",
@@ -7280,9 +7278,6 @@
     "primary": "Primaire container",
     "hydrationFactor": "Hydratatiefactor",
     "hydrationFactorHint": "Schaalt alleen het bijgeschreven water: 1 voor water, ongeveer 0,9 voor koffie of thee, 0 voor een drank die helemaal niet als water moet tellen. Calorieën, cafeïne en alcohol tellen altijd volledig mee.",
-    "linkedFood": "Gekoppeld voedingsmiddel",
-    "selectFood": "Selecteer een voedingsmiddel (optioneel)",
-    "unlinkFood": "Voedingsmiddel ontkoppelen",
     "linkedMealType": "Maaltijdtype",
     "noMealType": "Geen (tijdstip van de dag gebruiken)",
     "delete": "Container verwijderen",
@@ -7660,11 +7655,9 @@
   },
   "aiSettings": {
     "server": {
-      "title": "Server-AI-provider",
       "loading": "Controleren…",
       "error": "De AI-provider kon niet worden gecontroleerd.",
-      "none": "Er is geen AI-provider geconfigureerd",
-      "description": "Wordt gebruikt voor etikettenscans, tenzij een on-device-optie hieronder ze afhandelt. Providers worden ingesteld in de webapp."
+      "none": "Er is geen AI-provider geconfigureerd"
     },
     "onDevice": {
       "title": "Op het apparaat (Apple Intelligence)",
@@ -8917,10 +8910,7 @@
       "description": "Uw streefgewicht. Gewichtsgrafieken gebruiken het om uw voortgang te tonen.",
       "placeholder": "Streefgewicht ({{unit}})",
       "invalid": "Voer een gewicht boven nul in.",
-      "save": "Streefgewicht opslaan",
-      "clear": "Wissen",
-      "saved": "Streefgewicht opgeslagen.",
-      "saveFailed": "Streefgewicht opslaan mislukt."
+      "clear": "Wissen"
     },
     "meals": {
       "mustBe100": "De percentages per maaltijd moeten samen 100% zijn.",

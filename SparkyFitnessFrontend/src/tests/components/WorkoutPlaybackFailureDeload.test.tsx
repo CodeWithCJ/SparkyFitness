@@ -218,15 +218,18 @@ describe('WorkoutPlaybackPage failure deloads and AMRAP bonus (#3834)', () => {
       greyskullSession('2026-11-25', 60, [5, 5, 8]),
     ];
     start(presetWith({ failures_allowed: 1 }));
-    // Nothing changes, so the preset's planned weights stay.
-    await waitFor(() => expect(weights()).toEqual(['40', '60', '60', '60']));
+    // Held at last time's 62.5 (#4172: as on mobile, not the preset's 60);
+    // the saved warm-up keeps its 2/3 share (41.7, rounded to 42.5).
+    await waitFor(() =>
+      expect(weights()).toEqual(['42.5', '62.5', '62.5', '62.5'])
+    );
   });
 
   it('does not let a "too easy" signal raise the weight during a hold', async () => {
     mockRecentSessions = [greyskullSession('2026-11-27', 60, [5, 5, 3])];
     mockSignals = [tooEasySignal];
     start(presetWith({ failures_allowed: 1 }));
-    // Without the hold, coaching would add 2.5 kg to the planned 60.
+    // Without the hold, coaching would add 2.5 kg to last time's 60.
     await waitFor(() => expect(weights()).toEqual(['40', '60', '60', '60']));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(weights()).toEqual(['40', '60', '60', '60']);

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   coachTemplateKey,
+  coachTemplateParams,
   type CoachBecause,
   type CoachQuestion,
   type CoachSignalSnapshot,
@@ -17,6 +18,7 @@ import type {
   CoachProfileRow,
 } from '../models/aiCoachRepository.js';
 import { log } from '../config/logging.js';
+import { coachFactText } from './coachFactText.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MAX_MESSAGE_CHARS = 400;
@@ -69,7 +71,13 @@ function factsOf(
 ): string[] {
   return [
     ...because.map((item) => `${item.signal}: ${item.value}`),
-    ...Object.entries(extra).map(([name, value]) => `${name}: ${value}`),
+    ...Object.entries(extra).map(([name, value]) => {
+      const label =
+        name === 'average_intake_percent_of_target'
+          ? `${name} (average daily intake as a percent of the calorie target, not adherence)`
+          : name;
+      return `${label}: ${value}`;
+    }),
   ];
 }
 
@@ -91,11 +99,19 @@ export function templateMessage(
     `coaches.templates.${coachKey ?? 'custom'}.${ruleId}${subkey ? `.${subkey}` : ''}`,
     params
   );
-  const facts = Object.entries(params)
-    .map(([name, value]) => `${name} ${value}`)
-    .join(', ');
-  const label = coachName ?? `Coach note (${coachKey ?? 'custom'})`;
-  return { text: `${label}${facts ? `: ${facts}` : ''}.`, key, params };
+  // A Set, as a workout's length comes both as a signal and as an extra fact.
+  const facts = [
+    ...new Set(
+      Object.entries(params).map(([name, value]) => coachFactText(name, value))
+    ),
+  ].join(', ');
+  const label =
+    coachName ?? `Coach note (${(coachKey ?? 'custom').replace(/_/g, ' ')})`;
+  return {
+    text: `${label}.${facts ? ` ${facts}.` : ''}`,
+    key,
+    params: coachTemplateParams(params),
+  };
 }
 
 const ASK_TEXT: Record<CoachQuestion, string> = {

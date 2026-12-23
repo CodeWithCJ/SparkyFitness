@@ -1,4 +1,5 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
+import { manageHabitsInput } from '../ai/tools/schemas/habits.js';
 import { buildHabitTools } from '../ai/tools/habitTools.js';
 import habitRepository from '../models/habitRepository.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
@@ -186,4 +187,35 @@ describe('sparky_manage_habits', () => {
 
     expect(result).toBe(DB_ERROR_TEXT);
   });
+});
+
+it('log_habit takes date as entry_date', async () => {
+  vi.mocked(habitRepository.upsertHabitLog).mockResolvedValue(undefined);
+  await tools.sparky_manage_habits.execute!(
+    manageHabitsInput.parse({
+      action: 'log_habit',
+      habit_id: HABIT_ID,
+      completed: true,
+      date: '2026-06-01',
+    }) as never,
+    opts
+  );
+  expect(habitRepository.upsertHabitLog).toHaveBeenCalledWith(
+    'user-1',
+    HABIT_ID,
+    '2026-06-01',
+    'true'
+  );
+});
+
+it('list_habits ignores date, since it takes no day', async () => {
+  vi.mocked(habitRepository.listHabits).mockResolvedValue([]);
+  const result = await tools.sparky_manage_habits.execute!(
+    manageHabitsInput.parse({
+      action: 'list_habits',
+      date: '2026-06-01',
+    }) as never,
+    opts
+  );
+  expect(result).not.toContain('Error [');
 });

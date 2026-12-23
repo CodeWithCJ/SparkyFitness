@@ -673,9 +673,12 @@ private fun ActiveWorkoutView(
   val summary by workoutStore.completedSummary.collectAsState()
   val localFinishStatus by workoutStore.localFinishStatus.collectAsState()
   val watchCtx by checkInStore.watchContext.collectAsState()
+  val weightUnit by checkInStore.unit.collectAsState()
 
   var showOptionsSheet by remember { mutableStateOf(false) }
   var showKeypadFor by remember { mutableStateOf<String?>(null) }
+  // Above the early returns, so the value picked on the wheel stays selected after it closes.
+  var adjustMode by remember { mutableStateOf("reps") }
 
   val usesNewWorkout = watchCtx.effectiveNewWorkout && !(steps.isEmpty() && plan != null)
   val isModalPhase = localFinishStatus != WorkoutSessionStore.LocalFinishStatus.NONE ||
@@ -748,17 +751,43 @@ private fun ActiveWorkoutView(
 
   if (showKeypadFor != null) {
     val mode = showKeypadFor!!
-    WatchKeypadSheet(
-      title = if (mode == "reps") {
-        stringResource(R.string.workout_keypad_reps)
-      } else {
-        stringResource(R.string.weight_keypad_title, workoutStore.weightUnit.suffix)
+    val editedStep = steps.getOrNull(stepIndex)
+    // The phone can move the workout on or switch units while this is open: close, and never save
+    // into another set or in another unit.
+    val opened = remember { workoutStore.sheetTarget() }
+    LaunchedEffect(editedStep?.setId, weightUnit, watchCtx.distanceUnit) {
+      if (workoutStore.sheetTarget() != opened) showKeypadFor = null
+    }
+    val bodyweight = editedStep?.bodyweight == true
+    val carryFactor = if (workoutStore.usesMiles) 1093.6133 else 1000.0
+    WatchNumberSheet(
+      title = when (mode) {
+        "reps" -> stringResource(R.string.workout_keypad_reps)
+        "distance" -> stringResource(
+          R.string.run_keypad_distance,
+          stringResource(if (workoutStore.usesMiles) R.string.workout_new_unit_yd else R.string.workout_new_unit_m)
+        )
+        else -> stringResource(R.string.weight_keypad_title, workoutStore.weightUnit.suffix)
       },
-      initialValue = if (mode == "reps") draftReps.toDouble() else draftWeight,
-      allowDecimal = mode == "weight",
+      initialValue = when (mode) {
+        "reps" -> draftReps.toDouble()
+        "distance" -> draftDistanceKm * carryFactor
+        else -> draftWeight
+      },
+      range = setValueWheel(mode, workoutStore.weightUnit == WeightUnit.LBS, bodyweight),
+      format = setValueFormat(mode, bodyweight),
+      allowDecimal = mode != "reps",
+      allowNegative = mode == "weight" && bodyweight,
+      allowZero = setValueAllowsZero(mode, bodyweight),
+      startWithKeypad = watchCtx.effectiveSetInputIsKeypad,
       onConfirm = { v ->
-        if (mode == "reps") workoutStore.setDraftReps(v.roundToInt())
-        else workoutStore.setDraftWeight(v)
+        if (workoutStore.sheetTarget() == opened) {
+          when (mode) {
+            "reps" -> workoutStore.setDraftReps(v.roundToInt())
+            "distance" -> editedStep?.let { workoutStore.setValue(it.setId, distanceKm = v / carryFactor, notifyPhone = true) }
+            else -> workoutStore.setDraftWeight(v)
+          }
+        }
         showKeypadFor = null
       },
       onCancel = { showKeypadFor = null }
@@ -832,7 +861,6 @@ private fun ActiveWorkoutView(
 
   val step = steps.getOrNull(stepIndex) ?: return
   val unitLabel = workoutStore.weightUnit.suffix
-  var adjustMode by remember { mutableStateOf("reps") }
   val configuration = LocalConfiguration.current
   val layoutDirection = LocalLayoutDirection.current
   val columnHorizontalPad = 10.dp
@@ -940,6 +968,12 @@ private fun ActiveWorkoutView(
           }
         }
       } else {
+        // Keypad: the first tap selects the value for +/- and the bezel, the next opens the keypad.
+        // Wheel: the first tap opens the wheel, and the value stays selected.
+        val tapValue: (String) -> Unit = { field ->
+          if (!watchCtx.effectiveSetInputIsKeypad || adjustMode == field) showKeypadFor = field
+          adjustMode = field
+        }
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -948,9 +982,7 @@ private fun ActiveWorkoutView(
             modifier = Modifier
               .clip(RoundedCornerShape(10.dp))
               .background(if (adjustMode == "reps") SparkyColors.Green.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surfaceContainer)
-              .clickable {
-                if (adjustMode == "reps") showKeypadFor = "reps" else adjustMode = "reps"
-              }
+              .clickable { tapValue("reps") }
               .padding(horizontal = 8.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
           ) {
@@ -963,9 +995,7 @@ private fun ActiveWorkoutView(
               modifier = Modifier
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (adjustMode == "weight") SparkyColors.Green.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surfaceContainer)
-                .clickable {
-                  if (adjustMode == "weight") showKeypadFor = "weight" else adjustMode = "weight"
-                }
+                .clickable { tapValue("weight") }
                 .padding(horizontal = 8.dp, vertical = 4.dp),
               horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -989,7 +1019,7 @@ private fun ActiveWorkoutView(
               modifier = Modifier
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (adjustMode == "distance") SparkyColors.Cyan.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surfaceContainer)
-                .clickable { adjustMode = "distance" }
+                .clickable { tapValue("distance") }
                 .padding(horizontal = 6.dp, vertical = 4.dp),
               horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -2561,6 +2591,7 @@ private fun WatchRunActiveView(
     TreadmillDistanceView(
       estimatedMeters = distanceMeters,
       usesMiles = runStore.usesMiles,
+      keypadFirst = runStore.checkInStore?.watchContext?.value?.effectiveSetInputIsKeypad ?: true,
       onConfirm = { actualMeters -> runStore.confirmDistance(actualMeters) },
       onSkip = { runStore.confirmDistance(null) }
     )
@@ -3063,6 +3094,7 @@ private fun WatchRunSettingsSheet(
 private fun TreadmillDistanceView(
   estimatedMeters: Double,
   usesMiles: Boolean,
+  keypadFirst: Boolean,
   onConfirm: (Double) -> Unit,
   onSkip: () -> Unit
 ) {
@@ -3076,10 +3108,14 @@ private fun TreadmillDistanceView(
   var showKeypad by remember { mutableStateOf(false) }
 
   if (showKeypad) {
-    WatchKeypadSheet(
+    WatchNumberSheet(
       title = stringResource(R.string.run_keypad_distance, unitLabel),
       initialValue = displayVal,
+      // The bezel's 0.05 steps.
+      range = WheelRange(0.05, 100.0, 0.05),
+      format = { String.format(Locale.getDefault(), "%.2f", it) },
       allowDecimal = true,
+      startWithKeypad = keypadFirst,
       onConfirm = { v ->
         displayVal = max(0.01, v)
         showKeypad = false

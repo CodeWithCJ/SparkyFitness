@@ -23,6 +23,18 @@ describe('convertEntryQuantity', () => {
     expect(convertEntryQuantity(200, 100, 'g', 250, 'ml')).toBe(500);
   });
 
+  it('converts an alias spelling of a unit to its standard form', () => {
+    // "ounces" is the same unit as "oz": 2 oz is 56.699 g, whatever the new serving size is.
+    expect(convertEntryQuantity(2, 1, 'ounces', 100, 'g')).toBe(56.699);
+    expect(convertEntryQuantity(1, 1, 'litres', 1000, 'ml')).toBe(1000);
+  });
+
+  it('treats alias spellings of the same unit as the same unit', () => {
+    // 150 g stays 150 g when the unit is only spelled differently.
+    expect(convertEntryQuantity(150, 100, 'grams', 250, 'g')).toBeNull();
+    expect(convertEntryQuantity(150, 100, 'gram', 250, 'g')).toBeNull();
+  });
+
   it('leaves the quantity alone when the old serving is unknown', () => {
     expect(convertEntryQuantity(3, null, 'piece', 100, 'g')).toBeNull();
     expect(convertEntryQuantity(3, 0, 'piece', 100, 'g')).toBeNull();

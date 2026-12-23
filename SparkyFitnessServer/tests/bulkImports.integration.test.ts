@@ -7,9 +7,16 @@
  */
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { PoolClient } from 'pg';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { endPool } from '../db/poolManager.js';
-import { beginBulkImport, readBulkImport } from '../services/bulkImports.js';
+import {
+  beginBulkImport,
+  bulkImportLockKey,
+  failAbandonedBulkImports,
+  readBulkImport,
+} from '../services/bulkImports.js';
+import type { BulkImport } from '../services/bulkImports.js';
 
 const userId = randomUUID();
 
@@ -52,6 +59,37 @@ function running(processed = 0) {
   return { isRunning: true, status: 'running', processed };
 }
 
+type TestStatus = ReturnType<typeof running>;
+const FINISHED = { isRunning: false, status: 'completed', processed: 0 };
+
+// Every job a test opens, including one it did not expect to get: a failed
+// assertion must not leave a connection checked out with its advisory lock
+// held (suite teardown would then wait on the pool forever).
+const unfinished = new Set<BulkImport<TestStatus>>();
+
+async function begin(
+  ...args: Parameters<typeof beginBulkImport<TestStatus>>
+): Promise<BulkImport<TestStatus> | null> {
+  const job = await beginBulkImport<TestStatus>(...args);
+  if (job) {
+    unfinished.add(job);
+    const finish = job.finish.bind(job);
+    job.finish = async (final) => {
+      unfinished.delete(job);
+      await finish(final);
+    };
+  }
+  return job;
+}
+
+/** Finishes what a test left open; a cleanup error never hides the test's own. */
+async function releaseUnfinished(): Promise<void> {
+  for (const job of [...unfinished]) {
+    await job.finish(FINISHED).catch(() => {});
+  }
+  unfinished.clear();
+}
+
 describe.skipIf(!reachable)('bulk food imports (PostgreSQL)', () => {
   let db: pg.Client;
 
@@ -64,7 +102,10 @@ describe.skipIf(!reachable)('bulk food imports (PostgreSQL)', () => {
     );
   });
 
+  afterEach(releaseUnfinished);
+
   afterAll(async () => {
+    await releaseUnfinished();
     await db.query('DELETE FROM public."user" WHERE id = $1', [userId]);
     await db.end();
     await endPool();
@@ -72,13 +113,13 @@ describe.skipIf(!reachable)('bulk food imports (PostgreSQL)', () => {
 
   it('runs one import per user and kind, and shows its progress', async () => {
     const [first, second] = await Promise.all([
-      beginBulkImport('cnf-test', userId, running()),
-      beginBulkImport('cnf-test', userId, running()),
+      begin('cnf-test', userId, running()),
+      begin('cnf-test', userId, running()),
     ]);
     const job = first ?? second;
     expect([first, second].filter(Boolean)).toHaveLength(1);
     // Another kind is a separate import.
-    const other = await beginBulkImport('slv-test', userId, running());
+    const other = await begin('slv-test', userId, running());
     expect(other).not.toBeNull();
     await other!.finish({
       isRunning: false,
@@ -86,7 +127,7 @@ describe.skipIf(!reachable)('bulk food imports (PostgreSQL)', () => {
       processed: 0,
     });
     // Restartable as soon as finish() returns.
-    const again = await beginBulkImport('slv-test', userId, running());
+    const again = await begin('slv-test', userId, running());
     expect(again).not.toBeNull();
     await again!.finish({
       isRunning: false,
@@ -102,7 +143,7 @@ describe.skipIf(!reachable)('bulk food imports (PostgreSQL)', () => {
       status: 'completed',
       processed: 80,
     });
-    const next = await beginBulkImport('cnf-test', userId, running());
+    const next = await begin('cnf-test', userId, running());
     expect(next).not.toBeNull();
     await next!.finish({ isRunning: false, status: 'completed', processed: 0 });
   });
@@ -119,7 +160,7 @@ describe.skipIf(!reachable)('bulk food imports (PostgreSQL)', () => {
       status: 'failed',
       processed: 10,
     });
-    const restarted = await beginBulkImport('dead-test', userId, running());
+    const restarted = await begin('dead-test', userId, running());
     expect(restarted).not.toBeNull();
     await restarted!.finish({
       isRunning: false,
@@ -143,6 +184,181 @@ describe.skipIf(!reachable)('bulk food imports (PostgreSQL)', () => {
       ).rejects.toThrow(/permission denied/);
     } finally {
       await app.end();
+    }
+  });
+
+  it('scopes the advisory lock to a shared resource across users', async () => {
+    const otherUserId = randomUUID();
+    await db.query(
+      'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
+      [otherUserId, `bulk-import-${otherUserId}@example.test`]
+    );
+    try {
+      // Same kind and same lockScope: the second user cannot start while the
+      // first user's import holds the shared lock, even though the status rows
+      // are keyed per user.
+      const first = await begin('scoped-test', userId, running(), {
+        lockScope: 'shared-catalog',
+      });
+      expect(first).not.toBeNull();
+      const second = await begin('scoped-test', otherUserId, running(), {
+        lockScope: 'shared-catalog',
+      });
+      expect(second).toBeNull();
+      // With a lockScope the status read is the latest row of the kind
+      // regardless of user: a second admin sees the running import, and the
+      // pg_locks cross-check (always the scoped key) keeps it reading as
+      // running rather than failed. (Read before the other-scope import
+      // below writes its own row of the same kind.)
+      for (const reader of [userId, otherUserId]) {
+        expect(
+          await readBulkImport('scoped-test', reader, {
+            lockScope: 'shared-catalog',
+          })
+        ).toMatchObject({ isRunning: true, status: 'running' });
+      }
+      // A different scope is a separate lock.
+      const otherScope = await begin('scoped-test', otherUserId, running(), {
+        lockScope: 'other-catalog',
+      });
+      expect(otherScope).not.toBeNull();
+      await otherScope!.finish({
+        isRunning: false,
+        status: 'completed',
+        processed: 0,
+      });
+      // The import is restartable once finish() returns.
+      await first!.finish({
+        isRunning: false,
+        status: 'completed',
+        processed: 0,
+      });
+      const restarted = await begin('scoped-test', otherUserId, running(), {
+        lockScope: 'shared-catalog',
+      });
+      expect(restarted).not.toBeNull();
+      await restarted!.finish({
+        isRunning: false,
+        status: 'completed',
+        processed: 0,
+      });
+    } finally {
+      // Jobs first: deleting the user while one still holds the lock would
+      // make its final status write fail on the user's foreign key.
+      await releaseUnfinished();
+      await db.query('DELETE FROM public."user" WHERE id = $1', [otherUserId]);
+    }
+  });
+
+  it('reports whether the shared lock is held apart from the recorded status', async () => {
+    const scope = { lockScope: 'lock-held-test' };
+    const job = await begin('lock-held-test', userId, running(), scope);
+    expect(job).not.toBeNull();
+    expect(await readBulkImport('lock-held-test', userId, scope)).toMatchObject(
+      { isRunning: true, lockHeld: true }
+    );
+    // The final status is saved while cleanup may still hold the lock; a
+    // reader sees "finished" but "still busy" until finish() unlocks.
+    await job!.save({ isRunning: false, status: 'completed', processed: 1 });
+    expect(await readBulkImport('lock-held-test', userId, scope)).toMatchObject(
+      { isRunning: false, status: 'completed', lockHeld: true }
+    );
+    await job!.finish(FINISHED);
+    expect(await readBulkImport('lock-held-test', userId, scope)).toMatchObject(
+      { status: 'completed', lockHeld: false }
+    );
+    // Without a lock scope the status carries no such field.
+    const own = await begin('lock-held-own', userId, running());
+    await own!.finish(FINISHED);
+    expect(await readBulkImport('lock-held-own', userId)).not.toHaveProperty(
+      'lockHeld'
+    );
+  });
+
+  it('does not read a dead import as running while another mutation holds the shared lock', async () => {
+    const kind = 'delete-lock-test';
+    const scope = { lockScope: 'delete-lock-test' };
+    await db.query(
+      `INSERT INTO system.bulk_imports (user_id, kind, status)
+       VALUES ($1, $2, $3)`,
+      [userId, kind, running(5)]
+    );
+    // A catalog delete takes the very lock an import holds.
+    const deleter = client();
+    await deleter.connect();
+    try {
+      const key = bulkImportLockKey(kind, userId, scope.lockScope);
+      await deleter.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
+        key,
+      ]);
+      // The lock being held is no proof that the recorded import is alive:
+      // before the delete reconciles it, it reads as running again.
+      expect(await readBulkImport(kind, userId, scope)).toMatchObject({
+        isRunning: true,
+      });
+      // Holding the lock, the delete knows no import is alive.
+      await failAbandonedBulkImports(deleter as unknown as PoolClient, kind);
+      expect(await readBulkImport(kind, userId, scope)).toMatchObject({
+        isRunning: false,
+        status: 'failed',
+        processed: 5,
+        lockHeld: true,
+      });
+    } finally {
+      await deleter.end();
+    }
+  });
+
+  it('keeps the latest import first when an older crashed one is repaired', async () => {
+    const kind = 'order-test';
+    const scope = { lockScope: 'order-test' };
+    const otherUserId = randomUUID();
+    await db.query(
+      'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
+      [otherUserId, `bulk-import-${otherUserId}@example.test`]
+    );
+    const deleter = client();
+    try {
+      // Administrator A's import crashed an hour ago and is still recorded as
+      // running; administrator B has completed one since.
+      await db.query(
+        `INSERT INTO system.bulk_imports (user_id, kind, status, updated_at)
+         VALUES ($1, $2, $3, now() - interval '1 hour')`,
+        [userId, kind, running(5)]
+      );
+      await db.query(
+        `INSERT INTO system.bulk_imports (user_id, kind, status, updated_at)
+         VALUES ($1, $2, $3, now())`,
+        [
+          otherUserId,
+          kind,
+          { isRunning: false, status: 'completed', processed: 99 },
+        ]
+      );
+      // A catalog delete repairs A's record while holding the lock.
+      await deleter.connect();
+      await deleter.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
+        bulkImportLockKey(kind, userId, scope.lockScope),
+      ]);
+      await failAbandonedBulkImports(deleter as unknown as PoolClient, kind);
+
+      // Repairing A's record must not make it newer than B's result.
+      expect(await readBulkImport(kind, userId, scope)).toMatchObject({
+        status: 'completed',
+        processed: 99,
+      });
+      // The repair itself happened: A's own row is no longer "running".
+      const repaired = await db.query(
+        'SELECT status FROM system.bulk_imports WHERE user_id = $1 AND kind = $2',
+        [userId, kind]
+      );
+      expect(repaired.rows[0].status).toMatchObject({
+        isRunning: false,
+        status: 'failed',
+      });
+    } finally {
+      await deleter.end().catch(() => {});
+      await db.query('DELETE FROM public."user" WHERE id = $1', [otherUserId]);
     }
   });
 });

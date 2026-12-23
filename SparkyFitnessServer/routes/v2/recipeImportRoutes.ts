@@ -7,7 +7,10 @@ import { ZodError } from 'zod';
 import { authenticate } from '../../middleware/authMiddleware.js';
 import { createRequireSelfActor } from '../../middleware/requireSelfMiddleware.js';
 import service from '../../services/recipeImportService.js';
+import { readRecipeSource } from '../../services/recipeSourceService.js';
+import { recipeSourceRequestSchema } from '@workspace/shared';
 import { RecipeImportError } from '../../services/recipeImportMath.js';
+import { createUserRateLimiter } from '../../utils/userRateLimiter.js';
 import {
   recipeImportPreviewRequestSchema,
   recipeImportSaveRequestSchema,
@@ -186,6 +189,59 @@ router.delete(
     }
   }
 );
+
+/**
+ * @swagger
+ * /v2/recipe-imports/source:
+ *   post:
+ *     summary: Read a recipe from a web page, pasted text or a photo
+ *     description: >
+ *       Nothing is saved. A web page is fetched by the server (public
+ *       addresses only unless an admin allows private ones for food sources)
+ *       and read from its schema.org Recipe data; a page without it, pasted
+ *       text and photos are read by the person's AI service. The answer
+ *       pre-fills the meal editor, where each ingredient is matched to a food.
+ *     tags: [Foods & Nutrition]
+ *     security: [{cookieAuth: []}]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             oneOf:
+ *               - {type: object, required: [kind, url], properties: {kind: {type: string, enum: [url]}, url: {type: string, maxLength: 2048}}}
+ *               - {type: object, required: [kind, text], properties: {kind: {type: string, enum: [text]}, text: {type: string, maxLength: 20000}}}
+ *               - {type: object, required: [kind, image, mimeType], properties: {kind: {type: string, enum: [image]}, image: {type: string, description: Base64 photo}, mimeType: {type: string, enum: [image/jpeg, image/png, image/webp, image/heic]}}}
+ *     responses:
+ *       200: {description: The recipe read, with each ingredient line split into amount, unit and name}
+ *       400: {description: Invalid request or web address (INVALID_URL)}
+ *       403: {description: Owner-only, or the address is on a private network (URL_BLOCKED)}
+ *       422: {description: No recipe found, the page is not HTML or too large, or no AI service is set up}
+ *       502: {description: The page or the AI service could not be reached}
+ */
+const recipeSourceRateLimiter = createUserRateLimiter(10, 10 * 60_000);
+router.post('/source', async (req, res, next) => {
+  try {
+    const retryAfter = recipeSourceRateLimiter.hit(
+      req.authenticatedUserId ?? req.userId
+    );
+    if (retryAfter > 0) {
+      res.set('Retry-After', String(retryAfter));
+      res.status(429).json({
+        error: 'Too many recipe imports. Please try again shortly.',
+      });
+      return;
+    }
+    res.json(
+      await readRecipeSource(
+        req.userId,
+        recipeSourceRequestSchema.parse(req.body)
+      )
+    );
+  } catch (error) {
+    next(error);
+  }
+});
 router.post(['/preview', '/mealie/preview'], async (req, res, next) => {
   try {
     res.json(

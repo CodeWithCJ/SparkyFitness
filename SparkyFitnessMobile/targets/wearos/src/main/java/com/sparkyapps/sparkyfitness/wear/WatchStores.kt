@@ -6123,6 +6123,13 @@ class WorkoutSessionStore(private val context: Context) {
   val usesMiles: Boolean
     get() = checkInStore?.watchContext?.value?.distanceUnit == "mi"
 
+  /**
+   * What an open number sheet must still match when it saves: the set and the units, read live,
+   * because the phone can change any of them before the sheet is drawn again.
+   */
+  fun sheetTarget(setId: String? = currentStep?.setId): Triple<String?, WeightUnit, Boolean> =
+    Triple(setId, weightUnit, usesMiles)
+
   private fun usesNewWorkoutView(): Boolean =
     checkInStore?.watchContext?.value?.effectiveNewWorkout == true
 
@@ -6867,7 +6874,7 @@ class WorkoutSessionStore(private val context: Context) {
     if (isLocalFinishPending) return
     val u = weightUnit
     val step = if (u == WeightUnit.KG) 1.25 else 2.5
-    val next = max(0.0, ((_draftWeight.value + deltaSteps * step) * 100.0).roundToInt() / 100.0)
+    val next = clampSetWeight(_draftWeight.value + deltaSteps * step, currentStep?.bodyweight == true)
     _draftWeight.value = next
     currentStep?.let { setValue(it.setId, weightKg = u.toKg(next), notifyPhone = false) }
     Haptics.click()
@@ -6875,8 +6882,7 @@ class WorkoutSessionStore(private val context: Context) {
 
   fun setDraftWeight(value: Double) {
     if (isLocalFinishPending) return
-    val clamped = if (currentStep?.bodyweight == true) value else max(0.0, value)
-    val rounded = (clamped * 100.0).roundToInt() / 100.0
+    val rounded = clampSetWeight(value, currentStep?.bodyweight == true)
     _draftWeight.value = rounded
     currentStep?.let { setValue(it.setId, weightKg = weightUnit.toKg(rounded), notifyPhone = true) }
   }

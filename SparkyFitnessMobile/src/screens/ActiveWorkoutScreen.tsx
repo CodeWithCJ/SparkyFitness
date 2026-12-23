@@ -275,9 +275,10 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
 
   // While a set is being edited the autosave holds the server's replies back
   // from the keyboard (see useActiveWorkoutAutosave).
-  const { flush } = useActiveWorkoutAutosave({
-    editing: focusedSetKey != null,
-  });
+  const { flush, wasLastFailureConflict, resolveConflictWithLocalCopy } =
+    useActiveWorkoutAutosave({
+      editing: focusedSetKey != null,
+    });
   const { runNavigationAction } = useNavigationActionGuard(navigation);
 
   useEffect(() => {
@@ -1097,6 +1098,8 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     session,
     completedSetIds,
     flush,
+    wasLastFailureConflict,
+    resolveConflictWithLocalCopy,
     durationSheetRef,
     safeGoBack,
   });

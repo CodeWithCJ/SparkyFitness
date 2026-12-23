@@ -134,6 +134,15 @@ function openAiBody(payload: unknown, extra: Record<string, unknown> = {}) {
     ],
   };
 }
+// GPT-6 models on OpenAI answer through the Responses API.
+function responsesBody(payload: unknown) {
+  return {
+    status: 'completed',
+    output: [
+      { type: 'message', content: [{ type: 'output_text', text: payload }] },
+    ],
+  };
+}
 // Structured requests use JSON outputs (`output_config.format`), so the payload
 // arrives as the text of a `text` block.
 function anthropicJsonBody(payload: unknown) {
@@ -1234,6 +1243,53 @@ describe('dispatchAiRequest — extraction & success', () => {
   });
 });
 
+// Mistral reasoning models return `message.content` as chunks: `thinking`
+// chunks first, then the answer in `text` chunks.
+describe('dispatchAiRequest — OpenAI-family content chunks', () => {
+  const mistral = makeProvider({
+    service_type: 'mistral',
+    api_key: 'mistral-key',
+    model_name: 'mistral-large-latest',
+  });
+  const thinking = {
+    type: 'thinking',
+    thinking: [{ type: 'text', text: 'The user wants JSON.' }],
+  };
+
+  it('reads the answer from text chunks past thinking chunks', async () => {
+    mockFetch(
+      openAiBody([thinking, { type: 'text', text: JSON.stringify(SAMPLE) }])
+    );
+    const result = await dispatchAiRequest(baseRequest({ provider: mistral }));
+    expect(result).toMatchObject({ ok: true, json: SAMPLE });
+  });
+
+  it('joins several text chunks', async () => {
+    mockFetch(
+      openAiBody([
+        thinking,
+        { type: 'text', text: 'O' },
+        { type: 'text', text: 'K' },
+      ])
+    );
+    const result = await dispatchAiRequest(
+      baseRequest({
+        provider: mistral,
+        jsonSchema: undefined,
+        schemaName: undefined,
+      })
+    );
+    expect(result).toMatchObject({ ok: true, text: 'OK' });
+  });
+
+  it('maps chunks with no answer text → no_content', async () => {
+    mockFetch(openAiBody([thinking]));
+    const result = await dispatchAiRequest(baseRequest({ provider: mistral }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.category).toBe('no_content');
+  });
+});
+
 describe('dispatchAiRequest — anthropic JSON output extraction', () => {
   const anthropicReq = (body: unknown) => {
     mockFetch(body);
@@ -1567,24 +1623,28 @@ describe('dispatchAiRequest — model defaulting', () => {
   });
 
   it('falls back to the vision default when images are present and model_name is unset', async () => {
-    const m = mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    const m = mockFetch(responsesBody(JSON.stringify(SAMPLE)));
     await dispatchAiRequest(
       baseRequest({
         provider: makeProvider({ model_name: undefined }),
         images: [IMG],
       })
     );
-    // openai vision default
-    expect(captured(m).body.model).toBe('gpt-4.1-mini');
+    // openai vision default, a GPT-6 model, so it goes to Responses
+    const { url, body } = captured(m);
+    expect(url).toBe('https://api.openai.com/v1/responses');
+    expect(body.model).toBe('gpt-6-luna');
   });
 
   it('falls back to the text default when no images and model_name is unset', async () => {
-    const m = mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    const m = mockFetch(responsesBody(JSON.stringify(SAMPLE)));
     await dispatchAiRequest(
       baseRequest({ provider: makeProvider({ model_name: undefined }) })
     );
-    // openai text default
-    expect(captured(m).body.model).toBe('gpt-4o-mini');
+    // openai text default, a GPT-6 model, so it goes to Responses
+    const { url, body } = captured(m);
+    expect(url).toBe('https://api.openai.com/v1/responses');
+    expect(body.model).toBe('gpt-6-luna');
   });
 
   it('ollama vision falls back to gemma4', async () => {
@@ -1620,6 +1680,33 @@ describe('dispatchAiRequest — model defaulting', () => {
       })
     );
     expect(captured(m).body.model).toBe('llama3.2');
+  });
+
+  it('openrouter text falls back to google/gemini-3.5-flash-lite', async () => {
+    const m = mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openrouter',
+          model_name: undefined,
+        }),
+      })
+    );
+    expect(captured(m).body.model).toBe('google/gemini-3.5-flash-lite');
+  });
+
+  it('openrouter vision falls back to google/gemini-3.5-flash-lite', async () => {
+    const m = mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openrouter',
+          model_name: undefined,
+        }),
+        images: [IMG],
+      })
+    );
+    expect(captured(m).body.model).toBe('google/gemini-3.5-flash-lite');
   });
 });
 

@@ -26,6 +26,7 @@ If the reply says no AI service is set, check **Settings → Developer & Integra
 ### Chat Interface
 
 - **Image Upload**: Send photos for food analysis
+- **Meal description**: Describe a meal in words (or dictate it on mobile) and review the estimate card before logging. See [Food Search](/features/food/food-search#describe-a-meal)
 - **Text Input**: Natural language food descriptions, questions, and commands
 - **History**: Persistent chat conversation history with session grouping
 - **Metadata Storage**: Stores structured data like food options, exercise suggestions within chat history
@@ -33,6 +34,17 @@ If the reply says no AI service is set, check **Settings → Developer & Integra
 - **Chatbot tools** (web): choose which kinds of tools the assistant may use. While Medications is turned off on the website (**Settings → Features**), its chip is left out, with one "Some features are turned off · Manage" line. Only the chip leaves: your selection stays as it was, and turning Medications off does not take the assistant's medication tools away
 
 - **AI Coaches** (web): coaches that check your data at your chosen times and leave a short message in their own thread of this chat (website and app). See [AI Coaches](/features/ai-coaches). While Coaches are on, what you saved in **About me** (diet, foods to avoid, tone) is also shared with normal Sparky chat.
+
+### Choosing and adding AI services
+
+On the web, open **Settings → Developer & Integrations → AI Service Settings**. In the mobile app, open **Settings → AI**. Both show the same services, and a change in one shows up in the other.
+
+- **Used for chat and AI features** picks the service chat and the other text AI features use. Photos and labels have their own picker below. Only enabled services can be picked. If you have not picked one, an enabled service of your own is used (the newest), then an enabled one your admin shares.
+- **Used for photos and labels** can send photos and label scans to a different service, for example one that is better with images. **Default** lets the server choose, which is usually the main one.
+- **Add AI service** (shown when your admin lets people add their own) asks for a name, the service type, the API key, a server URL for self-hosted types (Ollama, OpenAI compatible, Custom) and a model. **Test connection** sends a tiny request first and says what went wrong, such as a bad key, a missing URL or a server that does not answer. Keys are stored encrypted and never shown again; when editing, leave the key blank to keep it.
+- Tap one of your services to edit or delete it, or use its switch to turn it on or off. Services from your admin are listed but can only be changed by the admin.
+
+Not in the mobile app yet: OpenCode Go's live model list (type the model name instead) and the chat history auto-clear setting.
 
 ### Voice input on web and mobile
 
@@ -77,15 +89,16 @@ Each person turns on each server for their own chat in **AI service settings** o
 
 Outside results are shown to the assistant only in the reply that read them. The raw result stays in the saved chat history, which you can delete. The assistant can read those details again, and should ask before repeating a call that changes data.
 
-In current apps, deletes in chat always ask for your approval through an **Allow / Deny** card. After reading an outside server, every change in that reply asks for approval. If a reply looks wrong or asks for something unexpected, tap **Deny** and delete that message.
+In current apps, deletes in chat always ask for your approval through an **Allow / Deny** card. After reading an outside server, every change in that reply asks for approval, unless the admin trusts that server (see below). If a reply looks wrong or asks for something unexpected, tap **Deny** and delete that message.
 
 ### Add a server
 
 1. Go to **Admin → Global Data Providers**, select **Add New Data Provider**, give it a name and choose the type **MCP tool server**. Only an admin can add or configure one. Each person chooses whether to use it in their own AI settings.
-2. Enter the server's URL, the address of its Streamable HTTP endpoint (for example `https://tools.example.com/mcp`), and a bearer token if the server needs one. When you edit a saved server, leave the token blank to keep the saved one. Changing its URL needs the token entered again and clears the ticked tools. A server that only speaks the older SSE transport, or that needs an OAuth sign-in, cannot be added.
+2. Enter the server's URL, the address of its Streamable HTTP endpoint (for example `https://tools.example.com/mcp`), and a bearer token if the server needs one. When you edit a saved server, leave the token blank to keep the saved one. Changing its URL needs the token entered again, clears the ticked tools and turns trust off. A server that only speaks the older SSE transport, or that needs an OAuth sign-in, cannot be added.
 3. Select **Load tools**. Every tool the server lists is shown. Tick the ones chat may use, up to 20 per server. A tool chat would leave out is listed with the reason and cannot be ticked. A tool you allowed earlier that the server no longer lists is marked, so you can untick it.
 4. Turn on **Tell the server who is chatting** only for a server that keeps data per person (see below).
-5. Turn on **Activate this provider** and save; chat reads only active servers. Nothing is allowed until you tick it, so a new server gives chat no tools until then. If a server changes a tool's name, description or input, chat stops using it until an admin loads the tools again and saves.
+5. Turn on **Trust this server's results** only for a server whose answers you would log food from without checking (see below).
+6. Turn on **Activate this provider** and save; chat reads only active servers. Nothing is allowed until you tick it, so a new server gives chat no tools until then. If a server changes a tool's name, description or input, chat stops using it until an admin loads the tools again and saves.
 
 A server on your own network works too, since only an admin adds one. Over plain `http` the token is sent unencrypted, so use `https` unless the network is one you trust.
 
@@ -101,6 +114,12 @@ A server on your own network works too, since only an admin adds one. Over plain
 ### Tell the server who is chatting
 
 With this on, each call carries the signed-in person's user ID in the `X-SparkyFitness-User-Id` header, so the server can keep each person's data apart. With it off, the server is not told who is chatting, so it cannot tell people apart. Either way, chat offers no outside tools after switching to a family member's profile: that person shared their data with you, not with the outside server. The server should accept the header only together with the token, since SparkyFitness does not sign it.
+
+### Trust this server's results
+
+Off by default. With it on, chat can add food and water from what this server returns without an **Allow / Deny** card, and can call the server's read-only tools again in the same reply, so "two Tim Tams and a coffee" after a nutrition lookup is logged straight away. It suits a read-only server the admin runs, such as a nutrition label lookup. A tool counts as read-only when its server marks it `readOnlyHint: true`.
+
+Everything else still asks: edits, deletes, a trusted server's other tools, tools from servers you haven't trusted, and any change after one of those servers or hosted web search has answered in the same reply. A trusted server's answer could still steer chat into adding a wrong entry, so trust only servers whose answers you would act on without checking.
 
 ### Limits and safety
 

@@ -9,8 +9,14 @@ import {
 } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { createInstance } from 'i18next';
+import { I18nextProvider } from 'react-i18next';
+import appI18n, { RESOURCE_MAP } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import {
   useDailySummary,
+  useNutrientDisplayPreferences,
+  usePreferences,
   useServerConnection,
   useWaterIntakeMutation,
 } from '../../src/hooks';
@@ -128,7 +134,26 @@ const preferences: UserPreferences = {
 
 const emptySeries = { data: [], isLoading: false, isError: false };
 
+const mockFamilyUsers: {
+  userId: string;
+  displayName: string;
+  email: string | null;
+  canCopy: boolean;
+  accessEndDate: string | null;
+}[] = [];
+
+jest.mock('../../src/components/FamilyDashboardView', () => {
+  const { Text } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ familyUser }: { familyUser: { displayName: string } }) => (
+      <Text>{`Family dashboard: ${familyUser.displayName}`}</Text>
+    ),
+  };
+});
+
 jest.mock('../../src/hooks', () => ({
+  useFamilyUsers: jest.fn(() => ({ data: mockFamilyUsers })),
   useServerConnection: jest.fn(() => ({ isConnected: true, isLoading: false })),
   useDailySummary: jest.fn(() => ({
     summary,
@@ -265,6 +290,7 @@ jest.mock('@react-navigation/native', () => {
   const actual = jest.requireActual('@react-navigation/native');
   return {
     ...actual,
+    useIsFocused: () => true,
     useFocusEffect: (callback: () => void | (() => void)) => {
       callback();
     },
@@ -279,18 +305,24 @@ const createQueryClient = () =>
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
 
-const renderDashboard = (queryClient: QueryClient = createQueryClient()) => {
+const renderDashboard = (
+  queryClient: QueryClient = createQueryClient(),
+  i18n = appI18n
+) => {
   return render(
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider initialMetrics={{ frame, insets }}>
-        <DashboardScreen navigation={mockNavigation} route={dashboardRoute} />
+        <I18nextProvider i18n={i18n}>
+          <DashboardScreen navigation={mockNavigation} route={dashboardRoute} />
+        </I18nextProvider>
       </SafeAreaProvider>
     </QueryClientProvider>
   );
 };
 
-describe('DashboardScreen Health Trends spacing', () => {
+describe('DashboardScreen cards', () => {
   beforeEach(() => {
+    mockFamilyUsers.length = 0;
     __resetAppPreferencesStoreForTests();
     const store = useAppPreferencesStore.getState();
     // askSparky is the cheapest sibling card to render directly below Health
@@ -311,6 +343,68 @@ describe('DashboardScreen Health Trends spacing', () => {
     store.setMedicationsCardVisible(false);
     store.setProgressPhotosCardVisible(false);
   });
+
+  it.each([
+    ['de', 'Short test label'],
+    ['fr', catalogText('fr', 'nutrients.netCarbs')],
+  ])(
+    'uses the short label or the local full name in %s',
+    async (lng, label) => {
+      const i18n = createInstance();
+      await i18n.init({
+        lng,
+        fallbackLng: 'en',
+        resources: {
+          en: RESOURCE_MAP.en,
+          de: {
+            translation: {
+              nutrients: {
+                netCarbs: catalogText('de', 'nutrients.netCarbs'),
+                netCarbs_short: 'Short test label',
+              },
+            },
+          },
+          // A locale that has not translated the short variant yet.
+          fr: {
+            translation: {
+              nutrients: { netCarbs: catalogText('fr', 'nutrients.netCarbs') },
+            },
+          },
+        },
+      });
+      useAppPreferencesStore.getState().setMacrosCardVisible(true);
+      const loaded = {
+        isLoading: false,
+        isError: false,
+        error: null,
+        refetch: jest.fn(),
+      };
+      jest.mocked(usePreferences).mockReturnValueOnce({
+        ...loaded,
+        preferences: { ...preferences, show_net_carbs: true },
+      });
+      jest.mocked(useNutrientDisplayPreferences).mockReturnValueOnce({
+        ...loaded,
+        preferences: [],
+        summaryNutrients: ['protein', 'carbs'],
+      });
+      jest.mocked(useDailySummary).mockReturnValueOnce({
+        ...loaded,
+        dataUpdatedAt: 0,
+        summary: {
+          ...summary,
+          supplementTotals: { ...emptySupplementTotals, carbs: 140 },
+          carbs: { consumed: 140, goal: 240 },
+          fiber: { consumed: 11, goal: 25 },
+        },
+      });
+
+      renderDashboard(createQueryClient(), i18n);
+
+      expect(screen.getByText(label)).toBeTruthy();
+      expect(screen.getByText('129g / 215g')).toBeTruthy();
+    }
+  );
 
   it('wraps the Health Trends card in a view carrying the shared card bottom margin', () => {
     renderDashboard();
@@ -333,6 +427,30 @@ describe('DashboardScreen Health Trends spacing', () => {
     fireEvent.press(screen.getByTestId('dashboard-reports-link'));
 
     expect(mockNavigation.navigate).toHaveBeenCalledWith('Reports');
+  });
+
+  it('hides the family toggle when no one shares a dashboard', () => {
+    renderDashboard();
+
+    expect(screen.queryByLabelText('Show family dashboard')).toBeNull();
+  });
+
+  it('toggles the dashboard between you and your only family member', () => {
+    mockFamilyUsers.push({
+      userId: 'family-1',
+      displayName: 'Sam',
+      email: null,
+      canCopy: false,
+      accessEndDate: null,
+    });
+    renderDashboard();
+
+    fireEvent.press(screen.getByLabelText('Show family dashboard'));
+    expect(screen.getByText('Family dashboard: Sam')).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Show my dashboard'));
+    expect(screen.queryByText('Family dashboard: Sam')).toBeNull();
+    expect(screen.getByText('Health Trends')).toBeTruthy();
   });
 });
 

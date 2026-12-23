@@ -9,6 +9,9 @@ jest.mock('@/api/api', () => ({
   apiCall: jest.fn(),
 }));
 
+jest.mock('@/contexts/ActiveUserContext', () => ({
+  useActiveUser: () => ({ isActingOnBehalf: false }),
+}));
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', activeUserId: 'user-1' } }),
 }));
@@ -54,6 +57,115 @@ const renderCard = (provider: ExternalDataProvider) =>
       startEditing={jest.fn()}
     />
   );
+
+const renderAdminCard = (provider: ExternalDataProvider) =>
+  renderWithClient(
+    <ProviderCard
+      provider={provider}
+      isLoading={false}
+      startEditing={jest.fn()}
+      isAdminMode={true}
+    />
+  );
+
+describe('ProviderCard BLS catalog admin', () => {
+  const blsStatusResponse = (isRunning: boolean) => ({
+    import: {
+      userId: 'admin-1',
+      isRunning,
+      status: isRunning ? 'running' : 'idle',
+      progress: isRunning ? 42 : 0,
+      total: isRunning ? 100 : 0,
+      processed: isRunning ? 42 : 0,
+      imported: isRunning ? 40 : 0,
+      updated: isRunning ? 2 : 0,
+    },
+    catalog: null,
+  });
+
+  const mockBlsStatus = (isRunning: boolean) => {
+    jest.mocked(apiCall).mockImplementation(async (endpoint) => {
+      if (endpoint === '/foods/bls/status') {
+        return blsStatusResponse(isRunning);
+      }
+      return [];
+    });
+  };
+
+  beforeEach(() => {
+    mockBlsStatus(false);
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('shows the bulk import button for the bls provider in admin mode', () => {
+    renderAdminCard(
+      linkedProvider('bls', {
+        provider_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        is_public: true,
+      })
+    );
+
+    expect(screen.getByText('Bulk Import / Sync')).toBeInTheDocument();
+  });
+
+  it('shows the live progress while a bls import is running', async () => {
+    mockBlsStatus(true);
+
+    renderAdminCard(
+      linkedProvider('bls', {
+        provider_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        is_public: true,
+      })
+    );
+
+    expect(await screen.findByText('Importing (42%)...')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Importing catalog: 42 / 100 foods')
+    ).toBeInTheDocument();
+  });
+
+  it('shows no 0% while a streamed bls import does not know its total yet', async () => {
+    // The server learns the row count only when the sheet stream ends, so a
+    // running import reports total 0 and progress 0 until the final save.
+    jest.mocked(apiCall).mockImplementation(async (endpoint) => {
+      if (endpoint === '/foods/bls/status') {
+        const response = blsStatusResponse(true);
+        return {
+          ...response,
+          import: { ...response.import, progress: 0, total: 0 },
+        };
+      }
+      return [];
+    });
+
+    renderAdminCard(
+      linkedProvider('bls', {
+        provider_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        is_public: true,
+      })
+    );
+
+    expect(
+      await screen.findByText('Importing catalog: 42 foods processed')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Importing...')).toBeInTheDocument();
+    expect(screen.queryByText('Importing (0%)...')).not.toBeInTheDocument();
+  });
+
+  it('hides the bulk import button outside admin mode', () => {
+    renderCard(
+      linkedProvider('bls', {
+        provider_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        is_public: true,
+      })
+    );
+
+    expect(screen.queryByText('Bulk Import / Sync')).not.toBeInTheDocument();
+  });
+});
 
 describe('ProviderCard token expiry', () => {
   beforeEach(() => {

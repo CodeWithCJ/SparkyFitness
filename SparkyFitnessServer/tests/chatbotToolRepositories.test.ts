@@ -17,6 +17,7 @@ import externalProviderRepository from '../models/externalProviderRepository.js'
 vi.mock('../db/poolManager', () => ({
   getClient: vi.fn(),
   getSystemClient: vi.fn(),
+  signedInUserIdOr: (userId: string) => userId,
 }));
 vi.mock('../config/logging', () => ({
   log: vi.fn(),
@@ -92,7 +93,9 @@ describe('coachRepository', () => {
   it("getWeightSeries anchors the window on the caller's today", async () => {
     await coachRepository.getWeightSeries('user-1', 14, '2026-06-11');
     const [sql, params] = mockClient.query.mock.calls[0];
-    expect(sql).toContain('entry_date >= ($3::date - $2::int)');
+    expect(sql).toContain('entry_date > ($3::date - $2::int)');
+    // Future-dated readings are not part of the trailing window.
+    expect(sql).toContain('entry_date <= $3::date');
     expect(sql).not.toContain('CURRENT_DATE');
     expect(params).toEqual(['user-1', 14, '2026-06-11']);
   });
@@ -100,7 +103,9 @@ describe('coachRepository', () => {
   it("getDailyCalorieSeries anchors the window on the caller's today", async () => {
     await coachRepository.getDailyCalorieSeries('user-1', 14, '2026-06-11');
     const [sql, params] = mockClient.query.mock.calls[0];
-    expect(sql).toContain('entry_date >= ($3::date - $2::int)');
+    expect(sql).toContain('entry_date > ($3::date - $2::int)');
+    // Planned meals on later days are not part of the trailing window.
+    expect(sql).toContain('entry_date <= $3::date');
     expect(sql).not.toContain('CURRENT_DATE');
     expect(params).toEqual(['user-1', 14, '2026-06-11']);
   });
@@ -113,7 +118,9 @@ describe('coachRepository', () => {
     expect(sql).toContain('daily_mood');
     // All three CTEs must carry the anchor — a single toContain would pass
     // with a half-fixed query.
-    expect(sql.match(/entry_date >= \$3::date - \$2::int/g)).toHaveLength(3);
+    expect(sql.match(/entry_date > \$3::date - \$2::int/g)).toHaveLength(3);
+    // ...and end on it, so planned days do not count as logged ones.
+    expect(sql.match(/entry_date <= \$3::date/g)).toHaveLength(3);
     // daily_mood is one row per day, so the LEFT JOIN cannot multiply food rows.
     const start = sql.indexOf('daily_mood AS (');
     const cte = sql.slice(
@@ -185,10 +192,12 @@ describe('engagementRepository', () => {
     expect(await engagementRepository.getLastExerciseDate('user-1')).toBeNull();
   });
 
-  it('getRecentWeights defaults to a limit of 7', async () => {
-    await engagementRepository.getRecentWeights('user-1');
-    const [, params] = mockClient.query.mock.calls[0];
-    expect(params).toEqual(['user-1', 7]);
+  it('getWeightsSince reads weigh-ins from the start day on, oldest first', async () => {
+    await engagementRepository.getWeightsSince('user-1', '2026-04-01');
+    const [sql, params] = mockClient.query.mock.calls[0];
+    expect(params).toEqual(['user-1', '2026-04-01']);
+    expect(sql).toContain('entry_date >= $2');
+    expect(sql).toContain('ORDER BY entry_date ASC');
   });
 
   it('getWeeklyLoggedDayCount returns 0 when there are no rows', async () => {
@@ -294,13 +303,14 @@ describe('habitRepository', () => {
   const habitCall = (prefix: string) =>
     mockClient.query.mock.calls.find(([sql]: [string]) => sql.includes(prefix));
 
-  it('upsertHabitLog updates the existing row when one exists', async () => {
+  it('upsertHabitLog sets every row of the day when rows exist', async () => {
     mockClient.query.mockImplementation(async (sql: string) => {
       if (sql.includes('FROM custom_categories')) {
         return { rows: [{ id: 'habit-1' }] };
       }
-      if (sql.startsWith('SELECT id FROM custom_measurements')) {
-        return { rows: [{ id: 'cm-1' }] };
+      if (sql.trim().startsWith('UPDATE custom_measurements')) {
+        // A frequency that allows several entries a day: two rows updated.
+        return { rows: [], rowCount: 2 };
       }
       return { rows: [] };
     });
@@ -309,28 +319,45 @@ describe('habitRepository', () => {
       'user-1',
       'habit-1',
       '2026-06-11',
-      'true'
+      'false'
     );
 
     expect(habitStatements()).toEqual([
       'BEGIN',
       'SELECT id',
       'SELECT pg_advisory_xact_lock(lock_key)',
-      'SELECT id',
       'UPDATE custom_measurements',
       'COMMIT',
     ]);
+    const [checkSql, checkParams] = habitCall('FROM custom_categories');
+    expect(checkSql).toContain("data_type = 'boolean'");
+    expect(checkSql).toContain('FOR SHARE');
+    expect(checkParams).toEqual([
+      'habit-1',
+      'user-1',
+      expect.arrayContaining(['menstruation_flow']),
+      false,
+    ]);
     const [, lockParams] = habitCall('pg_advisory_xact_lock');
     expect(lockParams).toEqual(['user-1', ['habit-1'], ['2026-06-11']]);
-    const [, updateParams] = habitCall('UPDATE custom_measurements');
-    expect(updateParams).toEqual(['true', 'cm-1']);
+    const [updateSql, updateParams] = habitCall('UPDATE custom_measurements');
+    // By user, category and day, not one row id, so no stale 'true' row stays.
+    expect(updateSql).toContain('entry_date = $4');
+    expect(updateParams).toEqual([
+      'false',
+      'user-1',
+      'habit-1',
+      '2026-06-11',
+      'user-1',
+    ]);
+    expect(habitCall('INSERT INTO custom_measurements')).toBeUndefined();
   });
 
   it('upsertHabitLog inserts when no row exists', async () => {
     mockClient.query.mockImplementation(async (sql: string) =>
       sql.includes('FROM custom_categories')
         ? { rows: [{ id: 'habit-1' }] }
-        : { rows: [] }
+        : { rows: [], rowCount: 0 }
     );
 
     await habitRepository.upsertHabitLog(
@@ -341,7 +368,13 @@ describe('habitRepository', () => {
     );
 
     const [, insertParams] = habitCall('INSERT INTO custom_measurements');
-    expect(insertParams).toEqual(['user-1', 'habit-1', 'false', '2026-06-11']);
+    expect(insertParams).toEqual([
+      'user-1',
+      'habit-1',
+      'false',
+      '2026-06-11',
+      'user-1',
+    ]);
     expect(habitStatements().at(-1)).toBe('COMMIT');
   });
 
@@ -355,6 +388,27 @@ describe('habitRepository', () => {
         'light'
       )
     ).rejects.toThrow(/Habit category not found/);
+  });
+
+  it('upsertHabitLog requires the category to still be a routine when asked', async () => {
+    mockClient.query.mockResolvedValue({ rows: [] });
+    await expect(
+      habitRepository.upsertHabitLog(
+        'user-1',
+        'habit-1',
+        '2026-06-11',
+        'true',
+        { requireRoutine: true }
+      )
+    ).rejects.toThrow('Routine not found.');
+    const [checkSql, checkParams] = habitCall('FROM custom_categories');
+    expect(checkSql).toContain('($4::boolean = false OR is_routine = true)');
+    expect(checkParams).toEqual([
+      'habit-1',
+      'user-1',
+      expect.arrayContaining(['menstruation_flow']),
+      true,
+    ]);
   });
 
   it('getHabitHistory adds range clauses only for provided bounds', async () => {
@@ -475,13 +529,6 @@ describe('exerciseEntry range/usage queries', () => {
     expect(sql).toContain('::float8 AS steps');
   });
 
-  it('getRecentExerciseEntries joins the exercise catalog', async () => {
-    await exerciseEntryRepository.getRecentExerciseEntries('user-1', 50);
-    const [sql, params] = mockClient.query.mock.calls[0];
-    expect(sql).toContain('LEFT JOIN exercises e ON e.id = ee.exercise_id');
-    expect(params).toEqual(['user-1', 50]);
-  });
-
   it('getExerciseUsage returns rows with the total count', async () => {
     mockClient.query
       .mockResolvedValueOnce({ rows: [{ count: 9 }] })
@@ -543,7 +590,8 @@ describe('exerciseEntry range/usage queries', () => {
       .mockResolvedValueOnce({ rows: [{ id: 'ee-3' }] })
       .mockResolvedValueOnce({
         rows: [{ id: 's-1', exercise_entry_id: 'ee-3' }],
-      });
+      })
+      .mockResolvedValueOnce({ rows: [] }); // scores
 
     const result = await exerciseEntryRepository.getExerciseDiaryPage(
       'user-1',
@@ -555,6 +603,8 @@ describe('exerciseEntry range/usage queries', () => {
     expect(result).toEqual({
       entries: [{ id: 'ee-3' }],
       sets: [{ id: 's-1', exercise_entry_id: 'ee-3' }],
+      sessions: [],
+      scores: [],
       totalCount: 7,
     });
     const calls = mockClient.query.mock.calls;
@@ -573,7 +623,7 @@ describe('exerciseEntry range/usage queries', () => {
       "ee.exercise_name IS DISTINCT FROM 'Active Calories'"
     );
     expect(entriesSql).toContain(
-      'ORDER BY ee.entry_date ASC, ee.created_at ASC, ee.id ASC'
+      'ORDER BY ee.entry_date ASC NULLS LAST, ee.created_at ASC NULLS LAST, ee.sort_order ASC, ee.id ASC'
     );
     expect(entriesSql).toContain('LIMIT $4 OFFSET $5');
     expect(entriesParams).toEqual(['user-1', '2026-06-01', '2026-06-11', 2, 2]);
@@ -593,7 +643,13 @@ describe('exerciseEntry range/usage queries', () => {
       { limit: 20, offset: 0, includeDailyEnergy: true }
     );
 
-    expect(result).toEqual({ entries: [], sets: [], totalCount: 0 });
+    expect(result).toEqual({
+      entries: [],
+      sets: [],
+      sessions: [],
+      scores: [],
+      totalCount: 0,
+    });
     // BEGIN, count, entries, COMMIT: no sets query for an empty page.
     expect(mockClient.query).toHaveBeenCalledTimes(4);
     for (const [sql] of mockClient.query.mock.calls) {
@@ -616,6 +672,27 @@ describe('exerciseEntry range/usage queries', () => {
     ).rejects.toThrow('boom');
     expect(mockClient.query).toHaveBeenLastCalledWith('ROLLBACK');
     expect(mockClient.release).toHaveBeenCalledWith(undefined);
+  });
+
+  it('getLatestFoodDiaryPage rolls back, or discards the connection', async () => {
+    const read = () =>
+      foodEntryRepository.getLatestFoodDiaryPage('user-1', {
+        limit: 20,
+        offset: 0,
+      });
+    mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockRejectedValueOnce(new Error('boom'));
+    await expect(read()).rejects.toThrow('boom');
+    expect(mockClient.query).toHaveBeenLastCalledWith('ROLLBACK');
+    expect(mockClient.release).toHaveBeenLastCalledWith(undefined);
+
+    mockClient.query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockRejectedValueOnce(new Error('connection lost'));
+    await expect(read()).rejects.toThrow('boom');
+    expect(mockClient.release).toHaveBeenLastCalledWith(true);
   });
 
   it('getExerciseDiaryPage discards a connection that cannot roll back', async () => {
@@ -714,14 +791,6 @@ describe('exerciseEntry range/usage queries', () => {
 });
 
 describe('foodEntry recent/usage queries', () => {
-  it('getRecentFoodEntries joins meal types and the food catalog', async () => {
-    await foodEntryRepository.getRecentFoodEntries('user-1', 25);
-    const [sql, params] = mockClient.query.mock.calls[0];
-    expect(sql).toContain('LEFT JOIN meal_types mt ON mt.id = fe.meal_type_id');
-    expect(sql).toContain('LEFT JOIN foods f ON f.id = fe.food_id');
-    expect(params).toEqual(['user-1', 25]);
-  });
-
   it('getFoodUsage returns rows with the total count and defaults count to 0', async () => {
     mockClient.query
       .mockResolvedValueOnce({ rows: [] })

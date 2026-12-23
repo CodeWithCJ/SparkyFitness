@@ -7,6 +7,7 @@ import {
   deleteCategory,
 } from '@/api/Settings/customCategoryService';
 import { checkInKeys } from '@/api/keys/checkin';
+import { routinesKeys } from '@/api/keys/routines';
 import {
   CreateCustomCategoriesRequest,
   UpdateCustomCategoriesRequest,
@@ -31,6 +32,7 @@ export const useAddCategoryMutation = (userId?: string) => {
       queryClient.invalidateQueries({
         queryKey: checkInKeys.customCategories(userId),
       });
+      queryClient.invalidateQueries({ queryKey: routinesKeys.all });
     },
     meta: {
       successMessage: t(
@@ -61,6 +63,7 @@ export const useUpdateCategoryMutation = (userId?: string) => {
       queryClient.invalidateQueries({
         queryKey: checkInKeys.customCategories(userId),
       });
+      queryClient.invalidateQueries({ queryKey: routinesKeys.all });
     },
     meta: {
       successMessage: t(
@@ -85,6 +88,7 @@ export const useDeleteCategoryMutation = (userId?: string) => {
       queryClient.invalidateQueries({
         queryKey: checkInKeys.customCategories(userId),
       });
+      queryClient.invalidateQueries({ queryKey: routinesKeys.all });
     },
     meta: {
       successMessage: t(

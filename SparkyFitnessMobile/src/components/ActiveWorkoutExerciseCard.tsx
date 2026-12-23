@@ -69,10 +69,16 @@ import {
   AMRAP_BONUS_MULTIPLIER_MAX,
   AMRAP_BONUS_REPS_MAX,
   DEFAULT_AMRAP_BONUS_MULTIPLIER,
-  DEFAULT_DELOAD_PERCENT,
+  defaultDeloadPercentFor,
+  DEFAULT_DOUBLE_PROGRESSION_REP_RANGE,
+  DEFAULT_DOUBLE_PROGRESSION_REP_STEP,
   DELOAD_PERCENT_MAX,
   DELOAD_PERCENT_MIN,
   FAILURES_ALLOWED_MAX,
+  REP_STEP_MAX,
+  boundedDoubleProgressionTop,
+  boundedRepRangeMin,
+  doubleProgressionBottom,
   gymMachineTitle,
   isBodyweightModality,
   type GymMachineResponse,
@@ -299,6 +305,8 @@ const FAILURE_SETTING_BOUNDS = {
     max: AMRAP_BONUS_MULTIPLIER_MAX,
     integer: false,
   },
+  // Double progression: the rep step (the bottom is held under the top).
+  repStep: { min: 1, max: REP_STEP_MAX, integer: true },
 } as const;
 
 type FailureSettingField = keyof typeof FAILURE_SETTING_BOUNDS;
@@ -513,7 +521,7 @@ function ActiveWorkoutExerciseCard({
   const thumbImages = exercise.exercise_snapshot?.images ?? [];
   const opensImageViewer = isLive && thumbImages.length > 0;
   const [editMode, setEditMode] = useState<
-    'rep_goal' | 'fixed' | 'step_load' | 'manual'
+    'rep_goal' | 'fixed' | 'step_load' | 'manual' | 'double_progression'
   >(exercise.progression_mode ?? 'rep_goal');
   const [editRepGoal, setEditRepGoal] = useState<string>(
     exercise.rep_goal != null ? String(exercise.rep_goal) : ''
@@ -522,7 +530,8 @@ function ActiveWorkoutExerciseCard({
   const [editIncrementValue, setEditIncrementValue] = useState<string>(() =>
     exercise.increment_value == null
       ? ''
-      : exercise.increment_type === 'reps' ||
+      : (exercise.increment_type === 'reps' &&
+            exercise.progression_mode !== 'double_progression') ||
           exercise.progression_mode === 'step_load'
         ? String(exercise.increment_value)
         : formatIncrementForInput(exercise.increment_value, weightUnit)
@@ -556,9 +565,19 @@ function ActiveWorkoutExerciseCard({
   );
   const [editAmrapBonusMultiplier, setEditAmrapBonusMultiplier] =
     useState<string>(() => optionalText(exercise.amrap_bonus_multiplier));
+  // Double progression: empty range = 8 to 12 (the bottom always under the
+  // top), empty step = 1.
+  const [editRepRangeMin, setEditRepRangeMin] = useState<string>(() =>
+    optionalText(exercise.rep_range_min)
+  );
+  const [editRepStep, setEditRepStep] = useState<string>(() =>
+    optionalText(exercise.rep_step)
+  );
+  const isDoubleProgression = editMode === 'double_progression';
   const isWeightProgression =
-    (editMode === 'rep_goal' || editMode === 'fixed') &&
-    editIncrementType === 'weight';
+    isDoubleProgression ||
+    ((editMode === 'rep_goal' || editMode === 'fixed') &&
+      editIncrementType === 'weight');
   // The machine comes with the card in forms, and from the preset captured at
   // start in a live workout (#3990); it replaces the free-text equipment.
   const liveConfig = useActiveWorkoutStore((s) =>
@@ -599,8 +618,17 @@ function ActiveWorkoutExerciseCard({
   const commitIncrementValue = useCallback(
     (text: string, mode: typeof editMode, type: 'weight' | 'reps') => {
       const num = parseDecimalInput(text);
-      const isWeight = mode !== 'step_load' && type === 'weight';
+      // Double progression always raises the weight, whatever type is stored.
+      const isWeight =
+        mode === 'double_progression' ||
+        (mode !== 'step_load' && type === 'weight');
+      // A Double preset saved with a rep type (by an older app or the API)
+      // stores its weight step as weight from the first edit on, or the
+      // server would read the kilograms as a whole number of reps.
+      const normalizeType = mode === 'double_progression' && type !== 'weight';
+      if (normalizeType) setEditIncrementType('weight');
       handleCommitProgression({
+        ...(normalizeType ? { incrementType: 'weight' as const } : {}),
         incrementValue: isNaN(num)
           ? null
           : isWeight
@@ -622,6 +650,24 @@ function ActiveWorkoutExerciseCard({
     },
     [handleCommitProgression, weightUnit]
   );
+  // Double progression: the bottom stays at least one rep under the top. A
+  // bottom typed too high is held there; a top lowered under a set bottom
+  // takes the bottom with it once the field is left.
+  const parsedRepGoal = () => {
+    const num = parseInt(editRepGoal, 10);
+    return isNaN(num) ? null : num;
+  };
+  const commitRepRangeMin = (
+    text: string,
+    top: number | null
+  ): number | null => {
+    const bounded = boundedRepRangeMin(
+      text.trim() ? parseInt(text, 10) : null,
+      top
+    );
+    handleCommitProgression({ repRangeMin: bounded });
+    return bounded;
+  };
 
   // Typed text is kept while typing and stored bounded; on blur the field
   // shows the bounded value, so what is shown is what will be saved.
@@ -1130,26 +1176,41 @@ function ActiveWorkoutExerciseCard({
                     ? t('activeWorkout.progression.manualOff', {
                         defaultValue: 'Manual (Off)',
                       })
-                    : editMode === 'fixed'
-                      ? t('activeWorkout.progression.fixedSummary', {
-                          defaultValue: 'Fixed Target · +{{value}} {{unit}}',
+                    : isDoubleProgression
+                      ? t('activeWorkout.progression.doubleSummary', {
+                          defaultValue:
+                            'Double · {{min}}–{{max}} reps · +{{value}} {{unit}}',
+                          min:
+                            editRepRangeMin ||
+                            String(
+                              doubleProgressionBottom(parsedRepGoal(), null)
+                            ),
+                          max:
+                            editRepGoal ||
+                            String(DEFAULT_DOUBLE_PROGRESSION_REP_RANGE.max),
                           value: editIncrementValue,
                           unit: weightUnit,
                         })
-                      : editMode === 'step_load'
-                        ? t('activeWorkout.progression.stepLoadSummary', {
-                            defaultValue:
-                              'Step-Load · {{reps}} reps · +{{value}} reps',
-                            reps: editRepGoal || '–',
-                            value: editIncrementValue,
-                          })
-                        : t('activeWorkout.progression.repGoalSummary', {
-                            defaultValue:
-                              'Rep Goal · {{reps}} reps · +{{value}} {{unit}}',
-                            reps: editRepGoal || '–',
+                      : editMode === 'fixed'
+                        ? t('activeWorkout.progression.fixedSummary', {
+                            defaultValue: 'Fixed Target · +{{value}} {{unit}}',
                             value: editIncrementValue,
                             unit: weightUnit,
-                          })}
+                          })
+                        : editMode === 'step_load'
+                          ? t('activeWorkout.progression.stepLoadSummary', {
+                              defaultValue:
+                                'Step-Load · {{reps}} reps · +{{value}} reps',
+                              reps: editRepGoal || '–',
+                              value: editIncrementValue,
+                            })
+                          : t('activeWorkout.progression.repGoalSummary', {
+                              defaultValue:
+                                'Rep Goal · {{reps}} reps · +{{value}} {{unit}}',
+                              reps: editRepGoal || '–',
+                              value: editIncrementValue,
+                              unit: weightUnit,
+                            })}
                 </Text>
               </View>
               <Icon
@@ -1189,6 +1250,12 @@ function ActiveWorkoutExerciseCard({
                           }),
                         },
                         {
+                          key: 'double_progression',
+                          label: t('activeWorkout.progression.modeDouble', {
+                            defaultValue: 'Double',
+                          }),
+                        },
+                        {
                           key: 'manual',
                           label: t('activeWorkout.progression.modeOff', {
                             defaultValue: 'Off',
@@ -1202,15 +1269,51 @@ function ActiveWorkoutExerciseCard({
                           key={tab.key}
                           onPress={() => {
                             setEditMode(tab.key);
+                            // Step-load always raises reps; double
+                            // progression always ends in a weight increase.
                             const newIncType =
                               tab.key === 'step_load'
                                 ? 'reps'
-                                : editIncrementType;
+                                : tab.key === 'double_progression'
+                                  ? 'weight'
+                                  : editIncrementType;
                             setEditIncrementType(newIncType);
                             handleCommitProgression({
                               progressionMode: tab.key,
                               incrementType: newIncType,
                             });
+                            if (tab.key === 'double_progression') {
+                              // A total rep goal (24 for 3 x 8) is no top of a
+                              // per-set range: start from the default range. A
+                              // kept per-set target becomes the top, held at 2
+                              // or more, and a kept bottom stays under it, so
+                              // the preset saves without touching the fields.
+                              if (
+                                editMode === 'rep_goal' ||
+                                editMode === 'step_load'
+                              ) {
+                                setEditRepGoal('');
+                                setEditRepRangeMin('');
+                                handleCommitProgression({
+                                  repGoal: null,
+                                  repRangeMin: null,
+                                });
+                              } else {
+                                const kept = parsedRepGoal();
+                                const top = boundedDoubleProgressionTop(kept);
+                                if (top !== kept) {
+                                  setEditRepGoal(optionalText(top));
+                                  handleCommitProgression({ repGoal: top });
+                                }
+                                if (editRepRangeMin.trim()) {
+                                  setEditRepRangeMin(
+                                    optionalText(
+                                      commitRepRangeMin(editRepRangeMin, top)
+                                    )
+                                  );
+                                }
+                              }
+                            }
                             commitIncrementValue(
                               editIncrementValue,
                               tab.key,
@@ -1240,37 +1343,115 @@ function ActiveWorkoutExerciseCard({
                   <View className="flex-row items-center gap-3">
                     <View className="flex-1">
                       <Text className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1">
-                        {editMode === 'fixed'
-                          ? t('activeWorkout.progression.targetRepsPerSet', {
-                              defaultValue: 'Target Reps / Set',
+                        {isDoubleProgression
+                          ? t('activeWorkout.progression.repRange', {
+                              defaultValue: 'Rep Range / Set',
                             })
-                          : t('activeWorkout.progression.targetRepsTotal', {
-                              defaultValue: 'Target Reps (Total)',
-                            })}
+                          : editMode === 'fixed'
+                            ? t('activeWorkout.progression.targetRepsPerSet', {
+                                defaultValue: 'Target Reps / Set',
+                              })
+                            : t('activeWorkout.progression.targetRepsTotal', {
+                                defaultValue: 'Target Reps (Total)',
+                              })}
                       </Text>
-                      <FormInput
-                        value={editRepGoal}
-                        onChangeText={(val) => {
-                          setEditRepGoal(val);
-                          const num = parseInt(val, 10);
-                          handleCommitProgression({
-                            repGoal: isNaN(num) ? null : num,
-                          });
-                        }}
-                        keyboardType="number-pad"
-                        placeholder={editMode === 'fixed' ? '8' : '75'}
-                        style={{
-                          height: 38,
-                          fontSize: 14,
-                          paddingHorizontal: 10,
-                        }}
-                      />
+                      <View className="flex-row items-center gap-1">
+                        {isDoubleProgression && (
+                          <>
+                            <View className="flex-1">
+                              <FormInput
+                                value={editRepRangeMin}
+                                onChangeText={(val) => {
+                                  setEditRepRangeMin(val);
+                                  commitRepRangeMin(val, parsedRepGoal());
+                                }}
+                                onBlur={() =>
+                                  setEditRepRangeMin(
+                                    optionalText(
+                                      commitRepRangeMin(
+                                        editRepRangeMin,
+                                        parsedRepGoal()
+                                      )
+                                    )
+                                  )
+                                }
+                                keyboardType="number-pad"
+                                accessibilityLabel={t(
+                                  'activeWorkout.progression.repRangeMin',
+                                  { defaultValue: 'Bottom of the range' }
+                                )}
+                                placeholder={String(
+                                  doubleProgressionBottom(parsedRepGoal(), null)
+                                )}
+                                style={{
+                                  height: 38,
+                                  fontSize: 14,
+                                  paddingHorizontal: 10,
+                                }}
+                              />
+                            </View>
+                            <Text className="text-xs text-text-muted">–</Text>
+                          </>
+                        )}
+                        <View className="flex-1">
+                          <FormInput
+                            value={editRepGoal}
+                            onChangeText={(val) => {
+                              setEditRepGoal(val);
+                              const num = parseInt(val, 10);
+                              handleCommitProgression({
+                                repGoal: isNaN(num) ? null : num,
+                              });
+                            }}
+                            onBlur={() => {
+                              if (!isDoubleProgression) return;
+                              // The top needs room for a range (2 or more);
+                              // a bottom set above the new top goes with it.
+                              const typed = parsedRepGoal();
+                              const top = boundedDoubleProgressionTop(typed);
+                              if (top !== typed) {
+                                setEditRepGoal(optionalText(top));
+                                handleCommitProgression({ repGoal: top });
+                              }
+                              if (editRepRangeMin.trim()) {
+                                setEditRepRangeMin(
+                                  optionalText(
+                                    commitRepRangeMin(editRepRangeMin, top)
+                                  )
+                                );
+                              }
+                            }}
+                            keyboardType="number-pad"
+                            accessibilityLabel={
+                              isDoubleProgression
+                                ? t('activeWorkout.progression.repRangeMax', {
+                                    defaultValue: 'Top of the range',
+                                  })
+                                : undefined
+                            }
+                            placeholder={
+                              isDoubleProgression
+                                ? String(
+                                    DEFAULT_DOUBLE_PROGRESSION_REP_RANGE.max
+                                  )
+                                : editMode === 'fixed'
+                                  ? '8'
+                                  : '75'
+                            }
+                            style={{
+                              height: 38,
+                              fontSize: 14,
+                              paddingHorizontal: 10,
+                            }}
+                          />
+                        </View>
+                      </View>
                     </View>
 
                     <View className="flex-1">
                       <Text className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1">
                         {editMode === 'step_load' ||
-                        editIncrementType === 'reps'
+                        (editIncrementType === 'reps' && !isDoubleProgression)
                           ? t('activeWorkout.progression.incrementReps', {
                               defaultValue: 'Increment (Reps)',
                             })
@@ -1298,6 +1479,40 @@ function ActiveWorkoutExerciseCard({
                         }}
                       />
                     </View>
+                  </View>
+                )}
+
+                {isDoubleProgression && (
+                  <View>
+                    <Text className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1">
+                      {t('activeWorkout.progression.repStep', {
+                        defaultValue: 'Rep step / session',
+                      })}
+                    </Text>
+                    <FormInput
+                      {...failureSettingInput(
+                        'repStep',
+                        editRepStep,
+                        setEditRepStep
+                      )}
+                      keyboardType="number-pad"
+                      accessibilityLabel={t(
+                        'activeWorkout.progression.repStep',
+                        { defaultValue: 'Rep step / session' }
+                      )}
+                      placeholder={String(DEFAULT_DOUBLE_PROGRESSION_REP_STEP)}
+                      style={{
+                        height: 38,
+                        fontSize: 14,
+                        paddingHorizontal: 10,
+                      }}
+                    />
+                    <Text className="mt-1 text-[11px] text-text-muted">
+                      {t('activeWorkout.progression.repStepHint', {
+                        defaultValue:
+                          'Reps go up at most to the top of the range. RPE and RIR are saved for your reports but do not change these suggestions.',
+                      })}
+                    </Text>
                   </View>
                 )}
 
@@ -1352,7 +1567,9 @@ function ActiveWorkoutExerciseCard({
                               defaultValue: 'Deload %',
                             }
                           )}
-                          placeholder={String(DEFAULT_DELOAD_PERCENT)}
+                          placeholder={String(
+                            defaultDeloadPercentFor(editMode)
+                          )}
                           style={{
                             height: 38,
                             fontSize: 14,
@@ -1418,10 +1635,15 @@ function ActiveWorkoutExerciseCard({
                       </View>
                     </View>
                     <Text className="text-[11px] text-text-muted">
-                      {t('activeWorkout.progression.failureHint', {
-                        defaultValue:
-                          'A missed session holds the weight; once more sessions in a row miss than allowed, the next one drops by the deload % (10% if empty). An AMRAP (or failure) last set reaching the bonus reps multiplies the next increase (2× if empty).',
-                      })}
+                      {isDoubleProgression
+                        ? t('activeWorkout.progression.failureHintDouble', {
+                            defaultValue:
+                              'Missed: a set below the bottom, or no more reps than last time at this weight. After more misses in a row than allowed, the next session drops by the deload % (5% if empty) and the reps keep climbing. An AMRAP (or failure) last set reaching the bonus reps multiplies the next increase (2× if empty).',
+                          })
+                        : t('activeWorkout.progression.failureHint', {
+                            defaultValue:
+                              'A missed session holds the weight; once more sessions in a row miss than allowed, the next one drops by the deload % (10% if empty). An AMRAP (or failure) last set reaching the bonus reps multiplies the next increase (2× if empty).',
+                          })}
                     </Text>
                   </View>
                 )}

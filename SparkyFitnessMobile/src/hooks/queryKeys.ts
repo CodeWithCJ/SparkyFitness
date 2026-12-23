@@ -28,6 +28,10 @@ export const dailySummaryQueryKey = (date: string) =>
 /** Prefix for every date, so a mutation that moves a day's totals can invalidate without knowing which day. */
 export const dailySummaryRootQueryKey = ['dailySummary'] as const;
 
+export const dailySummaryRangeRootQueryKey = ['dailySummary', 'range'] as const;
+export const dailySummaryRangeQueryKey = (startDate: string, endDate: string) =>
+  [...dailySummaryRangeRootQueryKey, startDate, endDate] as const;
+
 export const familyUsersQueryKey = ['familyDiaryUsers'] as const;
 export const familyCopySourceRootQueryKey = ['familyCopySource'] as const;
 export const familyCopySourceQueryKey = (date: string) =>
@@ -53,6 +57,7 @@ export const measurementsQueryKey = (date: string) =>
 export const preferencesQueryKey = ['userPreferences'] as const;
 
 export const profileQueryKey = ['userProfile'] as const;
+export const goalWeightPlanQueryKey = ['goalWeightPlan'] as const;
 
 export const waterContainersQueryKey = ['waterContainers'] as const;
 
@@ -225,6 +230,9 @@ export const skinTemperatureQueryKey = (startDate: string, endDate: string) =>
 export const sleepDayQueryKeyRoot = ['sleep'] as const;
 export const sleepDayQueryKey = (day: string) =>
   [...sleepDayQueryKeyRoot, 'day', day] as const;
+/** One night's device details and overnight series, by sleep entry id. */
+export const sleepNightQueryKey = (entryId: string) =>
+  [...sleepDayQueryKeyRoot, 'night', entryId] as const;
 
 // --- Check-in progress photos ---
 /** Root, so an upload/delete can invalidate the gallery and every per-day list. */
@@ -244,6 +252,10 @@ export const checkInPhotoDatesQueryKey = [
 ] as const;
 
 export const customCategoriesQueryKey = ['customCategories'] as const;
+/** Root of every routine day query; category edits and ticks refresh it. */
+export const routinesQueryKeyRoot = ['routines'] as const;
+export const routinesQueryKey = (date: string) =>
+  [...routinesQueryKeyRoot, date] as const;
 /** Root of every per-day custom-entry list; each row embeds its category info. */
 export const customMeasurementsRootQueryKey = ['customMeasurements'] as const;
 
@@ -412,6 +424,9 @@ export const workoutPlansQueryKey = ['workoutPlanTemplates', 'list'] as const;
 export const activeWorkoutPlanQueryKey = (date: string) =>
   ['workoutPlanTemplates', 'active', date] as const;
 
+/** Root of every AI service query below; invalidate it after any AI change. */
+export const aiServiceSettingsRootQueryKey = ['ai-service-settings'] as const;
+export const aiServicesQueryKey = ['ai-service-settings', 'list'] as const;
 export const activeAiServiceSettingQueryKey = [
   'ai-service-settings',
   'active',
@@ -482,12 +497,18 @@ export const dailyScoresRootQueryKey = ['dailyScores'] as const;
 export const dailyScoresQueryKey = (date: string) =>
   [...dailyScoresRootQueryKey, date] as const;
 
+export const dailyScoresRangeQueryKey = (start: string, end: string) =>
+  [...dailyScoresRootQueryKey, 'range', start, end] as const;
+
 export const trainingLoadQueryKey = (today: string) =>
   [...trainingLoadRootQueryKey, today] as const;
 
 export const runEstimatesRootQueryKey = ['runEstimates'] as const;
 export const runEstimatesQueryKey = (today: string) =>
   [...runEstimatesRootQueryKey, today] as const;
+/** Coordinates are rounded to two decimals, as the server sends them on. */
+export const weatherConditionsQueryKey = (lat: number, lon: number) =>
+  ['weatherConditions', lat.toFixed(2), lon.toFixed(2)] as const;
 export const fitnessFatigueRootQueryKey = ['fitnessFatigue'] as const;
 export const fitnessFatigueQueryKey = (today: string) =>
   [...fitnessFatigueRootQueryKey, today] as const;
@@ -512,7 +533,7 @@ export const personalRecordsQueryKey = (unitSystem: 'metric' | 'imperial') =>
   ['personalRecords', unitSystem] as const;
 
 export const cardioSessionDetailQueryKey = (
-  part: 'entry' | 'gps' | 'hrZones' | 'distanceSeries',
+  part: 'entry' | 'gps' | 'hrZones' | 'distanceSeries' | 'laps',
   exerciseEntryId: string
 ) => ['cardioSessionDetail', part, exerciseEntryId] as const;
 
@@ -523,6 +544,9 @@ export const heartRateSamplesQueryKey = (startDate: string, endDate: string) =>
 
 // --- Optional features (#3487) ---
 export const featureChoicesQueryKey = ['featureChoices'] as const;
+
+/** Whether the server requires two-step sign-in and this account has it. */
+export const mfaStatusQueryKey = ['mfaStatus'] as const;
 
 // --- Cycle & Pregnancy ---
 export const cycleSettingsQueryKey = ['cycleSettings'] as const;
@@ -617,6 +641,9 @@ export const runningRecordsQueryKey = () =>
 export const runProgramQueryKey = ['runProgram'] as const;
 /** The person's running fitness tests and the paces they gave (server-backed). */
 export const fitnessTestsQueryKey = ['fitnessTests'] as const;
+/** The tests one recorded run can count as; under the tests key so a save refreshes it. */
+export const fitnessTestCandidatesQueryKey = (exerciseEntryId: string) =>
+  [...fitnessTestsQueryKey, 'fromActivity', exerciseEntryId] as const;
 
 /** The person's weekly running distance target and race (server-backed). */
 export const runGoalsQueryKey = ['runGoals'] as const;
@@ -661,3 +688,7 @@ export const bloodPressureRangeQueryKey = (
 ) => [...bloodPressureRootQueryKey, 'range', startDate, endDate] as const;
 
 export const garminLinkedQueryKey = ['garminLinked'] as const;
+
+export const powerCurveRootQueryKey = ['powerCurve'] as const;
+export const powerCurveQueryKey = (today: string, days: number) =>
+  [...powerCurveRootQueryKey, today, days] as const;

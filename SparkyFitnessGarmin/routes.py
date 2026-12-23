@@ -16,8 +16,11 @@ from garminconnect import (
 )
 
 # Import from your new files
+from weight_push import push_weigh_in
 from schemas import (
     GarminLoginRequest,
+    GearRequest,
+    PushWeightRequest,
     HealthAndWellnessRequest,
     HeartRateZonesRequest,
     ActivitiesAndWorkoutsRequest,
@@ -42,9 +45,12 @@ from service import (
     _save_to_local_file,
     clean_garmin_data,
     convert_activities_units,
+    extract_sleep_details,
     get_dates_in_range,
+    validate_date_range,
     grams_to_kg,
     map_garmin_stress_to_mood,
+    project_race_predictions,
     mock_filename,
     meters_to_km,
     project_body_battery_fallback,
@@ -82,6 +88,15 @@ async def safe_garmin_call(fn, *args, **kwargs):
     async with garmin_concurrency_semaphore:
         return await asyncio.to_thread(fn, *args, **kwargs)
 
+
+def _check_date_range(start_date, end_date):
+    """Refuse a reversed or too long range with a 400, before any Garmin login."""
+    if not start_date or not end_date:
+        return  # the handler reports missing fields itself
+    try:
+        validate_date_range(start_date, end_date)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 @router.post("/auth/garmin/login")
@@ -239,6 +254,91 @@ async def push_course_route(request_data: PushCourseRequest):
         raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
 
 
+GEAR_PAGE_SIZE = 100
+GEAR_MAX_PAGES = 20
+
+
+@router.post("/data/gear")
+async def get_gear(request_data: GearRequest):
+    """The gear (shoes, bikes, ...) on the person's Garmin account."""
+    if not request_data.tokens:
+        raise HTTPException(status_code=400, detail="Missing tokens.")
+    try:
+        garmin = Garmin(is_cn=IS_CN)
+        await asyncio.to_thread(garmin.login, request_data.tokens)
+        # Read every page: an account can hold more gear than one request returns.
+        gear = []
+        for start in range(0, GEAR_MAX_PAGES * GEAR_PAGE_SIZE, GEAR_PAGE_SIZE):
+            page = await safe_garmin_call(garmin.get_gear_list, start, GEAR_PAGE_SIZE)
+            gear.extend(page or [])
+            if not page or len(page) < GEAR_PAGE_SIZE:
+                break
+        else:
+            # Every page up to the cap was full: fail only if a record exists
+            # beyond it, so an account with exactly the cap is read in full.
+            beyond = await safe_garmin_call(
+                garmin.get_gear_list, GEAR_MAX_PAGES * GEAR_PAGE_SIZE, 1
+            )
+            if beyond:
+                raise HTTPException(
+                    status_code=502,
+                    detail=f"Garmin gear list exceeds {GEAR_MAX_PAGES * GEAR_PAGE_SIZE} items.",
+                )
+        return {
+            "status": "success",
+            "gear": gear,
+            "new_tokens": json.loads(garmin.client.dumps()),
+        }
+    except GarminConnectAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
+    except GarminConnectTooManyRequestsError as error:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
+    except GarminConnectConnectionError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+    except HTTPException:
+        raise
+    except Exception as error:
+        # Anything else (an unexpected answer from Garmin's gear service) is
+        # logged with its trace and reported with its cause, not as a bare 500.
+        logger.exception("Reading Garmin gear failed")
+        raise HTTPException(
+            status_code=502,
+            detail=f"Garmin gear read failed: {type(error).__name__}: {error}",
+        )
+
+
+MAX_WEIGH_INS = 14
+
+
+@router.post("/data/push_weight")
+async def push_weight(request_data: PushWeightRequest):
+    """Send weigh-ins to the person's Garmin account, skipping ones it already has."""
+    if not request_data.tokens:
+        raise HTTPException(status_code=400, detail="Missing tokens.")
+    if len(request_data.entries) > MAX_WEIGH_INS:
+        raise HTTPException(status_code=400, detail=f"At most {MAX_WEIGH_INS} weigh-ins per request.")
+    try:
+        garmin = Garmin(is_cn=IS_CN)
+        await asyncio.to_thread(garmin.login, request_data.tokens)
+        results = []
+        for entry in request_data.entries:
+            outcome = await safe_garmin_call(push_weigh_in, garmin, entry.model_dump())
+            results.append({"date": entry.date, "status": outcome})
+        return {
+            "status": "success",
+            "results": results,
+            "new_tokens": json.loads(garmin.client.dumps()),
+        }
+    except ValueError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin rejected the weigh-in: {error}")
+    except GarminConnectAuthenticationError as error:
+        raise HTTPException(status_code=401, detail=f"Garmin authentication failed: {error}")
+    except GarminConnectTooManyRequestsError as error:
+        raise HTTPException(status_code=429, detail=f"Garmin rate limit: {error}")
+    except GarminConnectConnectionError as error:
+        raise HTTPException(status_code=502, detail=f"Garmin connection error: {error}")
+
+
 @router.post("/data/health_and_wellness")
 async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
     """
@@ -247,6 +347,8 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
     user_id = request_data.user_id
     start_date = request_data.start_date
     end_date = request_data.end_date
+
+    _check_date_range(start_date, end_date)
 
     # syncGarminData splits a request into seven-day chunks, so a single
     # fixed filename would keep only the last chunk on capture and replay
@@ -313,27 +415,14 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
 
         if "race_predictions" in metric_types_to_fetch:
             try:
-                race_predictions_data = garmin.get_race_predictions()
-                if race_predictions_data:
-                    # Map Garmin race types to our field names
-                    race_type_map = {
-                        "FIVE_K": "race_prediction_5k",
-                        "TEN_K": "race_prediction_10k",
-                        "HALF_MARATHON": "race_prediction_half_marathon",
-                        "MARATHON": "race_prediction_marathon",
-                    }
-                    race_entry = {"date": start_date}
-                    for prediction in race_predictions_data.get(
-                        "racePredictionList", []
-                    ):
-                        race_type = prediction.get("raceType")
-                        if race_type in race_type_map:
-                            race_entry[race_type_map[race_type]] = prediction.get(
-                                "predictedTime"
-                            )
-                    # Only add if we have at least one prediction
-                    if len(race_entry) > 1:
-                        health_data["race_predictions"].append(race_entry)
+                # The no-argument call returns the latest estimate, so it is dated
+                # by when it was observed, never by the requested range.
+                race_entry = project_race_predictions(
+                    garmin.get_race_predictions(),
+                    datetime.now(timezone.utc).date().isoformat(),
+                )
+                if race_entry:
+                    health_data["race_predictions"].append(race_entry)
             except Exception as e:
                 logger.warning(f"Could not retrieve race predictions data: {e}")
 
@@ -465,7 +554,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             ]
                         ):
                             logger.info(
-                                f"[GARMIN_SYNC] Body battery from user_summary: highest={bb_highest}, lowest={bb_lowest}, atWake={bb_at_wake}, charged={bb_charged}, drained={bb_drained}, current={bb_current}"
+                                f"[GARMIN_SYNC] Body battery read from user_summary"
                             )
                             health_data["body_battery"].append(
                                 {
@@ -522,7 +611,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                     try:
                         daily_steps = garmin.get_daily_steps(current_date, current_date)
                         logger.info(
-                            f"[GARMIN_SYNC] get_daily_steps({current_date}, {current_date}) RAW RESPONSE: {daily_steps}"
+                            f"[GARMIN_SYNC] get_daily_steps({current_date}, {current_date}) RAW RESPONSE received: {bool(daily_steps)}"
                         )
                         if isinstance(daily_steps, list):
                             for day_entry in daily_steps:
@@ -619,7 +708,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 if len(entry) > 3 and entry[3] is not None
                             )
                             logger.info(
-                                f"[GARMIN_SYNC] Floors summed from floorValuesArray: ascended={ascended}, descended={descended}"
+                                f"[GARMIN_SYNC] Floors summed from floorValuesArray"
                             )
 
                         if ascended is not None or descended is not None:
@@ -784,7 +873,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 or 0
                             )
                             logger.info(
-                                f"[GARMIN_SYNC] Sleep stages from dailySleepDTO: deep={deep_sleep}, light={light_sleep}, rem={rem_sleep}, awake={awake_sleep}, record_utc_offset_minutes={record_utc_offset_minutes}"
+                                f"[GARMIN_SYNC] Sleep stages read from dailySleepDTO"
                             )
 
                             sleep_entry_data = {
@@ -842,6 +931,19 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 ),
                                 "stage_events": [],  # This will be populated below
                             }
+                            # Score breakdown, sleep need, naps, breathing,
+                            # skin temperature and the overnight series.
+                            garmin_details = extract_sleep_details(sleep_data_raw)
+                            if garmin_details:
+                                sleep_entry_data["device_details"] = garmin_details[
+                                    "details"
+                                ]
+                                sleep_entry_data["overnight_series"] = garmin_details[
+                                    "series"
+                                ]
+                            logger.info(
+                                f"[GARMIN_SYNC] sleep {current_date} top-level keys: {sorted(sleep_data_raw.keys())}"
+                            )
                             if record_utc_offset_minutes is not None:
                                 sleep_entry_data["record_utc_offset_minutes"] = (
                                     record_utc_offset_minutes
@@ -1021,7 +1123,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                 try:
                     respiration_data = garmin.get_respiration_data(current_date)
                     logger.info(
-                        f"[GARMIN_SYNC] get_respiration_data({current_date}) RAW RESPONSE: {respiration_data}"
+                        f"[GARMIN_SYNC] get_respiration_data({current_date}) RAW RESPONSE received: {bool(respiration_data)}"
                     )
                     if respiration_data:
                         # Try to get both sleep and awake respiration values
@@ -1030,7 +1132,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                         avg_resp = respiration_data.get("avgRespiration")
 
                         logger.info(
-                            f"[GARMIN_SYNC] Respiration: sleep={sleep_resp}, awake={awake_resp}, avg={avg_resp}"
+                            f"[GARMIN_SYNC] Respiration values read"
                         )
 
                         if sleep_resp or awake_resp or avg_resp:
@@ -1057,7 +1159,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                 try:
                     spo2_data = garmin.get_spo2_data(current_date)
                     logger.info(
-                        f"[GARMIN_SYNC] get_spo2_data({current_date}) RAW RESPONSE: {spo2_data}"
+                        f"[GARMIN_SYNC] get_spo2_data({current_date}) RAW RESPONSE received: {bool(spo2_data)}"
                     )
                     avg_spo2 = None
 
@@ -1083,7 +1185,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 if spo2_readings:
                                     avg_spo2 = sum(spo2_readings) / len(spo2_readings)
                                     logger.info(
-                                        f"[GARMIN_SYNC] SpO2 calculated from dailySpO2Values: {avg_spo2}"
+                                        f"[GARMIN_SYNC] SpO2 calculated from dailySpO2Values"
                                     )
 
                         # Check for allDaySpO2 structure
@@ -1096,7 +1198,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             )
                             if avg_spo2:
                                 logger.info(
-                                    f"[GARMIN_SYNC] SpO2 from allDaySpO2: {avg_spo2}"
+                                    f"[GARMIN_SYNC] SpO2 read from allDaySpO2"
                                 )
 
                     # Fallback: Try to get SpO2 from sleep data (already fetched)
@@ -1107,7 +1209,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             ) == current_date and sleep_entry.get("average_spo2_value"):
                                 avg_spo2 = sleep_entry.get("average_spo2_value")
                                 logger.info(
-                                    f"[GARMIN_SYNC] SpO2 from sleep data fallback: {avg_spo2}"
+                                    f"[GARMIN_SYNC] SpO2 read from sleep data fallback"
                                 )
                                 break
 
@@ -1147,7 +1249,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                         current_date
                     )
                     logger.info(
-                        f"[GARMIN_SYNC] get_training_readiness({current_date}) RAW RESPONSE: {training_readiness_data}"
+                        f"[GARMIN_SYNC] get_training_readiness({current_date}) RAW RESPONSE received: {bool(training_readiness_data)}"
                     )
                     if training_readiness_data:
                         # API returns a list, not a dict
@@ -1205,7 +1307,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                 try:
                     max_metrics_data = garmin.get_max_metrics(current_date)
                     logger.info(
-                        f"[GARMIN_SYNC] get_max_metrics({current_date}) RAW RESPONSE: {max_metrics_data}"
+                        f"[GARMIN_SYNC] get_max_metrics({current_date}) RAW RESPONSE received: {bool(max_metrics_data)}"
                     )
                     vo2_max_value = None
 
@@ -1225,7 +1327,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 )
                             )
                             logger.info(
-                                f"[GARMIN_SYNC] VO2 Max from list: {vo2_max_value}"
+                                f"[GARMIN_SYNC] VO2 Max read from list"
                             )
                         elif isinstance(max_metrics_data, dict):
                             vo2_max_value = (
@@ -1236,7 +1338,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 )
                             )
                             logger.info(
-                                f"[GARMIN_SYNC] VO2 Max from dict: {vo2_max_value}"
+                                f"[GARMIN_SYNC] VO2 Max read from dict"
                             )
 
                     # If REST didn't work, try GraphQL endpoint
@@ -1247,7 +1349,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 {"query": graphql_query}
                             )
                             logger.info(
-                                f"[GARMIN_SYNC] VO2 Max GraphQL RAW RESPONSE: {graphql_result}"
+                                f"[GARMIN_SYNC] VO2 Max GraphQL RAW RESPONSE received: {bool(graphql_result)}"
                             )
                             if graphql_result and isinstance(graphql_result, dict):
                                 vo2_data = graphql_result.get("data", {}).get(
@@ -1258,7 +1360,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                         "vo2Max"
                                     ) or vo2_data[0].get("value")
                                     logger.info(
-                                        f"[GARMIN_SYNC] VO2 Max from GraphQL: {vo2_max_value}"
+                                        f"[GARMIN_SYNC] VO2 Max read from GraphQL"
                                     )
                         except Exception as gql_e:
                             logger.warning(f"GraphQL VO2 Max query failed: {gql_e}")
@@ -1283,7 +1385,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                         f"[GARMIN_SYNC] get_hrv_data({current_date}) RAW KEYS: {list(hrv_raw.keys()) if hrv_raw else None}"
                     )
                     logger.info(
-                        f"[GARMIN_SYNC] get_hrv_data({current_date}) RAW RESPONSE: {hrv_raw}"
+                        f"[GARMIN_SYNC] get_hrv_data({current_date}) RAW RESPONSE received: {bool(hrv_raw)}"
                     )
                     hrv_list = hrv_raw.get("hrvReadings") or []
                     hrv_values = []
@@ -1338,7 +1440,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                         )
                         data["status"] = hrv_summary.get("status")
                         logger.info(
-                            f"[GARMIN_SYNC] HRV Summary: lastNight={data.get('last_night_avg')}, baseline={data.get('baseline_balanced_low')}-{data.get('baseline_balanced_upper')}, status={data.get('status')}"
+                            f"[GARMIN_SYNC] HRV summary read"
                         )
 
                     health_data["hrv"].append(data)
@@ -1449,13 +1551,13 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             current_date, current_date
                         )
                         logger.info(
-                            f"[GARMIN_SYNC] get_body_battery({current_date}) fallback RAW RESPONSE: {body_battery_data}"
+                            f"[GARMIN_SYNC] get_body_battery({current_date}) fallback RAW RESPONSE received: {bool(body_battery_data)}"
                         )
                         for entry in project_body_battery_fallback(
                             body_battery_data, current_date
                         ):
                             logger.info(
-                                f"[GARMIN_SYNC] Body battery fallback entry: highest={entry['body_battery_highest']}, lowest={entry['body_battery_lowest']}, charged={entry['body_battery_charged']}, drained={entry['body_battery_drained']}"
+                                f"[GARMIN_SYNC] Body battery fallback entry read"
                             )
                             health_data["body_battery"].append(entry)
                     except Exception as e:
@@ -1671,6 +1773,8 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
     end_date = request_data.end_date
     activity_type = request_data.activity_type
 
+    _check_date_range(start_date, end_date)
+
     # syncGarminData splits a request into seven-day chunks, so a single
     # fixed filename would keep only the last chunk on capture and replay
     # that one chunk for every iteration. Key the bundle by its range.
@@ -1714,7 +1818,7 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
         activities = await safe_garmin_call(
             garmin.get_activities_by_date, start_date, end_date, activity_type
         )
-        logger.debug(f"Raw activities retrieved: {activities}")
+        logger.debug(f"Raw activities retrieved: {len(activities or [])}")
 
         # Ensure activityName is set from typeKey if it's missing
         for activity in activities:
@@ -1726,7 +1830,7 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
                 )
 
         converted_activities = convert_activities_units(activities)
-        logger.debug(f"Converted activities: {converted_activities}")
+        logger.debug(f"Converted activities: {len(converted_activities or [])}")
 
         async def _fetch_single_detailed_activity(activity_item: dict) -> dict:
             act_id = activity_item.get("activityId")
@@ -1831,7 +1935,7 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
 
         logger.info(f"Fetching workouts for user {user_id}")
         workouts = await safe_garmin_call(garmin.get_workouts) or []
-        logger.debug("Raw workouts retrieved: %s", workouts)
+        logger.debug("Raw workouts retrieved: %s", len(workouts or []))
 
         async def _fetch_single_workout(workout_item: dict) -> dict:
             w_id = workout_item.get("workoutId")
@@ -1902,6 +2006,8 @@ async def get_nutrition_diary(request_data: NutritionDiaryRequest):
     user_id = request_data.user_id
     start_date = request_data.start_date
     end_date = request_data.end_date
+
+    _check_date_range(start_date, end_date)
 
     # syncGarminData splits a request into seven-day chunks, so a single
     # fixed filename would keep only the last chunk on capture and replay

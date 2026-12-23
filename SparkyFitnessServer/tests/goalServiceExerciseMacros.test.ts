@@ -7,7 +7,8 @@ import userRepository from '../models/userRepository.js';
 import measurementRepository from '../models/measurementRepository.js';
 import bmrService from '../services/bmrService.js';
 import adaptiveTdeeService from '../services/AdaptiveTdeeService.js';
-import { getAdaptiveActivityCalories } from '../services/adaptiveActivityService.js';
+import { getDailyActivity } from '../services/adaptiveActivityService.js';
+import { workoutsByDay } from './helpers/dailyActivity.js';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import { CALORIE_RULE_DEFAULTS } from '@workspace/shared';
@@ -89,9 +90,7 @@ describe('percentage macro exercise earn-back', () => {
       measurementRepository.getCheckInMeasurementsByDateRange
     ).mockResolvedValue([]);
     vi.mocked(bmrService.calculateBmr).mockReturnValue(1800);
-    vi.mocked(getAdaptiveActivityCalories).mockResolvedValue(
-      new Map([[date, 500]])
-    );
+    vi.mocked(getDailyActivity).mockResolvedValue(workoutsByDay([[date, 500]]));
   });
 
   it('increases all percentage macro targets without changing the calorie goal or stored goal', async () => {
@@ -107,7 +106,7 @@ describe('percentage macro exercise earn-back', () => {
         adjust_macros_with_exercise: enabled,
       });
       expectMacros((await goalsFor())[date], 2000);
-      expect(getAdaptiveActivityCalories).not.toHaveBeenCalled();
+      expect(getDailyActivity).not.toHaveBeenCalled();
     }
   );
 
@@ -138,7 +137,7 @@ describe('percentage macro exercise earn-back', () => {
   });
 
   it('does not change targets on days without activity', async () => {
-    vi.mocked(getAdaptiveActivityCalories).mockResolvedValue(new Map());
+    vi.mocked(getDailyActivity).mockResolvedValue(new Map());
     expectMacros((await goalsFor())[date], 2000);
   });
 
@@ -181,8 +180,8 @@ describe('percentage macro exercise earn-back', () => {
       vi.mocked(preferenceRepository.getUserPreferences).mockResolvedValue(
         custom
       );
-      vi.mocked(getAdaptiveActivityCalories).mockResolvedValue(
-        new Map([[date, 400]])
+      vi.mocked(getDailyActivity).mockResolvedValue(
+        workoutsByDay([[date, 400]])
       );
     });
 
@@ -196,7 +195,7 @@ describe('percentage macro exercise earn-back', () => {
     });
 
     it('keeps the base goal without activity', async () => {
-      vi.mocked(getAdaptiveActivityCalories).mockResolvedValue(new Map());
+      vi.mocked(getDailyActivity).mockResolvedValue(new Map());
       const goals = (await goalsFor())[date];
       expect(goals).toMatchObject({ protein: 150, carbs: 250, fat: 70 });
       expect(goals).not.toHaveProperty('exercise_macro_added');
@@ -232,8 +231,8 @@ describe('percentage macro exercise earn-back', () => {
           exercise_calorie_percentage: 50,
         },
       ]);
-      vi.mocked(getAdaptiveActivityCalories).mockResolvedValue(
-        new Map([
+      vi.mocked(getDailyActivity).mockResolvedValue(
+        workoutsByDay([
           [date, 400],
           ['2026-10-21', 400],
         ])
@@ -270,8 +269,8 @@ describe('percentage macro exercise earn-back', () => {
   });
 
   it('resolves each selected diary date independently', async () => {
-    vi.mocked(getAdaptiveActivityCalories).mockResolvedValue(
-      new Map([
+    vi.mocked(getDailyActivity).mockResolvedValue(
+      workoutsByDay([
         [date, 500],
         ['2026-10-21', 100],
       ])
@@ -294,7 +293,7 @@ describe('percentage macro exercise earn-back', () => {
     expectMacros((await goalsFor())[date], 2300);
   });
 
-  it('uses the device capture time when projecting exercise macro credit', async () => {
+  it('credits a midday workout once instead of stretching it to the end of the day (#3933)', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(`${date}T18:00:00Z`));
     try {
@@ -307,15 +306,17 @@ describe('percentage macro exercise earn-back', () => {
       ).mockResolvedValue([
         {
           entry_date: date,
-          source_provider: 'health_connect',
+          source_provider: 'garmin',
           total_calories: 1500,
+          resting_calories: 1000,
           captured_at: `${date}T12:00:00Z`,
         },
       ]);
 
-      // At capture, 500 activity kcal make up 1000 projected kcal. The
-      // remaining projected calories are resting energy, not macro earn-back.
-      expectMacros((await goalsFor())[date], 3000);
+      // The device's 1000 resting kcal by midday make a 2000 kcal resting
+      // day. That raises the target, but it is not exercise: only the 500 kcal
+      // workout earns macros back.
+      expectMacros((await goalsFor())[date], 2500);
     } finally {
       vi.useRealTimers();
     }
@@ -343,8 +344,8 @@ describe('percentage macro exercise earn-back', () => {
         adjust_macros_with_exercise: true,
       },
     ]);
-    vi.mocked(getAdaptiveActivityCalories).mockResolvedValue(
-      new Map([
+    vi.mocked(getDailyActivity).mockResolvedValue(
+      workoutsByDay([
         [date, 500],
         ['2026-10-21', 500],
       ])
@@ -383,8 +384,8 @@ describe('percentage macro exercise earn-back', () => {
           adjust_macros_with_exercise: current,
         },
       ]);
-      vi.mocked(getAdaptiveActivityCalories).mockResolvedValue(
-        new Map([
+      vi.mocked(getDailyActivity).mockResolvedValue(
+        workoutsByDay([
           [date, 500],
           ['2026-10-21', 500],
         ])
@@ -398,7 +399,7 @@ describe('percentage macro exercise earn-back', () => {
       );
       expectMacros(goals[date], pastCalories);
       expectMacros(goals['2026-10-21'], currentCalories);
-      expect(getAdaptiveActivityCalories).toHaveBeenCalledTimes(1);
+      expect(getDailyActivity).toHaveBeenCalledTimes(1);
     }
   );
 
@@ -429,7 +430,7 @@ describe('percentage macro exercise earn-back', () => {
       calorie_goal_adjustment_mode: 'tdee',
     });
     vi.mocked(bmrService.calculateBmr).mockReturnValue(2200);
-    vi.mocked(getAdaptiveActivityCalories).mockResolvedValue(new Map());
+    vi.mocked(getDailyActivity).mockResolvedValue(new Map());
     expectMacros((await goalsFor())[date], 2000);
   });
 

@@ -20,6 +20,7 @@ import { getOrCreateGarminExercise } from './garminExerciseMapper.js';
 import {
   extractGarminLaps,
   extractGarminGpsPoints,
+  calibrateIndoorTelemetry,
   extractGarminHrZones,
   extractGarminTelemetryFields,
   findGroupForTimestamp,
@@ -1223,7 +1224,20 @@ export async function processGarminSimpleActivity(
     activityData
   );
 
-  const laps = extractGarminLaps(activityData);
+  // The entry's own distance (kilometres) is the total: a re-sync keeps a
+  // distance the person corrected, and the laps and track must add up to it.
+  const storedKm = Number(newEntry.distance);
+  const totalKm =
+    Number.isFinite(storedKm) && storedKm > 0
+      ? storedKm
+      : typeof activity.distance === 'number'
+        ? activity.distance
+        : null;
+  const { laps, points: gpsPoints } = calibrateIndoorTelemetry(
+    extractGarminLaps(activityData),
+    extractGarminGpsPoints(activityData),
+    totalKm === null ? null : totalKm * 1000
+  );
   if (laps.length > 0) {
     // The entry is kept across syncs, so last sync's laps go first: the lap
     // upsert alone would leave extra laps when Garmin reports fewer.
@@ -1244,13 +1258,12 @@ export async function processGarminSimpleActivity(
     );
   }
 
-  const gpsPoints = extractGarminGpsPoints(activityData);
   const hasRoute = gpsPoints.some((pt) =>
     isValidCoordinate(pt.latitude, pt.longitude)
   );
   if (!hasRoute && writes?.heartRateSeries) {
-    // An indoor activity: every point sits at (0, 0), which the track store
-    // drops, so keep the heart rate as samples instead.
+    // An indoor activity has no fixes, so the daily heart rate views (which
+    // read samples, not the track) would miss it: keep it as samples too.
     const readings = gpsPoints.flatMap((pt) =>
       pt.heart_rate_bpm !== null && pt.heart_rate_bpm > 0
         ? [{ t: pt.timestamp.toISOString(), bpm: pt.heart_rate_bpm }]

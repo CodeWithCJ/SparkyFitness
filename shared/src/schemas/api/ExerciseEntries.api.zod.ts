@@ -6,11 +6,16 @@ import {
 } from './Exercises.api.zod.ts';
 import { workoutFormatSchema } from './WorkoutPresets.api.zod.ts';
 import { gpsTrackPointSchema } from '../database/ExerciseEntryGpsPoints.zod.ts';
-import { CALORIE_LINK_RESOLUTIONS } from '../../utils/exerciseCalorieLink.ts';
+import {
+  CALORIE_LINK_RESOLUTIONS,
+  CALORIE_LINK_ROLES,
+} from '../../utils/exerciseCalorieLink.ts';
 import {
   EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS,
   EXERCISE_ENTRY_MAX_SETS,
   EXERCISE_SESSION_MAX_EXERCISES,
+  MAX_WORKOUT_LAPS,
+  MAX_WORKOUT_TRACK_POINTS,
   WORKOUT_SESSION_MAX_TOTAL_SETS,
   WORKOUT_SESSION_STATUSES,
 } from '../../constants/exercise.ts';
@@ -19,6 +24,7 @@ import { PROGRESSION_HISTORY_SESSIONS } from '../../types/progression.ts';
 import { ACTIVITY_SPORTS } from '../../utils/activitySport.ts';
 
 export const calorieLinkResolutionSchema = z.enum(CALORIE_LINK_RESOLUTIONS);
+export const calorieLinkRoleSchema = z.enum(CALORIE_LINK_ROLES);
 
 /**
  * Derived lifecycle status of a grouped workout session (#1995 phase 1).
@@ -172,7 +178,7 @@ export const exerciseEntrySetResponseSchema = z.object({
   distance: z.number().nullable().optional(),
   // Progression & Equipment Fields
   progression_mode: z
-    .enum(['rep_goal', 'fixed', 'step_load', 'manual'])
+    .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])
     .nullable()
     .optional(),
   rep_goal: z.number().int().nullable().optional(),
@@ -249,7 +255,7 @@ export const presetSessionExerciseRequestSchema = z
     superset_group: z.number().int().nullable().optional(),
     // Progression & Equipment Fields
     progression_mode: z
-      .enum(['rep_goal', 'fixed', 'step_load', 'manual'])
+      .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])
       .nullable()
       .optional(),
     rep_goal: z.number().int().positive().nullable().optional(),
@@ -530,6 +536,10 @@ export const attachExerciseEntryWatchTelemetryRequestSchema = z
 
 export const createExerciseEntryRequestSchema = z
   .object({
+    // Entry id minted by the client (a run saved offline). A repeated create
+    // with the same id returns the stored entry (200) instead of making a
+    // second one (201).
+    id: z.string().uuid().optional(),
     exercise_id: z.string().uuid(),
     // Display name for this entry. Indoor recordings log "Indoor Walking"
     // against the Walking exercise. Omitted names still snapshot the library
@@ -720,6 +730,8 @@ export const exerciseEntryResponseSchema = z.object({
   /** Shared by the two sides of a calorie link; null when not linked. */
   calorie_link_id: z.string().nullable().optional(),
   calorie_link_resolution: calorieLinkResolutionSchema.nullable().optional(),
+  /** Set only on the sides of a link between two synced workouts. */
+  calorie_link_role: calorieLinkRoleSchema.nullable().optional(),
   water_estimated: z.number().nullable().optional(),
   moving_time_seconds: z.number().nullable().optional(),
   elapsed_time_seconds: z.number().nullable().optional(),
@@ -967,10 +979,14 @@ export const attachExerciseEntryGpsTrackRequestSchema = z
           // Reject a bad instant here. The service used to drop it and still
           // save the rest, which stored a shorter route than the client sent.
           t: z.iso.datetime(),
+          // A phone-recorded route always has fixes; only stored indoor
+          // tracks from device sync leave lat/lon off.
+          lat: z.number(),
+          lon: z.number(),
         })
       )
       .min(2)
-      .max(50000),
+      .max(MAX_WORKOUT_TRACK_POINTS),
     laps: z
       .array(
         z.object({
@@ -979,7 +995,7 @@ export const attachExerciseEntryGpsTrackRequestSchema = z
           end_time: z.iso.datetime(),
         })
       )
-      .max(1000)
+      .max(MAX_WORKOUT_LAPS)
       .optional(),
   })
   .strict();
@@ -1003,7 +1019,7 @@ export const attachExerciseEntryLapsRequestSchema = z
         })
       )
       .min(1)
-      .max(1000)
+      .max(MAX_WORKOUT_LAPS)
       .refine(
         (laps) =>
           new Set(laps.map((lap) => lap.lap_index)).size === laps.length,
@@ -1073,7 +1089,13 @@ export const calorieLinkCandidateSchema = z.object({
 });
 
 export const calorieLinkSuggestionsResponseSchema = z.object({
-  /** Sum of the SparkyFitness workout's own estimates. */
+  /**
+   * True when the entry asked about is itself a synced workout, so its
+   * candidates are other synced workouts from another source and the two
+   * sides are "this workout" and "the other one".
+   */
+  anchor_synced: z.boolean().optional(),
+  /** Sum of this workout's own estimates. */
   manual_total_calories: z.number(),
   link: z
     .object({

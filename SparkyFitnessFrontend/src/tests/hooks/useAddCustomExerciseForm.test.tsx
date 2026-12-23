@@ -1,5 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { useAddCustomExerciseForm } from '@/hooks/Exercises/useAddCustomExerciseForm';
+import { HttpApiError } from '@/api/api';
+import { toast } from '@/hooks/use-toast';
 
 jest.mock('@/hooks/Settings/useFoodLoggingPreferences', () => ({
   useFoodLoggingPreferences: () => ({
@@ -87,5 +89,46 @@ describe('useAddCustomExerciseForm bar or machine', () => {
     act(() => result.current.setNewExerciseName('SSB squat'));
     await act(() => result.current.handleAddCustomExercise());
     expect(mockLinkSave).toHaveBeenCalledWith('new-1');
+  });
+});
+
+describe('useAddCustomExerciseForm refused pictures', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('says why the server refused the request', async () => {
+    mockCreateExercise.mockRejectedValue(
+      new HttpApiError(
+        'Exercise pictures must be JPEG, PNG, GIF or WebP images.',
+        400
+      )
+    );
+    const { result } = renderForm();
+    act(() => result.current.setNewExerciseName('Curl'));
+    await act(async () => {
+      await result.current.handleAddCustomExercise();
+    });
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description:
+          'Failed to add exercise — Exercise pictures must be JPEG, PNG, GIF or WebP images.',
+        variant: 'destructive',
+      })
+    );
+  });
+
+  it('keeps the plain message for a failure with no server reason', async () => {
+    mockCreateExercise.mockRejectedValue(new Error('network'));
+    const { result } = renderForm();
+    act(() => result.current.setNewExerciseName('Curl'));
+    await act(async () => {
+      await result.current.handleAddCustomExercise();
+    });
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ description: 'Failed to add exercise' })
+    );
   });
 });

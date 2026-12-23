@@ -36,6 +36,9 @@ export interface UserPreferences {
   front_of_pack_region?: FrontOfPackRegion;
   /** Regional label, off unless the user turns it on. */
   default_temperature_unit?: TemperatureUnit;
+  /** The runner's own critical power in watts (50 to 600); null or absent
+   *  means power zones are estimated from the run. */
+  running_critical_power_watts?: number | null;
   /** How the weight trend on charts is smoothed. Display only; absent from servers older
    *  than the setting, which read as the long-standing 7-day average. */
   weight_trend_smoothing?: WeightTrendMethod;
@@ -115,6 +118,11 @@ export interface UserPreferences {
   /** AI-Assisted Unit Conversions toggle (server default: true). Gates the AI
    *  estimate path inside the unit selector sheet for cross-category swaps. */
   ai_assisted_conversions?: boolean;
+  /** The AI service chat and the other AI features use; null lets the server
+   *  pick an enabled personal service, then an enabled shared one. */
+  active_ai_service_id?: string | null;
+  /** A different service for photos and labels; null uses the active one. */
+  active_vision_ai_service_id?: string | null;
   /** NULL uses free platform dictation; an ID selects a server-side audio model. */
   active_voice_ai_service_id?: string | null;
   voice_input_enabled?: boolean;

@@ -10,7 +10,7 @@ This directory contains all GitHub Actions workflows for the SparkyFitness proje
 
 **Purpose**: Run automated tests for Frontend, Backend, Mobile, and Garmin components.
 
-**Triggers**: Pull requests and pushes to `main` branch
+**Triggers**: Pull requests (`opened`, `synchronize`, `reopened`, `ready_for_review`) and pushes to `main` branch. A new push cancels an older PR run. Draft PRs skip the jobs until they are marked ready for review.
 
 **What it does**:
 
@@ -28,52 +28,73 @@ This directory contains all GitHub Actions workflows for the SparkyFitness proje
 
 **Purpose**: Validate that PR submissions follow contribution guidelines and required checkboxes are checked.
 
-**Triggers**: Pull request activity, submitted/dismissed reviews, and created/deleted review comments
+**Triggers**: Pull request activity only (`opened`, `edited`, `synchronize`, `reopened`, `ready_for_review`, `converted_to_draft`). Review and review-comment events do not run it; the `main` ruleset enforces conversation resolution live, and the comment lists the `/bot` commands.
 
 **What it does**:
 
-- Analyzes changed files to detect Frontend, Backend, Mobile, and UI changes
+- Analyzes changed files to detect Frontend, Backend, Mobile, and Shared changes
 - Validates required checkboxes based on change type:
   - **All PRs**: Integrity & License checkbox
-  - **New Features**: Alignment checkbox (issue approval)
+  - **New Features**: restores the Alignment checkbox if deleted (does not fail PR Checks)
   - **Mobile Changes**: Tested on device or emulator checkbox
-  - **UI Changes**: If the Validation proof checkbox is ticked, the body must contain an image or video
+  - **Web, mobile, server and shared changes**: exactly one of **Validation proof** (ticked, with an image or video in the body) or **No user-visible change** (ticked, with a reason of at least 10 characters after `Reason:`). Test output does not count.
   - **AI assistance**: exactly one of four review-depth options. The last two (partly understood / tested only) add the neutral `needs-extra-review` label, which is add-only. Owner and bots are exempt.
 - Enforces the PR title prefix (`feat:`, `fix:`, `docs:`, ...), because labels and the changelog are built from it
 - Fails PRs that touch more than one SQL migration under `SparkyFitnessServer/db/migrations/` (one idempotent migration per PR)
 - Warns when a migration creates a table but `rls_policies.sql` was not updated
 - Typecheck, lint, format, knip and tests are not checkbox items; `ci-tests.yml` enforces them
-- Posts validation results as a comment on the PR
+- Posts validation results as a comment on the PR, with the `/bot` commands and an explanation of the `PR Readiness` status for maintainers
 - Fails the check if required checkboxes are missing
-- Updates the same comment on subsequent edits (no spam)
+- Updates the same comment on subsequent PR events (no spam)
+- Its required actions are read by `pr-followup.yml`, which reminds the author after 1 hour of inactivity and converts the PR to draft after 24 hours
 
-Review events from forks have read-only tokens. They still validate the checklist and unresolved review conversations, with results in the job summary. Labels, checklist restoration, and the PR validation comment are updated only on `pull_request_target` events. Review runs cannot cancel those updates, and policy rules are always loaded from the PR base.
+Policy rules are always loaded from the PR base, never the PR head. Conversation resolution is enforced by the `main` ruleset (`required_review_thread_resolution`), so this workflow does not fail on open threads and does not run when a thread is resolved. Maintainers can use the `PR Readiness #<number>` commit status (maintained by `pr-followup.yml`) to see when open threads, CI and PR Checks are clear.
 
 **Change Detection Logic**:
 
 ```javascript
-hasFrontendChanges = files in SparkyFitnessFrontend/ or src/
+hasFrontendChanges = files in SparkyFitnessFrontend/
 hasBackendChanges = files in SparkyFitnessServer/
 hasMobileChanges = files in SparkyFitnessMobile/
-hasUIChanges = .tsx/.jsx/.css files in components/screens/pages/
+hasSharedChanges = files in shared/
 ```
 
 **Validation Rules**:
 
 - ❌ **ERRORS** (fail the check):
   - Missing "Integrity & License" checkbox (ALL)
-  - Missing "Alignment" checkbox (NEW FEATURES)
   - Missing "Tested on device or emulator" checkbox (MOBILE)
   - Missing or unknown PR title prefix
   - More than one SQL migration file in the PR
   - Zero or more than one "AI assistance" option ticked
+  - App changes (web, mobile, server, shared) with neither "Validation proof" nor "No user-visible change" ticked
+  - Both "Validation proof" and "No user-visible change" ticked
   - "Validation proof" ticked but no image or video in the body
+  - "No user-visible change" ticked without a reason
 - ⚠️ **WARNINGS** (informational):
   - Migration creates a table without an `rls_policies.sql` change
   - Missing description
   - Missing linked issue
 
 **Important**: This workflow prevents contributors from removing checkboxes. If checkboxes are removed, the validation fails.
+
+---
+
+#### `pr-commands.yml`
+
+**Purpose**: Let maintainers ask the review bots for a fresh review from a PR comment.
+
+**Triggers**: `issue_comment` created on an open pull request (top-level comments only).
+
+**What it does**:
+
+- Ignores bots and anyone who is not the repo owner, a member, or a collaborator
+- `/bot`: posts `@coderabbitai resume` and `@strix`
+- `/bot-full`: posts `@coderabbitai full review` and `@strix`
+- Reacts 👍 to the command comment. CodeRabbit needs each command in its own comment and ignores `[bot]` accounts, so the workflow posts one comment per bot command using `PR_BOT_TOKEN` from the `pr-bot` environment (falling back to `github.token`).
+- Command rules come from the default branch (`.github/scripts/pr-commands.cjs`), never the PR head; the job does not check out PR code.
+
+The command rules and tests live in `.github/scripts/pr-commands.cjs` and `.github/scripts/pr-commands.test.cjs`.
 
 ---
 
@@ -302,6 +323,65 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 
 ---
 
+#### `pr-review-activity.yml`
+
+**Purpose**: Relay for `pr-followup.yml`. Runs on `pull_request_review` (`submitted`, `dismissed`) and `pull_request_review_comment` (`created`), covering CodeRabbit and Strix reviews as well as standalone replies in review threads. On fork PRs this event gets a read-only token and no secrets, so the job only logs the PR number. Its completion starts `pr-followup.yml` through `workflow_run`, which runs from the default branch and refreshes `PR Readiness` for the open PR at that head commit. It has `permissions: {}`, checks out nothing, and skips drafts.
+
+#### `pr-followup.yml`
+
+**Purpose**: Remind authors of ready external-contributor PRs that have open blockers, convert the PR to draft if it stays inactive, and keep a `PR Readiness #<number>` commit status on each tracked PR.
+
+**Triggers**:
+
+- Every 15 minutes, at :07, :22, :37 and :52. GitHub runs schedules on a best-effort basis and delays or drops them under load, worst at the top of the hour, so a schedule alone can leave a status hours old.
+- When a `CI Tests`, `PR Checks` or `PR Review Activity` run on a pull request finishes (`workflow_run`). This run looks only at the open PRs whose head is that run's commit, found by head SHA because GitHub leaves `workflow_run.pull_requests` empty for fork PRs. `workflow_run` runs from the default branch with this workflow's permissions, so it can write the status on fork PRs too. The head SHA reaches the script through `env` and is checked to be a 40-character SHA.
+- Every push to `main`. A merge can leave other open PRs with merge conflicts, and no run on those PRs would notice, so this starts a sweep of all open PRs (the concurrency group is `pr-followup-all`, so a burst of pushes ends in one pending sweep). It does not depend on the schedule.
+- Manual workflow dispatch. The optional `dry_run` input reports what would happen without posting comments, updating statuses or converting PRs. The optional `pr_number` input checks only that PR.
+- Runs queue per target (`pr-followup-<pr_number | head SHA | all>`), so a pending run for one PR never replaces a pending run for another.
+- When a comment is posted on an open PR (`issue_comment`, which always runs from the default branch). The run checks only that PR. Comments by `github-actions[bot]` are ignored.
+- Resolving a review thread starts no workflow (GitHub Actions has no event for it), so that change shows at the next comment, review, push, CI run or scheduled sweep. PR Readiness is a status, not a failing PR Checks result, so it cannot stay stuck red after the thread is resolved; the `main` ruleset blocks merge on open threads in real time.
+
+**Blockers**:
+
+- Errors listed under **Required Actions** in the PR Checks comment (missing mandatory checklist items, invalid title prefix, too many migrations, non-English locale edits, and other required actions)
+- A `pull_request` workflow run on the head commit that ended without success (`failure`, `timed_out`, `cancelled`, `startup_failure` or `stale`; the latest run per workflow counts, so a later success clears it)
+- An unresolved review thread where the last comment is not from the PR author (a bot or reviewer is waiting for a reply)
+
+**What it does**:
+
+- Scans open, non-draft PRs. Skips bots and automation branches. PRs from the repo owner (`OWNER`) are scanned for the status and label only, with no reminder, conflict notice or draft conversion.
+- Maintains a `PR Readiness #<number>` commit status on the head commit of every scanned PR. The PR number in the context keeps the status of two PRs that share a head SHA apart. Drafts are skipped on later sweeps, so a PR converted to draft keeps the status from that sweep until it is marked ready for review again. Bot and automation PRs get no status; the owner's own PRs get the status and the label but never a reminder, a conflict notice or a draft conversion.
+  - **failure** when PR Checks has required actions, a CI run on the head ended without success, an unresolved review thread waits for the author (the last comment is from a bot or reviewer), or GitHub reports merge conflicts with the base branch.
+  - **pending** when PR Checks has not commented on this head commit, expected CI has not started, a CI run on the head is still running or waiting for approval, or GitHub has not computed the PR's merge state yet.
+  - **success** (`Ready for review`) when none of those apply.
+  - The status is written only when its state or description changes. Every run recomputes it, so a passing CI run turns it green when that run finishes, and a resolved thread after the next run. It is informational and not a required check; the `main` ruleset still blocks merge on unresolved threads.
+- Keeps a `PASS` or `FAIL` label in step with `PR Readiness`, so the PR list can be filtered (`is:pr is:open -is:draft label:PASS` shows what is ready for review). `FAIL` while the status is red, `PASS` once it is green, no label while it is pending and on drafts (a PR converted to draft loses its label). PRs from bots and our own automation branches are always `PASS`, so they stay in the review filter even when their checks fail. The sweep creates the labels if they are missing, writes them only when they change, and sets them with the workflow token, so a label change is a bot action and never counts as author activity. The owner's own PRs get the label too.
+- Measures inactivity from the latest head commit, human issue comment, human review, human review comment, human PR edit (title or body from GraphQL content edits, labels from the timeline), PR Checks comment update, or PR workflow run update. Bot issue comments, bot reviews and bot edits do not count.
+- Tells the author about merge conflicts right away, not after the idle time: when GitHub reports a PR as unmergeable (`mergeable: false` or `mergeable_state: dirty`), it posts one comment tagging the author, asking them to update their branch with the base branch. GitHub runs no `pull_request` workflows on a conflicting PR, so no blocker above would notice it. One notice is kept per head commit, so it is not repeated while the conflict stays, and a new push that still conflicts gets a new one. GitHub resets other PRs' merge state to unknown (`mergeable: null`) after a push to `main` and recomputes it lazily, which is exactly when the push-triggered sweep runs. The sweep re-reads such a PR up to twice, 2 seconds apart (reading it makes GitHub compute it); if it is still unknown, `PR Readiness` is pending ("merge state not computed yet"), the PR carries no PASS or FAIL label and no notice is posted, so a conflicting PR is never shown as ready. The next sweep decides. A conflict also turns `PR Readiness` red ("merge conflicts with the base branch"), because GitHub runs no CI on a conflicting PR and the status would otherwise stay green; it clears on the next sweep after the author resolves it. A conflict alone never converts a PR to draft.
+- After **1 hour** of inactivity: posts one reminder that tags the author and lists every blocker. One reminder is kept per head commit and PR Checks state, so later runs do not repeat it while the state is unchanged. The reminder says maintainers may wait to review the PR until the items are fixed.
+- After **24 hours** of inactivity: before converting, it re-reads the PR and all blockers and skips the run if the head changed, the PR was updated in the last hour, the PR is no longer open or ready, or all blockers cleared. Otherwise it converts the PR to **draft** (`convertPullRequestToDraft`) and tags the author. The comment lists the blockers and says to fix them, then click **Ready for review** to resubmit. PRs that still miss the mandatory Integrity & License acknowledgment are not converted to draft, so the countdown in `pr-license-enforcement.yml` keeps running.
+- Draft PRs are skipped, so each resubmission starts a fresh cycle. `ci-tests.yml` also skips drafts, so CI runs again when the author clicks **Ready for review**. Existing draft closure after 7 days without commits still applies.
+- Writes a job summary with readiness status updates, PRs reminded, merge conflict notices, PASS/FAIL label changes, drafted, and any errors.
+
+The rules and tests live in `.github/scripts/pr-followup.cjs` and `.github/scripts/pr-followup.test.cjs`. Manual dispatch from another branch is skipped, and the checkout uses the run's default-branch commit (`github.sha`), never the PR head.
+
+#### Why review state works this way (read before changing)
+
+Each point below was tried, broke, or was ruled out. Change one only with a new reason.
+
+- **PR Checks does not fail on open review threads.** It used to (`95ccea74a`, triggered by `pull_request_review` and `pull_request_review_comment`). Resolving a thread starts no workflow on GitHub, so the failed check stayed red after every thread was resolved, until the next push or comment. It was removed in `be1ecca58`. Do not add review triggers or a thread check back to `pr-validation.yml`.
+- **Merging is gated by the `main` ruleset, not by a workflow.** `required_review_thread_resolution` blocks merge while any thread is open and updates the moment a thread is resolved. `PR Readiness` is information for maintainers and authors, not a required check.
+- **The 15-minute schedule alone is not enough.** GitHub runs schedules best effort and drops them under load, worst at the top of the hour. On 2026-12-20 the sweep ran about every 5 hours, so a PR showed `PR Readiness` green while new CodeRabbit threads were open (PR #4326). The cron stays as a backup, offset to :07/:22/:37/:52, and per-PR runs on activity do the real work.
+- **A push to `main` starts a full sweep.** Merging one PR can create conflicts in others, and GitHub runs no CI on a conflicting PR, so neither the CI-finish runs nor a comment would ever look at it. On 2026-12-21 PR #4360 stayed `Ready for review` and got no conflict notice for hours because the schedule fired only every few hours. The push trigger finds it within minutes; the cron stays as a backup for the idle-time reminders.
+- **Review events go through a relay.** A `pull_request_review` run on a fork PR gets a read-only token and no secrets, so it cannot write a status. `pr-review-activity.yml` has no permissions and does nothing. Its completion starts `pr-followup.yml` through `workflow_run`, which runs from `main` with write access. Do not give the relay permissions, secrets or a checkout, and do not rename it without updating `workflows:` in `pr-followup.yml`.
+- **Runs find the PR by head SHA.** `workflow_run.pull_requests` is empty for fork PRs. The SHA and the comment's PR number reach the script through `env`, never `${{ }}` inside the script, and are validated there.
+- **Comments run `pr-followup.yml` directly.** `issue_comment` always runs from `main`, with write access, also for forks. Comments from `github-actions[bot]` are skipped, so the workflow's own reminders cannot loop.
+- **Concurrency is per target** (`pr-followup-<pr_number | issue number | head SHA | all>`). With one shared group GitHub keeps only one pending run, so a run for one PR would silently replace a run for another.
+- **Resolving a thread alone still waits** for the next comment, review, push, CI run or sweep. Fixing that needs a GitHub App webhook (`pull_request_review_thread`), which is not an Actions trigger. That was judged not worth an external service.
+- **CodeRabbit auto-approval (`reviews.auto_approvals`) is deliberately off.** Authors can resolve CodeRabbit's threads on their own PR without fixing anything, which would produce a bot "Approved" that looks like a sign-off, and might count toward the required approval on paths outside `CODEOWNERS`.
+
+---
+
 #### `pr-merged-issue-notifier.yml`
 
 **Purpose**: When a PR is merged, automatically replies to linked issues informing reporters that the fix or enhancement is completed and will be available in the upcoming release.
@@ -330,7 +410,7 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 
 ### Testing Workflows Locally
 
-Run the PR validation regression tests with `pnpm install --filter . --frozen-lockfile --ignore-scripts` and `node --test .github/scripts/pr-validation.test.cjs`. The tests execute the workflow script with read-only review-event API fixtures and run in `pr-validation-tests.yml`.
+Run the PR workflow regression tests with `pnpm install --filter . --frozen-lockfile --ignore-scripts` and `node --test .github/scripts/pr-validation.test.cjs .github/scripts/pr-commands.test.cjs .github/scripts/pr-followup.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs`. They run in `pr-validation-tests.yml`.
 
 You can test GitHub Actions locally using [act](https://github.com/nektos/act):
 
@@ -381,4 +461,4 @@ This document should be updated when:
 - Trigger conditions change
 - Validation rules change
 
-Last updated: 2026-11-05
+Last updated: 2026-12-19

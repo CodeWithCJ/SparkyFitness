@@ -1,0 +1,97 @@
+name: PR Bot Commands
+
+# Maintainers ask the review bots for a fresh review without hunting for the right
+# mentions. The rules and bot handles live on the default branch, never the PR head.
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  command:
+    name: Handle /bot command
+    # Job-level concurrency: a skipped non-maintainer job never joins the queue,
+    # so it cannot replace a pending maintainer run.
+    concurrency:
+      group: pr-commands-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    # The job starts only for maintainer comments, so other commenters cannot
+    # occupy the per-PR queue or replace a pending maintainer run. isMaintainer()
+    # in the script checks the same rule again before posting anything.
+    if: >-
+      github.event.issue.pull_request != null &&
+      github.event.issue.state == 'open' &&
+      github.event.comment.user.type != 'Bot' &&
+      !endsWith(github.event.comment.user.login, '[bot]') &&
+      (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) ||
+        github.event.comment.user.login == github.repository_owner) &&
+      contains(github.event.comment.body, '/bot')
+    runs-on: ubuntu-latest
+    environment: pr-bot
+    steps:
+      # Command rules come from the default branch, never the PR head.
+      - name: Check out command rules
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Post bot commands
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          # CodeRabbit ignores @coderabbitai commands posted by github-actions[bot];
+          # PR_BOT_TOKEN (from pr-bot) posts as a non-bot user when configured.
+          github-token: ${{ secrets.PR_BOT_TOKEN || github.token }}
+          script: |
+            const commands = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/pr-commands.cjs`);
+            const comment = context.payload.comment;
+
+            if (!commands.isMaintainer(comment, context.repo.owner)) {
+              core.info(`Ignoring comment from @${comment.user.login} (${comment.author_association}); maintainers only.`);
+              return;
+            }
+
+            const command = commands.parseCommand(comment.body);
+            if (!command) return;
+
+            const issueNumber = context.payload.issue.number;
+            const failed = [];
+            let posted = 0;
+            for (const body of commands.commandComments(command)) {
+              try {
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: issueNumber,
+                  body,
+                });
+                posted += 1;
+              } catch (error) {
+                failed.push(body);
+                core.warning(`Could not post "${body}" on PR #${issueNumber}: ${error.message}`);
+              }
+            }
+            if (failed.length > 0) {
+              core.setFailed(
+                `Posted ${posted} of ${posted + failed.length} bot commands on PR #${issueNumber}; missing: ${failed.join(', ')}`,
+              );
+            }
+
+            if (posted > 0) {
+              try {
+                await github.rest.reactions.createForIssueComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: comment.id,
+                  content: '+1',
+                });
+              } catch (error) {
+                core.warning(`Could not react to the command comment: ${error.message}`);
+              }
+            }
+
+            core.info(`Posted ${posted} bot command(s) for ${command} on PR #${issueNumber}.`);

@@ -2744,7 +2744,6 @@
   },
   "mealBuilder": {
     "linkedMeal": "Dílčí jídlo",
-    "linkedMealWebEdit": "Tuto ingredienci vnořeného jídla upravte ve webové aplikaci.",
     "editTitle": "Upravit jídlo",
     "createTitle": "Vytvořit jídlo",
     "loading": "Načítání jídla...",
@@ -3046,7 +3045,6 @@
       "analyzing": "Analýza etikety...",
       "retake": "Pořídit znovu",
       "usePhoto": "Použít fotografii",
-      "cropHelp": "Přetažením rohů orámujte nutriční tabulku.",
       "cropPhoto": "Fotka nutriční tabulky",
       "cropMove": "Posunout výřez štítku",
       "cropTopLeft": "Úchyt výřezu vlevo nahoře",
@@ -6342,9 +6340,6 @@
     "primary": "Hlavní nádoba",
     "hydrationFactor": "Hydratační faktor",
     "hydrationFactorHint": "Upravuje pouze započítanou vodu: 1 pro vodu, asi 0,9 pro kávu nebo čaj, 0 pro nápoj, který se vůbec nemá počítat jako voda. Kalorie, kofein a alkohol se vždy počítají celé.",
-    "linkedFood": "Propojená potravina",
-    "selectFood": "Vyberte potravinu (volitelné)",
-    "unlinkFood": "Odpojit potravinu",
     "linkedMealType": "Typ jídla",
     "noMealType": "Žádný (podle denní doby)",
     "delete": "Smazat nádobu",
@@ -7421,11 +7416,9 @@
   },
   "aiSettings": {
     "server": {
-      "title": "Poskytovatel AI na serveru",
       "loading": "Kontrola…",
       "error": "Poskytovatele AI se nepodařilo zkontrolovat.",
-      "none": "Není nastaven žádný poskytovatel AI",
-      "description": "Používá se pro skenování etiket, pokud je nezpracuje některá z níže uvedených možností v zařízení. Poskytovatelé se nastavují ve webové aplikaci."
+      "none": "Není nastaven žádný poskytovatel AI"
     },
     "onDevice": {
       "title": "V zařízení (Apple Intelligence)",
@@ -9799,10 +9792,7 @@
       "description": "Vaše cílová hmotnost. Grafy hmotnosti ji využívají k zobrazení vašeho pokroku.",
       "placeholder": "Cílová hmotnost ({{unit}})",
       "invalid": "Zadejte hmotnost větší než nula.",
-      "save": "Uložit cílovou hmotnost",
-      "clear": "Vymazat",
-      "saved": "Cílová hmotnost byla uložena.",
-      "saveFailed": "Cílovou hmotnost se nepodařilo uložit."
+      "clear": "Vymazat"
     },
     "meals": {
       "mustBe100": "Procenta jídel musí dávat dohromady 100 %.",

@@ -22,10 +22,21 @@ import {
 import {
   isDayString,
   customMeasurementDayQuerySchema,
+  routineLogRequestSchema,
 } from '@workspace/shared';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import { clearUserTdeeCache } from '../services/AdaptiveTdeeService.js';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { getClientIp } from '../utils/clientIp.js';
 const router = express.Router();
+// Keep unauthenticated bursts off the routine check-in endpoints.
+const routinesRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
 /**
  * @swagger
  * /measurements/health-data:
@@ -131,8 +142,7 @@ router.post(
           } catch (parseError) {
             log(
               'error',
-              'Error parsing individual concatenated JSON string:',
-              jsonStr,
+              `Error parsing individual concatenated JSON string (length ${jsonStr.length}):`,
               parseError
             );
           }
@@ -1087,6 +1097,132 @@ router.post(
       if (error.message.startsWith('Forbidden')) {
         // @ts-expect-error TS(2571): Object is of type 'unknown'.
         return res.status(403).json({ error: error.message });
+      }
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /measurements/routines:
+ *   get:
+ *     summary: List routine trackers with due, done and streak state for a day
+ *     tags: [Wellness & Metrics]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: date
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: date
+ *         description: Calendar day (YYYY-MM-DD).
+ *     responses:
+ *       200:
+ *         description: Every routine category with due, done and streak.
+ *       400:
+ *         description: The date query parameter was missing or not a valid YYYY-MM-DD day.
+ *       403:
+ *         description: Forbidden (lacks checkin permission).
+ */
+router.get(
+  '/routines',
+  routinesRateLimiter,
+  authenticate,
+  checkPermissionMiddleware('checkin'),
+  async (req, res, next) => {
+    const date = req.query.date;
+    if (typeof date !== 'string' || !isDayString(date)) {
+      return res
+        .status(400)
+        .json({ error: 'date must be a valid YYYY-MM-DD day.' });
+    }
+    try {
+      const result = await measurementService.getRoutinesForDay(
+        req.authenticatedUserId || req.originalUserId || req.userId,
+        req.userId,
+        date
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('Forbidden')) {
+        return res.status(403).json({ error: error.message });
+      }
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /measurements/routines/{id}/log:
+ *   put:
+ *     summary: Tick or untick a routine for a day
+ *     tags: [Wellness & Metrics]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               date:
+ *                 type: string
+ *                 format: date
+ *               done:
+ *                 type: boolean
+ *             required: [date, done]
+ *     responses:
+ *       200:
+ *         description: Routine tick stored (a repeat replaces the same day's value). Returns id, date, done and the updated routine with its due state and streak.
+ *       400:
+ *         description: Validation error.
+ *       404:
+ *         description: Routine not found.
+ *       403:
+ *         description: Forbidden (lacks checkin permission).
+ */
+router.put(
+  '/routines/:id/log',
+  routinesRateLimiter,
+  authenticate,
+  checkPermissionMiddleware('checkin'),
+  async (req, res, next) => {
+    const paramResult = UuidParamSchema.safeParse(req.params);
+    if (!paramResult.success) {
+      return res.status(400).json({
+        error: paramResult.error.issues.map((i) => i.message).join(', '),
+      });
+    }
+    const bodyResult = routineLogRequestSchema.safeParse(req.body);
+    if (!bodyResult.success) {
+      return res.status(400).json({
+        error: bodyResult.error.issues.map((i) => i.message).join(', '),
+      });
+    }
+    try {
+      const result = await measurementService.logRoutine(
+        req.userId,
+        paramResult.data.id,
+        bodyResult.data.date,
+        bodyResult.data.done
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('Forbidden')) {
+        return res.status(403).json({ error: error.message });
+      }
+      if (error instanceof Error && error.message === 'Routine not found.') {
+        return res.status(404).json({ error: error.message });
       }
       next(error);
     }

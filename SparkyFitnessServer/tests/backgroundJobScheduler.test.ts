@@ -36,6 +36,9 @@ vi.mock('../services/demoSeedService.js', () => ({
 vi.mock('../models/sleepScoreRepository.js', () => ({
   backfillSleepScores: vi.fn(async () => 0),
 }));
+vi.mock('../integrations/garminconnect/garminWeightPush.js', () => ({
+  runNightlyWeightPush: vi.fn(),
+}));
 vi.mock('../integrations/intervals/intervalsNutritionPush.js', () => ({
   runNightlyNutritionPush: mocks.intervalsPush,
 }));
@@ -68,6 +71,15 @@ describe('scheduleBackgroundJobs', () => {
       expect.any(Function),
       expect.objectContaining({
         name: 'intervals-nutrition-push',
+        noOverlap: true,
+        distributed: true,
+      })
+    );
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '50 23 * * *',
+      expect.any(Function),
+      expect.objectContaining({
+        name: 'garmin-weight-push',
         noOverlap: true,
         distributed: true,
       })
@@ -106,7 +118,16 @@ describe('scheduleBackgroundJobs', () => {
         noOverlap: true,
       })
     );
-    expect(mocks.schedule).toHaveBeenCalledTimes(8);
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '*/15 * * * * *',
+      expect.any(Function),
+      expect.objectContaining({
+        name: 'food-source-sync',
+        noOverlap: true,
+        distributed: true,
+      })
+    );
+    expect(mocks.schedule).toHaveBeenCalledTimes(10);
   });
 
   it('waits for Open Food Facts setup before starting the remaining jobs', async () => {

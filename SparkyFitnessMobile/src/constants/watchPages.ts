@@ -97,6 +97,9 @@ export const DEFAULT_WATCH_NUTRIENTS = ['protein', 'carbs', 'fat'];
 export const WATCH_SET_INPUT_STYLES = ['keypad', 'crown'] as const;
 export type WatchSetInputStyle = (typeof WATCH_SET_INPUT_STYLES)[number];
 
+/** Wear OS's own Set input: the keypad (the default) or the number wheel. Sent as `setInputStyle`. */
+export type WearSetInputStyle = 'keypad' | 'wheel';
+
 /** What the new watch workout view's top line shows first: the elapsed time or live metrics. */
 export const WATCH_WORKOUT_TOP_LINES = ['time', 'metrics'] as const;
 export type WatchWorkoutTopLine = (typeof WATCH_WORKOUT_TOP_LINES)[number];

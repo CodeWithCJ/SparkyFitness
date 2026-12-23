@@ -67,12 +67,16 @@ export interface Food {
   /**
    * Image paths for this food. Locally uploaded images are server-relative
    * (`/uploads/foods/<id>/...`); provider images that failed to download stay
-   * as absolute URLs.
+   * as absolute URLs, or as `/api/v2/food-provider-images/...` paths for
+   * self-hosted recipe providers (Mealie, Tandoor, Norish).
    */
   images?: string[];
   /**
    * Single upstream image on a provider search result that has not been
-   * imported yet. Once imported the downloaded copy lives in `images`.
+   * imported yet. Once imported the downloaded copy lives in `images`. For
+   * self-hosted recipe providers this is a server-relative
+   * `/api/v2/food-provider-images/<providerId>?src=...` path (authenticated,
+   * streamed through the server), see docs/src/developer/food-provider-images.md.
    */
   image_url?: string | null;
   /**

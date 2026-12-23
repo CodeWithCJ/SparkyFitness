@@ -339,10 +339,10 @@ export interface WatchContextPayload {
   goalNutrients?: WatchGoalNutrientPayload[] | null;
   /**
    * Settings → Apple Watch: how the workout page takes a set's weight and
-   * reps, `keypad` or `crown`. Missing reads as the keypad; the watch carries
-   * the last value forward.
+   * reps, `keypad` or `crown` (Settings → Wear OS: `keypad` or `wheel`).
+   * Missing reads as the keypad; the watch carries the last value forward.
    */
-  setInputStyle?: 'keypad' | 'crown' | null;
+  setInputStyle?: 'keypad' | 'crown' | 'wheel' | null;
   /**
    * Workout settings → "At zero" for a timed hold: `log` ends the hold and
    * logs the set at the plan, `keep` lets it run on, which the watch ends at

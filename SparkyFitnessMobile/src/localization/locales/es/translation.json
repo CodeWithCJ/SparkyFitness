@@ -92,6 +92,15 @@
       "subtitle": "Para gráficas de glucosa.",
       "saveFailed": "No se pudo guardar la unidad de glucosa.",
       "loadFailed": "No se pudo cargar la preferencia. Toca para reintentar."
+    },
+    "nutriScore": {
+      "regionSubtitle": "El envoltotio indica alto contenido de azucar, grasa, sodio o calorías.",
+      "regionNone": "Ninguno",
+      "regionBrazil": "Brasil (ANVISA)",
+      "regionChile": "Chile",
+      "regionMexico": "Méjico",
+      "saveFailed": "No se pudo guardar los ajustes de la etiqueta.",
+      "loadFailed": "No se pudo cargar la preferencia. Pulsa para reintentar."
     }
   },
   "common": {
@@ -1425,7 +1434,6 @@
       "analyzing": "Analizando etiqueta...",
       "retake": "Repetir",
       "usePhoto": "Usar foto",
-      "cropHelp": "Arrastra las esquinas para encuadrar la etiqueta nutricional.",
       "cropPhoto": "Foto de etiqueta nutricional",
       "cropMove": "Mover recorte de etiqueta",
       "cropTopLeft": "Control de recorte superior izquierdo",
@@ -5239,7 +5247,6 @@
   },
   "mealBuilder": {
     "linkedMeal": "Comida vinculada",
-    "linkedMealWebEdit": "Edita este ingrediente de subcomida en la app web.",
     "editTitle": "Editar comida",
     "createTitle": "Crear comida",
     "loading": "Cargando comida...",
@@ -7176,7 +7183,6 @@
     "hydrationFactorApplies": "Se aplica a las bebidas registradas a partir de ahora; los registros anteriores conservan el factor con el que se registraron.",
     "hydrationFactorExample": "Con {{factor}}, una pulsación añade {{credited}} {{unit}} a tu anillo de agua de los {{total}} {{unit}} de la bebida. Las calorías, la cafeína y el alcohol siempre cuentan por completo.",
     "hydrationFactorHint": "Escala solo el crédito de agua: 1 para el agua, unos 0,9 para el café o el té, y 0 para una bebida que no deba contar como agua en absoluto. Las calorías, la cafeína y el alcohol siempre cuentan por completo.",
-    "linkedFood": "Alimento vinculado",
     "linkedMealType": "Tipo de comida",
     "loading": "Cargando el recipiente...",
     "name": "Nombre",
@@ -7186,7 +7192,6 @@
     "quantity": "Cantidad",
     "saveFailed": "No se pudo guardar el recipiente de agua",
     "saveSuccess": "Recipiente de agua guardado",
-    "selectFood": "Selecciona un alimento (opcional)",
     "servingsPerContainer": "Raciones por recipiente",
     "tabDrink": "Bebida (alimento vinculado)",
     "tabWater": "Agua",
@@ -7196,7 +7201,6 @@
       "ml": "ml",
       "oz": "oz"
     },
-    "unlinkFood": "Desvincular alimento",
     "volume": "Volumen"
   },
   "waterContainers": {
@@ -7823,11 +7827,9 @@
   },
   "aiSettings": {
     "server": {
-      "title": "Proveedor de IA del servidor",
       "loading": "Comprobando…",
       "error": "No se pudo comprobar el proveedor de IA.",
-      "none": "No hay ningún proveedor de IA configurado",
-      "description": "Se utiliza para escanear etiquetas, a menos que una opción en el dispositivo se encargue de ello. Los proveedores se configuran en la app web."
+      "none": "No hay ningún proveedor de IA configurado"
     },
     "onDevice": {
       "title": "En el dispositivo (Apple Intelligence)",
@@ -8787,10 +8789,7 @@
       "description": "Tu peso objetivo. Los gráficos de peso lo utilizan para mostrar tu progreso.",
       "placeholder": "Peso objetivo ({{unit}})",
       "invalid": "Introduce un peso mayor que cero.",
-      "save": "Guardar peso objetivo",
-      "clear": "Borrar",
-      "saved": "Peso objetivo guardado.",
-      "saveFailed": "No se pudo guardar el peso objetivo."
+      "clear": "Borrar"
     }
   },
   "reports": {
@@ -10928,7 +10927,7 @@
     },
     "reviewIngredients": "Revisar ingredientes",
     "noDeclaredNutrition": "Sin nutrición declarada",
-    "missingNutritionHint": "Esta receta de Mealie no tiene nutrición declarada. Calcúlala a partir de los ingredientes coincidentes.",
+    "missingNutritionHint": "Esta receta no tiene nutrición declarada. Calcúlala a partir de los ingredientes coincidentes.",
     "importAsMeal": "Importar ingredientes como una comida",
     "searchMacros": "Proteínas {{protein}} g · Carbohidratos {{carbs}} g · Grasas {{fat}} g",
     "sourceWarning": "Revisa la receta de origen antes de sincronizar la nutrición.",
@@ -10966,7 +10965,19 @@
     "missingServings": "La fuente no tiene porciones de receta. Introduce las porciones para guardar para el seguimiento; la sincronización nutricional seguirá no disponible.",
     "recipeYield_one": "Esta receta produce {{servings}} porción",
     "recipeYield_many": "Esta receta produce {{servings}} porciones",
-    "recipeYield_other": "Esta receta produce {{servings}} porciones"
+    "recipeYield_other": "Esta receta produce {{servings}} porciones",
+    "removeIngredient": "Quitar {{name}}",
+    "confirmAllSuggested": "Confirmar todas las sugerencias",
+    "perServingPreview": "Por ración",
+    "macroProteinShort": "P {{value}} g",
+    "macroCarbsShort": "C {{value}} g",
+    "macroFatShort": "G {{value}} g",
+    "macroProteinVerbose": "{{value}} g proteina",
+    "macroCarbsVerbose": "{{value}} g carbohidratos",
+    "macroFatVerbose": "{{value}} g grasa",
+    "perServingSuffix": "per ración",
+    "matchingProgress": "Coincidente {{done}}/{{total}}…",
+    "suggestingProgress": "Sugerido {{done}}/{{total}}…"
   },
   "toolfallback": {
     "used": "Herramienta usada",

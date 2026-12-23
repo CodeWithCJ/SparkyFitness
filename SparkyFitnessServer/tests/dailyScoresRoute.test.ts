@@ -3,12 +3,18 @@ import { vi, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import express from 'express';
 import errorHandler from '../middleware/errorHandler.js';
-import { dailyScoresResponseSchema } from '@workspace/shared';
+import {
+  dailyScoresRangeResponseSchema,
+  dailyScoresResponseSchema,
+} from '@workspace/shared';
 
-const { getDailyScores, canAccessUserData } = vi.hoisted(() => ({
-  getDailyScores: vi.fn(),
-  canAccessUserData: vi.fn(),
-}));
+const { getDailyScores, getDailyScoresRange, canAccessUserData } = vi.hoisted(
+  () => ({
+    getDailyScores: vi.fn(),
+    getDailyScoresRange: vi.fn(),
+    canAccessUserData: vi.fn(),
+  })
+);
 
 vi.mock('../middleware/authMiddleware.js', () => ({
   authenticate: (
@@ -22,7 +28,7 @@ vi.mock('../middleware/authMiddleware.js', () => ({
   },
 }));
 vi.mock('../services/dailyScoresService.js', () => ({
-  default: { getDailyScores },
+  default: { getDailyScores, getDailyScoresRange },
 }));
 vi.mock('../services/reportService.js', () => ({ default: {} }));
 vi.mock('../utils/permissionUtils.js', () => ({ canAccessUserData }));
@@ -112,5 +118,72 @@ describe('GET /api/reports/daily-scores', () => {
       'test-user-id'
     );
     expect(getDailyScores).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/reports/daily-scores/range', () => {
+  const rangeBody = {
+    start: '2026-11-01',
+    end: '2026-11-02',
+    days: [
+      {
+        date: '2026-11-01',
+        recovery: { score: null, status: 'learning' },
+        strain: { score: 40, status: 'ok' },
+        sleep: { score: 81, scoreSource: 'device' },
+      },
+      {
+        date: '2026-11-02',
+        recovery: { score: 72, status: 'ok' },
+        strain: { score: null, status: 'noData' },
+        sleep: { score: null, scoreSource: null },
+      },
+    ],
+  };
+
+  it('answers one point per day of the range', async () => {
+    getDailyScoresRange.mockResolvedValue(rangeBody);
+    const res = await request(app).get(
+      '/api/reports/daily-scores/range?start=2026-11-01&end=2026-11-02'
+    );
+    expect(res.status).toBe(200);
+    expect(dailyScoresRangeResponseSchema.safeParse(res.body).success).toBe(
+      true
+    );
+    expect(getDailyScoresRange).toHaveBeenCalledWith(
+      'test-user-id',
+      '2026-11-01',
+      '2026-11-02'
+    );
+  });
+
+  it.each([
+    ['a missing end', 'start=2026-11-01'],
+    ['a day that is not a day', 'start=2026-11-01&end=2026-11-32'],
+    ['start after end', 'start=2026-11-03&end=2026-11-01'],
+    ['more than 31 days', 'start=2026-10-01&end=2026-11-01'],
+  ])('refuses %s', async (_label, query) => {
+    const res = await request(app).get(
+      `/api/reports/daily-scores/range?${query}`
+    );
+    expect(res.status).toBe(400);
+    expect(getDailyScoresRange).not.toHaveBeenCalled();
+  });
+
+  it('takes exactly 31 days', async () => {
+    getDailyScoresRange.mockResolvedValue(rangeBody);
+    const res = await request(app).get(
+      '/api/reports/daily-scores/range?start=2026-10-02&end=2026-11-01'
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it('checks the reports permission before reading another user', async () => {
+    canAccessUserData.mockResolvedValue(false);
+    const res = await request(app).get(
+      '/api/reports/daily-scores/range?start=2026-11-01&end=2026-11-02&userId=other-user'
+    );
+    expect(res.status).toBe(403);
+    expect(getDailyScoresRange).not.toHaveBeenCalled();
   });
 });

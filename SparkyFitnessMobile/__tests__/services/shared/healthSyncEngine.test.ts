@@ -473,11 +473,11 @@ describe('collectHealthData', () => {
     });
   });
 
-  test('a timed-out metric is rejected and later batches are skipped', async () => {
+  test('a timed-out metric is rejected and unstarted metrics are skipped', async () => {
     jest.useFakeTimers();
     try {
       const provider = fakeProvider({
-        // First batch (3 metrics) never resolves; the timeout fires for all three.
+        // The first 3 metrics never resolve; the timeout fires for all three.
         readRaw: jest.fn(() => new Promise(() => {})),
       });
       const metrics = ['A', 'B', 'C', 'D'].map((recordType) =>
@@ -1096,6 +1096,43 @@ describe('runForegroundSync telemetry budget (#2191)', () => {
 
     expect(provider.postProcessRaw.mock.calls[0][2].interactive).toBe(true);
     expect(provider.prepareInteractiveRead).toBeUndefined();
+  });
+
+  test('calls prepareInteractiveRead exactly once before readRaw (does not duplicate inside collectHealthData)', async () => {
+    const order: string[] = [];
+    const prepareInteractiveRead = jest.fn(async () => {
+      order.push('prepareInteractiveRead');
+    });
+    const readRaw = jest.fn(async () => {
+      order.push('readRaw');
+      return { records: [{ id: 'session-1' }] };
+    });
+    const provider = fakeProvider({
+      prepareInteractiveRead,
+      readRaw,
+    });
+
+    await runWithExerciseSession(provider);
+
+    expect(prepareInteractiveRead).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['prepareInteractiveRead', 'readRaw']);
+  });
+
+  test('collectHealthData does not invoke prepareInteractiveRead directly', async () => {
+    const prepareInteractiveRead = jest.fn().mockResolvedValue(undefined);
+    const provider = fakeProvider({ prepareInteractiveRead });
+    const exercise = metric({
+      id: 'exerciseSession',
+      recordType: 'ExerciseSession',
+      type: 'exercise_session',
+    });
+
+    await collectHealthData(provider, [exercise], windows, {
+      timeoutLabelPrefix: 'Test query',
+      telemetry: createTelemetryRunContext({ interactive: true }),
+    });
+
+    expect(prepareInteractiveRead).not.toHaveBeenCalled();
   });
 
   test('readRaw receives the same run context as postProcessRaw', async () => {

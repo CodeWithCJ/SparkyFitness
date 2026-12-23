@@ -132,7 +132,14 @@ export const createGetDateString =
   (date: unknown): string | null => {
     if (!date) return null;
     try {
-      return toLocalDateString(new Date(date as string | number | Date));
+      const parsed = new Date(date as string | number | Date);
+      // An unparseable input does not throw: it yields an Invalid Date, which
+      // would format as "0NaN-NaN-NaN" and reach the server as a day.
+      if (Number.isNaN(parsed.getTime())) {
+        addLog(`${logTag} Could not convert date: ${date}.`, 'WARNING');
+        return null;
+      }
+      return toLocalDateString(parsed);
     } catch (e) {
       addLog(`${logTag} Could not convert date: ${date}. ${e}`, 'WARNING');
       return null;

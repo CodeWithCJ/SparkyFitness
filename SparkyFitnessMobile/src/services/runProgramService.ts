@@ -19,6 +19,7 @@ import {
   type RunProgramResponse,
 } from '@workspace/shared';
 import { queryClient } from '../hooks/queryClient';
+import { accountGeneration } from '../offline/accountGeneration';
 import { toLocalDateString } from '../utils/dateUtils';
 import { programWorkoutForEntry } from '../utils/runProgramSummary';
 import {
@@ -32,6 +33,7 @@ import {
   deleteCustomRunProgram,
   fetchCustomRunPrograms,
   fetchRunProgram,
+  fetchRunProgramFromServer,
   updateCustomRunProgram,
   markRunProgramWorkoutDone,
   rateRunProgramWorkout,
@@ -46,7 +48,16 @@ import {
  * schedule (run days and first day) is kept with the program.
  */
 
-const setCache = (program: RunProgramResponse | null) => {
+/** Bumped by every change, so a read that began earlier can tell it is old. */
+let programRevision = 0;
+
+const writeProgramCache = (
+  program: RunProgramResponse | null,
+  askedUnder: number
+) => {
+  // An answer to a change made under another account is not this one's.
+  if (accountGeneration() !== askedUnder) return;
+  programRevision += 1;
   // A read that began before this write must not land after it and put the
   // old state back (a screen mounting while a tick-off is in flight).
   void queryClient.cancelQueries({ queryKey: runProgramQueryKey });
@@ -57,8 +68,19 @@ const setCache = (program: RunProgramResponse | null) => {
   });
 };
 
+/** A setter bound to the account in force now, taken when a change starts. */
+const cacheSetter = (askedUnder: number = accountGeneration()) => {
+  return (program: RunProgramResponse | null) =>
+    writeProgramCache(program, askedUnder);
+};
+
 async function load(): Promise<RunProgramResponse | null> {
   return (await fetchRunProgram()).program;
+}
+
+/** Only the server's own answer: a change builds on it, never on a saved copy. */
+async function loadFromServer(): Promise<RunProgramResponse | null> {
+  return (await fetchRunProgramFromServer()).program;
 }
 
 /**
@@ -81,12 +103,20 @@ let scheduleQueue: Promise<unknown> = Promise.resolve();
 export function setProgramSchedule(
   change: ProgramScheduleChange
 ): Promise<void> {
-  const run = scheduleQueue.then(() => applySchedule(change));
+  // The account is the one asking now, not the one signed in when its turn
+  // in the queue comes.
+  const askedUnder = accountGeneration();
+  const run = scheduleQueue.then(() => applySchedule(change, askedUnder));
   scheduleQueue = run.catch(() => undefined);
   return run;
 }
 
-async function applySchedule(change: ProgramScheduleChange): Promise<void> {
+async function applySchedule(
+  change: ProgramScheduleChange,
+  askedUnder: number
+): Promise<void> {
+  if (accountGeneration() !== askedUnder) return;
+  const setCache = cacheSetter(askedUnder);
   const current = await freshProgram();
   if (!current) return;
   const body =
@@ -107,12 +137,26 @@ async function applySchedule(change: ProgramScheduleChange): Promise<void> {
 }
 
 /** The stored program as the server has it now, not as this device last saw it. */
-const freshProgram = (): Promise<RunProgramResponse | null> =>
-  queryClient.fetchQuery({
-    queryKey: runProgramQueryKey,
-    queryFn: load,
-    staleTime: 0,
-  });
+const freshProgram = async (): Promise<RunProgramResponse | null> => {
+  // Read directly: a query with this key may already be a display read that
+  // answers from the phone's copy, and a change must not build on that.
+  const revision = programRevision;
+  const askedUnder = accountGeneration();
+  const program = await loadFromServer();
+  // Another account's program is never used to build a change.
+  if (accountGeneration() !== askedUnder) {
+    throw new Error('The account changed while the program was loading.');
+  }
+  // A change made meanwhile is newer than this answer: keep and use that one.
+  if (revision !== programRevision) {
+    return (
+      queryClient.getQueryData<RunProgramResponse | null>(runProgramQueryKey) ??
+      null
+    );
+  }
+  queryClient.setQueryData(runProgramQueryKey, program);
+  return program;
+};
 
 const syncedToolCalls = new Set<string>();
 
@@ -138,6 +182,7 @@ export async function setProgramEnabled(
   enabled: boolean,
   programId: string
 ): Promise<void> {
+  const setCache = cacheSetter();
   const current = await freshProgram();
   if (!current && !enabled) return;
   setCache(
@@ -163,6 +208,7 @@ export async function startProgram(
   programId: string,
   startDay?: string | null
 ): Promise<void> {
+  const setCache = cacheSetter();
   setCache(
     (await saveRunProgram(startProgramBody(programId, startDay))).program
   );
@@ -170,6 +216,7 @@ export async function startProgram(
 
 /** Jumps to any workout (0-based), to repeat one or start further in. */
 export async function setProgramPosition(index: number): Promise<void> {
+  const setCache = cacheSetter();
   const current = await freshProgram();
   if (!current) return;
   setCache((await saveRunProgram(setPositionBody(current, index))).program);
@@ -177,6 +224,7 @@ export async function setProgramPosition(index: number): Promise<void> {
 
 /** Goes back to the first workout, keeping the program switched on. */
 export async function restartProgram(): Promise<void> {
+  const setCache = cacheSetter();
   const current = await freshProgram();
   if (!current) return;
   setCache((await saveRunProgram(restartBody(current))).program);
@@ -184,6 +232,7 @@ export async function restartProgram(): Promise<void> {
 
 /** Skips the workout that is due. */
 export async function skipProgramWorkout(): Promise<void> {
+  const setCache = cacheSetter();
   const current = await freshProgram();
   if (!current) return;
   setCache((await saveRunProgram(skipWorkoutBody(current))).program);
@@ -199,6 +248,7 @@ export async function completeProgramWorkout(
   day: string = toLocalDateString(new Date()),
   entryId?: string
 ): Promise<void> {
+  const setCache = cacheSetter();
   // The local day is sent so the Diary stops offering the next workout for the
   // rest of that day, on every device.
   setCache(
@@ -218,6 +268,7 @@ export async function adjustProgramRunning(
   percent: number,
   count: number
 ): Promise<void> {
+  const setCache = cacheSetter();
   setCache((await adjustRunProgramRunning({ percent, count })).program);
 }
 
@@ -232,6 +283,7 @@ export async function applyProgramRealign(options: {
   force?: boolean;
   today: string;
 }): Promise<void> {
+  const setCache = cacheSetter();
   try {
     const { program } = await realignRunProgram({
       confirmed: true,
@@ -256,6 +308,7 @@ export async function rateProgramWorkout(
   index: number,
   rating: number
 ): Promise<RunProgramResponse | null> {
+  const setCache = cacheSetter();
   const program = (
     await rateRunProgramWorkout({ index, rating, program_id: programId })
   ).program;

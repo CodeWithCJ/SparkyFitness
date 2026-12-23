@@ -681,3 +681,55 @@ describe('import weights and failures', () => {
     expect(deletePreset).not.toHaveBeenCalled();
   });
 });
+
+describe('double progression in program files', () => {
+  it('exports the rep range and rep step', async () => {
+    getPreset.mockResolvedValue({
+      ...presetRow,
+      exercises: [
+        {
+          ...presetRow.exercises[0],
+          progression_mode: 'double_progression',
+          rep_goal: 12,
+          rep_range_min: 8,
+          rep_step: 2,
+        },
+      ],
+    });
+
+    const file = await exportWorkoutPreset(USER_ID, 11);
+
+    expect(workoutProgramFileSchema.safeParse(file).success).toBe(true);
+    expect(file.presets[0]!.exercises[0]).toMatchObject({
+      progressionMode: 'double_progression',
+      repGoal: 12,
+      repRangeMin: 8,
+      repStep: 2,
+    });
+  });
+
+  it('imports the rep range and rep step into the preset', async () => {
+    getBySource.mockResolvedValue({ id: 'lib-squat' });
+    findByName.mockResolvedValue({ id: 'my-band', user_id: USER_ID });
+    const file = minimalFile();
+    file.presets[0]!.exercises[0] = {
+      ...file.presets[0]!.exercises[0]!,
+      progressionMode: 'double_progression',
+      repGoal: 12,
+      repRangeMin: 8,
+      repStep: 2,
+    };
+
+    await importWorkoutProgram(USER_ID, file, {
+      activate: false,
+      allowCustomExercises: true,
+    });
+
+    expect(createPreset.mock.calls[0][1].exercises[0]).toMatchObject({
+      progression_mode: 'double_progression',
+      rep_goal: 12,
+      rep_range_min: 8,
+      rep_step: 2,
+    });
+  });
+});

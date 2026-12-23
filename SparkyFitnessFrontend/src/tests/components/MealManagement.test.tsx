@@ -204,6 +204,55 @@ describe('MealManagement', () => {
     });
   });
 
+  it('filters the library with the quick, high protein and tag chips', async () => {
+    const food = (calories: number, protein: number) => ({
+      food_id: 'f',
+      quantity: 1,
+      unit: 'serving',
+      serving_size: 1,
+      calories,
+      protein,
+    });
+    mockGetMeals.mockResolvedValue([
+      {
+        id: 'q',
+        name: 'Quick Salad',
+        prep_minutes: 5,
+        cook_minutes: 10,
+        tags: ['Lunch'],
+        foods: [food(300, 5)],
+      },
+      { id: 's', name: 'Protein Shake', tags: [], foods: [food(200, 40)] },
+      {
+        id: 't',
+        name: 'Slow Stew',
+        prep_minutes: 20,
+        cook_minutes: 180,
+        tags: ['dinner'],
+        foods: [food(600, 20)],
+      },
+    ]);
+
+    renderWithClient(<MealManagement />);
+    await waitFor(() => {
+      expect(screen.getAllByText('Slow Stew').length).toBeGreaterThan(0);
+    });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Quick (20 min or less)' })
+    );
+    expect(screen.getAllByText('Quick Salad').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Slow Stew')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'High protein' }));
+    expect(screen.getAllByText('Protein Shake').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Quick Salad')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'dinner' }));
+    expect(screen.getAllByText('Slow Stew').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Protein Shake')).toBeNull();
+  });
+
   it('shows a favorite indicator only on favorited meal rows', async () => {
     mockGetMeals.mockResolvedValue([
       {

@@ -24,6 +24,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import {
   useCreateShoeMutation,
   useDeleteShoeMutation,
+  useGarminGear,
   useShoes,
   useUpdateShoeMutation,
 } from '@/hooks/Shoes/useShoes';
@@ -281,6 +282,7 @@ const EquipmentManager: React.FC = () => {
   const deleteShoe = useDeleteShoeMutation();
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const { data: garminGear } = useGarminGear(dialogOpen && !isActingOnBehalf);
   const [editing, setEditing] = useState<ShoeResponse | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ShoeResponse | null>(null);
   // Machines (#3990) are added from this header too, so the dialog state lives here.
@@ -404,6 +406,8 @@ const EquipmentManager: React.FC = () => {
           shoe={editing}
           onSubmit={handleSubmit}
           isSaving={createShoe.isPending || updateShoe.isPending}
+          garminGear={garminGear}
+          canLinkGarmin={!isActingOnBehalf}
         />
         <BikeEquipment />
 

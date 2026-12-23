@@ -103,6 +103,16 @@ function knownError(
  *         description: The coach settings.
  *       403:
  *         description: Not the account owner.
+ * /v2/coaches/questions/open:
+ *   get:
+ *     summary: List the coach questions still waiting for an answer
+ *     description: The owner's open quick questions (mood or habit) from today's coach messages, for a voice prompt. Owner only.
+ *     tags: [AI & Insights]
+ *     responses:
+ *       200:
+ *         description: The open questions.
+ *       403:
+ *         description: Not the account owner.
  * /v2/coaches/profile:
  *   put:
  *     summary: Update About me, check-in times, the daily limit or the pause
@@ -303,6 +313,14 @@ router.get('/messages/unread', async (req, res, next) => {
         Number.isNaN(since.getTime()) ? null : since
       )
     );
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/questions/open', async (req, res, next) => {
+  try {
+    res.json(await coachService.getOpenQuestions(req.userId));
   } catch (error) {
     next(error);
   }

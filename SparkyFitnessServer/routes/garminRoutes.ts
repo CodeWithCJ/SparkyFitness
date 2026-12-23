@@ -8,8 +8,8 @@ import externalProviderRepository from '../models/externalProviderRepository.js'
 import measurementService from '../services/measurementService.js';
 import { parseGarminHealthMeasurements } from '../integrations/garminconnect/garminMeasurementMapping.js';
 import { log } from '../config/logging.js';
-import moment from 'moment';
 import garminService from '../services/garminService.js';
+import garminWeightPush from '../integrations/garminconnect/garminWeightPush.js';
 import {
   pushNextRunWorkoutToGarmin,
   pushRunProgramWeekToGarmin,
@@ -30,6 +30,7 @@ import {
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import { getClientIp } from '../utils/clientIp.js';
+import { validateSyncDateRange } from '../utils/syncDateRange.js';
 const router = express.Router();
 const garminIpRateLimiter = rateLimit({
   windowMs: 60_000,
@@ -66,53 +67,6 @@ export const mfaAttemptLimiter = createUserRateLimiter(
   MFA_ATTEMPT_MAX,
   MFA_ATTEMPT_WINDOW_MS
 );
-// Date validation constants
-const MAX_DATE_RANGE_DAYS = 365; // Maximum allowed date range
-const DATE_FORMAT_REGEX = /^\d{4}-\d{2}-\d{2}$/; // YYYY-MM-DD format
-/**
- * Validate date parameters for Garmin sync endpoints
- * @param {string} startDate - Start date in YYYY-MM-DD format
- * @param {string} endDate - End date in YYYY-MM-DD format
- * @returns {{ valid: boolean, error?: string }} Validation result
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function validateDateRange(startDate: any, endDate: any) {
-  // Check required
-  if (!startDate || !endDate) {
-    return { valid: false, error: 'startDate and endDate are required.' };
-  }
-  // Check format
-  if (!DATE_FORMAT_REGEX.test(startDate) || !DATE_FORMAT_REGEX.test(endDate)) {
-    return { valid: false, error: 'Dates must be in YYYY-MM-DD format.' };
-  }
-  const start = moment(startDate, 'YYYY-MM-DD', true);
-  const end = moment(endDate, 'YYYY-MM-DD', true);
-  // Check valid dates
-  if (!start.isValid() || !end.isValid()) {
-    return { valid: false, error: 'Invalid date values provided.' };
-  }
-  // Check start is before or equal to end
-  if (start.isAfter(end)) {
-    return {
-      valid: false,
-      error: 'startDate must be before or equal to endDate.',
-    };
-  }
-  // Check date range limit
-  const daysDiff = end.diff(start, 'days');
-  if (daysDiff > MAX_DATE_RANGE_DAYS) {
-    return {
-      valid: false,
-      error: `Date range cannot exceed ${MAX_DATE_RANGE_DAYS} days.`,
-    };
-  }
-  // Check not too far in the future (allow 1 day buffer for timezone differences)
-  const tomorrow = moment().add(1, 'day').endOf('day');
-  if (end.isAfter(tomorrow)) {
-    return { valid: false, error: 'endDate cannot be in the future.' };
-  }
-  return { valid: true };
-}
 /**
  * @swagger
  * /integrations/garmin/login:
@@ -299,7 +253,9 @@ router.post(
         'debug',
         `[garminRoutes] Sync health_and_wellness received startDate: ${startDate}, endDate: ${endDate}`
       );
-      const dateValidation = validateDateRange(startDate, endDate);
+      const dateValidation = validateSyncDateRange(startDate, endDate, {
+        required: true,
+      });
       if (!dateValidation.valid) {
         return res.status(400).json({ error: dateValidation.error });
       }
@@ -312,8 +268,14 @@ router.post(
         );
       log(
         'debug',
-        `Raw healthWellnessData from Garmin microservice for user ${userId} from ${startDate} to ${endDate}:`,
-        healthWellnessData
+        `healthWellnessData from Garmin microservice for user ${userId} from ${startDate} to ${endDate}: ${Object.entries(
+          healthWellnessData?.data ?? {}
+        )
+          .map(
+            ([metric, value]) =>
+              `${metric}=${Array.isArray(value) ? value.length : 1}`
+          )
+          .join(', ')}`
       );
       // Process the raw healthWellnessData using garminService
       // This will handle storing raw stress data and derived mood
@@ -412,7 +374,9 @@ router.post(
         'debug',
         `[garminRoutes] Sync activities_and_workouts received startDate: ${startDate}, endDate: ${endDate}`
       );
-      const dateValidation = validateDateRange(startDate, endDate);
+      const dateValidation = validateSyncDateRange(startDate, endDate, {
+        required: true,
+      });
       if (!dateValidation.valid) {
         return res.status(400).json({ error: dateValidation.error });
       }
@@ -474,7 +438,9 @@ router.post(
         'debug',
         `[garminRoutes] Sync nutrition_diary received startDate: ${startDate}, endDate: ${endDate}`
       );
-      const dateValidation = validateDateRange(startDate, endDate);
+      const dateValidation = validateSyncDateRange(startDate, endDate, {
+        required: true,
+      });
       if (!dateValidation.valid) {
         return res.status(400).json({ error: dateValidation.error });
       }
@@ -522,6 +488,12 @@ router.post(
     try {
       const userId = req.userId;
       const { startDate, endDate } = req.body;
+      const rangeCheck = validateSyncDateRange(startDate, endDate, {
+        required: false,
+      });
+      if (!rangeCheck.valid) {
+        return res.status(400).json({ error: rangeCheck.error });
+      }
       const { dataSource, saveMockData } = await resolveMockDataOptions(
         req.body,
         req.authenticatedUserId
@@ -714,7 +686,9 @@ router.post(
           .status(400)
           .json({ error: 'Invalid sleepData format. Expected an array.' });
       }
-      const dateValidation = validateDateRange(startDate, endDate);
+      const dateValidation = validateSyncDateRange(startDate, endDate, {
+        required: true,
+      });
       if (!dateValidation.valid) {
         return res.status(400).json({ error: dateValidation.error });
       }
@@ -1025,4 +999,106 @@ router.post(
     }
   }
 );
+/**
+ * @swagger
+ * /integrations/garmin/weight-push:
+ *   get:
+ *     summary: Whether weigh-ins are sent to Garmin Connect, and how many days were sent
+ *     tags: [Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: "{ pushWeight, pushedDays, pushedSince }"
+ *   put:
+ *     summary: Turn the nightly send of weight and body fat to Garmin Connect on or off
+ *     description: Owner only.
+ *     tags: [Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [enabled]
+ *             properties:
+ *               enabled: { type: boolean }
+ *     responses:
+ *       200:
+ *         description: "{ pushWeight }"
+ *       400:
+ *         description: enabled is not a boolean
+ */
+router.get(
+  '/weight-push',
+  authenticate,
+  requireSelfActor,
+  async (req, res, next) => {
+    try {
+      res.status(200).json(await garminWeightPush.getPushStatus(req.userId));
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+router.put(
+  '/weight-push',
+  authenticate,
+  requireSelfActor,
+  async (req, res, next) => {
+    try {
+      const enabled = (req.body as { enabled?: unknown } | undefined)?.enabled;
+      if (typeof enabled !== 'boolean') {
+        return res.status(400).json({ error: 'enabled must be a boolean' });
+      }
+      const pushWeight = await garminWeightPush.setPushEnabled(
+        req.userId,
+        enabled
+      );
+      res.status(200).json({ pushWeight });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/**
+ * @swagger
+ * /integrations/garmin/weight-push/run:
+ *   post:
+ *     summary: Send the last three days of weigh-ins to Garmin Connect now
+ *     description: Owner only. Skips a day Garmin already has a matching weigh-in for.
+ *     tags: [Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: "{ sent, alreadyOnGarmin }"
+ *       502:
+ *         description: Garmin could not be reached or rejected the weigh-in
+ */
+router.post(
+  '/weight-push/run',
+  authenticate,
+  requireSelfActor,
+  async (req, res, next) => {
+    try {
+      const started = await startProviderSync(
+        { userId: req.userId, providerType: 'garmin' },
+        () => garminWeightPush.pushWeight(req.userId)
+      );
+      if (!started) {
+        res.status(409).json(SYNC_ALREADY_RUNNING_RESPONSE);
+        return;
+      }
+      res.status(200).json(await started.running);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 export default router;

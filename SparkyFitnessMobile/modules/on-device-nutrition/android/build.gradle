@@ -1,0 +1,26 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.ondevicenutrition'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.ondevicenutrition"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    consumerProguardFiles 'consumer-rules.pro'
+  }
+}
+
+dependencies {
+  compileOnly 'com.facebook.react:react-android'
+  implementation 'com.google.android.gms:play-services-mlkit-text-recognition:19.0.2'
+  implementation 'com.google.mlkit:genai-prompt:1.0.0'
+  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1'
+  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1'
+  testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.json:json:20231013'
+}

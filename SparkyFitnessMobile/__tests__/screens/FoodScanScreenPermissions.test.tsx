@@ -76,6 +76,7 @@ describe('FoodScanScreen without camera permission', () => {
     dispatch: jest.fn(),
     isFocused: jest.fn(() => true),
     addListener: jest.fn(() => jest.fn()),
+    setOptions: jest.fn(),
   };
 
   const renderScreen = (

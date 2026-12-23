@@ -16,12 +16,31 @@ import {
 import { log } from '../config/logging.js';
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import { createResponseAbortSignal } from '../utils/responseAbortSignal.js';
+import { ValidationError } from '../utils/errors.js';
+import {
+  imageFileFilter,
+  verifyUploadedImageFile,
+  MAX_IMAGE_BYTES,
+  MAX_IMAGE_COUNT,
+  type StagedFile,
+} from '../middleware/imageUpload.js';
+import { randomUUID } from 'crypto';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { getClientIp } from '../utils/clientIp.js';
 
 import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const router = express.Router();
+// Per address, on top of the per-user upload limit below.
+const exerciseWriteRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
 
 const baseUploadsDir = process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY
   ? path.resolve(process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY)
@@ -59,10 +78,43 @@ const storage = multer.diskStorage({
   },
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   filename: (req: any, file: any, cb: any) => {
-    cb(null, `${Date.now()}-${file.originalname}`);
+    // Strip any directory part and odd characters from the client's name, and
+    // prefix a random id so two uploads never share a name.
+    const safeName = path
+      .basename(String(file.originalname ?? ''))
+      .replace(/[^\w.-]/g, '_');
+    // Keep the end of a long name (its extension) so the whole file name stays
+    // inside the 255 bytes a file system allows.
+    cb(null, `${randomUUID()}-${safeName.slice(-80)}`);
   },
 });
-const upload = multer({ storage: storage });
+const exerciseImageRateLimiter = createUserRateLimiter(30, 10 * 60_000);
+// The picture budget is charged when a request's first picture arrives, so a
+// save that sends no pictures never uses it.
+const pictureBudgetCharged = new WeakSet<object>();
+const pictureBudgetRetryAfter = new WeakMap<object, number>();
+const exerciseImageFilter: typeof imageFileFilter = (req, file, cb) => {
+  if (!pictureBudgetCharged.has(req)) {
+    pictureBudgetCharged.add(req);
+    const who = req as { authenticatedUserId?: string; userId?: string };
+    const retryAfter = exerciseImageRateLimiter.hit(
+      who.authenticatedUserId ?? who.userId ?? ''
+    );
+    if (retryAfter > 0) {
+      pictureBudgetRetryAfter.set(req, retryAfter);
+      cb(new Error('Picture upload budget used up'));
+      return;
+    }
+  }
+  imageFileFilter(req, file, cb);
+};
+// Exercise pictures: images only (JPEG, PNG, GIF, WebP), with the same size
+// and count limits as the other image uploads.
+const upload = multer({
+  storage,
+  fileFilter: exerciseImageFilter,
+  limits: { fileSize: MAX_IMAGE_BYTES, files: MAX_IMAGE_COUNT },
+});
 // The CSV import takes one text file; bound it so one request cannot fill the
 // disk or keep the import loop busy for long.
 const MAX_EXERCISE_CSV_BYTES = 5 * 1024 * 1024;
@@ -103,6 +155,70 @@ const uploadExerciseCsv: express.RequestHandler = (req, res, next) => {
     next(err);
   });
 };
+
+/**
+ * Accepts up to MAX_IMAGE_COUNT exercise pictures under `images`. Refused
+ * files answer 400 (not an image, too many) or 413 (too large) instead of
+ * reaching the error handler, every file's first bytes must prove an allowed
+ * image, and each person may send a limited number of requests with pictures.
+ */
+function uploadExerciseImages<P>(
+  req: express.Request<P>,
+  res: express.Response,
+  next: express.NextFunction
+): void {
+  upload.array('images', MAX_IMAGE_COUNT)(req, res, async (err: unknown) => {
+    if (err) {
+      const files = (req as { files?: unknown }).files;
+      await cleanupUploadedFiles(files);
+      if (err instanceof multer.MulterError) {
+        const tooLarge =
+          (err as Error & { code?: string }).code === 'LIMIT_FILE_SIZE';
+        res.status(tooLarge ? 413 : 400).json({
+          error: tooLarge
+            ? `An exercise picture is too large (maximum ${MAX_IMAGE_BYTES / (1024 * 1024)} MB).`
+            : `Send at most ${MAX_IMAGE_COUNT} pictures in the "images" field.`,
+        });
+        return;
+      }
+      const budgetRetryAfter = pictureBudgetRetryAfter.get(req);
+      if (budgetRetryAfter !== undefined) {
+        res.set('Retry-After', String(budgetRetryAfter));
+        res.status(429).json({
+          error: 'Too many exercise picture uploads. Please try again shortly.',
+        });
+        return;
+      }
+      // imageFileFilter refuses a type that is not an allowed image; anything
+      // else (a disk write that failed) is a server error.
+      if (err instanceof Error && err.message.startsWith('Unsupported image')) {
+        res.status(400).json({
+          error: 'Exercise pictures must be JPEG, PNG, GIF or WebP images.',
+        });
+        return;
+      }
+      next(err);
+      return;
+    }
+    const files = (req as { files?: unknown }).files;
+    try {
+      for (const file of Array.isArray(files) ? (files as StagedFile[]) : []) {
+        await verifyUploadedImageFile(path.dirname(file.path), file);
+      }
+    } catch (verifyError) {
+      await cleanupUploadedFiles(files);
+      if (verifyError instanceof ValidationError) {
+        res.status(400).json({
+          error: 'Exercise pictures must be JPEG, PNG, GIF or WebP images.',
+        });
+        return;
+      }
+      next(verifyError);
+      return;
+    }
+    next();
+  });
+}
 
 type ParsedExerciseData =
   | { ok: true; data: ExerciseWriteArrayFields }
@@ -1067,8 +1183,9 @@ router.get('/:id', authenticate, async (req, res, next) => {
  */
 router.post(
   '/',
+  exerciseWriteRateLimiter,
   authenticate,
-  upload.array('images', 10),
+  uploadExerciseImages,
   async (req, res, next) => {
     try {
       const parsed = parseExerciseData(req.body?.exerciseData);
@@ -1322,10 +1439,11 @@ router.post(
  */
 router.put(
   '/:id',
+  exerciseWriteRateLimiter,
   authenticate,
-  upload.array('images', 10),
+  uploadExerciseImages,
   async (req, res, next) => {
-    const { id } = req.params;
+    const { id } = req.params as { id: string };
     const uuidRegex =
       /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
     if (!id || !uuidRegex.test(id)) {

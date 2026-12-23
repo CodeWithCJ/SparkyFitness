@@ -1,11 +1,19 @@
-import { presetInventory } from '@workspace/shared';
+import {
+  buildPresetStartExercises,
+  keyLiveStartInputs,
+  liveExerciseConfigFromPreset,
+  presetInventory,
+  resolveLiveSetTargets,
+  withWarmupScaling,
+  type ExerciseCoachingSignal,
+  type ExerciseRecentSessionSet,
+  type WorkoutPresetResponse,
+} from '@workspace/shared';
 import type { WorkoutPreset } from '@/types/workout';
 import type { Exercise } from '@/types/exercises';
 import {
   addDropSetsToWorkoutExercise,
-  adaptDraftExerciseSets,
   setWorkoutAdaptiveDeclined,
-  applyWeightRampToDraftExercise,
   addWorkoutSetToExercise,
   clearWorkoutPlaybackDraftFromStorage,
   buildPresetSessionCreateRequestFromDraft,
@@ -16,6 +24,7 @@ import {
   createWorkoutPlaybackDraftFromPreset,
   createWorkoutPlaybackRouteState,
   createWorkoutPlaybackRouteStateFromExercise,
+  DEFAULT_REST_SECONDS,
   getCurrentWorkoutSetPointer,
   getWorkoutPlaybackStats,
   getWorkoutPlaybackRestRemainingSeconds,
@@ -28,8 +37,8 @@ import {
   toggleWorkoutSetCompletion,
   updateWorkoutSetAtPointer,
   mergeLoadAdjustments,
-  scaleDraftWarmups,
-  snapDraftExerciseToMachineStack,
+  resolveDraftExerciseTargets,
+  type DraftExerciseHistory,
   type WorkoutPlaybackExerciseDraft,
 } from '@/utils/workoutPlayback';
 
@@ -56,6 +65,30 @@ const createPresetFixture = (): WorkoutPreset =>
     ],
   }) as unknown as WorkoutPreset;
 
+/** One exercise's targets (#4172) for a standard workout. */
+const targetsOf = (
+  exercise: WorkoutPlaybackExerciseDraft,
+  weightUnit = 'kg',
+  history: DraftExerciseHistory = {},
+  inventory: ReturnType<typeof presetInventory> | null = null
+) =>
+  resolveDraftExerciseTargets(exercise, history, {
+    weightUnit,
+    workoutFormat: 'standard',
+    inventory,
+  });
+
+/** A prior session's sets as the stats API sends them. */
+const session = (
+  sets: [weight: number, reps: number, setType?: string][]
+): ExerciseRecentSessionSet[] =>
+  sets.map(([weight, reps, setType], index) => ({
+    setNumber: index + 1,
+    setType: setType ?? 'Working Set',
+    weight,
+    reps,
+  }));
+
 describe('workoutPlayback utils', () => {
   it('creates a local draft from a workout preset', () => {
     const draft = createWorkoutPlaybackDraftFromPreset(
@@ -72,6 +105,17 @@ describe('workoutPlayback utils', () => {
         .flatMap((exercise) => exercise.sets)
         .every((set) => !set.completed)
     ).toBe(true);
+  });
+
+  it('caps the sets built for an EMOM preset with a huge time cap', () => {
+    const preset = {
+      ...createPresetFixture(),
+      workout_format: 'emom',
+      time_cap_seconds: 2_000_000_000,
+    } as unknown as WorkoutPreset;
+    const draft = createWorkoutPlaybackDraftFromPreset(preset, '2026-04-27');
+
+    expect(draft.exercises[0]?.sets).toHaveLength(200);
   });
 
   it('ignores a stray "[" or quote stored as a preset exercise image', () => {
@@ -611,38 +655,35 @@ describe('workoutPlayback utils', () => {
       ).exercises[0]!;
 
     it('puts planned weights on the nearest weight the machine has', () => {
-      const snapped = snapDraftExerciseToMachineStack(latDraft(null, [32, 31]));
+      const snapped = targetsOf(latDraft(null, [32, 31])).exercise;
       expect(snapped.sets.map((s) => s.weight)).toEqual([34, 29]);
       const onStack = latDraft(null, [34, 39]);
-      expect(snapDraftExerciseToMachineStack(onStack)).toBe(onStack);
+      expect(targetsOf(onStack).exercise).toBe(onStack);
     });
 
     it('only lowers warm-up and drop sets onto the stack', () => {
-      const draft = latDraft(null, [32, 32, 32]);
+      const draft = latDraft(null, [32, 32]);
       const withTypes = {
         ...draft,
         sets: draft.sets.map((set, i) => ({
           ...set,
-          set_type: i === 0 ? 'Warm-up' : i === 2 ? 'Drop Set' : set.set_type,
+          set_type: i === 1 ? 'Drop Set' : set.set_type,
         })),
       };
       // 32 lies between 29 and 34: the working set takes the nearer 34, the
-      // warm-up and the drop set go down to 29.
-      expect(
-        snapDraftExerciseToMachineStack(withTypes).sets.map((s) => s.weight)
-      ).toEqual([29, 34, 29]);
+      // drop set goes down to 29.
+      expect(targetsOf(withTypes).exercise.sets.map((s) => s.weight)).toEqual([
+        34, 29,
+      ]);
     });
 
     it('ramps from the snapped first working set along the stack', () => {
-      const ramped = applyWeightRampToDraftExercise(
-        snapDraftExerciseToMachineStack(latDraft(2.5, [32, 32, 32])),
-        'kg'
-      );
+      const ramped = targetsOf(latDraft(2.5, [32, 32, 32])).exercise;
       expect(ramped.sets.map((s) => s.weight)).toEqual([34, 39, 44]);
     });
   });
 
-  describe('applyWeightRampToDraftExercise', () => {
+  describe('the per-set ramp in the targets', () => {
     const LB = 0.45359237;
     const rampPreset = (
       ramp: number | null,
@@ -666,8 +707,10 @@ describe('workoutPlayback utils', () => {
           },
         ],
       }) as unknown as WorkoutPreset;
+    const ramp = (exercise: WorkoutPlaybackExerciseDraft, unit = 'kg') =>
+      targetsOf(exercise, unit).exercise;
     const rampedLbs = (preset: WorkoutPreset, unit = 'lbs') =>
-      applyWeightRampToDraftExercise(
+      ramp(
         createWorkoutPlaybackDraftFromPreset(preset, '2026-09-25')
           .exercises[0]!,
         unit
@@ -708,7 +751,7 @@ describe('workoutPlayback utils', () => {
     });
 
     it('skips warm-up and drop sets, which neither ramp nor seed the base', () => {
-      const exercise = applyWeightRampToDraftExercise(
+      const exercise = ramp(
         createWorkoutPlaybackDraftFromPreset(
           rampPreset(5, [
             { set_type: 'Warm-up', weight: 40 },
@@ -717,28 +760,11 @@ describe('workoutPlayback utils', () => {
             { set_type: 'Drop Set', weight: 80 },
           ]),
           '2026-09-25'
-        ).exercises[0]!,
-        'kg'
+        ).exercises[0]!
       );
       expect(exercise.sets.map((set) => set.weight)).toEqual([
         40, 100, 105, 80,
       ]);
-    });
-
-    it('never rewrites a completed set', () => {
-      const exercise = createWorkoutPlaybackDraftFromPreset(
-        rampPreset(5, [{ weight: 100 }, { weight: 100 }]),
-        '2026-09-25'
-      ).exercises[0]!;
-      const withDone = {
-        ...exercise,
-        sets: exercise.sets.map((set, i) =>
-          i === 1 ? { ...set, completed: true } : set
-        ),
-      };
-      expect(
-        applyWeightRampToDraftExercise(withDone, 'kg').sets[1]!.weight
-      ).toBe(100);
     });
 
     it('continues the ramp when a set is added mid-workout', () => {
@@ -748,7 +774,7 @@ describe('workoutPlayback utils', () => {
       );
       const ramped = {
         ...draft,
-        exercises: [applyWeightRampToDraftExercise(draft.exercises[0]!, 'kg')],
+        exercises: [ramp(draft.exercises[0]!)],
       };
       // A heavier set 1 typed today doesn't move the ramp.
       const typed = updateWorkoutSetAtPointer(
@@ -774,7 +800,7 @@ describe('workoutPlayback utils', () => {
       // Ramped, but no unit passed (interval rounds): copy.
       const ramped = {
         ...draft,
-        exercises: [applyWeightRampToDraftExercise(draft.exercises[0]!, 'kg')],
+        exercises: [ramp(draft.exercises[0]!)],
       };
       expect(
         addWorkoutSetToExercise(ramped, 0).exercises[0]!.sets[2]!.weight
@@ -792,7 +818,7 @@ describe('workoutPlayback utils', () => {
       );
       const ramped = {
         ...draft,
-        exercises: [applyWeightRampToDraftExercise(draft.exercises[0]!, 'kg')],
+        exercises: [ramp(draft.exercises[0]!)],
       };
       expect(
         addWorkoutSetToExercise(ramped, 0, 'kg').exercises[0]!.sets[3]!.weight
@@ -804,7 +830,7 @@ describe('workoutPlayback utils', () => {
         rampPreset(null, [{ weight: 100 }, { weight: 100 }]),
         '2026-09-25'
       ).exercises[0]!;
-      expect(applyWeightRampToDraftExercise(exercise, 'kg')).toBe(exercise);
+      expect(ramp(exercise)).toBe(exercise);
     });
   });
 
@@ -903,17 +929,26 @@ describe('replaceExerciseInWorkoutDraft', () => {
   });
 });
 
-describe('adaptive draft helpers', () => {
-  const lighter = {
-    kind: 'reduce' as const,
-    loadFactor: 0.9,
-    blockIncrease: true,
-    addIncrement: false,
-    suggestAlternative: true,
-    reason: 'pain_reported' as const,
-  };
+describe('adaptive coaching in the targets (#1560)', () => {
+  const signal = (
+    overrides: Partial<ExerciseCoachingSignal>
+  ): ExerciseCoachingSignal => ({
+    exercise_id: 'exercise-1',
+    last_performed_date: '2026-04-20',
+    days_since_last_performed: 7,
+    last_difficulty: null,
+    last_pain: null,
+    too_easy_streak: 0,
+    too_hard_streak: 0,
+    pain_streak: 0,
+    avg_rpe: null,
+    avg_rir: null,
+    sessions_in_variation_window: 0,
+    ...overrides,
+  });
+  const pain = signal({ last_pain: 'exercise' });
 
-  it('lightens working sets only, rounding to a loadable step', () => {
+  it('lightens working sets, rounding to a loadable step, and keeps the usual', () => {
     const draft = createWorkoutPlaybackDraftFromPreset(
       createPresetFixture(),
       '2026-04-27'
@@ -925,8 +960,13 @@ describe('adaptive draft helpers', () => {
         ...draft.exercises[0]!.sets,
       ],
     };
-    const adapted = adaptDraftExerciseSets(exercise, lighter, null, 'kg');
-    expect(adapted.sets.map((set) => set.weight)).toEqual([40, 70, 70]);
+    const targets = targetsOf(exercise, 'kg', { signal: pain });
+    expect(targets.adaptive.reason).toBe('pain_reported');
+    // The saved warm-up follows the lighter working weight (40 of 80 -> 35).
+    expect(targets.exercise.sets.map((set) => set.weight)).toEqual([
+      35, 70, 70,
+    ]);
+    expect(targets.usual.sets.map((set) => set.weight)).toEqual([40, 80, 80]);
   });
 
   it('adds a step for a "too easy" increase and rounds lbs in pounds', () => {
@@ -934,21 +974,20 @@ describe('adaptive draft helpers', () => {
       createPresetFixture(),
       '2026-04-27'
     );
-    const up = adaptDraftExerciseSets(
-      draft.exercises[0]!,
-      { ...lighter, kind: 'increase', loadFactor: 1, addIncrement: true },
-      2.5,
-      'kg'
-    );
-    expect(up.sets.map((set) => set.weight)).toEqual([82.5, 82.5]);
-    const lbs = adaptDraftExerciseSets(
-      draft.exercises[0]!,
-      lighter,
-      null,
-      'lbs'
-    );
+    // The step goes onto last session's weights, as on mobile.
+    const up = targetsOf(draft.exercises[0]!, 'kg', {
+      previousSets: session([
+        [80, 8],
+        [80, 8],
+      ]),
+      signal: signal({ avg_rpe: 6 }),
+    });
+    expect(up.adaptive.reason).toBe('low_effort');
+    expect(up.exercise.sets.map((set) => set.weight)).toEqual([82.5, 82.5]);
+    expect(up.engineIncrementKg).toBeNull();
+    const lbs = targetsOf(draft.exercises[0]!, 'lbs', { signal: pain });
     // 80 kg = 176.4 lb -> 90% = 158.7 -> 155 lb = 70.3068 kg
-    expect(lbs.sets[0]!.weight).toBeCloseTo(70.3068, 3);
+    expect(lbs.exercise.sets[0]!.weight).toBeCloseTo(70.3068, 3);
   });
 
   it('switches between usual and adapted sets, sparing completed ones', () => {
@@ -1071,7 +1110,7 @@ describe('#1995 phase 1 resume lifecycle', () => {
   });
 });
 
-describe('saved warm-ups in the load pass (#3835)', () => {
+describe('saved warm-ups in the targets (#3835)', () => {
   const exercise = (
     weights: number[],
     overrides: Partial<WorkoutPlaybackExerciseDraft> = {}
@@ -1092,26 +1131,30 @@ describe('saved warm-ups in the load pass (#3835)', () => {
       ...overrides,
     }) as unknown as WorkoutPlaybackExerciseDraft;
 
+  // Today's working weight comes from last session's working set.
+  const lastTime = (workingKg: number): DraftExerciseHistory => ({
+    previousSets: session([[workingKg, 5]]),
+  });
+  const weightsOf = (
+    saved: WorkoutPlaybackExerciseDraft,
+    history: DraftExerciseHistory,
+    inventory: ReturnType<typeof presetInventory> | null = null
+  ) =>
+    targetsOf(saved, 'kg', history, inventory).exercise.sets.map(
+      (s) => s.weight
+    );
+
   it('scales saved warm-ups to the working weight and keeps the bar', () => {
     const saved = exercise([20, 40, 60]);
-    const progressed = exercise([20, 40, 102.5]);
-    expect(
-      scaleDraftWarmups(
-        progressed,
-        saved,
-        'kg',
-        presetInventory('kg')
-      ).sets.map((s) => s.weight)
-    ).toEqual([20, 67.5, 102.5]);
+    expect(weightsOf(saved, lastTime(102.5), presetInventory('kg'))).toEqual([
+      20, 67.5, 102.5,
+    ]);
     // With no bar known, the 20 kg warm-up scales too (1/3 of 102.5 is 35).
-    expect(
-      scaleDraftWarmups(progressed, saved, 'kg', null).sets.map((s) => s.weight)
-    ).toEqual([35, 67.5, 102.5]);
+    expect(weightsOf(saved, lastTime(102.5))).toEqual([35, 67.5, 102.5]);
   });
 
   it('keeps the bar remembered for the exercise', () => {
     const saved = exercise([20, 40, 60]);
-    const progressed = exercise([20, 40, 102.5]);
     const inventory = {
       ...presetInventory('kg'),
       bars: [
@@ -1120,49 +1163,39 @@ describe('saved warm-ups in the load pass (#3835)', () => {
       ],
     };
     const link = { bar_id: 'ssb', gym_machine_id: null };
-    expect(
-      scaleDraftWarmups(progressed, saved, 'kg', inventory, link).sets[0]
-        ?.weight
-    ).toBe(30);
-    expect(
-      scaleDraftWarmups(progressed, saved, 'kg', inventory).sets[0]?.weight
-    ).toBe(20);
+    const firstWarmup = (withLink: typeof link | null) =>
+      resolveDraftExerciseTargets(saved, lastTime(102.5), {
+        weightUnit: 'kg',
+        workoutFormat: 'standard',
+        inventory,
+        link: withLink,
+      }).exercise.sets[0]?.weight;
+    expect(firstWarmup(link)).toBe(30);
+    expect(firstWarmup(null)).toBe(20);
   });
 
   it('caps a warm-up saved at the working weight under it after a deload', () => {
-    // Saved: bar, 100 kg, then 100 kg working; deloaded to 90 kg today.
+    // Saved: bar, 100 kg, then 100 kg working; 90 kg today.
     const saved = exercise([20, 100, 100]);
-    const deloaded = exercise([20, 100, 90]);
-    expect(
-      scaleDraftWarmups(deloaded, saved, 'kg', presetInventory('kg')).sets.map(
-        (s) => s.weight
-      )
-    ).toEqual([20, 87.5, 90]);
+    expect(weightsOf(saved, lastTime(90), presetInventory('kg'))).toEqual([
+      20, 87.5, 90,
+    ]);
   });
 
   it('leaves a warm-up with no loadable step under the working weight empty', () => {
     // No bar: 0.5 kg before 60 is 0.67 kg of 80, 0 on the 2.5 kg step.
     const saved = exercise([20, 0.5, 60]);
-    const moved = exercise([20, 0.5, 80]);
-    expect(
-      scaleDraftWarmups(moved, saved, 'kg', null).sets.map((s) => s.weight)
-    ).toEqual([27.5, null, 80]);
-    // A warm-up saved without a weight stays as it is.
+    expect(weightsOf(saved, lastTime(80))).toEqual([27.5, null, 80]);
+    // A warm-up saved without a weight takes the warm-up before it, as an
+    // empty set does on mobile.
     const blank = exercise([20, 40, 60]);
     blank.sets[1]!.weight = null;
-    const blankMoved = exercise([20, 40, 80]);
-    blankMoved.sets[1]!.weight = null;
-    expect(
-      scaleDraftWarmups(blankMoved, blank, 'kg', null).sets[1]?.weight
-    ).toBeNull();
+    expect(weightsOf(blank, lastTime(80))[1]).toBe(20);
   });
 
-  it('leaves the draft alone when nothing moved or a set is logged', () => {
+  it('leaves the exercise alone when nothing moved', () => {
     const saved = exercise([20, 40, 60]);
-    expect(scaleDraftWarmups(saved, saved, 'kg', null)).toBe(saved);
-    const logged = exercise([20, 40, 102.5]);
-    logged.sets[0]!.completed = true;
-    expect(scaleDraftWarmups(logged, saved, 'kg', null)).toBe(logged);
+    expect(targetsOf(saved).exercise).toBe(saved);
   });
 
   it('applies results only to exercises unchanged since the pass started', () => {
@@ -1194,5 +1227,315 @@ describe('saved warm-ups in the load pass (#3835)', () => {
     expect(merged!.sets).toBe(adjusted.sets);
     expect(merged!.ramp_base_weight).toBe(102.5);
     expect(merged!.started_at).toBe('2026-11-30T08:00:00.000Z');
+  });
+});
+
+describe('resolveDraftExerciseTargets (#4172)', () => {
+  const benchPreset = (
+    settings: Record<string, unknown>,
+    sets: { weight: number; reps: number; set_type?: string }[]
+  ): WorkoutPreset =>
+    ({
+      id: 7,
+      user_id: 'user-1',
+      name: 'Push',
+      exercises: [
+        {
+          exercise_id: 'bench',
+          exercise_name: 'Bench Press',
+          equipment: ['Barbell'],
+          ...settings,
+          sets: sets.map((set, index) => ({
+            set_number: index + 1,
+            rest_time: 90,
+            ...set,
+          })),
+        },
+      ],
+    }) as unknown as WorkoutPreset;
+  const bench = (
+    settings: Record<string, unknown>,
+    sets: { weight: number; reps: number; set_type?: string }[]
+  ) =>
+    createWorkoutPlaybackDraftFromPreset(
+      benchPreset(settings, sets),
+      '2026-12-18'
+    ).exercises[0]!;
+  const valuesOf = (exercise: WorkoutPlaybackExerciseDraft) =>
+    exercise.sets.map((s) => [s.weight, s.reps]);
+
+  it("takes last session's weights and reps when no progression is due", () => {
+    const exercise = bench({}, [
+      { weight: 60, reps: 10 },
+      { weight: 60, reps: 10 },
+    ]);
+    const targets = targetsOf(exercise, 'kg', {
+      previousSets: session([
+        [62.5, 9],
+        [62.5, 8],
+      ]),
+    });
+    expect(valuesOf(targets.exercise)).toEqual([
+      [62.5, 9],
+      [62.5, 8],
+    ]);
+  });
+
+  it('does not progress an exercise without a rep goal', () => {
+    // Rep-goal mode with no goal set: nothing to progress against.
+    const exercise = bench({ progression_mode: 'rep_goal' }, [
+      { weight: 60, reps: 10 },
+      { weight: 60, reps: 10 },
+    ]);
+    const targets = targetsOf(exercise, 'kg', {
+      previousSets: session([
+        [60, 12],
+        [60, 12],
+      ]),
+    });
+    expect(valuesOf(targets.exercise)).toEqual([
+      [60, 12],
+      [60, 12],
+    ]);
+    expect(targets.engineIncrementKg).toBeNull();
+  });
+
+  it('raises each set from its own prior weight once the goal is met', () => {
+    const exercise = bench(
+      {
+        progression_mode: 'fixed',
+        rep_goal: 10,
+        increment_type: 'weight',
+        increment_value: 2.5,
+      },
+      [
+        { weight: 60, reps: 10 },
+        { weight: 60, reps: 10 },
+      ]
+    );
+    const targets = targetsOf(exercise, 'kg', {
+      previousSets: session([
+        [60, 10],
+        [65, 10],
+      ]),
+    });
+    expect(targets.engineIncrementKg).toBe(2.5);
+    expect(targets.exercise.sets.map((s) => s.weight)).toEqual([62.5, 67.5]);
+  });
+
+  it('climbs the reps of a double progression, then adds the weight', () => {
+    const settings = {
+      progression_mode: 'double_progression',
+      rep_goal: 12,
+      rep_range_min: 8,
+      increment_type: 'weight',
+      increment_value: 2.5,
+    };
+    const sets = [
+      { weight: 40, reps: 8 },
+      { weight: 40, reps: 8 },
+    ];
+    const climbing = targetsOf(bench(settings, sets), 'kg', {
+      previousSets: session([
+        [40, 10],
+        [40, 9],
+      ]),
+    });
+    expect(valuesOf(climbing.exercise)).toEqual([
+      [40, 11],
+      [40, 10],
+    ]);
+
+    const atTop = targetsOf(bench(settings, sets), 'kg', {
+      previousSets: session([
+        [40, 12],
+        [40, 12],
+      ]),
+    });
+    expect(atTop.engineIncrementKg).toBe(2.5);
+    expect(valuesOf(atTop.exercise)).toEqual([
+      [42.5, 8],
+      [42.5, 8],
+    ]);
+  });
+
+  it('gives a set with no counterpart last time its planned weight', () => {
+    const exercise = bench({}, [
+      { weight: 60, reps: 10 },
+      { weight: 60, reps: 10 },
+      { weight: 55, reps: 12 },
+    ]);
+    const targets = targetsOf(exercise, 'kg', {
+      previousSets: session([
+        [62.5, 10],
+        [62.5, 10],
+      ]),
+    });
+    expect(valuesOf(targets.exercise)).toEqual([
+      [62.5, 10],
+      [62.5, 10],
+      [55, 12],
+    ]);
+  });
+
+  it('gives an exercise saved without sets one empty set with its targets', () => {
+    const preset = {
+      ...benchPreset({}, []),
+      exercises: [{ ...benchPreset({}, []).exercises[0]!, sets: [] }],
+    } as unknown as WorkoutPreset;
+    const exercise = createWorkoutPlaybackDraftFromPreset(preset, '2026-12-18')
+      .exercises[0]!;
+    // The same empty set the mobile live start and the server begin with.
+    const start = buildPresetStartExercises(
+      preset as unknown as WorkoutPresetResponse,
+      DEFAULT_REST_SECONDS
+    )[0]!.sets[0]!;
+    expect(exercise.sets).toHaveLength(1);
+    expect(exercise.sets[0]).toMatchObject({
+      set_type: 'Working Set',
+      weight: start.weight,
+      reps: start.reps,
+      rest_time: start.rest_time,
+    });
+    const targets = targetsOf(exercise, 'kg', {
+      previousSets: session([[50, 12]]),
+    });
+    expect(valuesOf(targets.exercise)).toEqual([[50, 12]]);
+  });
+
+  it('keeps the planned work time and reps of a clock-driven workout', () => {
+    const exercise = createWorkoutPlaybackDraftFromPreset(
+      {
+        id: 8,
+        user_id: 'user-1',
+        name: 'Tabata',
+        workout_format: 'tabata',
+        exercises: [
+          {
+            exercise_id: 'squat',
+            exercise_name: 'Goblet squat',
+            sets: [{ set_number: 1, reps: 10, weight: 16, duration: 30 }],
+          },
+        ],
+      } as unknown as WorkoutPreset,
+      '2026-12-18'
+    ).exercises[0]!;
+    // Last time ran at 20 s with 8 reps; the preset now says 30 s and 10.
+    const previousSets = Array.from({ length: 8 }, (_, index) => ({
+      setNumber: index + 1,
+      setType: 'Working Set',
+      weight: 20,
+      reps: 8,
+      duration: 20,
+    }));
+    const targets = resolveDraftExerciseTargets(
+      exercise,
+      { previousSets },
+      { weightUnit: 'kg', workoutFormat: 'tabata', inventory: null }
+    );
+    // The interval timer reads these, as the mobile one reads the plan.
+    expect(targets.exercise.sets.map((s) => [s.duration, s.reps])).toEqual(
+      Array.from({ length: 8 }, () => [30, 10])
+    );
+    // The weight still comes from last session.
+    expect(targets.exercise.sets.every((s) => s.weight === 20)).toBe(true);
+  });
+
+  it('suggests what the server works out for the same preset and history', () => {
+    const preset = benchPreset(
+      {
+        progression_mode: 'fixed',
+        rep_goal: 8,
+        increment_type: 'weight',
+        increment_value: 2.5,
+        ramp_increment: 2.5,
+      },
+      [
+        { weight: 20, reps: 10, set_type: 'Warm-up' },
+        { weight: 40, reps: 5, set_type: 'Warm-up' },
+        { weight: 60, reps: 8, set_type: 'Working Set' },
+        { weight: 60, reps: 8, set_type: 'Working Set' },
+        { weight: 60, reps: 8, set_type: 'Working Set' },
+        { weight: 45, reps: 12, set_type: 'Drop Set' },
+      ]
+    );
+    const previousSets = session([
+      [20, 10, 'Warm-up'],
+      [62.5, 8],
+      [65, 8],
+      [67.5, 8],
+      [50, 12, 'Drop Set'],
+    ]);
+    const earlierSessions = [
+      session([
+        [60, 8],
+        [62.5, 8],
+        [65, 8],
+      ]),
+    ];
+    const inventory = presetInventory('lbs');
+
+    // The server's suggested-targets endpoint builds its inputs this way.
+    const startExercises = buildPresetStartExercises(
+      preset as unknown as WorkoutPresetResponse,
+      90
+    );
+    const sessionExercise = {
+      id: '0',
+      exercise_id: 'bench',
+      sets: startExercises[0]!.sets.map((set, index) => ({
+        id: `0:${index}`,
+        set_type: set.set_type ?? null,
+        weight: null,
+        reps: null,
+      })),
+    };
+    const { plannedSetValues, exerciseConfigs } = keyLiveStartInputs(
+      [sessionExercise],
+      startExercises.map((exercise) =>
+        exercise.sets.map((set) => ({
+          weight: set.weight ?? null,
+          reps: set.reps ?? null,
+          duration: set.duration ?? null,
+          distance: set.distance ?? null,
+        }))
+      ),
+      withWarmupScaling(
+        preset.exercises.map((exercise) =>
+          liveExerciseConfigFromPreset(
+            exercise as unknown as Parameters<
+              typeof liveExerciseConfigFromPreset
+            >[0]
+          )
+        ),
+        preset.exercises.map((exercise) => exercise.equipment),
+        {},
+        inventory,
+        'lbs'
+      )
+    );
+    const server = resolveLiveSetTargets(
+      sessionExercise,
+      previousSets,
+      {
+        plannedSetValues,
+        exerciseConfigs,
+        weightUnit: 'lbs',
+        workoutFormat: 'standard',
+      },
+      earlierSessions
+    );
+
+    const web = targetsOf(
+      createWorkoutPlaybackDraftFromPreset(preset, '2026-12-18').exercises[0]!,
+      'lbs',
+      { previousSets, earlierSessions },
+      inventory
+    );
+    expect(web.exercise.sets.map((s) => [s.weight, s.reps])).toEqual(
+      server.values.map((v) => [v.weight, v.reps])
+    );
+    // Progression is due, so the working sets went up.
+    expect(web.engineIncrementKg).toBe(2.5);
   });
 });

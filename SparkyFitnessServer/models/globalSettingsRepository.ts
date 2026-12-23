@@ -205,6 +205,7 @@ async function saveGlobalSettings(settings: GlobalSettingsUpdate) {
         settings.enable_challenges ?? null,
       ]
     );
+    clearMfaMandatoryCache();
     // Return the full truth (DB + ENV overrides)
     return await getGlobalSettings();
   } finally {
@@ -351,6 +352,28 @@ async function isUserAiConfigAllowed() {
     client.release();
   }
 }
+// The "Enforce MFA for all users" switch is read on every authenticated
+// request while it decides whether a person must set up MFA first, so it is
+// kept for a short while. Both writers below clear it; another server
+// instance picks a change up within MFA_MANDATORY_CACHE_MS.
+const MFA_MANDATORY_CACHE_MS = 30_000;
+let mfaMandatoryCache: { value: boolean; expiresAt: number } | null = null;
+
+function clearMfaMandatoryCache(): void {
+  mfaMandatoryCache = null;
+}
+
+/** The "Enforce MFA for all users" switch, read through a 30 s cache. */
+async function isMfaMandatory(): Promise<boolean> {
+  const now = Date.now();
+  if (mfaMandatoryCache && mfaMandatoryCache.expiresAt > now) {
+    return mfaMandatoryCache.value;
+  }
+  const value = (await getMfaMandatorySetting()) === true;
+  mfaMandatoryCache = { value, expiresAt: now + MFA_MANDATORY_CACHE_MS };
+  return value;
+}
+
 async function getMfaMandatorySetting() {
   const client = await getSystemClient();
   try {
@@ -369,6 +392,7 @@ async function setMfaMandatorySetting(isMandatory: boolean) {
       'UPDATE global_settings SET mfa_mandatory = $1, updated_at = now() WHERE id = 1 RETURNING mfa_mandatory',
       [isMandatory]
     );
+    clearMfaMandatoryCache();
     return result.rows[0];
   } finally {
     client.release();
@@ -379,6 +403,8 @@ export {
   saveGlobalSettings,
   getMfaMandatorySetting,
   setMfaMandatorySetting,
+  isMfaMandatory,
+  clearMfaMandatoryCache,
   isUserAiConfigAllowed,
   isOpenFoodFactsContributionAllowed,
   isPrivateNetworkAiAllowed,
@@ -396,6 +422,8 @@ export default {
   saveGlobalSettings,
   getMfaMandatorySetting,
   setMfaMandatorySetting,
+  isMfaMandatory,
+  clearMfaMandatoryCache,
   isUserAiConfigAllowed,
   isOpenFoodFactsContributionAllowed,
   isPrivateNetworkAiAllowed,

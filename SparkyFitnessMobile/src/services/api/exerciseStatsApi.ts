@@ -5,8 +5,10 @@ import type {
   ExercisePRMatrixResponse,
   ExerciseEntryGpsPoints,
   ExerciseEntryHrZones,
+  ExerciseEntryLaps,
   ExerciseEntryResponse,
   HealthMetricSamples,
+  PowerCurveResponse,
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
 
@@ -109,6 +111,18 @@ export const fetchWorkoutHrZones = async (
   return response?.data ?? [];
 };
 
+/** A workout's stored laps (Garmin, FIT, Strava and others), oldest first. */
+export const fetchWorkoutLaps = async (
+  id: string
+): Promise<ExerciseEntryLaps[]> => {
+  const response = await apiFetch<{ data: ExerciseEntryLaps[] }>({
+    endpoint: `/api/generic-health/workout-laps/${encodeURIComponent(id)}`,
+    serviceName: SERVICE,
+    operation: 'fetch workout laps',
+  });
+  return response?.data ?? [];
+};
+
 export const fetchHeartRateSamples = async (
   startDate: string,
   endDate: string
@@ -169,3 +183,14 @@ export async function fetchCardioSessionsWindow(
     `Cardio session window exceeds ${WINDOW_MAX_PAGES * WINDOW_PAGE_SIZE} entries`
   );
 }
+
+/**
+ * Best average power for each duration (5 s to an hour) over the rides with
+ * power, in the last `days` days and over every ride the server read.
+ */
+export const fetchPowerCurve = (days = 90): Promise<PowerCurveResponse> =>
+  apiFetch<PowerCurveResponse>({
+    endpoint: `/api/exercise-stats/power-curve?days=${days}`,
+    serviceName: SERVICE,
+    operation: 'fetch power curve',
+  });

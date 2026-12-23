@@ -35,6 +35,9 @@ import {
   measureWatchOutdoorTest,
 } from '../utils/fitnessTest';
 import { saveFitnessTest } from './fitnessTestService';
+import { newUuid } from '../utils/ids';
+import { notifyOutboxChanged } from '../offline/events';
+import { queueRunDelete } from '../offline/runHandOver';
 
 /**
  * Walks and runs the watch sent that are not in the diary yet. A payload is
@@ -59,6 +62,13 @@ const RETRYABLE_CLIENT_STATUSES = new Set([401, 408, 429]);
 
 interface QueuedRun {
   payload: WatchRunPayload;
+  /**
+   * The diary entry's id, made when the run is stored and sent with every
+   * create, so a create whose answer was lost is recognised by the server
+   * instead of making a second entry. Absent on a run stored by an earlier
+   * build, which then creates it without one.
+   */
+  entryClientId?: string;
   /** Set once the entry exists, so a retry only repeats the later steps. */
   entryId?: string;
   /** Cadence and stride measured with the entry, kept for the summary on a retry. */
@@ -249,10 +259,86 @@ export function enqueueWatchRun(payload: WatchRunPayload): Promise<boolean> {
             ...correctWatchRunDistance(payload, getTreadmillCorrection()),
             ownerId,
           },
+          entryClientId: newUuid(),
         },
       ])
     );
+    // The offline Diary shows a run that is waiting.
+    notifyOutboxChanged();
     return true;
+  });
+}
+
+/** A run stored on the phone that has not been filed on the server yet. */
+export interface WaitingWatchRun {
+  payload: WatchRunPayload;
+  /** The id its diary entry has, or will have, on the server. */
+  entryId: string | null;
+  /** True once an attempt created the entry: it is on the server already. */
+  created: boolean;
+}
+
+/**
+ * The watch runs of the signed-in server configuration that are not filed
+ * yet, for the Diary to show. A run stored by an earlier build has no entry
+ * id of its own and is left out: nothing could tell it apart on the server.
+ */
+export async function readWaitingWatchRuns(): Promise<WaitingWatchRun[]> {
+  const [queue, activeOwnerId] = await serial(() =>
+    Promise.all([readQueue(), getActiveServerConfigId()])
+  );
+  if (!activeOwnerId) return [];
+  return queue
+    .filter((run) => run.payload.ownerId === activeOwnerId)
+    .map((run) => ({
+      payload: run.payload,
+      entryId: run.entryId ?? run.entryClientId ?? null,
+      created: run.entryId != null,
+    }))
+    .filter((run) => run.entryId != null);
+}
+
+/** What removing a waiting watch run came to. */
+export type WatchRunDiscard =
+  | { outcome: 'removed'; entryDate: string }
+  /**
+   * An attempt may have created its entry on the server; the caller removes
+   * it there, under `serverEntryId`.
+   */
+  | { outcome: 'on_server'; entryDate: string; serverEntryId: string }
+  | { outcome: 'none' };
+
+/**
+ * Drops a watch run that is still waiting, for the person who deletes it from
+ * the Diary. It is marked handled, so a copy the watch sends again is not
+ * filed. A run that may have an entry on the server is dropped from the queue
+ * too (its remaining steps are abandoned) and reported as `on_server`.
+ */
+export function discardWaitingWatchRun(
+  entryId: string
+): Promise<WatchRunDiscard> {
+  return serial(async () => {
+    const queue = await readQueue();
+    const run = queue.find(
+      (item) => item.entryId === entryId || item.entryClientId === entryId
+    );
+    if (!run) return { outcome: 'none' };
+    await AsyncStorage.setItem(
+      QUEUE_KEY,
+      JSON.stringify(queue.filter((item) => item !== run))
+    );
+    await markDone(run.payload.clientId);
+    notifyOutboxChanged();
+    const entryDate = toLocalDateString(new Date(run.payload.startedAt));
+    // The entry id is stored only once a create answered. A create still out,
+    // or one whose answer was lost, may have made the entry under the id the
+    // phone sent, so that one is removed on the server too; removing an entry
+    // that never came is a 404, which counts as done. Only a run stored by an
+    // earlier build, with no id of its own, has nothing to remove there.
+    const serverEntryId = run.entryId ?? run.entryClientId;
+    return serverEntryId
+      ? { outcome: 'on_server', entryDate, serverEntryId }
+      : { outcome: 'removed', entryDate };
   });
 }
 
@@ -319,6 +405,15 @@ async function update(
     item.payload.clientId === clientId ? (change(item) ?? []) : [item]
   );
   await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(next));
+}
+
+/**
+ * False once the run has left the queue, as a run deleted from the Diary while
+ * a pass was filing it does. The pass then stops short of its later steps.
+ */
+async function stillQueued(clientId: string): Promise<boolean> {
+  const queue = await serial(readQueue);
+  return queue.some((run) => run.payload.clientId === clientId);
 }
 
 async function markDone(clientId: string): Promise<void> {
@@ -524,8 +619,17 @@ async function drainOnce(
               form: measured,
             }))
           ),
-        item.form ?? null
+        item.form ?? null,
+        item.entryClientId
       );
+      const day = toLocalDateString(new Date(item.payload.startedAt));
+      // Deleted from the Diary while its create was out: the entry exists now,
+      // so its removal goes to the id the server gave it, and nothing more is
+      // filed for it. A removal the delete already queued is replaced.
+      if (!(await stillQueued(clientId))) {
+        await queueRunDelete(item.entryClientId ?? entryId, day, entryId);
+        continue;
+      }
       // The watch's steps may not have reached Apple Health yet, which leaves
       // the entry without cadence and stride; measure it again later. A jump
       // rope session has no stride, so there is nothing to wait for.
@@ -546,11 +650,15 @@ async function drainOnce(
       }
       await patchEffort(clientId, {
         entryId,
-        day: toLocalDateString(new Date(item.payload.startedAt)),
+        day,
         ownerId: item.payload.ownerId,
         expectsProgram: !!item.payload.program && item.payload.planCompleted,
       });
+      // A run deleted since then is being removed from the server: no program
+      // workout is ticked off and no fitness test is filed against it.
+      if (!(await stillQueued(clientId))) continue;
       await tickOffProgram(item.payload, entryId);
+      if (!(await stillQueued(clientId))) continue;
       const ownerConfig = (await getAllServerConfigs()).find(
         (config) => config.id === item.payload.ownerId
       );
@@ -598,6 +706,7 @@ async function drainOnce(
         await markDone(clientId);
         await update(clientId, () => null);
       });
+      notifyOutboxChanged();
       filed.push(toLocalDateString(new Date(item.payload.startedAt)));
       // A listener failing (a toast, a navigation) never undoes a filed run.
       try {
@@ -623,6 +732,7 @@ async function drainOnce(
           (run) => run.payload.clientId === clientId
         )?.entryId;
         await serial(() => update(clientId, () => null));
+        notifyOutboxChanged();
         if (created) {
           await patchEffort(clientId, {
             entryId: created,

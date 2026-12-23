@@ -51,7 +51,7 @@ describe('useCoachTemplateText', () => {
     ).toBeInTheDocument();
   });
 
-  it('fills in the share of the target when the message carries it', () => {
+  it('renders a stored weekly percentage under its original name', () => {
     mockMessage = weeklyReview({
       templateKey: 'coaches.templates.weekly_review.weekly',
       templateParams: { followed_target_percent: 92, days_logged: 6 },
@@ -59,9 +59,28 @@ describe('useCoachTemplateText', () => {
     render(<TemplateText />);
     expect(
       screen.getByText(
-        'Your week: you followed your target on about 92% of it over 6 logged days.'
+        'Your week: your weighted average intake was about 92% of your calorie target over 6 logged days.'
       )
     ).toBeInTheDocument();
+  });
+
+  it('fills a legacy translation from the current intake percentage', () => {
+    const key = 'coaches.templates.weekly_review.weekly';
+    const original = en.coaches.templates.weekly_review.weekly;
+    i18n.addResource('en', 'translation', key, '{{followed_target_percent}}%');
+    try {
+      mockMessage = weeklyReview({
+        templateKey: key,
+        templateParams: {
+          average_intake_percent_of_target: 80,
+          days_logged: 6,
+        },
+      });
+      render(<TemplateText />);
+      expect(screen.getByText('80%')).toBeInTheDocument();
+    } finally {
+      i18n.addResource('en', 'translation', key, original);
+    }
   });
 
   it('reads an older weekly review saved without a target from the no-target text', () => {

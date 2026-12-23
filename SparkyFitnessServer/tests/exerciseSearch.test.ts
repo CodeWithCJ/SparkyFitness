@@ -248,17 +248,43 @@ describe('exercise model search query builder', () => {
       expect(countSql).toContain('equipment::jsonb ?| $1::text[]');
       // The tags, then the link match (no bar kind or machine counts as
       // these names) and whose links.
-      expect(countParams).toEqual([huge.slice(0, 20), [], false, 'user-1']);
+      expect(countParams).toEqual([huge.slice(0, 40), [], false, 'user-1']);
 
       const [selectSql, selectParams] = mockClient.query.mock.calls[1];
       expect(selectSql).toContain('equipment::jsonb ?| $1::text[]');
       expect(selectParams).toEqual([
-        huge.slice(0, 20),
+        huge.slice(0, 40),
         [],
         false,
         'user-1',
         10,
         0,
+      ]);
+    });
+
+    it('keeps both spellings of the 20 equipment names the AI search takes', async () => {
+      mockClient.query
+        .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+        .mockResolvedValueOnce({ rows: [] });
+      const spellings = Array.from({ length: 20 }, (_, index) => [
+        `Name ${index}`,
+        `name ${index}`,
+      ]).flat();
+
+      await exerciseDb.searchExercisesPaginated(
+        null,
+        'user-1',
+        spellings,
+        undefined,
+        10,
+        0
+      );
+
+      expect(mockClient.query.mock.calls[0][1]).toEqual([
+        spellings,
+        [],
+        false,
+        'user-1',
       ]);
     });
 

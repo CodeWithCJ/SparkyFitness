@@ -13,6 +13,8 @@ Change your email, your password, your passkeys and your second factor. All of i
 
 A message then says your password was changed, and the boxes empty.
 
+Resetting a forgotten password through the email link also signs you out of every other device. API keys keep working.
+
 ## Email and password
 
 | Control | What it does |
@@ -45,6 +47,8 @@ Two methods, each switched on its own:
 | Email Code MFA | Sends a 6-digit code to your email at sign-in |
 
 **Disable** turns a method off. Both ask for your password first; leave it blank when you sign in with SSO.
+
+If your admin requires two-step sign-in, a setup page with these methods opens after you sign in. Save the recovery codes it shows, then press **Continue**. The mobile app has the same setup screen: it opens your authenticator app for you. Email codes are offered only when the server can send email.
 
 ## Recovery codes
 

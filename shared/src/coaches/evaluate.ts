@@ -9,15 +9,19 @@ import type {
 } from './rules.ts';
 import type { CoachSignalSnapshot } from './signals.ts';
 
-/** `HH:MM` before 12:00 is a morning check-in, otherwise an evening one. */
-export function slotPartOf(time: string): 'morning' | 'evening' {
+export type CoachSlotPart = 'morning' | 'afternoon' | 'evening';
+
+/** Morning is before 12:00, afternoon is 12:00–16:59, and evening is 17:00 or later. */
+export function slotPartOf(time: string): CoachSlotPart {
   const hour = Number.parseInt(time.slice(0, 2), 10);
-  return hour < 12 ? 'morning' : 'evening';
+  if (hour < 12) return 'morning';
+  if (hour < 17) return 'afternoon';
+  return 'evening';
 }
 
 /** What a check-in (or a new workout) is, for the rules that depend on it. */
 export interface CoachEvaluationContext {
-  part: 'morning' | 'evening';
+  part: CoachSlotPart;
   /** The first check-in of the person's day. */
   isFirstCheckinOfDay?: boolean;
   /** Today is the weekday this coach was set to run on. */
@@ -81,7 +85,7 @@ function whenApplies(
 export function evaluateCoachRules(
   rules: CoachRules,
   signals: CoachSignalSnapshot,
-  context: CoachEvaluationContext | 'morning' | 'evening'
+  context: CoachEvaluationContext | CoachSlotPart
 ): CoachRuleMatch[] {
   const ctx: CoachEvaluationContext =
     typeof context === 'string' ? { part: context } : context;

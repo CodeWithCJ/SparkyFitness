@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  attachExerciseEntryGpsTrackRequestSchema,
+  MAX_WORKOUT_TRACK_POINTS,
+} from '@workspace/shared';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'supertest'
 import request from 'supertest';
 import express from 'express';
@@ -130,5 +134,16 @@ describe('POST /exercise-entries/:id/gps-track', () => {
       .post(`/exercise-entries/${ENTRY_ID}/gps-track`)
       .send({ points })
       .expect(404);
+  });
+
+  it('rejects a track exceeding MAX_WORKOUT_TRACK_POINTS in the shared schema', () => {
+    const oversized = Array.from(
+      { length: MAX_WORKOUT_TRACK_POINTS + 1 },
+      () => points[0]
+    );
+    expect(
+      attachExerciseEntryGpsTrackRequestSchema.safeParse({ points: oversized })
+        .success
+    ).toBe(false);
   });
 });

@@ -1,5 +1,10 @@
 name: PR Checks
 
+# Do not add pull_request_review / pull_request_review_comment triggers or fail this
+# check on open review threads: resolving a thread starts no workflow, so the check
+# stayed red after threads were resolved (removed in be1ecca58). The main ruleset
+# blocks merge on open threads, and pr-followup.yml keeps the PR Readiness status.
+# Full reasons: .github/workflows/README.md, "Why review state works this way".
 on:
   pull_request_target:
     types:
@@ -11,11 +16,6 @@ on:
         ready_for_review,
         converted_to_draft,
       ]
-  pull_request_review:
-    types: [submitted, dismissed]
-  pull_request_review_comment:
-    types: [created, deleted]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,7 +23,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: pr-validation-${{ github.event.pull_request.number }}-${{ github.event_name }}
+  group: pr-validation-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -32,11 +32,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # Review events default to the PR merge ref; policy must come from the base instead.
+      # Policy rules must come from the base branch, never the PR head. github.sha is
+      # the default-branch commit this workflow file was read from, so the script and
+      # pr-policy.cjs always match. pull_request.base.sha would be the PR's stale base
+      # and break older PRs whenever the workflow starts using a new policy export.
       - name: Check out policy rules
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Validate and Label PR
@@ -47,14 +50,24 @@ jobs:
             // two workflows can never disagree about who is enforced.
             const policy = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/pr-policy.cjs`);
 
-            // Review events from forks have read-only tokens, even with write permissions above.
-            const canWrite = context.eventName === 'pull_request_target';
+            // Changed file names are contributor-controlled. Strip characters that
+            // could break out of the code span they are shown in.
+            const codeSpan = (value) => '`' + String(value).replace(/[`\r\n]/g, "'") + '`';
+
+            // The only trigger is pull_request_target, which has a write token even for fork PRs.
             const pr     = context.payload.pull_request;
             const title  = pr.title;
             const body   = pr.body || '';
             const isDraft = pr.draft === true;
 
-            const { LICENSE_LABEL, LICENSE_ITEM } = policy;
+            const {
+              LICENSE_LABEL,
+              LICENSE_ITEM,
+              PROOF_ITEM,
+              LEGACY_PROOF_ITEMS,
+              NO_VISIBLE_CHANGE_ITEM,
+              LEGACY_NO_VISIBLE_CHANGE_ITEMS,
+            } = policy;
             const GRACE_DAYS = Math.round(policy.GRACE_MS / (24 * 60 * 60 * 1000));
 
             // Bots (our own schema-backup / nix / translation-sync PRs and any future
@@ -81,6 +94,7 @@ jobs:
             const hasFrontendChanges = changedFiles.some(f => f.startsWith('SparkyFitnessFrontend/'));
             const hasBackendChanges  = changedFiles.some(f => f.startsWith('SparkyFitnessServer/'));
             const hasMobileChanges   = changedFiles.some(f => f.startsWith('SparkyFitnessMobile/'));
+            const hasSharedChanges   = changedFiles.some(f => f.startsWith('shared/'));
 
             // Every non-English translation file is owned by Weblate and arrives
             // through the sync workflow.
@@ -116,6 +130,7 @@ jobs:
             // template was deleted and we add it back; an unticked box is the contributor's job.
             const checked = str => policy.isChecked(body, str);
             const present = str => policy.isPresent(body, str);
+            const anyChecked = items => items.some(checked);
 
             // ---- PR Type detection ----
             const isIssue      = /-\s*\[[xX]\]\s*Issue/i.test(body);
@@ -137,7 +152,7 @@ jobs:
             // box after the fact cannot quietly drop the flag.
             if (ai.needsExtraReview && !licenseExempt) toAdd.push(policy.NEEDS_EXTRA_REVIEW_LABEL);
 
-            if (canWrite && toAdd.length > 0) {
+            if (toAdd.length > 0) {
               await github.rest.issues.addLabels({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
@@ -152,13 +167,30 @@ jobs:
             const requiresAlignment =
               isNewFeature || (!licenseExempt && /^feat(\(.+\))?!?:/i.test(title));
 
-            const PROOF_ITEM = '[MANDATORY for UI changes] Validation proof';
-            const LEGACY_PROOF_ITEM = '[MANDATORY for UI changes] Screenshots';
+            const needsProof =
+              hasFrontendChanges || hasBackendChanges || hasMobileChanges || hasSharedChanges;
+            const noVisibleChangeItems = [
+              NO_VISIBLE_CHANGE_ITEM,
+              ...LEGACY_NO_VISIBLE_CHANGE_ITEMS,
+            ];
 
             // ---- Restore deleted template checklist items ----
             // Contributors often replace the whole template with their own summary, which removes
             // the mandatory checkboxes entirely. Add back only the items this PR actually needs,
             // appended after whatever they wrote so nothing of theirs is lost.
+            const proofItem = {
+              label: PROOF_ITEM,
+              // Older PR descriptions carry the pre-rename "Screenshots" box, and the
+              // no-visible-change option is the other way to satisfy the proof requirement.
+              aliases: [...LEGACY_PROOF_ITEMS, ...noVisibleChangeItems],
+              required: needsProof,
+              text: `**${PROOF_ITEM}**: I have attached a screenshot or screen recording showing the change working. Test output does not count; CI runs the tests.`,
+            };
+            const noVisibleChangeItem = {
+              label: NO_VISIBLE_CHANGE_ITEM,
+              required: false,
+              text: `**${NO_VISIBLE_CHANGE_ITEM}**: This change has no visible effect (refactor, tests, dependency bump, invisible migration). Reason:`,
+            };
             const checklistItems = [
               {
                 label: LICENSE_ITEM,
@@ -170,13 +202,8 @@ jobs:
                 required: requiresAlignment,
                 text: '**[MANDATORY for new feature] Alignment**: I have raised a GitHub issue and it was reviewed/approved by maintainers or it was approved on Discord.',
               },
-              {
-                label: PROOF_ITEM,
-                // Older PR descriptions carry the pre-rename "Screenshots" box; honour it.
-                aliases: [LEGACY_PROOF_ITEM],
-                required: hasFrontendChanges || hasMobileChanges,
-                text: `**${PROOF_ITEM}**: I have attached screenshots or a screen recording showing the change working. This saves maintainers from re-testing by hand.`,
-              },
+              proofItem,
+              noVisibleChangeItem,
               {
                 label: '[MANDATORY for Mobile changes] Tested on device or emulator',
                 required: hasMobileChanges,
@@ -187,6 +214,12 @@ jobs:
             const missingItems = checklistItems.filter(
               i => i.required && ![i.label, ...(i.aliases || [])].some(present)
             );
+            // Restore both proof options when the whole choice is absent, but do not add the
+            // no-visible-change box to an existing PR that already has a proof box.
+            const restoredItems =
+              needsProof && missingItems.includes(proofItem) && !noVisibleChangeItems.some(present)
+                ? [...missingItems, noVisibleChangeItem]
+                : missingItems;
 
             // Any AI-assistance option that was deleted comes back, so the picker is always whole.
             const aiMissingOptions = policy.AI_ASSISTANCE_OPTIONS.filter(
@@ -206,7 +239,7 @@ jobs:
             // events for GITHUB_TOKEN actions, so our own edit below cannot re-enter here.
             const senderIsSelf = context.payload.sender?.login === 'github-actions[bot]';
 
-            if (canWrite && (missingItems.length > 0 || aiMissing || typeMissing) && !licenseExempt && !senderIsSelf) {
+            if ((missingItems.length > 0 || aiMissing || typeMissing) && !licenseExempt && !senderIsSelf) {
               const restored = [
                 '<!-- restored-checklist -->',
                 '---',
@@ -217,7 +250,7 @@ jobs:
                 '> these checked boxes are how we record your agreement. Edit the description in place;',
                 '> no new commit is needed.',
                 '',
-                ...missingItems.map(i => `- [ ] ${i.text}`),
+                ...restoredItems.map(i => `- [ ] ${i.text}`),
                 ...(typeMissing
                   ? [
                       '',
@@ -236,20 +269,39 @@ jobs:
                   : []),
                 '',
                 `_Added back: ${[
-                  ...missingItems.map(i => i.label.replace(/^\[MANDATORY[^\]]*\]\s*/, '')),
+                  ...restoredItems.map(i => i.label.replace(/^\[[^\]]*\]\s*/, '')),
                   ...(typeMissing ? ['PR Type'] : []),
                   ...(aiMissing ? ['AI assistance'] : []),
                 ].join(', ')}._`,
               ].join('\n');
 
-              await github.rest.pulls.update({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                pull_number: pr.number,
-                body: `${body.trimEnd()}\n\n${restored}\n`,
-              });
+              // The event payload is a snapshot. If the author edited the description
+              // while this run was in flight, skip the write; that edit triggers a
+              // fresh validation run that restores with the current text.
+              let latestBody;
+              try {
+                const { data: latest } = await github.rest.pulls.get({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: pr.number,
+                });
+                latestBody = latest?.body ?? '';
+              } catch (error) {
+                core.warning(`Could not re-read the PR description before restoring checklist items: ${error.message}`);
+              }
 
-              core.notice(`Restored ${missingItems.length + (typeMissing ? 1 : 0) + (aiMissing ? 1 : 0)} missing checklist item(s) to the PR description.`);
+              if (latestBody === undefined || latestBody !== body) {
+                core.info('PR description changed while validating; skipping checklist restore.');
+              } else {
+                await github.rest.pulls.update({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: pr.number,
+                  body: `${body.trimEnd()}\n\n${restored}\n`,
+                });
+
+                core.notice(`Restored ${restoredItems.length + (typeMissing ? 1 : 0) + (aiMissing ? 1 : 0)} missing checklist item(s) to the PR description.`);
+              }
             }
 
             // ---- Validation ----
@@ -267,10 +319,8 @@ jobs:
               errors.push('**[MANDATORY]** Check the "Integrity & License" checkbox.');
             }
 
-            // New features
-            if (requiresAlignment && !checked('[MANDATORY for new feature] Alignment')) {
-              errors.push('**[MANDATORY for new features]** Check the "Alignment" checkbox.');
-            }
+            // Alignment is restored if deleted on new-feature PRs, but leaving it unticked
+            // does not fail PR Checks.
 
             // Typecheck, lint, format, knip and tests are enforced by ci-tests.yml, so the
             // template no longer asks contributors to attest to them.
@@ -285,7 +335,7 @@ jobs:
             if (migrationFiles.length > 1) {
               errors.push(
                 `**[MANDATORY]** Only one SQL migration per PR is allowed, but this PR touches ${migrationFiles.length}: ` +
-                `${migrationFiles.map(f => '`' + f + '`').join(', ')}. ` +
+                `${migrationFiles.map(codeSpan).join(', ')}. ` +
                 'Fold the changes into a single idempotent migration file and edit it in place as the PR evolves.'
               );
             }
@@ -308,7 +358,7 @@ jobs:
               errors.push(
                 `**[MANDATORY]** Only the \`en\` translation files may be modified. ` +
                 `Every other language is owned by Weblate and arrives through the sync workflow. ` +
-                `Remove changes to: ${nonEnLocaleFiles.map(f => '`' + f + '`').join(', ')}.`
+                `Remove changes to: ${nonEnLocaleFiles.map(codeSpan).join(', ')}.`
               );
             }
 
@@ -317,77 +367,40 @@ jobs:
               errors.push('**[MANDATORY for Mobile changes]** Check the "Tested on device or emulator" checkbox.');
             }
 
-            // Validation proof — a ticked box must be backed by actual images or videos. Left
-            // unticked is allowed: not every frontend change is visible (types, tests, refactors).
-            const proofChecked = checked(PROOF_ITEM) || checked(LEGACY_PROOF_ITEM);
-            if (proofChecked) {
-              const hasMedia =
-                /!\[.*?\]\(.+?\)/i.test(body) ||
-                /<(?:img|video)\s/i.test(body) ||
-                /\[[^\]]+\]\([^)]*\.(?:apng|avif|gif|jpe?g|mov|mp4|png|svg|webm)(?:[?#][^)]*)?\)/i.test(body) ||
-                // Videos dragged into the editor land as a bare GitHub upload URL, not markdown.
-                /https:\/\/(?:github\.com\/user-attachments\/(?:assets|files)\/|(?:user-images|private-user-images)\.githubusercontent\.com\/)\S+/i.test(body)
+            // Validation proof — required for app changes (web, mobile, server and shared).
+            // Tick Validation proof and attach media, or tick No user-visible change with a reason.
+            const proofChecked = anyChecked([PROOF_ITEM, ...LEGACY_PROOF_ITEMS]);
+            const noVisibleChangeChecked = anyChecked(noVisibleChangeItems);
+            const hasMedia =
+              /!\[.*?\]\(.+?\)/i.test(body) ||
+              /<(?:img|video)\s/i.test(body) ||
+              /\[[^\]]+\]\([^)]*\.(?:apng|avif|gif|jpe?g|mov|mp4|png|svg|webm)(?:[?#][^)]*)?\)/i.test(body) ||
+              // Videos dragged into the editor land as a bare GitHub upload URL, not markdown.
+              /https:\/\/(?:github\.com\/user-attachments\/(?:assets|files)\/|(?:user-images|private-user-images)\.githubusercontent\.com\/)\S+/i.test(body);
 
-              if (!hasMedia) {
-                errors.push('**[MANDATORY for UI changes]** You checked the Validation proof box but no images or videos were found in the PR body.');
-              }
-            }
-
-            // ---- Unresolved Review Conversations Check ----
-            let unresolvedThreads = [];
-            if (!isDraft && !isAutomation) {
-              try {
-                let hasNextPage = true;
-                let cursor = null;
-
-                while (hasNextPage) {
-                  const query = `
-                    query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
-                      repository(owner: $owner, name: $repo) {
-                        pullRequest(number: $number) {
-                          reviewThreads(first: 100, after: $cursor) {
-                            pageInfo {
-                              hasNextPage
-                              endCursor
-                            }
-                            nodes {
-                              id
-                              isResolved
-                              isOutdated
-                            }
-                          }
-                        }
-                      }
-                    }
-                  `;
-                  const result = await github.graphql(query, {
-                    owner: context.repo.owner,
-                    repo: context.repo.repo,
-                    number: pr.number,
-                    cursor,
-                  });
-
-                  const threadsData = result?.repository?.pullRequest?.reviewThreads;
-                  const nodes = threadsData?.nodes || [];
-                  for (const node of nodes) {
-                    if (!node.isResolved) {
-                      unresolvedThreads.push(node);
-                    }
-                  }
-
-                  hasNextPage = Boolean(threadsData?.pageInfo?.hasNextPage);
-                  cursor = threadsData?.pageInfo?.endCursor;
+            if (needsProof) {
+              if (proofChecked && noVisibleChangeChecked) {
+                errors.push('**[MANDATORY]** Tick only one of "Validation proof" or "No user-visible change".');
+              } else if (!proofChecked && !noVisibleChangeChecked) {
+                errors.push('**[MANDATORY]** Tick "Validation proof" and attach a screenshot or screen recording, or tick "No user-visible change" with a reason. Test output does not count as proof.');
+              } else if (proofChecked) {
+                if (!hasMedia) {
+                  errors.push('**[MANDATORY]** You checked the Validation proof box but no images or videos were found in the PR body. Attach a screenshot or screen recording; test output does not count.');
                 }
-              } catch (err) {
-                core.warning(`Could not fetch review threads: ${err.message}`);
+              } else {
+                const noVisibleLine = body.split(/\r?\n/).find(line =>
+                  noVisibleChangeItems.some(item =>
+                    new RegExp(`-\\s*\\[[xX]\\]\\s*\\*\\*${policy.escapeRegex(item)}`, 'i').test(line)
+                  )
+                ) || '';
+                const reasonMatch = noVisibleLine.match(/Reason:\s*(.*)$/i);
+                const reason = (reasonMatch ? reasonMatch[1] : '').trim();
+                if (reason.length < 10) {
+                  errors.push('**[MANDATORY]** You checked "No user-visible change" but did not give a reason. Add a short reason after `Reason:` (at least 10 characters).');
+                }
               }
-
-              if (unresolvedThreads.length > 0) {
-                errors.push(
-                  `**[Review Conversations]** There are ${unresolvedThreads.length} unresolved review conversation(s). ` +
-                  'Please address the feedback, make any necessary fixes, and click **"Resolve conversation"** (or reply if it is a false positive) in GitHub.'
-                );
-              }
+            } else if (proofChecked && !hasMedia) {
+              errors.push('**[MANDATORY]** You checked the Validation proof box but no images or videos were found in the PR body.');
             }
 
             // ---- Warnings ----
@@ -408,7 +421,7 @@ jobs:
             // ---- License countdown label ----
             // Adding the label starts the 7-day clock; pr-license-enforcement.yml reads the `labeled`
             // event timestamp. Ticking the box removes the label here and cancels the countdown.
-            if (canWrite && licenseCountdown) {
+            if (licenseCountdown) {
               try {
                 await github.rest.issues.createLabel({
                   owner: context.repo.owner,
@@ -437,7 +450,7 @@ jobs:
                 issue_number: pr.number,
                 labels: [LICENSE_LABEL],
               });
-            } else if (canWrite) {
+            } else {
               try {
                 await github.rest.issues.removeLabel({
                   owner: context.repo.owner,
@@ -470,9 +483,7 @@ jobs:
               message +=
                 '> [!NOTE]\n' +
                 `> ⏳ **Reminder:** In order for us to review and accept this PR, please complete the mandatory questionnaire checkboxes (Integrity & License, etc.) in the PR description. ` +
-                (canWrite
-                  ? `If any mandatory checkboxes were removed, they have been automatically added back to the bottom of your description for your convenience — just tick the boxes and this check will pass. `
-                  : 'Restore any missing checkboxes from the PR template and tick them in the description. ') +
+                `If any mandatory checkboxes were removed, they have been automatically added back to the bottom of your description for your convenience — just tick the boxes and this check will pass. ` +
                 `PRs with incomplete mandatory items are automatically closed after ${GRACE_DAYS} days, and can be reopened at any time once completed.\n\n`;
             } else if (isDraft && !licenseAgreed && !licenseExempt) {
               message +=
@@ -489,22 +500,21 @@ jobs:
             if (hasFrontendChanges)      message += '- 🖥️ Frontend changes detected\n';
             if (hasBackendChanges)       message += '- ⚙️ Backend changes detected\n';
             if (hasMobileChanges)        message += '- 📱 Mobile changes detected\n';
+            if (hasSharedChanges)        message += '- 🔗 Shared package changes detected\n';
             if (hasEnTranslationChange)  message += '- 🌐 `en` translation file modified\n';
-            if (nonEnLocaleFiles.length) message += `- ⚠️ Non-English locale files modified: ${nonEnLocaleFiles.map(f => '`' + f + '`').join(', ')}\n`;
+            if (nonEnLocaleFiles.length) message += `- ⚠️ Non-English locale files modified: ${nonEnLocaleFiles.map(codeSpan).join(', ')}\n`;
             if (hasSQLChanges)           message += '- 🗄️ `rls_policies.sql` modified\n';
-            if (migrationFiles.length)   message += `- 🗄️ SQL migration(s): ${migrationFiles.map(f => '`' + f + '`').join(', ')}\n`;
-            if (!hasFrontendChanges && !hasBackendChanges && !hasMobileChanges) {
+            if (migrationFiles.length)   message += `- 🗄️ SQL migration(s): ${migrationFiles.map(codeSpan).join(', ')}\n`;
+            if (!hasFrontendChanges && !hasBackendChanges && !hasMobileChanges && !hasSharedChanges) {
               message += '- ℹ️ No tracked directory changes detected\n';
             }
             message += '\n';
 
-            if (unresolvedThreads.length > 0) {
-              message += `### 💬 Unresolved Review Conversations (${unresolvedThreads.length})\n\n`;
-              message += '> [!NOTE]\n' +
-                `> There are **${unresolvedThreads.length} unresolved review conversation(s)** on this PR. ` +
-                'GitHub requires all review comments from CodeRabbit and reviewers to be marked as resolved before merging. ' +
-                'Once addressed (or verified as false positives), please click **"Resolve conversation"** on each comment in the Conversations tab above.\n\n';
-            }
+            message += '### 💬 Review conversations & bot commands\n\n';
+            message += 'GitHub blocks merge until all review conversations are resolved. The merge box shows the live state.\n\n';
+            message += 'The `PR Readiness #<number>` status shows when this PR is ready for maintainer review. It is red while PR Checks has required actions, CI failed or a review conversation waits for a reply, and yellow while CI is still running.\n\n';
+            message += 'Maintainers: comment `/bot` to resume CodeRabbit (and restart Strix), or `/bot-full` for a full CodeRabbit review and a Strix restart.\n\n';
+            message += 'If required actions remain and the PR has no activity, `pr-followup.yml` reminds the author after 1 hour and converts the PR to draft after 24 hours.\n\n';
 
             if (errors.length > 0) {
               message += `### ❌ Required Actions (${errors.length})\n\n`;
@@ -530,21 +540,21 @@ jobs:
               );
             }
 
-            if (!canWrite) return;
-
             // ---- Upsert comment ----
             const botTag = '<!-- pr-validation-bot -->';
-            const { data: comments } = await github.rest.issues.listComments({
+            const comments = await github.paginate(github.rest.issues.listComments, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: pr.number,
+              per_page: 100,
             });
 
             const existing = comments.find(c =>
               c.user.type === 'Bot' && c.body.includes(botTag)
             );
 
-            const commentBody = `${botTag}\n${message}`;
+            const shaTag = pr.head && pr.head.sha ? `<!-- pr-validation-sha ${pr.head.sha} -->\n` : '';
+            const commentBody = `${botTag}\n${shaTag}${message}`;
 
             if (existing) {
               await github.rest.issues.updateComment({

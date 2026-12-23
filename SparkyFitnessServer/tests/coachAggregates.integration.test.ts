@@ -5,6 +5,13 @@
  * sparky_get_nutrition_summary, a device's daily "Active Calories" row is not a
  * workout, and the daily steps total comes back as a number.
  *
+ * The trailing windows behind sparky_analyze_trends and sparky_detect_patterns
+ * cover exactly `days` days ending on the caller's today, so planned
+ * (future-dated) food and weight do not count.
+ *
+ * The coach signals for steps, mood and symptoms read only the person's own
+ * manual entries up to today.
+ *
  * Skipped unless a test database is reachable.
  */
 
@@ -14,6 +21,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { endPool } from '../db/poolManager.js';
 import { buildCoachTools } from '../ai/tools/coachTools.js';
 import coachRepository from '../models/coachRepository.js';
+import coachSignalRepository from '../models/coachSignalRepository.js';
+import compareRepository from '../models/compareRepository.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
 import reportRepository from '../models/reportRepository.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
@@ -289,5 +298,207 @@ describe.runIf(RUN)('chatbot coach and exercise aggregates', () => {
     expect(runDay.distance).toBe(3.01);
     expect(runDay.duration_minutes).toBe(35.5);
     expect(runDay.calories_burned).toBe(300);
+  });
+});
+
+describe.runIf(RUN)('coach trailing windows end on today', () => {
+  const db = ownerClient();
+  const userId = randomUUID();
+  const today = '2026-06-10';
+
+  const cleanUp = async () => {
+    await db.query('DELETE FROM public.food_entries WHERE user_id = $1', [
+      userId,
+    ]);
+    await db.query(
+      'DELETE FROM public.check_in_measurements WHERE user_id = $1',
+      [userId]
+    );
+    await db.query('DELETE FROM public."user" WHERE id = $1', [userId]);
+  };
+
+  beforeAll(async () => {
+    await db.connect();
+    const mealType = await db.query(
+      'SELECT id FROM public.meal_types WHERE user_id IS NULL ORDER BY name LIMIT 1'
+    );
+    if (!mealType.rows[0]) {
+      throw new Error('No default meal type seeded; run the migrations first.');
+    }
+    await db.query(
+      'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
+      [userId, `coach-windows-${userId}@example.test`]
+    );
+
+    try {
+      // A 7-day window ending on 2026-06-10 starts on 2026-06-04, so
+      // 2026-06-03 is one day too early. Tomorrow is a planned meal.
+      for (const entryDate of [
+        '2026-06-03',
+        '2026-06-04',
+        '2026-06-09',
+        today,
+        '2026-06-11',
+      ]) {
+        await db.query(
+          `INSERT INTO public.food_entries
+             (user_id, meal_type_id, entry_date, food_name, quantity, unit,
+              serving_size, serving_unit, calories, protein, carbs, fat)
+           VALUES ($1, $2, $3, 'Test food', 100, 'g', 100, 'g', 500, 20, 60, 10)`,
+          [userId, mealType.rows[0].id, entryDate]
+        );
+      }
+      for (const [entryDate, weight] of [
+        ['2026-06-03', 82],
+        ['2026-06-09', 80],
+        ['2026-06-11', 75],
+      ] as const) {
+        await db.query(
+          `INSERT INTO public.check_in_measurements (user_id, entry_date, weight)
+           VALUES ($1, $2, $3)`,
+          [userId, entryDate, weight]
+        );
+      }
+    } catch (error) {
+      await cleanUp();
+      throw error;
+    }
+  });
+
+  afterAll(async () => {
+    try {
+      await cleanUp();
+    } finally {
+      await db.end();
+      await endPool();
+    }
+  });
+
+  const dates = (rows: { entry_date: string }[]) =>
+    rows.map((r) => r.entry_date).sort();
+
+  it('keeps the trend series to the last 7 days, without future-dated food and weight', async () => {
+    const calories = await coachRepository.getDailyCalorieSeries(
+      userId,
+      7,
+      today
+    );
+    expect(dates(calories)).toEqual(['2026-06-04', '2026-06-09', today]);
+
+    const weights = await coachRepository.getWeightSeries(userId, 7, today);
+    expect(weights).toHaveLength(1);
+    expect(Number(weights[0].weight)).toBe(80);
+  });
+
+  it('keeps the pattern detection rows to the last 7 days, without future-dated food', async () => {
+    const rows = await coachRepository.getDailyCorrelationRows(
+      userId,
+      7,
+      today
+    );
+    expect(dates(rows)).toEqual(['2026-06-04', '2026-06-09', today]);
+  });
+});
+
+describe.runIf(RUN)('coach signals for steps, mood and symptoms', () => {
+  const db = ownerClient();
+  const userId = randomUUID();
+  const today = '2026-06-10';
+
+  const cleanUp = async () => {
+    for (const table of [
+      'symptom_entries',
+      'mood_entries',
+      'check_in_measurements',
+    ]) {
+      await db.query(`DELETE FROM public.${table} WHERE user_id = $1`, [
+        userId,
+      ]);
+    }
+    await db.query('DELETE FROM public."user" WHERE id = $1', [userId]);
+  };
+
+  beforeAll(async () => {
+    await db.connect();
+    await db.query(
+      'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
+      [userId, `coach-signals-${userId}@example.test`]
+    );
+    try {
+      await db.query(
+        `INSERT INTO public.check_in_measurements (user_id, entry_date, weight, steps)
+         VALUES ($1, '2026-06-08', 80, NULL), ($1, '2026-06-10', NULL, 4200)`,
+        [userId]
+      );
+      for (const [entryDate, mood, source] of [
+        ['2026-06-09', 60, 'manual'],
+        ['2026-06-09', 80, 'manual'],
+        ['2026-06-09', 10, 'garmin'],
+        ['2026-06-08', 10, 'garmin'],
+        [today, 40, 'manual'],
+        ['2026-06-11', 90, 'manual'],
+      ] as const) {
+        await db.query(
+          `INSERT INTO public.mood_entries
+             (user_id, mood_value, entry_date, entry_timestamp, source)
+           VALUES ($1, $2, $3::date, $3::date + INTERVAL '12 hours', $4)`,
+          [userId, mood, entryDate, source]
+        );
+      }
+      for (const [entryDate, source] of [
+        ['2026-06-03', 'manual'],
+        ['2026-06-04', 'manual'],
+        ['2026-06-07', 'manual'],
+        ['2026-06-07', 'manual'],
+        ['2026-06-08', 'cycle'],
+        [today, 'manual'],
+        ['2026-06-11', 'manual'],
+      ] as const) {
+        await db.query(
+          `INSERT INTO public.symptom_entries
+             (user_id, symptom_name_snapshot, entry_date, source)
+           VALUES ($1, 'headache', $2, $3)`,
+          [userId, entryDate, source]
+        );
+      }
+    } catch (error) {
+      await cleanUp();
+      throw error;
+    }
+  });
+
+  afterAll(async () => {
+    try {
+      await cleanUp();
+    } finally {
+      await db.end();
+      await endPool();
+    }
+  });
+
+  it('reads the day’s steps, and null when the day has none', async () => {
+    const steps = (day: string) =>
+      coachSignalRepository.getStepsForDay(userId, day);
+    expect(await steps(today)).toBe(4200);
+    expect(await steps('2026-06-08')).toBeNull();
+    expect(await steps('2026-06-09')).toBeNull();
+  });
+
+  it('averages a day’s manual moods and leaves out a device’s', async () => {
+    const rows = await compareRepository.getManualMoodDays(
+      userId,
+      '2026-05-27',
+      today
+    );
+    expect(rows.map((row) => [row.day, row.mood])).toEqual([
+      ['2026-06-09', 70],
+      [today, 40],
+    ]);
+  });
+
+  it('counts each symptom day once, without cycle entries and other weeks', async () => {
+    expect(
+      await coachSignalRepository.countSymptomDays(userId, '2026-06-04', today)
+    ).toBe(3);
   });
 });

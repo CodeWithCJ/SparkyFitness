@@ -1,6 +1,8 @@
 import { toast } from '@/hooks/use-toast';
 import * as logging from '@/utils/logging';
 import { getUserLoggingLevel } from '@/utils/userPreferences';
+import { notifyMfaEnrollmentRequired } from '@/utils/mfaRequirement';
+import { MFA_ENROLLMENT_REQUIRED_CODE } from '@workspace/shared';
 
 import i18n from 'i18next';
 interface ApiCallOptions extends RequestInit {
@@ -324,8 +326,14 @@ export async function apiCall<T = any>(
         // makes real errors impossible to spot. Only reads are silenced --
         // a write is something the visitor just clicked, and swallowing that
         // leaves them staring at a button that appears to do nothing.
+        // Until the person sets up two-step sign-in every app route answers
+        // this; the setup page replaces the app instead of a toast per call.
+        const isMfaEnrollmentRequired =
+          response.status === 403 && errorCode === MFA_ENROLLMENT_REQUIRED_CODE;
+        if (isMfaEnrollmentRequired) notifyMfaEnrollmentRequired();
         if (
           (!isDemoRestriction || method !== 'GET') &&
+          !isMfaEnrollmentRequired &&
           !options?.suppressErrorToast
         ) {
           toast({

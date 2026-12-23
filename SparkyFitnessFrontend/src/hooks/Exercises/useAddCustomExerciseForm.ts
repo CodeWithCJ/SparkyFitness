@@ -3,6 +3,7 @@ import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPrefer
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@/hooks/use-toast';
+import { HttpApiError } from '@/api/api';
 import { useAuth } from '@/hooks/useAuth';
 import { useCreateExerciseMutation } from '@/hooks/Exercises/useExercises';
 import { useExerciseEquipmentLinkChoice } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
@@ -151,12 +152,18 @@ export function useAddCustomExerciseForm(
       reset();
     } catch (error) {
       console.error('Error adding exercise:', error);
+      const generic = t(
+        'exercise.addExerciseDialog.addError',
+        'Failed to add exercise'
+      );
+      // Say why when the server refused the request (a picture that is not an
+      // image, too large, too many, or too many uploads), as the other
+      // exercise forms do through the shared mutation error handler.
+      const detail =
+        error instanceof HttpApiError && error.message ? error.message : '';
       toast({
         title: t('common.error', 'Error'),
-        description: t(
-          'exercise.addExerciseDialog.addError',
-          'Failed to add exercise'
-        ),
+        description: detail ? `${generic} — ${detail}` : generic,
         variant: 'destructive',
       });
     }

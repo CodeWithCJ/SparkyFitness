@@ -1787,9 +1787,9 @@ describe('customMeasurementHandler with intraday vitals', () => {
     vi.mocked(measurementRepository.createCustomCategory).mockImplementation(
       async (categoryData: {
         name: string;
-        frequency: string;
-        data_type: string;
-        measurement_type: string;
+        frequency?: string;
+        data_type?: string | null;
+        measurement_type?: string;
       }) => ({
         id: `cat-${categoryData.name}`,
         created: true,
@@ -1797,9 +1797,9 @@ describe('customMeasurementHandler with intraday vitals', () => {
           id: `cat-${categoryData.name}`,
           name: categoryData.name,
           display_name: null,
-          frequency: categoryData.frequency,
-          data_type: categoryData.data_type,
-          measurement_type: categoryData.measurement_type,
+          frequency: categoryData.frequency ?? 'Daily',
+          data_type: categoryData.data_type ?? null,
+          measurement_type: categoryData.measurement_type ?? 'unit',
         },
       })
     );

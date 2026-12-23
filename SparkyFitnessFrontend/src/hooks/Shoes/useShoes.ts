@@ -9,10 +9,14 @@ import {
   assignShoeToEntry,
   createShoe,
   deleteShoe,
+  fetchGarminGear,
   fetchShoes,
   updateShoe,
 } from '@/api/Shoes/shoeService';
 import { shoeKeys } from '@/api/keys/shoes';
+import { garminKeys } from '@/api/keys/integrations';
+import { fetchGarminStatus } from '@/api/Settings/externalProviderService';
+import { useAuth } from '@/hooks/useAuth';
 import { exerciseEntryKeys } from '@/api/keys/exercises';
 
 export const useShoes = (status?: ShoeStatus) =>
@@ -30,6 +34,8 @@ export const useCreateShoeMutation = () => {
     mutationFn: (data: CreateShoeBody) => createShoe(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: shoeKeys.all });
+      // Linking a Garmin gear also links its runs, so refresh the diary.
+      queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
     },
     meta: {
       successMessage: i18n.t('shoes.added', 'Shoe added.'),
@@ -45,6 +51,7 @@ export const useUpdateShoeMutation = () => {
       updateShoe(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: shoeKeys.all });
+      queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
     },
     meta: {
       successMessage: i18n.t('shoes.updated', 'Shoe updated.'),
@@ -91,4 +98,26 @@ export const useAssignShoeMutation = () => {
       ),
     },
   });
+};
+
+/**
+ * The gear on the person's Garmin account, only while a Garmin account is
+ * linked and `enabled` (the dialog is open). Undefined when it can't be read:
+ * the shoe form then simply has no Garmin picker.
+ */
+export const useGarminGear = (enabled: boolean) => {
+  const { user } = useAuth();
+  const { data: status } = useQuery({
+    queryKey: garminKeys.status,
+    queryFn: fetchGarminStatus,
+    enabled: !!user && enabled,
+  });
+  const gear = useQuery({
+    queryKey: shoeKeys.garminGear(),
+    queryFn: fetchGarminGear,
+    enabled: enabled && Boolean(status?.isLinked),
+    retry: false,
+  });
+  // Cached gear from before an unlink must not be offered again.
+  return status?.isLinked ? gear : { ...gear, data: undefined };
 };
