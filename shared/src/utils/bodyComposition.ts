@@ -256,6 +256,33 @@ export const estimateBodyFatNavy = (
   }
 };
 
+/**
+ * The BMI-method estimate as a nullable convenience over
+ * `calculateBodyFatBmi`, for surfaces that follow the person's chosen
+ * body-fat algorithm instead of always showing the Navy estimate.
+ */
+export const estimateBodyFatBmi = (
+  weightKg: number | null | undefined,
+  heightCm: number | null | undefined,
+  ageYears: number | null | undefined,
+  gender: BodyFatGender | null | undefined
+): number | null => {
+  if (!gender) return null;
+  const weight = positiveOrNull(weightKg);
+  const height = positiveOrNull(heightCm);
+  const age = positiveOrNull(ageYears);
+  if (weight === null || height === null || age === null) return null;
+  try {
+    const result = calculateBodyFatBmi(weight, height, age, gender);
+    return Number.isFinite(result) && result > 0 ? result : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Which existing body-fat algorithm a derived estimate came from. */
+export type DerivedBodyFatEstimateMethod = 'navy' | 'bmi';
+
 export interface DerivedBodyIndexInput {
   weightKg?: number | null;
   heightCm?: number | null;
@@ -267,6 +294,13 @@ export interface DerivedBodyIndexInput {
   ageYears?: number | null;
   /** Pregnant at the measurement: the adult BMI category does not apply (the numeric BMI still does). */
   pregnant?: boolean;
+  /**
+   * The person's chosen body-fat algorithm; the derived estimate follows it
+   * ('BMI Method' estimates by BMI + age/sex, anything else by Navy), the
+   * same choice the check-in Calculate button already honours. Display only:
+   * no surface writes this estimate over a recorded/synced body-fat value.
+   */
+  bodyFatAlgorithm?: BodyFatAlgorithm | null;
 }
 
 export interface DerivedBodyIndices {
@@ -276,7 +310,8 @@ export interface DerivedBodyIndices {
   waistToHip: number | null;
   waistToHipThreshold: number | null;
   relativeFatMass: number | null;
-  navyBodyFat: number | null;
+  bodyFatEstimate: number | null;
+  bodyFatEstimateMethod: DerivedBodyFatEstimateMethod;
 }
 
 /** The indices a surface can offer, in display order. */
@@ -285,7 +320,7 @@ export const DERIVED_BODY_INDEX_KEYS = [
   'waistToHeight',
   'waistToHip',
   'relativeFatMass',
-  'navyBodyFat',
+  'bodyFatEstimate',
 ] as const;
 
 export type DerivedBodyIndexKey = (typeof DERIVED_BODY_INDEX_KEYS)[number];
@@ -307,12 +342,22 @@ export const computeDerivedBodyIndices = (
       input.heightCm,
       input.waistCm
     ),
-    navyBodyFat: estimateBodyFatNavy(
-      input.gender,
-      input.heightCm,
-      input.waistCm,
-      input.neckCm,
-      input.hipsCm
-    ),
+    bodyFatEstimateMethod:
+      input.bodyFatAlgorithm === BodyFatAlgorithm.BMI ? 'bmi' : 'navy',
+    bodyFatEstimate:
+      input.bodyFatAlgorithm === BodyFatAlgorithm.BMI
+        ? estimateBodyFatBmi(
+            input.weightKg,
+            input.heightCm,
+            input.ageYears,
+            input.gender
+          )
+        : estimateBodyFatNavy(
+            input.gender,
+            input.heightCm,
+            input.waistCm,
+            input.neckCm,
+            input.hipsCm
+          ),
   };
 };

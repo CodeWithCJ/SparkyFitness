@@ -468,7 +468,7 @@ describe('useMeasurementChartWidgets', () => {
     expect(keys).toContain('waist_to_height_ratio');
     expect(keys).toContain('waist_to_hip_ratio');
     expect(keys).toContain('relative_fat_mass');
-    expect(keys).toContain('body_fat_navy_percentage');
+    expect(keys).toContain('body_fat_estimate_percentage');
 
     const bmi = result.current.find((w) => w.key === 'bmi');
     expect(bmi?.title).toBe('BMI');

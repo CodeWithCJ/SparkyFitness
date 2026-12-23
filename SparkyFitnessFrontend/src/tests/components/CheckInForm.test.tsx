@@ -194,7 +194,7 @@ describe('CheckInForm', () => {
       expect(
         screen.getByTestId('derived-index-relativeFatMass')
       ).toHaveTextContent('Estimate');
-      expect(screen.getByTestId('derived-index-navyBodyFat')).toHaveTextContent(
+      expect(screen.getByTestId('derived-index-bodyFatEstimate')).toHaveTextContent(
         '%'
       );
     });

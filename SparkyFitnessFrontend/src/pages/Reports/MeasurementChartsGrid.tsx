@@ -93,7 +93,7 @@ const METRIC_WIDGET_KEYS = [
   'waist_to_height_ratio',
   'waist_to_hip_ratio',
   'relative_fat_mass',
-  'body_fat_navy_percentage',
+  'body_fat_estimate_percentage',
 ] as const;
 
 /**
@@ -106,7 +106,7 @@ export const DERIVED_BODY_CHART_WIDGET_KEYS: string[] = [
   'waist_to_height_ratio',
   'waist_to_hip_ratio',
   'relative_fat_mass',
-  'body_fat_navy_percentage',
+  'body_fat_estimate_percentage',
 ];
 
 /**
@@ -283,6 +283,7 @@ export function useMeasurementChartWidgets({
     chartScaleMode,
     weightTrendSmoothing,
     weightTrendEmaAlpha,
+    bodyFatAlgorithm,
   } = usePreferences();
 
   // Trend is computed in kg (the stored unit) and converted for display, smoothed the
@@ -403,6 +404,7 @@ export function useMeasurementChartWidgets({
           neckCm: numOrNull(d.neck),
           gender,
           ageYears: ageFromDateOfBirth(dateOfBirth, d.entry_date),
+          bodyFatAlgorithm,
         }),
       ])
     );
@@ -496,9 +498,9 @@ export function useMeasurementChartWidgets({
         derivedByDate.get(d.entry_date)?.relativeFatMass ?? undefined,
       rawRelativeFatMass:
         derivedByDate.get(d.entry_date)?.relativeFatMass ?? undefined,
-      body_fat_navy_percentage:
-        derivedByDate.get(d.entry_date)?.navyBodyFat ?? undefined,
-      rawBodyFatNavy: derivedByDate.get(d.entry_date)?.navyBodyFat ?? undefined,
+      body_fat_estimate_percentage:
+        derivedByDate.get(d.entry_date)?.bodyFatEstimate ?? undefined,
+      rawBodyFatEstimate: derivedByDate.get(d.entry_date)?.bodyFatEstimate ?? undefined,
     }));
     return prepareTimeChartData(rows, chartScaleMode);
   }, [
@@ -516,6 +518,7 @@ export function useMeasurementChartWidgets({
     chartScaleMode,
     gender,
     dateOfBirth,
+    bodyFatAlgorithm,
   ]);
 
   const syncMethod = React.useMemo(() => createTimeSyncMethod(), []);
@@ -770,10 +773,10 @@ export function useMeasurementChartWidgets({
       },
       {
         key: METRIC_WIDGET_KEYS[14],
-        titleKey: 'reports.bodyFatNavyPercentage',
-        defaultTitle: 'Body Fat % (Navy estimate)',
-        dataKey: 'body_fat_navy_percentage',
-        rawKey: 'rawBodyFatNavy',
+        titleKey: 'reports.bodyFatEstimatePercentage',
+        defaultTitle: 'Body Fat % (estimate)',
+        dataKey: 'body_fat_estimate_percentage',
+        rawKey: 'rawBodyFatEstimate',
         unit: '%',
         stroke: '#2980b9',
         icon: Percent,

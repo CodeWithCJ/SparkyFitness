@@ -495,6 +495,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       gender,
       ageYears: ageFromDateOfBirth(profile?.date_of_birth, selectedDate),
       pregnant,
+      bodyFatAlgorithm,
     });
   }, [
     weight,
@@ -506,6 +507,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     profile,
     selectedDate,
     pregnancyOverview,
+    bodyFatAlgorithm,
   ]);
 
   const recentMeasurements = useMemo(() => {

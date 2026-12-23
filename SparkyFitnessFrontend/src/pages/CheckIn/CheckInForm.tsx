@@ -252,11 +252,16 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
         return t('checkIn.derivedIndices.waistToHip', 'Waist-to-hip ratio');
       case 'relativeFatMass':
         return t('checkIn.derivedIndices.relativeFatMass', 'Relative Fat Mass');
-      case 'navyBodyFat':
-        return t(
-          'checkIn.derivedIndices.navyBodyFat',
-          'Body Fat % (Navy estimate)'
-        );
+      case 'bodyFatEstimate':
+        return derivedIndices?.bodyFatEstimateMethod === 'bmi'
+          ? t(
+              'checkIn.derivedIndices.bodyFatBmiEstimate',
+              'Body Fat % (BMI estimate)'
+            )
+          : t(
+              'checkIn.derivedIndices.navyBodyFat',
+              'Body Fat % (Navy estimate)'
+            );
     }
   };
 
@@ -345,12 +350,12 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
       });
     }
     if (
-      derivedIndices.navyBodyFat !== null &&
-      visibleDerivedIndices.navyBodyFat
+      derivedIndices.bodyFatEstimate !== null &&
+      visibleDerivedIndices.bodyFatEstimate
     ) {
       derivedIndexRows.push({
-        key: 'navyBodyFat',
-        text: `${derivedIndices.navyBodyFat.toFixed(1)}% · ${t(
+        key: 'bodyFatEstimate',
+        text: `${derivedIndices.bodyFatEstimate.toFixed(1)}% · ${t(
           'checkIn.derivedIndices.estimate',
           'Estimate'
         )}`,

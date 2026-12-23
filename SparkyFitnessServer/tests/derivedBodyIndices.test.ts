@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   bmiCategory,
   calculateBmi,
+  calculateBodyFatBmi,
   calculateBodyFatNavy,
   calculateRelativeFatMass,
   calculateWaistToHeight,
   calculateWaistToHip,
+  BodyFatAlgorithm,
   computeDerivedBodyIndices,
   estimateBodyFatNavy,
   waistToHipThreshold,
@@ -161,7 +163,34 @@ describe('computeDerivedBodyIndices', () => {
     expect(indices.waistToHip).toBeCloseTo(84 / 98, 10);
     expect(indices.waistToHipThreshold).toBe(0.9);
     expect(indices.relativeFatMass).toBeCloseTo(64 - 20 * (175 / 84), 10);
-    expect(indices.navyBodyFat).toBe(calculateBodyFatNavy('male', 175, 84, 38));
+    expect(indices.bodyFatEstimate).toBe(calculateBodyFatNavy('male', 175, 84, 38));
+    expect(indices.bodyFatEstimateMethod).toBe('navy');
+  });
+
+  it('follows the chosen body-fat algorithm for the estimate', () => {
+    const indices = computeDerivedBodyIndices({
+      weightKg: 70,
+      heightCm: 175,
+      waistCm: 84,
+      hipsCm: 98,
+      neckCm: 38,
+      gender: 'male',
+      ageYears: 35,
+      bodyFatAlgorithm: BodyFatAlgorithm.BMI,
+    });
+    expect(indices.bodyFatEstimateMethod).toBe('bmi');
+    expect(indices.bodyFatEstimate).toBe(
+      calculateBodyFatBmi(70, 175, 35, 'male')
+    );
+
+    // Without an age the BMI-method estimate cannot be made.
+    const noAge = computeDerivedBodyIndices({
+      weightKg: 70,
+      heightCm: 175,
+      gender: 'male',
+      bodyFatAlgorithm: BodyFatAlgorithm.BMI,
+    });
+    expect(noAge.bodyFatEstimate).toBeNull();
   });
 
   it('leaves each index null when its own inputs are missing', () => {
@@ -170,7 +199,7 @@ describe('computeDerivedBodyIndices', () => {
     expect(indices.waistToHeight).toBeNull();
     expect(indices.waistToHip).toBeNull();
     expect(indices.relativeFatMass).toBeNull();
-    expect(indices.navyBodyFat).toBeNull();
+    expect(indices.bodyFatEstimate).toBeNull();
   });
 
   it('keeps the BMI value but drops the adult category in pregnancy', () => {
