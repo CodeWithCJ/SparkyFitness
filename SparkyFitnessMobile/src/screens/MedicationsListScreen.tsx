@@ -198,7 +198,7 @@ const MedicationsListScreen: React.FC<MedicationsListScreenProps> = ({
             })}
           </Text>
           <TouchableOpacity
-            className="mt-4 bg-accent-primary px-6 py-3 rounded-xl"
+            className="mt-4 bg-accent-fill px-6 py-3 rounded-xl"
             onPress={() => navigation.navigate('MedicationForm', {})}
           >
             <Text className="text-white font-semibold">

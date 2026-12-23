@@ -452,7 +452,7 @@ function FocusExercisesSheet({
             <Pressable
               onPress={closeThen(onAddExercise)}
               accessibilityRole="button"
-              className="h-11 items-center justify-center rounded-full bg-accent-primary px-5 active:opacity-80"
+              className="h-11 items-center justify-center rounded-full bg-accent-fill px-5 active:opacity-80"
             >
               <Text className="text-[17px] font-bold text-white">
                 {t('activeWorkout.focus.exercises.add', {
@@ -514,7 +514,7 @@ function FocusExercisesSheet({
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
-              className="h-14 flex-[1.6] items-center justify-center rounded-full bg-accent-primary active:opacity-80"
+              className="h-14 flex-[1.6] items-center justify-center rounded-full bg-accent-fill active:opacity-80"
             >
               <Text className="text-[18px] font-bold text-white">
                 {t('activeWorkout.focus.exercises.back', {

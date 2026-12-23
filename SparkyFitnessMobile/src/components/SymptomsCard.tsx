@@ -280,7 +280,7 @@ export default function SymptomsCard({ navigation, date }: SymptomsCardProps) {
               onPress={() =>
                 navigation.navigate('SymptomLog', { date: selectedDate })
               }
-              className="px-2.5 py-1.5 rounded-lg bg-accent-primary ml-1.5"
+              className="px-2.5 py-1.5 rounded-lg bg-accent-fill ml-1.5"
             >
               <Text className="text-xs font-semibold text-white">
                 {t('symptoms.logShort', { defaultValue: '+ Log' })}

@@ -102,7 +102,7 @@ const FuelingPlanScreen: React.FC<FuelingPlanScreenProps> = () => {
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const usesNativeHeader = useNativeIOSHeadersActive();
-  const [accent] = useCSSVariable(['--color-accent-primary']) as [string];
+  const [accentFill] = useCSSVariable(['--color-accent-fill']) as [string];
 
   const [hours, setHours] = useState('3');
   const [minutes, setMinutes] = useState('0');
@@ -788,7 +788,7 @@ const FuelingPlanScreen: React.FC<FuelingPlanScreenProps> = () => {
           disabled={busy || !canStart}
           className="py-3.5 rounded-xl items-center"
           style={({ pressed }) => ({
-            backgroundColor: accent,
+            backgroundColor: accentFill,
             opacity: busy || !canStart ? 0.4 : pressed ? 0.8 : 1,
           })}
         >

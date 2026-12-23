@@ -825,7 +825,7 @@ const JournalScreen: React.FC = () => {
             <TouchableOpacity
               accessibilityRole="button"
               onPress={() => openNew()}
-              className="mt-4 rounded-lg bg-accent-primary px-4 py-2"
+              className="mt-4 rounded-lg bg-accent-fill px-4 py-2"
             >
               <Text className="text-sm font-semibold text-white">
                 {showDayEmpty
