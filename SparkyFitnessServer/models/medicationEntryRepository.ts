@@ -924,6 +924,8 @@ async function updateEntry(
             current.nutrients_snapshot !== null);
         const countsAfterWrite =
           effectiveStatus === 'taken' || effectiveStatus === 'prn_taken';
+        const countsBeforeWrite =
+          current.status === 'taken' || current.status === 'prn_taken';
         // A stored counted dose moving slot changes which day it counts
         // toward: the chat update_entry tool reaches this function
         // without the REST gate, so the boundary must fire on the move.
@@ -932,10 +934,15 @@ async function updateEntry(
             data.entry_date !== current.entry_date) ||
           (data.schedule_id !== undefined &&
             data.schedule_id !== current.schedule_id);
+        // Moving out of the counted state is as much a diary write as
+        // moving into it: marking a taken supplement dose skipped takes
+        // its nutrients back out of the owner's totals.
+        const countedStateChanges =
+          data.status !== undefined && countsBeforeWrite !== countsAfterWrite;
         if (
-          countsAfterWrite &&
           carriesNutrition &&
-          (data.status !== undefined || slotMoved)
+          (countedStateChanges ||
+            (countsAfterWrite && (data.status !== undefined || slotMoved)))
         ) {
           // Storing a counted supplement dose belongs to the food diary:
           // a medications-only delegate must not move the owner's
@@ -1144,11 +1151,73 @@ async function updateEntry(
 async function deleteEntry(userId: string, id: string): Promise<boolean> {
   const client = await getClient(userId);
   try {
+    // Deleting a counted supplement dose takes its nutrients out of the
+    // owner's totals, so the diary boundary has to hold here too - the
+    // chat delete tool reaches this function without the REST gate. The
+    // gate read and the DELETE share one critical section under the same
+    // per-medication advisory lock updateEntry takes, so a concurrent
+    // write cannot make the row counted between the check and the delete.
+    const keyRead = await client.query(
+      'SELECT medication_id FROM medication_entries WHERE id = $1 AND user_id = $2',
+      [id, userId]
+    );
+    const medicationId = (
+      keyRead.rows[0] as { medication_id?: string } | undefined
+    )?.medication_id;
+    await client.query('BEGIN');
+    if (medicationId) {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `medication_entries:${userId}:${medicationId}`,
+      ]);
+    }
+    const guardRead = await client.query(
+      `SELECT me.status, me.nutrients_snapshot, m.is_supplement
+         FROM medication_entries me
+         LEFT JOIN medications m ON m.id = me.medication_id
+        WHERE me.id = $1 AND me.user_id = $2`,
+      [id, userId]
+    );
+    const row = guardRead.rows[0] as
+      | {
+          status: string;
+          nutrients_snapshot: unknown;
+          is_supplement: boolean | null;
+        }
+      | undefined;
+    if (row) {
+      const counts = row.status === 'taken' || row.status === 'prn_taken';
+      const carriesNutrition =
+        row.is_supplement === true ||
+        (row.nutrients_snapshot !== undefined &&
+          row.nutrients_snapshot !== null);
+      if (counts && carriesNutrition) {
+        const diaryAllowed = await canAccessUserData(
+          userId,
+          'diary',
+          signedInUserIdOr(userId),
+          client
+        );
+        if (!diaryAllowed) {
+          throw new MedicationEntryDiaryAccessError();
+        }
+      }
+    }
     const result = await client.query(
       'DELETE FROM medication_entries WHERE id = $1 AND user_id = $2 RETURNING id',
       [id, userId]
     );
-    return (result.rowCount ?? 0) > 0;
+    const ok = (result.rowCount ?? 0) > 0;
+    await client.query('COMMIT');
+    return ok;
+  } catch (error) {
+    // Roll the transaction back before the error leaves; a failed
+    // rollback (the connection is already gone) must not mask it.
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // The connection may already be gone; releasing it resets.
+    }
+    throw error;
   } finally {
     client.release();
   }

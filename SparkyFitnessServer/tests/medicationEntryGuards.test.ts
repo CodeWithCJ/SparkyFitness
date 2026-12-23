@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { getClient, signedInUserIdOr } from '../db/poolManager.js';
 import {
   createEntry,
+  deleteEntry,
   slotDecisionRowForGuard,
   updateEntry,
 } from '../models/medicationEntryRepository.js';
@@ -841,6 +842,48 @@ describe('diary gate in the shared write (create + update)', () => {
     expect(findCall('UPDATE medication_entries')).toBeUndefined();
   });
 
+  it('refuses to un-count a counted supplement dose without diary access', async () => {
+    // Marking a taken supplement dose skipped takes its nutrients back
+    // out of the owner's totals - the diary boundary fires on the way
+    // out, not only on the way in.
+    vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
+    query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [{ ...guardRead, status: 'taken', is_supplement: true }], // guard read: stored counted dose
+      })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // family: no diary grant
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
+
+    await expect(
+      updateEntry('user-1', 'entry-1', { status: 'skipped' })
+    ).rejects.toThrow(MedicationEntryDiaryAccessError);
+    expect(findCall('UPDATE medication_entries')).toBeUndefined();
+  });
+
+  it('lets the account un-count a counted supplement dose', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [{ ...guardRead, status: 'taken', is_supplement: true }], // guard read: stored counted dose
+      })
+      .mockResolvedValueOnce({
+        rows: [{ id: 'entry-1', status: 'skipped' }], // UPDATE
+      })
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    const result = await updateEntry('user-1', 'entry-1', {
+      status: 'skipped',
+    });
+
+    expect(result).toMatchObject({ status: 'skipped' });
+    expect(findCall('family_access')).toBeUndefined();
+  });
+
   it('lets the account set a counted supplement status without a family check', async () => {
     query
       .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
@@ -1181,5 +1224,95 @@ describe('slot governing decision on the update path', () => {
       })
     ).rejects.toThrow(MedicationEntryConflictError);
     expect(findCall('UPDATE medication_entries')).toBeUndefined();
+  });
+});
+
+describe('supplement diary access on delete', () => {
+  // Same actor idiom as the diary-gate suites: default to the account
+  // acting for itself so the access check short-circuits without a
+  // family query, and let each delegate test override it.
+  beforeEach(() => {
+    vi.mocked(signedInUserIdOr).mockImplementation((userId: string) => userId);
+  });
+
+  it('refuses to delete a counted supplement dose without diary access', async () => {
+    // Deleting a counted supplement dose takes its nutrients out of the
+    // owner's totals; the chat delete tool reaches deleteEntry without
+    // the REST gate, so the boundary lives in the shared write.
+    vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
+    query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            status: 'taken',
+            nutrients_snapshot: null,
+            is_supplement: true,
+          },
+        ], // guard read: counted supplement row
+      })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // family: no diary grant
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
+
+    await expect(deleteEntry('user-1', 'entry-1')).rejects.toThrow(
+      MedicationEntryDiaryAccessError
+    );
+    expect(findCall('DELETE FROM medication_entries')).toBeUndefined();
+  });
+
+  it('lets the account delete a counted supplement dose', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            status: 'taken',
+            nutrients_snapshot: null,
+            is_supplement: true,
+          },
+        ], // guard read: counted supplement row
+      })
+      .mockResolvedValueOnce({ rows: [{ id: 'entry-1' }], rowCount: 1 }) // DELETE
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    await expect(deleteEntry('user-1', 'entry-1')).resolves.toBe(true);
+    expect(findCall('family_access')).toBeUndefined();
+  });
+
+  it('deletes an uncounted row without the diary gate', async () => {
+    vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
+    query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            status: 'snoozed',
+            nutrients_snapshot: null,
+            is_supplement: true,
+          },
+        ], // guard read: deferred supplement row
+      })
+      .mockResolvedValueOnce({ rows: [{ id: 'entry-1' }], rowCount: 1 }) // DELETE
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    await expect(deleteEntry('user-1', 'entry-1')).resolves.toBe(true);
+    expect(findCall('family_access')).toBeUndefined();
+  });
+
+  it('answers false for a missing entry without opening the gate', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] }) // lock-key pre-read: entry unknown
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // guard read: nothing to gate
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // DELETE
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    await expect(deleteEntry('user-1', 'entry-1')).resolves.toBe(false);
   });
 });

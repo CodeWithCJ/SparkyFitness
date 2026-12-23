@@ -9,6 +9,7 @@ import titrationRepository from '../models/titrationRepository.js';
 import medicationEntryRepository from '../models/medicationEntryRepository.js';
 import {
   MedicationEntryConflictError,
+  MedicationEntryDiaryAccessError,
   MedicationEntryReferenceError,
 } from '../utils/medicationEntryErrors.js';
 import medicationDisplayPreferenceRepository from '../models/medicationDisplayPreferenceRepository.js';
@@ -1476,6 +1477,16 @@ describe('Medication Routes V2', () => {
         .delete(`/api/v2/medications/entries/${UID}`)
         .set('Cookie', cookie);
       expect(res.statusCode).toBe(204);
+    });
+
+    it('answers 403 when deleting a counted supplement dose without diary access', async () => {
+      vi.mocked(medicationEntryRepository.deleteEntry).mockRejectedValue(
+        new MedicationEntryDiaryAccessError()
+      );
+      const res = await request(app)
+        .delete(`/api/v2/medications/entries/${UID}`)
+        .set('Cookie', cookie);
+      expect(res.statusCode).toBe(403);
     });
   });
 

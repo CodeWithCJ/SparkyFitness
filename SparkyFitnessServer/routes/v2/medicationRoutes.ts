@@ -819,6 +819,14 @@ const deleteEntry: RequestHandler = async (req, res, next) => {
     }
     res.status(204).send();
   } catch (error) {
+    // The shared write's own diary boundary can fire on delete: taking a
+    // counted supplement dose out of the owner's totals needs diary
+    // access, and the chat delete tool reaches the repository without
+    // the REST gate.
+    if (error instanceof MedicationEntryDiaryAccessError) {
+      res.status(403).json({ error: error.message });
+      return;
+    }
     next(error);
   }
 };
