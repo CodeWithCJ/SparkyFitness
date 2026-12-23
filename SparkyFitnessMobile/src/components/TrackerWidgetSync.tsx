@@ -29,7 +29,7 @@ import {
   medicationWidgetDates,
 } from '../services/medicationWidgetSnapshot';
 import {
-  stopStoredFastingTimer,
+  setStoredFastingLiveTimer,
   writeFastingWidgetSnapshot,
   writeMedicationWidgetSnapshot,
 } from '../services/trackerWidgetStorage';
@@ -91,12 +91,14 @@ const TrackerWidgetSync: React.FC = () => {
     enabled: medicationEnabled,
   });
 
+  // The switch applies to the fast already stored, before any new read.
+  useEffect(() => {
+    void setStoredFastingLiveTimer(liveTimer).catch(logFailure('Fasting'));
+  }, [liveTimer]);
+
   useEffect(() => {
     // Switching the timer off ends it even before the fast has been read.
-    if (!liveTimer) {
-      endFastingActivity();
-      void stopStoredFastingTimer().catch(logFailure('Fasting'));
-    }
+    if (!liveTimer) endFastingActivity();
     if (readUnderAccount !== accountGeneration()) return;
     // A fast a widget ended while the app was away is still in the cache.
     if (fastingState === 'on' && fastReadAt < resumedAt) return;

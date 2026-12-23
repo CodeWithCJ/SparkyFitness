@@ -197,9 +197,9 @@ class CalorieWidgetModule(reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
-    fun stopFastingTimer(promise: Promise) {
+    fun setFastingLiveTimer(enabled: Boolean, promise: Promise) {
         writeTracker(promise) { ctx ->
-            check(TrackerWidgetStore.stopLiveTimer(ctx)) { "Failed to turn the fasting timer off" }
+            check(TrackerWidgetStore.setLiveTimer(ctx, enabled)) { "Failed to store the fasting timer switch" }
             FastingNotification.sync(ctx)
         }
     }

@@ -85,13 +85,13 @@ internal object TrackerWidgetStore {
         prefs(context).edit().putString(KEY_FASTING, json).remove(KEY_FASTING_STATUS).commit()
     }
 
-    fun stopLiveTimer(context: Context): Boolean = synchronized(lock) {
+    fun setLiveTimer(context: Context, enabled: Boolean): Boolean = synchronized(lock) {
         val snapshot = try {
             JSONObject(fastingJson(context) ?: return@synchronized true)
         } catch (e: Exception) {
             return@synchronized true
         }
-        prefs(context).edit().putString(KEY_FASTING, snapshot.put("liveTimer", false).toString()).commit()
+        prefs(context).edit().putString(KEY_FASTING, snapshot.put("liveTimer", enabled).toString()).commit()
     }
 
     /**

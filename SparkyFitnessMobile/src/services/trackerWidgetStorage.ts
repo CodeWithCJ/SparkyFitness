@@ -62,11 +62,15 @@ export async function writeFastingWidgetSnapshot(
 }
 
 /**
- * Turns the live timer off in what Android has stored, so its notification goes
- * even while the fast cannot be read. iOS ends its Live Activity from the app.
+ * Puts the live timer switch into what Android has stored, so its notification
+ * follows even while the fast cannot be read. iOS ends and starts its Live
+ * Activity from the app.
  */
-export async function stopStoredFastingTimer(): Promise<void> {
-  if (Platform.OS === 'android') await CalorieWidgetBridge.stopFastingTimer();
+export async function setStoredFastingLiveTimer(
+  enabled: boolean
+): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  await CalorieWidgetBridge.setFastingLiveTimer(enabled);
 }
 
 export async function writeMedicationWidgetSnapshot(

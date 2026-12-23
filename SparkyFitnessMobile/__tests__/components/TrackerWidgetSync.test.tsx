@@ -8,7 +8,7 @@ import {
   showFastingActivity,
 } from '../../src/services/fastingLiveActivity';
 import {
-  stopStoredFastingTimer,
+  setStoredFastingLiveTimer,
   writeFastingWidgetSnapshot,
   writeMedicationWidgetSnapshot,
 } from '../../src/services/trackerWidgetStorage';
@@ -63,7 +63,7 @@ jest.mock('../../src/services/fastingLiveActivity', () => ({
   endFastingActivity: jest.fn(),
 }));
 jest.mock('../../src/services/trackerWidgetStorage', () => ({
-  stopStoredFastingTimer: jest.fn().mockResolvedValue(undefined),
+  setStoredFastingLiveTimer: jest.fn().mockResolvedValue(undefined),
   writeFastingWidgetSnapshot: jest.fn().mockResolvedValue(undefined),
   writeMedicationWidgetSnapshot: jest.fn().mockResolvedValue(undefined),
 }));
@@ -113,7 +113,7 @@ describe('TrackerWidgetSync', () => {
 
     expect(showFastingActivity).not.toHaveBeenCalled();
     expect(endFastingActivity).toHaveBeenCalled();
-    expect(stopStoredFastingTimer).toHaveBeenCalled();
+    expect(setStoredFastingLiveTimer).toHaveBeenCalledWith(false);
   });
 
   it('says off and ends the timer for a feature that is turned off', () => {
