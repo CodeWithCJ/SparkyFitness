@@ -128,6 +128,7 @@ function builtinView(
       ...(catalog?.toolCategories ?? []),
     ] as ChatToolCategorySlug[],
     settings: row?.settings ?? {},
+    write_mode: row?.write_mode ?? null,
     unread,
   };
 }
@@ -146,6 +147,7 @@ function customView(row: UserCoachRow, unread: number): CoachView {
     instructions: row.instructions,
     tool_categories: toolCategoriesOf(row),
     settings: row.settings ?? {},
+    write_mode: row.write_mode ?? null,
     unread,
   };
 }
@@ -273,6 +275,7 @@ export async function updateBuiltinCoach(
           }
         : undefined,
       settings,
+      writeMode: patch.write_mode,
     }
   );
   return builtinView(key, row, 0);
@@ -294,6 +297,8 @@ function customInput(
     aiRule:
       patch.ai_rule !== undefined ? patch.ai_rule : (current?.aiRule ?? null),
     enabled: patch.enabled ?? current?.enabled ?? false,
+    // Left out keeps the stored value; null clears it.
+    writeMode: patch.write_mode,
   };
   const problem = customCoachModeProblem({
     mode: merged.mode,

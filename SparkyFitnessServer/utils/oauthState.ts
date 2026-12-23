@@ -22,7 +22,14 @@ const NONCE_BYTES = 32;
 const OAUTH_STATE_PATTERN = /^([0-9a-f]{64})\.([0-9]{1,15})$/;
 
 /** Providers whose linking flow uses a server-issued nonce. */
-export type OAuthStateProviderType = 'withings' | 'polar' | 'coros_mcp';
+export type OAuthStateProviderType =
+  | 'withings'
+  | 'polar'
+  | 'coros_mcp'
+  | 'strava'
+  | 'oura'
+  | 'fitbit'
+  | 'googlehealth';
 
 /**
  * The slice of a `pg` client this module needs. Structural on purpose: it keeps

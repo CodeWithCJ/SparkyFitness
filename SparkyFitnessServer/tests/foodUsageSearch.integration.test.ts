@@ -653,6 +653,7 @@ describe.runIf(RUN)('food usage search and merge', () => {
         'recipe_food_mappings.food_id',
         'user_water_containers.linked_food_id',
         'food_favorites.food_id',
+        'shopping_list_items.food_id',
         // Pending Open Food Facts contribution of the removed food: dropped.
         'openfoodfacts_sync_queue.food_id',
         // Variant ids survive the merge, so these stay valid.

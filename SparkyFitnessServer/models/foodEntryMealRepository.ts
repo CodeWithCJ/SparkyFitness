@@ -101,6 +101,24 @@ async function createFoodEntryMealWithClient(
     foodEntryMealData.meal_type_id,
     foodEntryMealData.meal_type
   );
+  return insertResolvedMealWithClient(
+    client,
+    { ...foodEntryMealData, meal_type_id: mealTypeId },
+    createdByUserId,
+    previousOccurrenceId
+  );
+}
+
+// The batch has already checked every destination ID against this diary's
+// meal types on this transaction. Avoid looking up the same ID per group per day.
+async function insertResolvedMealWithClient(
+  client: PoolClient,
+  foodEntryMealData: FoodEntryMealInput & {
+    meal_type_id: string | null | undefined;
+  },
+  createdByUserId: string,
+  previousOccurrenceId: string | null
+) {
   // Snapshot the template's photo onto the logged meal, mirroring how the
   // nutrition of its components is snapshotted: editing the template later
   // must not rewrite what past entries show. Ad-hoc logged meals have no
@@ -141,7 +159,7 @@ async function createFoodEntryMealWithClient(
     [
       foodEntryMealData.user_id,
       foodEntryMealData.meal_template_id,
-      mealTypeId,
+      foodEntryMealData.meal_type_id,
       foodEntryMealData.entry_date,
       foodEntryMealData.entry_time ?? null,
       foodEntryMealData.name,
@@ -191,6 +209,7 @@ async function createFoodEntryMeal(
 async function updateFoodEntryMeal(
   foodEntryMealId: string,
   foodEntryMealData: FoodEntryMealUpdate,
+  userId: string,
   updatedByUserId: string,
   providedClient?: PoolClient
 ) {
@@ -198,7 +217,7 @@ async function updateFoodEntryMeal(
     'info',
     `updateFoodEntryMeal in foodEntryMealRepository: foodEntryMealId: ${foodEntryMealId}, foodEntryMealData: ${JSON.stringify(foodEntryMealData)}, updatedByUserId: ${updatedByUserId}`
   );
-  const client = providedClient ?? (await getClient(updatedByUserId));
+  const client = providedClient ?? (await getClient(userId, updatedByUserId));
   log(
     'info',
     `[DEBUG] Repo update params: quantity=${foodEntryMealData.quantity}, unit=${foodEntryMealData.unit}`
@@ -235,7 +254,7 @@ async function updateFoodEntryMeal(
                 entry_total_servings = CASE WHEN $14::boolean THEN $15::numeric ELSE entry_total_servings END,
                 updated_at = CURRENT_TIMESTAMP,
                 updated_by_user_id = $8
-            WHERE id = $9
+            WHERE id = $9 AND user_id = $17
             RETURNING *`,
       [
         foodEntryMealData.meal_template_id ?? null,
@@ -254,6 +273,7 @@ async function updateFoodEntryMeal(
         foodEntryMealData.entry_total_servings !== undefined,
         foodEntryMealData.entry_total_servings ?? null,
         foodEntryMealData.meal_template_id !== undefined,
+        userId,
       ]
     );
     if (result.rows.length === 0) {
@@ -634,6 +654,7 @@ export default {
   setFoodEntryMealImages,
   createFoodEntryMeal,
   createFoodEntryMealWithClient,
+  insertResolvedMealWithClient,
   findFoodEntryMealByClientId,
   updateFoodEntryMeal,
   getFoodEntryMealById,

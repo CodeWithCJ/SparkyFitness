@@ -21,6 +21,12 @@ interface CalorieWidgetNativeModule {
   /** Absent in a build made before the water widget existed. */
   setWaterSnapshot?(json: string): Promise<void>;
   reloadWaterWidget?(): Promise<void>;
+  /** The four below are absent in a build made before the fasting and medication widgets. */
+  setFastingSnapshot?(json: string): Promise<void>;
+  setMedicationSnapshot?(json: string): Promise<void>;
+  setFastingLiveTimer?(enabled: boolean): Promise<void>;
+  readDoseResults?(): Promise<string>;
+  acknowledgeDoseResults?(ids: string[]): Promise<void>;
 }
 
 const nativeModule: CalorieWidgetNativeModule | undefined =
@@ -52,6 +58,29 @@ export const CalorieWidgetBridge = {
   async reloadWaterWidget(): Promise<void> {
     if (!nativeModule?.reloadWaterWidget) return;
     await nativeModule.reloadWaterWidget();
+  },
+  /** Stores the fasting widget's snapshot, then redraws it and the timer. */
+  async setFastingSnapshot(json: string): Promise<void> {
+    if (!nativeModule?.setFastingSnapshot) return;
+    await nativeModule.setFastingSnapshot(json);
+  },
+  /** Shows or takes down the fast's notification without reading the fast. */
+  async setFastingLiveTimer(enabled: boolean): Promise<void> {
+    if (!nativeModule?.setFastingLiveTimer) return;
+    await nativeModule.setFastingLiveTimer(enabled);
+  },
+  async setMedicationSnapshot(json: string): Promise<void> {
+    if (!nativeModule?.setMedicationSnapshot) return;
+    await nativeModule.setMedicationSnapshot(json);
+  },
+  /** The medication widget's taps not yet acknowledged, as a JSON array. */
+  async readDoseResults(): Promise<string> {
+    if (!nativeModule?.readDoseResults) return '[]';
+    return nativeModule.readDoseResults();
+  },
+  async acknowledgeDoseResults(ids: string[]): Promise<void> {
+    if (!nativeModule?.acknowledgeDoseResults) return;
+    await nativeModule.acknowledgeDoseResults(ids);
   },
   /** Erases every widget's snapshot and redraws them empty. */
   async clearSnapshots(): Promise<void> {

@@ -53,6 +53,8 @@ import {
   SafeLibraryHub,
   SafeRecipeImport,
   SafeRecipeSourceImport,
+  SafeCookMode,
+  SafeShoppingList,
   SafeMealPlans,
   SafeImmunizationForm,
   SafeImmunizationImport,
@@ -261,6 +263,8 @@ import ImmunizationReminderReconciler from './src/components/ImmunizationReminde
 import OralCareReminderReconciler from './src/components/OralCareReminderReconciler';
 import RoutineReminderReconciler from './src/components/RoutineReminderReconciler';
 import FastingGoalReconciler from './src/components/FastingGoalReconciler';
+import TrackerWidgetSync from './src/components/TrackerWidgetSync';
+import MfaRequirementGate from './src/components/MfaRequirementGate';
 import SymptomNudgeReconciler from './src/components/SymptomNudgeReconciler';
 import ChallengeWeekNotificationReconciler from './src/components/ChallengeWeekNotificationReconciler';
 import { useNativeIOSTabsActive, useNativeIOSHeadersActive } from './src/services/nativeTabBarPreference';
@@ -588,6 +592,8 @@ function AppContent() {
         RecipeImport: 'meals/import-mealie',
         // The Android calorie and macro widgets' fasting shortcut.
         FastingDetail: 'fasting',
+        // The medication widgets.
+        MedicationsList: 'medications',
         ChatSettings: 'settings/voice',
         HeartRateZonesSettings: 'settings/heart-rate-zones',
         // Tapping the workout Live Activity opens its associated URL.
@@ -638,6 +644,7 @@ function AppContent() {
         <UniwindInsetsBridge />
         <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
         <HorizontalInsetsFrame>
+        <MfaRequirementGate>
         <Stack.Navigator
           screenLayout={({ children, route }) => {
             // Centres the screen in a readable column on wide windows (iPad).
@@ -747,6 +754,22 @@ function AppContent() {
             name="RecipeImport"
             component={SafeRecipeImport}
             options={createStackScreenOptions(t('recipeImport.title', { defaultValue: 'Import recipe ingredients' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="ShoppingList"
+            component={SafeShoppingList}
+            options={createStackScreenOptions(
+              t('shoppingList.title', { defaultValue: 'Shopping list' }),
+              { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) }
+            )}
+          />
+          <Stack.Screen
+            name="CookMode"
+            component={SafeCookMode}
+            options={createStackScreenOptions(t('recipes.cook.title', { defaultValue: 'Cook' }), {
+              presentation: 'fullScreenModal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
           />
           <Stack.Screen
             name="RecipeSourceImport"
@@ -1819,6 +1842,7 @@ function AppContent() {
             })}
           />
         </Stack.Navigator>
+        </MfaRequirementGate>
         <AddSheet
           ref={addSheetRef}
           onAddFood={handleAddFood}
@@ -1888,6 +1912,7 @@ function AppContent() {
         <RoutineReminderReconciler />
         <ImmunizationReminderReconciler />
         <FastingGoalReconciler />
+        <TrackerWidgetSync />
         <SymptomNudgeReconciler />
         <ChallengeWeekNotificationReconciler />
         <SafeAreaToast />

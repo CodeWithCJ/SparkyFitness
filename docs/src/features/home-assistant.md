@@ -122,3 +122,17 @@ actions:
 A sensor shows **Unavailable**. Check the API key in the integration, and that the server address ends with no path. A read-only key also refuses every action, and the action then reports an error.
 
 Next step: [NFC Tags](/features/nfc-tags) to carry on from here.
+
+## Live workout cues
+
+For a cue when a rest ends, create a [Home Assistant webhook trigger](https://www.home-assistant.io/docs/automation/trigger/#webhook-trigger) accepting POST with a long random ID. Keep the URL secret. Use a public HTTPS webhook URL reachable from SparkyFitness. Private and loopback addresses are blocked. Only allow remote calls if you are comfortable exposing that trigger. Limit its actions to something harmless, such as a short flash on a light that supports it.
+
+1. In web Settings → Outbound Webhooks, add the URL and select only `workout.rest.completed` for this cue. Leave unrelated events unchecked.
+2. On the phone, enable **Live workout webhooks** in Workout Settings. Start a workout and log a set with a rest before the next one.
+3. Check the automation trace when the countdown ends. If using a shared endpoint, check `trigger.json.event` before acting so a test delivery does not fire the light.
+
+The six event names are `workout.started`, `workout.set.started`, `workout.set.completed`, `workout.rest.started`, `workout.rest.completed` and `workout.completed`. The usual webhook envelope contains `data.sessionId`, `data.occurredAt` (Unix milliseconds) and, for sets and rests, `data.setId`. A rest refers to the upcoming set. Starting a set early or skipping rest cancels that timer.
+
+These cues bypass sensor polling. They are client-reported: an authenticated client with write access to the account can submit a cue even if the phone setting is off. The server does not confirm that the workout transition occurred. A webhook signature verifies delivery from SparkyFitness; it does not verify the transition. Use cues for harmless notifications only.
+
+Delivery is best effort. A suspended phone may miss a cue. Events more than 15 seconds from server time are dropped, so keep both clocks in sync. Offline uploads never replay cues.

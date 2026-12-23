@@ -147,6 +147,7 @@ describe('useLogDose', () => {
         status: 'taken',
         entry_date: SELECTED_DATE,
         taken_at: expect.any(String),
+        client_id: expect.any(String),
       });
     });
     expect(Toast.show).toHaveBeenCalledWith({
@@ -170,6 +171,7 @@ describe('useLogDose', () => {
         status: 'skipped',
         entry_date: SELECTED_DATE,
         taken_at: undefined,
+        client_id: expect.any(String),
       });
     });
     expect(Toast.show).toHaveBeenCalledWith({
@@ -369,6 +371,7 @@ describe('useLogDose', () => {
       status: 'taken',
       entry_date: SELECTED_DATE,
       taken_at: expect.any(String),
+      client_id: expect.any(String),
     });
     expect(mockCreateEntry).toHaveBeenNthCalledWith(2, {
       medication_id: 'med-2',
@@ -376,6 +379,7 @@ describe('useLogDose', () => {
       status: 'taken',
       entry_date: SELECTED_DATE,
       taken_at: expect.any(String),
+      client_id: expect.any(String),
     });
     expect(Toast.show).toHaveBeenCalledTimes(1);
     expect(Toast.show).toHaveBeenCalledWith({
@@ -512,6 +516,7 @@ describe('useLogDose', () => {
       status: 'taken',
       entry_date: SELECTED_DATE,
       taken_at: expect.any(String),
+      client_id: expect.any(String),
     });
     expect(Toast.show).toHaveBeenCalledWith({
       type: 'success',
@@ -560,6 +565,7 @@ describe('useLogDose', () => {
         status: 'prn_taken',
         entry_date: SELECTED_DATE,
         taken_at: expect.any(String),
+        client_id: expect.any(String),
       });
     });
     expect(Toast.show).toHaveBeenCalledWith({

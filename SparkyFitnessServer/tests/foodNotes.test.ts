@@ -144,6 +144,7 @@ describe('notes on foods, meals, and diary entries', () => {
       await foodEntryMealRepository.updateFoodEntryMeal(
         uuidv4(),
         { notes: null },
+        uuidv4(),
         uuidv4()
       );
 

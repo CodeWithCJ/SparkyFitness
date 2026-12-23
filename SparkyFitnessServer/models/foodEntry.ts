@@ -45,7 +45,7 @@ interface ReviewedSourceEntry extends FoodEntryInput {
   food_entry_meal_id: string | null;
 }
 
-interface SourceMealContainer {
+export interface SourceMealContainer {
   id: string;
   meal_template_id: string | null;
   entry_time: string | null;
@@ -1055,7 +1055,7 @@ async function getFoodEntriesByDateRange(
 }
 async function getFoodEntryByDetails(
   userId: string,
-  foodId: string,
+  foodId: string | null,
   mealType: string,
   entryDate: string,
   variantId: string | null,
@@ -1473,6 +1473,10 @@ async function copySelectedFoodEntries(input: SelectedFoodEntryCopyInput) {
   });
 }
 
+// Only the logged-meal rebuild supplies an ID, from DELETE ... RETURNING.
+// Copies and new ingredients always get a fresh database ID.
+type BulkFoodEntry = FoodEntryInput & { retainedComponentId?: string };
+
 /**
  * Inserts many `food_entries` rows in one statement on a caller-supplied
  * client. Split out of `bulkCreateFoodEntries` so a transactional caller can
@@ -1481,12 +1485,13 @@ async function copySelectedFoodEntries(input: SelectedFoodEntryCopyInput) {
  */
 async function bulkCreateFoodEntriesWithClient(
   client: PoolClient,
-  entriesData: FoodEntryInput[]
+  entriesData: BulkFoodEntry[]
 ) {
   const query = `
       INSERT INTO food_entries (
         allergens,
         traces,
+        id,
         user_id, 
         food_id, 
         meal_type_id, 
@@ -1580,9 +1585,16 @@ async function bulkCreateFoodEntriesWithClient(
     entry.allergens ?? null,
     entry.traces ?? null,
   ]);
-  const rows = values.map((row, i) =>
-    format('($%s, $%s, %L)', 2 * i + 1, 2 * i + 2, row)
-  );
+  const rows = values.map((row, i) => {
+    const id = entriesData[i].retainedComponentId;
+    return format(
+      '($%s, $%s, %s, %L)',
+      2 * i + 1,
+      2 * i + 2,
+      id ? format('%L', id) : 'DEFAULT',
+      row
+    );
+  });
   const result = await client.query(
     `${query} ${rows.join(', ')} RETURNING *`,
     labels
@@ -1591,13 +1603,13 @@ async function bulkCreateFoodEntriesWithClient(
 }
 
 async function bulkCreateFoodEntries(
-  entriesData: FoodEntryInput[],
+  entriesData: BulkFoodEntry[],
   authenticatedUserId: string,
   options?: { client?: PoolClient }
 ) {
   log(
     'info',
-    `bulkCreateFoodEntries in foodEntry.js: entriesData: ${JSON.stringify(entriesData)}, authenticatedUserId: ${authenticatedUserId}`
+    `bulkCreateFoodEntries: inserting ${entriesData.length} food entries`
   );
   // For bulk create, assuming all entries belong to the same user,
   // and the first entry's user_id can be used for RLS context.
@@ -1669,6 +1681,15 @@ async function getFoodEntryComponentsByFoodEntryMealId(
     client.release();
   }
 }
+export interface StoredMealComponent {
+  id: string;
+  food_id: string | null;
+  variant_id: string | null;
+  food_name: string | null;
+  allergens: string[] | null;
+  traces: string[] | null;
+}
+
 async function deleteFoodEntryComponentsByFoodEntryMealId(
   foodEntryMealId: string,
   userId: string,
@@ -1678,13 +1699,16 @@ async function deleteFoodEntryComponentsByFoodEntryMealId(
     'info',
     `deleteFoodEntryComponentsByFoodEntryMealId in foodEntry.js: foodEntryMealId: ${foodEntryMealId}, userId: ${userId}`
   );
-  const client = providedClient ?? (await getClient(userId));
+  const client: PoolClient = providedClient ?? (await getClient(userId));
   try {
-    const result = await client.query(
-      'DELETE FROM food_entries WHERE food_entry_meal_id = $1 RETURNING id',
-      [foodEntryMealId]
+    // The edit transaction must use the raw snapshots of exactly the rows
+    // it replaces, without the diary read's fallback to current library labels.
+    const result = await client.query<StoredMealComponent>(
+      `DELETE FROM food_entries WHERE food_entry_meal_id = $1 AND user_id = $2
+       RETURNING id, food_id, variant_id, food_name, allergens, traces`,
+      [foodEntryMealId, userId]
     );
-    return result.rowCount > 0;
+    return result.rows;
   } finally {
     if (!providedClient) client.release();
   }

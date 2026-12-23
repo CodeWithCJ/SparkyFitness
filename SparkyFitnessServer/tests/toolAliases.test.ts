@@ -340,6 +340,28 @@ describe('repairRemovedToolCall', () => {
     });
   });
 
+  it('keeps whose account the call is for', async () => {
+    const input = (call: Awaited<ReturnType<typeof repair>>) =>
+      JSON.parse(call!.input);
+    expect(
+      input(await repair('sparky_get_dashboard', '{"family_member_id":"a"}'))
+    ).toEqual({ family_member_id: 'a' });
+    expect(
+      input(
+        await repair(
+          'sparky_manage_food',
+          '{"action":"list_diary","list_diary":{"entry_date":"2026-01-02","family_member_id":"a"}}'
+        )
+      )
+    ).toEqual({ date: '2026-01-02', limit: 50, family_member_id: 'a' });
+    expect(
+      await repair(
+        'sparky_manage_food',
+        '{"action":"list_diary","family_member_id":"me","list_diary":{"family_member_id":"a"}}'
+      )
+    ).toBeNull();
+  });
+
   it('leaves any other broken call to the SDK', async () => {
     expect(await repair('sparky_nope', '{}')).toBeNull();
     expect(await repair('sparky_manage_food', '{"action":')).toBeNull();

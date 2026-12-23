@@ -74,7 +74,7 @@ async function stampDemoMarker(userId: string): Promise<void> {
   try {
     await client.query(
       `UPDATE profiles
-         SET bio = $2, updated_at = NOW()
+         SET bio = $2, is_demo_account = true, updated_at = NOW()
        WHERE id = $1`,
       [userId, `${DEMO_ACCOUNT_MARKER} — Daily sandbox resetting at 00:00 UTC`]
     );
@@ -501,7 +501,8 @@ export async function seedDemoUser(): Promise<string> {
           userId,
           email,
           hashedPassword,
-          fullName
+          fullName,
+          'user'
         );
         log('info', `[DEMO] Demo user account created with ID: ${userId}`);
         // Stamp the sandbox marker immediately, outside this transaction.
@@ -529,6 +530,20 @@ export async function seedDemoUser(): Promise<string> {
         }
 
         await assertDemoFamilyIdentitiesAvailable(client, userId, email);
+
+        // An install made before the demo account was kept from being an
+        // admin may have promoted it. Only after the marker check: an unmarked
+        // account belongs to a real person.
+        await client.query(
+          "UPDATE \"user\" SET role = 'user', updated_at = NOW() WHERE id = $1 AND role IS DISTINCT FROM 'user'",
+          [userId]
+        );
+        // Mark the account for the first-admin trigger (see
+        // 20261222120000_first_admin_ignores_demo_accounts.sql).
+        await client.query(
+          'UPDATE profiles SET is_demo_account = true WHERE id = $1',
+          [userId]
+        );
 
         // Ensure the password hash matches the configured demo password in account table
         const updateRes = await client.query(

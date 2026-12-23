@@ -33,6 +33,7 @@
  */
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
+import { createOrReplayMealCopy } from '../services/mealCopyService.js';
 import { readFileSync } from 'node:fs';
 import exerciseDb from '../models/exercise.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
@@ -214,6 +215,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     recipe_imports: 'owner',
     recipe_food_mappings: 'owner',
     garmin_weight_pushes: 'owner',
+    garmin_water_pushes: 'owner',
     intervals_nutrition_pushes: 'owner',
     health_appointments: 'owner',
     openfoodfacts_sync_queue: 'owner',
@@ -244,11 +246,13 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     journal_entries: 'owner',
     journal_entry_photos: 'owner',
     journal_user_settings: 'owner',
+    shopping_list_items: 'owner',
     // diary
     exercise_entries: 'diary',
     exercise_preset_entries: 'diary',
     workout_feedback: 'diary',
     food_entry_meals: 'diary',
+    meal_copy_operations: 'diary',
     food_favorites: 'diary',
     goal_presets: 'diary',
     meal_plans: 'diary',
@@ -432,6 +436,64 @@ describe.runIf(RUN)('RLS permission matrix', () => {
           [linkedFoodId, 'g']
         );
         variantId = variant.rows[0].id;
+      } finally {
+        sys.release();
+      }
+    });
+
+    it('scopes an atomic copy receipt to the diary and attributes the entries to the delegate', async () => {
+      const request = {
+        client_id: randomUUID(),
+        kind: 'day' as const,
+        expectedOwnerId: OWNER,
+        sourceDate: '2026-10-16',
+        targetDate: '2026-10-17',
+      };
+      const sys = await getSystemClient();
+      try {
+        await sys.query(
+          `INSERT INTO food_entries (user_id,meal_type_id,quantity,unit,entry_date,food_name,
+            serving_size,serving_unit,calories,created_by_user_id)
+           VALUES ($1,$2,150,'g',$3,'Copy fixture',100,'g',165,$1)`,
+          [OWNER, mealTypeId, request.sourceDate]
+        );
+        await expect(
+          createOrReplayMealCopy(OWNER, D.reports, request)
+        ).rejects.toMatchObject({ code: '42501' });
+        expect(
+          await createOrReplayMealCopy(OWNER, D.diary, request)
+        ).toMatchObject({ copied: 1, replayed: false });
+        // A delegate can switch back to their own diary while the original
+        // response is in flight. A retry must never claim the key there.
+        await expect(
+          createOrReplayMealCopy(D.diary, D.diary, request)
+        ).rejects.toMatchObject({
+          statusCode: 409,
+          code: 'DIARY_OWNER_CHANGED',
+        });
+        const receipts = await sys.query(
+          'SELECT user_id FROM meal_copy_operations WHERE client_id = $1',
+          [request.client_id]
+        );
+        expect(receipts.rows).toEqual([{ user_id: OWNER }]);
+        expect(
+          await createOrReplayMealCopy(OWNER, D.diary, request)
+        ).toMatchObject({ copied: 1, replayed: true });
+        expect(
+          await createOrReplayMealCopy(OWNER, OWNER, request)
+        ).toMatchObject({ copied: 1, replayed: true });
+        // A separate request explicitly scoped to the other diary is valid.
+        expect(
+          await createOrReplayMealCopy(D.diary, D.diary, {
+            ...request,
+            expectedOwnerId: D.diary,
+          })
+        ).toMatchObject({ copied: 0, replayed: false });
+        const result = await sys.query(
+          'SELECT created_by_user_id FROM food_entries WHERE user_id=$1 AND entry_date=$2 AND meal_type_id=$3',
+          [OWNER, request.targetDate, mealTypeId]
+        );
+        expect(result.rows).toEqual([{ created_by_user_id: D.diary }]);
       } finally {
         sys.release();
       }

@@ -10,7 +10,7 @@ Each meal has its own card on the Diary: the foods you logged in it, their times
 | --- | --- |
 | <img src="/icons/utensils.svg" width="20" height="20" alt="Fork and knife"> | Opens the food search for this meal. Its tooltip is **Add Food to**, and the dialog is titled **Add Food to Breakfast** |
 | <img src="/icons/clock.svg" width="20" height="20" alt="Clock"> | Sets the time of the entries. Shown only when the meal has an entry |
-| <img src="/icons/clipboard-copy.svg" width="20" height="20" alt="Clipboard"> | Copies this meal's entries to another date and meal type. The tooltip says **Copy entire day to date** |
+| <img src="/icons/clipboard-copy.svg" width="20" height="20" alt="Clipboard"> | **Copy meal to date** copies this meal to a date and meal type you choose |
 | <img src="/icons/users.svg" width="20" height="20" alt="People"> | Opens **Copy Food with Family**: **Copy From Family** pulls a family member's food in, **Copy To Family** pushes this meal out |
 | <img src="/icons/history.svg" width="20" height="20" alt="History arrow"> | Copies this meal from yesterday |
 | <img src="/icons/circle-plus.svg" width="20" height="20" alt="Plus circle"> | Turns the meal into a saved meal you can log again. Its tooltip is **Create Meal from Diary** |
@@ -38,9 +38,24 @@ Tick the entries, set **Time (optional)**, then press **Apply**. **Select all** 
 | **Copy to** | Switches the date between **Today** and **Tomorrow**. Press neither and the **Target Date** calendar sets it |
 | **Target Date** | Any date. The calendar picks it |
 | **Meal Type** | The meal that receives the entries. It starts at the meal you pressed |
-| **Cancel** / **Copy** | Leaves without change, or writes the entries to that date and meal |
+| **Set eaten time to the current time of day** | Uses the current clock time on the chosen date. Leave it off to keep the original times |
+| **Cancel** / **Copy** | Close the dialog or add the entries. Pick a different date or meal to enable **Copy** |
 
-Ignore the tooltip. Only this meal moves.
+The source stays in your diary. On your phone, **Several days** copies a meal to up to 31 dates. **Copy from yesterday** lets you select meals or copy the whole day.
+
+### If a copy is interrupted
+
+All selected meals and dates save together. The result shows how many meals were copied and how many were skipped because they were empty. If a write fails, none of the selected meals are added.
+
+If the reply goes missing, try copying the same meal again in the same app session. Even if you select just one of the original dates, you can choose what to do.
+
+| Choice | What it does |
+| --- | --- |
+| **Cancel** | Leaves your diary as it is so you can check it first |
+| **Retry original copy** | Retries the full selection with its original time setting. If it already saved, you see the previous result without adding food again |
+| **Start new copy** | Copies your current selection. This can add another serving |
+
+After a page reload or an app restart, check the diary before copying again. If you see **Older server detected**, **Continue** uses the older copy method. Some meals may save even if others fail. Check every destination before trying again.
 
 ## One entry
 
@@ -91,6 +106,16 @@ Nutrition still comes from the meal's ingredients, so a recipe can be logged, pl
 The meals library works as a recipe library. Each meal shows its photo, how many servings it makes, its energy and macros per serving and its total time. Filter it with the chips above the list: **Quick (20 min or less)** keeps recipes whose prep plus cook time is 20 minutes or less, **High protein** keeps recipes where protein gives at least 30% of the calories, and your most used tags follow. In the mobile app the library is under **Library → Meals**, or you can turn on the **Recipes tab** in **Settings → Features** to have it in place of the Library tab.
 
 Opening a recipe shows **Cook for** with the number of servings it makes. Use **−** and **+** to see every ingredient amount for a different number of servings, for example to double a recipe or cook a single portion. This only changes the amounts shown while you cook: the saved recipe, its nutrition per serving and what you log stay the same, and **Reset** goes back to the saved yield.
+
+### Cook mode
+
+A recipe with steps has **Start cooking** next to its steps (in the app on the meal's page, on the web when you view the meal). Cook mode shows one step at a time in large type, with **Previous** and **Next**, and keeps the screen on while it is open. A step with a timer, either one you saved with the step or a time written in it ("bake for 20 minutes"), has **Start timer**; several timers can run at once, and each running one shows at the top so you can jump back to its step. When a timer runs out you hear the rest-timer sound; in the app you also get a notification if you have left it. **Ingredients** lists the amounts for the number of servings you choose there, and you can tick each one off as you go. Nothing in cook mode changes the saved recipe.
+
+### Shopping list
+
+**Add ingredients to shopping list** on a saved meal (in the app on the meal's page, on the web when you view the meal) puts its ingredients on your shopping list at the amounts for the servings it makes. You can also type a line yourself, such as `2 l milk` or `bread`; the amount and unit are read from what you type. A line for the same food, or with the same name, in the same unit is added to the one already on the list rather than listed twice, so two recipes that both use onions give one onion line. Lines you have already ticked are left alone.
+
+Open the list from **Library → Shopping list** in the app or **Shopping list** in the web meals library. Tick lines as you shop; ticked lines move to **In the basket**, and **Clear ticked** removes them. **Clear list** empties it. In the app the list stays readable without a connection, showing the copy last loaded. The list is yours alone: it is never shared with family members, and a list holds at most 500 lines.
 
 Recipes imported from Mealie arrive with their steps, prep and cook times, tags and categories, and source link filled in.
 

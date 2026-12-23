@@ -11,19 +11,25 @@ import Toast from 'react-native-toast-message';
 import { doseSlotKey } from '@workspace/shared';
 
 import {
-  listMedications,
-  getMedication,
-  listEntries,
-  createMedication,
-  updateMedication,
-  deleteMedication,
-  createSchedule,
-  updateSchedule,
-  deleteSchedule,
-  createEntry,
-  updateEntry,
-  deleteEntry,
-} from '../services/api/medicationsApi';
+  addMedication,
+  addSchedule,
+  changeMedication,
+  changeSchedule,
+  removeMedication,
+  removeSchedule,
+  saveStock,
+  type CatalogNames,
+  type MedicationCreate,
+} from '../offline/medicationSetup';
+import { useKeptOnPhone } from '../offline/savedOnPhoneToast';
+import {
+  changeEntry,
+  logEntry,
+  readMedication,
+  readMedicationEntries,
+  readMedications,
+  removeEntry,
+} from '../offline/medicationOffline';
 import {
   medicationsRootQueryKey,
   medicationsListQueryKey,
@@ -37,8 +43,8 @@ import { doseEntryLookup, type DueDose } from '../utils/medications';
 import { useDeviceTimezone } from './useDeviceClock';
 import { addLog } from '../services/LogService';
 import type {
-  CreateMedicationInput,
   UpdateMedicationInput,
+  UpdateMedicationStockInput,
   CreateMedicationEntryInput,
   UpdateMedicationEntryInput,
   CreateScheduleInput,
@@ -61,7 +67,7 @@ export function useMedications(opts?: { activeOnly?: boolean } & QueryOptions) {
   const { enabled, ...filters } = opts ?? {};
   const query = useQuery({
     queryKey: medicationsListQueryKey(filters),
-    queryFn: () => listMedications(filters),
+    queryFn: () => readMedications(filters),
     enabled: enabled ?? true,
   });
   useRefetchOnFocus(query.refetch, enabled ?? true);
@@ -71,7 +77,7 @@ export function useMedications(opts?: { activeOnly?: boolean } & QueryOptions) {
 export function useMedicationDetail(id: string, options?: QueryOptions) {
   const query = useQuery({
     queryKey: medicationDetailQueryKey(id),
-    queryFn: () => getMedication(id),
+    queryFn: () => readMedication(id),
     enabled: options?.enabled ?? true,
   });
   useRefetchOnFocus(query.refetch, options?.enabled ?? true);
@@ -88,7 +94,7 @@ export function useMedicationEntries(
   const { enabled, keepPrevious, ...filters } = opts ?? {};
   const query = useQuery({
     queryKey: medicationEntriesQueryKey(filters),
-    queryFn: () => listEntries(filters),
+    queryFn: () => readMedicationEntries(filters),
     enabled: enabled ?? true,
     placeholderData: keepPrevious ? keepPreviousData : undefined,
   });
@@ -98,9 +104,12 @@ export function useMedicationEntries(
 
 export function useCreateMedication() {
   const queryClient = useQueryClient();
+  const kept = useKeptOnPhone();
   return useMutation({
-    mutationFn: (body: CreateMedicationInput) => createMedication(body),
-    onSuccess: () => {
+    mutationFn: (body: MedicationCreate) => addMedication(body),
+    onMutate: kept.onMutate,
+    onSuccess: (_data, _variables, context) => {
+      kept.onSuccess(context);
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
     },
   });
@@ -108,10 +117,45 @@ export function useCreateMedication() {
 
 export function useUpdateMedication() {
   const queryClient = useQueryClient();
+  const kept = useKeptOnPhone();
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: UpdateMedicationInput }) =>
-      updateMedication(id, body),
-    onSuccess: (_data, variables) => {
+    onMutate: kept.onMutate,
+    mutationFn: ({
+      id,
+      body,
+      catalog,
+    }: {
+      id: string;
+      body: UpdateMedicationInput;
+      /** Catalog nutrients still to set up, when the server was not reached. */
+      catalog?: CatalogNames;
+    }) => changeMedication(id, body, catalog),
+    onSuccess: (_data, variables, context) => {
+      kept.onSuccess(context);
+      queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
+      queryClient.invalidateQueries({
+        queryKey: medicationDetailQueryKey(variables.id),
+      });
+    },
+  });
+}
+
+export function useUpdateMedicationStock() {
+  const queryClient = useQueryClient();
+  const kept = useKeptOnPhone();
+  return useMutation({
+    onMutate: kept.onMutate,
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: UpdateMedicationStockInput;
+    }) => saveStock(id, body),
+    // Also after a failure: the change may have been saved and only the answer
+    // lost, so show the current amount before it is sent again.
+    onSuccess: (_data, _variables, context) => kept.onSuccess(context),
+    onSettled: (_data, _error, variables) => {
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
       queryClient.invalidateQueries({
         queryKey: medicationDetailQueryKey(variables.id),
@@ -122,9 +166,12 @@ export function useUpdateMedication() {
 
 export function useDeleteMedication() {
   const queryClient = useQueryClient();
+  const kept = useKeptOnPhone();
   return useMutation({
-    mutationFn: (id: string) => deleteMedication(id),
-    onSuccess: () => {
+    onMutate: kept.onMutate,
+    mutationFn: (id: string) => removeMedication(id),
+    onSuccess: (_data, _variables, context) => {
+      kept.onSuccess(context);
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
     },
   });
@@ -132,15 +179,18 @@ export function useDeleteMedication() {
 
 export function useCreateMedicationSchedule() {
   const queryClient = useQueryClient();
+  const kept = useKeptOnPhone();
   return useMutation({
+    onMutate: kept.onMutate,
     mutationFn: ({
       medicationId,
       body,
     }: {
       medicationId: string;
       body: CreateScheduleInput;
-    }) => createSchedule(medicationId, body),
-    onSuccess: (_data, variables) => {
+    }) => addSchedule(medicationId, body),
+    onSuccess: (_data, variables, context) => {
+      kept.onSuccess(context);
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
       queryClient.invalidateQueries({
         queryKey: medicationDetailQueryKey(variables.medicationId),
@@ -151,16 +201,20 @@ export function useCreateMedicationSchedule() {
 
 export function useUpdateMedicationSchedule() {
   const queryClient = useQueryClient();
+  const kept = useKeptOnPhone();
   return useMutation({
+    onMutate: kept.onMutate,
     mutationFn: ({
       id,
+      medicationId,
       body,
     }: {
       id: string;
       medicationId: string;
       body: UpdateScheduleInput;
-    }) => updateSchedule(id, body),
-    onSuccess: (_data, variables) => {
+    }) => changeSchedule(id, medicationId, body),
+    onSuccess: (_data, variables, context) => {
+      kept.onSuccess(context);
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
       queryClient.invalidateQueries({
         queryKey: medicationDetailQueryKey(variables.medicationId),
@@ -171,10 +225,13 @@ export function useUpdateMedicationSchedule() {
 
 export function useDeleteMedicationSchedule() {
   const queryClient = useQueryClient();
+  const kept = useKeptOnPhone();
   return useMutation({
-    mutationFn: ({ id }: { id: string; medicationId: string }) =>
-      deleteSchedule(id),
-    onSuccess: (_data, variables) => {
+    onMutate: kept.onMutate,
+    mutationFn: ({ id, medicationId }: { id: string; medicationId: string }) =>
+      removeSchedule(id, medicationId),
+    onSuccess: (_data, variables, context) => {
+      kept.onSuccess(context);
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
       queryClient.invalidateQueries({
         queryKey: medicationDetailQueryKey(variables.medicationId),
@@ -186,7 +243,10 @@ export function useDeleteMedicationSchedule() {
 export function useCreateMedicationEntry() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: CreateMedicationEntryInput) => createEntry(body),
+    mutationFn: ({
+      name,
+      ...body
+    }: CreateMedicationEntryInput & { name?: string }) => logEntry(body, name),
     onSuccess: () => {
       invalidateMedicationEntryCaches(queryClient);
     },
@@ -199,10 +259,13 @@ export function useUpdateMedicationEntry() {
     mutationFn: ({
       id,
       body,
+      entry,
     }: {
       id: string;
       body: UpdateMedicationEntryInput;
-    }) => updateEntry(id, body),
+      /** What is shown, so a slot's change can be kept with no connection. */
+      entry?: MedicationEntry;
+    }) => changeEntry(id, body, entry),
     onSuccess: () => {
       invalidateMedicationEntryCaches(queryClient);
     },
@@ -212,7 +275,7 @@ export function useUpdateMedicationEntry() {
 export function useDeleteMedicationEntry() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => deleteEntry(id),
+    mutationFn: (entry: MedicationEntry) => removeEntry(entry),
     onSuccess: () => {
       invalidateMedicationEntryCaches(queryClient);
     },
@@ -363,9 +426,10 @@ export function useLogDose(
         markSlotsInFlight([slotKey]);
         // mutateAsync settles per invocation even if the component unmounts
         // or a second action starts on the same mutation observer, so the
-        // slot lock always releases - after reconciliation.
+        // slot lock always releases - after reconciliation. removeEntry
+        // takes the row itself: the offline queue replays the dose from it.
         deleteEntryMutation
-          .mutateAsync(existing.id)
+          .mutateAsync(existing)
           .then(() => Toast.show({ type: 'info', text1: undoneMessage }))
           .catch((error) => {
             // 404: another surface already removed this dose. The slot is
@@ -405,6 +469,7 @@ export function useLogDose(
         updateEntryMutation
           .mutateAsync({
             id: existing.id,
+            entry: existing,
             body: {
               schedule_id: due.schedule.id,
               status,
@@ -443,6 +508,9 @@ export function useLogDose(
             status,
             entry_date: selectedDate,
             taken_at: isTaken ? new Date().toISOString() : undefined,
+            // The offline queue shows the queued dose by name when the
+            // server was not reached.
+            name: due.medication.name,
           })
           .then((created) => {
             // A replay returns the stored row unchanged when another writer
@@ -486,7 +554,7 @@ export function useLogDose(
       if (existing) {
         markSlotsInFlight([slotKey]);
         deleteEntryMutation
-          .mutateAsync(existing.id)
+          .mutateAsync(existing)
           .catch((error) => {
             // 404: another surface already removed this dose. The slot is
             // already unmarked - the state this tap asked for - and
@@ -591,6 +659,9 @@ export function useLogDose(
                 status,
                 entry_date: selectedDate,
                 taken_at: status === 'taken' ? now : undefined,
+                // The offline queue shows the queued dose by name when the
+                // server was not reached, as the single-dose path does.
+                name: due.medication.name,
               });
               // A replay returns the stored row unchanged when another
               // writer decided this slot first (e.g. skipped it): the
@@ -670,6 +741,7 @@ export function useLogDose(
           status: 'prn_taken',
           entry_date: selectedDate,
           taken_at: new Date().toISOString(),
+          name: med.name,
         },
         {
           onSuccess: (created) =>
@@ -685,7 +757,7 @@ export function useLogDose(
               props: {
                 onPress: () => {
                   Toast.hide();
-                  deleteEntryMutation.mutate(created.id, {
+                  deleteEntryMutation.mutate(created, {
                     onSuccess: () =>
                       Toast.show({
                         type: 'info',

@@ -4,6 +4,7 @@ import {
 } from '@/hooks/Diary/useDailyProgress';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { useExternalProvidersQuery } from '@/hooks/Settings/useExternalProviderSettings';
+import { useFeatureChoicesQuery } from '@/hooks/Settings/useFeatureChoices';
 import { OnBoardingForm } from './OnBoardingForm';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -21,6 +22,8 @@ const OnBoarding = ({ onOnboardingComplete }: OnBoardingProps) => {
   const { data: heightData, isPending: isHeightPending } =
     useMostRecentHeightQuery();
   const { isPending: isProvidersPending } = useExternalProvidersQuery();
+  // Not waited for: only the optional tracking step needs the choices.
+  const { data: featureChoices } = useFeatureChoicesQuery();
 
   if (
     isProfilePending ||
@@ -37,6 +40,7 @@ const OnBoarding = ({ onOnboardingComplete }: OnBoardingProps) => {
       profileData={profileData ?? undefined}
       weightData={weightData ?? undefined}
       heightData={heightData ?? undefined}
+      canChooseTracking={Boolean(featureChoices)}
     />
   );
 };

@@ -1,8 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import {
-  fetchLatestCheckInMeasurementsOnOrBefore,
-  fetchMeasurements,
-} from '../services/api/measurementsApi';
+import { readCheckInDay, readLatestCheckIn } from '../offline/wellnessReads';
 import { addLog } from '../services/LogService';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 import {
@@ -21,7 +18,7 @@ export function useMeasurements({
 }: UseMeasurementsOptions) {
   const query = useQuery({
     queryKey: measurementsQueryKey(date),
-    queryFn: () => fetchMeasurements(date),
+    queryFn: () => readCheckInDay(date),
     enabled,
   });
 
@@ -58,7 +55,7 @@ export function useLatestMeasurementsOnOrBefore({
     // rethrown so React Query still records the failure.
     queryFn: async () => {
       try {
-        return await fetchLatestCheckInMeasurementsOnOrBefore(date);
+        return await readLatestCheckIn(date);
       } catch (error) {
         addLog(
           `Failed to load previous measurement values: ${

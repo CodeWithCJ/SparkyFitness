@@ -25,7 +25,10 @@ import {
   FOOD_ESTIMATE_TEXT_MAX_LENGTH,
   foodPhotoScaleContextSchema,
 } from '@workspace/shared';
-import { backfillOffAllergens } from '../utils/backfillAllergens.js';
+import {
+  AllergenSyncAlreadyRunningError,
+  backfillOffAllergens,
+} from '../utils/backfillAllergens.js';
 import { resolveIsAdmin } from '../utils/adminCheck.js';
 import {
   INVALID_BARCODE_MESSAGE,
@@ -1654,6 +1657,9 @@ router.post('/sync-allergens', authenticate, async (req, res, next) => {
     const result = await backfillOffAllergens(req.userId);
     res.status(200).json(result);
   } catch (error) {
+    if (error instanceof AllergenSyncAlreadyRunningError) {
+      return res.status(409).json({ error: error.message });
+    }
     next(error);
   }
 });

@@ -298,7 +298,7 @@ describe('MedicationAdherenceScreen', () => {
     expect(deleteEntryMutate).not.toHaveBeenCalled();
 
     confirmAlert();
-    expect(deleteEntryMutate).toHaveBeenCalledWith('e1', expect.any(Object));
+    expect(deleteEntryMutate).toHaveBeenCalledWith(entry, expect.any(Object));
     expect(deleteInjectionMutate).not.toHaveBeenCalled();
   });
 

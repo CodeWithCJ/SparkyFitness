@@ -1,4 +1,5 @@
 import { getConversionFactor } from '@workspace/shared';
+import { normalizePortionUnit } from './foodPortionResolver.js';
 
 /**
  * A diary entry's nutrition is `nutrient * quantity / serving_size`, so its
@@ -21,8 +22,12 @@ export function convertEntryQuantity(
   newServingSize: number | null,
   newServingUnit: string | null
 ): number | null {
-  const oldUnit = (oldServingUnit ?? '').trim();
-  const newUnit = (newServingUnit ?? '').trim();
+  // Provider imports store units as they found them ("grams", "ounces", "litres"), so both
+  // sides are folded to their standard spelling before they are compared or converted.
+  // Without this, "ounces" never matches "oz": the factor lookup misses and the quantity is
+  // rescaled by the serving sizes instead, turning 2 oz into 200 g.
+  const oldUnit = normalizePortionUnit(oldServingUnit ?? '');
+  const newUnit = normalizePortionUnit(newServingUnit ?? '');
   if (oldUnit === newUnit) return null;
   if (!Number.isFinite(quantity)) return null;
 

@@ -1,4 +1,6 @@
 export interface FoodUnitVariant {
+  /** The diary and library can share a UUID. Only the diary choice carries this UI flag. */
+  isLoggedSnapshot?: true;
   id?: string;
   food_id?: string;
   // Marks this variant as the food's trusted default — the one AI estimates

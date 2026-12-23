@@ -15,7 +15,7 @@ vi.mock('../models/foodRepository.js', () => ({
     getFoodById: vi.fn(),
     getFoodVariantById: vi.fn(),
     bulkCreateFoodEntries: vi.fn(),
-    deleteFoodEntryComponentsByFoodEntryMealId: vi.fn(),
+    deleteFoodEntryComponentsByFoodEntryMealId: vi.fn().mockResolvedValue([]),
     getFoodEntryComponentsByFoodEntryMealId: vi.fn(),
   },
 }));
@@ -726,7 +726,7 @@ describe('foodEntryMealService', () => {
         expect(transactionClient.release).toHaveBeenCalledTimes(1);
         expect(
           vi.mocked(foodEntryMealRepository.updateFoodEntryMeal).mock
-            .calls[0][3]
+            .calls[0][4]
         ).toBe(transactionClient);
         if (failure === 'replacement') {
           expect(

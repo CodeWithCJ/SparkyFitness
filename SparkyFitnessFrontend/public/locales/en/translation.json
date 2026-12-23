@@ -1,4 +1,25 @@
 {
+  "mealCopy": {
+    "toDate": "Copy meal to date",
+    "retryTitle": "Retry original copy?",
+    "now": "Use current time",
+    "times": "Keep original times",
+    "warning": "The original copy may already be saved. Retry it safely or start a new copy with your current selection. A new copy can add another serving.",
+    "legacyTitle": "Older server detected",
+    "legacy": "This server may copy only part of your selection. Retrying can add duplicates. Check your diary before repeating a copy.",
+    "all": "All meals",
+    "retry": "Retry original copy",
+    "new": "Start new copy",
+    "continue": "Continue",
+    "refreshDiary": "Refresh your diary before copying again.",
+    "replayed": "Already saved. No additional entries were added.",
+    "result": "Meals copied: {{copied}} · Empty meals skipped: {{skipped}}",
+    "uncertain": "Copy unconfirmed. Check your diary or retry the original copy."
+  },
+  "mealTypes": {
+    "defaultLabel": "{{name}} (Default)",
+    "customLabel": "{{name}} (Custom)"
+  },
   "recipeImport": {
     "weightHelpLabel": "About finished cooked weight",
     "removeIngredient": "Remove {{name}}",
@@ -1186,7 +1207,27 @@
     "todayMedications": {
       "prn": "PRN"
     },
-    "glp1Name": "GLP-1"
+    "glp1Name": "GLP-1",
+    "stock": {
+      "title": "Stock",
+      "low": "Low stock",
+      "out": "Out of stock",
+      "servings": "servings",
+      "units": "units",
+      "daysLeft_one": "About {{count}} day left",
+      "daysLeft_other": "About {{count}} days left",
+      "notTracked": "Count what you have and Sparky subtracts each dose you log as taken.",
+      "refill": "Refill",
+      "edit": "Edit stock",
+      "track": "Track stock",
+      "onHand": "On hand ({{unit}})",
+      "unitsPerDose": "Used per dose",
+      "unitsPerDoseHint": "How many of what you counted one dose uses. Empty means 1.",
+      "lowThreshold": "Low at or below ({{unit}})",
+      "lowDays": "Low when days left reach",
+      "stop": "Stop tracking",
+      "added": "Amount added ({{unit}})"
+    }
   },
   "nav": {
     "diary": "Diary",
@@ -3373,7 +3414,8 @@
       "totpEnabled": "Authenticator App is currently enabled.",
       "verificationCode": "Verification Code",
       "verify": "Verify & Enable",
-      "yourRecoveryCodes": "Your Recovery Codes"
+      "yourRecoveryCodes": "Your Recovery Codes",
+      "emailUnavailable": "Email codes aren't available: this server can't send email. Its admin needs to set the email host, user and password."
     },
     "passkey": {
       "add": "Add Passkey",
@@ -4054,6 +4096,29 @@
       "test": "Test",
       "testSuccess": "Webhook test succeeded.",
       "testFailed": "Webhook test failed."
+    },
+    "chatWrite": {
+      "title": "When Sparky wants to change your data",
+      "modes": {
+        "always_allow": "Always allow",
+        "ask_for_edit_delete": "Ask before replacing or deleting",
+        "always_ask": "Ask before every change",
+        "read_only": "Read only"
+      },
+      "hints": {
+        "always_allow": "Sparky adds, changes and deletes right away, without asking.",
+        "ask_for_edit_delete": "New food, water and workouts save right away. Changing or deleting something you already have waits for your Allow.",
+        "always_ask": "Every change waits for your Allow, including new food and water.",
+        "read_only": "Sparky can look at your data and answer questions."
+      },
+      "limits": {
+        "always_allow": "No Allow or Deny step for your data, and no undo button. It still asks before changing a family member's data you didn't name, or after reading the web or an outside tool.",
+        "ask_for_edit_delete": "Doesn't ask before adding. Habit ticks, favorites and workout ratings also save without asking.",
+        "always_ask": "Doesn't ask just to read your data or answer questions.",
+        "read_only": "Can't add, change or delete anything. Buttons you tap yourself still work."
+      },
+      "loadError": "Could not load this chat setting.",
+      "saveError": "Could not save this chat setting."
     }
   },
   "admin": {
@@ -6137,6 +6202,12 @@
     "loadingReports": "Loading reports...",
     "supplementShare": "{{percent}}% from supplements",
     "chartsTab": "Charts",
+    "trackingFilterOff": "Off",
+    "trackingFilter": "Exclude days logged below this share of their calorie goal",
+    "averagedDays": "{{included}} of {{total}} days averaged",
+    "excludedIntake": "Excluded days · Set Food to complete or partial in the diary to override the tracking estimate.",
+    "statusUnavailable": "Daily status unavailable. Using recorded calories only.",
+    "goalDataUnavailable": "Goal data unavailable. Turn the filter off to see charts using recorded calories.",
     "nutritionPeriodSummary": "Nutrition Summary",
     "exerciseProgressTab": "Exercise Progress",
     "sleepTab": "Sleep",
@@ -7737,6 +7808,22 @@
     "mealsPerDay": "{{number}} meals per day",
     "preparingPlan": "Preparing your personalized plan...",
     "preparingPlanDescription": "Crunching the numbers based on your unique profile.",
+    "tracking": {
+      "title": "What do you want to track?",
+      "description": "Untick what you don't need. It is then hidden on this website and in the mobile app. Its phone reminders stop by the next time you open the app. Nothing is deleted, and you can change this anytime in Settings → Features, separately for each app.",
+      "medications": "Medicines, supplements and GLP-1 doses",
+      "labResults": "Blood test values over time",
+      "immunizations": "Vaccines and when the next one is due",
+      "bloodPressure": "Readings and their trend",
+      "oralCare": "Brushing and flossing",
+      "routines": "Personal care to tick off each day",
+      "symptoms": "How you feel, and what sets it off",
+      "fasting": "A fasting timer and history",
+      "mindfulness": "Breathing and meditation",
+      "offInMobileApp": "Currently off in the mobile app",
+      "offOnWebsite": "Currently off on the website",
+      "skip": "Skip this step"
+    },
     "foodSources": {
       "title": "Connect food databases",
       "description": "Optional, but adding USDA and FatSecret to your searches gives dramatically better results than the default Open Food Facts. You can always add or change these later in Settings.",
@@ -8674,10 +8761,18 @@
     "resendVerificationFailed": "Failed to resend verification email.",
     "checkInbox": "Account created! Please check your email and click the verification link before signing in.",
     "continueToApp": "Continue to App",
-    "backToLogin": "Back to Sign In"
+    "backToLogin": "Back to Sign In",
+    "mfaSetupRequired": {
+      "title": "Set up two-step sign-in",
+      "description": "Your server requires two-step sign-in for every account. Set up an authenticator app or email codes below to continue.",
+      "signOut": "Sign out",
+      "continue": "Continue",
+      "done": "Two-step sign-in is on. Save your recovery codes below, then continue."
+    }
   },
   "copied": "Copied!",
   "copyFoodEntryDialog": {
+    "sameMeal": "Choose a different date or meal type.",
     "copyButton": "Copy",
     "copyTo": "Copy to",
     "description": "Select the target date and meal type to copy the food entries.",
@@ -8925,6 +9020,12 @@
     "zeppbridgeDisconnectConfirm": "Are you sure you want to disconnect ZeppBridge? This will deactivate the integration until you re-enable it. Data already imported is kept.",
     "zeppbridgeThirdPartyNote": "Third-party integration: it needs <repo>ZeppBridge</repo>, an independent project not supported by SparkyFitness, running on your own machine.",
     "zeppbridgeDuplicateNote": "If the Zepp app also writes to Apple Health or Health Connect and you sync that here too, the same night or workout can appear twice. Use one of the two.",
+    "garminWaterPushHint": "Every hour, water you log here for the last three days is sent. Water from Garmin or another app is never sent back.",
+    "garminWaterPushLabel": "Send my water to Garmin Connect",
+    "garminWaterPushNow": "Send water now",
+    "garminWaterPushResult": "{{count}} day(s) sent",
+    "garminWaterPushRunError": "Could not send your water to Garmin.",
+    "garminWaterPushToggleError": "Could not save the Garmin water setting.",
     "garminWeightPushHint": "Each night the last three days are sent. A weigh-in Garmin already has is skipped, so a synced weight is not duplicated.",
     "garminWeightPushLabel": "Send my weight and body fat to Garmin Connect",
     "garminWeightPushNow": "Send now",
@@ -10750,7 +10851,9 @@
       "couldNotAddSchedule": "Could not add schedule.",
       "scheduleAdded": "Schedule added.",
       "couldNotDeleteSchedule": "Could not delete schedule.",
-      "scheduleDeleted": "Schedule deleted."
+      "scheduleDeleted": "Schedule deleted.",
+      "couldNotUpdateStock": "Could not update stock.",
+      "stockUpdated": "Stock updated."
     },
     "usePregnancy": {
       "failedToLoadAppointments": "Failed to load appointments.",
@@ -13553,6 +13656,10 @@
         "limit_reached": "Today's message limit is already reached.",
         "nothing_to_say": "Nothing to say right now: no rule matches today's data, or the coaches already said it today."
       }
+    },
+    "writeMode": {
+      "title": "Changes to your data",
+      "same": "Same as Sparky"
     }
   },
   "recipes": {
@@ -13639,6 +13746,45 @@
         "IMAGE_UNREADABLE": "That photo could not be read. Try a smaller JPEG, PNG or WebP.",
         "generic": "The recipe could not be read. Try again."
       }
+    },
+    "cook": {
+      "start": "Start cooking",
+      "description": "Cook one step at a time.",
+      "stepsTab": "Steps",
+      "ingredientsTab": "Ingredients",
+      "noSteps": "This recipe has no steps yet.",
+      "stepOf": "Step {{step}} of {{total}}",
+      "startTimer": "Start timer",
+      "stopTimer": "Stop timer",
+      "timerDone": "Time is up",
+      "timerChipShort": "Step {{step}} · {{time}}",
+      "previous": "Previous",
+      "next": "Next",
+      "finish": "Done cooking"
+    }
+  },
+  "shoppingList": {
+    "title": "Shopping list",
+    "description": "Add a recipe from its view, or type an item here.",
+    "addPlaceholder": "Add an item, e.g. 2 l milk",
+    "addLabel": "Add an item",
+    "add": "Add",
+    "loadError": "The shopping list could not be loaded.",
+    "empty": "Nothing to buy. Add items here, or add a recipe from its view.",
+    "inBasket": "In the basket ({{number}})",
+    "clearTicked": "Clear ticked",
+    "clearAll": "Clear list",
+    "clearAllConfirm": "Clear the whole list, ticked or not?",
+    "fromRecipe": "For {{recipe}}",
+    "remove": "Remove {{name}}",
+    "addRecipe": "Add ingredients to shopping list",
+    "addedRecipe": "Added to your shopping list",
+    "retry": "Try again",
+    "errors": {
+      "full": "Your shopping list is full.",
+      "tooLarge": "That amount is too large for the list.",
+      "unavailable": "An ingredient of this recipe is not readable.",
+      "generic": "The shopping list could not be changed."
     }
   },
   "bloodPressure": {

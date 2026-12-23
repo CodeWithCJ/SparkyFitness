@@ -594,7 +594,7 @@ const DevTools: React.FC = () => {
       {Platform.OS === 'android' && (
         <View className="flex-row gap-2 flex-wrap justify-between mt-4">
           <Pressable
-            className="bg-accent-primary py-2 px-4 rounded-lg my-1 items-center self-center min-w-20"
+            className="bg-accent-fill py-2 px-4 rounded-lg my-1 items-center self-center min-w-20"
             onPress={() => openHealthConnectSettings()}
           >
             <Text className="text-white text-base font-bold">
@@ -604,7 +604,7 @@ const DevTools: React.FC = () => {
             </Text>
           </Pressable>
           <Pressable
-            className="bg-accent-primary py-2 px-4 rounded-lg my-1 items-center self-center min-w-20"
+            className="bg-accent-fill py-2 px-4 rounded-lg my-1 items-center self-center min-w-20"
             onPress={() => openHealthConnectDataManagement()}
           >
             <Text className="text-white text-base font-bold">

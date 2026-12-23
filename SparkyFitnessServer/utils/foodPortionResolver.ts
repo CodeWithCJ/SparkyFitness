@@ -54,7 +54,11 @@ const aliases: Readonly<Record<string, string>> = {
 
 export function normalizePortionUnit(value: unknown): string {
   const unit = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  return aliases[unit] ?? unit;
+  // Own keys only: a unit spelled "constructor" has to stay a unit, not become
+  // the inherited Object constructor and break the conversion lookup.
+  return Object.prototype.hasOwnProperty.call(aliases, unit)
+    ? aliases[unit]
+    : unit;
 }
 
 export function nutrientNumber(value: unknown): number | null {

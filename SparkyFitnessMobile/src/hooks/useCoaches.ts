@@ -103,6 +103,8 @@ export function useUpdateCustomCoach() {
   const queryClient = useQueryClient();
   const showError = useCoachError();
   return useMutation({
+    // One write at a time, so the last pick is the one stored.
+    scope: { id: 'coach-custom-settings' },
     mutationFn: ({ id, body }: { id: string; body: UpdateCustomCoachBody }) =>
       updateCustomCoach(id, body),
     onSuccess: () =>

@@ -130,10 +130,7 @@ async function sendPasswordResetEmail(
     resetUrl,
     expiresInHours: String(PASSWORD_RESET_EXPIRES_IN_HOURS),
   });
-  log(
-    'info',
-    `Attempting to send password reset email to ${toEmail} with URL: ${resetUrl}`
-  );
+  log('info', `Attempting to send password reset email to ${toEmail}`);
   log('debug', `Email Transporter Config: ${getTransporterDebugInfo()}`);
 
   if (!isTransporterConfigured()) {
@@ -266,10 +263,7 @@ async function sendMagicLinkEmail(
     magicLinkUrl,
     expiresInMinutes: String(MAGIC_LINK_EXPIRES_IN_MINUTES),
   });
-  log(
-    'info',
-    `Attempting to send magic link email to ${toEmail} with URL: ${magicLinkUrl}`
-  );
+  log('info', `Attempting to send magic link email to ${toEmail}`);
   log('debug', `Email Transporter Config: ${getTransporterDebugInfo()}`);
 
   if (!isTransporterConfigured()) {

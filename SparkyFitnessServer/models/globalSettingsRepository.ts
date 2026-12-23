@@ -1,4 +1,9 @@
 import { getSystemClient } from '../db/poolManager.js';
+import {
+  isQueryDeadlineError,
+  runReadOnlyWithDeadline,
+  type QueryDeadlineOptions,
+} from '../db/queryDeadline.js';
 import { log } from '../config/logging.js';
 import {
   DEFAULT_MCP_OAUTH_ALLOWED_REDIRECT_URIS,
@@ -205,6 +210,7 @@ async function saveGlobalSettings(settings: GlobalSettingsUpdate) {
         settings.enable_challenges ?? null,
       ]
     );
+    clearMfaMandatoryCache();
     // Return the full truth (DB + ENV overrides)
     return await getGlobalSettings();
   } finally {
@@ -248,28 +254,39 @@ type BooleanSettingColumn =
  * that reason: `getSystemClient()` itself rejects when Postgres is down.
  */
 async function readBooleanSetting(
-  column: BooleanSettingColumn
+  column: BooleanSettingColumn,
+  options?: QueryDeadlineOptions
 ): Promise<boolean> {
-  let client;
+  const hasDeadline =
+    options !== undefined &&
+    (options.deadlineMs !== undefined || options.signal !== undefined);
   try {
-    client = await getSystemClient();
-    const result = await client.query(
-      `SELECT ${column} FROM global_settings WHERE id = 1`
-    );
-    return result.rows[0]?.[column] === true;
+    const client = await getSystemClient();
+    return await runReadOnlyWithDeadline(client, options, async (query) => {
+      const result = await query(
+        `SELECT ${column} FROM global_settings WHERE id = 1`
+      );
+      return result.rows[0]?.[column] === true;
+    });
   } catch (error) {
+    if (
+      hasDeadline &&
+      (options.signal?.aborted || isQueryDeadlineError(error))
+    ) {
+      throw error;
+    }
     log(
       'warn',
       `[GLOBAL SETTINGS REPO] Could not read ${column}; defaulting to false: ${error instanceof Error ? error.message : String(error)}`
     );
     return false;
-  } finally {
-    client?.release();
   }
 }
 
-async function isPrivateNetworkAiAllowed(): Promise<boolean> {
-  return readBooleanSetting('allow_private_network_ai');
+async function isPrivateNetworkAiAllowed(
+  options?: QueryDeadlineOptions
+): Promise<boolean> {
+  return readBooleanSetting('allow_private_network_ai', options);
 }
 async function isPrivateNetworkFoodProvidersAllowed(): Promise<boolean> {
   return readBooleanSetting('allow_private_network_food_providers');
@@ -351,6 +368,28 @@ async function isUserAiConfigAllowed() {
     client.release();
   }
 }
+// The "Enforce MFA for all users" switch is read on every authenticated
+// request while it decides whether a person must set up MFA first, so it is
+// kept for a short while. Both writers below clear it; another server
+// instance picks a change up within MFA_MANDATORY_CACHE_MS.
+const MFA_MANDATORY_CACHE_MS = 30_000;
+let mfaMandatoryCache: { value: boolean; expiresAt: number } | null = null;
+
+function clearMfaMandatoryCache(): void {
+  mfaMandatoryCache = null;
+}
+
+/** The "Enforce MFA for all users" switch, read through a 30 s cache. */
+async function isMfaMandatory(): Promise<boolean> {
+  const now = Date.now();
+  if (mfaMandatoryCache && mfaMandatoryCache.expiresAt > now) {
+    return mfaMandatoryCache.value;
+  }
+  const value = (await getMfaMandatorySetting()) === true;
+  mfaMandatoryCache = { value, expiresAt: now + MFA_MANDATORY_CACHE_MS };
+  return value;
+}
+
 async function getMfaMandatorySetting() {
   const client = await getSystemClient();
   try {
@@ -369,6 +408,7 @@ async function setMfaMandatorySetting(isMandatory: boolean) {
       'UPDATE global_settings SET mfa_mandatory = $1, updated_at = now() WHERE id = 1 RETURNING mfa_mandatory',
       [isMandatory]
     );
+    clearMfaMandatoryCache();
     return result.rows[0];
   } finally {
     client.release();
@@ -379,6 +419,8 @@ export {
   saveGlobalSettings,
   getMfaMandatorySetting,
   setMfaMandatorySetting,
+  isMfaMandatory,
+  clearMfaMandatoryCache,
   isUserAiConfigAllowed,
   isOpenFoodFactsContributionAllowed,
   isPrivateNetworkAiAllowed,
@@ -396,6 +438,8 @@ export default {
   saveGlobalSettings,
   getMfaMandatorySetting,
   setMfaMandatorySetting,
+  isMfaMandatory,
+  clearMfaMandatoryCache,
   isUserAiConfigAllowed,
   isOpenFoodFactsContributionAllowed,
   isPrivateNetworkAiAllowed,

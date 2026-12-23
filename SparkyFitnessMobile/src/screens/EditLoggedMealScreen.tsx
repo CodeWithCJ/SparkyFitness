@@ -188,10 +188,13 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
           selection.ingredientIndex >= 0 &&
           selection.ingredientIndex < next.length
         ) {
-          next[selection.ingredientIndex] = ingredient;
+          next[selection.ingredientIndex] = {
+            ...ingredient,
+            food_entry_id: current[selection.ingredientIndex]?.food_entry_id,
+          };
           return next;
         }
-        next.push(ingredient);
+        next.push({ ...ingredient, food_entry_id: null });
         return next;
       });
       setFoodsTouched(true);

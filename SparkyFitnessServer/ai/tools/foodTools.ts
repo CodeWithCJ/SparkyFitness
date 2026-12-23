@@ -4,6 +4,7 @@ import {
   findFoodsByExactName,
   formatCloseMatches,
   NAME_RESOLUTION_WINDOW,
+  pickByName,
 } from './foodNameResolution.js';
 import { tool } from 'ai';
 import { z } from 'zod';
@@ -436,6 +437,7 @@ interface MealMacroTotals {
 
 interface MealTemplateRef {
   id: string;
+  user_id?: unknown;
   name?: unknown;
   serving_size?: unknown;
   serving_unit?: unknown;
@@ -3258,11 +3260,7 @@ Actions:
                   userId,
                   args.meal_name
                 );
-                const name = args.meal_name.toLowerCase();
-                const match = meals.find(
-                  (m) =>
-                    typeof m.name === 'string' && m.name.toLowerCase() === name
-                );
+                const match = pickByName(meals, args.meal_name, userId);
                 if (!match) {
                   return ERRORS.VALIDATION(
                     `Meal "${args.meal_name}" not found.`

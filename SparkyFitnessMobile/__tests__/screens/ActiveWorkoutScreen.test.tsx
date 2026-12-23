@@ -1420,6 +1420,7 @@ describe('ActiveWorkoutScreen finish success celebration', () => {
   });
 
   afterEach(() => {
+    mockGetActiveServerConfig.mockReset();
     jest.restoreAllMocks();
     jest.useRealTimers();
   });
@@ -1449,6 +1450,17 @@ describe('ActiveWorkoutScreen finish success celebration', () => {
   });
 
   it('replaces to WorkoutComplete with a snapshot taken before clearing the store', async () => {
+    mockGetActiveServerConfig.mockResolvedValue({
+      id: 'config-1',
+      url: 'https://example.com',
+      apiKey: 'key',
+    });
+    const finishedAt = Date.parse('2026-07-01T10:00:00Z');
+    jest.setSystemTime(finishedAt);
+    mockUpdateWorkout.mockImplementationOnce(async () => {
+      jest.setSystemTime(finishedAt + 5000);
+      return makeSession();
+    });
     useActiveWorkoutStore.getState().startWorkout(makeSession(), {
       createdByLiveStart: true,
       plannedSetValues: [[{ weight: 80, reps: 5, duration: null }]],
@@ -1468,7 +1480,7 @@ describe('ActiveWorkoutScreen finish success celebration', () => {
     expect(params.completedSetIds['102']).toBeTruthy();
     expect(params.completedSetIds['101']).toBeTruthy();
     expect(params.prSetIds).toEqual({});
-    expect(typeof params.finishedAt).toBe('number');
+    expect(params.finishedAt).toBe(finishedAt);
     // The update-preset prompt inputs ride the same pre-clear snapshot.
     expect(params.sourcePresetId).toBe(42);
     expect(params.sourceServerConfigId).toBe('config-1');

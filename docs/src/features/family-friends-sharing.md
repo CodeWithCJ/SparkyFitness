@@ -57,6 +57,12 @@ To copy in the other direction, open **Family Diaries**, choose a member and a m
 
 ---
 
+## Copying within a shared diary
+
+With **Manage Diary**, you can copy meals within the diary you are managing. When an app uses the atomic copy API, that diary keeps a record of the request and the number of meals copied or skipped. Retrying the same request leaves the original copy in place. If you switch profiles, return to the original diary before retrying. The server rejects the retry while another diary is active.
+
+---
+
 ## Chat in a Switched Profile
 
 When you switch to someone's profile on the web, the AI assistant works in their account with your access:
@@ -68,7 +74,20 @@ When you switch to someone's profile on the web, the AI assistant works in their
 - The conversation is yours: it is saved in your own chat history, not theirs, and kept apart from your chats in your own profile.
 - It uses your own AI service, as do label scans and other AI features. To change which one, switch back to your own profile.
 
-Outside MCP tool servers are off by default for each person. Each person turns them on for their own chat in AI settings. Family access cannot change these choices, and chat offers no outside tools while acting for a family member.
+Outside MCP tool servers are off by default for each person. Each person turns them on for their own chat in AI settings. Family access cannot change these choices, and chat offers no outside tools while acting for a family member. After chat works in someone's account by name, outside tools stay off while that step is still among the recent messages chat has loaded.
+
+---
+
+## Chat for Someone by Name
+
+You don't have to switch profiles to ask chat about someone. From your own profile, name the person: "Log two eggs for Alex's breakfast" or "How much protein has Alex had today?" It works for everyone who gave you access.
+
+- Chat can do for them only what their permissions allow, and it says whose account it used.
+- If you name someone who hasn't given you access, chat tells you instead of using your own diary.
+- Before a delete, or a change for someone your latest message doesn't name, chat asks first and names the account. Write the name with a capital, as in "for Alex", or chat asks to be sure.
+- Food photos and the Meal Card save to your own diary. For someone else, name the foods.
+- The same things stay in your own account as after a switch, such as settings and run programs.
+- Their data goes to the AI service you use for chat.
 
 ---
 
@@ -121,9 +140,11 @@ Certain tables contain private user data that is **never** accessible to any fam
 - Your own run plans (`custom_run_programs` table): plans you wrote yourself, with their names and workouts. They are personal, so they are never shared or delegated.
 - Running fitness tests (`fitness_tests` table): your 5K time trials, 30-minute runs and Cooper tests (outdoors or on a treadmill), their results and the training paces each one gave. They are personal training data, so they are never shared or delegated, and they are not available while you act on behalf of someone else.
 - Garmin weight push log (`garmin_weight_pushes` table): the weight and body fat SparkyFitness last sent to your Garmin Connect account. It belongs to your Garmin connection, so it is never shared or delegated, and only you can turn sending on or off.
+- Garmin water push log (`garmin_water_pushes` table): how much water SparkyFitness has sent to your Garmin Connect account for each day. It belongs to your Garmin connection, so it is never shared or delegated, and only you can turn sending on or off.
 - Intervals.icu nutrition push log (`intervals_nutrition_pushes` table): the daily calorie and macro totals SparkyFitness last wrote to your Intervals.icu account. It belongs to your Intervals.icu connection, so it is never shared or delegated, and only you can turn pushing on or off or remove the pushed data.
 - Your saved routes (`routes` table): routes you drew, imported or saved from a workout, with their points and turn cues. They are personal, so they are never shared or delegated.
 - Your plates and bars (`plate_inventories` table): the bars you own and how many pairs of each plate, for the plate calculator. They are personal, so they are never shared or delegated, and the server refuses requests for them while you act on behalf of someone else. Someone logging workouts for you sees the calculator with the standard set for your weight unit.
+- Your shopping list (`shopping_list_items` table): the things you mean to buy, typed in or added from a recipe. It is personal, so it is never shared or delegated, and the server refuses requests for it while you act on behalf of someone else. Adding a family member's or a public recipe copies its ingredients onto your own list.
 - Your NFC tags (`action_tags` table): each tag's random code, its name and the action a tap runs, such as logging a drink from one of your water containers, a food or a saved meal. Tags are personal, so they are never shared or delegated, and the server refuses requests for them while you act on behalf of someone else. The sticker itself holds only the code.
 - Your saved Custom reports (`custom_reports` table): the charts and formulas you built in Reports > Custom. They are personal, so they are never shared or delegated, and the server refuses requests for them while you act on behalf of someone else.
 - Journal notes (`journal_entries` table), their pictures (`journal_entry_photos` table) and custom reflection prompts (`journal_user_settings` table): personal writing and pictures are strictly owner-only, never shared or delegated, even with **Manage Diary** or **View Reports**. Picture files are served only through the authenticated `GET /api/v2/journal/photos/file/{id}` route and are excluded from the public uploads URLs. Journal API routes refuse every switched or delegated context, the website hides the **Journal** tab and shows an owner-only notice while you act for someone else, and general preference responses never include custom journal prompts.

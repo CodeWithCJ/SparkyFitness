@@ -23,6 +23,7 @@ const DEMO_RESTRICTED_AUTH_PREFIXES = [
   '/api/auth/update-user',
   '/api/auth/delete-user',
   '/api/auth/oauth2',
+  '/api/auth/admin',
 ];
 
 export function isDemoRestrictedAuthPath(path: string): boolean {

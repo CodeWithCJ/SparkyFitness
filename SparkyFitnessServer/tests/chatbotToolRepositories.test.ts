@@ -17,6 +17,7 @@ import externalProviderRepository from '../models/externalProviderRepository.js'
 vi.mock('../db/poolManager', () => ({
   getClient: vi.fn(),
   getSystemClient: vi.fn(),
+  signedInUserIdOr: (userId: string) => userId,
 }));
 vi.mock('../config/logging', () => ({
   log: vi.fn(),
@@ -342,7 +343,13 @@ describe('habitRepository', () => {
     const [updateSql, updateParams] = habitCall('UPDATE custom_measurements');
     // By user, category and day, not one row id, so no stale 'true' row stays.
     expect(updateSql).toContain('entry_date = $4');
-    expect(updateParams).toEqual(['false', 'user-1', 'habit-1', '2026-06-11']);
+    expect(updateParams).toEqual([
+      'false',
+      'user-1',
+      'habit-1',
+      '2026-06-11',
+      'user-1',
+    ]);
     expect(habitCall('INSERT INTO custom_measurements')).toBeUndefined();
   });
 
@@ -361,7 +368,13 @@ describe('habitRepository', () => {
     );
 
     const [, insertParams] = habitCall('INSERT INTO custom_measurements');
-    expect(insertParams).toEqual(['user-1', 'habit-1', 'false', '2026-06-11']);
+    expect(insertParams).toEqual([
+      'user-1',
+      'habit-1',
+      'false',
+      '2026-06-11',
+      'user-1',
+    ]);
     expect(habitStatements().at(-1)).toBe('COMMIT');
   });
 

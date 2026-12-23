@@ -1,5 +1,11 @@
-import { clockInZone, isValidTimeZone } from '@workspace/shared';
-import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { isDeepStrictEqual } from 'node:util';
+import type { StoredMealComponent } from '../models/foodEntry.js';
+import {
+  inMealCopyTransaction,
+  mealCopyTime,
+  writeMealCopy,
+} from './mealCopyService.js';
+import { lockMealDestination } from '../models/mealCopyRepository.js';
 import type { PoolClient } from 'pg';
 import foodRepository from '../models/foodRepository.js';
 import {
@@ -30,7 +36,7 @@ import {
 } from './webhookService.js';
 import measurementRepository from '../models/measurementRepository.js';
 import reportRepository from '../models/reportRepository.js';
-import { getClient } from '../db/poolManager.js';
+import { actorUserIdFor, getClient } from '../db/poolManager.js';
 import { sanitizeCustomNutrients } from '../utils/foodUtils.js';
 import {
   buildFoodEntrySnapshot,
@@ -143,7 +149,11 @@ interface LoggedComponentEntry {
   [column: string]: unknown;
 }
 
-/** A logged-meal payload as it arrives from the diary UI. */
+interface LoggedMealFood extends MealFoodInput {
+  // Existing diary row, null for a new ingredient, omitted by older clients.
+  food_entry_id?: string | null;
+}
+
 /** The unique index behind `food_entry_meals.client_id`, to spot a lost race. */
 const FOOD_ENTRY_MEAL_CLIENT_ID_INDEX = 'idx_food_entry_meals_user_client_id';
 
@@ -161,7 +171,7 @@ interface LoggedMealInput {
   unit?: string | null;
   legacy_serving_unit_math?: boolean;
   entry_total_servings?: number | null;
-  foods?: MealFoodInput[];
+  foods?: LoggedMealFood[];
   // Set by newer clients so the server can tell which nutrition model to use.
   _clientMealModelVersion?: number;
   /** Replay key from the mobile offline queue; a repeat logs nothing new. */
@@ -1382,7 +1392,7 @@ async function deleteFoodEntry(authenticatedUserId: string, entryId: string) {
       try {
         await measurementRepository.recomputeWaterAggregateForUser(
           authenticatedUserId,
-          authenticatedUserId,
+          actorUserIdFor(authenticatedUserId),
           dateStr,
           source
         );
@@ -1471,14 +1481,6 @@ async function getFoodEntriesByDateRange(
     throw error;
   }
 }
-// A meal container as seen on the target date: enough to match an equivalent
-// copy (name + slot + type) and link new entries to it.
-interface TargetMealRef {
-  id: string;
-  name: string;
-  entry_time: string | null;
-  meal_type_id: string;
-}
 async function copyFoodEntries(
   authenticatedUserId: string,
   actingUserId: string,
@@ -1489,270 +1491,62 @@ async function copyFoodEntries(
   useCurrentTime = false,
   copyTimezone?: string
 ) {
-  let client: PoolClient | undefined;
-  try {
-    log(
-      'info',
-      `copyFoodEntries: Copying from ${sourceDate} (${sourceMealType}) to ${targetDate} (${targetMealType}) for user ${authenticatedUserId}`
-    );
-    // 1. Resolve both source and target to canonical ids: a name selector is
-    // ambiguous when a custom type shares its name with a system default, so
-    // the repository query and duplicate check must use the exact id.
-    const sourceMealTypeId = await resolveMealTypeId(
-      authenticatedUserId,
-      sourceMealType
-    );
-    if (!sourceMealTypeId) {
-      throw copyStatusError('Invalid source meal type.', 400);
-    }
-    const targetMealTypeId = await resolveMealTypeId(
-      authenticatedUserId,
-      targetMealType
-    );
-    if (!targetMealTypeId) {
-      throw copyStatusError('Invalid target meal type.', 400);
-    }
-    // 2. Fetch source entries by canonical id
-    const sourceEntries = await foodRepository.getFoodEntriesByDateAndMealType(
-      authenticatedUserId,
-      sourceDate,
-      sourceMealTypeId
-    );
-    if (sourceEntries.length === 0) {
-      log(
-        'debug',
-        `No food entries found for ${sourceMealType} on ${sourceDate} for user ${authenticatedUserId}. No entries to copy.`
-      );
-      return [];
-    }
-    // Resolve the clock once before checking out the transaction client.
-    // A copy waiting on the destination lock keeps the requested minute.
-    let copyTime: string | undefined;
-    if (useCurrentTime) {
-      // Mobile Diary dates follow the device clock. Web uses the owner’s zone.
-      const zone =
-        typeof copyTimezone === 'string' && isValidTimeZone(copyTimezone)
-          ? copyTimezone
-          : await loadUserTimezone(authenticatedUserId);
-      copyTime = `${clockInZone(zone)}:00`;
-    }
-    // A meal container and its foods must commit together. Keep the source
-    // and destination lookups in the loop on this connection as well.
-    client = (await getClient(authenticatedUserId, actingUserId)) as PoolClient;
-    await client.query('BEGIN');
-    // Serialize copies into this owner's destination slot. The first lookup
-    // must be a separate statement so it sees the preceding copy's commit.
-    await client.query(
-      `SELECT pg_advisory_xact_lock(hashtextextended(
-         -- Hash the stored calendar day so equivalent inputs like 20261002
-         -- and 2026-10-02 acquire the same lock regardless of DateStyle.
-         'meal-copy:' || $1::text || ':' || to_char($2::date, 'YYYY-MM-DD') || ':' || $3::text,
-         0
-       ))`,
-      [authenticatedUserId, targetDate, targetMealTypeId]
-    );
-    // Map to keep track of duplicated food_entry_meals
-    // Key: old_food_entry_meal_id, Value: new_food_entry_meal_id
-    const mealMapping = new Map<string, string>();
-    const entriesToCreate = [];
-    // Reuse destination containers on retries after a successful commit.
-    // The per-entry duplicate check below is scoped to the container.
-    let targetMeals: TargetMealRef[] | null = null;
-    const loadTargetMeals = async (): Promise<TargetMealRef[]> => {
-      if (targetMeals === null) {
-        targetMeals = await foodEntryMealRepository.getFoodEntryMealsByDate(
-          authenticatedUserId,
-          targetDate,
-          client
-        );
-      }
-      return targetMeals!;
-    };
-    // A container's identity key: name + slot + type. Two source containers can
-    // share a key (different foods/notes), so they are distinct occurrences, not
-    // one. The key is what a copy is recognised by; the occurrence index is what
-    // keeps same-key containers apart.
-    const mealIdentityKey = (
-      name: string,
-      entryTime: string | null,
-      mealTypeId: string
-    ): string =>
-      `${name.trim().toLowerCase()}|${entryTime ?? ''}|${mealTypeId}`;
-    // Occurrence index of each source container within its key group, assigned
-    // in iteration order so it matches the created_at order a prior copy made.
-    const sourceOccurrenceIndex = new Map<string, number>();
-    for (const entry of sourceEntries) {
-      log(
-        'debug',
-        `copyFoodEntries: Processing source entry: ${JSON.stringify(entry)}`
-      );
-      let newFoodEntryMealId = null;
-      // If the entry belongs to a meal container, ensure the container is duplicated
-      if (entry.food_entry_meal_id) {
-        if (mealMapping.has(entry.food_entry_meal_id)) {
-          newFoodEntryMealId = mealMapping.get(entry.food_entry_meal_id)!;
-        } else {
-          // Fetch the original meal details
-          const originalMeal =
-            await foodEntryMealRepository.getFoodEntryMealById(
-              entry.food_entry_meal_id,
-              authenticatedUserId,
-              client
-            );
-          if (originalMeal) {
-            // Match the exact time we persist, including when different
-            // source groups are copied into the same minute.
-            const mealTime = copyTime ?? originalMeal.entry_time ?? null;
-            const key = mealIdentityKey(
-              originalMeal.name,
-              mealTime,
-              targetMealTypeId
-            );
-            // This source container's position among its same-key siblings, in
-            // iteration order - the order a prior copy created its target
-            // containers, so it lines up with their created_at order.
-            const occurrenceIndex = sourceOccurrenceIndex.get(key) ?? 0;
-            sourceOccurrenceIndex.set(key, occurrenceIndex + 1);
-            const meals = await loadTargetMeals();
-            // Existing groups are sorted by created_at. Keep newly appended
-            // groups in that same order when the next request reads them.
-            const matches = meals.filter(
-              (meal) =>
-                mealIdentityKey(
-                  meal.name,
-                  meal.entry_time,
-                  meal.meal_type_id
-                ) === key
-            );
-            const existingTargetId = matches[occurrenceIndex]?.id ?? null;
-            if (existingTargetId !== null) {
-              newFoodEntryMealId = existingTargetId;
-            } else {
-              const newMeal =
-                await foodEntryMealRepository.createFoodEntryMealWithClient(
-                  client,
-                  {
-                    user_id: authenticatedUserId,
-                    meal_template_id: originalMeal.meal_template_id,
-                    meal_type_id: targetMealTypeId,
-                    entry_date: targetDate,
-                    entry_time: mealTime,
-                    name: originalMeal.name,
-                    description: originalMeal.description,
-                    // The note travels with the meal container it describes.
-                    notes: originalMeal.notes ?? null,
-                    quantity: originalMeal.quantity,
-                    unit: originalMeal.unit,
-                  },
-                  actingUserId,
-                  matches[occurrenceIndex - 1]?.id ?? null
-                );
-              newFoodEntryMealId = newMeal.id;
-              meals.push(newMeal);
-            }
-            mealMapping.set(entry.food_entry_meal_id, newFoodEntryMealId);
-            log(
-              'debug',
-              `copyFoodEntries: ${existingTargetId !== null ? 'Reused' : 'Duplicated'} meal container "${originalMeal.name}" (${entry.food_entry_meal_id} -> ${newFoodEntryMealId})`
-            );
-          }
-        }
-      }
-      // Check for existing entry to prevent duplicates in the same meal/slot
-      const existingEntry = await foodRepository.getFoodEntryByDetails(
-        authenticatedUserId,
-        entry.food_id,
-        targetMealTypeId,
-        targetDate,
-        entry.variant_id,
-        newFoodEntryMealId,
-        client
-      );
-      if (!existingEntry) {
-        entriesToCreate.push({
-          user_id: authenticatedUserId,
-          created_by_user_id: actingUserId,
-          food_id: entry.food_id,
-          meal_type_id: targetMealTypeId,
-          food_entry_meal_id: newFoodEntryMealId, // Link the food to the new container
-          quantity: Number(entry.quantity ?? 0),
-          unit: entry.unit,
-          entry_date: targetDate,
-          entry_time: copyTime ?? entry.entry_time ?? null,
-          variant_id: copiedVariantId(entry),
-          meal_plan_template_id: null,
-          food_name: entry.food_name,
-          brand_name: entry.brand_name,
-          serving_size: Number(entry.serving_size ?? 0),
-          serving_unit: entry.serving_unit,
-          calories: entry.calories,
-          protein: entry.protein,
-          carbs: entry.carbs,
-          fat: entry.fat,
-          saturated_fat: entry.saturated_fat,
-          polyunsaturated_fat: entry.polyunsaturated_fat,
-          monounsaturated_fat: entry.monounsaturated_fat,
-          trans_fat: entry.trans_fat,
-          cholesterol: entry.cholesterol,
-          sodium: entry.sodium,
-          potassium: entry.potassium,
-          dietary_fiber: entry.dietary_fiber,
-          sugars: entry.sugars,
-          vitamin_a: entry.vitamin_a,
-          vitamin_c: entry.vitamin_c,
-          calcium: entry.calcium,
-          iron: entry.iron,
-          caffeine_mg: entry.caffeine_mg,
-          water_ml: entry.water_ml,
-          alcohol_g: entry.alcohol_g,
-          added_sugars: entry.added_sugars,
-          glycemic_index: entry.glycemic_index,
-          custom_nutrients: sanitizeCustomNutrients(entry.custom_nutrients),
-          allergens: entry.allergens ?? null,
-          traces: entry.traces ?? null,
-          // The note travels with the entry it describes.
-          notes: entry.notes ?? null,
-          // Copying a day keeps the cooked weight with its quantity (#3534).
-          cooked_quantity: entry.cooked_quantity ?? null,
-        });
-        log(
-          'debug',
-          `copyFoodEntries: Adding entry for food_id: ${entry.food_id} into meal_id: ${newFoodEntryMealId}`
-        );
-      } else {
-        log(
-          'debug',
-          `Skipping duplicate food entry for food_id ${entry.food_id} in ${targetMealType} on ${targetDate}.`
-        );
-      }
-    }
-    const newEntries = entriesToCreate.length
-      ? await foodRepository.bulkCreateFoodEntries(
-          entriesToCreate,
-          authenticatedUserId,
-          { client }
-        )
-      : [];
-    await client.query('COMMIT');
-    return newEntries;
-  } catch (error) {
-    if (client) {
-      try {
-        await client.query('ROLLBACK');
-      } catch {
-        client.release(true);
-        client = undefined;
-      }
-    }
-    log(
-      'error',
-      `Error copying food entries for user ${authenticatedUserId} from ${sourceDate} ${sourceMealType} to ${targetDate} ${targetMealType}:`,
-      error
-    );
-    throw error;
-  } finally {
-    client?.release();
+  log(
+    'info',
+    `copyFoodEntries: Copying from ${sourceDate} (${sourceMealType}) to ${targetDate} (${targetMealType}) for user ${authenticatedUserId}`
+  );
+  // 1. Resolve both source and target to canonical ids: a name selector is
+  // ambiguous when a custom type shares its name with a system default, so
+  // the repository query and duplicate check must use the exact id.
+  const sourceMealTypeId = await resolveMealTypeId(
+    authenticatedUserId,
+    sourceMealType
+  );
+  if (!sourceMealTypeId) {
+    throw copyStatusError('Invalid source meal type.', 400);
   }
+  const targetMealTypeId = await resolveMealTypeId(
+    authenticatedUserId,
+    targetMealType
+  );
+  if (!targetMealTypeId) {
+    throw copyStatusError('Invalid target meal type.', 400);
+  }
+  // 2. Fetch source entries by canonical id
+  const sourceEntries = await foodRepository.getFoodEntriesByDateAndMealType(
+    authenticatedUserId,
+    sourceDate,
+    sourceMealTypeId
+  );
+  if (sourceEntries.length === 0) {
+    log(
+      'debug',
+      `No food entries found for ${sourceMealType} on ${sourceDate} for user ${authenticatedUserId}. No entries to copy.`
+    );
+    return [];
+  }
+  const copyTime = await mealCopyTime(
+    authenticatedUserId,
+    useCurrentTime,
+    copyTimezone
+  );
+  return inMealCopyTransaction(
+    authenticatedUserId,
+    actingUserId,
+    async (client) => {
+      const destination = { targetDate, targetMealTypeId };
+      await lockMealDestination(client, authenticatedUserId, destination);
+      return writeMealCopy(
+        client,
+        authenticatedUserId,
+        actingUserId,
+        destination,
+        sourceEntries,
+        copyTime,
+        'legacy'
+      );
+    }
+  );
 }
 async function copyFoodEntriesFromUser(
   authenticatedUserId: string,
@@ -3015,7 +2809,7 @@ async function getFoodEntryMealMeta(
     foodEntryMealId,
     userId
   );
-  if (!row) return null;
+  if (!row || row.user_id !== userId) return null;
   return {
     id: row.id,
     quantity:
@@ -3120,6 +2914,83 @@ async function updateFoodEntryMeal(
   }
   return updated;
 }
+
+type ResolvedMealIngredient = Pick<
+  StoredMealComponent,
+  'food_id' | 'variant_id' | 'allergens' | 'traces'
+> & { foodItem: LoggedMealFood };
+
+function mealComponentMatcher(
+  previous: StoredMealComponent[],
+  ingredients: ResolvedMealIngredient[]
+) {
+  const remaining = new Map(previous.map((row) => [row.id, row]));
+  // Some editors round-trip existing IDs but omit the field on additions.
+  // Reserve every named row before matching legacy items, in either order.
+  const reserved = new Set(
+    ingredients.map(({ foodItem }) => foodItem.food_entry_id)
+  );
+  const legacy = previous.filter((row) => !reserved.has(row.id));
+  return (ingredient: ResolvedMealIngredient) => {
+    const { foodItem: food, food_id, variant_id } = ingredient;
+    const id = food.food_entry_id;
+    if (id === null) return {};
+    const sameIngredient = (row: StoredMealComponent) => {
+      // A queued edit may still send an ID that was deleted after the read.
+      // A retry can also find a link cleared by the first successful save.
+      if (row.food_id !== food_id && row.food_id !== food.food_id) return false;
+      if (!row.food_id)
+        return id !== undefined || row.food_name === food.food_name;
+      // A missing link stays detached even when the food has a new default.
+      if (!row.variant_id) return !food.variant_id || !variant_id;
+      return row.variant_id === (food.variant_id || variant_id);
+    };
+
+    if (id !== undefined) {
+      const row = remaining.get(id);
+      if (!row) {
+        throw Object.assign(
+          new Error(
+            'Invalid or repeated meal ingredient. Reload the meal and try again.'
+          ),
+          { statusCode: 409 }
+        );
+      }
+      remaining.delete(id);
+      // Reuse the verified row ID so a retry of this edit still addresses
+      // the same ingredient, even when the edit changed its variant.
+      return {
+        retainedComponentId: row.id,
+        original: sameIngredient(row) ? row : undefined,
+      };
+    }
+
+    // Older editors have no row IDs. Never guess by array position or amount:
+    // either can change during an edit, and NULL is different from [].
+    const matches = legacy.filter(sameIngredient);
+    const original = matches.find((row) => remaining.delete(row.id));
+    // With more servings than old rows, any of them might be the addition.
+    // Only accept that ambiguity when the current labels are identical too.
+    const expected = original ?? ingredient;
+    if (
+      matches.some(
+        (row) =>
+          row.variant_id !== expected.variant_id ||
+          !isDeepStrictEqual(row.allergens, expected.allergens) ||
+          !isDeepStrictEqual(row.traces, expected.traces)
+      )
+    ) {
+      throw Object.assign(
+        new Error(
+          'Cannot match the saved ingredients. Use an updated app to edit this meal.'
+        ),
+        { statusCode: 409 }
+      );
+    }
+    return { original };
+  };
+}
+
 async function writeFoodEntryMeal(
   authenticatedUserId: string,
   actingUserId: string,
@@ -3226,7 +3097,8 @@ async function writeFoodEntryMeal(
             authenticatedUserId
           )
         : null;
-      const variantId = foodItem.variant_id || food?.default_variant?.id;
+      const variantId =
+        food && (foodItem.variant_id || food.default_variant?.id);
       const variant = variantId
         ? await foodRepository.getFoodVariantById(
             variantId,
@@ -3234,6 +3106,12 @@ async function writeFoodEntryMeal(
           )
         : null;
 
+      if (variant?.food_id && variant.food_id !== food.id) {
+        throw Object.assign(
+          new Error('The variant does not belong to this food.'),
+          { statusCode: 400 }
+        );
+      }
       // Diary editors send the stored per-serving nutrition along with the
       // edited amount. Keep that snapshot even if the library links were
       // deleted or the current variant's nutrition has changed. Older clients
@@ -3280,8 +3158,10 @@ async function writeFoodEntryMeal(
       }
       preparedFoods.push({
         foodItem,
-        food_id: food ? foodItem.food_id : null,
+        food_id: food ? (foodItem.food_id ?? null) : null,
         variant_id: food && variant ? variantId : null,
+        allergens: variant?.allergens ?? null,
+        traces: variant?.traces ?? null,
         snapshot,
       });
     }
@@ -3309,6 +3189,7 @@ async function writeFoodEntryMeal(
             entry_total_servings: updatedMealData.entry_total_servings,
           },
           authenticatedUserId,
+          actingUserId,
           client
         );
       if (!updatedFoodEntryMeal) {
@@ -3356,9 +3237,18 @@ async function writeFoodEntryMeal(
         'info',
         `Update portion scaling: multiplier ${multiplier} (consumed: ${updatedMealData.quantity ?? updatedFoodEntryMeal.quantity}, total_servings: ${portion.totalServings}, legacy: ${updatedFoodEntryMeal.legacy_serving_unit_math === true})`
       );
-      // 3. Create new component food_entries records
+      const previous =
+        await foodRepository.deleteFoodEntryComponentsByFoodEntryMealId(
+          foodEntryMealId,
+          authenticatedUserId,
+          client
+        );
+      const matchComponent = mealComponentMatcher(previous, preparedFoods);
       const entriesToCreate = [];
-      for (const { foodItem, food_id, variant_id, snapshot } of preparedFoods) {
+      for (const ingredient of preparedFoods) {
+        const { foodItem, food_id, variant_id, snapshot, allergens, traces } =
+          ingredient;
+        const { original, retainedComponentId } = matchComponent(ingredient);
         // Scale the food quantity
         const scaledQuantity = Number(foodItem.quantity ?? 0) * multiplier;
         entriesToCreate.push({
@@ -3368,7 +3258,9 @@ async function writeFoodEntryMeal(
           meal_type_id: resolvedMealTypeId,
           quantity: scaledQuantity, // SCALED quantity
           unit: foodItem.unit,
-          variant_id,
+          // An ingredient whose variant was deleted stays detached even if
+          // the library has since assigned the food another default variant.
+          variant_id: original?.variant_id === null ? null : variant_id,
           // Fall back to the stored date like every other inherited field. An
           // omitted entry_date would otherwise reach the NOT NULL column and
           // fail the insert — after the delete has already run, leaving the
@@ -3378,17 +3270,11 @@ async function writeFoodEntryMeal(
           entry_time: updatedFoodEntryMeal.entry_time ?? null,
           food_entry_meal_id: foodEntryMealId, // Link to the existing food_entry_meals ID
           ...snapshot,
+          retainedComponentId,
+          allergens: original ? original.allergens : allergens,
+          traces: original ? original.traces : traces,
         });
       }
-      await foodRepository.deleteFoodEntryComponentsByFoodEntryMealId(
-        foodEntryMealId,
-        authenticatedUserId,
-        client
-      );
-      log(
-        'debug',
-        `Deleted existing component food entries for food_entry_meal ${foodEntryMealId}.`
-      );
       if (entriesToCreate.length > 0) {
         await foodRepository.bulkCreateFoodEntries(
           entriesToCreate,
@@ -3570,6 +3456,7 @@ async function getFoodEntryMealWithComponents(
             ? Number(entry.quantity ?? 0) / storedMultiplier
             : Number(entry.quantity ?? 0);
         return {
+          food_entry_id: entry.id,
           food_id: entry.food_id,
           food_name: entry.food_name,
           variant_id: entry.variant_id,
@@ -3751,6 +3638,7 @@ async function getFoodEntryMealsByDate(
       mealsWithComponents.push({
         ...meal,
         foods: componentFoodEntries.map((entry: LoggedComponentEntry) => ({
+          food_entry_id: entry.id,
           food_id: entry.food_id,
           food_name: entry.food_name,
           variant_id: entry.variant_id,
@@ -3929,7 +3817,7 @@ async function deleteFoodEntryMeal(
       await measurementRepository
         .recomputeWaterAggregateForUser(
           authenticatedUserId,
-          authenticatedUserId,
+          actorUserIdFor(authenticatedUserId),
           String(entry_date).substring(0, 10),
           source || 'manual'
         )

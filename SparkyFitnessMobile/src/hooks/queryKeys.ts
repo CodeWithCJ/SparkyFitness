@@ -461,8 +461,13 @@ export const coachUnreadQueryKey = ['coaches', 'unread'] as const;
 export const coachNudgesQueryKey = (coachId: string) =>
   ['coaches', 'nudges', coachId] as const;
 
+export const nutritionTrendsRootQueryKey = ['nutritionTrends'] as const;
+export const nutritionCompletenessRoot = [
+  ...nutritionTrendsRootQueryKey,
+  'completeness',
+] as const;
 export const nutritionTrendsQueryKey = (startDate: string, endDate: string) =>
-  ['nutritionTrends', startDate, endDate] as const;
+  [...nutritionTrendsRootQueryKey, startDate, endDate] as const;
 
 /** Every cached food-entry range, whatever its days. */
 export const foodEntriesRangeRootQueryKey = ['foodEntriesRange'] as const;
@@ -542,6 +547,9 @@ export const heartRateSamplesQueryKey = (startDate: string, endDate: string) =>
 // --- Optional features (#3487) ---
 export const featureChoicesQueryKey = ['featureChoices'] as const;
 
+/** Whether the server requires two-step sign-in and this account has it. */
+export const mfaStatusQueryKey = ['mfaStatus'] as const;
+
 // --- Cycle & Pregnancy ---
 export const cycleSettingsQueryKey = ['cycleSettings'] as const;
 export const cycleLogQueryKey = (date: string) => ['cycleLog', date] as const;
@@ -592,8 +600,9 @@ export const symptomEntriesDetailedQueryKey = (
 export const symptomOngoingQueryKey = ['symptomOngoing'] as const;
 export const symptomDefinitionsQueryKey = ['symptomDefinitions'] as const;
 export const symptomOptionsQueryKey = ['symptomOptions'] as const;
+export const symptomFreeDaysRootQueryKey = ['symptomFreeDays'] as const;
 export const symptomFreeDaysQueryKey = (fromDate: string, toDate: string) =>
-  ['symptomFreeDays', fromDate, toDate] as const;
+  [...symptomFreeDaysRootQueryKey, fromDate, toDate] as const;
 
 // --- Medications ---
 export const medicationsRootQueryKey = ['medications'] as const;
@@ -676,6 +685,8 @@ export const glucoseContextQueryKeyRoot = ['glucoseContext'] as const;
 
 export const chatMcpServersQueryKey = ['chatMcpServers'] as const;
 
+export const chatWriteModeQueryKey = ['chatWriteMode'] as const;
+
 /** The user's immunization records, newest first. */
 export const immunizationsQueryKey = ['immunizations'] as const;
 
@@ -691,3 +702,6 @@ export const garminLinkedQueryKey = ['garminLinked'] as const;
 export const powerCurveRootQueryKey = ['powerCurve'] as const;
 export const powerCurveQueryKey = (today: string, days: number) =>
   [...powerCurveRootQueryKey, today, days] as const;
+
+/** The person's shopping list. */
+export const shoppingListQueryKey = ['shoppingList'] as const;

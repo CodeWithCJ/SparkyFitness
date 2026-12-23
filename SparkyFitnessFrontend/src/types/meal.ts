@@ -30,6 +30,8 @@ export type MealComponentType = 'food' | 'meal';
 
 export interface MealFood {
   id?: string;
+  /** Existing diary component, or null for an ingredient added during editing. */
+  food_entry_id?: string | null;
   // 'food' (default) or 'meal' when this ingredient links a reusable sub-meal.
   item_type?: MealComponentType;
   food_id?: string;
@@ -158,6 +160,7 @@ export interface FoodEntryMeal {
   user_id: string;
   meal_template_id?: string;
   meal_type: string;
+  meal_type_id?: string | null;
   entry_date: string;
   entry_time?: string | null;
   name: string;

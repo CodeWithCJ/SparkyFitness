@@ -1,3 +1,4 @@
+import { serverMayBeDown } from '../utils/serverErrors';
 import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, RefreshControl, ScrollView, Text, View } from 'react-native';
@@ -174,7 +175,7 @@ const MedicationAdherenceScreen: React.FC<MedicationAdherenceScreenProps> = ({
         if (entry.entry_type === 'injection') {
           deleteInjection.mutate(entry.id, options);
         } else {
-          deleteEntry.mutate(entry.id, options);
+          deleteEntry.mutate(entry, options);
         }
       };
       Alert.alert(
@@ -210,9 +211,13 @@ const MedicationAdherenceScreen: React.FC<MedicationAdherenceScreenProps> = ({
   ) : adherence.isError ? (
     <View className="items-center justify-center p-8">
       <Text className="text-text-muted text-base text-center">
-        {t('medications.adherence.loadFailed', {
-          defaultValue: 'Failed to load adherence.',
-        })}
+        {serverMayBeDown(adherence.error)
+          ? t('medications.adherence.needsConnection', {
+              defaultValue: 'Connect to see older days.',
+            })
+          : t('medications.adherence.loadFailed', {
+              defaultValue: 'Failed to load adherence.',
+            })}
       </Text>
       <Button variant="link" onPress={() => void refetch()} className="mt-2">
         {t('medications.retry', { defaultValue: 'Retry' })}

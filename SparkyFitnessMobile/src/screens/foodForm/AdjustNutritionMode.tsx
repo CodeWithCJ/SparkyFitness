@@ -48,6 +48,7 @@ import {
   FOOD_VARIANT_FIELDS,
   buildFormValuesFromVariant,
   buildVariantFromFormData,
+  unsaturatedFatsForEquivalents,
   confirmDiscardEquivalents,
   confirmVariantOverwrite,
   equivalentsDiffer,
@@ -211,8 +212,7 @@ export function AdjustNutritionMode({
         water_ml: parseOptional(data.waterMl),
         alcohol_g: parseOptional(data.alcoholG),
         added_sugars: parseOptional(data.addedSugars) ?? null,
-        polyunsaturated_fat: snapshot?.polyunsaturated_fat,
-        monounsaturated_fat: snapshot?.monounsaturated_fat,
+        ...unsaturatedFatsForEquivalents(data, snapshot),
         glycemic_index: snapshot?.glycemic_index,
         custom_nutrients:
           currentCustomNutrients ?? snapshot?.custom_nutrients ?? undefined,
@@ -243,7 +243,11 @@ export function AdjustNutritionMode({
         // Switching to another saved variant loads its custom nutrients, so the
         // overwrite check and save compare against that variant, not the
         // previous one.
-        if (nextId !== currentVariantId) {
+        if (
+          nextId !== currentVariantId ||
+          selection.variant.isLoggedSnapshot !==
+            pendingUnitSelection?.variant.isLoggedSnapshot
+        ) {
           setCurrentCustomNutrients(selection.variant.custom_nutrients ?? null);
         }
         setCurrentVariantId(nextId);
@@ -391,7 +395,7 @@ export function AdjustNutritionMode({
               (eq) => !isBlankEquivalent(eq)
             );
             if (cleanEqFirst.length > 0) {
-              const groupNutrFirst = buildGroupNutrition(data, undefined);
+              const groupNutrFirst = buildGroupNutrition(data, createdVariant);
               await Promise.all(
                 cleanEqFirst.map((eq) =>
                   createFoodVariant({
@@ -507,7 +511,7 @@ export function AdjustNutritionMode({
                     (eq) => !isBlankEquivalent(eq)
                   );
                   if (cleanEq.length > 0) {
-                    const groupNutr = buildGroupNutrition(data, undefined);
+                    const groupNutr = buildGroupNutrition(data, createdVariant);
                     await Promise.all(
                       cleanEq.map((eq) =>
                         createFoodVariant({

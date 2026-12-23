@@ -1,6 +1,16 @@
 import type { ToolApprovalConfiguration, ToolSet } from 'ai';
+import type { ChatWriteMode } from '@workspace/shared';
 import { ERRORS } from './tools/errors.js';
-import { callRunsOnly, isToolCallAllowedReadOnly } from './mcp/toolAccess.js';
+import {
+  callRunsOnly,
+  isToolAvailableReadOnly,
+  isToolCallAllowedReadOnly,
+} from './mcp/toolAccess.js';
+import {
+  familyMemberIdOf,
+  isNamedIn,
+  type FamilyMember,
+} from './tools/familyMembers.js';
 
 export interface ApprovalMessage {
   id?: string;
@@ -19,9 +29,10 @@ export interface ApprovalPart {
   approval?: { id: string; approved?: boolean; reason?: string };
 }
 
-type ResultStep = {
+export type ResultStep = {
   toolResults?: ReadonlyArray<{ toolName: string }>;
   content?: ReadonlyArray<{ type: string; toolName?: string }>;
+  toolCalls?: ReadonlyArray<{ toolName: string; input?: unknown }>;
 };
 
 export const CHAT_APPROVAL_EXEMPT_TOOLS = new Set([
@@ -183,6 +194,195 @@ export function isEntryRewrite(
   );
 }
 
+// Calls that replace saved data. Like deletes, they ask before they run. A
+// write action that is in neither list only adds, and
+// tests/chatToolApproval.test.ts fails until a new one is sorted.
+export const OVERRIDE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
+  sparky_manage_custom_nutrients: ['update_custom_nutrient'],
+  sparky_manage_exercise: [
+    'update_exercise',
+    'update_exercise_entry',
+    'update_workout_preset',
+  ],
+  sparky_manage_food: [
+    'update_entry',
+    'update_food',
+    'update_food_variant',
+    'set_food_notes',
+    'set_food_barcode',
+  ],
+  sparky_manage_goals: ['set_goals'],
+  sparky_manage_medications: ['update_entry', 'update_medication'],
+  sparky_manage_profile: ['update_profile', 'update_preferences'],
+  sparky_manage_run_program: [
+    'set_run_program_enabled',
+    'repeat_run_program_week',
+    'move_run_program',
+    'adjust_run_program_running',
+    'set_run_program_schedule',
+  ],
+  sparky_manage_symptoms: ['update_definition'],
+  sparky_manage_water_containers: ['update_water_container'],
+  sparky_manage_workout_plans: ['update_workout_plan', 'apply_plan_changes'],
+  sparky_get_sleep_science: ['recalculate_baseline'],
+};
+
+// Tools that guess an old write action when a call has none. The other override
+// tools also delete, so a call without an action already asks there.
+const INFERS_OVERRIDE = new Set([
+  'sparky_manage_goals',
+  'sparky_manage_profile',
+]);
+const READ_ONLY_ARGS = new Set(['action', 'date', 'target_date']);
+
+/** Whether a call replaces saved data, whatever wrapper names the action. */
+export function isOverrideToolCall(name: string, input: unknown): boolean {
+  if (!Object.hasOwn(OVERRIDE_ACTIONS, name)) return false;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
+  const actions = OVERRIDE_ACTIONS[name];
+  const args = input as Record<string, unknown>;
+  if (
+    !args.action &&
+    INFERS_OVERRIDE.has(name) &&
+    Object.keys(args).some((key) => !READ_ONLY_ARGS.has(key))
+  )
+    return true;
+  let found = false;
+  let tooDeep = false;
+  const seen = new Set<object>();
+  const walk = (value: unknown, depth = 0): void => {
+    if (found || !value || typeof value !== 'object' || seen.has(value)) return;
+    if (depth > 32) {
+      tooDeep = true;
+      return;
+    }
+    seen.add(value);
+    if (Array.isArray(value)) return value.forEach((v) => walk(v, depth + 1));
+    const obj = value as Record<string, unknown>;
+    if (
+      (typeof obj.action === 'string' && actions.includes(obj.action)) ||
+      Object.entries(obj).some(
+        ([key, nested]) =>
+          actions.includes(key) && !!nested && typeof nested === 'object'
+      )
+    ) {
+      found = true;
+      return;
+    }
+    Object.values(obj).forEach((v) => walk(v, depth + 1));
+  };
+  walk(args);
+  return found || tooDeep;
+}
+
+// Actions whose tool asks for confirmed=true before it changes anything.
+const CONFIRMED_ACTIONS = new Set([
+  'update_workout_preset',
+  'delete_workout_preset',
+  'update_workout_plan',
+  'delete_workout_plan',
+  'apply_plan_changes',
+  'start_run_program',
+  'set_run_program_enabled',
+  'repeat_run_program_week',
+  'move_run_program',
+  'adjust_run_program_running',
+  'set_run_program_schedule',
+  'realign_run_program',
+  'import_workout_split',
+]);
+
+function withConfirmed(input: unknown): unknown {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
+  const args: Record<string, unknown> = { ...input };
+  let confirms =
+    typeof args.action === 'string' && CONFIRMED_ACTIONS.has(args.action);
+  for (const [key, value] of Object.entries(args)) {
+    if (!CONFIRMED_ACTIONS.has(key)) continue;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    args[key] = { ...value, confirmed: true };
+    confirms = true;
+  }
+  return confirms ? { ...args, confirmed: true } : input;
+}
+
+/** The person's "When Sparky wants to change your data" setting for a turn. */
+export interface ChatWriteRules {
+  mode: ChatWriteMode;
+  /** Outside tools their server marks `readOnlyHint`, by chat name. */
+  readOnlyOutsideTools?: ReadonlySet<string>;
+}
+
+const DEFAULT_WRITE_RULES: ChatWriteRules = { mode: 'ask_for_edit_delete' };
+
+/** Whether a call can change anything, here or on an outside server. */
+function isWriteCall(
+  name: string,
+  input: unknown,
+  { readOnlyOutsideTools }: ChatWriteRules
+): boolean {
+  if (name === 'web_search') return false;
+  if (name.startsWith('mcp_')) return !readOnlyOutsideTools?.has(name);
+  return needsOutsideApproval(name, input);
+}
+
+/** Read only: refuse every change when it runs, whatever the model was told. */
+export function refuseWritesWhenReadOnly(
+  tools: ToolSet,
+  rules: ChatWriteRules
+): void {
+  if (rules.mode !== 'read_only') return;
+  for (const [name, current] of Object.entries(tools)) {
+    if (!current.execute) continue;
+    const execute = current.execute;
+    tools[name] = {
+      ...current,
+      execute: (input, options) =>
+        isWriteCall(name, input, rules)
+          ? ERRORS.FORBIDDEN(
+              'Chat is set to read only, so nothing was changed. The person can change this in AI settings, or in the coach settings for a coach. To read instead, call with an explicit read action.'
+            )
+          : execute(input, options),
+    };
+  }
+}
+
+/**
+ * The card is the confirmation. In chat that shows cards, a delete or override
+ * only runs after Allow, so the tool must not ask a second time in text.
+ */
+export function confirmApprovedCalls(
+  tools: ToolSet,
+  mode: ChatWriteMode = 'ask_for_edit_delete'
+): void {
+  for (const [name, current] of Object.entries(tools)) {
+    if (!current.execute) continue;
+    const execute = current.execute;
+    tools[name] = {
+      ...current,
+      execute: (input, options) =>
+        execute(
+          mode === 'always_allow' ||
+            mode === 'always_ask' ||
+            isDestructiveToolCall(name, input) ||
+            isOverrideToolCall(name, input)
+            ? withConfirmed(input)
+            : input,
+          options
+        ),
+    };
+  }
+}
+
+/**
+ * Whether a call that only adds by its action would replace a value already
+ * saved, such as a second weight for the same day.
+ */
+export type ReplacesSavedValue = (
+  name: string,
+  input: unknown
+) => Promise<boolean>;
+
 export function needsOutsideApproval(name: string, input: unknown): boolean {
   return (
     name.startsWith('mcp_') ||
@@ -209,7 +409,8 @@ export type TrustedChatTools = ReadonlyMap<string, { readOnly: boolean }>;
  * Whether a call may skip the outside card when every outside result this
  * turn came from a server the admin trusts: adding food or water, or a
  * trusted tool its server marks read-only. Edits still ask, and so do a
- * trusted server's other tools. Deletes always do.
+ * trusted server's other tools and anything in a family member's account.
+ * Deletes always do.
  */
 export function allowedAfterTrustedResults(
   name: string,
@@ -219,6 +420,7 @@ export function allowedAfterTrustedResults(
   return (
     trustedTools.get(name)?.readOnly === true ||
     (name === 'sparky_manage_food' &&
+      familyMemberIdOf(input) === undefined &&
       callRunsOnly(input, TRUSTED_RESULT_FOOD_ACTIONS))
   );
 }
@@ -285,14 +487,83 @@ function outsideResultTools(
   return seen;
 }
 
+function latestUserText(messages: readonly ApprovalMessage[]): string {
+  const message = messages.filter((m) => m.role === 'user').at(-1);
+  if (!message) return '';
+  if (typeof message.content === 'string' && !message.parts)
+    return message.content;
+  const parts =
+    message.parts ?? (Array.isArray(message.content) ? message.content : []);
+  return parts
+    .map((part: ApprovalPart) => (part.type === 'text' ? part.text : ''))
+    .join(' ');
+}
+
+// A change in the account of someone the user's latest message doesn't name.
+function isUnnamedFamilyWrite(
+  name: string,
+  input: unknown,
+  messages: readonly ApprovalMessage[],
+  members: readonly FamilyMember[]
+): boolean {
+  const id = familyMemberIdOf(input);
+  return (
+    id !== undefined &&
+    name.startsWith('sparky_') &&
+    needsOutsideApproval(name, input) &&
+    !isNamedIn(latestUserText(messages), id, members)
+  );
+}
+
+// Whether the loaded messages include work in a family member's account. Its
+// data may then be in the model's context, on later turns too.
+function familyAccountUsed(
+  messages: readonly ApprovalMessage[],
+  steps: readonly ResultStep[]
+): boolean {
+  return (
+    messages.some((message) =>
+      (
+        message.parts ?? (Array.isArray(message.content) ? message.content : [])
+      ).some(
+        (part: ApprovalPart) =>
+          part.type.startsWith('tool-sparky_') &&
+          familyMemberIdOf(part.input) !== undefined
+      )
+    ) ||
+    steps.some((step) =>
+      step.toolCalls?.some(
+        (call) =>
+          call.toolName.startsWith('sparky_') &&
+          familyMemberIdOf(call.input) !== undefined
+      )
+    )
+  );
+}
+
 /**
+ * Outside servers are the user's own choice, so a family member's data must not
+ * reach one: after a call in their account, those tools are off.
+ *
  * `trustedTools` are the tools from servers the admin trusts. When they gave
  * every outside result this turn, adding food or water, or calling a trusted
  * read-only tool, needs no card.
  */
+// Whether a tool has any use in a read-only chat.
+function canOnlyRead(name: string, rules: ChatWriteRules): boolean {
+  if (name === 'web_search' || CHAT_APPROVAL_EXEMPT_TOOLS.has(name))
+    return true;
+  return name.startsWith('mcp_')
+    ? !isWriteCall(name, {}, rules)
+    : isToolAvailableReadOnly(name);
+}
+
 export function createChatApprovalGate(
   messages: readonly ApprovalMessage[],
-  trustedTools: TrustedChatTools = new Map()
+  trustedTools: TrustedChatTools = new Map(),
+  familyMembers: readonly FamilyMember[] = [],
+  replacesSavedValue?: ReplacesSavedValue,
+  rules: ChatWriteRules = DEFAULT_WRITE_RULES
 ) {
   let steps: readonly ResultStep[] = [];
   const toolApproval: ToolApprovalConfiguration<ToolSet, unknown> = ({
@@ -301,44 +572,96 @@ export function createChatApprovalGate(
   }) => {
     const { toolName, input } = toolCall;
     if (!tools || !Object.hasOwn(tools, toolName)) return 'denied';
-    if (isDestructiveToolCall(toolName, input)) return 'user-approval';
-    const seen = outsideResultTools(messages, steps);
-    if (seen.size === 0 || !needsOutsideApproval(toolName, input)) {
-      return 'not-applicable';
+    if (toolName.startsWith('mcp_') && familyAccountUsed(messages, steps)) {
+      return 'denied';
     }
-    return [...seen].every((name) => trustedTools.has(name)) &&
-      allowedAfterTrustedResults(toolName, input, trustedTools)
-      ? 'not-applicable'
-      : 'user-approval';
+    // No card for a change that will be refused anyway.
+    if (rules.mode === 'read_only' && isWriteCall(toolName, input, rules))
+      return 'not-applicable';
+    if (
+      (rules.mode === 'always_ask' && isWriteCall(toolName, input, rules)) ||
+      (rules.mode !== 'always_allow' &&
+        (isDestructiveToolCall(toolName, input) ||
+          isOverrideToolCall(toolName, input))) ||
+      isUnnamedFamilyWrite(toolName, input, messages, familyMembers)
+    )
+      return 'user-approval';
+    const outsideDecision = () => {
+      const seen = outsideResultTools(messages, steps);
+      if (seen.size === 0 || !needsOutsideApproval(toolName, input)) {
+        return 'not-applicable';
+      }
+      return [...seen].every((name) => trustedTools.has(name)) &&
+        allowedAfterTrustedResults(toolName, input, trustedTools)
+        ? 'not-applicable'
+        : 'user-approval';
+    };
+    if (
+      rules.mode !== 'always_allow' &&
+      replacesSavedValue &&
+      toolName === 'sparky_manage_checkin'
+    ) {
+      return replacesSavedValue(toolName, input).then((replaces) =>
+        replaces ? 'user-approval' : outsideDecision()
+      );
+    }
+    return outsideDecision();
   };
   return {
     toolApproval,
     prepareStep: (options: { steps: readonly ResultStep[] }) => {
       steps = options.steps;
     },
-    restrictActiveTools: (names: readonly string[]) =>
-      outsideResultSeen(messages, steps)
-        ? names.filter((name) => name !== 'web_search')
-        : [...names],
+    restrictActiveTools: (names: readonly string[]) => {
+      const outsideSeen = outsideResultSeen(messages, steps);
+      const familyUsed = familyAccountUsed(messages, steps);
+      return names.filter(
+        (name) =>
+          (rules.mode !== 'read_only' || canOnlyRead(name, rules)) &&
+          !(outsideSeen && name === 'web_search') &&
+          !(familyUsed && name.startsWith('mcp_'))
+      );
+    },
   };
 }
 
+/**
+ * For chat that can't show a card: refuse every call that would need one.
+ * Always allow does not loosen this, because what an outside or web result of
+ * the same request asked for could not be put to the person.
+ */
 export function refuseUnrenderableApprovals(
   tools: ToolSet,
-  messages: readonly ApprovalMessage[]
+  messages: readonly ApprovalMessage[],
+  replacesSavedValue?: ReplacesSavedValue,
+  rules: ChatWriteRules = DEFAULT_WRITE_RULES,
+  currentSteps: () => readonly ResultStep[] = () => []
 ): void {
-  if (!outsideResultSeen(messages)) return;
   for (const [name, current] of Object.entries(tools)) {
     if (!current.execute) continue;
     const execute = current.execute;
+    const refuse = () =>
+      ERRORS.FORBIDDEN(
+        'This call requires approval in streaming chat with approval support.'
+      );
     tools[name] = {
       ...current,
-      execute: (input, options) =>
-        needsOutsideApproval(name, input)
-          ? ERRORS.FORBIDDEN(
-              'This call requires approval in streaming chat with approval support.'
-            )
-          : execute(input, options),
+      execute: (input, options) => {
+        if (
+          (rules.mode === 'always_ask' && isWriteCall(name, input, rules)) ||
+          isDestructiveToolCall(name, input) ||
+          isOverrideToolCall(name, input) ||
+          (needsOutsideApproval(name, input) &&
+            outsideResultSeen(messages, currentSteps()))
+        )
+          return refuse();
+        if (replacesSavedValue && name === 'sparky_manage_checkin') {
+          return replacesSavedValue(name, input).then((replaces) =>
+            replaces ? refuse() : execute(input, options)
+          );
+        }
+        return execute(input, options);
+      },
     };
   }
 }

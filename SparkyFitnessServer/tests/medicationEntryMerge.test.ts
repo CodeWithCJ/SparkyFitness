@@ -106,17 +106,21 @@ describe('createEntry imported-dose merge', () => {
     expect(update![1][3]).toBe('with breakfast');
     expect(update![1][4]).toBe(JSON.stringify({ mood: 'fine' }));
     expect(update![1][11]).toBe('manual');
+    // The offline replay key rides the claim too; this manual dose carries
+    // none, so the stored client_id (if any) survives the merge.
+    expect(update![1][12]).toBeNull();
+    expect(update![0]).toContain('client_id = COALESCE($13::uuid, client_id)');
     // The claim rechecks the candidate the nearby read saw: its stored
     // status, the window anchor and the targeted day. A concurrent edit
     // that moved any of them fails the recheck instead of being claimed.
-    expect(update![0]).toContain('status = $13');
-    expect(update![0]).toContain('taken_at BETWEEN $14::timestamptz');
+    expect(update![0]).toContain('status = $14');
+    expect(update![0]).toContain('taken_at BETWEEN $15::timestamptz');
     expect(update![0]).toContain(
-      'entry_date = COALESCE($15::date, CURRENT_DATE)'
+      'entry_date = COALESCE($16::date, CURRENT_DATE)'
     );
-    expect(update![1][12]).toBe('taken');
-    expect(update![1][13]).toBe('2026-12-13T08:00:00.000Z');
-    expect(update![1][14]).toBe('2026-12-13');
+    expect(update![1][13]).toBe('taken');
+    expect(update![1][14]).toBe('2026-12-13T08:00:00.000Z');
+    expect(update![1][15]).toBe('2026-12-13');
   });
 
   it('inserts the manual dose when the imported row moved under the merge', async () => {
