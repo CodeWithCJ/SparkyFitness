@@ -126,6 +126,7 @@ function withDose(
     status: dose.status,
     taken_at: loggedAt,
     med_name_snapshot: current?.med_name_snapshot ?? dose.name ?? null,
+    ...{ waiting_upload: true },
   };
   return withinFilters(next, filters) ? [next, ...rest] : rest;
 }
@@ -214,8 +215,11 @@ export async function readMedication(id: string): Promise<MedicationDetail> {
 }
 
 export async function readMedicationEntries(
-  filters: EntryFilters = {}
+  filters: EntryFilters = {},
+  /** The server's answer or an error, never the saved copy. */
+  { fresh = false }: { fresh?: boolean } = {}
 ): Promise<MedicationEntry[]> {
+  if (fresh) return withWaitingDoses(await listEntries(filters), filters);
   const { fromDate, toDate, medicationId } = filters;
   const key = `range:${fromDate ?? ''}_${toDate ?? ''}_${medicationId ?? ''}`;
   const saved = await withOfflineFallback<MedicationEntry[]>({

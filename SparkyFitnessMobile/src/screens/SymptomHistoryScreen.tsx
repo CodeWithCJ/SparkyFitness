@@ -474,7 +474,7 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
                     {item.symptom_name_snapshot ||
                       t('symptoms.symptom', { defaultValue: 'Symptom' })}
                   </Text>
-                  <WaitingMark id={item.id} />
+                  <WaitingMark entry={item} />
                   <Text className="text-xs text-text-muted">
                     {item.entry_date}
                     {item.started_at &&

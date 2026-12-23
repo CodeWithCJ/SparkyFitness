@@ -34,15 +34,33 @@ import {
 } from '../services/api/journalApi';
 import { JOURNAL_RECENT_KEY } from './journalOffline';
 import { fetchFeatureChoices } from '../services/api/featureChoicesApi';
+import { ApiError } from '../services/api/errors';
 import { addLog } from '../services/LogService';
 import { addDays, getTodayDate } from '../utils/dateUtils';
 import { accountGeneration } from './accountGeneration';
-import { putCacheRows } from './cacheStore';
+import { getCacheRow, putCacheRows } from './cacheStore';
 import { CACHE_COLLECTIONS, SINGLE_DOCUMENT_KEY } from './collections';
 import type { OfflineDb } from './types';
 import { WELLNESS_PACK_KEY } from './wellnessReads';
 
 const DAYS = 7;
+const FRESH_MS = 6 * 60 * 60 * 1000;
+
+/** True when the health logs have not all been saved recently. */
+export async function wellnessRefreshDue(
+  db: OfflineDb,
+  serverConfigId: string
+): Promise<boolean> {
+  const marker = await getCacheRow(
+    db,
+    serverConfigId,
+    CACHE_COLLECTIONS.pack,
+    WELLNESS_PACK_KEY
+  );
+  const saved = marker?.payload as
+    { completedAt?: number; complete?: boolean } | undefined;
+  return !saved?.complete || Date.now() - (saved.completedAt ?? 0) > FRESH_MS;
+}
 
 export async function refreshWellness(
   db: OfflineDb,
@@ -62,12 +80,17 @@ export async function refreshWellness(
     put(collection, key, { value });
 
   let kept = 0;
+  let failed = 0;
   const part = async (name: string, work: () => Promise<void>) => {
     if (accountGeneration() !== startedUnder) return;
     try {
       await work();
       kept += 1;
     } catch (error) {
+      // An older server without this route will not have it next time either.
+      if (!(error instanceof ApiError && error.statusCode === 404)) {
+        failed += 1;
+      }
       addLog(`[Offline] ${name} not refreshed: ${error}`, 'WARNING');
     }
   };
@@ -205,6 +228,7 @@ export async function refreshWellness(
   if (kept > 0) {
     await put(CACHE_COLLECTIONS.pack, WELLNESS_PACK_KEY, {
       completedAt: Date.now(),
+      complete: failed === 0,
     });
   }
 }

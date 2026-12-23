@@ -156,11 +156,11 @@ describe('a scheduled dose logged offline', () => {
     );
   });
 
-  it('is dropped when unlogged before it was ever sent', async () => {
+  it('keeps the unlog when the send may have reached the server', async () => {
     const { entry } = await queueTaken();
     await removeEntry(entry);
-    expect(await rows()).toHaveLength(0);
-    expect(deleteEntry).not.toHaveBeenCalled();
+    const [row] = await rows();
+    expect(row.payload).toMatchObject({ status: null, submitted: true });
   });
 
   it('removes its own entry when the reply was lost, then unlogged', async () => {
@@ -240,10 +240,21 @@ describe('a journal note written offline', () => {
     );
   });
 
-  it('is dropped when deleted before it was ever sent', async () => {
+  it('keeps the removal when the send may have reached the server', async () => {
     const saved = await createJournalNote(note);
     await removeJournalNote(saved.id);
 
+    const [row] = await rows();
+    expect(row.payload).toMatchObject({ deleted: true, submitted: true });
+    expect((await readJournalEntries(filters)).entries).toHaveLength(0);
+  });
+
+  it('refuses an edit once the note has uploaded', async () => {
+    const saved = await createJournalNote(note);
+    await db.run(`UPDATE outbox SET status = 'synced'`);
+
+    await expect(updateJournalNote(saved.id, note)).rejects.toThrow();
+    await expect(removeJournalNote(saved.id)).rejects.toThrow();
     expect(await rows()).toHaveLength(0);
   });
 });

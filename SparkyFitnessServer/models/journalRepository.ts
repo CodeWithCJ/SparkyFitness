@@ -292,9 +292,10 @@ async function getJournalEntryById(
 async function findJournalEntryByClientId(
   userId: string,
   authenticatedUserId: string | undefined,
-  clientId: string
+  clientId: string,
+  held?: DbClient
 ): Promise<JournalEntryResponse | null> {
-  const client = await getClient(userId, authenticatedUserId);
+  const client = held ?? (await getClient(userId, authenticatedUserId));
   try {
     const result = await client.query(
       `SELECT ${JOURNAL_ENTRY_COLUMNS}
@@ -307,7 +308,7 @@ async function findJournalEntryByClientId(
     const photos = await loadPhotosForEntries(client, [row.id]);
     return mapRow(row, photos.get(row.id) ?? []);
   } finally {
-    client.release();
+    if (!held) client.release();
   }
 }
 
@@ -420,7 +421,8 @@ async function createJournalEntry(
       const winner = await findJournalEntryByClientId(
         userId,
         authenticatedUserId,
-        input.client_id
+        input.client_id,
+        client
       );
       if (winner) return winner;
     }

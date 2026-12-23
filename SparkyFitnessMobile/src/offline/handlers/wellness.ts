@@ -11,6 +11,7 @@ import {
   measurementsQueryKey,
   moodEntriesRootQueryKey,
   symptomEntriesRootQueryKey,
+  symptomDefinitionsQueryKey,
   symptomFreeDaysRootQueryKey,
   symptomOngoingQueryKey,
   journalRootQueryKey,
@@ -58,6 +59,7 @@ import {
 } from '../../services/symptomReminderService';
 import { getDeviceTimezone } from '../../utils/dateUtils';
 import { doseEntryLookup } from '../../utils/medications';
+import { accountGeneration } from '../accountGeneration';
 import { withDoseLock } from '../doseLock';
 import { sendResultFromError } from '../syncEngine';
 import type {
@@ -247,7 +249,9 @@ interface EntryOps<C, P> {
   after?: (
     id: string,
     payload: EntryPayload<C, P>,
-    config: Config
+    config: Config,
+    /** `accountGeneration()` from before the first request. */
+    startedUnder: number
   ) => Promise<void>;
 }
 
@@ -259,6 +263,7 @@ interface EntryOps<C, P> {
 function sendEntry<C, P>(ops: EntryOps<C, P>) {
   return async (row: OutboxRow, config: Config): Promise<void> => {
     const payload = row.payload as EntryPayload<C, P>;
+    const startedUnder = accountGeneration();
     let id = row.entityId;
     if (payload.create) {
       id = (await ops.create(payload.create, row.entityId, config)).id;
@@ -269,7 +274,7 @@ function sendEntry<C, P>(ops: EntryOps<C, P>) {
       if (payload.patch) await ops.patch?.(id, payload.patch, config);
       if (payload.end) await ops.end?.(id, payload.end, config);
     }
-    await ops.after?.(id, payload, config);
+    await ops.after?.(id, payload, config, startedUnder);
   };
 }
 
@@ -331,13 +336,19 @@ const sendSymptom = sendEntry<
   patch: patchSymptomEntry,
   end: endSymptomEpisode,
   remove: deleteSymptomEntry,
-  after: async (id, payload, config) => {
+  after: async (id, payload, config, startedUnder) => {
     if (payload.deleted || payload.end || payload.patch?.ended_at) {
       await cancelOngoingEpisodeNudge(id);
       return;
     }
     const started = payload.create?.started_at;
-    if (started && !payload.create?.ended_at && config) {
+    // The nudge names the symptom: none for an account no longer signed in.
+    if (
+      started &&
+      !payload.create?.ended_at &&
+      config &&
+      accountGeneration() === startedUnder
+    ) {
       const name = payload.display?.symptom_name_snapshot;
       void scheduleOngoingEpisodeNudge(
         id,
@@ -367,6 +378,7 @@ const refreshSymptoms = () =>
   invalidate(
     symptomEntriesRootQueryKey,
     symptomOngoingQueryKey,
+    symptomDefinitionsQueryKey,
     ['symptoms', 'entry'],
     symptomFreeDaysRootQueryKey,
     ['cycleInsights']

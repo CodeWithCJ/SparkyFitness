@@ -34,7 +34,7 @@ import { refreshRecentDailySummaries } from './dailySummaryCache';
 import { refreshRecentDiaryDays, refreshRecentFoodDays } from './diaryDay';
 import { refreshFoodLibrary } from './foodLibrary';
 import { refreshTrainingPlans } from './trainingPlans';
-import { refreshWellness } from './wellnessPack';
+import { refreshWellness, wellnessRefreshDue } from './wellnessPack';
 import { notifyOutboxChanged } from './events';
 import { IDENTITY_COLLECTION, IDENTITY_KEY } from './syncEngine';
 import type { OfflineDb } from './types';
@@ -367,6 +367,14 @@ async function refreshSteps(
   // A recent workout pack is not repeated, but the food part has its own
   // marker: one that failed last time is tried again now.
   if (workoutPackSkipped && !(await foodPackDue(db, serverConfigId))) {
+    // The health logs have their own marker, and are tried again on their own.
+    try {
+      if (await wellnessRefreshDue(db, serverConfigId)) {
+        await refreshWellness(db, serverConfigId, startedUnder);
+      }
+    } catch (error) {
+      addLog(`[Offline] Health logs not refreshed: ${error}`, 'WARNING');
+    }
     return false;
   }
 

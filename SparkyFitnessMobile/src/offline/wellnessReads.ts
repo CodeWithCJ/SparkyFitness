@@ -267,12 +267,33 @@ async function withWaitingMoods(
 export async function readMoodCheckins(
   date: string
 ): Promise<MoodEntry[] | null> {
-  const saved = await keptRead<MoodEntry[] | null>(
-    CACHE_COLLECTIONS.moodDay,
-    date,
-    () => fetchMoodCheckinsForDate(date),
-    []
-  );
+  const answer = await withOfflineFallback<Kept<MoodEntry[] | null>>({
+    fetch: async () => ({ value: await fetchMoodCheckinsForDate(date) }),
+    store: (db, serverConfigId, kept) =>
+      putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.moodDay, [
+        { key: date, payload: kept },
+      ]),
+    read: async (db, serverConfigId) => {
+      const row = await getCacheRow(
+        db,
+        serverConfigId,
+        CACHE_COLLECTIONS.moodDay,
+        date
+      );
+      if (row) return row.payload as Kept<MoodEntry[] | null>;
+      // A day never saved is empty only if the server is known to keep a
+      // list; one that keeps an entry a day still answers null.
+      const [other] = await listCacheRows(
+        db,
+        serverConfigId,
+        CACHE_COLLECTIONS.moodDay
+      );
+      if (!other) return null;
+      const known = (other.payload as Kept<MoodEntry[] | null>).value;
+      return { value: known === null ? null : [] };
+    },
+  });
+  const saved = answer.value;
   return saved === null ? null : withWaitingMoods(saved, date, date);
 }
 

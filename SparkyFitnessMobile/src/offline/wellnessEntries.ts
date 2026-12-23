@@ -49,6 +49,7 @@ export function overlayEntries<T extends { id: string }, C, P>(
     const changes = {
       ...(payload.patch as object | undefined),
       ...(payload.end as object | undefined),
+      waiting_upload: true,
     };
     const current = list.find((entry) => entry.id === id);
     if (current) {
@@ -63,7 +64,7 @@ export function overlayEntries<T extends { id: string }, C, P>(
   return list;
 }
 
-export function createOrQueue<T>(options: {
+export async function createOrQueue<T>(options: {
   kind: string;
   entryDate: string;
   body: object;
@@ -72,13 +73,22 @@ export function createOrQueue<T>(options: {
   send: (clientId: string) => Promise<T>;
   /** What the caller gets for a log kept on the phone. */
   queued: (pendingId: string) => T;
+  /** The server was just found unreachable: keep it without trying again. */
+  queueOnly?: boolean;
 }): Promise<T> {
   const clientId = newUuid();
+  const payload = { create: options.body, display: options.display };
+  if (
+    options.queueOnly &&
+    (await queueWellness(options.kind, clientId, options.entryDate, payload))
+  ) {
+    return options.queued(pendingEntryId(clientId));
+  }
   return sendOrQueue({
     kind: options.kind,
     entityId: clientId,
     entryDate: options.entryDate,
-    payload: { create: options.body, display: options.display },
+    payload,
     send: () => options.send(clientId),
     queued: () => options.queued(pendingEntryId(clientId)),
   });
@@ -92,9 +102,9 @@ async function queueForPending(
 ): Promise<void> {
   const entityId = pendingEntryClientId(id);
   // With nothing waiting it has uploaded, and this id is no longer its name.
+  // Checked inside the write, so an upload finishing now cannot slip between.
   if (
-    !(await waitingRow(kind, entityId)) ||
-    !(await queueWellness(kind, entityId, entryDate, payload))
+    !(await queueWellness(kind, entityId, entryDate, payload, undefined, true))
   ) {
     throw new Error('This log has changed. Open it again and retry.');
   }
@@ -133,7 +143,8 @@ export async function removeOrQueue(options: {
   const { kind, id, entryDate, send } = options;
   if (isPendingEntryId(id)) {
     const row = await waitingRow(kind, pendingEntryClientId(id));
-    if (!row || (await dropUnsent(row))) return;
+    if (row && (await dropUnsent(row))) return;
+    // With no row it has uploaded: this throws, so the list is read again.
     await queueForPending(kind, id, entryDate, { deleted: true });
     return;
   }

@@ -97,9 +97,10 @@ function ratingParams(ratings: MoodRatingsInput) {
 /** The check-in an earlier request with the same client id created, if any. */
 async function findCheckinByClientId(
   userId: string,
-  clientId: string
+  clientId: string,
+  held?: Awaited<ReturnType<typeof getClient>>
 ): Promise<MoodEntryRow | null> {
-  const client = await getClient(userId);
+  const client = held ?? (await getClient(userId));
   try {
     const result = await client.query(
       `SELECT ${MOOD_ENTRY_COLUMNS} FROM mood_entries
@@ -108,7 +109,7 @@ async function findCheckinByClientId(
     );
     return result.rows[0] ?? null;
   } finally {
-    client.release();
+    if (!held) client.release();
   }
 }
 
@@ -139,7 +140,11 @@ async function createCheckin(
     return result.rows[0];
   } catch (error) {
     if (input.clientId && isUniqueViolationOn(error, CLIENT_ID_INDEX)) {
-      const winner = await findCheckinByClientId(userId, input.clientId);
+      const winner = await findCheckinByClientId(
+        userId,
+        input.clientId,
+        client
+      );
       if (winner) return winner;
     }
     throw error;

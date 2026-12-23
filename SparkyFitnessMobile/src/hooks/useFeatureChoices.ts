@@ -12,8 +12,27 @@ import type { ServerConfig } from '../services/storage';
 import { featureChoicesQueryKey } from './queryKeys';
 import { CACHE_COLLECTIONS, SINGLE_DOCUMENT_KEY } from '../offline/collections';
 import { keptRead } from '../offline/wellnessReads';
+import { putCacheRows } from '../offline/cacheStore';
+import { getOfflineDb } from '../offline/db';
 import { startedOn } from './queryOwner';
 import { serverOnScreen } from './serverOnScreen';
+
+/** Keeps a saved change for the next start without a connection. */
+async function saveFeatureChoices(
+  value: unknown,
+  serverConfigId: string
+): Promise<void> {
+  try {
+    await putCacheRows(
+      await getOfflineDb(),
+      serverConfigId,
+      CACHE_COLLECTIONS.featureChoices,
+      [{ key: SINGLE_DOCUMENT_KEY, payload: { value } }]
+    );
+  } catch (error) {
+    addLog(`Feature choices not saved on the phone: ${error}`, 'WARNING');
+  }
+}
 
 /**
  * The person's explicit feature choices (#3487), both platforms; the app
@@ -93,6 +112,7 @@ export function useSetMobileFeatureChoice() {
         queryClient.isFetching({ queryKey: featureChoicesQueryKey }) > 0;
       void queryClient.cancelQueries({ queryKey: featureChoicesQueryKey });
       queryClient.setQueryData(featureChoicesQueryKey, data);
+      void saveFeatureChoices(data, change.serverConfig.id);
       if (dropsARead) {
         void queryClient.invalidateQueries({
           queryKey: featureChoicesQueryKey,

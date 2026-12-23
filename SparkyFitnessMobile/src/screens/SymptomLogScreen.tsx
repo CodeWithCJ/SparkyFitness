@@ -430,7 +430,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       toastIfKeptOnPhone(queuedBefore, t);
     } else {
       await logEntry.mutateAsync(
-        definition ? { ...payload, definition } : payload
+        definition ? { ...payload, definition, queueOnly: true } : payload
       );
       toastIfKeptOnPhone(queuedBefore, t);
     }

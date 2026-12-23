@@ -106,13 +106,28 @@ export interface OutboxEnqueue {
 export async function enqueueOutbox(
   db: OfflineDb,
   item: OutboxEnqueue,
-  now: number = Date.now(),
+  now?: number,
   /**
    * Combines the waiting row's payload with the new one instead of replacing
    * it, inside the same transaction, so two quick saves cannot lose a field.
    */
   merge?: (waiting: unknown, next: unknown) => unknown
-): Promise<string> {
+): Promise<string>;
+export async function enqueueOutbox(
+  db: OfflineDb,
+  item: OutboxEnqueue,
+  now: number | undefined,
+  merge: ((waiting: unknown, next: unknown) => unknown) | undefined,
+  /** Only join a row that is already waiting; null when there is none. */
+  onlyIfWaiting: true
+): Promise<string | null>;
+export async function enqueueOutbox(
+  db: OfflineDb,
+  item: OutboxEnqueue,
+  now: number = Date.now(),
+  merge?: (waiting: unknown, next: unknown) => unknown,
+  onlyIfWaiting?: boolean
+): Promise<string | null> {
   return db.transaction(async (tx) => {
     // Only this account's own waiting row is replaced: the queue is keyed by
     // server, so another account's row under the same key is left alone.
@@ -148,6 +163,7 @@ export async function enqueueOutbox(
       );
       return existing.id;
     }
+    if (onlyIfWaiting) return null;
     await tx.run(
       `INSERT INTO outbox
          (id, server_config_id, user_id, kind, entity_id, depends_on,

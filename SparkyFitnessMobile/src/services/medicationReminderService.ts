@@ -487,10 +487,12 @@ async function reconcileMedicationRemindersOnce(
     hasMismatchedEntryDate
   ) {
     try {
-      entries = await readMedicationEntries({
-        fromDate: today,
-        toDate: today,
-      });
+      // After a flush only the server knows the dose: an older saved day
+      // would bring its reminder back.
+      entries = await readMedicationEntries(
+        { fromDate: today, toDate: today },
+        { fresh: drainState.flushedDuringDrain }
+      );
     } catch (err) {
       addLog(
         `reconcileMedicationReminders failed to reload entries: ${(err as Error).message}`,

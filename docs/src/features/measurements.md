@@ -61,4 +61,4 @@ How it is decided (the same check the web, the mobile app and the AI assistant u
 
 Next step: [Reports](/features/reports) to see these numbers as charts.
 
-The mobile app can log these with no connection to your server. See [Offline Use](/features/exercises/offline-workouts#medications-mood-measurements-and-symptoms).
+The mobile app can log these with no connection to your server. See [Offline Use](/features/exercises/offline-workouts#medications-mood-journal-measurements-and-symptoms).

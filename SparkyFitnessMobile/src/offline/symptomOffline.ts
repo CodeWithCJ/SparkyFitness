@@ -11,6 +11,7 @@ import type {
   SymptomFreeDayResponse,
   UpdateSymptomEntryBody,
 } from '@workspace/shared';
+import { instantToDay } from '@workspace/shared';
 import {
   deleteSymptomEntry,
   endSymptomEpisode,
@@ -25,9 +26,12 @@ import {
   saveSymptomDefinition,
   unmarkSymptomFreeDay,
 } from '../services/api/symptomsApi';
-import { getTodayDate } from '../utils/dateUtils';
+import { getActiveServerConfigId } from '../services/storage';
+import { getDeviceTimezone, getTodayDate } from '../utils/dateUtils';
+import { savedCopyReadable } from './accountGeneration';
 import { getCacheRow, listCacheRows, putCacheRows } from './cacheStore';
-import { CACHE_COLLECTIONS } from './collections';
+import { CACHE_COLLECTIONS, SINGLE_DOCUMENT_KEY } from './collections';
+import { getOfflineDb } from './db';
 import { isPendingEntryId } from './foodEntryHandOver';
 import type { OfflineDb, OutboxRow } from './types';
 import { withOfflineFallback } from './withOfflineFallback';
@@ -64,7 +68,8 @@ async function packed(db: OfflineDb, serverConfigId: string): Promise<boolean> {
 export function localSymptomEntry(
   body: CreateSymptomEntryBody,
   id: string,
-  loggedAt: number = Date.now()
+  loggedAt: number = Date.now(),
+  timezone: string = getDeviceTimezone()
 ): SymptomEntryResponse {
   const now = new Date(loggedAt).toISOString();
   const logged = body.logged_at ?? body.started_at ?? now;
@@ -77,7 +82,7 @@ export function localSymptomEntry(
     severity: body.severity ?? null,
     severity_label: body.severity_label ?? null,
     logged_at: logged,
-    entry_date: body.entry_date ?? getTodayDate(),
+    entry_date: body.entry_date ?? instantToDay(logged, timezone),
     started_at: body.started_at ?? null,
     ended_at: body.ended_at ?? null,
     body_location: body.body_location ?? null,
@@ -93,25 +98,54 @@ export function localSymptomEntry(
     bristol_type: body.bristol_type ?? null,
     source: body.source ?? 'manual',
     custom_fields: body.custom_fields ?? {},
-    treatments: [],
+    treatments: (body.treatments ?? []).map((treatment, index) => ({
+      ...treatment,
+      id: `${id}-treatment-${index}`,
+      user_id: '',
+      symptom_entry_id: id,
+      created_at: now,
+      effectiveness: treatment.effectiveness ?? null,
+      notes: treatment.notes ?? null,
+    })),
     photo_ids: [],
     created_at: now,
     updated_at: now,
-  } as SymptomEntryResponse;
+  } as unknown as SymptomEntryResponse;
 }
 
 async function withWaiting(
   saved: readonly SymptomEntryResponse[],
   includes: (entry: SymptomEntryResponse) => boolean
 ): Promise<SymptomEntryResponse[]> {
+  const timezone = await profileTimezone();
   return overlayEntries<SymptomEntryResponse, CreateBody, object>(
     saved,
     await waitingRows(SYMPTOM_LOG),
     (create, id, _display, row: OutboxRow) => {
-      const built = localSymptomEntry(create, id, row.createdAt);
+      const built = localSymptomEntry(create, id, row.createdAt, timezone);
       return includes(built) ? built : null;
     }
   );
+}
+
+/** The zone the server files a log's day in, from the saved preferences. */
+async function profileTimezone(): Promise<string> {
+  try {
+    const serverConfigId = await getActiveServerConfigId();
+    if (serverConfigId && (await savedCopyReadable())) {
+      const row = await getCacheRow(
+        await getOfflineDb(),
+        serverConfigId,
+        CACHE_COLLECTIONS.preferences,
+        SINGLE_DOCUMENT_KEY
+      );
+      const saved = row?.payload as { timezone?: string | null } | undefined;
+      if (saved?.timezone) return saved.timezone;
+    }
+  } catch {
+    // The phone's own zone is the usual one.
+  }
+  return getDeviceTimezone();
 }
 
 /** Every saved symptom list, newest saves included. */
@@ -125,6 +159,18 @@ async function savedEntries(
     CACHE_COLLECTIONS.symptomDay
   );
   const byId = new Map<string, SymptomEntryResponse>();
+  // An episode that began before the saved days is only in the ongoing list.
+  const ongoing = await getCacheRow(
+    db,
+    serverConfigId,
+    CACHE_COLLECTIONS.symptomOther,
+    'ongoing'
+  );
+  for (const entry of (
+    ongoing?.payload as { value: SymptomEntryResponse[] } | undefined
+  )?.value ?? []) {
+    byId.set(entry.id, entry);
+  }
   for (const list of lists) {
     for (const entry of list.payload as SymptomEntryResponse[]) {
       byId.set(entry.id, entry);
@@ -234,11 +280,16 @@ export async function readSymptomFreeDays(
       const exact = lists.find((list) => list.key === key);
       if (exact) return exact.payload as SymptomFreeDayResponse[];
       if (!(await packed(db, serverConfigId))) return null;
-      return lists
-        .flatMap((list) => list.payload as SymptomFreeDayResponse[])
-        .filter(
-          (day) => day.entry_date >= fromDate && day.entry_date <= toDate
-        );
+      // Saved ranges overlap, so a day is counted once.
+      const byDay = new Map(
+        lists
+          .flatMap((list) => list.payload as SymptomFreeDayResponse[])
+          .filter(
+            (day) => day.entry_date >= fromDate && day.entry_date <= toDate
+          )
+          .map((day) => [day.entry_date, day])
+      );
+      return [...byDay.values()];
     },
   });
   let days = saved;
@@ -257,7 +308,8 @@ export async function readSymptomFreeDays(
  */
 export function logSymptom(
   body: CreateSymptomEntryBody,
-  definition?: CreateSymptomDefinitionBody
+  definition?: CreateSymptomDefinitionBody,
+  queueOnly?: boolean
 ): Promise<SymptomEntryResponse> {
   // The moment is fixed now, not when it happens to upload.
   const fixed: CreateSymptomEntryBody = {
@@ -265,9 +317,16 @@ export function logSymptom(
     ...(!body.logged_at &&
       !body.started_at && { logged_at: new Date().toISOString() }),
   };
+  const day =
+    fixed.entry_date ??
+    instantToDay(
+      fixed.logged_at ?? fixed.started_at ?? new Date(),
+      getDeviceTimezone()
+    );
   return createOrQueue({
     kind: SYMPTOM_LOG,
-    entryDate: fixed.entry_date ?? getTodayDate(),
+    entryDate: day,
+    queueOnly,
     body: { ...fixed, ...(definition && { definition }) },
     display: { symptom_name_snapshot: fixed.symptom_name_snapshot },
     send: async (clientId) => {

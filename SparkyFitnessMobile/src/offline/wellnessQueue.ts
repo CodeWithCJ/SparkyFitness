@@ -98,6 +98,11 @@ export interface EntryPayload<C, P> {
   patch?: P;
   end?: EndSymptomEpisodeBody;
   deleted?: boolean;
+  /**
+   * A send was tried, so the server may hold it even though no reply came.
+   * It can then only be removed by replaying it.
+   */
+  submitted?: boolean;
   /** Fields to show for it until it uploads. */
   display?: Record<string, unknown>;
 }
@@ -128,6 +133,8 @@ export interface DosePayload {
   clientId: string;
   /** The stored entry the phone was looking at when it was first changed. */
   seenEntryId?: string;
+  /** A send was tried, so the server may hold it. */
+  submitted?: boolean;
   /** The person chose this phone's version over a clash. */
   force?: boolean;
   /** The medication's name, for the Settings list. */
@@ -179,7 +186,11 @@ const MERGES: Record<string, (waiting: unknown, next: unknown) => unknown> = {
     const old = waiting as DosePayload | null;
     return {
       ...(next as DosePayload),
-      ...(old && { clientId: old.clientId, seenEntryId: old.seenEntryId }),
+      ...(old && {
+        clientId: old.clientId,
+        seenEntryId: old.seenEntryId,
+        ...(old.submitted && { submitted: true }),
+      }),
     };
   },
 };
@@ -201,7 +212,9 @@ export async function queueWellness(
   entityId: string,
   entryDate: string,
   payload: unknown,
-  startedUnder?: number
+  startedUnder?: number,
+  /** Refused unless earlier work for the same item is still waiting. */
+  onlyIfWaiting = false
 ): Promise<boolean> {
   try {
     const serverConfigId = await getActiveServerConfigId();
@@ -212,21 +225,28 @@ export async function queueWellness(
     if (startedUnder !== undefined && accountGeneration() !== startedUnder) {
       return false;
     }
-    await enqueueOutbox(
-      db,
-      {
-        id: newUuid(),
-        serverConfigId,
-        userId,
-        kind,
-        entityId,
-        entryDate,
-        payload,
-        payloadVersion: WELLNESS_PAYLOAD_VERSION,
-      },
-      undefined,
-      MERGES[kind]
-    );
+    const item = {
+      id: newUuid(),
+      serverConfigId,
+      userId,
+      kind,
+      entityId,
+      entryDate,
+      payload,
+      payloadVersion: WELLNESS_PAYLOAD_VERSION,
+    };
+    if (onlyIfWaiting) {
+      const joined = await enqueueOutbox(
+        db,
+        item,
+        undefined,
+        MERGES[kind],
+        true
+      );
+      if (joined === null) return false;
+    } else {
+      await enqueueOutbox(db, item, undefined, MERGES[kind]);
+    }
     queuedTotal += 1;
     notifyOutboxChanged();
     return true;
@@ -264,7 +284,8 @@ export async function waitingRow(
  * (the server may hold it) or is being sent now.
  */
 export async function dropUnsent(row: OutboxRow): Promise<boolean> {
-  if (row.attempts > 0 || row.status === 'sending') return false;
+  const { submitted } = (row.payload ?? {}) as { submitted?: boolean };
+  if (submitted || row.attempts > 0 || row.status === 'sending') return false;
   const removed = await deleteUnconfirmedRow(
     await getOfflineDb(),
     row.id,
@@ -291,15 +312,18 @@ export async function sendOrQueue<T>(options: {
 }): Promise<T> {
   const { kind, entityId, entryDate, payload, send, queued } = options;
   const startedUnder = accountGeneration();
-  const keep = () =>
-    queueWellness(kind, entityId, entryDate, payload, startedUnder);
+  const keep = (value: unknown) =>
+    queueWellness(kind, entityId, entryDate, value, startedUnder);
   if (await waitingRow(kind, entityId)) {
-    if (await keep()) return queued();
+    // Sending past it would let the older save upload over this one.
+    if (await keep(payload)) return queued();
+    throw new Error('Could not save this on the phone. Try again.');
   }
   try {
     return await send();
   } catch (error) {
-    if (serverMayBeDown(error) && (await keep())) return queued();
+    const tried = { ...(payload as object), submitted: true };
+    if (serverMayBeDown(error) && (await keep(tried))) return queued();
     throw error;
   }
 }

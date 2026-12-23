@@ -55,4 +55,4 @@ Family access has a **Symptoms** permission of its own, so a caregiver can read 
 
 Next step: [Medications](/features/medications) to carry on from here.
 
-The mobile app can log these with no connection to your server. See [Offline Use](/features/exercises/offline-workouts#medications-mood-measurements-and-symptoms).
+The mobile app can log these with no connection to your server. See [Offline Use](/features/exercises/offline-workouts#medications-mood-journal-measurements-and-symptoms).

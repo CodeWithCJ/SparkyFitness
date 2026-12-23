@@ -109,7 +109,7 @@ const Glp1RecentInjectionsCard: React.FC<{ medicationId: string }> = ({
                     .filter(Boolean)
                     .join(' · ')}
                 </Text>
-                <WaitingMark id={injection.id} />
+                <WaitingMark entry={injection} />
               </View>
               <TouchableOpacity
                 onPress={() => handleDelete(injection)}

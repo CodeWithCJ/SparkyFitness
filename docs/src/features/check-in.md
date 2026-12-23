@@ -118,4 +118,4 @@ If a tab is missing, check **Settings → Profile & Account → Features**.
 
 Next step: [Measurements](/features/measurements) to carry on from here.
 
-The mobile app can log these with no connection to your server. See [Offline Use](/features/exercises/offline-workouts#medications-mood-measurements-and-symptoms).
+The mobile app can log your mood, measurements and daily custom values with no connection to your server; progress photos need one. See [Offline Use](/features/exercises/offline-workouts#medications-mood-journal-measurements-and-symptoms).

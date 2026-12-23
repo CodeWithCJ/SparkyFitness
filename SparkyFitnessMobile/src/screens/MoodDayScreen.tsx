@@ -249,7 +249,7 @@ function MoodDayContent({
                   }
                   onDelete={() => void handleDelete(entry.id)}
                 />
-                <WaitingMark id={entry.id} />
+                <WaitingMark entry={entry} />
               </View>
             ))}
           </View>

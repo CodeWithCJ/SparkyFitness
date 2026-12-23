@@ -123,4 +123,4 @@ Medications are your own data. Acting for someone else needs the medications per
 
 Next step: [Check-In](/features/check-in) to carry on from here.
 
-The mobile app can log these with no connection to your server. See [Offline Use](/features/exercises/offline-workouts#medications-mood-measurements-and-symptoms).
+The mobile app can log these with no connection to your server. See [Offline Use](/features/exercises/offline-workouts#medications-mood-journal-measurements-and-symptoms).

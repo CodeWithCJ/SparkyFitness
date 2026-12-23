@@ -845,10 +845,10 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           />
         ) : null}
         {hydrationCardVisible ? renderHydrationGauge(daySummary) : null}
-        {medicationsCardVisible ? (
+        {medicationsCardVisible && isFeatureOn('medications') ? (
           <MedicationsCard navigation={navigation} />
         ) : null}
-        {symptomsCardVisible ? (
+        {symptomsCardVisible && isFeatureOn('symptoms') ? (
           <SymptomsCard navigation={navigation} date={selectedDate} />
         ) : null}
         {moodCardVisible ? (

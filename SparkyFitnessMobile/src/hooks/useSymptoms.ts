@@ -1,3 +1,4 @@
+import { serverMayBeDown } from '../utils/serverErrors';
 import {
   useQuery,
   useMutation,
@@ -257,11 +258,15 @@ export function useSymptomActions() {
       saveSymptomDefinition(body),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: symptomDefinitionsQueryKey }),
-    onError: onError(
-      t('symptoms.saveDefinitionFailed', {
-        defaultValue: 'Could not save the symptom',
-      })
-    ),
+    onError: (err) => {
+      // Unreachable is not a failure here: it is saved along with the log.
+      if (serverMayBeDown(err)) return;
+      onError(
+        t('symptoms.saveDefinitionFailed', {
+          defaultValue: 'Could not save the symptom',
+        })
+      )(err);
+    },
   });
 
   const updateDefinition = useMutation({
@@ -295,11 +300,14 @@ export function useSymptomActions() {
   const logEntry = useMutation({
     mutationFn: ({
       definition,
+      queueOnly,
       ...body
     }: CreateSymptomEntryBody & {
+      /** The server was just found unreachable. */
+      queueOnly?: boolean;
       /** A built-in being logged for the first time. */
       definition?: CreateSymptomDefinitionBody;
-    }) => logSymptom(body, definition),
+    }) => logSymptom(body, definition, queueOnly),
     // The account and the server the episode is logged under, taken when the
     // save starts. An account change while it is on its way cancels every
     // nudge and clears the cache, so its answer must not schedule one

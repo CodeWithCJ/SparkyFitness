@@ -79,18 +79,30 @@ export const updateJournalPrompts = (
     body: { prompts },
   });
 
-export const createJournalEntry = (
+export async function createJournalEntry(
   body: CreateJournalEntryRequest,
   serverConfig?: ServerConfig
-): Promise<JournalEntryResponse> =>
-  apiFetch<JournalEntryResponse>({
-    serverConfig,
-    endpoint: BASE,
-    serviceName: SERVICE,
-    operation: 'save journal entry',
-    method: 'POST',
-    body,
-  });
+): Promise<JournalEntryResponse> {
+  const post = (value: CreateJournalEntryRequest) =>
+    apiFetch<JournalEntryResponse>({
+      serverConfig,
+      endpoint: BASE,
+      serviceName: SERVICE,
+      operation: 'save journal entry',
+      method: 'POST',
+      body: value,
+    });
+  try {
+    return await post(body);
+  } catch (error) {
+    // A server from before `client_id` refuses unknown fields. It stored
+    // nothing, so sending without the key cannot make a second copy.
+    const refused = error instanceof ApiError && error.statusCode === 400;
+    if (!refused || !body.client_id) throw error;
+    const { client_id: _unsupported, ...plain } = body;
+    return post(plain);
+  }
+}
 
 export const updateJournalEntry = (
   id: string,

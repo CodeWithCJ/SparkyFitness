@@ -418,7 +418,7 @@ const JournalScreen: React.FC = () => {
                 </Text>
               ) : null}
               <View className="mt-2 flex-row flex-wrap items-center gap-2">
-                <WaitingMark id={entry.id} />
+                <WaitingMark entry={entry} />
                 <View className="self-start rounded-md bg-background px-2 py-0.5">
                   <Text className="text-[10px] font-medium text-text-secondary">
                     {journalCategoryLabel(t, entry.category)}

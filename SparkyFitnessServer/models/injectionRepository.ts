@@ -15,8 +15,12 @@ const CLIENT_ID_INDEX = 'idx_injection_entries_user_client_id';
  * with its pen as a create answers it. A replay must not take a second dose
  * from the pen.
  */
-async function findInjectionByClientId(userId: string, clientId: string) {
-  const client = await getClient(userId);
+async function findInjectionByClientId(
+  userId: string,
+  clientId: string,
+  held?: Awaited<ReturnType<typeof getClient>>
+) {
+  const client = held ?? (await getClient(userId));
   try {
     const injection = await client.query(
       `SELECT ${INJECTION_COLS} FROM injection_entries
@@ -34,7 +38,7 @@ async function findInjectionByClientId(userId: string, clientId: string) {
       : null;
     return { ...row, pen: pen?.rows[0] ?? null };
   } finally {
-    client.release();
+    if (!held) client.release();
   }
 }
 
@@ -140,7 +144,11 @@ async function createInjection(userId: string, data: CreateInjectionBody) {
     await client.query('ROLLBACK');
     // Two copies of one replayed request raced: the other committed first.
     if (data.client_id && isUniqueViolationOn(error, CLIENT_ID_INDEX)) {
-      const winner = await findInjectionByClientId(userId, data.client_id);
+      const winner = await findInjectionByClientId(
+        userId,
+        data.client_id,
+        client
+      );
       if (winner) return winner;
     }
     throw error;

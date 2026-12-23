@@ -40,8 +40,12 @@ function hasAssumedTime(dose: {
  * The dose an earlier request with the same client id already created, if any.
  * Lets the mobile offline queue replay a log without recording it twice.
  */
-async function findEntryByClientId(userId: string, clientId: string) {
-  const client = await getClient(userId);
+async function findEntryByClientId(
+  userId: string,
+  clientId: string,
+  held?: Awaited<ReturnType<typeof getClient>>
+) {
+  const client = held ?? (await getClient(userId));
   try {
     const result = await client.query(
       `SELECT ${ENTRY_COLS} FROM medication_entries
@@ -50,7 +54,7 @@ async function findEntryByClientId(userId: string, clientId: string) {
     );
     return result.rows[0] ?? null;
   } finally {
-    client.release();
+    if (!held) client.release();
   }
 }
 
@@ -133,7 +137,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
       const takenAt = data.taken_at ? new Date(data.taken_at) : new Date();
       if (Number.isFinite(takenAt.getTime())) {
         const nearby = await client.query(
-          `SELECT id, medication_id, status, taken_at, source
+          `SELECT id, medication_id, status, taken_at, source, client_id
              FROM medication_entries
             WHERE user_id = $1 AND medication_id = $2 AND source = $3
               AND taken_at BETWEEN $4::timestamptz - interval '10 minutes'
@@ -147,9 +151,21 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
         );
         const status = data.status ?? 'taken';
         const duplicate = (
-          nearby.rows as (DoseForDuplicateCheck & { id: string })[]
-        ).find((row) =>
-          isManualDuplicateOfSyncedDose(
+          nearby.rows as (DoseForDuplicateCheck & {
+            id: string;
+            client_id?: string | null;
+          })[]
+        ).find((row) => {
+          // A row already answering to another replay key keeps it; taking it
+          // over would let that request's retry insert a second dose.
+          if (
+            row.client_id &&
+            data.client_id &&
+            row.client_id !== data.client_id
+          ) {
+            return false;
+          }
+          return isManualDuplicateOfSyncedDose(
             {
               medication_id: medicationId,
               status,
@@ -157,8 +173,8 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
               source: data.source ?? 'manual',
             },
             [row]
-          )
-        );
+          );
+        });
         if (duplicate) {
           // The manual log takes ownership of the row: both save orders then
           // leave a manual dose in place when Apple undoes its sample, instead
@@ -248,7 +264,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
     await client.query('ROLLBACK');
     // Two copies of one replayed request raced: the other committed first.
     if (data.client_id && isUniqueViolationOn(err, CLIENT_ID_INDEX)) {
-      const winner = await findEntryByClientId(userId, data.client_id);
+      const winner = await findEntryByClientId(userId, data.client_id, client);
       if (winner) return winner;
     }
     throw err;

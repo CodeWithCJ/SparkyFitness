@@ -153,7 +153,7 @@ const MedicationDayLog: React.FC<MedicationDayLogProps> = ({
                       {detail}
                     </Text>
                   )}
-                  <WaitingMark id={entry.id} />
+                  <WaitingMark entry={entry} />
                 </View>
                 <TouchableOpacity
                   onPress={() => onEdit(entry)}

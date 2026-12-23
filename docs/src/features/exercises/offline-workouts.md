@@ -98,7 +98,7 @@ A workout logged offline shows **Waiting to upload** in the Diary. It uploads by
 
 You can also tap **Upload now** in **Settings → Offline**, which lists everything still waiting.
 
-Each workout, run and health log is uploaded exactly once. If the connection drops while uploading, sending it again does not create a second copy.
+Each workout, run and health log is uploaded exactly once. If the connection drops while uploading, sending it again does not create a second copy. For mood, journal entries, symptoms, as-needed doses and injections this needs a server from the same release or newer; an older one still accepts them, but a lost reply can create a second copy.
 
 A workout waits as long as it needs to. Nothing waiting is ever deleted by the app. If a workout has waited a week, you get one reminder notification.
 

@@ -475,9 +475,10 @@ async function getSymptomEntry(
 /** The entry an earlier request with the same client id created, if any. */
 async function findSymptomEntryByClientId(
   userId: string,
-  clientId: string
+  clientId: string,
+  held?: Awaited<ReturnType<typeof getClient>>
 ): Promise<SymptomEntryWithDetails | null> {
-  const client = await getClient(userId);
+  const client = held ?? (await getClient(userId));
   try {
     const result = await client.query(
       `SELECT ${ENTRY_COLS} FROM symptom_entries
@@ -487,7 +488,7 @@ async function findSymptomEntryByClientId(
     const row = result.rows[0] as SymptomEntryRow | undefined;
     return row ? (await withDetails(client, [row]))[0]! : null;
   } finally {
-    client.release();
+    if (!held) client.release();
   }
 }
 
@@ -522,7 +523,11 @@ async function createSymptomEntry(
       await client.query('ROLLBACK').catch(() => {});
       // Two copies of one replayed request raced: the other committed first.
       if (data.client_id && isUniqueViolationOn(error, CLIENT_ID_INDEX)) {
-        const winner = await findSymptomEntryByClientId(userId, data.client_id);
+        const winner = await findSymptomEntryByClientId(
+          userId,
+          data.client_id,
+          client
+        );
         if (winner) return winner;
       }
       throw error;
