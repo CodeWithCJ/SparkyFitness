@@ -2294,6 +2294,39 @@ describe('dispatchAiRequest — 429 rate-limit retry', () => {
     expect(setTimeoutSpy.mock.calls.some(([, ms]) => ms === 0)).toBe(false);
   });
 
+  it('aborts a pending 503 retry sleep promptly when the caller signal aborts without double-reading', async () => {
+    const controller = new AbortController();
+    const textSpy = vi
+      .fn()
+      .mockResolvedValueOnce('Overloaded')
+      .mockRejectedValue(new TypeError('Body has already been read'));
+
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      headers: new Headers({ 'Retry-After': '30' }),
+      text: textSpy,
+      json: async () => ({}),
+    }) as typeof global.fetch;
+
+    const promise = dispatchAiRequest(
+      baseRequest({ signal: controller.signal })
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    controller.abort();
+    const result = await promise;
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.category).toBe('upstream_error');
+      expect(result.status).toBe(503);
+      expect(result.detail).toContain('Overloaded');
+    }
+    expect(textSpy).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('does not retry a 500 internal server error', async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: false,
@@ -2308,6 +2341,56 @@ describe('dispatchAiRequest — 429 rate-limit retry', () => {
       expect(result.status).toBe(500);
     }
     expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('bounds a temperature-rejection self-heal retry to the remaining dispatch deadline', async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    let calls = 0;
+    global.fetch = vi.fn().mockImplementation(async () => {
+      calls++;
+      if (calls === 1) {
+        vi.advanceTimersByTime(4_000);
+        return {
+          ok: false,
+          status: 400,
+          text: async () =>
+            JSON.stringify({
+              error: {
+                message: 'Unsupported value: temperature is not supported',
+              },
+            }),
+          json: async () => ({}),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () => '',
+        json: async () => openAiBody(JSON.stringify(SAMPLE)),
+      };
+    }) as typeof global.fetch;
+
+    try {
+      const result = await dispatchAiRequest(
+        baseRequest({
+          provider: makeProvider({
+            service_type: 'openai_compatible',
+            model_name: 'temp-deadline-model',
+            custom_url: 'http://localhost:8080/v1',
+          }),
+          networkPolicy: PRIVATE_NETWORK_POLICY,
+          temperature: 0.4,
+          timeoutMs: 10_000,
+        })
+      );
+
+      expect(result.ok).toBe(true);
+      expect(calls).toBe(2);
+      expect(timeoutSpy).toHaveBeenNthCalledWith(1, 10_000);
+      expect(timeoutSpy).toHaveBeenNthCalledWith(2, 6_000);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
   });
 });
 

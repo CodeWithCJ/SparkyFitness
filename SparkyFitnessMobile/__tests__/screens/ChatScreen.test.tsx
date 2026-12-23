@@ -2572,7 +2572,7 @@ describe('ChatScreen coach messages', () => {
 
     const screen = renderScreen();
     const expected =
-      'Your week: you followed your target on about 95% of it over 6 logged days.';
+      'Your week: your weighted average intake was about 95% of your calorie target over 6 logged days.';
     expect(await screen.findByText(expected)).toBeTruthy();
     expect(screen.queryByText(/Coach note \(weekly review\)/)).toBeNull();
     expect(screen.queryByText('Retry')).toBeNull();

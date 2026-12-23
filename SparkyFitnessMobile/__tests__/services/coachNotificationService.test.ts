@@ -308,13 +308,34 @@ describe('coachNotificationText', () => {
         template_key: 'coaches.templates.weekly_review.weekly',
         template_params: {
           days_logged: 6,
-          average_intake_percent_of_target: 95,
+          average_intake_percent_of_target: 150,
         },
       })
     );
     expect(text.body).toBe(
-      'Your week: you followed your target on about 95% of it over 6 logged days.'
+      'Your week: your weighted average intake was about 150% of your calorie target over 6 logged days.'
     );
+  });
+
+  it('formats decimal notification parameters with the active app locale', async () => {
+    await i18n.changeLanguage('pl');
+    try {
+      const text = coachNotificationText(
+        message(1, {
+          builtin_key: 'recovery',
+          template_key: 'coaches.templates.recovery.protein_after_strength',
+          template_params: {
+            protein_pct_of_goal: 61,
+            hours_since_strength: 1.5,
+          },
+        })
+      );
+      expect(text.body).toBe(
+        'Masz 61% celu białka po treningu siłowym 1,5 godz. temu. Posiłek bogaty w białko pomoże w regeneracji.'
+      );
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('falls back to the written text for a template this app does not know', () => {

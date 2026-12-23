@@ -895,6 +895,30 @@ async function claimEventScan(
   }
 }
 
+/** Restores the event-scan cursor when shutdown or budget expiry interrupts a
+ * scan before every workout in the claimed window finishes. Rewinds at most
+ * back to `previousSince` (even if a concurrent scan claimed a later window
+ * past `claimedAt`); already-saved workouts are skipped via
+ * `findNudgedExerciseEntryIds`. */
+async function unclaimEventScan(
+  userId: string,
+  claimedAt: Date,
+  previousSince: Date
+): Promise<boolean> {
+  const client = await getSystemClient();
+  try {
+    const result = await client.query(
+      `UPDATE coach_profile
+       SET last_event_scan_at = LEAST(last_event_scan_at, $3)
+       WHERE user_id = $1 AND last_event_scan_at >= $2`,
+      [userId, claimedAt, previousSince]
+    );
+    return result.rowCount === 1;
+  } finally {
+    client.release();
+  }
+}
+
 /** Rules a person's thumbs-down switched off, with the coach they belong to. */
 async function listNudgesForKnowledge(userId: string) {
   const client = await getClient(userId);
@@ -955,6 +979,7 @@ export default {
   recordAnswer,
   clearAnswer,
   claimEventScan,
+  unclaimEventScan,
   listNudgesForKnowledge,
   insertNudgeWithChatMessage,
   getUnreadCounts,

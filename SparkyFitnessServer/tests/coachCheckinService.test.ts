@@ -12,8 +12,11 @@ const mocks = vi.hoisted(() => ({
     insertNudgeWithChatMessage: vi.fn(),
     countWinsForDay: vi.fn(),
     claimEventScan: vi.fn(),
+    unclaimEventScan: vi.fn(),
     getLastDayWithSignal: vi.fn(),
   },
+  isShuttingDown: vi.fn(() => false),
+  shutdownController: new AbortController(),
   getCoachSignals: vi.fn(),
   composeCoachMessage: vi.fn(),
   judgeCustomCoach: vi.fn(),
@@ -72,6 +75,12 @@ vi.mock('../services/allergenPreferenceService.js', () => ({
   default: { getAllergenPreferences: vi.fn().mockResolvedValue([]) },
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+vi.mock('../utils/shutdownHooks.js', () => ({
+  isShuttingDown: () => mocks.isShuttingDown(),
+  get shutdownSignal() {
+    return mocks.shutdownController.signal;
+  },
+}));
 
 import {
   CHECKIN_GRACE_MINUTES,
@@ -121,7 +130,10 @@ beforeEach(() => {
   mocks.repo.getProfile.mockResolvedValue(null);
   mocks.repo.countWinsForDay.mockResolvedValue(0);
   mocks.repo.claimEventScan.mockResolvedValue(null);
+  mocks.repo.unclaimEventScan.mockResolvedValue(true);
   mocks.repo.getLastDayWithSignal.mockResolvedValue(null);
+  mocks.isShuttingDown.mockReturnValue(false);
+  mocks.shutdownController = new AbortController();
   mocks.buildSuggestion.mockResolvedValue({ suggestion: null, facts: {} });
   mocks.judgeCustomCoach.mockResolvedValue(null);
   mocks.getEntriesCreatedSince.mockResolvedValue([]);
@@ -794,6 +806,62 @@ describe('runCoachCheckins', () => {
       expect(mocks.repo.insertNudgeWithChatMessage).not.toHaveBeenCalled();
     });
 
+    it('restores the scan cursor when shutdown interrupts remaining workouts in the claimed window', async () => {
+      const previousSince = new Date('2026-11-25T17:00:00Z');
+      mocks.repo.claimEventScan.mockResolvedValue({ since: previousSince });
+      mocks.getEntriesCreatedSince.mockResolvedValue([
+        entry({ id: 'e1', exercise_preset_entry_id: 'session-1' }),
+        entry({ id: 'e2', exercise_preset_entry_id: 'session-2' }),
+      ]);
+      mocks.composeCoachMessage.mockImplementationOnce(async () => {
+        mocks.isShuttingDown.mockReturnValue(true);
+        mocks.shutdownController.abort();
+        return {
+          text: 'Coach note (recovery).',
+          source: 'template_fallback',
+          templateKey: 'coaches.templates.recovery.after_strength_session',
+          templateParams: { workout_minutes: 45 },
+        };
+      });
+
+      await runCoachCheckins(NOW);
+
+      expect(mocks.composeCoachMessage).toHaveBeenCalledTimes(1);
+      expect(mocks.composeCoachMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          deadlineMs: expect.any(Number),
+          signal: mocks.shutdownController.signal,
+        })
+      );
+      expect(mocks.repo.unclaimEventScan).toHaveBeenCalledWith(
+        'u1',
+        NOW,
+        previousSince
+      );
+    });
+
+    it('restores the effective first-scan lookback lower bound when claimed.since is null', async () => {
+      mocks.repo.claimEventScan.mockResolvedValue({ since: null });
+      mocks.getEntriesCreatedSince.mockImplementationOnce(async () => {
+        mocks.isShuttingDown.mockReturnValue(true);
+        return [entry({ id: 'e1', exercise_preset_entry_id: 'session-1' })];
+      });
+
+      await runCoachCheckins(NOW);
+
+      expect(mocks.repo.unclaimEventScan).toHaveBeenCalledWith(
+        'u1',
+        NOW,
+        new Date(NOW.getTime() - 30 * 60_000)
+      );
+    });
+
+    it('keeps the scan cursor advanced when all matching workouts finish', async () => {
+      await runCoachCheckins(NOW);
+      expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledOnce();
+      expect(mocks.repo.unclaimEventScan).not.toHaveBeenCalled();
+    });
+
     it('evaluates standalone planned rows once edited or started, while skipping untouched ones', async () => {
       mocks.getEntriesCreatedSince.mockResolvedValue([
         entry({
@@ -1031,5 +1099,44 @@ describe('runCheckinNow', () => {
     );
     expect((await runCheckinNow('u1', NOW)).sent).toBe(0);
     expect(mocks.composeCoachMessage).not.toHaveBeenCalled();
+  });
+
+  it('splits the check-in AI budget across planned coaches and passes shutdownSignal', async () => {
+    mocks.repo.listCoaches.mockResolvedValue([
+      recoveryRow,
+      {
+        ...recoveryRow,
+        id: 'coach-2',
+        builtin_key: 'nutrition',
+        sort_order: 2,
+        rules: { version: 1, rules: [] },
+      },
+    ]);
+    mocks.getCoachSignals.mockResolvedValue({
+      hours_since_strength: 20,
+      protein_pct_of_goal: 40,
+      fiber_pct_of_goal: 30,
+    });
+
+    const startedAt = Date.now();
+    await runCoachCheckins(NOW);
+
+    expect(mocks.composeCoachMessage).toHaveBeenCalledTimes(2);
+    const firstCall = mocks.composeCoachMessage.mock.calls[0]?.[0] as {
+      deadlineMs?: number;
+      signal?: AbortSignal;
+    };
+    const secondCall = mocks.composeCoachMessage.mock.calls[1]?.[0] as {
+      deadlineMs?: number;
+      signal?: AbortSignal;
+    };
+    expect((firstCall.deadlineMs ?? 0) - startedAt).toBeGreaterThan(0);
+    expect((firstCall.deadlineMs ?? 0) - startedAt).toBeLessThanOrEqual(61_000);
+    expect(firstCall.signal).toBe(mocks.shutdownController.signal);
+    expect((secondCall.deadlineMs ?? 0) - startedAt).toBeGreaterThan(0);
+    expect((secondCall.deadlineMs ?? 0) - startedAt).toBeLessThanOrEqual(
+      121_000
+    );
+    expect(secondCall.signal).toBe(mocks.shutdownController.signal);
   });
 });

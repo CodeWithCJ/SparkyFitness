@@ -92,6 +92,8 @@ export interface DispatchRequest {
   temperature?: number;
   /** Default 90_000; 300_000 for custom-URL services (ollama, openai_compatible, custom). */
   timeoutMs?: number;
+  /** Optional caller abort signal (e.g. server shutdown) to cancel in-flight fetches and retry waits. */
+  signal?: AbortSignal;
   /** Stable conversation identifier for providers that require session affinity. */
   sessionId?: string;
 }
@@ -153,8 +155,24 @@ const MIN_RETRY_HEADROOM_MS = 1_000;
 // and 529 overloaded (Anthropic).
 const RETRYABLE_HTTP_STATUSES = new Set([429, 503, 529]);
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve(true);
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function requestSignal(ms: number, signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(ms);
+  return signal ? AbortSignal.any([timeout, signal]) : timeout;
 }
 
 // Standard HTTP Retry-After header: delta-seconds or HTTP-date.
@@ -1266,7 +1284,8 @@ async function readResponse(
 async function performFetch(
   built: BuiltRequest,
   timeoutMs: number,
-  networkPolicy?: AiNetworkPolicy
+  networkPolicy?: AiNetworkPolicy,
+  signal?: AbortSignal
 ): Promise<HttpOutcome> {
   // undici waits at most 300 s for response headers and between body chunks,
   // whatever the abort signal says, so a longer allowance needs a dispatcher
@@ -1289,7 +1308,8 @@ async function performFetch(
       fetchImpl,
       built,
       timeoutMs,
-      ownAgent ? forNativeFetch(ownAgent) : undefined
+      ownAgent ? forNativeFetch(ownAgent) : undefined,
+      signal
     );
   } finally {
     ownGuarded?.close();
@@ -1315,12 +1335,16 @@ async function performFetchWith(
   fetchImpl: typeof fetch,
   built: BuiltRequest,
   timeoutMs: number,
-  dispatcher?: unknown
+  dispatcher?: unknown,
+  signal?: AbortSignal
 ): Promise<HttpOutcome> {
   const deadline = Date.now() + timeoutMs;
   let response: Response | undefined;
   let preReadBody: string | undefined;
   for (let attempt = 0; attempt <= MAX_FETCH_RETRIES; attempt++) {
+    if (signal?.aborted) {
+      return { error: timeoutError() };
+    }
     const remainingMs = attempt === 0 ? timeoutMs : deadline - Date.now();
     if (remainingMs <= 0) {
       return { error: timeoutError() };
@@ -1331,7 +1355,7 @@ async function performFetchWith(
         method: 'POST',
         headers: built.headers,
         body: JSON.stringify(built.body),
-        signal: AbortSignal.timeout(remainingMs),
+        signal: requestSignal(remainingMs, signal),
         // undici-only option; absent, fetch uses its usual dispatcher.
         ...(dispatcher ? { dispatcher } : {}),
       } as RequestInit);
@@ -1382,7 +1406,11 @@ async function performFetchWith(
         preReadBody = body;
         break;
       }
-      await sleep(delayMs);
+      const slept = await sleep(delayMs, signal);
+      if (!slept) {
+        preReadBody = body;
+        break;
+      }
       continue;
     }
 
@@ -1395,8 +1423,12 @@ async function performFetchWith(
 async function performOllama(
   built: BuiltRequest,
   timeoutMs: number,
-  networkPolicy?: AiNetworkPolicy
+  networkPolicy?: AiNetworkPolicy,
+  signal?: AbortSignal
 ): Promise<HttpOutcome> {
+  if (signal?.aborted) {
+    return { error: timeoutError() };
+  }
   // The undici Agent carries the long header/body timeouts Ollama needs; it is
   // passed via the non-standard `dispatcher` fetch option (not in DOM types).
   const agent = networkPolicy
@@ -1418,7 +1450,7 @@ async function performOllama(
         redirect: 'manual',
         // The agent's waits are per header and per chunk; this bounds the whole
         // request to the same time, as the other providers are bounded.
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: requestSignal(timeoutMs, signal),
         // @ts-expect-error undici dispatcher option is not in fetch DOM types
         dispatcher: forNativeFetch(agent),
       });
@@ -1666,17 +1698,19 @@ export async function dispatchAiRequest(
   let built = buildRequest(family, buildCtx(temperature), Boolean(parseJson));
 
   const timeoutMs = resolveTimeout(req, family);
-  const send = () =>
+  const dispatchDeadline = Date.now() + timeoutMs;
+  const send = (budgetMs: number) =>
     family === 'ollama'
-      ? performOllama(built, timeoutMs, networkPolicy)
-      : performFetch(built, timeoutMs, networkPolicy);
+      ? performOllama(built, budgetMs, networkPolicy, req.signal)
+      : performFetch(built, budgetMs, networkPolicy, req.signal);
 
-  let outcome = await send();
+  let outcome = await send(timeoutMs);
 
   // Self-heal: if the provider rejected a sampling parameter we sent, drop it,
-  // remember the rejection, and retry exactly once. This is what lets a model
-  // family we have never heard of work on first use. Bounded to a single extra
-  // attempt, and independent of the 429 backoff loop inside performFetch.
+  // remember the rejection, and retry exactly once within the remaining
+  // dispatch deadline. This is what lets a model family we have never heard of
+  // work on first use. Bounded to a single extra attempt, and independent of
+  // the retry backoff loop inside performFetch.
   if ('error' in outcome && temperature !== undefined && outcome.rawBody) {
     const rejected = detectRejectedParam(
       outcome.error.status ?? 0,
@@ -1684,8 +1718,11 @@ export async function dispatchAiRequest(
     );
     if (rejected === 'temperature') {
       recordRejectedParam(serviceType, model, rejected);
-      built = buildRequest(family, buildCtx(undefined), Boolean(parseJson));
-      outcome = await send();
+      const retryBudgetMs = dispatchDeadline - Date.now();
+      if (retryBudgetMs > 0) {
+        built = buildRequest(family, buildCtx(undefined), Boolean(parseJson));
+        outcome = await send(retryBudgetMs);
+      }
     }
   }
 

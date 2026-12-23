@@ -113,6 +113,55 @@ describe('composeCoachMessage', () => {
     expect((await composeCoachMessage(input)).source).toBe('template_fallback');
   });
 
+  it('preserves caller deadline across resolveTextAiProvider and falls back when expired', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-23T14:00:00.000Z'));
+      const controller = new AbortController();
+      mocks.resolveTextAiProvider.mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(10_000);
+        return {
+          provider: { service_type: 'openai' },
+          networkPolicy: {},
+        };
+      });
+      mocks.dispatchAiRequest.mockResolvedValue({
+        ok: true,
+        text: '',
+        json: { message: 'Keep it steady.' },
+      });
+      await composeCoachMessage({
+        ...input,
+        deadlineMs: Date.now() + 30_000,
+        signal: controller.signal,
+      });
+      expect(mocks.dispatchAiRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          timeoutMs: 20_000,
+          signal: controller.signal,
+        })
+      );
+
+      // When resolveTextAiProvider consumes the entire deadline, fall back without dispatching.
+      mocks.dispatchAiRequest.mockClear();
+      mocks.resolveTextAiProvider.mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(15_000);
+        return {
+          provider: { service_type: 'openai' },
+          networkPolicy: {},
+        };
+      });
+      const expired = await composeCoachMessage({
+        ...input,
+        deadlineMs: Date.now() + 10_000,
+      });
+      expect(expired.source).toBe('template_fallback');
+      expect(mocks.dispatchAiRequest).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('caps a long answer at 400 characters', async () => {
     mocks.dispatchAiRequest.mockResolvedValue({
       ok: true,
@@ -403,6 +452,55 @@ describe('judgeCustomCoach', () => {
     const prompt = mocks.dispatchAiRequest.mock.calls[0][0].prompt as string;
     expect(prompt).toContain('water_pct_of_goal: 20');
     expect(prompt).not.toMatch(/steps_pct|mood_pct|symptom_days/);
+  });
+
+  it('preserves caller deadline across resolveTextAiProvider when judging a custom coach', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-23T14:00:00.000Z'));
+      const controller = new AbortController();
+      mocks.resolveTextAiProvider.mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(5_000);
+        return {
+          provider: { service_type: 'openai' },
+          networkPolicy: {},
+        };
+      });
+      mocks.dispatchAiRequest.mockResolvedValue({
+        ok: true,
+        text: '',
+        json: { speak: true, message: 'Drink more.' },
+      });
+      await judgeCustomCoach({
+        ...judge,
+        deadlineMs: Date.now() + 25_000,
+        signal: controller.signal,
+      });
+      expect(mocks.dispatchAiRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          timeoutMs: 20_000,
+          signal: controller.signal,
+        })
+      );
+
+      mocks.dispatchAiRequest.mockClear();
+      mocks.resolveTextAiProvider.mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(15_000);
+        return {
+          provider: { service_type: 'openai' },
+          networkPolicy: {},
+        };
+      });
+      expect(
+        await judgeCustomCoach({
+          ...judge,
+          deadlineMs: Date.now() + 10_000,
+        })
+      ).toBeNull();
+      expect(mocks.dispatchAiRequest).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stays quiet with no AI provider, without calling anything', async () => {

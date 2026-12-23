@@ -1,11 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import { useAuiState } from '@assistant-ui/react-native';
-import {
-  coachTemplateKey,
-  coachTemplateParams,
-  coachTemplateText,
-  readChatCoachMessage,
-} from '@workspace/shared';
+import { readChatCoachMessage } from '@workspace/shared';
+import { useAppLocale } from '../localization/i18n';
+import { resolveCoachTemplateText } from '../utils/coachTemplate';
 
 /** The fixed message for a coach that wrote without an AI, in the person's
  * language. Null when the text came from the AI, or when the translation
@@ -13,17 +10,13 @@ import {
  * text that was saved. */
 export function useCoachTemplateText(): string | null {
   const { t } = useTranslation();
+  // Subscribe to locale changes so numeric template parameters re-format.
+  useAppLocale();
   const message = useAuiState((s) => s.message);
   const coach =
     message.role === 'assistant'
       ? readChatCoachMessage(message.metadata)
       : null;
   if (!coach?.templateKey) return null;
-  const key = coachTemplateKey(coach.templateKey, coach.templateParams);
-  // i18n-audit-ignore-next-line dynamic-i18n-key -- keys come from the server's coach templates.
-  const translated = t(key, {
-    ...coachTemplateParams(coach.templateParams),
-    defaultValue: '',
-  });
-  return coachTemplateText(translated);
+  return resolveCoachTemplateText(t, coach.templateKey, coach.templateParams);
 }

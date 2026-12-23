@@ -54,6 +54,10 @@ export interface ComposeCoachMessageInput {
   templateSubkey?: string;
   /** Words a change this message proposes, for the AI to mention. */
   proposes?: string;
+  /** Absolute epoch-ms deadline for the delivery (pre-dispatch awaits + AI call). */
+  deadlineMs?: number;
+  /** Optional abort signal (e.g. server shutdown) to cut off retries promptly. */
+  signal?: AbortSignal;
 }
 
 export interface ComposedCoachMessage {
@@ -163,8 +167,24 @@ export async function composeCoachMessage(
     templateParams: template.params,
   });
 
+  if (
+    input.signal?.aborted ||
+    (input.deadlineMs !== undefined && input.deadlineMs - Date.now() <= 0)
+  ) {
+    return fallback('template_fallback');
+  }
+
   const resolved = await resolveTextAiProvider(input.userId).catch(() => null);
   if (!resolved) return fallback('template');
+
+  const remainingMs =
+    input.deadlineMs !== undefined ? input.deadlineMs - Date.now() : undefined;
+  if (
+    input.signal?.aborted ||
+    (remainingMs !== undefined && remainingMs <= 0)
+  ) {
+    return fallback('template_fallback');
+  }
 
   const coachPrompt = input.coachKey ? readPrompt(input.coachKey) : '';
   const prompt = [
@@ -196,6 +216,8 @@ export async function composeCoachMessage(
     jsonSchema: MESSAGE_SCHEMA,
     schemaName: 'coach_message',
     temperature: MESSAGE_TEMPERATURE,
+    ...(remainingMs !== undefined ? { timeoutMs: remainingMs } : {}),
+    ...(input.signal ? { signal: input.signal } : {}),
   });
   if (!result.ok) {
     log(
@@ -237,6 +259,10 @@ export interface JudgeCoachInput {
   allergens: string[];
   language: string | null;
   toolCategories?: string[];
+  /** Absolute epoch-ms deadline for the delivery (pre-dispatch awaits + AI call). */
+  deadlineMs?: number;
+  /** Optional abort signal (e.g. server shutdown) to cut off retries promptly. */
+  signal?: AbortSignal;
 }
 
 const CATEGORY_SIGNAL_PREFIXES: Record<string, string[]> = {
@@ -281,8 +307,22 @@ function isSignalInCategories(signal: string, categories: string[]): boolean {
 export async function judgeCustomCoach(
   input: JudgeCoachInput
 ): Promise<string | null> {
+  if (
+    input.signal?.aborted ||
+    (input.deadlineMs !== undefined && input.deadlineMs - Date.now() <= 0)
+  ) {
+    return null;
+  }
   const resolved = await resolveTextAiProvider(input.userId).catch(() => null);
   if (!resolved) return null;
+  const remainingMs =
+    input.deadlineMs !== undefined ? input.deadlineMs - Date.now() : undefined;
+  if (
+    input.signal?.aborted ||
+    (remainingMs !== undefined && remainingMs <= 0)
+  ) {
+    return null;
+  }
   const numbers = Object.entries(input.signals)
     .filter(([name, value]) => {
       if (value === null || value === undefined) return false;
@@ -312,6 +352,8 @@ export async function judgeCustomCoach(
     jsonSchema: JUDGE_SCHEMA,
     schemaName: 'coach_judge',
     temperature: MESSAGE_TEMPERATURE,
+    ...(remainingMs !== undefined ? { timeoutMs: remainingMs } : {}),
+    ...(input.signal ? { signal: input.signal } : {}),
   });
   if (!result.ok) {
     log(

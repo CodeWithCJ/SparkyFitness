@@ -3,6 +3,7 @@ import { Text } from 'react-native';
 import { render } from '@testing-library/react-native';
 import i18n from '../../src/localization/i18n';
 import en from '../../src/localization/locales/en/translation.json';
+import pl from '../../src/localization/locales/pl/translation.json';
 import { useCoachTemplateText } from '../../src/hooks/useCoachTemplateText';
 
 let mockMessage: Record<string, unknown> = {};
@@ -34,6 +35,13 @@ function TemplateText() {
 
 beforeAll(() => {
   i18n.addResourceBundle('en', 'translation', en, true, true);
+  i18n.addResourceBundle('pl', 'translation', pl, true, true);
+});
+
+afterEach(async () => {
+  if (i18n.language !== 'en') {
+    await i18n.changeLanguage('en');
+  }
 });
 
 describe('useCoachTemplateText', () => {
@@ -65,19 +73,19 @@ describe('useCoachTemplateText', () => {
     ).toBeTruthy();
   });
 
-  it('fills the mobile weekly review from either percentage parameter name', () => {
+  it('fills the mobile weekly review from either percentage parameter name without adherence wording', () => {
     mockMessage = coachMessage({
       builtinKey: 'weekly_review',
       templateKey: 'coaches.templates.weekly_review.weekly',
       templateParams: {
-        average_intake_percent_of_target: 92,
+        average_intake_percent_of_target: 150,
         days_logged: 6,
       },
     });
     const { getByText, rerender } = render(<TemplateText />);
     expect(
       getByText(
-        'Your week: you followed your target on about 92% of it over 6 logged days.'
+        'Your week: your weighted average intake was about 150% of your calorie target over 6 logged days.'
       )
     ).toBeTruthy();
 
@@ -92,7 +100,42 @@ describe('useCoachTemplateText', () => {
     rerender(<TemplateText />);
     expect(
       getByText(
-        'Your week: you followed your target on about 88% of it over 5 logged days.'
+        'Your week: your weighted average intake was about 88% of your calorie target over 5 logged days.'
+      )
+    ).toBeTruthy();
+  });
+
+  it('formats numeric template parameters using the active app locale and avoids stale non-English adherence wording', async () => {
+    await i18n.changeLanguage('pl');
+    mockMessage = coachMessage({
+      builtinKey: 'recovery',
+      templateKey: 'coaches.templates.recovery.protein_after_strength',
+      templateParams: {
+        protein_pct_of_goal: 61,
+        hours_since_strength: 1.5,
+      },
+    });
+    const { getByText, rerender } = render(<TemplateText />);
+    expect(
+      getByText(
+        'Masz 61% celu białka po treningu siłowym 1,5 godz. temu. Posiłek bogaty w białko pomoże w regeneracji.'
+      )
+    ).toBeTruthy();
+
+    // Non-English catalogs still holding the legacy `weekly` adherence key must
+    // not describe average intake as adherence.
+    mockMessage = coachMessage({
+      builtinKey: 'weekly_review',
+      templateKey: 'coaches.templates.weekly_review.weekly',
+      templateParams: {
+        average_intake_percent_of_target: 150,
+        days_logged: 6,
+      },
+    });
+    rerender(<TemplateText />);
+    expect(
+      getByText(
+        'Your week: your weighted average intake was about 150% of your calorie target over 6 logged days.'
       )
     ).toBeTruthy();
   });
