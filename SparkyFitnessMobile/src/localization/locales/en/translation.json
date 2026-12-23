@@ -13253,7 +13253,15 @@
       "message": "On this phone {{name}} is {{status}}. It was logged differently on another device. Which one do you want to keep?",
       "keepPhone": "Keep this phone’s",
       "keepServer": "Keep the other"
-    }
+    },
+    "medicationsHeading": "Medications kept offline",
+    "medicationsIntro": "Your medications, their doses of the last week, and the injections and pens of a GLP-1 are kept, so you can log them with no connection. They refresh whenever you are connected.",
+    "medicationsKeptTitle": "Medications",
+    "medicationsKeptValue_one": "{{count}} medication",
+    "medicationsKeptValue_other": "{{count}} medications",
+    "doseDaysKeptTitle": "Dose days",
+    "doseDaysKeptValue_one": "{{count}} day of doses",
+    "doseDaysKeptValue_other": "{{count}} days of doses"
   },
   "challenges": {
     "card": {

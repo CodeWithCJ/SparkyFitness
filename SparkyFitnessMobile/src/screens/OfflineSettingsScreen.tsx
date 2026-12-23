@@ -691,6 +691,44 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
         </SettingsRowGroup>
 
         <Text className="text-base font-semibold text-text-primary mb-2 mt-6">
+          {t('offline.medicationsHeading', {
+            defaultValue: 'Medications kept offline',
+          })}
+        </Text>
+        <Text className="text-sm text-text-secondary mb-2">
+          {t('offline.medicationsIntro', {
+            defaultValue:
+              'Your medications, their doses of the last week, and the injections and pens of a GLP-1 are kept, so you can log them with no connection. They refresh whenever you are connected.',
+          })}
+        </Text>
+        <SettingsRowGroup>
+          <SettingsRow
+            testID="offline-medications-kept"
+            title={t('offline.medicationsKeptTitle', {
+              defaultValue: 'Medications',
+            })}
+            subtitle={t('offline.medicationsKeptValue', {
+              count: status.medicationsKept,
+              defaultValue: '{{count}} medications',
+              defaultValue_one: '{{count}} medication',
+              defaultValue_other: '{{count}} medications',
+            })}
+          />
+          <SettingsRow
+            testID="offline-dose-days-kept"
+            title={t('offline.doseDaysKeptTitle', {
+              defaultValue: 'Dose days',
+            })}
+            subtitle={t('offline.doseDaysKeptValue', {
+              count: status.doseDaysKept,
+              defaultValue: '{{count}} days of doses',
+              defaultValue_one: '{{count}} day of doses',
+              defaultValue_other: '{{count}} days of doses',
+            })}
+          />
+        </SettingsRowGroup>
+
+        <Text className="text-base font-semibold text-text-primary mb-2 mt-6">
           {t('offline.keptHeading', {
             defaultValue: 'Exercises kept offline',
           })}
