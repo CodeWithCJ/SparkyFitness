@@ -10,7 +10,12 @@ import {
   IDENTITY_COLLECTION,
   IDENTITY_KEY,
 } from '../../src/offline/syncEngine';
-import { saveCheckIn, saveScore } from '../../src/offline/wellnessWrites';
+import {
+  clearDailyCustomMeasurement,
+  saveCheckIn,
+  saveDailyCustomMeasurement,
+  saveScore,
+} from '../../src/offline/wellnessWrites';
 import { logSymptom } from '../../src/offline/symptomOffline';
 import {
   logSymptomEntry,
@@ -33,6 +38,7 @@ import {
   type DosePayload,
 } from '../../src/offline/wellnessQueue';
 import {
+  createCustomCategory,
   fetchMeasurements,
   saveCustomMeasurement,
   upsertCheckIn,
@@ -363,5 +369,45 @@ describe('a save that needs two requests', () => {
     expect(saveSymptomDefinition).not.toHaveBeenCalled();
     expect(logSymptomEntry).not.toHaveBeenCalled();
     expect(saveCustomMeasurement).not.toHaveBeenCalled();
+  });
+});
+
+describe('a score in a category only the phone has', () => {
+  const category = { name: 'Nausea' } as Parameters<
+    typeof saveScore
+  >[0]['category'];
+
+  it('keeps what adds the category through a clear and a new value', async () => {
+    mock(createCustomCategory).mockRejectedValue(offline());
+    await saveScore({ entryDate: DAY, category, value: '2' });
+    const categoryId = 'new:Nausea';
+
+    await clearDailyCustomMeasurement({
+      id: 'pending-x',
+      entryDate: DAY,
+      categoryId,
+    });
+    await saveDailyCustomMeasurement({
+      category_id: categoryId,
+      value: '5',
+      entry_date: DAY,
+    } as Parameters<typeof saveDailyCustomMeasurement>[0]);
+
+    const [row, ...others] = await rows();
+    expect(others).toHaveLength(0);
+    expect(row.payload).toMatchObject({ value: '5', category });
+  });
+
+  it('is not saved for another account than it was started for', async () => {
+    await expect(
+      saveScore({
+        entryDate: DAY,
+        category,
+        value: '2',
+        startedUnder: accountGeneration() - 1,
+      })
+    ).rejects.toThrow();
+    expect(createCustomCategory).not.toHaveBeenCalled();
+    expect(await rows()).toHaveLength(0);
   });
 });

@@ -2,6 +2,7 @@ import {
   confirmLeavingServer,
   forgetServerOfflineData,
 } from '../offline/leaveServerGuard';
+import { bumpAccountGeneration } from '../offline/accountGeneration';
 import { clearBackgroundWater } from '../services/backgroundWater';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -110,6 +111,9 @@ const ServerSettingsScreen: React.FC<ServerSettingsScreenProps> = ({
       return;
     }
     try {
+      // Counted before the new server is stored, so a save already on its way
+      // cannot pick that server up and still pass as the previous account's.
+      bumpAccountGeneration();
       await setActiveServerConfig(configId);
       await notifyIdentityChanged();
       await refetchServerConfigs();
@@ -149,6 +153,7 @@ const ServerSettingsScreen: React.FC<ServerSettingsScreenProps> = ({
       if (wasActive) await clearBackgroundWater();
       const remaining = await getAllServerConfigs();
       if (wasActive && remaining.length > 0) {
+        bumpAccountGeneration();
         await setActiveServerConfig(remaining[0].id);
       }
       // Deleting the active configuration moves the app to another account

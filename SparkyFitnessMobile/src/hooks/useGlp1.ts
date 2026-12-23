@@ -1,4 +1,5 @@
 import { useMemo, useRef } from 'react';
+import { accountGeneration } from '../offline/accountGeneration';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
@@ -296,8 +297,11 @@ export function useGlp1CheckIn(date: string) {
       const known = queryClient.getQueryData<CustomCategory[]>(
         customCategoriesQueryKey
       );
+      // One account for every metric: a switch partway stops the rest.
+      const startedUnder = accountGeneration();
       for (const metric of GLP1_CHECKIN_METRICS) {
         await saveScore({
+          startedUnder,
           entryDate: date,
           categoryId:
             createdCategoryIds.current.get(metric.categoryName) ??

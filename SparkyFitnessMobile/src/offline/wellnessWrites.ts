@@ -64,6 +64,18 @@ export function saveCheckIn(
 const customEntity = (date: string, categoryId: string) =>
   `${date}:${categoryId}`;
 
+/** What a category still only on the phone needs to be added, if it waits. */
+async function waitingCategory(
+  categoryId: string
+): Promise<SaveCustomCategoryPayload | undefined> {
+  if (!categoryId?.startsWith(NEW_CATEGORY_PREFIX)) return undefined;
+  const rows = await waitingRows(CUSTOM_MEASUREMENT_SET);
+  return rows
+    .map((row) => row.payload as CustomMeasurementPayload)
+    .find((waiting) => waiting.categoryId === categoryId && waiting.category)
+    ?.category;
+}
+
 export async function saveDailyCustomMeasurement(
   payload: SaveCustomMeasurementPayload
 ): Promise<void> {
@@ -78,14 +90,7 @@ export async function saveDailyCustomMeasurement(
   }
   const entityId = customEntity(payload.entry_date, payload.category_id);
   // A category still only on the phone keeps what is needed to add it.
-  const category = payload.category_id.startsWith(NEW_CATEGORY_PREFIX)
-    ? (
-        (await waitingRows(CUSTOM_MEASUREMENT_SET)).find((row) => {
-          const waiting = row.payload as CustomMeasurementPayload;
-          return waiting.categoryId === payload.category_id && waiting.category;
-        })?.payload as CustomMeasurementPayload | undefined
-      )?.category
-    : undefined;
+  const category = await waitingCategory(payload.category_id);
   await sendOrQueue<void>({
     kind: CUSTOM_MEASUREMENT_SET,
     entityId,
@@ -114,9 +119,11 @@ export async function saveScore(params: {
   value: string;
   /** Told the id of a category this save added. */
   onCategory?: (id: string) => void;
+  /** The account a save of several scores was started for. */
+  startedUnder?: number;
 }): Promise<void> {
   const { entryDate, category, value, onCategory } = params;
-  const startedUnder = accountGeneration();
+  const startedUnder = params.startedUnder ?? accountGeneration();
   // While a score for this category waits under its phone id, later ones join
   // it, so the older one cannot upload over them.
   const phoneId = `${NEW_CATEGORY_PREFIX}${category.name}`;
@@ -166,10 +173,13 @@ export async function clearDailyCustomMeasurement(params: {
   const entityId = customEntity(entryDate, categoryId);
   // An entry only the phone has: there is no server id to remove.
   const local = id.startsWith('pending-');
+  // Kept, so a value saved again after the clear can still add the category.
+  const category = await waitingCategory(categoryId);
   const payload = {
     entryDate,
     categoryId,
     value: null,
+    ...(category && { category }),
     ...(!local && { entryId: id }),
   };
   if (
