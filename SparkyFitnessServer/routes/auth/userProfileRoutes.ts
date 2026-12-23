@@ -7,16 +7,29 @@ import {
 import authService from '../../services/authService.js';
 import { menstruationStatusSchema } from '@workspace/shared';
 import { makeIpRateLimit } from '../../middleware/ipRateLimit.js';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { getClientIp } from '../../utils/clientIp.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'mult... Remove this comment to see the full error message
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { log } from '../../config/logging.js';
+import type { MfaStatusResponse } from '@workspace/shared';
+import { isSmtpConfigured } from '../../services/emailService.js';
 import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const router = express.Router();
+// The sign-in gate asks for this on open and on resume; keep a stuck client
+// from asking in a loop.
+const mfaStatusRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
 const baseUploadsDir = process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY
   ? path.resolve(process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY)
   : path.join(__dirname, '../../uploads');
@@ -558,6 +571,57 @@ router.get('/profiles/avatar/:filename', authenticate, (req, res, next) => {
 });
 /**
  * @swagger
+ * /identity/mfa-status:
+ *   get:
+ *     summary: Two-step sign-in requirement for the signed-in user
+ *     tags: [Identity & Security]
+ *     description: >
+ *       Whether the server requires two-step sign-in ("Enforce MFA for all
+ *       users"), whether the signed-in person already has it (TOTP or email
+ *       codes, or no password so they sign in only by passkey or SSO), and
+ *       whether email codes can be offered. Reachable before the person has
+ *       set up MFA.
+ *     responses:
+ *       200:
+ *         description: The requirement and the person's state.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               required: [required, enrolled, emailCodesAvailable]
+ *               properties:
+ *                 required:
+ *                   type: boolean
+ *                 enrolled:
+ *                   type: boolean
+ *                 emailCodesAvailable:
+ *                   type: boolean
+ *       401:
+ *         description: Not signed in.
+ */
+router.get(
+  '/mfa-status',
+  mfaStatusRateLimiter,
+  authenticate,
+  (req, res, next) => {
+    try {
+      // authenticate worked this out for the session; the demo account is never
+      // required to enrol, and an impersonation session follows the admin who
+      // started it.
+      const state = req.mfaState ?? { required: false, enrolled: true };
+      const body: MfaStatusResponse = {
+        required: state.required,
+        enrolled: state.enrolled,
+        emailCodesAvailable: isSmtpConfigured(),
+      };
+      res.json(body);
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
  * /identity/mfa/email-toggle:
  *   post:
  *     summary: Toggle Email MFA
@@ -582,7 +646,7 @@ router.get('/profiles/avatar/:filename', authenticate, (req, res, next) => {
  *       200:
  *         description: MFA settings updated successfully.
  *       400:
- *         description: enabled is missing or not a boolean.
+ *         description: enabled is missing or not a boolean, or email codes were asked for while the server cannot send email.
  *       401:
  *         description: Current password is incorrect.
  */
@@ -595,6 +659,22 @@ router.post(
     if (typeof enabled !== 'boolean') {
       return res.status(400).json({ error: 'enabled must be a boolean.' });
     }
+    // Sign-in security is the person's own to change: a key (which this route
+    // stays open to before enrolment) must not be able to satisfy it for them.
+    if (req.viaApiKey) {
+      return res.status(403).json({
+        error: 'Sign-in security cannot be changed with an API key.',
+      });
+    }
+    // Codes are sent by email, so without the server's email settings they
+    // could never arrive and the person could not sign in again.
+    if (enabled && !isSmtpConfigured()) {
+      return res.status(400).json({
+        error:
+          'Email codes are not available because this server cannot send email.',
+        code: 'EMAIL_MFA_UNAVAILABLE',
+      });
+    }
     try {
       // Security: MFA settings must apply to the authenticated user
       // Turning email MFA off needs the current password, like Better Auth's
@@ -606,21 +686,21 @@ router.post(
         );
       }
 
-      const user = await authService.getUser(req.authenticatedUserId);
-      const totpEnabled = !!user.mfa_totp_enabled;
-      const globalMfaState = enabled || totpEnabled;
+      // The authenticator app's own flag is left alone: it is set when setup
+      // starts, and the repository decides the global flag from a verified one.
       await authService.updateUserMfaSettings(
         req.authenticatedUserId,
         undefined, // mfaSecret
-        totpEnabled, // mfa_totp_enabled (specifically TOTP)
+        undefined, // mfa_totp_enabled
         enabled, // mfaEmailEnabled
         undefined, // mfaRecoveryCodes
         undefined // mfaEnforced
       );
+      const updated = await authService.getUser(req.authenticatedUserId);
       res.status(200).json({
         message: `Email MFA ${enabled ? 'enabled' : 'disabled'} successfully.`,
         mfaEmailEnabled: enabled,
-        twoFactorEnabled: globalMfaState,
+        twoFactorEnabled: !!updated.two_factor_enabled,
       });
     } catch (error) {
       log(

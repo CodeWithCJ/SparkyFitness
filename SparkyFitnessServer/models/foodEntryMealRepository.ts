@@ -191,6 +191,7 @@ async function createFoodEntryMeal(
 async function updateFoodEntryMeal(
   foodEntryMealId: string,
   foodEntryMealData: FoodEntryMealUpdate,
+  userId: string,
   updatedByUserId: string,
   providedClient?: PoolClient
 ) {
@@ -198,7 +199,7 @@ async function updateFoodEntryMeal(
     'info',
     `updateFoodEntryMeal in foodEntryMealRepository: foodEntryMealId: ${foodEntryMealId}, foodEntryMealData: ${JSON.stringify(foodEntryMealData)}, updatedByUserId: ${updatedByUserId}`
   );
-  const client = providedClient ?? (await getClient(updatedByUserId));
+  const client = providedClient ?? (await getClient(userId, updatedByUserId));
   log(
     'info',
     `[DEBUG] Repo update params: quantity=${foodEntryMealData.quantity}, unit=${foodEntryMealData.unit}`
@@ -235,7 +236,7 @@ async function updateFoodEntryMeal(
                 entry_total_servings = CASE WHEN $14::boolean THEN $15::numeric ELSE entry_total_servings END,
                 updated_at = CURRENT_TIMESTAMP,
                 updated_by_user_id = $8
-            WHERE id = $9
+            WHERE id = $9 AND user_id = $17
             RETURNING *`,
       [
         foodEntryMealData.meal_template_id ?? null,
@@ -254,6 +255,7 @@ async function updateFoodEntryMeal(
         foodEntryMealData.entry_total_servings !== undefined,
         foodEntryMealData.entry_total_servings ?? null,
         foodEntryMealData.meal_template_id !== undefined,
+        userId,
       ]
     );
     if (result.rows.length === 0) {

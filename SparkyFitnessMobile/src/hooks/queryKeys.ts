@@ -542,6 +542,9 @@ export const heartRateSamplesQueryKey = (startDate: string, endDate: string) =>
 // --- Optional features (#3487) ---
 export const featureChoicesQueryKey = ['featureChoices'] as const;
 
+/** Whether the server requires two-step sign-in and this account has it. */
+export const mfaStatusQueryKey = ['mfaStatus'] as const;
+
 // --- Cycle & Pregnancy ---
 export const cycleSettingsQueryKey = ['cycleSettings'] as const;
 export const cycleLogQueryKey = (date: string) => ['cycleLog', date] as const;
@@ -635,6 +638,9 @@ export const runningRecordsQueryKey = () =>
 export const runProgramQueryKey = ['runProgram'] as const;
 /** The person's running fitness tests and the paces they gave (server-backed). */
 export const fitnessTestsQueryKey = ['fitnessTests'] as const;
+/** The tests one recorded run can count as; under the tests key so a save refreshes it. */
+export const fitnessTestCandidatesQueryKey = (exerciseEntryId: string) =>
+  [...fitnessTestsQueryKey, 'fromActivity', exerciseEntryId] as const;
 
 /** The person's weekly running distance target and race (server-backed). */
 export const runGoalsQueryKey = ['runGoals'] as const;

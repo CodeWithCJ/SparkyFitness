@@ -316,7 +316,7 @@ function positiveGoal(value: unknown): number | null {
 
 /**
  * Days with food logged, each against that day's own calorie and protein goal
- * as the diary shows it (sparky_manage_goals get_goals). The rows are the ones
+ * as the diary shows it (sparky_get_goal_snapshot). The rows are the ones
  * sparky_get_nutrition_summary reads. Today and later days are left out (not
  * finished), and so are days with no food entry (supplements only) or zero
  * calories. A day counts for a nutrient only when it has a positive goal.

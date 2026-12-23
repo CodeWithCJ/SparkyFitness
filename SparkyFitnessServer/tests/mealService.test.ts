@@ -51,7 +51,9 @@ vi.mock('../models/mealPlanTemplateRepository.js', () => ({
   },
 }));
 vi.mock('./mealPlanTemplateService.js', () => ({ default: {} }));
-vi.mock('../services/mealPlanTemplateService.js', () => ({ default: {} }));
+vi.mock('../services/mealPlanTemplateService.js', () => ({
+  default: { updateMealPlanTemplate: vi.fn() },
+}));
 vi.mock('../models/mealType.js', () => ({
   default: { getAllMealTypes: vi.fn().mockResolvedValue([]) },
 }));
@@ -60,6 +62,8 @@ import mealService from '../services/mealService.js';
 import mealRepository from '../models/mealRepository.js';
 import foodRepository from '../models/foodRepository.js';
 import foodEntryRepository from '../models/foodEntry.js';
+import mealPlanTemplateRepository from '../models/mealPlanTemplateRepository.js';
+import mealPlanTemplateService from '../services/mealPlanTemplateService.js';
 
 describe('mealService validation', () => {
   beforeEach(() => {
@@ -311,6 +315,22 @@ describe('mealService validation', () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const payload = (mealRepository as any).updateMeal.mock.calls[0][2];
       expect(payload.serving_size).toBe(1);
+    });
+
+    it("re-syncs its own active plans, not a family member's", async () => {
+      const own = { id: 'plan-1', user_id: 'user-1', is_active: true };
+      vi.mocked(
+        mealPlanTemplateRepository.getMealPlanTemplatesByMealId
+      ).mockResolvedValueOnce([
+        own,
+        { ...own, id: 'plan-2', user_id: 'user-2' },
+        { ...own, id: 'plan-3', is_active: false },
+      ]);
+      await mealService.updateMeal('user-1', 'meal-1', { name: 'New name' });
+
+      const calls = vi.mocked(mealPlanTemplateService.updateMealPlanTemplate)
+        .mock.calls;
+      expect(calls.map(([id]) => id)).toEqual(['plan-1']);
     });
   });
 

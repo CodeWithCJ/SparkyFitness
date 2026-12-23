@@ -12,9 +12,13 @@ import { requestLogger } from '../middleware/requestLogger.js';
 import { buildChatbotTools } from '../ai/tools/index.js';
 import { buildDevTools } from '../ai/tools/devTools.js';
 import goalService from '../services/goalService.js';
+import goalRepository from '../models/goalRepository.js';
 import userRepository from '../models/userRepository.js';
 import foodEntryService from '../services/foodEntryService.js';
+import foodRepository from '../models/foodRepository.js';
+import { REMOVED_ACTIONS, REMOVED_TOOLS } from '../ai/tools/toolAliases.js';
 import foodEntryMealRepository from '../models/foodEntryMealRepository.js';
+import { canActForUser } from '../utils/actForUser.js';
 import { MCP_TOOL_READ_ACCESS } from '../ai/mcp/toolAccess.js';
 
 // buildChatbotTools loads every domain builder; real foodEntryService trips on
@@ -25,6 +29,9 @@ vi.mock('../services/foodEntryService', () => ({
 vi.mock('../models/foodEntryMealRepository', () => ({
   default: { getFoodEntryMealsByDateRange: vi.fn() },
 }));
+vi.mock('../models/foodRepository', () => ({
+  default: { getLatestFoodDiaryPage: vi.fn() },
+}));
 vi.mock('../config/logging', () => ({ log: vi.fn() }));
 // Pin the user's timezone so day-defaults are deterministic and no DB is hit.
 vi.mock('../utils/timezoneLoader', () => ({
@@ -34,11 +41,15 @@ vi.mock('../utils/timezoneLoader', () => ({
 vi.mock('../services/goalService', () => ({
   default: { getUserGoals: vi.fn() },
 }));
+vi.mock('../models/goalRepository', () => ({
+  default: { getGoalTimeline: vi.fn() },
+}));
 vi.mock('../services/nutrientGoalPreferenceService', () => ({
   default: {
     getEffectiveGoalTypes: vi.fn().mockResolvedValue({}),
   },
 }));
+vi.mock('../utils/actForUser', () => ({ canActForUser: vi.fn() }));
 // Dev tools read the app-pool snapshot and a system client; mock the pool layer
 // so the suite stays DB-free. getPoolStats returns a fixed snapshot we assert on.
 const poolMocks = vi.hoisted(() => {
@@ -59,13 +70,18 @@ const poolMocks = vi.hoisted(() => {
     getRawOwnerPool: vi.fn(),
     endPool: vi.fn(),
     resetPool: vi.fn(),
+    withFixedActor: vi.fn((_actorUserId: string, work: () => unknown) =>
+      work()
+    ),
   };
 });
 vi.mock('../db/poolManager', () => ({
   getSystemClient: poolMocks.getSystemClient,
   getClient: poolMocks.getClient,
-  // MCP tools run without a fixed actor, so they act as the account itself.
+  // Without x-on-behalf-of-user-id MCP tools run with no fixed actor, so they
+  // act as the account itself.
   actorUserIdFor: (userId: string) => userId,
+  withFixedActor: poolMocks.withFixedActor,
   getPoolStats: poolMocks.getPoolStats,
   getRawOwnerPool: poolMocks.getRawOwnerPool,
   endPool: poolMocks.endPool,
@@ -115,11 +131,13 @@ let testUserRole = 'admin';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function fakeAuthenticate(req: any, res: any, next: any) {
   const authz = req.headers.authorization;
-  if (authz === 'Bearer valid' || authz === 'Bearer readonly') {
+  if (['Bearer valid', 'Bearer readonly', 'Bearer oauth'].includes(authz)) {
+    if (authz === 'Bearer oauth') req.mcpOAuth = true;
     // 'readonly' stands in for a read-only API key (issue #2678).
     req.apiKeyReadOnly = authz === 'Bearer readonly';
     req.authenticatedUserId = TEST_USER;
-    req.userId = TEST_USER;
+    // The Profile Switcher cookie moves userId, never authenticatedUserId.
+    req.userId = req.cookies.sparky_active_user_id ?? TEST_USER;
     req.activeUserId = TEST_USER;
     req.user = {
       id: TEST_USER,
@@ -163,7 +181,7 @@ describe('POST /mcp', () => {
 
     expect(res.status).toBe(200);
     const tools = res.body.result.tools;
-    expect(tools).toHaveLength(61);
+    expect(tools).toHaveLength(56);
     expect(tools.map((t: { name: string }) => t.name).sort()).toEqual(
       EXPECTED_TOOL_NAMES
     );
@@ -284,7 +302,11 @@ describe('POST /mcp', () => {
     expect(res.body.result.content).toEqual([
       {
         type: 'text',
-        text: JSON.stringify({ calories: 2000, goal_directions: {} }),
+        text: JSON.stringify({
+          date: todayInZone('UTC'),
+          calories: 2000,
+          goal_directions: {},
+        }),
       },
     ]);
     // Scoped to the authenticated user; tz resolved to UTC for the today default.
@@ -317,7 +339,11 @@ describe('POST /mcp', () => {
     expect(res.body.result.content).toEqual([
       {
         type: 'text',
-        text: JSON.stringify({ calories: 2000, goal_directions: {} }),
+        text: JSON.stringify({
+          date: todayInZone('UTC'),
+          calories: 2000,
+          goal_directions: {},
+        }),
       },
     ]);
     expect(goalService.getUserGoals).toHaveBeenCalledWith(
@@ -518,7 +544,7 @@ describe('POST /mcp', () => {
 
     expect(res.status).toBe(200);
     const names = res.body.result.tools.map((t: { name: string }) => t.name);
-    expect(res.body.result.tools).toHaveLength(61);
+    expect(res.body.result.tools).toHaveLength(56);
     for (const devTool of DEV_TOOL_NAMES) {
       expect(names).not.toContain(devTool);
     }
@@ -536,7 +562,7 @@ describe('POST /mcp', () => {
 
     expect(res.status).toBe(200);
     const names = res.body.result.tools.map((t: { name: string }) => t.name);
-    expect(res.body.result.tools).toHaveLength(66);
+    expect(res.body.result.tools).toHaveLength(61);
     for (const devTool of DEV_TOOL_NAMES) {
       expect(names).toContain(devTool);
     }
@@ -554,7 +580,7 @@ describe('POST /mcp', () => {
 
     expect(res.status).toBe(200);
     const names = res.body.result.tools.map((t: { name: string }) => t.name);
-    expect(res.body.result.tools).toHaveLength(61);
+    expect(res.body.result.tools).toHaveLength(56);
     for (const devTool of DEV_TOOL_NAMES) {
       expect(names).not.toContain(devTool);
     }
@@ -738,12 +764,12 @@ describe('POST /mcp with a read-only API key (#2678)', () => {
   });
 
   it('runs a read action of a mixed tool', async () => {
-    vi.mocked(goalService.getUserGoals).mockResolvedValue({ calories: 2000 });
+    vi.mocked(goalRepository.getGoalTimeline).mockResolvedValue([]);
     const res = await callTool('Bearer readonly', 'sparky_manage_goals', {
-      action: 'get_goals',
+      action: 'list_goal_timeline',
     });
     expect(res.status).toBe(200);
-    expect(res.body.result.content[0].text).not.toContain('READ_ONLY_API_KEY');
+    expect(res.body.result.content[0].text).toContain('# Goal Timeline');
   });
 
   it('runs a fully read-only tool', async () => {
@@ -775,5 +801,252 @@ describe('POST /mcp with a read-only API key (#2678)', () => {
     });
     expect(res.status).toBe(200);
     expect(res.body.result.content[0].text).not.toContain('READ_ONLY_API_KEY');
+  });
+
+  // Issue #4138: names that are no longer listed.
+  describe('old names of merged tools', () => {
+    it.each(['Bearer valid', 'Bearer readonly'])(
+      'lists none of them (%s)',
+      async (authorization) => {
+        const tools = await listTools(authorization);
+        const names = tools.map((t) => t.name);
+        for (const name of Object.keys(REMOVED_TOOLS)) {
+          expect(names).not.toContain(name);
+        }
+        // Whole words: sparky_get_exercise_details may stay, its bare name not.
+        const words = new Set(JSON.stringify(tools).match(/\w+/g));
+        for (const name of [
+          ...Object.keys(REMOVED_TOOLS),
+          ...Object.values(REMOVED_ACTIONS).flatMap((a) => Object.keys(a)),
+        ]) {
+          expect(words).not.toContain(name);
+        }
+      }
+    );
+
+    it.each(['Bearer valid', 'Bearer readonly'])(
+      'still runs an old action (%s)',
+      async (authorization) => {
+        vi.mocked(goalService.getUserGoals).mockResolvedValue({
+          calories: 2000,
+        });
+        const res = await callTool(authorization, 'sparky_manage_goals', {
+          action: 'get_goals',
+          target_date: '2026-06-01',
+        });
+        expect(JSON.parse(res.body.result.content[0].text)).toMatchObject({
+          date: '2026-06-01',
+          calories: 2000,
+        });
+      }
+    );
+
+    it.each(['Bearer valid', 'Bearer readonly'])(
+      'still runs an old tool (%s)',
+      async (authorization) => {
+        vi.mocked(foodRepository.getLatestFoodDiaryPage).mockResolvedValue({
+          rows: [],
+          totalCount: 0,
+        });
+        const res = await callTool(
+          authorization,
+          'sparky_get_recent_food_entries',
+          { limit: 5 }
+        );
+        expect(JSON.parse(res.body.result.content[0].text)).toMatchObject({
+          entries: [],
+          total_count: 0,
+        });
+        expect(foodRepository.getLatestFoodDiaryPage).toHaveBeenCalledWith(
+          TEST_USER,
+          { startDate: null, endDate: null, limit: 5, offset: 0 }
+        );
+      }
+    );
+
+    it('runs an old tool called without arguments', async () => {
+      vi.mocked(foodRepository.getLatestFoodDiaryPage).mockResolvedValue({
+        rows: [],
+        totalCount: 0,
+      });
+      const res = await request(app)
+        .post('/mcp')
+        .set(MCP_HEADERS)
+        .set('Authorization', 'Bearer valid')
+        .send({
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: { name: 'sparky_get_recent_food_entries' },
+        });
+      expect(JSON.parse(res.body.result.content[0].text)).toHaveProperty(
+        'entries'
+      );
+    });
+
+    it('gives a read-only key no write through an old name', async () => {
+      const deleteFoodEntry = vi.fn();
+      Object.assign(foodEntryService, { deleteFoodEntry });
+      for (const args of [
+        { action: 'list_diary', delete_entry: { entry_id: 'e' } },
+        { action: 'list_diary', list_diary: { action: 'delete_entry' } },
+      ]) {
+        const res = await callTool(
+          'Bearer readonly',
+          'sparky_manage_food',
+          args
+        );
+        expect(res.body.result.isError).toBe(true);
+      }
+      expect(deleteFoodEntry).not.toHaveBeenCalled();
+    });
+
+    it('answers an old goals call without an action with full access', async () => {
+      vi.mocked(goalService.getUserGoals).mockResolvedValue({ calories: 2000 });
+      const res = await callTool('Bearer valid', 'sparky_manage_goals', {
+        target_date: '2026-06-01',
+      });
+      expect(JSON.parse(res.body.result.content[0].text)).toMatchObject({
+        date: '2026-06-01',
+      });
+    });
+
+    it('refuses a read-only key an old goals call without an action, as before', async () => {
+      const res = await callTool('Bearer readonly', 'sparky_manage_goals', {
+        target_date: '2026-06-01',
+      });
+      expect(res.body.result.content[0].text).toContain('READ_ONLY_API_KEY');
+      expect(goalService.getUserGoals).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('POST /mcp with x-on-behalf-of-user-id', () => {
+  const FAMILY_MEMBER = '00000000-0000-4000-b000-0000000000ff';
+
+  function callTool(
+    name: string,
+    args: Record<string, unknown>,
+    headers: Record<string, string> = {}
+  ) {
+    return request(app)
+      .post('/mcp')
+      .set({ ...MCP_HEADERS, Authorization: 'Bearer valid', ...headers })
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      });
+  }
+
+  const onBehalfOf = { 'x-on-behalf-of-user-id': FAMILY_MEMBER };
+  const goalCall = [
+    'sparky_get_goal_snapshot',
+    { target_date: '2026-09-15' },
+  ] as const;
+
+  beforeEach(() => {
+    vi.mocked(canActForUser).mockResolvedValue(true);
+    vi.mocked(goalService.getUserGoals).mockResolvedValue({ calories: 2000 });
+  });
+
+  it("runs the tool in the family member's account as the signed-in person", async () => {
+    const res = await callTool(...goalCall, onBehalfOf);
+
+    expect(res.status).toBe(200);
+    expect(canActForUser).toHaveBeenCalledWith(FAMILY_MEMBER, TEST_USER);
+    expect(vi.mocked(goalService.getUserGoals).mock.calls[0][0]).toBe(
+      FAMILY_MEMBER
+    );
+    expect(poolMocks.withFixedActor).toHaveBeenCalledWith(
+      TEST_USER,
+      expect.any(Function)
+    );
+  });
+
+  it('accepts an uppercase ID', async () => {
+    await callTool(...goalCall, {
+      'x-on-behalf-of-user-id': FAMILY_MEMBER.toUpperCase(),
+    });
+
+    expect(vi.mocked(goalService.getUserGoals).mock.calls[0][0]).toBe(
+      FAMILY_MEMBER
+    );
+  });
+
+  it('refuses the request without access', async () => {
+    vi.mocked(canActForUser).mockResolvedValue(false);
+    const res = await callTool(...goalCall, onBehalfOf);
+
+    expect(res.status).toBe(403);
+    expect(goalService.getUserGoals).not.toHaveBeenCalled();
+  });
+
+  it('refuses an app connected with OAuth', async () => {
+    const oauth = { Authorization: 'Bearer oauth' };
+    const res = await callTool(...goalCall, { ...onBehalfOf, ...oauth });
+
+    expect(res.status).toBe(403);
+    expect(goalService.getUserGoals).not.toHaveBeenCalled();
+    expect((await callTool(...goalCall, oauth)).status).toBe(200);
+  });
+
+  it.each(['', 'Bea', `${FAMILY_MEMBER}, ${FAMILY_MEMBER}`])(
+    'refuses %j instead of falling back to your own account',
+    async (target) => {
+      const res = await callTool(...goalCall, {
+        'x-on-behalf-of-user-id': target,
+      });
+
+      expect(res.status).toBe(400);
+      expect(goalService.getUserGoals).not.toHaveBeenCalled();
+    }
+  );
+
+  it('ignores a switched profile when the header is missing', async () => {
+    const res = await callTool(...goalCall, {
+      Cookie: `sparky_active_user_id=${FAMILY_MEMBER}`,
+    });
+
+    expect(res.status).toBe(200);
+    expect(vi.mocked(goalService.getUserGoals).mock.calls[0][0]).toBe(
+      TEST_USER
+    );
+    expect(poolMocks.withFixedActor).not.toHaveBeenCalled();
+  });
+
+  it('refuses a tool that only works in your own account', async () => {
+    const res = await callTool(
+      'sparky_manage_profile',
+      { action: 'get_profile' },
+      onBehalfOf
+    );
+
+    expect(res.body.result.isError).toBe(true);
+    expect(res.body.result.content[0].text).toMatch(/^Error \[FORBIDDEN\]/);
+  });
+
+  it('keeps a read-only key read-only', async () => {
+    const res = await callTool(
+      'sparky_manage_food',
+      { action: 'log_food' },
+      { ...onBehalfOf, Authorization: 'Bearer readonly' }
+    );
+
+    expect(res.body.result.content[0].text).toMatch(/READ_ONLY_API_KEY/);
+    expect(poolMocks.withFixedActor).not.toHaveBeenCalled();
+  });
+
+  it('leaves out the admin dev tools', async () => {
+    vi.stubEnv('DEV_TOOLS_ENABLED', 'true');
+    const res = await request(app)
+      .post('/mcp')
+      .set({ ...MCP_HEADERS, Authorization: 'Bearer valid', ...onBehalfOf })
+      .send({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+
+    expect(
+      res.body.result.tools.map((t: { name: string }) => t.name).sort()
+    ).toEqual(EXPECTED_TOOL_NAMES);
   });
 });

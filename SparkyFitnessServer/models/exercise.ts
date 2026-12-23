@@ -27,7 +27,8 @@ import {
 } from '../utils/exerciseJsonFields.js';
 import { emptyMuscleColumnSql } from '../utils/muscleColumnSql.js';
 
-const MAX_EQUIPMENT_FILTER_VALUES = 20;
+// The AI search takes 20 names and looks up two spellings of each.
+const MAX_EQUIPMENT_FILTER_VALUES = 40;
 
 function normalizeEquipmentFilter(
   filter: string[] | null | undefined

@@ -24,7 +24,7 @@ Every account on the server, with the tools to reset it, disable it or delete it
 | --- | --- |
 | Reset Password | Sends a password reset link |
 | Reset MFA | Removes the second factor, so the person signs in with a password only next time |
-| Reset sample data | Demo mode only. Clears the account's records, then writes a fresh three-week sample set |
+| Reset sample data | Demo mode only. Clears the account's records, then writes a fresh four-month (120-day) sample set |
 | Remove sample data | Demo mode only. Deletes the account's records and keeps the account |
 | Delete | Removes the account and all its data. There is no undo |
 

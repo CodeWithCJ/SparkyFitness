@@ -68,7 +68,20 @@ When you switch to someone's profile on the web, the AI assistant works in their
 - The conversation is yours: it is saved in your own chat history, not theirs, and kept apart from your chats in your own profile.
 - It uses your own AI service, as do label scans and other AI features. To change which one, switch back to your own profile.
 
-Outside MCP tool servers are off by default for each person. Each person turns them on for their own chat in AI settings. Family access cannot change these choices, and chat offers no outside tools while acting for a family member.
+Outside MCP tool servers are off by default for each person. Each person turns them on for their own chat in AI settings. Family access cannot change these choices, and chat offers no outside tools while acting for a family member. After chat works in someone's account by name, outside tools stay off while that step is still among the recent messages chat has loaded.
+
+---
+
+## Chat for Someone by Name
+
+You don't have to switch profiles to ask chat about someone. From your own profile, name the person: "Log two eggs for Alex's breakfast" or "How much protein has Alex had today?" It works for everyone who gave you access.
+
+- Chat can do for them only what their permissions allow, and it says whose account it used.
+- If you name someone who hasn't given you access, chat tells you instead of using your own diary.
+- Before a delete, or a change for someone your latest message doesn't name, chat asks first and names the account. Write the name with a capital, as in "for Alex", or chat asks to be sure.
+- Food photos and the Meal Card save to your own diary. For someone else, name the foods.
+- The same things stay in your own account as after a switch, such as settings and run programs.
+- Their data goes to the AI service you use for chat.
 
 ---
 

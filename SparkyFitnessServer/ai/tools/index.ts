@@ -10,6 +10,11 @@ import { ASK_USER_TOOL_NAME } from '@workspace/shared';
 import { withFixedActor } from '../../db/poolManager.js';
 import { OWN_ACCOUNT_ONLY_TOOLS } from './ownAccountOnlyTools.js';
 import { ERRORS, isPermissionDenied } from './errors.js';
+import {
+  checkNamedAccount,
+  offerFamilyMembers,
+  type FamilyMember,
+} from './familyMembers.js';
 import { buildAllergenTools } from './allergenTools.js';
 import { buildAskTools } from './askTools.js';
 import { buildCheckinTools } from './checkinTools.js';
@@ -28,7 +33,6 @@ import { buildSyncedDataTools } from './syncedDataTools.js';
 import { buildProviderSyncTools } from './providerSyncTools.js';
 import { buildProgressPhotoTools } from './progressPhotoTools.js';
 import { buildBarcodeTools } from './barcodeTools.js';
-import { buildDashboardTools } from './dashboardTools.js';
 import { buildDayStatusTools } from './dayStatusTools.js';
 import { buildFavoritesTools } from './favoritesTools.js';
 import { buildFoodTools } from './foodTools.js';
@@ -68,9 +72,9 @@ type ToolMap = Record<string, Tool>;
 // lands on whatever ends up last (see applyChatProviderTuning), and
 // tests/chatbotToolsIndex.test.ts pins the full/core surfaces against it.
 /**
- * Per-turn context for one chat turn. Chat passes one on every turn; MCP and
- * tests build without it, and then the tools act for the person they were
- * built for. Each builder reads only the fields it needs.
+ * Per-turn context for one chat turn. Chat passes one on every turn, MCP only
+ * the actor, for a family member's account. Built without it, the tools act for
+ * the person they were built for. Each builder reads only the fields it needs.
  */
 export interface ToolBuildContext {
   /**
@@ -106,6 +110,8 @@ export interface ToolBuildContext {
    * no category, so a hand-picked selection leaves them out.
    */
   outsideTools?: ToolMap;
+  /** Who else the signed-in person may work for, from their own account. */
+  familyMembers?: readonly FamilyMember[];
 }
 
 const CATEGORY_BUILDERS: Record<
@@ -158,7 +164,7 @@ const CATEGORY_BUILDERS: Record<
   ],
   reports: [
     (u, tz) => buildReportTools(u, tz),
-    (u, tz) => buildDashboardTools(u, tz),
+    (u, tz) => buildDayStatusTools(u, tz),
     (u, tz) => buildCompareTools(u, tz),
   ],
   medications: [(u, tz) => buildMedicationTools(u, tz)],
@@ -263,10 +269,11 @@ function stripNullValues(value: unknown): unknown {
   return value;
 }
 
-// Chat can work in a family member's account, so every tool runs with the
-// signed-in person fixed as the actor. Each tool is replaced rather than edited
-// so a tool object shared between builds never keeps another person's actor.
-function fixChatToolActor(
+// Chat and MCP can work in a family member's account, so every tool runs with
+// the signed-in person fixed as the actor. Each tool is replaced rather than
+// edited so a tool object shared between builds never keeps another person's
+// actor.
+function fixToolActor(
   tools: ToolMap,
   actorUserId: string,
   accountUserId: string
@@ -294,11 +301,33 @@ function fixChatToolActor(
   }
 }
 
+// Only from the signed-in person's own account: after a Profile Switcher switch
+// the whole chat already works in the other one.
+function addFamilyMembers(
+  tools: ToolMap,
+  userId: string,
+  ctx?: ToolBuildContext
+): Set<string> {
+  if (!ctx || ctx.actorUserId !== userId) return new Set();
+  return offerFamilyMembers(
+    tools,
+    ctx.actorUserId,
+    ctx.familyMembers,
+    (accountUserId, tz) =>
+      buildChatbotTools(accountUserId, tz, 'full', true, undefined, false, {
+        actorUserId: ctx.actorUserId,
+      })
+  );
+}
+
 // Applies chat-provider tuning that only matters when the tools are sent to an
 // LLM provider through the AI SDK. The MCP surface skips this — MCP publishes
 // the schemas over JSON-RPC where strict-mode flags and Anthropic cache
 // markers are meaningless.
-function applyChatProviderTuning(tools: ToolMap): void {
+function applyChatProviderTuning(
+  tools: ToolMap,
+  forFamily: ReadonlySet<string>
+): void {
   // Null-tolerant input: wrap each published schema so null-valued optional
   // fields are stripped before validation. z.preprocess preserves the emitted
   // JSON schema (object type, properties, enums) the model sees — only the
@@ -307,7 +336,8 @@ function applyChatProviderTuning(tools: ToolMap): void {
     const t = tools[name] as Tool & { inputSchema?: unknown };
     if (t.inputSchema instanceof z.ZodType) {
       t.inputSchema = z.preprocess(
-        stripNullValues,
+        (input, ctx) =>
+          checkNamedAccount(stripNullValues(input), ctx, forFamily.has(name)),
         t.inputSchema as z.ZodType
       ) as unknown as typeof t.inputSchema;
     }
@@ -359,8 +389,8 @@ const toolCache = new Map<string, { tools: ToolMap; expiresAt: number }>();
 /**
  * Composes the in-process chatbot tool set for generateText/streamText.
  * Handlers close over `userId`, the account being worked in, and its IANA
- * timezone, used for "today" defaults and day bucketing. Chat tools act as
- * `ctx.actorUserId` in the database (see fixChatToolActor), so in a family
+ * timezone, used for "today" defaults and day bucketing. The tools act as
+ * `ctx.actorUserId` in the database (see fixToolActor), so in a family
  * member's account their Family Access grant applies; services that record who
  * made an entry get that person via actorUserIdFor.
  *
@@ -411,8 +441,11 @@ export function buildChatbotTools(
     Object.assign(tools, buildAskTools());
   }
   if (providerTuning) {
-    applyChatProviderTuning(tools);
-    fixChatToolActor(tools, ctx?.actorUserId ?? userId, userId);
+    applyChatProviderTuning(tools, addFamilyMembers(tools, userId, ctx));
+  }
+  // MCP passes a context only when it acts in a family member's account.
+  if (providerTuning || ctx) {
+    fixToolActor(tools, ctx?.actorUserId ?? userId, userId);
   }
 
   if (!cacheable) return tools;
@@ -478,8 +511,8 @@ export function buildChatToolSurface(
   // Anthropic cache breakpoint lands on it — it is always present and always
   // active, so the marker is always sent regardless of per-request narrowing.
   Object.assign(tools, buildMetaTools());
-  applyChatProviderTuning(tools);
-  fixChatToolActor(tools, ctx?.actorUserId ?? userId, userId);
+  applyChatProviderTuning(tools, addFamilyMembers(tools, userId, ctx));
+  fixToolActor(tools, ctx?.actorUserId ?? userId, userId);
 
   const surface: ChatToolSurface = { tools, toolNamesByCategory };
   if (!cacheable) return surface;

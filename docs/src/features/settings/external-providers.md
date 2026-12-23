@@ -62,6 +62,8 @@ A service you connected on the website can be synced from the app's **+** menu, 
 | **Still syncing on the server**               | A long sync, such as a full COROS or Garmin sync, outlasted the app's wait. It may still be running or may have stopped; check back in a minute and refresh the affected views                   |
 | **This API key can only read**                | An API key set to read-only cannot start a sync                                                                                                                                                  |
 
+A sync of Garmin, Strava, Fitbit, Oura, Withings, Google Health or COROS that you start from the website or the app covers at most 365 days (other services are not limited this way). To bring in a longer period, sync it a year at a time; the message says `Date range cannot exceed 365 days. Sync longer periods in parts.`
+
 When a sync ends, the Diary, goals, workouts, sleep and measurements refresh. Google Health is included, and the website's **Sync all** button now covers it too. If a long Google Health sync finishes after the three-minute wait, refresh the affected views to see the newly imported data. The Quick Actions screen lists only services you have connected, and says how to connect one when there are none.
 
 ## Recipe ingredient meals {#mealie-ingredient-meals}
@@ -135,7 +137,7 @@ Unlike the live-searched providers, the BLS works as an **imported catalog** (#3
 
 For the import dialog, its controls and deleting the catalog, see the [German Federal Food Code guide](/features/settings/bls).
 
-*Contains data from: Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0 — Deutsche Nährstoffdatenbank. Karlsruhe. DOI: 10.25826/Data20251217-134202-0, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Imported and reformatted by SparkyFitness (values kept as published per 100 g; float artifacts rounded). The Max Rubner-Institut does not endorse SparkyFitness.*
+_Contains data from: Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0 — Deutsche Nährstoffdatenbank. Karlsruhe. DOI: 10.25826/Data20251217-134202-0, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Imported and reformatted by SparkyFitness (values kept as published per 100 g; float artifacts rounded). The Max Rubner-Institut does not endorse SparkyFitness._
 
 ## Open Food Facts Accounts and Contributions
 

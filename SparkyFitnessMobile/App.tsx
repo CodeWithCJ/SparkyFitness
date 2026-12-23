@@ -261,6 +261,7 @@ import ImmunizationReminderReconciler from './src/components/ImmunizationReminde
 import OralCareReminderReconciler from './src/components/OralCareReminderReconciler';
 import RoutineReminderReconciler from './src/components/RoutineReminderReconciler';
 import FastingGoalReconciler from './src/components/FastingGoalReconciler';
+import MfaRequirementGate from './src/components/MfaRequirementGate';
 import SymptomNudgeReconciler from './src/components/SymptomNudgeReconciler';
 import ChallengeWeekNotificationReconciler from './src/components/ChallengeWeekNotificationReconciler';
 import { useNativeIOSTabsActive, useNativeIOSHeadersActive } from './src/services/nativeTabBarPreference';
@@ -638,6 +639,7 @@ function AppContent() {
         <UniwindInsetsBridge />
         <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
         <HorizontalInsetsFrame>
+        <MfaRequirementGate>
         <Stack.Navigator
           screenLayout={({ children, route }) => {
             // Centres the screen in a readable column on wide windows (iPad).
@@ -1819,6 +1821,7 @@ function AppContent() {
             })}
           />
         </Stack.Navigator>
+        </MfaRequirementGate>
         <AddSheet
           ref={addSheetRef}
           onAddFood={handleAddFood}

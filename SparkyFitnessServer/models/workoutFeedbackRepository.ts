@@ -408,8 +408,8 @@ export async function getExerciseEntrySessionId(
   const client = await getClient(userId, authenticatedUserId);
   try {
     const result = await client.query(
-      'SELECT exercise_preset_entry_id FROM exercise_entries WHERE id = $1',
-      [exerciseEntryId]
+      'SELECT exercise_preset_entry_id FROM exercise_entries WHERE id = $1 AND user_id = $2',
+      [exerciseEntryId, userId]
     );
     const row = result.rows[0] as
       { exercise_preset_entry_id: string | null } | undefined;

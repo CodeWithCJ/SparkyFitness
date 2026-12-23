@@ -335,7 +335,7 @@ describe('FoodDetailScreen', () => {
     expect(screen.getByText('Greek Yogurt')).toBeTruthy();
     expect(screen.getByText('100')).toBeTruthy();
 
-    fireEvent.press(screen.getAllByText('2 cup (200 cal)')[0]);
+    fireEvent.press(screen.getAllByText('2 cup (200 kcal)')[0]);
 
     await waitFor(() => {
       expect(screen.getByText('200')).toBeTruthy();
@@ -360,7 +360,7 @@ describe('FoodDetailScreen', () => {
   it('opens the edit form for owned foods using the selected variant values', async () => {
     const screen = renderScreen();
 
-    fireEvent.press(screen.getAllByText('2 cup (200 cal)')[0]);
+    fireEvent.press(screen.getAllByText('2 cup (200 kcal)')[0]);
     pressAction(screen, navigation, 'Edit');
 
     expect(navigation.navigate).toHaveBeenCalledWith(
@@ -468,7 +468,7 @@ describe('FoodDetailScreen', () => {
     const screen = renderScreen();
 
     expect(screen.queryByText('Create Draft Unit')).toBeNull();
-    fireEvent.press(screen.getAllByText('2 cup (200 cal)')[0]);
+    fireEvent.press(screen.getAllByText('2 cup (200 kcal)')[0]);
 
     await waitFor(() => {
       expect(screen.getByText('200')).toBeTruthy();
@@ -557,7 +557,7 @@ describe('FoodDetailScreen', () => {
       expect(screen.getByText('200')).toBeTruthy();
     });
 
-    expect(screen.getAllByText('2 cup (200 cal)')[0]).toBeTruthy();
+    expect(screen.getAllByText('2 cup (200 kcal)')[0]).toBeTruthy();
     expect(navigation.setParams).toHaveBeenCalledWith({
       updatedItem: undefined,
       updatedSelectedVariantId: undefined,
@@ -680,7 +680,7 @@ describe('FoodDetailScreen', () => {
     expect(screen.queryByText('Set as default')).toBeNull();
 
     // Switch to the non-default serving in the picker
-    fireEvent.press(screen.getByText('100 g (60 cal)'));
+    fireEvent.press(screen.getByText('100 g (60 kcal)'));
 
     await waitFor(() => {
       expect(screen.getByText('Set as default')).toBeTruthy();
@@ -762,7 +762,7 @@ describe('FoodDetailScreen', () => {
         refetch: jest.fn(),
       });
       const screen = renderScreen({ healthScore: shownScore });
-      fireEvent.press(screen.getByText('100 g (60 cal)'));
+      fireEvent.press(screen.getByText('100 g (60 kcal)'));
       fireEvent.press(await screen.findByText('Set as default'));
       return screen;
     };
@@ -971,7 +971,7 @@ describe('FoodDetailScreen', () => {
     });
 
     const screen = renderScreen({ userId: 'other-user' });
-    fireEvent.press(screen.getByText('100 g (60 cal)'));
+    fireEvent.press(screen.getByText('100 g (60 kcal)'));
 
     expect(screen.queryByText('Set as default')).toBeNull();
     expect(screen.queryByText('Delete serving')).toBeNull();

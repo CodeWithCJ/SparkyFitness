@@ -346,9 +346,8 @@ describe.runIf(RUN)('exercise merge and update', () => {
       await mergeExercises(userId, library, [mine]);
 
       const tools = buildExerciseTools(userId, 'UTC');
-      const progress = await tools.sparky_manage_exercise.execute!(
+      const progress = await tools.sparky_get_exercise_progress.execute!(
         {
-          action: 'get_exercise_progress',
           exercise_id: library,
           start_date: '2026-01-01',
           end_date: '2026-03-01',

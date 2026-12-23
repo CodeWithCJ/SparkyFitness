@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import type {
   CustomMeasurementsResponse,
+  DatabaseCheckInMeasurementsMutator,
   DatabaseCustomCategoriesMutator,
 } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
@@ -347,22 +348,17 @@ async function deleteWaterIntake(id: any, userId: any) {
   }
 }
 async function upsertCheckInMeasurements(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entryDate: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  measurements: any
+  userId: string,
+  actingUserId: string,
+  entryDate: string,
+  measurements: DatabaseCheckInMeasurementsMutator
 ) {
-  console.log('Incoming measurements:', measurements);
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
     let query;
     let values;
     // Filter out 'id' from measurements to prevent it from being upserted into numeric columns
-    const filteredMeasurements = { ...measurements };
+    const filteredMeasurements: Record<string, unknown> = { ...measurements };
     delete filteredMeasurements.id;
     // SECURITY: Whitelist allowed measurement columns to prevent SQL injection via dynamic keys
     const measurementKeys = Object.keys(filteredMeasurements).filter((key) => {
@@ -427,6 +423,14 @@ async function upsertCheckInMeasurements(
         RETURNING *`;
     }
     const result = await client.query(query, values);
+    // Row-level security hides a row the actor may read but not change, so the
+    // update matches nothing instead of failing.
+    if (existingRecord.rows.length > 0 && result.rowCount === 0) {
+      throw Object.assign(new Error('Not allowed to change this check-in.'), {
+        code: '42501',
+        statusCode: 403,
+      });
+    }
     return result.rows[0];
   } finally {
     client.release();
@@ -707,8 +711,7 @@ async function updateCheckInMeasurements(
 ) {
   log(
     'info',
-    `[measurementRepository] updateCheckInMeasurements called with: userId=${userId}, actingUserId=${actingUserId}, entryDate=${entryDate}, updateData=`,
-    updateData
+    `[measurementRepository] updateCheckInMeasurements called with: userId=${userId}, actingUserId=${actingUserId}, entryDate=${entryDate}, fields=${Object.keys(updateData).join(',')}`
   );
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
@@ -733,11 +736,6 @@ async function updateCheckInMeasurements(
       SET ${fieldsToUpdate.join(', ')}, updated_at = now(), updated_by_user_id = $${fieldsToUpdate.length + 1}
       WHERE user_id = $${fieldsToUpdate.length + 2} AND entry_date = $${fieldsToUpdate.length + 3}
       RETURNING *`;
-    log('debug', `[measurementRepository] Executing query: ${query}`);
-    log(
-      'debug',
-      `[measurementRepository] Query values: ${JSON.stringify(values)}`
-    );
     const result = await client.query(query, values);
     if (result.rows[0]) {
       log(
@@ -1362,6 +1360,14 @@ async function upsertCustomMeasurement(
       }
     }
     const result = await client.query(query, values);
+    // As for check-ins above: an update of a row the actor may only read
+    // matches nothing instead of failing.
+    if (result.rowCount === 0) {
+      throw Object.assign(
+        new Error('Not allowed to change this measurement.'),
+        { code: '42501', statusCode: 403 }
+      );
+    }
     if (inTransaction) await client.query('COMMIT');
     return result.rows[0];
   } catch (error) {

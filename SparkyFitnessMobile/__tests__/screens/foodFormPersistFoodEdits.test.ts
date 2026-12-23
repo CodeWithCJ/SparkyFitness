@@ -1,6 +1,10 @@
 import { QueryClient } from '@tanstack/react-query';
 import type { FoodFormData } from '../../src/components/FoodForm';
-import { persistFoodEdits } from '../../src/screens/foodForm/persistence';
+import {
+  buildVariantFromFormData,
+  buildFormValuesFromVariant,
+  persistFoodEdits,
+} from '../../src/screens/foodForm/persistence';
 import { updateFoodVariant } from '../../src/services/api/foodsApi';
 
 jest.mock('../../src/services/api/foodsApi', () => ({
@@ -37,6 +41,99 @@ const formValues = {
   alcoholG: '',
   addedSugars: '',
 } as FoodFormData;
+
+describe('saved serving fat breakdown', () => {
+  const variant = {
+    id: 'variant-1',
+    serving_size: 100,
+    serving_unit: 'g',
+    calories: 380,
+    protein: 13,
+    carbs: 67,
+    fat: 7,
+    polyunsaturated_fat: 2,
+    monounsaturated_fat: 4,
+  };
+
+  it('saves scaled fats with a new serving and falls back only for absent fields', () => {
+    const selection = { kind: 'existing' as const, variant };
+    expect(
+      buildVariantFromFormData(
+        {
+          ...formValues,
+          servingSize: '50',
+          fat: '3.5',
+          polyunsaturatedFat: '1',
+          monounsaturatedFat: '2',
+        },
+        selection
+      )
+    ).toMatchObject({
+      serving_size: 50,
+      fat: 3.5,
+      polyunsaturated_fat: 1,
+      monounsaturated_fat: 2,
+    });
+    expect(
+      buildVariantFromFormData(
+        { ...formValues, polyunsaturatedFat: '' },
+        selection
+      )
+    ).toMatchObject({
+      polyunsaturated_fat: undefined,
+      monounsaturated_fat: 4,
+    });
+  });
+
+  it('detects a fat-only change without treating omitted fields as edits', async () => {
+    const queryClient = new QueryClient();
+    const baseline = buildFormValuesFromVariant(variant);
+    const options = {
+      queryClient,
+      foodId: 'food-1',
+      variantId: variant.id,
+      variantInitialValues: baseline,
+      foodInitialValues: formValues,
+    };
+    mockedUpdateFoodVariant.mockReset();
+    mockedUpdateFoodVariant.mockResolvedValue({
+      ...variant,
+      food_id: 'food-1',
+    });
+    expect(await persistFoodEdits({ ...options, data: formValues })).toBe(
+      false
+    );
+    expect(
+      await persistFoodEdits({
+        ...options,
+        data: {
+          ...formValues,
+          polyunsaturatedFat: '2.0',
+          monounsaturatedFat: '4',
+        },
+      })
+    ).toBe(false);
+    expect(
+      await persistFoodEdits({
+        ...options,
+        data: {
+          ...formValues,
+          polyunsaturatedFat: '0',
+          monounsaturatedFat: '3.5',
+        },
+      })
+    ).toBe(true);
+    expect(mockedUpdateFoodVariant).toHaveBeenCalledTimes(1);
+    expect(mockedUpdateFoodVariant).toHaveBeenCalledWith(
+      variant.id,
+      expect.objectContaining({
+        polyunsaturated_fat: 0,
+        monounsaturated_fat: 3.5,
+      })
+    );
+    queryClient.clear();
+  });
+});
 
 describe('persistFoodEdits custom nutrients', () => {
   beforeEach(() => {
