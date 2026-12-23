@@ -1,6 +1,7 @@
 import type React from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Clock, ExternalLink, Timer } from 'lucide-react';
+import { ChefHat, Clock, ExternalLink, Timer } from 'lucide-react';
 import {
   hasRecipeDetails,
   recipeTotalMinutes,
@@ -9,7 +10,9 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { MarkdownView } from '@/components/ui/MarkdownView';
 import type { Meal } from '@/types/meal';
+import { Button } from '@/components/ui/button';
 import { RecipeScaler } from './RecipeScaler';
+import { CookModeDialog } from './CookModeDialog';
 
 interface RecipeDetailsViewProps {
   meal: Partial<Meal>;
@@ -46,6 +49,7 @@ export const RecipeDetailsView: React.FC<RecipeDetailsViewProps> = ({
   images,
 }) => {
   const { t } = useTranslation();
+  const [cooking, setCooking] = useState(false);
   if (!hasRecipeDetails(meal)) return null;
 
   const timerText = (totalSeconds: number) => {
@@ -113,7 +117,13 @@ export const RecipeDetailsView: React.FC<RecipeDetailsViewProps> = ({
 
       {steps.length > 0 ? (
         <div className="space-y-2">
-          <h4 className="font-semibold">{t('recipes.steps', 'Steps')}</h4>
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="font-semibold">{t('recipes.steps', 'Steps')}</h4>
+            <Button size="sm" onClick={() => setCooking(true)}>
+              <ChefHat className="mr-1 h-4 w-4" aria-hidden="true" />
+              {t('recipes.cook.start', 'Start cooking')}
+            </Button>
+          </div>
           {groupSteps(steps).map((group, groupIndex) => (
             <div key={groupIndex} className="space-y-2">
               {group.section ? (
@@ -142,6 +152,15 @@ export const RecipeDetailsView: React.FC<RecipeDetailsViewProps> = ({
             </div>
           ))}
         </div>
+      ) : null}
+
+      {cooking ? (
+        <CookModeDialog
+          open={cooking}
+          onOpenChange={setCooking}
+          meal={meal}
+          images={images}
+        />
       ) : null}
 
       {meal.source_url ? (

@@ -1,5 +1,6 @@
 import RecipeImportSourcePanel from '../components/recipeImport/RecipeImportSourcePanel';
 import { useRecipeImportAccess } from '../hooks/useRecipeImport';
+import { useShoppingListMutations } from '../hooks/useShoppingList';
 import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, TouchableOpacity, View, Alert } from 'react-native';
@@ -72,6 +73,7 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const recipeScope = useRecipeImportAccess();
+  const { addMeal: addMealToShoppingList } = useShoppingListMutations();
   const energyUnit = useEnergyUnit();
   const { mealId, initialMeal } = route.params;
   const insets = useSafeAreaInsets();
@@ -538,7 +540,28 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
           images={usableFoodImages(meal.images)}
           foods={effectiveFoods}
           totalServings={meal.total_servings}
+          onStartCooking={() =>
+            navigation.navigate('CookMode', {
+              mealId: meal.id,
+              initialMeal: meal,
+            })
+          }
         />
+
+        {recipeScope && meal.foods.length > 0 ? (
+          <Button
+            variant="secondary"
+            onPress={() => addMealToShoppingList.mutate({ meal_id: meal.id })}
+            disabled={addMealToShoppingList.isPending}
+            accessibilityLabel={t('shoppingList.addRecipe', {
+              defaultValue: 'Add ingredients to shopping list',
+            })}
+          >
+            {t('shoppingList.addRecipe', {
+              defaultValue: 'Add ingredients to shopping list',
+            })}
+          </Button>
+        ) : null}
 
         {meal.notes ? (
           <View className="bg-surface rounded-xl p-4 shadow-sm">

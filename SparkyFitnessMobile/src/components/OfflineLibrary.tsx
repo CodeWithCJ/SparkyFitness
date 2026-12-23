@@ -20,6 +20,7 @@ const OfflineLibrary: React.FC<{
   onOpenExercises: () => void;
   onOpenFoods: () => void;
   onOpenMeals: () => void;
+  onOpenShoppingList?: () => void;
   onOpenTrainingPrograms: () => void;
   onOpenTrainingCalendar: () => void;
 }> = ({
@@ -27,6 +28,7 @@ const OfflineLibrary: React.FC<{
   onOpenExercises,
   onOpenFoods,
   onOpenMeals,
+  onOpenShoppingList,
   onOpenTrainingPrograms,
   onOpenTrainingCalendar,
 }) => {
@@ -58,6 +60,17 @@ const OfflineLibrary: React.FC<{
       label: t('screens.library.meals', { defaultValue: 'Meals' }),
       onPress: onOpenMeals,
     },
+    ...(onOpenShoppingList
+      ? [
+          {
+            key: 'shoppingList',
+            label: t('screens.library.shoppingList', {
+              defaultValue: 'Shopping list',
+            }),
+            onPress: onOpenShoppingList,
+          },
+        ]
+      : []),
     {
       key: 'trainingCalendar',
       label: t('screens.library.trainingCalendar', {
