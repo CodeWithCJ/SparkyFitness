@@ -67,10 +67,14 @@ export const useDeleteAppointmentMutation = () => {
   });
 };
 
-export const usePregnancyOverview = (date?: string) =>
+export const usePregnancyOverview = (
+  date?: string,
+  options?: { enabled?: boolean }
+) =>
   useQuery({
     queryKey: pregnancyKeys.overview(date),
     queryFn: () => pregnancyService.getOverview(date),
+    enabled: options?.enabled ?? true,
     meta: {
       errorMessage: i18n.t(
         'hooks.usePregnancy.failedToLoadPregnancyOverview',

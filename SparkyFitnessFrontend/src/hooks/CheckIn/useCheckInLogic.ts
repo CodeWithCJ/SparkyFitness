@@ -12,6 +12,7 @@ import {
   type DerivedBodyIndices,
 } from '@/services/bodyCompositionService';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
+import { usePregnancyOverview } from '@/hooks/usePregnancy';
 import { userManagementService } from '@/api/Admin/userManagementService';
 import {
   useCustomCategories,
@@ -437,6 +438,12 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   // Sex and age-at-the-selected-date come from the profile; age is worked out
   // at the entry's date, not today, so history keeps the age it had then.
   const { data: profile } = useProfileQuery(currentUserId);
+  // Pregnancy at the selected date suppresses the adult BMI category (the
+  // numeric BMI still shows). Only asked for a female profile, so other
+  // check-ins make no extra request.
+  const { data: pregnancyOverview } = usePregnancyOverview(selectedDate, {
+    enabled: profile?.gender === 'female',
+  });
   const derivedIndices: DerivedBodyIndices = useMemo(() => {
     const effective = (formValue: string, latest: number | null) => {
       const parsed = formValue.trim() === '' ? NaN : parseFloat(formValue);
@@ -454,8 +461,19 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       neckCm: effective(neck, placeholders.neck),
       gender,
       ageYears: ageFromDateOfBirth(profile?.date_of_birth, selectedDate),
+      pregnant: Boolean(pregnancyOverview?.pregnancy),
     });
-  }, [weight, height, waist, hips, neck, placeholders, profile, selectedDate]);
+  }, [
+    weight,
+    height,
+    waist,
+    hips,
+    neck,
+    placeholders,
+    profile,
+    selectedDate,
+    pregnancyOverview,
+  ]);
 
   const recentMeasurements = useMemo(() => {
     const allMeasurements: CombinedMeasurement[] = [];

@@ -12,7 +12,7 @@ import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useTranslation } from 'react-i18next';
-import { useEffect, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { UnitInput } from '@/components/ui/UnitInput';
 import {
   CustomCategoriesResponse,
@@ -205,29 +205,37 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
   } = usePreferences();
   const { t } = useTranslation();
 
-  const [visibleDerivedIndices, setVisibleDerivedIndices] = useState(() =>
-    readVisibleDerivedIndices(activeUserId)
+  // The stored choice for the person on screen, plus this visit's unticks.
+  // Keeping the person the choice belongs to (instead of syncing prop changes
+  // through an effect) means another person's defaults apply immediately
+  // after a profile switch, with no stale selection leaking across.
+  const storedVisibleDerivedIndices = useMemo(
+    () => readVisibleDerivedIndices(activeUserId),
+    [activeUserId]
   );
-  useEffect(() => {
-    setVisibleDerivedIndices(readVisibleDerivedIndices(activeUserId));
-  }, [activeUserId]);
+  const [derivedIndexChoice, setDerivedIndexChoice] = useState<{
+    userId: string | undefined;
+    visible: Record<DerivedBodyIndexKey, boolean>;
+  } | null>(null);
+  const visibleDerivedIndices =
+    derivedIndexChoice?.userId === activeUserId
+      ? derivedIndexChoice.visible
+      : storedVisibleDerivedIndices;
 
   const setDerivedIndexVisible = (
     key: DerivedBodyIndexKey,
     visible: boolean
   ) => {
-    setVisibleDerivedIndices((prev) => {
-      const next = { ...prev, [key]: visible };
-      try {
-        localStorage.setItem(
-          derivedIndicesStorageKey(activeUserId),
-          JSON.stringify(DERIVED_BODY_INDEX_KEYS.filter((k) => next[k]))
-        );
-      } catch {
-        // Storage unavailable: the choice still applies for this visit.
-      }
-      return next;
-    });
+    const next = { ...visibleDerivedIndices, [key]: visible };
+    setDerivedIndexChoice({ userId: activeUserId, visible: next });
+    try {
+      localStorage.setItem(
+        derivedIndicesStorageKey(activeUserId),
+        JSON.stringify(DERIVED_BODY_INDEX_KEYS.filter((k) => next[k]))
+      );
+    } catch {
+      // Storage unavailable: the choice still applies for this visit.
+    }
   };
 
   const derivedIndexLabel = (key: DerivedBodyIndexKey): string => {

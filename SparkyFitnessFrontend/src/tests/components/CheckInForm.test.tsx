@@ -288,6 +288,28 @@ describe('CheckInForm', () => {
       expect(screen.getByTestId('derived-index-bmi')).toBeVisible();
     });
 
+    it('shows the numeric BMI without its adult category in pregnancy', () => {
+      render(
+        <CheckInForm
+          {...defaultProps}
+          weight="70"
+          height="175"
+          derivedIndices={computeDerivedBodyIndices({
+            weightKg: 90,
+            heightCm: 175,
+            waistCm: 84,
+            gender: 'female',
+            ageYears: 30,
+            pregnant: true,
+          })}
+        />
+      );
+
+      const bmi = screen.getByTestId('derived-index-bmi');
+      expect(bmi).toHaveTextContent('29.4 kg/m²');
+      expect(bmi).not.toHaveTextContent('Overweight');
+    });
+
     it('shows no derived rows without computable inputs', () => {
       render(
         <CheckInForm

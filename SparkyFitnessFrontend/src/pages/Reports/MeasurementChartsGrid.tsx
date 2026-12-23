@@ -372,7 +372,10 @@ export function useMeasurementChartWidgets({
     const numOrNull = (value: unknown): number | null => {
       if (value == null) return null;
       const parsed = Number(value);
-      return Number.isFinite(parsed) ? parsed : null;
+      // Positive only: a 0 or negative height/weight is "not recorded" for
+      // deriving indices, and must not shadow an earlier valid height when
+      // the fallback below picks the most recent one in the range.
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
     };
     // Height fallback for rows that record none (most historical check-ins
     // carry only weight): the most recent height in the range, by entry
