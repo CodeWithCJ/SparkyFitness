@@ -6,6 +6,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { GarminWeightPush } from './GarminWeightPush';
+import { GarminWaterPush } from './GarminWaterPush';
 import {
   Tooltip,
   TooltipContent,
@@ -1227,6 +1228,10 @@ export const ProviderCard = ({
 
         {provider.provider_type === 'garmin' && (
           <GarminWeightPush providerId={provider.id} />
+        )}
+
+        {provider.provider_type === 'garmin' && (
+          <GarminWaterPush providerId={provider.id} />
         )}
 
         {provider.provider_type === 'intervals' && (

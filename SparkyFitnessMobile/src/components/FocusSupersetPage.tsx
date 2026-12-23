@@ -795,11 +795,11 @@ function FocusSupersetPage({
   const { t } = useTranslation();
   const logLocked = useFocusLogLocked();
   const plannedSetValues = useActiveWorkoutStore((st) => st.plannedSetValues);
-  const [textSecondary, accent, accentOn] = useCSSVariable([
+  const [textSecondary, accent, accentFill] = useCSSVariable([
     '--color-text-secondary',
     '--color-accent-primary',
-    '--color-accent-text',
-  ]) as [string, string, string | undefined];
+    '--color-accent-fill',
+  ]) as [string, string, string];
   const steps = useMemo(() => buildSupersetSteps(members), [members]);
   const current = currentSupersetStep(steps, activeSetId, completedSetIds);
   const rounds = Math.max(0, ...members.map((m) => m.sets.length));
@@ -1073,14 +1073,11 @@ function FocusSupersetPage({
                         accessibilityState={{ disabled: logLocked }}
                         className="min-h-14 items-center justify-center rounded-full active:opacity-80"
                         style={{
-                          backgroundColor: accent,
+                          backgroundColor: accentFill,
                           opacity: logLocked ? LOG_LOCKED_OPACITY : 1,
                         }}
                       >
-                        <Text
-                          className="text-[19px] font-bold"
-                          style={{ color: accentOn ?? '#ffffff' }}
-                        >
+                        <Text className="text-[19px] font-bold text-white">
                           {logLabel}
                         </Text>
                       </Pressable>

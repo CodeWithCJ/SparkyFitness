@@ -24,6 +24,7 @@ interface BetterAuthResponse {
 }
 
 export interface IdentityUserResponse {
+  authenticatedUserId?: string;
   activeUserId: string;
   fullName: string | null;
   activeUserFullName?: string;
@@ -212,8 +213,11 @@ export const getMfaStatus = async (): Promise<MfaStatusResponse> => {
   return mfaStatusResponseSchema.parse(data);
 };
 
-export const fetchIdentityUser = async (): Promise<IdentityUserResponse> => {
+export const fetchIdentityUser = async (options?: {
+  suppressErrorToast?: boolean;
+}): Promise<IdentityUserResponse> => {
   return apiCall('/identity/user', {
+    ...options,
     method: 'GET',
   });
 };

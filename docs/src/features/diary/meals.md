@@ -10,7 +10,7 @@ Each meal has its own card on the Diary: the foods you logged in it, their times
 | --- | --- |
 | <img src="/icons/utensils.svg" width="20" height="20" alt="Fork and knife"> | Opens the food search for this meal. Its tooltip is **Add Food to**, and the dialog is titled **Add Food to Breakfast** |
 | <img src="/icons/clock.svg" width="20" height="20" alt="Clock"> | Sets the time of the entries. Shown only when the meal has an entry |
-| <img src="/icons/clipboard-copy.svg" width="20" height="20" alt="Clipboard"> | Copies this meal's entries to another date and meal type. The tooltip says **Copy entire day to date** |
+| <img src="/icons/clipboard-copy.svg" width="20" height="20" alt="Clipboard"> | **Copy meal to date** copies this meal to a date and meal type you choose |
 | <img src="/icons/users.svg" width="20" height="20" alt="People"> | Opens **Copy Food with Family**: **Copy From Family** pulls a family member's food in, **Copy To Family** pushes this meal out |
 | <img src="/icons/history.svg" width="20" height="20" alt="History arrow"> | Copies this meal from yesterday |
 | <img src="/icons/circle-plus.svg" width="20" height="20" alt="Plus circle"> | Turns the meal into a saved meal you can log again. Its tooltip is **Create Meal from Diary** |
@@ -38,9 +38,24 @@ Tick the entries, set **Time (optional)**, then press **Apply**. **Select all** 
 | **Copy to** | Switches the date between **Today** and **Tomorrow**. Press neither and the **Target Date** calendar sets it |
 | **Target Date** | Any date. The calendar picks it |
 | **Meal Type** | The meal that receives the entries. It starts at the meal you pressed |
-| **Cancel** / **Copy** | Leaves without change, or writes the entries to that date and meal |
+| **Set eaten time to the current time of day** | Uses the current clock time on the chosen date. Leave it off to keep the original times |
+| **Cancel** / **Copy** | Close the dialog or add the entries. Pick a different date or meal to enable **Copy** |
 
-Ignore the tooltip. Only this meal moves.
+The source stays in your diary. On your phone, **Several days** copies a meal to up to 31 dates. **Copy from yesterday** lets you select meals or copy the whole day.
+
+### If a copy is interrupted
+
+All selected meals and dates save together. The result shows how many meals were copied and how many were skipped because they were empty. If a write fails, none of the selected meals are added.
+
+If the reply goes missing, try copying the same meal again in the same app session. Even if you select just one of the original dates, you can choose what to do.
+
+| Choice | What it does |
+| --- | --- |
+| **Cancel** | Leaves your diary as it is so you can check it first |
+| **Retry original copy** | Retries the full selection with its original time setting. If it already saved, you see the previous result without adding food again |
+| **Start new copy** | Copies your current selection. This can add another serving |
+
+After a page reload or an app restart, check the diary before copying again. If you see **Older server detected**, **Continue** uses the older copy method. Some meals may save even if others fail. Check every destination before trying again.
 
 ## One entry
 

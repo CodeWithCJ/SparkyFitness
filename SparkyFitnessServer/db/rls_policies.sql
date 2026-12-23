@@ -40,11 +40,13 @@ BEGIN
     'family_access',
     'food_entries',
     'food_entry_meals',
+    'meal_copy_operations',
     'food_favorites',
     'food_source_sync_jobs',
     'food_source_sync_job_items',
     'food_variants',
     'foods',
+    'garmin_water_pushes',
     'garmin_weight_pushes',
     'goal_presets',
     'intervals_nutrition_pushes',
@@ -993,6 +995,7 @@ WITH CHECK (
   )
 );
 SELECT create_diary_policy('food_entry_meals');
+SELECT create_diary_policy('meal_copy_operations');
 SELECT create_checkin_policy('sleep_entries');
 SELECT create_checkin_policy('sleep_entry_stages');
 SELECT create_diary_policy('water_intake');
@@ -1059,6 +1062,8 @@ SELECT create_owner_policy('routes');
 SELECT create_owner_policy('intervals_nutrition_pushes');
 -- Garmin weight push log: owner-only, never shared.
 SELECT create_owner_policy('garmin_weight_pushes');
+-- Garmin water push log: owner-only, never shared.
+SELECT create_owner_policy('garmin_water_pushes');
 
 -- User-defined mood tags. Mood is check-in data (mood_entries uses the check-in
 -- policy), and custom check-in definitions like custom_categories are shared with

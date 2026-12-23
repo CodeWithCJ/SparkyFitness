@@ -185,7 +185,7 @@ export default function ActiveWorkoutGuidedCard({
           }
           hitSlop={8}
           className={`w-9 h-9 rounded-full items-center justify-center active:opacity-70 ${
-            paused ? 'bg-accent-primary' : 'bg-raised'
+            paused ? 'bg-accent-fill' : 'bg-raised'
           }`}
         >
           <Icon
@@ -330,7 +330,7 @@ export default function ActiveWorkoutGuidedCard({
             accessibilityLabel={t('guidedWorkout.card.doneNext', {
               defaultValue: 'DONE — NEXT',
             })}
-            className="mt-2 bg-accent-primary rounded-2xl py-4 items-center active:opacity-80"
+            className="mt-2 bg-accent-fill rounded-2xl py-4 items-center active:opacity-80"
           >
             <Text className="text-xl font-black text-white tracking-wider">
               {t('guidedWorkout.card.doneNext', {

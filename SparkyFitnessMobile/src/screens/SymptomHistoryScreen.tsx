@@ -545,7 +545,7 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
       {/* FAB to log symptom */}
       <TouchableOpacity
         onPress={() => navigation.navigate('SymptomLog')}
-        className="absolute bottom-6 right-6 bg-accent-primary w-14 h-14 rounded-full items-center justify-center shadow-lg border border-white/20"
+        className="absolute bottom-6 right-6 bg-accent-fill w-14 h-14 rounded-full items-center justify-center shadow-lg border border-white/20"
       >
         <Icon name="add" size={24} color="#ffffff" />
       </TouchableOpacity>

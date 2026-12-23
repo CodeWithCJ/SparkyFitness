@@ -101,6 +101,24 @@ async function createFoodEntryMealWithClient(
     foodEntryMealData.meal_type_id,
     foodEntryMealData.meal_type
   );
+  return insertResolvedMealWithClient(
+    client,
+    { ...foodEntryMealData, meal_type_id: mealTypeId },
+    createdByUserId,
+    previousOccurrenceId
+  );
+}
+
+// The batch has already checked every destination ID against this diary's
+// meal types on this transaction. Avoid looking up the same ID per group per day.
+async function insertResolvedMealWithClient(
+  client: PoolClient,
+  foodEntryMealData: FoodEntryMealInput & {
+    meal_type_id: string | null | undefined;
+  },
+  createdByUserId: string,
+  previousOccurrenceId: string | null
+) {
   // Snapshot the template's photo onto the logged meal, mirroring how the
   // nutrition of its components is snapshotted: editing the template later
   // must not rewrite what past entries show. Ad-hoc logged meals have no
@@ -141,7 +159,7 @@ async function createFoodEntryMealWithClient(
     [
       foodEntryMealData.user_id,
       foodEntryMealData.meal_template_id,
-      mealTypeId,
+      foodEntryMealData.meal_type_id,
       foodEntryMealData.entry_date,
       foodEntryMealData.entry_time ?? null,
       foodEntryMealData.name,
@@ -636,6 +654,7 @@ export default {
   setFoodEntryMealImages,
   createFoodEntryMeal,
   createFoodEntryMealWithClient,
+  insertResolvedMealWithClient,
   findFoodEntryMealByClientId,
   updateFoodEntryMeal,
   getFoodEntryMealById,
