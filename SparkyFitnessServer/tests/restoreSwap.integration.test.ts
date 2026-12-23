@@ -1020,11 +1020,28 @@ exec "${realPsql}" "$@" < "${input}"
       expect(await liveRows()).toEqual(['live']);
     }, 60_000);
 
-    it('refuses up front when the owner holds grants on another database', async () => {
+    // A grant the owner could revoke itself: made by a role it acts as (the
+    // app role, here the owner of the other database).
+    const grantAsApp = (database: string) =>
+      admin.query(
+        `SET ROLE ${APP}; GRANT CONNECT ON DATABASE ${database} TO ${OWNER}; RESET ROLE`
+      );
+    const holdsGrant = async (database: string) => {
+      const { rows } = await admin.query(
+        `SELECT EXISTS (
+           SELECT 1 FROM pg_database d, aclexplode(d.datacl) a
+            WHERE d.datname = $1 AND a.grantee = $2::regrole
+         ) AS granted`,
+        [database, OWNER]
+      );
+      return rows[0].granted as boolean;
+    };
+
+    it('refuses up front when it would revoke a grant on another database', async () => {
       await resetLive();
       const elsewhere = `${DB_NAME}_elsewhere`;
-      await admin.query(`CREATE DATABASE ${elsewhere}`);
-      await admin.query(`GRANT CONNECT ON DATABASE ${elsewhere} TO ${OWNER}`);
+      await admin.query(`CREATE DATABASE ${elsewhere} OWNER ${APP}`);
+      await grantAsApp(elsewhere);
       try {
         const result = await backupService.performRestore(
           restoredArchive('in-place-grants.tar.gz')
@@ -1038,10 +1055,10 @@ exec "${realPsql}" "$@" < "${input}"
       expect(await liveRows()).toEqual(['live']);
     }, 60_000);
 
-    it('stops before the load when a grant elsewhere comes after the check', async () => {
+    it('stops before the load when such a grant comes after the check', async () => {
       await resetLive();
       const elsewhere = `${DB_NAME}_late_grant`;
-      await admin.query(`CREATE DATABASE ${elsewhere}`);
+      await admin.query(`CREATE DATABASE ${elsewhere} OWNER ${APP}`);
       try {
         const restoring = backupService.performRestore(
           restoredArchive('in-place-late-grant.tar.gz')
@@ -1052,44 +1069,48 @@ exec "${realPsql}" "$@" < "${input}"
         ) {
           await new Promise((r) => setTimeout(r, 10));
         }
-        await admin.query(`GRANT CONNECT ON DATABASE ${elsewhere} TO ${OWNER}`);
+        await grantAsApp(elsewhere);
 
         const result = await restoring;
 
         expect(result.success).toBe(false);
         expect(result.error).toContain(`database ${elsewhere}`);
         // DROP OWNED never ran, so the grant is still there.
-        const { rows } = await admin.query(
-          `SELECT EXISTS (
-             SELECT 1 FROM pg_database d, aclexplode(d.datacl) a
-              WHERE d.datname = $1 AND a.grantee = $2::regrole
-           ) AS granted`,
-          [elsewhere, OWNER]
-        );
-        expect(rows).toEqual([{ granted: true }]);
+        expect(await holdsGrant(elsewhere)).toBe(true);
       } finally {
         await admin.query(`DROP DATABASE ${elsewhere}`);
       }
       expect(await liveRows()).toEqual(['live']);
     }, 120_000);
 
-    it('refuses up front when the owner holds a grant on a server setting', async () => {
+    it("restores and keeps others' grants on other databases and settings", async () => {
       await resetLive();
+      // Granted by a superuser, as on an install set up with reduced
+      // privileges: DROP OWNED cannot revoke these and leaves a warning.
+      const elsewhere = `${DB_NAME}_dba_grant`;
+      await admin.query(`CREATE DATABASE ${elsewhere}`);
+      await admin.query(`GRANT CONNECT ON DATABASE ${elsewhere} TO ${OWNER}`);
       await admin.query(`GRANT SET ON PARAMETER log_statement TO ${OWNER}`);
       try {
-        const result = await backupService.performRestore(
-          restoredArchive('in-place-parameter.tar.gz')
+        expect(
+          await backupService.performRestore(
+            restoredArchive('in-place-dba-grants.tar.gz')
+          )
+        ).toEqual({ success: true });
+        expect(await holdsGrant(elsewhere)).toBe(true);
+        const { rows } = await admin.query(
+          'SELECT has_parameter_privilege($1, $2, $3) AS sets',
+          [OWNER, 'log_statement', 'SET']
         );
-
-        expect(result.success).toBe(false);
-        expect(result.error).toContain('parameter log_statement');
+        expect(rows).toEqual([{ sets: true }]);
       } finally {
         await admin.query(
           `REVOKE SET ON PARAMETER log_statement FROM ${OWNER}`
         );
+        await admin.query(`DROP DATABASE ${elsewhere}`);
       }
-      expect(await liveRows()).toEqual(['live']);
-    }, 60_000);
+      expect(await liveRows()).toEqual(['restored']);
+    }, 120_000);
 
     it("ends the owner's other sessions before replacing the data", async () => {
       await resetLive();
