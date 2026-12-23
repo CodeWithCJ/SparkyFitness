@@ -689,6 +689,8 @@ CREATE FUNCTION public.foods_used_by_other_accounts(p_food_ids uuid[]) RETURNS S
                   WHERE w.linked_food_id = f.id AND w.user_id <> f.user_id)
       OR EXISTS (SELECT 1 FROM public.food_favorites fav
                   WHERE fav.food_id = f.id AND fav.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.shopping_list_items sl
+                  WHERE sl.food_id = f.id AND sl.user_id <> f.user_id)
       OR EXISTS (SELECT 1 FROM public.action_tags tag
                   WHERE tag.action->>'type' = 'food'
                     AND lower(tag.action->>'food_id') = f.id::text
@@ -5661,6 +5663,26 @@ CREATE TABLE public.shoes (
 
 
 --
+-- Name: shopping_list_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shopping_list_items (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name character varying(200) NOT NULL,
+    quantity numeric(12,3),
+    unit character varying(40),
+    checked boolean DEFAULT false NOT NULL,
+    food_id uuid,
+    meal_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT shopping_list_items_name_check CHECK ((char_length(btrim((name)::text)) > 0)),
+    CONSTRAINT shopping_list_items_quantity_check CHECK (((quantity IS NULL) OR ((quantity > (0)::numeric) AND (quantity < (1000000)::numeric))))
+);
+
+
+--
 -- Name: sleep_entries; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -9039,6 +9061,14 @@ ALTER TABLE ONLY public.shoes
 
 
 --
+-- Name: shopping_list_items shopping_list_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shopping_list_items
+    ADD CONSTRAINT shopping_list_items_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: sleep_entries sleep_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10876,6 +10906,13 @@ CREATE UNIQUE INDEX idx_shoes_user_garmin_gear ON public.shoes USING btree (user
 --
 
 CREATE INDEX idx_shoes_user_status ON public.shoes USING btree (user_id, status);
+
+
+--
+-- Name: idx_shopping_list_items_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_shopping_list_items_user_id ON public.shopping_list_items USING btree (user_id);
 
 
 --
@@ -13737,6 +13774,30 @@ ALTER TABLE ONLY public.shoes
 
 
 --
+-- Name: shopping_list_items shopping_list_items_food_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shopping_list_items
+    ADD CONSTRAINT shopping_list_items_food_id_fkey FOREIGN KEY (food_id) REFERENCES public.foods(id) ON DELETE SET NULL;
+
+
+--
+-- Name: shopping_list_items shopping_list_items_meal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shopping_list_items
+    ADD CONSTRAINT shopping_list_items_meal_id_fkey FOREIGN KEY (meal_id) REFERENCES public.meals(id) ON DELETE SET NULL;
+
+
+--
+-- Name: shopping_list_items shopping_list_items_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shopping_list_items
+    ADD CONSTRAINT shopping_list_items_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: sleep_entries sleep_entries_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -16063,6 +16124,13 @@ CREATE POLICY owner_policy ON public.run_programs USING ((user_id = public.authe
 
 
 --
+-- Name: shopping_list_items owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.shopping_list_items USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
 -- Name: sparky_chat_history owner_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -16884,6 +16952,12 @@ CREATE POLICY select_policy ON public.workout_presets FOR SELECT USING (public.h
 --
 
 ALTER TABLE public.shoes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: shopping_list_items; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.shopping_list_items ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: sleep_entries; Type: ROW SECURITY; Schema: public; Owner: -
@@ -18572,6 +18646,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.session TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.shoes TO sparky_app;
+
+
+--
+-- Name: TABLE shopping_list_items; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.shopping_list_items TO sparky_app;
 
 
 --
