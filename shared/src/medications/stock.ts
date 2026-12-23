@@ -205,7 +205,7 @@ export function getLowStockDay(
   const status = getStockStatus(med, today, tz);
   if (!status || !med.is_active) return null;
   if (status.level !== 'ok') return today;
-  const use = dailyUse(med, today, tz, STOCK_FORECAST_DAYS * 2);
+  const use = dailyUse(med, today, tz, STOCK_FORECAST_DAYS + BEYOND_FORECAST);
   let remaining = status.remaining;
   for (let i = 1; i <= STOCK_FORECAST_DAYS; i++) {
     remaining = roundStock(remaining - (use[i - 1] ?? 0));

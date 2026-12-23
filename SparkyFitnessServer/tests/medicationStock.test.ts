@@ -140,6 +140,7 @@ describe('medicationRepository stock', () => {
               medication_id: 'med-1',
               stock_quantity: 30,
               stock_counted_at: null,
+              stock_units_per_dose: null,
               dose_amount_snapshot: 2,
               dose_unit_snapshot: 'tablet',
               doses: 3,
@@ -199,6 +200,11 @@ describe('stock edge cases', () => {
       level: 'ok',
     });
     expect(getLowStockDay(med, '2026-06-01', 'UTC')).toBe('2026-07-06');
+  });
+
+  it('finds a low day at the far end of the forecast', () => {
+    const far = { ...med, stock_quantity: 730, stock_remaining: 730 };
+    expect(getLowStockDay(far, '2026-06-01', 'UTC')).toBe('2027-06-01');
   });
 
   it('does not send a quantity that only changed by a refresh', () => {

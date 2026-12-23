@@ -11,7 +11,10 @@ import {
   cancelMedicationRemindersOfOtherServers,
   reconcileMedicationReminders,
 } from '../services/medicationReminderService';
-import { syncRefillReminders } from '../services/refillReminderService';
+import {
+  cancelRefillReminders,
+  syncRefillReminders,
+} from '../services/refillReminderService';
 import {
   maybePromptForExactAlarmPermission,
   registerLocalizedNotificationPresentation,
@@ -185,7 +188,8 @@ const MedicationReminderReconciler: React.FC = () => {
 
   // Refill reminders (#4413) follow the same switches. While it is not known
   // whether Medications is on, or the medicines have not loaded, what is
-  // scheduled stays; a reminder setting turned off still cancels it.
+  // scheduled stays; a reminder setting turned off still cancels it, and so
+  // does hiding names, since what is scheduled may name a medicine.
   useEffect(() => {
     if (
       featureState === 'unknown' &&
@@ -193,6 +197,7 @@ const MedicationReminderReconciler: React.FC = () => {
       medicationRemindersEnabled &&
       notificationsEnabled
     ) {
+      if (medicationReminderHideNames) void cancelRefillReminders();
       return;
     }
     if (remindersActive && !medications) return;

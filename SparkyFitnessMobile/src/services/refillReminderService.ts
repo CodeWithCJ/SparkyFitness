@@ -82,12 +82,16 @@ async function forgetUndelivered(): Promise<void> {
 
 async function cancelAll(): Promise<void> {
   await cancelScheduled();
-  await forgetUndelivered();
+  // Before the storage write, so a failed write cannot leave a name on screen.
   await dismissShown();
+  await forgetUndelivered();
 }
 
-/** Reminders name the previous account's medicines. */
-export function cancelRefillRemindersForAccountChange(): Promise<void> {
+/**
+ * Clears every refill reminder: those of the previous account on an account
+ * change, or ones naming a medicine once names are hidden.
+ */
+export function cancelRefillReminders(): Promise<void> {
   return enqueue(cancelAll);
 }
 
