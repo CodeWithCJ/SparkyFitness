@@ -1145,21 +1145,21 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
       try {
         // Resolved before the create so a storage failure can't strand an
         // already-created session. Preset ids collide across servers, so the
-        // link is only meaningful scoped to the active config.
-        const serverConfig = await getActiveServerConfig().catch(
-          (error: unknown) => {
-            Toast.show({
-              type: 'error',
-              text1: t('exerciseMutations.errors.saveWorkout', {
-                defaultValue: 'Failed to save workout',
-              }),
-              text2: t('common.tryAgain', {
-                defaultValue: 'Please try again.',
-              }),
-            });
-            throw error;
-          }
-        );
+        // link is only meaningful scoped to the active config. A null or
+        // unreadable binding is refused while this start is still retryable.
+        const serverConfig = await getActiveServerConfig().catch(() => null);
+        if (serverConfig == null) {
+          Toast.show({
+            type: 'error',
+            text1: t('exerciseMutations.errors.saveWorkout', {
+              defaultValue: 'Failed to save workout',
+            }),
+            text2: t('common.tryAgain', {
+              defaultValue: 'Please try again.',
+            }),
+          });
+          throw new Error('Active server configuration unavailable');
+        }
         const resolvedExercises = expandTimedFormatSets(
           exercises,
           workoutFormat,
@@ -1199,10 +1199,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
           !isServerKnownUnreachable();
         if (serverReachable) {
           try {
-            session = await createSessionForStart(
-              createBody,
-              serverConfig ?? undefined
-            );
+            session = await createSessionForStart(createBody, serverConfig);
             invalidateExerciseCache(queryClient, entryDate);
           } catch (error) {
             if (!serverMayBeDown(error)) {
@@ -1276,7 +1273,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
             startWeightUnit
           ),
           sourcePresetId,
-          sourceServerConfigId: serverConfig?.id,
+          sourceServerConfigId: serverConfig.id,
           workoutFormat,
           timeCapSeconds,
         });
@@ -1312,7 +1309,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
       // server at all does.
       if (
         !queryClient.getQueryData(serverConnectionQueryKey) &&
-        (await getActiveServerConfig()) == null
+        (await getActiveServerConfig().catch(() => null)) == null
       ) {
         Alert.alert(
           t('liveWorkout.noServerTitle', {

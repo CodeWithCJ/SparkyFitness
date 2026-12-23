@@ -177,14 +177,22 @@ export function useActiveWorkoutFinish({
       if (finishingWorkoutRuns.has(runKey)) return;
       finishingWorkoutRuns.add(runKey);
       try {
-        await finishAttempt(save);
+        await finishAttempt(save, runKey);
       } finally {
         finishingWorkoutRuns.delete(runKey);
       }
     }
 
-    async function finishAttempt(save = flush): Promise<void> {
+    async function finishAttempt(
+      save: () => Promise<boolean>,
+      runKey: string
+    ): Promise<void> {
       const ok = await save();
+      // Another run may have replaced this workout while the flush was
+      // pending; never queue, stamp, emit or clear that replacement.
+      if (workoutFinishRunKey(useActiveWorkoutStore.getState()) !== runKey) {
+        return;
+      }
       if (!ok) {
         if (await finishOffline()) return;
         if (wasLastFailureConflict?.()) {
@@ -294,6 +302,10 @@ export function useActiveWorkoutFinish({
       // that still fails falls back to the retry alert below.
       const finishedWorkout = useActiveWorkoutStore.getState();
       const { sessionId } = finishedWorkout;
+      const finishedRunKey = workoutFinishRunKey(finishedWorkout);
+      const liveRunIsFinished = (): boolean =>
+        workoutFinishRunKey(useActiveWorkoutStore.getState()) ===
+        finishedRunKey;
       const finishedAtMs = Date.now();
       const finishedAt = new Date(finishedAtMs).toISOString();
       if (sessionId != null) {
@@ -348,7 +360,9 @@ export function useActiveWorkoutFinish({
         const entryDate = finishedWorkout.session?.entry_date;
         const stamped = await stampFinished();
         if (!stamped) {
-          if (useActiveWorkoutStore.getState().sessionId !== sessionId) return;
+          // A replaced run must not be queued, cleared or asked about; this
+          // finish belongs to the run that started before the stamp.
+          if (!liveRunIsFinished()) return;
           // The sets reached the server but the connection went before the
           // finish did: queue the finish instead of asking for a retry.
           if (await finishOffline()) return;
@@ -380,16 +394,15 @@ export function useActiveWorkoutFinish({
           invalidateExerciseCache(queryClient, normalizeDate(entryDate));
         }
       }
-      const completedRunKey = workoutFinishRunKey(finishedWorkout);
       if (
         sessionId != null &&
-        !emittedWorkoutCompletionRuns.has(completedRunKey)
+        !emittedWorkoutCompletionRuns.has(finishedRunKey)
       ) {
-        rememberWorkoutCompletionRun(completedRunKey);
+        rememberWorkoutCompletionRun(finishedRunKey);
         sendWorkoutEvent(finishedWorkout, 'workout.completed', finishedAtMs);
       }
+      if (!liveRunIsFinished()) return;
       const activeWorkout = useActiveWorkoutStore.getState();
-      if (activeWorkout.sessionId !== sessionId) return;
       const celebration = buildWorkoutCelebration(finishedWorkout);
       activeWorkout.clearWorkout();
       if (celebration != null) {

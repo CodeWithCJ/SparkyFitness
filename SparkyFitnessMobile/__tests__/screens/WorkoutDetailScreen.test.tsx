@@ -1,6 +1,7 @@
 import React from 'react';
 import { Share } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import Toast from 'react-native-toast-message';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
@@ -22,6 +23,13 @@ import type {
   ExerciseEntrySetResponse,
   PresetSessionResponse,
 } from '@workspace/shared';
+
+jest.mock('../../src/services/storage', () => ({
+  ...jest.requireActual('../../src/services/storage'),
+  getActiveServerConfig: jest.fn(),
+}));
+
+const mockGetActiveServerConfig = storage.getActiveServerConfig as jest.Mock;
 
 const mockFetchWorkoutHrZones = jest.fn(
   async (_entryId: string): Promise<unknown[]> => []
@@ -234,6 +242,12 @@ function buildSession(
   };
 }
 
+const SERVER_CONFIG = {
+  id: 'config-1',
+  url: 'https://example.com',
+  apiKey: 'key',
+};
+
 describe('WorkoutDetailScreen', () => {
   const renderScreen = (session: PresetSessionResponse) => {
     const route = {
@@ -270,6 +284,7 @@ describe('WorkoutDetailScreen', () => {
       isError: false,
       refetch: jest.fn(),
     } as any);
+    mockGetActiveServerConfig.mockResolvedValue(SERVER_CONFIG);
   });
 
   it('renders collapsed exercise rows and expands into the card set table', () => {
@@ -560,35 +575,120 @@ describe('WorkoutDetailScreen', () => {
     });
 
     it('ignores a second start press while the first is resolving its server config', async () => {
-      let resolveConfig: (config: null) => void = () => undefined;
-      const configPromise = new Promise<null>((resolve) => {
+      let resolveConfig: (config: typeof SERVER_CONFIG) => void = () =>
+        undefined;
+      const configPromise = new Promise<typeof SERVER_CONFIG>((resolve) => {
         resolveConfig = resolve;
       });
-      const configLookup = jest
-        .spyOn(storage, 'getActiveServerConfig')
-        .mockImplementation(() => configPromise);
-      try {
-        const screen = renderScreen(buildSession());
-        expandAndLongPressSet(screen);
+      mockGetActiveServerConfig.mockImplementation(() => configPromise);
+      const screen = renderScreen(buildSession());
+      expandAndLongPressSet(screen);
 
-        const start = mockSheet.props?.items.find(
-          (i) => i.key === 'start-here'
-        );
-        expect(start).toBeDefined();
-        act(() => start!.onPress());
-        act(() => start!.onPress());
+      const start = mockSheet.props?.items.find((i) => i.key === 'start-here');
+      expect(start).toBeDefined();
+      act(() => start!.onPress());
+      act(() => start!.onPress());
 
-        expect(useActiveWorkoutStore.getState().sessionId).toBeNull();
+      expect(useActiveWorkoutStore.getState().sessionId).toBeNull();
 
-        await act(async () => {
-          resolveConfig(null);
+      await act(async () => {
+        resolveConfig(SERVER_CONFIG);
+      });
+
+      expect(useActiveWorkoutStore.getState().sessionId).toBe('session-1');
+      expect(mockNavigation.replace).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows an error and stays retryable when the server config cannot be read', async () => {
+      mockGetActiveServerConfig.mockRejectedValue(
+        new Error('keychain unavailable')
+      );
+      const screen = renderScreen(buildSession());
+      expandAndLongPressSet(screen);
+
+      const start = mockSheet.props?.items.find((i) => i.key === 'start-here');
+      expect(start).toBeDefined();
+      await act(async () => {
+        start!.onPress();
+      });
+
+      expect(useActiveWorkoutStore.getState().sessionId).toBeNull();
+      expect(mockNavigation.replace).not.toHaveBeenCalled();
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'error',
+          text1: 'Failed to save workout',
+          text2: 'Please try again.',
+        })
+      );
+
+      jest.mocked(Toast.show).mockClear();
+      mockGetActiveServerConfig.mockResolvedValue(SERVER_CONFIG);
+      await act(async () => {
+        start!.onPress();
+      });
+
+      expect(useActiveWorkoutStore.getState().sessionId).toBe('session-1');
+      expect(useActiveWorkoutStore.getState().sourceServerConfigId).toBe(
+        SERVER_CONFIG.id
+      );
+      expect(mockNavigation.replace).toHaveBeenCalledWith('ActiveWorkout');
+    });
+
+    it('does not start without an active server config binding', async () => {
+      mockGetActiveServerConfig.mockResolvedValue(null);
+      const screen = renderScreen(buildSession());
+      expandAndLongPressSet(screen);
+
+      const start = mockSheet.props?.items.find((i) => i.key === 'start-here');
+      expect(start).toBeDefined();
+      await act(async () => {
+        start!.onPress();
+      });
+
+      expect(useActiveWorkoutStore.getState().sessionId).toBeNull();
+      expect(mockNavigation.replace).not.toHaveBeenCalled();
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'error',
+          text1: 'No Server Connected',
+        })
+      );
+    });
+
+    it('does not overwrite a workout started while its server config was resolving', async () => {
+      let resolveConfig: (config: typeof SERVER_CONFIG) => void = () =>
+        undefined;
+      const configPromise = new Promise<typeof SERVER_CONFIG>((resolve) => {
+        resolveConfig = resolve;
+      });
+      mockGetActiveServerConfig.mockImplementation(() => configPromise);
+      const screen = renderScreen(buildSession());
+      expandAndLongPressSet(screen);
+
+      const start = mockSheet.props?.items.find((i) => i.key === 'start-here');
+      expect(start).toBeDefined();
+      act(() => start!.onPress());
+
+      const otherSession = buildSession({ id: 'session-2', name: 'Pull Day' });
+      act(() => {
+        useActiveWorkoutStore.getState().startWorkout(otherSession, {
+          sourceServerConfigId: 'config-2',
         });
+      });
+      const otherRunId = useActiveWorkoutStore.getState().runId;
 
-        expect(useActiveWorkoutStore.getState().sessionId).toBe('session-1');
-        expect(mockNavigation.replace).toHaveBeenCalledTimes(1);
-      } finally {
-        configLookup.mockRestore();
-      }
+      await act(async () => {
+        resolveConfig(SERVER_CONFIG);
+        await Promise.resolve();
+      });
+
+      const store = useActiveWorkoutStore.getState();
+      expect(store.sessionId).toBe('session-2');
+      expect(store.runId).toBe(otherRunId);
+      expect(store.sourceServerConfigId).toBe('config-2');
+      expect(store.activeSetId).not.toBeNull();
+      expect(mockNavigation.replace).not.toHaveBeenCalled();
     });
 
     it('omits Start-workout-here while this session is already live', () => {
@@ -815,5 +915,73 @@ describe('WorkoutDetailScreen', () => {
     expect(store.sessionId).toBe('session-1');
     // Presented with the first save once the server is back.
     expect(store.offlineBaseRevision).toBe(7);
+  });
+
+  it('does not resume without an active server config binding', async () => {
+    const { updateWorkout } = jest.requireMock(
+      '../../src/services/api/exerciseApi'
+    ) as { updateWorkout: jest.Mock };
+    mockGetActiveServerConfig.mockRejectedValue(
+      new Error('keychain unavailable')
+    );
+    const screen = renderScreen(
+      buildSession({ status: 'partial', revision: 7 })
+    );
+
+    await act(async () => {
+      fireEvent.press(screen.getByText('Resume Workout'));
+    });
+
+    expect(updateWorkout).not.toHaveBeenCalled();
+    expect(useActiveWorkoutStore.getState().sessionId).toBeNull();
+    expect(mockNavigation.replace).not.toHaveBeenCalled();
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'error' })
+    );
+  });
+
+  it('does not overwrite a workout started while reopening the resumed session', async () => {
+    const { updateWorkout } = jest.requireMock(
+      '../../src/services/api/exerciseApi'
+    ) as { updateWorkout: jest.Mock };
+    let resolveReopen: (value: PresetSessionResponse) => void = () => undefined;
+    updateWorkout.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveReopen = resolve;
+        })
+    );
+    const screen = renderScreen(
+      buildSession({ status: 'partial', revision: 7 })
+    );
+
+    let resumePress!: Promise<void>;
+    act(() => {
+      resumePress = Promise.resolve(
+        fireEvent.press(screen.getByText('Resume Workout'))
+      );
+    });
+    await waitFor(() => expect(updateWorkout).toHaveBeenCalledTimes(1));
+
+    const otherSession = buildSession({ id: 'session-2', name: 'Pull Day' });
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(otherSession, {
+        sourceServerConfigId: 'config-2',
+      });
+    });
+    const otherRunId = useActiveWorkoutStore.getState().runId;
+
+    await act(async () => {
+      resolveReopen(
+        buildSession({ id: 'session-1', status: 'in_progress', revision: 8 })
+      );
+      await resumePress;
+    });
+
+    const store = useActiveWorkoutStore.getState();
+    expect(store.sessionId).toBe('session-2');
+    expect(store.runId).toBe(otherRunId);
+    expect(store.sourceServerConfigId).toBe('config-2');
+    expect(mockNavigation.replace).not.toHaveBeenCalled();
   });
 });

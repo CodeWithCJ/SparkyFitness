@@ -183,6 +183,97 @@ describe('useActiveWorkoutFinish', () => {
     expect(safeGoBack).toHaveBeenCalled();
   });
 
+  it('stops when another run replaces the workout while the flush is pending', async () => {
+    const flush = jest.fn(async () => {
+      useActiveWorkoutStore
+        .getState()
+        .startWorkout(makeSession({ id: 'session-2' }));
+      return false;
+    });
+    const { result, navigation, safeGoBack } = renderFinishHook(flush);
+
+    await act(async () => {
+      await result.current.handleFinish();
+    });
+
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(useActiveWorkoutStore.getState().sessionId).toBe('session-2');
+    expect(mockUpdateWorkout).not.toHaveBeenCalled();
+    expect(mockCheckServerConnection).not.toHaveBeenCalled();
+    expect(mockQueueActiveWorkoutForUpload).not.toHaveBeenCalled();
+    expect(safeGoBack).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it('leaves a same-session replacement run live after stamping the finished run', async () => {
+    let resolveStamp: (value: unknown) => void = () => undefined;
+    mockUpdateWorkout.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStamp = resolve;
+        }) as never
+    );
+    const { result, navigation, safeGoBack } = renderFinishHook();
+
+    let finishPromise!: Promise<void>;
+    act(() => {
+      finishPromise = result.current.handleFinish();
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockUpdateWorkout).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+    });
+    const replacementRunId = useActiveWorkoutStore.getState().runId;
+    mockSendWorkoutEvent.mockClear();
+
+    await act(async () => {
+      resolveStamp({});
+      await finishPromise;
+    });
+
+    expect(mockSendWorkoutEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 'session-1' }),
+      'workout.completed',
+      expect.any(Number)
+    );
+    const store = useActiveWorkoutStore.getState();
+    expect(store.sessionId).toBe('session-1');
+    expect(store.runId).toBe(replacementRunId);
+    expect(store.session).not.toBeNull();
+    expect(safeGoBack).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it('does not queue or alert a same-session replacement run when the stamp fails', async () => {
+    mockUpdateWorkout.mockImplementationOnce(async () => {
+      useActiveWorkoutStore.getState().startWorkout(makeSession());
+      throw new Error('network');
+    });
+    const { result, navigation, safeGoBack } = renderFinishHook();
+
+    await act(async () => {
+      await result.current.handleFinish();
+    });
+
+    const store = useActiveWorkoutStore.getState();
+    expect(store.sessionId).toBe('session-1');
+    expect(store.session).not.toBeNull();
+    expect(mockCheckServerConnection).not.toHaveBeenCalled();
+    expect(mockQueueActiveWorkoutForUpload).not.toHaveBeenCalled();
+    expect(mockSendWorkoutEvent).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'workout.completed',
+      expect.anything()
+    );
+    expect(safeGoBack).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
   it('still emits completion for a finished workout replaced by another run in flight', async () => {
     let resolveStamp: (value: unknown) => void = () => undefined;
     mockUpdateWorkout.mockImplementationOnce(
