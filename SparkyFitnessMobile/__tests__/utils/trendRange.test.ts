@@ -2,7 +2,9 @@ import {
   MAX_CUSTOM_RANGE_DAYS,
   clampCustomRange,
   resolveReportWindow,
+  trendRangeForDay,
 } from '../../src/utils/trendRange';
+import { addDays } from '../../src/utils/dateUtils';
 
 const TODAY = '2026-10-11';
 
@@ -86,5 +88,21 @@ describe('resolveReportWindow', () => {
     const window = resolveReportWindow('custom', null, TODAY);
     expect(window.days).toBe(30);
     expect(window.chartRange).toBe('30d');
+  });
+});
+
+describe('trendRangeForDay', () => {
+  it('picks the shortest preset that reaches the day', () => {
+    expect(trendRangeForDay(TODAY, TODAY)).toBe('7d');
+    expect(trendRangeForDay(addDays(TODAY, -6), TODAY)).toBe('7d');
+    expect(trendRangeForDay(addDays(TODAY, -7), TODAY)).toBe('30d');
+    expect(trendRangeForDay(addDays(TODAY, -29), TODAY)).toBe('30d');
+    expect(trendRangeForDay(addDays(TODAY, -30), TODAY)).toBe('90d');
+    expect(trendRangeForDay(addDays(TODAY, -89), TODAY)).toBe('90d');
+  });
+
+  it('returns null when no preset contains the day', () => {
+    expect(trendRangeForDay(addDays(TODAY, -90), TODAY)).toBeNull();
+    expect(trendRangeForDay(addDays(TODAY, 1), TODAY)).toBeNull();
   });
 });

@@ -7,8 +7,10 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import { getAppLocale, formatLocalizedNumber } from '../localization';
 import { useNutritionTrends } from '../hooks/useNutritionTrends';
 import { useFoodEntriesRange } from '../hooks/useFoodEntriesRange';
+import { useToday } from '../hooks/useDeviceClock';
 import {
   trendRangeBounds,
+  trendRangeForDay,
   trendRangeSegments,
   type TrendRange,
 } from '../utils/trendRange';
@@ -28,11 +30,20 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const { nutrientKey, nutrientLabel, unit, goal, initialDay } = route.params;
+  const today = useToday();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
-  const [range, setRange] = useState<TrendRange>('7d');
+  const [range, setRange] = useState<TrendRange>(() => {
+    if (!initialDay) return '7d';
+    return trendRangeForDay(initialDay, today) ?? '7d';
+  });
   const [selectedDay, setSelectedDay] = useState<string | null>(
     initialDay ?? null
+  );
+  // Captured at mount: an initial day outside every preset window keeps its
+  // label showing the no-data state; a day inside at mount clears on rollover.
+  const [initialDayOutsideWindows] = useState(
+    () => !!initialDay && trendRangeForDay(initialDay, today) === null
   );
 
   const handleRangeChange = (next: TrendRange) => {
@@ -48,10 +59,16 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
     left: { kind: 'back' },
   });
 
-  const { data, isLoading, isError, today, includedDays } = useNutritionTrends({
+  const { data, isLoading, isError, includedDays } = useNutritionTrends({
     range,
   });
   const { startDate, endDate } = trendRangeBounds(range, today);
+  const activeDay =
+    selectedDay &&
+    ((selectedDay >= startDate && selectedDay <= endDate) ||
+      (initialDayOutsideWindows && selectedDay === initialDay))
+      ? selectedDay
+      : null;
   const sources = useFoodEntriesRange({ startDate, endDate });
 
   // Map historical trend data to extract values for this specific nutrient
@@ -151,7 +168,7 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
           goal={goal}
           includedDays={includedDays}
           onSelectDay={setSelectedDay}
-          selectedDay={selectedDay}
+          selectedDay={activeDay}
         />
 
         {/* Statistics Summary Card */}
@@ -247,8 +264,8 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
           nutrientKey={nutrientKey}
           nutrientLabel={nutrientLabel}
           unit={unit}
-          selectedDay={selectedDay}
-          selectedDayLabel={selectedDay ? formatTooltipDate(selectedDay) : ''}
+          selectedDay={activeDay}
+          selectedDayLabel={activeDay ? formatTooltipDate(activeDay) : ''}
           onClearDay={() => setSelectedDay(null)}
           onViewEntry={(entry) =>
             navigation.navigate('FoodEntryView', { entry })

@@ -1,4 +1,5 @@
 import { addDays } from '../utils/dateUtils';
+import { useToday } from './useDeviceClock';
 import {
   buildNutritionInsights,
   toCaloriesSeries,
@@ -8,6 +9,7 @@ import { useNutritionWindow } from './useNutritionWindow';
 import { emptyNutritionPoint } from './useNutritionTrends';
 
 export function useNutritionReport({ window }: { window: ReportWindow }) {
+  const today = useToday();
   const { startDate, endDate, days } = window;
   const current = useNutritionWindow(startDate, endDate);
   const previous = useNutritionWindow(
@@ -60,6 +62,7 @@ export function useNutritionReport({ window }: { window: ReportWindow }) {
           carbs: dayGoalSets.map((goal) => goal?.carbs ?? null),
           fat: dayGoalSets.map((goal) => goal?.fat ?? null),
         },
+        today,
         seriesPoints
       ),
     },
