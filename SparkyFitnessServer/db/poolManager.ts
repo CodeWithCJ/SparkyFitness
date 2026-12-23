@@ -80,7 +80,10 @@ const RESTORED_WHILE_RUNNING =
  * unchecked, and so does ROLLBACK, so stopped work can still end its
  * transaction. COMMIT is refused like any statement: a transaction that wrote
  * before the restore began and commits after its safety backup would be
- * missing from that backup and then replaced by the load.
+ * missing from that backup and then replaced by the load. A refused COMMIT
+ * rolls the transaction back, as PostgreSQL does for a COMMIT of a failed
+ * one, so a caller that commits in `finally` never returns a client with its
+ * locks still held (they would keep the load waiting).
  */
 function refuseHeldQueriesAfterRestore(pool: pg.Pool): void {
   pool.on('connect', (client) => {
@@ -90,16 +93,35 @@ function refuseHeldQueriesAfterRestore(pool: pg.Pool): void {
         return query(...args);
       return refuseWorkDuringRestore({
         query: query as pg.ClientBase['query'],
-      }).then(() => {
-        // The restore probe can outlast the work that requested this query.
-        if (typeof args[0] === 'object') {
-          const config = args[0] as Partial<ScopedQueryConfig>;
-          config.workSignal?.throwIfAborted();
+      }).then(
+        () => {
+          // The restore probe can outlast the work that requested this query.
+          if (typeof args[0] === 'object') {
+            const config = args[0] as Partial<ScopedQueryConfig>;
+            config.workSignal?.throwIfAborted();
+          }
+          return query(...args);
+        },
+        async (error: unknown) => {
+          if (isCommit(args))
+            await Promise.resolve(query('ROLLBACK')).catch(() => {});
+          throw error;
         }
-        return query(...args);
-      });
+      );
     }) as typeof client.query;
   });
+}
+
+function queryText(args: unknown[]): unknown {
+  const [first] = args;
+  return typeof first === 'string'
+    ? first
+    : (first as { text?: unknown } | undefined)?.text;
+}
+
+function isCommit(args: unknown[]): boolean {
+  const text = queryText(args);
+  return typeof text === 'string' && /^\s*(COMMIT|END)\b/i.test(text);
 }
 
 function isCheckableQuery(args: unknown[]): boolean {
@@ -107,7 +129,7 @@ function isCheckableQuery(args: unknown[]): boolean {
   if (typeof args.at(-1) === 'function') return false;
   const config = first as { submit?: unknown; text?: unknown } | undefined;
   if (typeof config?.submit === 'function') return false;
-  const text = typeof first === 'string' ? first : config?.text;
+  const text = queryText(args);
   return typeof text === 'string' && !/^\s*(ROLLBACK|ABORT)\b/i.test(text);
 }
 
