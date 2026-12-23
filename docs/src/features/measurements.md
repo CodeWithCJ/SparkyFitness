@@ -60,3 +60,5 @@ How it is decided (the same check the web, the mobile app and the AI assistant u
 - That stretch needs at least **6 weigh-ins**, with no gap longer than **7 days** between them, and your latest weigh-in must be from the last 7 days.
 
 Next step: [Reports](/features/reports) to see these numbers as charts.
+
+The mobile app can log these with no connection to your server. See [Offline Use](/features/exercises/offline-workouts#medications-mood-measurements-and-symptoms).

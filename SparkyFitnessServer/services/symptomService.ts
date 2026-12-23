@@ -283,6 +283,15 @@ async function getEntry(userId: string, id: string) {
   return toEntryResponse(row);
 }
 
+/** A replayed create's stored entry, or null when it is new. */
+async function findReplayedEntry(userId: string, clientId: string) {
+  const row = await symptomRepository.findSymptomEntryByClientId(
+    userId,
+    clientId
+  );
+  return row ? toEntryResponse(row) : null;
+}
+
 async function createEntry(userId: string, body: CreateSymptomEntryBody) {
   const { treatments, ...fields } = body;
   assertTreatmentBounds(treatments);
@@ -612,6 +621,7 @@ const symptomService = {
   listEntries,
   listOngoing,
   getEntry,
+  findReplayedEntry,
   createEntry,
   updateEntry,
   endEpisode,

@@ -11,7 +11,11 @@ import type {
 } from '@workspace/shared';
 import { apiFetch, normalizeUrl } from './apiClient';
 import { ApiError } from './errors';
-import { getActiveServerConfig, proxyHeadersToRecord } from '../storage';
+import {
+  getActiveServerConfig,
+  proxyHeadersToRecord,
+  type ServerConfig,
+} from '../storage';
 import { getAuthHeaders, notifySessionExpired } from './authService';
 import { addLog } from '../LogService';
 import { UPLOAD_TIMEOUT_MS, fetchWithTimeout } from '../../utils/concurrency';
@@ -76,9 +80,11 @@ export const updateJournalPrompts = (
   });
 
 export const createJournalEntry = (
-  body: CreateJournalEntryRequest
+  body: CreateJournalEntryRequest,
+  serverConfig?: ServerConfig
 ): Promise<JournalEntryResponse> =>
   apiFetch<JournalEntryResponse>({
+    serverConfig,
     endpoint: BASE,
     serviceName: SERVICE,
     operation: 'save journal entry',
@@ -88,9 +94,11 @@ export const createJournalEntry = (
 
 export const updateJournalEntry = (
   id: string,
-  patch: UpdateJournalEntryRequest
+  patch: UpdateJournalEntryRequest,
+  serverConfig?: ServerConfig
 ): Promise<JournalEntryResponse> =>
   apiFetch<JournalEntryResponse>({
+    serverConfig,
     endpoint: `${BASE}/${encodeURIComponent(id)}`,
     serviceName: SERVICE,
     operation: 'update journal entry',
@@ -98,8 +106,12 @@ export const updateJournalEntry = (
     body: patch,
   });
 
-export const deleteJournalEntry = (id: string): Promise<unknown> =>
+export const deleteJournalEntry = (
+  id: string,
+  serverConfig?: ServerConfig
+): Promise<unknown> =>
   apiFetch<unknown>({
+    serverConfig,
     endpoint: `${BASE}/${encodeURIComponent(id)}`,
     serviceName: SERVICE,
     operation: 'delete journal entry',

@@ -34,6 +34,7 @@ import { refreshRecentDailySummaries } from './dailySummaryCache';
 import { refreshRecentDiaryDays, refreshRecentFoodDays } from './diaryDay';
 import { refreshFoodLibrary } from './foodLibrary';
 import { refreshTrainingPlans } from './trainingPlans';
+import { refreshWellness } from './wellnessPack';
 import { notifyOutboxChanged } from './events';
 import { IDENTITY_COLLECTION, IDENTITY_KEY } from './syncEngine';
 import type { OfflineDb } from './types';
@@ -432,6 +433,12 @@ async function refreshSteps(
       `[Offline] Training programs and calendar not refreshed: ${error}`,
       'WARNING'
     );
+  }
+  // Health logs: a failure never fails the rest of the pack.
+  try {
+    await refreshWellness(db, serverConfigId, startedUnder);
+  } catch (error) {
+    addLog(`[Offline] Health logs not refreshed: ${error}`, 'WARNING');
   }
   if (await abandonedAfterSwitch()) return false;
   if (foodPackDone) {

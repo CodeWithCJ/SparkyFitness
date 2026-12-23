@@ -19,6 +19,7 @@ import {
   listEntries,
   listMedications,
 } from './api/medicationsApi';
+import { withDoseLock } from '../offline/doseLock';
 import { queryClient } from '../hooks/queryClient';
 import { invalidateMedicationEntryCaches } from '../hooks/invalidateMedicationEntryCaches';
 import { addLog, _flushBuffer } from '../services/LogService';
@@ -660,45 +661,51 @@ export async function flushPendingMedicationNotificationActions(): Promise<boole
           return false;
         }
 
-        const existing = await listEntries({
-          fromDate: record.entryDate,
-          toDate: record.entryDate,
-          ...(ownedDoses.length === 1
-            ? { medicationId: ownedDoses[0].medicationId }
-            : {}),
-          serverConfig,
-        });
-
-        const loggedEntry = doseEntryLookup(
-          medications,
-          existing,
+        await withDoseLock(
+          ownedDoses.map((d) => d.medicationId),
           record.entryDate,
-          getDeviceTimezone()
-        );
-        const unlogged = ownedDoses.filter(
-          (d) => !isDoseLogged(loggedEntry, d.medicationId, d.scheduleId)
-        );
+          async () => {
+            const existing = await listEntries({
+              fromDate: record.entryDate,
+              toDate: record.entryDate,
+              ...(ownedDoses.length === 1
+                ? { medicationId: ownedDoses[0].medicationId }
+                : {}),
+              serverConfig,
+            });
 
-        if (unlogged.length > 0) {
-          const takenAt =
-            record.status === 'taken'
-              ? (record.takenAt ?? new Date().toISOString())
-              : undefined;
-          await Promise.all(
-            unlogged.map((d) =>
-              createEntry(
-                {
-                  medication_id: d.medicationId,
-                  schedule_id: d.scheduleId,
-                  status: record.status,
-                  entry_date: record.entryDate,
-                  taken_at: takenAt,
-                },
-                serverConfig
-              )
-            )
-          );
-        }
+            const loggedEntry = doseEntryLookup(
+              medications,
+              existing,
+              record.entryDate,
+              getDeviceTimezone()
+            );
+            const unlogged = ownedDoses.filter(
+              (d) => !isDoseLogged(loggedEntry, d.medicationId, d.scheduleId)
+            );
+
+            if (unlogged.length > 0) {
+              const takenAt =
+                record.status === 'taken'
+                  ? (record.takenAt ?? new Date().toISOString())
+                  : undefined;
+              await Promise.all(
+                unlogged.map((d) =>
+                  createEntry(
+                    {
+                      medication_id: d.medicationId,
+                      schedule_id: d.scheduleId,
+                      status: record.status,
+                      entry_date: record.entryDate,
+                      taken_at: takenAt,
+                    },
+                    serverConfig
+                  )
+                )
+              );
+            }
+          }
+        );
 
         await removeSnoozedReminder(record.key);
         await clearMatchingReminders(
@@ -1278,45 +1285,56 @@ async function handleNotificationAction(
     }
     doses = ownDoses;
 
-    const existing = await listEntries({
-      fromDate: entryDate,
-      toDate: entryDate,
-      ...(doses.length === 1 ? { medicationId: doses[0].medicationId } : {}),
-      serverConfig,
-    });
-
-    const loggedEntry = doseEntryLookup(
-      medications,
-      existing,
+    const loggedCount = await withDoseLock(
+      doses.map((d) => d.medicationId),
       entryDate,
-      getDeviceTimezone()
-    );
-    const unlogged = doses.filter(
-      (d) => !isDoseLogged(loggedEntry, d.medicationId, d.scheduleId)
+      async () => {
+        const existing = await listEntries({
+          fromDate: entryDate,
+          toDate: entryDate,
+          ...(doses.length === 1
+            ? { medicationId: doses[0].medicationId }
+            : {}),
+          serverConfig,
+        });
+
+        const loggedEntry = doseEntryLookup(
+          medications,
+          existing,
+          entryDate,
+          getDeviceTimezone()
+        );
+        const unlogged = doses.filter(
+          (d) => !isDoseLogged(loggedEntry, d.medicationId, d.scheduleId)
+        );
+
+        if (unlogged.length === 0) return 0;
+
+        await Promise.all(
+          unlogged.map((d) =>
+            createEntry(
+              {
+                medication_id: d.medicationId,
+                schedule_id: d.scheduleId,
+                status,
+                entry_date: entryDate,
+                taken_at: takenAt,
+              },
+              serverConfig
+            )
+          )
+        );
+        return unlogged.length;
+      }
     );
 
-    if (unlogged.length === 0) {
+    if (loggedCount === 0) {
       await removePendingAction({ key, entryDate, doses, userId });
       await removeSnoozedReminder(key);
       await clearMatchingReminders(notificationId, key, doses, entryDate);
       invalidateMedicationEntryCaches(queryClient);
       return true;
     }
-
-    await Promise.all(
-      unlogged.map((d) =>
-        createEntry(
-          {
-            medication_id: d.medicationId,
-            schedule_id: d.scheduleId,
-            status,
-            entry_date: entryDate,
-            taken_at: takenAt,
-          },
-          serverConfig
-        )
-      )
-    );
 
     await removePendingAction({ key, entryDate, doses, userId });
     await removeSnoozedReminder(key);
@@ -1329,7 +1347,7 @@ async function handleNotificationAction(
     invalidateMedicationEntryCaches(queryClient);
 
     addLog(
-      `[MedicationNotificationAction] Logged ${unlogged.length} medication(s) as ${status}`,
+      `[MedicationNotificationAction] Logged ${loggedCount} medication(s) as ${status}`,
       'DEBUG'
     );
     return true;

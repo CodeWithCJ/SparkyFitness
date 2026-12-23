@@ -10,6 +10,8 @@ import {
 import { addLog } from '../services/LogService';
 import type { ServerConfig } from '../services/storage';
 import { featureChoicesQueryKey } from './queryKeys';
+import { CACHE_COLLECTIONS, SINGLE_DOCUMENT_KEY } from '../offline/collections';
+import { keptRead } from '../offline/wellnessReads';
 import { startedOn } from './queryOwner';
 import { serverOnScreen } from './serverOnScreen';
 
@@ -23,7 +25,13 @@ import { serverOnScreen } from './serverOnScreen';
 export function useFeatureChoicesQuery() {
   return useQuery({
     queryKey: featureChoicesQueryKey,
-    queryFn: fetchFeatureChoices,
+    // Saved on the phone, so a feature turned off stays hidden offline.
+    queryFn: () =>
+      keptRead(
+        CACHE_COLLECTIONS.featureChoices,
+        SINGLE_DOCUMENT_KEY,
+        fetchFeatureChoices
+      ),
   });
 }
 

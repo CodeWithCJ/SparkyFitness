@@ -1,4 +1,7 @@
 import { useRef, useState } from 'react';
+import { serverMayBeDown } from '../utils/serverErrors';
+import { toastIfKeptOnPhone } from '../offline/savedOnPhoneToast';
+import { queuedCount } from '../offline/wellnessQueue';
 import {
   View,
   Text,
@@ -51,6 +54,7 @@ import {
   type SymptomScaleType,
   type SymptomImpact,
   type CreateSymptomEntryBody,
+  CreateSymptomDefinitionBody,
 } from '@workspace/shared';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SymptomLog'>;
@@ -344,6 +348,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
     // A built-in becomes a saved definition the first time it is logged, as on
     // the web, so the entry can point at it.
     let entrySymptomId = symptomId;
+    let definition: CreateSymptomDefinitionBody | undefined;
     if (!entrySymptomId && !existingEntry && selectedChoice) {
       entrySymptomId = selectedChoice.definitionId;
       // Saving a built-in overwrites a saved definition of the same name, so
@@ -360,13 +365,13 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
         return;
       }
       if (!entrySymptomId) {
+        const body = definitionBodyFromChoice(selectedChoice);
         try {
-          const def = await saveDefinition.mutateAsync(
-            definitionBodyFromChoice(selectedChoice)
-          );
-          entrySymptomId = def.id;
-        } catch {
-          return;
+          entrySymptomId = (await saveDefinition.mutateAsync(body)).id;
+        } catch (error) {
+          if (!serverMayBeDown(error)) return;
+          // Saved along with the log once the server can be reached.
+          definition = body;
         }
       }
     }
@@ -419,10 +424,15 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       })),
     };
 
+    const queuedBefore = queuedCount();
     if (existingEntry) {
       await updateEntry.mutateAsync({ id: existingEntry.id, body: payload });
+      toastIfKeptOnPhone(queuedBefore, t);
     } else {
-      await logEntry.mutateAsync(payload);
+      await logEntry.mutateAsync(
+        definition ? { ...payload, definition } : payload
+      );
+      toastIfKeptOnPhone(queuedBefore, t);
     }
     navigation.goBack();
   };

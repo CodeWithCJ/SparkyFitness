@@ -147,6 +147,7 @@ describe('useLogDose', () => {
         status: 'taken',
         entry_date: SELECTED_DATE,
         taken_at: expect.any(String),
+        client_id: expect.any(String),
       });
     });
     expect(Toast.show).toHaveBeenCalledWith({
@@ -169,6 +170,7 @@ describe('useLogDose', () => {
         status: 'skipped',
         entry_date: SELECTED_DATE,
         taken_at: undefined,
+        client_id: expect.any(String),
       });
     });
     expect(Toast.show).toHaveBeenCalledWith({
@@ -310,6 +312,7 @@ describe('useLogDose', () => {
         status: 'prn_taken',
         entry_date: SELECTED_DATE,
         taken_at: expect.any(String),
+        client_id: expect.any(String),
       });
     });
     expect(Toast.show).toHaveBeenCalledWith({

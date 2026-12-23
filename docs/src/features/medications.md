@@ -122,3 +122,5 @@ Medications are your own data. Acting for someone else needs the medications per
 **Settings → Features** hides medications, supplements and GLP-1 tracking together: the tab, the Add menu entry and the report on the website, the Library row, the dashboard card and the reminder settings in the app. Nothing is deleted, supplement nutrients still count, and the AI assistant can still read and log them. In the app, medication reminders stop while it is off. Each platform has its own switch. On the watch, the Medications page leaves and the Wear OS tile and complication say it is off; if it was the only page shown, Goals appears. A server without **Settings → Features** keeps medications on and asks you to update. See [User Settings](/features/user-settings).
 
 Next step: [Check-In](/features/check-in) to carry on from here.
+
+The mobile app can log these with no connection to your server. See [Offline Use](/features/exercises/offline-workouts#medications-mood-measurements-and-symptoms).

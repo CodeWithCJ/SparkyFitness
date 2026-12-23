@@ -660,6 +660,16 @@ const createEntry: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateMedicationEntryBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    if (body.data.client_id) {
+      const stored = await medicationEntryRepository.findEntryByClientId(
+        req.userId,
+        body.data.client_id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     // Resolve timezone-aware defaults so we don't fall back to UTC CURRENT_DATE
     if (!body.data.entry_date) {
       const tz = await loadUserTimezone(req.userId);
@@ -1114,6 +1124,16 @@ const createInjection: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateInjectionBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    if (body.data.client_id) {
+      const stored = await injectionRepository.findInjectionByClientId(
+        req.userId,
+        body.data.client_id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     // Resolve timezone-aware defaults so we don't fall back to UTC CURRENT_DATE
     if (!body.data.entry_date) {
       const tz = await loadUserTimezone(req.userId);
@@ -1130,6 +1150,11 @@ const createInjection: RequestHandler = async (req, res, next) => {
     );
     res.status(201).json(injection);
   } catch (error) {
+    // The medication or pen was deleted: retrying cannot help, so say so.
+    if ((error as { code?: string }).code === '23503') {
+      res.status(400).json({ error: 'Medication or pen not found' });
+      return;
+    }
     next(error);
   }
 };

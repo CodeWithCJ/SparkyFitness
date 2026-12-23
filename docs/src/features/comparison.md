@@ -116,7 +116,7 @@ These are the projects most people compare SparkyFitness against when they want 
 | Web application | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ |
 | Native iOS app | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
 | Native Android app | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Offline logging on mobile | 🟡 workouts, food and water ([details](/features/exercises/offline-workouts)) | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Offline logging on mobile | 🟡 workouts, food, water and health logs ([details](/features/exercises/offline-workouts)) | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Home-screen widget | ✅ | ❌ | ❌ | ❌ | ✅ | ❌ |
 | Wearable & health-platform sync | ✅ 8+ services | ❌ | 🟡 Health Connect | ❌ | ❌ | 🟡 |
 | Writes data back to Apple Health / Health Connect | ✅ workouts, nutrition, water, body measurements, toothbrushing (iOS) ([details](/mobile-app/health-writeback)) | ❌ | ❌ | ❌ | ❌ | ❌ |
@@ -341,7 +341,7 @@ Being straight about the gaps:
 - **Only a small social layer.** There is no feed and no following. [Challenges](/features/challenges) give friends on the same server a leaderboard or group goal, and sharing is otherwise delegated caregiver access, not a community.
 - **No grocery or shopping lists**, and no macro/carb cycling scheduling.
 - **No server-side reminders.** Medication and check-in reminders are local notifications from the mobile app; there is no background notification service, so cycle and ovulation reminders remain on the roadmap.
-- **Offline use on mobile is partial.** Workouts, recent food and water can be logged without a connection and are uploaded later ([Offline Workouts](/features/exercises/offline-workouts)); most other screens need your server. wger and the local-first Android trackers beat us here.
+- **Offline use on mobile is partial.** Workouts, food, water, medications, mood, measurements and symptoms can be logged without a connection and are uploaded later ([Offline Use](/features/exercises/offline-workouts)); most other screens need your server. wger and the local-first Android trackers beat us here.
 - **Postpartum and menopause cycle modes are selectable but have no dedicated trackers** such as lochia, breastfeeding or HRT logs ([Cycle Hub modes](/features/cycle-hub/modes-comparison)).
 - **The food database is only as good as your provider.** There is no SparkyFitness-curated, verified database behind it.
 - **The docs you are reading are incomplete.** Several feature pages are still stubs.

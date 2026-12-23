@@ -1,4 +1,21 @@
 import React, { useCallback, useState } from 'react';
+import {
+  discardRefusedLog,
+  resolveDoseConflict,
+} from '../offline/wellnessConflicts';
+import {
+  CHECK_IN_UPSERT,
+  CUSTOM_MEASUREMENT_SET,
+  INJECTION_LOG,
+  MEDICATION_DOSE_SET,
+  MEDICATION_PRN_LOG,
+  JOURNAL_LOG,
+  MOOD_LOG,
+  SYMPTOM_FREE_SET,
+  SYMPTOM_LOG,
+  WELLNESS_KINDS,
+  type DosePayload,
+} from '../offline/wellnessQueue';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Alert, ScrollView, Text, View } from 'react-native';
@@ -97,6 +114,23 @@ function kindLabel(row: OutboxRow, t: TFunction): string {
   }
   if (row.kind.startsWith('water')) {
     return t('offline.kind.water', { defaultValue: 'Drink' });
+  }
+  switch (row.kind) {
+    case CHECK_IN_UPSERT:
+    case CUSTOM_MEASUREMENT_SET:
+      return t('offline.kind.measurement', { defaultValue: 'Measurements' });
+    case JOURNAL_LOG:
+      return t('offline.kind.journal', { defaultValue: 'Journal entry' });
+    case MOOD_LOG:
+      return t('offline.kind.mood', { defaultValue: 'Mood check-in' });
+    case MEDICATION_DOSE_SET:
+    case MEDICATION_PRN_LOG:
+      return t('offline.kind.medication', { defaultValue: 'Medication dose' });
+    case INJECTION_LOG:
+      return t('offline.kind.injection', { defaultValue: 'Injection' });
+    case SYMPTOM_LOG:
+    case SYMPTOM_FREE_SET:
+      return t('offline.kind.symptom', { defaultValue: 'Symptom log' });
   }
   return t('offline.kind.other', { defaultValue: 'Saved change' });
 }
@@ -302,6 +336,79 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
     [t]
   );
 
+  const askDoseChoice = useCallback(
+    (row: OutboxRow) => {
+      const dose = row.payload as DosePayload;
+      const phone =
+        dose.status === 'taken'
+          ? t('offline.dose.taken', { defaultValue: 'taken' })
+          : dose.status === 'skipped'
+            ? t('offline.dose.skipped', { defaultValue: 'skipped' })
+            : t('offline.dose.notLogged', { defaultValue: 'not logged' });
+      Alert.alert(
+        t('offline.conflict.changedTitle', {
+          defaultValue: 'Changed somewhere else',
+        }),
+        t('offline.dose.message', {
+          defaultValue:
+            'On this phone {{name}} is {{status}}. It was logged differently on another device. Which one do you want to keep?',
+          name:
+            dose.name ??
+            t('offline.kind.medication', { defaultValue: 'Medication dose' }),
+          status: phone,
+        }),
+        [
+          {
+            text: t('offline.dose.keepPhone', {
+              defaultValue: 'Keep this phone’s',
+            }),
+            onPress: () =>
+              void resolveDoseConflict(row.id, 'phone').then(() =>
+                drainOutbox('manual')
+              ),
+          },
+          {
+            text: t('offline.dose.keepServer', {
+              defaultValue: 'Keep the other',
+            }),
+            onPress: () => void resolveDoseConflict(row.id, 'server'),
+          },
+          {
+            text: t('common.cancel', { defaultValue: 'Cancel' }),
+            style: 'cancel',
+          },
+        ],
+        { cancelable: true }
+      );
+    },
+    [t]
+  );
+
+  const askDiscardRefused = useCallback(
+    (row: OutboxRow) => {
+      Alert.alert(
+        t('offline.status.failed', {
+          defaultValue: 'The server did not accept it',
+        }),
+        kindLabel(row, t),
+        [
+          {
+            text: t('common.cancel', { defaultValue: 'Cancel' }),
+            style: 'cancel',
+          },
+          {
+            text: t('offline.ownerless.discard', {
+              defaultValue: 'Discard this upload',
+            }),
+            style: 'destructive',
+            onPress: () => void discardRefusedLog(row.id),
+          },
+        ]
+      );
+    },
+    [t]
+  );
+
   const picturesOnMobileData = useAppPreferencesStore(
     (state) => state.offlinePicturesOnMobileData
   );
@@ -368,7 +475,7 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
         <Text className="text-sm text-text-secondary mb-4">
           {t('offline.intro', {
             defaultValue:
-              'Workouts, recorded runs and rides, food, meals, new foods and drinks can be logged without a connection. They are kept on this phone and uploaded when your server can be reached.',
+              'Workouts, recorded runs and rides, food, meals, new foods, drinks, medications, mood, journal entries, measurements and symptoms can be logged without a connection. They are kept on this phone and uploaded when your server can be reached.',
           })}
         </Text>
 
@@ -410,10 +517,16 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
                 subtitleNumberOfLines={0}
                 onPress={
                   row.status === 'conflict'
-                    ? () => askConflictChoice(row)
+                    ? () =>
+                        row.kind === MEDICATION_DOSE_SET
+                          ? askDoseChoice(row)
+                          : askConflictChoice(row)
                     : row.userId == null
                       ? () => askDiscardOwnerless(row)
-                      : undefined
+                      : row.status === 'failed' &&
+                          WELLNESS_KINDS.includes(row.kind)
+                        ? () => askDiscardRefused(row)
+                        : undefined
                 }
               />
             ))

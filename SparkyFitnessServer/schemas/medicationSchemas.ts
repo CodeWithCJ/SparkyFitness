@@ -173,6 +173,8 @@ export const CreateInjectionBodySchema = z
     deduct_pen: z.boolean().optional(),
     source: z.string().optional(),
     custom_fields: customFields,
+    /** Replay key from the mobile offline queue. */
+    client_id: z.string().uuid().optional(),
   })
   .loose();
 export type CreateInjectionBody = z.infer<typeof CreateInjectionBodySchema>;
@@ -278,6 +280,8 @@ export const CreateMedicationEntryBodySchema = z
     notes: optionalNullableString,
     source: z.string().optional(),
     custom_fields: customFields,
+    /** Replay key from the mobile offline queue. */
+    client_id: z.string().uuid().optional(),
   })
   .loose();
 export type CreateMedicationEntryBody = z.infer<

@@ -42,6 +42,7 @@ const medicationEntriesFieldsSchema = z.object({
   custom_fields: z.unknown(),
   created_at: z.date(),
   updated_at: z.date(),
+  client_id: z.string().nullable(),
 });
 
 export const medicationEntriesSchema = medicationEntriesFieldsSchema.extend({

@@ -1,0 +1,398 @@
+/**
+ * Uploads the offline medication, mood, measurement and symptom logs (#4263).
+ * The payloads are described in `offline/wellnessQueue.ts`.
+ */
+import { invalidateMedicationEntryCaches } from '../../hooks/invalidateMedicationEntryCaches';
+import { queryClient } from '../../hooks/queryClient';
+import {
+  latestManualCustomEntriesRootQueryKey,
+  latestMeasurementsOnOrBeforeRootQueryKey,
+  customMeasurementsByDateQueryKey,
+  measurementsQueryKey,
+  moodEntriesRootQueryKey,
+  symptomEntriesRootQueryKey,
+  symptomFreeDaysRootQueryKey,
+  symptomOngoingQueryKey,
+  journalRootQueryKey,
+} from '../../hooks/queryKeys';
+import { ApiError } from '../../services/api/errors';
+import {
+  createJournalEntry,
+  deleteJournalEntry,
+  updateJournalEntry,
+} from '../../services/api/journalApi';
+import {
+  deleteCustomMeasurement,
+  fetchCustomMeasurementsByDate,
+  saveCustomMeasurement,
+  upsertCheckIn,
+} from '../../services/api/measurementsApi';
+import {
+  createEntry,
+  deleteEntry,
+  deleteInjection,
+  listEntries,
+  listMedications,
+  logInjection,
+  updateEntry,
+} from '../../services/api/medicationsApi';
+import {
+  createMoodCheckin,
+  deleteMoodCheckin,
+  updateMoodCheckin,
+} from '../../services/api/moodApi';
+import {
+  deleteSymptomEntry,
+  endSymptomEpisode,
+  fetchSymptomDefinitions,
+  logSymptomEntry,
+  markSymptomFreeDay,
+  patchSymptomEntry,
+  saveSymptomDefinition,
+  unmarkSymptomFreeDay,
+} from '../../services/api/symptomsApi';
+import type { ServerConfig } from '../../services/storage';
+import {
+  cancelOngoingEpisodeNudge,
+  scheduleOngoingEpisodeNudge,
+} from '../../services/symptomReminderService';
+import { getDeviceTimezone } from '../../utils/dateUtils';
+import { doseEntryLookup } from '../../utils/medications';
+import { withDoseLock } from '../doseLock';
+import { sendResultFromError } from '../syncEngine';
+import type {
+  OutboxHandler,
+  OutboxRow,
+  SendContext,
+  SendResult,
+} from '../types';
+import {
+  CHECK_IN_UPSERT,
+  CUSTOM_MEASUREMENT_SET,
+  INJECTION_LOG,
+  JOURNAL_LOG,
+  MEDICATION_DOSE_SET,
+  MEDICATION_PRN_LOG,
+  MOOD_LOG,
+  SYMPTOM_FREE_SET,
+  SYMPTOM_LOG,
+  WELLNESS_PAYLOAD_VERSION,
+  type CheckInPayload,
+  type CustomMeasurementPayload,
+  type DosePayload,
+  type EntryPayload,
+  type InjectionPayload,
+  type JournalPayload,
+  type MoodPayload,
+  type PrnDosePayload,
+  type SymptomFreePayload,
+  type SymptomPayload,
+} from '../wellnessQueue';
+import { registerOutboxHandler } from './registry';
+
+type Config = ServerConfig | undefined;
+
+/** A removal that finds nothing has already happened. */
+async function removeIfThere(remove: () => Promise<unknown>): Promise<void> {
+  try {
+    await remove();
+  } catch (error) {
+    if (!(error instanceof ApiError && error.statusCode === 404)) throw error;
+  }
+}
+
+function register(
+  kind: string,
+  send: (row: OutboxRow, config: Config) => Promise<SendResult | void>,
+  onSynced: (row: OutboxRow) => void
+): void {
+  const handler: OutboxHandler = {
+    kind,
+    payloadVersion: WELLNESS_PAYLOAD_VERSION,
+    upgrade: (payload) => payload,
+    send: async (row: OutboxRow, context?: SendContext) => {
+      try {
+        const result = await send(row, context?.serverConfig);
+        return result ?? { outcome: 'synced' };
+      } catch (error) {
+        return sendResultFromError(error);
+      }
+    },
+    onSynced,
+  };
+  registerOutboxHandler(handler);
+}
+
+async function sendCheckIn(row: OutboxRow, config: Config): Promise<void> {
+  const { entryDate, fields } = row.payload as CheckInPayload;
+  await upsertCheckIn({ entryDate, ...fields }, config);
+}
+
+async function sendCustomMeasurement(
+  row: OutboxRow,
+  config: Config
+): Promise<void> {
+  const { entryDate, categoryId, value, source, entryId } =
+    row.payload as CustomMeasurementPayload;
+  if (value !== null) {
+    await saveCustomMeasurement(
+      {
+        category_id: categoryId,
+        value,
+        entry_date: entryDate,
+        ...(source && { source }),
+      },
+      config
+    );
+    return;
+  }
+  const ids = entryId
+    ? [entryId]
+    : (await fetchCustomMeasurementsByDate(entryDate, false, config))
+        .filter(
+          (entry) =>
+            entry.category_id === categoryId &&
+            (entry.source ?? 'manual') === 'manual'
+        )
+        .map((entry) => entry.id);
+  for (const id of ids) {
+    await removeIfThere(() => deleteCustomMeasurement(id, config));
+  }
+}
+
+/** See the dose rules in `agent-docs/offline.md`. */
+async function sendDose(row: OutboxRow, config: Config): Promise<SendResult> {
+  const dose = row.payload as DosePayload;
+  return withDoseLock(
+    [dose.medicationId],
+    dose.entryDate,
+    async (): Promise<SendResult> => {
+      const medications = await listMedications({
+        activeOnly: false,
+        serverConfig: config,
+      });
+      const entries = await listEntries({
+        fromDate: dose.entryDate,
+        toDate: dose.entryDate,
+        medicationId: dose.medicationId,
+        serverConfig: config,
+      });
+      const entry = doseEntryLookup(
+        medications,
+        entries,
+        dose.entryDate,
+        getDeviceTimezone()
+      )(dose.medicationId, dose.scheduleId);
+
+      if (!entry) {
+        if (dose.status) {
+          await createEntry(
+            {
+              medication_id: dose.medicationId,
+              schedule_id: dose.scheduleId,
+              status: dose.status,
+              entry_date: dose.entryDate,
+              taken_at: dose.takenAt ?? undefined,
+              client_id: dose.clientId,
+            },
+            config
+          );
+        }
+        return { outcome: 'synced' };
+      }
+
+      const ours =
+        entry.client_id === dose.clientId || entry.id === dose.seenEntryId;
+      if (!ours && !dose.force) {
+        // Logged elsewhere the same way: nothing to add.
+        return entry.status === dose.status
+          ? { outcome: 'synced' }
+          : { outcome: 'conflict' };
+      }
+      if (!dose.status) {
+        await removeIfThere(() => deleteEntry(entry.id, config));
+      } else if (
+        entry.status !== dose.status ||
+        entry.schedule_id !== dose.scheduleId
+      ) {
+        await updateEntry(
+          entry.id,
+          {
+            schedule_id: dose.scheduleId,
+            status: dose.status,
+            taken_at: dose.takenAt ?? undefined,
+          },
+          config
+        );
+      }
+      return { outcome: 'synced' };
+    }
+  );
+}
+
+interface EntryOps<C, P> {
+  create: (
+    body: C,
+    clientId: string,
+    config: Config
+  ) => Promise<{ id: string }>;
+  patch?: (id: string, patch: P, config: Config) => Promise<unknown>;
+  remove: (id: string, config: Config) => Promise<unknown>;
+  end?: (
+    id: string,
+    body: NonNullable<EntryPayload<C, P>['end']>,
+    config: Config
+  ) => Promise<unknown>;
+  /** After everything was accepted, with the entry's server id. */
+  after?: (
+    id: string,
+    payload: EntryPayload<C, P>,
+    config: Config
+  ) => Promise<void>;
+}
+
+/**
+ * A waiting log and what was done to it since. A create whose reply was lost
+ * is repeated under the same key, which answers with the stored entry, so the
+ * later change or removal reaches it.
+ */
+function sendEntry<C, P>(ops: EntryOps<C, P>) {
+  return async (row: OutboxRow, config: Config): Promise<void> => {
+    const payload = row.payload as EntryPayload<C, P>;
+    let id = row.entityId;
+    if (payload.create) {
+      id = (await ops.create(payload.create, row.entityId, config)).id;
+    }
+    if (payload.deleted) {
+      await removeIfThere(() => ops.remove(id, config));
+    } else {
+      if (payload.patch) await ops.patch?.(id, payload.patch, config);
+      if (payload.end) await ops.end?.(id, payload.end, config);
+    }
+    await ops.after?.(id, payload, config);
+  };
+}
+
+const sendMood = sendEntry<
+  NonNullable<MoodPayload['create']>,
+  NonNullable<MoodPayload['patch']>
+>({
+  create: (body, clientId, config) =>
+    createMoodCheckin({ ...body, client_id: clientId }, config),
+  patch: updateMoodCheckin,
+  remove: deleteMoodCheckin,
+});
+
+const sendJournal = sendEntry<
+  NonNullable<JournalPayload['create']>,
+  NonNullable<JournalPayload['patch']>
+>({
+  create: (body, clientId, config) =>
+    createJournalEntry({ ...body, client_id: clientId }, config),
+  patch: updateJournalEntry,
+  remove: deleteJournalEntry,
+});
+
+const sendPrnDose = sendEntry<NonNullable<PrnDosePayload['create']>, never>({
+  create: (body, clientId, config) =>
+    createEntry({ ...body, client_id: clientId }, config),
+  remove: deleteEntry,
+});
+
+const sendInjection = sendEntry<NonNullable<InjectionPayload['create']>, never>(
+  {
+    create: (body, clientId, config) =>
+      logInjection({ ...body, client_id: clientId }, config),
+    remove: deleteInjection,
+  }
+);
+
+const sendSymptom = sendEntry<
+  NonNullable<SymptomPayload['create']>,
+  NonNullable<SymptomPayload['patch']>
+>({
+  create: async ({ definition, ...body }, clientId, config) => {
+    let definitionId = body.symptom_id;
+    if (definition) {
+      // A saved one of this name is used as it is, never written over.
+      const name = definition.name.trim().toLowerCase();
+      const saved = (await fetchSymptomDefinitions(config)).find(
+        (item) => item.name.trim().toLowerCase() === name
+      );
+      definitionId = (
+        saved ?? (await saveSymptomDefinition(definition, config))
+      ).id;
+    }
+    return logSymptomEntry(
+      { ...body, symptom_id: definitionId, client_id: clientId },
+      config
+    );
+  },
+  patch: patchSymptomEntry,
+  end: endSymptomEpisode,
+  remove: deleteSymptomEntry,
+  after: async (id, payload, config) => {
+    if (payload.deleted || payload.end || payload.patch?.ended_at) {
+      await cancelOngoingEpisodeNudge(id);
+      return;
+    }
+    const started = payload.create?.started_at;
+    if (started && !payload.create?.ended_at && config) {
+      const name = payload.display?.symptom_name_snapshot;
+      void scheduleOngoingEpisodeNudge(
+        id,
+        typeof name === 'string' ? name : 'Symptom',
+        started,
+        { serverId: config.id }
+      );
+    }
+  },
+});
+
+async function sendSymptomFree(row: OutboxRow, config: Config): Promise<void> {
+  const { entryDate, free } = row.payload as SymptomFreePayload;
+  if (free) await markSymptomFreeDay(entryDate, config);
+  else await removeIfThere(() => unmarkSymptomFreeDay(entryDate, config));
+}
+
+function invalidate(...queryKeys: (readonly unknown[])[]): void {
+  for (const queryKey of queryKeys) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}
+
+const refreshMedications = () => invalidateMedicationEntryCaches(queryClient);
+
+const refreshSymptoms = () =>
+  invalidate(
+    symptomEntriesRootQueryKey,
+    symptomOngoingQueryKey,
+    ['symptoms', 'entry'],
+    symptomFreeDaysRootQueryKey,
+    ['cycleInsights']
+  );
+
+/** Makes the queued health logs sendable. Called once at app start. */
+export function registerWellnessHandlers(): void {
+  register(CHECK_IN_UPSERT, sendCheckIn, (row) => {
+    if (!row.entryDate) return;
+    invalidate(
+      measurementsQueryKey(row.entryDate),
+      latestMeasurementsOnOrBeforeRootQueryKey
+    );
+  });
+  register(CUSTOM_MEASUREMENT_SET, sendCustomMeasurement, (row) => {
+    if (!row.entryDate) return;
+    invalidate(
+      customMeasurementsByDateQueryKey(row.entryDate),
+      latestManualCustomEntriesRootQueryKey
+    );
+  });
+  register(MOOD_LOG, sendMood, () => invalidate(moodEntriesRootQueryKey));
+  register(JOURNAL_LOG, sendJournal, () => invalidate(journalRootQueryKey));
+  register(MEDICATION_DOSE_SET, sendDose, refreshMedications);
+  register(MEDICATION_PRN_LOG, sendPrnDose, refreshMedications);
+  register(INJECTION_LOG, sendInjection, refreshMedications);
+  register(SYMPTOM_LOG, sendSymptom, refreshSymptoms);
+  register(SYMPTOM_FREE_SET, sendSymptomFree, refreshSymptoms);
+}

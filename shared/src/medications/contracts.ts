@@ -177,6 +177,8 @@ export interface MedicationEntry {
    * a re-sync updates this row instead of adding a second one.
    */
   source_id?: string | null;
+  /** Replay key from the mobile offline queue; see `client_id` on the table. */
+  client_id?: string | null;
   custom_fields: Record<string, unknown>;
   created_at: string;
   updated_at: string;
@@ -204,6 +206,8 @@ export interface CreateMedicationEntryInput {
   source?: string;
   schedules?: CreateScheduleInput[];
   custom_fields?: Record<string, unknown> | null;
+  /** Replay key from the mobile offline queue; see `client_id` on the table. */
+  client_id?: string;
 }
 
 export interface UpdateMedicationEntryInput {
@@ -257,6 +261,8 @@ export interface InjectionEntry {
   site: string | null;
   dose_mg: number | null;
   notes: string | null;
+  /** Replay key from the mobile offline queue; see `client_id` on the table. */
+  client_id?: string | null;
 }
 
 export interface TitrationStep {
@@ -307,6 +313,8 @@ export interface LogInjectionInput {
   dose_mg?: number | null;
   deduct_pen?: boolean;
   notes?: string | null;
+  /** Replay key from the mobile offline queue; see `client_id` on the table. */
+  client_id?: string;
 }
 
 // pen_id/deduct_pen are deliberately not editable: delete and re-log to change the pen.

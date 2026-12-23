@@ -2,21 +2,23 @@ import { useMemo, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
-  listPens,
   createPen,
   updatePen,
   deletePen,
-  listInjections,
-  logInjection,
-  deleteInjection,
   updateInjection,
   listTitration,
   createTitrationStep,
   updateTitrationStep,
   deleteTitrationStep,
   getSerumCurve,
-  getSiteSuggestion,
 } from '../services/api/medicationsApi';
+import {
+  addInjection,
+  readInjections,
+  readPens,
+  readSiteSuggestion,
+  removeInjection,
+} from '../offline/medicationOffline';
 import {
   createCustomCategory,
   saveCustomMeasurement,
@@ -55,7 +57,7 @@ import type {
 export function useMedicationPens(medicationId: string) {
   const query = useQuery({
     queryKey: glp1PensQueryKey(medicationId),
-    queryFn: () => listPens(medicationId),
+    queryFn: () => readPens(medicationId),
     enabled: !!medicationId,
   });
   useRefetchOnFocus(query.refetch, !!medicationId);
@@ -65,7 +67,7 @@ export function useMedicationPens(medicationId: string) {
 export function useInjections(medicationId: string) {
   const query = useQuery({
     queryKey: glp1InjectionsQueryKey(medicationId),
-    queryFn: () => listInjections(medicationId),
+    queryFn: () => readInjections(medicationId),
     enabled: !!medicationId,
   });
   useRefetchOnFocus(query.refetch, !!medicationId);
@@ -93,7 +95,7 @@ export function useSerumCurve(medicationId: string) {
 export function useSiteSuggestion(medicationId: string) {
   return useQuery({
     queryKey: glp1SiteSuggestionQueryKey(medicationId),
-    queryFn: () => getSiteSuggestion(medicationId),
+    queryFn: () => readSiteSuggestion(medicationId),
     enabled: !!medicationId,
   });
 }
@@ -101,7 +103,8 @@ export function useSiteSuggestion(medicationId: string) {
 export function useLogInjection() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: LogInjectionInput) => logInjection(body),
+    mutationFn: ({ name, ...body }: LogInjectionInput & { name?: string }) =>
+      addInjection(body, name),
     onSuccess: () => invalidateMedicationEntryCaches(queryClient),
   });
 }
@@ -118,7 +121,7 @@ export function useUpdateInjection() {
 export function useDeleteInjection() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => deleteInjection(id),
+    mutationFn: (id: string) => removeInjection(id),
     // Deleting credits the dose back to its pen, so the pens refresh as well;
     // they sit under the medications root with everything else.
     onSuccess: () => invalidateMedicationEntryCaches(queryClient),

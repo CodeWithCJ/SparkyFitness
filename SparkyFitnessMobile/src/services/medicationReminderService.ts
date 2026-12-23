@@ -29,7 +29,7 @@ import {
   flushPendingMedicationNotificationActions,
   syncSnoozedMedicationReminders,
 } from './medicationNotificationHandler';
-import { listEntries } from './api/medicationsApi';
+import { readMedicationEntries } from '../offline/medicationOffline';
 
 const REPEAT_MINUTES = [10, 20, 30];
 // iOS keeps only the 64 soonest pending notifications, so base reminders get a
@@ -487,7 +487,7 @@ async function reconcileMedicationRemindersOnce(
     hasMismatchedEntryDate
   ) {
     try {
-      entries = await listEntries({
+      entries = await readMedicationEntries({
         fromDate: today,
         toDate: today,
       });

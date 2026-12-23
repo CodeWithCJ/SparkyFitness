@@ -1,5 +1,6 @@
 import { getClient } from '../db/poolManager.js';
 import { MedicationEntryReferenceError } from '../utils/medicationEntryErrors.js';
+import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import {
   isDuplicateOfSyncedDose,
   isManualDuplicateOfSyncedDose,
@@ -13,7 +14,9 @@ import type {
 
 const ENTRY_COLS = `id, medication_id, schedule_id, user_id, status, taken_at, scheduled_for, entry_date,
   med_name_snapshot, dose_amount_snapshot, dose_unit_snapshot, notes, source, custom_fields, created_at, updated_at,
-  nutrients_snapshot, source_id`;
+  nutrients_snapshot, source_id, client_id`;
+
+const CLIENT_ID_INDEX = 'idx_medication_entries_user_client_id';
 
 /**
  * True while a dose still has the time it was given because only its day was
@@ -31,6 +34,24 @@ function hasAssumedTime(dose: {
     !!dose.taken_at &&
     new Date(assumed).getTime() === new Date(dose.taken_at).getTime()
   );
+}
+
+/**
+ * The dose an earlier request with the same client id already created, if any.
+ * Lets the mobile offline queue replay a log without recording it twice.
+ */
+async function findEntryByClientId(userId: string, clientId: string) {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT ${ENTRY_COLS} FROM medication_entries
+        WHERE user_id = $1 AND client_id = $2`,
+      [userId, clientId]
+    );
+    return result.rows[0] ?? null;
+  } finally {
+    client.release();
+  }
 }
 
 async function createEntry(userId: string, data: CreateMedicationEntryBody) {
@@ -160,6 +181,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
                dose_amount_snapshot = COALESCE(dose_amount_snapshot, $9),
                dose_unit_snapshot = COALESCE(dose_unit_snapshot, $10),
                nutrients_snapshot = COALESCE(nutrients_snapshot, $11::jsonb),
+               client_id = COALESCE($13::uuid, client_id),
                updated_at = NOW()
               WHERE id = $1 AND user_id = $3
               RETURNING ${ENTRY_COLS}`,
@@ -178,6 +200,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
                 ? JSON.stringify(nutrientsSnapshot)
                 : null,
               data.source ?? null,
+              data.client_id ?? null,
             ]
           );
           if (updated.rows[0]) {
@@ -195,9 +218,9 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
       `INSERT INTO medication_entries (
          medication_id, schedule_id, user_id, status, taken_at, scheduled_for, entry_date,
          med_name_snapshot, dose_amount_snapshot, dose_unit_snapshot, notes, source, custom_fields,
-         nutrients_snapshot)
+         client_id, nutrients_snapshot)
        VALUES ($1, $2, $3, COALESCE($4, 'taken'), COALESCE($5, NOW()), $6, COALESCE($7, CURRENT_DATE),
-         $8, $9, $10, $11, COALESCE($12, 'manual'), COALESCE($13, '{}'::jsonb), $14)
+         $8, $9, $10, $11, COALESCE($12, 'manual'), COALESCE($13, '{}'::jsonb), $14, $15)
        RETURNING ${ENTRY_COLS}`,
       [
         medicationId,
@@ -213,6 +236,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
         data.notes ?? null,
         data.source ?? null,
         data.custom_fields ? JSON.stringify(data.custom_fields) : null,
+        data.client_id ?? null,
         nutrientsSnapshot !== null && nutrientsSnapshot !== undefined
           ? JSON.stringify(nutrientsSnapshot)
           : null,
@@ -222,6 +246,11 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
     return result.rows[0];
   } catch (err) {
     await client.query('ROLLBACK');
+    // Two copies of one replayed request raced: the other committed first.
+    if (data.client_id && isUniqueViolationOn(err, CLIENT_ID_INDEX)) {
+      const winner = await findEntryByClientId(userId, data.client_id);
+      if (winner) return winner;
+    }
     throw err;
   } finally {
     client.release();
@@ -323,6 +352,7 @@ async function listEntriesWithInjections(
               i.dose_mg AS dose_amount_snapshot, 'mg'::text AS dose_unit_snapshot,
               i.notes, i.source, i.custom_fields, i.created_at, i.updated_at,
               NULL::jsonb AS nutrients_snapshot, NULL::varchar AS source_id,
+              i.client_id,
               i.site, 'injection'::text AS entry_type
          FROM injection_entries i
          LEFT JOIN medications m ON m.id = i.medication_id
@@ -690,6 +720,7 @@ export {
   deleteSyncedEntry,
 };
 export default {
+  findEntryByClientId,
   createEntry,
   listEntries,
   listEntriesWithInjections,

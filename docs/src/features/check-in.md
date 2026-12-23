@@ -117,3 +117,5 @@ Like any other item in the **+** menu, you can move or hide **Daily Check-In** i
 If a tab is missing, check **Settings → Profile & Account → Features**.
 
 Next step: [Measurements](/features/measurements) to carry on from here.
+
+The mobile app can log these with no connection to your server. See [Offline Use](/features/exercises/offline-workouts#medications-mood-measurements-and-symptoms).

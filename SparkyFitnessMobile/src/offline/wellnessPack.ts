@@ -1,0 +1,210 @@
+/**
+ * The part of the offline pack for medications, mood, measurements and
+ * symptoms (#4263): the last week, saved under the keys the screens read.
+ * It asks the server directly, so it never saves a copy back onto itself.
+ */
+import {
+  fetchCustomCategories,
+  fetchCustomMeasurementsByDate,
+  fetchLatestCheckInMeasurementsOnOrBefore,
+  fetchLatestManualCustomEntriesOnOrBefore,
+  fetchMeasurements,
+} from '../services/api/measurementsApi';
+import {
+  getSiteSuggestion,
+  listEntries,
+  listInjections,
+  listMedications,
+  listPens,
+} from '../services/api/medicationsApi';
+import {
+  fetchCustomMoods,
+  fetchMoodCheckinsForDate,
+} from '../services/api/moodApi';
+import {
+  fetchOngoingEpisodes,
+  fetchSymptomDefinitions,
+  fetchSymptomEntriesDetailed,
+  fetchSymptomFreeDays,
+} from '../services/api/symptomsApi';
+import {
+  fetchJournalEntries,
+  fetchJournalPrompts,
+  fetchJournalStats,
+} from '../services/api/journalApi';
+import { JOURNAL_RECENT_KEY } from './journalOffline';
+import { fetchFeatureChoices } from '../services/api/featureChoicesApi';
+import { addLog } from '../services/LogService';
+import { addDays, getTodayDate } from '../utils/dateUtils';
+import { accountGeneration } from './accountGeneration';
+import { putCacheRows } from './cacheStore';
+import { CACHE_COLLECTIONS, SINGLE_DOCUMENT_KEY } from './collections';
+import type { OfflineDb } from './types';
+import { WELLNESS_PACK_KEY } from './wellnessReads';
+
+const DAYS = 7;
+
+export async function refreshWellness(
+  db: OfflineDb,
+  serverConfigId: string,
+  startedUnder: number
+): Promise<void> {
+  const today = getTodayDate();
+  const days = Array.from({ length: DAYS }, (_, i) => addDays(today, -i));
+  const oldest = days[days.length - 1];
+
+  const put = async (collection: string, key: string, payload: unknown) => {
+    if (accountGeneration() !== startedUnder) return;
+    await putCacheRows(db, serverConfigId, collection, [{ key, payload }]);
+  };
+  /** The shape `keptRead` saves. */
+  const keep = (collection: string, key: string, value: unknown) =>
+    put(collection, key, { value });
+
+  let kept = 0;
+  const part = async (name: string, work: () => Promise<void>) => {
+    if (accountGeneration() !== startedUnder) return;
+    try {
+      await work();
+      kept += 1;
+    } catch (error) {
+      addLog(`[Offline] ${name} not refreshed: ${error}`, 'WARNING');
+    }
+  };
+
+  await part('Feature choices', async () => {
+    await keep(
+      CACHE_COLLECTIONS.featureChoices,
+      SINGLE_DOCUMENT_KEY,
+      await fetchFeatureChoices()
+    );
+  });
+  await part('Medications', async () => {
+    const all = await listMedications();
+    await keep(CACHE_COLLECTIONS.medications, 'all', all);
+    await keep(
+      CACHE_COLLECTIONS.medications,
+      'active',
+      await listMedications({ activeOnly: true })
+    );
+    for (const day of days) {
+      await put(
+        CACHE_COLLECTIONS.medicationEntriesDay,
+        day,
+        await listEntries({ fromDate: day, toDate: day })
+      );
+    }
+    for (const med of all.filter((m) => m.is_glp1 && m.is_active)) {
+      await keep(
+        CACHE_COLLECTIONS.injections,
+        med.id,
+        await listInjections(med.id)
+      );
+      await keep(CACHE_COLLECTIONS.pens, med.id, await listPens(med.id));
+      await keep(
+        CACHE_COLLECTIONS.siteSuggestion,
+        med.id,
+        await getSiteSuggestion(med.id)
+      );
+    }
+  });
+  await part('Mood', async () => {
+    await keep(
+      CACHE_COLLECTIONS.moodOther,
+      'customMoods',
+      await fetchCustomMoods()
+    );
+    for (const day of days) {
+      await keep(
+        CACHE_COLLECTIONS.moodDay,
+        day,
+        await fetchMoodCheckinsForDate(day)
+      );
+    }
+  });
+  await part('Measurements', async () => {
+    await keep(
+      CACHE_COLLECTIONS.measurementOther,
+      'categories',
+      await fetchCustomCategories()
+    );
+    await keep(
+      CACHE_COLLECTIONS.measurementOther,
+      `latest:${today}`,
+      await fetchLatestCheckInMeasurementsOnOrBefore(today)
+    );
+    for (const day of days) {
+      await keep(
+        CACHE_COLLECTIONS.checkInDay,
+        day,
+        await fetchMeasurements(day)
+      );
+      await keep(
+        CACHE_COLLECTIONS.customDay,
+        day,
+        await fetchCustomMeasurementsByDate(day)
+      );
+    }
+  });
+  await part('Previous custom values', async () => {
+    await keep(
+      CACHE_COLLECTIONS.measurementOther,
+      `latestCustom:${today}`,
+      await fetchLatestManualCustomEntriesOnOrBefore(today)
+    );
+  });
+  await part('Symptoms', async () => {
+    await keep(
+      CACHE_COLLECTIONS.symptomOther,
+      'definitions',
+      await fetchSymptomDefinitions()
+    );
+    await keep(
+      CACHE_COLLECTIONS.symptomOther,
+      'ongoing',
+      await fetchOngoingEpisodes()
+    );
+    for (const day of days) {
+      await put(
+        CACHE_COLLECTIONS.symptomDay,
+        `${day}_${day}_0`,
+        await fetchSymptomEntriesDetailed(day, day)
+      );
+    }
+    await put(
+      CACHE_COLLECTIONS.symptomFreeDay,
+      `${oldest}_${today}`,
+      await fetchSymptomFreeDays(oldest, today)
+    );
+  });
+
+  await part('Journal', async () => {
+    await put(
+      CACHE_COLLECTIONS.journal,
+      JOURNAL_RECENT_KEY,
+      await fetchJournalEntries({
+        startDate: addDays(today, -365),
+        endDate: addDays(today, 1),
+        status: 'all',
+        limit: 100,
+      })
+    );
+    await keep(
+      CACHE_COLLECTIONS.journal,
+      'stats',
+      await fetchJournalStats(today)
+    );
+    await keep(
+      CACHE_COLLECTIONS.journal,
+      'prompts',
+      await fetchJournalPrompts()
+    );
+  });
+
+  // With something saved, a day that starts offline reads as an empty one.
+  if (kept > 0) {
+    await put(CACHE_COLLECTIONS.pack, WELLNESS_PACK_KEY, {
+      completedAt: Date.now(),
+    });
+  }
+}

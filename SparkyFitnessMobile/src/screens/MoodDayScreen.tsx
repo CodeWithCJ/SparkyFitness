@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import WaitingMark from '../components/WaitingMark';
 import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { useTranslation } from 'react-i18next';
@@ -230,19 +231,26 @@ function MoodDayContent({
           </View>
           <View className="gap-2">
             {rows.map((entry) => (
-              <MoodCheckinListItem
-                key={entry.id}
-                entry={entry}
-                time={
-                  formatTimeLabel(draftFromEntry(entry, tz).time, timeFormat) ??
-                  ''
-                }
-                customMoods={customMoods}
-                onPress={() =>
-                  navigation.navigate('MoodLog', { date, checkinId: entry.id })
-                }
-                onDelete={() => void handleDelete(entry.id)}
-              />
+              <View key={entry.id}>
+                <MoodCheckinListItem
+                  entry={entry}
+                  time={
+                    formatTimeLabel(
+                      draftFromEntry(entry, tz).time,
+                      timeFormat
+                    ) ?? ''
+                  }
+                  customMoods={customMoods}
+                  onPress={() =>
+                    navigation.navigate('MoodLog', {
+                      date,
+                      checkinId: entry.id,
+                    })
+                  }
+                  onDelete={() => void handleDelete(entry.id)}
+                />
+                <WaitingMark id={entry.id} />
+              </View>
             ))}
           </View>
         </>

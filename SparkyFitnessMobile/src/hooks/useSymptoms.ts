@@ -4,6 +4,19 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
+import {
+  endSymptom,
+  logSymptom,
+  readOngoingEpisodes,
+  readSymptomDefinitions,
+  readSymptomEntries,
+  readSymptomEntry,
+  readSymptomFreeDays,
+  removeSymptom,
+  setSymptomFree,
+  updateSymptom,
+} from '../offline/symptomOffline';
+import { isPendingEntryId } from '../offline/foodEntryHandOver';
 import { useTranslation } from 'react-i18next';
 import type {
   CreateSymptomDefinitionBody,
@@ -19,23 +32,13 @@ import type {
 import { withoutCycleHubSymptoms } from '@workspace/shared';
 import { useMobileFeatures } from './useMobileFeatures';
 import {
+  deleteSymptomEntry,
   listSymptomEntries,
   createSymptomEntry,
-  deleteSymptomEntry,
-  fetchSymptomDefinitions,
   saveSymptomDefinition,
   updateSymptomDefinition,
   saveSymptomOption,
-  fetchSymptomEntriesDetailed,
-  fetchOngoingEpisodes,
-  fetchSymptomEntry,
-  logSymptomEntry,
-  patchSymptomEntry,
-  endSymptomEpisode,
   addSymptomSeverity,
-  fetchSymptomFreeDays,
-  markSymptomFreeDay,
-  unmarkSymptomFreeDay,
   uploadSymptomPhoto,
   type SymptomEntry,
 } from '../services/api/symptomsApi';
@@ -153,7 +156,7 @@ export const invalidateSymptomEntryCaches = (queryClient: QueryClient) => {
 export function useSymptomDefinitions() {
   const query = useQuery<SymptomDefinitionResponse[]>({
     queryKey: symptomDefinitionsQueryKey,
-    queryFn: fetchSymptomDefinitions,
+    queryFn: readSymptomDefinitions,
   });
   return {
     definitions: query.data ?? [],
@@ -178,7 +181,7 @@ function useCycleHubSymptomsFilter() {
 export function useOngoingEpisodes(enabled = true) {
   const query = useQuery<SymptomEntryResponse[]>({
     queryKey: symptomOngoingQueryKey,
-    queryFn: () => fetchOngoingEpisodes(),
+    queryFn: readOngoingEpisodes,
     enabled,
     select: useCycleHubSymptomsFilter(),
   });
@@ -200,8 +203,7 @@ export function useSymptomEntriesDetailed({
 }) {
   const query = useQuery<SymptomEntryResponse[]>({
     queryKey: symptomEntriesDetailedQueryKey(fromDate, toDate, overlapping),
-    queryFn: () =>
-      fetchSymptomEntriesDetailed(fromDate, toDate, { overlapping }),
+    queryFn: () => readSymptomEntries(fromDate, toDate, { overlapping }),
     enabled,
     select: useCycleHubSymptomsFilter(),
   });
@@ -216,7 +218,7 @@ export function useSymptomEntriesDetailed({
 export function useSymptomEntry(id: string | null | undefined) {
   const query = useQuery<SymptomEntryResponse>({
     queryKey: ['symptoms', 'entry', id],
-    queryFn: () => fetchSymptomEntry(id!),
+    queryFn: () => readSymptomEntry(id!),
     enabled: Boolean(id),
   });
   return { entry: query.data ?? null, isLoading: query.isLoading };
@@ -233,7 +235,7 @@ export function useSymptomFreeDays({
 }) {
   const query = useQuery<SymptomFreeDayResponse[]>({
     queryKey: symptomFreeDaysQueryKey(fromDate, toDate),
-    queryFn: () => fetchSymptomFreeDays(fromDate, toDate),
+    queryFn: () => readSymptomFreeDays(fromDate, toDate),
     enabled,
   });
   useRefetchOnFocus(query.refetch, enabled);
@@ -291,7 +293,13 @@ export function useSymptomActions() {
   });
 
   const logEntry = useMutation({
-    mutationFn: (body: CreateSymptomEntryBody) => logSymptomEntry(body),
+    mutationFn: ({
+      definition,
+      ...body
+    }: CreateSymptomEntryBody & {
+      /** A built-in being logged for the first time. */
+      definition?: CreateSymptomDefinitionBody;
+    }) => logSymptom(body, definition),
     // The account and the server the episode is logged under, taken when the
     // save starts. An account change while it is on its way cancels every
     // nudge and clears the cache, so its answer must not schedule one
@@ -302,8 +310,15 @@ export function useSymptomActions() {
     }),
     onSuccess: (data, _body, started) => {
       invalidateSymptomEntryCaches(queryClient);
+      if (_body.definition) {
+        void queryClient.invalidateQueries({
+          queryKey: symptomDefinitionsQueryKey,
+        });
+      }
+      // A log kept on the phone gets its nudge when it uploads.
       if (
         data?.id &&
+        !isPendingEntryId(data.id) &&
         data.started_at &&
         !data.ended_at &&
         started?.account === accountGeneration()
@@ -325,7 +340,7 @@ export function useSymptomActions() {
 
   const updateEntry = useMutation({
     mutationFn: ({ id, body }: { id: string; body: UpdateSymptomEntryBody }) =>
-      patchSymptomEntry(id, body),
+      updateSymptom(id, body),
     onSuccess: (data) => {
       invalidateSymptomEntryCaches(queryClient);
       if (data?.id && data.ended_at) {
@@ -341,7 +356,7 @@ export function useSymptomActions() {
 
   const endEpisode = useMutation({
     mutationFn: ({ id, body }: { id: string; body: EndSymptomEpisodeBody }) =>
-      endSymptomEpisode(id, body),
+      endSymptom(id, body),
     onSuccess: (_data, variables) => {
       invalidateSymptomEntryCaches(queryClient);
       void cancelOngoingEpisodeNudge(variables.id);
@@ -363,7 +378,7 @@ export function useSymptomActions() {
   });
 
   const removeEntry = useMutation({
-    mutationFn: (id: string) => deleteSymptomEntry(id),
+    mutationFn: (id: string) => removeSymptom(id),
     onSuccess: (_data, id) => {
       invalidateSymptomEntryCaches(queryClient);
       void cancelOngoingEpisodeNudge(id);
@@ -374,7 +389,7 @@ export function useSymptomActions() {
   });
 
   const markFree = useMutation({
-    mutationFn: (entryDate: string) => markSymptomFreeDay(entryDate),
+    mutationFn: (entryDate: string) => setSymptomFree(entryDate, true),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ['symptomFreeDays'] }),
     onError: onError(
@@ -385,7 +400,7 @@ export function useSymptomActions() {
   });
 
   const unmarkFree = useMutation({
-    mutationFn: (entryDate: string) => unmarkSymptomFreeDay(entryDate),
+    mutationFn: (entryDate: string) => setSymptomFree(entryDate, false),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ['symptomFreeDays'] }),
     onError: onError(

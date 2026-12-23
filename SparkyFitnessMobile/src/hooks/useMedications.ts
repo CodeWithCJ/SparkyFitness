@@ -9,19 +9,21 @@ import {
 import Toast from 'react-native-toast-message';
 
 import {
-  listMedications,
-  getMedication,
-  listEntries,
   createMedication,
   updateMedication,
   deleteMedication,
   createSchedule,
   updateSchedule,
   deleteSchedule,
-  createEntry,
-  updateEntry,
-  deleteEntry,
 } from '../services/api/medicationsApi';
+import {
+  changeEntry,
+  logEntry,
+  readMedication,
+  readMedicationEntries,
+  readMedications,
+  removeEntry,
+} from '../offline/medicationOffline';
 import {
   medicationsRootQueryKey,
   medicationsListQueryKey,
@@ -58,7 +60,7 @@ export function useMedications(opts?: { activeOnly?: boolean } & QueryOptions) {
   const { enabled, ...filters } = opts ?? {};
   const query = useQuery({
     queryKey: medicationsListQueryKey(filters),
-    queryFn: () => listMedications(filters),
+    queryFn: () => readMedications(filters),
     enabled: enabled ?? true,
   });
   useRefetchOnFocus(query.refetch, enabled ?? true);
@@ -68,7 +70,7 @@ export function useMedications(opts?: { activeOnly?: boolean } & QueryOptions) {
 export function useMedicationDetail(id: string, options?: QueryOptions) {
   const query = useQuery({
     queryKey: medicationDetailQueryKey(id),
-    queryFn: () => getMedication(id),
+    queryFn: () => readMedication(id),
     enabled: options?.enabled ?? true,
   });
   useRefetchOnFocus(query.refetch, options?.enabled ?? true);
@@ -85,7 +87,7 @@ export function useMedicationEntries(
   const { enabled, keepPrevious, ...filters } = opts ?? {};
   const query = useQuery({
     queryKey: medicationEntriesQueryKey(filters),
-    queryFn: () => listEntries(filters),
+    queryFn: () => readMedicationEntries(filters),
     enabled: enabled ?? true,
     placeholderData: keepPrevious ? keepPreviousData : undefined,
   });
@@ -183,7 +185,10 @@ export function useDeleteMedicationSchedule() {
 export function useCreateMedicationEntry() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: CreateMedicationEntryInput) => createEntry(body),
+    mutationFn: ({
+      name,
+      ...body
+    }: CreateMedicationEntryInput & { name?: string }) => logEntry(body, name),
     onSuccess: () => {
       invalidateMedicationEntryCaches(queryClient);
     },
@@ -196,10 +201,13 @@ export function useUpdateMedicationEntry() {
     mutationFn: ({
       id,
       body,
+      entry,
     }: {
       id: string;
       body: UpdateMedicationEntryInput;
-    }) => updateEntry(id, body),
+      /** What is shown, so a slot's change can be kept with no connection. */
+      entry?: MedicationEntry;
+    }) => changeEntry(id, body, entry),
     onSuccess: () => {
       invalidateMedicationEntryCaches(queryClient);
     },
@@ -209,7 +217,7 @@ export function useUpdateMedicationEntry() {
 export function useDeleteMedicationEntry() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => deleteEntry(id),
+    mutationFn: (entry: MedicationEntry) => removeEntry(entry),
     onSuccess: () => {
       invalidateMedicationEntryCaches(queryClient);
     },
@@ -275,7 +283,7 @@ export function useLogDose(
             name: due.medication.name,
           });
       if (existing && undone) {
-        deleteEntryMutation.mutate(existing.id, {
+        deleteEntryMutation.mutate(existing, {
           onSuccess: () => Toast.show({ type: 'info', text1: undoneMessage }),
           onError: (error) =>
             showEntryError(
@@ -310,6 +318,7 @@ export function useLogDose(
         updateEntryMutation.mutate(
           {
             id: existing.id,
+            entry: existing,
             body: {
               schedule_id: due.schedule.id,
               status,
@@ -336,6 +345,7 @@ export function useLogDose(
             status,
             entry_date: selectedDate,
             taken_at: isTaken ? new Date().toISOString() : undefined,
+            name: due.medication.name,
           },
           {
             onSuccess: showLoggedToast,
@@ -366,7 +376,7 @@ export function useLogDose(
     (due: DueDose) => {
       const existing = entryForDue(due);
       if (existing) {
-        deleteEntryMutation.mutate(existing.id, {
+        deleteEntryMutation.mutate(existing, {
           onError: (error) =>
             showEntryError(
               t('medications.dose.failedUnmark', {
@@ -393,6 +403,7 @@ export function useLogDose(
           status: 'prn_taken',
           entry_date: selectedDate,
           taken_at: new Date().toISOString(),
+          name: med.name,
         },
         {
           onSuccess: (created) =>
@@ -408,7 +419,7 @@ export function useLogDose(
               props: {
                 onPress: () => {
                   Toast.hide();
-                  deleteEntryMutation.mutate(created.id, {
+                  deleteEntryMutation.mutate(created, {
                     onSuccess: () =>
                       Toast.show({
                         type: 'info',

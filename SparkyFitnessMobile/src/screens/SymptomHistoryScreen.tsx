@@ -4,6 +4,7 @@ import {
   scaleMax,
   symptomEntryDays,
 } from '@workspace/shared';
+import WaitingMark from '../components/WaitingMark';
 import { useState, useMemo } from 'react';
 import {
   View,
@@ -473,6 +474,7 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
                     {item.symptom_name_snapshot ||
                       t('symptoms.symptom', { defaultValue: 'Symptom' })}
                   </Text>
+                  <WaitingMark id={item.id} />
                   <Text className="text-xs text-text-muted">
                     {item.entry_date}
                     {item.started_at &&

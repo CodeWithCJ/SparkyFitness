@@ -173,7 +173,7 @@ const MedicationAdherenceScreen: React.FC<MedicationAdherenceScreenProps> = ({
         if (entry.entry_type === 'injection') {
           deleteInjection.mutate(entry.id, options);
         } else {
-          deleteEntry.mutate(entry.id, options);
+          deleteEntry.mutate(entry, options);
         }
       };
       Alert.alert(

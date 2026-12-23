@@ -186,7 +186,7 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
             }),
             style: 'destructive',
             onPress: () =>
-              deleteEntryMutation.mutate(entry.id, {
+              deleteEntryMutation.mutate(entry, {
                 onError: (error) => {
                   addLog(`Failed to remove dose: ${error.message}`, 'ERROR');
                   Toast.show({

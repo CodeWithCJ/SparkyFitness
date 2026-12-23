@@ -1,7 +1,10 @@
 import { getClient } from '../db/poolManager.js';
+import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 
 const MOOD_ENTRY_COLUMNS =
-  'id, user_id, mood_value, energy_value, focus_value, mood_tags, notes, entry_date, entry_timestamp, source, created_at, updated_at';
+  'id, user_id, mood_value, energy_value, focus_value, mood_tags, notes, entry_date, entry_timestamp, source, created_at, updated_at, client_id';
+
+const CLIENT_ID_INDEX = 'idx_mood_entries_user_client_id';
 
 /**
  * One mood value per day, shared by every aggregate (charts, coach, cycle
@@ -47,6 +50,8 @@ export interface MoodCheckinInput {
   focusValue?: number | null;
   entryDate: string;
   entryTimestamp?: string | Date;
+  /** Replay key from the mobile offline queue; see `client_id` on the table. */
+  clientId?: string;
 }
 
 // Absent keeps the stored value; an explicit null clears it. entryTimestamp is
@@ -89,7 +94,25 @@ function ratingParams(ratings: MoodRatingsInput) {
   };
 }
 
-/** Always inserts a new manual check-in. */
+/** The check-in an earlier request with the same client id created, if any. */
+async function findCheckinByClientId(
+  userId: string,
+  clientId: string
+): Promise<MoodEntryRow | null> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT ${MOOD_ENTRY_COLUMNS} FROM mood_entries
+        WHERE user_id = $1 AND client_id = $2`,
+      [userId, clientId]
+    );
+    return result.rows[0] ?? null;
+  } finally {
+    client.release();
+  }
+}
+
+/** Inserts a new manual check-in; a repeated client id returns the first. */
 async function createCheckin(
   userId: string,
   input: MoodCheckinInput
@@ -98,8 +121,8 @@ async function createCheckin(
   try {
     const result = await client.query(
       `INSERT INTO mood_entries
-         (user_id, mood_value, mood_tags, notes, entry_date, energy_value, focus_value, entry_timestamp, source)
-       VALUES ($1, $2, COALESCE($3::text[], '{}'), $4, $5, $6::smallint, $7::smallint, COALESCE($8::timestamptz, now()), 'manual')
+         (user_id, mood_value, mood_tags, notes, entry_date, energy_value, focus_value, entry_timestamp, source, client_id)
+       VALUES ($1, $2, COALESCE($3::text[], '{}'), $4, $5, $6::smallint, $7::smallint, COALESCE($8::timestamptz, now()), 'manual', $9)
        RETURNING ${MOOD_ENTRY_COLUMNS}`,
       [
         userId,
@@ -110,9 +133,16 @@ async function createCheckin(
         input.energyValue ?? null,
         input.focusValue ?? null,
         input.entryTimestamp ?? null,
+        input.clientId ?? null,
       ]
     );
     return result.rows[0];
+  } catch (error) {
+    if (input.clientId && isUniqueViolationOn(error, CLIENT_ID_INDEX)) {
+      const winner = await findCheckinByClientId(userId, input.clientId);
+      if (winner) return winner;
+    }
+    throw error;
   } finally {
     client.release();
   }
@@ -549,6 +579,7 @@ export {
   upsertMoodDisplayPreferences,
 };
 export default {
+  findCheckinByClientId,
   createCheckin,
   hasManualCheckinAt,
   upsertDerivedMood,
