@@ -126,6 +126,7 @@ export function useShoppingListMutations() {
 
   // Ticking is optimistic so the list answers a tap at once in the shop.
   const update = useMutation({
+    scope: { id: 'shopping-list-item-update' },
     mutationFn: ({
       id,
       body,
@@ -145,10 +146,21 @@ export function useShoppingListMutations() {
           ),
         });
       }
-      return { previous, origin };
+      return {
+        previous: previous?.items.find((item) => item.id === id),
+        origin,
+      };
     },
-    onError: (error, _vars, context) => {
-      if (context?.previous) setListFor(context.origin, context.previous);
+    onError: (error, { id }, context) => {
+      const current =
+        queryClient.getQueryData<ShoppingListResponse>(shoppingListQueryKey);
+      // Put back only this line, so a removal that succeeded meanwhile stays.
+      if (context?.previous && current) {
+        const line = context.previous;
+        setListFor(context.origin, {
+          items: current.items.map((item) => (item.id === id ? line : item)),
+        });
+      }
       showError(error);
     },
     onSettled: refresh,
