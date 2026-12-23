@@ -1514,6 +1514,45 @@ describe('FoodFormScreen', () => {
     }
   );
 
+  it('switches custom nutrients when a logged serving and its library version share an ID', async () => {
+    const current = {
+      id: 'variant-1',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 120,
+      protein: 10,
+      carbs: 8,
+      fat: 4,
+      custom_nutrients: { Zinc: 0 },
+    };
+    const logged = {
+      ...current,
+      isLoggedSnapshot: true as const,
+      custom_nutrients: { Zinc: 'trace' },
+    };
+    const screen = renderScreen({
+      mode: 'adjust-entry-nutrition',
+      returnTo: 'FoodEntryAdd',
+      returnKey: 'FoodEntryAdd-key',
+      foodId: current.food_id,
+      variantId: current.id,
+      initialValues: { ...mockSubmittedFoodFormData },
+      customNutrients: logged.custom_nutrients,
+      availableUnitVariants: [logged, current],
+      selectedUnitSelection: { kind: 'existing', variant: logged },
+    });
+    for (const variant of [current, logged]) {
+      mockUnitSelectionResult = { kind: 'existing', variant };
+      await act(async () => {
+        fireEvent.press(screen.getByText('Select Converted Unit'));
+      });
+      expect(mockFoodForm).toHaveBeenLastCalledWith(
+        expect.objectContaining({ customNutrients: variant.custom_nutrients })
+      );
+    }
+  });
+
   it.each(['edit-food', 'adjust-entry-nutrition'] as const)(
     'clears custom nutrients when a converted unit comes from a variant without them (%s)',
     async (mode) => {
@@ -1577,6 +1616,154 @@ describe('FoodFormScreen', () => {
       );
     }
   );
+
+  it.each([
+    ['', '', 1, 2],
+    ['0', '0.5', 0, 0.5],
+    ['0.25', '', 0.25, 2],
+  ] as const)(
+    'uses the saved serving for missing fats on a new equivalent (poly %s, mono %s)',
+    async (poly, mono, expectedPoly, expectedMono) => {
+      const stored = {
+        id: 'grams',
+        food_id: 'food-1',
+        serving_size: 100,
+        serving_unit: 'g',
+        calories: 200,
+        protein: 10,
+        carbs: 20,
+        fat: 5,
+        polyunsaturated_fat: 1,
+        monounsaturated_fat: 2,
+      };
+      const logged = {
+        ...stored,
+        isLoggedSnapshot: true as const,
+        polyunsaturated_fat: undefined,
+        monounsaturated_fat: undefined,
+      };
+      mockUseFoodVariants.mockReturnValue({
+        variants: [stored],
+        isLoading: false,
+        isError: false,
+      });
+      mockSubmittedFoodFormData = {
+        ...mockSubmittedFoodFormData,
+        polyunsaturatedFat: poly,
+        monounsaturatedFat: mono,
+      };
+      mockEquivalentDraft = [{ serving_size: 1, serving_unit: 'slice' }];
+      jest
+        .spyOn(Alert, 'alert')
+        .mockImplementation((title, _message, buttons) => {
+          const choice =
+            title === 'Save nutrition' ? 'Update saved serving' : 'No';
+          buttons?.find((button) => button.text === choice)?.onPress?.();
+        });
+      const screen = renderScreen({
+        mode: 'adjust-entry-nutrition',
+        foodId: 'food-1',
+        variantId: 'grams',
+        returnTo: 'FoodEntryAdd',
+        returnKey: 'FoodEntryAdd-key',
+        initialValues: { ...mockSubmittedFoodFormData },
+        customNutrients: null,
+        availableUnitVariants: [logged, stored],
+        selectedUnitSelection: { kind: 'existing', variant: logged },
+      });
+      fireEvent(
+        screen.getByLabelText('Save nutrition for future use'),
+        'valueChange',
+        true
+      );
+      fireEvent.press(screen.getByText('Apply Equivalent Fixture'));
+      fireEvent.press(screen.getByText('Save'));
+      await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+      expect(createFoodVariant).toHaveBeenCalledWith(
+        expect.objectContaining({
+          serving_unit: 'slice',
+          polyunsaturated_fat: expectedPoly,
+          monounsaturated_fat: expectedMono,
+        })
+      );
+      // Saving the equivalent must not fill in unknowns in the diary.
+      expect(navigation.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payload: {
+            params: expect.objectContaining({
+              adjustedValues: expect.objectContaining({
+                polyunsaturatedFat: poly,
+                monounsaturatedFat: mono,
+              }),
+            }),
+          },
+        })
+      );
+    }
+  );
+
+  it('saves the edited fat breakdown on the serving and its equivalent units', async () => {
+    const grams = {
+      id: 'grams',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 200,
+      protein: 10,
+      carbs: 20,
+      fat: 5,
+      polyunsaturated_fat: 1,
+      monounsaturated_fat: 2,
+    };
+    const slice = {
+      ...grams,
+      id: 'slice',
+      serving_size: 1,
+      serving_unit: 'slice',
+    };
+    mockUseFoodVariants.mockReturnValue({
+      variants: [grams, slice],
+      isLoading: false,
+      isError: false,
+    });
+    const initialValues = {
+      ...mockSubmittedFoodFormData,
+      polyunsaturatedFat: '1',
+      monounsaturatedFat: '2',
+    };
+    mockSubmittedFoodFormData = {
+      ...initialValues,
+      polyunsaturatedFat: '0.5',
+      monounsaturatedFat: '1',
+    };
+    const screen = renderScreen({
+      mode: 'adjust-entry-nutrition',
+      foodId: 'food-1',
+      variantId: 'grams',
+      returnTo: 'FoodEntryAdd',
+      returnKey: 'FoodEntryAdd-key',
+      initialValues,
+      customNutrients: null,
+      availableUnitVariants: [grams, slice],
+      selectedUnitSelection: { kind: 'existing', variant: grams },
+    });
+    fireEvent(
+      screen.getByLabelText('Save nutrition for future use'),
+      'valueChange',
+      true
+    );
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+    for (const id of ['grams', 'slice']) {
+      expect(updateFoodVariant).toHaveBeenCalledWith(
+        id,
+        expect.objectContaining({
+          polyunsaturated_fat: 0.5,
+          monounsaturated_fat: 1,
+        })
+      );
+    }
+  });
 
   it('updates equivalent units with the saved custom nutrients when overwriting in adjust mode', async () => {
     const grams: FoodVariantDetail = {

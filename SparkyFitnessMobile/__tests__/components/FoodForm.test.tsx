@@ -341,6 +341,40 @@ describe('FoodForm', () => {
     );
   });
 
+  it('only scales the logged fat breakdown while auto scale is on', () => {
+    const onSubmit = jest.fn();
+    const screen = render(
+      <FoodForm
+        showAutoScaleNutrition
+        initialValues={{
+          name: 'Yogurt',
+          servingSize: '100',
+          servingUnit: 'g',
+          fat: '8',
+          polyunsaturatedFat: '2.003',
+          monounsaturatedFat: '4',
+        }}
+        onSubmit={onSubmit}
+      />
+    );
+    fireEvent.changeText(screen.getByDisplayValue('100'), '80');
+    fireEvent(
+      screen.getByLabelText('Auto Scale Nutrition'),
+      'valueChange',
+      true
+    );
+    fireEvent.changeText(screen.getByDisplayValue('80'), '40');
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        servingSize: '40',
+        fat: '4',
+        polyunsaturatedFat: '1.0015',
+        monounsaturatedFat: '2',
+      })
+    );
+  });
+
   it('leaves nutrition values unchanged when auto scale is disabled', () => {
     const screen = render(
       <FoodForm
@@ -1333,9 +1367,12 @@ describe('FoodForm', () => {
         protein: 0.0005,
         carbs: 0.0008,
         fat: 0.0002,
+        polyunsaturated_fat: 0.00005,
+        monounsaturated_fat: 0.0001,
       },
     };
 
+    const onSubmit = jest.fn();
     const screen = render(
       <FoodForm
         showAutoScaleNutrition
@@ -1377,7 +1414,7 @@ describe('FoodForm', () => {
           },
           onUnitSelectionChange: jest.fn(),
         }}
-        onSubmit={jest.fn()}
+        onSubmit={onSubmit}
       />
     );
 
@@ -1395,6 +1432,14 @@ describe('FoodForm', () => {
     expect(screen.getByDisplayValue('0.1')).toBeTruthy();
     expect(screen.getByDisplayValue('0.16')).toBeTruthy();
     expect(screen.getByDisplayValue('0.04')).toBeTruthy();
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        servingUnit: 'mg',
+        polyunsaturatedFat: '0.01',
+        monounsaturatedFat: '0.02',
+      })
+    );
   });
 
   it('keeps the serving-size number for compatible zero-calorie foods', async () => {

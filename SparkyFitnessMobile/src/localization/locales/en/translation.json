@@ -5108,6 +5108,8 @@
     },
     "pickers": {
       "selectServing": "Select Serving",
+      "loggedServing": "{{serving}} — Logged",
+      "currentServing": "{{serving}} — Current",
       "convertTo": "Convert to",
       "selectMeal": "Select Meal"
     },

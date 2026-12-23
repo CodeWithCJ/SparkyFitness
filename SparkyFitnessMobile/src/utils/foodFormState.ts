@@ -29,6 +29,10 @@ export interface FoodFormData {
   fat: string;
   fiber: string;
   saturatedFat: string;
+  // Logged meals also store these fats. They follow the serving edits even
+  // though the form has no separate inputs for them.
+  polyunsaturatedFat?: string;
+  monounsaturatedFat?: string;
   transFat: string;
   sodium: string;
   sugars: string;
@@ -52,6 +56,8 @@ export type NumericFoodFormField =
   | 'fat'
   | 'fiber'
   | 'saturatedFat'
+  | 'polyunsaturatedFat'
+  | 'monounsaturatedFat'
   | 'transFat'
   | 'sodium'
   | 'sugars'
@@ -74,6 +80,8 @@ export const NUMERIC_FOOD_FORM_FIELDS: NumericFoodFormField[] = [
   'fat',
   'fiber',
   'saturatedFat',
+  'polyunsaturatedFat',
+  'monounsaturatedFat',
   'transFat',
   'sodium',
   'sugars',
@@ -121,6 +129,8 @@ export const NUTRITION_FIELDS: Exclude<
   'fat',
   'fiber',
   'saturatedFat',
+  'polyunsaturatedFat',
+  'monounsaturatedFat',
   'transFat',
   'sodium',
   'sugars',
@@ -272,6 +282,8 @@ export function applyVariantToFormState(
     fat: formatFoodFormNumber(variant.fat, 'nutrient'),
     fiber: formatFoodFormNumber(variant.dietary_fiber, 'nutrient'),
     saturatedFat: formatFoodFormNumber(variant.saturated_fat, 'nutrient'),
+    polyunsaturatedFat: toPreciseFormString(variant.polyunsaturated_fat),
+    monounsaturatedFat: toPreciseFormString(variant.monounsaturated_fat),
     transFat: formatFoodFormNumber(variant.trans_fat, 'nutrient'),
     sodium: formatFoodFormNumber(variant.sodium, 'nutrient'),
     sugars: formatFoodFormNumber(variant.sugars, 'nutrient'),
@@ -315,6 +327,8 @@ export function applyCompatibleDraftToFormState(
     fat: formatFoodFormNumber(scaledVariant.fat, 'nutrient'),
     fiber: formatFoodFormNumber(scaledVariant.dietary_fiber, 'nutrient'),
     saturatedFat: formatFoodFormNumber(scaledVariant.saturated_fat, 'nutrient'),
+    polyunsaturatedFat: toPreciseFormString(scaledVariant.polyunsaturated_fat),
+    monounsaturatedFat: toPreciseFormString(scaledVariant.monounsaturated_fat),
     transFat: formatFoodFormNumber(scaledVariant.trans_fat, 'nutrient'),
     sodium: formatFoodFormNumber(scaledVariant.sodium, 'nutrient'),
     sugars: formatFoodFormNumber(scaledVariant.sugars, 'nutrient'),
@@ -345,6 +359,8 @@ export function buildPreciseNumericValuesFromVariant(
     fat: toPreciseFormString(variant.fat),
     fiber: toPreciseFormString(variant.dietary_fiber),
     saturatedFat: toPreciseFormString(variant.saturated_fat),
+    polyunsaturatedFat: toPreciseFormString(variant.polyunsaturated_fat),
+    monounsaturatedFat: toPreciseFormString(variant.monounsaturated_fat),
     transFat: toPreciseFormString(variant.trans_fat),
     sodium: toPreciseFormString(variant.sodium),
     sugars: toPreciseFormString(variant.sugars),
@@ -427,6 +443,10 @@ export function getScaledVariantNumericValue(
       return variant.dietary_fiber ?? 0;
     case 'saturatedFat':
       return variant.saturated_fat ?? 0;
+    case 'polyunsaturatedFat':
+      return variant.polyunsaturated_fat;
+    case 'monounsaturatedFat':
+      return variant.monounsaturated_fat;
     case 'transFat':
       return variant.trans_fat ?? 0;
     case 'sodium':

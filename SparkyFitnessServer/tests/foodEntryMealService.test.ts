@@ -15,7 +15,7 @@ vi.mock('../models/foodRepository.js', () => ({
     getFoodById: vi.fn(),
     getFoodVariantById: vi.fn(),
     bulkCreateFoodEntries: vi.fn(),
-    deleteFoodEntryComponentsByFoodEntryMealId: vi.fn(),
+    deleteFoodEntryComponentsByFoodEntryMealId: vi.fn().mockResolvedValue([]),
     getFoodEntryComponentsByFoodEntryMealId: vi.fn(),
   },
 }));

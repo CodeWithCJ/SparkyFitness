@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import meals from '../models/foodEntryMealRepository.js';
 import { getFoodEntriesByDate } from '../models/foodEntry.js';
 import { getClient } from '../db/poolManager.js';
-import { copyFoodEntries } from '../services/foodEntryService.js';
+import {
+  copyFoodEntries,
+  getFoodEntryMealWithComponents,
+  updateFoodEntryMeal,
+} from '../services/foodEntryService.js';
 
 vi.mock('../db/poolManager.js', () => ({ getClient: vi.fn() }));
 
@@ -43,7 +47,7 @@ describe.runIf(configured)('same-account meal copies', () => {
       CREATE TABLE food_entries (LIKE public.food_entries INCLUDING DEFAULTS);
       CREATE TABLE meal_types (LIKE public.meal_types INCLUDING DEFAULTS);
       CREATE TABLE user_meal_visibilities (LIKE public.user_meal_visibilities);
-      CREATE TABLE foods (LIKE public.foods);
+      CREATE TABLE foods (LIKE public.foods INCLUDING DEFAULTS);
       CREATE TABLE meals (LIKE public.meals);
     `);
     await pool.query(
@@ -217,6 +221,233 @@ describe.runIf(configured)('same-account meal copies', () => {
         }),
       ])
     );
+  });
+
+  // Two servings of the same food can have different historical labels. The
+  // current variant is deliberately different from both of them.
+  async function copiedMealWithLabels() {
+    await pool.query(`
+      CREATE TABLE food_variants (LIKE public.food_variants INCLUDING DEFAULTS);
+      INSERT INTO foods (id, name, user_id)
+        SELECT food_id, 'Granola', user_id FROM food_entries;
+      INSERT INTO food_variants (id, food_id, serving_size, serving_unit, calories, is_default, allergens, traces)
+        SELECT variant_id, food_id, 1, 'cup', 100, TRUE, ARRAY['egg'], ARRAY['wheat'] FROM food_entries;
+      UPDATE food_entries SET food_name = 'Granola', serving_size = 1, serving_unit = 'cup',
+        calories = 100, allergens = ARRAY['milk'], traces = ARRAY[]::text[] WHERE quantity = 1;
+      INSERT INTO food_entries (user_id, meal_type_id, entry_date, food_entry_meal_id,
+        food_id, variant_id, food_name, unit, quantity, serving_size, serving_unit,
+        calories, allergens, traces)
+        SELECT user_id, meal_type_id, entry_date, food_entry_meal_id, food_id, variant_id,
+          food_name, unit, 3, serving_size, serving_unit, calories, NULL, ARRAY['sesame']
+        FROM food_entries WHERE quantity = 1;
+    `);
+    await copy();
+    const { rows } = await pool.query(
+      "SELECT food_entry_meal_id FROM food_entries WHERE entry_date = '2026-10-02' AND quantity = 1"
+    );
+    return rows[0].food_entry_meal_id as string;
+  }
+
+  async function editorFoods(id: string) {
+    const meal = await getFoodEntryMealWithComponents(owner, id);
+    const rows: {
+      food_entry_id: string;
+      quantity: number;
+      food_id: string | null;
+      variant_id: string | null;
+    }[] = meal.foods;
+    return rows.sort((a, b) => a.quantity - b.quantity);
+  }
+
+  const storedLabels = async (id: string) =>
+    (
+      await pool.query(
+        'SELECT allergens, traces FROM food_entries WHERE food_entry_meal_id = $1 ORDER BY quantity',
+        [id]
+      )
+    ).rows;
+
+  it('keeps each copied ingredient’s own labels through reordering and repeat edits', async () => {
+    const id = await copiedMealWithLabels();
+    const [first, second] = await editorFoods(id);
+    const edit = {
+      foods: [
+        { ...second, quantity: 2 },
+        { ...first, quantity: 4 },
+      ],
+    };
+    const expected = [
+      { allergens: null, traces: ['sesame'] },
+      { allergens: ['milk'], traces: [] },
+    ];
+    await updateFoodEntryMeal(owner, owner, id, edit);
+    expect(await storedLabels(id)).toEqual(expected);
+    // An offline client may retry the same save after losing the response.
+    await updateFoodEntryMeal(owner, owner, id, edit);
+    expect(await storedLabels(id)).toEqual(expected);
+  });
+
+  it('uses the current variant for additions and replacements, never client-supplied labels', async () => {
+    const id = await copiedMealWithLabels();
+    const [first, second] = await editorFoods(id);
+    const variant = randomUUID();
+    await pool.query(
+      `INSERT INTO food_variants (id, food_id, serving_size, serving_unit, calories, allergens, traces)
+        VALUES ($1, $2, 1, 'cup', 100, ARRAY[]::text[], ARRAY['soy'])`,
+      [variant, first.food_id]
+    );
+    const added = {
+      ...first,
+      food_entry_id: null,
+      quantity: 5,
+      allergens: ['wrong'],
+    };
+    await updateFoodEntryMeal(owner, owner, id, {
+      foods: [first, { ...second, variant_id: variant }, added],
+    });
+    expect(await storedLabels(id)).toEqual([
+      { allergens: ['milk'], traces: [] },
+      { allergens: [], traces: ['soy'] },
+      { allergens: ['egg'], traces: ['wheat'] },
+    ]);
+  });
+
+  it('keeps detached ingredients and never relinks a missing variant to the default', async () => {
+    const id = await copiedMealWithLabels();
+    await pool.query(
+      `UPDATE food_entries SET food_id = CASE WHEN quantity = 1 THEN NULL ELSE food_id END,
+        variant_id = NULL WHERE food_entry_meal_id = $1`,
+      [id]
+    );
+    const foods = await editorFoods(id);
+    const labels = await storedLabels(id);
+    await updateFoodEntryMeal(owner, owner, id, { foods });
+    expect(await storedLabels(id)).toEqual(labels);
+    expect(await editorFoods(id)).toEqual(foods);
+  });
+
+  it.each(['food', 'variant'])(
+    'keeps labels when an offline edit is replayed after deleting the %s',
+    async (deleted) => {
+      const id = await copiedMealWithLabels();
+      const foods = await editorFoods(id);
+      const labels = await storedLabels(id);
+      await pool.query('DELETE FROM food_variants WHERE food_id = $1', [
+        foods[0].food_id,
+      ]);
+      if (deleted === 'food') {
+        // LIKE does not copy the production ON DELETE SET NULL foreign key.
+        await pool.query('DELETE FROM foods WHERE id = $1', [foods[0].food_id]);
+        await pool.query(
+          'UPDATE food_entries SET food_id = NULL WHERE food_entry_meal_id = $1',
+          [id]
+        );
+      }
+
+      // A lost response means the outbox sends the original IDs a second
+      // time, even though the first save has already cleared the dead links.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await updateFoodEntryMeal(owner, owner, id, { foods });
+        expect(await storedLabels(id)).toEqual(labels);
+        expect(await editorFoods(id)).toEqual(
+          foods.map((food) => ({
+            ...food,
+            food_id: deleted === 'food' ? null : food.food_id,
+            variant_id: null,
+          }))
+        );
+      }
+    }
+  );
+
+  it.each([true, false])(
+    'reserves the identified serving when a legacy addition has no ID (added first: %s)',
+    async (addedFirst) => {
+      const id = await copiedMealWithLabels();
+      const [first] = await editorFoods(id);
+      await updateFoodEntryMeal(owner, owner, id, { foods: [first] });
+      const added = { ...first, food_entry_id: undefined, quantity: 2 };
+      await updateFoodEntryMeal(owner, owner, id, {
+        foods: addedFirst ? [added, first] : [first, added],
+      });
+      expect(await storedLabels(id)).toEqual([
+        { allergens: ['milk'], traces: [] },
+        { allergens: ['egg'], traces: ['wheat'] },
+      ]);
+    }
+  );
+
+  it('rejects an ID-less addition when either serving could have the historical label', async () => {
+    const id = await copiedMealWithLabels();
+    const [first] = await editorFoods(id);
+    await updateFoodEntryMeal(owner, owner, id, { foods: [first] });
+    const legacy = { ...first, food_entry_id: undefined };
+    await expect(
+      updateFoodEntryMeal(owner, owner, id, {
+        foods: [{ ...legacy, quantity: 2 }, legacy],
+      })
+    ).rejects.toMatchObject({ statusCode: 409 });
+    expect(await storedLabels(id)).toEqual([
+      { allergens: ['milk'], traces: [] },
+    ]);
+  });
+
+  it('rolls back a stale, repeated or ambiguous edit instead of guessing the labels', async () => {
+    const id = await copiedMealWithLabels();
+    const [first, second] = await editorFoods(id);
+    const { rows } = await pool.query(
+      'SELECT id FROM food_entries WHERE food_entry_meal_id <> $1 LIMIT 1',
+      [id]
+    );
+    const labels = await storedLabels(id);
+    for (const foods of [
+      [first, { ...second, food_entry_id: rows[0].id }],
+      [first, { ...second, food_entry_id: first.food_entry_id }],
+      [first, second].map((row) => ({ ...row, food_entry_id: undefined })),
+    ]) {
+      await expect(
+        updateFoodEntryMeal(owner, owner, id, {
+          name: 'Should roll back',
+          foods,
+        })
+      ).rejects.toMatchObject({ statusCode: 409 });
+      expect(await storedLabels(id)).toEqual(labels);
+      expect((await getFoodEntryMealWithComponents(owner, id)).name).toBe(
+        'Shake'
+      );
+    }
+  });
+
+  it('accepts older clients when all matching components have the same stored labels', async () => {
+    const id = await copiedMealWithLabels();
+    await pool.query(
+      `UPDATE food_entries SET allergens = NULL, traces = ARRAY[]::text[]
+        WHERE food_entry_meal_id = $1`,
+      [id]
+    );
+    // Older editors also allow the server to resolve the default variant.
+    const [first, second] = await editorFoods(id);
+    const foods = [
+      { ...first, food_entry_id: undefined },
+      { ...second, food_entry_id: undefined, variant_id: undefined },
+    ];
+    await updateFoodEntryMeal(owner, owner, id, { foods });
+    expect(await storedLabels(id)).toEqual([
+      { allergens: null, traces: [] },
+      { allergens: null, traces: [] },
+    ]);
+  });
+
+  it('refuses a variant belonging to a different food before replacing any rows', async () => {
+    const id = await copiedMealWithLabels();
+    const [first] = await editorFoods(id);
+    const labels = await storedLabels(id);
+    await expect(
+      updateFoodEntryMeal(owner, owner, id, {
+        foods: [{ ...first, food_id: foods[1] }],
+      })
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(await storedLabels(id)).toEqual(labels);
   });
 
   it('rolls back groups when the food insert fails', async () => {
