@@ -23,6 +23,7 @@ describe('measurementRepository.upsertWaterIntakeSamples', () => {
 
   beforeEach(() => {
     mockClient = {
+      getTransactionStatus: () => 'T',
       query: vi.fn().mockResolvedValue({ rows: [{}] }),
       release: vi.fn(),
     };
@@ -273,6 +274,7 @@ describe('measurementRepository.recomputeWaterAggregate', () => {
 
   beforeEach(() => {
     mockClient = {
+      getTransactionStatus: () => 'T',
       query: vi.fn(),
       release: vi.fn(),
     };
@@ -400,6 +402,7 @@ describe('measurementRepository.recomputeWaterAggregateForUser', () => {
 
   beforeEach(() => {
     mockClient = {
+      getTransactionStatus: () => 'T',
       query: vi.fn().mockImplementation((text: string) => {
         if (text.includes('SELECT COALESCE(SUM(water_ml)')) {
           return Promise.resolve({ rows: [{ total_ml: '250' }] });
@@ -521,6 +524,7 @@ describe('measurementRepository.deleteWaterIntakeSamplesBySourceIds', () => {
 
   beforeEach(() => {
     mockClient = {
+      getTransactionStatus: () => 'T',
       query: vi.fn().mockImplementation((queryText: string) => {
         if (queryText.includes('DELETE FROM water_intake_entries')) {
           return Promise.resolve({

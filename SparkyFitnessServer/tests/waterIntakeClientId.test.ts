@@ -222,9 +222,11 @@ describe('logWaterIntakeAmount client_id (offline replay)', () => {
     expect(insert).toHaveBeenCalledTimes(1);
     // The insert and the aggregate recompute run on the same client, inside
     // one transaction, so a replay can never see one without the other.
-    expect(insert.mock.calls[0][10]).toBe(mockClient);
+    const transaction = insert.mock.calls[0][10];
+    expect(transaction).toHaveProperty('query', expect.any(Function));
+    expect(transaction).not.toHaveProperty('release');
     expect(recomputeAggregate).toHaveBeenCalledWith(
-      mockClient,
+      transaction,
       USER,
       USER,
       DATE,

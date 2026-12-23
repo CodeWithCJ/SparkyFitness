@@ -1,4 +1,8 @@
-import { withClient, type DatabaseClient } from '../db/clientScope.js';
+import {
+  withClient,
+  type DatabaseClient,
+  type TransactionClient,
+} from '../db/clientScope.js';
 import type { PoolClient } from 'pg';
 import type {
   CustomMeasurementsResponse,
@@ -1993,11 +1997,14 @@ interface WaterAggregateKey {
  * locks here before the first write.
  */
 async function lockWaterAggregates(
-  client: DatabaseClient,
+  client: TransactionClient,
   userId: string,
   keys: WaterAggregateKey[]
 ): Promise<void> {
   if (keys.length === 0) return;
+  if (client.getTransactionStatus() !== 'T') {
+    throw new Error('Water aggregate locks require an active transaction');
+  }
   const hashes = await client.query(
     `SELECT DISTINCT hashtext('water_aggregate:' || $1::text || ':' ||
                               to_char(k.entry_date::date, 'YYYY-MM-DD') || ':' ||
@@ -2026,7 +2033,7 @@ async function lockWaterAggregates(
  * transaction (see upsertWaterIntakeSamples below).
  */
 async function recomputeWaterAggregate(
-  client: DatabaseClient,
+  client: TransactionClient,
   userId: string,
   actingUserId: string,
   entryDate: string,
@@ -2464,13 +2471,13 @@ async function getWaterTotalsByDateRange(
     }>(query, queryParams)
   );
 
+  if (!startDate || !endDate) return rows;
+
   // Same opt-in gate as hydrationTotalsService.resolveWaterTotalsForDate
   // (#1557, #1629), applied per-date here so the chatbot's water history
   // and reports.trends agree with the Diary for an opted-in user.
   const preferences = await preferenceRepository.getUserPreferences(userId);
-  if (!preferences?.add_food_water_to_intake || !startDate || !endDate) {
-    return rows;
-  }
+  if (!preferences?.add_food_water_to_intake) return rows;
 
   const foodRows: Array<{
     entry_date: string | Date;

@@ -27,7 +27,11 @@ import {
 } from 'vitest';
 import { endPool, withFixedActor } from '../db/poolManager.js';
 import measurementRepository from '../models/measurementRepository.js';
-import { withClient, withTransaction } from '../db/clientScope.js';
+import {
+  type DatabaseClient,
+  withClient,
+  withTransaction,
+} from '../db/clientScope.js';
 import * as preferences from '../models/preferenceRepository.js';
 import {
   logWaterIntakeAmount,
@@ -465,6 +469,30 @@ describe.runIf(RUN)('hydration with one app connection', () => {
     );
   });
 
+  it('rejects aggregate locks in autocommit mode', async () => {
+    await expect(
+      measurementRepository.lockWaterAggregates(db, user, [
+        { entryDate: day, source: 'manual' },
+      ])
+    ).rejects.toThrow('active transaction');
+  });
+
+  it('discards a connection left in a transaction instead of lending it to the next actor', async () => {
+    let abandonedPid: number | undefined;
+    await expect(
+      withClient({ targetUserId: user }, async (client) => {
+        await client.query('BEGIN');
+        const { rows } = await client.query('SELECT pg_backend_pid() AS pid');
+        abandonedPid = rows[0].pid;
+      })
+    ).rejects.toThrow('idle');
+    expect(abandonedPid).toBeTypeOf('number');
+    const { rows } = await withClient({ targetUserId: delegate }, (client) =>
+      client.query('SELECT pg_backend_pid() AS pid')
+    );
+    expect(rows[0].pid).not.toBe(abandonedPid);
+  });
+
   it('resets actor and target on reuse and respects a fixed read-only delegate', async () => {
     const id = await drink();
     await db.query(
@@ -474,9 +502,14 @@ describe.runIf(RUN)('hydration with one app connection', () => {
     );
     const context = { targetUserId: user, actorUserId: delegate };
     const read = await withClient(context, (client) =>
-      client.query('SELECT id FROM water_intake_entries WHERE id=$1', [id])
+      client.query(
+        'SELECT id, pg_backend_pid() AS pid FROM water_intake_entries WHERE id=$1',
+        [id]
+      )
     );
     expect(read.rowCount).toBe(1);
+    const pid = read.rows[0].pid;
+    expect(pid).toBeTypeOf('number');
     // A direct insert that owns its checkout must preserve the delegate too.
     const insert = () =>
       measurementRepository.insertWaterIntakeLog(
@@ -505,11 +538,27 @@ describe.runIf(RUN)('hydration with one app connection', () => {
       user_id: user,
       created_by_user_id: delegate,
     });
-    const reset = await withClient({ targetUserId: delegate }, (client) =>
-      client.query(
-        "SELECT current_setting('app.user_id') AS target, current_setting('app.authenticated_user_id') AS actor"
-      )
+    // A pool of size one can replace its connection. Verify that even
+    // after a real SQL error the next actor reuses the same backend.
+    let staleQuery!: DatabaseClient['query'];
+    await expect(
+      withTransaction(context, async (client) => {
+        staleQuery = client.query;
+        const { rows } = await client.query('SELECT pg_backend_pid() AS pid');
+        expect(rows[0].pid).toBe(pid);
+        await client.query('SELECT 1/0');
+      })
+    ).rejects.toMatchObject({ code: '22012' });
+
+    const reset = await withClient(
+      { targetUserId: delegate },
+      async (client) => {
+        await expect(staleQuery('SELECT 1')).rejects.toThrow('closed');
+        return client.query(
+          "SELECT pg_backend_pid() AS pid, current_setting('app.user_id') AS target, current_setting('app.authenticated_user_id') AS actor"
+        );
+      }
     );
-    expect(reset.rows[0]).toEqual({ target: delegate, actor: delegate });
+    expect(reset.rows[0]).toEqual({ pid, target: delegate, actor: delegate });
   });
 });

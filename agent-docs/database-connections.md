@@ -12,8 +12,9 @@ Pass the existing client to dependent operations or release it before starting i
 
 - For independent user queries, use `withClient` from [db/clientScope.ts](../SparkyFitnessServer/db/clientScope.ts).
   - End the callback before starting another independent operation.
-- For changes that must commit together, use `withTransaction`. Pass its query-only `DatabaseClient` to every participating helper.
-  - Await all queries inside the callback. A borrower never releases, starts another transaction or retains the client for later.
+- For changes that must commit together, use `withTransaction`. Pass its `TransactionClient` to every participating helper.
+  - Accept `DatabaseClient` in helpers that also work outside a transaction.
+  - Require `TransactionClient` for transaction-scoped locks and check `client.getTransactionStatus() === 'T'` before taking them. An explicitly managed client also satisfies the type, even before `BEGIN`. In autocommit mode the lock expires as soon as the statement finishes.
   - **Never replay a transaction after a failed commit.** The database may have committed the changes even if the response was lost.
 
 ```ts
@@ -32,6 +33,16 @@ await withTransaction({ targetUserId, actorUserId }, async (client) => {
 return getTotals(targetUserId, actorUserId, entry.date);
 ```
 
+## Keep work inside the callback
+
+- Use `await client.query(sql, values)` with SQL text and an optional array of values. Callback queries, streams and cursors need their own lifecycle.
+- Await each operation before starting the next on the same client. With `Promise.all` or `Promise.race`, one branch can finish the callback while a sibling still intends to write.
+- Never retain the client or its query function, start detached work, release the connection or issue `BEGIN`, `COMMIT` or `ROLLBACK` yourself.
+
+The helpers reject overlapping queries and close the borrowed client when the callback settles.
+They wait for pending SQL before cleanup and reject an otherwise successful callback that returned early.
+Only a transaction can roll back writes already sent to PostgreSQL.
+
 ## Preserve the caller's identity
 
 - `targetUserId` identifies the account being accessed.
@@ -44,7 +55,7 @@ return getTotals(targetUserId, actorUserId, entry.date);
   - Catch the specific conflict outside `withTransaction`, then fetch totals. Only the winner emits a webhook.
 - In the same service, `updateWaterIntakeLogTime` used a timezone lookup that acquired again and silently fell back to UTC on timeout.
   - Pass the transaction client into `loadUserTimezoneWithClient` and the linked food update. Missing settings can default to UTC. **A failed statement must roll back the edit.**
-- [getWaterTotalsByDateRange](../SparkyFitnessServer/models/measurementRepository.ts) ends the ledger checkout before reading preferences and optional food totals.
+- [getWaterTotalsByDateRange](../SparkyFitnessServer/models/measurementRepository.ts) ends the ledger checkout before reading preferences and optional food totals. It skips both reads unless the range has both dates.
   - Those independent reads need no shared transaction.
 
 ## Keep special boundaries explicit
@@ -76,7 +87,7 @@ REQUIRE_TEST_DB=1 pnpm exec vitest run --no-file-parallelism tests/waterAggregat
 For another operation, follow [the hydration suite](../SparkyFitnessServer/tests/waterAggregateLock.integration.test.ts).
 The [fixture](../SparkyFitnessServer/tests/helpers/singleClientPool.ts) limits the isolated app pool to one connection, bounds checkout time, seeds through a separate owner connection and checks for held clients and waiters after each test.
 
-Verify actor isolation on reuse.
+Verify actor isolation after success and rollback. Compare `pg_backend_pid()` across checkouts to prove PostgreSQL reused the same connection. A pool limited to one connection can still replace it.
 
 **Register each new database integration test file in two places in [ci-tests.yml](../.github/workflows/ci-tests.yml).**
 

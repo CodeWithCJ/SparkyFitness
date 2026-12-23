@@ -242,7 +242,7 @@ When searching, ignore noisy/generated directories unless you explicitly need th
 ### Database and RLS
 
 - When adding or changing a query, checkout, transaction or awaited database helper, use the [db-client-lifecycle skill](../.agents/skills/db-client-lifecycle/SKILL.md) and [connection guide](../agent-docs/database-connections.md). Trace the caller and callees, migrate the affected operation where safe and test success and failure. Flag broader work separately.
-- Use `withClient` or `withTransaction` from `db/clientScope.ts` for ordinary user operations. Pass the borrowed `DatabaseClient` into transactional helpers and release before independent work.
+- Use `withClient` or `withTransaction` from `db/clientScope.ts` for ordinary user operations. Await queries sequentially on the borrowed `DatabaseClient`. Require `TransactionClient` for transaction-scoped locks. End the callback before independent work.
 - `getClient(...)` sets `public.set_app_context(...)`; that is what makes row-level security work correctly
 - Use `getSystemClient()` only for admin, migration, startup, or policy-management work that intentionally bypasses RLS
 - Only the checkout owner releases a client, in a `finally` block
