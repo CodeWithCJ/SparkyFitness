@@ -899,40 +899,49 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       ]);
     }, 120_000);
 
-    it('rolls back when the connection holding the restore lock is lost', async () => {
+    it('rolls back when the restore lock is lost after the whole dump was sent', async () => {
       await resetLive();
-      // Long enough to end the lock's session while it loads.
-      const big = archive(
-        'in-place-lock-lost.tar.gz',
-        dump(
-          'CREATE TABLE t (v text);\n' +
-            "INSERT INTO t VALUES ('restored');\n".repeat(50_000)
-        ),
-        { 'food_images/new.jpg': 'new' }
+      // A psql that takes all of its input, COMMIT included, then waits to
+      // run it until the test has ended the lock's session.
+      const bin = fs.mkdtempSync(path.join(root, 'bin-'));
+      const input = path.join(bin, 'input.sql');
+      const go = path.join(bin, 'go');
+      const realPsql = execFileSync('sh', ['-c', 'command -v psql'])
+        .toString()
+        .trim();
+      fs.writeFileSync(
+        path.join(bin, 'psql'),
+        `#!/bin/sh
+if [ "$1" = "--version" ]; then exec "${realPsql}" "$@"; fi
+cat > "${input}.part" && mv "${input}.part" "${input}"
+while [ ! -e "${go}" ]; do sleep 0.05; done
+exec "${realPsql}" "$@" < "${input}"
+`,
+        { mode: 0o755 }
       );
-      const restoring = backupService.performRestore(big);
-      let ended = 0;
-      while (ended === 0) {
-        // The load's psql session is open on the live database.
-        const { rows: loading } = await admin.query(
-          `SELECT 1 FROM pg_stat_activity
-            WHERE datname = $1 AND usename = $2 AND application_name = 'psql'`,
-          [DB_NAME, OWNER]
+      const savedPath = process.env.PATH;
+      process.env.PATH = `${bin}:${savedPath}`;
+      let result: Awaited<ReturnType<typeof backupService.performRestore>>;
+      try {
+        const restoring = backupService.performRestore(
+          restoredArchive('in-place-lock-lost.tar.gz')
         );
-        if (loading.length > 0) {
-          const { rowCount } = await admin.query(
-            `SELECT pg_terminate_backend(l.pid) FROM pg_locks l
-              WHERE l.locktype = 'advisory' AND l.objsubid = 1 AND l.granted
-                AND ((l.classid::bigint << 32) | l.objid::bigint)
-                    = hashtextextended($1, 0)`,
-            [restoreLock.restoreLockKey(DB_NAME)]
-          );
-          ended = rowCount ?? 0;
+        while (!fs.existsSync(input)) {
+          await new Promise((r) => setTimeout(r, 20));
         }
-        await new Promise((r) => setTimeout(r, 20));
+        const { rowCount } = await admin.query(
+          `SELECT pg_terminate_backend(l.pid) FROM pg_locks l
+            WHERE l.locktype = 'advisory' AND l.objsubid = 1 AND l.granted
+              AND ((l.classid::bigint << 32) | l.objid::bigint)
+                  = hashtextextended($1, 0)`,
+          [restoreLock.restoreLockKey(DB_NAME)]
+        );
+        expect(rowCount).toBe(1);
+        fs.writeFileSync(go, '');
+        result = await restoring;
+      } finally {
+        process.env.PATH = savedPath;
       }
-
-      const result = await restoring;
 
       expect(result.success).toBe(false);
       expect(result.error).toContain('restore lock was lost');
