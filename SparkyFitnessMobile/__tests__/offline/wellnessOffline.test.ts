@@ -36,6 +36,7 @@ import {
   updateEntry,
 } from '../../src/services/api/medicationsApi';
 import { ApiError } from '../../src/services/api/errors';
+import { accountGeneration } from '../../src/offline/accountGeneration';
 import { createOrQueue } from '../../src/offline/wellnessEntries';
 import { createTestDb } from '../helpers/offlineTestDb';
 import type { OfflineDb, OutboxRow } from '../../src/offline/types';
@@ -274,5 +275,21 @@ it('never sends a queue-only log that could not be kept', async () => {
       queueOnly: true,
     })
   ).rejects.toThrow();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('does not send a save once the account has changed', async () => {
+  const send = jest.fn();
+
+  await expect(
+    createOrQueue({
+      kind: 'symptom.log',
+      entryDate: DAY,
+      body: {},
+      send,
+      queued: (id) => id,
+      startedUnder: accountGeneration() - 1,
+    })
+  ).rejects.toThrow('The account changed.');
   expect(send).not.toHaveBeenCalled();
 });

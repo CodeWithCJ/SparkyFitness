@@ -94,6 +94,7 @@ export async function createOrQueue<T>(options: {
     throw new Error('Could not save this on the phone. Try again.');
   }
   return sendOrQueue({
+    startedUnder,
     kind: options.kind,
     entityId: clientId,
     entryDate: options.entryDate,

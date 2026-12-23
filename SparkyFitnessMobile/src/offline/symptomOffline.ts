@@ -323,16 +323,22 @@ export function logSymptom(
       fixed.logged_at ?? fixed.started_at ?? new Date(),
       getDeviceTimezone()
     );
+  const startedUnder = options.startedUnder ?? accountGeneration();
   return createOrQueue({
     kind: SYMPTOM_LOG,
     entryDate: day,
     ...options,
+    startedUnder,
     body: { ...fixed, ...(definition && { definition }) },
     display: { symptom_name_snapshot: fixed.symptom_name_snapshot },
     send: async (clientId) => {
       const symptomId = definition
         ? (await saveSymptomDefinition(definition)).id
         : fixed.symptom_id;
+      // The definition belongs to the account that started the save.
+      if (accountGeneration() !== startedUnder) {
+        throw new Error('The account changed. Nothing was saved.');
+      }
       return logSymptomEntry({
         ...fixed,
         symptom_id: symptomId,

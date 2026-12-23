@@ -435,11 +435,11 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       await updateEntry.mutateAsync({ id: existingEntry.id, body: payload });
       toastIfKeptOnPhone(queuedBefore, t);
     } else {
-      await logEntry.mutateAsync(
-        definition
-          ? { ...payload, definition, queueOnly: true, startedUnder }
-          : payload
-      );
+      await logEntry.mutateAsync({
+        ...payload,
+        ...(definition && { definition, queueOnly: true }),
+        startedUnder,
+      });
       toastIfKeptOnPhone(queuedBefore, t);
     }
     navigation.goBack();

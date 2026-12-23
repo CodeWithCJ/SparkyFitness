@@ -309,15 +309,21 @@ export async function sendOrQueue<T>(options: {
   send: () => Promise<T>;
   /** What the caller gets when the save was kept on the phone. */
   queued: () => T;
+  /** The account the save was started for, when that was before this call. */
+  startedUnder?: number;
 }): Promise<T> {
   const { kind, entityId, entryDate, payload, send, queued } = options;
-  const startedUnder = accountGeneration();
+  const startedUnder = options.startedUnder ?? accountGeneration();
   const keep = (value: unknown) =>
     queueWellness(kind, entityId, entryDate, value, startedUnder);
   if (await waitingRow(kind, entityId)) {
     // Sending past it would let the older save upload over this one.
     if (await keep(payload)) return queued();
     throw new Error('Could not save this on the phone. Try again.');
+  }
+  // A send signs in as whoever is current now.
+  if (accountGeneration() !== startedUnder) {
+    throw new Error('The account changed. Nothing was saved.');
   }
   try {
     return await send();
