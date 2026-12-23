@@ -398,6 +398,8 @@ struct LogWeightIntent: AppIntent {
 /// and ends the Live Activity of a fast that is over.
 private enum FastingSnapshotWriter {
     static func refresh(_ config: ShortcutConfig) async {
+        // Only timers already showing: one started while this waits is newer.
+        let shown = fastingActivityIds()
         guard
             let body = try? await ShortcutCall.send(config, method: "GET", path: "/api/fasting/current")
         else { return }
@@ -419,7 +421,7 @@ private enum FastingSnapshotWriter {
         let active = !eating && fast?["status"] as? String == "ACTIVE" && startMs > 0
         // A fast worked out from meals was never started, so it gets no timer.
         if !active || fast?["is_auto_calculated"] as? Bool == true {
-            await endFastingActivities()
+            await endFastingActivities(shown)
             guard isCurrent() else { return }
         }
 
@@ -461,10 +463,18 @@ private enum FastingSnapshotWriter {
 
     /// Only the app's process can reach its Live Activities; elsewhere the
     /// list is empty and the app ends it when it next runs.
-    static func endFastingActivities() async {
+    static func fastingActivityIds() -> Set<String> {
+        guard #available(iOS 16.2, *) else { return [] }
+        return Set(
+            Activity<LiveActivityAttributes>.activities
+                .filter { $0.attributes.url == "sparkyfitnessmobile://fasting" }
+                .map(\.id)
+        )
+    }
+
+    static func endFastingActivities(_ ids: Set<String>) async {
         guard #available(iOS 16.2, *) else { return }
-        for activity in Activity<LiveActivityAttributes>.activities
-        where activity.attributes.url == "sparkyfitnessmobile://fasting" {
+        for activity in Activity<LiveActivityAttributes>.activities where ids.contains(activity.id) {
             await activity.end(nil, dismissalPolicy: .immediate)
         }
     }
@@ -597,17 +607,16 @@ private func endRunningFast(expecting: String?) async -> IntentDialog {
         if fast["is_auto_calculated"] as? Bool == true {
             return "Your fast is worked out from your meals, so there is nothing to end. It ends when you log your next meal."
         }
+        // The timer of the fast being ended. One started while the request is
+        // out, for this account or the next, is left alone.
+        let shown = FastingSnapshotWriter.fastingActivityIds()
         _ = try await ShortcutCall.send(
             config, method: "POST", path: "/api/fasting/end",
             body: ["id": id, "start_time": startedAt, "end_time": isoString(Date())]
         )
         // The server may answer next with a fast worked out from meals, which
         // is not the one this timer counts.
-        // Not after a sign-out or switch: the timer shown is then the next account's.
-        if ShortcutConfig.load()?.serverId == config.serverId,
-           ShortcutConfig.load()?.headers == config.headers {
-            await FastingSnapshotWriter.endFastingActivities()
-        }
+        await FastingSnapshotWriter.endFastingActivities(shown)
         await FastingSnapshotWriter.refresh(config)
         return "Ended your fast."
     } catch let failure as ShortcutCall.Failure {
