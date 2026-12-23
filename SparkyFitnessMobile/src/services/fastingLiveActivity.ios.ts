@@ -43,6 +43,16 @@ async function endAll(): Promise<void> {
   shown = '';
 }
 
+async function replace(
+  props: FastingLiveActivityProps,
+  next: string
+): Promise<void> {
+  await endAll();
+  activity = FastingLiveActivityFactory.start(props, FASTING_URL);
+  startedAt = Date.now();
+  shown = next;
+}
+
 async function show(state: FastingActivityState): Promise<void> {
   try {
     if (appIconUri === undefined) {
@@ -57,13 +67,18 @@ async function show(state: FastingActivityState): Promise<void> {
     const next = JSON.stringify(props);
     const stale = activity == null || Date.now() - startedAt > RESTART_AFTER_MS;
     if (stale && AppState.currentState === 'active') {
-      await endAll();
-      activity = FastingLiveActivityFactory.start(props, FASTING_URL);
-      startedAt = Date.now();
-      shown = next;
+      await replace(props, next);
     } else if (activity != null && next !== shown) {
-      await activity.update(props);
-      shown = next;
+      try {
+        await activity.update(props);
+        shown = next;
+      } catch (error) {
+        // A widget or the person ended it, and the handle is no use now.
+        logError('update', error);
+        activity = null;
+        shown = '';
+        if (AppState.currentState === 'active') await replace(props, next);
+      }
     }
   } catch (error) {
     logError('show', error);

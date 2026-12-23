@@ -13,6 +13,7 @@ import org.json.JSONObject
 /** The fasting widget's snapshot (fastingWidgetSnapshot.ts). Times are epoch ms, 0 for none. */
 internal data class FastingSnapshot(
     val state: String,
+    val fastId: String,
     val startMs: Long,
     val targetMs: Long,
     val canEnd: Boolean,
@@ -68,6 +69,7 @@ internal object TrackerWidgetStore {
             val obj = JSONObject(it)
             FastingSnapshot(
                 state = obj.getString("state"),
+                fastId = obj.optString("fastId"),
                 startMs = obj.optLong("startMs"),
                 targetMs = obj.optLong("targetMs"),
                 canEnd = obj.optBoolean("canEnd"),
@@ -110,8 +112,10 @@ internal object TrackerWidgetStore {
             .put(
                 "targetMs",
                 when {
+                    // The minutes left are rounded; the end time is exact.
+                    active || (eating && parseInstant(fast, "target_end_time") > 0) ->
+                        parseInstant(fast, "target_end_time")
                     eating && minutesLeft > 0 -> System.currentTimeMillis() + minutesLeft * 60_000L
-                    active -> parseInstant(fast, "target_end_time")
                     else -> 0L
                 },
             )
@@ -152,6 +156,11 @@ internal object TrackerWidgetStore {
     fun medicationServerId(context: Context): String = medicationObject(context)?.optString("serverId") ?: ""
 
     fun medicationUserId(context: Context): String = medicationObject(context)?.optString("userId") ?: ""
+
+    fun hasDay(context: Context, date: String): Boolean {
+        val days = medicationObject(context)?.optJSONArray("days") ?: return false
+        return (0 until days.length()).any { days.optJSONObject(it)?.optString("date") == date }
+    }
 
     /** The doses of [date], or none for a day the app has not written. */
     fun doses(context: Context, date: String): List<MedicationDose> {

@@ -22,6 +22,8 @@ private struct WidgetDoseDay: Decodable {
 
 private struct MedicationSnapshotPayload: Decodable {
     let state: String
+    let serverId: String
+    let userId: String
     let days: [WidgetDoseDay]
 }
 
@@ -32,6 +34,9 @@ struct MedicationEntry: TimelineEntry {
     /// Today's doses; nil for a day the app has not written.
     let doses: [WidgetDose]?
     let status: String?
+    /// The account the doses were read for.
+    var serverId = ""
+    var userId = ""
 
     var due: [WidgetDose] { (doses ?? []).filter { $0.status == "pending" } }
 }
@@ -49,7 +54,9 @@ func loadMedicationEntry(at date: Date) -> MedicationEntry {
         date: date,
         state: payload.state,
         doses: payload.days.first { $0.date == day }?.doses,
-        status: defaults?.string(forKey: "medicationWidgetStatus")
+        status: defaults?.string(forKey: "medicationWidgetStatus"),
+        serverId: payload.serverId,
+        userId: payload.userId
     )
 }
 
@@ -90,6 +97,8 @@ private struct DoseRow: View {
     let dose: WidgetDose
     let date: String
     let compact: Bool
+    let serverId: String
+    let userId: String
 
     private var name: String {
         dose.name.isEmpty ? localizedWidgetString("widget.medication.dose") : dose.name
@@ -118,7 +127,8 @@ private struct DoseRow: View {
     @ViewBuilder private var button: some View {
         if #available(iOS 17.0, *) {
             Button(intent: MarkDoseTakenIntent(
-                medicationId: dose.medicationId, scheduleId: dose.scheduleId, date: date
+                medicationId: dose.medicationId, scheduleId: dose.scheduleId, date: date,
+                serverId: serverId, userId: userId
             )) {
                 Text(localizedWidgetString("widget.medication.taken"))
                     .font(.system(size: 12, weight: .semibold))
@@ -220,7 +230,10 @@ struct medicationWidgetEntryView: View {
                 Text(message).font(.subheadline)
             } else {
                 ForEach(Array(entry.due.prefix(small ? 1 : 3).enumerated()), id: \.offset) { _, dose in
-                    DoseRow(dose: dose, date: date, compact: small)
+                    DoseRow(
+                        dose: dose, date: date, compact: small,
+                        serverId: entry.serverId, userId: entry.userId
+                    )
                 }
             }
             Spacer(minLength: 0)

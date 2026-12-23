@@ -52,11 +52,13 @@ export function buildFastingWidgetSnapshot(input: {
   if (featureState === 'off') return { ...base, state: 'off' };
   if (featureState === 'unknown' || currentFast === undefined) return null;
   if (currentFast?.is_eating_window) {
+    // The minutes left are rounded and age in the cache; the end time does not.
     const minutes = currentFast.eating_window_remaining_minutes ?? 0;
+    const endsMs = toMs(currentFast.target_end_time);
     return {
       ...base,
       state: 'eating',
-      targetMs: minutes > 0 ? now + minutes * 60_000 : 0,
+      targetMs: endsMs || (minutes > 0 ? now + minutes * 60_000 : 0),
     };
   }
   const startMs = toMs(currentFast?.start_time);

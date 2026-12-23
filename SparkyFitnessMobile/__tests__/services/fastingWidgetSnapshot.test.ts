@@ -70,9 +70,20 @@ describe('buildFastingWidgetSnapshot', () => {
     );
     expect(snapshot).toMatchObject({
       state: 'eating',
-      targetMs: NOW + 90 * 60_000,
+      targetMs: Date.parse('2026-12-22T20:00:00.000Z'),
       canEnd: false,
     });
+  });
+
+  it('counts the minutes left when the window has no end time', () => {
+    const snapshot = build(
+      fast({
+        is_eating_window: true,
+        eating_window_remaining_minutes: 90,
+        target_end_time: null,
+      })
+    );
+    expect(snapshot?.targetMs).toBe(NOW + 90 * 60_000);
   });
 
   it('starts a 16 hour fast when no goal is set', () => {

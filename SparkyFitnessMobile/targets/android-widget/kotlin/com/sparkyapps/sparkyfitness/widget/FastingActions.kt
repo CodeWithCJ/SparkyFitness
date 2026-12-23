@@ -21,14 +21,25 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private const val KEY_ACTION = "action"
+private const val KEY_EPOCH = "epoch"
+private const val KEY_FAST = "fastId"
 private const val WORK_NAME = "fasting-widget-change"
 const val FASTING_START = "start"
 const val FASTING_END = "end"
 
-/** Sends one start or end; a second tap while it runs is ignored. */
-fun enqueueFastingChange(context: Context, action: String) {
+/**
+ * Sends one start or end; a second tap while it runs is ignored. With
+ * [fastId], an end applies only to that fast (the one the widget shows).
+ */
+fun enqueueFastingChange(context: Context, action: String, fastId: String? = null) {
     val request = OneTimeWorkRequestBuilder<FastingWorker>()
-        .setInputData(workDataOf(KEY_ACTION to action))
+        .setInputData(
+            workDataOf(
+                KEY_ACTION to action,
+                KEY_FAST to fastId,
+                KEY_EPOCH to TrackerWidgetStore.epoch(context),
+            ),
+        )
         .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
         .build()
     WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, request)
@@ -38,7 +49,7 @@ fun enqueueFastingChange(context: Context, action: String) {
 class FastingChangeAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val action = parameters[FastingWidget.ACTION_KEY] ?: return
-        enqueueFastingChange(context, action)
+        enqueueFastingChange(context, action, parameters[FastingWidget.FAST_KEY])
     }
 }
 
@@ -47,6 +58,8 @@ class FastingWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result {
         val context = applicationContext
         val epoch = TrackerWidgetStore.epoch(context)
+        // Tapped for an account since signed out of.
+        if (inputData.getLong(KEY_EPOCH, -1L) != epoch) return Result.success()
         val status = withContext(Dispatchers.IO) { change(context, inputData.getString(KEY_ACTION), epoch) }
         if (TrackerWidgetStore.epoch(context) == epoch) {
             TrackerWidgetStore.setFastingStatus(context, status)
@@ -61,13 +74,19 @@ class FastingWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val config = sparkyConfig(context) ?: return TrackerWidgetStore.STATUS_SIGN_IN
         var current = current(config) ?: return TrackerWidgetStore.STATUS_UNREACHABLE
         if (!current.ok) return statusOf(current)
+        // An unread body says nothing; only a literal null means no fast.
+        val body = current.body ?: return TrackerWidgetStore.STATUS_UNREACHABLE
         val fast = try {
-            current.body?.let { JSONObject(it) }
+            JSONObject(body)
         } catch (e: Exception) {
             null
         }
         val eating = fast?.optBoolean("is_eating_window") == true
         val fasting = fast != null && !eating && fast.optString("status") == "ACTIVE"
+
+        // The widget was behind: show what is running and end nothing.
+        val expected = inputData.getString(KEY_FAST)
+        val outdated = action == FASTING_END && !expected.isNullOrEmpty() && fast?.optString("id") != expected
 
         var sent: SparkyResponse? = null
         if (action == FASTING_START && !fasting) {
@@ -83,7 +102,9 @@ class FastingWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                     .put("fasting_type", "$hours:${maxOf(0, 24 - hours)}")
                     .put("client_id", UUID.randomUUID().toString()),
             ) ?: return TrackerWidgetStore.STATUS_UNREACHABLE
-        } else if (action == FASTING_END && fasting && !fast!!.optBoolean("is_auto_calculated")) {
+        } else if (
+            action == FASTING_END && !outdated && fasting && !fast!!.optBoolean("is_auto_calculated")
+        ) {
             sent = sparkyRequest(
                 config,
                 "POST",
@@ -98,7 +119,8 @@ class FastingWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         // "there is already an active fast".
         if (sent != null) current = current(config) ?: return TrackerWidgetStore.STATUS_UNREACHABLE
         if (!current.ok) return statusOf(current)
-        TrackerWidgetStore.applyCurrentFast(context, current.body ?: "null", epoch)
+        val latest = current.body ?: return TrackerWidgetStore.STATUS_UNREACHABLE
+        TrackerWidgetStore.applyCurrentFast(context, latest, epoch)
         // A 400 on start means a fast was already running, which now shows.
         if (sent != null && !sent.ok && !(action == FASTING_START && sent.status == 400)) {
             return statusOf(sent)

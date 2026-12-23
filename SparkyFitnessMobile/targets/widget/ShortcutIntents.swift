@@ -401,6 +401,10 @@ private enum FastingSnapshotWriter {
         guard
             let body = try? await ShortcutCall.send(config, method: "GET", path: "/api/fasting/current")
         else { return }
+        // Signed out or switched while the server answered: not this account's.
+        let now = ShortcutConfig.load()
+        guard now?.serverId == config.serverId, now?.baseUrl == config.baseUrl,
+              now?.headers == config.headers else { return }
         // The server answers a literal null while there is no fast.
         let fast = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
         let eating = fast?["is_eating_window"] as? Bool == true
@@ -419,10 +423,12 @@ private enum FastingSnapshotWriter {
         snapshot["state"] = eating ? "eating" : active ? "fasting" : "none"
         snapshot["fastId"] = active ? (fast?["id"] as? String ?? "") : ""
         snapshot["startMs"] = active ? startMs : 0
-        if eating && minutesLeft > 0 {
+        // The minutes left are rounded; the end time is exact.
+        let targetMs = milliseconds(fast?["target_end_time"])
+        if eating && targetMs <= 0 && minutesLeft > 0 {
             snapshot["targetMs"] = (Date().timeIntervalSince1970 + minutesLeft * 60) * 1000
         } else {
-            snapshot["targetMs"] = active ? milliseconds(fast?["target_end_time"]) : 0
+            snapshot["targetMs"] = eating || active ? targetMs : 0
         }
         snapshot["canEnd"] = active && fast?["is_auto_calculated"] as? Bool != true
         guard
@@ -528,34 +534,68 @@ struct EndFastIntent: AppIntent {
     static var openAppWhenRun: Bool = false
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        do {
-            let config = try ShortcutCall.config()
-            let current = try await ShortcutCall.send(config, method: "GET", path: "/api/fasting/current")
-            guard
-                let fast = try? JSONSerialization.jsonObject(with: current) as? [String: Any],
-                let id = fast["id"] as? String,
-                let startedAt = fast["start_time"] as? String
-            else {
-                return .result(dialog: "You are not fasting right now.")
-            }
-            // With auto-calculation on, /current also answers with a fast worked
-            // out from the user's meals. During its eating window that is the
-            // opposite of fasting, and a calculated fast has no row to end.
-            if fast["is_eating_window"] as? Bool == true {
-                return .result(dialog: "You are not fasting right now.")
-            }
-            if fast["is_auto_calculated"] as? Bool == true {
-                return .result(dialog: "Your fast is worked out from your meals, so there is nothing to end. It ends when you log your next meal.")
-            }
-            _ = try await ShortcutCall.send(
-                config, method: "POST", path: "/api/fasting/end",
-                body: ["id": id, "start_time": startedAt, "end_time": isoString(Date())]
-            )
-            await FastingSnapshotWriter.refresh(config)
-            return .result(dialog: "Ended your fast.")
-        } catch let failure as ShortcutCall.Failure {
-            return .result(dialog: IntentDialog(stringLiteral: failure.message))
+        .result(dialog: await endRunningFast(expecting: nil))
+    }
+}
+
+/// The fasting widget's End button, bound to the fast it was drawn with.
+@available(iOS 16.0, *)
+struct EndShownFastIntent: AppIntent {
+    static var title: LocalizedStringResource = "End shown fast"
+    static var openAppWhenRun: Bool = false
+    static var isDiscoverable: Bool = false
+
+    @Parameter(title: "Fast")
+    var fastId: String
+
+    init() {}
+
+    init(fastId: String) {
+        self.fastId = fastId
+    }
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        .result(dialog: await endRunningFast(expecting: fastId))
+    }
+}
+
+/// Ends the running fast; with `expecting`, only if it is still that one.
+@available(iOS 16.0, *)
+private func endRunningFast(expecting: String?) async -> IntentDialog {
+    do {
+        let config = try ShortcutCall.config()
+        let current = try await ShortcutCall.send(config, method: "GET", path: "/api/fasting/current")
+        guard
+            let fast = try? JSONSerialization.jsonObject(with: current) as? [String: Any],
+            let id = fast["id"] as? String,
+            let startedAt = fast["start_time"] as? String
+        else {
+            return "You are not fasting right now."
         }
+        if let expecting, expecting != id {
+            // The widget was behind; show what is running and end nothing.
+            await FastingSnapshotWriter.refresh(config)
+            return "That fast is already over."
+        }
+        // With auto-calculation on, /current also answers with a fast worked
+        // out from the user's meals. During its eating window that is the
+        // opposite of fasting, and a calculated fast has no row to end.
+        if fast["is_eating_window"] as? Bool == true {
+            return "You are not fasting right now."
+        }
+        if fast["is_auto_calculated"] as? Bool == true {
+            return "Your fast is worked out from your meals, so there is nothing to end. It ends when you log your next meal."
+        }
+        _ = try await ShortcutCall.send(
+            config, method: "POST", path: "/api/fasting/end",
+            body: ["id": id, "start_time": startedAt, "end_time": isoString(Date())]
+        )
+        await FastingSnapshotWriter.refresh(config)
+        return "Ended your fast."
+    } catch let failure as ShortcutCall.Failure {
+        return IntentDialog(stringLiteral: failure.message)
+    } catch {
+        return IntentDialog(stringLiteral: ShortcutCall.Failure.unreachable.message)
     }
 }
 
@@ -940,6 +980,11 @@ private enum WidgetDoseStore {
            let parsed = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [[String: Any]] {
             list = parsed
         }
+        // The app only lists what it has handled; this side does the removing.
+        if let text = defaults?.string(forKey: "widgetDoseAcks"),
+           let acks = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String] {
+            list.removeAll { acks.contains($0["id"] as? String ?? "") }
+        }
         var entry = result
         entry["id"] = UUID().uuidString
         list.append(entry)
@@ -975,12 +1020,20 @@ struct MarkDoseTakenIntent: AppIntent {
     @Parameter(title: "Date")
     var date: String
 
+    @Parameter(title: "Server")
+    var serverId: String
+
+    @Parameter(title: "User")
+    var userId: String
+
     init() {}
 
-    init(medicationId: String, scheduleId: String, date: String) {
+    init(medicationId: String, scheduleId: String, date: String, serverId: String, userId: String) {
         self.medicationId = medicationId
         self.scheduleId = scheduleId
         self.date = date
+        self.serverId = serverId
+        self.userId = userId
     }
 
     func perform() async throws -> some IntentResult {
@@ -989,26 +1042,33 @@ struct MarkDoseTakenIntent: AppIntent {
             let medicationId = medicationId
             let scheduleId = scheduleId
             let date = date
+            let serverId = serverId
+            let userId = userId
             let takenAt = isoString(Date())
             await WidgetDoseQueue.shared.run {
-                await Self.log(medicationId, scheduleId, date, takenAt)
+                await Self.log(medicationId, scheduleId, date, takenAt, serverId, userId)
             }
         }
         WidgetCenter.shared.reloadTimelines(ofKind: "medicationWidget")
         return .result()
     }
 
-    private static func log(_ medicationId: String, _ scheduleId: String, _ date: String, _ takenAt: String) async {
-        guard let config = ShortcutConfig.load(),
-              let snapshot = WidgetDoseStore.snapshot(),
-              let serverId = snapshot["serverId"] as? String,
-              // Doses of another saved server are never logged with this login.
-              !serverId.isEmpty, serverId == config.serverId
-        else {
+    private static func log(
+        _ medicationId: String, _ scheduleId: String, _ date: String, _ takenAt: String,
+        _ serverId: String, _ userId: String
+    ) async {
+        /// Whether the account the button was drawn for is still the one here.
+        func isCurrent() -> Bool {
+            guard let snapshot = WidgetDoseStore.snapshot() else { return false }
+            return snapshot["serverId"] as? String == serverId
+                && snapshot["userId"] as? String ?? "" == userId
+                && ShortcutConfig.load()?.serverId == serverId
+        }
+        // Doses of another saved server are never logged with this login.
+        guard let config = ShortcutConfig.load(), !serverId.isEmpty, isCurrent() else {
             WidgetDoseStore.setStatus("sign_in")
             return
         }
-        let userId = snapshot["userId"] as? String ?? ""
         func leaveToApp(logged: Bool) {
             WidgetDoseStore.addResult([
                 "medicationId": medicationId,
@@ -1021,6 +1081,7 @@ struct MarkDoseTakenIntent: AppIntent {
             ])
         }
         func settle(_ status: String) async {
+            guard isCurrent() else { return }
             WidgetDoseStore.mark(date: date, medicationId: medicationId, scheduleId: scheduleId, status: status)
             leaveToApp(logged: true)
             WidgetDoseStore.setStatus(nil)
@@ -1051,6 +1112,8 @@ struct MarkDoseTakenIntent: AppIntent {
                     return
                 }
             }
+            // Signed out or switched while the day was listed.
+            guard isCurrent() else { return }
             // Which slot an entry without one fills depends on the slot times,
             // which the app works out.
             if slotless {
@@ -1070,11 +1133,16 @@ struct MarkDoseTakenIntent: AppIntent {
             )
             await settle("taken")
         } catch ShortcutCall.Failure.expired {
+            guard isCurrent() else { return }
+            // The press is kept for the app to send once it has signed in.
+            leaveToApp(logged: false)
             WidgetDoseStore.setStatus("expired")
-        } catch ShortcutCall.Failure.server(let status) where (400..<500).contains(status) {
+        } catch ShortcutCall.Failure.server(let status)
+            where (400..<500).contains(status) && status != 408 && status != 429 {
             // The server refused the dose itself; trying again would not help.
             WidgetDoseStore.setStatus("failed")
         } catch {
+            guard isCurrent() else { return }
             leaveToApp(logged: false)
             WidgetDoseStore.setStatus("unreachable")
         }
@@ -1119,3 +1187,6 @@ extension StartFastIntent: LiveActivityIntent {}
 
 @available(iOS 17.0, *)
 extension EndFastIntent: LiveActivityIntent {}
+
+@available(iOS 17.0, *)
+extension EndShownFastIntent: LiveActivityIntent {}

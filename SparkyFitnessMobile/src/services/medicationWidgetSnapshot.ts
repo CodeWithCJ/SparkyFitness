@@ -41,6 +41,19 @@ export function medicationWidgetDates(today: string): string[] {
   );
 }
 
+/** No doses and no names, for when the doses on the widget must go. */
+export function emptyMedicationWidgetSnapshot(
+  serverId: string | null | undefined
+): MedicationWidgetSnapshot {
+  return {
+    state: 'on',
+    hideNames: true,
+    serverId: serverId ?? '',
+    userId: '',
+    days: [],
+  };
+}
+
 /** Null when there is nothing to write, so the widget keeps what it has. */
 export function buildMedicationWidgetSnapshot(input: {
   featureState: FeatureOnState;

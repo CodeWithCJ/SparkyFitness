@@ -169,14 +169,20 @@ class CalorieWidgetModule(reactContext: ReactApplicationContext) :
         if (!TrackerWidgetStore.clear(ctx)) {
             failures += IllegalStateException("Failed to clear the tracker widgets")
         }
-        try {
-            FastingNotification.sync(ctx)
-            TrackerWidgetStore.redraw(ctx, FastingWidget())
-            TrackerWidgetStore.redraw(ctx, MedicationWidget())
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            failures += e
+        // Each on its own: one failing must not leave names on another.
+        val steps = listOf<suspend () -> Unit>(
+            { FastingNotification.sync(ctx) },
+            { TrackerWidgetStore.redraw(ctx, FastingWidget()) },
+            { TrackerWidgetStore.redraw(ctx, MedicationWidget()) },
+        )
+        for (step in steps) {
+            try {
+                step()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures += e
+            }
         }
         return failures
     }

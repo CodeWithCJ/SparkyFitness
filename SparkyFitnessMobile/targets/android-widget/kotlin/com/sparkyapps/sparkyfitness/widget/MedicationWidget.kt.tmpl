@@ -71,6 +71,10 @@ class MedicationWidget : GlanceAppWidget() {
         val status = TrackerWidgetStore.medicationStatus(context)
         val off = TrackerWidgetStore.medicationState(context) == "off"
         val due = doses.filter { it.status == "pending" }
+        // A day the app has not written is not a day without doses.
+        val unwritten = !TrackerWidgetStore.hasDay(context, date)
+        val serverId = TrackerWidgetStore.medicationServerId(context)
+        val userId = TrackerWidgetStore.medicationUserId(context)
         val open = Intent(Intent.ACTION_VIEW, Uri.parse("sparkyfitnessmobile://medications"))
             .setPackage(context.packageName)
 
@@ -90,13 +94,13 @@ class MedicationWidget : GlanceAppWidget() {
             statusRes(status)?.let { Line(strings.getString(it), muted = true) }
             when {
                 off -> Line(strings.getString(R.string.widget_tracker_off))
-                TrackerWidgetStore.medicationState(context) == null ->
+                unwritten ->
                     Line(strings.getString(R.string.widget_tracker_open_app))
                 doses.isEmpty() -> Line(strings.getString(R.string.widget_medication_none))
                 due.isEmpty() -> Line(strings.getString(R.string.widget_medication_done))
                 else -> LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
                     items(due) { dose ->
-                        DoseRow(strings, dose, date, dose.key(date) in pending)
+                        DoseRow(strings, dose, date, dose.key(date) in pending, serverId, userId)
                     }
                 }
             }
@@ -104,7 +108,14 @@ class MedicationWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun DoseRow(context: Context, dose: MedicationDose, date: String, saving: Boolean) {
+    private fun DoseRow(
+        context: Context,
+        dose: MedicationDose,
+        date: String,
+        saving: Boolean,
+        serverId: String,
+        userId: String,
+    ) {
         Row(
             modifier = GlanceModifier.fillMaxWidth().padding(top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -146,6 +157,8 @@ class MedicationWidget : GlanceAppWidget() {
                                 MEDICATION_KEY to dose.medicationId,
                                 SCHEDULE_KEY to dose.scheduleId,
                                 DATE_KEY to date,
+                                SERVER_KEY to serverId,
+                                USER_KEY to userId,
                             ),
                         ),
                     )
@@ -198,6 +211,8 @@ class MedicationWidget : GlanceAppWidget() {
         val MEDICATION_KEY = ActionParameters.Key<String>("medicationId")
         val SCHEDULE_KEY = ActionParameters.Key<String>("scheduleId")
         val DATE_KEY = ActionParameters.Key<String>("doseDate")
+        val SERVER_KEY = ActionParameters.Key<String>("serverId")
+        val USER_KEY = ActionParameters.Key<String>("userId")
     }
 }
 

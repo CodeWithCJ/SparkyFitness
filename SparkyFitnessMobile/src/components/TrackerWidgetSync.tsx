@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppState } from 'react-native';
 
@@ -19,6 +25,7 @@ import {
 import { buildFastingWidgetSnapshot } from '../services/fastingWidgetSnapshot';
 import {
   buildMedicationWidgetSnapshot,
+  emptyMedicationWidgetSnapshot,
   medicationWidgetDates,
 } from '../services/medicationWidgetSnapshot';
 import {
@@ -58,15 +65,18 @@ const TrackerWidgetSync: React.FC = () => {
   const today = useToday();
   // Dose details are translated here, so a new language writes them again.
   const locale = useAppLocale();
-  const [resumed, setResumed] = useState(0);
+  // When the app last came back; what was read before may be out of date.
+  const [resumedAt, setResumedAt] = useState(0);
 
   const fastingEnabled = isConnected && fastingState === 'on';
   const medicationEnabled = isConnected && medicationState === 'on';
   const dates = medicationWidgetDates(today);
 
-  const { data: currentFast, refetch: refetchFast } = useCurrentFast({
-    enabled: fastingEnabled,
-  });
+  const {
+    data: currentFast,
+    dataUpdatedAt: fastReadAt,
+    refetch: refetchFast,
+  } = useCurrentFast({ enabled: fastingEnabled });
   const { data: fastingPreferences } = useFastingPreferences({
     enabled: fastingEnabled,
   });
@@ -81,7 +91,11 @@ const TrackerWidgetSync: React.FC = () => {
   });
 
   useEffect(() => {
+    // Switching the timer off ends it even before the fast has been read.
+    if (!liveTimer) endFastingActivity();
     if (readUnderAccount !== accountGeneration()) return;
+    // A fast a widget ended while the app was away is still in the cache.
+    if (fastingState === 'on' && fastReadAt < resumedAt) return;
     const snapshot = buildFastingWidgetSnapshot({
       featureState: fastingState,
       currentFast,
@@ -116,12 +130,18 @@ const TrackerWidgetSync: React.FC = () => {
     activeConfigId,
     readUnderAccount,
     locale,
-    // The app coming back starts a timer iOS has ended.
-    resumed,
+    // A read after the app comes back starts a timer iOS has ended.
+    fastReadAt,
+    resumedAt,
     t,
   ]);
 
+  // Hiding names must not wait for a read that may fail: the stored doses are
+  // dropped until one succeeds.
+  const namesWereHidden = useRef(hideNames);
   useEffect(() => {
+    const turnedOn = hideNames && !namesWereHidden.current;
+    namesWereHidden.current = hideNames;
     if (readUnderAccount !== accountGeneration()) return;
     const snapshot = buildMedicationWidgetSnapshot({
       featureState: medicationState,
@@ -132,10 +152,11 @@ const TrackerWidgetSync: React.FC = () => {
       hideNames,
       serverId: activeConfigId,
     });
-    if (snapshot) {
-      void writeMedicationWidgetSnapshot(snapshot).catch(
-        logFailure('Medication')
-      );
+    const next =
+      snapshot ??
+      (turnedOn ? emptyMedicationWidgetSnapshot(activeConfigId) : null);
+    if (next) {
+      void writeMedicationWidgetSnapshot(next).catch(logFailure('Medication'));
     }
   }, [
     medicationState,
@@ -170,7 +191,7 @@ const TrackerWidgetSync: React.FC = () => {
     void applyWidgetDoseResults();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
-      setResumed((count) => count + 1);
+      setResumedAt(Date.now());
       refresh();
     });
     return () => subscription.remove();

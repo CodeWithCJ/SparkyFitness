@@ -1,11 +1,11 @@
 import { todayInZone } from '@workspace/shared';
 import { accountGeneration } from '../offline/accountGeneration';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
+import { getDeviceTimezone } from '../utils/dateUtils';
 import { featureOnState } from '../utils/featureOnState';
 import { fetchFastingPreferences, fetchCurrentFast } from './api/fastingApi';
 import { fetchFeatureChoices } from './api/featureChoicesApi';
 import { listEntries, listMedications } from './api/medicationsApi';
-import { ensureTimezoneBootstrapped } from './api/preferencesApi';
 import { buildFastingWidgetSnapshot } from './fastingWidgetSnapshot';
 import {
   buildMedicationWidgetSnapshot,
@@ -54,8 +54,8 @@ export async function refreshTrackerWidgetsFromServer(): Promise<void> {
 
   const medication = async (): Promise<void> => {
     const featureState = featureOnState('medications', choices);
-    const timezone = await ensureTimezoneBootstrapped({ throwOnFailure: true });
-    if (!timezone) return;
+    // The widgets count days by the phone's clock.
+    const timezone = getDeviceTimezone();
     const today = todayInZone(timezone);
     const dates = medicationWidgetDates(today);
     const [medications, entries] =

@@ -51,6 +51,16 @@ describe('fastingLiveActivity (iOS)', () => {
     expect(instance.update).toHaveBeenCalledTimes(1);
   });
 
+  it('replaces one that was ended outside the app', async () => {
+    showFastingActivity(state);
+    await settle();
+    instance.update.mockRejectedValueOnce(new Error('ended'));
+    showFastingActivity({ ...state, goalLabel: 'Goal at 21:00' });
+    await settle();
+
+    expect(factory.start).toHaveBeenCalledTimes(2);
+  });
+
   it('does not start one from the background', async () => {
     setAppState('background');
     showFastingActivity(state);

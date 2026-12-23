@@ -1,5 +1,6 @@
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { act, render } from '@testing-library/react-native';
+import { AppState, type AppStateStatus } from 'react-native';
 
 import TrackerWidgetSync from '../../src/components/TrackerWidgetSync';
 import {
@@ -19,6 +20,8 @@ let mockFasting: 'on' | 'off' | 'unknown' = 'on';
 let mockMedications: 'on' | 'off' | 'unknown' = 'on';
 let mockFast: unknown = null;
 let mockGeneration = 0;
+let mockFastReadAt = 1;
+let mockMedicationList: unknown[] | undefined = [];
 const mockRefetch = jest.fn();
 
 jest.mock('../../src/hooks/useFeatureOnState', () => ({
@@ -31,11 +34,15 @@ jest.mock('../../src/hooks/useDeviceClock', () => ({
   useToday: () => '2026-12-22',
 }));
 jest.mock('../../src/hooks/useFasting', () => ({
-  useCurrentFast: () => ({ data: mockFast, refetch: mockRefetch }),
+  useCurrentFast: () => ({
+    data: mockFast,
+    dataUpdatedAt: mockFastReadAt,
+    refetch: mockRefetch,
+  }),
   useFastingPreferences: () => ({ data: undefined }),
 }));
 jest.mock('../../src/hooks/useMedications', () => ({
-  useMedications: () => ({ data: [], refetch: mockRefetch }),
+  useMedications: () => ({ data: mockMedicationList, refetch: mockRefetch }),
   useMedicationEntries: () => ({ data: [], refetch: mockRefetch }),
 }));
 jest.mock('../../src/hooks/useServerConfigs', () => ({
@@ -80,6 +87,8 @@ describe('TrackerWidgetSync', () => {
     mockMedications = 'on';
     mockFast = runningFast;
     mockGeneration = 0;
+    mockFastReadAt = 1;
+    mockMedicationList = [];
   });
 
   it('writes both widgets and starts the timer for a running fast', () => {
@@ -138,6 +147,38 @@ describe('TrackerWidgetSync', () => {
 
     expect(writeMedication).not.toHaveBeenCalledWith(
       expect.objectContaining({ state: 'on' })
+    );
+  });
+
+  it('waits for a fresh read of the fast after the app comes back', () => {
+    const listener = jest
+      .spyOn(AppState, 'addEventListener')
+      .mockReturnValue({ remove: jest.fn() } as never);
+    const view = render(<TrackerWidgetSync />);
+    const onChange = listener.mock.calls[0][1] as (s: AppStateStatus) => void;
+    writeFasting.mockClear();
+
+    act(() => onChange('active'));
+    expect(writeFasting).not.toHaveBeenCalled();
+
+    mockFastReadAt = Date.now() + 1;
+    mockFast = null;
+    view.rerender(<TrackerWidgetSync />);
+    expect(writeFasting).toHaveBeenCalledWith(
+      expect.objectContaining({ state: 'none' })
+    );
+  });
+
+  it('drops the stored names when they are hidden and nothing can be read', () => {
+    mockMedicationList = undefined;
+    render(<TrackerWidgetSync />);
+    expect(writeMedication).not.toHaveBeenCalled();
+
+    act(() => {
+      useAppPreferencesStore.setState({ medicationReminderHideNames: true });
+    });
+    expect(writeMedication).toHaveBeenCalledWith(
+      expect.objectContaining({ hideNames: true, days: [] })
     );
   });
 });

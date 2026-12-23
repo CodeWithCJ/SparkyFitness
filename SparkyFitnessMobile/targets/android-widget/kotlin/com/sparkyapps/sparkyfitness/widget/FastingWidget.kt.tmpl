@@ -85,7 +85,9 @@ class FastingWidget : GlanceAppWidget() {
                     if (snapshot.targetMs > 0) {
                         Line(goalText(strings, snapshot.targetMs, R.string.widget_fasting_goal_at), 12, muted = true)
                     }
-                    if (snapshot.canEnd) Button(strings.getString(R.string.widget_fasting_end), FASTING_END)
+                    if (snapshot.canEnd) {
+                        Button(strings.getString(R.string.widget_fasting_end), FASTING_END, snapshot.fastId)
+                    }
                 }
                 "eating" -> {
                     Line(strings.getString(R.string.widget_fasting_eating_window), 18)
@@ -135,7 +137,7 @@ class FastingWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun Button(label: String, action: String) {
+    private fun Button(label: String, action: String, fastId: String = "") {
         Spacer(modifier = GlanceModifier.height(6.dp))
         Box(
             modifier = GlanceModifier
@@ -143,7 +145,11 @@ class FastingWidget : GlanceAppWidget() {
                 .height(36.dp)
                 .cornerRadius(18.dp)
                 .background(GlanceTheme.colors.primaryContainer)
-                .clickable(actionRunCallback<FastingChangeAction>(actionParametersOf(ACTION_KEY to action))),
+                .clickable(
+                    actionRunCallback<FastingChangeAction>(
+                        actionParametersOf(ACTION_KEY to action, FAST_KEY to fastId),
+                    ),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -164,6 +170,7 @@ class FastingWidget : GlanceAppWidget() {
 
     companion object {
         val ACTION_KEY = ActionParameters.Key<String>("fastingAction")
+        val FAST_KEY = ActionParameters.Key<String>("fastId")
     }
 }
 

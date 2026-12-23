@@ -13,6 +13,11 @@ import type { MedicationWidgetSnapshot } from './medicationWidgetSnapshot';
 const FASTING_KEY = 'fastingSnapshot';
 const MEDICATION_KEY = 'medicationSnapshot';
 const DOSE_RESULTS_KEY = 'widgetDoseResults';
+// Only the app writes this one and only the widget writes the results, so
+// neither can undo the other's write on iOS.
+const DOSE_ACKS_KEY = 'widgetDoseAcks';
+// The widget's last failure, until the doses are read again.
+const MEDICATION_STATUS_KEY = 'medicationWidgetStatus';
 const FASTING_WIDGET_KIND = 'fastingWidget';
 const MEDICATION_WIDGET_KIND = 'medicationWidget';
 const FASTING_CONTROL_KINDS = [
@@ -68,6 +73,7 @@ export async function writeMedicationWidgetSnapshot(
   const storage = iosStorage();
   if (!storage) return;
   storage.set(MEDICATION_KEY, json);
+  storage.remove(MEDICATION_STATUS_KEY);
   ExtensionStorage.reloadWidget(MEDICATION_WIDGET_KIND);
 }
 
@@ -82,6 +88,8 @@ export function clearIosTrackerWidgetSnapshots(): void {
   storage.remove(FASTING_KEY);
   storage.remove(MEDICATION_KEY);
   storage.remove(DOSE_RESULTS_KEY);
+  storage.remove(DOSE_ACKS_KEY);
+  storage.remove(MEDICATION_STATUS_KEY);
   ExtensionStorage.reloadWidget(FASTING_WIDGET_KIND);
   ExtensionStorage.reloadWidget(MEDICATION_WIDGET_KIND);
 }
@@ -96,12 +104,26 @@ function parseDoseResults(json: string | null): WidgetDoseResult[] {
   }
 }
 
+function iosDoseAcks(storage: ExtensionStorage): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(storage.get(DOSE_ACKS_KEY) ?? '[]');
+    return new Set(Array.isArray(parsed) ? (parsed as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
 export async function readWidgetDoseResults(): Promise<WidgetDoseResult[]> {
   if (Platform.OS === 'android') {
     return parseDoseResults(await CalorieWidgetBridge.readDoseResults());
   }
   if (Platform.OS !== 'ios') return [];
-  return parseDoseResults(iosStorage()?.get(DOSE_RESULTS_KEY) ?? null);
+  const storage = iosStorage();
+  if (!storage) return [];
+  const done = iosDoseAcks(storage);
+  return parseDoseResults(storage.get(DOSE_RESULTS_KEY)).filter(
+    (result) => !done.has(result.id)
+  );
 }
 
 export async function acknowledgeWidgetDoseResults(
@@ -115,10 +137,11 @@ export async function acknowledgeWidgetDoseResults(
   if (Platform.OS !== 'ios') return;
   const storage = iosStorage();
   if (!storage) return;
-  const done = new Set(ids);
-  const rest = parseDoseResults(storage.get(DOSE_RESULTS_KEY)).filter(
-    (result) => !done.has(result.id)
-  );
-  if (rest.length === 0) storage.remove(DOSE_RESULTS_KEY);
-  else storage.set(DOSE_RESULTS_KEY, JSON.stringify(rest));
+  // Acknowledged ids are kept while the widget still lists them; it drops
+  // them the next time it adds a result.
+  const done = new Set([...iosDoseAcks(storage), ...ids]);
+  const listed = parseDoseResults(storage.get(DOSE_RESULTS_KEY))
+    .map((result) => result.id)
+    .filter((id) => done.has(id));
+  storage.set(DOSE_ACKS_KEY, JSON.stringify(listed));
 }

@@ -9,6 +9,7 @@ import WidgetKit
 struct FastingSnapshot: Decodable {
     /// `off`, `none`, `fasting` or `eating`; empty until the app has written.
     var state: String = ""
+    var fastId: String = ""
     var startMs: Double = 0
     /// The goal while fasting, or the end of the eating window; 0 for none.
     var targetMs: Double = 0
@@ -80,7 +81,7 @@ private struct FastingButton: View {
                 }
                 .buttonStyle(.plain)
             } else if snapshot.isFasting && snapshot.canEnd {
-                Button(intent: EndFastIntent()) {
+                Button(intent: EndShownFastIntent(fastId: snapshot.fastId)) {
                     label(localizedWidgetString("widget.fasting.end"))
                 }
                 .buttonStyle(.plain)
