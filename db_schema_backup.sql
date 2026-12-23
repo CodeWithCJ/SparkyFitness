@@ -3914,6 +3914,18 @@ COMMENT ON COLUMN public.foods.nutri_score_category IS 'Which Nutri-Score algori
 
 
 --
+-- Name: garmin_water_pushes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.garmin_water_pushes (
+    user_id uuid NOT NULL,
+    entry_date date NOT NULL,
+    water_ml numeric(10,3) NOT NULL,
+    pushed_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: garmin_weight_pushes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6531,6 +6543,7 @@ CREATE TABLE public.user_preferences (
     calorie_burn_dedup_mode text DEFAULT 'off'::text NOT NULL,
     running_critical_power_watts integer,
     garmin_push_weight boolean DEFAULT false NOT NULL,
+    garmin_push_water boolean DEFAULT false NOT NULL,
     CONSTRAINT check_energy_unit CHECK (((energy_unit)::text = ANY ((ARRAY['kcal'::character varying, 'kJ'::character varying])::text[]))),
     CONSTRAINT chk_user_preferences_glucose_unit CHECK ((default_glucose_unit = ANY (ARRAY['mmol/L'::text, 'mg/dL'::text]))),
     CONSTRAINT chk_user_preferences_oral_care_daily_target CHECK (((oral_care_daily_target >= 1) AND (oral_care_daily_target <= 6))),
@@ -8375,6 +8388,14 @@ ALTER TABLE ONLY public.food_variants
 
 ALTER TABLE ONLY public.foods
     ADD CONSTRAINT foods_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: garmin_water_pushes garmin_water_pushes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.garmin_water_pushes
+    ADD CONSTRAINT garmin_water_pushes_pkey PRIMARY KEY (user_id, entry_date);
 
 
 --
@@ -12732,6 +12753,14 @@ ALTER TABLE ONLY public.foods
 
 
 --
+-- Name: garmin_water_pushes garmin_water_pushes_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.garmin_water_pushes
+    ADD CONSTRAINT garmin_water_pushes_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: garmin_weight_pushes garmin_weight_pushes_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14867,6 +14896,12 @@ ALTER TABLE public.food_variants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.foods ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: garmin_water_pushes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.garmin_water_pushes ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: garmin_weight_pushes; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -15866,6 +15901,13 @@ CREATE POLICY owner_policy ON public.food_source_sync_job_items USING ((user_id 
 --
 
 CREATE POLICY owner_policy ON public.food_source_sync_jobs USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: garmin_water_pushes owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.garmin_water_pushes USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -18054,6 +18096,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.food_variants TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.foods TO sparky_app;
+
+
+--
+-- Name: TABLE garmin_water_pushes; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.garmin_water_pushes TO sparky_app;
 
 
 --
