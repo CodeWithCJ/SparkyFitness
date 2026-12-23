@@ -456,13 +456,9 @@ const FoodForm: React.FC<FoodFormProps> = ({
   }, [pendingCompatibleDraft]);
   const [hasTouchedAutoScale, setHasTouchedAutoScale] = useState(false);
 
-  // Captured at the moment of an incompatible unit swap (the one that opens
-  // the "manual update required" banner). Only used to know the post-swap
-  // `fromUnit` for the AI request — the SCALING anchor is the food's trusted
-  // default variant (see `trustedAnchor`), not the row's pre-swap state.
-  const [swapContext, setSwapContext] = useState<{
-    fromUnit: string;
-  } | null>(null);
+  // Only offer conversion after a unit swap. A label scan can change the
+  // serving again, so read its amount and unit together when requesting it.
+  const [hasUnitSwap, setHasUnitSwap] = useState(false);
   // The food's trusted default variant — AI estimates ALWAYS scale from this.
   // Matches the web behavior of anchoring on the food's default so sequential
   // AI estimates don't compound off each other (`g default → cup AI → ml`
@@ -859,11 +855,10 @@ const FoodForm: React.FC<FoodFormProps> = ({
 
     const needsUpdate =
       nextSelection.kind === 'draft' && nextSelection.requiresNutritionUpdate;
-    const fromUnit = nextSelection.variant.serving_unit;
     if (!needsUpdate) {
-      setSwapContext(null);
-    } else if (fromUnit !== form.servingUnit) {
-      setSwapContext(form.servingUnit ? { fromUnit } : null);
+      setHasUnitSwap(false);
+    } else if (nextSelection.variant.serving_unit !== form.servingUnit) {
+      setHasUnitSwap(Boolean(form.servingUnit));
     }
 
     setSelectedUnitSelection(nextSelection);
@@ -931,7 +926,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
     invalidateAiEstimate();
     setNewUnitName(null);
     setBlankTypedUnit(name);
-    setSwapContext(null);
+    setHasUnitSwap(false);
     setAutoScaleNutrition(false);
     setHasTouchedAutoScale(true);
     preciseNumericValuesRef.current = { servingSize: 1 };
@@ -1050,24 +1045,11 @@ const FoodForm: React.FC<FoodFormProps> = ({
     }
   };
 
-  /**
-   * Inline AI estimate: invoked from the button next to the manual-update
-   * banner. Uses the captured pre-swap context as the AI anchor — sends
-   * `fromAmount {fromUnit}` and asks for the equivalent in `{prevUnit}`,
-   * then scales the trusted default variant's nutrition by `estimatedAmount /
-   * anchor.serving_size`.
-   *
-   * On success: auto-fills the row's nutrition, stamps AI provenance on the
-   * pending draft variant, restores Auto-Scale to the user's intent, and
-   * dismisses the banner. No "Use this" confirmation step — this surface is
-   * a single-tap commitment. Manual edits to nutrition fields afterward keep
-   * the AI tag visible until save-time (see `update()` + `handleSubmitPress`)
-   * which prompts the user to keep or remove the badge.
-   */
+  // Estimate the current serving in the trusted default variant's unit.
   const handleAiEstimate = async () => {
-    const context = swapContext;
+    const fromUnit = form.servingUnit;
     const anchor = trustedAnchor;
-    if (!context || !anchor) return;
+    if (!hasUnitSwap || !anchor) return;
     if (!(Number.isFinite(anchor.serving_size) && anchor.serving_size > 0)) {
       Toast.show({
         type: 'error',
@@ -1100,7 +1082,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
         foodId: unitSelector?.foodId ?? 'pending-new-food',
         foodName: form.name.trim() || 'Untitled food',
         brand: form.brand.trim() || undefined,
-        fromUnit: context.fromUnit,
+        fromUnit,
         fromAmount,
         toUnit: anchor.serving_unit,
         knownVariants: (unitSelector?.variants ?? []).map((v) => ({
@@ -1176,7 +1158,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
       const aiVariant: FoodUnitVariant = {
         id: FORM_DRAFT_UNIT_ID,
         serving_size: fromAmount,
-        serving_unit: context.fromUnit,
+        serving_unit: fromUnit,
         calories: scaledPreciseUpdates.calories ?? 0,
         protein: scaledPreciseUpdates.protein ?? 0,
         carbs: scaledPreciseUpdates.carbs ?? 0,
@@ -1214,7 +1196,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
       // tags — buildVariantFromFormData spreads this variant on submit.
       void unitSelector?.onUnitSelectionChange?.(aiSelection);
 
-      setSwapContext(null);
+      setHasUnitSwap(false);
     } catch {
       if (aiEstimateRequestIdRef.current !== requestId) return;
       const message = t('foodForm.ai.estimateFailed', {
@@ -1401,15 +1383,19 @@ const FoodForm: React.FC<FoodFormProps> = ({
 
   const submitForm = () => onSubmit(formWithPreciseValues());
 
-  const [appliedLabelScan, setAppliedLabelScan] =
-    useState<typeof nutritionLabelScan>(undefined);
-  if (appliedLabelScan !== nutritionLabelScan) {
-    setAppliedLabelScan(nutritionLabelScan);
-    if (nutritionLabelScan) {
-      const patch = labelScanToNutritionPatch(nutritionLabelScan.result);
-      const displayValues = buildDisplayFormState(patch);
+  const scanPatch = useMemo(() => {
+    if (!nutritionLabelScan) return;
+    const patch = labelScanToNutritionPatch(nutritionLabelScan.result);
+    return Object.keys(patch).length ? patch : undefined;
+  }, [nutritionLabelScan]);
+  const [appliedScanPatch, setAppliedScanPatch] = useState<typeof scanPatch>();
+  if (appliedScanPatch !== scanPatch) {
+    setAppliedScanPatch(scanPatch);
+    if (scanPatch) {
+      setIsEstimatingAi(false);
+      const displayValues = buildDisplayFormState(scanPatch);
       const displayPatch: Partial<FoodFormData> = {};
-      for (const field of Object.keys(patch) as Exclude<
+      for (const field of Object.keys(scanPatch) as Exclude<
         keyof FoodFormData,
         'nutriScoreCategory'
       >[]) {
@@ -1421,17 +1407,16 @@ const FoodForm: React.FC<FoodFormProps> = ({
     }
   }
 
-  // Same rule as the selection refs above: the precise values for a scan are
-  // written after the render that shows it has committed.
+  // Even a nutrient-only scan supersedes a pending estimate. Invalidate it
+  // alongside the precise values only once the scanned form has committed.
   useLayoutEffect(() => {
-    if (!nutritionLabelScan) return;
+    if (!scanPatch) return;
+    aiEstimateRequestIdRef.current += 1;
     preciseNumericValuesRef.current = {
       ...preciseNumericValuesRef.current,
-      ...buildPreciseNumericValues(
-        labelScanToNutritionPatch(nutritionLabelScan.result)
-      ),
+      ...buildPreciseNumericValues(scanPatch),
     };
-  }, [nutritionLabelScan]);
+  }, [scanPatch]);
 
   const handleSubmitPress = () => {
     if (!needsManualUpdate) {
@@ -1649,7 +1634,7 @@ const FoodForm: React.FC<FoodFormProps> = ({
                 // unconditional now — the button is the affordance.
                 const canAiConvert =
                   aiEstimatesAvailable &&
-                  swapContext != null &&
+                  hasUnitSwap &&
                   trustedAnchor != null &&
                   shouldOfferAiConversion(
                     trustedAnchor.serving_unit,

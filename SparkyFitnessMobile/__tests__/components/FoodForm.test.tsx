@@ -5,6 +5,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import FoodForm, { type FoodFormProps } from '../../src/components/FoodForm';
 import { requestAiUnitConversion } from '../../src/services/api/aiConversionApi';
 import { useEnergyUnit } from '../../src/hooks/useEnergyUnit';
+import type { NutritionLabelScan } from '../../src/utils/labelScanFood';
 import type {
   FoodUnitSelectionResult,
   FoodUnitVariant,
@@ -1223,7 +1224,7 @@ describe('FoodForm', () => {
       };
       const variants = [anchor, scoop];
       // Adjust Nutrition passes the converted draft back into the form.
-      function Editor() {
+      function Editor({ scan }: { scan?: NutritionLabelScan }) {
         const [selection, setSelection] =
           React.useState<FoodUnitSelectionResult>({
             kind: 'existing',
@@ -1233,6 +1234,7 @@ describe('FoodForm', () => {
           <FoodForm
             showAutoScaleNutrition
             initialAutoScaleNutritionEnabled
+            nutritionLabelScan={scan}
             initialValues={{ name: 'Oats' }}
             unitSelector={{
               variants,
@@ -1256,7 +1258,11 @@ describe('FoodForm', () => {
       }
       const screen = render(<Editor />);
       fireEvent.press(screen.getByText('Show more nutrients ▾'));
-      return screen;
+      return {
+        ...screen,
+        scanLabel: (result: NutritionLabelScan['result']) =>
+          screen.rerender(<Editor scan={{ result, nonce: 1 }} />),
+      };
     };
 
     const addedSugarsInput = (screen: ReturnType<typeof render>) => {
@@ -1332,6 +1338,88 @@ describe('FoodForm', () => {
         );
       }
     );
+
+    it.each([{ serving_size: 100, serving_unit: 'g' }, {}])(
+      'keeps scanned nutrition through Save when an earlier estimate finishes (serving patch: %j)',
+      async (serving) => {
+        const onSubmit = jest.fn();
+        const screen = renderAiConversion(null, onSubmit);
+        const pending = delayNextEstimate();
+        await convertWithAi(screen);
+        screen.scanLabel({
+          ...serving,
+          calories: 317,
+          protein: 12.345,
+          sodium: 0,
+        });
+        await act(async () => pending.resolve(estimateFor(1)));
+
+        expect(screen.getByDisplayValue('317')).toBeTruthy();
+        expect(screen.getByLabelText('Sodium (mg)').props.value).toBe('0');
+        // A scan can be partial, so the existing manual-update prompt still applies.
+        jest
+          .mocked(Alert.alert)
+          .mockImplementationOnce((_title, _message, buttons) => {
+            buttons
+              ?.find((button) => button.text === 'Save Anyway')
+              ?.onPress?.();
+          });
+        fireEvent.press(screen.getByText('Add Food'));
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            servingSize: String(serving.serving_size ?? 1),
+            servingUnit: serving.serving_unit ?? 'cup',
+            calories: '317',
+            protein: '12.345',
+            sodium: '0',
+          })
+        );
+      }
+    );
+
+    it('keeps the estimate when the scan has no recognized serving or nutrient values', async () => {
+      const screen = renderAiConversion(null, jest.fn());
+      const pending = delayNextEstimate();
+      await convertWithAi(screen);
+      screen.scanLabel({ name: 'Oats', calories: null });
+      expect(screen.getByText('Estimating…')).toBeTruthy();
+      await act(async () => pending.resolve(estimateFor(1)));
+      expect(screen.getByDisplayValue('240')).toBeTruthy();
+    });
+
+    it('retries with the scanned amount and unit while the old estimate is pending', async () => {
+      const onSubmit = jest.fn();
+      const screen = renderAiConversion(null, onSubmit);
+      const first = delayNextEstimate();
+      const second = delayNextEstimate();
+      await convertWithAi(screen);
+      screen.scanLabel({ serving_size: 2, serving_unit: 'tbsp' });
+      fireEvent.press(screen.getByText('Convert with AI'));
+      expect(requestAiUnitConversion).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          fromAmount: 2,
+          fromUnit: 'tbsp',
+          toUnit: 'g',
+        })
+      );
+      await act(async () => first.resolve(estimateFor(1)));
+      expect(screen.getByText('Estimating…')).toBeTruthy();
+      await act(async () =>
+        second.resolve({
+          ...estimateFor(2),
+          fromUnit: 'tbsp',
+          estimatedAmount: 30,
+        })
+      );
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          servingSize: '2',
+          servingUnit: 'tbsp',
+          calories: '30',
+        })
+      );
+    });
 
     it('requires a new serving size after the user clears it mid-estimate', async () => {
       const screen = renderAiConversion(null, jest.fn());
