@@ -4,6 +4,7 @@ import {
   updateChatMcpServers,
 } from '../services/chatMcpService.js';
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 // @ts-expect-error multer does not ship TypeScript declarations in this package.
 import multer from 'multer';
 import { pipeUIMessageStreamToResponse } from 'ai';
@@ -14,6 +15,7 @@ import { pipeUIMessageStreamToResponse } from 'ai';
 // comment every 15 s keeps the connection busy; clients skip comment lines.
 export const CHAT_STREAM_KEEP_ALIVE_MS = 15_000;
 import { authenticate } from '../middleware/authMiddleware.js';
+import { getClientIp } from '../utils/clientIp.js';
 import { v5 as uuidv5 } from 'uuid';
 import { z } from 'zod';
 import {
@@ -141,6 +143,14 @@ router.put(
   }
 );
 
+const writeModeRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
+
 /**
  * @swagger
  * /chat/write-mode:
@@ -180,6 +190,7 @@ router.put(
  */
 router.get(
   '/write-mode',
+  writeModeRateLimiter,
   authenticate,
   requireSelfActor,
   async (req, res, next) => {
@@ -192,6 +203,7 @@ router.get(
 );
 router.put(
   '/write-mode',
+  writeModeRateLimiter,
   authenticate,
   requireSelfActor,
   async (req, res, next) => {
