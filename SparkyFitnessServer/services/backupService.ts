@@ -1151,18 +1151,9 @@ function inPlaceStatements(
     // held clients' queries once the restore is in (db/poolManager.ts). The
     // session holding this restore's lock stays, for a database named
     // postgres.
-    // The up-front check again, as part of the load: a grant made on another
-    // database since then would be revoked by DROP OWNED.
+    // The up-front check runs again right before DROP OWNED, as part of the
+    // load: a grant made on another database since then would be revoked.
     before: `SET lock_timeout = '${IN_PLACE_LOCK_TIMEOUT}';
-DO $recheck$
-DECLARE found text;
-BEGIN
-  SELECT string_agg(name, ', ') INTO found FROM (${blockersQuery}) blockers;
-  IF found IS NOT NULL THEN
-    RAISE EXCEPTION 'The restore stopped before changing anything: since it started, the database user was granted or given %', found;
-  END IF;
-END
-$recheck$;
 SELECT count(pg_terminate_backend(a.pid))
   FROM pg_stat_activity a JOIN pg_roles r ON r.oid = a.usesysid
  WHERE a.datname = current_database() AND a.pid <> pg_backend_pid()
@@ -1173,6 +1164,15 @@ SELECT count(pg_terminate_backend(a.pid))
       WHERE l.pid = a.pid AND l.locktype = 'advisory' AND l.objsubid = 1
         AND ((l.classid::bigint << 32) | l.objid::bigint)
             = hashtextextended(${lockKey}, 0));
+DO $recheck$
+DECLARE found text;
+BEGIN
+  SELECT string_agg(name, ', ') INTO found FROM (${blockersQuery}) blockers;
+  IF found IS NOT NULL THEN
+    RAISE EXCEPTION 'The restore stopped before changing anything: since it started, the database user was granted or given %', found;
+  END IF;
+END
+$recheck$;
 DROP OWNED BY CURRENT_USER;
 `,
     // Right before the commit, as part of the load: once the session holding
