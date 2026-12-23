@@ -100,11 +100,11 @@ export async function goalChangeSummary(
     }
     parts.push(`Target weight → ${amount(args.weight, String(unit ?? ''))}`);
   }
-  const custom = args.custom_nutrients;
-  if (custom && typeof custom === 'object') {
-    for (const [name, value] of Object.entries(custom))
-      parts.push(`${name} → ${String(value)}`);
-  }
+  const custom =
+    args.custom_nutrients && typeof args.custom_nutrients === 'object'
+      ? Object.entries(args.custom_nutrients)
+      : [];
+  for (const [name, value] of custom) parts.push(`${name} → ${String(value)}`);
   const directions = args.goal_directions;
   if (directions && typeof directions === 'object') {
     const names = Object.keys(directions);
@@ -112,7 +112,8 @@ export async function goalChangeSummary(
       parts.push(`Goal direction of ${names.join(', ')} changes`);
   }
   if (parts.length === 0) return undefined;
-  if (given.length === 0) return parts.join(', ');
+  // Only these go on the goal timeline, so only they have a date.
+  if (given.length === 0 && custom.length === 0) return parts.join(', ');
   parts.push(`from ${shortDay(startDate)}`);
   // A goal from today on also replaces the ones scheduled after it.
   if (startDate >= today) {
