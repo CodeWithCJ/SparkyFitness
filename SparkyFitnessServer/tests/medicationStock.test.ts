@@ -97,7 +97,12 @@ describe('stock form', () => {
     unitsPerDose: '',
     lowThreshold: '4',
     lowDays: '',
-    openedQuantity: '10',
+    opened: {
+      quantity: '10',
+      unitsPerDose: '',
+      lowThreshold: '',
+      lowDays: '',
+    },
   };
 
   it('does not restart the count when only a warning level changes', () => {
@@ -141,6 +146,8 @@ describe('medicationRepository stock', () => {
               stock_quantity: 30,
               stock_counted_at: null,
               stock_units_per_dose: null,
+              low_stock_threshold: null,
+              low_stock_days: null,
               dose_amount_snapshot: 2,
               dose_unit_snapshot: 'tablet',
               doses: 3,

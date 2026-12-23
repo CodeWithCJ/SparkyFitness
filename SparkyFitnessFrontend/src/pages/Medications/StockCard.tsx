@@ -10,6 +10,7 @@ import {
   stockDraftFrom,
   todayInZone,
   type StockDraft,
+  type StockFields,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -45,7 +46,7 @@ export default function StockCard({ med }: { med: MedicationDetail }) {
   const update = draft ? buildStockUpdate(med, draft) : null;
   const added = refill === null ? null : parseStockNumber(refill);
 
-  const field = (key: keyof StockDraft, label: string, hint?: string) => (
+  const field = (key: keyof StockFields, label: string, hint?: string) => (
     <div className="space-y-1">
       <Label htmlFor={`stock-${key}`}>{label}</Label>
       <Input

@@ -12,7 +12,7 @@ import {
   reconcileMedicationReminders,
 } from '../services/medicationReminderService';
 import {
-  cancelRefillReminders,
+  cancelNamedRefillReminders,
   syncRefillReminders,
 } from '../services/refillReminderService';
 import {
@@ -197,7 +197,7 @@ const MedicationReminderReconciler: React.FC = () => {
       medicationRemindersEnabled &&
       notificationsEnabled
     ) {
-      if (medicationReminderHideNames) void cancelRefillReminders();
+      if (medicationReminderHideNames) void cancelNamedRefillReminders();
       return;
     }
     if (remindersActive && !medications) return;

@@ -11,6 +11,7 @@ import {
   stockDraftFrom,
   type MedicationDetail,
   type StockDraft,
+  type StockFields,
   type UpdateMedicationStockInput,
 } from '@workspace/shared';
 
@@ -64,7 +65,7 @@ const StockCard: React.FC<{ medication: MedicationDetail }> = ({
       }
     );
 
-  const field = (key: keyof StockDraft, label: string) => (
+  const field = (key: keyof StockFields, label: string) => (
     <View className="gap-1.5 mb-3">
       <Text className="text-text-secondary text-sm font-medium">{label}</Text>
       <FormInput

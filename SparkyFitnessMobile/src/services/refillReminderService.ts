@@ -39,13 +39,25 @@ function enqueue(task: () => Promise<void>): Promise<void> {
   return queue;
 }
 
-async function cancelScheduled(): Promise<void> {
+type Data = Record<string, unknown> | undefined;
+
+const isRefill = (data: Data) => data?.kind === REFILL_REMINDER_KIND;
+/** One whose text names a medicine. */
+const isNamedRefill = (data: Data) =>
+  isRefill(data) && data?.hideNames !== 'true';
+
+/** Resolves to how many were cancelled. */
+async function cancelScheduled(
+  matches: (data: Data) => boolean = isRefill
+): Promise<number> {
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+  const found = scheduled.filter((n) => matches(n.content.data));
   await Promise.all(
-    scheduled
-      .filter((n) => n.content.data?.kind === REFILL_REMINDER_KIND)
-      .map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier))
+    found.map((n) =>
+      Notifications.cancelScheduledNotificationAsync(n.identifier)
+    )
   );
+  return found.length;
 }
 
 async function readFireTimes(): Promise<Record<string, number>> {
@@ -57,11 +69,13 @@ async function readFireTimes(): Promise<Record<string, number>> {
   }
 }
 
-async function dismissShown(): Promise<void> {
+async function dismissShown(
+  matches: (data: Data) => boolean = isRefill
+): Promise<void> {
   const shown = await Notifications.getPresentedNotificationsAsync();
   await Promise.all(
     shown
-      .filter((n) => n.request.content.data?.kind === REFILL_REMINDER_KIND)
+      .filter((n) => matches(n.request.content.data))
       .map((n) => Notifications.dismissNotificationAsync(n.request.identifier))
   );
 }
@@ -81,18 +95,26 @@ async function forgetUndelivered(): Promise<void> {
 }
 
 async function cancelAll(): Promise<void> {
-  await cancelScheduled();
-  // Before the storage write, so a failed write cannot leave a name on screen.
-  await dismissShown();
+  // Each is tried even when the other fails, and both come before the storage
+  // write, so nothing left on screen waits on them.
+  const results = await Promise.allSettled([cancelScheduled(), dismissShown()]);
   await forgetUndelivered();
+  const failed = results.find((r) => r.status === 'rejected');
+  if (failed) throw failed.reason;
 }
 
-/**
- * Clears every refill reminder: those of the previous account on an account
- * change, or ones naming a medicine once names are hidden.
- */
+/** Reminders name the previous account's medicines. */
 export function cancelRefillReminders(): Promise<void> {
   return enqueue(cancelAll);
+}
+
+/** For when names are hidden and the medicines cannot be read again. */
+export function cancelNamedRefillReminders(): Promise<void> {
+  return enqueue(async () => {
+    const cancelled = await cancelScheduled(isNamedRefill);
+    await dismissShown(isNamedRefill);
+    if (cancelled > 0) await forgetUndelivered();
+  });
 }
 
 /**
@@ -109,6 +131,7 @@ export function syncRefillReminders(input: RefillReminderInput): Promise<void> {
       return;
     }
     await cancelScheduled();
+    if (input.hideNames) await dismissShown(isNamedRefill);
 
     const serverId = await getActiveServerConfigId();
     const stored = await readFireTimes();
@@ -150,7 +173,11 @@ export function syncRefillReminders(input: RefillReminderInput): Promise<void> {
               ),
           sound: true,
           // Not `medicationId`: the dose reminders' cleanup claims those.
-          data: { kind: REFILL_REMINDER_KIND, refillMedicationId: med.id },
+          data: {
+            kind: REFILL_REMINDER_KIND,
+            refillMedicationId: med.id,
+            hideNames: String(input.hideNames),
+          },
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,

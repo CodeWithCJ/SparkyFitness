@@ -97,6 +97,23 @@ describe('refill reminder service', () => {
     jest.useRealTimers();
   });
 
+  it('dismisses a shown reminder that names a medicine once names are hidden', async () => {
+    (
+      Notifications.getPresentedNotificationsAsync as jest.Mock
+    ).mockResolvedValueOnce([
+      {
+        request: {
+          identifier: 'refill_med-1',
+          content: { data: { kind: REFILL_REMINDER_KIND } },
+        },
+      },
+    ]);
+    await sync({ hideNames: true });
+    expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith(
+      'refill_med-1'
+    );
+  });
+
   it('leaves the name out when names are hidden', async () => {
     await sync({ hideNames: true });
     expect(mockSchedule.mock.calls[0][0].content.body).not.toContain('Vitamin');

@@ -327,14 +327,16 @@ interface StockSnapshot {
   stock_quantity: number | null;
   stock_counted_at: Date | string | null;
   stock_units_per_dose: number | null;
+  low_stock_threshold: number | null;
+  low_stock_days: number | null;
   /** The count minus the doses taken since; below 0 when more were taken. */
   stock_remaining: number | null;
 }
 
 /**
- * What is left of each tracked medication. The count, its time, the units per
- * dose and the doses since come from one statement, so a recount saved
- * meanwhile cannot mix two counts. A medication that is not tracked has no entry.
+ * What is left of each tracked medication. Every stock column and the doses
+ * since come from one statement, so an edit saved meanwhile cannot mix old and
+ * new settings. A medication that is not tracked has no entry.
  */
 async function loadStockRemaining(
   client: PoolClient,
@@ -347,7 +349,7 @@ async function loadStockRemaining(
 
   const result = await client.query(
     `SELECT m.id AS medication_id, m.stock_quantity, m.stock_counted_at,
-            m.stock_units_per_dose,
+            m.stock_units_per_dose, m.low_stock_threshold, m.low_stock_days,
             e.dose_amount_snapshot, e.dose_unit_snapshot,
             COUNT(e.id)::int AS doses
        FROM medications m
@@ -366,6 +368,8 @@ async function loadStockRemaining(
     stock_quantity: number | null;
     stock_counted_at: Date | string | null;
     stock_units_per_dose: number | null;
+    low_stock_threshold: number | null;
+    low_stock_days: number | null;
     dose_amount_snapshot: number | null;
     dose_unit_snapshot: string | null;
     doses: number;
@@ -387,6 +391,8 @@ async function loadStockRemaining(
       stock_quantity: row.stock_quantity,
       stock_counted_at: row.stock_counted_at,
       stock_units_per_dose: row.stock_units_per_dose,
+      low_stock_threshold: row.low_stock_threshold,
+      low_stock_days: row.low_stock_days,
       stock_remaining: left === null ? null : roundStock(left - used),
     });
   }

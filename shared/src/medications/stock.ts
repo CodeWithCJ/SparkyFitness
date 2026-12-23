@@ -219,30 +219,32 @@ export function getLowStockDay(
   return null;
 }
 
-/** The stock form as typed; both apps edit this. */
-export interface StockDraft {
+/** The stock form's fields, as typed. */
+export interface StockFields {
   quantity: string;
   unitsPerDose: string;
   lowThreshold: string;
   lowDays: string;
-  /** `quantity` as the form was opened, to tell a recount from a refresh. */
-  openedQuantity: string;
+}
+
+/** The stock form both apps edit, with what it showed when opened. */
+export interface StockDraft extends StockFields {
+  opened: StockFields;
 }
 
 export function stockDraftFrom(med: StockMedication): StockDraft {
   const text = (value: number | null | undefined) =>
     value == null ? '' : String(value);
-  const quantity =
-    med.stock_quantity == null
-      ? ''
-      : String(Math.max(med.stock_remaining ?? 0, 0));
-  return {
-    quantity,
-    openedQuantity: quantity,
+  const fields: StockFields = {
+    quantity:
+      med.stock_quantity == null
+        ? ''
+        : String(Math.max(med.stock_remaining ?? 0, 0)),
     unitsPerDose: text(med.stock_units_per_dose),
     lowThreshold: text(med.low_stock_threshold),
     lowDays: text(med.low_stock_days),
   };
+  return { ...fields, opened: fields };
 }
 
 /** Empty is null (not set); anything that is not a number at least 0 is NaN. */
@@ -255,8 +257,8 @@ export function parseStockNumber(text: string): number | null {
 
 /**
  * The request for an edited stock form, or null when something typed is not
- * usable. The quantity is sent only when it was changed, so editing a warning
- * level never restarts the count.
+ * usable. Only what was changed in the form is sent, so saving one field never
+ * restarts the count or undoes a change made elsewhere since it was opened.
  */
 export function buildStockUpdate(
   med: StockMedication,
@@ -272,14 +274,14 @@ export function buildStockUpdate(
   if (lowDays !== null && (!Number.isInteger(lowDays) || lowDays > 365)) {
     return null;
   }
-  const body: UpdateMedicationStockInput = {
-    units_per_dose: unitsPerDose,
-    low_stock_threshold: lowThreshold,
-    low_stock_days: lowDays,
-  };
-  if (med.stock_quantity == null || draft.quantity !== draft.openedQuantity) {
+  const changed = (key: keyof StockFields) => draft[key] !== draft.opened[key];
+  const body: UpdateMedicationStockInput = {};
+  if (med.stock_quantity == null || changed('quantity')) {
     body.quantity = quantity;
   }
+  if (changed('unitsPerDose')) body.units_per_dose = unitsPerDose;
+  if (changed('lowThreshold')) body.low_stock_threshold = lowThreshold;
+  if (changed('lowDays')) body.low_stock_days = lowDays;
   return body;
 }
 
