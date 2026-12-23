@@ -367,48 +367,53 @@ describe('deriveGpsTrackMetrics', () => {
   });
 
   it('derives speed in linear time on tracks with 20,000 HR-only samples between GPS fixes (CWE-407)', () => {
-    // 1 GPS start + 20,000 HR-only points (1 ms apart, within pause gap) + 1 GPS end at 40 s.
-    const endpointsTrack: ActivityTrackSample[] = [
-      { t: at(0), lat: 51.0, lon: 0.0 },
-      ...Array.from({ length: 20_000 }, (_, i) => ({
-        t: new Date(START + (i + 1)).toISOString(),
-        hr: 140 + (i % 10),
-      })),
-      { t: at(40), lat: 51.0016, lon: 0.0 }, // ~177.9 m over 40 s -> ~4.45 m/s
-    ];
-
-    const startEndpointsMs = performance.now();
-    const enrichedEndpoints = deriveGpsTrackMetrics(endpointsTrack);
-    const endpointsElapsedMs = performance.now() - startEndpointsMs;
-
-    expect(enrichedEndpoints[enrichedEndpoints.length - 1].speed).toBeCloseTo(
-      4.448,
-      1
-    );
-    expect(endpointsElapsedMs).toBeLessThan(100);
-
-    // Adversarial quadratic case: 1 GPS start, 10,000 HR-only points, then
-    // 10,000 GPS points whose anchor falls inside the HR-only block.
-    const adversarialTrack: ActivityTrackSample[] = [
-      { t: at(0), lat: 51.0, lon: 0.0 },
-      ...Array.from({ length: 10_000 }, (_, i) => ({
-        t: new Date(START + (i + 1)).toISOString(),
+    const COUNT = 20_000;
+    const start: ActivityTrackSample = { t: at(0), lat: 51.0, lon: 0.0 };
+    // Blocks of samples 1 ms apart, within the pause gap.
+    const hrOnly = (fromSeconds: number): ActivityTrackSample[] =>
+      Array.from({ length: COUNT }, (_, i) => ({
+        t: at(fromSeconds + (i + 1) / 1000),
         hr: 135,
-      })),
-      ...Array.from({ length: 10_000 }, (_, i) => ({
-        t: new Date(START + 30_000 + (i + 1)).toISOString(),
+      }));
+    const gps = (fromSeconds: number): ActivityTrackSample[] =>
+      Array.from({ length: COUNT }, (_, i) => ({
+        t: at(fromSeconds + (i + 1) / 1000),
         lat: 51.0012 + i * 0.00000004,
         lon: 0.0,
-      })),
+      }));
+
+    // ~177.9 m over 40 s -> ~4.45 m/s
+    const endpointsTrack = [
+      start,
+      ...hrOnly(0),
+      { t: at(40), lat: 51.0016, lon: 0.0 },
     ];
+    // Adversarial quadratic case: the anchor of every trailing GPS point falls
+    // inside the HR-only block.
+    const adversarialTrack = [start, ...hrOnly(0), ...gps(30)];
+    // The same samples with nothing to search back through.
+    const easyTrack = [start, ...gps(30), ...hrOnly(50)];
 
-    const startAdvMs = performance.now();
-    const enrichedAdv = deriveGpsTrackMetrics(adversarialTrack);
-    const advElapsedMs = performance.now() - startAdvMs;
-
+    const enrichedEndpoints = deriveGpsTrackMetrics(endpointsTrack);
+    expect(enrichedEndpoints[COUNT + 1].speed).toBeCloseTo(4.448, 1);
     // First trailing GPS point (t=30.001 s) bridges to t=0 (~133.44 m / 30.001 s ≈ 4.448 m/s).
-    expect(enrichedAdv[10_001].speed).toBeCloseTo(4.448, 1);
-    expect(advElapsedMs).toBeLessThan(100);
+    const enrichedAdv = deriveGpsTrackMetrics(adversarialTrack);
+    expect(enrichedAdv[COUNT + 1].speed).toBeCloseTo(4.448, 1);
+
+    // Compared with the easy track rather than a fixed limit, because CI
+    // machines differ in speed. The fastest of a few runs leaves out pauses.
+    const tracks = [easyTrack, endpointsTrack, adversarialTrack];
+    const fastest = tracks.map(() => Infinity);
+    for (let run = 0; run < 5; run++) {
+      tracks.forEach((track, i) => {
+        const startMs = performance.now();
+        deriveGpsTrackMetrics(track);
+        fastest[i] = Math.min(fastest[i], performance.now() - startMs);
+      });
+    }
+    const [easyMs, endpointsMs, adversarialMs] = fastest;
+    expect(endpointsMs).toBeLessThan(easyMs * 4);
+    expect(adversarialMs).toBeLessThan(easyMs * 4);
   });
 });
 
