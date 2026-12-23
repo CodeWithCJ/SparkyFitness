@@ -1661,10 +1661,21 @@ CREATE FUNCTION public.set_first_user_as_admin() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    -- If there are no users in the table yet, this is the first user
-    IF NOT EXISTS (SELECT 1 FROM "user") THEN
-        NEW.role := 'admin';
-        RAISE NOTICE 'First user detected: %, assigning admin role.', NEW.id;
+    IF NOT EXISTS (SELECT 1 FROM "user" WHERE role = 'admin') THEN
+        -- Two first sign-ups at once: the second waits here until the first
+        -- commits, then looks again and finds an admin.
+        PERFORM pg_advisory_xact_lock(hashtext('sparkyfitness:first-admin'));
+        IF NOT EXISTS (SELECT 1 FROM "user" WHERE role = 'admin')
+           AND NOT EXISTS (
+               SELECT 1
+                 FROM "user" u
+                 LEFT JOIN profiles p ON p.id = u.id
+                WHERE NOT COALESCE(p.is_demo_account, false)
+           )
+        THEN
+            NEW.role := 'admin';
+            RAISE NOTICE 'First user detected: %, assigning admin role.', NEW.id;
+        END IF;
     END IF;
     RETURN NEW;
 END;
@@ -5384,6 +5395,7 @@ CREATE TABLE public.profiles (
     baseline_sleep_need numeric(4,2) DEFAULT 8.25,
     social_jetlag_hours numeric(4,2),
     menstruation_status text,
+    is_demo_account boolean DEFAULT false NOT NULL,
     CONSTRAINT profiles_menstruation_status_check CHECK (((menstruation_status IS NULL) OR (menstruation_status = ANY (ARRAY['menstruating'::text, 'not_menstruating'::text, 'postmenopausal'::text]))))
 );
 
