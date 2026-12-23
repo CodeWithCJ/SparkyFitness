@@ -191,7 +191,8 @@ export function toStoredBiometrics(
 
 /**
  * When a log_sleep call says the person slept. A missing side comes from the
- * duration; with neither, they woke at 07:00 their time on entry_date.
+ * duration; with neither, they woke 7 hours after their midnight on entry_date
+ * (07:00, except on a DST-change day).
  */
 export function resolveSleepTimes(
   args: {

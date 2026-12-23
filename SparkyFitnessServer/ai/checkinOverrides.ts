@@ -95,7 +95,7 @@ export async function findReplacedCheckinValues(
         const digits =
           [1, 3].find(
             (d) => shown(column, Number(old), d) !== shown(column, value, d)
-          ) ?? 6;
+          ) ?? 12;
         return [
           {
             label: COLUMN_LABELS[column] ?? column,
@@ -112,8 +112,10 @@ export async function findReplacedCheckinValues(
         accountId,
         args.entry_date,
         args.source || 'manual',
-        bedtime,
-        wakeTime
+        // The instants the save will use: without an offset, PostgreSQL would
+        // read these in its own zone.
+        new Date(bedtime).toISOString(),
+        new Date(wakeTime).toISOString()
       );
       if (!saved) return [];
       // No new length is named: a session with stages keeps its own.

@@ -316,7 +316,7 @@ it('checks a check-in that names your own account', async () => {
   };
   expect(
     await findReplacedCheckinValues({ ...call, weight: 80.0000001 }, 'u')
-  ).toHaveLength(1);
+  ).toEqual([{ label: 'Weight', from: '80 kg', to: '80.0000001 kg' }]);
   expect(
     await findReplacedCheckinValues(
       { ...call, weight: 82000, weight_unit: 'g' },

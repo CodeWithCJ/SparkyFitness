@@ -31,14 +31,15 @@ export function useChatWriteMode() {
     onSuccess: () => client.invalidateQueries({ queryKey }),
     onError: () => {
       // The server may or may not have saved it, so show no mode until a read
-      // says which.
-      void client.resetQueries({ queryKey, exact: true });
+      // says which. Returned below, so the next save waits for that read.
+      const reread = client.resetQueries({ queryKey, exact: true });
       Toast.show({
         type: 'error',
         text1: t('aiSettings.chatWrite.saveError', {
           defaultValue: 'Could not save. Please try again.',
         }),
       });
+      return reread;
     },
   });
   // Undefined while loading and on a server without the setting.
