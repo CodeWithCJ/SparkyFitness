@@ -236,7 +236,11 @@ const Reports = () => {
       ? 'all'
       : selectedTable;
 
-  const { data: goalData } = useDailyGoalsRange(startDate, endDate, true, true);
+  const {
+    data: goalData,
+    isLoading: goalDataLoading,
+    isPlaceholderData: goalDataIsPlaceholder,
+  } = useDailyGoalsRange(startDate, endDate, true, true);
 
   const medicationMarks = useMedicationMarks({
     startDate,
@@ -772,7 +776,9 @@ const Reports = () => {
             <CustomReportsTab startDate={startDate} endDate={endDate} />
           </ChartErrorBoundary>
         </div>
-      ) : loading || (activeTab === 'charts' && averages.pending) ? (
+      ) : loading ||
+        (activeTab === 'charts' &&
+          (averages.pending || goalDataLoading || goalDataIsPlaceholder)) ? (
         <div>{t('reports.loadingReports', 'Loading reports...')}</div>
       ) : (
         <div className="w-full animate-in fade-in duration-500">

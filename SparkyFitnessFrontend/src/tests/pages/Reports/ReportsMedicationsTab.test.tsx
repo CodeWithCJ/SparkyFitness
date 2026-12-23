@@ -14,6 +14,9 @@ jest.mock('@/hooks/Reports/useNutritionAverages', () => ({
     excluded: [],
     minimum: 0,
     total: 0,
+    pending: false,
+    unavailable: false,
+    setMinimum: jest.fn(),
   }),
 }));
 jest.mock('react-i18next', () =>
@@ -98,8 +101,20 @@ jest.mock('@/hooks/Fasting/useFasting', () => ({
 jest.mock('@/hooks/CheckIn/useCheckIn', () => ({
   useFirstMeasurementDay: () => ({ data: null }),
 }));
+const mockUseDailyGoalsRange = jest.fn<
+  {
+    data?: Record<string, { calories?: number }>;
+    isLoading?: boolean;
+    isPlaceholderData?: boolean;
+  },
+  []
+>(() => ({
+  data: undefined,
+  isLoading: false,
+  isPlaceholderData: false,
+}));
 jest.mock('@/hooks/Goals/useGoals', () => ({
-  useDailyGoalsRange: () => ({ data: undefined }),
+  useDailyGoalsRange: () => mockUseDailyGoalsRange(),
 }));
 const mockUseMeasurementChartWidgets = jest.fn(
   (_args: { medicationMarks?: unknown[] }) => []
@@ -466,6 +481,81 @@ describe('Reports > Oral care by address', () => {
     mockActingOnBehalf = true;
     renderReports('oral-care');
     expect(screen.getByText('Oral care report')).toBeInTheDocument();
+  });
+});
+
+describe('Reports > Charts goals gate', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockActingOnBehalf = false;
+    setWebFeatureChoices({});
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isPlaceholderData: false,
+    });
+  });
+
+  afterEach(() => {
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isPlaceholderData: false,
+    });
+  });
+
+  it('waits for daily goals before rendering the averaged charts', () => {
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isPlaceholderData: false,
+    });
+    const loading = renderReports('charts');
+    expect(screen.getByText('Loading reports...')).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        'Exclude days logged below this share of their calorie goal'
+      )
+    ).not.toBeInTheDocument();
+    loading.unmount();
+
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: { '2026-11-01': { calories: 2000 } },
+      isLoading: false,
+      isPlaceholderData: false,
+    });
+    renderReports('charts');
+    expect(screen.queryByText('Loading reports...')).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Exclude days logged below this share of their calorie goal'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('does not average with placeholder goals from a previous range', () => {
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: { '2026-10-01': { calories: 2000 } },
+      isLoading: false,
+      isPlaceholderData: true,
+    });
+    renderReports('charts');
+    expect(screen.getByText('Loading reports...')).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        'Exclude days logged below this share of their calorie goal'
+      )
+    ).not.toBeInTheDocument();
+  });
+
+  it('does not hold another report tab on pending goals', () => {
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isPlaceholderData: false,
+    });
+    renderReports('medications-reports');
+    expect(screen.getByText('Medication report')).toBeInTheDocument();
   });
 });
 
