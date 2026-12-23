@@ -7744,6 +7744,22 @@
     "mealsPerDay": "{{number}} meals per day",
     "preparingPlan": "Preparing your personalized plan...",
     "preparingPlanDescription": "Crunching the numbers based on your unique profile.",
+    "tracking": {
+      "title": "What do you want to track?",
+      "description": "Untick what you don't need. It is then hidden on this website and in the mobile app. Its phone reminders stop by the next time you open the app. Nothing is deleted, and you can change this anytime in Settings → Features, separately for each app.",
+      "medications": "Medicines, supplements and GLP-1 doses",
+      "labResults": "Blood test values over time",
+      "immunizations": "Vaccines and when the next one is due",
+      "bloodPressure": "Readings and their trend",
+      "oralCare": "Brushing and flossing",
+      "routines": "Personal care to tick off each day",
+      "symptoms": "How you feel, and what sets it off",
+      "fasting": "A fasting timer and history",
+      "mindfulness": "Breathing and meditation",
+      "offInMobileApp": "Currently off in the mobile app",
+      "offOnWebsite": "Currently off on the website",
+      "skip": "Skip this step"
+    },
     "foodSources": {
       "title": "Connect food databases",
       "description": "Optional, but adding USDA and FatSecret to your searches gives dramatically better results than the default Open Food Facts. You can always add or change these later in Settings.",

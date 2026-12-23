@@ -144,6 +144,29 @@ describe('useSetWebFeatureChoice', () => {
     expect(cached(client)?.feature_choices.web).toEqual({ labResults: false });
   });
 
+  it('keeps a save when a read that started during it answers late', async () => {
+    getMock.mockResolvedValueOnce(choices({}));
+    const { result, client } = setup();
+    await waitFor(() => expect(result.current.write.state).toBe('ready'));
+
+    const save = deferred<FeatureChoicesResponse>();
+    updateMock.mockReturnValueOnce(save.promise);
+    act(() => result.current.write.setFeatureOn('labResults', false));
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+
+    const late = deferred<FeatureChoicesResponse>();
+    getMock.mockReturnValueOnce(late.promise);
+    void client.refetchQueries({ queryKey: featureChoicesKeys.all });
+    await waitFor(() => expect(getMock).toHaveBeenCalledTimes(2));
+
+    await act(async () =>
+      save.resolve(choices({ web: { labResults: false } }))
+    );
+    await act(async () => late.resolve(choices({})));
+    await settle();
+    expect(cached(client)?.feature_choices.web).toEqual({ labResults: false });
+  });
+
   it('never shows an answer that arrives after another account took over', async () => {
     getMock.mockResolvedValueOnce(choices({}));
     const { result, client } = setup();
