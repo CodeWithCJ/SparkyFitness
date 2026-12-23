@@ -7740,7 +7740,7 @@
     "preparingPlanDescription": "Crunching the numbers based on your unique profile.",
     "tracking": {
       "title": "What do you want to track?",
-      "description": "Untick what you don't need. It is then hidden on this website and in the mobile app, and its reminders stop. Nothing is deleted, and you can change this anytime in Settings → Features, separately for each app.",
+      "description": "Untick what you don't need. It is then hidden on this website and in the mobile app. Its phone reminders stop by the next time you open the app. Nothing is deleted, and you can change this anytime in Settings → Features, separately for each app.",
       "medications": "Medicines, supplements and GLP-1 doses",
       "labResults": "Blood test values over time",
       "immunizations": "Vaccines and when the next one is due",

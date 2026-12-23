@@ -67,7 +67,9 @@ const LOADED = { data: { feature_choices: {} }, isPending: false };
 
 function start() {
   jest.useFakeTimers();
-  const { container } = render(<OnBoarding onOnboardingComplete={jest.fn()} />);
+  const view = render(<OnBoarding onOnboardingComplete={jest.fn()} />);
+  const rerender = () =>
+    view.rerender(<OnBoarding onOnboardingComplete={jest.fn()} />);
   const visited = () => {
     const steps: string[] = [];
     for (let i = 0; i < 20 && !screen.queryByText('step 13'); i++) {
@@ -77,7 +79,7 @@ function start() {
     return steps;
   };
   const back = () => fireEvent.click(screen.getAllByRole('button')[0]!);
-  return { container, visited, back };
+  return { visited, back, rerender };
 }
 
 const core = Array.from({ length: 10 }, (_, i) => `step ${i + 1}`);
@@ -122,9 +124,31 @@ describe('Onboarding step order', () => {
     expect(screen.getByText('step 10')).toBeInTheDocument();
   });
 
-  it('waits for the choices before it starts', () => {
-    mockChoices.mockReturnValue({ data: undefined, isPending: true });
-    const { container } = start();
-    expect(container).toBeEmptyDOMElement();
+  describe('while the choices are still loading', () => {
+    const LOADING = { data: undefined, isPending: true };
+
+    it('starts, and asks what to track once they arrive', () => {
+      mockChoices.mockReturnValue(LOADING);
+      const { visited, rerender } = start();
+      expect(screen.getByText('step 1')).toBeInTheDocument();
+
+      mockChoices.mockReturnValue(LOADED);
+      rerender();
+      expect(visited()).toEqual([...core, 'step 11', 'step 12']);
+    });
+
+    it('goes on without the step, and does not add it afterwards', () => {
+      mockChoices.mockReturnValue(LOADING);
+      const { visited, back, rerender } = start();
+      expect(visited()).toEqual([...core, 'step 12']);
+
+      mockChoices.mockReturnValue(LOADED);
+      rerender();
+      act(() => jest.advanceTimersByTime(1000));
+      back();
+      expect(screen.getByText('step 12')).toBeInTheDocument();
+      back();
+      expect(screen.getByText('step 10')).toBeInTheDocument();
+    });
   });
 });

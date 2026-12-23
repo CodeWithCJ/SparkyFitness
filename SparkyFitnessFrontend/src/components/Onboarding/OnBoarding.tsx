@@ -22,15 +22,14 @@ const OnBoarding = ({ onOnboardingComplete }: OnBoardingProps) => {
   const { data: heightData, isPending: isHeightPending } =
     useMostRecentHeightQuery();
   const { isPending: isProvidersPending } = useExternalProvidersQuery();
-  const { data: featureChoices, isPending: isFeatureChoicesPending } =
-    useFeatureChoicesQuery();
+  // Not waited for: only the optional tracking step needs the choices.
+  const { data: featureChoices } = useFeatureChoicesQuery();
 
   if (
     isProfilePending ||
     isWeightPending ||
     isHeightPending ||
-    isProvidersPending ||
-    isFeatureChoicesPending
+    isProvidersPending
   ) {
     return null;
   }

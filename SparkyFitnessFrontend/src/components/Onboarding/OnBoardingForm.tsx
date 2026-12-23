@@ -114,8 +114,13 @@ export const OnBoardingForm = ({
     );
   }
 
-  // Fixed for this run, so a failed background reload cannot drop the step.
-  const [showTrackingStep] = useState(canChooseTracking);
+  // Added once the choices have loaded, as long as the core questions are still
+  // open, and kept for this run: a failed reload cannot drop the step, and a
+  // late answer cannot add it behind the user.
+  const [showTrackingStep, setShowTrackingStep] = useState(canChooseTracking);
+  if (!showTrackingStep && canChooseTracking && step <= CORE_INPUT_STEPS) {
+    setShowTrackingStep(true);
+  }
 
   // The optional steps come after the core ones. Food sources is left out when
   // the user already has a non-OFF food provider.

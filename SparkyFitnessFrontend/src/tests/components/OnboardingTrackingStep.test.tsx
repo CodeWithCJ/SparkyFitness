@@ -41,12 +41,12 @@ function renderStep(feature_choices: FeatureChoices = {}) {
   });
   client.setQueryData(featureChoicesKeys.all, { feature_choices });
   const onContinue = jest.fn();
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={client}>
       <TrackingStep onContinue={onContinue} />
     </QueryClientProvider>
   );
-  return { onContinue };
+  return { onContinue, unmount };
 }
 
 const box = (name: string) => screen.getByRole('checkbox', { name });
@@ -203,5 +203,26 @@ describe('Onboarding step: What do you want to track?', () => {
 
     await act(async () => finish({ feature_choices: {} }));
     await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not move on when the save ends after the step was left', async () => {
+    let finish!: (value: { feature_choices: FeatureChoices }) => void;
+    updateMock.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    const { onContinue, unmount } = renderStep();
+
+    fireEvent.click(box('Routines'));
+    fireEvent.click(press('Continue'));
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+    unmount();
+
+    await act(async () => {
+      finish({ feature_choices: {} });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(onContinue).not.toHaveBeenCalled();
   });
 });

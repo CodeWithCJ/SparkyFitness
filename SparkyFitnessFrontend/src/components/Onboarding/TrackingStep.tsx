@@ -110,23 +110,21 @@ interface TrackingStepProps {
 export const TrackingStep = ({ onContinue }: TrackingStepProps) => {
   const { t } = useTranslation();
   const { data } = useFeatureChoicesQuery();
-  const { mutateAsync: updateChoices, isPending } = useUpdateFeatureChoices();
+  const { mutate: updateChoices, isPending } = useUpdateFeatureChoices();
   const [draft, setDraft] = useState<TrackingDraft>({});
 
   if (!data) return null;
   const choices = data.feature_choices;
 
-  const handleContinue = async () => {
+  const handleContinue = () => {
     const patch = trackingPatch(draft, choices);
-    if (patch) {
-      try {
-        await updateChoices(patch);
-      } catch {
-        // The API client already showed the error; the answers stay here.
-        return;
-      }
+    if (!patch) {
+      onContinue();
+      return;
     }
-    onContinue();
+    // Not called once this step is left (Back while it saves). On an error the
+    // API client shows the message and the answers stay here.
+    updateChoices(patch, { onSuccess: () => onContinue() });
   };
 
   return (
@@ -143,7 +141,7 @@ export const TrackingStep = ({ onContinue }: TrackingStepProps) => {
       >
         {t(
           'onboarding.tracking.description',
-          "Untick what you don't need. It is then hidden on this website and in the mobile app, and its reminders stop. Nothing is deleted, and you can change this anytime in Settings → Features, separately for each app."
+          "Untick what you don't need. It is then hidden on this website and in the mobile app. Its phone reminders stop by the next time you open the app. Nothing is deleted, and you can change this anytime in Settings → Features, separately for each app."
         )}
       </p>
 
