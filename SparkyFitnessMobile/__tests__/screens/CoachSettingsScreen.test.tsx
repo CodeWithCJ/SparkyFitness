@@ -1,3 +1,4 @@
+import type { ChatWriteMode } from '@workspace/shared';
 import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 import CoachSettingsScreen from '../../src/screens/CoachSettingsScreen';
@@ -63,7 +64,7 @@ jest.mock('../../src/hooks/useCustomMeasurements', () => ({
   }),
 }));
 
-let mockMainMode: string | undefined = 'auto';
+let mockMainMode: string | undefined = 'ask_for_edit_delete';
 jest.mock('../../src/hooks/useChatWriteMode', () => ({
   useChatWriteMode: () => ({ mode: mockMainMode, save: jest.fn() }),
 }));
@@ -122,7 +123,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   mockUpdateBuiltin.mockClear();
-  mockMainMode = 'auto';
+  mockMainMode = 'ask_for_edit_delete';
   mockBuiltinPending = false;
 });
 
@@ -212,7 +213,7 @@ describe('CoachSettingsScreen coach settings', () => {
 });
 
 describe('changes a coach may make', () => {
-  const coach = (writeMode?: 'ask' | 'read_only' | null) => ({
+  const coach = (writeMode?: ChatWriteMode | null) => ({
     ...builtin('recovery', true),
     ...(writeMode !== undefined ? { write_mode: writeMode } : {}),
   });
@@ -236,12 +237,12 @@ describe('changes a coach may make', () => {
     ]);
   });
 
-  it('says when the main setting is stricter', () => {
+  it('explains the coach’s own choice, even when looser than the main one', () => {
     mockMainMode = 'read_only';
-    mockCoaches = [coach('ask')];
+    mockCoaches = [coach('always_allow')];
     renderScreen();
     expect(
-      screen.getByText('Your main Sparky setting is stricter, so it applies.')
+      screen.getByText(/adds, changes and deletes right away/)
     ).toBeTruthy();
   });
 });

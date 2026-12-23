@@ -17,7 +17,7 @@ The provider then appears in the list, marked as the one the chat uses.
 
 | Card | What it does |
 | --- | --- |
-| When Sparky wants to change your data | **Ask before replacing or deleting** (default), **Ask before every change** or **Read only**. See [When Sparky asks first](/features/ai-assistant#when-sparky-asks-first) |
+| When Sparky wants to change your data | **Always allow**, **Ask before replacing or deleting** (default), **Ask before every change** or **Read only**. See [When Sparky asks first](/features/ai-assistant#when-sparky-asks-first) |
 | Outside tools | An admin-added service. `Let Sparky use <name>` sends it parts of your chat and reads the reply. Each is off until you turn it on, and the card is absent when none exist |
 | Voice input | **Recognition** is **System (default)** or **AI transcription**. **Voice model** picks the model for transcription |
 | AI Assisted Unit Conversions | Converts a cross-category unit, such as cup to g, with AI inside the unit picker. Shown only when a provider is enabled |

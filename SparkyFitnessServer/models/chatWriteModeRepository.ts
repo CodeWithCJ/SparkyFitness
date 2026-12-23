@@ -10,7 +10,9 @@ export async function getChatWriteMode(userId: string): Promise<ChatWriteMode> {
     )) as { rows: { chat_write_mode: string }[] };
     const row = result.rows[0];
     // No preferences row yet: the column's default.
-    return row ? chatWriteModeSchema.parse(row.chat_write_mode) : 'auto';
+    return row
+      ? chatWriteModeSchema.parse(row.chat_write_mode)
+      : 'ask_for_edit_delete';
   } finally {
     client.release();
   }

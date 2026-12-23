@@ -1,3 +1,4 @@
+import type { ChatWriteMode } from '@workspace/shared';
 import { randomUUID } from 'node:crypto';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import type {
@@ -43,7 +44,7 @@ export interface UserCoachRow {
   enabled: boolean;
   sort_order: number;
   /** Null: the same as the person's own chat setting. */
-  write_mode: 'ask' | 'read_only' | null;
+  write_mode: ChatWriteMode | null;
 }
 
 export interface CheckinCandidate {

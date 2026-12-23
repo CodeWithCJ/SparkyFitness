@@ -1,23 +1,26 @@
 import { z } from 'zod';
 
-/** How Sparky chat may change data, loosest first. */
-export const CHAT_WRITE_MODES = ['auto', 'ask', 'read_only'] as const;
+/** How Sparky chat may change data. */
+export const CHAT_WRITE_MODES = [
+  'always_allow',
+  'ask_for_edit_delete',
+  'always_ask',
+  'read_only',
+] as const;
 export const chatWriteModeSchema = z.enum(CHAT_WRITE_MODES);
 export type ChatWriteMode = z.infer<typeof chatWriteModeSchema>;
 
-/** A coach can only be stricter; null means the same as the person's setting. */
-export const COACH_WRITE_MODES = ['ask', 'read_only'] as const;
-export const coachWriteModeSchema = z.enum(COACH_WRITE_MODES);
-export type CoachWriteMode = z.infer<typeof coachWriteModeSchema>;
+/** A coach takes the same modes; null means the same as the person's setting. */
+export const COACH_WRITE_MODES = CHAT_WRITE_MODES;
+export const coachWriteModeSchema = chatWriteModeSchema;
+export type CoachWriteMode = ChatWriteMode;
 
-export function strictestChatWriteMode(
-  ...modes: (ChatWriteMode | null | undefined)[]
+/** A coach's own choice applies in its chat, else the person's setting. */
+export function effectiveChatWriteMode(
+  personMode: ChatWriteMode,
+  coachMode: ChatWriteMode | null | undefined
 ): ChatWriteMode {
-  const rank = Math.max(
-    0,
-    ...modes.map((mode) => (mode ? CHAT_WRITE_MODES.indexOf(mode) : 0))
-  );
-  return CHAT_WRITE_MODES[rank] ?? 'auto';
+  return coachMode ?? personMode;
 }
 
 export const chatWriteModeResponseSchema = z.object({

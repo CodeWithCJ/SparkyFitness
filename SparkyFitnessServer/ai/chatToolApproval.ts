@@ -313,7 +313,7 @@ export interface ChatWriteRules {
   readOnlyOutsideTools?: ReadonlySet<string>;
 }
 
-const DEFAULT_WRITE_RULES: ChatWriteRules = { mode: 'auto' };
+const DEFAULT_WRITE_RULES: ChatWriteRules = { mode: 'ask_for_edit_delete' };
 
 /** Whether a call can change anything, here or on an outside server. */
 function isWriteCall(
@@ -353,7 +353,7 @@ export function refuseWritesWhenReadOnly(
  */
 export function confirmApprovedCalls(
   tools: ToolSet,
-  mode: ChatWriteMode = 'auto'
+  mode: ChatWriteMode = 'ask_for_edit_delete'
 ): void {
   for (const [name, current] of Object.entries(tools)) {
     if (!current.execute) continue;
@@ -362,7 +362,8 @@ export function confirmApprovedCalls(
       ...current,
       execute: (input, options) =>
         execute(
-          mode === 'ask' ||
+          mode === 'always_allow' ||
+            mode === 'always_ask' ||
             isDestructiveToolCall(name, input) ||
             isOverrideToolCall(name, input)
             ? withConfirmed(input)
@@ -578,9 +579,10 @@ export function createChatApprovalGate(
     if (rules.mode === 'read_only' && isWriteCall(toolName, input, rules))
       return 'not-applicable';
     if (
-      (rules.mode === 'ask' && isWriteCall(toolName, input, rules)) ||
-      isDestructiveToolCall(toolName, input) ||
-      isOverrideToolCall(toolName, input) ||
+      (rules.mode === 'always_ask' && isWriteCall(toolName, input, rules)) ||
+      (rules.mode !== 'always_allow' &&
+        (isDestructiveToolCall(toolName, input) ||
+          isOverrideToolCall(toolName, input))) ||
       isUnnamedFamilyWrite(toolName, input, messages, familyMembers)
     )
       return 'user-approval';
@@ -594,7 +596,11 @@ export function createChatApprovalGate(
         ? 'not-applicable'
         : 'user-approval';
     };
-    if (replacesSavedValue && toolName === 'sparky_manage_checkin') {
+    if (
+      rules.mode !== 'always_allow' &&
+      replacesSavedValue &&
+      toolName === 'sparky_manage_checkin'
+    ) {
       return replacesSavedValue(toolName, input).then((replaces) =>
         replaces ? 'user-approval' : outsideDecision()
       );
@@ -638,13 +644,18 @@ export function refuseUnrenderableApprovals(
       ...current,
       execute: (input, options) => {
         if (
-          (rules.mode === 'ask' && isWriteCall(name, input, rules)) ||
-          isDestructiveToolCall(name, input) ||
-          isOverrideToolCall(name, input) ||
+          (rules.mode === 'always_ask' && isWriteCall(name, input, rules)) ||
+          (rules.mode !== 'always_allow' &&
+            (isDestructiveToolCall(name, input) ||
+              isOverrideToolCall(name, input))) ||
           (outsideSeen && needsOutsideApproval(name, input))
         )
           return refuse();
-        if (replacesSavedValue && name === 'sparky_manage_checkin') {
+        if (
+          rules.mode !== 'always_allow' &&
+          replacesSavedValue &&
+          name === 'sparky_manage_checkin'
+        ) {
           return replacesSavedValue(name, input).then((replaces) =>
             replaces ? refuse() : execute(input, options)
           );

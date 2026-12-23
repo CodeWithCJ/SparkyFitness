@@ -161,7 +161,7 @@ const writeModeRateLimiter = rateLimit({
  *       - cookieAuth: []
  *     responses:
  *       200:
- *         description: "mode is auto (ask before replacing or deleting), ask (before every change) or read_only."
+ *         description: "mode is always_allow (no asking), ask_for_edit_delete (ask before replacing or deleting), always_ask (before every change) or read_only."
  *       403:
  *         description: Only available for your own account.
  *   put:
@@ -179,7 +179,7 @@ const writeModeRateLimiter = rateLimit({
  *             properties:
  *               mode:
  *                 type: string
- *                 enum: [auto, ask, read_only]
+ *                 enum: [always_allow, ask_for_edit_delete, always_ask, read_only]
  *     responses:
  *       200:
  *         description: The saved mode.

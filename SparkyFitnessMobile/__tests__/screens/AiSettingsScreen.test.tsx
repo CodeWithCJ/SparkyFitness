@@ -1,3 +1,4 @@
+import { CHAT_WRITE_MODES } from '@workspace/shared';
 import { ApiError } from '../../src/services/api/errors';
 import i18n from '../../src/localization/i18n';
 import translations from '../../src/localization/locales/en/translation.json';
@@ -85,7 +86,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   Platform.OS = originalPlatformOS;
   jest.mocked(fetchChatMcpServers).mockResolvedValue({ servers: [] });
-  jest.mocked(fetchChatWriteMode).mockResolvedValue({ mode: 'auto' });
+  jest
+    .mocked(fetchChatWriteMode)
+    .mockResolvedValue({ mode: 'ask_for_edit_delete' });
   jest.mocked(saveChatWriteMode).mockResolvedValue({ mode: 'read_only' });
   mockOnDeviceStatus = 'available';
   mockOnDeviceChecking = false;
@@ -357,15 +360,22 @@ it('reloads the list after a 409 instead of keeping the stale switch', async () 
 });
 
 describe('how Sparky may change data', () => {
-  it('shows the saved choice and saves a new one', async () => {
+  it('lists every choice with what it does, and saves a new one', async () => {
     const screen = renderScreen();
-    await screen.findByText(
-      'New entries save right away. Sparky asks before it changes or deletes something you already have.'
-    );
+    await screen.findByTestId('chat-write-mode-ask_for_edit_delete');
+    for (const mode of CHAT_WRITE_MODES) {
+      expect(screen.getByTestId(`chat-write-mode-${mode}`)).toBeTruthy();
+    }
+    expect(
+      screen.getByTestId('chat-write-mode-ask_for_edit_delete').props
+        .accessibilityState
+    ).toEqual({ checked: true });
     jest.mocked(fetchChatWriteMode).mockResolvedValue({ mode: 'read_only' });
-    fireEvent.press(screen.getAllByText('Read only')[0]!);
-    await screen.findByText(
-      "Sparky can look at your data and answer questions, but can't change anything."
+    fireEvent.press(screen.getByTestId('chat-write-mode-read_only'));
+    await waitFor(() =>
+      expect(
+        screen.getByTestId('chat-write-mode-read_only').props.accessibilityState
+      ).toEqual({ checked: true })
     );
     expect(saveChatWriteMode).toHaveBeenCalledWith(
       'read_only',

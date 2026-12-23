@@ -91,7 +91,7 @@ export const userPreferencesSchema = z.object({
   adjust_macros_with_exercise: z.boolean().optional(),
   auto_update_macros_with_weigh_in: z.boolean().optional(),
   chat_mcp_server_ids: z.array(z.uuid()).default([]),
-  chat_write_mode: chatWriteModeSchema.default('auto'),
+  chat_write_mode: chatWriteModeSchema.default('ask_for_edit_delete'),
   voice_input_enabled: z.boolean().optional(),
   active_voice_ai_service_id: z.string().uuid().nullable().optional(),
   id: z.string(),

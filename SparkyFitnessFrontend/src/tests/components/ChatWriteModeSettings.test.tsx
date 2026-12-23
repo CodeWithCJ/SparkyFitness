@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { CHAT_WRITE_MODES } from '@workspace/shared';
 import { ChatWriteModeSettings } from '@/components/ai/ChatWriteModeSettings';
 import { useChatWriteMode } from '@/hooks/AI/useChatWriteMode';
 
@@ -12,17 +13,27 @@ jest.mock('react-i18next', () => ({
 const mocked = jest.mocked(useChatWriteMode);
 
 describe('ChatWriteModeSettings', () => {
-  it('shows the saved choice and what it does', () => {
-    mocked.mockReturnValue({
-      mode: 'read_only',
-      saving: false,
-      save: jest.fn(),
-    });
+  it('lists every choice with what it does and does not, and saves a new one', () => {
+    const save = jest.fn();
+    mocked.mockReturnValue({ mode: 'read_only', saving: false, save });
     render(<ChatWriteModeSettings />);
-    expect(screen.getByRole('combobox').textContent).toContain(
-      'settings.chatWrite.modes.read_only'
+    for (const mode of CHAT_WRITE_MODES) {
+      expect(screen.getByText(`settings.chatWrite.hints.${mode}`)).toBeTruthy();
+      expect(
+        screen.getByText(`settings.chatWrite.limits.${mode}`)
+      ).toBeTruthy();
+    }
+    expect(
+      screen
+        .getByRole('radio', { name: 'settings.chatWrite.modes.read_only' })
+        .getAttribute('aria-checked')
+    ).toBe('true');
+    fireEvent.click(
+      screen.getByRole('radio', {
+        name: 'settings.chatWrite.modes.always_allow',
+      })
     );
-    expect(screen.getByText('settings.chatWrite.hints.read_only')).toBeTruthy();
+    expect(save).toHaveBeenCalledWith('always_allow');
   });
 
   it('renders nothing until the choice is known', () => {

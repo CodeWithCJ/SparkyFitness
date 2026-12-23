@@ -2886,7 +2886,9 @@ async function processChatMessage(
       [
         aiService.system_prompt,
         coachContext.extraPrompt,
-        writeMode === 'auto' ? null : WRITE_MODE_PROMPTS[writeMode],
+        writeMode === 'ask_for_edit_delete'
+          ? null
+          : WRITE_MODE_PROMPTS[writeMode],
       ]
         .filter((part) => part?.trim())
         .join('\n\n'),
@@ -3705,7 +3707,9 @@ async function processChatMessageStream(
       [
         aiService.system_prompt,
         coachContext.extraPrompt,
-        writeMode === 'auto' ? null : WRITE_MODE_PROMPTS[writeMode],
+        writeMode === 'ask_for_edit_delete'
+          ? null
+          : WRITE_MODE_PROMPTS[writeMode],
       ]
         .filter((part) => part?.trim())
         .join('\n\n'),

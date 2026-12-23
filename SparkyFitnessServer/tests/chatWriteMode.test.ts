@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChatWriteMode } from '@workspace/shared';
 import { jsonSchema, tool, type ToolSet } from 'ai';
 import {
   createChatApprovalGate,
@@ -24,19 +25,19 @@ vi.mock('../models/chatRepository.js', () => ({
 
 beforeEach(() => vi.resetAllMocks());
 
-const coach = (mode: 'ask' | 'read_only' | null) =>
-  ({ write_mode: mode }) as never;
+const coach = (mode: ChatWriteMode | null) => ({ write_mode: mode }) as never;
 
 describe('resolveChatWriteMode', () => {
   it.each([
-    ['auto', null, 'auto'],
-    ['auto', 'ask', 'ask'],
-    ['auto', 'read_only', 'read_only'],
-    ['ask', null, 'ask'],
-    ['ask', 'read_only', 'read_only'],
-    ['read_only', 'ask', 'read_only'],
+    ['ask_for_edit_delete', null, 'ask_for_edit_delete'],
+    ['ask_for_edit_delete', 'always_ask', 'always_ask'],
+    ['ask_for_edit_delete', 'read_only', 'read_only'],
+    ['always_ask', null, 'always_ask'],
+    ['read_only', null, 'read_only'],
+    ['read_only', 'always_allow', 'always_allow'],
+    ['always_ask', 'ask_for_edit_delete', 'ask_for_edit_delete'],
   ] as const)(
-    'takes the stricter of %s and the coach %s',
+    'with %s, a coach set to %s applies its own choice',
     async (main, own, expected) => {
       vi.mocked(getChatWriteMode).mockResolvedValue(main);
       vi.mocked(aiCoachRepository.getCoachById).mockResolvedValue(coach(own));
@@ -45,7 +46,7 @@ describe('resolveChatWriteMode', () => {
   );
 
   it('follows the coach of the answered reply even when the client omits it', async () => {
-    vi.mocked(getChatWriteMode).mockResolvedValue('auto');
+    vi.mocked(getChatWriteMode).mockResolvedValue('ask_for_edit_delete');
     vi.mocked(chatRepository.getChatHistoryEntryById).mockResolvedValue({
       metadata: { coach_id: 'saved' },
     } as never);
@@ -53,6 +54,19 @@ describe('resolveChatWriteMode', () => {
       coach('read_only')
     );
     expect(await resolveChatWriteMode('u', null, 'message')).toBe('read_only');
+  });
+
+  it('ignores a looser coach the client names for a reply that had none', async () => {
+    vi.mocked(getChatWriteMode).mockResolvedValue('read_only');
+    vi.mocked(chatRepository.getChatHistoryEntryById).mockResolvedValue({
+      metadata: {},
+    } as never);
+    vi.mocked(aiCoachRepository.getCoachById).mockResolvedValue(
+      coach('always_allow')
+    );
+    expect(await resolveChatWriteMode('u', 'coach', 'message')).toBe(
+      'read_only'
+    );
   });
 
   it('is read only when the setting cannot be read', async () => {
@@ -96,7 +110,7 @@ const readFood = { action: 'search_meal' };
 
 describe('ask before every change', () => {
   const rules: ChatWriteRules = {
-    mode: 'ask',
+    mode: 'always_ask',
     readOnlyOutsideTools: new Set(['mcp_lookup']),
   };
 
@@ -116,6 +130,32 @@ describe('ask before every change', () => {
     refuseUnrenderableApprovals(tools, [], undefined, rules);
     expect(await run('sparky_manage_food', logFood)).toContain('FORBIDDEN');
     expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe('always allow', () => {
+  const rules: ChatWriteRules = { mode: 'always_allow' };
+
+  it('cards neither deletes nor edits', async () => {
+    for (const action of ['delete_entry', 'update_entry']) {
+      expect(await decide(rules, 'sparky_manage_food', { action })).toBe(
+        'not-applicable'
+      );
+    }
+  });
+
+  it('runs them where no card can be shown, but not for a family member', async () => {
+    const { tools, run } = toolSet('sparky_manage_food');
+    refuseUnrenderableApprovals(tools, [], undefined, rules);
+    expect(await run('sparky_manage_food', { action: 'delete_entry' })).toBe(
+      'ran'
+    );
+    expect(
+      await decide(rules, 'sparky_manage_food', {
+        ...logFood,
+        family_member_id: '00000000-0000-4000-8000-000000000001',
+      })
+    ).toBe('user-approval');
   });
 });
 

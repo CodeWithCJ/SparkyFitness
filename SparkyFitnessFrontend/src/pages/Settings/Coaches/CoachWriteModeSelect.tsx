@@ -2,7 +2,6 @@ import { useTranslation } from 'react-i18next';
 import {
   COACH_WRITE_MODES,
   coachWriteModeSchema,
-  strictestChatWriteMode,
   type CoachWriteMode,
 } from '@workspace/shared';
 import { Label } from '@/components/ui/label';
@@ -24,11 +23,11 @@ interface Props {
   onChange: (value: CoachWriteMode | null) => void;
 }
 
-/** How one coach may change data. It can only be stricter than Sparky. */
+/** How one coach may change data: its own choice, or the same as Sparky. */
 export function CoachWriteModeSelect({ id, value, disabled, onChange }: Props) {
   const { t } = useTranslation();
   const { mode } = useChatWriteMode();
-  const overruled = !!mode && strictestChatWriteMode(mode, value) !== value;
+  const applied = value ?? mode;
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{t('coaches.writeMode.title')}</Label>
@@ -51,9 +50,10 @@ export function CoachWriteModeSelect({ id, value, disabled, onChange }: Props) {
           ))}
         </SelectContent>
       </Select>
-      {value !== null && overruled && (
+      {applied && (
         <p className="text-sm text-muted-foreground">
-          {t('coaches.writeMode.overruled')}
+          {t(`settings.chatWrite.hints.${applied}`)}{' '}
+          {t(`settings.chatWrite.limits.${applied}`)}
         </p>
       )}
     </div>

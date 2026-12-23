@@ -55,7 +55,7 @@ vi.mock('../services/coachChatContextService.js', () => ({
   })),
 }));
 vi.mock('../models/chatWriteModeRepository.js', () => ({
-  getChatWriteMode: vi.fn(async () => 'auto'),
+  getChatWriteMode: vi.fn(async () => 'ask_for_edit_delete'),
   saveChatWriteMode: vi.fn(),
 }));
 vi.mock('../models/chatRepository');

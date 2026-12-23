@@ -96,11 +96,14 @@ Nothing changes until you choose **Allow**. Versions of the app that can't show 
 
 | Choice                           | Adding something new | Replacing or deleting |
 | -------------------------------- | -------------------- | --------------------- |
+| Always allow                     | Saved right away     | Done right away       |
 | Ask before replacing or deleting | Saved right away     | Asks first            |
 | Ask before every change          | Asks first           | Asks first            |
 | Read only                        | Refused              | Refused               |
 
-**Ask before replacing or deleting** is the default. A [coach](/features/ai-coaches) can be set to be more careful than this, never less. The setting applies to the chat in SparkyFitness, not to other apps that connect to your server over MCP; give those a read-only API key.
+**Ask before replacing or deleting** is the default. **Always allow** has no undo button, and it still asks before changing a family member's data you didn't name, or after reading the web or an outside tool.
+
+Each [coach](/features/ai-coaches) is **Same as Sparky** unless you give it its own choice from the same list, which then applies in that coach's chat. The setting applies to the chat in SparkyFitness, not to other apps that connect to your server over MCP; give those a read-only API key.
 
 ## Tools from an outside MCP server
 
@@ -114,7 +117,7 @@ Each person turns on each server for their own chat in **AI service settings** o
 
 Outside results are shown to the assistant only in the reply that read them. The raw result stays in the saved chat history, which you can delete. The assistant can read those details again, and should ask before repeating a call that changes data.
 
-Deletes and changes to saved data always ask for your approval through an **Allow / Deny** card (see [When Sparky asks first](#when-sparky-asks-first)). After reading an outside server, every change in that reply asks for approval, unless the admin trusts that server (see below). In **Ask before every change** and **Read only**, a tool from an outside server counts as only reading when the server marks it that way and the admin trusts that server. If a reply looks wrong or asks for something unexpected, tap **Deny** and delete that message.
+Unless you chose **Always allow**, deletes and changes to saved data ask for your approval through an **Allow / Deny** card (see [When Sparky asks first](#when-sparky-asks-first)). After reading an outside server, every change in that reply asks for approval, unless the admin trusts that server (see below). In **Ask before every change** and **Read only**, a tool from an outside server counts as only reading when the server marks it that way and the admin trusts that server. If a reply looks wrong or asks for something unexpected, tap **Deny** and delete that message.
 
 ### Add a server
 

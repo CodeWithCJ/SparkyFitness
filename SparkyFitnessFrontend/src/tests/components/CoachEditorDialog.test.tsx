@@ -13,7 +13,11 @@ const preview = jest.fn();
 let mockHasAi = true;
 let mockPreview: unknown;
 jest.mock('@/hooks/AI/useChatWriteMode', () => ({
-  useChatWriteMode: () => ({ mode: 'auto', saving: false, save: jest.fn() }),
+  useChatWriteMode: () => ({
+    mode: 'ask_for_edit_delete',
+    saving: false,
+    save: jest.fn(),
+  }),
 }));
 jest.mock('@/hooks/Coaches/useCoaches', () => ({
   useCoachSettings: () => ({

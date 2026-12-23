@@ -3,13 +3,16 @@ import { useTranslation } from 'react-i18next';
 import {
   COACH_WRITE_MODES,
   coachWriteModeSchema,
-  strictestChatWriteMode,
   type ChatWriteMode,
   type CoachWriteMode,
 } from '@workspace/shared';
 import BottomSheetPicker from './BottomSheetPicker';
 import SettingsRow from './SettingsRow';
-import { chatWriteModeLabel } from '../utils/chatWriteMode';
+import {
+  chatWriteModeHint,
+  chatWriteModeLabel,
+  chatWriteModeLimit,
+} from '../utils/chatWriteMode';
 
 const SAME = 'same';
 
@@ -20,25 +23,19 @@ interface Props {
   onChange: (value: CoachWriteMode | null) => void;
 }
 
-/** How one coach may change data. It can only be stricter than Sparky. */
+/** How one coach may change data: its own choice, or the same as Sparky. */
 const CoachWriteModeRow: React.FC<Props> = ({ value, mainMode, onChange }) => {
   const { t } = useTranslation();
   const title = t('coaches.writeMode.title', {
     defaultValue: 'Changes to your data',
   });
-  const overruled =
-    value !== null &&
-    !!mainMode &&
-    strictestChatWriteMode(mainMode, value) !== value;
+  const applied = value ?? mainMode;
   return (
     <SettingsRow
       title={title}
       subtitle={
-        overruled
-          ? t('coaches.writeMode.overruled', {
-              defaultValue:
-                'Your main Sparky setting is stricter, so it applies.',
-            })
+        applied
+          ? `${chatWriteModeHint(t, applied)} ${chatWriteModeLimit(t, applied)}`
           : undefined
       }
       subtitleNumberOfLines={0}
