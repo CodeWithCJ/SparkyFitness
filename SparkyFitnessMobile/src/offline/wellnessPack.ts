@@ -39,7 +39,7 @@ import { addLog } from '../services/LogService';
 import { addDays, getTodayDate } from '../utils/dateUtils';
 import { accountGeneration } from './accountGeneration';
 import { getCacheRow, putCacheRows } from './cacheStore';
-import { featureChoiceWrites } from './featureChoiceWrites';
+import { featureChoiceWrites, writeUnlessChanged } from './featureChoiceWrites';
 import { CACHE_COLLECTIONS, SINGLE_DOCUMENT_KEY } from './collections';
 import type { OfflineDb } from './types';
 import { WELLNESS_PACK_KEY } from './wellnessReads';
@@ -100,8 +100,9 @@ export async function refreshWellness(
     const readUnder = featureChoiceWrites();
     const choices = await fetchFeatureChoices();
     // A change saved during the read is newer than this answer.
-    if (featureChoiceWrites() !== readUnder) return;
-    await keep(CACHE_COLLECTIONS.featureChoices, SINGLE_DOCUMENT_KEY, choices);
+    await writeUnlessChanged(readUnder, () =>
+      keep(CACHE_COLLECTIONS.featureChoices, SINGLE_DOCUMENT_KEY, choices)
+    );
   });
   await part('Medications', async () => {
     const all = await listMedications();

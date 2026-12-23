@@ -337,7 +337,7 @@ export function logSymptom(
         : fixed.symptom_id;
       // The definition belongs to the account that started the save.
       if (accountGeneration() !== startedUnder) {
-        throw new Error('The account changed. Nothing was saved.');
+        throw new Error('The account changed. The symptom was not logged.');
       }
       return logSymptomEntry({
         ...fixed,

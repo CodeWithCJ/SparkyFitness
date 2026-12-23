@@ -15,7 +15,9 @@ import { keptRead } from '../offline/wellnessReads';
 import { putCacheRows } from '../offline/cacheStore';
 import {
   featureChoiceWrites,
+  inFeatureChoiceOrder,
   noteFeatureChoiceWrite,
+  writeUnlessChanged,
 } from '../offline/featureChoiceWrites';
 import { getOfflineDb } from '../offline/db';
 import { startedOn } from './queryOwner';
@@ -28,11 +30,11 @@ async function saveFeatureChoices(
 ): Promise<void> {
   noteFeatureChoiceWrite();
   try {
-    await putCacheRows(
-      await getOfflineDb(),
-      serverConfigId,
-      CACHE_COLLECTIONS.featureChoices,
-      [{ key: SINGLE_DOCUMENT_KEY, payload: { value } }]
+    const db = await getOfflineDb();
+    await inFeatureChoiceOrder(() =>
+      putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.featureChoices, [
+        { key: SINGLE_DOCUMENT_KEY, payload: { value } },
+      ])
     );
   } catch (error) {
     addLog(`Feature choices not saved on the phone: ${error}`, 'WARNING');
@@ -57,7 +59,7 @@ export function useFeatureChoicesQuery() {
         SINGLE_DOCUMENT_KEY,
         fetchFeatureChoices,
         undefined,
-        () => featureChoiceWrites() === readUnder
+        (write) => writeUnlessChanged(readUnder, write)
       );
     },
   });
