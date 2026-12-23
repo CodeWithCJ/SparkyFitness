@@ -452,7 +452,7 @@ export interface SerumCurveInjection {
 export function serumCurveProfile(
   med: SerumCurveMedication
 ): Glp1DrugProfile | undefined {
-  const picked = med.custom_fields?.glp1_drug;
+  const picked = med.custom_fields?.['glp1_drug'];
   const profile =
     resolveGlp1Profile(med.name) ??
     (picked ? resolveGlp1Profile(String(picked)) : undefined);
@@ -460,14 +460,14 @@ export function serumCurveProfile(
   return {
     id: 'custom',
     displayName:
-      (med.custom_fields?.custom_glp1_name as string) ||
+      (med.custom_fields?.['custom_glp1_name'] as string) ||
       med.name ||
       'Custom GLP-1',
     brands: [],
-    halfLifeDays: Number(med.custom_fields?.custom_half_life_days) || 7,
-    tMaxDays: Number(med.custom_fields?.custom_t_max_days) || 1.5,
+    halfLifeDays: Number(med.custom_fields?.['custom_half_life_days']) || 7,
+    tMaxDays: Number(med.custom_fields?.['custom_t_max_days']) || 1.5,
     cadence:
-      (med.custom_fields?.custom_cadence as 'weekly' | 'daily') || 'weekly',
+      (med.custom_fields?.['custom_cadence'] as 'weekly' | 'daily') || 'weekly',
   };
 }
 
@@ -503,7 +503,7 @@ export function buildSerumCurve(
     (a, b) => time(a.injected_at) - time(b.injected_at)
   );
   // Day 0 is the earliest injection in the window.
-  const anchor = new Date(sorted[0].injected_at);
+  const anchor = new Date(sorted[0]?.injected_at ?? now);
   const dayOf = (at: Date) =>
     (at.getTime() - anchor.getTime()) / (1000 * 60 * 60 * 24);
   const doses: DoseEvent[] = sorted.map((injection) => ({
@@ -511,7 +511,7 @@ export function buildSerumCurve(
     doseMg: injection.dose_mg != null ? Number(injection.dose_mg) : 1,
   }));
 
-  const lastDay = doses[doses.length - 1].day;
+  const lastDay = doses[doses.length - 1]?.day ?? 0;
   const fromDay = opts.fromDay ?? 0;
   const toDay = opts.toDay ?? lastDay + profile.halfLifeDays * 2;
   const curve = simulateSerumCurve(
