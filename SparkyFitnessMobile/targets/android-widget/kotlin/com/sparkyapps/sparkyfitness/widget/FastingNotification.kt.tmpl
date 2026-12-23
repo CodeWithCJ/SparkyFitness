@@ -24,7 +24,7 @@ internal object FastingNotification {
     fun sync(context: Context) {
         val manager = NotificationManagerCompat.from(context)
         val snapshot = TrackerWidgetStore.fasting(context)
-        if (snapshot == null || !snapshot.liveTimer || snapshot.state != "fasting" ||
+        if (snapshot == null || !snapshot.liveTimer || snapshot.state != "fasting" || !snapshot.canEnd ||
             !manager.areNotificationsEnabled()
         ) {
             manager.cancel(NOTIFICATION_ID)

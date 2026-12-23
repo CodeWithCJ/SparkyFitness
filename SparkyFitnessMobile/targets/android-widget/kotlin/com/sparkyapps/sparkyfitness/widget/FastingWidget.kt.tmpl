@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
@@ -26,16 +27,19 @@ import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.width
 import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
 import {{APPLICATION_ID}}.R
 import java.util.Date
 
@@ -78,15 +82,28 @@ class FastingWidget : GlanceAppWidget() {
             verticalAlignment = Alignment.CenterVertically,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Line(strings.getString(R.string.widget_fasting_title), 13, muted = true)
+            val fasting = snapshot?.state == "fasting"
+            val elapsedMs = if (snapshot != null && fasting) System.currentTimeMillis() - snapshot.startMs else 0L
+            val stageIndex = FastingStages.index(elapsedMs)
+            Header(strings, strings.getString(R.string.widget_fasting_title), stageIndex.takeIf { fasting })
             when (snapshot?.state) {
                 "fasting" -> {
                     Timer(context, snapshot.startMs)
                     if (snapshot.targetMs > 0) {
-                        Line(goalText(strings, snapshot.targetMs, R.string.widget_fasting_goal_at), 12, muted = true)
+                        val goal = if (System.currentTimeMillis() >= snapshot.targetMs) {
+                            val hours = Math.round((snapshot.targetMs - snapshot.startMs) / 3_600_000.0)
+                            strings.getString(R.string.widget_fasting_goal_reached, hours.toString())
+                        } else {
+                            goalText(strings, snapshot.targetMs, R.string.widget_fasting_goal_at)
+                        }
+                        Line(goal, 12, muted = true)
                     }
+                    StageBar(stageIndex)
                     if (snapshot.canEnd) {
-                        Button(strings.getString(R.string.widget_fasting_end), FASTING_END, snapshot.fastId)
+                        Button(strings.getString(R.string.widget_fasting_end), FASTING_END, FastingStages.end, snapshot.fastId)
+                    } else {
+                        // Worked out from meals, so there is nothing to end.
+                        Line(strings.getString(R.string.widget_fasting_auto), 11, muted = true)
                     }
                 }
                 "eating" -> {
@@ -98,7 +115,7 @@ class FastingWidget : GlanceAppWidget() {
                 "off" -> Line(strings.getString(R.string.widget_tracker_off), 18)
                 "none" -> {
                     Line(strings.getString(R.string.widget_fasting_not_fasting), 18)
-                    Button(strings.getString(R.string.widget_fasting_start), FASTING_START)
+                    Button(strings.getString(R.string.widget_fasting_start), FASTING_START, FastingStages.start)
                 }
                 else -> Line(strings.getString(R.string.widget_tracker_open_app), 14)
             }
@@ -136,15 +153,69 @@ class FastingWidget : GlanceAppWidget() {
         )
     }
 
+    /** The title, with the current metabolic stage beside it while fasting. */
     @Composable
-    private fun Button(label: String, action: String, fastId: String = "") {
+    private fun Header(context: Context, title: String, stageIndex: Int?) {
+        Row(
+            modifier = GlanceModifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = title,
+                style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 13.sp),
+                maxLines = 1,
+            )
+            if (stageIndex != null) {
+                val stage = FastingStages.all[stageIndex]
+                Spacer(modifier = GlanceModifier.width(8.dp))
+                Box(
+                    modifier = GlanceModifier
+                        .cornerRadius(10.dp)
+                        .background(ColorProvider(stage.color))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = context.getString(stage.name).uppercase(currentWidgetLocale(context)),
+                        style = TextStyle(
+                            color = ColorProvider(Color.White),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+
+    /** One segment per stage, those not reached yet faded. */
+    @Composable
+    private fun StageBar(current: Int) {
+        Row(modifier = GlanceModifier.fillMaxWidth().padding(top = 4.dp)) {
+            FastingStages.all.forEachIndexed { index, stage ->
+                if (index > 0) Spacer(modifier = GlanceModifier.width(3.dp))
+                val color = if (index <= current) stage.color else stage.color.copy(alpha = 0.25f)
+                Box(
+                    modifier = GlanceModifier
+                        .defaultWeight()
+                        .height(6.dp)
+                        .cornerRadius(3.dp)
+                        .background(ColorProvider(color)),
+                ) {}
+            }
+        }
+    }
+
+    @Composable
+    private fun Button(label: String, action: String, accent: Color, fastId: String = "") {
         Spacer(modifier = GlanceModifier.height(6.dp))
         Box(
             modifier = GlanceModifier
                 .fillMaxWidth()
                 .height(36.dp)
                 .cornerRadius(18.dp)
-                .background(GlanceTheme.colors.primaryContainer)
+                .background(ColorProvider(accent))
                 .clickable(
                     actionRunCallback<FastingChangeAction>(
                         actionParametersOf(ACTION_KEY to action, FAST_KEY to fastId),
@@ -154,7 +225,7 @@ class FastingWidget : GlanceAppWidget() {
         ) {
             Text(
                 text = label,
-                style = TextStyle(color = GlanceTheme.colors.onPrimaryContainer, fontSize = 14.sp),
+                style = TextStyle(color = ColorProvider(Color.White), fontSize = 14.sp),
                 maxLines = 1,
             )
         }
@@ -172,6 +243,23 @@ class FastingWidget : GlanceAppWidget() {
         val ACTION_KEY = ActionParameters.Key<String>("fastingAction")
         val FAST_KEY = ActionParameters.Key<String>("fastId")
     }
+}
+
+/** The app's metabolic stages (`constants/fasting.ts`). */
+private object FastingStages {
+    class Stage(val hour: Int, val name: Int, val color: Color)
+
+    val all = listOf(
+        Stage(0, R.string.widget_fasting_stage_anabolic, Color(0xFF5087F7)),
+        Stage(4, R.string.widget_fasting_stage_catabolic, Color(0xFFF89054)),
+        Stage(16, R.string.widget_fasting_stage_fat_burning, Color(0xFFE23670)),
+        Stage(24, R.string.widget_fasting_stage_ketosis, Color(0xFF8D52E0)),
+        Stage(72, R.string.widget_fasting_stage_deep_ketosis, Color(0xFF506CF7)),
+    )
+    val start = Color(0xFF2563EB)
+    val end = Color(0xFFDC2626)
+
+    fun index(elapsedMs: Long): Int = all.indexOfLast { elapsedMs >= it.hour * 3_600_000L }.coerceAtLeast(0)
 }
 
 class FastingWidgetReceiver : TrackerWidgetReceiver() {

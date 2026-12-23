@@ -228,6 +228,41 @@ async function hasOverlappingFast(
   }
 }
 
+/** The completed fast that ran past `instant` and ended last, if any. */
+async function findCompletedFastEndingAfter(
+  userId: string,
+  instant: string | Date,
+  dbClient?: PoolClient
+): Promise<{
+  id: string;
+  status: string;
+  start_time: string;
+  end_time: string | null;
+} | null> {
+  const client = dbClient ?? (await getClient(userId));
+  try {
+    const result = await client.query(
+      `SELECT id, status, start_time, end_time FROM fasting_logs
+       WHERE user_id = $1
+         AND status = 'COMPLETED'
+         AND end_time > $2::timestamptz
+       ORDER BY end_time DESC
+       LIMIT 1`,
+      [userId, instant]
+    );
+    return (
+      (result.rows[0] as {
+        id: string;
+        status: string;
+        start_time: string;
+        end_time: string | null;
+      }) || null
+    );
+  } finally {
+    if (!dbClient) client.release();
+  }
+}
+
 async function findFastNearStartTime(
   userId: string,
   startTime: string | Date,
@@ -565,6 +600,7 @@ export default {
   createManualFast,
   withUserLock,
   findFastNearStartTime,
+  findCompletedFastEndingAfter,
   hasOverlappingFast,
   endFast,
   getFastingById,

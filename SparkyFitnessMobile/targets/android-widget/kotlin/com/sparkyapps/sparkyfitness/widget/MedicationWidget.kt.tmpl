@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
@@ -36,6 +37,7 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
 import {{APPLICATION_ID}}.R
 import java.time.LocalDate
 import java.time.LocalTime
@@ -78,6 +80,10 @@ class MedicationWidget : GlanceAppWidget() {
         val open = Intent(Intent.ACTION_VIEW, Uri.parse("sparkyfitnessmobile://medications"))
             .setPackage(context.packageName)
 
+        // Teal while doses are due, green once all of today's are taken.
+        val allTaken = !off && !unwritten && doses.isNotEmpty() && due.isEmpty()
+        val accent = if (allTaken) MedicationPalette.done else MedicationPalette.due
+
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
@@ -88,7 +94,11 @@ class MedicationWidget : GlanceAppWidget() {
         ) {
             Text(
                 text = strings.getString(R.string.widget_medication_title),
-                style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 13.sp),
+                style = TextStyle(
+                    color = ColorProvider(accent),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
                 maxLines = 1,
             )
             statusRes(status)?.let { Line(strings.getString(it), muted = true) }
@@ -97,7 +107,7 @@ class MedicationWidget : GlanceAppWidget() {
                 unwritten ->
                     Line(strings.getString(R.string.widget_tracker_open_app))
                 doses.isEmpty() -> Line(strings.getString(R.string.widget_medication_none))
-                due.isEmpty() -> Line(strings.getString(R.string.widget_medication_done))
+                due.isEmpty() -> Line(strings.getString(R.string.widget_medication_done), accent = accent)
                 else -> LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
                     items(due) { dose ->
                         DoseRow(strings, dose, date, dose.key(date) in pending, medications.serverId, medications.userId)
@@ -136,7 +146,7 @@ class MedicationWidget : GlanceAppWidget() {
                 if (second.isNotEmpty()) {
                     Text(
                         text = second,
-                        style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
+                        style = TextStyle(color = ColorProvider(MedicationPalette.due), fontSize = 12.sp),
                         maxLines = 1,
                     )
                 }
@@ -145,7 +155,7 @@ class MedicationWidget : GlanceAppWidget() {
             val button = GlanceModifier
                 .height(32.dp)
                 .cornerRadius(16.dp)
-                .background(GlanceTheme.colors.primaryContainer)
+                .background(ColorProvider(MedicationPalette.due))
                 .padding(horizontal = 12.dp)
             Box(
                 modifier = if (saving) {
@@ -169,7 +179,7 @@ class MedicationWidget : GlanceAppWidget() {
                     text = context.getString(
                         if (saving) R.string.widget_medication_saving else R.string.widget_medication_taken,
                     ),
-                    style = TextStyle(color = GlanceTheme.colors.onPrimaryContainer, fontSize = 13.sp),
+                    style = TextStyle(color = ColorProvider(Color.White), fontSize = 13.sp),
                     maxLines = 1,
                 )
             }
@@ -187,12 +197,16 @@ class MedicationWidget : GlanceAppWidget() {
     }
 
     @Composable
-    private fun Line(text: String, muted: Boolean = false) {
+    private fun Line(text: String, muted: Boolean = false, accent: Color? = null) {
         Spacer(modifier = GlanceModifier.height(6.dp))
         Text(
             text = text,
             style = TextStyle(
-                color = if (muted) GlanceTheme.colors.onSurfaceVariant else GlanceTheme.colors.onSurface,
+                color = when {
+                    accent != null -> ColorProvider(accent)
+                    muted -> GlanceTheme.colors.onSurfaceVariant
+                    else -> GlanceTheme.colors.onSurface
+                },
                 fontSize = if (muted) 12.sp else 14.sp,
             ),
             maxLines = 2,
@@ -214,6 +228,11 @@ class MedicationWidget : GlanceAppWidget() {
         val SERVER_KEY = ActionParameters.Key<String>("serverId")
         val USER_KEY = ActionParameters.Key<String>("userId")
     }
+}
+
+private object MedicationPalette {
+    val due = Color(0xFF0D9488)
+    val done = Color(0xFF16A34A)
 }
 
 class MedicationWidgetReceiver : TrackerWidgetReceiver() {

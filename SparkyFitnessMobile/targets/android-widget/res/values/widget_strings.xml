@@ -52,10 +52,17 @@
     <string name="widget_fasting_title">Fasting</string>
     <string name="widget_fasting_start">Start fast</string>
     <string name="widget_fasting_end">End fast</string>
+    <string name="widget_fasting_auto">Auto</string>
     <string name="widget_fasting_not_fasting">Not fasting</string>
     <string name="widget_fasting_eating_window">Eating window</string>
     <string name="widget_fasting_goal_at">Goal at %1$s</string>
     <string name="widget_fasting_starts_at">Fast starts at %1$s</string>
+    <string name="widget_fasting_goal_reached">Goal reached · %1$sh</string>
+    <string name="widget_fasting_stage_anabolic">Anabolic</string>
+    <string name="widget_fasting_stage_catabolic">Catabolic</string>
+    <string name="widget_fasting_stage_fat_burning">Fat burning</string>
+    <string name="widget_fasting_stage_ketosis">Ketosis</string>
+    <string name="widget_fasting_stage_deep_ketosis">Deep ketosis</string>
     <string name="widget_fasting_status_failed">Could not update the fast</string>
     <string name="sparky_medication_widget_name">Medications</string>
     <string name="sparky_medication_widget_description">Today\'s doses, with a button to mark each one taken</string>

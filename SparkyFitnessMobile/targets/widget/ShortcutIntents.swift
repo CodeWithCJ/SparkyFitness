@@ -417,7 +417,8 @@ private enum FastingSnapshotWriter {
         let eating = fast?["is_eating_window"] as? Bool == true
         let startMs = milliseconds(fast?["start_time"])
         let active = !eating && fast?["status"] as? String == "ACTIVE" && startMs > 0
-        if !active {
+        // A fast worked out from meals was never started, so it gets no timer.
+        if !active || fast?["is_auto_calculated"] as? Bool == true {
             await endFastingActivities()
             guard isCurrent() else { return }
         }
@@ -460,7 +461,7 @@ private enum FastingSnapshotWriter {
 
     /// Only the app's process can reach its Live Activities; elsewhere the
     /// list is empty and the app ends it when it next runs.
-    private static func endFastingActivities() async {
+    static func endFastingActivities() async {
         guard #available(iOS 16.2, *) else { return }
         for activity in Activity<LiveActivityAttributes>.activities
         where activity.attributes.url == "sparkyfitnessmobile://fasting" {
@@ -600,6 +601,9 @@ private func endRunningFast(expecting: String?) async -> IntentDialog {
             config, method: "POST", path: "/api/fasting/end",
             body: ["id": id, "start_time": startedAt, "end_time": isoString(Date())]
         )
+        // The server may answer next with a fast worked out from meals, which
+        // is not the one this timer counts.
+        await FastingSnapshotWriter.endFastingActivities()
         await FastingSnapshotWriter.refresh(config)
         return "Ended your fast."
     } catch let failure as ShortcutCall.Failure {

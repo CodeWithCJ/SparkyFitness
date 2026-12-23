@@ -110,7 +110,8 @@ const TrackerWidgetSync: React.FC = () => {
     });
     if (!snapshot) return;
     void writeFastingWidgetSnapshot(snapshot).catch(logFailure('Fasting'));
-    if (liveTimer && snapshot.state === 'fasting') {
+    // A fast worked out from meals was never started, so it gets no timer.
+    if (liveTimer && snapshot.state === 'fasting' && snapshot.canEnd) {
       showFastingActivity({
         startMs: snapshot.startMs,
         title: t('fastingLiveTimer.title', { defaultValue: 'Fasting' }),

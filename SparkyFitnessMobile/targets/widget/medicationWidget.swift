@@ -93,6 +93,12 @@ private func doseTimeText(_ time: String) -> String {
     return date.formatted(.dateTime.hour().minute().locale(widgetLocale()))
 }
 
+/// Teal while doses are due, green once all of today's are taken.
+private enum MedicationPalette {
+    static let due = Color(red: 0.05, green: 0.58, blue: 0.53)
+    static let done = Color(red: 0.09, green: 0.64, blue: 0.29)
+}
+
 private struct DoseRow: View {
     let dose: WidgetDose
     let date: String
@@ -117,7 +123,7 @@ private struct DoseRow: View {
             if !second.isEmpty {
                 Text(second)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MedicationPalette.due)
                     .lineLimit(1)
                     .privacySensitive()
             }
@@ -136,7 +142,7 @@ private struct DoseRow: View {
                     .foregroundStyle(Color.white)
                     .padding(.horizontal, 12)
                     .frame(height: 28)
-                    .background(Capsule().fill(Color.teal))
+                    .background(Capsule().fill(MedicationPalette.due))
             }
             .buttonStyle(.plain)
         }
@@ -218,16 +224,19 @@ struct medicationWidgetEntryView: View {
     private var home: some View {
         let date = snapshotDateFormatter.string(from: entry.date)
         let small = family == .systemSmall
+        let allTaken = entry.state == "on" && entry.doses?.isEmpty == false && entry.due.isEmpty
+        let accent = allTaken ? MedicationPalette.done : MedicationPalette.due
         return VStack(alignment: .leading, spacing: 8) {
             Label(localizedWidgetString("widget.medication.title"), systemImage: "pills.fill")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(accent)
                 .lineLimit(1)
             if let statusText {
                 Text(statusText).font(.caption2).foregroundStyle(.orange).lineLimit(2)
             }
             if let message {
                 Text(message).font(.subheadline)
+                    .foregroundStyle(allTaken ? MedicationPalette.done : Color.primary)
             } else {
                 ForEach(Array(entry.due.prefix(small ? 1 : 3).enumerated()), id: \.offset) { _, dose in
                     DoseRow(
