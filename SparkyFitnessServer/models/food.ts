@@ -466,13 +466,14 @@ function buildDefaultVariantEcho(
  * stays), even when the food itself was edited. The entry update is best
  * effort: its failure is logged and the food's own update kept, and those
  * entries keep the route path, which still loads for anyone who can use the
- * provider. Only entries the saving person can edit move (RLS).
+ * provider. Only the saving person's own diary entries move.
  */
 async function writeLocalizedFoodImages(
   client: PoolClient,
   foodId: string,
   originalImages: unknown,
-  localizedImages: string[]
+  localizedImages: string[],
+  userId: string
 ): Promise<void> {
   const original = JSON.stringify(toImageArray(originalImages));
   const localized = JSON.stringify(localizedImages);
@@ -503,8 +504,8 @@ async function writeLocalizedFoodImages(
     await client.query('SAVEPOINT refresh_diary_images');
     try {
       const entryWrite = await client.query(
-        'UPDATE food_entries SET images = $1::jsonb WHERE food_id = $2 AND images = $3::jsonb',
-        [localized, foodId, original]
+        'UPDATE food_entries SET images = $1::jsonb WHERE food_id = $2 AND images = $3::jsonb AND user_id = $4',
+        [localized, foodId, original, userId]
       );
       log(
         'debug',
@@ -552,7 +553,13 @@ async function localizeFoodImagesInBackground(
     }
     const client = await getClient(userId);
     try {
-      await writeLocalizedFoodImages(client, foodId, images, localizedImages);
+      await writeLocalizedFoodImages(
+        client,
+        foodId,
+        images,
+        localizedImages,
+        userId
+      );
     } finally {
       client.release();
     }
@@ -1111,6 +1118,10 @@ export interface FoodUsageRow {
   provider_verified: boolean;
   images: unknown;
   notes: string | null;
+  // Inputs of the health score.
+  fruit_veg_legume_percent: number | string | null;
+  provider_nutriscore_grade: string | null;
+  nutri_score_category: string | null;
   times_used: number;
   last_used: string | null;
   default_variant: ({ id: string | null } & Record<string, unknown>) | null;
@@ -1222,6 +1233,7 @@ async function searchFoodsWithUsage(
     const rowsResult = await client.query(
       `SELECT
         f.id, f.name, f.brand, f.barcode, f.is_custom, f.user_id, f.shared_with_public, f.provider_external_id, f.provider_type, f.provider_verified, f.images, f.notes,
+        f.fruit_veg_legume_percent, f.provider_nutriscore_grade, f.nutri_score_category,
         COALESCE(u.times_used, 0) AS times_used,
         u.last_used,
         ${DEFAULT_VARIANT_JSON_SQL}
@@ -2297,7 +2309,8 @@ async function createFoodsInBulk(
               writeClient,
               foodId,
               originalImages,
-              images
+              images,
+              userId
             );
           } catch (writeError) {
             const message =
@@ -2666,6 +2679,7 @@ export { backfillMissingComposition };
 export { sanitizeGlycemicIndex };
 export { parseNumeric };
 export { sanitizeNumeric };
+export { localizeFoodImagesInBackground };
 export { sanitizeNutrientFields };
 export { sanitizeBoolean };
 export { searchFoods };
@@ -2694,6 +2708,7 @@ export { deleteFoodEntriesForUser };
 export default {
   createFoodWithClient,
   findFoodMatchCandidates,
+  localizeFoodImagesInBackground,
   sanitizeGlycemicIndex,
   sanitizeNumeric,
   sanitizeBoolean,

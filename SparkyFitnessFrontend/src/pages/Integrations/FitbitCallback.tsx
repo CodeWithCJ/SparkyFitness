@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useToast } from '@/hooks/use-toast';
 import { CallbackStatus } from './CallbackStatus';
@@ -13,8 +13,14 @@ const FitbitCallback = () => {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('Processing Fitbit authorization...');
   const { mutateAsync: linkFitbitAccount } = useLinkFitbitMutation();
+  const processed = useRef(false);
 
   useEffect(() => {
+    // The state can be used once, so the callback runs once even if the page
+    // re-renders.
+    if (processed.current) return;
+    processed.current = true;
+
     const processCallback = async () => {
       const params = new URLSearchParams(location.search);
       const code = params.get('code');
@@ -36,10 +42,6 @@ const FitbitCallback = () => {
         setLoading(false);
         return;
       }
-
-      // State is optional but recommended. Fitbit sends it back if we sent it.
-      // In our fitbitService, we don't strictly require it for the callback endpoint
-      // but it's good practice. Our current fitbitRoutes.js expects code and state.
 
       try {
         await linkFitbitAccount({ code, state });

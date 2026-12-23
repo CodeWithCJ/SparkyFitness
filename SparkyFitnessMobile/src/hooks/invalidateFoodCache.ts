@@ -4,6 +4,7 @@ import {
   glucoseContextQueryKeyRoot,
   dailySummaryQueryKey,
   dailySummaryRootQueryKey,
+  nutritionTrendsRootQueryKey,
   familyCopySourceQueryKey,
   familyCopySourceRootQueryKey,
   fastingRootQueryKey,
@@ -22,6 +23,7 @@ export function invalidateFoodCache(
   void queryClient.invalidateQueries({
     queryKey: customReportDataQueryKeyRoot,
   });
+  void queryClient.invalidateQueries({ queryKey: nutritionTrendsRootQueryKey });
   void queryClient.invalidateQueries({ queryKey: glucoseContextQueryKeyRoot });
   if (entryDate) {
     void queryClient.invalidateQueries({

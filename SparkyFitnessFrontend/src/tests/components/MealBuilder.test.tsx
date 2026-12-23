@@ -1,6 +1,7 @@
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import MealBuilder from '@/components/MealBuilder';
+import type { Food, FoodVariant } from '@/types/food';
 import { updateFoodEntryMeal } from '@/api/Diary/foodEntryService';
 import { renderWithClient } from '../test-utils';
 
@@ -60,13 +61,36 @@ jest.mock('@/api/Foods/meals', () => ({
 jest.mock('@/api/Diary/foodEntryService', () => ({
   createFoodEntryMeal: jest.fn(),
   updateFoodEntryMeal: jest.fn(),
-  getFoodEntryMealWithComponents: jest.fn(),
+  getFoodEntryMealWithComponents: jest.fn().mockResolvedValue(null),
 }));
 
 // Mock complex sub-components as simple stubs
 jest.mock('@/components/FoodUnitSelector', () => {
-  return function MockFoodUnitSelector() {
-    return <div data-testid="food-unit-selector">FoodUnitSelector</div>;
+  return function MockFoodUnitSelector({
+    food,
+    onSelect,
+  }: {
+    food: Food;
+    onSelect: (
+      food: Food,
+      quantity: number,
+      unit: string,
+      variant: FoodVariant
+    ) => void;
+  }) {
+    if (!food.default_variant) return null;
+    // The picker supplies a stand-in ID for a serving without a library link.
+    const selected = {
+      ...food.default_variant,
+      id:
+        food.default_variant.id ||
+        (food.id.startsWith('temp-') ? 'default' : food.id),
+    };
+    return (
+      <button onClick={() => onSelect(food, 2, 'piece', selected)}>
+        Double amount
+      </button>
+    );
   };
 });
 
@@ -105,38 +129,44 @@ describe('MealBuilder', () => {
     jest.clearAllMocks();
   });
 
-  it('saves a detached diary snapshot without recreating its library food', async () => {
-    const ingredient = sampleFoods[0];
-    if (!ingredient) throw new Error('Missing meal fixture ingredient');
-    const detached = {
-      ...ingredient,
-      food_id: undefined,
-      variant_id: undefined,
-    };
-    renderWithClient(
-      <MealBuilder
-        initialFoods={[detached]}
-        source="food-diary"
-        foodEntryId="entry-1"
-        foodEntryDate="2026-10-16"
-        foodEntryMealType="dinner"
-      />
-    );
-    fireEvent.change(screen.getByLabelText('Meal Name'), {
-      target: { value: 'Edited meal' },
-    });
-    fireEvent.click(screen.getByText('Update Entry'));
-    await waitFor(() =>
-      expect(updateFoodEntryMeal).toHaveBeenCalledWith(
-        'entry-1',
-        expect.objectContaining({
-          name: 'Edited meal',
-          foods: [expect.objectContaining(detached)],
-        })
-      )
-    );
-    expect(mockCreateMeal).not.toHaveBeenCalled();
-  });
+  it.each(['food1', undefined])(
+    'keeps the diary snapshot when editing an amount without a variant (food %s)',
+    async (food_id) => {
+      const ingredient = sampleFoods[0];
+      if (!ingredient) throw new Error('Missing meal fixture ingredient');
+      const detached = {
+        ...ingredient,
+        food_entry_id: 'logged-apple',
+        food_id,
+        variant_id: undefined,
+      };
+      renderWithClient(
+        <MealBuilder
+          initialFoods={[detached]}
+          source="food-diary"
+          foodEntryId="entry-1"
+          foodEntryDate="2026-10-16"
+          foodEntryMealType="dinner"
+        />
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Double amount' }));
+      fireEvent.change(screen.getByLabelText('Meal Name'), {
+        target: { value: 'Edited meal' },
+      });
+      fireEvent.click(screen.getByText('Update Entry'));
+      await waitFor(() =>
+        expect(updateFoodEntryMeal).toHaveBeenCalledWith(
+          'entry-1',
+          expect.objectContaining({
+            name: 'Edited meal',
+            foods: [expect.objectContaining({ ...detached, quantity: 2 })],
+          })
+        )
+      );
+      expect(mockCreateMeal).not.toHaveBeenCalled();
+    }
+  );
 
   it('gives a photo-built diary meal the full serving model', async () => {
     // A new custom meal in the diary (no mealId, no foodEntryId) is the photo

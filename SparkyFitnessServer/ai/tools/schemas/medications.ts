@@ -388,6 +388,8 @@ export const manageMedicationsInput = z.object({
   entry_date: optionalDateSchema.describe(
     withDayNote('Calendar date for the dose (YYYY-MM-DD, defaults to today)')
   ),
+  // Unpublished, it would be dropped and the call would fall back to today.
+  date: optionalDateSchema.describe(withDayNote('Same as entry_date')),
   notes: z.string().nullable().optional().describe('Notes about the entry'),
   glp1_only: z
     .boolean()

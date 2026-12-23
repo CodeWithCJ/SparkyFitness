@@ -68,7 +68,20 @@ When you switch to someone's profile on the web, the AI assistant works in their
 - The conversation is yours: it is saved in your own chat history, not theirs, and kept apart from your chats in your own profile.
 - It uses your own AI service, as do label scans and other AI features. To change which one, switch back to your own profile.
 
-Outside MCP tool servers are off by default for each person. Each person turns them on for their own chat in AI settings. Family access cannot change these choices, and chat offers no outside tools while acting for a family member.
+Outside MCP tool servers are off by default for each person. Each person turns them on for their own chat in AI settings. Family access cannot change these choices, and chat offers no outside tools while acting for a family member. After chat works in someone's account by name, outside tools stay off while that step is still among the recent messages chat has loaded.
+
+---
+
+## Chat for Someone by Name
+
+You don't have to switch profiles to ask chat about someone. From your own profile, name the person: "Log two eggs for Alex's breakfast" or "How much protein has Alex had today?" It works for everyone who gave you access.
+
+- Chat can do for them only what their permissions allow, and it says whose account it used.
+- If you name someone who hasn't given you access, chat tells you instead of using your own diary.
+- Before a delete, or a change for someone your latest message doesn't name, chat asks first and names the account. Write the name with a capital, as in "for Alex", or chat asks to be sure.
+- Food photos and the Meal Card save to your own diary. For someone else, name the foods.
+- The same things stay in your own account as after a switch, such as settings and run programs.
+- Their data goes to the AI service you use for chat.
 
 ---
 
@@ -129,6 +142,7 @@ Certain tables contain private user data that is **never** accessible to any fam
 - Your saved Custom reports (`custom_reports` table): the charts and formulas you built in Reports > Custom. They are personal, so they are never shared or delegated, and the server refuses requests for them while you act on behalf of someone else.
 - Journal notes (`journal_entries` table), their pictures (`journal_entry_photos` table) and custom reflection prompts (`journal_user_settings` table): personal writing and pictures are strictly owner-only, never shared or delegated, even with **Manage Diary** or **View Reports**. Picture files are served only through the authenticated `GET /api/v2/journal/photos/file/{id}` route and are excluded from the public uploads URLs. Journal API routes refuse every switched or delegated context, the website hides the **Journal** tab and shows an owner-only notice while you act for someone else, and general preference responses never include custom journal prompts.
 - Lab report scans in progress (`lab_report_scan_jobs` table): while a scan of a lab report PDF or photo runs on the server, its result is held for you alone, removed as soon as your app has read it; one that is never collected stops being readable after an hour and is deleted by the next cleanup, which runs every 15 minutes. It is never shared or delegated.
+- Bulk food sync jobs (`food_source_sync_jobs` and `food_source_sync_job_items` tables): a "Sync from source" run belongs to the person who started it and is never shared or delegated. Its per-food results and skipped reasons stay readable for 7 days, then the worker deletes them.
 - [Challenges](/features/challenges) you are in (`challenges` and the other `challenge_*` tables): your challenges, their standings and workout cards. Joining a challenge shares only your scores, display name and workout summaries with that challenge's members, never your diary. A family member who manages your diary does not see your challenges and cannot create, join or leave one for you.
 
 ### 2. Tier 2: Read-Only Profile & Settings Data

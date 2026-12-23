@@ -18,6 +18,9 @@ import {
   recipeImportSyncPreviewSchema,
   recipeImportSyncRequestSchema,
   recipeImportSavedMappingsResponseSchema,
+  activeFoodSourceSyncResponseSchema,
+  createFoodSourceSyncRequestSchema,
+  foodSourceSyncJobResponseSchema,
   MAX_GOAL_MODE_WEEKLY_CHANGE_KG,
 } from '@workspace/shared';
 
@@ -30,6 +33,90 @@ const swaggerScanPaths = [
   path.join(__dirname, '../models/**/*.js').replace(/\\/g, '/'),
   path.join(__dirname, '../SparkyFitnessServer.js').replace(/\\/g, '/'),
 ];
+
+const mealEntryProperties = {
+  meal_template_id: {
+    nullable: true,
+    type: 'string',
+    format: 'uuid',
+    description: 'The ID of the meal template used for this entry, if any.',
+  },
+  meal_type: {
+    type: 'string',
+    description: 'The type of meal (e.g., "Breakfast", "Lunch", "Dinner").',
+  },
+  meal_type_id: {
+    type: 'string',
+    format: 'uuid',
+    description: 'The ID of the meal type.',
+  },
+  entry_date: {
+    type: 'string',
+    format: 'date',
+    description: 'The date of the food entry meal (YYYY-MM-DD).',
+  },
+  name: {
+    type: 'string',
+    description: 'The name of the food entry meal.',
+  },
+  description: {
+    type: 'string',
+    description: 'A description of the food entry meal.',
+  },
+  quantity: {
+    type: 'number',
+    description: 'The total quantity of the meal.',
+  },
+  unit: {
+    type: 'string',
+    description: 'The unit of measurement for the meal.',
+  },
+  entry_time: {
+    type: 'string',
+    nullable: true,
+    description: 'Time eaten (HH:MM).',
+  },
+  notes: { type: 'string', nullable: true },
+  entry_total_servings: {
+    type: 'number',
+    nullable: true,
+    minimum: 0,
+    exclusiveMinimum: true,
+  },
+};
+const mealIngredientProperties = {
+  quantity: { type: 'number' },
+  unit: { type: 'string' },
+  variant_id: { type: 'string', format: 'uuid', nullable: true },
+  food_name: { type: 'string' },
+  serving_size: { type: 'number', minimum: 0, exclusiveMinimum: true },
+  serving_unit: { type: 'string' },
+  calories: { type: 'number', minimum: 0 },
+};
+const mealFoodId = { type: 'string', format: 'uuid' };
+const loggedMealProperties = {
+  ...mealEntryProperties,
+  foods: {
+    type: 'array',
+    description:
+      'A detached food needs its saved food_name, serving_size and calories when editing.',
+    items: {
+      type: 'object',
+      properties: {
+        ...mealIngredientProperties,
+        food_id: { ...mealFoodId, nullable: true },
+        food_entry_id: {
+          type: 'string',
+          format: 'uuid',
+          nullable: true,
+          description:
+            'Return the component row ID when editing an ingredient, including a rename. Send null for a new or replacement ingredient. Older clients may omit this field.',
+        },
+      },
+      required: ['quantity', 'unit'],
+    },
+  },
+};
 
 const options = {
   definition: {
@@ -85,6 +172,21 @@ const options = {
         RecipeImportSuggestionRequest: z.toJSONSchema(
           recipeImportSuggestionRequestSchema,
           { target: 'openapi-3.0', io: 'input' }
+        ),
+        FoodSourceSyncCreateRequest: z.toJSONSchema(
+          createFoodSourceSyncRequestSchema,
+          { target: 'openapi-3.0', io: 'input' }
+        ),
+        FoodSourceSyncJobResponse: z.toJSONSchema(
+          foodSourceSyncJobResponseSchema,
+          {
+            target: 'openapi-3.0',
+            io: 'output',
+          }
+        ),
+        ActiveFoodSourceSyncResponse: z.toJSONSchema(
+          activeFoodSourceSyncResponseSchema,
+          { target: 'openapi-3.0', io: 'output' }
         ),
         LabMarker: {
           type: 'object',
@@ -659,6 +761,57 @@ const options = {
           },
           required: ['id', 'food_id', 'serving_size', 'data'],
         },
+        FoodEntryMealCreate: {
+          type: 'object',
+          properties: {
+            ...mealEntryProperties,
+            user_id: {
+              type: 'string',
+              format: 'uuid',
+              description: 'The ID of the user who owns the food entry meal.',
+            },
+            foods: {
+              type: 'array',
+              description:
+                'If omitted, ingredients come from the meal template.',
+              items: {
+                oneOf: [
+                  {
+                    type: 'object',
+                    properties: {
+                      ...mealIngredientProperties,
+                      item_type: { type: 'string', enum: ['food'] },
+                      food_id: mealFoodId,
+                    },
+                    required: ['food_id', 'quantity', 'unit'],
+                  },
+                  {
+                    type: 'object',
+                    description:
+                      'A nested meal can use its snapshot if the child meal was deleted.',
+                    properties: {
+                      ...mealIngredientProperties,
+                      item_type: { type: 'string', enum: ['meal'] },
+                      child_meal_id: {
+                        type: 'string',
+                        format: 'uuid',
+                        nullable: true,
+                      },
+                    },
+                    required: ['item_type', 'quantity', 'unit'],
+                  },
+                ],
+              },
+            },
+          },
+          required: ['entry_date'],
+        },
+        FoodEntryMealUpdate: {
+          type: 'object',
+          description:
+            'Include foods when changing the meal portion, date or meal type. Metadata-only edits can omit foods.',
+          properties: loggedMealProperties,
+        },
         FoodEntryMeal: {
           type: 'object',
           properties: {
@@ -672,66 +825,7 @@ const options = {
               format: 'uuid',
               description: 'The ID of the user who owns the food entry meal.',
             },
-            meal_template_id: {
-              type: 'string',
-              format: 'uuid',
-              description:
-                'The ID of the meal template used for this entry, if any.',
-            },
-            meal_type: {
-              type: 'string',
-              description:
-                'The type of meal (e.g., "Breakfast", "Lunch", "Dinner").',
-            },
-            meal_type_id: {
-              type: 'string',
-              format: 'uuid',
-              description: 'The ID of the meal type.',
-            },
-            entry_date: {
-              type: 'string',
-              format: 'date',
-              description: 'The date of the food entry meal (YYYY-MM-DD).',
-            },
-            name: {
-              type: 'string',
-              description: 'The name of the food entry meal.',
-            },
-            description: {
-              type: 'string',
-              description: 'A description of the food entry meal.',
-            },
-            foods: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  food_id: {
-                    type: 'string',
-                    format: 'uuid',
-                    description: 'The ID of the food item.',
-                  },
-                  quantity: {
-                    type: 'number',
-                    description: 'The quantity of the food item.',
-                  },
-                  unit: {
-                    type: 'string',
-                    description: 'The unit of measurement for the food item.',
-                  },
-                },
-                required: ['food_id', 'quantity', 'unit'],
-              },
-              description: 'A list of food items included in the meal.',
-            },
-            quantity: {
-              type: 'number',
-              description: 'The total quantity of the meal.',
-            },
-            unit: {
-              type: 'string',
-              description: 'The unit of measurement for the meal.',
-            },
+            ...loggedMealProperties,
             created_at: {
               type: 'string',
               format: 'date-time',

@@ -270,18 +270,33 @@ async function searchUsdaFoodsByBarcode(
 
 async function getUsdaFoodDetails(
   fdcId: string | number,
-  apiKey: string | undefined
+  apiKey: string | undefined,
+  signal?: AbortSignal
 ): Promise<UsdaFood> {
   try {
-    const detailsUrl = `${USDA_API_BASE_URL}/food/${fdcId}?api_key=${apiKey || ''}`;
-    const response = await fetch(detailsUrl, { method: 'GET' });
+    signal?.throwIfAborted();
+    const rawFdcId = String(fdcId).trim();
+    const numericFdcId = Number(rawFdcId);
+    if (
+      !/^[1-9]\d*$/.test(rawFdcId) ||
+      !Number.isSafeInteger(numericFdcId) ||
+      String(numericFdcId) !== rawFdcId
+    ) {
+      throw new Error(`Invalid USDA FDC ID: ${String(fdcId)}`);
+    }
+    const detailsUrl = new URL(`food/${numericFdcId}`, `${USDA_API_BASE_URL}/`);
+    if (apiKey) detailsUrl.searchParams.set('api_key', apiKey);
+    const response = await fetch(detailsUrl, { method: 'GET', signal });
+    signal?.throwIfAborted();
     log('debug', 'USDA API Details Response Status:', response.status);
     if (!response.ok) {
       const errorText = await response.text();
+      signal?.throwIfAborted();
       log('error', 'USDA Food Details API error:', errorText);
       throw new Error(`USDA API error: ${errorText}`);
     }
     const data = await response.json();
+    signal?.throwIfAborted();
     log('debug', 'USDA API Details Response Data:', data);
     return data;
   } catch (error) {
@@ -383,6 +398,32 @@ const scaledOrNull = (
     ? null
     : Math.round(value * scale * precision) / precision;
 
+const USDA_STANDARD_FIELD_BY_ID: Record<number, string> = {
+  1008: 'calories',
+  2047: 'calories',
+  2048: 'calories',
+  1003: 'protein',
+  1004: 'fat',
+  1005: 'carbs',
+  1258: 'saturated_fat',
+  1293: 'polyunsaturated_fat',
+  1292: 'monounsaturated_fat',
+  1257: 'trans_fat',
+  1253: 'cholesterol',
+  1093: 'sodium',
+  1092: 'potassium',
+  1079: 'dietary_fiber',
+  2000: 'sugars',
+  1235: 'added_sugars',
+  1106: 'vitamin_a',
+  1162: 'vitamin_c',
+  1087: 'calcium',
+  1089: 'iron',
+  1057: 'caffeine_mg',
+  1051: 'water_ml',
+  1018: 'alcohol_g',
+};
+
 function mapUsdaBarcodeProduct(food: UsdaFood) {
   const nutrients: Record<string | number, number> = {};
   // Every provider nutrient field keyed by USDA's EXACT label (per-100g base),
@@ -390,6 +431,8 @@ function mapUsdaBarcodeProduct(food: UsdaFood) {
   // against their custom nutrients on import.
   const providerNutrientsByLabel: Record<string, number> = {};
   const providerNutrientUnitsByLabel: Record<string, string> = {};
+  const providerNutrientStandardByLabel: Record<string, string> = {};
+  const reportedIds = new Set<number>();
   for (const n of food.foodNutrients || []) {
     const id = resolveUsdaNutrientId(n);
     const value = n.value ?? n.amount;
@@ -398,6 +441,7 @@ function mapUsdaBarcodeProduct(food: UsdaFood) {
     if (value === undefined || value === null) continue;
     if (id !== undefined && id !== null) {
       nutrients[id] = value;
+      reportedIds.add(id);
     }
     const rawName = (n.nutrient?.name ?? n.nutrientName)?.trim();
     if (rawName) {
@@ -406,8 +450,21 @@ function mapUsdaBarcodeProduct(food: UsdaFood) {
       if (unit) {
         providerNutrientUnitsByLabel[rawName] = normalizeNutrientUnit(unit);
       }
+      const standardField =
+        id !== undefined && id !== null
+          ? USDA_STANDARD_FIELD_BY_ID[id]
+          : undefined;
+      if (standardField)
+        providerNutrientStandardByLabel[rawName] = standardField;
     }
   }
+  const hasCaloriesPresent =
+    reportedIds.has(1008) || reportedIds.has(2047) || reportedIds.has(2048);
+  const hasCoreNutritionPresent =
+    hasCaloriesPresent &&
+    reportedIds.has(1003) &&
+    reportedIds.has(1005) &&
+    reportedIds.has(1004);
 
   const variantsMap = new Map();
 
@@ -483,6 +540,7 @@ function mapUsdaBarcodeProduct(food: UsdaFood) {
           scale
         ),
         provider_nutrient_units: providerNutrientUnitsByLabel,
+        provider_nutrient_standard: providerNutrientStandardByLabel,
         is_default,
       });
     }
@@ -633,6 +691,8 @@ function mapUsdaBarcodeProduct(food: UsdaFood) {
     provider_external_id: String(food.fdcId),
     provider_type: 'usda',
     is_custom: false,
+    has_core_nutrition: hasCoreNutritionPresent,
+    has_calories: hasCaloriesPresent,
     default_variant: defaultVariant,
     variants: mappedVariants,
   };

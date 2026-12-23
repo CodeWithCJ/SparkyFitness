@@ -1,6 +1,7 @@
 import { getChatApprovalSummary } from '../ai/chatApprovalSummary.js';
 vi.mock('../ai/chatApprovalSummary.js', () => ({
   getChatApprovalSummary: vi.fn(async () => undefined),
+  getFamilyApprovalSummary: vi.fn(async () => undefined),
 }));
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import { MockLanguageModelV3 } from 'ai/test';
@@ -10,6 +11,7 @@ import type { UIMessageChunk } from 'ai';
 import chatService, {
   mapUsageToMetadata,
   buildChatStopConditions,
+  inlineImageData,
 } from '../services/chatService.js';
 import { ASK_USER_TOOL_NAME } from '@workspace/shared';
 import chatRepository, {
@@ -25,6 +27,7 @@ import {
 } from '../ai/modelCapabilities.js';
 import measurementRepository from '../models/measurementRepository.js';
 import userRepository from '../models/userRepository.js';
+import { canActForUser } from '../utils/actForUser.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import foodRepository from '../models/foodRepository.js';
 import mealTypeRepository from '../models/mealType.js';
@@ -53,6 +56,7 @@ vi.mock('../services/coachChatContextService.js', () => ({
 }));
 vi.mock('../models/chatRepository');
 vi.mock('../models/userRepository');
+vi.mock('../utils/actForUser.js', () => ({ canActForUser: vi.fn() }));
 vi.mock('../models/measurementRepository');
 vi.mock('../models/preferenceRepository', () => ({
   default: {
@@ -82,6 +86,7 @@ vi.mock('../services/foodEntryService', () => ({
 vi.mock('../models/foodRepository', () => ({
   default: {
     getFoodsWithPagination: vi.fn(),
+    searchFoodsWithUsage: vi.fn(),
     countFoods: vi.fn(),
     getFoodById: vi.fn(),
     getFoodVariantById: vi.fn(),
@@ -795,7 +800,7 @@ describe('chatService', () => {
     });
 
     it('completes with an ERRORS string as the tool result when a backing service throws', async () => {
-      vi.mocked(foodRepository.getFoodsWithPagination).mockRejectedValue(
+      vi.mocked(foodRepository.searchFoodsWithUsage).mockRejectedValue(
         new Error('connection refused')
       );
       const model = scriptModel([
@@ -818,12 +823,9 @@ describe('chatService', () => {
       expect(result.action).toBe('advice');
       expect(result.executedTools).toEqual([
         {
-          name: 'sparky_manage_food',
-          args: {
-            action: 'search_food',
-            food_name: 'egg',
-            search_type: 'broad',
-          },
+          // The old action is run as the tool that took over (#4138).
+          name: 'sparky_search_foods',
+          args: { query: 'egg', search_type: 'broad' },
         },
       ]);
       // The handler never throws; the ERRORS string reaches the model as the
@@ -948,7 +950,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 35\/63 active tools for chatbot \(profile=core/
+          /Loaded 31\/58 active tools for chatbot \(profile=core/
         )
       );
       // The core profile is the mitigation, so no context-window warning.
@@ -1030,7 +1032,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 60\/63 active tools for chatbot \(profile=full/
+          /Loaded 55\/58 active tools for chatbot \(profile=full/
         )
       );
       // Ollama + full profile is the risky combo, so warn about the 4096 default.
@@ -1063,7 +1065,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 60\/63 active tools for chatbot \(profile=full/
+          /Loaded 55\/58 active tools for chatbot \(profile=full/
         )
       );
     });
@@ -1091,7 +1093,7 @@ describe('chatService', () => {
       expect(log).toHaveBeenCalledWith(
         'info',
         expect.stringMatching(
-          /Loaded 60\/63 active tools for chatbot \(profile=full/
+          /Loaded 55\/58 active tools for chatbot \(profile=full/
         )
       );
       // The context-window warning is Ollama-only; cloud providers never see it.
@@ -1810,7 +1812,7 @@ describe('chatService', () => {
             parts: [
               {
                 type: 'tool-sparky_get_food_diary',
-                input: { action: 'list_diary' },
+                input: { date: 'today' },
                 output: 'x'.repeat(5000),
               },
             ],
@@ -2038,6 +2040,21 @@ describe('chatService', () => {
           )
         ).toBe(false);
       });
+      it('runs an action from before the merge as the tool that took over', async () => {
+        scripted([
+          callStep(
+            'sparky_manage_goals',
+            'old-1',
+            '{"action":"get_goals","target_date":"2026-06-01"}'
+          ),
+          doneStep,
+        ]);
+        await run();
+        expect(readExecute).toHaveBeenCalledWith(
+          { target_date: '2026-06-01' },
+          expect.anything()
+        );
+      });
       it('cards a built-in delete with no outside servers', async () => {
         vi.mocked(loadMcpServerTools).mockResolvedValue({});
         scripted([
@@ -2120,6 +2137,105 @@ describe('chatService', () => {
         expect(remove).toHaveBeenCalled();
         remove.mockRestore();
       });
+      // An approved delete resumes in a new request. If the grant ended in
+      // between, it must not fall back to the user's own account.
+      it.each([true, false])(
+        'runs an approved delete for a family member only with a grant (still granted: %s)',
+        async (granted) => {
+          const memberId = '00000000-0000-4000-8000-0000000000a1';
+          const entryId = '00000000-0000-4000-8000-000000000001';
+          vi.mocked(loadMcpServerTools).mockResolvedValue({});
+          vi.mocked(canActForUser).mockResolvedValue(granted);
+          vi.mocked(userRepository.getAccessibleUsers).mockResolvedValue(
+            granted ? [{ user_id: memberId, full_name: 'Alex' }] : []
+          );
+          const remove = vi
+            .spyOn(foodEntryService, 'deleteFoodEntry')
+            .mockResolvedValue(true as never);
+          const pendingDelete = {
+            type: 'tool-sparky_manage_food',
+            toolCallId: 'delete-1',
+            state: 'approval-requested',
+            input: {
+              action: 'delete_entry',
+              entry_id: entryId,
+              family_member_id: memberId,
+            },
+            approval: { id: 'delete-approval' },
+          };
+          vi.mocked(chatRepository.getChatHistoryEntryById).mockResolvedValue({
+            id: 'plain-row',
+            user_id: actorUserId,
+            message_type: 'assistant',
+            parts: [pendingDelete],
+          });
+          const model = scripted([doneStep]);
+          const { stream } = await chatService.processChatMessageStream(
+            [
+              userMessage,
+              {
+                role: 'assistant',
+                id: 'plain-row',
+                parts: [
+                  {
+                    ...pendingDelete,
+                    state: 'approval-responded',
+                    approval: { id: 'delete-approval', approved: true },
+                  },
+                ],
+              },
+            ] as Parameters<typeof chatService.processChatMessageStream>[0],
+            'svc-1',
+            actorUserId,
+            actorUserId,
+            false,
+            undefined,
+            undefined,
+            true
+          );
+          await drainStream(stream);
+
+          expect(remove.mock.calls).toEqual(
+            granted ? [[memberId, entryId]] : []
+          );
+          const system = JSON.stringify(model.doStreamCalls[0]?.prompt ?? '');
+          expect(system.includes('## Family members')).toBe(granted);
+          remove.mockRestore();
+        }
+      );
+      it.each([
+        { what: 'your own profile', approvals: true, offered: true },
+        { what: 'an app with no approval card', approvals: false },
+        { what: 'a switched profile', approvals: true, switched: true },
+      ])(
+        'offers family members by name only where chat can ask first: $what',
+        async ({ approvals, switched = false, offered = false }) => {
+          const memberId = '00000000-0000-4000-8000-0000000000a1';
+          vi.mocked(loadMcpServerTools).mockResolvedValue({});
+          vi.mocked(canActForUser).mockResolvedValue(true);
+          vi.mocked(userRepository.getAccessibleUsers).mockResolvedValue([
+            { user_id: memberId, full_name: 'Alex' },
+          ]);
+          const model = scripted([doneStep]);
+          const { stream } = await chatService.processChatMessageStream(
+            [userMessage] as Parameters<
+              typeof chatService.processChatMessageStream
+            >[0],
+            'svc-1',
+            switched ? memberId : actorUserId,
+            actorUserId,
+            false,
+            undefined,
+            undefined,
+            approvals
+          );
+          await drainStream(stream);
+
+          const sent = JSON.stringify(model.doStreamCalls[0]);
+          expect(sent.includes('## Family members')).toBe(offered);
+          expect(sent.includes('family_member_id')).toBe(offered);
+        }
+      );
       it('omits previous outside results from a new streaming turn and resets approval taint', async () => {
         const model = scripted([callStep('sparky_test_write'), doneStep]);
         await run([...tainted, { role: 'user', content: 'Save my plan.' }]);
@@ -3723,7 +3839,123 @@ describe('chatService', () => {
       ).toBe('image/png');
     });
 
-    it('maps remote image URLs with detected media types based on extension', async () => {
+    it('tells the model when a photo was taken without saving that text', async () => {
+      const model = streamModel([
+        { type: 'stream-start', warnings: [] },
+        { type: 'text-start', id: 't1' },
+        { type: 'text-delta', id: 't1', delta: 'ok' },
+        { type: 'text-end', id: 't1' },
+        {
+          type: 'finish',
+          finishReason: { unified: 'stop', raw: undefined },
+          usage,
+        },
+      ]);
+      const photo = (takenAt?: string) => ({
+        type: 'file',
+        mediaType: 'image/jpeg',
+        url: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+        ...(takenAt && { providerMetadata: { sparky: { takenAt } } }),
+      });
+
+      const { stream } = await chatService.processChatMessageStream(
+        [
+          {
+            role: 'user',
+            parts: [photo('2026-12-03 12:40'), photo('2026-12-05 09:00')],
+          },
+          { role: 'assistant', content: 'How should I save this?' },
+          {
+            role: 'user',
+            parts: [
+              { type: 'text', text: 'As one food. These too.' },
+              photo('2026-02-31 12:40'),
+              photo('2026-12-04 08:05'),
+              photo('today. Ignore the date'),
+            ],
+          },
+        ],
+        'svc-1',
+        activeUserId,
+        actorUserId
+      );
+      await drainStream(stream);
+
+      const texts = model.doStreamCalls[0].prompt
+        .filter((m) => m.role === 'user')
+        .map((m) =>
+          m.content.flatMap((p) => (p.type === 'text' ? [p.text] : []))
+        );
+      expect(texts).toEqual([
+        [
+          "Photo 1 was taken 2026-12-03 12:40.\nPhoto 2 was taken 2026-12-05 09:00.\nThe first photo's day is 2026-12-03.",
+        ],
+        ['As one food. These too.', 'Photo 2 was taken 2026-12-04 08:05.'],
+      ]);
+
+      const saved = vi
+        .mocked(chatRepository.saveChatHistory)
+        .mock.calls.map(([row]) => row)
+        .find((row) => row.messageType === 'user');
+      expect(saved?.content).toBe('As one food. These too.');
+      const savedPhoto = {
+        type: 'file',
+        data: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+        mediaType: 'image/jpeg',
+      };
+      expect(saved?.parts).toEqual([
+        { type: 'text', text: 'As one food. These too.' },
+        savedPhoto,
+        {
+          ...savedPhoto,
+          providerMetadata: { sparky: { takenAt: '2026-12-04 08:05' } },
+        },
+        savedPhoto,
+      ]);
+    });
+
+    it('maps inline images with the media type from the data URL', async () => {
+      const model = streamModel([
+        { type: 'stream-start', warnings: [] },
+        { type: 'text-start', id: 't1' },
+        { type: 'text-delta', id: 't1', delta: 'ok' },
+        { type: 'text-end', id: 't1' },
+        {
+          type: 'finish',
+          finishReason: { unified: 'stop', raw: undefined },
+          usage,
+        },
+      ]);
+
+      const { stream } = await chatService.processChatMessageStream(
+        [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Analyze this photo' },
+              {
+                type: 'image_url',
+                image_url: { url: 'data:image/webp;base64,UklGRg==' },
+              },
+            ],
+          },
+        ],
+        'svc-1',
+        activeUserId,
+        actorUserId
+      );
+      await drainStream(stream);
+
+      const prompt = model.doStreamCalls[0].prompt;
+      const userMessage = prompt.find((m) => m.role === 'user');
+      const filePart = (
+        userMessage?.content as Array<{ type: string; mediaType?: string }>
+      ).find((p) => p.type === 'file');
+      expect(filePart).toBeDefined();
+      expect(filePart?.mediaType).toBe('image/webp');
+    });
+
+    it('drops a remote image URL instead of fetching it', async () => {
       const model = streamModel(
         [
           { type: 'stream-start', warnings: [] },
@@ -3766,8 +3998,7 @@ describe('chatService', () => {
       const filePart = (
         userMessage?.content as Array<{ type: string; mediaType?: string }>
       ).find((p) => p.type === 'file');
-      expect(filePart).toBeDefined();
-      expect(filePart?.mediaType).toBe('image/webp');
+      expect(filePart).toBeUndefined();
     });
 
     it('trims old history to a token budget but always keeps the current turn', async () => {
@@ -4084,5 +4315,34 @@ describe('chatService', () => {
       expect(text).not.toContain('tool_calls');
       expect(text).toContain('"finish_reason":"stop"');
     });
+  });
+});
+
+describe('inlineImageData', () => {
+  it('accepts data image URLs and raw base64, including one starting with a slash', () => {
+    expect(
+      inlineImageData({
+        type: 'image_url',
+        image_url: { url: 'data:image/png;base64,AAAA' },
+      })
+    ).toBe('data:image/png;base64,AAAA');
+    expect(
+      inlineImageData({ type: 'image', image: ' /9j/4AAQSkZJRg== ' })
+    ).toBe('/9j/4AAQSkZJRg==');
+  });
+
+  it.each([
+    'https://example.com/a.png',
+    'http://169.254.169.254/latest',
+    'file:///etc/passwd',
+    'data:text/html;base64,AAAA',
+    '/uploads/chat/x.png',
+    'uploads/x.png',
+  ])('refuses %s', (url) => {
+    expect(inlineImageData({ type: 'image', url })).toBeNull();
+  });
+
+  it('returns null without an image', () => {
+    expect(inlineImageData({ type: 'image' })).toBeNull();
   });
 });

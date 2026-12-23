@@ -841,7 +841,7 @@ const RANGE_COLS: [FoodVariantNutrientField, string][] =
 
 // Per-day nutrition totals (macros + micros) over a date range, scaled by
 // quantity / serving_size since food_entries snapshots store unscaled
-// per-serving values. Backs the chatbot get_nutritional_summary action and
+// per-serving values. Backs the chatbot sparky_get_nutrition_summary and
 // report tools.
 async function getDailyNutritionTotalsRange(
   userId: string,

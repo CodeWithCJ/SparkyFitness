@@ -11,6 +11,7 @@ import React, {
   useCallback,
   memo,
 } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { formatLocalizedNumber } from '../localization';
 import {
@@ -148,6 +149,7 @@ import type { FoodFormData } from '../components/FoodForm';
 import {
   FOOD_VARIANT_FIELDS,
   buildFormValuesFromVariant,
+  unsaturatedFatsFromForm,
   hasFoodFormChanges,
 } from './foodForm/persistence';
 import type { Meal, MealFood, MealIngredientDraft } from '../types/meals';
@@ -177,10 +179,12 @@ import {
   formatConvertedQuantity,
   formatServingSizeDisplay,
   formatVariantLabel,
+  formatServingChoiceLabel,
   nutritionMatches,
   formatVariantServingLabel,
   resolveFoodDisplayValues,
   resolveLocalPickerVariantId,
+  sameServingAndNutrition,
   toPersistedServingUnit,
   unitVariantToDisplayValues,
   type FoodDisplayValues,
@@ -371,6 +375,8 @@ const QuantityOperatorChipBar = memo(function QuantityOperatorChipBar({
   );
 });
 
+// Picker-only value. The live serving can now have the same UUID as the snapshot.
+const LOGGED_SERVING = '__logged-serving__';
 const EXTERNAL_DRAFT_VARIANT_ID = '__draft-external-unit__';
 // Sentinel written by FoodForm for AI-converted draft units; never a real DB ID.
 const FORM_DRAFT_UNIT_ID = '__food-form-draft-unit__';
@@ -498,7 +504,10 @@ function originalEntryQuantity(item: FoodInfoItem): number | undefined {
 }
 
 /** The provider variant the "labelled serving" start begins from, if it has one. */
-function externalServingStartId(item: FoodInfoItem): string | undefined {
+function externalServingStartId(
+  item: FoodInfoItem,
+  t: TFunction
+): string | undefined {
   const external = item.externalVariants ?? [];
   const startVariants: StartingVariant[] = external.map((variant, index) => ({
     id: `ext-${index}`,
@@ -506,7 +515,7 @@ function externalServingStartId(item: FoodInfoItem): string | undefined {
     serving_unit: variant.serving_unit,
     serving_description: variant.serving_description,
   }));
-  const pickable = buildExternalVariantOptions(external).map(
+  const pickable = buildExternalVariantOptions(t, external).map(
     (option) => option.id
   );
   return labelledServingStart(startVariants, pickable)?.variantId;
@@ -770,7 +779,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     hasExternalVariants
       ? (item.variantId ??
           (startsFromSetting && quantityMode === 'serving'
-            ? externalServingStartId(item)
+            ? externalServingStartId(item, t)
             : undefined) ??
           'ext-0')
       : item.variantId
@@ -786,23 +795,42 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     useCreateFoodVariant();
 
   const localVariantOptions = useMemo(
-    () => buildLocalVariantOptions(variants),
-    [variants]
+    () => buildLocalVariantOptions(t, variants, energyUnit),
+    [variants, energyUnit, t]
   );
   const localUnitVariants = useMemo(
     () => buildLocalUnitVariants(variants),
     [variants]
   );
+  // The picker merges equivalent servings. A logged row can have different
+  // labels or nutrition from that group's first variant, or no live link at
+  // all. Keep its snapshot until the user chooses a different serving.
+  const [pickedLibraryServing, setPickedLibraryServing] = useState(false);
+  const loggedIngredient =
+    !pickedLibraryServing &&
+    pickerMode === 'meal-builder' &&
+    ingredientIndex != null &&
+    selectedVariantId === activeItem.variantId &&
+    'food_entry_id' in activeItem.originalItem
+      ? activeItem.originalItem
+      : undefined;
   const resolvedLocalPickerVariantId = useMemo(
     () =>
-      isLocalFood && !selectedVariantOverride
+      isLocalFood && !selectedVariantOverride && !loggedIngredient
         ? resolveLocalPickerVariantId(variants, selectedVariantId)
         : undefined,
-    [isLocalFood, selectedVariantId, selectedVariantOverride, variants]
+    [
+      isLocalFood,
+      selectedVariantId,
+      selectedVariantOverride,
+      variants,
+      loggedIngredient,
+    ]
   );
   const externalVariantOptions = useMemo(
-    () => buildExternalVariantOptions(activeItem.externalVariants),
-    [activeItem.externalVariants]
+    () =>
+      buildExternalVariantOptions(t, activeItem.externalVariants, energyUnit),
+    [activeItem.externalVariants, energyUnit, t]
   );
   const externalUnitVariants = useMemo(
     () => buildExternalUnitVariants(activeItem.externalVariants),
@@ -833,11 +861,20 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     [externalVariantOptions, isLocalFood, localVariantOptions]
   );
   const activeItemVariant = useMemo(
-    () => foodInfoToUnitVariant(activeItem),
-    [activeItem]
+    () => ({
+      ...foodInfoToUnitVariant(activeItem),
+      ...(loggedIngredient && {
+        isLoggedSnapshot: true as const,
+        glycemic_index: loggedIngredient.glycemic_index,
+      }),
+      polyunsaturated_fat: loggedIngredient?.polyunsaturated_fat,
+      monounsaturated_fat: loggedIngredient?.monounsaturated_fat,
+    }),
+    [activeItem, loggedIngredient]
   );
 
   const selectorVariants = useMemo(() => {
+    if (loggedIngredient) return [activeItemVariant, ...localUnitVariants];
     if (isLocalFood) {
       const currentVariant =
         selectedVariantId &&
@@ -871,6 +908,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     return loadedVariants.length > 0 ? loadedVariants : [activeItemVariant];
   }, [
     activeItemVariant,
+    loggedIngredient,
     externalUnitVariants,
     isLocalFood,
     localUnitVariants,
@@ -878,7 +916,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     selectedVariantOverride,
   ]);
 
-  const variantPickerOptions = useMemo(() => {
+  const libraryPickerOptions = useMemo(() => {
+    if (loggedIngredient) return localVariantOptions;
     const effectiveId =
       isLocalFood && !selectedVariantOverride
         ? (resolvedLocalPickerVariantId ?? selectedVariantId)
@@ -899,9 +938,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       return [
         {
           id: selectedVariantId,
-          label: formatVariantLabel(fallbackVariant),
-          quantityUnitLabel: formatQuantityUnitLabel(fallbackVariant),
-          perServingLabel: formatVariantServingLabel(fallbackVariant),
+          label: formatVariantLabel(t, fallbackVariant, energyUnit),
+          quantityUnitLabel: formatQuantityUnitLabel(t, fallbackVariant),
+          perServingLabel: formatVariantServingLabel(t, fallbackVariant),
           ...fallbackVariant,
         },
         ...baseOptions,
@@ -925,12 +964,16 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       {
         id: selectedVariantOverride.id,
         label: formatVariantLabel(
-          unitVariantToDisplayValues(selectedVariantOverride)
+          t,
+          unitVariantToDisplayValues(selectedVariantOverride),
+          energyUnit
         ),
         quantityUnitLabel: formatQuantityUnitLabel(
+          t,
           unitVariantToDisplayValues(selectedVariantOverride)
         ),
         perServingLabel: formatVariantServingLabel(
+          t,
           unitVariantToDisplayValues(selectedVariantOverride)
         ),
         ...unitVariantToDisplayValues(selectedVariantOverride),
@@ -939,6 +982,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     ];
   }, [
     activeItemVariant,
+    energyUnit,
+    t,
+    loggedIngredient,
     externalVariantOptions,
     isLocalFood,
     localVariantOptions,
@@ -986,11 +1032,12 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         ? unitVariantToDisplayValues(selectedExternalVariant)
         : resolveFoodDisplayValues({
             item: activeItem,
-            selectedVariantId,
+            selectedVariantId: loggedIngredient ? undefined : selectedVariantId,
             localVariantOptions,
           }),
     [
       activeItem,
+      loggedIngredient,
       selectedVariantId,
       localVariantOptions,
       selectedExternalVariant,
@@ -1015,6 +1062,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       return selectedVariantOverride.custom_nutrients ?? null;
     }
 
+    if (loggedIngredient) return activeItem.customNutrients ?? null;
+
     if (isLocalFood && variants && selectedVariantId) {
       const selectedVariant = variants.find(
         (variant) => variant.id === selectedVariantId
@@ -1035,6 +1084,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     return undefined;
   }, [
     adjustedCustomNutrients,
+    loggedIngredient,
     activeItem.customNutrients,
     activeItem.variantId,
     selectedExternalVariant,
@@ -1097,19 +1147,12 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     activeItem.mealTotalServings,
   ]);
 
-  const labelLookupId = selectedVariantOverride
-    ? selectedVariantOverride.id
-    : selectedVariantId;
-  const matchedLabelOption = variantPickerOptions.find(
-    (option) => option.id === labelLookupId
-  );
-  const quantityUnitLabel =
-    matchedLabelOption?.quantityUnitLabel ??
-    formatQuantityUnitLabel(displayValues);
-  const perServingLabel =
-    matchedLabelOption?.perServingLabel ??
-    formatVariantServingLabel(displayValues);
-
+  // A draft keeps the logged row ID. Choose the source before reading its
+  // fields so an unknown value cannot inherit the old serving's metadata.
+  const servingMetadata =
+    selectedVariantOverride ??
+    loggedIngredient ??
+    selectedUnitSelection?.variant;
   const displayVariantNutrition = useMemo<FoodUnitVariant>(
     () => ({
       serving_size: displayValues.servingSize,
@@ -1119,6 +1162,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       carbs: displayValues.carbs,
       fat: displayValues.fat,
       saturated_fat: displayValues.saturatedFat,
+      ...unsaturatedFatsFromForm(adjustedValues, servingMetadata),
+      glycemic_index: servingMetadata?.glycemic_index,
       trans_fat: displayValues.transFat,
       cholesterol: displayValues.cholesterol,
       sodium: displayValues.sodium,
@@ -1135,8 +1180,70 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       added_sugars: displayValues.addedSugars,
       custom_nutrients: selectedCustomNutrients,
     }),
-    [displayValues, selectedCustomNutrients]
+    [displayValues, selectedCustomNutrients, adjustedValues, servingMetadata]
   );
+
+  // A library edit can keep the UUID, size and calories. Both pickers must
+  // compare the full serving before collapsing the two choices.
+  const identicalLibraryServing = useMemo(() => {
+    if (!loggedIngredient) return undefined;
+    return localUnitVariants.find(
+      (variant) =>
+        variant.id === selectedVariantId &&
+        sameServingAndNutrition(variant, displayVariantNutrition)
+    );
+  }, [
+    loggedIngredient,
+    localUnitVariants,
+    selectedVariantId,
+    displayVariantNutrition,
+  ]);
+
+  const variantPickerOptions = useMemo(() => {
+    if (!loggedIngredient) return libraryPickerOptions;
+    const options = identicalLibraryServing
+      ? libraryPickerOptions.filter(
+          (option) => option.id !== identicalLibraryServing.id
+        )
+      : libraryPickerOptions;
+    const label = formatVariantLabel(t, displayValues, energyUnit);
+    const sameLabel = options.some((option) => option.label === label);
+    return [
+      {
+        id: LOGGED_SERVING,
+        label: sameLabel ? formatServingChoiceLabel(label, 'logged', t) : label,
+        quantityUnitLabel: formatQuantityUnitLabel(t, displayValues),
+        perServingLabel: formatVariantServingLabel(t, displayValues),
+      },
+      ...options.map((option) =>
+        option.label === label
+          ? {
+              ...option,
+              label: formatServingChoiceLabel(label, 'current', t),
+            }
+          : option
+      ),
+    ];
+  }, [
+    displayValues,
+    energyUnit,
+    identicalLibraryServing,
+    libraryPickerOptions,
+    loggedIngredient,
+    t,
+  ]);
+  const labelLookupId = loggedIngredient
+    ? LOGGED_SERVING
+    : (selectedVariantOverride?.id ?? selectedVariantId);
+  const matchedLabelOption = variantPickerOptions.find(
+    (option) => option.id === labelLookupId
+  );
+  const quantityUnitLabel =
+    matchedLabelOption?.quantityUnitLabel ??
+    formatQuantityUnitLabel(t, displayValues);
+  const perServingLabel =
+    matchedLabelOption?.perServingLabel ??
+    formatVariantServingLabel(t, displayValues);
 
   const pendingVariantToPersist = useMemo<FoodUnitVariant | null>(() => {
     if (!selectedVariantOverride) return null;
@@ -1377,6 +1484,12 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           adjustedUnitSelectionFromNav.variant.id &&
           !(isLocalFood && isDraftSentinel)
         ) {
+          if (
+            loggedIngredient &&
+            !adjustedUnitSelectionFromNav.variant.isLoggedSnapshot
+          ) {
+            setPickedLibraryServing(true);
+          }
           setSelectedVariantId(adjustedUnitSelectionFromNav.variant.id);
         }
       }
@@ -1445,7 +1558,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       if (quantityText.trim() !== '')
         setQuantityText(formatServingSizeDisplay(convertedQuantity));
     }
-  } else if (!selectedVariantId) {
+  } else if (!selectedVariantId && !loggedIngredient) {
     // "Labelled serving" (#3929): start from the serving a label names, if the food has one.
     const servingStart =
       startsFromSetting && quantityMode === 'serving'
@@ -1735,8 +1848,13 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
 
   const handleVariantChange = useCallback(
     (variantId: string) => {
-      // Re-picking the draft already shown keeps it.
-      if (variantId === selectedVariantOverride?.id) return;
+      // Re-picking the displayed snapshot or draft keeps the current edits.
+      if (
+        variantId === LOGGED_SERVING ||
+        variantId === selectedVariantOverride?.id
+      )
+        return;
+      setPickedLibraryServing(true);
       const previousVariantId = selectedVariantId;
       setUnitChosen(true);
       setSelectedVariantId(variantId);
@@ -2079,22 +2197,6 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     },
   });
 
-  const buildDraftFromCurrentValues = (
-    foodId: string,
-    variantId: string,
-    foodName: string,
-    brand?: string | null
-  ): MealIngredientDraft =>
-    buildMealIngredientDraft({
-      foodId,
-      variantId,
-      quantity,
-      unit: displayValues.servingUnit,
-      foodName,
-      brand,
-      values: displayValues,
-    });
-
   /**
    * A tag logs one of the food's saved servings on every tap, never this
    * screen's one-off changes. A unit picked here that the food does not have
@@ -2272,23 +2374,48 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       case 'local': {
         try {
           const variantId = selectedVariantId ?? activeItem.variantId;
-          if (!variantId) {
+          if (
+            loggedIngredient &&
+            !adjustedValues &&
+            !selectedVariantOverride &&
+            adjustedCustomNutrients === undefined
+          ) {
+            finishFoodSelection({ ...loggedIngredient, quantity });
+            return;
+          }
+          if (!variantId && !loggedIngredient) {
             throw new Error('Missing variant ID for local food');
           }
 
-          if (isActionTagMode) {
+          if (isActionTagMode && variantId) {
             await pickLocalFoodForActionTag(variantId);
             return;
           }
 
           if (!recipeSelectionCurrent()) return;
+          const draft = buildMealIngredientDraft({
+            foodId: activeItem.id || undefined,
+            variantId,
+            quantity,
+            foodName: adjustedValues?.name || activeItem.name,
+            brand: adjustedValues?.brand ?? activeItem.brand,
+            values: displayValues,
+          });
+          // The picker can switch from a logged snapshot to a live serving
+          // with the same ID. Keep the chosen serving's full nutrition.
           finishFoodSelection(
-            buildDraftFromCurrentValues(
-              activeItem.id,
-              variantId,
-              adjustedValues?.name || activeItem.name,
-              adjustedValues?.brand ?? activeItem.brand
-            )
+            pickerMode === 'meal-builder'
+              ? {
+                  ...loggedIngredient,
+                  ...draft,
+                  polyunsaturated_fat:
+                    displayVariantNutrition.polyunsaturated_fat,
+                  monounsaturated_fat:
+                    displayVariantNutrition.monounsaturated_fat,
+                  glycemic_index: displayVariantNutrition.glycemic_index,
+                  custom_nutrients: selectedCustomNutrients ?? undefined,
+                }
+              : draft
           );
         } catch {
           if (!recipeSelectionCurrent()) return;
@@ -2621,7 +2748,14 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       customNutrients: isLocalFood
         ? (selectedCustomNutrients ?? null)
         : selectedCustomNutrients,
-      availableUnitVariants: selectorVariants,
+      availableUnitVariants: displayVariant.isLoggedSnapshot
+        ? [
+            displayVariant,
+            ...localUnitVariants.filter(
+              (variant) => variant.id !== identicalLibraryServing?.id
+            ),
+          ]
+        : selectorVariants,
       selectedUnitSelection: displayUnitSelection,
       ...(!isLocalFood && pendingEquivalentsRef.current?.length
         ? {
@@ -2647,6 +2781,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         fat: String(displayValues.fat),
         fiber: toFormString(displayValues.fiber),
         saturatedFat: toFormString(displayValues.saturatedFat),
+        polyunsaturatedFat: toFormString(displayVariant.polyunsaturated_fat),
+        monounsaturatedFat: toFormString(displayVariant.monounsaturated_fat),
         sodium: toFormString(displayValues.sodium),
         sugars: toFormString(displayValues.sugars),
         transFat: toFormString(displayValues.transFat),
@@ -2672,6 +2808,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     selectedVariantId,
     selectedCustomNutrients,
     selectorVariants,
+    localUnitVariants,
+    identicalLibraryServing,
     selectedUnitSelection,
     adjustedValues,
     displayValues,
@@ -2967,12 +3105,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
                       })
                     : undefined
                 }
-                value={
-                  selectedVariantOverride?.id ??
-                  selectedVariantId ??
-                  variantPickerOptions[0]?.id ??
-                  ''
-                }
+                value={labelLookupId ?? variantPickerOptions[0]?.id ?? ''}
                 sections={[
                   {
                     options: variantPickerOptions.map((variant) => ({

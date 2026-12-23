@@ -30,6 +30,7 @@ import {
   type SetTargetExercise,
   type UpdatePresetSessionRequest,
   type WorkoutFormat,
+  emomRoundCount,
 } from '@workspace/shared';
 import type { WorkoutPreset, WorkoutPresetSet } from '@/types/workout';
 import type { Exercise } from '@/types/exercises';
@@ -595,7 +596,7 @@ export function createWorkoutPlaybackDraftFromPreset(
             preset.time_cap_seconds != null &&
             preset.time_cap_seconds >= 60
           ) {
-            const emomRounds = Math.floor(preset.time_cap_seconds / 60);
+            const emomRounds = emomRoundCount(preset.time_cap_seconds);
             if (emomRounds > baseSets.length) {
               baseSets = Array.from({ length: emomRounds }, (_, i) => {
                 const templateSet = baseSets[i % baseSets.length]!;

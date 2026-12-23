@@ -97,3 +97,33 @@ describe('glp1Service.getSerumCurve — anchorDate', () => {
     expect(result.anchorDate).toBeNull();
   });
 });
+
+describe('glp1Service.getSerumCurve — bounded default range', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(medicationRepository.getMedicationById).mockResolvedValue(
+      OZEMPIC as never
+    );
+  });
+
+  it('keeps a ten-year history within the point cap and covers the last day', async () => {
+    mockInjections(['2016-01-01T09:00:00.000Z', '2026-01-01T09:00:00.000Z']);
+
+    const result = await glp1Service.getSerumCurve(USER_ID, MED_ID);
+
+    expect(result.curve.length).toBeGreaterThan(0);
+    expect(result.curve.length).toBeLessThanOrEqual(5000);
+    const lastDoseDay = result.doseDays[result.doseDays.length - 1];
+    expect(result.curve[result.curve.length - 1].day).toBeGreaterThanOrEqual(
+      lastDoseDay
+    );
+  });
+
+  it('returns the same points as before for a normal history', async () => {
+    mockInjections(['2026-03-03T09:00:00.000Z', '2026-03-10T09:00:00.000Z']);
+
+    const result = await glp1Service.getSerumCurve(USER_ID, MED_ID);
+
+    expect(result.curve[1].day - result.curve[0].day).toBeCloseTo(0.25, 4);
+  });
+});

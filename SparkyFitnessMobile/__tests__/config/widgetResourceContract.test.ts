@@ -389,11 +389,14 @@ describe('Android widget localization contract', () => {
       // water widget's buttons, worker and receiver take the same lock.
       expect(
         moduleSrc.match(/moduleScope\.launch\(snapshotWrites\)/g)
-      ).toHaveLength(4);
+      ).toHaveLength(5);
       expect(
         moduleSrc.match(/WidgetSnapshotLock\.mutex\.withLock \{/g)
-      ).toHaveLength(4);
+      ).toHaveLength(5);
       expect(moduleSrc).not.toMatch(/= Mutex\(\)/);
+      // The fasting and medication data, names included, goes too.
+      expect(moduleSrc).toMatch(/\+ clearTrackerWidgets\(ctx\)/);
+      expect(moduleSrc).toMatch(/TrackerWidgetStore\.clear\(ctx\)/);
 
       // A live Glance session reads the stored copy at composition instead of
       // one captured at its start, which would bring a cleared snapshot back.

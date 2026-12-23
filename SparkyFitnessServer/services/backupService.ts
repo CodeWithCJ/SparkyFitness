@@ -691,6 +691,10 @@ interface InstallRoles {
   actAs: ReadonlySet<string>;
 }
 
+/** pg_dump's own \restrict and \unrestrict lines (the CR is kept by the line split). */
+const RESTRICT_LINE =
+  /^\\(?:restrict [A-Za-z0-9]+\r?|unrestrict(?:\s[^\n]*)?)$/;
+
 /**
  * Drops the statements of a plain dump this install cannot run, never
  * touching COPY data: ownership (every object stays with the owner running
@@ -726,6 +730,9 @@ function skipStatementsThisInstallCannotRun(roles: InstallRoles) {
       if (line.startsWith('COPY ') && line.endsWith(' FROM stdin;')) {
         inCopy = true;
       }
+      // Newer pg_dump versions write their own \restrict and \unrestrict
+      // lines; psql refuses a second \restrict, and the restore sets its own.
+      if (RESTRICT_LINE.test(line)) return false;
       return !skipped(line);
     };
     for await (const chunk of source) {
@@ -748,12 +755,86 @@ interface InPlaceLoad {
   after: string;
 }
 
+/**
+ * The first release of each PostgreSQL major version whose psql both knows
+ * \restrict (CVE-2025-8714) and has the fix for CVE-2026-18408, a flaw in
+ * \unrestrict that let a dump get around restricted mode. Older clients are
+ * refused: they either stop with "invalid command" or can be got around.
+ */
+const RESTRICT_MIN_MINOR: Readonly<Record<number, number>> = {
+  14: 24,
+  15: 19,
+  16: 15,
+  17: 11,
+  18: 5,
+};
+
+/** Whether this `psql --version` text names a client that restricts a load safely. Unreadable text counts as yes: psql then decides. */
+function psqlKnowsRestrict(versionText: string): boolean {
+  const match = versionText
+    .replace(/^psql \(PostgreSQL\)\s*/, '')
+    .match(/(\d+)(?:\.(\d+))?/);
+  if (!match) return true;
+  const major = Number(match[1]);
+  const minor = Number(match[2] ?? 0);
+  if (major > 18) return true;
+  const minimum = RESTRICT_MIN_MINOR[major];
+  return minimum !== undefined && minor >= minimum;
+}
+
+/** Fails before anything is loaded or created when psql is too old to restrict the load. */
+async function assertPsqlCanRestrict() {
+  let versionText: string;
+  try {
+    versionText = (await execFileAsync('psql', ['--version'])).stdout;
+  } catch {
+    return; // not found or not runnable: the load itself will say so
+  }
+  if (!psqlKnowsRestrict(versionText)) {
+    throw new Error(
+      `The PostgreSQL client tools on this server (${versionText.trim()}) are too old to restore a backup safely. Update them to 14.24, 15.19, 16.15, 17.11, 18.5 or newer, then restore again. Nothing was changed.`
+    );
+  }
+}
+
+/**
+ * Walks an extracted archive without following links and refuses anything but
+ * regular files and folders: a symbolic link, socket, FIFO or device, or a file
+ * with other hard links. Uploads are served from disk, so a link inside them
+ * could expose files outside the uploads folder. The error names the entry,
+ * relative to the folder, so it can be fixed before a new backup.
+ */
+async function assertOnlyFilesAndDirectories(root: string) {
+  const pending = [root];
+  while (pending.length > 0) {
+    const dir = pending.pop()!;
+    for (const entry of await fsp.readdir(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      const stat = await fsp.lstat(full);
+      const relative = path.relative(root, full);
+      if (stat.isDirectory()) {
+        pending.push(full);
+      } else if (!stat.isFile()) {
+        const kind = stat.isSymbolicLink() ? 'symbolic link' : 'special file';
+        throw new Error(
+          `The backup contains a ${kind} ("${relative}"), which a restore does not accept. Remove it from the uploads folder, take a new backup, and restore that one. Nothing was changed.`
+        );
+      } else if (stat.nlink > 1) {
+        throw new Error(
+          `The backup contains a file with more than one hard link ("${relative}"), which a restore does not accept. Replace it with a copy, take a new backup, and restore that one. Nothing was changed.`
+        );
+      }
+    }
+  }
+}
+
 async function loadDump(
   dumpPath: string,
   database: string,
   roles: InstallRoles,
   inPlace?: InPlaceLoad
 ) {
+  const restrictKey = randomBytes(32).toString('hex');
   const psql = spawn(
     'psql',
     [
@@ -769,6 +850,8 @@ async function loadDump(
       // loaded copy would replace the live database.
       '-v',
       'ON_ERROR_STOP=1',
+      // Never read a .psqlrc found on this machine.
+      '-X',
     ],
     {
       env: {
@@ -795,6 +878,13 @@ async function loadDump(
     zlib.createGunzip(),
     skipStatementsThisInstallCannotRun(roles),
     async function* (source: AsyncIterable<string>) {
+      // Restricted mode: from here psql refuses every backslash command (the
+      // ones that run programs on this server included, even in the middle of
+      // a line), so the dump can only run SQL and COPY data. A new key for
+      // each load, never logged, and no \unrestrict, so the rest of the input
+      // stays restricted. This is not a way to restore an untrusted backup: a
+      // dump is still SQL run as the database owner.
+      yield `\\restrict ${restrictKey}\n`;
       if (inPlace) yield `BEGIN;\n${inPlace.before}`;
       yield* source;
       if (inPlace) yield `${inPlace.after}COMMIT;\n`;
@@ -1079,6 +1169,7 @@ async function restoreHoldingLock(
   let endRestoreMark: (() => void) | undefined;
   try {
     await fsp.access(backupFilePath, fsp.constants.R_OK);
+    await assertPsqlCanRestrict();
     // Without CREATEDB, or without the right to end every session on the live
     // database, the backup replaces the data in place instead of loading
     // beside it.
@@ -1096,6 +1187,7 @@ async function restoreHoldingLock(
       '-C',
       tempRestoreDir,
     ]);
+    await assertOnlyFilesAndDirectories(tempRestoreDir);
     const extractedFiles = await fsp.readdir(tempRestoreDir);
     const dbDumpFile = extractedFiles.find(
       (f) => f.startsWith('sparkyfitness_db_backup_') && f.endsWith('.sql.gz')
@@ -1142,6 +1234,7 @@ async function restoreHoldingLock(
       '-C',
       uploadsStaging,
     ]);
+    await assertOnlyFilesAndDirectories(uploadsStaging);
     const unfenced = fenced - Date.now();
     if (unfenced > 0) await new Promise((r) => setTimeout(r, unfenced));
     let safetyBackup: string | undefined;
@@ -1276,6 +1369,7 @@ export {
   skipStatementsThisInstallCannotRun,
 };
 export { ensureBackupDirectory };
+export { assertOnlyFilesAndDirectories, loadDump, psqlKnowsRestrict };
 export { executeCommand };
 export { BACKUP_DIR };
 export { UPLOADS_BASE_DIR };

@@ -779,7 +779,7 @@
     "meals": "Repas",
     "exercises": "Exercices",
     "diary": "Journal",
-    "journal": "Journal"
+    "journal": "Carnet"
   },
   "familyDiary": {
     "title": "Journaux de famille",
@@ -7019,7 +7019,7 @@
     "syncPhaseHealth": "santé",
     "syncPhaseActivities": "activités",
     "syncPhaseNutrition": "nutrition",
-    "journal": "Journal",
+    "journal": "Carnet",
     "journalHint": "Prendre du recul"
   },
   "diarySettings": {
@@ -13836,13 +13836,13 @@
     "filtersStatus": "Afficher",
     "filtersPublished": "Publiées",
     "privacyTitle": "Votre espace. Votre histoire.",
-    "privacyHint": "Votre journal est personnel et privé. Un peu d'honnêteté mène loin.",
+    "privacyHint": "Votre carnet est personnel et privé. Un peu d'honnêteté mène loin.",
     "overview": {
       "streak": "Série",
       "entries": "Entrées",
       "daysUnit": "jours"
     },
-    "pictureAlt": "Image du journal",
+    "pictureAlt": "Image du carnet",
     "yourDay": {
       "title": "Votre journée",
       "hint": "Un aperçu de ce que vous avez enregistré à cette date.",
@@ -13861,14 +13861,14 @@
     "photoUploadError": "Échec du téléversement de l'image.",
     "editor": {
       "editTitle": "Modifier votre entrée",
-      "newTitle": "Nouvelle entrée de journal",
+      "newTitle": "Nouvelle entrée de carnet",
       "titleLabel": "Titre de l'entrée",
       "titlePlaceholder": "Donnez un titre à votre journée…",
       "keepWriting": "Continuer à écrire",
       "preview": "Aperçu",
       "uploading": "Ajout de l'image…",
       "nothingWritten": "Rien d'écrit pour l'instant.",
-      "contentLabel": "Contenu du journal",
+      "contentLabel": "Contenu du carnet",
       "promptsTitle": "Questions de réflexion",
       "noPrompts": "Aucune question pour l'instant.",
       "typeLabel": "Type d'entrée",
@@ -13908,12 +13908,12 @@
       "datePlaceholder": "AAAA-MM-JJ",
       "timePlaceholder": "HH:MM"
     },
-    "saveError": "Échec de l'enregistrement de l'entrée du journal.",
+    "saveError": "Échec de l'enregistrement de l'entrée du carnet.",
     "draft": "Brouillon",
     "untitled": "Entrée sans titre",
     "close": "Fermer",
     "nav": {
-      "journal": "Journal",
+      "journal": "Carnet",
       "calendar": "Calendrier",
       "insights": "Analyses",
       "drafts": "Brouillons"
@@ -13921,17 +13921,17 @@
     "deleteConfirmTitle": "Supprimer cette entrée ?",
     "deleteConfirmDescription": "Cette entrée et ses images seront supprimées. Cette action est irréversible.",
     "delete": "Supprimer",
-    "deleteError": "Échec de la suppression de l'entrée du journal.",
+    "deleteError": "Échec de la suppression de l'entrée du carnet.",
     "searchLabel": "Rechercher des entrées",
     "searchPlaceholder": "Rechercher des entrées…",
     "allTypes": "Tous les types",
     "clearFilters": "Effacer les filtres",
     "loading": "Chargement des entrées…",
-    "loadError": "Échec du chargement des entrées du journal.",
+    "loadError": "Échec du chargement des entrées du carnet.",
     "retry": "Réessayer",
     "emptyFiltered": "Aucune entrée ne correspond à votre recherche ou à vos filtres.",
     "emptyFilteredHint": "Essayez une autre recherche ou effacez les filtres.",
-    "empty": "Aucune entrée de journal pour l'instant.",
+    "empty": "Aucune entrée de carnet pour l'instant.",
     "emptyHint": "Écrivez sur votre journée, sur ce que vous ressentez ou sur une petite victoire.",
     "newEntry": "Nouvelle entrée",
     "today": "Aujourd'hui",

@@ -38,6 +38,16 @@ const TOOL_DISPLAY: Record<string, ToolDisplay> = {
     defaultLabel: '',
     icon: 'exercise',
   },
+  sparky_search_foods: {
+    labelKey: 'chat.tools.food',
+    defaultLabel: '',
+    icon: 'food',
+  },
+  sparky_search_exercises: {
+    labelKey: 'chat.tools.exercise',
+    defaultLabel: '',
+    icon: 'exercise',
+  },
   sparky_manage_checkin: {
     labelKey: 'chat.tools.checkin',
     defaultLabel: '',
@@ -175,6 +185,7 @@ export function chatArgsPreview(
     .filter(
       ([key, value]) =>
         key !== 'action' &&
+        key !== 'family_member_id' &&
         value !== undefined &&
         (typeof value !== 'object' || value === null)
     )

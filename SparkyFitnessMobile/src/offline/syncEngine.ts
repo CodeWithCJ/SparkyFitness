@@ -1,3 +1,4 @@
+import { isMfaEnrollmentRequiredError } from '../services/mfaRequirementNotice';
 import { ApiError } from '../services/api/errors';
 import { addLog } from '../services/LogService';
 import {
@@ -58,6 +59,11 @@ export function sendResultFromError(error: unknown): SendResult {
     return { outcome: 'needs_sign_in' };
   }
   if (serverMayBeDown(error)) return { outcome: 'retry', error: message };
+  // The server asks this account to set up two-step sign-in first. That is
+  // temporary: keep the row waiting so it goes once the person has enrolled.
+  if (isMfaEnrollmentRequiredError(error)) {
+    return { outcome: 'retry', error: message };
+  }
   if (error instanceof ApiError) {
     return {
       outcome: 'failed',

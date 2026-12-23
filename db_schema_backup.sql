@@ -1661,10 +1661,21 @@ CREATE FUNCTION public.set_first_user_as_admin() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    -- If there are no users in the table yet, this is the first user
-    IF NOT EXISTS (SELECT 1 FROM "user") THEN
-        NEW.role := 'admin';
-        RAISE NOTICE 'First user detected: %, assigning admin role.', NEW.id;
+    IF NOT EXISTS (SELECT 1 FROM "user" WHERE role = 'admin') THEN
+        -- Two first sign-ups at once: the second waits here until the first
+        -- commits, then looks again and finds an admin.
+        PERFORM pg_advisory_xact_lock(hashtext('sparkyfitness:first-admin'));
+        IF NOT EXISTS (SELECT 1 FROM "user" WHERE role = 'admin')
+           AND NOT EXISTS (
+               SELECT 1
+                 FROM "user" u
+                 LEFT JOIN profiles p ON p.id = u.id
+                WHERE NOT COALESCE(p.is_demo_account, false)
+           )
+        THEN
+            NEW.role := 'admin';
+            RAISE NOTICE 'First user detected: %, assigning admin role.', NEW.id;
+        END IF;
     END IF;
     RETURN NEW;
 END;
@@ -3685,6 +3696,74 @@ CREATE TABLE public.food_favorites (
 
 
 --
+-- Name: food_source_sync_job_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.food_source_sync_job_items (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    job_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    food_id uuid NOT NULL,
+    food_name text NOT NULL,
+    provider_type text,
+    status text DEFAULT 'pending'::text NOT NULL,
+    outcome text,
+    reason text,
+    detail jsonb,
+    attempts integer DEFAULT 0 NOT NULL,
+    diary_entries_updated integer DEFAULT 0 NOT NULL,
+    locked_at timestamp with time zone,
+    claim_token uuid,
+    processed_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT food_source_sync_job_items_attempts_check CHECK (((attempts >= 0) AND (diary_entries_updated >= 0))),
+    CONSTRAINT food_source_sync_job_items_outcome_check CHECK (((outcome IS NULL) OR (outcome = ANY (ARRAY['updated'::text, 'unchanged'::text, 'skipped'::text, 'failed'::text])))),
+    CONSTRAINT food_source_sync_job_items_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'done'::text, 'cancelled'::text])))
+);
+
+
+--
+-- Name: TABLE food_source_sync_job_items; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.food_source_sync_job_items IS 'One food inside a food_source_sync_jobs row, with its processing state and outcome (updated, unchanged, skipped with reason, or failed). Owner-only; food_name is snapshotted so results survive a food being removed.';
+
+
+--
+-- Name: food_source_sync_jobs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.food_source_sync_jobs (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    cancel_requested boolean DEFAULT false NOT NULL,
+    options jsonb DEFAULT '{"sync_diary_photos": false, "update_diary_entries": false}'::jsonb NOT NULL,
+    total_items integer DEFAULT 0 NOT NULL,
+    processed_items integer DEFAULT 0 NOT NULL,
+    updated_items integer DEFAULT 0 NOT NULL,
+    unchanged_items integer DEFAULT 0 NOT NULL,
+    skipped_items integer DEFAULT 0 NOT NULL,
+    failed_items integer DEFAULT 0 NOT NULL,
+    error text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    started_at timestamp with time zone,
+    finished_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT food_source_sync_jobs_counts_check CHECK (((total_items >= 0) AND (processed_items >= 0) AND (updated_items >= 0) AND (unchanged_items >= 0) AND (skipped_items >= 0) AND (failed_items >= 0))),
+    CONSTRAINT food_source_sync_jobs_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text, 'cancelled'::text])))
+);
+
+
+--
+-- Name: TABLE food_source_sync_jobs; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.food_source_sync_jobs IS 'One bulk "Sync from source" job for a person: options, progress counts and final status. Owner-only; finished jobs are swept after 7 days.';
+
+
+--
 -- Name: food_variants; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4706,6 +4785,11 @@ CREATE TABLE public.medications (
     is_supplement boolean DEFAULT false NOT NULL,
     nutrients jsonb DEFAULT '{}'::jsonb NOT NULL,
     source_id text,
+    stock_quantity numeric,
+    stock_counted_at timestamp with time zone,
+    stock_units_per_dose numeric,
+    low_stock_threshold numeric,
+    low_stock_days integer,
     CONSTRAINT medications_nutrients_is_object CHECK ((jsonb_typeof(nutrients) = 'object'::text))
 );
 
@@ -5316,6 +5400,7 @@ CREATE TABLE public.profiles (
     baseline_sleep_need numeric(4,2) DEFAULT 8.25,
     social_jetlag_hours numeric(4,2),
     menstruation_status text,
+    is_demo_account boolean DEFAULT false NOT NULL,
     CONSTRAINT profiles_menstruation_status_check CHECK (((menstruation_status IS NULL) OR (menstruation_status = ANY (ARRAY['menstruating'::text, 'not_menstruating'::text, 'postmenopausal'::text]))))
 );
 
@@ -8232,6 +8317,30 @@ ALTER TABLE ONLY public.food_favorites
 
 
 --
+-- Name: food_source_sync_job_items food_source_sync_job_items_job_food_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.food_source_sync_job_items
+    ADD CONSTRAINT food_source_sync_job_items_job_food_key UNIQUE (job_id, food_id);
+
+
+--
+-- Name: food_source_sync_job_items food_source_sync_job_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.food_source_sync_job_items
+    ADD CONSTRAINT food_source_sync_job_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: food_source_sync_jobs food_source_sync_jobs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.food_source_sync_jobs
+    ADD CONSTRAINT food_source_sync_jobs_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: food_variants food_variants_amounts_finite_nonnegative; Type: CHECK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10088,6 +10197,34 @@ CREATE INDEX idx_food_favorites_meal_id ON public.food_favorites USING btree (me
 --
 
 CREATE INDEX idx_food_favorites_user_id ON public.food_favorites USING btree (user_id);
+
+
+--
+-- Name: idx_food_source_sync_job_items_job_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_food_source_sync_job_items_job_status ON public.food_source_sync_job_items USING btree (job_id, status, created_at);
+
+
+--
+-- Name: idx_food_source_sync_jobs_finished; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_food_source_sync_jobs_finished ON public.food_source_sync_jobs USING btree (finished_at) WHERE (finished_at IS NOT NULL);
+
+
+--
+-- Name: idx_food_source_sync_jobs_status_created; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_food_source_sync_jobs_status_created ON public.food_source_sync_jobs USING btree (status, created_at);
+
+
+--
+-- Name: idx_food_source_sync_jobs_user_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_food_source_sync_jobs_user_status ON public.food_source_sync_jobs USING btree (user_id, status);
 
 
 --
@@ -12542,6 +12679,30 @@ ALTER TABLE ONLY public.food_favorites
 
 
 --
+-- Name: food_source_sync_job_items food_source_sync_job_items_job_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.food_source_sync_job_items
+    ADD CONSTRAINT food_source_sync_job_items_job_id_fkey FOREIGN KEY (job_id) REFERENCES public.food_source_sync_jobs(id) ON DELETE CASCADE;
+
+
+--
+-- Name: food_source_sync_job_items food_source_sync_job_items_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.food_source_sync_job_items
+    ADD CONSTRAINT food_source_sync_job_items_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: food_source_sync_jobs food_source_sync_jobs_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.food_source_sync_jobs
+    ADD CONSTRAINT food_source_sync_jobs_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: foods foods_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14653,6 +14814,18 @@ ALTER TABLE public.food_entry_meals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.food_favorites ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: food_source_sync_job_items; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.food_source_sync_job_items ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: food_source_sync_jobs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.food_source_sync_jobs ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: food_variants; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -15637,6 +15810,20 @@ CREATE POLICY owner_policy ON public.food_assistant_preferences USING ((user_id 
 --
 
 CREATE POLICY owner_policy ON public.food_assistant_tasks USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: food_source_sync_job_items owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.food_source_sync_job_items USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: food_source_sync_jobs owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.food_source_sync_jobs USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -17790,6 +17977,20 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.food_entry_meals TO sparky_app
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.food_favorites TO sparky_app;
+
+
+--
+-- Name: TABLE food_source_sync_job_items; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.food_source_sync_job_items TO sparky_app;
+
+
+--
+-- Name: TABLE food_source_sync_jobs; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.food_source_sync_jobs TO sparky_app;
 
 
 --

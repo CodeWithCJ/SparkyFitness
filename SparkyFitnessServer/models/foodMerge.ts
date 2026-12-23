@@ -284,12 +284,13 @@ async function mergeFoods(
       );
     }
     const movedVariants = await repoint(
-      `UPDATE food_variants SET food_id = $1, is_default = FALSE
+      `UPDATE food_variants
+       SET food_id = $1, is_default = FALSE, updated_at = now()
        WHERE food_id = ANY($2::uuid[])`
     );
     if (promoteId) {
       await client.query(
-        'UPDATE food_variants SET is_default = TRUE WHERE id = $1',
+        'UPDATE food_variants SET is_default = TRUE, updated_at = now() WHERE id = $1',
         [promoteId]
       );
     }

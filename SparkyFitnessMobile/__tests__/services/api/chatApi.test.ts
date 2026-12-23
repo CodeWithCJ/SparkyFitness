@@ -109,6 +109,31 @@ describe('mapHistoryToInitialMessages', () => {
     ]);
   });
 
+  it('keeps when a photo was taken after a reload', () => {
+    const providerMetadata = { sparky: { takenAt: '2026-12-03 12:40' } };
+    const [result] = mapHistoryToInitialMessages([
+      entry({
+        content: '[Image message]',
+        parts: [
+          {
+            type: 'file',
+            data: 'data:image/jpeg;base64,IMAGE',
+            mediaType: 'image/jpeg',
+            providerMetadata,
+          },
+        ],
+      }),
+    ]);
+    expect(result.parts).toEqual([
+      {
+        type: 'file',
+        mediaType: 'image/jpeg',
+        url: 'data:image/jpeg;base64,IMAGE',
+        providerMetadata,
+      },
+    ]);
+  });
+
   it('removes the synthetic text placeholder when an image is present', () => {
     const [result] = mapHistoryToInitialMessages([
       entry({
