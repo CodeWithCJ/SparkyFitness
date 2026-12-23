@@ -76,7 +76,8 @@ const RESTORED_WHILE_RUNNING =
  * missing from that backup and then replaced by the load. A refused COMMIT
  * rolls the transaction back, as PostgreSQL does for a COMMIT of a failed
  * one, so a caller that commits in `finally` never returns a client with its
- * locks still held (they would keep the load waiting).
+ * locks still held (they would keep the load waiting); a client whose
+ * rollback fails is ended, so the pool drops it.
  */
 function refuseHeldQueriesAfterRestore(pool: pg.Pool): void {
   pool.on('connect', (client) => {
@@ -89,8 +90,13 @@ function refuseHeldQueriesAfterRestore(pool: pg.Pool): void {
       }).then(
         () => query(...args),
         async (error: unknown) => {
-          if (isCommit(args))
-            await Promise.resolve(query('ROLLBACK')).catch(() => {});
+          // Ending a client the rollback failed on makes the pool drop it
+          // on release instead of handing it out mid-transaction.
+          if (isCommit(args)) {
+            await Promise.resolve(query('ROLLBACK')).catch(() =>
+              client.end().catch(() => {})
+            );
+          }
           throw error;
         }
       );
