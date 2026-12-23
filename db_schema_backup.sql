@@ -4156,8 +4156,16 @@ CREATE TABLE public.injection_entries (
     source character varying(50) DEFAULT 'manual'::character varying NOT NULL,
     custom_fields jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    client_id uuid
 );
+
+
+--
+-- Name: COLUMN injection_entries.client_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.injection_entries.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for entries not created through a replayable client.';
 
 
 --
@@ -4191,9 +4199,17 @@ CREATE TABLE public.journal_entries (
     is_draft boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    client_id uuid,
     CONSTRAINT journal_entries_category_check CHECK (((char_length(btrim(category)) >= 1) AND (char_length(btrim(category)) <= 40))),
     CONSTRAINT journal_entries_content_check CHECK (((char_length(btrim(title)) > 0) OR (char_length(btrim(entry_text)) > 0)))
 );
+
+
+--
+-- Name: COLUMN journal_entries.client_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.journal_entries.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for entries not created through a replayable client.';
 
 
 --
@@ -4637,6 +4653,7 @@ CREATE TABLE public.medication_entries (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     nutrients_snapshot jsonb,
     source_id text,
+    client_id uuid,
     CONSTRAINT medication_entries_nutrients_snapshot_is_object CHECK (((nutrients_snapshot IS NULL) OR (jsonb_typeof(nutrients_snapshot) = 'object'::text)))
 );
 
@@ -4653,6 +4670,13 @@ COMMENT ON COLUMN public.medication_entries.nutrients_snapshot IS 'Per-dose nutr
 --
 
 COMMENT ON COLUMN public.medication_entries.source_id IS 'Provider-stable record id for an imported dose (e.g. Apple Health dose event uuid). Re-syncing the same sample updates this row. NULL for a dose logged by hand or by an API client.';
+
+
+--
+-- Name: COLUMN medication_entries.client_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.medication_entries.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for entries not created through a replayable client.';
 
 
 --
@@ -4817,6 +4841,7 @@ CREATE TABLE public.medications (
     stock_units_per_dose numeric,
     low_stock_threshold numeric,
     low_stock_days integer,
+    refill_ids uuid[] DEFAULT '{}'::uuid[] NOT NULL,
     CONSTRAINT medications_nutrients_is_object CHECK ((jsonb_typeof(nutrients) = 'object'::text))
 );
 
@@ -4833,6 +4858,13 @@ COMMENT ON COLUMN public.medications.nutrients IS 'Fixed-key and custom nutrient
 --
 
 COMMENT ON COLUMN public.medications.source_id IS 'Provider-stable record id for an imported medication (e.g. Apple Health medication concept identifier). NULL for a row made in SparkyFitness.';
+
+
+--
+-- Name: COLUMN medications.refill_ids; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.medications.refill_ids IS 'Client-minted keys of recent stock refills, newest first, so a repeated upload is not added twice.';
 
 
 --
@@ -4883,11 +4915,19 @@ CREATE TABLE public.mood_entries (
     focus_value smallint,
     entry_timestamp timestamp with time zone DEFAULT now() NOT NULL,
     source text DEFAULT 'manual'::text NOT NULL,
+    client_id uuid,
     CONSTRAINT mood_entries_energy_value_range CHECK (((energy_value IS NULL) OR ((energy_value >= 1) AND (energy_value <= 5)))),
     CONSTRAINT mood_entries_focus_value_range CHECK (((focus_value IS NULL) OR ((focus_value >= 1) AND (focus_value <= 5)))),
     CONSTRAINT mood_entries_has_content CHECK (((mood_value IS NOT NULL) OR (energy_value IS NOT NULL) OR (focus_value IS NOT NULL) OR ((notes IS NOT NULL) AND (notes ~ '\S'::text)) OR (array_to_string(mood_tags, ''::text) ~ '\S'::text))),
     CONSTRAINT mood_entries_known_source CHECK ((source = ANY (ARRAY['manual'::text, 'garmin'::text, 'import'::text])))
 );
+
+
+--
+-- Name: COLUMN mood_entries.client_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.mood_entries.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for entries not created through a replayable client.';
 
 
 --
@@ -5892,9 +5932,17 @@ CREATE TABLE public.symptom_entries (
     peak_severity numeric,
     severity_timeline jsonb DEFAULT '[]'::jsonb NOT NULL,
     impact_timeline jsonb DEFAULT '[]'::jsonb NOT NULL,
+    client_id uuid,
     CONSTRAINT symptom_entries_episode_order_check CHECK (((ended_at IS NULL) OR (started_at IS NULL) OR (ended_at >= started_at))),
     CONSTRAINT symptom_entries_impact_check CHECK (((impact IS NULL) OR ((impact)::text = ANY ((ARRAY['none'::character varying, 'mild'::character varying, 'moderate'::character varying, 'severe'::character varying])::text[]))))
 );
+
+
+--
+-- Name: COLUMN symptom_entries.client_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.symptom_entries.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for entries not created through a replayable client.';
 
 
 --
@@ -10402,6 +10450,13 @@ CREATE INDEX idx_injection_entries_medication_id ON public.injection_entries USI
 
 
 --
+-- Name: idx_injection_entries_user_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_injection_entries_user_client_id ON public.injection_entries USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
+
+
+--
 -- Name: idx_injection_entries_user_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -10420,6 +10475,13 @@ CREATE INDEX idx_journal_entries_tags ON public.journal_entries USING gin (tags)
 --
 
 CREATE INDEX idx_journal_entries_user_category_date ON public.journal_entries USING btree (user_id, category, entry_date DESC);
+
+
+--
+-- Name: idx_journal_entries_user_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_journal_entries_user_client_id ON public.journal_entries USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
 
 
 --
@@ -10535,6 +10597,13 @@ CREATE INDEX idx_medication_entries_medication_id ON public.medication_entries U
 
 
 --
+-- Name: idx_medication_entries_user_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_medication_entries_user_client_id ON public.medication_entries USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
+
+
+--
 -- Name: idx_medication_entries_user_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -10637,6 +10706,13 @@ CREATE UNIQUE INDEX idx_mindfulness_sessions_user_external ON public.mindfulness
 --
 
 CREATE INDEX idx_mindfulness_sessions_user_start ON public.mindfulness_sessions USING btree (user_id, start_time);
+
+
+--
+-- Name: idx_mood_entries_user_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_mood_entries_user_client_id ON public.mood_entries USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
 
 
 --
@@ -11015,6 +11091,13 @@ CREATE INDEX idx_symptom_entries_medication_id ON public.symptom_entries USING b
 --
 
 CREATE INDEX idx_symptom_entries_ongoing ON public.symptom_entries USING btree (user_id) WHERE ((started_at IS NOT NULL) AND (ended_at IS NULL));
+
+
+--
+-- Name: idx_symptom_entries_user_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_symptom_entries_user_client_id ON public.symptom_entries USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
 
 
 --
