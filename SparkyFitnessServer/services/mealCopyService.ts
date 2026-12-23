@@ -279,11 +279,7 @@ function fingerprint(request: MealCopyRequest) {
   return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
 }
 
-export async function createOrReplayMealCopy(
-  owner: string,
-  actor: string,
-  request: MealCopyRequest
-): Promise<MealCopyResponse> {
+export function assertMealCopyOwner(owner: string, request: MealCopyRequest) {
   // Switching profiles in another tab can change the active diary between
   // attempts. Only the authenticated context can choose the destination.
   if (request.expectedOwnerId !== owner.toLowerCase()) {
@@ -292,6 +288,14 @@ export async function createOrReplayMealCopy(
       { statusCode: 409, code: 'DIARY_OWNER_CHANGED' }
     );
   }
+}
+
+export async function createOrReplayMealCopy(
+  owner: string,
+  actor: string,
+  request: MealCopyRequest
+): Promise<MealCopyResponse> {
+  assertMealCopyOwner(owner, request);
   const hash = fingerprint(request);
   const copyTime =
     request.kind === 'meal'

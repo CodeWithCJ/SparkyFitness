@@ -9,7 +9,8 @@ import { clearUserTdeeCache } from '../services/AdaptiveTdeeService.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import errorHandler from '../middleware/errorHandler.js';
 
-vi.mock('../services/mealCopyService.js', () => ({
+vi.mock(import('../services/mealCopyService.js'), async (importOriginal) => ({
+  ...(await importOriginal()),
   createOrReplayMealCopy: vi.fn(),
 }));
 vi.mock('../services/AdaptiveTdeeService.js', () => ({
@@ -65,6 +66,24 @@ describe('v2 meal copies', () => {
       .get('/api/v2/meal-copies/capabilities')
       .expect(200, { atomic: true });
     expect(createOrReplayMealCopy).not.toHaveBeenCalled();
+  });
+  it('requires diary read permission to check capabilities', async () => {
+    vi.mocked(canAccessUserData).mockResolvedValue(false);
+    await request(app).get('/api/v2/meal-copies/capabilities').expect(403);
+    expect(canAccessUserData).toHaveBeenCalledWith(owner, 'diary_read', actor);
+  });
+  it('reports a switched diary even if the delegate can only read the new one', async () => {
+    vi.mocked(canAccessUserData).mockImplementation(
+      async (_owner, permission) => permission === 'diary_read'
+    );
+    const response = await post({
+      ...meal,
+      expectedOwnerId: randomUUID(),
+    }).expect(409);
+    expect(response.body.code).toBe('DIARY_OWNER_CHANGED');
+    expect(canAccessUserData).not.toHaveBeenCalled();
+    expect(createOrReplayMealCopy).not.toHaveBeenCalled();
+    expect(clearUserTdeeCache).not.toHaveBeenCalled();
   });
   it('keeps the active diary and actor separate and invalidates only the affected owner', async () => {
     await post({ ...meal, expectedOwnerId: owner.toUpperCase() }).expect(201, {
@@ -144,6 +163,7 @@ describe('v2 meal copies', () => {
     'rejects malformed or ambiguous selections before writing %#',
     async (body) => {
       await post(body).expect(400);
+      expect(canAccessUserData).not.toHaveBeenCalled();
       expect(createOrReplayMealCopy).not.toHaveBeenCalled();
     }
   );

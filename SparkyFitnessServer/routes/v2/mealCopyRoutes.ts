@@ -1,11 +1,16 @@
 import express from 'express';
+import type { MealCopyRequest } from '@workspace/shared';
 import { mealCopyRequestSchema } from '../../schemas/foodSchemas.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
-import { createOrReplayMealCopy } from '../../services/mealCopyService.js';
+import {
+  assertMealCopyOwner,
+  createOrReplayMealCopy,
+} from '../../services/mealCopyService.js';
 import { clearUserTdeeCache } from '../../services/AdaptiveTdeeService.js';
 
 const router = express.Router();
-router.use(checkPermissionMiddleware('diary'));
+const requireDiary = checkPermissionMiddleware('diary');
+type CopyResponse = express.Response<unknown, { mealCopy: MealCopyRequest }>;
 
 /**
  * @swagger
@@ -17,7 +22,7 @@ router.use(checkPermissionMiddleware('diary'));
  *       200:
  *         description: Atomic meal copies are supported
  */
-router.get('/capabilities', (_req, res) => {
+router.get('/capabilities', requireDiary, (_req, res) => {
   res.json({ atomic: true });
 });
 
@@ -67,18 +72,29 @@ router.get('/capabilities', (_req, res) => {
  *       409:
  *         description: The active diary changed (DIARY_OWNER_CHANGED) or the UUID was used for another request.
  */
-router.post('/', async (req, res) => {
-  const parsed = mealCopyRequestSchema.safeParse(req.body);
-  if (!parsed.success) {
-    return res.status(400).json({ error: 'Invalid meal copy request.' });
+router.post(
+  '/',
+  (req, res: CopyResponse, next) => {
+    const parsed = mealCopyRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid meal copy request.' });
+    }
+    // A delegate can switch to a read-only diary. Report the switch before
+    // checking write access, but never look up a receipt before authorization.
+    assertMealCopyOwner(req.userId, parsed.data);
+    res.locals.mealCopy = parsed.data;
+    next();
+  },
+  requireDiary,
+  async (req, res: CopyResponse) => {
+    const result = await createOrReplayMealCopy(
+      req.userId,
+      req.originalUserId || req.authenticatedUserId || req.userId,
+      res.locals.mealCopy
+    );
+    if (result.copied && !result.replayed) clearUserTdeeCache(req.userId);
+    return res.status(result.replayed ? 200 : 201).json(result);
   }
-  const result = await createOrReplayMealCopy(
-    req.userId,
-    req.originalUserId || req.authenticatedUserId || req.userId,
-    parsed.data
-  );
-  if (result.copied && !result.replayed) clearUserTdeeCache(req.userId);
-  return res.status(result.replayed ? 200 : 201).json(result);
-});
+);
 
 export default router;
