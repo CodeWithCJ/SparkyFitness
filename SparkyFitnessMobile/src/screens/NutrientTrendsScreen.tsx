@@ -48,8 +48,10 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
     left: { kind: 'back' },
   });
 
-  const { data, isLoading, isError } = useNutritionTrends({ range });
-  const { startDate, endDate } = trendRangeBounds(range);
+  const { data, isLoading, isError, today, includedDays } = useNutritionTrends({
+    range,
+  });
+  const { startDate, endDate } = trendRangeBounds(range, today);
   const sources = useFoodEntriesRange({ startDate, endDate });
 
   // Map historical trend data to extract values for this specific nutrient
@@ -68,11 +70,12 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
   // Compute stats
   const stats = useMemo(() => {
     if (chartData.length === 0) {
-      return { average: 0, peak: 0, peakDay: '' };
+      return { average: null, peak: 0, peakDay: '' };
     }
 
-    const sum = chartData.reduce((acc, point) => acc + point.value, 0);
-    const average = sum / chartData.length;
+    const eligible = chartData.filter((_, index) => includedDays[index]);
+    const sum = eligible.reduce((acc, point) => acc + point.value, 0);
+    const average = eligible.length ? sum / eligible.length : null;
 
     let peak = 0;
     let peakDay = '';
@@ -84,7 +87,7 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
     });
 
     return { average, peak, peakDay };
-  }, [chartData]);
+  }, [chartData, includedDays]);
 
   const formattedPeakDay = useMemo(() => {
     if (!stats.peakDay) return '';
@@ -146,6 +149,7 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
           nutrientLabel={nutrientLabel}
           unit={unit}
           goal={goal}
+          includedDays={includedDays}
           onSelectDay={setSelectedDay}
           selectedDay={selectedDay}
         />
@@ -158,6 +162,16 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
             })}
           </Text>
 
+          <Text className="text-xs text-text-secondary">
+            {t('nutritionReport.coverage', {
+              defaultValue:
+                '{{included}} of {{total}} days averaged · Faded bars excluded',
+              included: formatLocalizedNumber(
+                includedDays.filter(Boolean).length
+              ),
+              total: formatLocalizedNumber(includedDays.length),
+            })}
+          </Text>
           <View className="flex-row justify-between py-2 border-b border-border-subtle">
             <Text className="text-text-secondary text-sm">
               {t('nutrientTrends.labels.dailyAverage', {
@@ -165,12 +179,9 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
               })}
             </Text>
             <Text className="text-text-primary text-sm font-semibold">
-              {stats.average % 1 !== 0
-                ? formatLocalizedNumber(stats.average, {
-                    maximumFractionDigits: 1,
-                  })
-                : formatLocalizedNumber(stats.average)}{' '}
-              {unit}
+              {stats.average == null
+                ? '—'
+                : `${formatLocalizedNumber(stats.average, { maximumFractionDigits: 1 })} ${unit}`}
             </Text>
           </View>
 
@@ -217,10 +228,12 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
                   })}
                 </Text>
                 <Text className="text-text-primary text-sm font-semibold">
-                  {t('nutrientTrends.labels.percentOfGoal', {
-                    defaultValue: '{{percent}}% of goal',
-                    percent: Math.round((stats.average / goal) * 100),
-                  })}
+                  {stats.average == null
+                    ? '—'
+                    : t('nutrientTrends.labels.percentOfGoal', {
+                        defaultValue: '{{percent}}% of goal',
+                        percent: Math.round((stats.average / goal) * 100),
+                      })}
                 </Text>
               </View>
             </>

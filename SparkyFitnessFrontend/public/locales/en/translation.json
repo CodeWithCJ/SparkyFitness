@@ -1186,7 +1186,27 @@
     "todayMedications": {
       "prn": "PRN"
     },
-    "glp1Name": "GLP-1"
+    "glp1Name": "GLP-1",
+    "stock": {
+      "title": "Stock",
+      "low": "Low stock",
+      "out": "Out of stock",
+      "servings": "servings",
+      "units": "units",
+      "daysLeft_one": "About {{count}} day left",
+      "daysLeft_other": "About {{count}} days left",
+      "notTracked": "Count what you have and Sparky subtracts each dose you log as taken.",
+      "refill": "Refill",
+      "edit": "Edit stock",
+      "track": "Track stock",
+      "onHand": "On hand ({{unit}})",
+      "unitsPerDose": "Used per dose",
+      "unitsPerDoseHint": "How many of what you counted one dose uses. Empty means 1.",
+      "lowThreshold": "Low at or below ({{unit}})",
+      "lowDays": "Low when days left reach",
+      "stop": "Stop tracking",
+      "added": "Amount added ({{unit}})"
+    }
   },
   "nav": {
     "diary": "Diary",
@@ -6138,6 +6158,12 @@
     "loadingReports": "Loading reports...",
     "supplementShare": "{{percent}}% from supplements",
     "chartsTab": "Charts",
+    "trackingFilterOff": "Off",
+    "trackingFilter": "Exclude days logged below this share of their calorie goal",
+    "averagedDays": "{{included}} of {{total}} days averaged",
+    "excludedIntake": "Excluded days · Set Food to complete or partial in the diary to override the tracking estimate.",
+    "statusUnavailable": "Daily status unavailable. Using recorded calories only.",
+    "goalDataUnavailable": "Goal data unavailable. Turn the filter off to see charts using recorded calories.",
     "nutritionPeriodSummary": "Nutrition Summary",
     "exerciseProgressTab": "Exercise Progress",
     "sleepTab": "Sleep",
@@ -7738,6 +7764,22 @@
     "mealsPerDay": "{{number}} meals per day",
     "preparingPlan": "Preparing your personalized plan...",
     "preparingPlanDescription": "Crunching the numbers based on your unique profile.",
+    "tracking": {
+      "title": "What do you want to track?",
+      "description": "Untick what you don't need. It is then hidden on this website and in the mobile app. Its phone reminders stop by the next time you open the app. Nothing is deleted, and you can change this anytime in Settings → Features, separately for each app.",
+      "medications": "Medicines, supplements and GLP-1 doses",
+      "labResults": "Blood test values over time",
+      "immunizations": "Vaccines and when the next one is due",
+      "bloodPressure": "Readings and their trend",
+      "oralCare": "Brushing and flossing",
+      "routines": "Personal care to tick off each day",
+      "symptoms": "How you feel, and what sets it off",
+      "fasting": "A fasting timer and history",
+      "mindfulness": "Breathing and meditation",
+      "offInMobileApp": "Currently off in the mobile app",
+      "offOnWebsite": "Currently off on the website",
+      "skip": "Skip this step"
+    },
     "foodSources": {
       "title": "Connect food databases",
       "description": "Optional, but adding USDA and FatSecret to your searches gives dramatically better results than the default Open Food Facts. You can always add or change these later in Settings.",
@@ -10758,7 +10800,9 @@
       "couldNotAddSchedule": "Could not add schedule.",
       "scheduleAdded": "Schedule added.",
       "couldNotDeleteSchedule": "Could not delete schedule.",
-      "scheduleDeleted": "Schedule deleted."
+      "scheduleDeleted": "Schedule deleted.",
+      "couldNotUpdateStock": "Could not update stock.",
+      "stockUpdated": "Stock updated."
     },
     "usePregnancy": {
       "failedToLoadAppointments": "Failed to load appointments.",

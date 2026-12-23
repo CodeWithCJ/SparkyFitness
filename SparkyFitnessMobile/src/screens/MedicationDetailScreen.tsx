@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, Text, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, Alert } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import { useCSSVariable } from 'uniwind';
@@ -21,9 +22,11 @@ import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import Icon from '../components/Icon';
 import DoseRow from '../components/medications/DoseRow';
+import StockCard from '../components/medications/StockCard';
 import {
   getDueDosesForDate,
   formatStrengthPerUnit,
+  isStockTrackable,
   SYNCED_MEDICATION_SOURCE,
 } from '@workspace/shared';
 import {
@@ -244,7 +247,10 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
           </Text>
         </View>
       ) : (
-        <ScrollView
+        <KeyboardAwareScrollView
+          // The stock card has fields; keep the focused one above the keyboard.
+          bottomOffset={120}
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             padding: 16,
             paddingBottom: insets.bottom + 80 + activeWorkoutBarPadding,
@@ -387,6 +393,8 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
               )}
             </View>
           )}
+
+          {isStockTrackable(med) && <StockCard key={med.id} medication={med} />}
 
           {med.is_glp1 && !med.is_supplement && (
             <TouchableOpacity
@@ -572,7 +580,7 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
               })}
             </Text>
           </TouchableOpacity>
-        </ScrollView>
+        </KeyboardAwareScrollView>
       )}
     </View>
   );

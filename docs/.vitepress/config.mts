@@ -400,6 +400,7 @@ export default defineConfig({
             { text: 'Mobile App Guide', link: '/mobile-app/mobile-app' },
             { text: 'Writing to Apple Health and Health Connect', link: '/mobile-app/health-writeback' },
             { text: 'Watch Apps (Apple Watch & Wear OS)', link: '/mobile-app/watch-apps' },
+            { text: 'Fasting and Medication Widgets', link: '/mobile-app/widgets' },
             { text: 'Proxy Setup', link: '/mobile-app/proxy-setup' },
             {
               text: 'Client Certificates (mTLS)',

@@ -446,6 +446,11 @@
       "dueToday": "{{name}} is due today.",
       "dueSoon_one": "{{name}} is due in {{count}} day.",
       "dueSoon_other": "{{name}} is due in {{count}} days."
+    },
+    "refill": {
+      "title": "Running low",
+      "body": "Time to refill {{name}}.",
+      "bodyHidden": "Time to refill a medication."
     }
   },
   "activeWorkout": {
@@ -1856,6 +1861,8 @@
     "restTimerSubtitle": "Alert when a rest period ends, even in the background.",
     "fastingGoals": "Fasting Goals",
     "fastingGoalsSubtitle": "Alert when you reach your fasting goal.",
+    "fastingLiveTimer": "Fasting Timer",
+    "fastingLiveTimerSubtitle": "Show a live timer while you are fasting.",
     "medications": "Medications",
     "medicationReminders": "Medication Reminders",
     "medicationRemindersSubtitle": "Reminders for scheduled medications.",
@@ -1914,6 +1921,8 @@
     "defaultRest": "Default rest period",
     "defaultRestSubtitle": "Rest between sets for newly added exercises.",
     "defaultRestAccessibility": "Default rest period, {{duration}}",
+    "liveEvents": "Live workout webhooks",
+    "liveEventsHint": "Send workout, set and rest timer events to your server for subscribed webhooks. Requires a connection.",
     "restSound": "Rest timer sound",
     "restSoundSubtitle": "Play a sound when the rest timer ends while the app is open.",
     "keepAwake": "Keep screen awake",
@@ -2507,6 +2516,26 @@
       "saved": "Dose updated",
       "saveFailed": "Failed to save: {{error}}",
       "site": "Injection site"
+    },
+    "stock": {
+      "title": "Stock",
+      "low": "Low stock",
+      "out": "Out of stock",
+      "servings": "servings",
+      "units": "units",
+      "daysLeft_one": "About {{count}} day left",
+      "daysLeft_other": "About {{count}} days left",
+      "notTracked": "Count what you have and Sparky subtracts each dose you log as taken.",
+      "refill": "Refill",
+      "edit": "Edit stock",
+      "track": "Track stock",
+      "onHand": "On hand ({{unit}})",
+      "unitsPerDose": "Used per dose",
+      "lowThreshold": "Low at or below ({{unit}})",
+      "lowDays": "Low when days left reach",
+      "stop": "Stop tracking",
+      "added": "Amount added ({{unit}})",
+      "saveFailed": "Failed to update stock"
     }
   },
   "scheduleSummary": {
@@ -2995,6 +3024,8 @@
     "resumeFailedMessage": "Please try again.",
     "finishStampFailedTitle": "Could not mark the workout as finished",
     "finishStampFailedMessage": "Your sets were saved, but marking the workout finished failed. Retry to complete it.",
+    "finishReplacedTitle": "Earlier workout not finished",
+    "finishReplacedMessage": "Another workout started before this one could be finished.",
     "healthActivityType": "Health activity type",
     "healthActivityTypeAutomatic": "Automatic ({{type}})",
     "healthActivityTypeHintApple": "Used when your workouts are written to Apple Health.",
@@ -10447,7 +10478,22 @@
     "daysLogged": "Days logged",
     "dailyAverages": "Daily averages",
     "loadFailed": "Failed to load nutrition data",
-    "empty": "No food logged in this period",
+    "noCompletedDays": "No days qualify for an average in this period",
+    "daysIncluded": "Days included",
+    "coverage": "{{included}} of {{total}} days averaged · Faded bars excluded",
+    "reviewDays": "Review days and tracking filter",
+    "threshold": "Exclude days logged below this share of their calorie goal. This only estimates tracking completeness.",
+    "included": "Included",
+    "unlogged": "No food logged",
+    "unfinished": "Day in progress",
+    "belowGoal": "Below filter",
+    "partial": "Incomplete",
+    "complete": "Complete",
+    "auto": "Automatic",
+    "unavailable": "Daily status unavailable. Using recorded calories only.",
+    "comparisonUnavailable": "Previous-period comparison unavailable because daily tracking status could not be loaded for both periods.",
+    "saveUnconfirmed": "Could not confirm the change. The latest daily status may not be available yet.",
+    "saveFailed": "Could not save daily status.",
     "kcalWithUnit": "{{value}} {{unit}}",
     "grams": "{{value}} g",
     "changeHint": "{{change}} vs previous {{days}} days",
@@ -14536,5 +14582,9 @@
     "codesCopied": "Recovery codes copied",
     "continue": "Continue",
     "failed": "Something went wrong. Please try again."
+  },
+  "fastingLiveTimer": {
+    "title": "Fasting",
+    "goalAt": "Goal at {{time}}"
   }
 }

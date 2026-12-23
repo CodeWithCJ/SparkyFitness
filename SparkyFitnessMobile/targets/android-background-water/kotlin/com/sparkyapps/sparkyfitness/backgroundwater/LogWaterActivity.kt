@@ -20,8 +20,6 @@ import androidx.work.Worker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -227,12 +225,10 @@ sealed class WaterChangeOutcome {
  */
 fun postWaterChange(context: Context, drinks: Int): WaterChangeOutcome {
     return try {
-        val json = BackgroundWaterStore.load(context) ?: return WaterChangeOutcome.NotSignedIn
-        val config = JSONObject(json)
+        val config = sparkyConfig(context) ?: return WaterChangeOutcome.NotSignedIn
         if (config.isNull("containerId") || config.isNull("containerName")) {
             return WaterChangeOutcome.NoContainer
         }
-        val baseUrl = config.getString("baseUrl")
         val containerName = config.getString("containerName")
         val volume = config.optString("volumeLabel", "")
         val body = JSONObject()
@@ -240,40 +236,23 @@ fun postWaterChange(context: Context, drinks: Int): WaterChangeOutcome {
             .put("change_drinks", drinks)
             .put("container_id", config.getInt("containerId"))
 
-        val connection = URL("$baseUrl/api/measurements/water-intake").openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = 15000
-            connection.readTimeout = 15000
-            // A redirect would resend the configured headers (a proxy credential
-            // can live in one) to another host; a 3xx fails below instead.
-            connection.instanceFollowRedirects = false
-            connection.doOutput = true
-            val headers = config.getJSONObject("headers")
-            for (name in headers.keys()) {
-                connection.setRequestProperty(name, headers.getString(name))
-            }
-            connection.setRequestProperty("Content-Type", "application/json")
-            connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            val status = connection.responseCode
-            when {
-                status in 200..299 -> {
-                    val totals = try {
-                        JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                    } catch (e: Exception) {
-                        null
-                    }
-                    WaterChangeOutcome.Changed(
-                        totalMl = totals?.optionalNumber("water_ml"),
-                        manualMl = totals?.optionalNumber("manual_ml"),
-                        containerLabel = if (volume.isNotEmpty()) "$containerName ($volume)" else containerName,
-                    )
+        val response = sparkyRequest(config, "POST", "/api/measurements/water-intake", body)
+            ?: return WaterChangeOutcome.Unreachable
+        when {
+            response.ok -> {
+                val totals = try {
+                    response.body?.let { JSONObject(it) }
+                } catch (e: Exception) {
+                    null
                 }
-                status == 401 || status == 403 -> WaterChangeOutcome.Expired
-                else -> WaterChangeOutcome.Failed(status)
+                WaterChangeOutcome.Changed(
+                    totalMl = totals?.optionalNumber("water_ml"),
+                    manualMl = totals?.optionalNumber("manual_ml"),
+                    containerLabel = if (volume.isNotEmpty()) "$containerName ($volume)" else containerName,
+                )
             }
-        } finally {
-            connection.disconnect()
+            response.expired -> WaterChangeOutcome.Expired
+            else -> WaterChangeOutcome.Failed(response.status)
         }
     } catch (e: Exception) {
         WaterChangeOutcome.Unreachable

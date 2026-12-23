@@ -11,6 +11,7 @@ import Toast from 'react-native-toast-message';
 import {
   createMedication,
   updateMedication,
+  updateMedicationStock,
   deleteMedication,
   createSchedule,
   updateSchedule,
@@ -38,6 +39,7 @@ import { addLog } from '../services/LogService';
 import type {
   CreateMedicationInput,
   UpdateMedicationInput,
+  UpdateMedicationStockInput,
   CreateMedicationEntryInput,
   UpdateMedicationEntryInput,
   CreateScheduleInput,
@@ -111,6 +113,27 @@ export function useUpdateMedication() {
     mutationFn: ({ id, body }: { id: string; body: UpdateMedicationInput }) =>
       updateMedication(id, body),
     onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
+      queryClient.invalidateQueries({
+        queryKey: medicationDetailQueryKey(variables.id),
+      });
+    },
+  });
+}
+
+export function useUpdateMedicationStock() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: UpdateMedicationStockInput;
+    }) => updateMedicationStock(id, body),
+    // Also after a failure: the change may have been saved and only the answer
+    // lost, so show the current amount before it is sent again.
+    onSettled: (_data, _error, variables) => {
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
       queryClient.invalidateQueries({
         queryKey: medicationDetailQueryKey(variables.id),
