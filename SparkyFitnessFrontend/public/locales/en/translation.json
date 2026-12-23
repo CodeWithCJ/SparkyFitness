@@ -6143,6 +6143,7 @@
     "averagedDays": "{{included}} of {{total}} days averaged",
     "excludedIntake": "Excluded days · Set Food to complete or partial in the diary to override the tracking estimate.",
     "statusUnavailable": "Daily status unavailable. Using recorded calories only.",
+    "goalDataUnavailable": "Goal data unavailable. Turn the filter off to see charts using recorded calories.",
     "nutritionPeriodSummary": "Nutrition Summary",
     "exerciseProgressTab": "Exercise Progress",
     "sleepTab": "Sleep",

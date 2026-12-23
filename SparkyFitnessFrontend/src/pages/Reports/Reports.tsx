@@ -419,66 +419,82 @@ const Reports = () => {
     );
   };
 
+  const renderTrackingFilter = () => (
+    <label className="flex flex-wrap items-center gap-2">
+      {t(
+        'reports.trackingFilter',
+        'Exclude days logged below this share of their calorie goal'
+      )}
+      <select
+        className="rounded border bg-background px-2 py-1"
+        value={averages.minimum}
+        onChange={(event) => averages.setMinimum(Number(event.target.value))}
+      >
+        {NUTRITION_MINIMUM_PERCENTAGES.map((value) => (
+          <option key={value} value={value}>
+            {value ? `${value}%` : t('reports.trackingFilterOff', 'Off')}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
   const renderActiveContent = () => {
     switch (activeTab) {
       case 'charts':
         return (
           <ChartErrorBoundary>
             <div className="mb-4 space-y-2 text-sm">
-              <label className="flex flex-wrap items-center gap-2">
-                {t(
-                  'reports.trackingFilter',
-                  'Exclude days logged below this share of their calorie goal'
-                )}
-                <select
-                  className="rounded border bg-background px-2 py-1"
-                  value={averages.minimum}
-                  onChange={(event) =>
-                    averages.setMinimum(Number(event.target.value))
-                  }
-                >
-                  {NUTRITION_MINIMUM_PERCENTAGES.map((value) => (
-                    <option key={value} value={value}>
-                      {value
-                        ? `${value}%`
-                        : t('reports.trackingFilterOff', 'Off')}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <details>
-                <summary className="cursor-pointer">
-                  {t(
-                    'reports.averagedDays',
-                    '{{included}} of {{total}} days averaged',
-                    { included: averages.included.size, total: averages.total }
-                  )}
-                </summary>
+              {renderTrackingFilter()}
+              {goalDataUnavailableForAverages ? (
                 <p>
                   {t(
-                    'reports.excludedIntake',
-                    'Excluded days · Set Food to complete or partial in the diary to override the tracking estimate.'
+                    'reports.goalDataUnavailable',
+                    'Goal data unavailable. Turn the filter off to see charts using recorded calories.'
                   )}
                 </p>
-                <p className="max-h-32 overflow-auto text-muted-foreground">
-                  {averages.excluded.join(', ') || '—'}
-                </p>
-              </details>
-              {averages.unavailable && (
-                <p>
-                  {t(
-                    'reports.statusUnavailable',
-                    'Daily status unavailable. Using recorded calories only.'
+              ) : (
+                <>
+                  <details>
+                    <summary className="cursor-pointer">
+                      {t(
+                        'reports.averagedDays',
+                        '{{included}} of {{total}} days averaged',
+                        {
+                          included: averages.included.size,
+                          total: averages.total,
+                        }
+                      )}
+                    </summary>
+                    <p>
+                      {t(
+                        'reports.excludedIntake',
+                        'Excluded days · Set Food to complete or partial in the diary to override the tracking estimate.'
+                      )}
+                    </p>
+                    <p className="max-h-32 overflow-auto text-muted-foreground">
+                      {averages.excluded.join(', ') || '—'}
+                    </p>
+                  </details>
+                  {averages.unavailable && (
+                    <p>
+                      {t(
+                        'reports.statusUnavailable',
+                        'Daily status unavailable. Using recorded calories only.'
+                      )}
+                    </p>
                   )}
-                </p>
+                </>
               )}
             </div>
-            <WidgetGrid
-              pageKey="reports-nutrients"
-              widgets={combinedNutritionWidgets}
-              generateDefaultLayouts={generateReportsNutrientsDefaultLayouts}
-              defaultHidden={defaultHiddenNutrientKeys}
-            />
+            {!goalDataUnavailableForAverages && (
+              <WidgetGrid
+                pageKey="reports-nutrients"
+                widgets={combinedNutritionWidgets}
+                generateDefaultLayouts={generateReportsNutrientsDefaultLayouts}
+                defaultHidden={defaultHiddenNutrientKeys}
+              />
+            )}
           </ChartErrorBoundary>
         );
       case 'measurements':
@@ -786,13 +802,6 @@ const Reports = () => {
         (activeTab === 'charts' &&
           (averages.pending || goalDataLoading || goalDataIsPlaceholder)) ? (
         <div>{t('reports.loadingReports', 'Loading reports...')}</div>
-      ) : activeTab === 'charts' && goalDataUnavailableForAverages ? (
-        <div>
-          {t(
-            'reports.statusUnavailable',
-            'Daily status unavailable. Using recorded calories only.'
-          )}
-        </div>
       ) : (
         <div className="w-full animate-in fade-in duration-500">
           {renderActiveContent()}

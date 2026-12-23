@@ -175,7 +175,7 @@ jest.mock('@/components/ZoomableChart', () => ({
 }));
 jest.mock('@/components/widgets/WidgetGrid', () => ({
   __esModule: true,
-  default: () => null,
+  default: () => <div data-testid="widget-grid" />,
 }));
 jest.mock('@/pages/Reports/ReportsTables', () => ({
   __esModule: true,
@@ -579,11 +579,22 @@ describe('Reports > Charts goals gate', () => {
     expect(screen.getByText('Medication report')).toBeInTheDocument();
   });
 
-  it('shows an unavailable state when goals and balances fail with a threshold', () => {
-    mockUseNutritionAverages.mockImplementationOnce(() => ({
-      ...defaultNutritionAverages(),
-      minimum: 50,
-    }));
+  it('lets the user turn the threshold off when goals and balances fail', () => {
+    let minimum = 50;
+    const setMinimum = jest.fn((value: number) => {
+      minimum = value;
+    });
+    mockUseNutritionAverages
+      .mockImplementationOnce(() => ({
+        ...defaultNutritionAverages(),
+        minimum,
+        setMinimum,
+      }))
+      .mockImplementationOnce(() => ({
+        ...defaultNutritionAverages(),
+        minimum,
+        setMinimum,
+      }));
     mockUseDailyGoalsRange.mockReturnValue({
       data: undefined,
       isLoading: false,
@@ -595,20 +606,34 @@ describe('Reports > Charts goals gate', () => {
       isLoading: false,
       isError: true,
     });
-    renderReports('charts');
+    const first = renderReports('charts');
     expect(
       screen.getByText(
-        'Daily status unavailable. Using recorded calories only.'
+        'Goal data unavailable. Turn the filter off to see charts using recorded calories.'
       )
     ).toBeInTheDocument();
     expect(
-      screen.queryByText(
+      screen.getByText(
         'Exclude days logged below this share of their calorie goal'
       )
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('widget-grid')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox'), {
+      target: { value: '0' },
+    });
+    expect(setMinimum).toHaveBeenCalledWith(0);
+    first.unmount();
+
+    renderReports('charts');
+    expect(
+      screen.queryByText(
+        'Goal data unavailable. Turn the filter off to see charts using recorded calories.'
+      )
     ).not.toBeInTheDocument();
+    expect(screen.getByTestId('widget-grid')).toBeInTheDocument();
   });
 
-  it('also waits when only one of goals or balances fails with a threshold', () => {
+  it('also offers the filter when only one of goals or balances fails with a threshold', () => {
     mockUseNutritionAverages.mockImplementationOnce(() => ({
       ...defaultNutritionAverages(),
       minimum: 50,
@@ -627,14 +652,14 @@ describe('Reports > Charts goals gate', () => {
     renderReports('charts');
     expect(
       screen.getByText(
-        'Daily status unavailable. Using recorded calories only.'
+        'Goal data unavailable. Turn the filter off to see charts using recorded calories.'
       )
     ).toBeInTheDocument();
     expect(
-      screen.queryByText(
+      screen.getByText(
         'Exclude days logged below this share of their calorie goal'
       )
-    ).not.toBeInTheDocument();
+    ).toBeInTheDocument();
   });
 
   it('keeps the charts available without a threshold when goals and balances fail', () => {
