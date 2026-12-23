@@ -9,14 +9,17 @@ import {
 import Toast from 'react-native-toast-message';
 
 import {
-  createMedication,
-  updateMedication,
-  updateMedicationStock,
-  deleteMedication,
-  createSchedule,
-  updateSchedule,
-  deleteSchedule,
-} from '../services/api/medicationsApi';
+  addMedication,
+  addSchedule,
+  changeMedication,
+  changeSchedule,
+  removeMedication,
+  removeSchedule,
+  saveStock,
+  type CatalogNames,
+  type MedicationCreate,
+} from '../offline/medicationSetup';
+import { useKeptOnPhone } from '../offline/savedOnPhoneToast';
 import {
   changeEntry,
   logEntry,
@@ -37,7 +40,6 @@ import { doseEntryLookup, type DueDose } from '../utils/medications';
 import { useDeviceTimezone } from './useDeviceClock';
 import { addLog } from '../services/LogService';
 import type {
-  CreateMedicationInput,
   UpdateMedicationInput,
   UpdateMedicationStockInput,
   CreateMedicationEntryInput,
@@ -99,9 +101,12 @@ export function useMedicationEntries(
 
 export function useCreateMedication() {
   const queryClient = useQueryClient();
+  const kept = useKeptOnPhone();
   return useMutation({
-    mutationFn: (body: CreateMedicationInput) => createMedication(body),
-    onSuccess: () => {
+    mutationFn: (body: MedicationCreate) => addMedication(body),
+    onMutate: kept.onMutate,
+    onSuccess: (_data, _variables, context) => {
+      kept.onSuccess(context);
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
     },
   });
@@ -109,10 +114,21 @@ export function useCreateMedication() {
 
 export function useUpdateMedication() {
   const queryClient = useQueryClient();
+  const kept = useKeptOnPhone();
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: UpdateMedicationInput }) =>
-      updateMedication(id, body),
-    onSuccess: (_data, variables) => {
+    onMutate: kept.onMutate,
+    mutationFn: ({
+      id,
+      body,
+      catalog,
+    }: {
+      id: string;
+      body: UpdateMedicationInput;
+      /** Catalog nutrients still to set up, when the server was not reached. */
+      catalog?: CatalogNames;
+    }) => changeMedication(id, body, catalog),
+    onSuccess: (_data, variables, context) => {
+      kept.onSuccess(context);
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
       queryClient.invalidateQueries({
         queryKey: medicationDetailQueryKey(variables.id),
@@ -123,16 +139,19 @@ export function useUpdateMedication() {
 
 export function useUpdateMedicationStock() {
   const queryClient = useQueryClient();
+  const kept = useKeptOnPhone();
   return useMutation({
+    onMutate: kept.onMutate,
     mutationFn: ({
       id,
       body,
     }: {
       id: string;
       body: UpdateMedicationStockInput;
-    }) => updateMedicationStock(id, body),
+    }) => saveStock(id, body),
     // Also after a failure: the change may have been saved and only the answer
     // lost, so show the current amount before it is sent again.
+    onSuccess: (_data, _variables, context) => kept.onSuccess(context),
     onSettled: (_data, _error, variables) => {
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
       queryClient.invalidateQueries({
@@ -144,9 +163,12 @@ export function useUpdateMedicationStock() {
 
 export function useDeleteMedication() {
   const queryClient = useQueryClient();
+  const kept = useKeptOnPhone();
   return useMutation({
-    mutationFn: (id: string) => deleteMedication(id),
-    onSuccess: () => {
+    onMutate: kept.onMutate,
+    mutationFn: (id: string) => removeMedication(id),
+    onSuccess: (_data, _variables, context) => {
+      kept.onSuccess(context);
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
     },
   });
@@ -154,15 +176,18 @@ export function useDeleteMedication() {
 
 export function useCreateMedicationSchedule() {
   const queryClient = useQueryClient();
+  const kept = useKeptOnPhone();
   return useMutation({
+    onMutate: kept.onMutate,
     mutationFn: ({
       medicationId,
       body,
     }: {
       medicationId: string;
       body: CreateScheduleInput;
-    }) => createSchedule(medicationId, body),
-    onSuccess: (_data, variables) => {
+    }) => addSchedule(medicationId, body),
+    onSuccess: (_data, variables, context) => {
+      kept.onSuccess(context);
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
       queryClient.invalidateQueries({
         queryKey: medicationDetailQueryKey(variables.medicationId),
@@ -173,16 +198,20 @@ export function useCreateMedicationSchedule() {
 
 export function useUpdateMedicationSchedule() {
   const queryClient = useQueryClient();
+  const kept = useKeptOnPhone();
   return useMutation({
+    onMutate: kept.onMutate,
     mutationFn: ({
       id,
+      medicationId,
       body,
     }: {
       id: string;
       medicationId: string;
       body: UpdateScheduleInput;
-    }) => updateSchedule(id, body),
-    onSuccess: (_data, variables) => {
+    }) => changeSchedule(id, medicationId, body),
+    onSuccess: (_data, variables, context) => {
+      kept.onSuccess(context);
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
       queryClient.invalidateQueries({
         queryKey: medicationDetailQueryKey(variables.medicationId),
@@ -193,10 +222,13 @@ export function useUpdateMedicationSchedule() {
 
 export function useDeleteMedicationSchedule() {
   const queryClient = useQueryClient();
+  const kept = useKeptOnPhone();
   return useMutation({
-    mutationFn: ({ id }: { id: string; medicationId: string }) =>
-      deleteSchedule(id),
-    onSuccess: (_data, variables) => {
+    onMutate: kept.onMutate,
+    mutationFn: ({ id, medicationId }: { id: string; medicationId: string }) =>
+      removeSchedule(id, medicationId),
+    onSuccess: (_data, variables, context) => {
+      kept.onSuccess(context);
       queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });
       queryClient.invalidateQueries({
         queryKey: medicationDetailQueryKey(variables.medicationId),

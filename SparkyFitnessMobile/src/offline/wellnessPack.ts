@@ -16,6 +16,7 @@ import {
   listInjections,
   listMedications,
   listPens,
+  listTitration,
 } from '../services/api/medicationsApi';
 import {
   fetchCustomMoods,
@@ -42,9 +43,11 @@ import { getCacheRow, putCacheRows } from './cacheStore';
 import { featureChoiceWrites, writeUnlessChanged } from './featureChoiceWrites';
 import { CACHE_COLLECTIONS, SINGLE_DOCUMENT_KEY } from './collections';
 import type { OfflineDb } from './types';
-import { WELLNESS_PACK_KEY } from './wellnessReads';
+import { DOSE_HISTORY_KEY, WELLNESS_PACK_KEY } from './wellnessReads';
 
 const DAYS = 7;
+/** Doses are kept longer, so adherence and the calendar work offline. */
+const DOSE_DAYS = 90;
 const FRESH_MS = 6 * 60 * 60 * 1000;
 
 /** True when the health logs have not all been saved recently. */
@@ -118,6 +121,7 @@ export async function refreshWellness(
       CACHE_COLLECTIONS.medicationEntriesDay,
       CACHE_COLLECTIONS.injections,
       CACHE_COLLECTIONS.pens,
+      CACHE_COLLECTIONS.titration,
       CACHE_COLLECTIONS.siteSuggestion,
     ],
     async () => {
@@ -128,13 +132,16 @@ export async function refreshWellness(
         'active',
         await listMedications({ activeOnly: true })
       );
-      for (const day of days) {
+      const since = addDays(today, -(DOSE_DAYS - 1));
+      const doses = await listEntries({ fromDate: since, toDate: today });
+      for (let day = today; day >= since; day = addDays(day, -1)) {
         await put(
           CACHE_COLLECTIONS.medicationEntriesDay,
           day,
-          await listEntries({ fromDate: day, toDate: day })
+          doses.filter((entry) => entry.entry_date.slice(0, 10) === day)
         );
       }
+      await put(CACHE_COLLECTIONS.pack, DOSE_HISTORY_KEY, { since });
       for (const med of all.filter((m) => m.is_glp1 && m.is_active)) {
         await keep(
           CACHE_COLLECTIONS.injections,
@@ -142,6 +149,11 @@ export async function refreshWellness(
           await listInjections(med.id)
         );
         await keep(CACHE_COLLECTIONS.pens, med.id, await listPens(med.id));
+        await keep(
+          CACHE_COLLECTIONS.titration,
+          med.id,
+          await listTitration(med.id)
+        );
         await keep(
           CACHE_COLLECTIONS.siteSuggestion,
           med.id,

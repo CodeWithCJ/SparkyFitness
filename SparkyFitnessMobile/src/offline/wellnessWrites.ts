@@ -1,3 +1,4 @@
+import { ensureCustomCategory } from './customCategory';
 /**
  * The health logs' saves that can be made with no connection (#4263).
  */
@@ -6,7 +7,10 @@ import {
   saveCustomMeasurement,
   upsertCheckIn,
 } from '../services/api/measurementsApi';
-import type { SaveCustomMeasurementPayload } from '../types/customMeasurements';
+import type {
+  SaveCustomCategoryPayload,
+  SaveCustomMeasurementPayload,
+} from '../types/customMeasurements';
 import type { CheckInMeasurement } from '../types/measurements';
 import {
   createMoodCheckin,
@@ -24,6 +28,9 @@ import { localMoodEntry, withCheckInFields } from './wellnessReads';
 import {
   CHECK_IN_UPSERT,
   CUSTOM_MEASUREMENT_SET,
+  NEW_CATEGORY_PREFIX,
+  waitingRows,
+  type CustomMeasurementPayload,
   MOOD_LOG,
   queueWellness,
   sendOrQueue,
@@ -64,17 +71,69 @@ export async function saveDailyCustomMeasurement(
   if (payload.entry_hour != null || payload.entry_timestamp || payload.notes) {
     return send();
   }
+  const entityId = customEntity(payload.entry_date, payload.category_id);
+  // A category still only on the phone keeps what is needed to add it.
+  const category = payload.category_id.startsWith(NEW_CATEGORY_PREFIX)
+    ? (
+        (await waitingRows(CUSTOM_MEASUREMENT_SET)).find((row) => {
+          const waiting = row.payload as CustomMeasurementPayload;
+          return waiting.categoryId === payload.category_id && waiting.category;
+        })?.payload as CustomMeasurementPayload | undefined
+      )?.category
+    : undefined;
   await sendOrQueue<void>({
     kind: CUSTOM_MEASUREMENT_SET,
-    entityId: customEntity(payload.entry_date, payload.category_id),
+    entityId,
     entryDate: payload.entry_date,
     payload: {
       entryDate: payload.entry_date,
       categoryId: payload.category_id,
       value: payload.value,
       source: payload.source,
+      ...(category && { category }),
     },
     send,
+    queued: () => undefined,
+  });
+}
+
+/**
+ * A once-a-day score in a category that may not exist yet, such as a GLP-1
+ * check-in's.
+ */
+export async function saveScore(params: {
+  entryDate: string;
+  categoryId?: string | number;
+  category: SaveCustomCategoryPayload;
+  value: string;
+  /** Told the id of a category this save added. */
+  onCategory?: (id: string) => void;
+}): Promise<void> {
+  const { entryDate, category, value, onCategory } = params;
+  const categoryId = params.categoryId
+    ? String(params.categoryId)
+    : `${NEW_CATEGORY_PREFIX}${category.name}`;
+  const isNew = categoryId.startsWith(NEW_CATEGORY_PREFIX);
+  await sendOrQueue<void>({
+    kind: CUSTOM_MEASUREMENT_SET,
+    entityId: customEntity(entryDate, categoryId),
+    entryDate,
+    payload: { entryDate, categoryId, value, ...(isNew && { category }) },
+    send: async () => {
+      let storedId = categoryId;
+      if (isNew) {
+        storedId = await ensureCustomCategory(category);
+        onCategory?.(storedId);
+      }
+      await saveCustomMeasurement({
+        category_id: storedId,
+        value,
+        entry_date: entryDate,
+        entry_hour: null,
+        entry_timestamp: new Date().toISOString(),
+        notes: '',
+      });
+    },
     queued: () => undefined,
   });
 }

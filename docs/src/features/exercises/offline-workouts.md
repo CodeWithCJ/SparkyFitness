@@ -18,7 +18,8 @@ Open the app once while it can reach your server. It then saves what a workout n
 - your workout plans for the next two weeks
 - the workouts you logged in the last 7 days, so the Diary can show them
 - your units, plates and profile
-- your medications, mood, measurements and symptoms of the last 7 days, your newest journal entries, and which features you turned off
+- your medications with their schedules, pens and dose plan, and your doses of the last 90 days
+- your mood, measurements and symptoms of the last 7 days, your newest journal entries, and which features you turned off
 
 This refresh runs by itself when the app is open and connected, at most every six hours. You can also start it from **Settings → Offline → Refresh now**, which shows when the last refresh finished.
 
@@ -74,7 +75,12 @@ With no connection you can log these from the Dashboard cards and the **+** butt
 
 | You can | Notes |
 |---|---|
-| Take, skip or unmark a scheduled dose | A dose logged offline no longer reminds you. |
+| Add, edit and delete a medication or supplement, and its schedules | It can be logged and reminds you at once. |
+| Track, refill and correct stock | Doses you log offline are subtracted. |
+| Add, edit and delete a GLP-1 pen or vial and a dose plan step | |
+| Take, skip or unmark a scheduled dose, also from its reminder or the widget | A dose logged offline no longer reminds you. |
+| Edit a logged dose or injection | |
+| Save the GLP-1 daily check-in | |
 | Log an as-needed dose, and remove it | Every one you log is kept. |
 | Log a GLP-1 injection, and remove it | The pen's count changes once it uploads. |
 | Add, edit and delete a mood check-in and its journal | Needs a server that keeps several check-ins a day. |
@@ -84,7 +90,11 @@ With no connection you can log these from the Dashboard cards and the **+** butt
 
 Waiting items show **Waiting to upload** where they are listed. A screen your phone has never saved asks you to connect first.
 
-These still need a connection: adding or changing medications, schedules, pens and titration, editing a logged dose or injection, photos, custom category setup, journal pictures and prompt editing, the GLP-1 check-in card and the cycle hub.
+Adherence and the calendar can show the last 90 days; older ones say **Connect to see older days**.
+
+These still need a connection: reading a supplement label from a photo, looking up a barcode your phone does not know, other photos, custom category setup, journal pictures and prompt editing, and the cycle hub.
+
+If a medication is changed on the phone and elsewhere, only the fields you changed on the phone are sent.
 
 If the same scheduled dose was also logged elsewhere the same way, nothing is added. If it was logged differently, **Settings → Offline** shows **Changed somewhere else**: tap it and choose **Keep this phone's** or **Keep the other**.
 

@@ -1,3 +1,4 @@
+import type { SaveCustomCategoryPayload } from '../types/customMeasurements';
 /**
  * Queueing and reading back the offline work of the medication, mood,
  * measurement and symptom logs (#4263). The kinds and payloads live here so
@@ -12,7 +13,9 @@ import type {
   LogInjectionInput,
   MoodCheckinCreateBody,
   MoodCheckinUpdateBody,
+  UpdateInjectionInput,
   UpdateJournalEntryRequest,
+  UpdateMedicationEntryInput,
   UpdateSymptomEntryBody,
 } from '@workspace/shared';
 import { addLog } from '../services/LogService';
@@ -40,6 +43,22 @@ export const MEDICATION_PRN_LOG = 'medication_prn.log';
 export const INJECTION_LOG = 'injection.log';
 export const SYMPTOM_LOG = 'symptom.log';
 export const SYMPTOM_FREE_SET = 'symptom_free.set';
+export const MEDICATION_SETUP = 'medication.setup';
+export const SCHEDULE_SETUP = 'medication_schedule.setup';
+export const PEN_SETUP = 'medication_pen.setup';
+export const TITRATION_SETUP = 'medication_titration.setup';
+export const STOCK_SET = 'medication_stock.set';
+export const STOCK_REFILL = 'medication_stock.refill';
+
+/** Changes to what a medication is, rather than to what was taken. */
+export const MEDICATION_SETUP_KINDS = [
+  MEDICATION_SETUP,
+  SCHEDULE_SETUP,
+  PEN_SETUP,
+  TITRATION_SETUP,
+  STOCK_SET,
+  STOCK_REFILL,
+];
 
 export const WELLNESS_KINDS = [
   CHECK_IN_UPSERT,
@@ -51,6 +70,7 @@ export const WELLNESS_KINDS = [
   INJECTION_LOG,
   SYMPTOM_LOG,
   SYMPTOM_FREE_SET,
+  ...MEDICATION_SETUP_KINDS,
 ];
 
 export const WELLNESS_PAYLOAD_VERSION = 1;
@@ -86,7 +106,12 @@ export interface CustomMeasurementPayload {
   source?: string;
   /** The stored entry being cleared, when the phone knows it. */
   entryId?: string;
+  /** The category to add first, when the server does not have it yet. */
+  category?: SaveCustomCategoryPayload;
 }
+
+/** `categoryId` of a category only the phone knows of. */
+export const NEW_CATEGORY_PREFIX = 'new:';
 
 /**
  * One log made or changed with no connection: something new (`create`), a
@@ -115,8 +140,14 @@ export type JournalPayload = EntryPayload<
   CreateJournalEntryRequest,
   UpdateJournalEntryRequest
 >;
-export type PrnDosePayload = EntryPayload<CreateMedicationEntryInput, never>;
-export type InjectionPayload = EntryPayload<LogInjectionInput, never>;
+export type PrnDosePayload = EntryPayload<
+  CreateMedicationEntryInput,
+  UpdateMedicationEntryInput
+>;
+export type InjectionPayload = EntryPayload<
+  LogInjectionInput,
+  UpdateInjectionInput
+>;
 export type SymptomPayload = EntryPayload<
   CreateSymptomEntryBody & { definition?: CreateSymptomDefinitionBody },
   UpdateSymptomEntryBody
@@ -139,7 +170,15 @@ export interface DosePayload {
   force?: boolean;
   /** The medication's name, for the Settings list. */
   name?: string;
+  /** Notes typed on a dose that has not uploaded yet. */
+  notes?: string | null;
 }
+
+/** A setup item added, changed or removed with no connection. */
+export type SetupPayload<
+  C extends object = object,
+  P extends object = object,
+> = EntryPayload<C, P> & { medicationId: string };
 
 export interface SymptomFreePayload {
   entryDate: string;
@@ -182,6 +221,14 @@ const MERGES: Record<string, (waiting: unknown, next: unknown) => unknown> = {
   [MEDICATION_PRN_LOG]: mergeEntry,
   [INJECTION_LOG]: mergeEntry,
   [SYMPTOM_LOG]: mergeEntry,
+  [MEDICATION_SETUP]: mergeEntry,
+  [SCHEDULE_SETUP]: mergeEntry,
+  [PEN_SETUP]: mergeEntry,
+  [TITRATION_SETUP]: mergeEntry,
+  [STOCK_SET]: (waiting, next) => ({
+    ...(waiting as object | null),
+    ...(next as object),
+  }),
   [MEDICATION_DOSE_SET]: (waiting, next) => {
     const old = waiting as DosePayload | null;
     return {
@@ -200,6 +247,56 @@ let queuedTotal = 0;
 /** How many logs this run has kept on the phone; compare before and after a save. */
 export function queuedCount(): number {
   return queuedTotal;
+}
+
+/** The ids a payload points at, deepest first: a pen before its medication. */
+const PARENT_KINDS: [kind: string, keys: string[]][] = [
+  [PEN_SETUP, ['pen_id']],
+  [SCHEDULE_SETUP, ['schedule_id', 'scheduleId']],
+  [MEDICATION_SETUP, ['medication_id', 'medicationId']],
+];
+
+/**
+ * The waiting row this one must upload after: the one adding a medication,
+ * schedule or pen it points at, or the medication's refill still ahead of it
+ * (the server recognises only the last refill it applied).
+ */
+async function parentRow(
+  kind: string,
+  entityId: string,
+  payload: unknown
+): Promise<string | undefined> {
+  const { create, patch, ...own } = (payload ?? {}) as Record<string, unknown>;
+  const fields: Record<string, unknown> = {
+    ...own,
+    ...(create as object | undefined),
+    ...(patch as object | undefined),
+  };
+  const rows = await waitingRows(
+    ...PARENT_KINDS.map(([parent]) => parent),
+    STOCK_REFILL
+  );
+  if (kind === STOCK_REFILL) {
+    const ahead = rows.filter(
+      (row) =>
+        row.kind === STOCK_REFILL &&
+        row.entityId !== entityId &&
+        (row.payload as SetupPayload).medicationId === fields.medicationId
+    );
+    if (ahead.length > 0) return ahead[ahead.length - 1].id;
+  }
+  for (const [parent, keys] of PARENT_KINDS) {
+    const wanted = keys.map((key) => fields[key]);
+    const found = rows.find(
+      (row) =>
+        row.kind === parent &&
+        row.entityId !== entityId &&
+        wanted.includes(row.entityId) &&
+        (row.payload as SetupPayload).create != null
+    );
+    if (found) return found.id;
+  }
+  return undefined;
 }
 
 /**
@@ -234,6 +331,7 @@ export async function queueWellness(
       entryDate,
       payload,
       payloadVersion: WELLNESS_PAYLOAD_VERSION,
+      dependsOn: await parentRow(kind, entityId, payload),
     };
     if (onlyIfWaiting) {
       const joined = await enqueueOutbox(
@@ -316,7 +414,11 @@ export async function sendOrQueue<T>(options: {
   const startedUnder = options.startedUnder ?? accountGeneration();
   const keep = (value: unknown) =>
     queueWellness(kind, entityId, entryDate, value, startedUnder);
-  if (await waitingRow(kind, entityId)) {
+  if (
+    (await waitingRow(kind, entityId)) ||
+    // The server has not heard of what this points at yet.
+    (await parentRow(kind, entityId, payload))
+  ) {
     // Sending past it would let the older save upload over this one.
     if (await keep(payload)) return queued();
     throw new Error('Could not save this on the phone. Try again.');

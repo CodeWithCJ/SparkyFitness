@@ -43,6 +43,8 @@ import {
 
 /** Written when the offline pack has saved the health logs' recent days. */
 export const WELLNESS_PACK_KEY = 'wellness_completed';
+/** Holds `{ since }`, the first day whose doses the pack saved. */
+export const DOSE_HISTORY_KEY = 'medication_history';
 
 interface Kept<T> {
   value: T;
@@ -203,12 +205,21 @@ export function readLatestCustomEntries(
   );
 }
 
-export function readCustomCategories(): Promise<CustomCategory[]> {
-  return keptRead(
+export async function readCustomCategories(): Promise<CustomCategory[]> {
+  const categories = await keptRead(
     CACHE_COLLECTIONS.measurementOther,
     'categories',
-    fetchCustomCategories
+    () => fetchCustomCategories()
   );
+  const result = [...categories];
+  for (const row of await waitingRows(CUSTOM_MEASUREMENT_SET)) {
+    const { categoryId, category } = row.payload as CustomMeasurementPayload;
+    if (!category || result.some((known) => known.name === category.name)) {
+      continue;
+    }
+    result.push({ ...category, id: categoryId } as CustomCategory);
+  }
+  return result;
 }
 
 export async function readCustomDay(

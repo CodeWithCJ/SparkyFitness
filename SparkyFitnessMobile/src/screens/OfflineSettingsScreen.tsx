@@ -9,6 +9,12 @@ import {
   INJECTION_LOG,
   MEDICATION_DOSE_SET,
   MEDICATION_PRN_LOG,
+  MEDICATION_SETUP,
+  PEN_SETUP,
+  SCHEDULE_SETUP,
+  STOCK_REFILL,
+  STOCK_SET,
+  TITRATION_SETUP,
   JOURNAL_LOG,
   MOOD_LOG,
   SYMPTOM_FREE_SET,
@@ -116,6 +122,19 @@ function kindLabel(row: OutboxRow, t: TFunction): string {
     return t('offline.kind.water', { defaultValue: 'Drink' });
   }
   switch (row.kind) {
+    case MEDICATION_SETUP:
+      return t('offline.kind.medicationSetup', { defaultValue: 'Medication' });
+    case SCHEDULE_SETUP:
+      return t('offline.kind.schedule', {
+        defaultValue: 'Medication schedule',
+      });
+    case PEN_SETUP:
+      return t('offline.kind.pen', { defaultValue: 'Pen or vial' });
+    case TITRATION_SETUP:
+      return t('offline.kind.titration', { defaultValue: 'Dose step' });
+    case STOCK_SET:
+    case STOCK_REFILL:
+      return t('offline.kind.stock', { defaultValue: 'Medication stock' });
     case CHECK_IN_UPSERT:
     case CUSTOM_MEASUREMENT_SET:
       return t('offline.kind.measurement', { defaultValue: 'Measurements' });

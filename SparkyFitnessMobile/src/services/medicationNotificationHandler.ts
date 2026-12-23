@@ -20,6 +20,9 @@ import {
   listMedications,
 } from './api/medicationsApi';
 import { withDoseLock } from '../offline/doseLock';
+import { logEntry, readMedications } from '../offline/medicationOffline';
+import { isUnsentMedication } from '../offline/medicationSetup';
+import { serverMayBeDown } from '../utils/serverErrors';
 import { queryClient } from '../hooks/queryClient';
 import { invalidateMedicationEntryCaches } from '../hooks/invalidateMedicationEntryCaches';
 import { addLog, _flushBuffer } from '../services/LogService';
@@ -1206,6 +1209,44 @@ async function clearMatchingReminders(
   );
 }
 
+/**
+ * Keeps a press in the phone's upload queue, so the app shows the dose at
+ * once, when the server cannot be reached or has not heard of the medication
+ * yet. False leaves the press to the reminder's own retry queue.
+ */
+async function logOnPhone(press: {
+  status: MedicationEntryStatus;
+  doses: { medicationId: string; scheduleId: string | null }[];
+  entryDate: string;
+  takenAt: string | undefined;
+  userId: string | null;
+}): Promise<boolean> {
+  const { status, doses, entryDate, takenAt, userId } = press;
+  if (status !== 'taken' && status !== 'skipped') return false;
+  const saved = await readMedications();
+  const logs = [];
+  for (const { medicationId, scheduleId } of doses) {
+    const medication = saved.find((med) => med.id === medicationId);
+    const otherAccount =
+      !!userId && !!medication?.user_id && medication.user_id !== userId;
+    if (!medication || !scheduleId || otherAccount) return false;
+    logs.push({ medication, scheduleId });
+  }
+  for (const { medication, scheduleId } of logs) {
+    await logEntry(
+      {
+        medication_id: medication.id,
+        schedule_id: scheduleId,
+        status,
+        entry_date: entryDate,
+        taken_at: takenAt,
+      },
+      medication.name
+    );
+  }
+  return true;
+}
+
 async function handleNotificationAction(
   status: MedicationEntryStatus,
   doses: { medicationId: string; scheduleId: string | null }[],
@@ -1216,6 +1257,15 @@ async function handleNotificationAction(
   serverId: string | null = null
 ): Promise<boolean> {
   const takenAt = status === 'taken' ? new Date().toISOString() : undefined;
+  const finishOnPhone = async (): Promise<boolean> => {
+    const press = { status, doses, entryDate, takenAt, userId };
+    if (!(await logOnPhone(press))) return false;
+    await removePendingAction({ key, entryDate, doses, userId, serverId });
+    await removeSnoozedReminder(key);
+    await clearMatchingReminders(notificationId, key, doses, entryDate);
+    invalidateMedicationEntryCaches(queryClient);
+    return true;
+  };
   try {
     // Dismiss the tapped notification immediately so Android / Wear OS clears
     // the interacted reminder right away. Sibling delivered and scheduled repeat
@@ -1250,6 +1300,10 @@ async function handleNotificationAction(
     // fields; if ownership cannot be checked (offline) the press is queued, and
     // the replay checks it the same way.
     if (!serverConfig) throw new Error('Server configuration not found.');
+    const unsent = await Promise.all(
+      doses.map((d) => isUnsentMedication(d.medicationId))
+    );
+    if (unsent.some(Boolean) && (await finishOnPhone())) return true;
     const medications = await listMedications({ serverConfig });
     const ownedIds = new Set(medications.map((m) => m.id));
     const activeUserIds = new Set(
@@ -1356,6 +1410,20 @@ async function handleNotificationAction(
     );
     return true;
   } catch (error) {
+    try {
+      const sameServer = !belongsToOtherServer(
+        serverId,
+        (await currentServerConfig())?.id ?? null
+      );
+      if (sameServer && serverMayBeDown(error) && (await finishOnPhone())) {
+        return true;
+      }
+    } catch (queueError) {
+      addLog(
+        `[MedicationNotificationAction] Could not keep the press: ${(queueError as Error).message}`,
+        'ERROR'
+      );
+    }
     await enqueuePendingAction({
       key,
       notificationId,

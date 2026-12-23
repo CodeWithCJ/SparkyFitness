@@ -1,3 +1,4 @@
+import { serverMayBeDown } from '../../utils/serverErrors';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
@@ -117,7 +118,7 @@ const MedicationLogCalendar: React.FC<MedicationLogCalendarProps> = ({
     [year, monthNumber, firstDayOfWeek]
   );
 
-  const { data: entries = [] } = useMedicationEntries({
+  const { data: entries = [], error: entriesError } = useMedicationEntries({
     fromDate: grid.gridStart,
     toDate: grid.gridEnd,
     medicationId: activeMedId,
@@ -279,6 +280,13 @@ const MedicationLogCalendar: React.FC<MedicationLogCalendarProps> = ({
               month: monthLabel,
             })}
           </Text>
+          {serverMayBeDown(entriesError) ? (
+            <Text className="text-xs text-text-muted mt-1">
+              {t('medications.adherence.needsConnection', {
+                defaultValue: 'Connect to see older days.',
+              })}
+            </Text>
+          ) : null}
 
           <View className="flex-row justify-between items-center mt-3 mb-2">
             <Pressable

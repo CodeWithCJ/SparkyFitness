@@ -65,6 +65,8 @@ export const CACHE_COLLECTIONS = {
   customReports: 'custom_reports',
   /** The person's medications, keyed `all` or `active`. */
   medications: 'medications',
+  /** A GLP-1 medication's titration steps, keyed by its id. */
+  titration: 'titration',
   /** A day's dose log (injections included), keyed by YYYY-MM-DD. */
   medicationEntriesDay: 'medication_entries_day',
   /** A medication's injections, pens and site suggestion, keyed by its id. */

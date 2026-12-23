@@ -36,6 +36,7 @@ import {
   listMedications,
   logInjection,
   updateEntry,
+  updateInjection,
 } from '../../services/api/medicationsApi';
 import {
   createMoodCheckin,
@@ -76,6 +77,7 @@ import {
   MEDICATION_DOSE_SET,
   MEDICATION_PRN_LOG,
   MOOD_LOG,
+  NEW_CATEGORY_PREFIX,
   SYMPTOM_FREE_SET,
   SYMPTOM_LOG,
   WELLNESS_PAYLOAD_VERSION,
@@ -90,12 +92,16 @@ import {
   type SymptomFreePayload,
   type SymptomPayload,
 } from '../wellnessQueue';
+import { ensureCustomCategory } from '../customCategory';
+import { registerMedicationSetupHandlers } from './medicationSetup';
 import { registerOutboxHandler } from './registry';
 
 type Config = ServerConfig | undefined;
 
 /** A removal that finds nothing has already happened. */
-async function removeIfThere(remove: () => Promise<unknown>): Promise<void> {
+export async function removeIfThere(
+  remove: () => Promise<unknown>
+): Promise<void> {
   try {
     await remove();
   } catch (error) {
@@ -103,7 +109,7 @@ async function removeIfThere(remove: () => Promise<unknown>): Promise<void> {
   }
 }
 
-function register(
+export function register(
   kind: string,
   send: (row: OutboxRow, config: Config) => Promise<SendResult | void>,
   onSynced: (row: OutboxRow) => void
@@ -134,8 +140,14 @@ async function sendCustomMeasurement(
   row: OutboxRow,
   config: Config
 ): Promise<void> {
-  const { entryDate, categoryId, value, source, entryId } =
+  const { entryDate, value, source, entryId, category, ...rest } =
     row.payload as CustomMeasurementPayload;
+  let { categoryId } = rest;
+  if (categoryId.startsWith(NEW_CATEGORY_PREFIX)) {
+    // Cleared before it was ever added: nothing to remove.
+    if (value === null || !category) return;
+    categoryId = await ensureCustomCategory(category, config);
+  }
   if (value !== null) {
     await saveCustomMeasurement(
       {
@@ -195,6 +207,7 @@ async function sendDose(row: OutboxRow, config: Config): Promise<SendResult> {
               status: dose.status,
               entry_date: dose.entryDate,
               taken_at: dose.takenAt ?? undefined,
+              ...(dose.notes !== undefined && { notes: dose.notes }),
               client_id: dose.clientId,
             },
             config
@@ -215,7 +228,8 @@ async function sendDose(row: OutboxRow, config: Config): Promise<SendResult> {
         await removeIfThere(() => deleteEntry(entry.id, config));
       } else if (
         entry.status !== dose.status ||
-        entry.schedule_id !== dose.scheduleId
+        entry.schedule_id !== dose.scheduleId ||
+        dose.notes !== undefined
       ) {
         await updateEntry(
           entry.id,
@@ -223,6 +237,7 @@ async function sendDose(row: OutboxRow, config: Config): Promise<SendResult> {
             schedule_id: dose.scheduleId,
             status: dose.status,
             taken_at: dose.takenAt ?? undefined,
+            ...(dose.notes !== undefined && { notes: dose.notes }),
           },
           config
         );
@@ -260,7 +275,7 @@ interface EntryOps<C, P> {
  * is repeated under the same key, which answers with the stored entry, so the
  * later change or removal reaches it.
  */
-function sendEntry<C, P>(ops: EntryOps<C, P>) {
+export function sendEntry<C, P>(ops: EntryOps<C, P>) {
   return async (row: OutboxRow, config: Config): Promise<void> => {
     const payload = row.payload as EntryPayload<C, P>;
     const startedUnder = accountGeneration();
@@ -298,19 +313,25 @@ const sendJournal = sendEntry<
   remove: deleteJournalEntry,
 });
 
-const sendPrnDose = sendEntry<NonNullable<PrnDosePayload['create']>, never>({
+const sendPrnDose = sendEntry<
+  NonNullable<PrnDosePayload['create']>,
+  NonNullable<PrnDosePayload['patch']>
+>({
   create: (body, clientId, config) =>
     createEntry({ ...body, client_id: clientId }, config),
+  patch: updateEntry,
   remove: deleteEntry,
 });
 
-const sendInjection = sendEntry<NonNullable<InjectionPayload['create']>, never>(
-  {
-    create: (body, clientId, config) =>
-      logInjection({ ...body, client_id: clientId }, config),
-    remove: deleteInjection,
-  }
-);
+const sendInjection = sendEntry<
+  NonNullable<InjectionPayload['create']>,
+  NonNullable<InjectionPayload['patch']>
+>({
+  create: (body, clientId, config) =>
+    logInjection({ ...body, client_id: clientId }, config),
+  patch: updateInjection,
+  remove: deleteInjection,
+});
 
 const sendSymptom = sendEntry<
   NonNullable<SymptomPayload['create']>,
@@ -407,4 +428,5 @@ export function registerWellnessHandlers(): void {
   register(INJECTION_LOG, sendInjection, refreshMedications);
   register(SYMPTOM_LOG, sendSymptom, refreshSymptoms);
   register(SYMPTOM_FREE_SET, sendSymptomFree, refreshSymptoms);
+  registerMedicationSetupHandlers(refreshMedications);
 }

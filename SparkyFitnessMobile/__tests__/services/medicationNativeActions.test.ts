@@ -47,6 +47,13 @@ jest.mock('expo-network', () => ({
     return { remove: jest.fn() };
   },
 }));
+jest.mock('../../src/offline/medicationOffline', () => ({
+  logEntry: jest.fn(),
+  readMedications: jest.fn(async () => []),
+}));
+jest.mock('../../src/offline/medicationSetup', () => ({
+  isUnsentMedication: jest.fn(async () => false),
+}));
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
 // Presses are written with the account that is active when they are handled.
 jest.mock('../../src/services/storage', () => ({

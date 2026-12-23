@@ -2407,6 +2407,7 @@
       }
     },
     "adherence": {
+      "needsConnection": "Connect to see older days.",
       "screenTitle": "Adherence",
       "openTitle": "Adherence & log",
       "openSubtitle": "Checklist, streaks, month calendar and dose history",
@@ -13164,6 +13165,7 @@
     "cancelledReason": "Cancelled reason:"
   },
   "offline": {
+    "needsConnection": "This needs a connection.",
     "savedTitle": "Saved on this phone",
     "savedMessage": "It uploads when the server can be reached.",
     "keptAdded_one": "Pictures of {{count}} exercise will be kept offline",
@@ -13265,6 +13267,11 @@
       "saveSeparately": "Keep both"
     },
     "kind": {
+      "medicationSetup": "Medication",
+      "schedule": "Medication schedule",
+      "pen": "Pen or vial",
+      "titration": "Dose step",
+      "stock": "Medication stock",
       "workout": "Workout",
       "run": "Run",
       "watchRun": "Run on watch",

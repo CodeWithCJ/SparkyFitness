@@ -399,19 +399,24 @@ export const upsertCheckIn = async (
   });
 };
 
-export const fetchCustomCategories = async (): Promise<CustomCategory[]> => {
+export const fetchCustomCategories = async (
+  serverConfig?: ServerConfig
+): Promise<CustomCategory[]> => {
   return apiFetch<CustomCategory[]>({
     endpoint: '/api/measurements/custom-categories',
+    serverConfig,
     serviceName: 'Measurements API',
     operation: 'fetch custom categories',
   });
 };
 
 export const createCustomCategory = async (
-  payload: SaveCustomCategoryPayload
+  payload: SaveCustomCategoryPayload,
+  serverConfig?: ServerConfig
 ): Promise<CustomCategory> => {
   return apiFetch<CustomCategory>({
     endpoint: '/api/measurements/custom-categories',
+    serverConfig,
     serviceName: 'Measurements API',
     operation: 'create custom category',
     method: 'POST',

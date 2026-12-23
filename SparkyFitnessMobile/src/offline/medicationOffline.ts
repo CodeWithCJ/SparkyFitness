@@ -3,14 +3,21 @@
  * read, and the saves that can be kept on the phone. Upload checks and the
  * reminder buttons read the server alone, not these.
  */
-import type {
-  CreateMedicationEntryInput,
-  InjectionEntry,
-  LogInjectionInput,
-  MedicationDetail,
-  MedicationEntry,
-  MedicationPen,
+import {
+  buildSerumCurve,
+  INJECTION_SITES,
+  SITE_REST_DAYS,
+  suggestNextSite,
+  type SerumCurveResponse,
+  type TitrationStep,
+  type CreateMedicationEntryInput,
+  type InjectionEntry,
+  type LogInjectionInput,
+  type MedicationDetail,
+  type MedicationEntry,
+  type MedicationPen,
   SiteSuggestionResponse,
+  UpdateInjectionInput,
   UpdateMedicationEntryInput,
 } from '@workspace/shared';
 import {
@@ -18,15 +25,25 @@ import {
   deleteEntry,
   deleteInjection,
   getMedication,
+  getSerumCurve,
   getSiteSuggestion,
   listEntries,
   listInjections,
   listMedications,
   listPens,
+  listTitration,
   logInjection,
   updateEntry,
+  updateInjection,
 } from '../services/api/medicationsApi';
 import { getTodayDate } from '../utils/dateUtils';
+import { serverMayBeDown } from '../utils/serverErrors';
+import {
+  isUnsentMedication,
+  withWaitingPens,
+  withWaitingSetup,
+  withWaitingTitration,
+} from './medicationSetup';
 import { newUuid } from '../utils/ids';
 import { getCacheRow, listCacheRows, putCacheRows } from './cacheStore';
 import { CACHE_COLLECTIONS } from './collections';
@@ -38,6 +55,7 @@ import {
 import type { OutboxRow } from './types';
 import { withOfflineFallback } from './withOfflineFallback';
 import {
+  changeOrQueue,
   createOrQueue,
   overlayEntries,
   removeOrQueue,
@@ -48,12 +66,16 @@ import {
   INJECTION_LOG,
   MEDICATION_DOSE_SET,
   MEDICATION_PRN_LOG,
+  MEDICATION_SETUP,
+  PEN_SETUP,
+  queueWellness,
   sendOrQueue,
+  TITRATION_SETUP,
   waitingRow,
   waitingRows,
   type DosePayload,
 } from './wellnessQueue';
-import { keptRead } from './wellnessReads';
+import { DOSE_HISTORY_KEY, keptRead } from './wellnessReads';
 
 export interface EntryFilters {
   fromDate?: string;
@@ -125,6 +147,7 @@ function withDose(
     schedule_id: dose.scheduleId,
     status: dose.status,
     taken_at: loggedAt,
+    ...(dose.notes !== undefined && { notes: dose.notes }),
     med_name_snapshot: current?.med_name_snapshot ?? dose.name ?? null,
     ...{ waiting_upload: true },
   };
@@ -146,7 +169,11 @@ async function withWaitingDoses(
       entries = withDose(entries, row, filters);
     }
   }
-  entries = overlayEntries<MedicationEntry, CreateMedicationEntryInput, never>(
+  entries = overlayEntries<
+    MedicationEntry,
+    CreateMedicationEntryInput,
+    UpdateMedicationEntryInput
+  >(
     entries,
     rows.filter((row) => row.kind === MEDICATION_PRN_LOG),
     (create, id, display) => {
@@ -163,7 +190,11 @@ async function withWaitingDoses(
       return withinFilters(built, filters) ? built : null;
     }
   );
-  return overlayEntries<MedicationEntry, LogInjectionInput, never>(
+  const withInjections = overlayEntries<
+    MedicationEntry,
+    LogInjectionInput,
+    UpdateInjectionInput
+  >(
     entries,
     rows.filter((row) => row.kind === INJECTION_LOG),
     (create, id, display) => {
@@ -182,36 +213,58 @@ async function withWaitingDoses(
       return withinFilters(built, filters) ? built : null;
     }
   );
+  // An injection's time is named differently from a dose's.
+  return withInjections.map((entry) => {
+    const injectedAt = (entry as { injected_at?: string }).injected_at;
+    return injectedAt ? { ...entry, taken_at: injectedAt } : entry;
+  });
 }
 
-export function readMedications(opts?: {
+export async function readMedications(opts?: {
   activeOnly?: boolean;
 }): Promise<MedicationDetail[]> {
-  return keptRead(
+  // A waiting change can switch one back on, which the saved active list
+  // would not have.
+  const waiting = await waitingRows(MEDICATION_SETUP);
+  if (opts?.activeOnly && waiting.length > 0) {
+    return (await readMedications()).filter((med) => med.is_active);
+  }
+  const saved = await keptRead<MedicationDetail[]>(
     CACHE_COLLECTIONS.medications,
     opts?.activeOnly ? 'active' : 'all',
-    () => listMedications(opts)
+    () => listMedications(opts),
+    [],
+    undefined,
+    async () => waiting.length > 0
   );
+  return withWaitingSetup(saved);
 }
 
 export async function readMedication(id: string): Promise<MedicationDetail> {
-  return withOfflineFallback<MedicationDetail>({
-    fetch: () => getMedication(id),
-    read: async (db, serverConfigId) => {
-      const lists = await listCacheRows(
-        db,
-        serverConfigId,
-        CACHE_COLLECTIONS.medications
-      );
-      for (const list of lists) {
-        const found = (
-          list.payload as { value: MedicationDetail[] }
-        ).value.find((med) => med.id === id);
-        if (found) return found;
-      }
-      return null;
-    },
-  });
+  const saved = (await isUnsentMedication(id))
+    ? null
+    : await withOfflineFallback<MedicationDetail>({
+        fetch: () => getMedication(id),
+        read: async (db, serverConfigId) => {
+          const lists = await listCacheRows(
+            db,
+            serverConfigId,
+            CACHE_COLLECTIONS.medications
+          );
+          for (const list of lists) {
+            const found = (
+              list.payload as { value: MedicationDetail[] }
+            ).value.find((med) => med.id === id);
+            if (found) return found;
+          }
+          return null;
+        },
+      });
+  const found = (await withWaitingSetup(saved ? [saved] : [])).find(
+    (med) => med.id === id
+  );
+  if (!found) throw new Error('Medication not found');
+  return found;
 }
 
 export async function readMedicationEntries(
@@ -250,6 +303,15 @@ export async function readMedicationEntries(
         'all'
       );
       if (days.length === 0 && !packed) return null;
+      // Days before the saved ones are unknown, not days with no doses.
+      const history = await getCacheRow(
+        db,
+        serverConfigId,
+        CACHE_COLLECTIONS.pack,
+        DOSE_HISTORY_KEY
+      );
+      const since = (history?.payload as { since?: string } | undefined)?.since;
+      if (since && fromDate && fromDate < since) return null;
       return days
         .flatMap((row) => row.payload as MedicationEntry[])
         .filter((entry) => withinFilters(entry, filters));
@@ -261,9 +323,11 @@ export async function readMedicationEntries(
 export async function readInjections(
   medicationId: string
 ): Promise<InjectionEntry[]> {
-  const saved = await keptRead(CACHE_COLLECTIONS.injections, medicationId, () =>
-    listInjections(medicationId)
-  );
+  const saved = (await isUnsentMedication(medicationId))
+    ? []
+    : await keptRead(CACHE_COLLECTIONS.injections, medicationId, () =>
+        listInjections(medicationId)
+      );
   return overlayEntries<InjectionEntry, LogInjectionInput, never>(
     saved,
     await waitingRows(INJECTION_LOG),
@@ -283,18 +347,70 @@ export async function readInjections(
   );
 }
 
-export function readPens(medicationId: string): Promise<MedicationPen[]> {
-  return keptRead(CACHE_COLLECTIONS.pens, medicationId, () =>
-    listPens(medicationId)
-  );
+export async function readPens(medicationId: string): Promise<MedicationPen[]> {
+  const unsent = await isUnsentMedication(medicationId);
+  const saved = unsent
+    ? []
+    : await keptRead<MedicationPen[]>(
+        CACHE_COLLECTIONS.pens,
+        medicationId,
+        () => listPens(medicationId),
+        [],
+        undefined,
+        async () => (await waitingRows(PEN_SETUP)).length > 0
+      );
+  return withWaitingPens(saved, medicationId);
 }
 
-export function readSiteSuggestion(
+export async function readTitration(
+  medicationId: string
+): Promise<TitrationStep[]> {
+  const unsent = await isUnsentMedication(medicationId);
+  const saved = unsent
+    ? []
+    : await keptRead<TitrationStep[]>(
+        CACHE_COLLECTIONS.titration,
+        medicationId,
+        () => listTitration(medicationId),
+        [],
+        undefined,
+        async () => (await waitingRows(TITRATION_SETUP)).length > 0
+      );
+  return withWaitingTitration(saved, medicationId);
+}
+
+export async function readSiteSuggestion(
   medicationId: string
 ): Promise<SiteSuggestionResponse> {
+  if (await isUnsentMedication(medicationId)) {
+    return {
+      ...suggestNextSite([]),
+      sites: INJECTION_SITES,
+      restDays: SITE_REST_DAYS,
+      activeSiteIds: null,
+    };
+  }
   return keptRead(CACHE_COLLECTIONS.siteSuggestion, medicationId, () =>
     getSiteSuggestion(medicationId)
   );
+}
+
+/** The server's curve, or the same model run on the phone's injections. */
+export async function readSerumCurve(
+  medicationId: string
+): Promise<SerumCurveResponse> {
+  const local = async () =>
+    buildSerumCurve(
+      await readMedication(medicationId),
+      await readInjections(medicationId)
+    );
+  if ((await waitingRows(INJECTION_LOG)).length > 0) return local();
+  try {
+    return await getSerumCurve(medicationId);
+  } catch (error) {
+    if (!serverMayBeDown(error)) throw error;
+    return local();
+  }
 }
 
 /** A scheduled slot's wanted state: taken, skipped or (null) not logged. */
@@ -382,10 +498,10 @@ export async function logEntry(
   });
 }
 
-/**
- * `entry` is what the screen showed. Without it, or for a change that is not a
- * slot's taken / skipped, the server is needed.
- */
+/** The fields a tap on a dose changes; anything else is an edit. */
+const DOSE_TAP_FIELDS = ['schedule_id', 'status', 'taken_at'];
+
+/** `entry` is what the screen showed. */
 export async function changeEntry(
   id: string,
   body: UpdateMedicationEntryInput,
@@ -393,22 +509,89 @@ export async function changeEntry(
 ): Promise<MedicationEntry> {
   const scheduleId = body.schedule_id ?? entry?.schedule_id;
   const { status } = body;
-  if (!entry || !scheduleId || (status !== 'taken' && status !== 'skipped')) {
-    return updateEntry(id, body);
+  const isSlot =
+    !!entry &&
+    !!scheduleId &&
+    (status === 'taken' || status === 'skipped') &&
+    Object.keys(body).every((key) => DOSE_TAP_FIELDS.includes(key));
+  if (isSlot) {
+    const saved = await setDose(
+      {
+        medicationId: entry.medication_id,
+        scheduleId,
+        entryDate: entry.entry_date.slice(0, 10),
+        status,
+        takenAt: body.taken_at ?? null,
+        seenEntryId: isPendingEntryId(id) ? undefined : id,
+        name: entry.med_name_snapshot ?? undefined,
+      },
+      () => updateEntry(id, body)
+    );
+    return saved as MedicationEntry;
   }
-  const saved = await setDose(
-    {
-      medicationId: entry.medication_id,
-      scheduleId,
-      entryDate: entry.entry_date.slice(0, 10),
-      status,
-      takenAt: body.taken_at ?? null,
-      seenEntryId: isPendingEntryId(id) ? undefined : id,
-      name: entry.med_name_snapshot ?? undefined,
-    },
-    () => updateEntry(id, body)
+  const next = {
+    ...(entry as MedicationEntry),
+    ...body,
+    id,
+  } as MedicationEntry;
+  const entryDate = (
+    body.entry_date ??
+    entry?.entry_date ??
+    getTodayDate()
+  ).slice(0, 10);
+  // A slot the server has not heard of is changed where it waits.
+  if (isPendingEntryId(id) && (await changeWaitingDose(id, body))) return next;
+  return changeOrQueue({
+    kind: MEDICATION_PRN_LOG,
+    id,
+    entryDate,
+    change: { patch: body },
+    send: () => updateEntry(id, body),
+    queued: () => next,
+  });
+}
+
+async function changeWaitingDose(
+  id: string,
+  body: UpdateMedicationEntryInput
+): Promise<boolean> {
+  const clientId = pendingEntryClientId(id);
+  const row = (await waitingRows(MEDICATION_DOSE_SET)).find(
+    (waiting) => (waiting.payload as DosePayload).clientId === clientId
   );
-  return saved as MedicationEntry;
+  if (!row) return false;
+  const dose = row.payload as DosePayload;
+  const status =
+    body.status === 'taken' || body.status === 'skipped'
+      ? body.status
+      : dose.status;
+  return queueWellness(
+    MEDICATION_DOSE_SET,
+    row.entityId,
+    dose.entryDate,
+    {
+      ...dose,
+      status,
+      takenAt: body.taken_at ?? dose.takenAt,
+      ...(body.notes !== undefined && { notes: body.notes }),
+    },
+    undefined,
+    true
+  );
+}
+
+export function changeInjection(
+  id: string,
+  body: UpdateInjectionInput
+): Promise<unknown> {
+  return changeOrQueue<unknown>({
+    kind: INJECTION_LOG,
+    id,
+    entryDate: (body.entry_date ?? getTodayDate()).slice(0, 10),
+    change: { patch: body },
+    send: () => updateInjection(id, body),
+    queued: () => ({ id, ...body }),
+  });
 }
 
 export async function removeEntry(entry: MedicationEntry): Promise<void> {
