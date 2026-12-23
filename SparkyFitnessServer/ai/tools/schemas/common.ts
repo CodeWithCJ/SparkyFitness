@@ -30,6 +30,17 @@ export function parseFlag(value: unknown): unknown {
 
 export const flagSchema = z.preprocess(parseFlag, z.boolean().optional());
 
+// Models often send whole numbers as strings ("20"), or null for "not set".
+// Other strings are left for z.number() to reject.
+export const pageNumber = (schema: z.ZodNumber) =>
+  z.preprocess((value) => {
+    if (value === null) return undefined;
+    if (typeof value !== 'string') return value;
+    const text = value.trim();
+    if (text === '') return undefined;
+    return /^\d+$/.test(text) ? Number(text) : value;
+  }, schema.optional());
+
 // Day-string input. Accepts strict YYYY-MM-DD plus the forgiving forms small
 // local models commonly emit: "today"/"yesterday"/"tomorrow" keywords and ISO
 // timestamps ("2026-07-10T00:00:00"). Handlers call normalizeDayKeywords()
@@ -195,6 +206,17 @@ export function toolDateRangeError(
     return `Date range too large (maximum ${maxDays} days).`;
   }
   return null;
+}
+
+/** The same check for a range that may be open at either end or both. */
+export function openDateRangeError(
+  startDate: string | null,
+  endDate: string | null
+): string | null {
+  const from = startDate ?? endDate;
+  const to = endDate ?? startDate;
+  if (!from || !to) return null;
+  return toolDateRangeError(from, to, Infinity, { allowDeferred: false });
 }
 
 // Models often send a list of ids as one comma-separated string, or a

@@ -1,3 +1,4 @@
+import { actorUserIdFor } from '../db/poolManager.js';
 import {
   addDays,
   buildTrainingReview,
@@ -158,6 +159,9 @@ async function getPlanProposals(
       : null;
   }
   if (!plan) return null;
+  // In a family member's account the database also shows the signed-in person's
+  // own plans, so the ID may be one of those.
+  if (actorUserIdFor(userId) !== userId && plan.user_id !== userId) return null;
 
   const assignments = toAssignments(plan);
   const cutoffs = new Map<string, Date | null>();

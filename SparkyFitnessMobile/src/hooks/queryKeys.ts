@@ -249,6 +249,10 @@ export const checkInPhotoDatesQueryKey = [
 ] as const;
 
 export const customCategoriesQueryKey = ['customCategories'] as const;
+/** Root of every routine day query; category edits and ticks refresh it. */
+export const routinesQueryKeyRoot = ['routines'] as const;
+export const routinesQueryKey = (date: string) =>
+  [...routinesQueryKeyRoot, date] as const;
 /** Root of every per-day custom-entry list; each row embeds its category info. */
 export const customMeasurementsRootQueryKey = ['customMeasurements'] as const;
 
@@ -457,8 +461,13 @@ export const coachUnreadQueryKey = ['coaches', 'unread'] as const;
 export const coachNudgesQueryKey = (coachId: string) =>
   ['coaches', 'nudges', coachId] as const;
 
+export const nutritionTrendsRootQueryKey = ['nutritionTrends'] as const;
+export const nutritionCompletenessRoot = [
+  ...nutritionTrendsRootQueryKey,
+  'completeness',
+] as const;
 export const nutritionTrendsQueryKey = (startDate: string, endDate: string) =>
-  ['nutritionTrends', startDate, endDate] as const;
+  [...nutritionTrendsRootQueryKey, startDate, endDate] as const;
 
 /** Every cached food-entry range, whatever its days. */
 export const foodEntriesRangeRootQueryKey = ['foodEntriesRange'] as const;
@@ -537,6 +546,9 @@ export const heartRateSamplesQueryKey = (startDate: string, endDate: string) =>
 
 // --- Optional features (#3487) ---
 export const featureChoicesQueryKey = ['featureChoices'] as const;
+
+/** Whether the server requires two-step sign-in and this account has it. */
+export const mfaStatusQueryKey = ['mfaStatus'] as const;
 
 // --- Cycle & Pregnancy ---
 export const cycleSettingsQueryKey = ['cycleSettings'] as const;
@@ -631,6 +643,9 @@ export const runningRecordsQueryKey = () =>
 export const runProgramQueryKey = ['runProgram'] as const;
 /** The person's running fitness tests and the paces they gave (server-backed). */
 export const fitnessTestsQueryKey = ['fitnessTests'] as const;
+/** The tests one recorded run can count as; under the tests key so a save refreshes it. */
+export const fitnessTestCandidatesQueryKey = (exerciseEntryId: string) =>
+  [...fitnessTestsQueryKey, 'fromActivity', exerciseEntryId] as const;
 
 /** The person's weekly running distance target and race (server-backed). */
 export const runGoalsQueryKey = ['runGoals'] as const;

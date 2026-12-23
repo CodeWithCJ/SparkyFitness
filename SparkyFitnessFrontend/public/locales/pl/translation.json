@@ -192,7 +192,12 @@
       "remaining2": "pozostało {{energyUnitString}}",
       "bmrMeasured": "BMR: {{bmr}} {{energyUnit}} (pomiar)",
       "bmrAlgorithm": "BMR: {{bmr}} {{energyUnit}} (algorytm)",
-      "goalWithBurned": "{{base}} + {{burned}} spalone"
+      "goalWithBurned": "{{base}} + {{burned}} spalone",
+      "deficitEstimate": "Szacowany deficyt: {{deficit}} {{energyUnit}} · ≈ {{grams}} g tkanki tłuszczowej",
+      "surplusEstimate": "Szacowana nadwyżka: {{surplus}} {{energyUnit}}",
+      "deficitEstimateNote": "Uwzględnia spalanie spoczynkowe. Zgrubny szacunek przy {{kcalPerKg}} kcal na kg. To nie porada medyczna.",
+      "deficitEstimateTodayNote": "Uwzględnia spalanie spoczynkowe. Szacunek na cały dzień, jeśli nie zjesz już nic więcej. Zgrubny szacunek przy {{kcalPerKg}} kcal na kg. To nie porada medyczna.",
+      "deficitEstimateInfoLabel": "O tym szacunku"
     },
     "editExerciseEntryDialog": {
       "repsLabel": "Powtórzenia",
@@ -576,7 +581,12 @@
       "linkError": "Nie udało się powiązać treningów.",
       "unlinked": "Treningi odwiązane. Każdy znów liczy własne kalorie.",
       "unlinkError": "Nie udało się odwiązać treningów.",
-      "loadError": "Nie udało się wczytać treningów z urządzeń."
+      "loadError": "Nie udało się wczytać treningów z urządzeń.",
+      "actionSynced": "Powiąż z tym samym treningiem z innego źródła",
+      "titleSynced": "Powiąż ten sam trening z innego źródła",
+      "descriptionSynced": "Jeśli inna aplikacja lub urządzenie też zsynchronizowały ten trening, powiąż oba, aby jego kalorie liczyły się raz. Obie estymacje są zachowane.",
+      "noneSynced": "Nie znaleziono treningów z innego źródła z tego dnia.",
+      "otherWorkout": "Inny trening ({{value}})"
     },
     "vo2Estimate": {
       "include": "Uwzględnij w szacowaniu VO₂ max",
@@ -860,7 +870,40 @@
       "avgMovingPace": "Śr. tempo w ruchu",
       "hrZonesMethod": "Strefy: {{method}}. Zmiana ustawień stref nie zmienia przeszłych treningów.",
       "hrZonesMixed": "Strefy zostały wyliczone więcej niż jedną metodą. Zmiana ustawień stref nie zmienia przeszłych treningów.",
-      "hrZonesDevice": "Strefy ustawione przez Twój zegarek lub urządzenie."
+      "hrZonesDevice": "Strefy ustawione przez Twój zegarek lub urządzenie.",
+      "runPowerW": "Moc biegowa (W)",
+      "powerW": "Moc (W)",
+      "groundContactMs": "Czas kontaktu z podłożem (ms)",
+      "verticalOscillationMm": "Oscylacja pionowa (mm)",
+      "strideLengthCm": "Długość kroku (cm)",
+      "runPower": {
+        "title": "Moc biegowa",
+        "average": "Średnia",
+        "max": "Maks.",
+        "normalized": "Znormalizowana",
+        "variability": "Wskaźnik zmienności",
+        "decoupling": "Dryf mocy względem tętna",
+        "zones": "Strefy mocy",
+        "zoneFrom": "od {{watts}} W",
+        "zone": "Strefa {{zone}}",
+        "underOneMinute": "<1 min",
+        "minutes": "{{count}} min",
+        "zonesBasisSet": "Strefy na podstawie Twojej mocy krytycznej {{watts}} W.",
+        "criticalPower": "Moc krytyczna",
+        "useEstimate": "Użyj oszacowania",
+        "changeCriticalPower": "Zmień moją moc krytyczną",
+        "setCriticalPower": "Ustaw moją moc krytyczną",
+        "zonesBasis": "Strefy na podstawie mocy krytycznej {{watts}} W, oszacowanej jako 95% najlepszych 20 minut tego biegu. Łatwy bieg zaniża to oszacowanie, więc odczytuj strefy po ciężkim wysiłku."
+      },
+      "runDynamics": {
+        "title": "Dynamika biegu",
+        "groundContact": "Czas kontaktu z podłożem",
+        "verticalOscillation": "Oscylacja pionowa",
+        "strideLength": "Długość kroku",
+        "verticalRatio": "Wskaźnik pionowy",
+        "groundContactDrift": "Zmiana czasu kontaktu z podłożem od startu do mety",
+        "note": "Niższy wskaźnik pionowy oznacza, że mniej ruchu z każdego kroku idzie w górę zamiast do przodu. Rosnący czas kontaktu z podłożem w trakcie długiego biegu to oznaka zmęczenia."
+      }
     },
     "errorToastTitle": "Błąd",
     "signInMessage": "Zaloguj się, aby zobaczyć raporty.",
@@ -1461,6 +1504,26 @@
     "sourceMarkers": {
       "legend": "Źródła:",
       "tooltip": "Źródło: {{source}}"
+    },
+    "bodyFatTrendSummary": "Trend {{value}}",
+    "bodyFatTrendWithRate": "Trend {{value}} · {{rate}} tygodniowo",
+    "bodyFatTrendWithForecast": "Trend {{value}} · Prognoza celu: {{date}}",
+    "bodyFatTrendRateAndForecast": "Trend {{value}} · {{rate}} tygodniowo · Prognoza celu: {{date}}",
+    "bodyFatGoal": "Cel {{goal}}",
+    "bodyFatGoalWithImpliedWeight": "Cel {{goal}} · około {{weight}} przy obecnej beztłuszczowej masie (szacunek)",
+    "goalLine": "Cel",
+    "weightPlateau": {
+      "title": "Twój trend masy ciała się wypłaszczył",
+      "dismiss": "Odrzuć",
+      "summary_one": "Twój wygładzony trend masy ciała mieści się w wąskim zakresie przez {{count}} dzień ({{weighIns}} ważeń).",
+      "summary_other": "Your smoothed weight trend has stayed in a narrow range for {{count}} days ({{weighIns}} weigh-ins).",
+      "summary_few": "Twój wygładzony trend masy ciała mieści się w wąskim zakresie przez {{count}} dni ({{weighIns}} ważeń).",
+      "summary_many": "Twój wygładzony trend masy ciała mieści się w wąskim zakresie przez {{count}} dni ({{weighIns}} ważeń).",
+      "intro": "To częste zjawisko i przytrafia się większości osób. Oto kilka rzeczy, które warto sprawdzić:",
+      "suggestionLogging": "Zapisywanie: sprawdź, czy większość posiłków, przekąsek i napojów jest zapisana, również w weekendy.",
+      "suggestionAdaptive": "Adaptacyjne TDEE: jeśli Twój cel kaloryczny jest adaptacyjny, może wciąż dostosowywać się do Twoich najnowszych danych.",
+      "suggestionNoise": "Wahania wody i pomiaru na wadze: sól, węglowodany, trening, sen i hormony mogą przez tydzień lub dwa ukrywać zmianę.",
+      "suggestionMaintenance": "Czas na utrzymaniu: zaplanowany okres na kaloriach utrzymania też jest rozsądnym wyborem."
     }
   },
   "exerciseReportsDashboard": {
@@ -3599,6 +3662,9 @@
       "nutriScore": {
         "title": "Nutri-Score",
         "description": "Pokazuj ocenę Nutri-Score (od A do E) na produktach. To europejska etykieta, więc domyślnie jest wyłączona."
+      },
+      "routines": {
+        "description": "Zaplanowane rutyny dbania o siebie do odhaczenia każdego dnia, z seriami i przypomnieniami w aplikacji mobilnej."
       }
     },
     "foodProviders": {
@@ -4115,7 +4181,52 @@
       "referenceWeightRequired": "Wpisz masę odniesienia, aby obliczyć cele g/kg.",
       "calculatedMacroGrams": "= {{grams}} g",
       "macroCaloriesSummary": "Suma makroskładników: {{energy}} {{unit}}",
-      "macroCalorieMismatch": "Kalorie nie zgadzają się z makroskładnikami (~{{expected}} {{energyUnit}})."
+      "macroCalorieMismatch": "Kalorie nie zgadzają się z makroskładnikami (~{{expected}} {{energyUnit}}).",
+      "bodyFatGoal": "Cel tkanki tłuszczowej",
+      "bodyFatGoalDescription": "Twój docelowy procent tkanki tłuszczowej na potrzeby rekompozycji sylwetki. Wykres „Tkanka tłuszczowa %” w sekcji Raporty rysuje go jako linię celu, prognozuje, kiedy go osiągniesz, i szacuje masę ciała, jaką to oznacza przy Twojej obecnej beztłuszczowej masie.",
+      "bodyFatGoalMethodNote": "Wyniki pomiaru tkanki tłuszczowej mogą się znacznie różnić między metodami (inteligentne wagi, fałdomierze, wzory z taśmy, DEXA), a nawet z dnia na dzień na tej samej wadze. Porównuj wyniki z jednej metody, wykonane w ten sam sposób.",
+      "bodyFatGoalInputLabel": "Cel tkanki tłuszczowej (%)",
+      "bodyFatGoalInvalid": "Wprowadź cel tkanki tłuszczowej od {{min}}% do {{max}}%.",
+      "bodyFatGoalSave": "Zapisz cel tkanki tłuszczowej",
+      "bodyFatGoalClear": "Wyczyść",
+      "bodyFatGoalSaved": "Zapisano cel tkanki tłuszczowej.",
+      "bodyFatGoalSaveFailed": "Nie udało się zapisać celu tkanki tłuszczowej.",
+      "goalWeightDateLabel": "Data docelowa (opcjonalnie)",
+      "goalWeightDateHint": "Wybierz dzień, aby zobaczyć wymagane tygodniowe tempo. Twój cel kaloryczny zmieni się tylko wtedy, gdy wybierzesz użycie tego tempa.",
+      "goalWeightPlanLoadFailed": "Nie udało się wczytać planu docelowej masy ciała.",
+      "goalWeightPlan": {
+        "calorieGoal": "cel kaloryczny",
+        "reached": "Osiągnięto {{goal}}.",
+        "datePassed": "Twoja data docelowa ({{date}}) minęła. Wybierz nową datę, aby zobaczyć wymagane tempo.",
+        "requiredLoss": "Aby osiągnąć {{goal}} do {{date}}: utrata {{pace}} {{unit}} tygodniowo (około {{energy}} {{energyUnit}} dziennie poniżej utrzymania).",
+        "requiredGain": "Aby osiągnąć {{goal}} do {{date}}: przyrost {{pace}} {{unit}} tygodniowo (około {{energy}} {{energyUnit}} dziennie powyżej utrzymania).",
+        "setting": "Twoje ustawienie „{{mode}}”: około {{pace}} {{unit}} tygodniowo, osiągnięcie {{goal}} około {{date}}.",
+        "settingNoReach": "Twoje ustawienie „{{mode}}” nie przybliża Cię do tego celu.",
+        "settingTooSlow": "Twoje ustawienie „{{mode}}” przybliża Cię do tego celu, ale zbyt wolno, aby osiągnąć go w ciągu dwóch lat.",
+        "noSetting": "Gdy dostępne są szacunek utrzymania i cel kaloryczny, porówna je z Twoją datą.",
+        "onCourse": "Twój cel kaloryczny prowadzi do osiągnięcia celu w tej dacie.",
+        "onPath": "Jesteś na zaplanowanej ścieżce.",
+        "ahead_one": "{{count}} dzień wyprzedzenia zaplanowanej ścieżki.",
+        "ahead_other": "{{count}} days ahead of the planned path.",
+        "ahead_few": "{{count}} dni wyprzedzenia zaplanowanej ścieżki.",
+        "ahead_many": "{{count}} dni wyprzedzenia zaplanowanej ścieżki.",
+        "behind_one": "{{count}} dzień opóźnienia względem zaplanowanej ścieżki.",
+        "behind_other": "{{count}} days behind the planned path.",
+        "behind_few": "{{count}} dni opóźnienia względem zaplanowanej ścieżki.",
+        "behind_many": "{{count}} dni opóźnienia względem zaplanowanej ścieżki.",
+        "wrongDirectionLoss": "Twój cel kaloryczny nie jest ustawiony na utratę masy ciała; ten cel wymaga utraty.",
+        "wrongDirectionGain": "Twój cel kaloryczny nie jest ustawiony na przyrost masy ciała; ten cel wymaga przyrostu.",
+        "paceYellow": "Ta data wymaga {{percent}}% masy ciała tygodniowo, co jest dość szybkim tempem.",
+        "paceRed": "Ta data wymaga {{percent}}% masy ciała tygodniowo, co jest bardzo szybkim tempem. Późniejsza data jest łatwiejsza do utrzymania.",
+        "belowFloor": "To tempo obniżyłoby kalorie poniżej bezpiecznego minimum.",
+        "belowFloorEarliest": "To tempo obniżyłoby kalorie poniżej bezpiecznego minimum. Najwcześniejsza możliwa data powyżej niego to około {{date}}.",
+        "belowFloorOff": "To tempo obniżyłoby kalorie poniżej standardowego bezpiecznego minimum. Twoje bezpieczne minimum jest wyłączone, więc nic go nie powstrzyma.",
+        "useFastestAllowed": "Użyj najszybszego dozwolonego tempa: utrata {{pace}} {{unit}} tygodniowo",
+        "useLossPace": "Użyj utraty {{pace}} {{unit}} tygodniowo",
+        "useGainPace": "Użyj przyrostu {{pace}} {{unit}} tygodniowo",
+        "useHighCut": "Użyj „{{mode}}”",
+        "switchToMaintain": "Przełącz cel kaloryczny na „{{mode}}”"
+      }
     },
     "mealDistribution": {
       "selectTemplate": "Wybierz szablon rozkładu",
@@ -4741,7 +4852,19 @@
       "pillAria": "{{category}}: {{current}}. Kliknij, aby ustawić {{next}}.",
       "shortNone": "Brak",
       "shortPartial": "Częściowo"
-    }
+    },
+    "copyYesterdayTitle": "Skopiować {{meal}} z wczoraj?",
+    "copyNowHint": "Wszystkie skopiowane produkty otrzymają bieżącą porę dnia.",
+    "copyOriginalHint": "Każdy produkt zachowa swoją pierwotną porę.",
+    "copyPreferenceError": "Nie udało się wczytać zapisanej preferencji kopiowania.",
+    "rememberCopy": "Nie pytaj ponownie na tym urządzeniu",
+    "rememberCopyHint": "Wybierz „Zmień preferencję” po skopiowaniu, aby znów pytać.",
+    "changeCopy": "Zmień preferencję",
+    "copyPreference": "Preferencja kopiowania z wczoraj",
+    "copyFuture": "Zmiany dotyczą tylko przyszłych kopiowań.",
+    "askAgain": "Pytaj ponownie przy kopiowaniu z wczoraj",
+    "copiedYesterday": "Skopiowano z wczoraj: {{meal}}",
+    "copyAtCurrentTime": "Ustaw czas zjedzenia na bieżącą porę dnia"
   },
   "foodDiary": {
     "title": "Dziennik posiłków",
@@ -5810,7 +5933,28 @@
     "displayNamePlaceholder": "np. Poziom cukru we krwi rano",
     "nameHelp": "Wewnętrzny identyfikator używany do synchronizacji",
     "unitPrecisionNote": "Używanie standardowych jednostek (takich jak kcal, mmHg, BPM) automatycznie optymalizuje precyzję wykresu.",
-    "usingStandardUnitsLikeKcal": "💡 Użycie standardowych jednostek (np. kcal, mmHg, BPM) automatycznie optymalizuje precyzję wykresów."
+    "usingStandardUnitsLikeKcal": "💡 Użycie standardowych jednostek (np. kcal, mmHg, BPM) automatycznie optymalizuje precyzję wykresów.",
+    "booleanDataType": "Tak / Nie",
+    "routine": {
+      "badge": "Rutyna",
+      "everyNDaysCount": "Co {{days}} dni",
+      "remindersValue": "Godziny przypomnień: {{times}}",
+      "showAsRoutine": "Pokaż jako rutynę",
+      "group": "Grupa (opcjonalnie)",
+      "groupPlaceholder": "np. Pielęgnacja",
+      "notes": "Notatki (opcjonalnie)",
+      "schedule": "Harmonogram",
+      "everyDay": "Codziennie",
+      "specificDays": "Wybrane dni",
+      "everyNDays": "Co N dni",
+      "intervalDays": "Co N dni",
+      "startDate": "Data rozpoczęcia",
+      "reminderTimes": "Godziny przypomnień",
+      "addReminder": "Dodaj godzinę",
+      "reminderTimeLabel": "Godzina przypomnienia {{number}}",
+      "removeReminder": "Usuń godzinę przypomnienia",
+      "reminderHint": "Przypomnienia wysyła aplikacja mobilna."
+    }
   },
   "customMeasurements": {
     "title": "Pomiary własne - {{date}}",
@@ -8634,7 +8778,13 @@
     "zeppbridgeTestButton": "Testuj połączenie",
     "zeppbridgeDisconnectConfirm": "Czy na pewno chcesz odłączyć ZeppBridge? To wyłączy integrację, aż włączysz ją ponownie. Już zaimportowane dane zostają zachowane.",
     "zeppbridgeThirdPartyNote": "Integracja zewnętrzna: wymaga <repo>ZeppBridge</repo>, niezależnego projektu niewspieranego przez SparkyFitness, uruchomionego na Twoim komputerze.",
-    "zeppbridgeDuplicateNote": "Jeśli aplikacja Zepp zapisuje też dane w Apple Health lub Health Connect i synchronizujesz je tutaj, ta sama noc lub trening może pojawić się dwa razy. Używaj jednego z tych dwóch źródeł."
+    "zeppbridgeDuplicateNote": "Jeśli aplikacja Zepp zapisuje też dane w Apple Health lub Health Connect i synchronizujesz je tutaj, ta sama noc lub trening może pojawić się dwa razy. Używaj jednego z tych dwóch źródeł.",
+    "garminWeightPushHint": "Każdej nocy wysyłane są ostatnie trzy dni. Ważenie, które Garmin już ma, jest pomijane, więc zsynchronizowana masa ciała nie zostanie zdublowana.",
+    "garminWeightPushLabel": "Wysyłaj moją masę ciała i tkankę tłuszczową do Garmin Connect",
+    "garminWeightPushNow": "Wyślij teraz",
+    "garminWeightPushResult": "Wysłano: {{sent}}, już w Garminie: {{skipped}}",
+    "garminWeightPushRunError": "Nie udało się wysłać masy ciała do Garmina.",
+    "garminWeightPushToggleError": "Nie udało się zapisać ustawienia wysyłania masy ciała do Garmina."
   },
   "mealCreation": {
     "convertToMeal": "Utwórz posiłek z dziennika",
@@ -8949,7 +9099,8 @@
       "mealName": "Nazwa posiłku",
       "hintIngredientsAndMeal": "Każdy składnik staje się osobnym produktem, a posiłek jest zapisywany, aby można było go ponownie zapisać bez zdjęcia.",
       "hintIngredientsOnly": "Każdy składnik staje się osobnym produktem. Posiłek wielokrotnego użytku nie jest zapisywany.",
-      "hintOneFood": "Zapisuje cały talerz jako pojedynczy produkt, bez rozbicia."
+      "hintOneFood": "Zapisuje cały talerz jako pojedynczy produkt, bez rozbicia.",
+      "hintIngredientsAndMealLater": "Każdy składnik staje się osobnym produktem, a posiłek zostaje zapisany, aby można było dodać go ponownie do dziennika."
     },
     "errors": {
       "aiNotConfiguredTitle": "AI nieskonfigurowane",
@@ -8973,7 +9124,11 @@
     "loggedSuccess": "Posiłek pomyślnie zapisany w dzienniku.",
     "openInMealBuilder": "Otwórz w kreatorze posiłków",
     "energyPGCG": "{{calories_kcal}} {{unit}} · B: {{protein_g}}g · W: {{carbs_g}}g · T: {{fat_g}}g",
-    "attachPhoto": "Dołącz to zdjęcie do wpisu w dzienniku"
+    "attachPhoto": "Dołącz to zdjęcie do wpisu w dzienniku",
+    "untitledMeal": "Posiłek",
+    "mealEstimateTitle": "Szacunek posiłku",
+    "estimatingMeal": "Szacowanie posiłku...",
+    "estimatingMealHint": "Rozdzielanie składników, porcji w gramach i makroskładników"
   },
   "waterContainerManager": {
     "title": "Zarządzaj pojemnikami na wodę",
@@ -10508,7 +10663,18 @@
       "deloadGuide": "Dotyczy tylko progresji ciężaru. Nieudana sesja utrzymuje ciężar; gdy więcej kolejnych sesji niż dozwolono nie osiągnie celu, kolejna obniża ciężar o procent deloadu (10%, jeśli puste), zaokrąglony w dół do możliwego do założenia ciężaru. Udana sesja lub zmiana ciężaru zeruje licznik.",
       "deloadGuideExample": "Przykłady: 0 oznacza deload po pierwszej nieudanej sesji; 3 i 10% (StrongLifts 5×5).",
       "amrapBonusGuide": "Dotyczy tylko progresji ciężaru. Gdy ostatnia seria robocza to seria AMRAP i osiągnie tyle powtórzeń, kolejny wzrost wyniesie przyrost pomnożony przez mnożnik (2×, jeśli puste).",
-      "amrapBonusGuideExample": "Przykład: 10 powt., 2× (GreySkull LP podwaja skok po 10+ powtórzeniach w ostatniej serii)."
+      "amrapBonusGuideExample": "Przykład: 10 powt., 2× (GreySkull LP podwaja skok po 10+ powtórzeniach w ostatniej serii).",
+      "doubleProgression": "Podwójna progresja",
+      "repRange": "Zakres powtórzeń / seria",
+      "repRangeMin": "Dolna granica zakresu",
+      "repRangeMax": "Górna granica zakresu",
+      "repStep": "Krok powtórzeń / sesja",
+      "repStepHint": "Liczba powtórzeń rośnie najwyżej do górnej granicy zakresu. RPE i RIR są zapisywane na potrzeby raportów, ale nie zmieniają tych sugestii.",
+      "deloadHintDouble": "Liczba nieudanych prób z rzędu przed deloadem (0 = po pierwszej nieudanej próbie, puste = tylko utrzymuj ciężar). Nieudana próba: seria poniżej dolnej granicy albo brak większej liczby powtórzeń niż ostatnio z tym ciężarem. Deload obniża ciężar o 5%, jeśli pole jest puste, a liczba powtórzeń nadal rośnie.",
+      "doubleProgressionTitle": "Podwójna progresja (zakres powtórzeń, potem ciężar)",
+      "doubleProgressionExplained": "Przechodź przez zakres powtórzeń seria po serii. Każda seria dąży do liczby powtórzeń z ostatniego razu plus krok powtórzeń, aż do górnej granicy zakresu. Gdy wszystkie serie robocze osiągną górną granicę, ciężar rośnie o Twój przyrost, a serie znów zaczynają się od dolnej granicy.",
+      "bestForDoubleProgression": "• Najlepsze dla: maszyn, hantli i przyrządów, w których małe skoki obciążenia są trudne.",
+      "exampleDoubleProgression": "• Przykład: zakres 8–12 przy 40 kg. 8, 8, 8 → następnym razem 9, 9, 9. Gdy trafisz 12, 12, 12 → 42,5 kg i powrót do 8 powtórzeń."
     },
     "workoutPlansManager": {
       "openMenu": "Otwórz menu"
@@ -10871,7 +11037,11 @@
     "failedToLoad": "Nie udało się wczytać butów.",
     "failedToSave": "Nie udało się zapisać butów.",
     "failedToDelete": "Nie udało się usunąć butów.",
-    "failedToAssign": "Nie udało się zaktualizować butów dla tego biegu."
+    "failedToAssign": "Nie udało się zaktualizować butów dla tego biegu.",
+    "garminGear": "Sprzęt Garmin",
+    "garminGearHint": "Biegi z Garmina, w których użyto tego sprzętu, są powiązane z tą parą.",
+    "garminGearNone": "Niepowiązany",
+    "garminGearLinked": "Powiązany sprzęt Garmin"
   },
   "trainingPrograms": {
     "banner": {
@@ -12780,7 +12950,10 @@
       "workout_is_cardio": "Trening jest cardio (1 = tak)",
       "workout_duration_min": "Czas trwania treningu",
       "workout_hard": "Trening był ciężki (1 = tak)",
-      "workout_new_pr": "Trening ustanowił rekord (1 = tak)"
+      "workout_new_pr": "Trening ustanowił rekord (1 = tak)",
+      "steps_pct_of_goal": "Kroki (% celu)",
+      "mood_pct_of_avg": "Nastrój dziś (% Twojej normy)",
+      "symptom_days_last_7": "Dni z objawami (ostatnie 7 dni)"
     },
     "rules": {
       "recovery": {
@@ -12853,7 +13026,7 @@
         }
       },
       "weekly_review": {
-        "weekly": "Twój tydzień: trzymałeś się celu przez około {{followed_target_percent}}% w ciągu {{days_logged}} zapisanych dni.",
+        "weekly": "Twój tydzień: Twoje średnie ważone spożycie wyniosło około {{average_intake_percent_of_target}}% celu kalorycznego w ciągu {{days_logged}} zapisanych dni.",
         "weekly_no_target": "Nie ustawiono dziennego celu kalorycznego, więc nie ma z czym porównać Twoich {{days_logged}} zapisanych dni. Ustaw cel, aby zobaczyć, jak dokładnie go przestrzegasz."
       },
       "training": {
@@ -12960,8 +13133,8 @@
       "title": "Sprawdź teraz",
       "tooltip": "Wymusza na trenerach natychmiastową analizę bieżącego dziennika i ocenę reguł zamiast czekania na kolejną zaplanowaną godzinę.",
       "button": "Sprawdź teraz",
-      "resetToday": "Zresetuj dzisiejszy licznik",
-      "resetFailed": "Nie udało się zresetować dzisiejszego licznika.",
+      "resetToday": "Wyczyść dzisiejsze wiadomości",
+      "resetFailed": "Nie udało się wyczyścić dzisiejszych wiadomości.",
       "openChat": "Otwórz czat",
       "failed": "Nie udało się uruchomić sprawdzenia.",
       "last": "Ostatnie sprawdzenie: {{when}}.",
@@ -12975,7 +13148,10 @@
         "no_coaches": "Żaden trener nie jest włączony. Włącz jednego na liście poniżej.",
         "limit_reached": "Dzisiejszy limit wiadomości został już osiągnięty.",
         "nothing_to_say": "Nic do powiedzenia w tej chwili: żadna reguła nie pasuje do dzisiejszych danych lub trenerzy powiedzieli to już dzisiaj."
-      }
+      },
+      "resetConfirmTitle": "Wyczyścić dzisiejsze wiadomości trenera?",
+      "resetConfirmDescription": "Dzisiejsze wiadomości trenera zostaną usunięte z czatu wraz z ewentualnymi sugestiami i pytaniami, a dzisiejszy licznik zacznie się od nowa od zera. Zmiany, które już zastosowano, pozostaną.",
+      "resetConfirm": "Wyczyść"
     }
   },
   "bloodPressure": {
@@ -13821,5 +13997,80 @@
     "maxPhotos": "Wpis może zawierać maksymalnie {{max}} zdjęć.",
     "photoTooLarge": "Zdjęcia mogą mieć maksymalnie 10 MB.",
     "linkInvalid": "Użyj adresu strony zaczynającego się od https:// lub http://."
+  },
+  "routines": {
+    "title": "Rutyny",
+    "empty": "Nie masz jeszcze rutyn. Oznacz kategorię tak/nie jako rutynę w <link>Ustawienia → Własne kategorie</link>.",
+    "noneDue": "Na ten dzień nie zaplanowano żadnych rutyn.",
+    "ungrouped": "Pozostałe rutyny",
+    "notDueToday": "Niezaplanowane na dziś ({{count}})",
+    "streak": "🔥 {{count}}",
+    "streakAria": "Seria {{count}} dni",
+    "showNotes": "Notatki",
+    "hideNotes": "Ukryj notatki",
+    "errors": {
+      "save": "Nie udało się zapisać rutyny."
+    }
+  },
+  "fueling": {
+    "title": "Plan paliwa",
+    "description": "Oblicz, ile węglowodanów przyjmować na godzinę podczas długiego biegu lub zawodów i kiedy przyjmować każdą porcję.",
+    "duration": "Czas trwania",
+    "hours": "Godziny",
+    "hoursShort": "godz.",
+    "minutes": "Minuty",
+    "minutesShort": "min",
+    "intensity": "Wysiłek (strefa tętna)",
+    "zone": "Strefa {{zone}}",
+    "experience": "Trening jelit",
+    "experienceLevels": {
+      "beginner": "Początkujący",
+      "intermediate": "Średniozaawansowany",
+      "advanced": "Zaawansowany"
+    },
+    "carbsOverride": "Twoje węglowodany (g/h)",
+    "portionOverride": "Porcja (g)",
+    "useDefault": "Domyślny",
+    "summary": "{{carbs}} g/h: przyjmuj {{portion}} g co {{interval}} min",
+    "total": "Łącznie około {{total}} g węglowodanów.",
+    "defaultRange": "Zwykły zakres dla tego czasu trwania to {{min}}–{{max}} g/h.",
+    "schedule": "Harmonogram",
+    "scheduleItem": "{{time}}: {{grams}} g",
+    "notNeeded": "Biegi krótsze niż godzina zwykle nie wymagają paliwa. Wpisz własną ilość węglowodanów na godzinę, aby mimo to zaplanować paliwo.",
+    "disclaimer": "Ogólne wskazówki, a nie porada medyczna. Przećwicz plan na treningu przed dniem zawodów.",
+    "product": "Produkt energetyczny",
+    "defaultProduct": "Żel energetyczny",
+    "chooseFood": "Wybierz zapisany produkt",
+    "chooseFoodTitle": "Wybierz produkt energetyczny",
+    "chooseFoodDescription": "Wybierz produkt, którego węglowodany na porcję posłużą jako wielkość porcji.",
+    "foodNoCarbs": "Ten produkt nie ma podanych węglowodanów.",
+    "portionCount": "To około {{count}} × {{product}}.",
+    "print": "Drukuj harmonogram",
+    "printTitle": "Plan paliwa",
+    "printDetail": "{{product}}, {{count}} × porcja przez {{duration}}.",
+    "printTime": "Czas od startu biegu",
+    "printAmount": "Przyjmij",
+    "printTotal": "Węglowodany dotychczas",
+    "printAmountValue": "{{grams}} g węglowodanów ({{product}})",
+    "printTotalValue": "{{grams}} g",
+    "printBlocked": "Zezwól tej witrynie na wyskakujące okienka, aby wydrukować plan.",
+    "race": {
+      "date": "Dzień zawodów (opcjonalnie)",
+      "ramping": "Jeśli zaczniesz dziś, ćwicz w tym tygodniu {{current}} g/h. Cel na dzień zawodów to {{target}} g/h.",
+      "holding": "Ćwicz ilość na dzień zawodów, {{target}} g/h, aż do startu.",
+      "short": "Przy mniej niż trzech tygodniach do startu nie ma dość czasu, aby dojść do {{target}} g/h. Trzymaj się tego, co Twój żołądek już toleruje, albo obierz niższy cel na dzień zawodów.",
+      "week": "{{date}}: {{carbs}} g/h",
+      "use": "Zaplanuj ten bieg na {{carbs}} g/h"
+    },
+    "drink": {
+      "title": "Plan nawadniania",
+      "interval": "Co (min)",
+      "intervalUnit": "min",
+      "amount": "Każdy napój (ml)",
+      "amountUnit": "ml",
+      "summary": "{{ml}} ml co {{interval}} min, {{perHour}} ml na godzinę.",
+      "high": "To dużo płynów na godzinę. Picie większej ilości, niż tracisz, może być szkodliwe.",
+      "printLine": "Nawadnianie: {{summary}}"
+    }
   }
 }

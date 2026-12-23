@@ -6,6 +6,8 @@ A key lets another app send data to your account, such as a phone shortcut.
 
 ## Create a key
 
+An API key cannot make or delete API keys; sign in to the website for that.
+
 1. Open **Settings → Developer & Integrations → API Key Management**.
 2. Type a **Description**.
 3. Pick **Expires In** and **Access**.

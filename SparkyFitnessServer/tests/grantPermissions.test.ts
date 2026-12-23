@@ -14,11 +14,21 @@ const grantable: Record<string, string[]> = {
   auth: ['auth.uid()'],
 };
 
-function makeClient() {
-  const query = vi.fn(async (sql: string, params?: string[]) =>
-    sql.includes('FROM pg_proc')
-      ? { rows: grantable[params![0]].map((fn) => ({ fn })) }
-      : { rows: [] }
+/** `catalogTables`: the food catalog tables to_regclass reports as existing. */
+function makeClient(catalogTables: string[] = []) {
+  const query = vi.fn(
+    async (
+      sql: string,
+      params?: string[]
+    ): Promise<{ rows: Record<string, string>[] }> => {
+      if (sql.includes('FROM pg_proc')) {
+        return { rows: grantable[params![0]].map((fn) => ({ fn })) };
+      }
+      if (sql.includes('to_regclass')) {
+        return { rows: catalogTables.map((name) => ({ name })) };
+      }
+      return { rows: [] };
+    }
   );
   return { query, release: vi.fn() };
 }
@@ -63,5 +73,48 @@ describe('grantPermissions functions', () => {
     );
     expect(lookups.map(([, params]) => params)).toEqual([['public'], ['auth']]);
     expect(lookups[0][0]).toContain('EXECUTE WITH GRANT OPTION');
+  });
+});
+
+describe('grantPermissions food catalog tables (#3478)', () => {
+  it('grants SELECT only on the catalog tables that exist', async () => {
+    const client = makeClient([
+      'system.food_catalog_sources',
+      'system.food_catalog_items',
+    ]);
+
+    await grantPermissions(client as unknown as PoolClient);
+
+    const sqls = client.query.mock.calls.map(([sql]) => sql);
+    expect(sqls).toContain(
+      'GRANT SELECT ON system.food_catalog_sources TO "test_app"'
+    );
+    expect(sqls).toContain(
+      'GRANT SELECT ON system.food_catalog_items TO "test_app"'
+    );
+    // Read-only for the app role: never a write grant on the catalog.
+    expect(
+      sqls.filter(
+        (sql) =>
+          sql.includes('food_catalog') && /INSERT|UPDATE|DELETE/.test(sql)
+      )
+    ).toEqual([]);
+  });
+
+  it('skips catalog grants without failing when the tables do not exist yet', async () => {
+    // The CI upgrade-path check runs this runner over a migration set that
+    // predates the catalog tables; a GRANT on them would abort startup.
+    const client = makeClient();
+
+    await expect(
+      grantPermissions(client as unknown as PoolClient)
+    ).resolves.toBeUndefined();
+
+    const sqls = client.query.mock.calls.map(([sql]) => sql);
+    expect(
+      sqls.filter((sql) =>
+        sql.startsWith('GRANT SELECT ON system.food_catalog')
+      )
+    ).toEqual([]);
   });
 });

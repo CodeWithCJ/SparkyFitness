@@ -6,7 +6,7 @@ The Check-In page in SparkyFitness allows you to quickly log your daily progress
 
 ## Measurements tab
 
-Log your weight, height, steps, body metrics, and any custom categories you've created. See [Measurements](/features/measurements) for more information.
+Log your weight, height, steps, body metrics, and any custom categories you've created. See [Measurements](/features/measurements) for more information. A yes/no custom category can be shown as a routine with a schedule and reminders; see [Routines](/features/routines).
 
 ## Fasting & Mood tab
 

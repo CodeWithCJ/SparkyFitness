@@ -21,6 +21,8 @@ import {
   getDueDosesForDate,
   formatDoseWithTotal,
   formatStrengthPerUnit,
+  getStockStatus,
+  isStockTrackable,
   filterEntriesBySubtype,
   filterMedsBySubtype,
   type MedSubtype,
@@ -54,6 +56,8 @@ import ScheduleManager from './ScheduleManager';
 import TodayMedications from './TodayMedications';
 import SymptomsHub from '../Symptoms/SymptomsHub';
 import MedicationDisclaimer from './MedicationDisclaimer';
+import StockBadge from './StockBadge';
+import StockCard from './StockCard';
 
 export default function Medications() {
   const { t } = useTranslation();
@@ -482,6 +486,11 @@ export default function Medications() {
                       </div>
                     </div>
 
+                    <StockBadge
+                      level={
+                        getStockStatus(med, today, timezone)?.level ?? 'ok'
+                      }
+                    />
                     {med.source_id && (
                       <Badge
                         variant="outline"
@@ -707,6 +716,10 @@ export default function Medications() {
                       )}
                     </CardContent>
                   </Card>
+
+                  {isStockTrackable(selected) && (
+                    <StockCard key={selected.id} med={selected} />
+                  )}
 
                   {selected.is_glp1 ? (
                     <div className="space-y-4">

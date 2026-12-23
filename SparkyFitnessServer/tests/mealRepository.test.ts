@@ -83,6 +83,12 @@ describe('mealRepository', () => {
           '[]',
           // notes: absent from the payload stores NULL
           null,
+          // recipe fields: absent from the payload store the empty defaults
+          null,
+          null,
+          null,
+          [],
+          '[]',
         ]
       );
       // pg-format creates a single formatted string, not array parameters
@@ -386,6 +392,16 @@ describe('mealRepository', () => {
           false,
           null,
           mealId,
+          // recipe fields: keys absent, so every CASE flag is false and
+          // COALESCE keeps the stored tags and steps
+          false,
+          null,
+          false,
+          null,
+          false,
+          null,
+          null,
+          null,
         ]
       );
       expect(mockClient.query).toHaveBeenCalledWith(
@@ -406,6 +422,35 @@ describe('mealRepository', () => {
         serving_size: undefined,
         serving_unit: undefined,
       });
+    });
+    it('writes sent recipe fields and clears a time sent as null', async () => {
+      const mealId = uuidv4();
+      const userId = uuidv4();
+      const steps = [{ text: 'Mix', section: null, timer_seconds: 60 }];
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({ rows: [{ id: mealId }] }) // UPDATE
+        .mockResolvedValueOnce({}); // COMMIT
+      await mealRepository.updateMeal(mealId, userId, {
+        prep_minutes: null,
+        source_url: 'https://example.com/r',
+        tags: ['dinner'],
+        recipe_steps: steps,
+      });
+      const params = mockClient.query.mock.calls.find(
+        (call: unknown[]) =>
+          typeof call[0] === 'string' && call[0].includes('UPDATE meals SET')
+      )[1];
+      expect(params.slice(10)).toEqual([
+        true,
+        null,
+        false,
+        null,
+        true,
+        'https://example.com/r',
+        ['dinner'],
+        JSON.stringify(steps),
+      ]);
     });
     it('should update meal details without changing foods if foods array is not provided', async () => {
       const mealId = uuidv4();
@@ -451,6 +496,16 @@ describe('mealRepository', () => {
           false,
           null,
           mealId,
+          // recipe fields: keys absent, so every CASE flag is false and
+          // COALESCE keeps the stored tags and steps
+          false,
+          null,
+          false,
+          null,
+          false,
+          null,
+          null,
+          null,
         ]
       );
       expect(mockClient.query).not.toHaveBeenCalledWith(

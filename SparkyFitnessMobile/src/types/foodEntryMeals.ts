@@ -1,6 +1,7 @@
 import type { MealFoodPayload } from './meals';
 
 export interface FoodEntryMealFood {
+  food_entry_id?: string | null;
   food_id: string | null;
   food_name: string;
   variant_id: string | null;

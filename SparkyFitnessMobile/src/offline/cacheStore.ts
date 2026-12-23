@@ -255,5 +255,7 @@ export async function searchCacheRowsPage(
  * account that made them and are never sent under another one.
  */
 export async function clearAllCache(db: OfflineDb): Promise<void> {
-  await db.run(`DELETE FROM cache`);
+  await db.transaction(async (tx) => {
+    await tx.run(`DELETE FROM cache`);
+  });
 }

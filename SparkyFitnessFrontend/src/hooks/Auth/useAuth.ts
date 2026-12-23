@@ -11,6 +11,7 @@ import {
   requestPasswordReset,
   getMfaFactors,
   getAccessibleUsers,
+  getMfaStatus,
 } from '@/api/Auth/auth';
 import { authKeys } from '@/api/keys/auth';
 import { getErrorMessage } from '@/utils/api';
@@ -177,3 +178,16 @@ export const useAccessibleUsersQuery = (enabled: boolean) => {
     staleTime: 1000 * 60 * 5,
   });
 };
+
+/**
+ * The "Enforce MFA" state of the signed-in person, read again when the app
+ * regains focus so finishing setup in another tab opens the app.
+ */
+export const useMfaStatusQuery = (userId: string | undefined) =>
+  useQuery({
+    queryKey: authKeys.mfaStatus(userId ?? ''),
+    queryFn: getMfaStatus,
+    enabled: !!userId,
+    staleTime: 30_000,
+    retry: 1,
+  });

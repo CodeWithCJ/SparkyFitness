@@ -24,6 +24,7 @@ import type {
   UpdateMedicationEntryInput,
   ListMedicationEntriesOptions,
 } from '@/types/medications';
+import type { UpdateMedicationStockInput } from '@workspace/shared';
 
 import i18n from 'i18next';
 const medKeys = {
@@ -259,6 +260,33 @@ export const useUpdateMedicationMutation = () => {
       successMessage: i18n.t(
         'hooks.useMedications.medicationUpdated',
         'Medication updated.'
+      ),
+    },
+  });
+};
+
+export const useUpdateMedicationStockMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: UpdateMedicationStockInput;
+    }) => medicationService.updateMedicationStock(id, body),
+    // Also after a failure: the change may have been saved and only the answer
+    // lost, so show the current amount before it is sent again.
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: ['medications'] }),
+    meta: {
+      errorMessage: i18n.t(
+        'hooks.useMedications.couldNotUpdateStock',
+        'Could not update stock.'
+      ),
+      successMessage: i18n.t(
+        'hooks.useMedications.stockUpdated',
+        'Stock updated.'
       ),
     },
   });

@@ -15,7 +15,7 @@ Default to logging immediately. Ask ONLY when a wrong value would write a bad di
 **Just log it, do not ask**, whenever the missing detail has a safe default:
 
 - Meal type — infer it from the time of day.
-- Date — assume today.
+- Date — assume today, or the day the first photo was taken when the message says when that was and the user names no other day.
 - A lookup that returned one clear match — use it.
 - A quantity the user stated in a unit the food actually supports.
 

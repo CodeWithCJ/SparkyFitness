@@ -120,6 +120,8 @@ interface EnhancedFoodSearchProps {
   hideMealTab?: boolean;
   mealType?: string;
   allowRecipeImport?: boolean;
+  /** Starts the search with this term (an imported recipe's ingredient). */
+  initialSearchTerm?: string;
 }
 
 const SectionHeader = ({ children }: { children: ReactNode }) => (
@@ -175,6 +177,7 @@ const EnhancedFoodSearch = ({
   hideMealTab = false,
   allowRecipeImport = !hideMealTab,
   mealType = undefined,
+  initialSearchTerm = '',
 }: EnhancedFoodSearchProps) => {
   const { t } = useTranslation();
   const { user } = useAuth();
@@ -195,10 +198,11 @@ const EnhancedFoodSearch = ({
   const showLocalFoods = !onlineOnly;
   const showMeals = !hideMealTab && !onlineOnly;
 
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(initialSearchTerm);
   // Debounced term for the local-food query so it does not refetch on every
   // keystroke (meals and online have their own debounced effects).
-  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
+  const [debouncedSearchTerm, setDebouncedSearchTerm] =
+    useState(initialSearchTerm);
   useOnChange([searchTerm], () => {
     if (!searchTerm.trim()) setDebouncedSearchTerm('');
   });

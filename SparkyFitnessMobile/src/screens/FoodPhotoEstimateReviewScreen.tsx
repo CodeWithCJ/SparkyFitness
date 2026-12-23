@@ -40,6 +40,7 @@ import type {
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 import type { TranslateFn } from '../localization/translateFn';
+import { closeFoodPhotoFlow } from '../utils/closeFoodPhotoFlow';
 
 type Props = FoodPhotoFlowScreenProps<'EstimateReview'>;
 
@@ -122,9 +123,9 @@ const FoodPhotoEstimateReviewScreen: React.FC<Props> = ({
   const { backColor } = useHeaderActionColors();
 
   const dismissFlow = () =>
-    navigation
-      .getParent<NativeStackNavigationProp<RootStackParamList>>()
-      ?.popToTop();
+    closeFoodPhotoFlow(
+      navigation.getParent<NativeStackNavigationProp<RootStackParamList>>()
+    );
 
   const { date, estimate, request } = route.params;
 

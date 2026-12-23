@@ -105,6 +105,17 @@ describe('COROS routes', () => {
     expect(corosSyncService.syncCorosData).not.toHaveBeenCalled();
   });
 
+  it('refuses a sync range over 365 days before claiming the account', async () => {
+    vi.mocked(startProviderSync).mockClear();
+    const res = await request(app())
+      .post('/api/integrations/coros/sync')
+      .send({ startDate: '2020-01-01', endDate: '2024-01-01' });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.message).toMatch(/cannot exceed 365 days/);
+    expect(startProviderSync).not.toHaveBeenCalled();
+  });
+
   it('POST /sync triggers sync and returns stats', async () => {
     corosSyncService.syncCorosData.mockResolvedValue({
       success: true,

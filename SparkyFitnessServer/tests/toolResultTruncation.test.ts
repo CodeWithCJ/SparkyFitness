@@ -236,7 +236,12 @@ describe('truncateJsonRecords exercise diary', () => {
     expect(parsed.entries).toEqual(data.entries);
     expect(parsed.sets.length).toBeGreaterThan(0);
     expect(parsed.sets.length).toBeLessThan(data.sets.length);
-    expect(parsed.sets).toEqual(data.sets.slice(0, parsed.sets.length));
+    // Shorter rows: whose sets they are is clear with one entry.
+    expect(parsed.sets).toEqual(
+      data.sets
+        .slice(0, parsed.sets.length)
+        .map(({ id: _id, exercise_entry_id: _entry, ...set }) => set)
+    );
     expect(out).toContain(
       `showing 1 of 1 fetched exercise entries and ${parsed.sets.length} of ${data.sets.length} of its sets`
     );
@@ -321,6 +326,62 @@ describe('truncateJsonRecords exercise diary', () => {
     expect(parsed.sets).toEqual([]);
   });
 
+  it('measures what fits with the note it really adds', () => {
+    // Nine of these fit with the note, but not with a fixed 200 reserved.
+    const data = Array.from({ length: 10 }, (_, id) => ({
+      id,
+      text: 'x'.repeat(848),
+    }));
+    expect(JSON.stringify(data.slice(0, 9)).length).toBe(7804);
+    const out = formatJsonResult(data);
+    expect(JSON.parse(jsonPortion(out))).toHaveLength(9);
+    expect(out.length).toBeLessThanOrEqual(getCharacterLimit('full'));
+  });
+
+  it('keeps every set of an exercise with 60 sets', () => {
+    const entryId = '11111111-1111-4111-8111-111111111111';
+    const sets = Array.from({ length: 60 }, (_, index) => ({
+      id: 1000 + index,
+      exercise_entry_id: entryId,
+      set_number: index + 1,
+      set_type: 'normal',
+      reps: 12,
+      weight: 20,
+      rest_time: 30,
+      is_pr: index === 59,
+    }));
+    const page = (entries: { id: string }[]) => ({
+      start_date: '2026-11-01',
+      end_date: '2026-11-01',
+      total_count: entries.length,
+      has_more: false,
+      next_offset: null,
+      entries,
+      sets,
+    });
+    const set = { set_type: 'normal', reps: 12, weight: 20, rest_time: 30 };
+
+    const alone = JSON.parse(formatJsonResult(page([{ id: entryId }])));
+    expect(alone.sets).toHaveLength(60);
+    expect(alone.sets[0]).toEqual({ set_number: 1, ...set });
+    expect(alone.sets[59]).toEqual({ set_number: 60, ...set, is_pr: true });
+
+    const first = formatJsonResult(page([{ id: entryId }, { id: 'other' }]));
+    const kept = JSON.parse(jsonPortion(first));
+    expect(kept.sets).toHaveLength(60);
+    expect(kept).toMatchObject({ has_more: true, next_offset: 1 });
+    expect(first).toContain('showing 1 of 2 fetched exercise entries');
+  });
+
+  it('keeps as many records as fit, not half of them', () => {
+    const data = Array.from({ length: 10 }, (_, id) => ({
+      id,
+      text: 'x'.repeat(850),
+    }));
+    const kept = JSON.parse(jsonPortion(formatJsonResult(data)));
+    expect(kept).toHaveLength(8);
+  });
+
   it.each(['full', 'core'] as const)(
     'drops the last set when one entry fits only without it (%s profile)',
     (profile) => {
@@ -353,7 +414,13 @@ describe('truncateJsonRecords exercise diary', () => {
       const data = {
         start_date: '2026-11-01',
         end_date: '2026-11-20',
-        entries: [{ id: 'e', notes: 'n'.repeat(9000) }],
+        entries: [
+          {
+            id: 'e',
+            notes: 'n'.repeat(9000),
+            session: { notes: 's'.repeat(9000) },
+          },
+        ],
         sets: [],
       };
       const out = formatJsonResult(data, profile);
@@ -362,6 +429,9 @@ describe('truncateJsonRecords exercise diary', () => {
       const parsed = JSON.parse(jsonPortion(out));
       expect(parsed.entries[0].id).toBe('e');
       expect(parsed.entries[0].notes).toBe('n'.repeat(400) + '… (truncated)');
+      expect(parsed.entries[0].session.notes).toBe(
+        's'.repeat(400) + '… (truncated)'
+      );
       expect(out).toContain('with its long text shortened');
       expect(out).toContain('start_date / end_date');
       expect(out).not.toContain("'limit' and 'offset'");

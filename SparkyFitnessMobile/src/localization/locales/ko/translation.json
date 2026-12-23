@@ -1379,10 +1379,7 @@
       "description": "목표로 하는 체중이에요. 체중 차트에서 진행 상황을 보여 줄 때 사용해요.",
       "placeholder": "목표 체중 ({{unit}})",
       "invalid": "0보다 큰 체중을 입력하세요.",
-      "save": "목표 체중 저장",
-      "clear": "지우기",
-      "saved": "목표 체중을 저장했어요.",
-      "saveFailed": "목표 체중을 저장하지 못했어요."
+      "clear": "지우기"
     },
     "meals": {
       "mustBe100": "식사 비율의 합계는 100%여야 해요.",
@@ -10419,11 +10416,9 @@
       "loading": "외부 도구 불러오는 중…"
     },
     "server": {
-      "title": "서버 AI 제공자",
       "loading": "확인하는 중…",
       "error": "AI 제공자를 확인하지 못했어요.",
-      "none": "설정된 AI 제공자가 없어요",
-      "description": "아래의 기기 내 옵션이 처리하지 않는 라벨 스캔에 사용돼요. 제공자는 웹 앱에서 설정해요."
+      "none": "설정된 AI 제공자가 없어요"
     },
     "onDevice": {
       "title": "기기 내(Apple Intelligence)",

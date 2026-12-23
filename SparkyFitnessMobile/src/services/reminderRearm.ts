@@ -13,7 +13,8 @@ import { Platform } from 'react-native';
  * iOS keeps scheduled notifications through a force quit, so nothing is ever
  * needed there.
  */
-export type ReminderRearmKind = 'medication' | 'oralCare' | 'water';
+export type ReminderRearmKind =
+  'medication' | 'oralCare' | 'water' | 'routines';
 
 const rearmed = new Set<ReminderRearmKind>();
 

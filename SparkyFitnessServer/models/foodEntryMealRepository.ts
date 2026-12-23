@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
+import { holdImageSnapshotSource } from './diaryImageSnapshotLock.js';
 import { toImageArray } from '../utils/imageLocalizer.js';
 import { log } from '../config/logging.js';
 import { sanitizeNotes } from '@workspace/shared';
@@ -103,7 +104,16 @@ async function createFoodEntryMealWithClient(
   // Snapshot the template's photo onto the logged meal, mirroring how the
   // nutrition of its components is snapshotted: editing the template later
   // must not rewrite what past entries show. Ad-hoc logged meals have no
-  // template and simply keep an empty array.
+  // template and simply keep an empty array. Held until the caller commits, so
+  // a picture the server is saving for the template either lands before the
+  // read below or moves this row once it commits (diaryImageSnapshotLock.ts).
+  if (foodEntryMealData.meal_template_id) {
+    await holdImageSnapshotSource(
+      client,
+      'meal',
+      foodEntryMealData.meal_template_id
+    );
+  }
   // A reused group may have committed after BEGIN. Append strictly after it,
   // keeping PostgreSQL's microsecond precision even for groups in this copy.
   const result = await client.query(
@@ -160,12 +170,18 @@ async function createFoodEntryMeal(
   );
   const client = await getClient(foodEntryMealData.user_id, createdByUserId);
   try {
-    return await createFoodEntryMealWithClient(
+    // One transaction, so the picture lock taken inside is held until the row
+    // is committed.
+    await client.query('BEGIN');
+    const created = await createFoodEntryMealWithClient(
       client,
       foodEntryMealData,
       createdByUserId
     );
+    await client.query('COMMIT');
+    return created;
   } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
     log('error', 'Error creating food entry meal in repository:', error);
     throw error;
   } finally {
@@ -175,6 +191,7 @@ async function createFoodEntryMeal(
 async function updateFoodEntryMeal(
   foodEntryMealId: string,
   foodEntryMealData: FoodEntryMealUpdate,
+  userId: string,
   updatedByUserId: string,
   providedClient?: PoolClient
 ) {
@@ -182,7 +199,7 @@ async function updateFoodEntryMeal(
     'info',
     `updateFoodEntryMeal in foodEntryMealRepository: foodEntryMealId: ${foodEntryMealId}, foodEntryMealData: ${JSON.stringify(foodEntryMealData)}, updatedByUserId: ${updatedByUserId}`
   );
-  const client = providedClient ?? (await getClient(updatedByUserId));
+  const client = providedClient ?? (await getClient(userId, updatedByUserId));
   log(
     'info',
     `[DEBUG] Repo update params: quantity=${foodEntryMealData.quantity}, unit=${foodEntryMealData.unit}`
@@ -219,7 +236,7 @@ async function updateFoodEntryMeal(
                 entry_total_servings = CASE WHEN $14::boolean THEN $15::numeric ELSE entry_total_servings END,
                 updated_at = CURRENT_TIMESTAMP,
                 updated_by_user_id = $8
-            WHERE id = $9
+            WHERE id = $9 AND user_id = $17
             RETURNING *`,
       [
         foodEntryMealData.meal_template_id ?? null,
@@ -238,6 +255,7 @@ async function updateFoodEntryMeal(
         foodEntryMealData.entry_total_servings !== undefined,
         foodEntryMealData.entry_total_servings ?? null,
         foodEntryMealData.meal_template_id !== undefined,
+        userId,
       ]
     );
     if (result.rows.length === 0) {

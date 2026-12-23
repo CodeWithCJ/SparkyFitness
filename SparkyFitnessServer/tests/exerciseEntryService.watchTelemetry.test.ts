@@ -259,6 +259,33 @@ describe('attachWatchTelemetryToExerciseEntry', () => {
     expect(call[7]).toBe(true);
   });
 
+  it('forwards onlyIfSessionFinished as the 9th argument and returns false when rejected under lock', async () => {
+    vi.mocked(
+      exerciseEntryRepository.applyWatchTelemetryAtomically
+    ).mockResolvedValueOnce(false);
+
+    const written = await attachWatchTelemetryToExerciseEntry(
+      userId,
+      userId,
+      entryId,
+      series(150),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'Google Health',
+      undefined,
+      { onlyIfSessionFinished: true }
+    );
+
+    expect(written).toBe(false);
+    const call = vi.mocked(
+      exerciseEntryRepository.applyWatchTelemetryAtomically
+    ).mock.calls[0]!;
+    expect(call[8]).toBe(true);
+  });
+
   it('hands the proposed snapshot to the atomic writer', async () => {
     await attachWatchTelemetryToExerciseEntry(
       userId,

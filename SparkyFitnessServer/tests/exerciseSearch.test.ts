@@ -203,11 +203,32 @@ describe('exercise model search query builder', () => {
 
       const [countSql, countParams] = mockClient.query.mock.calls[0];
       expect(countSql).toContain('equipment::jsonb ?| $1::text[]');
-      expect(countParams).toEqual([huge.slice(0, 20)]);
+      expect(countParams).toEqual([huge.slice(0, 40)]);
 
       const [selectSql, selectParams] = mockClient.query.mock.calls[1];
       expect(selectSql).toContain('equipment::jsonb ?| $1::text[]');
-      expect(selectParams).toEqual([huge.slice(0, 20), 10, 0]);
+      expect(selectParams).toEqual([huge.slice(0, 40), 10, 0]);
+    });
+
+    it('keeps both spellings of the 20 equipment names the AI search takes', async () => {
+      mockClient.query
+        .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+        .mockResolvedValueOnce({ rows: [] });
+      const spellings = Array.from({ length: 20 }, (_, index) => [
+        `Name ${index}`,
+        `name ${index}`,
+      ]).flat();
+
+      await exerciseDb.searchExercisesPaginated(
+        null,
+        'user-1',
+        spellings,
+        undefined,
+        10,
+        0
+      );
+
+      expect(mockClient.query.mock.calls[0][1]).toEqual([spellings]);
     });
 
     it('combines split search, counting, and paginated queries correctly', async () => {

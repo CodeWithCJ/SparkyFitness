@@ -180,6 +180,30 @@ describe('POST /integrations/garmin/resume_login', () => {
   });
 });
 
+describe('POST /integrations/garmin/sync date range', () => {
+  const body = (b: object) =>
+    request(app).post('/integrations/garmin/sync').send(b);
+
+  it.each([
+    [{ startDate: '2020-01-01', endDate: '2024-01-01' }, /cannot exceed 365/],
+    [{ startDate: '2026-03-10', endDate: '2026-03-01' }, /before or equal/],
+    [{ startDate: '03/01/2026', endDate: '2026-03-02' }, /YYYY-MM-DD/],
+    [{ startDate: '2020-01-01' }, /cannot exceed 365/],
+  ])('refuses %j before claiming the account', async (b, message) => {
+    vi.mocked(startProviderSync).mockClear();
+    const res = await body(b);
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toMatch(message);
+    expect(startProviderSync).not.toHaveBeenCalled();
+  });
+
+  it('still runs with no dates', async () => {
+    vi.mocked(startProviderSync).mockClear();
+    await body({});
+    expect(startProviderSync).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('POST /integrations/garmin/sync', () => {
   it('answers 409 without syncing while another sync holds the account', async () => {
     vi.mocked(startProviderSync).mockResolvedValueOnce(null);

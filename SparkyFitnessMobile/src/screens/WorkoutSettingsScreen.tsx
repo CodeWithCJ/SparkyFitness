@@ -60,6 +60,11 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
 
   const defaultRestSec = useAppPreferencesStore((s) => s.defaultRestSec);
   const setDefaultRestSec = useAppPreferencesStore((s) => s.setDefaultRestSec);
+  const liveEvents = useAppPreferencesStore((s) => s.liveWorkoutEvents);
+  const setLiveEvents = useAppPreferencesStore((s) => s.setLiveWorkoutEvents);
+  const liveEventsTitle = t('workoutSettings.liveEvents', {
+    defaultValue: 'Live workout webhooks',
+  });
   const restTimerSoundEnabled = useAppPreferencesStore(
     (s) => s.restTimerSoundEnabled
   );
@@ -201,6 +206,22 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
             }
           />
         ) : null}
+
+        <SettingsRow
+          title={liveEventsTitle}
+          subtitle={t('workoutSettings.liveEventsHint', {
+            defaultValue:
+              'Send workout, set and rest timer events to your server for subscribed webhooks. Requires a connection.',
+          })}
+          subtitleNumberOfLines={0}
+          rightAccessory={
+            <Switch
+              value={liveEvents}
+              onValueChange={setLiveEvents}
+              accessibilityLabel={liveEventsTitle}
+            />
+          }
+        />
 
         <SettingsRow
           title={t('workoutSettings.duckMusic', {

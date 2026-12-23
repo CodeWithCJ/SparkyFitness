@@ -20,6 +20,7 @@ import foodRepository from '../models/foodMisc.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import bmrService from '../services/bmrService.js';
 import calorieRuleHistoryRepository from '../models/calorieRuleHistoryRepository.js';
+import { getUsualActivityCalories } from '../services/adaptiveActivityService.js';
 
 vi.mock('../models/calorieRuleHistoryRepository.js', () => ({
   default: { getCalorieRuleHistory: vi.fn(async () => []) },
@@ -101,6 +102,10 @@ vi.mock('../services/AdaptiveTdeeService.js', () => ({
 
 vi.mock('../config/logging.js', () => ({
   log: vi.fn(),
+}));
+
+vi.mock('../services/adaptiveActivityService.js', () => ({
+  getUsualActivityCalories: vi.fn(),
 }));
 
 const actorUserId = 'actor-user-id';
@@ -185,6 +190,7 @@ describe('dailySummaryService', () => {
     vi.mocked(measurementRepository.getExternalBmrForDate).mockResolvedValue(
       null
     );
+    vi.mocked(getUsualActivityCalories).mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -284,11 +290,12 @@ describe('dailySummaryService', () => {
       includeCheckin: false,
     });
 
-    // 1800 BMR + 300 active calories - 500 eaten = 1600 kcal deficit. The
-    // attached Adaptive TDEE and milk energy must not change it.
+    // 1800 BMR + the 360 a light activity level expects (300 so far) - 500
+    // eaten = 1660 kcal deficit. The attached Adaptive TDEE and milk energy
+    // must not change it.
     expect(family.calorieBalance.fatLossEstimate).toEqual({
-      deficitKcal: 1600,
-      fatChangeGrams: 267,
+      deficitKcal: 1660,
+      fatChangeGrams: 277,
       kcalPerKg: 6000,
       isPartialDay: true,
     });
@@ -448,16 +455,19 @@ describe('dailySummaryService', () => {
     expect(result.calorieBalance.exerciseSource).toBe('active');
   });
 
-  test('uses Health Connect total burn as the Goal Mode TDEE baseline', async () => {
+  test("builds the Goal Mode TDEE day from the device's figures", async () => {
+    // Midday: 1300 burned so far, 1000 of it resting.
     vi.mocked(
       genericHealthRepository.getDeviceTotalCaloriesByDateRange
     ).mockResolvedValue([
       {
         entry_date: date,
-        source_provider: 'health_connect',
-        total_calories: 1200,
+        source_provider: 'garmin',
+        total_calories: 1300,
+        resting_calories: 1000,
       },
     ]);
+    vi.mocked(getUsualActivityCalories).mockResolvedValue(500);
     vi.mocked(preferenceRepository.getUserPreferences).mockResolvedValue({
       bmr_algorithm: 'Mifflin-St Jeor',
       activity_level: 'not_much',
@@ -476,29 +486,44 @@ describe('dailySummaryService', () => {
       includeCheckin: true,
     });
 
+    // 2000 resting for the whole day + the usual 500 of everyday activity.
     expect(result.calorieBalance.tdeeProjection).toEqual({
-      projectedBurn: 2400,
+      projectedBurn: 2500,
       baselineBurn: 2160,
-      adjustment: 160,
-      targetCalories: 2160,
+      adjustment: 250,
+      targetCalories: 2250,
       source: 'health_connect_total',
+      dayInProgress: {
+        resting: 2000,
+        restingSource: 'device',
+        workouts: 0,
+        activity: 300,
+        usualActivity: 500,
+        usualActivitySource: 'history',
+      },
     });
-    expect(result.calorieBalance.goal).toBe(2160);
-    expect(result.calorieBalance.remaining).toBe(1660);
+    expect(result.calorieBalance.goal).toBe(2250);
+    expect(result.calorieBalance.remaining).toBe(1750);
     expect(
       genericHealthRepository.getDeviceTotalCaloriesByDateRange
     ).toHaveBeenCalledWith(targetUserId, actorUserId, date, date);
+    expect(getUsualActivityCalories).toHaveBeenCalledWith(targetUserId, {
+      date,
+      timezone: 'UTC',
+      includeCheckin: true,
+    });
   });
 
-  test('projects a stale view from the Health Connect capture time', async () => {
+  test('scales resting burn by the device capture time, not the view time', async () => {
     vi.setSystemTime(new Date('2024-06-15T20:00:00Z'));
     vi.mocked(
       genericHealthRepository.getDeviceTotalCaloriesByDateRange
     ).mockResolvedValue([
       {
         entry_date: date,
-        source_provider: 'health_connect',
-        total_calories: 1200,
+        source_provider: 'garmin',
+        total_calories: 1300,
+        resting_calories: 1000,
         captured_at: new Date('2024-06-15T12:00:00Z'),
       },
     ]);
@@ -519,7 +544,40 @@ describe('dailySummaryService', () => {
       includeCheckin: true,
     });
 
-    expect(result.calorieBalance.tdeeProjection?.projectedBurn).toBe(2400);
+    // 1000 resting by the noon sync is 2000 for the day, even viewed at 8pm.
+    expect(result.calorieBalance.tdeeProjection?.dayInProgress?.resting).toBe(
+      2000
+    );
+    expect(result.calorieBalance.tdeeProjection?.projectedBurn).toBe(2360);
+  });
+
+  test('gives today a whole-day maintenance outside Device Projection', async () => {
+    vi.mocked(getUsualActivityCalories).mockResolvedValue(500);
+    vi.mocked(preferenceRepository.getUserPreferences).mockResolvedValue({
+      bmr_algorithm: 'Mifflin-St Jeor',
+      activity_level: 'not_much',
+      calorie_goal_adjustment_mode: 'dynamic',
+      exercise_calorie_percentage: 100,
+      include_bmr_in_net_calories: false,
+      tdee_allow_negative_adjustment: false,
+      timezone: 'UTC',
+    });
+
+    const result = await getDailySummary({
+      actorUserId,
+      targetUserId,
+      date,
+      includeCheckin: true,
+    });
+
+    // 1800 BMR for the whole day + the usual 500, as only 300 has happened yet.
+    expect(result.calorieBalance.maintenance).toEqual({
+      calories: 2300,
+      remaining: 1800,
+      source: 'day_estimate',
+      isPartialDay: true,
+    });
+    expect(result.calorieBalance.fatLossEstimate?.deficitKcal).toBe(1800);
   });
 
   test('returns null projection outside TDEE-style modes', async () => {

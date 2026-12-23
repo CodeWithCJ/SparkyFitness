@@ -18,8 +18,12 @@ import {
   clearSessionToken,
   takeIdentityChangeServerConfigIds,
   setOnServerConfigsChanged,
+  saveSessionToken,
+  subscribeSessionTokenSaved,
   getSavedServerUrls,
   getSavedActiveServerConfigId,
+  COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY,
+  hasActiveServerConfigTransition,
   loadHealthWaterSyncToken,
   saveHealthWaterSyncToken,
   clearHealthWaterSyncToken,
@@ -339,6 +343,51 @@ describe('storage', () => {
       const configs = await getAllServerConfigs();
 
       expect(configs[0].apiKey).toBe('');
+    });
+  });
+
+  describe('saveSessionToken', () => {
+    test('tells listeners once the new token is stored', async () => {
+      const listener = jest.fn(async () => {
+        const stored = await SecureStore.getItemAsync('sessionToken_cfg-1');
+        expect(stored).toBe('new-token');
+      });
+      const unsubscribe = subscribeSessionTokenSaved(listener);
+      await saveSessionToken('cfg-1', 'new-token');
+      expect(listener).toHaveBeenCalledTimes(1);
+      await listener.mock.results[0].value;
+      unsubscribe();
+      await saveSessionToken('cfg-1', 'newer-token');
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    test('does not tell listeners when the write fails', async () => {
+      (SecureStore.setItemAsync as jest.Mock).mockRejectedValueOnce(
+        new Error('keychain locked')
+      );
+      const listener = jest.fn();
+      const unsubscribe = subscribeSessionTokenSaved(listener);
+      await expect(saveSessionToken('cfg-1', 'new-token')).rejects.toThrow(
+        'keychain locked'
+      );
+      expect(listener).not.toHaveBeenCalled();
+      unsubscribe();
+    });
+
+    test('a failing listener neither fails the save nor stops the others', async () => {
+      const failing = jest.fn(() => {
+        throw new Error('listener broke');
+      });
+      const other = jest.fn();
+      const unsubscribeFailing = subscribeSessionTokenSaved(failing);
+      const unsubscribeOther = subscribeSessionTokenSaved(other);
+      await expect(
+        saveSessionToken('cfg-1', 'new-token')
+      ).resolves.toBeUndefined();
+      expect(failing).toHaveBeenCalledTimes(1);
+      expect(other).toHaveBeenCalledTimes(1);
+      unsubscribeFailing();
+      unsubscribeOther();
     });
   });
 
@@ -980,10 +1029,8 @@ describe('storage', () => {
     test('a save still notifies when making it the active server fails', async () => {
       const onChanged = jest.fn();
       setOnServerConfigsChanged(onChanged);
-      // Save writes the list first, then the active server id: let the first
-      // write through and fail the second, for those two calls only.
-      // The mock's own implementation, taken before it is replaced, so the
-      // first write really lands and does not call back into the replacement.
+      // Save writes the cleanup marker, the server list, then the active server
+      // id: let the first two through and fail only the active-server write.
       const realSetItem = jest
         .mocked(AsyncStorage.setItem)
         .getMockImplementation()!;
@@ -992,11 +1039,62 @@ describe('storage', () => {
         .mockImplementationOnce((key: string, value: string) =>
           realSetItem(key, value)
         )
+        .mockImplementationOnce((key: string, value: string) =>
+          realSetItem(key, value)
+        )
         .mockImplementationOnce(() => Promise.reject(new Error('disk full')));
 
       await expect(saveServerConfig(config)).rejects.toThrow('disk full');
 
       expect(onChanged).toHaveBeenCalledTimes(1);
+    });
+
+    test('marks coach notification cleanup pending before persisting credentials or active server changes', async () => {
+      jest
+        .spyOn(AsyncStorage, 'setItem')
+        .mockRejectedValueOnce(new Error('disk full'));
+      await expect(saveServerConfig(config)).rejects.toThrow('disk full');
+      expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+
+      await saveServerConfig(config);
+      expect(
+        await AsyncStorage.getItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY)
+      ).toBe('1');
+
+      await AsyncStorage.removeItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY);
+      await setActiveServerConfig('other-server');
+      expect(
+        await AsyncStorage.getItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY)
+      ).toBe('1');
+
+      await saveServerConfig(config);
+      await AsyncStorage.removeItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY);
+      await deleteServerConfig(config.id);
+      expect(
+        await AsyncStorage.getItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY)
+      ).toBe('1');
+    });
+
+    test('reports hasActiveServerConfigTransition while saveServerConfig or setActiveServerConfig is in flight', async () => {
+      expect(hasActiveServerConfigTransition()).toBe(false);
+      let releaseCredentialWrite!: () => void;
+      jest.spyOn(SecureStore, 'setItemAsync').mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseCredentialWrite = resolve;
+          })
+      );
+
+      const savePromise = saveServerConfig(config);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(hasActiveServerConfigTransition()).toBe(true);
+      expect(
+        await AsyncStorage.getItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY)
+      ).toBe('1');
+
+      releaseCredentialWrite();
+      await savePromise;
+      expect(hasActiveServerConfigTransition()).toBe(false);
     });
   });
 

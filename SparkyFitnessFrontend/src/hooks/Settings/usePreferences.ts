@@ -1,12 +1,18 @@
+import { useEffect, useRef } from 'react';
 import { apiCall } from '@/api/api';
 import { preferencesKeys } from '@/api/keys/settings';
-import { upsertUserPreferences } from '@/api/Settings/preferences';
+import {
+  patchUserPreferences,
+  upsertUserPreferences,
+} from '@/api/Settings/preferences';
 import { dailyProgressKeys, diaryReportKeys } from '@/api/keys/diary';
 import { goalKeys } from '@/api/keys/goals';
+import { useAuth } from '@/hooks/useAuth';
 import { reportKeys } from '@/api/keys/reports';
 import {
   useQueryClient,
   useMutation,
+  useQuery,
   queryOptions,
 } from '@tanstack/react-query';
 
@@ -61,4 +67,78 @@ export const useUpdatePreferencesMutation = () => {
       }
     },
   });
+};
+
+/** Saves in flight, across every editor: a recovery read waits for the last. */
+let pendingCriticalPowerSaves = 0;
+/** Counts every save started, so only the newest one writes the cache. */
+let latestCriticalPowerSave = 0;
+/** Set when a save left the cache possibly behind the server. */
+let criticalPowerNeedsReread = false;
+
+/** The runner's own critical power (watts) and a way to save or clear it. */
+export const useRunningCriticalPower = () => {
+  const { data } = useQuery(preferencesOptions.user());
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const activeUserId = useRef(user?.activeUserId);
+  useEffect(() => {
+    activeUserId.current = user?.activeUserId;
+  }, [user?.activeUserId]);
+  // A partial update: the POST upsert would reset every setting not sent.
+  const mutation = useMutation({
+    mutationFn: (value: number | null) =>
+      patchUserPreferences({ running_critical_power_watts: value }),
+    onMutate: async () => {
+      pendingCriticalPowerSaves += 1;
+      latestCriticalPowerSave += 1;
+      // An older read still in flight must not land after the save.
+      await queryClient.cancelQueries({ queryKey: preferencesKeys.user() });
+      return {
+        startedFor: activeUserId.current,
+        order: latestCriticalPowerSave,
+      };
+    },
+    onSuccess: (_response, value, saved) => {
+      // An answer that lands after the account changed is another account's,
+      // and one from a save that a later save has replaced is out of date.
+      if (saved.startedFor !== activeUserId.current) return;
+      if (saved.order !== latestCriticalPowerSave) return;
+      const current = queryClient.getQueryData(preferencesKeys.user());
+      if (!current) return;
+      // Only this field: the response is a whole row that may be older than
+      // another setting saved in the meantime.
+      queryClient.setQueryData(preferencesKeys.user(), {
+        ...(current as object),
+        running_critical_power_watts: value,
+      });
+    },
+    onSettled: (_data, error, _value, saved) => {
+      pendingCriticalPowerSaves -= 1;
+      // The saved row needs reading again when a save failed, nothing is
+      // cached (the first read was cancelled, or a profile switch cleared it)
+      // or a save's answer was dropped for a newer one. The read waits until
+      // no save is in flight, so it cannot overtake one.
+      const superseded = saved?.order !== latestCriticalPowerSave;
+      const cached = queryClient.getQueryData(preferencesKeys.user());
+      if (error || superseded || !cached) {
+        criticalPowerNeedsReread = true;
+      }
+      if (pendingCriticalPowerSaves === 0 && criticalPowerNeedsReread) {
+        criticalPowerNeedsReread = false;
+        void queryClient.invalidateQueries({
+          queryKey: preferencesKeys.user(),
+        });
+      }
+    },
+  });
+  const watts =
+    (data as { running_critical_power_watts?: number | null } | null)
+      ?.running_critical_power_watts ?? null;
+  return {
+    watts,
+    isSaving: mutation.isPending,
+    save: (value: number | null, onSaved?: () => void) =>
+      mutation.mutate(value, { onSuccess: onSaved }),
+  };
 };

@@ -54,7 +54,9 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
     left: { kind: 'back' },
   });
 
-  const { data, isLoading, isError } = useNutritionTrends({ range });
+  const { data, isLoading, isError, includedDays } = useNutritionTrends({
+    range,
+  });
   const { startDate, endDate } = trendRangeBounds(range, today);
   const activeDay =
     selectedDay && selectedDay >= startDate && selectedDay <= endDate
@@ -81,10 +83,7 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
       return { average: null, peak: 0, peakDay: '' };
     }
 
-    const eligible = chartData.filter(
-      (point, index) =>
-        point.day < today && (data[index].calories > 0 || point.value !== 0)
-    );
+    const eligible = chartData.filter((_, index) => includedDays[index]);
     const sum = eligible.reduce((acc, point) => acc + point.value, 0);
     const average = eligible.length ? sum / eligible.length : null;
 
@@ -98,7 +97,7 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
     });
 
     return { average, peak, peakDay };
-  }, [chartData, data, today]);
+  }, [chartData, includedDays]);
 
   const formattedPeakDay = useMemo(() => {
     if (!stats.peakDay) return '';
@@ -160,6 +159,7 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
           nutrientLabel={nutrientLabel}
           unit={unit}
           goal={goal}
+          includedDays={includedDays}
           onSelectDay={setSelectedDay}
           selectedDay={activeDay}
         />
@@ -172,6 +172,16 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
             })}
           </Text>
 
+          <Text className="text-xs text-text-secondary">
+            {t('nutritionReport.coverage', {
+              defaultValue:
+                '{{included}} of {{total}} days averaged · Faded bars excluded',
+              included: formatLocalizedNumber(
+                includedDays.filter(Boolean).length
+              ),
+              total: formatLocalizedNumber(includedDays.length),
+            })}
+          </Text>
           <View className="flex-row justify-between py-2 border-b border-border-subtle">
             <Text className="text-text-secondary text-sm">
               {t('nutrientTrends.labels.dailyAverage', {
@@ -247,8 +257,8 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
           nutrientKey={nutrientKey}
           nutrientLabel={nutrientLabel}
           unit={unit}
-          selectedDay={selectedDay}
-          selectedDayLabel={selectedDay ? formatTooltipDate(selectedDay) : ''}
+          selectedDay={activeDay}
+          selectedDayLabel={activeDay ? formatTooltipDate(activeDay) : ''}
           onClearDay={() => setSelectedDay(null)}
           onViewEntry={(entry) =>
             navigation.navigate('FoodEntryView', { entry })

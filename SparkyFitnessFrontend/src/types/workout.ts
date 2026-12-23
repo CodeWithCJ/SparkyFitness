@@ -40,6 +40,9 @@ export interface WorkoutPresetExercise {
   deload_percent?: number | null;
   amrap_bonus_reps?: number | null;
   amrap_bonus_multiplier?: number | null;
+  /** Double progression: bottom of the rep range and the rep step. */
+  rep_range_min?: number | null;
+  rep_step?: number | null;
   /** Gym machine this exercise is done on (#3990). Null = none. */
   machine_id?: string | null;
   /** The linked machine as the presets API returns it. */

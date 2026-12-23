@@ -469,8 +469,8 @@ describe('ActiveWorkoutScreen workout-plan end-to-end save', () => {
     const { getByText } = renderScreen();
     await pressEndWorkout(getByText);
 
-    // The failure alert is shown, not the celebration.
-    expect(lastAlertTitle()).toBe('Could not save your workout');
+    // The conflict alert is shown, not the celebration.
+    expect(lastAlertTitle()).toBe('Workout changed elsewhere');
     expect(mockReplace).not.toHaveBeenCalled();
     expect(navigation.goBack).not.toHaveBeenCalled();
 

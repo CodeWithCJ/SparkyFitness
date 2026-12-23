@@ -5,7 +5,7 @@ export const COACH_CONDITION_OPS = ['lt', 'lte', 'gt', 'gte', 'eq'] as const;
 export type CoachConditionOp = (typeof COACH_CONDITION_OPS)[number];
 
 /** When a rule may fire: at a check-in before 12:00 (`morning`), at or after
- * 12:00 (`evening`), or at any check-in. */
+ * 17:00 (`evening`), or at any check-in. */
 export const COACH_RULE_WHEN = [
   'morning',
   'evening',

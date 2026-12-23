@@ -1,8 +1,10 @@
+import { getDeviceTimezone } from '../../src/utils/dateUtils';
 import {
   createFoodEntry,
   updateFoodEntry,
   deleteFoodEntry,
   copyFoodEntries,
+  copyFoodEntriesFromYesterday,
   copyReviewedFoodEntriesFromUser,
   copySelectedFoodEntriesFromUser,
   copyReviewedFoodEntriesToUser,
@@ -549,6 +551,29 @@ describe('foodEntriesApi', () => {
       targetDate: '2024-06-16',
       targetMealType: 'lunch',
     };
+
+    test('sends the device timezone for both current-time copy actions', async () => {
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+      mockFetch.mockResolvedValue({ ok: true, json: async () => [] });
+      const yesterday = { mealType: 'lunch', targetDate: payload.targetDate };
+      await copyFoodEntries({ ...payload, useCurrentTime: true });
+      await copyFoodEntriesFromYesterday({
+        ...yesterday,
+        useCurrentTime: true,
+      });
+      for (const body of [payload, yesterday]) {
+        expect(mockFetch).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({
+            body: JSON.stringify({
+              ...body,
+              useCurrentTime: true,
+              copyTimezone: getDeviceTimezone(),
+            }),
+          })
+        );
+      }
+    });
 
     test('sends POST to /api/food-entries/copy with JSON body', async () => {
       mockGetActiveServerConfig.mockResolvedValue(testConfig);

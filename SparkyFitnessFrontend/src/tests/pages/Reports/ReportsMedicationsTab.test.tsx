@@ -8,6 +8,19 @@ import {
   setWebFeatureOn,
 } from '@/tests/mocks/webFeatures';
 
+const defaultNutritionAverages = () => ({
+  included: new Set<string>(),
+  excluded: [] as string[],
+  minimum: 0,
+  total: 0,
+  pending: false,
+  unavailable: false,
+  setMinimum: jest.fn(),
+});
+const mockUseNutritionAverages = jest.fn(defaultNutritionAverages);
+jest.mock('@/hooks/Reports/useNutritionAverages', () => ({
+  useNutritionAverages: () => mockUseNutritionAverages(),
+}));
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
@@ -52,8 +65,13 @@ jest.mock('@/hooks/Foods/useCustomNutrients', () => ({
 jest.mock('@/hooks/CheckIn/useMood', () => ({
   useMoodEntries: () => mockLoaded(),
 }));
+const mockUseCalorieBalanceRange = jest.fn(() => ({
+  data: undefined,
+  isLoading: false,
+  isError: false,
+}));
 jest.mock('@/hooks/Reports/useReports', () => ({
-  useCalorieBalanceRange: () => ({ data: undefined, isLoading: false }),
+  useCalorieBalanceRange: () => mockUseCalorieBalanceRange(),
   useExerciseDashboardData: () => ({ data: undefined, isLoading: false }),
   useRawStressData: () => mockLoaded(),
   useReportsData: () => ({ data: mockReportsData, isLoading: false }),
@@ -90,8 +108,22 @@ jest.mock('@/hooks/Fasting/useFasting', () => ({
 jest.mock('@/hooks/CheckIn/useCheckIn', () => ({
   useFirstMeasurementDay: () => ({ data: null }),
 }));
+const mockUseDailyGoalsRange = jest.fn<
+  {
+    data?: Record<string, { calories?: number }>;
+    isLoading?: boolean;
+    isPlaceholderData?: boolean;
+    isError?: boolean;
+  },
+  []
+>(() => ({
+  data: undefined,
+  isLoading: false,
+  isPlaceholderData: false,
+  isError: false,
+}));
 jest.mock('@/hooks/Goals/useGoals', () => ({
-  useDailyGoalsRange: () => ({ data: undefined }),
+  useDailyGoalsRange: () => mockUseDailyGoalsRange(),
 }));
 const mockUseMeasurementChartWidgets = jest.fn(
   (_args: { medicationMarks?: unknown[] }) => []
@@ -143,7 +175,7 @@ jest.mock('@/components/ZoomableChart', () => ({
 }));
 jest.mock('@/components/widgets/WidgetGrid', () => ({
   __esModule: true,
-  default: () => null,
+  default: () => <div data-testid="widget-grid" />,
 }));
 jest.mock('@/pages/Reports/ReportsTables', () => ({
   __esModule: true,
@@ -458,6 +490,202 @@ describe('Reports > Oral care by address', () => {
     mockActingOnBehalf = true;
     renderReports('oral-care');
     expect(screen.getByText('Oral care report')).toBeInTheDocument();
+  });
+});
+
+describe('Reports > Charts goals gate', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockActingOnBehalf = false;
+    setWebFeatureChoices({});
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isPlaceholderData: false,
+      isError: false,
+    });
+    mockUseCalorieBalanceRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: false,
+    });
+  });
+
+  afterEach(() => {
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isPlaceholderData: false,
+      isError: false,
+    });
+    mockUseCalorieBalanceRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: false,
+    });
+  });
+
+  it('waits for daily goals before rendering the averaged charts', () => {
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isPlaceholderData: false,
+    });
+    const loading = renderReports('charts');
+    expect(screen.getByText('Loading reports...')).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        'Exclude days logged below this share of their calorie goal'
+      )
+    ).not.toBeInTheDocument();
+    loading.unmount();
+
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: { '2026-11-01': { calories: 2000 } },
+      isLoading: false,
+      isPlaceholderData: false,
+    });
+    renderReports('charts');
+    expect(screen.queryByText('Loading reports...')).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Exclude days logged below this share of their calorie goal'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('does not average with placeholder goals from a previous range', () => {
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: { '2026-10-01': { calories: 2000 } },
+      isLoading: false,
+      isPlaceholderData: true,
+    });
+    renderReports('charts');
+    expect(screen.getByText('Loading reports...')).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        'Exclude days logged below this share of their calorie goal'
+      )
+    ).not.toBeInTheDocument();
+  });
+
+  it('does not hold another report tab on pending goals', () => {
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isPlaceholderData: false,
+    });
+    renderReports('medications-reports');
+    expect(screen.getByText('Medication report')).toBeInTheDocument();
+  });
+
+  it('lets the user turn the threshold off when goals and balances fail', () => {
+    let minimum = 50;
+    const setMinimum = jest.fn((value: number) => {
+      minimum = value;
+    });
+    mockUseNutritionAverages
+      .mockImplementationOnce(() => ({
+        ...defaultNutritionAverages(),
+        minimum,
+        setMinimum,
+      }))
+      .mockImplementationOnce(() => ({
+        ...defaultNutritionAverages(),
+        minimum,
+        setMinimum,
+      }));
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isPlaceholderData: false,
+      isError: true,
+    });
+    mockUseCalorieBalanceRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+    });
+    const first = renderReports('charts');
+    expect(
+      screen.getByText(
+        'Goal data unavailable. Turn the filter off to see charts using recorded calories.'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Exclude days logged below this share of their calorie goal'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('widget-grid')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox'), {
+      target: { value: '0' },
+    });
+    expect(setMinimum).toHaveBeenCalledWith(0);
+    first.unmount();
+
+    renderReports('charts');
+    expect(
+      screen.queryByText(
+        'Goal data unavailable. Turn the filter off to see charts using recorded calories.'
+      )
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('widget-grid')).toBeInTheDocument();
+  });
+
+  it('also offers the filter when only one of goals or balances fails with a threshold', () => {
+    mockUseNutritionAverages.mockImplementationOnce(() => ({
+      ...defaultNutritionAverages(),
+      minimum: 50,
+    }));
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: { '2026-11-01': { calories: 2000 } },
+      isLoading: false,
+      isPlaceholderData: false,
+      isError: false,
+    });
+    mockUseCalorieBalanceRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+    });
+    renderReports('charts');
+    expect(
+      screen.getByText(
+        'Goal data unavailable. Turn the filter off to see charts using recorded calories.'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Exclude days logged below this share of their calorie goal'
+      )
+    ).toBeInTheDocument();
+  });
+
+  it('keeps the charts available without a threshold when goals and balances fail', () => {
+    mockUseDailyGoalsRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isPlaceholderData: false,
+      isError: true,
+    });
+    mockUseCalorieBalanceRange.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+    });
+    renderReports('charts');
+    expect(screen.queryByText('Loading reports...')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        'Daily status unavailable. Using recorded calories only.'
+      )
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Exclude days logged below this share of their calorie goal'
+      )
+    ).toBeInTheDocument();
   });
 });
 

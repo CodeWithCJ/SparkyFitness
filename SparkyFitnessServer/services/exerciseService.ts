@@ -38,6 +38,7 @@ import {
   DEFAULT_CSV_FORMAT,
   PROGRESSION_HISTORY_SESSIONS,
   type ActivitySport,
+  type CreateExerciseEntryRequest,
   type CreatePresetSessionRequest,
   type PresetSessionExerciseRequest,
   type PresetSessionResponse,
@@ -920,14 +921,15 @@ async function updateExerciseEntry(
     throw error;
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteExerciseEntry(authenticatedUserId: any, id: any) {
+async function deleteExerciseEntry(authenticatedUserId: string, id: string) {
   try {
     const entryOwnerId = await exerciseEntryDb.getExerciseEntryOwnerId(
       id,
       authenticatedUserId
     );
-    if (!entryOwnerId) {
+    // RLS also shows entries of anyone who gave the actor access, so the entry
+    // must belong to the account being worked in.
+    if (entryOwnerId !== authenticatedUserId) {
       throw new Error('Exercise entry not found.');
     }
     const entry = await exerciseEntryDb.getExerciseEntryById(id, entryOwnerId);
@@ -1600,9 +1602,9 @@ async function addFreeExerciseDBExerciseToUserExercises(
       throw new Error('Free-Exercise-DB exercise not found.');
     }
     // Persist the path downloadImage actually wrote, not the upstream one:
-    // resolveImageFileName appends a URL hash (`0.jpg` -> `0_ab12cd34.jpg`), so
-    // storing the upstream `Name/0.jpg` pointed every thumbnail at a file that
-    // does not exist. Strip the `/uploads/exercises/` prefix to match the
+    // downloadImage appends a URL hash and a content hash (`0.jpg` ->
+    // `0_ab12cd34_0123456789ab.jpg`), so storing the upstream `Name/0.jpg`
+    // pointed every thumbnail at a file that does not exist. Strip the `/uploads/exercises/` prefix to match the
     // relative shape the wger importer stores.
     const localImagePaths = await Promise.all(
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
@@ -3146,8 +3148,81 @@ export { getExerciseStats };
 export { getExerciseStatsBatch };
 export { getAvailableEquipment };
 export { getAvailableMuscleGroups };
+/**
+ * Postgres unique-violation on the diary entry's primary key: the
+ * client-minted id is already taken, by this user (a repeated create) or by
+ * someone else.
+ */
+function isExerciseEntryIdTaken(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const pgError = error as { code?: unknown; constraint?: unknown };
+  return (
+    pgError.code === '23505' && pgError.constraint === 'exercise_entries_pkey'
+  );
+}
+
+/**
+ * Creates a diary exercise entry, or, when the data carries a client-minted
+ * `id` this user has already created, returns that stored entry untouched
+ * (`replayed: true`). A phone that never heard the answer to its first create
+ * (a run saved offline and uploaded later) can send it again without making a
+ * second entry. Without an `id` it behaves exactly like `createExerciseEntry`.
+ */
+async function createOrReplayExerciseEntry(
+  authenticatedUserId: string,
+  actingUserId: string,
+  entryData: CreateExerciseEntryRequest,
+  options: { skipDuplicateCheck?: boolean; entrySource?: string } = {}
+): Promise<{
+  entry: Awaited<ReturnType<typeof createExerciseEntry>>;
+  replayed: boolean;
+}> {
+  const clientEntryId: string | null = entryData.id ?? null;
+  const findOwn = async () => {
+    if (clientEntryId === null) return null;
+    const existing = await exerciseEntryDb.getExerciseEntryById(
+      clientEntryId,
+      authenticatedUserId
+    );
+    return existing && existing.user_id === authenticatedUserId
+      ? existing
+      : null;
+  };
+  const stored = await findOwn();
+  if (stored) return { entry: stored, replayed: true };
+  // An entry tied to a workout plan assignment is merged into the one already
+  // logged for that assignment and date, which would overwrite another entry
+  // and never store this id, so a repeat could not be recognised.
+  if (clientEntryId !== null && entryData.workout_plan_assignment_id) {
+    throw createServiceError(
+      400,
+      'An entry with its own id cannot be tied to a workout plan assignment.'
+    );
+  }
+  try {
+    const entry = await createExerciseEntry(
+      authenticatedUserId,
+      actingUserId,
+      entryData,
+      options
+    );
+    return { entry, replayed: false };
+  } catch (error) {
+    if (clientEntryId === null || !isExerciseEntryIdTaken(error)) throw error;
+    // Taken between the lookup and the insert: this user's own copy (two
+    // copies of one create racing) or somebody else's, which row-level
+    // security hides from the lookup.
+    const racing = await findOwn();
+    if (racing) return { entry: racing, replayed: true };
+    throw createServiceError(
+      409,
+      'A diary entry with this id cannot be created.'
+    );
+  }
+}
 export { createExercise };
 export { createExerciseEntry };
+export { createOrReplayExerciseEntry };
 export { getExerciseEntryById };
 export { updateExerciseEntry };
 export { deleteExerciseEntry };
@@ -3188,6 +3263,7 @@ export default {
   getAvailableMuscleGroups,
   createExercise,
   createExerciseEntry,
+  createOrReplayExerciseEntry,
   getExerciseEntryById,
   updateExerciseEntry,
   deleteExerciseEntry,
