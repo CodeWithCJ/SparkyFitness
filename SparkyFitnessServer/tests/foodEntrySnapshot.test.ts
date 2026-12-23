@@ -537,6 +537,173 @@ describe('foodRepository snapshot functions', () => {
       expect(params[32]).toEqual(['e1', 'e2', 'e3']);
     });
 
+    it('updates an entry whose unit is only spelled differently', async () => {
+      // "grams" and "g" are the same unit: 150 g stays 150 g and the entry is still
+      // updated, even though the new serving is a different size. Rescaling it would
+      // read as 375 g, and dropping it would leave the entry on its old serving.
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 'e1',
+              quantity: '150',
+              serving_size: '100',
+              serving_unit: 'grams',
+              images: [],
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ rowCount: 1 })
+        .mockResolvedValueOnce({}); // COMMIT
+
+      await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData({ serving_size: 250, serving_unit: 'g' }),
+        false
+      );
+
+      const [, params] = sqlCalls()[1];
+      expect(params[30]).toEqual([]);
+      expect(params[32]).toEqual(['e1']);
+    });
+
+    it('syncs the logged unit to the snapshot spelling without rescaling', async () => {
+      // Logged as "grams", served as "g": the quantity stays 150 and the entry's
+      // own unit moves to the spelling the food now uses.
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 'e1',
+              quantity: '150',
+              serving_size: '100',
+              serving_unit: 'grams',
+              unit: 'grams',
+              images: [],
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ rowCount: 1 })
+        .mockResolvedValueOnce({}); // COMMIT
+
+      await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData({ serving_size: 250, serving_unit: 'g' }),
+        false
+      );
+
+      const [, params] = sqlCalls()[1];
+      expect(params[30]).toEqual(['e1']);
+      expect(params[31]).toEqual([150]);
+      expect(params[32]).toEqual(['e1']);
+    });
+
+    it('syncs a case variant the readers lowercase', async () => {
+      // Readers lowercase `unit` before comparing, so a food spelling its serving
+      // `G` can take a logged `g` with it without rescaling the amount.
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 'e1',
+              quantity: '120',
+              serving_size: '100',
+              serving_unit: 'g',
+              unit: 'g',
+              images: [],
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ rowCount: 1 })
+        .mockResolvedValueOnce({}); // COMMIT
+
+      await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData({ serving_size: 100, serving_unit: 'G' }),
+        false
+      );
+
+      const [, params] = sqlCalls()[1];
+      expect(params[30]).toEqual(['e1']);
+      expect(params[31]).toEqual([120]);
+      expect(params[32]).toEqual(['e1']);
+    });
+
+    it('keeps a logged volume unit when the snapshot spelling is not reader-safe', async () => {
+      // The water total reads `unit` by exact string and rejects `milliliters`,
+      // so an entry logged `ml` keeps `ml` even when the food spells it out.
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 'e1',
+              quantity: '250',
+              serving_size: '1',
+              serving_unit: 'milliliters',
+              unit: 'ml',
+              images: [],
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ rowCount: 1 })
+        .mockResolvedValueOnce({}); // COMMIT
+
+      await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData({ serving_size: 1, serving_unit: 'milliliters' }),
+        false
+      );
+
+      const [, params] = sqlCalls()[1];
+      expect(params[30]).toEqual([]);
+      expect(params[32]).toEqual(['e1']);
+    });
+
+    it('leaves a logged unit that names a different unit untouched', async () => {
+      // Logged as "2 serving" on a gram snapshot: the serving is not a gram, so
+      // the entry's unit stays "serving" even though the row is still updated.
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              id: 'e1',
+              quantity: '2',
+              serving_size: '1',
+              serving_unit: 'g',
+              unit: 'serving',
+              images: [],
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ rowCount: 1 })
+        .mockResolvedValueOnce({}); // COMMIT
+
+      await foodRepository.updateFoodEntriesSnapshot(
+        userId,
+        foodId,
+        variantId,
+        makeSnapshotData({ serving_size: 1, serving_unit: 'g' }),
+        false
+      );
+
+      const [, params] = sqlCalls()[1];
+      expect(params[30]).toEqual([]);
+      expect(params[32]).toEqual(['e1']);
+    });
+
     it('leaves out entries whose unit changes but cannot be converted', async () => {
       mockClient.query
         .mockResolvedValueOnce({}) // BEGIN
