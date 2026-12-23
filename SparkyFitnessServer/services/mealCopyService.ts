@@ -211,7 +211,10 @@ export async function writeMealCopy(
       meal_plan_template_id: null,
       food_name: entry.food_name,
       brand_name: entry.brand_name,
-      serving_size: Number(entry.serving_size ?? 0),
+      serving_size:
+        entry.serving_size === null || entry.serving_size === undefined
+          ? null
+          : Number(entry.serving_size),
       serving_unit: entry.serving_unit,
       calories: entry.calories,
       protein: entry.protein,

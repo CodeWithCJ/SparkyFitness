@@ -46,7 +46,9 @@ describe.runIf(configured)('same-account meal copies', () => {
     await pool.query(`CREATE SCHEMA ${schema}`);
     await pool.query(`
       CREATE TABLE food_entry_meals (LIKE public.food_entry_meals INCLUDING DEFAULTS);
-      CREATE TABLE food_entries (LIKE public.food_entries INCLUDING DEFAULTS);
+      -- Copy the production CHECKs too. In particular, a NULL serving size
+      -- is valid but turning it into zero must fail here just as it does in production.
+      CREATE TABLE food_entries (LIKE public.food_entries INCLUDING DEFAULTS INCLUDING CONSTRAINTS);
       CREATE TABLE meal_copy_operations (LIKE public.meal_copy_operations INCLUDING ALL);
       CREATE TABLE meal_types (LIKE public.meal_types INCLUDING DEFAULTS);
       CREATE TABLE user_meal_visibilities (LIKE public.user_meal_visibilities);
@@ -180,6 +182,18 @@ describe.runIf(configured)('same-account meal copies', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('preserves unknown and fractional serving sizes in legacy copies', async () => {
+    await pool.query(`
+      UPDATE food_entries SET serving_size = CASE WHEN quantity = 2 THEN 2.5 END
+    `);
+    await copy();
+    const { rows } = await pool.query(`
+      SELECT serving_size::float8 FROM food_entries
+      WHERE entry_date = '2026-10-02' ORDER BY quantity
+    `);
+    expect(rows).toEqual([{ serving_size: null }, { serving_size: 2.5 }]);
   });
 
   it('copies stored allergens and traces, preserving empty lists and the legacy null fallback', async () => {
@@ -573,10 +587,10 @@ describe.runIf(configured)('same-account meal copies', () => {
       // A retained diary entry can have a stale variant after its food is
       // deleted. Both entries still carry the labels recorded at log time.
       const variant = randomUUID();
-      await pool.query(`UPDATE food_entries SET food_id = NULL, calories = 120,
+      await pool.query(`UPDATE food_entries SET food_id = NULL, calories = 120, serving_size = NULL,
         allergens = ARRAY['milk'], traces = ARRAY[]::text[] WHERE quantity = 1`);
       await pool.query(
-        `UPDATE food_entries SET variant_id = $1, calories = 200,
+        `UPDATE food_entries SET variant_id = $1, calories = 200, serving_size = 2.5,
           allergens = ARRAY['soy', 'wheat'], traces = ARRAY['sesame'] WHERE quantity = 2`,
         [variant]
       );
@@ -589,6 +603,7 @@ describe.runIf(configured)('same-account meal copies', () => {
           food_id: null,
           variant_id: null,
           calories: 120,
+          serving_size: null,
           allergens: ['milk'],
           traces: [],
         },
@@ -597,6 +612,7 @@ describe.runIf(configured)('same-account meal copies', () => {
           food_id: foods[1],
           variant_id: variant,
           calories: 200,
+          serving_size: 2.5,
           allergens: ['soy', 'wheat'],
           traces: ['sesame'],
         },
@@ -608,7 +624,8 @@ describe.runIf(configured)('same-account meal copies', () => {
           replayed,
         });
         const { rows } = await pool.query(`
-          SELECT entry_date::text AS day, food_id, variant_id, calories::int, allergens, traces
+          SELECT entry_date::text AS day, food_id, variant_id, calories::int,
+                 serving_size::float8, allergens, traces
           FROM food_entries WHERE entry_date <> '2026-10-01'
           ORDER BY entry_date, quantity
         `);
