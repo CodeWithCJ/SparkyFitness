@@ -84,6 +84,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import { ExternalDataProvider } from './ExternalProviderSettings';
 
 import { useTranslation } from 'react-i18next';
+import { KEY_PROVIDER_PORTALS } from './providerKeyPortals';
 interface ProviderCardProps {
   provider: ExternalDataProvider;
   isLoading: boolean;
@@ -140,6 +141,7 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
     label: 'Open Food Facts Portal',
     url: 'https://world.openfoodfacts.org/',
   },
+  ...KEY_PROVIDER_PORTALS,
   coros_mcp: {
     label: 'COROS Training Hub',
     url: 'https://t.coros.com',

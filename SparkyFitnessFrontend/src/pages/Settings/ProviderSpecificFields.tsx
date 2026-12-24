@@ -1,4 +1,5 @@
 import { Input } from '@/components/ui/input';
+import { ProviderKeyLink } from './ProviderKeyLink';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -726,6 +727,9 @@ export const ProviderSpecificFields = ({
           )}
         </p>
       )}
+      {provider.provider_type === 'hevy' && (
+        <ProviderKeyLink providerType="hevy" />
+      )}
 
       {provider.provider_type === 'liftosaur' && (
         <p className="text-sm text-muted-foreground col-span-2">
@@ -738,6 +742,9 @@ export const ProviderSpecificFields = ({
           />
         </p>
       )}
+      {provider.provider_type === 'liftosaur' && (
+        <ProviderKeyLink providerType="liftosaur" />
+      )}
 
       {provider.provider_type === 'intervals' && (
         <p className="text-sm text-muted-foreground col-span-2">
@@ -746,6 +753,9 @@ export const ProviderSpecificFields = ({
             'Find your Athlete ID and API Key on intervals.icu under Settings > Developer Settings.'
           )}
         </p>
+      )}
+      {provider.provider_type === 'intervals' && (
+        <ProviderKeyLink providerType="intervals" />
       )}
 
       {provider.provider_type === 'nutritionix' && (

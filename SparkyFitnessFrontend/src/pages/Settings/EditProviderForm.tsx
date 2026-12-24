@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button';
+import { ProviderKeyLink } from './ProviderKeyLink';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -1311,6 +1312,7 @@ export const EditProviderForm = ({
               'Get your API Key from Hevy Settings > API Key.'
             )}
           </p>
+          <ProviderKeyLink providerType="hevy" />
         </>
       )}
       {editData.provider_type === 'liftosaur' && (
@@ -1347,6 +1349,7 @@ export const EditProviderForm = ({
               components={{ span: <span className="font-mono" /> }}
             />
           </p>
+          <ProviderKeyLink providerType="liftosaur" />
         </>
       )}
       {editData.provider_type === 'intervals' && (
@@ -1393,6 +1396,7 @@ export const EditProviderForm = ({
               'Find your Athlete ID and API Key on intervals.icu under Settings > Developer Settings.'
             )}
           </p>
+          <ProviderKeyLink providerType="intervals" />
         </>
       )}
       <ProviderSyncFrequencyFields
