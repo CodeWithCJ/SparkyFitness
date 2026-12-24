@@ -221,7 +221,7 @@ export async function applyWorkoutDetail(
   entryId: string,
   record: HuaweiActivityRecord,
   /** Huawei's own figures for the workout, which win over derived ones. */
-  summary: TelemetryFields
+  summary: TelemetryFields & { avg_heart_rate?: unknown }
 ): Promise<void> {
   const track = buildWorkoutTrack(record);
   if (track.points.length >= 2) {
@@ -250,27 +250,36 @@ export async function applyWorkoutDetail(
     );
   }
   if (track.hrSamples.length > 0) {
-    // A stored maximum above the samples' own would make them look stale and
-    // be dropped. It is written back below.
-    if (summary.max_heart_rate !== undefined) {
-      await exerciseEntryRepository.updateExerciseEntryTelemetryOnly(
+    try {
+      // A stored maximum above the samples' own would make them look stale and
+      // be dropped. It is written back below.
+      if (summary.max_heart_rate !== undefined) {
+        await exerciseEntryRepository.updateExerciseEntryTelemetryOnly(
+          entryId,
+          userId,
+          { max_heart_rate: null }
+        );
+      }
+      await exerciseEntryService.attachWatchTelemetryToExerciseEntry(
+        userId,
+        createdByUserId,
+        entryId,
+        track.hrSamples,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        HUAWEI_SOURCE
+      );
+    } finally {
+      // Also after a failure, so the cleared maximum is never left behind.
+      await exerciseEntryRepository.updateExerciseEntryHeartRate(
         entryId,
         userId,
-        { max_heart_rate: null }
+        summary
       );
     }
-    await exerciseEntryService.attachWatchTelemetryToExerciseEntry(
-      userId,
-      createdByUserId,
-      entryId,
-      track.hrSamples,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      HUAWEI_SOURCE
-    );
   }
   // Route and series writes replace these with derived values.
   await exerciseEntryRepository.updateExerciseEntryTelemetryOnly(

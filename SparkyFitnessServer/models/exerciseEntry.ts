@@ -467,6 +467,34 @@ async function updateExerciseEntryTelemetryOnly(
   }
 }
 
+/**
+ * Writes a provider's own average and maximum heart rate over the values taken
+ * from its samples. A value not given keeps what is stored.
+ */
+async function updateExerciseEntryHeartRate(
+  id: string,
+  userId: string,
+  heartRate: { avg_heart_rate?: unknown; max_heart_rate?: unknown }
+) {
+  const client = await getClient(userId);
+  try {
+    await client.query(
+      `UPDATE exercise_entries
+       SET avg_heart_rate = COALESCE($1, avg_heart_rate),
+           max_heart_rate = COALESCE($2, max_heart_rate), updated_at = now()
+       WHERE id = $3 AND user_id = $4`,
+      [
+        heartRate.avg_heart_rate ?? null,
+        heartRate.max_heart_rate ?? null,
+        id,
+        userId,
+      ]
+    );
+  } finally {
+    client.release();
+  }
+}
+
 /** Partial payload accepted by applyWatchTelemetryAtomically. */
 export interface WatchTelemetryFields {
   avg_heart_rate?: number | null;
@@ -3245,6 +3273,7 @@ export { getExerciseEntryOwnerId };
 export { updateExerciseEntry };
 export { isExerciseImageReferenced };
 export { updateExerciseEntryTelemetryOnly };
+export { updateExerciseEntryHeartRate };
 export { _updateExerciseEntryTelemetryOnlyWithClient };
 export { updateExerciseEntriesDateByPresetEntryIdWithClient };
 export { getWorkoutPlanAssignmentIdByPresetEntryIdWithClient };
@@ -3282,6 +3311,7 @@ export default {
   updateExerciseEntry,
   isExerciseImageReferenced,
   updateExerciseEntryTelemetryOnly,
+  updateExerciseEntryHeartRate,
   _updateExerciseEntryTelemetryOnlyWithClient,
   applyWatchTelemetryAtomically,
   filterStaleWatchTelemetryFields,

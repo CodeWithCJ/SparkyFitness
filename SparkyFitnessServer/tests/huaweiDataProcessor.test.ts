@@ -37,6 +37,7 @@ vi.mock('../models/exerciseEntry.js', () => ({
     createExerciseEntry: vi.fn(async () => ({ id: 'entry' })),
     deleteExerciseEntriesByEntrySourceAndDate: vi.fn(),
     updateExerciseEntryTelemetryOnly: vi.fn(),
+    updateExerciseEntryHeartRate: vi.fn(),
   },
 }));
 vi.mock('../services/exerciseEntryService.js', () => ({
@@ -245,6 +246,10 @@ describe('Huawei workouts', () => {
       max_heart_rate: 170,
       moving_time_seconds: 1500,
     });
+    expect(
+      vi.mocked(exerciseEntryRepository.updateExerciseEntryHeartRate).mock
+        .calls[0]![2]
+    ).toMatchObject({ avg_heart_rate: 151, max_heart_rate: 170 });
   });
 
   it('skips duplicates, abnormal, unfinished and non-workout records', async () => {
