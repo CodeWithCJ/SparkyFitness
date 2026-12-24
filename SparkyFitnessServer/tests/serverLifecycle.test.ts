@@ -9,7 +9,8 @@ const { jobs, shutdown, install, watch, purge, upsert } = vi.hoisted(() => {
     jobs: vi.fn(),
     shutdown,
     install: vi.fn(() => shutdown),
-    watch: vi.fn(),
+    watch:
+      vi.fn<typeof import('../utils/authSchemaWatch.js').watchAuthSchema>(),
     purge: vi.fn(),
     upsert: vi.fn(),
   };
@@ -36,16 +37,21 @@ const importListener = vi
   .mockImplementation(() => {
     throw new Error('Unexpected listener during import');
   });
-const { createTestApp, getSession } =
+const { createTestApp, getSession, syncTrustedProviders, checkAuthSchema } =
   await import('./helpers/createTestApp.js');
 const { startServer } = await import('../startServer.js');
-const startedOnImport = [
-  importListener,
+const startupEffects = [
+  upsert,
+  syncTrustedProviders,
   jobs,
+  purge,
   install,
   watch,
-  purge,
-  upsert,
+];
+const startedOnImport = [
+  importListener,
+  ...startupEffects,
+  checkAuthSchema,
 ].some((service) => service.mock.calls.length > 0);
 importListener.mockRestore();
 
@@ -72,7 +78,7 @@ describe('server lifecycle', () => {
     const second = createTestApp();
     expect(first).not.toBe(second);
     expect(listen).not.toHaveBeenCalled();
-    for (const sideEffect of [jobs, install, watch, purge, upsert]) {
+    for (const sideEffect of [...startupEffects, checkAuthSchema]) {
       expect(sideEffect).not.toHaveBeenCalled();
     }
     listen.mockRestore();
@@ -95,14 +101,24 @@ describe('server lifecycle', () => {
       return this;
     });
     const server = await startServer();
-    for (const sideEffect of [jobs, install, watch, purge, upsert]) {
+    for (const sideEffect of startupEffects) {
       expect(sideEffect).toHaveBeenCalledOnce();
     }
+    expect(upsert).toHaveBeenCalledBefore(syncTrustedProviders);
+    expect(syncTrustedProviders).toHaveBeenCalledBefore(jobs);
     expect(install).toHaveBeenCalledWith(server);
     expect(server.keepAliveTimeout).toBe(181000);
     expect(server.headersTimeout).toBe(182000);
     expect(server.listenerCount('error')).toBe(0);
-    watch.mock.calls[0][1]();
+    const [probe, onStuck] = watch.mock.calls[0];
+    expect(checkAuthSchema).not.toHaveBeenCalled();
+    const mismatch = new Error('schema mismatch');
+    checkAuthSchema.mockRejectedValueOnce(mismatch);
+    await expect(probe()).rejects.toBe(mismatch);
+    expect(checkAuthSchema).toHaveBeenCalledOnce();
+    expect(shutdown).not.toHaveBeenCalled();
+    onStuck();
+    expect(shutdown).toHaveBeenCalledOnce();
     expect(shutdown).toHaveBeenCalledWith('Database schema mismatch');
   });
 

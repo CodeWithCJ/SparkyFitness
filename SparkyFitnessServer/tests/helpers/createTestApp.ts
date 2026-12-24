@@ -5,25 +5,30 @@ import { afterAll, vi } from 'vitest';
 
 // Keep the actual Express middleware, including the Better Auth Node adapter.
 // Stub the external services before loading the route graph.
-const { authHandler, getSession, getGlobalSettings } = vi.hoisted(() => ({
+const {
+  authHandler,
+  getSession,
+  getGlobalSettings,
+  syncTrustedProviders,
+  checkAuthSchema,
+} = vi.hoisted(() => ({
   authHandler: vi.fn(
     async (_request: Request) => new Response(null, { status: 204 })
   ),
   getSession: vi.fn().mockResolvedValue(null),
   getGlobalSettings: vi.fn(),
+  syncTrustedProviders: vi.fn(async () => []),
+  checkAuthSchema: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 }));
 
 vi.mock('../../auth.js', () => {
   const auth = { handler: authHandler, api: { getSession } };
   return {
     auth,
-    default: {
-      auth,
-      syncTrustedProviders: async () => {},
-      checkAuthSchema: vi.fn(),
-    },
+    default: { auth, syncTrustedProviders, checkAuthSchema },
     connectAuthPoolForProbe: vi.fn(),
-    checkAuthSchema: vi.fn(),
+    syncTrustedProviders,
+    checkAuthSchema,
   };
 });
 vi.mock('../../db/poolManager.js', async () => {
@@ -43,12 +48,14 @@ vi.mock('../../models/globalSettingsRepository.js', () => ({
 }));
 
 // Some routers resolve their storage directory at import time.
-export const uploadsRoot = await mkdtemp(join(tmpdir(), 'sparky-app-'));
+const fixtureRoot = await mkdtemp(join(tmpdir(), 'sparky-app-'));
+export const uploadsRoot = join(fixtureRoot, 'uploads');
+vi.stubEnv('SPARKY_FITNESS_CUSTOM_TEMP_DIRECTORY', join(fixtureRoot, 'temp'));
 vi.stubEnv('SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY', uploadsRoot);
 vi.stubEnv('SPARKY_FITNESS_DEMO_MODE', 'false');
 afterAll(async () => {
   vi.unstubAllEnvs();
-  await rm(uploadsRoot, { recursive: true, force: true });
+  await rm(fixtureRoot, { recursive: true, force: true });
 });
 
 const { createApp } = await import('../../SparkyFitnessServer.js');
@@ -57,4 +64,6 @@ export {
   authHandler,
   getSession,
   getGlobalSettings,
+  syncTrustedProviders,
+  checkAuthSchema,
 };

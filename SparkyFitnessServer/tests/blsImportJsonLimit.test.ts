@@ -80,6 +80,18 @@ describe('BLS import route JSON limit', () => {
     expect(received.equals(zip)).toBe(true);
   });
 
+  it('rejects malformed JSON on other routes before authentication', async () => {
+    getSession.mockResolvedValue(null);
+    const res = await request(app)
+      .post('/api/food-entries')
+      .type('json')
+      .send('{"entry":')
+      .expect('Content-Type', /application\/json/)
+      .expect(400);
+    expect(res.body.error).toEqual(expect.any(String));
+    expect(getSession).not.toHaveBeenCalled();
+  });
+
   it('lets large JSON on other routes reach authentication', async () => {
     getSession.mockResolvedValue(null);
     await request(app)

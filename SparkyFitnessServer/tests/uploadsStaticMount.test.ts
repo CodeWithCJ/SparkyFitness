@@ -18,7 +18,8 @@ beforeAll(async () => {
   await seed('Pregnancy/user-1/preg-1/w12-1700000000000.png');
   await seed('pregnancy/user-1/preg-1/w12-1700000000000.png');
   await seed('check-in/user-1/2026-01-01/front.png');
-  await seed('exercises/ex-1/image.png');
+  // Exercise images also have a fallback route. Only the static mounts serve avatars.
+  await seed('avatars/user-1.png');
 });
 
 describe('public uploads static mounts', () => {
@@ -109,7 +110,7 @@ describe('public uploads static mounts', () => {
   it.each(['/uploads', '/api/uploads'])(
     'still serves genuinely public uploads under %s',
     async (prefix) => {
-      const res = await request(app).get(prefix + '/exercises/ex-1/image.png');
+      const res = await request(app).get(prefix + '/avatars/user-1.png');
       expect(res.body).toEqual(PNG);
       expect(res.status).toBe(200);
       expect(res.headers['x-content-type-options']).toBe('nosniff');
