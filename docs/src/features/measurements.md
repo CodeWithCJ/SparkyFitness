@@ -19,7 +19,21 @@ The Measurements tab of [Check-In](/features/check-in). Everything here becomes 
 
 If it does not work, a value you typed is missing from **Recent Measurements**, so the save did not run: press **Save Check-In** again and watch for the message under the form.
 
-**Use last** fills an empty field with your last value. **Calculate** estimates body fat from your measurements; switch on **Use Recent** to fill missing inputs with your latest values first.
+**Use last** fills an empty field with your last value. **Calculate** estimates body fat with the formula you picked in [Calculation Settings](/features/settings/calculation-settings#_2-body-fat-algorithms) and puts it in the field; nothing is kept until you save. A value you typed always counts. **Use Recent** fills only the empty fields, with your last value up to that day.
+
+## Derived indices
+
+On the web, the box under the fields works these out as you type. An empty field uses your last recorded value up to that day. Nothing here is saved.
+
+| Row | What it shows |
+| --- | --- |
+| BMI | Weight against height, with the adult category. The category is left out under 18, and until pregnancy is ruled out |
+| Waist-to-height ratio | Next to the 0.50 reference |
+| Waist-to-hip ratio | Next to the reference for your sex |
+| Relative Fat Mass | A body fat estimate from height and waist alone |
+| Body Fat % (Navy or BMI estimate) | The same number **Calculate** gives with **Use Recent** on. A day that already has a typed or synced body fat shows a note instead, because calculations use the recorded value |
+
+The tick boxes choose which rows you see. The body fat estimates are left out under 18. [Reports](/features/reports#measurements) can chart all five.
 
 A number you add from a custom category can carry a short note too, such as which scale gave the reading. **Notes (optional)** takes a line about the check-in itself.
 
