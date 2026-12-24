@@ -301,7 +301,6 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
   const recordedReplacesEstimate =
     hasRecordedBodyFat &&
     derivedIndices != null &&
-    derivedIndices.bodyFatEstimate !== null &&
     isIndexVisible('bodyFatEstimate');
 
   const derivedIndexRows: { key: DerivedBodyIndexKey; text: string }[] = [];
