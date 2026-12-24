@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
+import { captureArFoodPhoto } from '../../modules/ar-food-camera';
 import * as ImagePicker from 'expo-image-picker';
 import FoodPhotoImproveScreen from '../../src/screens/FoodPhotoImproveScreen';
 import type { ActionSheetRef as MockActionSheetRef } from '../../src/components/ActionSheet';
@@ -395,6 +396,33 @@ describe('FoodPhotoImproveScreen', () => {
       } finally {
         mockArSupported = false;
         mockArEnabled = true;
+      }
+    });
+
+    it('does not add a photo still being captured when the camera is closed', async () => {
+      mockArSupported = true;
+      try {
+        let finish: (value: unknown) => void = () => {};
+        jest.mocked(captureArFoodPhoto).mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finish = resolve as (value: unknown) => void;
+            })
+        );
+        mockCameraPermission.mockResolvedValueOnce({ granted: true });
+        const screen = openAddSheet();
+        fireEvent.press(screen.getByText('Take photo'));
+        await act(async () => mockAddSheet.finishDismiss());
+
+        fireEvent.press(screen.getByLabelText('Take meal photo'));
+        // The camera's own button is rendered after the screen's.
+        fireEvent.press(screen.getAllByLabelText('Cancel').at(-1)!);
+        await act(async () =>
+          finish({ imageUri: 'file:///late.jpg', scaleMetadata: null })
+        );
+        expect(await sentImages(screen)).toHaveLength(1);
+      } finally {
+        mockArSupported = false;
       }
     });
 

@@ -46,10 +46,17 @@ const ArPhotoModal: React.FC<Props> = ({
   const [status, setStatus] = useState<ArScaleStatus | null>(null);
   const capturing = useRef(false);
   const failed = useRef(false);
+  // A capture still running when the camera is closed must not add a photo.
+  const closed = useRef(false);
+
+  const close = () => {
+    closed.current = true;
+    onCancel();
+  };
 
   const fail = () => {
     failed.current = true;
-    onCancel();
+    close();
   };
 
   const capture = async () => {
@@ -57,6 +64,7 @@ const ArPhotoModal: React.FC<Props> = ({
     capturing.current = true;
     try {
       const photo = await captureArFoodPhoto();
+      if (closed.current) return;
       if (photo) onCapture(photo);
       else fail();
     } finally {
@@ -70,8 +78,9 @@ const ArPhotoModal: React.FC<Props> = ({
       animationType="slide"
       onShow={() => {
         failed.current = false;
+        closed.current = false;
       }}
-      onRequestClose={onCancel}
+      onRequestClose={close}
       onDismiss={() => {
         setStatus(null);
         setHelpVisible(false);
@@ -105,7 +114,7 @@ const ArPhotoModal: React.FC<Props> = ({
           <ArScaleBadge active status={status} />
         </View>
         <TouchableOpacity
-          onPress={onCancel}
+          onPress={close}
           accessibilityRole="button"
           accessibilityLabel={t('common.cancel', { defaultValue: 'Cancel' })}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
