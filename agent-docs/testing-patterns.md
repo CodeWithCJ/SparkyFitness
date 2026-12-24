@@ -8,6 +8,7 @@ Concrete examples for testing each layer of the application. Use these patterns 
 
 | Layer | Framework | What | How | Location |
 |-------|-----------|------|-----|----------|
+| **Application** (middleware) | Vitest + Supertest | Mount order, login guards, body parsing, static files | Send requests through `createTestApp()` | `SparkyFitnessServer/tests/loginGuardMounts.test.ts` |
 | **Route** (endpoint) | Vitest + supertest | Request/response, status codes, validation errors | Mock service layer, test HTTP contract | `SparkyFitnessServer/tests/<domain>Routes.test.ts` |
 | **Service** (business logic) | Vitest | Logic, orchestration, error handling | Mock repository, test workflows | `SparkyFitnessServer/tests/<domain>Service.test.ts` |
 | **Repository** (database) | Vitest | SQL query shape, mapping | Mock `poolManager` (`getClient`) with a fake client, assert queries | `SparkyFitnessServer/tests/<domain>Repository.test.ts` |
@@ -22,11 +23,35 @@ Concrete examples for testing each layer of the application. Use these patterns 
 
 ## Server-Side Testing
 
+### Application Tests
+
+When middleware order affects the result, send requests through the production Express app. In a dedicated Vitest file, import `tests/helpers/createTestApp.ts` before importing any server modules. It stubs Better Auth's external handler and session lookup, PostgreSQL, restore state and settings, then loads `createApp()` with a temporary uploads directory. Supertest handles the temporary listener.
+
+```typescript
+import { expect, it } from 'vitest';
+// @ts-expect-error TS7016
+import request from 'supertest';
+import { createTestApp, getSession } from './helpers/createTestApp.js';
+
+it('keeps ping public and protects foods', async () => {
+  const app = createTestApp();
+  getSession.mockClear().mockResolvedValue(null);
+  await request(app).get('/api/ping').expect(200);
+  expect(getSession).not.toHaveBeenCalled();
+  await request(app).get('/api/foods').expect(401);
+  expect(getSession).toHaveBeenCalledTimes(1);
+});
+```
+
+Add a positive control so a missing mount cannot look like a successful denial. See `uploadsStaticMount.test.ts` for filesystem fixtures and `blsImportJsonLimit.test.ts` for parser boundaries. Mock any additional services the request reaches. App instances have separate Express stacks, but imported routers, caches and mocks can retain state within a test file.
+
+For startup ordering, follow `bootOrder.test.ts` and `serverLifecycle.test.ts`. Production must finish migrations before importing the app because Better Auth checks the schema at module evaluation.
+
 ### Route Tests (Endpoint Contract)
 
 **What to test:** HTTP request/response, status codes, error handling, validation.
 
-Real route tests do **not** boot the whole server or touch a database. They build a throwaway `express()` app that mounts only the router under test, then `vi.mock(...)` the repository/service layer and the auth/permission middleware so the test isolates the HTTP contract. (Real reference: `SparkyFitnessServer/tests/medicationRoutes.test.ts`.)
+For an isolated HTTP contract, mount only the router under test on a local `express()` app and mock its dependencies. See `SparkyFitnessServer/tests/medicationRoutes.test.ts`.
 
 ```typescript
 // SparkyFitnessServer/tests/medicationRoutes.test.ts (shape)
@@ -74,7 +99,7 @@ describe('Medication Routes', () => {
 ```
 
 **Key patterns:**
-- Mount only the router under test on a local `express()` app (don't import `SparkyFitnessServer.ts`)
+- Mount only the router under test on a local `express()` app when testing the router in isolation
 - `vi.mock` the repository/service layer and the auth/permission middleware — no real DB, no real tokens
 - v2 routes are mounted under `/api/v2/...`; auth is a `userId=` cookie in the real middleware (stubbed here)
 - Test both the success path and Zod validation (400) errors

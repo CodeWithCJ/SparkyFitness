@@ -27,7 +27,7 @@ If a task also touches `shared/`, the frontend, or the mobile app, read the rele
 - Owner-only Mealie ingredient import previews, reviewed food mappings, ordinary meal snapshots and explicit source nutrition sync use `/api/v2/recipe-imports`.
 
 - Dev boot path: `pnpm start` -> `nodemon` -> `tsx index.ts`
-- `index.ts` loads `../.env`, applies file-backed secrets, runs preflight checks, calls `initializeDatabase()` for migrations and RLS policies, then imports `SparkyFitnessServer.ts`
+- `index.ts` loads `../.env`, applies file-backed secrets, runs preflight checks, calls `initializeDatabase()` for migrations and RLS policies, then dynamically imports `startServer.ts` and awaits `startServer()`
 - Main app shell: `SparkyFitnessServer.ts`
 - Stack: Express 5, PostgreSQL via `pg`, Better Auth, Zod, TypeScript 6, Vitest 5, ESLint 10
 - Module system: ESM with `type: "module"` and `moduleResolution: "NodeNext"`
@@ -81,7 +81,8 @@ pnpm exec eslint routes/v2/foodRoutes.ts services/foodCoreService.ts
 - Food assistant state: owner-only preferences, recoverable tasks and operation history use `FoodAssistant.api.zod.ts` / `FoodAssistant.zod.ts` in shared. Server: `routes/v2/foodAssistantRoutes.ts`, `services/foodAssistantService.ts`, `models/foodAssistantRepository.ts`, `ai/tools/foodAssistantTools.ts`. Web: `src/components/ai/FoodAssistantState.tsx`, `src/api/Chatbot/foodAssistantService.ts`.
 
 - `index.ts` - real dev entrypoint; loads env, secrets, and preflight checks before booting the app
-- `SparkyFitnessServer.ts` - Express app shell, route mounting, Swagger/ReDoc, startup
+- `SparkyFitnessServer.ts` - `createApp()` builds the Express app, including auth, route mounting, Swagger/ReDoc and error handling
+- `startServer.ts` - runtime initialization, jobs, HTTP listener, shutdown and schema monitoring
 - `utils/gracefulShutdown.ts` - SIGTERM/SIGINT drain: stops accepting connections, closes keep-alive connections once their responses are written out (never cutting off a response still being sent), stops scheduled jobs from firing and waits for running ones, provider syncs and tracked background work, releases sync claims still held, closes the pools, and exits 1 after `SPARKY_FITNESS_SHUTDOWN_TIMEOUT_SECONDS` (default 15, parsed by `shutdownTimeoutMs`). Work a route or job starts without awaiting (a 202 reply, a `void` call) must go through `trackBackgroundWork` in `utils/shutdownHooks.ts`, or shutdown closes the pools under it; long loops check `isShuttingDown()` before starting the next item
 - `services/backgroundJobScheduler.ts` - starts every scheduled background job at startup, including the demo reset; provider syncs are listed in `services/providerSyncScheduler.ts`; `SPARKY_FITNESS_DISABLE_SCHEDULED_JOBS=true` skips them all
 - `services/scheduledJobs.ts` - `scheduleJob()`, the only place `node-cron` is imported: every instance registers every job and the first to claim a tick in `system.scheduled_jobs` (`models/scheduledJobRepository.ts`) runs it
@@ -190,15 +191,16 @@ When searching, ignore noisy/generated directories unless you explicitly need th
 ### Boot and App Shell
 
 - `index.ts` is the true local boot path used by `pnpm start`; do not bypass it for normal development because it performs env loading and preflight work
-- `SparkyFitnessServer.ts` creates the Express app, configures static upload serving, mounts auth interception, registers routes, exposes API docs, starts background jobs through `services/backgroundJobScheduler.ts`, and installs the shutdown handlers from `utils/gracefulShutdown.ts`
+- `startServer()` calls `createApp()` once. Keep all HTTP middleware and route registration in `SparkyFitnessServer.ts`. Keep jobs, listening, signal handlers and schema monitoring in `startServer.ts`.
 - Startup order matters:
-  - `index.ts`: await `initializeDatabase()`, which applies pending migrations and then, only when the file or the policies in the database changed, reapplies `db/rls_policies.sql` under a PostgreSQL advisory lock, **before** importing `SparkyFitnessServer.ts` (and therefore `auth.ts`)
+  - `index.ts`: await `initializeDatabase()`, which applies pending migrations and then, only when the file or the policies in the database changed, reapplies `db/rls_policies.sql` under a PostgreSQL advisory lock, **before** importing `startServer.ts` (which loads `SparkyFitnessServer.ts` and `auth.ts`)
   - upsert env-configured OIDC provider
-  - mount Better Auth
+  - construct the app with the Better Auth handler
   - sync trusted SSO providers
   - register cron jobs
   - optionally promote `SPARKY_FITNESS_ADMIN_EMAIL` to admin
-  - start listening
+  - seed or purge the demo user
+  - start listening, then install shutdown handlers and schema monitoring
 - Public API docs live at:
   - `/api/api-docs/swagger`
   - `/api/api-docs/redoc`
@@ -274,7 +276,7 @@ When searching, ignore noisy/generated directories unless you explicitly need th
   - `symptoms` -> `GET /api/v2/symptoms/photos/file/:id` (delegatable via the `symptoms` permission)
 - Adding a sensitive upload subtree means adding its directory name to `SENSITIVE_UPLOAD_SUBTREES` in `SparkyFitnessServer.ts` **and** adding an authenticated file route; the deny rule matches the decoded, normalized path, because a prefix match on the raw URL is bypassable with `..%2f`
 - Responses for these domains omit `file_path`: the on-disk layout is a server detail and clients address photos by id
-- `tests/uploadsStaticMount.test.ts` guards both the deny behavior and the fact that the deny rule is registered before `express.static`
+- `tests/uploadsStaticMount.test.ts` exercises the deny rule against real private and public fixtures on both static mounts
 
 ### Auth and Request Context
 
@@ -349,6 +351,7 @@ When searching, ignore noisy/generated directories unless you explicitly need th
 - Auto-discovered test files match `tests/**/*.test.ts`
 - `tests/check_routes.ts` and `tests/*.script.ts` are utility scripts, not normal test suites
 - For route or contract work, targeted `supertest`-based Vitest tests are the normal validation path
+- For middleware ordering, use `tests/helpers/createTestApp.ts` with Supertest. See [application tests](../agent-docs/testing-patterns.md#application-tests) before adding a simulated stack or a source check.
 - Prefer `pnpm run typecheck` after touching `routes/v2/`, `schemas/`, `types/`, or shared request/response contracts
 - Prefer `pnpm run lint` after multi-file edits; if unrelated package-wide issues make that noisy, run targeted `pnpm exec eslint <paths>` on the touched files before stopping
 - Use `pnpm run test:coverage` after broad service, route, repository, middleware, or auth refactors
@@ -367,7 +370,7 @@ When searching, ignore noisy/generated directories unless you explicitly need th
 - Goal weight target date: `onboarding_data.target_weight_date` / `target_weight_set_on` (migration `20261219130000_add_goal_weight_target_date_and_body_fat_goal.sql`; no new table or RLS change). `PUT /api/onboarding/target-weight` takes an optional `targetDate` (omitted keeps the saved date, null clears it; clearing the weight clears both) through the shared `setGoalWeightBodySchema`; `models/onboardingRepository.ts` moves `target_weight_set_on` to today only when the weight or date changes. `GET /api/onboarding/target-weight/plan` (owner-only) is `services/goalWeightPlanService.ts`: the trend weight from `reportRepository.getBodyWeightReadings`, the saved calorie goal's pace from `getCalorieTargetReview` (any goal mode), and the pure shared `buildGoalWeightPlan` (`../shared/src/utils/goalWeightPlan.ts`). Read-only: it never changes the calorie goal. The floor it judges the pace against comes from `services/calorieSafetyFloorService.ts` (`getEffectiveCalorieSafetyFloor`, the one helper that resolves the floor the way `goalService` / `calorieBalanceService` do: `calorie_safety_floor_mode` Standard = higher of the RMR and the clinical minimum, Custom = the person's value, Disabled = none (`enforcedKcal` null, the standard floor kept as advice and the plan marked `floorEnforced: false`)), also used by `calorieTargetReviewService`; the plan adds `floorKcal`, `floorEnforced` and `fastestKgPerWeek`.
 
 - Startup, env, or deployment issue:
-  inspect `index.ts`, `SparkyFitnessServer.ts`, `utils/secretLoader.ts`, `utils/preflightChecks.ts`, and `config/logging.ts`
+  inspect `index.ts`, `startServer.ts`, `SparkyFitnessServer.ts`, `utils/secretLoader.ts`, `utils/preflightChecks.ts`, and `config/logging.ts`
 - Provider sync stopped, skipped as already running, or holding an account:
   inspect `services/providerSyncClaim.ts` (claim, renewal, stall stop) and `utils/abortScope.ts` (how a stopped sync's next `getClient`/`getSystemClient` is refused and how connections and queries count as progress, hooked in `db/poolManager.ts`)
 - Scheduled job ran twice, ran on no instance, or ran on the wrong one:
