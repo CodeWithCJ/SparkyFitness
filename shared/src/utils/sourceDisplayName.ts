@@ -21,6 +21,7 @@ export const SOURCE_BRAND_NAMES: Readonly<Record<string, string>> = {
   fitbit: 'Fitbit', // i18n-ignore
   withings: 'Withings', // i18n-ignore
   zeppbridge: 'Zepp', // i18n-ignore
+  huawei: 'Huawei Health', // i18n-ignore
 };
 
 /**

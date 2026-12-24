@@ -13,17 +13,18 @@ SparkyFitness supports integration with the following health and fitness data pr
 - Apple Health (iOS)
 - Google Health Connect (Android)
 - Fitbit
-- [Garmin Connect](/features/settings/garmin-weight-push) (also sends your weight to Garmin, on request)
+- [Garmin Connect](/features/settings/garmin-weight-push) (also sends your weight and [water](/features/settings/garmin-water-push) to Garmin, on request)
 - Oura Ring
 - Withings
 - Polar Flow (partially tested)
+- [Huawei Health](/features/settings/huawei-health) (steps, distance, active calories and workouts; not yet tested with a real account)
 - [Hevy](/features/settings/hevy)
 - [Liftosaur](/features/settings/liftosaur)
 - [Intervals.icu](/features/settings/intervals)
 - [ZeppBridge (Amazfit / Zepp)](/features/settings/zeppbridge)
 - [Canadian Nutrient File (Health Canada)](/features/settings/canadian-nutrient-file)
 - [Swedish Food Agency (Livsmedelsverket)](/features/settings/livsmedelsverket)
-- German Federal Food Code (Bundeslebensmittelschlüssel) — section below
+- German Nutrient Database (BLS) — section below
 - [CookTool](/features/settings/cooktool)
 - [NutrientGraph](/features/settings/nutrientgraph)
 - [Food Info](/features/settings/food-info)
@@ -62,7 +63,7 @@ A service you connected on the website can be synced from the app's **+** menu, 
 | **Still syncing on the server**               | A long sync, such as a full COROS or Garmin sync, outlasted the app's wait. It may still be running or may have stopped; check back in a minute and refresh the affected views                   |
 | **This API key can only read**                | An API key set to read-only cannot start a sync                                                                                                                                                  |
 
-A sync of Garmin, Strava, Fitbit, Oura, Withings, Google Health or COROS that you start from the website or the app covers at most 365 days (other services are not limited this way). To bring in a longer period, sync it a year at a time; the message says `Date range cannot exceed 365 days. Sync longer periods in parts.`
+A sync of Garmin, Strava, Fitbit, Oura, Withings, Google Health, Huawei Health or COROS that you start from the website or the app covers at most 365 days (other services are not limited this way). To bring in a longer period, sync it a year at a time; the message says `Date range cannot exceed 365 days. Sync longer periods in parts.`
 
 When a sync ends, the Diary, goals, workouts, sleep and measurements refresh. Google Health is included, and the website's **Sync all** button now covers it too. If a long Google Health sync finishes after the three-minute wait, refresh the affected views to see the newly imported data. The Quick Actions screen lists only services you have connected, and says how to connect one when there are none.
 
@@ -129,15 +130,15 @@ SparkyFitness supports both **live on-demand search** across the official open d
 
 For setup instructions, import options, and licensing information, see the [Swedish Food Agency Documentation](/features/settings/livsmedelsverket).
 
-## German Federal Food Code (Bundeslebensmittelschlüssel)
+## German Nutrient Database (BLS)
 
-The German Federal Food Code (Bundeslebensmittelschlüssel, BLS) is Germany's national nutrient database, published by the Max Rubner-Institut: about 7,100 foods with up to 138 nutrients each, in German and English. It is free open data licensed under Creative Commons Attribution 4.0 (CC BY 4.0) and requires no account or API key.
+The German Nutrient Database (Bundeslebensmittelschlüssel, BLS) is Germany's national nutrient database, published by the Max Rubner-Institut: about 7,100 foods with up to 138 nutrients each, in German and English. It is free open data licensed under Creative Commons Attribution 4.0 (CC BY 4.0) and requires no account or API key.
 
 Unlike the live-searched providers, the BLS works as an **imported catalog** (#3478): an admin imports a BLS release on the provider card (**Bulk Import / Sync**, official download or ZIP upload), and the foods are stored in their own catalog tables instead of being bulk-copied into anyone's food library. Everyone searches the catalog like any other provider — results carry a **BLS** badge — and picking a food saves your own copy, with custom nutrients matched against your own settings. Re-importing a newer release never touches diaries, meals, plans or foods you already saved. BLS starts out disabled — an imported catalog has nothing to search before data exists — and the first completed import enables it automatically. After that, the admin turns BLS on or off with the provider card's switch, like any other provider, and the server serves no BLS result while it is off. An import goes live all at once, so a failed import leaves the release that was live as it was, and **Delete BLS Catalog** removes the release and switches the provider off together.
 
-For the import dialog, its controls and deleting the catalog, see the [German Federal Food Code guide](/features/settings/bls).
+For the import dialog, its controls and deleting the catalog, see the [German Nutrient Database guide](/features/settings/bls).
 
-_Contains data from: Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0 — Deutsche Nährstoffdatenbank. Karlsruhe. DOI: 10.25826/Data20251217-134202-0, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Imported and reformatted by SparkyFitness (values kept as published per 100 g; float artifacts rounded). The Max Rubner-Institut does not endorse SparkyFitness._
+_Contains data from: Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0 — Deutsche Nährstoffdatenbank. Karlsruhe. DOI: 10.25826/Data20251217-134202-0, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Imported and reformatted by SparkyFitness (values kept as published per 100 g, except carbohydrate, where the published fibre value is added back to give total carbohydrate; float artifacts rounded). The Max Rubner-Institut does not endorse SparkyFitness._
 
 ## Open Food Facts Accounts and Contributions
 

@@ -17,7 +17,7 @@ import { invalidateIntakeKinetics } from './invalidateIntakeKinetics';
 
 export function invalidateFoodCache(
   queryClient: QueryClient,
-  entryDate?: string
+  affectedDates?: string | readonly string[]
 ) {
   // Pinned custom charts plot calories, macros and water from these entries.
   void queryClient.invalidateQueries({
@@ -25,22 +25,28 @@ export function invalidateFoodCache(
   });
   void queryClient.invalidateQueries({ queryKey: nutritionTrendsRootQueryKey });
   void queryClient.invalidateQueries({ queryKey: glucoseContextQueryKeyRoot });
-  if (entryDate) {
-    void queryClient.invalidateQueries({
-      queryKey: familyCopySourceQueryKey(entryDate),
-      refetchType: 'all',
-    });
-    void queryClient.invalidateQueries({
-      queryKey: dailySummaryQueryKey(entryDate),
-      refetchType: 'all',
-    });
-    void invalidateIntakeKinetics(queryClient, entryDate, {
-      refetchType: 'all',
-    });
-    void queryClient.invalidateQueries({
-      queryKey: waterIntakeLogQueryKey(entryDate),
-      refetchType: 'all',
-    });
+  if (affectedDates) {
+    // A batch changes each daily summary but only needs one refresh of
+    // shared reports and ranges, even when copying a full month.
+    for (const entryDate of typeof affectedDates === 'string'
+      ? [affectedDates]
+      : affectedDates) {
+      void queryClient.invalidateQueries({
+        queryKey: familyCopySourceQueryKey(entryDate),
+        refetchType: 'all',
+      });
+      void queryClient.invalidateQueries({
+        queryKey: dailySummaryQueryKey(entryDate),
+        refetchType: 'all',
+      });
+      void invalidateIntakeKinetics(queryClient, entryDate, {
+        refetchType: 'all',
+      });
+      void queryClient.invalidateQueries({
+        queryKey: waterIntakeLogQueryKey(entryDate),
+        refetchType: 'all',
+      });
+    }
   } else {
     void queryClient.invalidateQueries({
       queryKey: familyCopySourceRootQueryKey,

@@ -8,4 +8,7 @@ export {
   BodyFatAlgorithm,
   calculateBodyFatBmi,
   calculateBodyFatNavy,
+  computeDerivedBodyIndices,
+  type BodyFatGender,
+  type DerivedBodyIndices,
 } from '@workspace/shared';

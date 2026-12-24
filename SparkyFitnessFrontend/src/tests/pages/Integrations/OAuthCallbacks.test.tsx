@@ -2,6 +2,7 @@ import { act, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import FitbitCallback from '@/pages/Integrations/FitbitCallback';
 import GoogleHealthCallback from '@/pages/Integrations/GoogleHealthCallback';
+import HuaweiCallback from '@/pages/Integrations/HuaweiCallback';
 import PolarCallback from '@/pages/Integrations/PolarCallback';
 import StravaCallback from '@/pages/Integrations/StravaCallback';
 
@@ -12,6 +13,7 @@ jest.mock('react-i18next', () =>
 const mockLink = jest.fn();
 jest.mock('@/hooks/Integrations/useIntegrations', () => ({
   useLinkFitbitMutation: () => ({ mutateAsync: mockLink }),
+  useLinkHuaweiMutation: () => ({ mutateAsync: mockLink }),
   useLinkGoogleHealthMutation: () => ({ mutateAsync: mockLink }),
   usePolarFlowMutation: () => ({ mutateAsync: mockLink }),
   useLinkStravaMutation: () => ({ mutateAsync: mockLink }),
@@ -70,4 +72,28 @@ describe('OAuth callback pages', () => {
       expect(mockNavigate).toHaveBeenCalledWith('/settings');
     }
   );
+
+  it("sends Huawei its redirect URI and keeps a code's plus signs", async () => {
+    render(
+      <MemoryRouter initialEntries={['/cb?code=a+b&state=nonce.123']}>
+        <HuaweiCallback />
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(mockLink).toHaveBeenCalledTimes(1));
+    expect(mockLink).toHaveBeenCalledWith({
+      code: 'a+b',
+      state: 'nonce.123',
+      redirect_uri: `${window.location.origin}/huawei/callback`,
+    });
+  });
+
+  it('links nothing when the person cancels at Huawei', async () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={['/cb?error=access_denied']}>
+        <HuaweiCallback />
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(container.textContent).toMatch(/cancelled/));
+    expect(mockLink).not.toHaveBeenCalled();
+  });
 });

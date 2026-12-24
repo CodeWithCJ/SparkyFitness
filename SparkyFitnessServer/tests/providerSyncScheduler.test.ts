@@ -6,6 +6,7 @@ import garminService from '../services/garminService.js';
 import fitbitService from '../services/fitbitService.js';
 import corosService from '../services/corosService.js';
 import ouraService from '../services/ouraService.js';
+import huaweiService from '../services/huaweiService.js';
 import stravaService from '../services/stravaService.js';
 import googleHealthService from '../services/googleHealthService.js';
 import hevyService from '../integrations/hevy/hevyService.js';
@@ -64,6 +65,10 @@ vi.mock('../services/corosService.js', () => ({
 
 vi.mock('../services/ouraService.js', () => ({
   default: { syncOuraData: vi.fn() },
+}));
+
+vi.mock('../services/huaweiService.js', () => ({
+  default: { syncHuaweiData: vi.fn() },
 }));
 
 vi.mock('../services/stravaService.js', () => ({
@@ -136,14 +141,15 @@ describe('providerSyncScheduler', () => {
     vi.useRealTimers();
   });
 
-  it('contains configurations for all 12 providers', () => {
-    expect(PROVIDER_SYNC_CONFIGS).toHaveLength(12);
+  it('contains configurations for all 13 providers', () => {
+    expect(PROVIDER_SYNC_CONFIGS).toHaveLength(13);
     const providerNames = PROVIDER_SYNC_CONFIGS.map((c) => c.name);
     expect(providerNames).toEqual([
       'Withings',
       'Garmin',
       'Fitbit',
       'Oura',
+      'Huawei Health',
       'Strava',
       'Polar',
       'COROS',
@@ -477,6 +483,10 @@ describe('providerSyncScheduler', () => {
       sync: () => vi.mocked(ouraService.syncOuraData),
     },
     {
+      name: 'Huawei Health',
+      sync: () => vi.mocked(huaweiService.syncHuaweiData),
+    },
+    {
       name: 'Strava',
       sync: () => vi.mocked(stravaService.syncStravaData),
     },
@@ -545,6 +555,16 @@ describe('providerSyncScheduler', () => {
           failedRequiredFetches: [],
           workoutsFailed: 2,
         } as never),
+    },
+    {
+      name: 'Huawei Health',
+      mockResult: () =>
+        vi.mocked(huaweiService.syncHuaweiData).mockResolvedValueOnce({
+          success: true,
+          source: 'live_api',
+          failedRequiredFetches: [],
+          workoutsFailed: 2,
+        }),
     },
     {
       name: 'Strava',
@@ -894,8 +914,8 @@ describe('providerSyncScheduler', () => {
 
   it('registers cron jobs on startup for each configured provider', () => {
     const tasks = startProviderSyncSchedulers();
-    expect(tasks).toHaveLength(12);
-    expect(cron.schedule).toHaveBeenCalledTimes(12);
+    expect(tasks).toHaveLength(13);
+    expect(cron.schedule).toHaveBeenCalledTimes(13);
     expect(cron.schedule).toHaveBeenCalledWith(
       '0 * * * *',
       expect.any(Function),

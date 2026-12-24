@@ -15,6 +15,8 @@ import {
   type CoachView,
 } from '@workspace/shared';
 import BottomSheetPicker from '../components/BottomSheetPicker';
+import CoachWriteModeRow from '../components/CoachWriteModeRow';
+import { useChatWriteMode } from '../hooks/useChatWriteMode';
 import FormInput from '../components/FormInput';
 import SegmentedControl from '../components/SegmentedControl';
 import StepperInput, { useStepperDraft } from '../components/StepperInput';
@@ -270,6 +272,8 @@ export default function CoachSettingsScreen({
     }
   };
 
+  const { mode: chatWriteMode } = useChatWriteMode();
+
   const switchCoach = (coach: CoachView, enabled: boolean) => {
     if (coach.builtin_key) {
       updateBuiltin.mutate({ key: coach.builtin_key, body: { enabled } });
@@ -504,6 +508,20 @@ export default function CoachSettingsScreen({
                             }
                           />
                         )}
+                      {coach.enabled && coach.write_mode !== undefined && (
+                        <CoachWriteModeRow
+                          value={coach.write_mode}
+                          mainMode={chatWriteMode}
+                          onChange={(writeMode) => {
+                            const body = { write_mode: writeMode };
+                            if (builtinKey) {
+                              updateBuiltin.mutate({ key: builtinKey, body });
+                            } else if (coach.id) {
+                              updateCustom.mutate({ id: coach.id, body });
+                            }
+                          }}
+                        />
+                      )}
                     </View>
                   );
                 })}

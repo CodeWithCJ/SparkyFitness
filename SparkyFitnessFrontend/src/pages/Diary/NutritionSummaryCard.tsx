@@ -132,19 +132,33 @@ const NutritionSummaryCard = ({
     string | null
   >(null);
 
-  const { mutate: copyAllFromYesterday } =
-    useCopyAllFoodEntriesFromYesterdayMutation();
-  const { mutate: copyAllToDate } = useCopyAllFoodEntriesMutation();
+  const {
+    mutate: copyAllFromYesterday,
+    dialog: yesterdayPrompt,
+    isPending: copyingYesterday,
+  } = useCopyAllFoodEntriesFromYesterdayMutation();
+  const {
+    mutate: copyAllToDate,
+    dialog: datePrompt,
+    isPending: copyingDate,
+  } = useCopyAllFoodEntriesMutation();
 
   const handleCopyAllFromYesterday = () => {
     copyAllFromYesterday({ targetDate: selectedDate });
   };
 
   const handleCopyAllToDate = (targetDate: string, _targetMealType: string) => {
-    copyAllToDate({
-      sourceDate: selectedDate,
-      targetDate,
-    });
+    copyAllToDate(
+      {
+        sourceDate: selectedDate,
+        targetDate,
+      },
+      {
+        onSuccess: (result) => {
+          if (result) setIsCopyDialogOpen(false);
+        },
+      }
+    );
   };
 
   const getEnergyUnitString = (unit: 'kcal' | 'kJ'): string => {
@@ -189,6 +203,7 @@ const NutritionSummaryCard = ({
               <ClipboardCopy className="h-4 w-4" />
             </Button>
             <Button
+              disabled={copyingYesterday}
               onClick={handleCopyAllFromYesterday}
               title={t('diary.copyAllFromYesterday', 'Copy all from yesterday')}
             >
@@ -429,11 +444,15 @@ const NutritionSummaryCard = ({
         />
       </CardContent>
 
+      {yesterdayPrompt}
+      {datePrompt}
       <CopyFoodEntryDialog
         isOpen={isCopyDialogOpen}
         onClose={() => setIsCopyDialogOpen(false)}
         onCopy={handleCopyAllToDate}
-        sourceMealType="all"
+        wholeDay
+        sourceDate={selectedDate}
+        isPending={copyingDate}
       />
 
       <Dialog open={isBreakdownOpen} onOpenChange={setIsBreakdownOpen}>

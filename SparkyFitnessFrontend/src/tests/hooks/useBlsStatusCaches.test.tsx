@@ -42,7 +42,7 @@ function status(
           releaseId,
           version: '4.0 (2025)',
           foodCount: 7140,
-          displayName: 'German Federal Food Code',
+          displayName: 'German Nutrient Database (BLS)',
         }
       : null,
   };

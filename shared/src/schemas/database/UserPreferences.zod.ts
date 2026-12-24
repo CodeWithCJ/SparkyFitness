@@ -39,6 +39,7 @@ import {
   BREASTFEEDING_MODES,
 } from '../../utils/lactationEnergy.ts';
 import { CALORIE_BURN_DEDUP_MODES } from '../../utils/calorieBurnDeduplication.ts';
+import { chatWriteModeSchema } from '../api/ChatWriteMode.api.zod.ts';
 
 export const SUPPORTED_TIME_FORMATS = ['HH:mm', 'h:mm A', 'h:mm a'] as const;
 export const SUPPORTED_DATE_FORMATS = [
@@ -90,6 +91,7 @@ export const userPreferencesSchema = z.object({
   adjust_macros_with_exercise: z.boolean().optional(),
   auto_update_macros_with_weigh_in: z.boolean().optional(),
   chat_mcp_server_ids: z.array(z.uuid()).default([]),
+  chat_write_mode: chatWriteModeSchema.default('ask_for_edit_delete'),
   voice_input_enabled: z.boolean().optional(),
   active_voice_ai_service_id: z.string().uuid().nullable().optional(),
   id: z.string(),
@@ -169,6 +171,7 @@ export const userPreferencesSchema = z.object({
   adaptive_workout_suggestions: z.boolean(),
   intervals_push_nutrition: z.boolean(),
   garmin_push_weight: z.boolean(),
+  garmin_push_water: z.boolean(),
   measurement_decimal_places: z.number().int().min(0),
   // Manually added (file is ts-to-zod generated; precedent: MealFoods.zod.ts). Keep on regen.
   use_external_bmr: z.boolean(),
@@ -309,6 +312,7 @@ export const userPreferencesInitializerSchema = z.object({
   adaptive_workout_suggestions: z.boolean().optional(),
   intervals_push_nutrition: z.boolean().optional(),
   garmin_push_weight: z.boolean().optional(),
+  garmin_push_water: z.boolean().optional(),
   front_of_pack_region: z.enum(FRONT_OF_PACK_REGIONS).optional(),
   measurement_decimal_places: z.number().int().min(0).optional(),
   use_external_bmr: z.boolean().optional(),
@@ -443,6 +447,7 @@ export const userPreferencesMutatorSchema = z.object({
   adaptive_workout_suggestions: z.boolean().optional(),
   intervals_push_nutrition: z.boolean().optional(),
   garmin_push_weight: z.boolean().optional(),
+  garmin_push_water: z.boolean().optional(),
   front_of_pack_region: z.enum(FRONT_OF_PACK_REGIONS).optional(),
   measurement_decimal_places: z.number().int().min(0).optional(),
   use_external_bmr: z.boolean().optional(),

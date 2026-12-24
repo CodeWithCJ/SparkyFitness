@@ -557,6 +557,17 @@ const createMedication: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateMedicationBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // The app repeating a create whose reply was lost.
+    if (body.data.id) {
+      const stored = await medicationRepository.getMedicationById(
+        req.userId,
+        body.data.id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     const med = await medicationRepository.createMedication(
       req.userId,
       body.data
@@ -685,6 +696,16 @@ const createEntry: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateMedicationEntryBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    if (body.data.client_id) {
+      const stored = await medicationEntryRepository.findEntryByClientId(
+        req.userId,
+        body.data.client_id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     // Resolve timezone-aware defaults so we don't fall back to UTC CURRENT_DATE
     if (!body.data.entry_date) {
       const tz = await loadUserTimezone(req.userId);
@@ -993,6 +1014,17 @@ const addSchedule: RequestHandler = async (req, res, next) => {
     if (!params.success) return badRequest(res, params.error);
     const body = CreateScheduleBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // The app repeating a create whose reply was lost.
+    if (body.data.id) {
+      const stored = await medicationRepository.findSchedule(
+        req.userId,
+        body.data.id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     const schedule = await medicationRepository.addSchedule(
       req.userId,
       params.data.medicationId,
@@ -1090,6 +1122,17 @@ const createPen: RequestHandler = async (req, res, next) => {
     if (!params.success) return badRequest(res, params.error);
     const body = CreatePenBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // The app repeating a create whose reply was lost.
+    if (body.data.id) {
+      const stored = await medicationPenRepository.findPen(
+        req.userId,
+        body.data.id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     const pen = await medicationPenRepository.createPen(
       req.userId,
       params.data.medicationId,
@@ -1164,6 +1207,16 @@ const createInjection: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateInjectionBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    if (body.data.client_id) {
+      const stored = await injectionRepository.findInjectionByClientId(
+        req.userId,
+        body.data.client_id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     // Resolve timezone-aware defaults so we don't fall back to UTC CURRENT_DATE
     if (!body.data.entry_date) {
       const tz = await loadUserTimezone(req.userId);
@@ -1180,6 +1233,11 @@ const createInjection: RequestHandler = async (req, res, next) => {
     );
     res.status(201).json(injection);
   } catch (error) {
+    // The medication or pen was deleted: retrying cannot help, so say so.
+    if ((error as { code?: string }).code === '23503') {
+      res.status(400).json({ error: 'Medication or pen not found' });
+      return;
+    }
     next(error);
   }
 };
@@ -1254,6 +1312,17 @@ const createStep: RequestHandler = async (req, res, next) => {
     if (!params.success) return badRequest(res, params.error);
     const body = CreateTitrationStepBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // The app repeating a create whose reply was lost.
+    if (body.data.id) {
+      const stored = await titrationRepository.findStep(
+        req.userId,
+        body.data.id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     const step = await titrationRepository.createStep(
       req.userId,
       params.data.medicationId,

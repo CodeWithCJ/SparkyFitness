@@ -163,7 +163,7 @@ describe('BLS import route JSON limit', () => {
       .send(big(5 * 1024 * 1024));
     expect(res.statusCode).toBe(413);
     expect(res.body.code).toBe('BLS_IMPORT_REQUEST_TOO_LARGE');
-    expect(res.body.error).toMatch(/download link/);
+    expect(res.body.error).toMatch(/ZIP file upload/);
     expect(res.body.error).toMatch(/ZIP/);
     expect(res.body.error).not.toMatch(/image/i);
   });
@@ -187,7 +187,7 @@ describe('BLS import route JSON limit', () => {
   it('still takes the small JSON body the route uses', async () => {
     const res = await request(buildApp())
       .post(BLS_PATH)
-      .send({ url: 'https://example.com/bls.zip', language: 'de' });
+      .send({ language: 'de' });
     expect(res.statusCode).toBe(200);
     // Parsed once, by the path parser: the handler sees the object.
     expect(res.body.received).toBeGreaterThan(10);

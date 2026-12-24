@@ -1,5 +1,9 @@
 import { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
+import {
+  runReadOnlyWithDeadline,
+  type QueryDeadlineOptions,
+} from '../db/queryDeadline.js';
 import type { MenstruationStatus } from '@workspace/shared';
 import { clearApiKeySessionCache } from '../utils/apiKeySessionCache.js';
 import { isAccountBanned } from '../utils/accountBan.js';
@@ -68,10 +72,10 @@ async function findUserByEmail(email: string) {
     client.release();
   }
 }
-async function findUserById(userId: string) {
+async function findUserById(userId: string, options?: QueryDeadlineOptions) {
   const client = await getSystemClient(); // System client for finding user by ID (authentication/admin)
-  try {
-    const result = await client.query(
+  return runReadOnlyWithDeadline(client, options, async (query) => {
+    const result = await query(
       `SELECT u.id, u.email, u.role, u.created_at, p.full_name,
               tf.secret as mfa_secret,
               u.two_factor_enabled,
@@ -86,9 +90,7 @@ async function findUserById(userId: string) {
       [userId]
     );
     return result.rows[0];
-  } finally {
-    client.release();
-  }
+  });
 }
 /**
  * Loads only identity fields needed to establish an authenticated request.
@@ -305,16 +307,14 @@ async function updateUserEmail(userId: string, newEmail: string) {
     client.release();
   }
 }
-async function getUserRole(userId: string) {
+async function getUserRole(userId: string, options?: QueryDeadlineOptions) {
   const client = await getSystemClient(); // System client for getting user role (admin check)
-  try {
-    const result = await client.query('SELECT role FROM "user" WHERE id = $1', [
+  return runReadOnlyWithDeadline(client, options, async (query) => {
+    const result = await query('SELECT role FROM "user" WHERE id = $1', [
       userId,
     ]);
     return result.rows[0] ? result.rows[0].role : null;
-  } finally {
-    client.release();
-  }
+  });
 }
 async function updateUserRole(userId: string, role: string) {
   const client = await getSystemClient(); // System client for updating user role (admin operation)

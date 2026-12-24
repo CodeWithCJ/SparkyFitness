@@ -5,6 +5,9 @@ import { renderWithClient } from '../test-utils';
 import { UserPreferencesChat } from '@/types/settings';
 import { AiServiceSettingsResponse } from '@workspace/shared';
 
+jest.mock('@/components/ai/ChatWriteModeSettings', () => ({
+  ChatWriteModeSettings: () => null,
+}));
 jest.mock('@/components/ai/ChatMcpServerSettings', () => ({
   ChatMcpServerSettings: () => null,
 }));

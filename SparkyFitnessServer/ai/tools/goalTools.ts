@@ -35,6 +35,7 @@ import {
   type GoalDirectionInput,
   type ManageGoalsInput,
 } from './schemas/goals.js';
+import { savedGoalChanges } from '../changeSummary.js';
 import { optionalDateSchema } from './schemas/common.js';
 import { normalizeActionArgs, normalizeDayKeywords } from './dates.js';
 import { resolveRemovedToolCall, runTool } from './toolAliases.js';
@@ -407,6 +408,25 @@ Actions:
                     }),
               };
               await goalService.manageGoalTimeline(userId, payload);
+              // Read back, so the reply states what was stored, not what was
+              // asked for, and keeps the old values for an undo.
+              let changedText = '';
+              try {
+                const savedGoals = (await goalService.getUserGoals(
+                  userId,
+                  startDate
+                )) as Record<string, unknown>;
+                const changes = savedGoalChanges(existingGoals, savedGoals);
+                if (changes.length) {
+                  changedText = `Changed: ${changes.join(', ')}.`;
+                }
+              } catch (error) {
+                log(
+                  'warn',
+                  '[Goal Tool] Could not read the saved goals:',
+                  error
+                );
+              }
               try {
                 await saveDirections();
               } catch (error) {
@@ -452,6 +472,7 @@ Actions:
               return formatConfirmation(
                 [
                   `Goals set successfully starting from ${startDate}.`,
+                  changedText,
                   directionsText,
                   weightText,
                 ]

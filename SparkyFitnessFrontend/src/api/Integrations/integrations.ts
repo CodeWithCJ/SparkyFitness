@@ -23,6 +23,14 @@ export const linkOuraAccount = async (
     body: data,
   });
 };
+export const linkHuaweiAccount = async (
+  data: IntegrationPayload
+): Promise<void> => {
+  return apiCall('/integrations/huawei/callback', {
+    method: 'POST',
+    body: data,
+  });
+};
 export const linkWithingsAccount = async (
   data: IntegrationPayload
 ): Promise<void> => {

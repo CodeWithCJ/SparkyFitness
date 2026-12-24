@@ -215,6 +215,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     recipe_imports: 'owner',
     recipe_food_mappings: 'owner',
     garmin_weight_pushes: 'owner',
+    garmin_water_pushes: 'owner',
     intervals_nutrition_pushes: 'owner',
     health_appointments: 'owner',
     openfoodfacts_sync_queue: 'owner',
@@ -245,6 +246,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     journal_entries: 'owner',
     journal_entry_photos: 'owner',
     journal_user_settings: 'owner',
+    shopping_list_items: 'owner',
     // diary
     exercise_entries: 'diary',
     exercise_preset_entries: 'diary',

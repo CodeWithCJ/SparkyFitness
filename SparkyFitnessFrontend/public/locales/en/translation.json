@@ -1,4 +1,25 @@
 {
+  "mealCopy": {
+    "toDate": "Copy meal to date",
+    "retryTitle": "Retry original copy?",
+    "now": "Use current time",
+    "times": "Keep original times",
+    "warning": "The original copy may already be saved. Retry it safely or start a new copy with your current selection. A new copy can add another serving.",
+    "legacyTitle": "Older server detected",
+    "legacy": "This server may copy only part of your selection. Retrying can add duplicates. Check your diary before repeating a copy.",
+    "all": "All meals",
+    "retry": "Retry original copy",
+    "new": "Start new copy",
+    "continue": "Continue",
+    "refreshDiary": "Refresh your diary before copying again.",
+    "replayed": "Already saved. No additional entries were added.",
+    "result": "Meals copied: {{copied}} · Empty meals skipped: {{skipped}}",
+    "uncertain": "Copy unconfirmed. Check your diary or retry the original copy."
+  },
+  "mealTypes": {
+    "defaultLabel": "{{name}} (Default)",
+    "customLabel": "{{name}} (Custom)"
+  },
   "recipeImport": {
     "weightHelpLabel": "About finished cooked weight",
     "removeIngredient": "Remove {{name}}",
@@ -1381,8 +1402,8 @@
     "express": "Express",
     "postgreSQL": "PostgreSQL",
     "applicationVersion2": "Application Version: <strong>{{version}}</strong>",
-    "joinOurCommunityOnDiscord": "Join our community on Discord: <link>discord.gg/vcnMT5cPEA</link>",
-    "forMoreInformationVisitThe": "For more information, visit the <link>GitHub repository</link>."
+    "joinOurCommunityOnDiscord2": "Join our community on Discord: <site>discord.gg/vcnMT5cPEA</site>",
+    "forMoreInformationVisitThe2": "For more information, visit the <site>GitHub repository</site>."
   },
   "exercise": {
     "title": "Exercises",
@@ -2660,8 +2681,8 @@
       "importedUpdated": "Imported: <imported>{{imported}}</imported> | Updated: <updated>{{updated}}</updated>"
     },
     "bls": {
-      "dialogTitle": "German Federal Food Code (Bundeslebensmittelschlüssel) Bulk Import",
-      "dialogDescription": "Import or update the German Federal Food Code (Bundeslebensmittelschlüssel) food catalog on this instance so it can be searched like any other food provider.",
+      "dialogTitle": "German Nutrient Database (BLS) Bulk Import",
+      "dialogDescription": "Import or update the German Nutrient Database (BLS) food catalog on this instance so it can be searched like any other food provider.",
       "importingProgress": "Importing catalog in progress...",
       "processed2": "Processed: <processed>{{processed}}</processed> / <total>{{total}}</total>",
       "processedOnly": "Processed: <processed>{{processed}}</processed>",
@@ -2675,22 +2696,21 @@
       "sourceLabel": "Source",
       "officialSource": "Download from official source (Default)",
       "uploadZip": "Upload local ZIP archive",
-      "customUrl": "Download from a link",
-      "urlLabel": "Link to a BLS ZIP archive",
-      "urlHelp": "An https link to a public BLS ZIP archive. Only its host is logged and stored with the release.",
-      "urlInvalid": "Enter a full link that starts with https://.",
-      "urlNotAllowed": "The link must not contain a username, a password or a #fragment.",
       "zipFileLabel": "BLS ZIP archive",
+      "needArchive": "Don't have the file?",
+      "downloadArchiveLink": "Download Official BLS ZIP (14 MB)",
       "uploadHelp": "Select a BLS ZIP archive downloaded from blsdb.de.",
       "catalogBusy": "The catalog is finishing up. Start Import and Delete are available again in a moment.",
       "licenceNotice": "Food data from the Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS), licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>.",
-      "providerCardLicence": "Contains information published by the Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS) licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Supported languages: <3>German (de)</3> and <5>English (en)</5>. <7>Bundeslebensmittelschlüssel (BLS)</7>",
+      "providerCardLicence": "Bundeslebensmittelschlüssel (BLS), published by the Max Rubner-Institut and licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Supported languages: <3>German (de)</3> and <5>English (en)</5>.",
       "clearCatalog": "Delete BLS Catalog",
       "startImport": "Start Import",
       "confirmDeleteTitle": "Delete the BLS catalog?",
       "confirmDeleteDesc": "This removes the imported BLS release from this instance. Foods already logged in diaries are kept as snapshots.",
       "importFailedToStart": "Import failed to start.",
-      "deleteFailed": "Failed to delete the catalog."
+      "deleteFailed": "Failed to delete the catalog.",
+      "providerSpecificDescription": "The German Nutrient Database (Bundeslebensmittelschlüssel, BLS) is published by the Max Rubner-Institut and licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. It is free, public, and requires no credentials. Supported languages are <3>German (de)</3> and <5>English (en)</5>.",
+      "providerSpecificPortal": "For more details, see the official <1>Max Rubner-Institut BLS website</1>."
     },
     "livsmedelsverket": {
       "dialogTitle": "Swedish Food Agency (Livsmedelsverket) Bulk Import",
@@ -2742,7 +2762,7 @@
         "adminTitle": "Open Food Facts contributions",
         "serverGateLabel": "Allow Open Food Facts contributions on this server",
         "serverGateHelp": "This server switch makes manual contributions available. Each user must preview and confirm one product and their own photo before publishing. Global credentials are an optional fallback for users without a personal account.",
-        "onlyDataYouEnteredFrom": "Only data you entered from physical packaging is eligible. Open Food Facts publishes structured data under the ODbL and Database Contents License and your own photos under CC BY-SA. Each contribution requires separate data and photo rights confirmations. <link>Contributor terms</link>"
+        "onlyDataYouEnteredFrom2": "Only data you entered from physical packaging is eligible. Open Food Facts publishes structured data under the ODbL and Database Contents License and your own photos under CC BY-SA. Each contribution requires separate data and photo rights confirmations. <site>Contributor terms</site>"
       },
       "yazio": {
         "unofficialApiTitle": "⚠️ Unofficial API — Use at your own risk",
@@ -2772,6 +2792,7 @@
         "withings": "Withings Developer Dashboard",
         "fitbit": "Fitbit Developer Dashboard",
         "oura": "Oura Developer Portal",
+        "huawei": "HUAWEI Developers console",
         "googlehealth": "Google Cloud Console",
         "polar": "Polar AccessLink Admin"
       }
@@ -3603,9 +3624,12 @@
       "enterFitbitClientSecret": "Enter Fitbit Client Secret",
       "enterOuraClientID": "Enter Oura Client ID",
       "enterOuraClientSecret": "Enter Oura Client Secret",
+      "enterHuaweiClientID": "Enter Huawei Client ID",
+      "enterHuaweiClientSecret": "Enter Huawei Client Secret",
       "enterStravaClientID": "Enter Strava Client ID",
       "enterStravaClientSecret": "Enter Strava Client Secret",
       "domainCopiedToClipboard": "Domain copied to clipboard.",
+      "copyCallbackUrl": "Copy callback URL",
       "enterGoogleCloudClientID": "Enter Google Cloud Client ID",
       "enterGoogleCloudClientSecret": "Enter Google Cloud Client Secret",
       "copyFailed": "Copy Failed",
@@ -3624,26 +3648,27 @@
       "hevyDailyHelp": "Daily Hevy sync runs at or after 21:00 in your SparkyFitness timezone. Only a successful sync at or after 21:00 counts for that evening. Automatic sync requires an active provider.",
       "selectRegion": "Select region",
       "activateThisProvider": "Activate this provider",
-      "openFoodFactsIsA2": "Open Food Facts is a community-driven database that supports localization. Sparky automatically queries products in your active language setting in SparkyFitness. For more information, visit the <link>Open Food Facts Portal</link> or learn about language support in the <link2>Open Food Facts Translations Wiki</link2>.",
+      "openFoodFactsIsA3": "Open Food Facts is a community-driven database that supports localization. Sparky automatically queries products in your active language setting in SparkyFitness. For more information, visit the <site>Open Food Facts Portal</site> or learn about language support in the <link2>Open Food Facts Translations Wiki</link2>.",
       "noteForFatsecretYouNeed2": "Note: For Fatsecret, you need to set up <strong>your public IP</strong> whitelisting in your Fatsecret developer account. This process can take up to 24 hours.",
       "yazioIntegrationUsesAnUnofficial": "YAZIO integration uses an <strong>unofficial, undocumented API</strong> that is not provided or endorsed by YAZIO. Using it may <strong2>risk getting your YAZIO account banned</strong2>. The API could also <strong3>stop working at any time</strong3> without notice if YAZIO changes their backend.",
       "forMoreInformationClientCredentials2": "For more information & client credentials, see <1>saganos/yazio_public_api</1>.",
-      "getYourAppIDAnd2": "Get your App ID and App Key from the <link>Nutritionix Developer Portal</link>.",
-      "getYourClientIDAnd2": "Get your Client ID and Client Secret from the <link>Fatsecret Platform Dashboard</link>, under <strong>REST API OAuth 2.0 Credentials</strong> (not the OAuth 1.0 Consumer Key/Secret).",
-      "getYourAPIKeyFrom3": "Get your API Key from the <link>USDA FoodData Central API Guide</link>.",
-      "withingsIntegrationUsesOAuth2You2": "Withings integration uses OAuth2. You will be redirected to Withings to authorize access after adding the provider.<br/>In your <link>Withings Developer Dashboard</link>, you must set your callback URL to:",
+      "getYourAppIDAnd3": "Get your App ID and App Key from the <site>Nutritionix Developer Portal</site>.",
+      "getYourClientIDAnd3": "Get your Client ID and Client Secret from the <site>Fatsecret Platform Dashboard</site>, under <strong>REST API OAuth 2.0 Credentials</strong> (not the OAuth 1.0 Consumer Key/Secret).",
+      "getYourAPIKeyFrom4": "Get your API Key from the <site>USDA FoodData Central API Guide</site>.",
+      "withingsIntegrationUsesOAuth2You3": "Withings integration uses OAuth2. You will be redirected to Withings to authorize access after adding the provider.<br/>In your <site>Withings Developer Dashboard</site>, you must set your callback URL to:",
       "noteGarminConnectIntegrationIs2": "Note: Garmin Connect integration is tested with few metrics only. Ensure your Docker Compose is updated to include Garmin section.<br/>Sparky Fitness does not store your Garmin email or password. They are used only during login to obtain secure tokens.",
-      "fitbitIntegrationUsesOAuth2You2": "Fitbit integration uses OAuth2. You will be redirected to Fitbit to authorize access after adding the provider.<br/>In your <link>Fitbit Developer Dashboard</link>, you must set your callback URL to:",
-      "ouraIntegrationUsesOAuth2You2": "Oura integration uses OAuth2. You will be redirected to Oura to authorize access after adding the provider.<br/>In your <link>Oura Developer Portal</link>, you must set your callback URL to:",
-      "stravaIntegrationUsesOAuth2You2": "Strava integration uses OAuth2. You will be redirected to Strava to authorize access after adding or updating the provider.<br/>In your <link>Strava API Dashboard</link>, you must set your \"Authorization Callback Domain\" to:",
-      "googleHealthIntegrationUsesOAuth22": "Google Health integration uses OAuth2. After saving, click <strong>Connect</strong> on the provider card to authorize access.<br/>In your <link>Google Cloud Console</link>, your OAuth 2.0 Web Application client must have this callback URL:",
+      "fitbitIntegrationUsesOAuth2You3": "Fitbit integration uses OAuth2. You will be redirected to Fitbit to authorize access after adding the provider.<br/>In your <site>Fitbit Developer Dashboard</site>, you must set your callback URL to:",
+      "ouraIntegrationUsesOAuth2You3": "Oura integration uses OAuth2. You will be redirected to Oura to authorize access after adding the provider.<br/>In your <site>Oura Developer Portal</site>, you must set your callback URL to:",
+      "huaweiIntegrationUsesOAuth2You": "Huawei Health uses your own Huawei app. You will be redirected to Huawei to authorize access after adding the provider.<br/>In the <site>HUAWEI Developers console</site>, you must set your app's callback URL to exactly:",
+      "stravaIntegrationUsesOAuth2You3": "Strava integration uses OAuth2. You will be redirected to Strava to authorize access after adding or updating the provider.<br/>In your <site>Strava API Dashboard</site>, you must set your \"Authorization Callback Domain\" to:",
+      "googleHealthIntegrationUsesOAuth23": "Google Health integration uses OAuth2. After saving, click <strong>Connect</strong> on the provider card to authorize access.<br/>In your <site>Google Cloud Console</site>, your OAuth 2.0 Web Application client must have this callback URL:",
       "generateAnAPIKeyIn2": "Generate an API key in the Liftosaur app: Settings > API Keys (starts with <span>lftsk_</span>). A Liftosaur Pro subscription is required to use the Liftosaur API.",
       "theSwissFoodCompositionDatabase2": "The Swiss Food Composition Database API is free, public, and requires no credentials. Supported languages for searches and nutritional value labels are <strong>English (en)</strong>, <strong2>German (de)</strong2>, <strong3>French (fr)</strong3>, and <strong4>Italian (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "If your active language in SparkyFitness is not supported, the API queries will default to English. For more details, see the official portal at <link>Swiss Food Composition Database</link>.",
-      "theCanadianNutrientFileCNF2": "The Canadian Nutrient File (CNF) contains information published by Health Canada under the <link>Open Government Licence – Canada</link>. It is free, public, and requires no credentials. Supported languages are <strong>English (en)</strong> and <strong2>French (fr)</strong2>.",
-      "forMoreDetailsSeeThe2": "For more details, see the official portal at <link>Canadian Nutrient File (Health Canada)</link>.",
-      "theFreeExerciseDBProvider2": "The Free Exercise DB provider is public, free, and requires no credentials. It fetches exercise data directly from the community repository at <link>yuhonas/free-exercise-db on GitHub</link>.",
-      "theWgerProviderIsPublic2": "The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <link>wger Project Website</link>.",
+      "ifYourActiveLanguageIn3": "If your active language in SparkyFitness is not supported, the API queries will default to English. For more details, see the official portal at <site>Swiss Food Composition Database</site>.",
+      "theCanadianNutrientFileCNF3": "The Canadian Nutrient File (CNF) contains information published by Health Canada under the <site>Open Government Licence – Canada</site>. It is free, public, and requires no credentials. Supported languages are <strong>English (en)</strong> and <strong2>French (fr)</strong2>.",
+      "forMoreDetailsSeeThe3": "For more details, see the official portal at <site>Canadian Nutrient File (Health Canada)</site>.",
+      "theFreeExerciseDBProvider3": "The Free Exercise DB provider is public, free, and requires no credentials. It fetches exercise data directly from the community repository at <site>yuhonas/free-exercise-db on GitHub</site>.",
+      "theWgerProviderIsPublic3": "The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <site>wger Project Website</site>.",
       "europeMcpeuCorosComNot": "Europe (mcpeu.coros.com) <span>(not yet tested)</span>",
       "mainlandChinaMcpcnCorosCom": "Mainland China (mcpcn.coros.com) <span>(not yet tested)</span>",
       "ensureLocalUrl": "Also ensure your local URL is correct if testing locally.",
@@ -3725,12 +3750,12 @@
       "updated": "{{updated}} updated",
       "howToImproveThis": "How to improve this?",
       "helpImproveThisIntegrationBy": "Help improve this integration by sharing anonymized mock data!",
-      "supportedLanguagesEnglishEnGerman": "Supported languages: <strong>English (en)</strong>, <strong2>German (de)</strong2>, <strong3>French (fr)</strong3>, and <strong4>Italian (it)</strong4>. Defaults to English if your active language is not supported. <link>Swiss Food Composition Database</link>",
+      "supportedLanguagesEnglishEnGerman2": "Supported languages: <strong>English (en)</strong>, <strong2>German (de)</strong2>, <strong3>French (fr)</strong3>, and <strong4>Italian (it)</strong4>. Defaults to English if your active language is not supported. <site>Swiss Food Composition Database</site>",
       "importingCatalogFoods": "Importing catalog: {{processed}} / {{total}} foods",
       "importingCatalogFoodsUnknownTotal": "Importing catalog: {{processed}} foods processed",
-      "fetchesExerciseDataDirectlyFrom2": "Fetches exercise data directly from the community repository at <link>yuhonas/free-exercise-db on GitHub</link>.",
-      "theWgerProviderIsPublic2": "The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <link>wger Project Website</link>.",
-      "forMoreDetailsOrTo2": "For more details or to manage your integration, visit the <link>{{label}}</link>.",
+      "fetchesExerciseDataDirectlyFrom3": "Fetches exercise data directly from the community repository at <site>yuhonas/free-exercise-db on GitHub</site>.",
+      "theWgerProviderIsPublic3": "The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <site>wger Project Website</site>.",
+      "forMoreDetailsOrTo3": "For more details or to manage your integration, visit the <site>{{label}}</site>.",
       "lastSync2": "Last Sync: {{value}}",
       "neverSynced": "Last Sync: never",
       "garminServiceUnreachable": "Garmin service unreachable. Syncing is not possible.",
@@ -3843,18 +3868,18 @@
       "getYourAPIKeyFrom": "Get your API Key from Hevy Settings > API Key.",
       "syncEntireHistoryOnConnect": "Sync entire history on connect",
       "selectRegion": "Select region",
-      "openFoodFactsIsA2": "Open Food Facts is a community-driven database that supports localization. Sparky automatically queries products in your active language setting in SparkyFitness. For more information, visit the <link>Open Food Facts Portal</link> or learn about language support in the <link2>Open Food Facts Translations Wiki</link2>.",
-      "thisIntegrationUsesOAuth2You2": "This integration uses OAuth2. You will be redirected to the provider to authorize access after adding or updating the provider.<br/>In your <link>{{dashboard}}</link>, you must set your callback URL to:",
-      "stravaIntegrationUsesOAuth2You2": "Strava integration uses OAuth2. You will be redirected to Strava to authorize access after adding or updating the provider.<br/>In your <link>Strava API Dashboard</link>, you must set your \"Authorization Callback Domain\" to:",
+      "openFoodFactsIsA3": "Open Food Facts is a community-driven database that supports localization. Sparky automatically queries products in your active language setting in SparkyFitness. For more information, visit the <site>Open Food Facts Portal</site> or learn about language support in the <link2>Open Food Facts Translations Wiki</link2>.",
+      "thisIntegrationUsesOAuth2You3": "This integration uses OAuth2. You will be redirected to the provider to authorize access after adding or updating the provider.<br/>In your <site>{{dashboard}}</site>, you must set your callback URL to:",
+      "stravaIntegrationUsesOAuth2You3": "Strava integration uses OAuth2. You will be redirected to Strava to authorize access after adding or updating the provider.<br/>In your <site>Strava API Dashboard</site>, you must set your \"Authorization Callback Domain\" to:",
       "noteGarminConnectIntegrationIs2": "Note: Garmin Connect integration is tested with few metrics only. Ensure your Docker Compose is updated to include Garmin section.<br/>Sparky Fitness does not store your Garmin email or password. They are used only during login to obtain secure tokens.",
       "generateAnAPIKeyIn2": "Generate an API key in the Liftosaur app: Settings > API Keys (starts with <span>lftsk_</span>). A Liftosaur Pro subscription is required to use the Liftosaur API.",
-      "getYourAppIDAnd2": "Get your App ID and App Key from the <link>Nutritionix Developer Portal</link>.",
-      "noteForFatsecretYouNeed2": "Note: For Fatsecret, you need to set up <strong>your public IP</strong> whitelisting in your Fatsecret developer account. This process can take up to 24 hours.<br/>Get your Client ID and Client Secret from the <link>Fatsecret Platform Dashboard</link>, under <strong2>REST API OAuth 2.0 Credentials</strong2> (not the OAuth 1.0 Consumer Key/Secret).",
-      "getYourAPIKeyFrom3": "Get your API Key from the <link>USDA FoodData Central API Guide</link>.",
+      "getYourAppIDAnd3": "Get your App ID and App Key from the <site>Nutritionix Developer Portal</site>.",
+      "noteForFatsecretYouNeed3": "Note: For Fatsecret, you need to set up <strong>your public IP</strong> whitelisting in your Fatsecret developer account. This process can take up to 24 hours.<br/>Get your Client ID and Client Secret from the <site>Fatsecret Platform Dashboard</site>, under <strong2>REST API OAuth 2.0 Credentials</strong2> (not the OAuth 1.0 Consumer Key/Secret).",
+      "getYourAPIKeyFrom4": "Get your API Key from the <site>USDA FoodData Central API Guide</site>.",
       "theSwissFoodCompositionDatabase2": "The Swiss Food Composition Database API is free, public, and requires no credentials. Supported languages for searches and nutritional value labels are <strong>English (en)</strong>, <strong2>German (de)</strong2>, <strong3>French (fr)</strong3>, and <strong4>Italian (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "If your active language in SparkyFitness is not supported, the API queries will default to English. For more details, see the official portal at <link>Swiss Food Composition Database</link>.",
-      "theFreeExerciseDBProvider2": "The Free Exercise DB provider is public, free, and requires no credentials. It fetches exercise data directly from the community repository at <link>yuhonas/free-exercise-db on GitHub</link>.",
-      "theWgerProviderIsPublic2": "The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <link>wger Project Website</link>.",
+      "ifYourActiveLanguageIn3": "If your active language in SparkyFitness is not supported, the API queries will default to English. For more details, see the official portal at <site>Swiss Food Composition Database</site>.",
+      "theFreeExerciseDBProvider3": "The Free Exercise DB provider is public, free, and requires no credentials. It fetches exercise data directly from the community repository at <site>yuhonas/free-exercise-db on GitHub</site>.",
+      "theWgerProviderIsPublic3": "The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <site>wger Project Website</site>.",
       "europeMcpeuCorosComNot": "Europe (mcpeu.coros.com) <span>(not yet tested)</span>",
       "mainlandChinaMcpcnCorosCom": "Mainland China (mcpcn.coros.com) <span>(not yet tested)</span>",
       "ensureLocalUrl": "Also ensure your local URL is correct if testing locally.",
@@ -4075,6 +4100,29 @@
       "test": "Test",
       "testSuccess": "Webhook test succeeded.",
       "testFailed": "Webhook test failed."
+    },
+    "chatWrite": {
+      "title": "When Sparky wants to change your data",
+      "modes": {
+        "always_allow": "Always allow",
+        "ask_for_edit_delete": "Ask before replacing or deleting",
+        "always_ask": "Ask before every change",
+        "read_only": "Read only"
+      },
+      "hints": {
+        "always_allow": "Sparky adds, changes and deletes right away, without asking.",
+        "ask_for_edit_delete": "New food, water and workouts save right away. Changing or deleting something you already have waits for your Allow.",
+        "always_ask": "Every change waits for your Allow, including new food and water.",
+        "read_only": "Sparky can look at your data and answer questions."
+      },
+      "limits": {
+        "always_allow": "No Allow or Deny step for your data, and no undo button. It still asks before changing a family member's data you didn't name, or after reading the web or an outside tool.",
+        "ask_for_edit_delete": "Doesn't ask before adding. Habit ticks, favorites and workout ratings also save without asking.",
+        "always_ask": "Doesn't ask just to read your data or answer questions.",
+        "read_only": "Can't add, change or delete anything. Buttons you tap yourself still work."
+      },
+      "loadError": "Could not load this chat setting.",
+      "saveError": "Could not save this chat setting."
     }
   },
   "admin": {
@@ -5365,6 +5413,28 @@
     "addAnotherSleepSession": "Add Another Sleep Session",
     "saveSleep": "Save Sleep",
     "dailyCheckIn": "Daily Check-In",
+    "derivedIndices": {
+      "title": "Derived indices",
+      "hint": "Calculated from the measurements above, using your last recorded value for an empty field. Body-fat values are estimates.",
+      "bmi": "BMI",
+      "waistToHeight": "Waist-to-height ratio",
+      "waistToHip": "Waist-to-hip ratio",
+      "relativeFatMass": "Relative Fat Mass",
+      "navyBodyFat": "Body Fat % (Navy estimate)",
+      "bodyFatBmiEstimate": "Body Fat % (BMI estimate)",
+      "estimate": "Estimate",
+      "waistToHeightReference": "Reference {{reference}}",
+      "waistToHipReference": "Reference below {{threshold}}",
+      "missingInputs": "Enter weight and height (and waist/hips where needed) to see derived indices.",
+      "bmiCategory": {
+        "underweight": "Underweight",
+        "normal": "Normal",
+        "overweight": "Overweight",
+        "obesity_1": "Obesity class I",
+        "obesity_2": "Obesity class II",
+        "obesity_3": "Obesity class III"
+      }
+    },
     "bodyMeasurementsTitle": "Body Measurements",
     "weight": "Weight",
     "enterWeight": "Enter weight in",
@@ -6761,6 +6831,12 @@
     "hips": "Hips",
     "height": "Height",
     "bodyFatPercentage": "Body Fat %",
+    "bmi": "BMI",
+    "waistToHeightRatio": "Waist-to-height ratio",
+    "waistToHipRatio": "Waist-to-hip ratio",
+    "relativeFatMass": "Relative Fat Mass (estimate)",
+    "bodyFatEstimatePercentage": "Body Fat % (estimate)",
+    "referenceLine": "Reference",
     "nutrientBalance": "{{nutrient}} Balance",
     "symptomsTab": "Symptoms",
     "medicationLogTable": {
@@ -7455,7 +7531,7 @@
   },
   "routines": {
     "title": "Routines",
-    "empty": "No routines yet. Mark a yes/no category as a routine in <link>Settings → Custom categories</link>.",
+    "empty2": "No routines yet. Mark a yes/no category as a routine in <site>Settings → Custom categories</site>.",
     "noneDue": "No routines are due on this day.",
     "ungrouped": "Other routines",
     "notDueToday": "Not due today ({{count}})",
@@ -8728,6 +8804,7 @@
   },
   "copied": "Copied!",
   "copyFoodEntryDialog": {
+    "sameMeal": "Choose a different date or meal type.",
     "copyButton": "Copy",
     "copyTo": "Copy to",
     "description": "Select the target date and meal type to copy the food entries.",
@@ -8975,6 +9052,12 @@
     "zeppbridgeDisconnectConfirm": "Are you sure you want to disconnect ZeppBridge? This will deactivate the integration until you re-enable it. Data already imported is kept.",
     "zeppbridgeThirdPartyNote": "Third-party integration: it needs <repo>ZeppBridge</repo>, an independent project not supported by SparkyFitness, running on your own machine.",
     "zeppbridgeDuplicateNote": "If the Zepp app also writes to Apple Health or Health Connect and you sync that here too, the same night or workout can appear twice. Use one of the two.",
+    "garminWaterPushHint": "Every hour, water you log here for the last three days is sent. Water from Garmin or another app is never sent back.",
+    "garminWaterPushLabel": "Send my water to Garmin Connect",
+    "garminWaterPushNow": "Send water now",
+    "garminWaterPushResult": "{{count}} day(s) sent",
+    "garminWaterPushRunError": "Could not send your water to Garmin.",
+    "garminWaterPushToggleError": "Could not save the Garmin water setting.",
     "garminWeightPushHint": "Each night the last three days are sent. A weigh-in Garmin already has is skipped, so a synced weight is not duplicated.",
     "garminWeightPushLabel": "Send my weight and body fat to Garmin Connect",
     "garminWeightPushNow": "Send now",
@@ -8992,6 +9075,8 @@
     "intervalsPushToggleError": "Could not save the Intervals.icu nutrition push setting.",
     "ouraLinkError": "Failed to link Oura account.",
     "ouraLinkSuccess": "Oura account successfully linked!",
+    "huaweiLinkError": "Failed to link Huawei Health account.",
+    "huaweiLinkSuccess": "Huawei Health account successfully linked!",
     "polarError": "Failed to link Polar account. Please try again.",
     "polarSuccess": "Your Polar account has been successfully linked.",
     "stravaError": "Failed to link Strava account. Please try again.",
@@ -9013,6 +9098,12 @@
     "ouraCallback": {
       "ouraOAuthError": "Oura OAuth Error",
       "missingAuthorizationCodeInCallback": "Missing authorization code in callback."
+    },
+    "huaweiCallback": {
+      "processing": "Processing Huawei Health authorization...",
+      "cancelled": "The Huawei authorization was cancelled.",
+      "missingAuthorizationCodeInCallback": "Huawei did not authorize the app. Check that your app in HUAWEI Developers is approved for every permission listed in the guide.",
+      "huaweiOAuthError": "Huawei Health OAuth Error"
     },
     "polarCallback": {
       "polarOAuthError": "Polar OAuth Error",
@@ -10636,7 +10727,7 @@
     },
     "useBls": {
       "blsImport": "BLS Import",
-      "importStartedSuccessfully": "Import started successfully.",
+      "importStartedSuccessfully": "Import is running in the background. Wait for it to show as completed.",
       "importError": "Import Error",
       "blsCatalogDeleted": "BLS Catalog Deleted",
       "catalogRemovedSuccessfully": "The BLS catalog was removed from this instance.",
@@ -11173,7 +11264,7 @@
     "published2": "Published: {{value}}",
     "iAcknowledgeThatThisRelease2": "I acknowledge that this release contains a <span>BREAKING CHANGE</span> and I have read the changes.",
     "toConfirmYouUnderstandPlease2": "To confirm you understand, please type <strong>BREAKING</strong> below:",
-    "viewOnGitHub2": "View on GitHub: <link>{{htmlUrl}}</link>"
+    "viewOnGitHub3": "View on GitHub: <site>{{htmlUrl}}</site>"
   },
   "oidcCallback": {
     "completingSecureLogin": "Completing Secure Login...",
@@ -13605,6 +13696,10 @@
         "limit_reached": "Today's message limit is already reached.",
         "nothing_to_say": "Nothing to say right now: no rule matches today's data, or the coaches already said it today."
       }
+    },
+    "writeMode": {
+      "title": "Changes to your data",
+      "same": "Same as Sparky"
     }
   },
   "recipes": {
@@ -13691,6 +13786,45 @@
         "IMAGE_UNREADABLE": "That photo could not be read. Try a smaller JPEG, PNG or WebP.",
         "generic": "The recipe could not be read. Try again."
       }
+    },
+    "cook": {
+      "start": "Start cooking",
+      "description": "Cook one step at a time.",
+      "stepsTab": "Steps",
+      "ingredientsTab": "Ingredients",
+      "noSteps": "This recipe has no steps yet.",
+      "stepOf": "Step {{step}} of {{total}}",
+      "startTimer": "Start timer",
+      "stopTimer": "Stop timer",
+      "timerDone": "Time is up",
+      "timerChipShort": "Step {{step}} · {{time}}",
+      "previous": "Previous",
+      "next": "Next",
+      "finish": "Done cooking"
+    }
+  },
+  "shoppingList": {
+    "title": "Shopping list",
+    "description": "Add a recipe from its view, or type an item here.",
+    "addPlaceholder": "Add an item, e.g. 2 l milk",
+    "addLabel": "Add an item",
+    "add": "Add",
+    "loadError": "The shopping list could not be loaded.",
+    "empty": "Nothing to buy. Add items here, or add a recipe from its view.",
+    "inBasket": "In the basket ({{number}})",
+    "clearTicked": "Clear ticked",
+    "clearAll": "Clear list",
+    "clearAllConfirm": "Clear the whole list, ticked or not?",
+    "fromRecipe": "For {{recipe}}",
+    "remove": "Remove {{name}}",
+    "addRecipe": "Add ingredients to shopping list",
+    "addedRecipe": "Added to your shopping list",
+    "retry": "Try again",
+    "errors": {
+      "full": "Your shopping list is full.",
+      "tooLarge": "That amount is too large for the list.",
+      "unavailable": "An ingredient of this recipe is not readable.",
+      "generic": "The shopping list could not be changed."
     }
   },
   "bloodPressure": {

@@ -194,6 +194,7 @@ describe('food search dialog layout (#2126)', () => {
     };
     const props: ComponentProps<typeof MealCard> = {
       meal: {
+        typeId: 'breakfast-id',
         name: 'Breakfast',
         type: 'breakfast',
         entries: [],

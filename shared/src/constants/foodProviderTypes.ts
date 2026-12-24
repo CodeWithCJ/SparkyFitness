@@ -223,8 +223,8 @@ export const FOOD_PROVIDER_REGISTRY: Record<
   // are served from there, not from blsdb.de at request time.
   bls: {
     id: 'bls',
-    displayName: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
-    shortName: 'BLS',
+    displayName: 'German Nutrient Database (BLS)',
+    shortName: 'German Nutrient Database (BLS)',
     credentials: 'none',
     isPublic: true,
     needsDetailFetch: true,

@@ -7,7 +7,12 @@ import { getMostRecentMeasurement } from '@/api/CheckIn/checkInService';
 import {
   calculateBodyFatBmi,
   calculateBodyFatNavy,
+  computeDerivedBodyIndices,
+  type BodyFatGender,
+  type DerivedBodyIndices,
 } from '@/services/bodyCompositionService';
+import { useProfileQuery } from '@/hooks/Settings/useProfile';
+import { usePregnancyOverview } from '@/hooks/usePregnancy';
 import { userManagementService } from '@/api/Admin/userManagementService';
 import {
   useCustomCategories,
@@ -47,15 +52,17 @@ import {
   CustomMeasurementsResponse,
   UpdateCheckInMeasurementsRequest,
   UpdateCustomMeasurementsRequest,
+  ageFromDateOfBirth,
   calculateAge,
   isRawSeriesCategory,
   withoutHiddenCategories,
 } from '@workspace/shared';
 import { useAuth } from '../useAuth';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { useSearchParams } from 'react-router-dom';
 import { isManualSeriesRow } from '@/utils/rawStressSeries';
-import { addDays, todayInZone } from '@workspace/shared';
+import { addDays, isWithinPregnancy, todayInZone } from '@workspace/shared';
 import { sortRecentMeasurements } from '@/utils/recentMeasurements';
 
 /**
@@ -157,6 +164,7 @@ function useDerivedState<T>(derivedValue: T, selectedDate: string) {
 export const useCheckInLogic = (currentUserId: string | undefined) => {
   const { t } = useTranslation();
   const { user } = useAuth();
+  const { isActingOnBehalf } = useActiveUser();
   const {
     weightUnit: defaultWeightUnit,
     measurementUnit: defaultMeasurementUnit,
@@ -423,6 +431,68 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     }),
     [latestCheckIn]
   );
+
+  // Derived body indices (#4440): computed on read from the values in the
+  // form, falling back to the latest recorded value (the placeholders) for a
+  // field left empty — the same most-recent convention the body-fat
+  // calculation uses, so a day with only a weight still gets a BMI from the
+  // height recorded earlier. Height has no profile field to fall back to.
+  // Sex and age-at-the-selected-date come from the profile; age is worked out
+  // at the entry's date, not today, so history keeps the age it had then.
+  const { data: profile } = useProfileQuery(currentUserId);
+  // The adult BMI category does not apply in pregnancy (the numeric BMI still
+  // shows), so it is hidden until pregnancy is ruled out: for a profile that
+  // is not male, only once the overview has loaded. Pregnancy data is
+  // owner-only, so someone acting for the person can never rule it out and
+  // sees no category at all, which gives nothing about a pregnancy away.
+  const couldBePregnant = profile?.gender !== 'male';
+  const { data: pregnancyOverview } = usePregnancyOverview(selectedDate, {
+    enabled: !!profile && couldBePregnant && !isActingOnBehalf,
+    silent: true,
+  });
+  const derivedIndices: DerivedBodyIndices = useMemo(() => {
+    const effective = (formValue: string, latest: number | null) => {
+      const parsed = formValue.trim() === '' ? NaN : parseFloat(formValue);
+      return Number.isFinite(parsed) ? parsed : latest;
+    };
+    const gender: BodyFatGender | null =
+      profile?.gender === 'male' || profile?.gender === 'female'
+        ? profile.gender
+        : null;
+    const pregnancyRuledOut =
+      !!profile &&
+      (!couldBePregnant ||
+        (!isActingOnBehalf &&
+          !!pregnancyOverview &&
+          !(
+            pregnancyOverview.pregnancy &&
+            isWithinPregnancy(pregnancyOverview.pregnancy, selectedDate)
+          )));
+    return computeDerivedBodyIndices({
+      weightKg: effective(weight, placeholders.weight),
+      heightCm: effective(height, placeholders.height),
+      waistCm: effective(waist, placeholders.waist),
+      hipsCm: effective(hips, placeholders.hips),
+      neckCm: effective(neck, placeholders.neck),
+      gender,
+      ageYears: ageFromDateOfBirth(profile?.date_of_birth, selectedDate),
+      pregnant: !pregnancyRuledOut,
+      bodyFatAlgorithm,
+    });
+  }, [
+    weight,
+    height,
+    waist,
+    hips,
+    neck,
+    placeholders,
+    profile,
+    selectedDate,
+    pregnancyOverview,
+    couldBePregnant,
+    isActingOnBehalf,
+    bodyFatAlgorithm,
+  ]);
 
   const recentMeasurements = useMemo(() => {
     const allMeasurements: CombinedMeasurement[] = [];
@@ -869,6 +939,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     customNotes,
     customPlaceholders,
     customValues,
+    derivedIndices,
     handleCalculateBodyFat,
     handleDeleteMeasurementClick,
     handleSubmit,

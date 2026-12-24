@@ -96,11 +96,13 @@ export const getMedication = (id: string): Promise<MedicationDetail> =>
   });
 
 export const createMedication = (
-  body: CreateMedicationInput
+  body: CreateMedicationInput,
+  serverConfig?: ServerConfig
 ): Promise<Medication> =>
   apiFetch<Medication>({
     endpoint: '/api/v2/medications',
     serviceName: SERVICE_NAME,
+    serverConfig,
     operation: 'create medication',
     method: 'POST',
     body,
@@ -108,11 +110,13 @@ export const createMedication = (
 
 export const updateMedication = (
   id: string,
-  body: UpdateMedicationInput
+  body: UpdateMedicationInput,
+  serverConfig?: ServerConfig
 ): Promise<Medication> =>
   apiFetch<Medication>({
     endpoint: `/api/v2/medications/${id}`,
     serviceName: SERVICE_NAME,
+    serverConfig,
     operation: 'update medication',
     method: 'PUT',
     body,
@@ -120,31 +124,39 @@ export const updateMedication = (
 
 export const updateMedicationStock = (
   id: string,
-  body: UpdateMedicationStockInput
+  body: UpdateMedicationStockInput,
+  serverConfig?: ServerConfig
 ): Promise<Medication> =>
   apiFetch<Medication>({
     endpoint: `/api/v2/medications/${id}/stock`,
     serviceName: SERVICE_NAME,
+    serverConfig,
     operation: 'update medication stock',
     method: 'PUT',
     body,
   });
 
-export const deleteMedication = (id: string): Promise<void> =>
+export const deleteMedication = (
+  id: string,
+  serverConfig?: ServerConfig
+): Promise<void> =>
   apiFetch<void>({
     endpoint: `/api/v2/medications/${id}`,
     serviceName: SERVICE_NAME,
+    serverConfig,
     operation: 'delete medication',
     method: 'DELETE',
   });
 
 export const createSchedule = (
   medicationId: string,
-  body: CreateScheduleInput
+  body: CreateScheduleInput,
+  serverConfig?: ServerConfig
 ): Promise<MedicationSchedule> =>
   apiFetch<MedicationSchedule>({
     endpoint: `/api/v2/medications/${medicationId}/schedules`,
     serviceName: SERVICE_NAME,
+    serverConfig,
     operation: 'create schedule',
     method: 'POST',
     body,
@@ -152,20 +164,26 @@ export const createSchedule = (
 
 export const updateSchedule = (
   id: string,
-  body: UpdateScheduleInput
+  body: UpdateScheduleInput,
+  serverConfig?: ServerConfig
 ): Promise<MedicationSchedule> =>
   apiFetch<MedicationSchedule>({
     endpoint: `/api/v2/medications/schedules/${id}`,
     serviceName: SERVICE_NAME,
+    serverConfig,
     operation: 'update schedule',
     method: 'PUT',
     body,
   });
 
-export const deleteSchedule = (id: string): Promise<void> =>
+export const deleteSchedule = (
+  id: string,
+  serverConfig?: ServerConfig
+): Promise<void> =>
   apiFetch<void>({
     endpoint: `/api/v2/medications/schedules/${id}`,
     serviceName: SERVICE_NAME,
+    serverConfig,
     operation: 'delete schedule',
     method: 'DELETE',
   });
@@ -205,9 +223,11 @@ export const createEntry = (
 
 export const updateEntry = (
   id: string,
-  body: UpdateMedicationEntryInput
+  body: UpdateMedicationEntryInput,
+  serverConfig?: ServerConfig
 ): Promise<MedicationEntry> =>
   apiFetch<MedicationEntry>({
+    serverConfig,
     endpoint: `/api/v2/medications/entries/${id}`,
     serviceName: SERVICE_NAME,
     operation: 'update entry',
@@ -215,8 +235,12 @@ export const updateEntry = (
     body,
   });
 
-export const deleteEntry = (id: string): Promise<void> =>
+export const deleteEntry = (
+  id: string,
+  serverConfig?: ServerConfig
+): Promise<void> =>
   apiFetch<void>({
+    serverConfig,
     endpoint: `/api/v2/medications/entries/${id}`,
     serviceName: SERVICE_NAME,
     operation: 'delete entry',
@@ -236,11 +260,15 @@ export const listPens = async (
 
 export const createPen = (
   medicationId: string,
-  body: Partial<Omit<MedicationPen, 'id' | 'medication_id' | 'doses_used'>>
+  body: Partial<Omit<MedicationPen, 'id' | 'medication_id' | 'doses_used'>> & {
+    id?: string;
+  },
+  serverConfig?: ServerConfig
 ): Promise<MedicationPen> =>
   apiFetch<MedicationPen>({
     endpoint: `/api/v2/medications/${medicationId}/pens`,
     serviceName: SERVICE_NAME,
+    serverConfig,
     operation: 'create pen',
     method: 'POST',
     body,
@@ -248,20 +276,26 @@ export const createPen = (
 
 export const updatePen = (
   id: string,
-  body: Partial<Omit<MedicationPen, 'id' | 'medication_id'>>
+  body: Partial<Omit<MedicationPen, 'id' | 'medication_id'>>,
+  serverConfig?: ServerConfig
 ): Promise<MedicationPen> =>
   apiFetch<MedicationPen>({
     endpoint: `/api/v2/medications/pens/${id}`,
     serviceName: SERVICE_NAME,
+    serverConfig,
     operation: 'update pen',
     method: 'PUT',
     body,
   });
 
-export const deletePen = (id: string): Promise<void> =>
+export const deletePen = (
+  id: string,
+  serverConfig?: ServerConfig
+): Promise<void> =>
   apiFetch<void>({
     endpoint: `/api/v2/medications/pens/${id}`,
     serviceName: SERVICE_NAME,
+    serverConfig,
     operation: 'delete pen',
     method: 'DELETE',
   });
@@ -278,9 +312,11 @@ export const listInjections = async (
   })) ?? [];
 
 export const logInjection = (
-  body: LogInjectionInput
+  body: LogInjectionInput,
+  serverConfig?: ServerConfig
 ): Promise<InjectionEntry & { pen: MedicationPen | null }> =>
   apiFetch<InjectionEntry & { pen: MedicationPen | null }>({
+    serverConfig,
     endpoint: '/api/v2/medications/injections',
     serviceName: SERVICE_NAME,
     operation: 'log injection',
@@ -290,18 +326,24 @@ export const logInjection = (
 
 export const updateInjection = (
   id: string,
-  body: UpdateInjectionInput
+  body: UpdateInjectionInput,
+  serverConfig?: ServerConfig
 ): Promise<InjectionEntry> =>
   apiFetch<InjectionEntry>({
     endpoint: `/api/v2/medications/injections/${id}`,
     serviceName: SERVICE_NAME,
+    serverConfig,
     operation: 'update injection',
     method: 'PUT',
     body,
   });
 
-export const deleteInjection = (id: string): Promise<void> =>
+export const deleteInjection = (
+  id: string,
+  serverConfig?: ServerConfig
+): Promise<void> =>
   apiFetch<void>({
+    serverConfig,
     endpoint: `/api/v2/medications/injections/${id}`,
     serviceName: SERVICE_NAME,
     operation: 'delete injection',
@@ -321,11 +363,13 @@ export const listTitration = async (
 
 export const createTitrationStep = (
   medicationId: string,
-  body: UpdateTitrationStepInput & { dose_mg: number }
+  body: UpdateTitrationStepInput & { dose_mg: number; id?: string },
+  serverConfig?: ServerConfig
 ): Promise<TitrationStep> =>
   apiFetch<TitrationStep>({
     endpoint: `/api/v2/medications/${medicationId}/titration`,
     serviceName: SERVICE_NAME,
+    serverConfig,
     operation: 'create titration step',
     method: 'POST',
     body,
@@ -333,20 +377,26 @@ export const createTitrationStep = (
 
 export const updateTitrationStep = (
   id: string,
-  body: UpdateTitrationStepInput
+  body: UpdateTitrationStepInput,
+  serverConfig?: ServerConfig
 ): Promise<TitrationStep> =>
   apiFetch<TitrationStep>({
     endpoint: `/api/v2/medications/titration/${id}`,
     serviceName: SERVICE_NAME,
+    serverConfig,
     operation: 'update titration step',
     method: 'PUT',
     body,
   });
 
-export const deleteTitrationStep = (id: string): Promise<void> =>
+export const deleteTitrationStep = (
+  id: string,
+  serverConfig?: ServerConfig
+): Promise<void> =>
   apiFetch<void>({
     endpoint: `/api/v2/medications/titration/${id}`,
     serviceName: SERVICE_NAME,
+    serverConfig,
     operation: 'delete titration step',
     method: 'DELETE',
   });

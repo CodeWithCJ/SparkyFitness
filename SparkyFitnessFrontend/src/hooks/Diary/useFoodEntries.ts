@@ -1,3 +1,5 @@
+import { yesterdaySelection } from '@workspace/shared';
+import { useMealCopy } from './useMealCopy';
 import { useQuery, useMutation, queryOptions } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -185,100 +187,50 @@ export const useCopySingleFoodEntryMutation = () => {
   });
 };
 
-export const useCopyFoodEntriesMutation = () => {
-  const { t } = useTranslation();
-  const invalidate = useFoodEntryInvalidation();
-
-  return useMutation({
-    mutationFn: ({
-      sourceDate,
-      sourceMealType,
-      targetDate,
-      targetMealType,
-      useCurrentTime,
-    }: {
-      sourceDate: string;
-      sourceMealType: string;
-      targetDate: string;
-      targetMealType: string;
-      useCurrentTime?: boolean;
-    }) =>
+type MealTarget = { targetDate: string; useCurrentTime?: boolean };
+export const useCopyFoodEntriesMutation = () =>
+  useMealCopy(
+    (
+      p: MealTarget & {
+        sourceDate: string;
+        sourceMealType: string;
+        targetMealType: string;
+      }
+    ) => ({
+      kind: 'meal',
+      sourceDate: p.sourceDate,
+      sourceMealTypeId: p.sourceMealType,
+      targetDates: [p.targetDate],
+      targetMealTypeId: p.targetMealType,
+      useCurrentTime: !!p.useCurrentTime,
+    }),
+    (p) =>
       copyFoodEntries(
-        sourceDate,
-        sourceMealType,
-        targetDate,
-        targetMealType,
-        useCurrentTime
-      ),
-    onSuccess: () => invalidate(),
-    meta: {
-      successMessage: t('diary.copySuccess', 'Entries copied successfully.'),
-      errorMessage: t('diary.copyError', 'Failed to copy entries.'),
-    },
-  });
-};
-
-export const useCopyFoodEntriesFromYesterdayMutation = () => {
-  const { t } = useTranslation();
-  const invalidate = useFoodEntryInvalidation();
-
-  return useMutation({
-    mutationFn: ({
-      mealType,
-      targetDate,
-      useCurrentTime,
-    }: {
-      mealType: string;
-      targetDate: string;
-      useCurrentTime?: boolean;
-    }) => copyFoodEntriesFromYesterday(mealType, targetDate, useCurrentTime),
-    onSuccess: () => invalidate(),
-    meta: {
-      errorMessage: t('diary.copyError', 'Failed to copy entries.'),
-    },
-  });
-};
-
-export const useCopyAllFoodEntriesMutation = () => {
-  const { t } = useTranslation();
-  const invalidate = useFoodEntryInvalidation();
-
-  return useMutation({
-    mutationFn: ({
-      sourceDate,
-      targetDate,
-    }: {
-      sourceDate: string;
-      targetDate: string;
-    }) => copyAllFoodEntries(sourceDate, targetDate),
-    onSuccess: () => invalidate(),
-    meta: {
-      successMessage: t(
-        'diary.copyAllSuccess',
-        'Entire day copied successfully.'
-      ),
-      errorMessage: t('diary.copyAllError', 'Failed to copy entire day.'),
-    },
-  });
-};
-
-export const useCopyAllFoodEntriesFromYesterdayMutation = () => {
-  const { t } = useTranslation();
-  const invalidate = useFoodEntryInvalidation();
-
-  return useMutation({
-    mutationFn: ({ targetDate }: { targetDate: string }) =>
-      copyAllFoodEntriesFromYesterday(targetDate),
-    onSuccess: () => invalidate(),
-    meta: {
-      successMessage: t(
-        'diary.copyAllSuccess',
-        'Entire day copied from yesterday.'
-      ),
-      errorMessage: t('diary.copyAllError', 'Failed to copy entire day.'),
-    },
-  });
-};
+        p.sourceDate,
+        p.sourceMealType,
+        p.targetDate,
+        p.targetMealType,
+        p.useCurrentTime
+      )
+  );
+export const useCopyFoodEntriesFromYesterdayMutation = () =>
+  useMealCopy(
+    (p: MealTarget & { mealType: string }) =>
+      yesterdaySelection(p.targetDate, [p.mealType], p.useCurrentTime),
+    (p) =>
+      copyFoodEntriesFromYesterday(p.mealType, p.targetDate, p.useCurrentTime),
+    false
+  );
+export const useCopyAllFoodEntriesMutation = () =>
+  useMealCopy(
+    (p: { sourceDate: string; targetDate: string }) => ({ kind: 'day', ...p }),
+    (p) => copyAllFoodEntries(p.sourceDate, p.targetDate)
+  );
+export const useCopyAllFoodEntriesFromYesterdayMutation = () =>
+  useMealCopy(
+    (p: { targetDate: string }) => yesterdaySelection(p.targetDate),
+    (p) => copyAllFoodEntriesFromYesterday(p.targetDate)
+  );
 
 export const useCreateFoodEntryMealMutation = () => {
   const { t } = useTranslation();

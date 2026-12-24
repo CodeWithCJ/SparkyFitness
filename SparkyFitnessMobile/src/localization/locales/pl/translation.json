@@ -6428,7 +6428,6 @@
     "successDays_other": "Meal copied to {{count}} days",
     "successDays_few": "Posiłek skopiowany na {{count}} dni",
     "successDays_many": "Posiłek skopiowany na {{count}} dni",
-    "failedDays": "Skopiowano na {{copied}} z {{total}} dni",
     "failedDaysList": "Nie skopiowano: {{days}}"
   },
   "foodDelete": {

@@ -10,6 +10,7 @@ import {
   TREATMENT_EFFECTIVENESS,
   TREATMENT_KINDS,
 } from '../../symptoms/constants.ts';
+import { clientRequestIdSchema } from './ClientRequestId.api.zod.ts';
 
 const dayString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be YYYY-MM-DD');
 const uuid = z.string().uuid();
@@ -169,7 +170,11 @@ const entryFields = {
     .optional(),
 };
 
-export const createSymptomEntryBodySchema = z.object(entryFields);
+export const createSymptomEntryBodySchema = z.object({
+  ...entryFields,
+  // Replay key from the mobile offline queue; a repeat answers the first row.
+  client_id: clientRequestIdSchema.optional(),
+});
 
 export const updateSymptomEntryBodySchema = z.object(entryFields).partial();
 
@@ -237,6 +242,8 @@ export const symptomEntryResponseSchema = z.object({
   bristol_type: z.number().nullable(),
   source: z.string(),
   custom_fields: customFieldValues,
+  // Optional so clients keep parsing responses from servers without it.
+  client_id: z.string().nullable().optional(),
   treatments: z.array(symptomTreatmentResponseSchema),
   photo_ids: z.array(uuid),
   created_at: z.string(),

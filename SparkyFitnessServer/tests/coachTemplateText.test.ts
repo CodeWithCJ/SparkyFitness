@@ -87,12 +87,16 @@ describe('weekly review texts', () => {
       }
   );
 
-  it('describes average intake in the web weekly review', () => {
-    const weekly = catalogs[0]?.coaches.templates.weekly_review.weekly;
-    expect(weekly).toBe(
-      'Your week: your weighted average intake was about {{average_intake_percent_of_target}}% of your calorie target over {{days_logged}} logged days.'
-    );
-    expect(weekly).not.toContain('you followed your target');
+  it('describes average intake in both web and mobile English weekly reviews', () => {
+    const expected =
+      'Your week: your weighted average intake was about {{average_intake_percent_of_target}}% of your calorie target over {{days_logged}} logged days.';
+    const webWeekly = catalogs[0]?.coaches.templates.weekly_review.weekly;
+    const mobileWeekly =
+      catalogs[1]?.coaches.templates.weekly_review.weekly_average_intake;
+    expect(webWeekly).toBe(expected);
+    expect(mobileWeekly).toBe(expected);
+    expect(webWeekly).not.toContain('you followed your target');
+    expect(mobileWeekly).not.toContain('you followed your target');
   });
 
   it('has the sibling text in both apps, quoting only what such a message carries', () => {

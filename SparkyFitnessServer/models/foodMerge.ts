@@ -311,6 +311,12 @@ async function mergeFoods(
       `UPDATE recipe_food_mappings SET food_id = $1, updated_at = now()
        WHERE food_id = ANY($2::uuid[])`
     );
+    // A shopping list line only remembers its food; keep it pointing at the
+    // food that stays.
+    await repoint(
+      `UPDATE shopping_list_items SET food_id = $1
+       WHERE food_id = ANY($2::uuid[])`
+    );
     const movedContainers = await repoint(
       `UPDATE user_water_containers SET linked_food_id = $1
        WHERE linked_food_id = ANY($2::uuid[])`

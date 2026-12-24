@@ -3,6 +3,7 @@ import {
   DEFAULT_JOURNAL_CATEGORY,
   JournalCategorySchema,
 } from '../database/JournalEntry.zod.ts';
+import { clientRequestIdSchema } from './ClientRequestId.api.zod.ts';
 
 const journalDateSchema = z
   .string()
@@ -81,6 +82,8 @@ export const CreateJournalEntryRequestSchema = z
       .array(journalPhotoInputSchema)
       .max(JOURNAL_MAX_PHOTOS)
       .default([]),
+    // Replay key from the mobile offline queue; a repeat answers the first row.
+    client_id: clientRequestIdSchema.optional(),
   })
   .strict()
   .refine(
@@ -174,6 +177,7 @@ export const JournalEntryResponseSchema = z.object({
   photos: z.array(JournalPhotoResponseSchema),
   created_at: z.string(),
   updated_at: z.string(),
+  client_id: z.string().nullable().optional(),
 });
 
 export type JournalEntryResponse = z.infer<typeof JournalEntryResponseSchema>;

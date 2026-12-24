@@ -352,6 +352,17 @@ const NutritionReportScreen: React.FC<NutritionReportScreenProps> = ({
         ]
       : [];
 
+  const hasCalorieStats =
+    insights != null && insights.loggedDays > 0 && insights.averages != null;
+  const fatBreakdownAverages = averagesFor(FAT_BREAKDOWN_NUTRIENTS);
+  const micronutrientAverages = averagesFor(MICRONUTRIENTS);
+  const pickedNutrientAverages = averagesFor(pickedKeys);
+  const hasNutrientCards =
+    (isSectionShown('nutrition.fats') && fatBreakdownAverages.length > 0) ||
+    (isSectionShown('nutrition.micros') && micronutrientAverages.length > 0) ||
+    (isSectionShown('nutrition.otherNutrients') &&
+      pickedNutrientAverages.length > 0);
+
   return (
     <ReportScreenLayout header={header} {...rangeProps}>
       {isSectionShown('nutrition.overview') ? (
@@ -386,170 +397,174 @@ const NutritionReportScreen: React.FC<NutritionReportScreenProps> = ({
           goals={report?.goals}
         />
       ) : null}
-      {insights && insights.loggedDays > 0 && insights.averages ? (
+      {hasCalorieStats || hasNutrientCards ? (
         <>
-          {isSectionShown('nutrition.averages') ? (
-            <ReportSummaryCard
-              title={t('nutritionReport.dailyAverages', {
-                defaultValue: 'Daily averages',
-              })}
-              rows={[
-                {
-                  label: t('nutritionReport.calories', {
-                    defaultValue: 'Calories',
-                  }),
-                  value: kcal(insights.averages.calories),
-                  hint: changeHint,
-                  testID: 'nutrition-average-calories',
-                },
-                {
-                  label: getNutrientLabel(t, 'protein'),
-                  value: grams(insights.averages.protein),
-                  testID: 'nutrition-average-protein',
-                },
-                {
-                  label: getNutrientLabel(t, 'carbs'),
-                  value: grams(insights.averages.carbs),
-                  testID: 'nutrition-average-carbs',
-                },
-                {
-                  label: getNutrientLabel(t, 'fat'),
-                  value: grams(insights.averages.fat),
-                  testID: 'nutrition-average-fat',
-                },
-                {
-                  label: t('nutritionReport.daysIncluded', {
-                    defaultValue: 'Days included',
-                  }),
-                  value: t('nutritionReport.daysOfWindow', {
-                    defaultValue: '{{logged}} of {{total}}',
-                    logged: insights.loggedDays,
-                    total: days,
-                  }),
-                  testID: 'nutrition-days-logged',
-                },
-              ]}
-            />
-          ) : null}
-          {isSectionShown('nutrition.macroSplit') && insights.macroSplit ? (
-            <View className="bg-surface rounded-xl p-4 my-2 shadow-sm">
-              <Text className="text-text-primary text-lg font-semibold mb-3">
-                {t('nutritionReport.macroSplit', {
-                  defaultValue: 'Where your calories come from',
-                })}
-              </Text>
-              <MacroSplitBar
-                split={insights.macroSplit}
-                labels={{
-                  protein: getNutrientLabel(t, 'protein'),
-                  carbs: getNutrientLabel(t, 'carbs'),
-                  fat: getNutrientLabel(t, 'fat'),
-                }}
-              />
-            </View>
-          ) : null}
-          {isSectionShown('nutrition.goal') && goalRows.length > 0 ? (
-            <ReportSummaryCard
-              title={t('nutritionReport.goalAdherence', {
-                defaultValue: 'Calorie goal',
-              })}
-              rows={goalRows}
-            />
-          ) : null}
-          {isSectionShown('nutrition.highlights') && insights.highest ? (
-            <ReportSummaryCard
-              title={t('nutritionReport.highlights', {
-                defaultValue: 'Highlights',
-              })}
-              rows={[
-                ...dayRow(
-                  t('nutritionReport.highestDay', {
-                    defaultValue: 'Highest day',
-                  }),
-                  insights.highest,
-                  'nutrition-highest-day'
-                ),
-                ...dayRow(
-                  t('nutritionReport.lowestDay', {
-                    defaultValue: 'Lowest logged day',
-                  }),
-                  insights.lowest,
-                  'nutrition-lowest-day'
-                ),
-              ]}
-            />
-          ) : null}
-          {isSectionShown('nutrition.macroGoals') &&
-          insights.macroGoals.length > 0 ? (
-            <ReportSummaryCard
-              title={t('nutritionReport.macroGoals', {
-                defaultValue: 'Macro goals',
-              })}
-              rows={insights.macroGoals.map((macro) => ({
-                label: getNutrientLabel(t, macro.key),
-                value: t('nutritionReport.macroGoalValue', {
-                  defaultValue: '{{average}} of {{goal}} g',
-                  average: fmt(Math.round(macro.average)),
-                  goal: fmt(Math.round(macro.goal)),
-                }),
-                hint: t('nutritionReport.macroGoalHint', {
-                  defaultValue: '{{pct}}% of goal on average',
-                  pct: fmt(macro.pct),
-                }),
-                testID: `nutrition-macro-goal-${macro.key}`,
-              }))}
-            />
-          ) : null}
-          {isSectionShown('nutrition.weekdays') &&
-          insights.weekdayCalories.length > 1 ? (
-            <ReportSummaryCard
-              title={t('nutritionReport.byWeekday', {
-                defaultValue: 'Calories by weekday',
-              })}
-              rows={insights.weekdayCalories.map(
-                ({ weekday, average: avg }) => ({
-                  label: weekdayName(weekday),
-                  value: kcal(avg),
-                  testID: `nutrition-weekday-${weekday}`,
-                })
-              )}
-            />
-          ) : null}
-          {isSectionShown('nutrition.consistency') ? (
-            <ReportSummaryCard
-              title={t('nutritionReport.consistency', {
-                defaultValue: 'Logging consistency',
-              })}
-              rows={[
-                {
-                  label: t('nutritionReport.currentStreak', {
-                    defaultValue: 'Current streak',
-                  }),
-                  value: t('nutritionReport.daysCount', {
-                    defaultValue: '{{count}} days',
-                    count: insights.streaks.current,
-                  }),
-                  testID: 'nutrition-streak-current',
-                },
-                {
-                  label: t('nutritionReport.longestStreak', {
-                    defaultValue: 'Longest streak',
-                  }),
-                  value: t('nutritionReport.daysCount', {
-                    defaultValue: '{{count}} days',
-                    count: insights.streaks.longest,
-                  }),
-                  testID: 'nutrition-streak-longest',
-                },
-              ]}
-            />
+          {hasCalorieStats && insights && insights.averages ? (
+            <>
+              {isSectionShown('nutrition.averages') ? (
+                <ReportSummaryCard
+                  title={t('nutritionReport.dailyAverages', {
+                    defaultValue: 'Daily averages',
+                  })}
+                  rows={[
+                    {
+                      label: t('nutritionReport.calories', {
+                        defaultValue: 'Calories',
+                      }),
+                      value: kcal(insights.averages.calories),
+                      hint: changeHint,
+                      testID: 'nutrition-average-calories',
+                    },
+                    {
+                      label: getNutrientLabel(t, 'protein'),
+                      value: grams(insights.averages.protein),
+                      testID: 'nutrition-average-protein',
+                    },
+                    {
+                      label: getNutrientLabel(t, 'carbs'),
+                      value: grams(insights.averages.carbs),
+                      testID: 'nutrition-average-carbs',
+                    },
+                    {
+                      label: getNutrientLabel(t, 'fat'),
+                      value: grams(insights.averages.fat),
+                      testID: 'nutrition-average-fat',
+                    },
+                    {
+                      label: t('nutritionReport.daysIncluded', {
+                        defaultValue: 'Days included',
+                      }),
+                      value: t('nutritionReport.daysOfWindow', {
+                        defaultValue: '{{logged}} of {{total}}',
+                        logged: insights.loggedDays,
+                        total: days,
+                      }),
+                      testID: 'nutrition-days-logged',
+                    },
+                  ]}
+                />
+              ) : null}
+              {isSectionShown('nutrition.macroSplit') && insights.macroSplit ? (
+                <View className="bg-surface rounded-xl p-4 my-2 shadow-sm">
+                  <Text className="text-text-primary text-lg font-semibold mb-3">
+                    {t('nutritionReport.macroSplit', {
+                      defaultValue: 'Where your calories come from',
+                    })}
+                  </Text>
+                  <MacroSplitBar
+                    split={insights.macroSplit}
+                    labels={{
+                      protein: getNutrientLabel(t, 'protein'),
+                      carbs: getNutrientLabel(t, 'carbs'),
+                      fat: getNutrientLabel(t, 'fat'),
+                    }}
+                  />
+                </View>
+              ) : null}
+              {isSectionShown('nutrition.goal') && goalRows.length > 0 ? (
+                <ReportSummaryCard
+                  title={t('nutritionReport.goalAdherence', {
+                    defaultValue: 'Calorie goal',
+                  })}
+                  rows={goalRows}
+                />
+              ) : null}
+              {isSectionShown('nutrition.highlights') && insights.highest ? (
+                <ReportSummaryCard
+                  title={t('nutritionReport.highlights', {
+                    defaultValue: 'Highlights',
+                  })}
+                  rows={[
+                    ...dayRow(
+                      t('nutritionReport.highestDay', {
+                        defaultValue: 'Highest day',
+                      }),
+                      insights.highest,
+                      'nutrition-highest-day'
+                    ),
+                    ...dayRow(
+                      t('nutritionReport.lowestDay', {
+                        defaultValue: 'Lowest logged day',
+                      }),
+                      insights.lowest,
+                      'nutrition-lowest-day'
+                    ),
+                  ]}
+                />
+              ) : null}
+              {isSectionShown('nutrition.macroGoals') &&
+              insights.macroGoals.length > 0 ? (
+                <ReportSummaryCard
+                  title={t('nutritionReport.macroGoals', {
+                    defaultValue: 'Macro goals',
+                  })}
+                  rows={insights.macroGoals.map((macro) => ({
+                    label: getNutrientLabel(t, macro.key),
+                    value: t('nutritionReport.macroGoalValue', {
+                      defaultValue: '{{average}} of {{goal}} g',
+                      average: fmt(Math.round(macro.average)),
+                      goal: fmt(Math.round(macro.goal)),
+                    }),
+                    hint: t('nutritionReport.macroGoalHint', {
+                      defaultValue: '{{pct}}% of goal on average',
+                      pct: fmt(macro.pct),
+                    }),
+                    testID: `nutrition-macro-goal-${macro.key}`,
+                  }))}
+                />
+              ) : null}
+              {isSectionShown('nutrition.weekdays') &&
+              insights.weekdayCalories.length > 1 ? (
+                <ReportSummaryCard
+                  title={t('nutritionReport.byWeekday', {
+                    defaultValue: 'Calories by weekday',
+                  })}
+                  rows={insights.weekdayCalories.map(
+                    ({ weekday, average: avg }) => ({
+                      label: weekdayName(weekday),
+                      value: kcal(avg),
+                      testID: `nutrition-weekday-${weekday}`,
+                    })
+                  )}
+                />
+              ) : null}
+              {isSectionShown('nutrition.consistency') ? (
+                <ReportSummaryCard
+                  title={t('nutritionReport.consistency', {
+                    defaultValue: 'Logging consistency',
+                  })}
+                  rows={[
+                    {
+                      label: t('nutritionReport.currentStreak', {
+                        defaultValue: 'Current streak',
+                      }),
+                      value: t('nutritionReport.daysCount', {
+                        defaultValue: '{{count}} days',
+                        count: insights.streaks.current,
+                      }),
+                      testID: 'nutrition-streak-current',
+                    },
+                    {
+                      label: t('nutritionReport.longestStreak', {
+                        defaultValue: 'Longest streak',
+                      }),
+                      value: t('nutritionReport.daysCount', {
+                        defaultValue: '{{count}} days',
+                        count: insights.streaks.longest,
+                      }),
+                      testID: 'nutrition-streak-longest',
+                    },
+                  ]}
+                />
+              ) : null}
+            </>
           ) : null}
           {isSectionShown('nutrition.fats')
             ? renderNutrientCard(
                 t('nutritionReport.fatBreakdown', {
                   defaultValue: 'Fat breakdown',
                 }),
-                averagesFor(FAT_BREAKDOWN_NUTRIENTS)
+                fatBreakdownAverages
               )
             : null}
           {isSectionShown('nutrition.micros')
@@ -557,7 +572,7 @@ const NutritionReportScreen: React.FC<NutritionReportScreenProps> = ({
                 t('nutritionReport.micronutrients', {
                   defaultValue: 'Vitamins and minerals',
                 }),
-                averagesFor(MICRONUTRIENTS)
+                micronutrientAverages
               )
             : null}
           {isSectionShown('nutrition.otherNutrients')
@@ -565,10 +580,10 @@ const NutritionReportScreen: React.FC<NutritionReportScreenProps> = ({
                 t('nutritionReport.yourNutrients', {
                   defaultValue: 'Your nutrients',
                 }),
-                averagesFor(pickedKeys)
+                pickedNutrientAverages
               )
             : null}
-          {isSectionShown('nutrition.trends') ? (
+          {isSectionShown('nutrition.trends') && hasCalorieStats ? (
             <View className="bg-surface rounded-xl my-2 shadow-sm overflow-hidden">
               <Text className="text-text-primary text-lg font-semibold p-4 pb-2">
                 {t('nutritionReport.trendsByNutrient', {

@@ -46,6 +46,7 @@ BEGIN
     'food_source_sync_job_items',
     'food_variants',
     'foods',
+    'garmin_water_pushes',
     'garmin_weight_pushes',
     'goal_presets',
     'intervals_nutrition_pushes',
@@ -69,6 +70,7 @@ BEGIN
     'user_webhooks',
     'lab_report_scan_jobs',
     'action_tags',
+    'shopping_list_items',
     'custom_run_programs',
     'fitness_tests',
     'routes',
@@ -523,6 +525,8 @@ AS $function$
                   WHERE w.linked_food_id = f.id AND w.user_id <> f.user_id)
       OR EXISTS (SELECT 1 FROM public.food_favorites fav
                   WHERE fav.food_id = f.id AND fav.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.shopping_list_items sl
+                  WHERE sl.food_id = f.id AND sl.user_id <> f.user_id)
       OR EXISTS (SELECT 1 FROM public.action_tags tag
                   WHERE tag.action->>'type' = 'food'
                     AND lower(tag.action->>'food_id') = f.id::text
@@ -951,6 +955,7 @@ SELECT create_owner_policy('food_source_sync_job_items');
 -- NFC tag actions can span diary, check-in and medication data, so they are
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');
+SELECT create_owner_policy('shopping_list_items');
 -- Custom policy for exercise_entries to allow access if linked to an owned exercise_preset_entry
 CREATE POLICY select_exercise_preset_entry_linked_policy ON public.exercise_entries FOR SELECT TO PUBLIC
 USING (
@@ -1057,6 +1062,8 @@ SELECT create_owner_policy('routes');
 SELECT create_owner_policy('intervals_nutrition_pushes');
 -- Garmin weight push log: owner-only, never shared.
 SELECT create_owner_policy('garmin_weight_pushes');
+-- Garmin water push log: owner-only, never shared.
+SELECT create_owner_policy('garmin_water_pushes');
 
 -- User-defined mood tags. Mood is check-in data (mood_entries uses the check-in
 -- policy), and custom check-in definitions like custom_categories are shared with

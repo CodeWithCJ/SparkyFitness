@@ -1729,6 +1729,9 @@
       "nutriScore": {
         "title": "Nutri-Score",
         "description": "Mostra a nota Nutri-Score (de A a E) nos alimentos. É um selo europeu, por isso vem desligado."
+      },
+      "routines": {
+        "description": "Rotinas programadas de cuidados pessoais para marcar a cada dia, com sequências e lembretes no app para celular."
       }
     },
     "foodProviders": {
@@ -2702,7 +2705,40 @@
       "weather": "Clima",
       "hrZonesMethod": "Zonas: {{method}}. Mudar as configurações de zona não altera os treinos anteriores.",
       "hrZonesMixed": "As zonas foram calculadas com mais de um método. Mudar as configurações de zona não altera os treinos anteriores.",
-      "hrZonesDevice": "Zonas definidas pelo seu relógio ou dispositivo."
+      "hrZonesDevice": "Zonas definidas pelo seu relógio ou dispositivo.",
+      "runPowerW": "Potência na corrida (W)",
+      "powerW": "Potência (W)",
+      "groundContactMs": "Tempo de contato com o solo (ms)",
+      "verticalOscillationMm": "Oscilação vertical (mm)",
+      "strideLengthCm": "Comprimento da passada (cm)",
+      "runPower": {
+        "title": "Potência na corrida",
+        "average": "Média",
+        "max": "Máx.",
+        "normalized": "Normalizada",
+        "variability": "Índice de variabilidade",
+        "decoupling": "Desvio entre potência e frequência cardíaca",
+        "zones": "Zonas de potência",
+        "zoneFrom": "a partir de {{watts}} W",
+        "zone": "Zona {{zone}}",
+        "underOneMinute": "<1 min",
+        "minutes": "{{count}} min",
+        "zonesBasisSet": "Zonas calculadas a partir da sua potência crítica de {{watts}} W.",
+        "criticalPower": "Potência crítica",
+        "useEstimate": "Usar a estimativa",
+        "changeCriticalPower": "Alterar minha potência crítica",
+        "setCriticalPower": "Definir minha potência crítica",
+        "zonesBasis": "Zonas calculadas a partir de uma potência crítica de {{watts}} W, estimada como 95% dos melhores 20 minutos desta corrida. Uma corrida leve subestima esse valor, então consulte as zonas a partir de um esforço intenso."
+      },
+      "runDynamics": {
+        "title": "Dinâmica de corrida",
+        "groundContact": "Tempo de contato com o solo",
+        "verticalOscillation": "Oscilação vertical",
+        "strideLength": "Comprimento da passada",
+        "verticalRatio": "Proporção vertical",
+        "groundContactDrift": "Variação do contato com o solo, do início ao fim",
+        "note": "Uma proporção vertical menor significa que uma parte menor de cada passo vai para cima em vez de para a frente. Um tempo de contato com o solo que aumenta ao longo de um longão é sinal de cansaço."
+      }
     },
     "foodDiaryExportHeaders": {
       "calories": "Calorias",
@@ -3296,7 +3332,19 @@
     "bodyFatTrendRateAndForecast": "Tendência {{value}} · {{rate}} por semana · Meta prevista para {{date}}",
     "bodyFatGoal": "Meta {{goal}}",
     "bodyFatGoalWithImpliedWeight": "Meta {{goal}} · cerca de {{weight}} com a sua massa magra atual (estimativa)",
-    "goalLine": "Meta"
+    "goalLine": "Meta",
+    "weightPlateau": {
+      "title": "Sua tendência de peso se estabilizou",
+      "dismiss": "Fechar",
+      "summary_one": "Sua tendência de peso suavizada ficou em uma faixa estreita por {{count}} dia ({{weighIns}} pesagens).",
+      "summary_other": "Sua tendência de peso suavizada ficou em uma faixa estreita por {{count}} dias ({{weighIns}} pesagens).",
+      "summary_many": "Sua tendência de peso suavizada ficou em uma faixa estreita por {{count}} dias ({{weighIns}} pesagens).",
+      "intro": "Isso é comum e acontece com quase todo mundo em algum momento. Alguns pontos que vale a pena conferir:",
+      "suggestionLogging": "Registros: confira se a maioria das refeições, lanches e bebidas está sendo registrada, inclusive nos fins de semana.",
+      "suggestionAdaptive": "GET adaptativo: se a sua meta de calorias é adaptativa, ela ainda pode estar se ajustando aos seus dados recentes.",
+      "suggestionNoise": "Água e oscilações da balança: sal, carboidratos, treino, sono e hormônios podem esconder uma mudança por uma ou duas semanas.",
+      "suggestionMaintenance": "Tempo em manutenção: um período planejado com calorias de manutenção também é uma boa opção."
+    }
   },
   "logExerciseEntryDialog": {
     "typeLabel": "Tipo",
@@ -4873,7 +4921,19 @@
       "pillAria": "{{category}}: {{current}}. Clique para definir {{next}}.",
       "shortNone": "Nenhum",
       "shortPartial": "Parcial"
-    }
+    },
+    "copyYesterdayTitle": "Copiar {{meal}} de ontem?",
+    "copyNowHint": "Todos os alimentos copiados usarão o horário atual.",
+    "copyOriginalHint": "Cada alimento manterá o horário original.",
+    "copyPreferenceError": "Não foi possível carregar sua preferência de cópia salva.",
+    "rememberCopy": "Não perguntar de novo neste dispositivo",
+    "rememberCopyHint": "Selecione “Alterar preferência” depois de copiar para voltar a perguntar.",
+    "changeCopy": "Alterar preferência",
+    "copyPreference": "Preferência ao copiar de ontem",
+    "copyFuture": "As alterações valem só para as próximas cópias.",
+    "askAgain": "Voltar a perguntar ao copiar de ontem",
+    "copiedYesterday": "{{meal}} de ontem: cópia concluída",
+    "copyAtCurrentTime": "Definir o horário de consumo como o horário atual"
   },
   "foodDiary": {
     "title": "Diário de alimentação",
@@ -5014,7 +5074,6 @@
     "forceDelete": "Forçar Exclusão",
     "addFoodToDatabaseDescription": "Procure por comidas para adicionar ao seu banco de dados pessoal.",
     "failedToRefreshFoodFromSource": "Falha ao atualizar os dados do alimento a partir da origem.",
-    "foodRefreshedFromSource": "Dados do alimento atualizados a partir da origem. Revise e salve para aplicar.",
     "manual": "Manual",
     "duplicateFood": "Duplicar alimento",
     "duplicateFoodDialogTitle": "Duplicar alimento",
@@ -5552,7 +5611,28 @@
     "displayNamePlaceholder": "ex.: Glicemia de jejum",
     "nameHelp": "Identificador interno usado na sincronização",
     "unitPrecisionNote": "Usar unidades padrão (como kcal, mmHg, bpm) ajusta automaticamente a precisão dos gráficos.",
-    "usingStandardUnitsLikeKcal": "💡 Usar unidades padrão (como kcal, mmHg, BPM) otimiza automaticamente a precisão dos gráficos."
+    "usingStandardUnitsLikeKcal": "💡 Usar unidades padrão (como kcal, mmHg, BPM) otimiza automaticamente a precisão dos gráficos.",
+    "booleanDataType": "Sim / Não",
+    "routine": {
+      "badge": "Rotina",
+      "everyNDaysCount": "A cada {{days}} dias",
+      "remindersValue": "Horários dos lembretes: {{times}}",
+      "showAsRoutine": "Mostrar como rotina",
+      "group": "Grupo (opcional)",
+      "groupPlaceholder": "ex.: Cuidados",
+      "notes": "Notas (opcional)",
+      "schedule": "Frequência",
+      "everyDay": "Todos os dias",
+      "specificDays": "Dias específicos",
+      "everyNDays": "A cada N dias",
+      "intervalDays": "A cada N dias",
+      "startDate": "Data de início",
+      "reminderTimes": "Horários dos lembretes",
+      "addReminder": "Adicionar horário",
+      "reminderTimeLabel": "Horário do lembrete {{number}}",
+      "removeReminder": "Remover horário do lembrete",
+      "reminderHint": "Os lembretes são enviados pelo app para celular."
+    }
   },
   "mealBuilder": {
     "errorTitle": "Erro",
@@ -7849,14 +7929,19 @@
       "mealName": "Nome da refeição",
       "hintIngredientsAndMeal": "Cada ingrediente vira um alimento, e a refeição fica salva para você registrar de novo sem foto.",
       "hintIngredientsOnly": "Cada ingrediente vira um alimento. Nenhuma refeição reutilizável é salva.",
-      "hintOneFood": "Salva o prato inteiro como um único alimento, sem detalhar."
+      "hintOneFood": "Salva o prato inteiro como um único alimento, sem detalhar.",
+      "hintIngredientsAndMealLater": "Cada ingrediente vira um alimento próprio, e a refeição fica salva para você registrar de novo depois."
     },
     "analyzingHint": "Identificando ingredientes, porções em gramas e macros",
     "editInMealBuilder": "Editar no montador de refeições",
     "loggedSuccess": "Refeição registrada no diário com sucesso.",
     "openInMealBuilder": "Abrir no montador de refeições",
     "energyPGCG": "{{calories_kcal}} {{unit}} · P: {{protein_g}} g · C: {{carbs_g}} g · G: {{fat_g}} g",
-    "attachPhoto": "Anexar esta foto ao registro do diário"
+    "attachPhoto": "Anexar esta foto ao registro do diário",
+    "untitledMeal": "Refeição",
+    "mealEstimateTitle": "Estimativa da refeição",
+    "estimatingMeal": "Estimando a refeição...",
+    "estimatingMealHint": "Separando ingredientes, porções em gramas e macros"
   },
   "food": {
     "mainImage": "Principal",
@@ -10547,7 +10632,18 @@
       "deloadGuide": "Só para progressão de peso. Uma sessão que não bate a meta mantém o peso; quando mais sessões seguidas falham do que você permite, a próxima cai pela porcentagem de deload (10% se ficar vazio), arredondada para baixo até um peso que dá para montar. Um sucesso ou uma mudança de peso reinicia a contagem.",
       "deloadGuideExample": "Exemplos: 0 faz o deload após a primeira falha; 3 e 10% (StrongLifts 5×5).",
       "amrapBonusGuide": "Só para progressão de peso. Quando a última série de trabalho é AMRAP e chega a esse número de repetições, o próximo aumento é o incremento vezes o multiplicador (2× se ficar vazio).",
-      "amrapBonusGuideExample": "Exemplo: 10 repetições, 2× (o GreySkull LP dobra o salto depois de 10+ repetições na última série)."
+      "amrapBonusGuideExample": "Exemplo: 10 repetições, 2× (o GreySkull LP dobra o salto depois de 10+ repetições na última série).",
+      "doubleProgression": "Progressão dupla",
+      "repRange": "Faixa de repetições / série",
+      "repRangeMin": "Mínimo da faixa",
+      "repRangeMax": "Máximo da faixa",
+      "repStep": "Aumento de repetições / sessão",
+      "repStepHint": "As repetições sobem no máximo até o topo da faixa. PSE e RIR ficam salvos para os seus relatórios, mas não mudam estas sugestões.",
+      "deloadHintDouble": "Falhas seguidas antes de um deload (0 = depois da primeira falha, vazio = só manter a carga). Falha: uma série abaixo do mínimo da faixa, ou não fazer mais repetições do que da última vez com esta carga. Se ficar vazio, o deload reduz 5%, e as repetições continuam subindo.",
+      "doubleProgressionTitle": "Progressão dupla (faixa de repetições, depois carga)",
+      "doubleProgressionExplained": "Avance por uma faixa de repetições, série por série. Cada série busca as repetições da última vez mais o aumento definido, até o topo da faixa. Quando todas as séries de trabalho chegam ao topo, a carga sobe conforme o seu incremento e as séries recomeçam no mínimo da faixa.",
+      "bestForDoubleProgression": "• Ideal para: máquinas, halteres e exercícios acessórios em que é difícil fazer aumentos pequenos de carga.",
+      "exampleDoubleProgression": "• Exemplo: faixa de 8–12 com 40 kg. 8, 8, 8 → da próxima vez 9, 9, 9. Ao chegar a 12, 12, 12 → 42,5 kg e de volta a 8 repetições."
     },
     "workoutPlansManager": {
       "openMenu": "Abrir menu"
@@ -10910,7 +11006,11 @@
     "failedToLoad": "Falha ao carregar os tênis.",
     "failedToSave": "Falha ao salvar o tênis.",
     "failedToDelete": "Falha ao excluir o tênis.",
-    "failedToAssign": "Falha ao atualizar o tênis desta corrida."
+    "failedToAssign": "Falha ao atualizar o tênis desta corrida.",
+    "garminGear": "Equipamento Garmin",
+    "garminGearHint": "As corridas do Garmin que usaram este equipamento são vinculadas a este par.",
+    "garminGearNone": "Não vinculado",
+    "garminGearLinked": "Equipamento Garmin vinculado"
   },
   "trainingPrograms": {
     "banner": {
@@ -12841,7 +12941,10 @@
       "workout_is_cardio": "Treino é cardio (1 = sim)",
       "workout_duration_min": "Duração do treino",
       "workout_hard": "Treino foi intenso (1 = sim)",
-      "workout_new_pr": "Treino bateu recorde (1 = sim)"
+      "workout_new_pr": "Treino bateu recorde (1 = sim)",
+      "steps_pct_of_goal": "Passos (% da meta)",
+      "mood_pct_of_avg": "Humor hoje (% do seu habitual)",
+      "symptom_days_last_7": "Dias com sintomas (últimos 7 dias)"
     },
     "rules": {
       "recovery": {
@@ -13021,8 +13124,8 @@
       "title": "Fazer check-in agora",
       "tooltip": "Faz os coaches analisarem seu diário atual e avaliarem as regras agora, em vez de esperar o próximo check-in agendado.",
       "button": "Fazer check-in agora",
-      "resetToday": "Zerar a contagem de hoje",
-      "resetFailed": "Não foi possível zerar a contagem de hoje.",
+      "resetToday": "Limpar as mensagens de hoje",
+      "resetFailed": "Não foi possível limpar as mensagens de hoje.",
       "openChat": "Abrir chat",
       "failed": "Não foi possível fazer o check-in.",
       "last": "Último check-in: {{when}}.",
@@ -13036,7 +13139,10 @@
         "no_coaches": "Nenhum coach está ativado. Ative um na lista abaixo.",
         "limit_reached": "O limite de mensagens de hoje já foi atingido.",
         "nothing_to_say": "Nada a dizer agora: nenhuma regra se aplica aos dados de hoje, ou os coaches já disseram isso hoje."
-      }
+      },
+      "resetConfirmTitle": "Limpar as mensagens do coach de hoje?",
+      "resetConfirmDescription": "As mensagens do coach de hoje são removidas do chat, junto com as sugestões ou perguntas que houver nelas, e a contagem de hoje recomeça do zero. As alterações que você já aplicou continuam valendo.",
+      "resetConfirm": "Limpar"
     }
   },
   "bloodPressure": {
@@ -13874,5 +13980,80 @@
     "maxPhotos": "Um registro pode ter até {{max}} fotos.",
     "photoTooLarge": "As fotos devem ter no máximo 10 MB.",
     "linkInvalid": "Use um endereço da web que comece com https:// ou http://."
+  },
+  "routines": {
+    "title": "Rotinas",
+    "empty": "Nenhuma rotina ainda. Marque uma categoria do tipo sim/não como rotina em <link>Configurações → Categorias personalizadas</link>.",
+    "noneDue": "Nenhuma rotina prevista para este dia.",
+    "ungrouped": "Outras rotinas",
+    "notDueToday": "Não previstas para hoje ({{count}})",
+    "streak": "🔥 {{count}}",
+    "streakAria": "Sequência de {{count}} dias",
+    "showNotes": "Notas",
+    "hideNotes": "Ocultar notas",
+    "errors": {
+      "save": "Não foi possível salvar a rotina."
+    }
+  },
+  "fueling": {
+    "title": "Plano de reposição",
+    "description": "Calcule quantos carboidratos consumir por hora em um longão ou prova e quando consumir cada porção.",
+    "duration": "Duração",
+    "hours": "Horas",
+    "hoursShort": "h",
+    "minutes": "Minutos",
+    "minutesShort": "min",
+    "intensity": "Esforço (zona de frequência cardíaca)",
+    "zone": "Zona {{zone}}",
+    "experience": "Treino intestinal",
+    "experienceLevels": {
+      "beginner": "Iniciante",
+      "intermediate": "Intermediário",
+      "advanced": "Avançado"
+    },
+    "carbsOverride": "Seus carboidratos (g/h)",
+    "portionOverride": "Porção (g)",
+    "useDefault": "Padrão",
+    "summary": "{{carbs}} g/h: consuma {{portion}} g a cada {{interval}} min",
+    "total": "Cerca de {{total}} g de carboidratos no total.",
+    "defaultRange": "A faixa habitual para esta duração é de {{min}} a {{max}} g/h.",
+    "schedule": "Horários",
+    "scheduleItem": "{{time}}: {{grams}} g",
+    "notNeeded": "Corridas de menos de uma hora geralmente não precisam de reposição. Informe seus carboidratos por hora para planejar mesmo assim.",
+    "disclaimer": "Orientação geral, não é aconselhamento médico. Pratique o plano nos treinos antes do dia da prova.",
+    "product": "Produto de reposição",
+    "defaultProduct": "Gel de carboidrato",
+    "chooseFood": "Escolher um alimento salvo",
+    "chooseFoodTitle": "Escolha sua reposição",
+    "chooseFoodDescription": "Escolha um alimento para usar os carboidratos por porção dele como tamanho da porção.",
+    "foodNoCarbs": "Esse alimento não tem carboidratos informados.",
+    "portionCount": "Isso equivale a cerca de {{count}} × {{product}}.",
+    "print": "Imprimir horários",
+    "printTitle": "Plano de reposição",
+    "printDetail": "{{product}}, {{count}} porções em {{duration}}.",
+    "printTime": "Tempo de corrida",
+    "printAmount": "Consumir",
+    "printTotal": "Carboidratos até aqui",
+    "printAmountValue": "{{grams}} g de carboidratos ({{product}})",
+    "printTotalValue": "{{grams}} g",
+    "printBlocked": "Permita pop-ups neste site para imprimir o plano.",
+    "race": {
+      "date": "Dia da prova (opcional)",
+      "ramping": "Se você começar hoje, pratique {{current}} g/h nesta semana. A meta para a prova é {{target}} g/h.",
+      "holding": "Pratique a quantidade da prova, {{target}} g/h, até o dia da prova.",
+      "short": "Menos de três semanas não bastam para chegar a {{target}} g/h. Fique no que o seu estômago já tolera ou use uma meta menor no dia da prova.",
+      "week": "{{date}}: {{carbs}} g/h",
+      "use": "Planejar esta corrida com {{carbs}} g/h"
+    },
+    "drink": {
+      "title": "Plano de hidratação",
+      "interval": "A cada (min)",
+      "intervalUnit": "min",
+      "amount": "Cada dose (ml)",
+      "amountUnit": "ml",
+      "summary": "{{ml}} ml a cada {{interval}} min, {{perHour}} ml por hora.",
+      "high": "É muito líquido por hora. Beber mais do que você perde pode fazer mal.",
+      "printLine": "Hidratação: {{summary}}"
+    }
   }
 }

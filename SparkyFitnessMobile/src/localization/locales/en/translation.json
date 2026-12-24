@@ -1,4 +1,20 @@
 {
+  "mealCopy": {
+    "unconfirmed": "Unable to confirm copy",
+    "retryTitle": "Retry original copy?",
+    "now": "Use current time",
+    "times": "Keep original times",
+    "warning": "The original copy may already be saved. Retry it safely or start a new copy with your current selection. A new copy can add another serving.",
+    "legacyTitle": "Older server detected",
+    "legacy": "This server may copy only part of your selection. Retrying can add duplicates. Check your diary before repeating a copy.",
+    "all": "All meals",
+    "retry": "Retry original copy",
+    "new": "Start new copy",
+    "continue": "Continue",
+    "replayed": "Already saved. No additional entries were added.",
+    "result": "Copied {{copied}} · Skipped {{skipped}} empty",
+    "uncertain": "Check your diary or retry the original copy."
+  },
   "barcodeSources": {
     "currentSource": "Source: {{name}}",
     "local": "Your foods",
@@ -360,7 +376,8 @@
       "mindfulness": "Meditation timer",
       "challenges": "Challenges",
       "coaches": "Coaches",
-      "immunizations": "Vaccine reminders"
+      "immunizations": "Vaccine reminders",
+      "cooking": "Cooking timers"
     },
     "moodCheckin": {
       "title": "How are you feeling?",
@@ -446,6 +463,10 @@
       "dueToday": "{{name}} is due today.",
       "dueSoon_one": "{{name}} is due in {{count}} day.",
       "dueSoon_other": "{{name}} is due in {{count}} days."
+    },
+    "cookingTimer": {
+      "title": "Timer done",
+      "body": "A cooking timer in SparkyFitness has finished."
     },
     "refill": {
       "title": "Running low",
@@ -1061,7 +1082,9 @@
       "immunizations": "Immunizations",
       "immunizationsSubtitle": "Vaccines you have had and when the next is due",
       "workoutSplits": "Workout programs",
-      "workoutSplitsSubtitle": "Ready-made splits like full body, upper/lower and push/pull/legs"
+      "workoutSplitsSubtitle": "Ready-made splits like full body, upper/lower and push/pull/legs",
+      "shoppingList": "Shopping list",
+      "shoppingListSubtitle": "What to buy for your recipes"
     },
     "sleep": "Sleep",
     "healthTrendsSettings": "Health Trends",
@@ -2407,6 +2430,7 @@
       }
     },
     "adherence": {
+      "needsConnection": "Connect to see older days.",
       "screenTitle": "Adherence",
       "openTitle": "Adherence & log",
       "openSubtitle": "Checklist, streaks, month calendar and dose history",
@@ -5079,6 +5103,8 @@
     "customTracked": "Custom Tracked Nutrients"
   },
   "mealTypes": {
+    "defaultLabel": "{{name}} (Default)",
+    "customLabel": "{{name}} (Custom)",
     "breakfast": "Breakfast",
     "lunch": "Lunch",
     "snacks": "Snacks",
@@ -9257,6 +9283,28 @@
         "indeterminate": "Downloading the on-device model. Label scans will use the server AI provider until this finishes.",
         "action": "Downloading…"
       }
+    },
+    "chatWrite": {
+      "title": "When Sparky wants to change your data",
+      "modes": {
+        "always_allow": "Always allow",
+        "ask_for_edit_delete": "Ask before replacing or deleting",
+        "always_ask": "Ask before every change",
+        "read_only": "Read only"
+      },
+      "hints": {
+        "always_allow": "Sparky adds, changes and deletes right away, without asking.",
+        "ask_for_edit_delete": "New food, water and workouts save right away. Changing or deleting something you already have waits for your Allow.",
+        "always_ask": "Every change waits for your Allow, including new food and water.",
+        "read_only": "Sparky can look at your data and answer questions."
+      },
+      "limits": {
+        "always_allow": "No Allow or Deny step for your data, and no undo button. It still asks before changing a family member's data you didn't name, or after reading the web or an outside tool.",
+        "ask_for_edit_delete": "Doesn't ask before adding. Habit ticks, favorites and workout ratings also save without asking.",
+        "always_ask": "Doesn't ask just to read your data or answer questions.",
+        "read_only": "Can't add, change or delete anything. Buttons you tap yourself still work."
+      },
+      "saveError": "Could not save. Please try again."
     }
   },
   "customNutrients": {
@@ -13164,6 +13212,9 @@
     "cancelledReason": "Cancelled reason:"
   },
   "offline": {
+    "needsConnection": "This needs a connection.",
+    "savedTitle": "Saved on this phone",
+    "savedMessage": "It uploads when the server can be reached.",
     "keptAdded_one": "Pictures of {{count}} exercise will be kept offline",
     "keptAdded_other": "Pictures of {{count}} exercises will be kept offline",
     "keptRemoved_one": "{{count}} exercise no longer kept offline",
@@ -13192,7 +13243,7 @@
     "presetUpdateQueued": "Saved workout will be updated when you are back online",
     "presetUpdateSkipped": "Saved workout \"{{name}}\" was not updated because it was changed elsewhere",
     "presetUpdated": "Saved workout \"{{name}}\" updated",
-    "diaryNote": "Food, workouts and runs from the last week are available offline. Sleep and the other entries need a connection.",
+    "diaryNote": "Food, workouts and runs from the last week are available offline. Medications, mood, measurements and symptoms can be logged from the + button and the Dashboard. Sleep and the other entries need a connection.",
     "diaryNothingSaved": "Nothing saved for this day",
     "finishedTitle": "Saved on this phone",
     "finishedMessage": "It uploads when your server can be reached.",
@@ -13213,7 +13264,7 @@
     "notReadyMessage": "Connect to your server once so this phone can save what a workout needs.",
     "banner": "Offline: showing data saved on this phone",
     "bannerHint": "Checks the connection again",
-    "intro": "Workouts, recorded runs and rides, food, meals, new foods and drinks can be logged without a connection. They are kept on this phone and uploaded when your server can be reached.",
+    "intro": "Workouts, recorded runs and rides, food, meals, new foods, drinks, medications, mood, journal entries, measurements and symptoms can be logged without a connection. They are kept on this phone and uploaded when your server can be reached.",
     "waitingHeading": "Waiting to upload",
     "nothingWaiting": "Nothing is waiting",
     "nothingWaitingSubtitle": "Everything on this phone has been uploaded.",
@@ -13263,13 +13314,24 @@
       "saveSeparately": "Keep both"
     },
     "kind": {
+      "medicationSetup": "Medication",
+      "schedule": "Medication schedule",
+      "pen": "Pen or vial",
+      "titration": "Dose step",
+      "stock": "Medication stock",
       "workout": "Workout",
       "run": "Run",
       "watchRun": "Run on watch",
       "runFollowUp": "Run details",
       "food": "Food entry",
       "water": "Drink",
-      "other": "Saved change"
+      "other": "Saved change",
+      "measurement": "Measurements",
+      "journal": "Journal entry",
+      "mood": "Mood check-in",
+      "medication": "Medication dose",
+      "injection": "Injection",
+      "symptom": "Symptom log"
     },
     "libraryNote": "Workouts, exercises, foods, meals, training programs and the training calendar saved on this phone are available offline. Programs and plans can be changed once you are connected. Everything else in the Library needs a connection.",
     "foodHeading": "Food and water kept offline",
@@ -13283,7 +13345,23 @@
     "diaryDaysKeptTitle": "Diary days",
     "diaryDaysKeptValue_one": "{{count}} day of food",
     "diaryDaysKeptValue_other": "{{count}} days of food",
-    "keptOnPhoneMessage": "It uploads from Settings > Offline, which asks which copy to keep if the server has a different one."
+    "keptOnPhoneMessage": "It uploads from Settings > Offline, which asks which copy to keep if the server has a different one.",
+    "dose": {
+      "taken": "taken",
+      "skipped": "skipped",
+      "notLogged": "not logged",
+      "message": "On this phone {{name}} is {{status}}. It was logged differently on another device. Which one do you want to keep?",
+      "keepPhone": "Keep this phone’s",
+      "keepServer": "Keep the other"
+    },
+    "medicationsHeading": "Medications kept offline",
+    "medicationsIntro": "Your medications with their schedules, their doses of the last 90 days, and a GLP-1's injections, pens and dose plan are kept, so you can use them with no connection. They refresh whenever you are connected.",
+    "medicationsKeptTitle": "Medications",
+    "medicationsKeptValue_one": "{{count}} medication",
+    "medicationsKeptValue_other": "{{count}} medications",
+    "doseDaysKeptTitle": "Dose days",
+    "doseDaysKeptValue_one": "{{count}} day of doses",
+    "doseDaysKeptValue_other": "{{count}} days of doses"
   },
   "challenges": {
     "card": {
@@ -13659,7 +13737,7 @@
         }
       },
       "weekly_review": {
-        "weekly": "Your week: you followed your target on about {{followed_target_percent}}% of it over {{days_logged}} logged days.",
+        "weekly_average_intake": "Your week: your weighted average intake was about {{average_intake_percent_of_target}}% of your calorie target over {{days_logged}} logged days.",
         "weekly_no_target": "No daily calorie target is set, so there is nothing to compare your {{days_logged}} logged days with. Set one to see how closely you follow it."
       },
       "training": {
@@ -13781,6 +13859,10 @@
       "reasonNoCoaches": "No coach is switched on. Switch one on in the list below.",
       "reasonLimit": "Today's message limit is already reached.",
       "reasonNothing": "Nothing to say right now: no rule matches today's data, or the coaches already said it today."
+    },
+    "writeMode": {
+      "title": "Changes to your data",
+      "same": "Same as Sparky"
     }
   },
   "recipes": {
@@ -13906,6 +13988,45 @@
       "protein": "P: {{value}} g",
       "carbs": "C: {{value}} g",
       "fat": "F: {{value}} g"
+    },
+    "cook": {
+      "title": "Cook",
+      "start": "Start cooking",
+      "loading": "Loading recipe...",
+      "loadError": "The recipe could not be loaded",
+      "stepsTab": "Steps",
+      "ingredientsTab": "Ingredients",
+      "noSteps": "This recipe has no steps yet.",
+      "stepOf": "Step {{step}} of {{total}}",
+      "startTimer": "Start timer",
+      "stopTimer": "Stop timer",
+      "timerDone": "Time is up",
+      "timerChip": "Step {{step}} timer, {{time}} left",
+      "timerChipShort": "Step {{step}} · {{time}}",
+      "previous": "Previous",
+      "next": "Next",
+      "finish": "Done cooking"
+    }
+  },
+  "shoppingList": {
+    "title": "Shopping list",
+    "addPlaceholder": "Add an item, e.g. 2 l milk",
+    "addLabel": "Add an item",
+    "add": "Add",
+    "loadError": "The shopping list could not be loaded",
+    "empty": "Nothing to buy. Add items here, or add a recipe from its page.",
+    "inBasket": "In the basket ({{number}})",
+    "clearTicked": "Clear ticked",
+    "clearAll": "Clear list",
+    "clearAllTitle": "Clear the list?",
+    "clearAllMessage": "Every line is removed, ticked or not.",
+    "fromRecipe": "For {{recipe}}",
+    "remove": "Remove {{name}}",
+    "addRecipe": "Add ingredients to shopping list",
+    "addedRecipe": "Added to your shopping list",
+    "errors": {
+      "full": "Your shopping list is full.",
+      "generic": "The shopping list could not be changed."
     }
   },
   "imageLightbox": {

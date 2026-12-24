@@ -26,6 +26,8 @@ export const CACHE_COLLECTIONS = {
   /** Single documents: the account's preferences, plate inventory. */
   preferences: 'preferences',
   plateInventory: 'plate_inventory',
+  /** The shopping list as last loaded (one document). */
+  shoppingList: 'shopping_list',
   profile: 'profile',
   /** The person's foods, keyed by food id, searched by "brand name". */
   food: 'food',
@@ -63,6 +65,36 @@ export const CACHE_COLLECTIONS = {
   routines: 'routines',
   /** The person's saved custom reports (one document). */
   customReports: 'custom_reports',
+  /** The person's medications, keyed `all` or `active`. */
+  medications: 'medications',
+  /** A GLP-1 medication's titration steps, keyed by its id. */
+  titration: 'titration',
+  /** A day's dose log (injections included), keyed by YYYY-MM-DD. */
+  medicationEntriesDay: 'medication_entries_day',
+  /** A medication's injections, pens and site suggestion, keyed by its id. */
+  injections: 'injections',
+  pens: 'pens',
+  siteSuggestion: 'site_suggestion',
+  /** A day's mood check-ins, keyed by YYYY-MM-DD. */
+  moodDay: 'mood_day',
+  /** Mood answers that are not one day's list, keyed by what was asked. */
+  moodOther: 'mood_other',
+  /** A day's standard measurements, keyed by YYYY-MM-DD. */
+  checkInDay: 'check_in_day',
+  /** A day's custom measurements, keyed by YYYY-MM-DD. */
+  customDay: 'custom_day',
+  /** Custom categories and the previous-value hints. */
+  measurementOther: 'measurement_other',
+  /** A day's symptom entries, keyed by YYYY-MM-DD. */
+  symptomDay: 'symptom_day',
+  /** Symptom definitions, ongoing episodes, single entries and the like. */
+  symptomOther: 'symptom_other',
+  /** A day marked symptom-free, keyed by YYYY-MM-DD. */
+  symptomFreeDay: 'symptom_free_day',
+  /** Journal lists, stats and prompts, keyed by what was asked. */
+  journal: 'journal',
+  /** The person's feature switches (one document). */
+  featureChoices: 'feature_choices',
   /** Markers the offline pack writes about itself. */
   pack: 'pack',
 } as const;

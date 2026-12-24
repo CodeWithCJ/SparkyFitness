@@ -103,7 +103,7 @@ describe('ProviderCard BLS catalog admin', () => {
   it('shows the bulk import button for the bls provider in admin mode', () => {
     renderAdminCard(
       linkedProvider('bls', {
-        provider_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        provider_name: 'German Nutrient Database (BLS)',
         is_public: true,
       })
     );
@@ -116,7 +116,7 @@ describe('ProviderCard BLS catalog admin', () => {
 
     renderAdminCard(
       linkedProvider('bls', {
-        provider_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        provider_name: 'German Nutrient Database (BLS)',
         is_public: true,
       })
     );
@@ -143,7 +143,7 @@ describe('ProviderCard BLS catalog admin', () => {
 
     renderAdminCard(
       linkedProvider('bls', {
-        provider_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        provider_name: 'German Nutrient Database (BLS)',
         is_public: true,
       })
     );
@@ -158,7 +158,7 @@ describe('ProviderCard BLS catalog admin', () => {
   it('hides the bulk import button outside admin mode', () => {
     renderCard(
       linkedProvider('bls', {
-        provider_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        provider_name: 'German Nutrient Database (BLS)',
         is_public: true,
       })
     );

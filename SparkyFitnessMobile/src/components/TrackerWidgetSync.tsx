@@ -70,7 +70,9 @@ const TrackerWidgetSync: React.FC = () => {
   const [resumedAt, setResumedAt] = useState(0);
 
   const fastingEnabled = isConnected && fastingState === 'on';
-  const medicationEnabled = isConnected && medicationState === 'on';
+  // Medications are read from the phone too, so a dose logged with no
+  // connection reaches the widget.
+  const medicationEnabled = !!activeConfigId && medicationState === 'on';
   const dates = medicationWidgetDates(today);
 
   const {

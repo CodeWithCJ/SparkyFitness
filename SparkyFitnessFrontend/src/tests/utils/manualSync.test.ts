@@ -36,6 +36,7 @@ describe('manualSyncRequest', () => {
     ['liftosaur', '/integrations/liftosaur/sync', true],
     ['intervals', '/integrations/intervals/sync', true],
     ['zeppbridge', '/integrations/zeppbridge/sync', true],
+    ['huawei', '/integrations/huawei/sync', false],
   ] as const)('%s posts to %s', (type, path, withProviderId) => {
     const request = manualSyncRequest(type, 'row-1', {
       startDate: '2026-12-01',
@@ -51,7 +52,7 @@ describe('manualSyncRequest', () => {
   });
 
   it('covers every syncable type', () => {
-    expect(MANUAL_SYNC_PROVIDER_TYPES).toHaveLength(12);
+    expect(MANUAL_SYNC_PROVIDER_TYPES).toHaveLength(13);
   });
 
   it('adds the fullSync query only for Hevy and Liftosaur', () => {

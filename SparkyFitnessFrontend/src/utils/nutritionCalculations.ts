@@ -9,6 +9,7 @@ import { getDietTemplate } from '@/constants/dietTemplates';
 import { EMPTY_MEAL_TOTALS } from '@/constants/nutrients';
 import i18n from '@/i18n';
 import type { FoodEntry, FoodVariant } from '@/types/food';
+import type { MealTypeDefinition } from '@/types/diary';
 import { FoodEntryMeal, MealTotals } from '@/types/meal';
 import {
   ACTIVITY_MULTIPLIERS,
@@ -485,21 +486,9 @@ export const calculateDayTotals = (
 };
 
 export const getMealTotals = (
-  mealType: string,
-  foodEntries: FoodEntry[],
-  foodEntryMeals: FoodEntryMeal[]
+  combinedItems: (FoodEntry | FoodEntryMeal)[]
 ): MealTotals => {
-  if (
-    !foodEntries ||
-    !foodEntryMeals ||
-    (foodEntries.length === 0 && foodEntryMeals.length === 0)
-  ) {
-    return EMPTY_MEAL_TOTALS;
-  }
-  const entries = foodEntries.filter((entry) => entry.meal_type === mealType);
-  const meals = foodEntryMeals.filter((meal) => meal.meal_type === mealType);
-
-  const combinedItems: (FoodEntry | FoodEntryMeal)[] = [...entries, ...meals];
+  if (combinedItems.length === 0) return EMPTY_MEAL_TOTALS;
 
   const totals = combinedItems.reduce(
     (acc, item) => {
@@ -603,40 +592,36 @@ export const getEntryNutrition = (
 };
 
 export const getMealData = (
-  mealType: string,
+  { id, name: mealType }: MealTypeDefinition,
+  mealTypes: MealTypeDefinition[],
   foodEntries: FoodEntry[],
   foodEntryMeals: FoodEntryMeal[],
-  goals: ExpandedGoals
+  goals?: ExpandedGoals
 ): {
-  name: string;
+  typeId: string;
   type: string;
   entries: (FoodEntry | FoodEntryMeal)[];
   targetCalories: number;
 } => {
-  if (!foodEntries || !foodEntryMeals) {
-    return { name: '', type: '', targetCalories: 0, entries: [] };
-  }
-
-  const entries =
-    foodEntries.length !== 0
-      ? foodEntries.filter((entry) => entry.meal_type === mealType)
-      : [];
-  const meals =
-    foodEntryMeals.length !== 0
-      ? foodEntryMeals.filter((meal) => meal.meal_type === mealType)
-      : [];
-
-  const combinedEntries: (FoodEntry | FoodEntryMeal)[] = [...entries, ...meals];
+  // The copy action uses the category ID. A legacy row without one can
+  // only be placed by name if no other category (even a hidden one) shares it.
+  const uniqueName = !mealTypes.some(
+    (type) => type.id !== id && type.name === mealType
+  );
+  const belongs = (entry: FoodEntry | FoodEntryMeal) =>
+    entry.meal_type_id
+      ? entry.meal_type_id === id
+      : uniqueName && entry.meal_type === mealType;
 
   const percentage = getMealPercentage(mealType, goals);
 
-  const i18nKey = `common.${mealType.toLowerCase()}`;
-  const displayName = i18n.exists(i18nKey) ? i18n.t(i18nKey) : mealType;
-
   return {
-    name: displayName,
+    typeId: id,
     type: mealType,
-    entries: combinedEntries,
+    entries: [
+      ...foodEntries.filter(belongs),
+      ...foodEntryMeals.filter(belongs),
+    ],
     targetCalories: goals ? (goals.calories * percentage) / 100 : 0,
   };
 };

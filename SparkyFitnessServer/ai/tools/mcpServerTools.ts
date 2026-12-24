@@ -878,6 +878,19 @@ export function getTrustedChatTools(
   );
 }
 
+/**
+ * Outside tools that count as reading, by chat name: their server marks them
+ * read-only and the admin trusts that server. The mark alone is the server's
+ * own claim, so it never gets a call past Read only or a card.
+ */
+export function getReadOnlyChatTools(tools: Record<string, Tool>): Set<string> {
+  return new Set(
+    [...getTrustedChatTools(tools)].flatMap(([name, { readOnly }]) =>
+      readOnly ? [name] : []
+    )
+  );
+}
+
 function toChatTool(
   outsideTool: OutsideTool,
   { actorUserId }: McpServerToolContext

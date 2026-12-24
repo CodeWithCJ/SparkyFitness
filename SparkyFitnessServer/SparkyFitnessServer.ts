@@ -90,6 +90,7 @@ import withingsRoutes from './routes/withingsRoutes.js';
 import withingsDataRoutes from './routes/withingsDataRoutes.js';
 import fitbitRoutes from './routes/fitbitRoutes.js';
 import ouraRoutes from './routes/ouraRoutes.js';
+import huaweiRoutes from './routes/huaweiRoutes.js';
 import googleHealthRoutes from './routes/googleHealthRoutes.js';
 import polarRoutes from './routes/polarRoutes.js';
 import corosRoutes from './routes/corosRoutes.js';
@@ -132,6 +133,7 @@ import fitnessTestRoutesV2 from './routes/v2/fitnessTestRoutes.js';
 import runGoalRoutesV2 from './routes/v2/runGoalRoutes.js';
 import workoutSplitRoutesV2 from './routes/v2/workoutSplitRoutes.js';
 import workoutProgramRoutesV2 from './routes/v2/workoutProgramRoutes.js';
+import shoppingListRoutesV2 from './routes/v2/shoppingListRoutes.js';
 import coachRoutesV2 from './routes/v2/coachRoutes.js';
 import shoeRoutesV2 from './routes/v2/shoeRoutes.js';
 import bikeRoutesV2 from './routes/v2/bikeRoutes.js';
@@ -349,8 +351,8 @@ app.use(
   mcpRoutes
 );
 // The BLS import route is the one /api/ path the proxy lets take a large body
-// (an uploaded archive, docker/nginx.conf), and its only JSON body is
-// `{ url }`. This parser runs before authentication like every one here, so it
+// (an uploaded archive, docker/nginx.conf), and its only JSON body is the
+// language choice. This parser runs before authentication like every one here, so it
 // is capped far below the global limit and mounted first: a body it accepts is
 // marked as parsed and the global parser skips it, and one over the cap is
 // refused (413) before anything is buffered. Multipart uploads are not JSON
@@ -942,6 +944,7 @@ app.use('/api/admin/backup', backupRoutes);
 app.use('/api/integrations/withings/data', withingsDataRoutes);
 app.use('/api/integrations/fitbit', fitbitRoutes);
 app.use('/api/integrations/oura', ouraRoutes);
+app.use('/api/integrations/huawei', huaweiRoutes);
 app.use('/api/integrations/googlehealth', googleHealthRoutes);
 app.use('/api/integrations/polar', polarRoutes);
 app.use('/api/integrations/coros', corosRoutes);
@@ -977,6 +980,7 @@ app.use('/api/v2/fitness-tests', fitnessTestRoutesV2);
 app.use('/api/v2/run-goals', runGoalRoutesV2);
 app.use('/api/v2/workout-splits', workoutSplitRoutesV2);
 app.use('/api/v2/workout-programs', workoutProgramRoutesV2);
+app.use('/api/v2/shopping-list', shoppingListRoutesV2);
 app.use('/api/v2/coaches', coachRoutesV2);
 app.use('/api/v2/shoes', shoeRoutesV2);
 app.use('/api/v2/bikes', bikeRoutesV2);
