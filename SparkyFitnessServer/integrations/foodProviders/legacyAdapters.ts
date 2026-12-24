@@ -14,6 +14,7 @@ import {
   searchUsdaFoods,
   getUsdaFoodDetails,
   mapUsdaBarcodeProduct,
+  attachUsdaPortions,
 } from '../usda/usdaService.js';
 import {
   mapFatSecretSearchItem,
@@ -129,6 +130,7 @@ export const legacyUsdaAdapter: FoodProviderAdapter = {
       pageSize
     );
     const items = result.foods || [];
+    await attachUsdaPortions(items, ctx.credentials.app_key, ctx.signal);
     const foods = items.map(mapUsdaBarcodeProduct).filter(Boolean);
     return { foods, pagination: result.pagination };
   },

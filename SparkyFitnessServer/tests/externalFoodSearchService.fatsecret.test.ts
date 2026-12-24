@@ -115,16 +115,6 @@ function makeDetailResult(id: string, calories: number) {
   };
 }
 
-function seedCache(id: string, calories: number) {
-  mockCache.set(id, {
-    data: { food: { food_id: id } },
-    expiry: Date.now() + 5 * 60 * 1000,
-  });
-  mockMapFatSecretFood.mockReturnValue(
-    makeDetailResult(id, calories) as ReturnType<typeof mapFatSecretFood>
-  );
-}
-
 describe('enrichFatSecretResults', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -192,57 +182,24 @@ describe('enrichFatSecretResults', () => {
     });
   });
 
-  it('results beyond top 5 are enriched from cache when warm', async () => {
-    const items = Array.from({ length: 7 }, (_, i) =>
-      makeSearchItem(String(i), 500)
-    );
-    // Top 5 via API
-    mockGetFatSecretNutrients.mockResolvedValue({ food: {} });
-    mockMapFatSecretFood.mockReturnValue(
-      makeDetailResult('x', 370) as ReturnType<typeof mapFatSecretFood>
-    );
-    // Item 5 cached, item 6 not cached
-    seedCache('5', 420);
-
-    const result = await enrichFatSecretResults(items, 'app_id', 'app_key');
-
-    expect(mockGetFatSecretNutrients).toHaveBeenCalledTimes(5);
-    expect(result[5]!.default_variant.calories).toBe(420);
-    expect(result[6]!.default_variant.calories).toBe(500); // unchanged
-  });
-
-  it('treats a malformed cache entry (non-numeric expiry) as expired', async () => {
-    const items = Array.from({ length: 6 }, (_, i) =>
+  it('loads the details of every result, not only the first five', async () => {
+    const items = Array.from({ length: 12 }, (_, i) =>
       makeSearchItem(String(i), 500)
     );
     mockGetFatSecretNutrients.mockResolvedValue({ food: {} });
     mockMapFatSecretFood.mockReturnValue(
       makeDetailResult('x', 370) as ReturnType<typeof mapFatSecretFood>
     );
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    mockCache.set('5', { data: { food: {} }, expiry: undefined as any });
 
     const result = await enrichFatSecretResults(items, 'app_id', 'app_key');
 
-    expect(result[5]!.default_variant.calories).toBe(500); // unchanged, treated as expired
+    expect(mockGetFatSecretNutrients).toHaveBeenCalledTimes(12);
+    expect(result.map((item) => item!.default_variant.calories)).toEqual(
+      Array(12).fill(370)
+    );
   });
 
-  it('results beyond top 5 stay as search-mapped when cache is cold', async () => {
-    const items = Array.from({ length: 7 }, (_, i) =>
-      makeSearchItem(String(i), i * 10)
-    );
-    mockGetFatSecretNutrients.mockResolvedValue({ food: {} });
-    mockMapFatSecretFood.mockReturnValue(
-      makeDetailResult('x', 999) as ReturnType<typeof mapFatSecretFood>
-    );
-
-    const result = await enrichFatSecretResults(items, 'app_id', 'app_key');
-
-    expect(result[5]!.default_variant.calories).toBe(50);
-    expect(result[6]!.default_variant.calories).toBe(60);
-  });
-
-  it('falls back to original item and logs warn when top-5 API call fails', async () => {
+  it('falls back to original item and logs warn when a detail call fails', async () => {
     const items = [makeSearchItem('bad', 300)];
     mockGetFatSecretNutrients.mockRejectedValue(new Error('timeout'));
 
@@ -285,32 +242,25 @@ describe('enrichFatSecretResults', () => {
         (item) =>
           (item as { [PARTIAL_SERVING_DATA]?: true })[PARTIAL_SERVING_DATA]
       )
-    ).toEqual([undefined, true, undefined, undefined, undefined, true, true]);
+    ).toEqual([undefined, true, ...Array(5).fill(undefined)]);
     expect(JSON.stringify(result[1])).not.toContain('partial');
   });
 
-  it('preserves item order across top-5 and remainder', async () => {
-    const items = Array.from({ length: 8 }, (_, i) =>
-      makeSearchItem(String(i), i * 100)
+  it('stops asking after a rate limit and keeps the order', async () => {
+    const items = Array.from({ length: 12 }, (_, i) =>
+      makeSearchItem(String(i), i)
     );
-    mockGetFatSecretNutrients.mockResolvedValue({ food: {} });
-    mockMapFatSecretFood.mockReturnValue(
-      makeDetailResult('x', 999) as ReturnType<typeof mapFatSecretFood>
+    mockGetFatSecretNutrients.mockRejectedValue(
+      Object.assign(new Error('too many'), { fatSecretErrorCode: 12 })
     );
 
     const result = await enrichFatSecretResults(items, 'app_id', 'app_key');
 
-    expect(result).toHaveLength(8);
-    // Top 5 enriched
-    result
-      .slice(0, 5)
-      .forEach((item) => expect(item!.default_variant.calories).toBe(999));
-    // Remainder unchanged (no cache)
-    result
-      .slice(5)
-      .forEach((item, i) =>
-        expect(item!.default_variant.calories).toBe((i + 5) * 100)
-      );
+    // Only the first five, already started together, were sent.
+    expect(mockGetFatSecretNutrients).toHaveBeenCalledTimes(5);
+    expect(result.map((item) => item!.default_variant.calories)).toEqual(
+      items.map((_, i) => i)
+    );
   });
 
   it('passes through items without provider_external_id untouched', async () => {
