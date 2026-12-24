@@ -653,12 +653,22 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
    * field — saving stays with the user, exactly like the web Calculate button.
    */
   const handleCalculateBodyFat = useCallback(() => {
+    // A field that still holds what was loaded for the day is read from the
+    // stored metric value, not its rounded display text, so the result matches
+    // web. A field the user touched is read from what they typed.
+    const calculationValue = (
+      field: 'weight' | 'height' | 'waist' | 'neck' | 'hips'
+    ): number | null =>
+      prefilledKeys.has(field) && !dirtyFieldsRef.current.has(field)
+        ? (measurements?.[field] ?? null)
+        : standardFieldMetricValue(field, form, units);
+
     const formValues: BodyFatMeasurementInputs = {
-      weightKg: standardFieldMetricValue('weight', form, units),
-      heightCm: standardFieldMetricValue('height', form, units),
-      waistCm: standardFieldMetricValue('waist', form, units),
-      neckCm: standardFieldMetricValue('neck', form, units),
-      hipsCm: standardFieldMetricValue('hips', form, units),
+      weightKg: calculationValue('weight'),
+      heightCm: calculationValue('height'),
+      waistCm: calculationValue('waist'),
+      neckCm: calculationValue('neck'),
+      hipsCm: calculationValue('hips'),
     };
 
     // `latestMeasurements` is the newest value on or before the selected day,
@@ -710,6 +720,8 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   }, [
     form,
     units,
+    measurements,
+    prefilledKeys,
     latestMeasurements,
     useRecentForCalculation,
     profile,
