@@ -16,6 +16,7 @@ import appI18n, { RESOURCE_MAP } from '../../src/localization/i18n';
 import { catalogText } from '../helpers/catalogText';
 import {
   useDailySummary,
+  useMeasurements,
   useNutrientDisplayPreferences,
   usePreferences,
   useServerConnection,
@@ -406,6 +407,41 @@ describe('DashboardScreen cards', () => {
 
       expect(screen.getByText(label)).toBeTruthy();
       expect(screen.getByText('129g / 215g')).toBeTruthy();
+    }
+  );
+
+  it.each(['summary', 'preferences', 'measurements'])(
+    'retries all three dashboard queries when %s fails',
+    (failed) => {
+      const query = (name: string) => ({
+        isLoading: false,
+        isError: failed === name,
+        error: failed === name ? new Error('Request failed') : null,
+        refetch: jest.fn(),
+      });
+      const daily = query('summary');
+      const prefs = query('preferences');
+      const measurements = query('measurements');
+      jest.mocked(useDailySummary).mockReturnValueOnce({
+        ...daily,
+        summary: daily.isError ? undefined : summary,
+        dataUpdatedAt: 0,
+      });
+      jest.mocked(usePreferences).mockReturnValueOnce({
+        ...prefs,
+        preferences: prefs.isError ? undefined : preferences,
+      });
+      jest.mocked(useMeasurements).mockReturnValueOnce({
+        ...measurements,
+        measurements: undefined,
+      });
+
+      renderDashboard();
+      fireEvent.press(screen.getByText('Retry'));
+
+      expect(daily.refetch).toHaveBeenCalledTimes(1);
+      expect(prefs.refetch).toHaveBeenCalledTimes(1);
+      expect(measurements.refetch).toHaveBeenCalledTimes(1);
     }
   );
 

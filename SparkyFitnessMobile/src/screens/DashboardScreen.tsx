@@ -701,12 +701,16 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     }, [queryClient])
   );
 
+  // Any of these queries can put the Dashboard in its error state.
+  const refetchRequiredQueries = useCallback(
+    () => Promise.all([refetch(), refetchPreferences(), refetchMeasurements()]),
+    [refetch, refetchPreferences, refetchMeasurements]
+  );
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await Promise.all([
-      refetch(),
-      refetchPreferences(),
-      refetchMeasurements(),
+      refetchRequiredQueries(),
       refetchTrends(),
       refetchCustomNutrients(),
       refetchNutrientPrefs(),
@@ -758,9 +762,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     ]);
     setRefreshing(false);
   }, [
-    refetch,
-    refetchPreferences,
-    refetchMeasurements,
+    refetchRequiredQueries,
     refetchTrends,
     refetchCustomNutrients,
     refetchNutrientPrefs,
@@ -943,7 +945,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
               })}
               action={{
                 label: t('common.retry', { defaultValue: 'Retry' }),
-                onPress: () => refetch(),
+                onPress: () => void refetchRequiredQueries(),
                 variant: 'primary',
               }}
             />
