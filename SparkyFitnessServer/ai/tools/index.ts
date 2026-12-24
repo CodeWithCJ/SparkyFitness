@@ -8,6 +8,7 @@ import {
 } from '@workspace/shared';
 import { ASK_USER_TOOL_NAME } from '@workspace/shared';
 import { withFixedActor } from '../../db/poolManager.js';
+import { normalizeToolArguments } from './normalizeToolArguments.js';
 import { OWN_ACCOUNT_ONLY_TOOLS } from './ownAccountOnlyTools.js';
 import { ERRORS, isPermissionDenied } from './errors.js';
 import {
@@ -249,26 +250,6 @@ function composeAllToolsWithIndex(
   return { tools, toolNamesByCategory };
 }
 
-// Recursively drops null-valued keys so a model that emits an optional field
-// as `null` (small local models do this constantly) doesn't trip the AI SDK's
-// pre-execute input validation, which rejects null against `.optional()` and
-// surfaces a raw "Type validation failed" the model rarely recovers from. The
-// MCP surface does the same via stripNulls() in routes/mcpRoutes.ts before it
-// reaches the tool, so this is the chat-path equivalent.
-function stripNullValues(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(stripNullValues);
-  }
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
-      if (val !== null) out[key] = stripNullValues(val);
-    }
-    return out;
-  }
-  return value;
-}
-
 // Chat and MCP can work in a family member's account, so every tool runs with
 // the signed-in person fixed as the actor. Each tool is replaced rather than
 // edited so a tool object shared between builds never keeps another person's
@@ -337,7 +318,11 @@ function applyChatProviderTuning(
     if (t.inputSchema instanceof z.ZodType) {
       t.inputSchema = z.preprocess(
         (input, ctx) =>
-          checkNamedAccount(stripNullValues(input), ctx, forFamily.has(name)),
+          checkNamedAccount(
+            normalizeToolArguments(name, input),
+            ctx,
+            forFamily.has(name)
+          ),
         t.inputSchema as z.ZodType
       ) as unknown as typeof t.inputSchema;
     }

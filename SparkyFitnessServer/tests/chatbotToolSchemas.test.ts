@@ -230,6 +230,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'entry_type',
         'description',
         'notes',
+        'client_id',
         'target_date',
         'source_date',
         'amount_ml',

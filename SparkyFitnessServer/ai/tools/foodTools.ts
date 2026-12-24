@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   findCloseFoodMatches,
   findFoodByExactName,
@@ -12,6 +13,7 @@ import {
   addDays,
   computeFoodHealthScore,
   getConversionFactor,
+  mealCopyRequestSchema,
   prefillEntryTime,
   roundMealServingValue,
   toDisplayCarbs,
@@ -22,6 +24,9 @@ import { log } from '../../config/logging.js';
 import { ValidationError } from '../../utils/errors.js';
 import foodCoreService from '../../services/foodCoreService.js';
 import foodEntryService from '../../services/foodEntryService.js';
+import { createOrReplayMealCopy } from '../../services/mealCopyService.js';
+import { clearUserTdeeCache } from '../../services/AdaptiveTdeeService.js';
+import { canAccessUserData } from '../../utils/permissionUtils.js';
 import mealService, {
   type ResolvedChildSnapshot,
 } from '../../services/mealService.js';
@@ -77,6 +82,7 @@ import {
 import { convertEnergy } from './unitConversion.js';
 import { truncateNote } from './truncation.js';
 import {
+  copyFromYesterdaySchema,
   manageFoodSchema,
   manageFoodInput,
   mealIngredientItemSchema,
@@ -1914,7 +1920,7 @@ Actions:
 - delete_food(food_id?|food_name?) — deletes food + variants from library; logged diary entries are preserved
 - update_entry(entry_id?|food_name?, entry_type?, entry_date?, quantity?, unit?, entry_time?, meal_type_id?, meal_type?) — changes quantity/unit, the time of day (entry_time, HH:MM) and/or moves the entry to another meal type (meal_type/meal_type_id is the NEW meal). Provide entry_id when you have it; otherwise food_name is resolved against the diary for entry_date (defaults to today). Ambiguous names return the candidates with their ids instead of updating.
 - update_food_variant(food_id|variant_id, serving_size?, serving_unit?, calories?, protein?, carbs?, fat?, saturated_fat?, fiber?, sugar?, sodium?, caffeine_mg?, alcohol_g?, added_sugars?, water_ml?, ..., update_existing_entries?) — updates an existing food variant without deleting the food. Use this to add or change a drink's caffeine_mg, alcohol_g, or water_ml without recreating it. food_id (or variant_id) is mandatory: run sparky_search_foods first and pass the resulting food_id. Do not call this with only nutrient fields — it cannot resolve a name. Defaults to leaving existing diary entries unchanged. With update_existing_entries=true, the active account's diary entries (any date) logged against the variant are overwritten from it: serving and nutrients, plus the parent food's name, brand and photos (diary-set photos are replaced; their files are deleted once nothing else uses them). Quantity is kept when the unit is unchanged; if the unit changes it is converted (g to oz) or, for units that do not convert (g to piece), the serving count is kept; an entry whose unit changes is left as it was when its quantity is unknown, or when the units do not convert and the old or new serving size is unknown. No undo.
-- copy_from_yesterday(target_date?, source_date?, meal_type_id?|meal_type?)
+- copy_from_yesterday(target_date?, source_date?, meal_type_id?|meal_type?, client_id?) — Copy one meal slot or the whole day atomically. Each call adds new servings unless retrying the same copy with the same client_id (UUID) in the same diary. Keep the original dates on retry.
 - set_food_notes(food_id?|food_name?, notes) — Sets the markdown reference note on a saved food (how the user orders or prepares it, a recipe). Pass an empty string to clear it. It REPLACES the existing note, so when the user is adding to one, read the food first and send the merged text. Owner-only: it fails on someone else's shared or public food. Never write a note the user did not ask for.
 - save_as_meal_template(entry_date, meal_type_id?|meal_type?, meal_name, total_servings?, serving_size?, serving_unit?, description?, notes?) — REQUIRES EXPLICIT action field. Saves diary entries for a given date and meal type as a reusable meal template. total_servings defaults to 1 (set it when the logged entries represent a multi-serving batch). notes is an optional markdown reference note (e.g. a recipe) and is only set when the user supplied one.
 - log_water(amount_ml, entry_date)
@@ -2058,6 +2064,38 @@ Actions:
         );
         if (unclear) return unclear;
 
+        if (normalized.action === 'copy_from_yesterday') {
+          // Dropping an unsupported selector such as meal_name could turn a
+          // request for one item into a whole-day write. Check before cleanup.
+          const dayAliases = ['date', 'entry_date', 'start_date', 'end_date'];
+          const unsupported = Object.keys(normalized).find(
+            (key) =>
+              !Object.hasOwn(copyFromYesterdaySchema.shape, key) &&
+              !dayAliases.includes(key)
+          );
+          if (unsupported) {
+            return ERRORS.VALIDATION(
+              `copy_from_yesterday does not take ${unsupported}. Use meal_type or meal_type_id for one meal slot. Omit both to copy the whole day.`
+            );
+          }
+
+          // A copy has two days, so a day under another name could be either.
+          if (!(normalized.source_date && normalized.target_date)) {
+            const known = [
+              normalized.source_date,
+              normalized.target_date || todayInZone(tz),
+            ];
+            const unclearDay = dayAliases.find(
+              (key) => normalized[key] && !known.includes(normalized[key])
+            );
+            if (unclearDay) {
+              return ERRORS.VALIDATION(
+                `copy_from_yesterday does not take ${unclearDay}. Send source_date (the day to copy from) and target_date (the day to copy to).`
+              );
+            }
+          }
+        }
+
         // Models routinely paste a lookup result's provider "External ID"
         // into food_id, which must be an internal UUID. When the food_name is
         // also present, drop the bad id and resolve by name (log_food's
@@ -2123,28 +2161,6 @@ Actions:
             'end_date',
           ]);
           if (conflict) return conflict;
-        }
-        // A copy has two days, so a day under another name could be either.
-        if (
-          normalized.action === 'copy_from_yesterday' &&
-          !(normalized.source_date && normalized.target_date)
-        ) {
-          // Without target_date the copy goes to today, so today is no news.
-          const known = [
-            normalized.source_date,
-            normalized.target_date || todayInZone(tz),
-          ];
-          const unclearDay = [
-            'date',
-            'entry_date',
-            'start_date',
-            'end_date',
-          ].find((key) => normalized[key] && !known.includes(normalized[key]));
-          if (unclearDay) {
-            return ERRORS.VALIDATION(
-              `copy_from_yesterday does not take ${unclearDay}. Send source_date (the day to copy from) and target_date (the day to copy to).`
-            );
-          }
         }
         // Default missing entry_date to today's date string for logging actions
         if (
@@ -4042,46 +4058,66 @@ Actions:
             }
 
             case 'copy_from_yesterday': {
-              // MCP's defaults: target falls back to today, source to
-              // yesterday-of-today (not yesterday-of-target).
-              const targetDate = args.target_date || todayInZone(tz);
-              const sourceDate =
-                args.source_date || addDays(todayInZone(tz), -1);
-              const mealType =
-                args.meal_type_id || args.meal_type
-                  ? await resolveMealType(
-                      userId,
-                      args.meal_type_id,
-                      args.meal_type
-                    )
-                  : undefined;
-              if (mealType === null) {
-                return ERRORS.VALIDATION(
-                  `Meal type "${args.meal_type_id ?? args.meal_type}" was not found or is not available to this user.`
-                );
+              const actor = actorUserIdFor(userId);
+              if (!(await canAccessUserData(userId, 'diary', actor))) {
+                return ERRORS.NOT_ALLOWED();
               }
-              const copied = mealType
-                ? await foodEntryService.copyFoodEntries(
-                    userId,
-                    actorUserIdFor(userId),
-                    sourceDate,
-                    mealType.id,
-                    targetDate,
-                    mealType.id
-                  )
-                : await foodEntryService.copyAllFoodEntries(
-                    userId,
-                    actorUserIdFor(userId),
-                    sourceDate,
-                    targetDate
+              // Yesterday is relative to today in the diary's zone, even for
+              // an explicit target date. Resolve both defaults on one clock read.
+              const today = todayInZone(tz);
+              const targetDate = args.target_date ?? today;
+              const sourceDate = args.source_date ?? addDays(today, -1);
+              // The service replays a receipt before validating current meal
+              // types, even if the original slot has since been reassigned.
+              let mealTypeId = args.meal_type_id;
+              if (!mealTypeId && args.meal_type) {
+                const mealType = await resolveMealType(
+                  userId,
+                  undefined,
+                  args.meal_type
+                );
+                if (!mealType) {
+                  return ERRORS.VALIDATION(
+                    `Meal type "${args.meal_type}" was not found or is not available to this user.`
                   );
-              if (copied.length === 0) {
-                return formatConfirmation(
-                  'No entries found to copy from the source date.'
+                }
+                mealTypeId = mealType.id;
+              }
+              // Invocation IDs change on retry. Only a client-supplied operation
+              // ID can distinguish a retry from another intentional serving.
+              const request = mealCopyRequestSchema.safeParse({
+                client_id: args.client_id ?? randomUUID(),
+                expectedOwnerId: userId,
+                sourceDate,
+                ...(mealTypeId
+                  ? {
+                      kind: 'meal',
+                      sourceMealTypeId: mealTypeId,
+                      targetMealTypeId: mealTypeId,
+                      targetDates: [targetDate],
+                    }
+                  : { kind: 'day', targetDate }),
+              });
+              if (!request.success) {
+                return ERRORS.VALIDATION(
+                  'Use valid, different source_date and target_date values and a valid meal type.'
                 );
               }
+              const { copied, replayed } = await createOrReplayMealCopy(
+                userId,
+                actor,
+                request.data
+              );
+              if (!copied) {
+                return formatConfirmation(
+                  replayed
+                    ? 'The original copy found no entries. Use a new client_id to copy newly added entries.'
+                    : 'No entries found to copy from the source date.'
+                );
+              }
+              clearUserTdeeCache(userId);
               return formatConfirmation(
-                `Copied ${copied.length} entries to ${targetDate}.`
+                `${replayed ? 'Already copied' : 'Copied'} ${copied} meal ${copied === 1 ? 'slot' : 'slots'} to ${targetDate}.`
               );
             }
 
@@ -4168,6 +4204,20 @@ Actions:
               );
           }
         } catch (error) {
+          if (
+            args.action === 'copy_from_yesterday' &&
+            error instanceof Error &&
+            'statusCode' in error
+          ) {
+            if (error.statusCode === 409) {
+              return ERRORS.VALIDATION(
+                'This client_id belongs to another copy. Retry with the original selection or use a new UUID for a new copy.'
+              );
+            }
+            if (error.statusCode === 400) {
+              return ERRORS.VALIDATION('Invalid meal type for this diary.');
+            }
+          }
           log('error', '[Food Tool] Error:', error);
           if (
             error instanceof ValidationError ||
