@@ -21,12 +21,14 @@ SparkyFitnessServer/integrations/foodProviders/
 ### 1. Register Type in `@workspace/shared`
 
 In `shared/src/constants/foodProviderTypes.ts`:
+
 - Add provider ID to `FOOD_PROVIDER_TYPES`.
 - Add an entry in `FOOD_PROVIDER_REGISTRY` configuring display name, shortName, credentials type (`'none'`, `'api_key'`, `'app_id_and_key'`, `'base_url_and_key'`), portalUrl, apiKeyUrl, and optional `foodPageUrl`.
 
 ### 2. Implement the Server Adapter
 
 Create `SparkyFitnessServer/integrations/<name>/<name>Service.ts` implementing `FoodProviderAdapter`:
+
 - `search(ctx, query, page, pageSize)`: queries vendor search endpoint, returns items with `PARTIAL_SERVING_DATA`. Never enrich every row with a detail call during search (protects API quota).
 - `getDetails(ctx, externalId, opts)`: fetches full nutritional profile, mapped via `buildPer100gFood`, with results cached in `foodProviderDetailCache`.
 - `lookupBarcode(ctx, barcode)` (optional): returns matching food or null.
@@ -36,6 +38,7 @@ Register the adapter in `SparkyFitnessServer/integrations/foodProviders/registry
 ### 3. Add Database Migration
 
 Create an idempotent migration in `SparkyFitnessServer/db/migrations/<timestamp>_add_<name>_provider_type.sql` inserting a row into `external_provider_types`:
+
 - `categories = ARRAY['food']`
 - `required_fields`, `field_labels`
 - `is_strictly_private = FALSE`
@@ -56,3 +59,5 @@ Create an idempotent migration in `SparkyFitnessServer/db/migrations/<timestamp>
 ## Catalog-backed sources (mass imports, #3478)
 
 A file-only database (no query API, like the BLS) does not get a live adapter. It is imported by an admin into the shared catalog tables `system.food_catalog_sources` / `system.food_catalog_items` (migration `20261218210000_add_food_catalog.sql`) and served through the generic catalog adapter `createCatalogAdapter(sourceKey)` in `SparkyFitnessServer/integrations/foodProviders/catalogAdapter.ts`. A new catalog source needs: its provider type in `shared/src/constants/foodProviderTypes.ts`, one registry line `bls: createCatalogAdapter('bls')` style in `integrations/foodProviders/registry.ts`, an import service mirroring `services/blsBulkImportService.ts` (parser + nutrient mapping; progress and locking via `services/bulkImports.ts` with a `lockScope` so the lock is per source, not per admin), and admin routes mirroring the `/api/foods/bls/*` routes in `routes/foodIntegrationRoutes.ts`. Search, details, custom-nutrient matching and the save flow need no per-source code. Catalog sources ship disabled (the migration seeds the provider row with `is_active = FALSE` — a file import has nothing to search before data exists); the import service enables the provider row inside the release-switch transaction when the first release goes live, and on a re-import leaves an existing row alone, so the admin's provider toggle survives (it only recreates a global row that was removed or retyped, and never takes over a row of another provider). That toggle is the only on/off switch, as for every other provider; the catalog tables hold no visibility flag. The server enforces it where the catalog is read (the joined read in `models/foodCatalogRepository.ts` requires the global provider row to be active), so a switched-off catalog serves nothing even to a search that names no provider id. The adapter bounds a caller's search string (a few words of limited length) before it becomes one `ILIKE` clause and bind parameter per word, and the download only follows `https` links. An import writes its foods under a hidden staging release key and publishes them, the source row switch and the completed status in one transaction, so a failed import (also one of an unchanged version label) leaves the live release as it was; a delete names the release id the administrator confirmed and removes the catalog and deactivates the provider in one transaction.
+
+**Carbohydrate basis.** Foods store total carbohydrate. A source that reports available carbohydrate (fibre not included), as BLS does, registers with `createCatalogAdapter(key, { carbsExcludeFiber: true })` so fibre is added back.

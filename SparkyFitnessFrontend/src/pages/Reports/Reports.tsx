@@ -20,6 +20,7 @@ import ZoomableChart from '@/components/ZoomableChart';
 import ReportsControls from '@/pages/Reports/ReportsControls';
 import WidgetGrid from '@/components/widgets/WidgetGrid';
 import {
+  DERIVED_BODY_CHART_WIDGET_KEYS,
   generateReportsMeasurementsDefaultLayouts,
   useMeasurementChartWidgets,
 } from '@/pages/Reports/MeasurementChartsGrid';
@@ -53,7 +54,10 @@ import {
   useReportsData,
 } from '@/hooks/Reports/useReports';
 import { useFastingDataRange } from '@/hooks/Fasting/useFasting';
-import { useFirstMeasurementDay } from '@/hooks/CheckIn/useCheckIn';
+import {
+  useFirstMeasurementDay,
+  useLatestCheckInMeasurements,
+} from '@/hooks/CheckIn/useCheckIn';
 import { useMedicationMarks } from '@/hooks/Reports/useMedicationMarks';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { Medication } from '@/types/medications';
@@ -253,6 +257,14 @@ const Reports = () => {
     active: activeTab === 'measurements',
   });
 
+  const { data: checkInAtRangeStart } = useLatestCheckInMeasurements(
+    startDate,
+    {
+      enabled: !!startDate && activeTab === 'measurements',
+      silent: true,
+    }
+  );
+
   const measurementChartWidgets = useMeasurementChartWidgets({
     // Pass the raw (possibly undefined) value so the hook's stable
     // EMPTY_MEASUREMENTS fallback is used while loading. The destructured
@@ -263,6 +275,12 @@ const Reports = () => {
       ? Number(profile.target_weight)
       : null,
     targetBodyFatPercent: parseBodyFatGoal(profile?.target_body_fat_percentage),
+    gender:
+      profile?.gender === 'male' || profile?.gender === 'female'
+        ? profile.gender
+        : null,
+    dateOfBirth: profile?.date_of_birth ?? null,
+    heightBeforeRangeCm: checkInAtRangeStart?.height ?? null,
     startDate,
     endDate,
     customCategories,
@@ -524,6 +542,8 @@ const Reports = () => {
                 generateDefaultLayouts={
                   generateReportsMeasurementsDefaultLayouts
                 }
+                defaultHidden={DERIVED_BODY_CHART_WIDGET_KEYS}
+                hiddenByDefault={DERIVED_BODY_CHART_WIDGET_KEYS}
               />
             </ChartErrorBoundary>
             <ChartErrorBoundary>

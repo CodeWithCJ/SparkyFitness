@@ -16,7 +16,7 @@ describe('getProviderDisplayName', () => {
     ['swissfood', 'SwissFood'],
     ['canadian-nutrient-file', 'Canadian Nutrient File'],
     ['livsmedelsverket', 'Swedish Food Agency (Livsmedelsverket)'],
-    ['bls', 'BLS'],
+    ['bls', 'German Nutrient Database (BLS)'],
     ['cooktool', 'CookTool'],
     ['nutrientgraph', 'NutrientGraph'],
     ['food-info', 'Food Info'],
@@ -53,9 +53,11 @@ describe('FOOD_PROVIDER_TYPES', () => {
     expect(FOOD_PROVIDER_TYPES).toContain('custom');
   });
 
-  it("registers 'bls' with the shortName 'BLS'", () => {
+  it("registers 'bls' with its full name as the shortName", () => {
     expect(FOOD_PROVIDER_TYPES).toContain('bls');
-    expect(FOOD_PROVIDER_REGISTRY.bls.shortName).toBe('BLS');
+    expect(FOOD_PROVIDER_REGISTRY.bls.shortName).toBe(
+      'German Nutrient Database (BLS)'
+    );
     expect(getProviderDisplayName('bls')).toBe(
       FOOD_PROVIDER_REGISTRY.bls.shortName
     );

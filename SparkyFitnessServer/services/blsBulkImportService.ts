@@ -81,7 +81,7 @@ const KIND = 'bls';
 /** One import per catalog, not per admin: the lock is scoped, not per user. */
 const LOCK_SCOPE = 'shared-catalog';
 const SOURCE_KEY = 'bls';
-const DISPLAY_NAME = 'German Federal Food Code (Bundeslebensmittelschlüssel)';
+const DISPLAY_NAME = 'German Nutrient Database (BLS)';
 const LICENSE = 'CC BY 4.0';
 /** DOI of the 4.0 (2025) release; attached only when that release is imported. */
 const BLS_4_0_DOI = 'DOI: 10.25826/Data20251217-134202-0';
@@ -175,7 +175,9 @@ const STANDARD_NUTRIENT_CODES: Readonly<
   sugars: ['SUGAR'],
   calcium: ['CA'],
   iron: ['FE'],
-  vitamin_a: ['VITA', 'VITAA', 'RETOL'],
+  // Activity equivalents (RAE, what USDA reports) before retinol equivalents,
+  // which count about twice as much from beta-carotene.
+  vitamin_a: ['VITAA', 'VITA', 'RETOL'],
   vitamin_c: ['VITC'],
   water_ml: ['WATER'],
   alcohol_g: ['ALC'],

@@ -29,6 +29,12 @@ jest.mock('@/contexts/ActiveUserContext', () => ({
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1', activeUserId: 'user-1' } }),
 }));
+jest.mock('@/hooks/Settings/useProfile', () => ({
+  useProfileQuery: () => ({ data: undefined }),
+}));
+jest.mock('@/hooks/usePregnancy', () => ({
+  usePregnancyOverview: () => ({ data: undefined }),
+}));
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
     weightUnit: 'kg',

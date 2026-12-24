@@ -107,6 +107,7 @@ jest.mock('@/hooks/Fasting/useFasting', () => ({
 }));
 jest.mock('@/hooks/CheckIn/useCheckIn', () => ({
   useFirstMeasurementDay: () => ({ data: null }),
+  useLatestCheckInMeasurements: () => ({ data: undefined }),
 }));
 const mockUseDailyGoalsRange = jest.fn<
   {
