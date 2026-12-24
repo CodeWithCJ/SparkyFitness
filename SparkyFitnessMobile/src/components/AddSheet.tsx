@@ -138,11 +138,12 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     const sheetInsets = useSafeAreaInsets();
     // Follows the window, so a rotation with the sheet open gives it the new
     // height instead of the one it was measured at (#4438).
-    const { height: windowHeight } = useWindowDimensions();
+    const { width: windowWidth, height: windowHeight } = useWindowDimensions();
     const maxSheetHeight = Math.max(
       windowHeight - sheetInsets.top - sheetInsets.bottom - 24,
       0
     );
+    const isLandscape = windowWidth > windowHeight;
     const side = useSideInsets();
     // Without a vertical bar the side insets are a notch: keep the content
     // clear of it as before. Beside a bar the sheet itself moves instead.
@@ -158,6 +159,17 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     const pendingInitialMenuRef = useRef<'exercise' | null>(null);
     const presentFrameRef = useRef<number | null>(null);
     const [showExerciseMenu, setShowExerciseMenu] = useState(false);
+    // A rotation with the sheet open can leave it at the height and position
+    // it had in the other orientation (cut off below the screen when going back
+    // to portrait). Once the content has been measured again, snap to the
+    // current size.
+    useEffect(() => {
+      if (!isOpenRef.current) return;
+      const timer = setTimeout(() => {
+        bottomSheetRef.current?.snapToIndex(0);
+      }, 350);
+      return () => clearTimeout(timer);
+    }, [isLandscape]);
     const addMenuCards = useAppPreferencesStore((st) => st.addMenuCards);
     const addMenuOrder = useAppPreferencesStore((st) => st.addMenuOrder);
     const addMenuRowStyles = useAppPreferencesStore(
