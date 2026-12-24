@@ -50,11 +50,16 @@ export function useMedicationAdherence(
     [entriesQuery.data, medications, subtype]
   );
 
-  const dayEntries = useMemo(
-    () =>
-      windowEntries.filter((e) => e.entry_date.slice(0, 10) === selectedDate),
-    [windowEntries, selectedDate]
-  );
+  // Preserve unknown: while the entries query has no data (pending or
+  // paused), the day's history is unknown, not empty. Display memos below
+  // default to []; logging actions receive undefined and refuse to act on a
+  // guess.
+  const dayEntries = useMemo(() => {
+    if (entriesQuery.data === undefined) return undefined;
+    return windowEntries.filter(
+      (e) => e.entry_date.slice(0, 10) === selectedDate
+    );
+  }, [windowEntries, selectedDate, entriesQuery.data]);
 
   const dueDoses = useMemo(
     () => getDueDosesForDate(medications, selectedDate, timezone),
@@ -67,7 +72,7 @@ export function useMedicationAdherence(
   );
 
   const checklist = useMemo(
-    () => computeChecklistProgress(dueDoses, dayEntries, timezone),
+    () => computeChecklistProgress(dueDoses, dayEntries ?? [], timezone),
     [dueDoses, dayEntries, timezone]
   );
 

@@ -43,3 +43,33 @@ export async function stripNutritionWritesWithoutDiaryAccess(
   // supplement it is part of the same write.
   if (targetIsSupplement) delete fields.dose_amount;
 }
+
+/**
+ * A bare slot decision: a create that only asks for the slot's status
+ * (taken or skipped, defaulting to taken) with no notes, dose details or
+ * schedule overrides. Only these creates replay an existing slot decision
+ * or complete a snoozed row through the repository; a submission carrying
+ * details is a distinct write and keeps the base insert behaviour. One
+ * rule for the REST routes (which gate the historical row such a write
+ * can transition) and the repository, so they cannot drift.
+ */
+export function isBareSlotDecision(body: {
+  status?: unknown;
+  notes?: unknown;
+  custom_fields?: unknown;
+  scheduled_for?: unknown;
+  med_name_snapshot?: unknown;
+  dose_amount_snapshot?: unknown;
+  dose_unit_snapshot?: unknown;
+}): boolean {
+  const isAbsent = (value: unknown) => value === undefined || value === null;
+  return (
+    body.status !== 'prn_taken' &&
+    isAbsent(body.notes) &&
+    isAbsent(body.custom_fields) &&
+    isAbsent(body.scheduled_for) &&
+    isAbsent(body.med_name_snapshot) &&
+    isAbsent(body.dose_amount_snapshot) &&
+    isAbsent(body.dose_unit_snapshot)
+  );
+}

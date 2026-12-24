@@ -34,6 +34,12 @@ export type DoseRowProps = (ScheduledDoseRowProps | PrnDoseRowProps) & {
   subtitle?: string;
   /** Row tap, e.g. navigate to the medication */
   onPress?: () => void;
+  /**
+   * True while another action is writing this row's dose (e.g. a batch in
+   * flight): the row's own actions are disabled so two surfaces cannot act
+   * on the same slot at the same time.
+   */
+  disabled?: boolean;
 };
 
 /**
@@ -106,6 +112,7 @@ const DoseRow: React.FC<DoseRowProps> = (props) => {
         : iconDecorative;
   const onCirclePress =
     props.kind === 'scheduled' ? props.onToggle : props.onLog;
+  const actionsDisabled = props.disabled === true;
   const circleAccessibilityLabel =
     props.kind === 'scheduled'
       ? props.status === 'pending'
@@ -128,10 +135,12 @@ const DoseRow: React.FC<DoseRowProps> = (props) => {
         <SizedActionColumn>
           <TouchableOpacity
             onPress={props.onLog}
+            disabled={actionsDisabled}
             hitSlop={{ top: 8, bottom: 8, left: 12, right: 12 }}
             activeOpacity={0.6}
             accessibilityRole="button"
             className="rounded-full px-3 py-1 bg-raised"
+            style={{ opacity: actionsDisabled ? 0.4 : 1 }}
           >
             <Text
               className="text-sm font-semibold"
@@ -148,6 +157,7 @@ const DoseRow: React.FC<DoseRowProps> = (props) => {
         <View className="flex-row items-center">
           <TouchableOpacity
             onPress={props.onTake}
+            disabled={actionsDisabled}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             activeOpacity={0.6}
             accessibilityRole="button"
@@ -156,6 +166,7 @@ const DoseRow: React.FC<DoseRowProps> = (props) => {
               title,
             })}
             className="rounded-full px-3 py-1 bg-raised"
+            style={{ opacity: actionsDisabled ? 0.4 : 1 }}
           >
             <Text
               className="text-sm font-semibold"
@@ -166,6 +177,7 @@ const DoseRow: React.FC<DoseRowProps> = (props) => {
           </TouchableOpacity>
           <TouchableOpacity
             onPress={props.onSkip}
+            disabled={actionsDisabled}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             activeOpacity={0.6}
             accessibilityRole="button"
@@ -174,6 +186,7 @@ const DoseRow: React.FC<DoseRowProps> = (props) => {
               title,
             })}
             className="rounded-full px-3 py-1 ml-1 bg-raised"
+            style={{ opacity: actionsDisabled ? 0.4 : 1 }}
           >
             <Text className="text-sm font-semibold text-accent-primary">
               {t('medications.dose.skip', { defaultValue: 'Skip' })}
@@ -201,6 +214,7 @@ const DoseRow: React.FC<DoseRowProps> = (props) => {
     >
       <Pressable
         onPress={onCirclePress}
+        disabled={actionsDisabled}
         className="w-6 h-6 rounded-full items-center justify-center mr-3"
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         accessibilityRole="button"
@@ -209,6 +223,7 @@ const DoseRow: React.FC<DoseRowProps> = (props) => {
           backgroundColor: 'transparent',
           borderWidth: 1.5,
           borderColor: circleBorderColor,
+          opacity: actionsDisabled ? 0.4 : 1,
         }}
       >
         {props.kind === 'scheduled' && props.status === 'taken' && (
