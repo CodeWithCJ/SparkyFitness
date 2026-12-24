@@ -111,6 +111,20 @@ describe('GET /v2/reports/year-in-review', () => {
     });
   });
 
+  it('has no total for amounts that round to nothing', async () => {
+    getRows.mockResolvedValue({
+      ...empty,
+      months: [{ month: 1, workouts: 1, minutes: 10 }],
+      totalVolumeKg: 0.4,
+      totalDistanceKm: 0.01,
+    });
+
+    const res = await request(app).get('/v2/reports/year-in-review?year=2026');
+
+    expect(res.body.workouts.totalVolumeKg).toBeNull();
+    expect(res.body.workouts.totalDistanceKm).toBeNull();
+  });
+
   it.each(['', '?year=abc', '?year=1999', '?year=2026.5'])(
     'rejects "%s"',
     async (query) => {

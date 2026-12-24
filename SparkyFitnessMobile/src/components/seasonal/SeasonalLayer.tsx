@@ -121,6 +121,9 @@ function SeasonalDay({
     else if (userId) setShown(userId, day);
   }, [preview, userId, day, setShown]);
   const greeting = preview ? !previewSeen : shownDay !== day;
+  // Lives here so that going back from it does not open it again.
+  const [reviewOpened, setReviewOpened] = useState(false);
+  const onReviewOpened = useCallback(() => setReviewOpened(true), []);
   // The effect plays for a while once the splash is gone, so it never nags.
   const [over, setOver] = useState(false);
   const waiting = !userId || greeting;
@@ -154,9 +157,17 @@ function SeasonalDay({
   return (
     <>
       {greeting && <SeasonalGreeting onDone={done} />}
-      {!greeting && season === 'newYear' && HOME_ROUTES.has(route) && (
-        <YearInReviewAutoOpen userId={userId} day={day} preview={preview} />
-      )}
+      {!greeting &&
+        !reviewOpened &&
+        season === 'newYear' &&
+        HOME_ROUTES.has(route) && (
+          <YearInReviewAutoOpen
+            userId={userId}
+            day={day}
+            preview={preview}
+            onOpened={onReviewOpened}
+          />
+        )}
       {!reducedMotion && active && !over && (
         <>
           <SeasonalParticles season={season} color={color} />

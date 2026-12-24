@@ -991,6 +991,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         }
       >
         {versionNotice && <VersionWarningBanner warning={versionNotice} />}
+        <YearInReviewCard />
         {renderDashboardCardColumns(
           orderedDashboardCards.map((cardKey) => {
             switch (cardKey) {

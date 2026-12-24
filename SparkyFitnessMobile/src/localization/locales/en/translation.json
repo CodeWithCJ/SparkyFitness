@@ -14732,6 +14732,7 @@
     "posterLabel": "Merry Christmas and Happy New Year from SparkyFitness"
   },
   "yearInReview": {
+    "summarySleep": "Average sleep",
     "volume": "{{amount}} lifted",
     "distance": "{{amount}} covered",
     "bestMonth": "Best month: {{month}}",
@@ -14758,7 +14759,8 @@
     "workouts": "Workouts",
     "workoutsLabel_one": "workout logged",
     "workoutsLabel_other": "workouts logged",
-    "activeHours": "{{hours}} active hours",
+    "activeHours_one": "{{hours}} active hour",
+    "activeHours_other": "{{hours}} active hours",
     "consistency": "Consistency",
     "streakLabel_one": "day in a row, your longest streak",
     "streakLabel_other": "days in a row, your longest streak",
@@ -14771,7 +14773,8 @@
     "foodLabel_one": "day with food logged",
     "foodLabel_other": "days with food logged",
     "stepsAndSleep": "Steps and sleep",
-    "stepsLabel": "steps",
+    "stepsLabel_one": "step",
+    "stepsLabel_other": "steps",
     "hoursMinutes": "{{hours}}h {{minutes}}m",
     "sleepLabel": "average sleep",
     "cardHint": "Tap to view"

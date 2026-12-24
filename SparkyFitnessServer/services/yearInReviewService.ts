@@ -59,12 +59,9 @@ async function getYearInReview(
             count: workouts,
             activeMinutes: Math.round(activeMinutes),
             byMonth,
-            totalVolumeKg:
-              rows.totalVolumeKg > 0 ? Math.round(rows.totalVolumeKg) : null,
-            totalDistanceKm:
-              rows.totalDistanceKm > 0
-                ? Math.round(rows.totalDistanceKm * 10) / 10
-                : null,
+            // Rounded first: a total that rounds to nothing is no total.
+            totalVolumeKg: Math.round(rows.totalVolumeKg) || null,
+            totalDistanceKm: Math.round(rows.totalDistanceKm * 10) / 10 || null,
           }
         : null,
     consistency:

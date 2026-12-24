@@ -40,7 +40,8 @@ export function YearInReviewDialog({
   const slide = slides[Math.min(index, slides.length - 1)];
 
   const back = () => setIndex((i) => Math.max(i - 1, 0));
-  const next = () => setIndex((i) => Math.min(i + 1, slides.length - 1));
+  const next = () =>
+    setIndex((i) => Math.max(Math.min(i + 1, slides.length - 1), 0));
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'ArrowLeft') back();
     if (event.key === 'ArrowRight') next();

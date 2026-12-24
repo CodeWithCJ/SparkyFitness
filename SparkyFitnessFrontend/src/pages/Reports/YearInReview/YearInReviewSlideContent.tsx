@@ -81,8 +81,10 @@ export function YearInReviewSlideContent({
         />
         <p className="text-lg text-foreground sm:text-2xl">
           {t('yearInReview.activeHours', {
+            count: Math.round(activeMinutes / 60),
             hours: number(Math.round(activeMinutes / 60)),
             defaultValue: '{{hours}} active hours',
+            defaultValue_one: '{{hours}} active hour',
           })}
         </p>
         {data.workouts.totalVolumeKg !== null && (
@@ -249,7 +251,11 @@ export function YearInReviewSlideContent({
               notation: 'compact',
               maximumFractionDigits: 1,
             }).format(totalSteps)}
-            label={t('yearInReview.stepsLabel', 'steps')}
+            label={t('yearInReview.stepsLabel', {
+              count: totalSteps,
+              defaultValue: 'steps',
+              defaultValue_one: 'step',
+            })}
           />
         )}
         {minutes !== null && (
@@ -309,6 +315,19 @@ export function YearInReviewSlideContent({
       items.push({
         label: t('yearInReview.summarySteps', { defaultValue: 'Steps' }),
         value: number(stepsAndSleep.totalSteps),
+      });
+    }
+    if (stepsAndSleep && stepsAndSleep.averageSleepSeconds !== null) {
+      const minutes = Math.round(stepsAndSleep.averageSleepSeconds / 60);
+      items.push({
+        label: t('yearInReview.summarySleep', {
+          defaultValue: 'Average sleep',
+        }),
+        value: t('yearInReview.hoursMinutes', {
+          hours: Math.floor(minutes / 60),
+          minutes: minutes % 60,
+          defaultValue: '{{hours}}h {{minutes}}m',
+        }),
       });
     }
     return (

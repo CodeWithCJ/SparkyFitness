@@ -37,7 +37,7 @@ export function SeasonalLayer() {
   const preview = readSeasonPreview(search);
   const season = preview ?? seasonForDay(today);
   const quiet = QUIET_PATHS.some((path) => pathname.startsWith(path));
-  if (!season || !activeUserId || quiet) return null;
+  if (!season || !activeUserId) return null;
   return (
     <SeasonalDay
       key={`${activeUserId}-${today}-${preview}`}
@@ -45,6 +45,7 @@ export function SeasonalLayer() {
       userId={activeUserId}
       day={today}
       season={season}
+      quiet={quiet}
     />
   );
 }
@@ -54,7 +55,10 @@ function SeasonalDay({
   day,
   season,
   preview,
+  quiet,
 }: {
+  /** Hidden here, but still mounted so a finished effect stays finished. */
+  quiet: boolean;
   /** Plays the splash and ignores the feature switch. */
   preview: boolean;
   userId: string;
@@ -83,7 +87,7 @@ function SeasonalDay({
     return () => clearTimeout(timer);
   }, [greeting]);
 
-  if (!preview && (isPending || !isShown('seasonal'))) return null;
+  if (quiet || (!preview && (isPending || !isShown('seasonal')))) return null;
   return (
     <>
       {greeting && <SeasonalGreeting onDone={done} />}

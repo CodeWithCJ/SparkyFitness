@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { yearInReviewSlides, yearInReviewYear } from '@workspace/shared';
 import { yearInReviewQueryKey } from '../../hooks/queryKeys';
@@ -14,11 +14,13 @@ export function YearInReviewAutoOpen({
   userId,
   day,
   preview,
+  onOpened,
 }: {
   userId: string;
   day: string;
   /** Opens every time, and remembers nothing. */
   preview: boolean;
+  onOpened: () => void;
 }) {
   const year = yearInReviewYear(day);
   const shownYear = useAppPreferencesStore(
@@ -31,15 +33,14 @@ export function YearInReviewAutoOpen({
     queryFn: () => fetchYearInReview(year),
     enabled: due,
   });
-  const opened = useRef(false);
   const ready = due && !!data && yearInReviewSlides(data).length > 0;
 
   useEffect(() => {
-    if (!ready || opened.current || !navigationRef.isReady()) return;
-    opened.current = true;
+    if (!ready || !navigationRef.isReady()) return;
+    onOpened();
     if (!preview) setShown(userId, year);
     navigationRef.navigate('YearInReview');
-  }, [ready, preview, userId, year, setShown]);
+  }, [ready, preview, userId, year, setShown, onOpened]);
 
   return null;
 }

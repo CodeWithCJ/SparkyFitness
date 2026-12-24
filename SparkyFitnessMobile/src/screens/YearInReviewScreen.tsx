@@ -1,5 +1,11 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  Text,
+  View,
+  ScrollView,
+} from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
 import { useQuery } from '@tanstack/react-query';
@@ -105,8 +111,10 @@ function Slide({
         />
         <Text className="text-lg text-text-primary">
           {t('yearInReview.activeHours', {
+            count: Math.round(activeMinutes / 60),
             hours: number(Math.round(activeMinutes / 60)),
             defaultValue: '{{hours}} active hours',
+            defaultValue_one: '{{hours}} active hour',
           })}
         </Text>
         {data.workouts.totalVolumeKg !== null && (
@@ -272,7 +280,11 @@ function Slide({
         {totalSteps !== null && (
           <Stat
             value={number(totalSteps)}
-            label={t('yearInReview.stepsLabel', { defaultValue: 'steps' })}
+            label={t('yearInReview.stepsLabel', {
+              count: totalSteps,
+              defaultValue: 'steps',
+              defaultValue_one: 'step',
+            })}
           />
         )}
         {minutes !== null && (
@@ -334,6 +346,19 @@ function Slide({
       items.push({
         label: t('yearInReview.summarySteps', { defaultValue: 'Steps' }),
         value: number(stepsAndSleep.totalSteps),
+      });
+    }
+    if (stepsAndSleep && stepsAndSleep.averageSleepSeconds !== null) {
+      const minutes = Math.round(stepsAndSleep.averageSleepSeconds / 60);
+      items.push({
+        label: t('yearInReview.summarySleep', {
+          defaultValue: 'Average sleep',
+        }),
+        value: t('yearInReview.hoursMinutes', {
+          hours: Math.floor(minutes / 60),
+          minutes: minutes % 60,
+          defaultValue: '{{hours}}h {{minutes}}m',
+        }),
       });
     }
     return (
@@ -458,55 +483,59 @@ const YearInReviewScreen: React.FC<
           ))}
         </View>
       )}
-      <View
-        className="flex-1 justify-center px-6 gap-6"
-        style={{ paddingBottom: insets.bottom }}
-      >
-        {query.isPending && <ActivityIndicator />}
-        {query.isError && (
-          <View className="gap-3 items-start">
-            <Text className="text-base text-text-secondary">
-              {t('yearInReview.loadError', {
-                defaultValue: 'Could not load your year.',
+      <ScrollView className="flex-1" contentContainerStyle={{ flexGrow: 1 }}>
+        <View
+          className="grow justify-center px-6 py-4 gap-6"
+          style={{ paddingBottom: insets.bottom + 16 }}
+        >
+          {query.isPending && <ActivityIndicator />}
+          {query.isError && (
+            <View className="gap-3 items-start">
+              <Text className="text-base text-text-secondary">
+                {t('yearInReview.loadError', {
+                  defaultValue: 'Could not load your year.',
+                })}
+              </Text>
+              <Button variant="secondary" onPress={() => void query.refetch()}>
+                {t('common.retry', { defaultValue: 'Retry' })}
+              </Button>
+            </View>
+          )}
+          {data && !slide && (
+            <Text className="text-lg text-text-secondary">
+              {t('yearInReview.empty', {
+                defaultValue: 'Not enough logged yet for this year.',
               })}
             </Text>
-            <Button variant="secondary" onPress={() => void query.refetch()}>
-              {t('common.retry', { defaultValue: 'Retry' })}
-            </Button>
-          </View>
-        )}
-        {data && !slide && (
-          <Text className="text-lg text-text-secondary">
-            {t('yearInReview.empty', {
-              defaultValue: 'Not enough logged yet for this year.',
-            })}
-          </Text>
-        )}
-        {data && slide && <Slide slide={slide} data={data} />}
-        {slide && (
-          // The two sides of the screen are the way through it.
-          <View className="absolute inset-0 flex-row">
-            <Pressable
-              className="flex-1"
-              accessibilityRole="button"
-              accessibilityLabel={t('yearInReview.previous', {
-                defaultValue: 'Previous slide',
-              })}
-              onPress={() => setIndex(Math.max(current - 1, 0))}
-              testID="year-in-review-previous"
-            />
-            <Pressable
-              className="flex-[2]"
-              accessibilityRole="button"
-              accessibilityLabel={t('yearInReview.next', {
-                defaultValue: 'Next slide',
-              })}
-              onPress={() => setIndex(Math.min(current + 1, slides.length - 1))}
-              testID="year-in-review-next"
-            />
-          </View>
-        )}
-      </View>
+          )}
+          {data && slide && <Slide slide={slide} data={data} />}
+          {slide && !query.isError && (
+            // The two sides of the screen are the way through it.
+            <View className="absolute inset-0 flex-row">
+              <Pressable
+                className="flex-1"
+                accessibilityRole="button"
+                accessibilityLabel={t('yearInReview.previous', {
+                  defaultValue: 'Previous slide',
+                })}
+                onPress={() => setIndex(Math.max(current - 1, 0))}
+                testID="year-in-review-previous"
+              />
+              <Pressable
+                className="flex-[2]"
+                accessibilityRole="button"
+                accessibilityLabel={t('yearInReview.next', {
+                  defaultValue: 'Next slide',
+                })}
+                onPress={() =>
+                  setIndex(Math.min(current + 1, slides.length - 1))
+                }
+                testID="year-in-review-next"
+              />
+            </View>
+          )}
+        </View>
+      </ScrollView>
     </View>
   );
 };

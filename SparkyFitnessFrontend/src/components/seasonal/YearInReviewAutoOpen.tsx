@@ -41,11 +41,26 @@ function Offer({
   preview: boolean;
 }) {
   const { data } = useYearInReview(year);
-  const [closed, setClosed] = useState(false);
-  const open = !closed && !!data && yearInReviewSlides(data).length > 0;
+  if (!data || yearInReviewSlides(data).length === 0) return null;
+  return <Review userId={userId} year={year} preview={preview} />;
+}
+
+function Review({
+  userId,
+  year,
+  preview,
+}: {
+  userId: string;
+  year: number;
+  preview: boolean;
+}) {
+  // Read now, not at first mount: another tab may have shown it since.
+  const [open, setOpen] = useState(
+    () => preview || !wasReviewAutoShown(userId, year)
+  );
   useEffect(() => {
     if (open && !preview) markReviewAutoShown(userId, year);
   }, [open, preview, userId, year]);
   if (!open) return null;
-  return <YearInReviewDialog year={year} onClose={() => setClosed(true)} />;
+  return <YearInReviewDialog year={year} onClose={() => setOpen(false)} />;
 }

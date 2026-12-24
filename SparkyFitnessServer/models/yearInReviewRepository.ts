@@ -3,20 +3,22 @@ import {
   bodyWeightJoinSql,
   coveredByLinkedSyncSql,
   setVolumeSql,
+  workoutSessionKeySql,
 } from '../utils/exerciseLoadSql.js';
 
 /** A diary entry that is a workout: not a device's calorie summary. */
 const WORKOUT_ENTRIES = `
   SELECT ee.entry_date,
          ee.exercise_name,
-         COALESCE(ee.exercise_preset_entry_id, ee.id) AS workout_id,
-         COALESCE(
+         ${workoutSessionKeySql('ee')} AS workout_id,
+         CASE WHEN ${coveredByLinkedSyncSql('ee', 'duration_minutes')} THEN 0
+         ELSE COALESCE(
            NULLIF(ee.duration_minutes, 0),
            (SELECT SUM(COALESCE(s.duration, 0)) / 60.0
               FROM exercise_entry_sets s
              WHERE s.exercise_entry_id = ee.id),
            0
-         ) AS duration_minutes
+         ) END AS duration_minutes
     FROM exercise_entries ee
    WHERE ee.user_id = $1
      AND ee.entry_date BETWEEN $2 AND $3
