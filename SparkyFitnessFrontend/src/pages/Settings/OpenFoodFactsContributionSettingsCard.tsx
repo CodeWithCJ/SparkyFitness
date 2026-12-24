@@ -115,12 +115,12 @@ const OpenFoodFactsContributionSettingsContent = ({
             </p>
             <p>
               <Trans
-                i18nKey="settings.foodExerciseDataProviders.openFoodFacts.onlyDataYouEnteredFrom"
+                i18nKey="settings.foodExerciseDataProviders.openFoodFacts.onlyDataYouEnteredFrom2"
                 defaults={
-                  'Only data you entered from physical packaging is eligible. Open Food Facts publishes structured data under the ODbL and Database Contents License and your own photos under CC BY-SA. Each contribution requires separate data and photo rights confirmations. <link>Contributor terms</link>'
+                  'Only data you entered from physical packaging is eligible. Open Food Facts publishes structured data under the ODbL and Database Contents License and your own photos under CC BY-SA. Each contribution requires separate data and photo rights confirmations. <site>Contributor terms</site>'
                 }
                 components={{
-                  docLink: (
+                  site: (
                     <a
                       href="https://world.openfoodfacts.org/terms-of-use"
                       target="_blank"

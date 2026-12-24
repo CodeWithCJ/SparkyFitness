@@ -437,11 +437,11 @@ const NewReleaseDialog: React.FC<NewReleaseDialogProps> = ({
 
             <p className="mt-4 text-xs">
               <Trans
-                i18nKey="newReleaseDialog.viewOnGitHub2"
-                defaults={'View on GitHub: <link>{{htmlUrl}}</link>'}
+                i18nKey="newReleaseDialog.viewOnGitHub3"
+                defaults={'View on GitHub: <site>{{htmlUrl}}</site>'}
                 values={{ htmlUrl: releaseInfo.htmlUrl }}
                 components={{
-                  docLink: (
+                  site: (
                     <a
                       href={releaseInfo.htmlUrl}
                       target="_blank"

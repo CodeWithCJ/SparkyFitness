@@ -108,7 +108,7 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
           version: '4.0 (2025)',
           foodCount: 7141,
           importedAt: '2026-12-19T10:00:00.000Z',
-          displayName: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+          displayName: 'German Nutrient Database (BLS)',
         },
       });
 
@@ -120,7 +120,7 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
         version: '4.0 (2025)',
         foodCount: 7141,
         importedAt: '2026-12-19T10:00:00.000Z',
-        displayName: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        displayName: 'German Nutrient Database (BLS)',
       });
       expect(getBlsCatalogStatus).toHaveBeenCalledWith('test-user-id');
     });
@@ -158,7 +158,7 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
       });
     });
 
-    it('handles URL import asynchronously by default', async () => {
+    it('handles the official import asynchronously by default', async () => {
       vi.mocked(startBlsImport).mockResolvedValueOnce({
         done: Promise.resolve(COMPLETED_STATUS),
         status: RUNNING_STATUS,
@@ -166,13 +166,13 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
 
       const res = await request(app)
         .post('/api/foods/bls/bulk-import')
-        .send({ url: 'https://example.com/bls.zip' });
+        .send({});
 
       expect(res.statusCode).toBe(202);
       expect(res.body.message).toBe('Bulk import started');
       expect(res.body.status.isRunning).toBe(true);
       expect(startBlsImport).toHaveBeenCalledWith('test-user-id', {
-        url: 'https://example.com/bls.zip',
+        url: OFFICIAL_BLS_ARCHIVE_URL,
       });
     });
 
@@ -215,7 +215,7 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
 
       const res = await request(app)
         .post('/api/foods/bls/bulk-import')
-        .send({ url: 'https://example.com/bls.zip' });
+        .send({});
 
       expect(res.statusCode).toBe(202);
       expect(res.body.status).toEqual(admitted);
@@ -248,67 +248,24 @@ describe('foodIntegrationRoutes - BLS endpoints', () => {
       expect(res.statusCode).toBe(409);
     });
 
-    it('ignores a maxFoods field instead of passing it to the service', async () => {
-      vi.mocked(startBlsImport).mockResolvedValueOnce({
-        done: Promise.resolve(COMPLETED_STATUS),
-        status: RUNNING_STATUS,
-      });
+    it('refuses a supplied url, so no caller chooses what the server fetches', async () => {
+      for (const url of ['https://example.com/bls.zip', '   ', 42]) {
+        const res = await request(app)
+          .post('/api/foods/bls/bulk-import')
+          .send({ url });
+        expect(res.statusCode).toBe(400);
+        expect(res.body.error).toBe('Invalid request body');
+      }
+      expect(startBlsImport).not.toHaveBeenCalled();
+    });
 
+    it('refuses a field outside the contract, such as maxFoods', async () => {
       const res = await request(app)
         .post('/api/foods/bls/bulk-import')
         .send({ maxFoods: 10 });
 
-      expect(res.statusCode).toBe(202);
-      expect(startBlsImport).toHaveBeenCalledWith('test-user-id', {
-        url: OFFICIAL_BLS_ARCHIVE_URL,
-      });
-    });
-
-    it('returns 400 for an invalid url', async () => {
-      const res = await request(app)
-        .post('/api/foods/bls/bulk-import')
-        .send({ url: 'not-a-url' });
-
       expect(res.statusCode).toBe(400);
-      expect(res.body.error).toBe('Invalid request body');
-    });
-
-    it('returns 400 for a url that is not a string instead of importing the official source', async () => {
-      for (const url of [42, true, ['https://example.com/a.zip'], {}]) {
-        const res = await request(app)
-          .post('/api/foods/bls/bulk-import')
-          .send({ url });
-        expect(res.statusCode).toBe(400);
-      }
       expect(startBlsImport).not.toHaveBeenCalled();
-    });
-
-    it('returns 400 for a url that is not https, so no token travels in the clear', async () => {
-      for (const url of [
-        'http://example.com/bls.zip',
-        'http://example.com/bls.zip?token=SECRET',
-        'ftp://example.com/bls.zip',
-      ]) {
-        const res = await request(app)
-          .post('/api/foods/bls/bulk-import')
-          .send({ url });
-        expect(res.statusCode).toBe(400);
-      }
-      expect(startBlsImport).not.toHaveBeenCalled();
-    });
-
-    it('treats a blank url like an absent one (official source)', async () => {
-      vi.mocked(startBlsImport).mockResolvedValueOnce({
-        done: Promise.resolve(COMPLETED_STATUS),
-        status: RUNNING_STATUS,
-      });
-      const res = await request(app)
-        .post('/api/foods/bls/bulk-import')
-        .send({ url: '   ' });
-      expect(res.statusCode).toBe(202);
-      expect(startBlsImport).toHaveBeenCalledWith('test-user-id', {
-        url: OFFICIAL_BLS_ARCHIVE_URL,
-      });
     });
   });
 

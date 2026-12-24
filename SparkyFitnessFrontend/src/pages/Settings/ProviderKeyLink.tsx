@@ -11,13 +11,13 @@ export const ProviderKeyLink = ({
   return (
     <p className="text-sm text-muted-foreground col-span-2">
       <Trans
-        i18nKey="settings.providerCard.forMoreDetailsOrTo2"
+        i18nKey="settings.providerCard.forMoreDetailsOrTo3"
         defaults={
-          'For more details or to manage your integration, visit the <link>{{label}}</link>.'
+          'For more details or to manage your integration, visit the <site>{{label}}</site>.'
         }
         values={{ label: portal.label }}
         components={{
-          docLink: (
+          site: (
             <a
               href={portal.url}
               target="_blank"

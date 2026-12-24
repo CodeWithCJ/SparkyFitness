@@ -67,16 +67,27 @@ export const useDeleteAppointmentMutation = () => {
   });
 };
 
-export const usePregnancyOverview = (date?: string) =>
+/**
+ * `silent` is for a page that only reads the pregnancy as background
+ * information: a failed read shows no toast there.
+ */
+export const usePregnancyOverview = (
+  date?: string,
+  { enabled = true, silent = false } = {}
+) =>
   useQuery({
     queryKey: pregnancyKeys.overview(date),
-    queryFn: () => pregnancyService.getOverview(date),
-    meta: {
-      errorMessage: i18n.t(
-        'hooks.usePregnancy.failedToLoadPregnancyOverview',
-        'Failed to load pregnancy overview.'
-      ),
-    },
+    queryFn: () =>
+      pregnancyService.getOverview(date, { suppressErrorToast: silent }),
+    enabled,
+    meta: silent
+      ? undefined
+      : {
+          errorMessage: i18n.t(
+            'hooks.usePregnancy.failedToLoadPregnancyOverview',
+            'Failed to load pregnancy overview.'
+          ),
+        },
   });
 
 export const useContractions = (enabled = true) =>
