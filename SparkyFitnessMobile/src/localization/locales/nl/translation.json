@@ -5805,7 +5805,6 @@
     "foodFailed": "Voeding kopiëren mislukt",
     "successDays_one": "Maaltijd gekopieerd naar {{count}} dag",
     "successDays_other": "Maaltijd gekopieerd naar {{count}} dagen",
-    "failedDays": "Gekopieerd naar {{copied}} van {{total}} dagen",
     "failedDaysList": "Niet gekopieerd: {{days}}"
   },
   "foodDelete": {

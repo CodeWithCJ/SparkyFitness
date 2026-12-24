@@ -5300,7 +5300,6 @@
     "name": "Nazwa",
     "removeFromFavorites": "Usuń z ulubionych",
     "failedToRefreshFoodFromSource": "Nie udało się odświeżyć danych produktu ze źródła.",
-    "foodRefreshedFromSource": "Dane produktu odświeżone ze źródła. Sprawdź i zapisz, aby zastosować.",
     "manual": "Ręcznie",
     "notes": "Notatki",
     "bulkDeleteDescription": "Te produkty ({{count}}) zostaną usunięte z biblioteki oraz ze wszystkich posiłków i planów posiłków. Wpisy już zapisane w dzienniku zostaną zachowane.",

@@ -4521,7 +4521,6 @@
     "removeFromFavorites": "Verwijderen uit favorieten",
     "notes": "Notities",
     "failedToRefreshFoodFromSource": "Voedselgegevens konden niet worden vernieuwd vanuit de bron.",
-    "foodRefreshedFromSource": "Voedselgegevens vernieuwd vanuit de bron. Controleer en sla op om toe te passen.",
     "manual": "Handmatig",
     "bulkDeleteDescription": "Verwijder deze {{count}} voedingsmiddelen uit uw bibliotheek en uit alle maaltijden en maaltijdplannen. Registraties die u al hebt gemaakt, blijven behouden in uw dagboek.",
     "deleteKeepsDiaryHint": "Verwijderen haalt het voedingsmiddel uit uw bibliotheek, maaltijden en maaltijdplannen. Uw dagboekregistraties behouden hun naam, merk en voedingswaarden.",

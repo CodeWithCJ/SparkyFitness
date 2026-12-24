@@ -8894,7 +8894,6 @@
     "foodSuccess": "음식을 복사했어요",
     "foodFailed": "음식을 복사하지 못했어요",
     "successDays_other": "식사를 {{count}}일에 복사했어요",
-    "failedDays": "{{total}}일 중 {{copied}}일에 복사했어요",
     "failedDaysList": "복사되지 않음: {{days}}"
   },
   "copyFromYesterday": {

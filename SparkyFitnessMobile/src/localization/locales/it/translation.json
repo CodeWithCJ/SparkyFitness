@@ -6442,7 +6442,6 @@
     "foodFailed": "Impossibile copiare l'alimento",
     "successDays_one": "Pasto copiato in {{count}} giorno",
     "successDays_other": "Pasto copiato in {{count}} giorni",
-    "failedDays": "Copiato in {{copied}} giorni su {{total}}",
     "failedDaysList": "Non copiato: {{days}}"
   },
   "foodDelete": {

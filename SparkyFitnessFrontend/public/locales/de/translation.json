@@ -1726,6 +1726,9 @@
       "nutriScore": {
         "title": "Nutri-Score",
         "description": "Zeige den Nutri-Score (A bis E) bei Lebensmitteln an. Da es ein europäisches Label ist, ist die Funktion standardmäßig deaktiviert."
+      },
+      "routines": {
+        "description": "Geplante Pflegeroutinen zum täglichen Abhaken, mit Serien und Erinnerungen in der Mobile App."
       }
     },
     "foodProviders": {
@@ -4012,7 +4015,19 @@
       "included": "Stillzeit: im gemessenen Verbrauch enthalten",
       "stepLabel": "Stillzeit:"
     },
-    "fromExercise": "+{{grams}} g durch Training"
+    "fromExercise": "+{{grams}} g durch Training",
+    "copyYesterdayTitle": "{{meal}} von gestern kopieren?",
+    "copiedYesterday": "{{meal}} von gestern kopiert",
+    "copyAtCurrentTime": "Essenszeit auf die aktuelle Uhrzeit setzen",
+    "copyNowHint": "Alle kopierten Lebensmittel erhalten die aktuelle Uhrzeit.",
+    "copyOriginalHint": "Jedes Lebensmittel behält seine ursprüngliche Uhrzeit.",
+    "rememberCopy": "Auf diesem Gerät nicht mehr fragen",
+    "rememberCopyHint": "Wähle nach dem Kopieren „Einstellung ändern“, um wieder gefragt zu werden.",
+    "changeCopy": "Einstellung ändern",
+    "copyPreference": "Einstellung für „Von gestern kopieren“",
+    "copyFuture": "Änderungen gelten nur für künftige Kopien.",
+    "askAgain": "Beim Kopieren von gestern wieder fragen",
+    "copyPreferenceError": "Deine gespeicherte Kopier-Einstellung konnte nicht geladen werden."
   },
   "foodDiary": {
     "title": "Ernährungstagebuch",
@@ -4451,7 +4466,6 @@
     "deleteMealPlanKeepsPastHistoryHint": "Dieses Lebensmittel wird in deinen Essensplänen verwendet. Beim Löschen werden geplante Mahlzeiten aus deinem Tagebuch entfernt, während dein bisheriger Verlauf erhalten bleibt.",
     "deleteWithHistory": "Mit Verlauf löschen",
     "failedToRefreshFoodFromSource": "Lebensmitteldaten konnten nicht aus der Quelle aktualisiert werden.",
-    "foodRefreshedFromSource": "Lebensmitteldaten aus der Quelle aktualisiert. Prüfe und speichere, um sie zu übernehmen.",
     "manual": "Manuell"
   },
   "mealManagement": {
@@ -4864,7 +4878,40 @@
       "avgMovingPace": "Ø Bewegungstempo",
       "hrZonesMethod": "Zonen: {{method}}. Änderungen an deinen Zoneneinstellungen wirken sich nicht auf vergangene Trainings aus.",
       "hrZonesMixed": "Die Zonen wurden mit mehr als einer Methode berechnet. Änderungen an deinen Zoneneinstellungen wirken sich nicht auf vergangene Trainings aus.",
-      "hrZonesDevice": "Zonen von deiner Uhr bzw. deinem Gerät festgelegt."
+      "hrZonesDevice": "Zonen von deiner Uhr bzw. deinem Gerät festgelegt.",
+      "runPower": {
+        "title": "Laufleistung",
+        "average": "Durchschnitt",
+        "max": "Max",
+        "normalized": "Normalisiert",
+        "variability": "Variabilitätsindex",
+        "decoupling": "Drift Leistung zu Herzfrequenz",
+        "zones": "Leistungszonen",
+        "zoneFrom": "ab {{watts}} W",
+        "zone": "Zone {{zone}}",
+        "underOneMinute": "<1 min",
+        "minutes": "{{count}} min",
+        "zonesBasisSet": "Zonen aus deiner Critical Power von {{watts}} W.",
+        "zonesBasis": "Zonen aus einer Critical Power von {{watts}} W, geschätzt als 95 % der besten 20 Minuten dieses Laufs. Ein lockerer Lauf ergibt einen zu niedrigen Wert, nutze für die Zonen daher einen harten Lauf.",
+        "criticalPower": "Critical Power",
+        "useEstimate": "Schätzung verwenden",
+        "changeCriticalPower": "Meine Critical Power ändern",
+        "setCriticalPower": "Meine Critical Power festlegen"
+      },
+      "runPowerW": "Laufleistung (W)",
+      "powerW": "Leistung (W)",
+      "runDynamics": {
+        "title": "Laufdynamik",
+        "groundContact": "Bodenkontaktzeit",
+        "verticalOscillation": "Vertikale Oszillation",
+        "strideLength": "Schrittlänge",
+        "verticalRatio": "Vertikales Verhältnis",
+        "groundContactDrift": "Änderung der Bodenkontaktzeit, Start bis Ende",
+        "note": "Ein niedrigeres vertikales Verhältnis bedeutet, dass bei jedem Schritt weniger Bewegung nach oben statt nach vorn geht. Steigt die Bodenkontaktzeit bei einem langen Lauf an, ist das ein Zeichen von Ermüdung."
+      },
+      "groundContactMs": "Bodenkontaktzeit (ms)",
+      "verticalOscillationMm": "Vertikale Oszillation (mm)",
+      "strideLengthCm": "Schrittlänge (cm)"
     },
     "bodyBattery": "Energielevel",
     "charged": "Aufgeladen",
@@ -5352,7 +5399,18 @@
     "bodyFatTrendRateAndForecast": "Trend {{value}} · {{rate}} pro Woche · Ziel voraussichtlich {{date}}",
     "bodyFatGoal": "Ziel {{goal}}",
     "bodyFatGoalWithImpliedWeight": "Ziel {{goal}} · etwa {{weight}} bei deiner aktuellen fettfreien Masse (Schätzung)",
-    "goalLine": "Ziel"
+    "goalLine": "Ziel",
+    "weightPlateau": {
+      "title": "Dein Gewichtstrend stagniert",
+      "dismiss": "Ausblenden",
+      "summary_one": "Dein geglätteter Gewichtstrend liegt seit {{count}} Tag in einem engen Bereich ({{weighIns}} Wiegewerte).",
+      "summary_other": "Dein geglätteter Gewichtstrend liegt seit {{count}} Tagen in einem engen Bereich ({{weighIns}} Wiegewerte).",
+      "intro": "Das ist normal und passiert den meisten irgendwann. Ein paar Dinge, die du dir ansehen kannst:",
+      "suggestionLogging": "Erfassung: Prüfe, ob die meisten Mahlzeiten, Snacks und Getränke eingetragen sind, auch am Wochenende.",
+      "suggestionAdaptive": "Adaptiver TDEE: Wenn dein Kalorienziel adaptiv ist, passt es sich vielleicht noch an deine letzten Daten an.",
+      "suggestionNoise": "Wasser und Schwankungen auf der Waage: Salz, Kohlenhydrate, Training, Schlaf und Hormone können eine Veränderung ein bis zwei Wochen lang verdecken.",
+      "suggestionMaintenance": "Erhaltungsphase: Eine geplante Zeit mit Erhaltungskalorien ist ebenfalls eine sinnvolle Wahl."
+    }
   },
   "reportsTables": {
     "foodDiaryTable": "Tabelle Mahlzeitenübersicht",
@@ -5696,7 +5754,28 @@
     "displayNamePlaceholder": "z. B. morgendlicher Blutzuckerspiegel",
     "nameHelp": "Interne Kennung für die Synchronisierung",
     "unitPrecisionNote": "Durch die Verwendung von Standardeinheiten (wie kcal, mmHg, BPM) wird die Diagrammgenauigkeit automatisch optimiert.",
-    "usingStandardUnitsLikeKcal": "💡 Mit Standardeinheiten (wie kcal, mmHg, BPM) wird die Diagrammgenauigkeit automatisch optimiert."
+    "usingStandardUnitsLikeKcal": "💡 Mit Standardeinheiten (wie kcal, mmHg, BPM) wird die Diagrammgenauigkeit automatisch optimiert.",
+    "routine": {
+      "badge": "Routine",
+      "showAsRoutine": "Als Routine anzeigen",
+      "group": "Gruppe (optional)",
+      "groupPlaceholder": "z. B. Pflege",
+      "notes": "Notizen (optional)",
+      "schedule": "Zeitplan",
+      "everyDay": "Jeden Tag",
+      "specificDays": "Bestimmte Tage",
+      "everyNDays": "Alle N Tage",
+      "intervalDays": "Alle N Tage",
+      "everyNDaysCount": "Alle {{days}} Tage",
+      "startDate": "Startdatum",
+      "reminderTimes": "Erinnerungszeiten",
+      "remindersValue": "Erinnerungszeiten: {{times}}",
+      "reminderTimeLabel": "Erinnerungszeit {{number}}",
+      "addReminder": "Uhrzeit hinzufügen",
+      "removeReminder": "Erinnerungszeit entfernen",
+      "reminderHint": "Erinnerungen werden von der Mobile App gesendet."
+    },
+    "booleanDataType": "Ja / Nein"
   },
   "customFoodForm": {
     "foodNameLabel": "Name des Lebensmittels *",
@@ -9061,7 +9140,8 @@
       "mealName": "Mahlzeitname",
       "hintIngredientsAndMeal": "Jede Zutat wird zu einem eigenen Lebensmittel, und die Mahlzeit wird gespeichert, damit du sie ohne Foto erneut erfassen kannst.",
       "hintIngredientsOnly": "Jede Zutat wird zu einem eigenen Lebensmittel. Es wird keine wiederverwendbare Mahlzeit gespeichert.",
-      "hintOneFood": "Speichert den ganzen Teller als einzelnes Lebensmittel, ohne Aufschlüsselung."
+      "hintOneFood": "Speichert den ganzen Teller als einzelnes Lebensmittel, ohne Aufschlüsselung.",
+      "hintIngredientsAndMealLater": "Jede Zutat wird zu einem eigenen Lebensmittel, und die Mahlzeit wird gespeichert, damit du sie später erneut erfassen kannst."
     },
     "errors": {
       "aiNotConfiguredTitle": "KI nicht konfiguriert",
@@ -9085,7 +9165,11 @@
     "loggedSuccess": "Mahlzeit erfolgreich in dein Tagebuch übernommen.",
     "openInMealBuilder": "Im Mahlzeiten-Editor öffnen",
     "energyPGCG": "{{calories_kcal}} {{unit}} · P: {{protein_g}}g · K: {{carbs_g}}g · F: {{fat_g}}g",
-    "attachPhoto": "Dieses Foto an den Tagebucheintrag anhängen"
+    "attachPhoto": "Dieses Foto an den Tagebucheintrag anhängen",
+    "estimatingMeal": "Mahlzeit wird geschätzt...",
+    "estimatingMealHint": "Zutaten, Grammmengen und Makros werden aufgeschlüsselt",
+    "mealEstimateTitle": "Mahlzeit-Schätzung",
+    "untitledMeal": "Mahlzeit"
   },
   "waterContainerManager": {
     "title": "Wasserbehälter verwalten",
@@ -10529,7 +10613,18 @@
       "deloadGuide": "Nur Gewichtsprogression. Bei einem Fehlversuch bleibt das Gewicht gleich; sind mehr Einheiten in Folge erfolglos als erlaubt, sinkt das Gewicht im nächsten Training um den Deload-Prozentsatz (bei leerem Feld 10 %), abgerundet auf ein auflegbares Gewicht. Ein Erfolg oder eine Gewichtsänderung startet die Zählung neu.",
       "deloadGuideExample": "Beispiele: 0 = Deload nach dem ersten Fehlversuch; 3 und 10 % (StrongLifts 5×5).",
       "amrapBonusGuide": "Nur Gewichtsprogression. Erreicht der letzte Arbeitssatz als AMRAP-Satz mindestens diese Wiederholungszahl, wird die nächste Steigerung mit dem Faktor multipliziert (bei leerem Feld 2×).",
-      "amrapBonusGuideExample": "Beispiel: 10 Wdh., 2× (GreySkull LP verdoppelt die Steigerung ab 10 Wdh. im letzten Satz)."
+      "amrapBonusGuideExample": "Beispiel: 10 Wdh., 2× (GreySkull LP verdoppelt die Steigerung ab 10 Wdh. im letzten Satz).",
+      "doubleProgression": "Doppelprogression",
+      "repRange": "Wdh.-Bereich / Satz",
+      "repRangeMin": "Untergrenze des Bereichs",
+      "repRangeMax": "Obergrenze des Bereichs",
+      "repStep": "Wdh.-Schritt / Einheit",
+      "repStepHint": "Die Wiederholungen steigen höchstens bis zur Obergrenze. RPE und RIR werden für deine Berichte gespeichert, ändern diese Vorschläge aber nicht.",
+      "deloadHintDouble": "Fehlversuche in Folge vor einem Deload (0 = nach dem ersten Fehlversuch, leer = Gewicht nur halten). Fehlversuch: ein Satz unter der Untergrenze oder nicht mehr Wiederholungen als beim letzten Mal mit diesem Gewicht. Ein Deload senkt das Gewicht um 5 %, wenn das Feld leer ist, und die Wiederholungen steigen weiter.",
+      "doubleProgressionTitle": "Doppelprogression (erst Wiederholungen, dann Gewicht)",
+      "doubleProgressionExplained": "Arbeite dich Satz für Satz durch einen Wiederholungsbereich. Jeder Satz zielt auf die Wiederholungen vom letzten Mal plus den Wdh.-Schritt, höchstens bis zur Obergrenze. Sobald jeder Arbeitssatz die Obergrenze erreicht, steigt das Gewicht um deinen Steigerungsschritt und die Sätze beginnen wieder an der Untergrenze.",
+      "bestForDoubleProgression": "• Ideal für: Geräte, Kurzhanteln und Zusatzübungen, bei denen kleine Gewichtssprünge schwierig sind.",
+      "exampleDoubleProgression": "• Beispiel: Bereich 8–12 mit 40 kg. 8, 8, 8 → nächstes Mal 9, 9, 9. Sobald du 12, 12, 12 schaffst → 42,5 kg und zurück auf 8 Wdh."
     },
     "workoutPlansManager": {
       "openMenu": "Menü öffnen"
@@ -10891,7 +10986,11 @@
     "failedToLoad": "Schuhe konnten nicht geladen werden.",
     "failedToSave": "Schuh konnte nicht gespeichert werden.",
     "failedToDelete": "Schuh konnte nicht gelöscht werden.",
-    "failedToAssign": "Der Schuh für diesen Lauf konnte nicht aktualisiert werden."
+    "failedToAssign": "Der Schuh für diesen Lauf konnte nicht aktualisiert werden.",
+    "garminGear": "Garmin-Ausrüstung",
+    "garminGearHint": "Garmin-Läufe mit dieser Ausrüstung werden mit diesem Paar verknüpft.",
+    "garminGearNone": "Nicht verknüpft",
+    "garminGearLinked": "Verknüpfte Garmin-Ausrüstung"
   },
   "trainingPrograms": {
     "banner": {
@@ -12764,7 +12863,10 @@
       "workout_is_cardio": "Training ist Cardiotraining (1 = ja)",
       "workout_duration_min": "Trainingsdauer",
       "workout_hard": "Training war hart (1 = ja)",
-      "workout_new_pr": "Training brachte Bestleistung (1 = ja)"
+      "workout_new_pr": "Training brachte Bestleistung (1 = ja)",
+      "steps_pct_of_goal": "Schritte (% des Ziels)",
+      "mood_pct_of_avg": "Stimmung heute (% deines Normalwerts)",
+      "symptom_days_last_7": "Tage mit Symptomen (letzte 7 Tage)"
     },
     "rules": {
       "recovery": {
@@ -12949,8 +13051,8 @@
       "sent_one": "{{count}} neue Nachricht. Öffne den Chat zum Lesen.",
       "sent_other": "{{count}} neue Nachrichten. Öffne den Chat zum Lesen.",
       "tooltip": "Veranlasst die Coaches, dein aktuelles Tagebuch sofort zu prüfen und Regeln auszuwerten, anstatt auf den nächsten geplanten Check-in zu warten.",
-      "resetToday": "Heutigen Zähler zurücksetzen",
-      "resetFailed": "Heutiger Zähler konnte nicht zurückgesetzt werden.",
+      "resetToday": "Heutige Nachrichten löschen",
+      "resetFailed": "Heutige Nachrichten konnten nicht gelöscht werden.",
       "failed": "Check-in konnte nicht ausgeführt werden.",
       "where": "Nachrichten erscheinen über die Sparky-Chat-Schaltfläche beim jeweiligen Coach.",
       "reason": {
@@ -12958,7 +13060,10 @@
         "no_coaches": "Kein Coach ist aktiviert. Aktiviere einen in der Liste unten.",
         "limit_reached": "Das heutige Nachrichtenlimit ist bereits erreicht.",
         "nothing_to_say": "Aktuell gibt es nichts zu melden: Keine Regel trifft auf die heutigen Daten zu oder die Coaches haben sich heute bereits gemeldet."
-      }
+      },
+      "resetConfirmTitle": "Heutige Coach-Nachrichten löschen?",
+      "resetConfirmDescription": "Die heutigen Coach-Nachrichten werden samt Vorschlägen und Fragen aus dem Chat entfernt, und der heutige Zähler beginnt wieder bei null. Bereits übernommene Änderungen bleiben.",
+      "resetConfirm": "Löschen"
     }
   },
   "bloodPressure": {
@@ -13786,5 +13891,80 @@
     "photoInvalid": "Bilder müssen JPG, PNG, GIF oder WebP sein.",
     "photoTooLarge": "Bilder dürfen höchstens 10 MB groß sein.",
     "linkInvalid": "Bitte verwende eine Webadresse, die mit https:// oder http:// beginnt."
+  },
+  "routines": {
+    "title": "Routinen",
+    "empty": "Noch keine Routinen. Markiere eine Ja/Nein-Kategorie als Routine unter <link>Einstellungen → Eigene Kategorien</link>.",
+    "noneDue": "An diesem Tag sind keine Routinen fällig.",
+    "ungrouped": "Weitere Routinen",
+    "notDueToday": "Heute nicht fällig ({{count}})",
+    "showNotes": "Notizen",
+    "hideNotes": "Notizen ausblenden",
+    "errors": {
+      "save": "Die Routine konnte nicht gespeichert werden."
+    },
+    "streak": "🔥 {{count}}",
+    "streakAria": "Serie von {{count}} Tagen"
+  },
+  "fueling": {
+    "title": "Verpflegungsplan",
+    "printTitle": "Verpflegungsplan",
+    "description": "Berechne, wie viele Kohlenhydrate du pro Stunde bei einem langen Lauf oder Wettkampf brauchst und wann du jede Portion nimmst.",
+    "duration": "Dauer",
+    "hours": "Stunden",
+    "minutes": "Minuten",
+    "hoursShort": "h",
+    "minutesShort": "min",
+    "intensity": "Anstrengung (Herzfrequenzzone)",
+    "zone": "Zone {{zone}}",
+    "experience": "Magen-Training",
+    "experienceLevels": {
+      "beginner": "Anfänger",
+      "intermediate": "Fortgeschritten",
+      "advanced": "Erfahren"
+    },
+    "carbsOverride": "Deine Kohlenhydrate (g/h)",
+    "portionOverride": "Portion (g)",
+    "useDefault": "Standard",
+    "summary": "{{carbs}} g/h: alle {{interval}} min {{portion}} g nehmen",
+    "total": "Insgesamt etwa {{total}} g Kohlenhydrate.",
+    "defaultRange": "Für diese Dauer sind {{min}} bis {{max}} g/h üblich.",
+    "notNeeded": "Läufe unter einer Stunde brauchen normalerweise keine Verpflegung. Gib deine eigenen Kohlenhydrate pro Stunde ein, um trotzdem einen Plan zu erstellen.",
+    "disclaimer": "Allgemeine Hinweise, kein medizinischer Rat. Übe deinen Plan im Training vor dem Wettkampftag.",
+    "product": "Verpflegungsprodukt",
+    "defaultProduct": "Energiegel",
+    "chooseFood": "Gespeichertes Lebensmittel wählen",
+    "chooseFoodTitle": "Wähle deine Verpflegung",
+    "chooseFoodDescription": "Wähle ein Lebensmittel, um seine Kohlenhydrate pro Portion als Portionsgröße zu verwenden.",
+    "foodNoCarbs": "Für dieses Lebensmittel sind keine Kohlenhydrate angegeben.",
+    "portionCount": "Das sind etwa {{count}} × {{product}}.",
+    "schedule": "Zeitplan",
+    "scheduleItem": "{{time}}: {{grams}} g",
+    "print": "Zeitplan drucken",
+    "printDetail": "{{product}}, {{count}} Portionen über {{duration}}.",
+    "printTime": "Laufzeit",
+    "printAmount": "Einnehmen",
+    "printTotal": "Kohlenhydrate bisher",
+    "printAmountValue": "{{grams}} g Kohlenhydrate ({{product}})",
+    "printTotalValue": "{{grams}} g",
+    "printBlocked": "Erlaube Pop-ups für diese Seite, um den Plan zu drucken.",
+    "race": {
+      "date": "Wettkampftag (optional)",
+      "ramping": "Wenn du heute anfängst, übe diese Woche mit {{current}} g/h. Das Wettkampfziel sind {{target}} g/h.",
+      "holding": "Übe bis zum Wettkampftag mit der Wettkampfmenge von {{target}} g/h.",
+      "short": "Weniger als drei Wochen reichen nicht, um dich auf {{target}} g/h zu steigern. Bleib bei der Menge, die dein Magen schon verträgt, oder nimm dir für den Wettkampftag weniger vor.",
+      "week": "{{date}}: {{carbs}} g/h",
+      "use": "Diesen Lauf mit {{carbs}} g/h planen"
+    },
+    "drink": {
+      "title": "Trinkplan",
+      "interval": "Alle (min)",
+      "amount": "Menge pro Trinken (ml)",
+      "intervalUnit": "min",
+      "amountUnit": "ml",
+      "summary": "Alle {{interval}} min {{ml}} ml, das sind {{perHour}} ml pro Stunde.",
+      "high": "Das ist viel Flüssigkeit pro Stunde. Mehr zu trinken, als du verlierst, kann schädlich sein.",
+      "printLine": "Trinken: {{summary}}"
+    }
   }
 }

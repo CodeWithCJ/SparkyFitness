@@ -1423,7 +1423,6 @@
     "foodAddedToMealSuccess": "Đã thêm {{foodName}} vào bữa ăn của bạn.",
     "failedToAddFoodToMeal": "Không thêm được {{foodName}} vào bữa ăn.",
     "failedToRefreshFoodFromSource": "Không làm mới được dữ liệu thực phẩm từ nguồn.",
-    "foodRefreshedFromSource": "Đã làm mới dữ liệu thực phẩm từ nguồn. Hãy kiểm tra rồi lưu để áp dụng.",
     "system": "Hệ thống",
     "private": "Riêng tư",
     "family": "Gia đình",
