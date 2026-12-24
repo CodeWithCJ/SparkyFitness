@@ -15,6 +15,7 @@ import {
   startProviderSync,
 } from '../services/providerSyncClaim.js';
 import { publicErrorMessage } from '../utils/errors.js';
+import { validateSyncDateRange } from '../utils/syncDateRange.js';
 import { OAuthStateError } from '../utils/oauthState.js';
 import { DexcomReauthRequiredError } from '../integrations/dexcom/dexcomService.js';
 const router = express.Router();
@@ -191,6 +192,12 @@ router.post(
         return res.status(400).json({ message: 'Invalid request body.' });
       }
       const { startDate, endDate } = bodyResult.data;
+      const rangeCheck = validateSyncDateRange(startDate, endDate, {
+        required: false,
+      });
+      if (!rangeCheck.valid) {
+        return res.status(400).json({ message: rangeCheck.error });
+      }
       const { dataSource, saveMockData } = await resolveMockDataOptions(
         bodyResult.data,
         req.authenticatedUserId

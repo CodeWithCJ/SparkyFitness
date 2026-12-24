@@ -498,6 +498,24 @@ describe('createExternalDataProvider - mutual exclusion', () => {
       expect.objectContaining({ user_id: VIEWER, is_public: false })
     );
   });
+
+  it('refuses a second Dexcom provider for the same user', async () => {
+    vi.mocked(
+      externalProviderRepository.userHasProviderOfType
+    ).mockResolvedValue(true);
+
+    await expectBadRequest(
+      externalProviderService.createExternalDataProvider(OWNER, {
+        provider_type: 'dexcom',
+        provider_name: 'Dexcom 2',
+        base_url: 'us',
+      }),
+      /already have a Dexcom provider/
+    );
+    expect(
+      externalProviderRepository.createExternalDataProvider
+    ).not.toHaveBeenCalled();
+  });
 });
 
 describe('updateExternalDataProvider - mutual exclusion + invalidation', () => {
