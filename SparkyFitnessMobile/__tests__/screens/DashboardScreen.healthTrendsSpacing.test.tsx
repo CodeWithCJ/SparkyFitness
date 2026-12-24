@@ -1,11 +1,12 @@
 import React from 'react';
-import { RefreshControl } from 'react-native';
+import { RefreshControl, ScrollView } from 'react-native';
 import {
   act,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -407,6 +408,45 @@ describe('DashboardScreen cards', () => {
       expect(screen.getByText('129g / 215g')).toBeTruthy();
     }
   );
+
+  it('keeps the version warning and retry action scrollable when the summary fails', async () => {
+    const connection = useServerConnection as jest.Mock;
+    const previousConnection = connection.getMockImplementation();
+    const daily = useDailySummary as jest.Mock;
+    const previousSummary = daily.getMockImplementation();
+    const fetch = jest
+      .spyOn(apiClient, 'apiFetch')
+      .mockResolvedValue({ version: '2.0.0' });
+    connection.mockReturnValue({
+      isConnected: true,
+      isLoading: false,
+      connectedServer: {
+        id: 'error',
+        url: 'https://a.example.com',
+        apiKey: '',
+      },
+    });
+    daily.mockReturnValue({ isError: true, refetch: jest.fn() });
+    try {
+      const view = renderDashboard();
+      const warning = await screen.findByText('App update recommended');
+      const scroll = view
+        .UNSAFE_getAllByType(ScrollView)
+        .find(
+          (node) =>
+            within(node).queryByText('App update recommended') === warning
+        );
+      expect(
+        scroll?.props.contentContainerStyle.paddingBottom
+      ).toBeGreaterThanOrEqual(80);
+      expect(within(scroll!).getByText('Retry')).toBeTruthy();
+      view.unmount();
+    } finally {
+      fetch.mockRestore();
+      connection.mockImplementation(previousConnection);
+      daily.mockImplementation(previousSummary);
+    }
+  });
 
   it('keeps one version probe in flight across uncached day changes', () => {
     const connection = useServerConnection as jest.Mock;

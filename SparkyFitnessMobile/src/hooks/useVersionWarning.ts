@@ -2,7 +2,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Application from 'expo-application';
 import { apiFetch } from '../services/api/apiClient';
-import type { ServerConfig } from '../services/storage';
+import {
+  versionWarningStorageKey,
+  type ServerConfig,
+} from '../services/storage';
 import { normalizeUrl } from '../utils/serverUrl';
 import { useRefetchOnForeground } from './useRefetchOnForeground';
 import { serverVersionQueryKey } from './queryKeys';
@@ -56,7 +59,7 @@ export function useVersionWarning(activeConfig?: ServerConfig) {
         });
         const warning = versionWarning(appVersion, result?.version);
         if (!warning) return null;
-        const storageKey = '@versionWarning:' + activeConfig.id;
+        const storageKey = versionWarningStorageKey(activeConfig.id);
         // Editing a saved server can change its URL without changing its ID.
         const pair = JSON.stringify([
           url,

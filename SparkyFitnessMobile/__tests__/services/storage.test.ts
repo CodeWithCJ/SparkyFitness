@@ -6,6 +6,7 @@ import {
   getAllServerConfigs,
   setActiveServerConfig,
   deleteServerConfig,
+  versionWarningStorageKey,
   saveTimeRange,
   loadTimeRange,
   saveLastSyncedTime,
@@ -494,6 +495,25 @@ describe('storage', () => {
 
       const configs = await getAllServerConfigs();
       expect(configs).toEqual([config2]);
+    });
+
+    test('clears only the deleted server’s version warning dismissal', async () => {
+      for (const config of [config1, config2]) {
+        await saveServerConfig(config);
+        await AsyncStorage.setItem(
+          versionWarningStorageKey(config.id),
+          config.url
+        );
+      }
+
+      await deleteServerConfig(config1.id);
+
+      expect(
+        await AsyncStorage.getItem(versionWarningStorageKey(config1.id))
+      ).toBeNull();
+      expect(
+        await AsyncStorage.getItem(versionWarningStorageKey(config2.id))
+      ).toBe(config2.url);
     });
 
     test('removes apiKey from SecureStore', async () => {

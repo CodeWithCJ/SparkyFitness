@@ -918,25 +918,38 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     // Error state
     if (isError || isPreferencesError || isMeasurementsError) {
       return (
-        <View className="flex-1 px-4">
-          <StatusView
-            icon="alert-circle"
-            iconTone="danger"
-            iconSize={64}
-            title={t('dashboard.loadFailed', {
-              defaultValue: 'Failed to load summary',
-            })}
-            subtitle={t('dashboard.checkConnection', {
-              defaultValue: 'Please check your connection and try again.',
-            })}
-            action={{
-              label: t('common.retry', { defaultValue: 'Retry' }),
-              onPress: () => refetch(),
-              variant: 'primary',
-            }}
-          />
+        <ScrollView
+          className="flex-1 px-4"
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingBottom: 80 + activeWorkoutBarPadding,
+          }}
+          contentInsetAdjustmentBehavior={
+            usesNativeTabs ? 'automatic' : 'never'
+          }
+          automaticallyAdjustsScrollIndicatorInsets={usesNativeTabs}
+        >
+          <View className="grow justify-center">
+            <StatusView
+              inline
+              icon="alert-circle"
+              iconTone="danger"
+              iconSize={64}
+              title={t('dashboard.loadFailed', {
+                defaultValue: 'Failed to load summary',
+              })}
+              subtitle={t('dashboard.checkConnection', {
+                defaultValue: 'Please check your connection and try again.',
+              })}
+              action={{
+                label: t('common.retry', { defaultValue: 'Retry' }),
+                onPress: () => refetch(),
+                variant: 'primary',
+              }}
+            />
+          </View>
           {versionNotice && <VersionWarningBanner warning={versionNotice} />}
-        </View>
+        </ScrollView>
       );
     }
 
