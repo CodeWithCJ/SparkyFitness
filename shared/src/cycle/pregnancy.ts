@@ -55,6 +55,7 @@ export interface GestationalAge {
 }
 
 const TERM_DAYS = 280; // 40 weeks from LMP
+const MAX_DAYS_PAST_DUE = 14; // 42 weeks from LMP
 
 /** EDD (due date) from last menstrual period: LMP + 280 days (Naegele). */
 export function eddFromLmp(lmp: string): string {
@@ -85,6 +86,23 @@ export function gestationalAge(dueDate: string, onDay: string): GestationalAge {
     daysRemaining,
     progress: Math.min(1, Math.max(0, totalDays / TERM_DAYS)),
   };
+}
+
+/**
+ * Whether `onDay` falls inside the pregnancy: from the conceptual LMP
+ * (dueDate - 280d, as in `gestationalAge`) to the day it ended. One with no end
+ * date counts up to week 42, so a pregnancy nobody closed does not last forever.
+ */
+export function isWithinPregnancy(
+  pregnancy: Pick<SharedPregnancy, 'due_date' | 'ended_on'>,
+  onDay: string
+): boolean {
+  const lastDay =
+    pregnancy.ended_on ?? addDays(pregnancy.due_date, MAX_DAYS_PAST_DUE);
+  return (
+    compareDays(onDay, addDays(pregnancy.due_date, -TERM_DAYS)) >= 0 &&
+    compareDays(onDay, lastDay) <= 0
+  );
 }
 
 export interface ContractionStats {

@@ -1,6 +1,7 @@
 import { renderHook, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import {
+  derivedBodyIndicesByDate,
   generateReportsMeasurementsDefaultLayouts,
   useMeasurementChartWidgets,
   EXPENDITURE_WIDGET_KEY,
@@ -438,5 +439,95 @@ describe('useMeasurementChartWidgets', () => {
     expect(
       screen.getByTestId('mock-custom-chart-Total Distance')
     ).toHaveTextContent('Total Distance (1 entries)');
+  });
+
+  it('adds the derived body index charts, computable from recorded measurements', () => {
+    const { result } = renderHook(() =>
+      useMeasurementChartWidgets({
+        measurementData: [
+          {
+            entry_date: '2026-11-01',
+            weight: 70,
+            height: 175,
+            waist: 84,
+            hips: 98,
+            neck: 38,
+          },
+          { entry_date: '2026-11-08', weight: 71, waist: 85 },
+        ] as never,
+        gender: 'male',
+        dateOfBirth: '1990-06-15',
+        startDate: '2026-11-01',
+        endDate: '2026-11-23',
+      })
+    );
+
+    const keys = result.current.map((w) => w.key);
+    expect(keys).toContain('bmi');
+    expect(keys).toContain('waist_to_height_ratio');
+    expect(keys).toContain('waist_to_hip_ratio');
+    expect(keys).toContain('relative_fat_mass');
+    expect(keys).toContain('body_fat_estimate_percentage');
+
+    const bmi = result.current.find((w) => w.key === 'bmi');
+    expect(bmi?.title).toBe('BMI');
+    const waistToHeight = result.current.find(
+      (w) => w.key === 'waist_to_height_ratio'
+    );
+    expect(waistToHeight?.title).toBe('Waist-to-height ratio');
+  });
+
+  describe('derivedBodyIndicesByDate', () => {
+    const options = {
+      gender: 'male',
+      dateOfBirth: '1990-06-15',
+      bodyFatAlgorithm: 'U.S. Navy',
+      heightBeforeRangeCm: null,
+    } as const;
+    const bmiOf = (weight: number, height: number) =>
+      weight / (height / 100) ** 2;
+
+    it('uses the height recorded before the range when no row has one', () => {
+      const byDate = derivedBodyIndicesByDate(
+        [{ entry_date: '2026-11-08', weight: 70, waist: 84 }] as never,
+        { ...options, heightBeforeRangeCm: 175 }
+      );
+      expect(byDate.get('2026-11-08')?.bmi).toBeCloseTo(bmiOf(70, 175), 6);
+      expect(byDate.get('2026-11-08')?.waistToHeight).toBeCloseTo(84 / 175, 6);
+      expect(byDate.get('2026-11-08')?.bodyFatEstimate).toBeNull();
+    });
+
+    it('carries each height forward only, whatever the row order', () => {
+      const byDate = derivedBodyIndicesByDate(
+        [
+          { entry_date: '2026-11-22', weight: 43 },
+          { entry_date: '2026-11-15', weight: 42, height: 152 },
+          // A 0 is not a height and must not replace the earlier one.
+          { entry_date: '2026-11-08', weight: 41, height: 0 },
+          { entry_date: '2026-11-01', weight: 40, height: 150 },
+        ] as never,
+        options
+      );
+      expect(byDate.get('2026-11-08')?.bmi).toBeCloseTo(bmiOf(41, 150), 6);
+      expect(byDate.get('2026-11-15')?.bmi).toBeCloseTo(bmiOf(42, 152), 6);
+      expect(byDate.get('2026-11-22')?.bmi).toBeCloseTo(bmiOf(43, 152), 6);
+    });
+
+    it('uses the first height for older rows, and none when none exists', () => {
+      const older = { entry_date: '2026-11-01', weight: 72 };
+      expect(
+        derivedBodyIndicesByDate(
+          [
+            older,
+            { entry_date: '2026-11-08', weight: 70, height: 175 },
+          ] as never,
+          options
+        ).get('2026-11-01')?.bmi
+      ).toBeCloseTo(bmiOf(72, 175), 6);
+      expect(
+        derivedBodyIndicesByDate([older] as never, options).get('2026-11-01')
+          ?.bmi
+      ).toBeNull();
+    });
   });
 });
