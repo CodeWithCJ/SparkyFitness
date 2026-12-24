@@ -11,6 +11,8 @@ The `sparky_manage_food` tool is the primary interface for all nutrition trackin
 
 **Description:** Primary tool for nutrition tracking. Use this to log food and meals, create custom food items, and edit your daily diary. Supports multi-turn conversations where you provide details one by one.
 
+Send the action and its arguments as top-level fields. Unknown field names are rejected before the action runs. For example, use `meal_type` to select breakfast. A call with `mealType` fails without copying any entries.
+
 ## Actions
 
 The `sparky_manage_food` tool supports the following actions:

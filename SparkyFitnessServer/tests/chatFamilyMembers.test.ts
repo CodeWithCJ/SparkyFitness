@@ -92,6 +92,27 @@ describe('chat tools for a family member', () => {
     );
   });
 
+  it('lifts only the account from a matching action wrapper', () => {
+    const schema = surface([{ id: ALEX, name: 'Alex' }]).sparky_manage_food
+      .inputSchema as z.ZodType;
+    const log = { action: 'log_food', food_name: 'oats' };
+    const account = { family_member_id: ALEX };
+    expect(schema.parse({ ...log, log_food: account })).toEqual({
+      ...log,
+      ...account,
+    });
+    const copy = { action: 'copy_from_yesterday' };
+    expect(schema.safeParse({ ...copy, log_food: account }).success).toBe(
+      false
+    );
+    expect(
+      schema.safeParse({
+        ...copy,
+        copy_from_yesterday: { ...account, mealType: 'breakfast' },
+      }).success
+    ).toBe(false);
+  });
+
   it('still refuses unknown fields where a tool did before', () => {
     const schema = surface([{ id: ALEX, name: 'Alex' }]).sparky_get_day_status
       .inputSchema as z.ZodType;

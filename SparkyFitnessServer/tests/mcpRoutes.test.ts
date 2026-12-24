@@ -799,6 +799,24 @@ describe('POST /mcp with a read-only API key (#2678)', () => {
   });
 
   it.each([
+    { action: 'copy_from_yesterday', mealType: 'breakfast' },
+    { meal_typ: 'breakfast' },
+    { action: 'copy_from_yesterday', log_food: { food_name: 'Oats' } },
+  ])(
+    'rejects unknown copy fields before MCP can discard them: %j',
+    async (args) => {
+      const res = await callTool('Bearer valid', 'sparky_manage_food', {
+        source_date: '2026-06-09',
+        target_date: '2026-06-10',
+        ...args,
+      });
+      expect(createOrReplayMealCopy).not.toHaveBeenCalled();
+      expect(res.body.result.isError).toBe(true);
+      expect(res.body.result.content[0].text).toContain('Unrecognized key');
+    }
+  );
+
+  it.each([
     { meal_name: 'Dinner' },
     { meal_id: TEST_USER },
     { food_name: 'Oats' },

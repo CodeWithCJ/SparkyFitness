@@ -2,6 +2,7 @@ import { vi, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { addDays, todayInZone } from '@workspace/shared';
 import { buildFoodTools } from '../ai/tools/foodTools.js';
+import { manageFoodInput } from '../ai/tools/schemas/food.js';
 import foodCoreService from '../services/foodCoreService.js';
 import foodEntryService from '../services/foodEntryService.js';
 import { createOrReplayMealCopy } from '../services/mealCopyService.js';
@@ -320,7 +321,7 @@ describe('sparky_manage_food validation', () => {
     );
   });
 
-  it('drops unrecognized keys that bled in from another action and proceeds', async () => {
+  it('accepts published fields and drops those belonging to another action', async () => {
     vi.mocked(foodRepository.getFoodsWithPagination).mockResolvedValue([
       eggsRow,
     ]);
@@ -332,7 +333,7 @@ describe('sparky_manage_food validation', () => {
     });
 
     const result = await tools.sparky_manage_food.execute!(
-      {
+      manageFoodInput.parse({
         action: 'log_food',
         food_name: 'Eggs',
         quantity: 2,
@@ -340,7 +341,7 @@ describe('sparky_manage_food validation', () => {
         meal_type: 'breakfast',
         entry_date: '2026-06-11',
         calories: 155,
-      },
+      }),
       opts
     );
 
@@ -6166,11 +6167,11 @@ describe('copy_from_yesterday', () => {
     const today = todayInZone(zone);
     const target = addDays(today, 3);
     const result = await tools.sparky_manage_food.execute!(
-      {
+      manageFoodInput.parse({
         target_date: target,
         meal_type_id: MEAL_TYPE_ID,
         meal_type: 'breakfast',
-      },
+      }),
       opts
     );
     expect(result).toBe(`✅ Copied 1 meal slot to ${target}.`);

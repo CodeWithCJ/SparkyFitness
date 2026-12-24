@@ -1003,7 +1003,9 @@ export type ManageFoodInput = z.infer<typeof manageFoodSchema>;
 // uses `manageFoodSchema` (the discriminated union) inside the tool handler
 // via `safeParse`, so strict per-action validation is preserved while the
 // published schema stays a plain object the model can fill in.
-export const manageFoodInput = z.object({
+// Both SDKs parse this before the handler. Stripping an unknown selector
+// like mealType would turn a single meal request into a whole-day copy.
+export const manageFoodInput = z.strictObject({
   action: z
     .enum([
       'lookup_food_nutrition',
