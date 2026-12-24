@@ -35,6 +35,7 @@ vi.mock('../models/exercise.js', () => ({
 vi.mock('../models/exerciseEntry.js', () => ({
   default: {
     createExerciseEntry: vi.fn(async () => ({ id: 'entry' })),
+    getExerciseEntryById: vi.fn(async () => null),
     deleteExerciseEntriesByEntrySourceAndDate: vi.fn(),
     updateExerciseEntryTelemetryOnly: vi.fn(),
     updateExerciseEntryHeartRate: vi.fn(),
@@ -250,6 +251,42 @@ describe('Huawei workouts', () => {
       vi.mocked(exerciseEntryRepository.updateExerciseEntryHeartRate).mock
         .calls[0]![2]
     ).toMatchObject({ avg_heart_rate: 151, max_heart_rate: 170 });
+  });
+
+  it('keeps a corrected average and restores figures when the import fails', async () => {
+    vi.mocked(
+      exerciseEntryRepository.getExerciseEntryById
+    ).mockResolvedValueOnce({
+      manual_fields: ['avg_heart_rate'],
+      avg_heart_rate: 145,
+    } as never);
+    vi.mocked(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).mockRejectedValueOnce(new Error('down'));
+    await expect(
+      run([
+        window([
+          record('run-1', {
+            details: [
+              {
+                samplePoints: [
+                  {
+                    dataTypeName:
+                      'com.huawei.instantaneous.exercise_heart_rate',
+                    startTime: START * 1e6,
+                    value: [{ fieldName: 'bpm', floatValue: 150 }],
+                  },
+                ],
+              },
+            ],
+          }),
+        ]),
+      ])
+    ).resolves.toEqual({ processed: 0, failed: 1 });
+    expect(
+      vi.mocked(exerciseEntryRepository.updateExerciseEntryHeartRate).mock
+        .calls[0]![2]
+    ).toMatchObject({ avg_heart_rate: 145, max_heart_rate: 170 });
   });
 
   it('skips duplicates, abnormal, unfinished and non-workout records', async () => {

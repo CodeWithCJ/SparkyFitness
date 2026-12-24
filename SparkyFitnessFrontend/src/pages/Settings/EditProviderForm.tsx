@@ -1050,18 +1050,32 @@ export const EditProviderForm = ({
                 variant="ghost"
                 size="icon"
                 className="ml-2 h-5 w-5"
-                onClick={(e) => {
+                aria-label={t(
+                  'settings.editProviderForm.copyCallbackUrl',
+                  'Copy callback URL'
+                )}
+                onClick={async (e) => {
                   e.preventDefault();
-                  navigator.clipboard.writeText(
-                    `${window.location.origin}/huawei/callback`
-                  );
-                  toast({
-                    title: t('common.copied', 'Copied!'),
-                    description: t(
-                      'settings.editProviderForm.callbackURLCopiedToClipboard',
-                      'Callback URL copied to clipboard.'
-                    ),
-                  });
+                  try {
+                    await navigator.clipboard.writeText(
+                      `${window.location.origin}/huawei/callback`
+                    );
+                    toast({
+                      title: t('common.copied', 'Copied!'),
+                      description: t(
+                        'settings.editProviderForm.callbackURLCopiedToClipboard',
+                        'Callback URL copied to clipboard.'
+                      ),
+                    });
+                  } catch {
+                    toast({
+                      title: t(
+                        'settings.editProviderForm.copyFailed',
+                        'Copy Failed'
+                      ),
+                      variant: 'destructive',
+                    });
+                  }
                 }}
               >
                 <Clipboard className="h-4 w-4" />

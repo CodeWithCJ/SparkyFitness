@@ -31,7 +31,7 @@ Then go to **Settings → Food & Exercise Data Providers → Add New Data Provid
 | Daily distance and active calories                           | Daily health summary, **Active Calories**                     |
 | Workouts, with route, laps and heart rate during the workout | Exercise entries, with the map, charts and time in your zones |
 
-Sleep, resting heart rate, HRV, SpO2, stress, weight, temperature and blood pressure do not sync. Routes recorded in mainland China are left off the map.
+Sleep, resting heart rate, HRV, SpO2, stress, weight, temperature and blood pressure do not sync. Routes recorded in mainland China are left off the map. An imported route gets weather like any other: if a weather provider is available to you, it receives the rounded start point and date.
 
 ## Sync
 

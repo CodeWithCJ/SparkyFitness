@@ -641,6 +641,10 @@ export const ProviderSpecificFields = ({
               variant="ghost"
               size="icon"
               className="ml-2 h-5 w-5"
+              aria-label={t(
+                'settings.editProviderForm.copyCallbackUrl',
+                'Copy callback URL'
+              )}
               onClick={(e) => {
                 e.preventDefault();
                 onCopy(getCallbackUrl());

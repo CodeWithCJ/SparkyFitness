@@ -261,6 +261,8 @@ router.post(
   '/disconnect',
   authMiddleware.authenticate,
   checkPermissionMiddleware('diary'),
+  // Only the owner can link again, so only the owner can unlink.
+  requireSelfActor,
   async (req, res) => {
     try {
       const userId = req.userId;

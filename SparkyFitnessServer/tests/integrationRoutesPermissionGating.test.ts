@@ -100,6 +100,16 @@ describe('integration routers reject switched-context delegates lacking diary ac
   }
 });
 
+describe('Huawei disconnect', () => {
+  it('refuses a switched delegate who has diary access', async () => {
+    permissionState.allow = true;
+    const res = await request(appWith('/huawei', huaweiRoutes))
+      .post('/huawei/disconnect')
+      .send({});
+    expect(res.statusCode).toBe(403);
+  });
+});
+
 // Account linking is self-only, so it must fail for a delegate even when the
 // diary permission gate would allow the request. This is the property that
 // keeps an owner's OAuth client id out of a read-only delegate's hands.

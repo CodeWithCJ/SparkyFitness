@@ -402,6 +402,8 @@ async function attachWatchTelemetryToExerciseEntry(
   options: {
     onlyIfSessionHasNoHeartRate?: boolean;
     onlyIfSessionFinished?: boolean;
+    /** Fail the whole write when the series cannot be stored. */
+    requireHeartRateSeries?: boolean;
   } = {}
 ): Promise<boolean> {
   // Fail closed: family/delegate diary *read* can SELECT another user's
@@ -503,7 +505,8 @@ async function attachWatchTelemetryToExerciseEntry(
             actingUserId,
             exerciseEntryId,
             hrSamples,
-            seriesSource
+            seriesSource,
+            options.requireHeartRateSeries === true
           )
       : undefined;
   return exerciseEntryRepository.applyWatchTelemetryAtomically(
@@ -524,15 +527,16 @@ async function attachWatchTelemetryToExerciseEntry(
  * rate chart works without waiting for (or depending on) a later Health sync.
  * Only the span the workout covers is replaced, and only samples tagged with
  * this entry: another workout overlapping that span keeps its own readings.
- * Best effort: a failure is logged and the telemetry post still succeeds. A
- * snapshot the row lock rejected never reaches here.
+ * Best effort unless `required`: a failure is logged and the telemetry post
+ * still succeeds. A snapshot the row lock rejected never reaches here.
  */
 async function storeHeartRateSeries(
   userId: string,
   actingUserId: string,
   exerciseEntryId: string,
   hrSamples: HeartRateSampleRequest[],
-  source: string
+  source: string,
+  required = false
 ): Promise<void> {
   try {
     const tz = await loadUserTimezone(userId);
@@ -564,6 +568,8 @@ async function storeHeartRateSeries(
       'warn',
       `Could not store the heart rate series for exercise entry ${exerciseEntryId}: ${describeError(error)}`
     );
+    // Thrown before the commit, so the next sync can store the same samples.
+    if (required) throw error;
   }
 }
 
