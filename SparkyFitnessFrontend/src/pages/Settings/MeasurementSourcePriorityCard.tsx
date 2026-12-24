@@ -26,34 +26,35 @@ import { useTranslation } from 'react-i18next';
 const MeasurementSourcePriorityCard = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const isOwner = !!user && user.activeUserId === user.id;
-  const { data } = useMeasurementSourcePriority(isOwner);
+  const ownerId = user && user.activeUserId === user.id ? user.id : undefined;
+  const { data } = useMeasurementSourcePriority(ownerId);
   const { mutate: save, isPending } =
     useUpdateMeasurementSourcePriorityMutation();
 
-  if (!isOwner || !data) return null;
+  if (!ownerId || !data) return null;
 
   const ranked = data.source_priority.length > 0;
-  // Ranked sources first, then the ones seen since, which rank below them. One
-  // row per source, however its tag is spelled.
-  // Ranked sources first, in their saved order, then any others; each source
-  // once, at its first position.
+  // Ranked sources first, in their saved order, then the ones seen since; each
+  // source once, however its tag is spelled.
   const seen = new Set<string>();
-  const sources = [...data.source_priority, ...data.available_sources].filter(
-    (source) => {
+  const once = (list: string[]) =>
+    list.filter((source) => {
       const key = measurementSourceKey(source);
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
-    }
-  );
+    });
+  const saved = once(data.source_priority);
+  const sources = [...saved, ...once(data.available_sources)];
 
   if (sources.length < 2 && !ranked) return null;
 
+  const rank = (sourcePriority: string[]) =>
+    save({ userId: ownerId, body: { source_priority: sourcePriority } });
   const move = (index: number, by: -1 | 1) => {
     const next = [...sources];
     [next[index], next[index + by]] = [next[index + by]!, next[index]!];
-    save({ source_priority: next });
+    rank(next);
   };
 
   return (
@@ -66,7 +67,7 @@ const MeasurementSourcePriorityCard = () => {
         <CardDescription>
           {t(
             'settings.measurementSources.description',
-            'When two sources record the same body measurement or daily Active Calories, the higher one is kept. Your own entries always come first, and steps keep the highest total.'
+            'With ranking on, when two sources record the same body measurement or daily Active Calories, the higher one is kept, and your own entries always come first. Steps keep the highest total either way.'
           )}
         </CardDescription>
       </CardHeader>
@@ -76,9 +77,7 @@ const MeasurementSourcePriorityCard = () => {
             id="measurement-source-ranking"
             checked={ranked}
             disabled={isPending}
-            onCheckedChange={(checked) =>
-              save({ source_priority: checked ? sources : [] })
-            }
+            onCheckedChange={(checked) => rank(checked ? sources : [])}
           />
           <Label htmlFor="measurement-source-ranking">
             {t('settings.measurementSources.rank', 'Rank sources')}
@@ -88,12 +87,28 @@ const MeasurementSourcePriorityCard = () => {
           <ol className="space-y-2">
             {sources.map((source, index) => {
               const name = prettifySource(source);
+              // A source seen since the order was saved is not ranked until
+              // the order is saved again; until then it ranks with the others
+              // left out, below every ranked one.
+              const isRanked = index < saved.length;
               return (
                 <li
                   key={source}
                   className="flex items-center justify-between rounded-md border px-3 py-1"
                 >
-                  <span>{`${index + 1}. ${name}`}</span>
+                  {isRanked ? (
+                    <span>{`${index + 1}. ${name}`}</span>
+                  ) : (
+                    <span>
+                      {name}{' '}
+                      <span className="text-sm text-muted-foreground">
+                        {t(
+                          'settings.measurementSources.unranked',
+                          'not ranked yet'
+                        )}
+                      </span>
+                    </span>
+                  )}
                   <span className="flex gap-1">
                     <Button
                       type="button"
