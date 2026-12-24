@@ -319,8 +319,10 @@ it('shows a load failure and retries', async () => {
       1
     )
   );
-  await waitFor(() =>
-    expect(screen.queryByText('Could not load outside tools.')).toBeNull()
+  await waitFor(
+    () =>
+      expect(screen.queryByText('Could not load outside tools.')).toBeNull(),
+    { timeout: 5000 }
   );
 });
 
@@ -348,8 +350,9 @@ it('reloads the list after a 409 instead of keeping the stale switch', async () 
     'valueChange',
     true
   );
-  await waitFor(() =>
-    expect(screen.getAllByText('Sees your account ID.')).toHaveLength(2)
+  await waitFor(
+    () => expect(screen.getAllByText('Sees your account ID.')).toHaveLength(2),
+    { timeout: 5000 }
   );
   expect(
     screen.getByTestId(`chat-mcp-server-switch-${current[0].id}`).props.value

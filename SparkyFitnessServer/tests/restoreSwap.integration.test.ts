@@ -250,19 +250,22 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
     other.on('error', () => {});
     await other.query("BEGIN; INSERT INTO t VALUES ('other instance')");
 
-    const backup = archive(
-      'good.tar.gz',
-      dump("CREATE TABLE t (v text);\nINSERT INTO t VALUES ('restored');\n"),
-      { 'food_images/new.jpg': 'new', 'check-in/a.jpg': 'a' }
-    );
-    const result = await backupService.performRestore(backup);
+    try {
+      const backup = archive(
+        'good.tar.gz',
+        dump("CREATE TABLE t (v text);\nINSERT INTO t VALUES ('restored');\n"),
+        { 'food_images/new.jpg': 'new', 'check-in/a.jpg': 'a' }
+      );
+      const result = await backupService.performRestore(backup);
 
-    expect(result).toEqual({ success: true });
-    // Readiness reports the restore only for the swap.
-    expect(restoreMark.markRestoreRunning).toHaveBeenCalledOnce();
-    expect(restoreMark.endRestoreMark).toHaveBeenCalledOnce();
-    await expect(other.query('COMMIT')).rejects.toThrow();
-    await other.end().catch(() => {});
+      expect(result).toEqual({ success: true });
+      // Readiness reports the restore only for the swap.
+      expect(restoreMark.markRestoreRunning).toHaveBeenCalledOnce();
+      expect(restoreMark.endRestoreMark).toHaveBeenCalledOnce();
+      await expect(other.query('COMMIT')).rejects.toThrow();
+    } finally {
+      await other.end().catch(() => {});
+    }
     expect(await liveRows()).toEqual(['restored']);
     // The previous database is kept, closed to connections, for a rollback.
     const retired = (await databases()).filter((name) =>
