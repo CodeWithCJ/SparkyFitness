@@ -522,29 +522,16 @@ async function getDecryptedGarminTokens(userId: string): Promise<string> {
   return provider.garth_dump;
 }
 
-/**
- * Reads link identity and decrypted credentials from the same owner-scoped
- * Garmin provider snapshot so a public or shared provider owned by another
- * account can never shadow the caller's own Garmin link.
- */
-async function getOwnGarminProviderSnapshot(
-  userId: string
-): Promise<OwnGarminProviderSnapshot | null> {
-  const providers =
-    await externalProviderRepository.getExternalDataProvidersByUserId(
-      userId,
-      userId
-    );
-  const provider = providers.find(
-    (p: {
-      id?: string;
-      provider_name: string;
-      user_id: string;
-      external_user_id?: string | null;
-      garth_dump?: string | null;
-    }) => p.provider_name === 'garmin' && String(p.user_id) === String(userId)
-  );
-  if (!provider || !provider.id || !provider.garth_dump) {
+function buildOwnGarminProviderSnapshot(
+  userId: string,
+  provider: {
+    id?: string;
+    user_id: string;
+    external_user_id?: string | null;
+    garth_dump?: string | null;
+  }
+): OwnGarminProviderSnapshot | null {
+  if (!provider.id || !provider.garth_dump) {
     return null;
   }
   const storedExternalUserId =
@@ -571,6 +558,34 @@ async function getOwnGarminProviderSnapshot(
 }
 
 /**
+ * Reads link identity and decrypted credentials from the same owner-scoped
+ * Garmin provider snapshot so a public or shared provider owned by another
+ * account can never shadow the caller's own Garmin link.
+ */
+async function getOwnGarminProviderSnapshot(
+  userId: string
+): Promise<OwnGarminProviderSnapshot | null> {
+  const providers =
+    await externalProviderRepository.getExternalDataProvidersByUserId(
+      userId,
+      userId
+    );
+  const provider = providers.find(
+    (p: {
+      id?: string;
+      provider_name: string;
+      user_id: string;
+      external_user_id?: string | null;
+      garth_dump?: string | null;
+    }) => p.provider_name === 'garmin' && String(p.user_id) === String(userId)
+  );
+  if (!provider) {
+    return null;
+  }
+  return buildOwnGarminProviderSnapshot(userId, provider);
+}
+
+/**
  * The tokens of the caller's own Garmin link, picked from their own providers
  * so a public provider another account owns can never shadow it.
  */
@@ -582,66 +597,36 @@ async function getOwnGarminTokens(userId: string): Promise<string> {
   return snapshot.tokens;
 }
 
-async function ensurePerLinkGenerationForUnverifiedSnapshot(
-  userId: string,
-  initialSnapshot: OwnGarminProviderSnapshot
+async function pinOwnGarminProviderSnapshot(
+  userId: string
 ): Promise<OwnGarminProviderSnapshot | null> {
-  let current: OwnGarminProviderSnapshot | null = initialSnapshot;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (!current) {
-      return null;
-    }
-    if (
-      current.hasVerifiedExternalUserId ||
-      isPerLinkSyntheticGarminExternalUserId(
-        userId,
-        current.storedExternalUserId
-      )
-    ) {
-      return current;
-    }
-    const generationId = `${syntheticGarminExternalUserId(userId)}_${randomUUID()}`;
-    const assignedExternalUserId =
-      await externalProviderRepository.assignGarminLinkGenerationIfUnverified(
-        userId,
-        current.providerId,
-        current.storedExternalUserId,
-        current.tokens,
-        generationId
-      );
-    if (assignedExternalUserId === null) {
-      return null;
-    }
-    if (assignedExternalUserId === generationId) {
-      return {
-        ...current,
-        externalUserId: generationId,
-        storedExternalUserId: generationId,
-        hasVerifiedExternalUserId: false,
-      };
-    }
-    // Row changed concurrently (e.g. token rotation, null -> generic refresh, or
-    // promotion by another send); re-read fresh state and retry promotion once.
-    current = await getOwnGarminProviderSnapshot(userId);
+  const provider =
+    await externalProviderRepository.pinOwnGarminProviderSnapshot(
+      userId,
+      `${syntheticGarminExternalUserId(userId)}_${randomUUID()}`,
+      (storedExternalUserId, garthDump) =>
+        !isVerifiedGarminExternalUserId(userId, storedExternalUserId) &&
+        !isPerLinkSyntheticGarminExternalUserId(userId, storedExternalUserId) &&
+        !isVerifiedGarminExternalUserId(
+          userId,
+          extractGarminGuidFromRawTokens(garthDump)
+        )
+    );
+  if (!provider || String(provider.user_id) !== String(userId)) {
+    return null;
   }
-  return current;
+  return buildOwnGarminProviderSnapshot(userId, provider);
 }
 
 /**
- * Reads the caller's own Garmin provider snapshot and returns an already-pinned
+ * Reads the caller's own Garmin provider snapshot under a row lock (promoting
+ * an unverified generic/null id atomically) and returns an already-pinned
  * session when linked with stored tokens, or `null` when unlinked / missing tokens.
  */
 async function pinGarminLinkSession(
   userId: string
 ): Promise<GarminLinkSession | null> {
-  const snapshot = await getOwnGarminProviderSnapshot(userId);
-  if (!snapshot) {
-    return null;
-  }
-  const pinnedSnapshot = await ensurePerLinkGenerationForUnverifiedSnapshot(
-    userId,
-    snapshot
-  );
+  const pinnedSnapshot = await pinOwnGarminProviderSnapshot(userId);
   if (!pinnedSnapshot) {
     return null;
   }
@@ -667,21 +652,15 @@ async function resolvePinnedGarminSnapshot(
   if (linkSession?.abortedReason) {
     throw new GarminLinkChangedError(linkSession.abortedReason);
   }
-  const snapshot = await getOwnGarminProviderSnapshot(userId);
   if (!linkSession) {
+    const snapshot = await getOwnGarminProviderSnapshot(userId);
     if (!snapshot) {
       throw new Error('Garmin tokens not found for this user.');
     }
     return snapshot;
   }
   if (!linkSession.pinned) {
-    if (!snapshot) {
-      throw new Error('Garmin tokens not found for this user.');
-    }
-    const pinnedSnapshot = await ensurePerLinkGenerationForUnverifiedSnapshot(
-      userId,
-      snapshot
-    );
+    const pinnedSnapshot = await pinOwnGarminProviderSnapshot(userId);
     if (!pinnedSnapshot) {
       throw new Error('Garmin tokens not found for this user.');
     }
@@ -693,6 +672,7 @@ async function resolvePinnedGarminSnapshot(
     };
     return pinnedSnapshot;
   }
+  const snapshot = await getOwnGarminProviderSnapshot(userId);
   const pinned = linkSession.pinned;
   if (!snapshot) {
     throw new GarminLinkChangedError('link_removed');

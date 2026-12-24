@@ -29,7 +29,7 @@ vi.mock('../models/externalProviderRepository.js', () => ({
   default: {
     getExternalDataProviderByUserIdAndProviderName: vi.fn(),
     getExternalDataProvidersByUserId: vi.fn(),
-    assignGarminLinkGenerationIfUnverified: vi.fn(),
+    pinOwnGarminProviderSnapshot: vi.fn(),
     replaceGarminTokensIfUnchanged: vi.fn(),
     updateExternalDataProvider: vi.fn(),
     createExternalDataProvider: vi.fn(),
@@ -162,37 +162,34 @@ describe('multi-batch Garmin workout push link pinning', () => {
       return activeRow as never;
     });
     vi.mocked(
-      externalProviderRepository.assignGarminLinkGenerationIfUnverified
+      externalProviderRepository.pinOwnGarminProviderSnapshot
     ).mockImplementation(
-      async (
-        userId,
-        providerId,
-        expectedExternalUserId,
-        sentTokens,
-        generationId
-      ) => {
-        if (!activeRow?.garth_dump || activeRow.id !== providerId) {
+      async (userId, generationId, shouldAssignGeneration) => {
+        if (!activeRow?.garth_dump || activeRow.user_id !== userId) {
           return null;
         }
+        const garthDump = activeRow.garth_dump;
         const current =
           typeof activeRow.external_user_id === 'string'
             ? activeRow.external_user_id
             : null;
         const synthetic = `garmin_user_${userId}`;
-        if (
-          current !== expectedExternalUserId ||
-          (current !== null && current !== '' && current !== synthetic)
-        ) {
-          return current;
+        const isAssignable =
+          current === null || current === '' || current === synthetic;
+        let nextExternalUserId = current;
+        if (isAssignable && shouldAssignGeneration(current, garthDump)) {
+          activeRow = {
+            ...activeRow,
+            external_user_id: generationId,
+          };
+          nextExternalUserId = generationId;
         }
-        if (activeRow.garth_dump !== sentTokens) {
-          return current;
-        }
-        activeRow = {
-          ...activeRow,
-          external_user_id: generationId,
+        return {
+          id: activeRow.id,
+          user_id: activeRow.user_id,
+          external_user_id: nextExternalUserId,
+          garth_dump: garthDump,
         };
-        return generationId;
       }
     );
     vi.mocked(
@@ -1091,80 +1088,47 @@ describe('multi-batch Garmin workout push link pinning', () => {
     });
   });
 
-  it('retries pin-time promotion with fresh tokens after concurrent token rotation or null-to-generic refresh', async () => {
-    const initialTokens = JSON.stringify(makeTokens(null, 1));
-    const rotatedTokens = JSON.stringify(makeTokens(null, 2));
+  it('pins and promotes atomically under one lock and rejects relinks before batch 1 on run and strength sends', async () => {
     activeRow = {
       id: 'prov-1',
       provider_name: 'garmin',
       user_id: 'user-1',
-      external_user_id: null,
-      garth_dump: initialTokens,
+      external_user_id: 'garmin_user_user-1',
+      garth_dump: JSON.stringify(makeTokens(null, 1)),
     };
 
-    let assignAttempts = 0;
-    const defaultAssignImpl = vi
-      .mocked(externalProviderRepository.assignGarminLinkGenerationIfUnverified)
-      .getMockImplementation()!;
-    vi.mocked(
-      externalProviderRepository.assignGarminLinkGenerationIfUnverified
-    ).mockImplementationOnce(
-      async (
-        userId,
-        providerId,
-        expectedExternalUserId,
-        sentTokens,
-        generationId
-      ) => {
-        assignAttempts += 1;
-        // Simulate concurrent non-send refresh updating null -> generic and T1 -> T2.
-        activeRow = {
-          ...activeRow!,
-          external_user_id: 'garmin_user_user-1',
-          garth_dump: rotatedTokens,
-        };
-        return defaultAssignImpl(
-          userId,
-          providerId,
-          expectedExternalUserId,
-          sentTokens,
-          generationId
-        );
-      }
-    );
-
-    const sentTokens: string[] = [];
-    post.mockImplementation(
-      async (
-        _url,
-        body: { tokens: string; workouts: { date: string; name: string }[] }
-      ) => {
-        sentTokens.push(body.tokens);
-        return runResults(body.workouts, sentTokens.length * 100);
-      }
-    );
-
-    const session: {
-      pinned: {
-        providerId: string;
-        externalUserId: string | null;
-        storedExternalUserId: string | null;
-        hasVerifiedExternalUserId: boolean;
-      } | null;
-    } = { pinned: null };
-    const result = await pushRunProgramWeekToGarmin(
-      'user-1',
-      'user-1',
-      false,
-      'program',
-      session
-    );
-    expect(assignAttempts).toBe(1);
-    expect(session.pinned?.storedExternalUserId).toMatch(
+    const session = await garminConnectService.pinGarminLinkSession('user-1');
+    expect(
+      externalProviderRepository.pinOwnGarminProviderSnapshot
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      externalProviderRepository.getExternalDataProvidersByUserId
+    ).not.toHaveBeenCalled();
+    expect(session?.pinned?.storedExternalUserId).toMatch(
       /^garmin_user_user-1_/
     );
-    expect(sentTokens[0]).toBe(rotatedTokens);
-    expect(result.status === 'pushed' && result.workouts).toHaveLength(20);
+
+    // Explicit relink to account B after entry pin must abort both run-week and
+    // strength-plan sends with HTTP 409 before Batch 1 is sent.
+    await garminConnectService.handleGarminTokens(
+      'user-1',
+      makeTokens('guid-account-b', 2)
+    );
+    await expect(
+      pushRunProgramWeekToGarmin('user-1', 'user-1', false, 'program', session!)
+    ).rejects.toMatchObject({
+      name: 'GarminLinkChangedError',
+      reason: 'link_changed',
+      statusCode: 409,
+    });
+    await expect(
+      pushWorkoutPlanToGarmin('user-1', 9, 4, session!)
+    ).rejects.toMatchObject({
+      name: 'GarminLinkChangedError',
+      reason: 'link_changed',
+      statusCode: 409,
+    });
+    expect(post).not.toHaveBeenCalled();
   });
 
   it('remembers observed verified GUID when batch 1 save throws so a later conflicting GUID still fails closed', async () => {

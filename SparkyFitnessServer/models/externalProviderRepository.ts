@@ -34,60 +34,90 @@ export interface ExpectedGarminLink {
 }
 
 /**
- * Conditionally promotes an unverified generic/null Garmin `external_user_id`
- * to a per-link synthetic generation id so concurrent token refreshes keep a
- * stable generation while explicit relinks replace it. Requires both the stored
- * `external_user_id` and decrypted tokens to match the caller's snapshot so a
- * generation id is never stamped over concurrently rotated credentials.
- * Returns the resulting stored `external_user_id`, or `null` if the row no
- * longer exists or lacks tokens.
+ * Reads the caller's own Garmin provider row and, when its stored
+ * `external_user_id` is still an unverified generic/null value and the caller
+ * asks to assign a generation id, promotes `external_user_id` under the same
+ * `SELECT ... FOR UPDATE` row lock. This eliminates any window where a
+ * concurrent relink between reading the entry snapshot and assigning a
+ * generation could be silently adopted as the send's starting account.
  */
-async function assignGarminLinkGenerationIfUnverified(
+async function pinOwnGarminProviderSnapshot(
   userId: string,
-  providerId: string,
-  expectedExternalUserId: string | null,
-  sentTokens: string,
-  generationExternalUserId: string
-): Promise<string | null> {
-  const client = await getClient(userId);
+  generationExternalUserId: string,
+  shouldAssignGeneration: (
+    storedExternalUserId: string | null,
+    garthDump: string
+  ) => boolean
+): Promise<{
+  id: string;
+  user_id: string;
+  external_user_id: string | null;
+  garth_dump: string;
+} | null> {
+  const client = await getClient(userId, userId);
   try {
     return await withProviderTokenLock(client, async () => {
       const { rows } = await client.query(
-        `SELECT id, external_user_id, encrypted_garth_dump, garth_dump_iv, garth_dump_tag
+        `SELECT id, user_id, external_user_id, encrypted_garth_dump, garth_dump_iv, garth_dump_tag
          FROM external_data_providers
-         WHERE user_id = $1 AND provider_name = 'garmin' AND id = $2
+         WHERE user_id = $1
+           AND provider_name = 'garmin'
+           AND provider_type <> $2
+         ORDER BY created_at DESC
+         LIMIT 1
          FOR UPDATE`,
-        [userId, providerId]
+        [userId, MCP_SERVER_PROVIDER_TYPE]
       );
       const row = rows[0];
-      if (!row?.encrypted_garth_dump) return null;
+      if (
+        !row?.id ||
+        !row.encrypted_garth_dump ||
+        !row.garth_dump_iv ||
+        !row.garth_dump_tag
+      ) {
+        return null;
+      }
+      let decryptedGarthDump: string | null;
+      try {
+        decryptedGarthDump = await decrypt(
+          row.encrypted_garth_dump,
+          row.garth_dump_iv,
+          row.garth_dump_tag,
+          ENCRYPTION_KEY
+        );
+      } catch (e) {
+        log('error', 'Error decrypting garth_dump for provider:', row.id, e);
+        return null;
+      }
+      if (!decryptedGarthDump) {
+        return null;
+      }
       const currentExternalUserId =
         typeof row.external_user_id === 'string' ? row.external_user_id : null;
       const syntheticExternalUserId = `garmin_user_${userId}`;
+      const isAssignable =
+        currentExternalUserId === null ||
+        currentExternalUserId === '' ||
+        currentExternalUserId === syntheticExternalUserId;
+      let nextExternalUserId = currentExternalUserId;
       if (
-        currentExternalUserId !== expectedExternalUserId ||
-        (currentExternalUserId !== null &&
-          currentExternalUserId !== '' &&
-          currentExternalUserId !== syntheticExternalUserId)
+        isAssignable &&
+        shouldAssignGeneration(currentExternalUserId, decryptedGarthDump)
       ) {
-        return currentExternalUserId;
+        await client.query(
+          `UPDATE external_data_providers
+           SET external_user_id = $1, updated_at = NOW()
+           WHERE id = $2`,
+          [generationExternalUserId, row.id]
+        );
+        nextExternalUserId = generationExternalUserId;
       }
-      const storedTokens = await decrypt(
-        row.encrypted_garth_dump,
-        row.garth_dump_iv,
-        row.garth_dump_tag,
-        ENCRYPTION_KEY
-      );
-      if (storedTokens !== sentTokens) {
-        return currentExternalUserId;
-      }
-      await client.query(
-        `UPDATE external_data_providers
-         SET external_user_id = $1, updated_at = NOW()
-         WHERE id = $2`,
-        [generationExternalUserId, row.id]
-      );
-      return generationExternalUserId;
+      return {
+        id: String(row.id),
+        user_id: String(row.user_id),
+        external_user_id: nextExternalUserId,
+        garth_dump: decryptedGarthDump,
+      };
     });
   } finally {
     client.release();
@@ -1484,7 +1514,7 @@ export { claimProviderSyncRows };
 export { releaseProviderSyncRows };
 export { renewProviderSyncRows };
 export { withProviderTokenLock };
-export { assignGarminLinkGenerationIfUnverified };
+export { pinOwnGarminProviderSnapshot };
 export { replaceGarminTokensIfUnchanged };
 export { getProvidersByType };
 export { getExternalProviderTypes };
@@ -1511,7 +1541,7 @@ export default {
   releaseProviderSyncRows,
   renewProviderSyncRows,
   withProviderTokenLock,
-  assignGarminLinkGenerationIfUnverified,
+  pinOwnGarminProviderSnapshot,
   replaceGarminTokensIfUnchanged,
   getProvidersByType,
   getSyncConnections,
