@@ -1,6 +1,7 @@
 import { renderHook, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import {
+  derivedBodyIndicesByDate,
   generateReportsMeasurementsDefaultLayouts,
   useMeasurementChartWidgets,
   EXPENDITURE_WIDGET_KEY,
@@ -476,6 +477,39 @@ describe('useMeasurementChartWidgets', () => {
       (w) => w.key === 'waist_to_height_ratio'
     );
     expect(waistToHeight?.title).toBe('Waist-to-height ratio');
+  });
+
+  it('derives series values, falling back to the most recent height in the range', () => {
+    const byDate = derivedBodyIndicesByDate(
+      [
+        {
+          entry_date: '2026-11-01',
+          weight: 72,
+          height: 175,
+          waist: 88,
+          hips: 100,
+          neck: 38,
+        },
+        // No height on this row: the fallback height (175) must still
+        // produce a BMI and a waist-to-height value for it.
+        { entry_date: '2026-11-08', weight: 70, waist: 84 },
+        // A later 0 height must not shadow the valid fallback.
+        { entry_date: '2026-11-15', weight: 69, height: 0, waist: 83 },
+      ] as never,
+      {
+        gender: 'male',
+        dateOfBirth: '1990-06-15',
+        bodyFatAlgorithm: 'U.S. Navy',
+      }
+    );
+
+    const secondRow = byDate.get('2026-11-08');
+    expect(secondRow?.bmi).toBeCloseTo(70 / 1.75 ** 2, 6);
+    expect(secondRow?.waistToHeight).toBeCloseTo(84 / 175, 6);
+    expect(secondRow?.bodyFatEstimate).toBeNull();
+
+    const thirdRow = byDate.get('2026-11-15');
+    expect(thirdRow?.bmi).toBeCloseTo(69 / 1.75 ** 2, 6);
   });
 
   it('still offers the derived charts when the profile sex is unknown', () => {

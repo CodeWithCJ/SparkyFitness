@@ -124,6 +124,12 @@ jest.mock('@/contexts/PreferencesContext', () => ({
     timezone: 'UTC',
   }),
 }));
+jest.mock('@/hooks/Settings/useProfile', () => ({
+  useProfileQuery: () => ({ data: undefined }),
+}));
+jest.mock('@/hooks/usePregnancy', () => ({
+  usePregnancyOverview: () => ({ data: undefined }),
+}));
 jest.mock('@/api/CheckIn/checkInService', () => ({
   getMostRecentMeasurement: jest.fn(),
 }));

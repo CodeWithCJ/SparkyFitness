@@ -41,7 +41,9 @@ import {
   summarizeWeightTrend,
   waistToHipThreshold,
   WAIST_TO_HEIGHT_REFERENCE,
+  type BodyFatAlgorithm,
   type BodyFatGender,
+  type DerivedBodyIndices,
 } from '@workspace/shared';
 import {
   calculateSmartYAxisDomain,
@@ -226,6 +228,55 @@ const trendKeysFor = (metric: {
   trendRawKey: metric.trendRawKey ?? `${metric.rawKey}Trend`,
 });
 
+/**
+ * Derived indices per entry date for the measurement charts (#4440). Height
+ * fallback for rows that record none (most historical check-ins carry only
+ * weight): the most recent height in the range, by entry date — the same
+ * most-recent convention the check-in body-fat calculation uses. There is no
+ * profile height to fall back to. A 0 or negative reading counts as not
+ * recorded, so it cannot shadow an earlier valid height.
+ */
+export function derivedBodyIndicesByDate(
+  measurementData: readonly CheckInMeasurementsResponse[],
+  options: {
+    gender: BodyFatGender | null;
+    dateOfBirth: string | null;
+    bodyFatAlgorithm: BodyFatAlgorithm;
+  }
+): Map<string, DerivedBodyIndices> {
+  const numOrNull = (value: unknown): number | null => {
+    if (value == null) return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  };
+  const fallbackHeightCm =
+    measurementData.reduce<{ date: string; height: number } | null>(
+      (latest, d) => {
+        const height = numOrNull(d.height);
+        if (height === null) return latest;
+        return latest === null || d.entry_date > latest.date
+          ? { date: d.entry_date, height }
+          : latest;
+      },
+      null
+    )?.height ?? null;
+  return new Map(
+    measurementData.map((d) => [
+      d.entry_date,
+      computeDerivedBodyIndices({
+        weightKg: numOrNull(d.weight),
+        heightCm: numOrNull(d.height) ?? fallbackHeightCm,
+        waistCm: numOrNull(d.waist),
+        hipsCm: numOrNull(d.hips),
+        neckCm: numOrNull(d.neck),
+        gender: options.gender,
+        ageYears: ageFromDateOfBirth(options.dateOfBirth, d.entry_date),
+        bodyFatAlgorithm: options.bodyFatAlgorithm,
+      }),
+    ])
+  );
+}
+
 // Stable fallback so a loading `measurementData` doesn't hand a fresh `[]` to
 // the chart memos each render and cascade re-renders through the widget grid.
 const EMPTY_MEASUREMENTS: CheckInMeasurementsResponse[] = [];
@@ -370,44 +421,11 @@ export function useMeasurementChartWidgets({
   }, [bodyFatTrendPoints, trendPoints, targetBodyFatPercent]);
 
   const chartData = React.useMemo(() => {
-    const numOrNull = (value: unknown): number | null => {
-      if (value == null) return null;
-      const parsed = Number(value);
-      // Positive only: a 0 or negative height/weight is "not recorded" for
-      // deriving indices, and must not shadow an earlier valid height when
-      // the fallback below picks the most recent one in the range.
-      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-    };
-    // Height fallback for rows that record none (most historical check-ins
-    // carry only weight): the most recent height in the range, by entry
-    // date — the same most-recent convention the check-in body-fat
-    // calculation uses. There is no profile height to fall back to.
-    const fallbackHeightCm =
-      measurementData.reduce<{ date: string; height: number } | null>(
-        (latest, d) => {
-          const height = numOrNull(d.height);
-          if (height === null) return latest;
-          return latest === null || d.entry_date > latest.date
-            ? { date: d.entry_date, height }
-            : latest;
-        },
-        null
-      )?.height ?? null;
-    const derivedByDate = new Map(
-      measurementData.map((d) => [
-        d.entry_date,
-        computeDerivedBodyIndices({
-          weightKg: numOrNull(d.weight),
-          heightCm: numOrNull(d.height) ?? fallbackHeightCm,
-          waistCm: numOrNull(d.waist),
-          hipsCm: numOrNull(d.hips),
-          neckCm: numOrNull(d.neck),
-          gender,
-          ageYears: ageFromDateOfBirth(dateOfBirth, d.entry_date),
-          bodyFatAlgorithm,
-        }),
-      ])
-    );
+    const derivedByDate = derivedBodyIndicesByDate(measurementData, {
+      gender,
+      dateOfBirth,
+      bodyFatAlgorithm,
+    });
     const rows = measurementData.map((d) => ({
       ...d,
       date: d.entry_date,

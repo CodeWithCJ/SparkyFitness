@@ -482,10 +482,13 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
           : compareDays(selectedDate, pregnancyStartDay) >= 0 &&
             (pregnancyEndDay === null ||
               compareDays(selectedDate, pregnancyEndDay) <= 0);
+    // Until the profile itself is known, sex and pregnancy status are both
+    // unknown, so the adult category stays hidden the same way (the numeric
+    // BMI still shows). Once it loads, the female-only check above applies.
     const pregnant =
-      profile?.gender === 'female'
-        ? !pregnancyOverview || withinPregnancy
-        : false;
+      !profile ||
+      (profile.gender === 'female' &&
+        (!pregnancyOverview || withinPregnancy));
     return computeDerivedBodyIndices({
       weightKg: effective(weight, placeholders.weight),
       heightCm: effective(height, placeholders.height),
