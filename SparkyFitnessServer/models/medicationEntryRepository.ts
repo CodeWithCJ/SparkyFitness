@@ -763,6 +763,41 @@ async function upsertSyncedEntry(
       }
     }
 
+    // Supplement diary boundary on the sync path - the same check the
+    // manual writers apply. The health-data route authenticates like any
+    // other request, so a delegate who context-switched into the owner's
+    // account (any medications grant allows it) reaches this writer as
+    // the owner. An upsert that creates or keeps a counted dose with
+    // nutrients writes the owner's diary totals, and one that moves a
+    // counted supplement row out of the counted state takes nutrients
+    // back out of them; both are diary writes. The ON CONFLICT updates
+    // the row the read above found (same provider id), so its stored
+    // status and snapshot decide the "before" side.
+    const countsAfterWrite =
+      data.status === 'taken' || data.status === 'prn_taken';
+    const storedNutrients = existingRow
+      ? (existingRow.nutrients_snapshot as Record<string, unknown> | null)
+      : undefined;
+    const nutrientsAfterWrite = storedNutrients ?? data.nutrients_snapshot;
+    const countedStateChanges =
+      existingRow !== undefined &&
+      (existingRow.status === 'taken' || existingRow.status === 'prn_taken') !==
+        countsAfterWrite;
+    if (
+      nutrientsAfterWrite !== null &&
+      (countsAfterWrite || countedStateChanges)
+    ) {
+      const diaryAllowed = await canAccessUserData(
+        userId,
+        'diary',
+        signedInUserIdOr(userId),
+        client
+      );
+      if (!diaryAllowed) {
+        throw new MedicationEntryDiaryAccessError();
+      }
+    }
+
     const result = await client.query(
       `INSERT INTO medication_entries (
          medication_id, schedule_id, user_id, status, taken_at, scheduled_for, entry_date,
@@ -845,13 +880,77 @@ async function deleteSyncedEntry(
 ): Promise<boolean> {
   const client = await getClient(userId);
   try {
+    // Deleting a counted supplement dose takes its nutrients out of the
+    // owner's totals, so the sync path carries deleteEntry's diary
+    // boundary: the health-data route reaches this writer through a
+    // context switch any medications grant allows, and the gate read and
+    // the DELETE share one critical section under the same per-medication
+    // advisory lock, so a concurrent write cannot make the row counted
+    // between the check and the delete.
+    const keyRead = await client.query(
+      `SELECT medication_id FROM medication_entries
+        WHERE user_id = $1 AND source = $2 AND source_id = $3`,
+      [userId, source, sourceId]
+    );
+    const medicationId = (
+      keyRead.rows[0] as { medication_id?: string } | undefined
+    )?.medication_id;
+    await client.query('BEGIN');
+    if (medicationId) {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `medication_entries:${userId}:${medicationId}`,
+      ]);
+    }
+    const guardRead = await client.query(
+      `SELECT me.status, me.nutrients_snapshot, m.is_supplement
+         FROM medication_entries me
+         LEFT JOIN medications m ON m.id = me.medication_id
+        WHERE me.user_id = $1 AND me.source = $2 AND me.source_id = $3`,
+      [userId, source, sourceId]
+    );
+    const row = guardRead.rows[0] as
+      | {
+          status: string;
+          nutrients_snapshot: unknown;
+          is_supplement: boolean | null;
+        }
+      | undefined;
+    if (row) {
+      const counts = row.status === 'taken' || row.status === 'prn_taken';
+      const carriesNutrition =
+        row.is_supplement === true ||
+        (row.nutrients_snapshot !== undefined &&
+          row.nutrients_snapshot !== null);
+      if (counts && carriesNutrition) {
+        const diaryAllowed = await canAccessUserData(
+          userId,
+          'diary',
+          signedInUserIdOr(userId),
+          client
+        );
+        if (!diaryAllowed) {
+          throw new MedicationEntryDiaryAccessError();
+        }
+      }
+    }
     const result = await client.query(
       `DELETE FROM medication_entries
         WHERE user_id = $1 AND source = $2 AND source_id = $3
         RETURNING id`,
       [userId, source, sourceId]
     );
-    return (result.rowCount ?? 0) > 0;
+    const ok = (result.rowCount ?? 0) > 0;
+    await client.query('COMMIT');
+    return ok;
+  } catch (error) {
+    // Roll the transaction back before the error leaves; a failed
+    // rollback (the connection is already gone) must not mask it.
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // The connection may already be gone; releasing it resets.
+    }
+    throw error;
   } finally {
     client.release();
   }

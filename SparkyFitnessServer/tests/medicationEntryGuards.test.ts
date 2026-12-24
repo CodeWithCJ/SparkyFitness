@@ -4,8 +4,10 @@ import { getClient, signedInUserIdOr } from '../db/poolManager.js';
 import {
   createEntry,
   deleteEntry,
+  deleteSyncedEntry,
   slotDecisionRowForGuard,
   updateEntry,
+  upsertSyncedEntry,
 } from '../models/medicationEntryRepository.js';
 import {
   MedicationEntryConflictError,
@@ -1314,5 +1316,206 @@ describe('supplement diary access on delete', () => {
       .mockResolvedValueOnce({ rows: [] }); // COMMIT
 
     await expect(deleteEntry('user-1', 'entry-1')).resolves.toBe(false);
+  });
+});
+
+// A supplement dose imported from the health store: the sync carries the
+// supplement's nutrient payload, so the diary boundary applies to it.
+const syncedSupplementDose = {
+  medication_id: 'med-1',
+  status: 'taken',
+  taken_at: '2026-12-13T08:03:00.000Z',
+  scheduled_for: '2026-12-13T08:00:00.000Z',
+  entry_date: '2026-12-13',
+  med_name_snapshot: 'Multivitamin',
+  dose_amount_snapshot: 1,
+  dose_amount_from_provider: false,
+  dose_unit_snapshot: 'capsule',
+  dose_unit_from_provider: false,
+  nutrients_snapshot: { calories: 10 },
+  notes: null,
+  source: 'apple_health',
+  source_id: 'dose-uuid-1',
+};
+
+describe('supplement diary access on health-store sync upserts', () => {
+  // The health-data route authenticates like any other request, so a
+  // delegate who context-switched into the owner's account (any
+  // medications grant allows it) reaches upsertSyncedEntry as the owner:
+  // the boundary lives in the shared write, not only in the route.
+  beforeEach(() => {
+    vi.mocked(signedInUserIdOr).mockImplementation((userId: string) => userId);
+  });
+
+  it('refuses to import a counted supplement dose without diary access', async () => {
+    vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [] }) // no imported row yet
+      .mockResolvedValueOnce({ rows: [] }) // no nearby manual dose
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // family: no diary grant
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
+
+    await expect(
+      upsertSyncedEntry('user-1', syncedSupplementDose)
+    ).rejects.toThrow(MedicationEntryDiaryAccessError);
+    expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
+    expect(findCall('family_access')).toBeDefined();
+  });
+
+  it('lets the account import a counted supplement dose', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [] }) // no imported row yet
+      .mockResolvedValueOnce({ rows: [] }) // no nearby manual dose
+      .mockResolvedValueOnce({ rows: [{ id: 'entry-1' }] }) // INSERT
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    await expect(
+      upsertSyncedEntry('user-1', syncedSupplementDose)
+    ).resolves.toEqual({ id: 'entry-1' });
+    expect(findCall('family_access')).toBeUndefined();
+  });
+
+  it('refuses to move a counted supplement dose out of the counted state', async () => {
+    // A re-sync delivering a non-counted status for a previously counted
+    // imported dose takes its nutrients back out of the owner's totals,
+    // which is as much a diary write as adding them.
+    vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            source_id: 'dose-uuid-1',
+            status: 'taken',
+            nutrients_snapshot: { calories: 10 },
+          },
+        ], // the imported row the upsert would update
+      })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // family: no diary grant
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
+
+    await expect(
+      upsertSyncedEntry('user-1', {
+        ...syncedSupplementDose,
+        status: 'skipped',
+      })
+    ).rejects.toThrow(MedicationEntryDiaryAccessError);
+    expect(findCall('INSERT INTO medication_entries')).toBeUndefined();
+  });
+
+  it('imports a non-counted supplement dose without the diary gate', async () => {
+    // A skipped imported dose stores no counted nutrition: the day's
+    // totals are untouched, so no boundary is crossed.
+    vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
+    query
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({ rows: [] }) // no imported row yet
+      .mockResolvedValueOnce({ rows: [] }) // no nearby manual dose
+      .mockResolvedValueOnce({ rows: [{ id: 'entry-2' }] }) // INSERT
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    await expect(
+      upsertSyncedEntry('user-1', {
+        ...syncedSupplementDose,
+        status: 'skipped',
+      })
+    ).resolves.toEqual({ id: 'entry-2' });
+    expect(findCall('family_access')).toBeUndefined();
+  });
+});
+
+describe('supplement diary access on health-store sync deletes', () => {
+  beforeEach(() => {
+    vi.mocked(signedInUserIdOr).mockImplementation((userId: string) => userId);
+  });
+
+  it('refuses to delete a synced counted supplement dose without diary access', async () => {
+    vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
+    query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            status: 'taken',
+            nutrients_snapshot: null,
+            is_supplement: true,
+          },
+        ], // guard read: counted supplement row
+      })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // family: no diary grant
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
+
+    await expect(
+      deleteSyncedEntry('user-1', 'apple_health', 'dose-uuid-1')
+    ).rejects.toThrow(MedicationEntryDiaryAccessError);
+    expect(findCall('DELETE FROM medication_entries')).toBeUndefined();
+  });
+
+  it('lets the account delete a synced counted supplement dose', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            status: 'taken',
+            nutrients_snapshot: null,
+            is_supplement: true,
+          },
+        ], // guard read: counted supplement row
+      })
+      .mockResolvedValueOnce({ rows: [{ id: 'entry-1' }], rowCount: 1 }) // DELETE
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    await expect(
+      deleteSyncedEntry('user-1', 'apple_health', 'dose-uuid-1')
+    ).resolves.toBe(true);
+    expect(findCall('family_access')).toBeUndefined();
+  });
+
+  it('deletes a synced uncounted row without the diary gate', async () => {
+    vi.mocked(signedInUserIdOr).mockReturnValue('delegate-1');
+    query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            status: 'snoozed',
+            nutrients_snapshot: null,
+            is_supplement: true,
+          },
+        ], // guard read: deferred supplement row
+      })
+      .mockResolvedValueOnce({ rows: [{ id: 'entry-1' }], rowCount: 1 }) // DELETE
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    await expect(
+      deleteSyncedEntry('user-1', 'apple_health', 'dose-uuid-1')
+    ).resolves.toBe(true);
+    expect(findCall('family_access')).toBeUndefined();
+  });
+
+  it('answers false for a missing synced entry without opening the gate', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] }) // lock-key pre-read: entry unknown
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // guard read: nothing to gate
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // DELETE
+      .mockResolvedValueOnce({ rows: [] }); // COMMIT
+
+    await expect(
+      deleteSyncedEntry('user-1', 'apple_health', 'dose-uuid-1')
+    ).resolves.toBe(false);
   });
 });
