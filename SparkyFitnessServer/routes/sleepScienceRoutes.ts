@@ -156,10 +156,13 @@ router.get(
   checkPermissionMiddleware('reports'),
   async (req, res, next) => {
     try {
+      const target = req.query.targetUserId;
+      if (target !== undefined && typeof target !== 'string') {
+        res.status(400).json({ error: 'Expected a single targetUserId.' });
+        return;
+      }
       const targetUserId =
-        req.query.targetUserId && req.query.targetUserId !== 'undefined'
-          ? req.query.targetUserId
-          : req.userId;
+        target && target !== 'undefined' ? target : req.userId;
       const tz = await loadUserTimezone(targetUserId);
       const date = req.query.date || todayInZone(tz);
       const data = await sleepScienceService.getDailyNeed(targetUserId, date);

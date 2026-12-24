@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TransactionStatus } from 'pg';
+import { log } from '../config/logging.js';
 
 const { pools } = vi.hoisted(() => ({
   pools: [] as Array<{
@@ -34,16 +36,37 @@ const [ownerPool, appPool] = pools;
 const withCode = (code: string) =>
   Object.assign(new Error(`failed (${code})`), { code });
 
-function fakeClient() {
-  return { query: vi.fn().mockResolvedValue({ rows: [] }), release: vi.fn() };
+function fakeClient(status: TransactionStatus = 'I') {
+  return {
+    getTransactionStatus: () => status,
+    query: vi.fn().mockResolvedValue({ rows: [] }),
+    release: vi.fn(),
+  };
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
   ownerPool!.connect.mockReset();
   appPool!.connect.mockReset();
 });
 
 describe('getClient connect retry', () => {
+  it.each(['T', 'E', null] as const)(
+    'discards a non-idle checkout (status %s) before setting context, without retry',
+    async (status) => {
+      const client = fakeClient(status);
+      appPool!.connect.mockResolvedValueOnce(client);
+      await expect(getClient('owner', 'delegate')).rejects.toThrow('idle');
+      expect(appPool!.connect).toHaveBeenCalledOnce();
+      expect(client.query).not.toHaveBeenCalled();
+      expect(client.release).toHaveBeenCalledExactlyOnceWith(true);
+      expect(log).toHaveBeenCalledExactlyOnceWith(
+        'error',
+        'Database checkout was not idle. Discarding the connection before starting work.'
+      );
+    }
+  );
+
   it('retries a refused connection and sets the RLS context once', async () => {
     const client = fakeClient();
     appPool!.connect

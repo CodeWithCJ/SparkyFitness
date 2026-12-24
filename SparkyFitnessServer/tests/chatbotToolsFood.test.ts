@@ -7355,12 +7355,13 @@ describe('create_meal', () => {
 describe('log_water', () => {
   it('inserts a manual water entry and syncs the aggregated daily total', async () => {
     const mockClient = {
+      getTransactionStatus: () => 'I',
       query: vi.fn().mockResolvedValue({}),
       release: vi.fn(),
     };
     const getClientSpy = vi
       .spyOn(poolManager, 'getClient')
-      .mockResolvedValue(mockClient as any);
+      .mockResolvedValue(mockClient);
     vi.mocked(measurementRepository.insertWaterIntakeLog).mockResolvedValue({
       id: ENTRY_ID,
     });
@@ -7377,6 +7378,12 @@ describe('log_water', () => {
     );
 
     expect(result).toBe('✅ Logged 500ml water for 2026-06-11.');
+    const transaction = vi.mocked(measurementRepository.insertWaterIntakeLog)
+      .mock.calls[0][10];
+    expect(transaction).toHaveProperty(
+      'getTransactionStatus',
+      expect.any(Function)
+    );
     expect(measurementRepository.insertWaterIntakeLog).toHaveBeenCalledWith(
       'user-1',
       'user-1',
@@ -7388,14 +7395,14 @@ describe('log_water', () => {
       null,
       null,
       null,
-      mockClient,
+      transaction,
       null
     );
     // The itemized entry and the aggregated water_intake row (read by the
     // dashboard) are written in the same transaction, from source of truth,
     // so a replay can never see one land without the other.
     expect(measurementRepository.recomputeWaterAggregate).toHaveBeenCalledWith(
-      mockClient,
+      transaction,
       'user-1',
       'user-1',
       '2026-06-11',
@@ -10306,9 +10313,10 @@ describe('days sent under another name', () => {
 
   beforeEach(() => {
     const spy = vi.spyOn(poolManager, 'getClient').mockResolvedValue({
+      getTransactionStatus: () => 'I',
       query: vi.fn().mockResolvedValue({}),
       release: vi.fn(),
-    } as never);
+    });
     vi.mocked(measurementRepository.insertWaterIntakeLog).mockResolvedValue({
       id: ENTRY_ID,
     });

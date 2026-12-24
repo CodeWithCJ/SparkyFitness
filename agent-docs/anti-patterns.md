@@ -7,22 +7,22 @@ Mistakes that burn tokens in code review. Avoid these and you'll ship faster.
 ### ❌ WRONG: Using getSystemClient() for user queries
 
 ```typescript
-const client = getSystemClient(); // BYPASSES RLS!
+const client = await getSystemClient(); // BYPASSES RLS!
 const meals = await client.query('SELECT * FROM foods WHERE user_id = $1', [userId]);
 ```
 
 **Why it's wrong:** RLS is completely bypassed. If userId is forged, the query succeeds anyway. Family-access delegation is ignored.
 
-### ✅ RIGHT: Use getClient() to enforce RLS
+### ✅ RIGHT: Scope the checkout and preserve RLS
 
 ```typescript
-const client = getClient(userId, authenticatedUserId); // Sets RLS context
-try {
-  const meals = await client.query('SELECT * FROM foods WHERE user_id = $1', [userId]);
-} finally {
-  client.release();
-}
+const meals = await withClient(
+  { targetUserId: userId, actorUserId: authenticatedUserId },
+  (client) => client.query('SELECT * FROM foods WHERE user_id = $1', [userId])
+);
 ```
+
+The scope uses `getClient` and releases before independent work. Inside a transaction, pass the borrowed client to helpers. See [Database connections](database-connections.md).
 
 **Exception:** `getSystemClient()` is only for startup, migrations, admin, and RLS policy management. All user data queries use `getClient()`.
 

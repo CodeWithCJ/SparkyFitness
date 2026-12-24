@@ -36,6 +36,7 @@ let mockClient: any;
 beforeEach(() => {
   mockClient = {
     query: vi.fn().mockResolvedValue({ rows: [] }),
+    getTransactionStatus: () => 'I',
     release: vi.fn(),
   };
   vi.clearAllMocks();
@@ -482,6 +483,23 @@ describe('measurementRepository.getWaterTotalsByDateRange', () => {
     expect(sql).not.toContain('entry_date <=');
     expect(params).toEqual(['user-1']);
   });
+
+  it.each([
+    [undefined, undefined],
+    ['2026-06-01', undefined],
+    [undefined, '2026-06-11'],
+  ])(
+    'uses only the ledger checkout for an incomplete range (%s, %s)',
+    async (start, end) => {
+      await measurementRepository.getWaterTotalsByDateRange(
+        'user-1',
+        start,
+        end
+      );
+      expect(getClient).toHaveBeenCalledTimes(1);
+      expect(mockClient.query).toHaveBeenCalledTimes(1);
+    }
+  );
 });
 
 describe('reportRepository.getDailyNutritionTotalsRange', () => {
