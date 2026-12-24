@@ -224,16 +224,6 @@ export async function applyWorkoutDetail(
   summary: TelemetryFields & { avg_heart_rate?: unknown }
 ): Promise<void> {
   const track = buildWorkoutTrack(record);
-  // A heart rate the person corrected in the diary stays theirs. Read before
-  // the series import, which writes the samples' own average.
-  const stored = await exerciseEntryRepository.getExerciseEntryById(
-    entryId,
-    userId
-  );
-  const own =
-    stored?.manual_fields?.includes('avg_heart_rate') === true
-      ? { ...summary, avg_heart_rate: stored.avg_heart_rate }
-      : summary;
   try {
     if (track.points.length >= 2) {
       // The server derives each lap's distance, pace and elevation from the points.
@@ -288,17 +278,20 @@ export async function applyWorkoutDetail(
   } finally {
     // Route and series writes replace these with derived values, and a failure
     // part way must not leave them, or a cleared maximum, behind.
-    await exerciseEntryRepository.updateExerciseEntryTelemetryOnly(
-      entryId,
-      userId,
-      summary
-    );
-    if (track.hrSamples.length > 0) {
-      await exerciseEntryRepository.updateExerciseEntryHeartRate(
+    try {
+      await exerciseEntryRepository.updateExerciseEntryTelemetryOnly(
         entryId,
         userId,
-        own
+        summary
       );
+    } finally {
+      if (track.hrSamples.length > 0) {
+        await exerciseEntryRepository.updateExerciseEntryHeartRate(
+          entryId,
+          userId,
+          summary
+        );
+      }
     }
   }
 }
