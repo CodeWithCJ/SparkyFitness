@@ -483,7 +483,12 @@ const YearInReviewScreen: React.FC<
           ))}
         </View>
       )}
-      <ScrollView className="flex-1" contentContainerStyle={{ flexGrow: 1 }}>
+      <ScrollView
+        // A new slide starts at its heading.
+        key={`${year}-${current}`}
+        className="flex-1"
+        contentContainerStyle={{ flexGrow: 1 }}
+      >
         <View
           className="grow justify-center px-6 py-4 gap-6"
           style={{ paddingBottom: insets.bottom + 16 }}

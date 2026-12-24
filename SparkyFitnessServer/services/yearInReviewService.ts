@@ -25,6 +25,9 @@ function weekdayCounts(days: readonly string[]): number[] {
   return counts;
 }
 
+/** Null unless there is something: assisted sets or a bad entry can go below zero. */
+const positiveOrNull = (total: number) => (total > 0 ? total : null);
+
 async function getYearInReview(
   userId: string,
   year: number
@@ -60,8 +63,10 @@ async function getYearInReview(
             activeMinutes: Math.round(activeMinutes),
             byMonth,
             // Rounded first: a total that rounds to nothing is no total.
-            totalVolumeKg: Math.round(rows.totalVolumeKg) || null,
-            totalDistanceKm: Math.round(rows.totalDistanceKm * 10) / 10 || null,
+            totalVolumeKg: positiveOrNull(Math.round(rows.totalVolumeKg)),
+            totalDistanceKm: positiveOrNull(
+              Math.round(rows.totalDistanceKm * 10) / 10
+            ),
           }
         : null,
     consistency:

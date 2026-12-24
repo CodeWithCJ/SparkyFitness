@@ -122,8 +122,12 @@ function SeasonalDay({
   }, [preview, userId, day, setShown]);
   const greeting = preview ? !previewSeen : shownDay !== day;
   // Lives here so that going back from it does not open it again.
-  const [reviewOpened, setReviewOpened] = useState(false);
-  const onReviewOpened = useCallback(() => setReviewOpened(true), []);
+  // By account, so switching accounts offers the other one theirs.
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  const onReviewOpened = useCallback(
+    () => setOpenedFor(userId ?? null),
+    [userId]
+  );
   // The effect plays for a while once the splash is gone, so it never nags.
   const [over, setOver] = useState(false);
   const waiting = !userId || greeting;
@@ -158,7 +162,7 @@ function SeasonalDay({
     <>
       {greeting && <SeasonalGreeting onDone={done} />}
       {!greeting &&
-        !reviewOpened &&
+        openedFor !== userId &&
         season === 'newYear' &&
         HOME_ROUTES.has(route) && (
           <YearInReviewAutoOpen

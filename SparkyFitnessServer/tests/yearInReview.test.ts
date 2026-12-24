@@ -111,12 +111,15 @@ describe('GET /v2/reports/year-in-review', () => {
     });
   });
 
-  it('has no total for amounts that round to nothing', async () => {
+  it.each([
+    [0.4, 0.01],
+    [-20, -1.5],
+  ])('has no total for volume %f and distance %f', async (volume, distance) => {
     getRows.mockResolvedValue({
       ...empty,
       months: [{ month: 1, workouts: 1, minutes: 10 }],
-      totalVolumeKg: 0.4,
-      totalDistanceKm: 0.01,
+      totalVolumeKg: volume,
+      totalDistanceKm: distance,
     });
 
     const res = await request(app).get('/v2/reports/year-in-review?year=2026');

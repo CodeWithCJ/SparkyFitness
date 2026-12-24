@@ -134,19 +134,23 @@ export function YearInReviewDialog({
           {data && slide && (
             <>
               <YearInReviewSlideContent slide={slide} data={data} />
-              {/* The two halves of the slide are the way through it. */}
-              <button
-                type="button"
-                className="absolute inset-y-0 left-0 w-1/3"
-                onClick={back}
-                aria-label={t('yearInReview.previous', 'Previous slide')}
-              />
-              <button
-                type="button"
-                className="absolute inset-y-0 right-0 w-2/3"
-                onClick={next}
-                aria-label={t('yearInReview.next', 'Next slide')}
-              />
+              {/* Not while Retry shows: they would cover it. */}
+              {!query.isError && (
+                <>
+                  <button
+                    type="button"
+                    className="absolute inset-y-0 left-0 w-1/3"
+                    onClick={back}
+                    aria-label={t('yearInReview.previous', 'Previous slide')}
+                  />
+                  <button
+                    type="button"
+                    className="absolute inset-y-0 right-0 w-2/3"
+                    onClick={next}
+                    aria-label={t('yearInReview.next', 'Next slide')}
+                  />
+                </>
+              )}
             </>
           )}
         </div>
