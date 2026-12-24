@@ -34,6 +34,7 @@ import {
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
 import MfaRequirementGate from '@/components/MfaRequirementGate';
 import { useInviteAcrossSignIn } from '@/hooks/Challenges/useInviteAcrossSignIn';
+import { useSharedMealAcrossSignIn } from '@/hooks/Foods/useSharedMealAcrossSignIn';
 import OidcCallback from '@/components/OidcCallback';
 import { FeatureRoute } from '@/components/FeatureRoute';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
@@ -76,6 +77,9 @@ const Immunizations = lazyWithChunkRecovery(
 );
 const Challenges = lazyWithChunkRecovery(
   () => import('./pages/Challenges/Challenges')
+);
+const SharedMealLink = lazyWithChunkRecovery(
+  () => import('./pages/Foods/SharedMealLink')
 );
 const ChallengeJoinLink = lazyWithChunkRecovery(
   () => import('./pages/Challenges/ChallengeJoinLink')
@@ -148,6 +152,7 @@ const PrivateRoute = ({ children }: { children: React.ReactNode }) => {
   const { user, loading } = useAuth();
   // A signed-out invite link resumes its join after sign-in.
   useInviteAcrossSignIn(!!user, loading);
+  useSharedMealAcrossSignIn(!!user, loading);
 
   if (loading) {
     return (
@@ -479,6 +484,12 @@ const router = createBrowserRouter([
           {
             path: 'foods',
             Component: FoodDatabaseManager,
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            // A meal share link; the code is in the fragment.
+            path: 'foods/shared-meal',
+            Component: SharedMealLink,
             ErrorBoundary: RouteErrorBoundary,
           },
           {

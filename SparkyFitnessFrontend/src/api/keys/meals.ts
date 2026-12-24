@@ -8,6 +8,7 @@ export const mealKeys = {
   impact: (mealId: string) => [...mealKeys.one(mealId), 'impact'] as const,
   recent: (limit: number) => [...mealKeys.all, 'recent', limit] as const,
   top: (limit: number) => [...mealKeys.all, 'top', limit] as const,
+  share: (mealId: string) => [...mealKeys.one(mealId), 'share'] as const,
 };
 export const foodKeys = {
   all: ['foods'] as const,

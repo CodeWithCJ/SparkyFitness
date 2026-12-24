@@ -71,6 +71,7 @@ BEGIN
     'lab_report_scan_jobs',
     'action_tags',
     'shopping_list_items',
+    'meal_share_links',
     'custom_run_programs',
     'fitness_tests',
     'routes',
@@ -494,6 +495,24 @@ AS $function$
     WHERE m.challenge_id = p_challenge_id
       AND m.user_id = authenticated_user_id()
   );
+$function$;
+
+-- Meal share links: the one live link whose code hashes to p_code_hash, for
+-- the person opening it. SECURITY DEFINER because the row belongs to the
+-- link's owner (owner-only policy); it answers only for an exact sha256 of a
+-- 128-bit code, only while the link is live, and never returns the stored
+-- (encrypted) code. The row is held FOR SHARE until the caller's transaction
+-- ends, so a copy that read it finishes before the owner's stop or new link.
+CREATE OR REPLACE FUNCTION public.meal_share_link_by_hash(p_code_hash text)
+RETURNS TABLE (meal_id uuid, user_id uuid, snapshot jsonb, expires_at timestamptz)
+LANGUAGE sql VOLATILE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  SELECT l.meal_id, l.user_id, l.snapshot, l.expires_at
+    FROM public.meal_share_links l
+   WHERE l.code_hash = p_code_hash
+     AND l.expires_at > NOW()
+     FOR SHARE;
 $function$;
 
 -- Foods: which of these foods, all owned by the current profile, does another
@@ -956,6 +975,10 @@ SELECT create_owner_policy('food_source_sync_job_items');
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');
 SELECT create_owner_policy('shopping_list_items');
+-- Meal share links: owner-only. Opening a link is done by the server, which
+-- reads the one row whose code hash matches and copies its snapshot into the
+-- opener's own library under their own context.
+SELECT create_owner_policy('meal_share_links');
 -- Custom policy for exercise_entries to allow access if linked to an owned exercise_preset_entry
 CREATE POLICY select_exercise_preset_entry_linked_policy ON public.exercise_entries FOR SELECT TO PUBLIC
 USING (

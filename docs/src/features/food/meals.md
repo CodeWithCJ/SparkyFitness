@@ -43,6 +43,25 @@ In the Diary, press the fork and knife on a meal card and open **Your Meals**. P
 
 **Import recipe ingredients** reads a recipe from [Mealie](/features/settings/external-providers) and turns its ingredients into foods for a new meal. It never writes back to the recipe.
 
+## Share a copy with someone
+
+A public meal is the same meal for everyone. To give someone a meal they can change, send them a copy.
+
+1. In **Meal Management**, open the row's **...** menu and press **Share a copy…**.
+2. Press **Make a link (14 days)** and send the link, for example in a message. Open **Share a copy…** again later to copy the same link while it works.
+3. The person opens the link, sees the meal and its ingredients, and presses **Add to my meals**.
+
+| Control | What it does |
+| --- | --- |
+| **Share a copy…** | Opens the link for one of your own meals |
+| **Make a link** / **Make a new link** | Makes a link that works for 14 days. A new link stops the old one |
+| Link box and copy button | The live link, shown again until it stops or runs out. A link made before this was possible cannot be shown; make a new one |
+| **Stop the link** | The link stops working at once |
+| **Add a shared meal** | On the Meal Management card: paste a link or code someone sent you |
+| **Add to my meals** | Adds your own copy and opens it |
+
+The copy is yours: the meal, any meals it holds and the foods the owner made are all copied into your library, so you can change amounts, foods and nutrition. Public foods stay linked. The link holds the meal as it was when it was made; later changes are not sent. Recipe steps, times, tags and the source link come along too. A meal that uses another account's private foods or meals (ones you see through family access) cannot be shared, and if a public food or meal it uses is made private later, the link can no longer be used. Photos uploaded to the meal come along and are copied into your copy (a photo linked from another website is left out), so they stay if the owner later removes theirs (photos of the foods are not copied). A link opened while signed out waits for the sign-in. Only you can share your meals or add a copy for yourself; family access cannot do it for you.
+
 ## Change or delete
 
 Each row in **Meal Management** opens the meal, with **Edit** and **Delete**. Deleting a meal removes it from the list; a diary day that already logged it keeps its entries, because a diary entry is a copy.
