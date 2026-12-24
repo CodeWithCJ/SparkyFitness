@@ -149,7 +149,7 @@ The `sparky_manage_food` tool supports the following actions:
 
 ### `copy_from_yesterday`
 
-Copy one meal slot or an entire day in one transaction. If any write fails, the diary stays unchanged. The result counts meal slots, so a breakfast with four foods counts as one.
+Copy one meal slot or an entire day in one transaction. If any write fails, the diary stays unchanged. The result counts meal slots, so a breakfast with four foods counts as one. Use `meal_type` or `meal_type_id` to select a slot. The tool rejects saved meal, food and diary entry selectors such as `meal_name`, `food_id` and `entry_id`.
 
 | Parameter | Meaning |
 | --- | --- |
@@ -159,7 +159,7 @@ Copy one meal slot or an entire day in one transaction. If any write fails, the 
 | `meal_type` | Built-in name such as `breakfast`. Omit both selectors to copy the whole day. |
 | `client_id` | Optional UUID for a single copy operation in this diary. Without one, every call creates a new copy. |
 
-For safe retries, generate a UUID before the first call and send explicit dates. If the response is lost, retry in the **same diary** with the same UUID, dates and meal selection. A completed copy returns its original counts without adding servings. Reusing the UUID for a different selection in that diary fails. Use a new UUID for another serving, even if the contents are identical.
+For safe retries, generate a UUID before the first call and send explicit dates. If the response is lost, retry in the **same diary** with the same UUID, dates and meal selection. A completed copy returns its original counts without adding servings. Reusing the UUID for a different selection in that diary fails. An empty result is also saved. Use a new UUID to copy entries added later or to request another serving.
 
 ### `save_as_meal_template`
 

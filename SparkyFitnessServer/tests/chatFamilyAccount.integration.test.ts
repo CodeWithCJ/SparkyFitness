@@ -26,6 +26,7 @@ import chatRepository, {
   getChatTurnStatus,
 } from '../models/chatRepository.js';
 import userRepository from '../models/userRepository.js';
+import { createMealType, deleteMealType } from '../models/mealType.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 
 async function dbReachable(): Promise<boolean> {
@@ -270,6 +271,39 @@ describe.runIf(RUN)("chat in a family member's account", () => {
       })
     ).toBe('✅ Copied 1 meal slot to 2026-01-11.');
     expect(await ownerEntries(copy.target_date)).toHaveLength(3);
+  });
+
+  it('replays a delegated copy after the owner reassigns its meal type but rejects a new copy', async () => {
+    const type = await createMealType({ name: 'Second breakfast' }, OWNER);
+    const replacement = await createMealType({ name: 'Brunch' }, OWNER);
+    const copy = {
+      action: 'copy_from_yesterday',
+      source_date: '2026-01-12',
+      target_date: '2026-01-13',
+      meal_type_id: type.id,
+      client_id: randomUUID(),
+    };
+    const tool = 'sparky_manage_food';
+    const delegate = chatIn(OWNER, DIARY);
+    await delegate(tool, {
+      ...logFood(copy.source_date),
+      meal_type_id: type.id,
+    });
+    expect(await delegate(tool, copy)).toBe(
+      '✅ Copied 1 meal slot to 2026-01-13.'
+    );
+
+    await deleteMealType(type.id, OWNER, {
+      mode: 'reassign',
+      targetMealTypeId: replacement.id,
+    });
+    expect(await delegate(tool, copy)).toBe(
+      '✅ Already copied 1 meal slot to 2026-01-13.'
+    );
+    expect(await delegate(tool, { ...copy, client_id: randomUUID() })).toMatch(
+      /^Error \[VALIDATION\]/
+    );
+    expect(await ownerEntries(copy.target_date)).toHaveLength(1);
   });
 
   describe('by name, without switching', () => {

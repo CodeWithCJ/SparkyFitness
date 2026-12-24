@@ -801,7 +801,7 @@ const copyClientId = uuidSchema
     'Optional UUID for copy_from_yesterday. Reuse only to retry the same copy in the same diary. Omit or change for a new serving.'
   );
 
-const copyFromYesterdaySchema = z
+export const copyFromYesterdaySchema = z
   .object({
     action: z.literal('copy_from_yesterday'),
     client_id: copyClientId,

@@ -798,6 +798,27 @@ describe('POST /mcp with a read-only API key (#2678)', () => {
     expect(failed).toBe(true);
   });
 
+  it.each([
+    { meal_name: 'Dinner' },
+    { meal_id: TEST_USER },
+    { food_name: 'Oats' },
+    { food_id: TEST_USER },
+    { entry_id: TEST_USER },
+    { variant_id: 'external-id' },
+    { meal_type: 'breakfast', food_name: 'Oats' },
+  ])(
+    'rejects a copy with an unsupported selector instead of widening it: %j',
+    async (selector) => {
+      const res = await callTool('Bearer valid', 'sparky_manage_food', {
+        action: 'copy_from_yesterday',
+        ...selector,
+      });
+      expect(res.body.result.isError).toBe(true);
+      expect(res.body.result.content[0].text).toMatch(/^Error \[VALIDATION\]/);
+      expect(createOrReplayMealCopy).not.toHaveBeenCalled();
+    }
+  );
+
   it('passes the copy UUID through MCP only for a key with write access', async () => {
     const args = {
       action: 'copy_from_yesterday',

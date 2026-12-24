@@ -82,6 +82,7 @@ import {
 import { convertEnergy } from './unitConversion.js';
 import { truncateNote } from './truncation.js';
 import {
+  copyFromYesterdaySchema,
   manageFoodSchema,
   manageFoodInput,
   mealIngredientItemSchema,
@@ -2063,6 +2064,38 @@ Actions:
         );
         if (unclear) return unclear;
 
+        if (normalized.action === 'copy_from_yesterday') {
+          // Dropping an unsupported selector such as meal_name could turn a
+          // request for one item into a whole-day write. Check before cleanup.
+          const dayAliases = ['date', 'entry_date', 'start_date', 'end_date'];
+          const unsupported = Object.keys(normalized).find(
+            (key) =>
+              !Object.hasOwn(copyFromYesterdaySchema.shape, key) &&
+              !dayAliases.includes(key)
+          );
+          if (unsupported) {
+            return ERRORS.VALIDATION(
+              `copy_from_yesterday does not take ${unsupported}. Use meal_type or meal_type_id for one meal slot. Omit both to copy the whole day.`
+            );
+          }
+
+          // A copy has two days, so a day under another name could be either.
+          if (!(normalized.source_date && normalized.target_date)) {
+            const known = [
+              normalized.source_date,
+              normalized.target_date || todayInZone(tz),
+            ];
+            const unclearDay = dayAliases.find(
+              (key) => normalized[key] && !known.includes(normalized[key])
+            );
+            if (unclearDay) {
+              return ERRORS.VALIDATION(
+                `copy_from_yesterday does not take ${unclearDay}. Send source_date (the day to copy from) and target_date (the day to copy to).`
+              );
+            }
+          }
+        }
+
         // Models routinely paste a lookup result's provider "External ID"
         // into food_id, which must be an internal UUID. When the food_name is
         // also present, drop the bad id and resolve by name (log_food's
@@ -2128,28 +2161,6 @@ Actions:
             'end_date',
           ]);
           if (conflict) return conflict;
-        }
-        // A copy has two days, so a day under another name could be either.
-        if (
-          normalized.action === 'copy_from_yesterday' &&
-          !(normalized.source_date && normalized.target_date)
-        ) {
-          // Without target_date the copy goes to today, so today is no news.
-          const known = [
-            normalized.source_date,
-            normalized.target_date || todayInZone(tz),
-          ];
-          const unclearDay = [
-            'date',
-            'entry_date',
-            'start_date',
-            'end_date',
-          ].find((key) => normalized[key] && !known.includes(normalized[key]));
-          if (unclearDay) {
-            return ERRORS.VALIDATION(
-              `copy_from_yesterday does not take ${unclearDay}. Send source_date (the day to copy from) and target_date (the day to copy to).`
-            );
-          }
         }
         // Default missing entry_date to today's date string for logging actions
         if (
@@ -4056,18 +4067,21 @@ Actions:
               const today = todayInZone(tz);
               const targetDate = args.target_date ?? today;
               const sourceDate = args.source_date ?? addDays(today, -1);
-              const mealType =
-                args.meal_type_id || args.meal_type
-                  ? await resolveMealType(
-                      userId,
-                      args.meal_type_id,
-                      args.meal_type
-                    )
-                  : undefined;
-              if (mealType === null) {
-                return ERRORS.VALIDATION(
-                  `Meal type "${args.meal_type_id ?? args.meal_type}" was not found or is not available to this user.`
+              // The service replays a receipt before validating current meal
+              // types, even if the original slot has since been reassigned.
+              let mealTypeId = args.meal_type_id;
+              if (!mealTypeId && args.meal_type) {
+                const mealType = await resolveMealType(
+                  userId,
+                  undefined,
+                  args.meal_type
                 );
+                if (!mealType) {
+                  return ERRORS.VALIDATION(
+                    `Meal type "${args.meal_type}" was not found or is not available to this user.`
+                  );
+                }
+                mealTypeId = mealType.id;
               }
               // Invocation IDs change on retry. Only a client-supplied operation
               // ID can distinguish a retry from another intentional serving.
@@ -4075,11 +4089,11 @@ Actions:
                 client_id: args.client_id ?? randomUUID(),
                 expectedOwnerId: userId,
                 sourceDate,
-                ...(mealType
+                ...(mealTypeId
                   ? {
                       kind: 'meal',
-                      sourceMealTypeId: mealType.id,
-                      targetMealTypeId: mealType.id,
+                      sourceMealTypeId: mealTypeId,
+                      targetMealTypeId: mealTypeId,
                       targetDates: [targetDate],
                     }
                   : { kind: 'day', targetDate }),
@@ -4096,7 +4110,9 @@ Actions:
               );
               if (!copied) {
                 return formatConfirmation(
-                  'No entries found to copy from the source date.'
+                  replayed
+                    ? 'The original copy found no entries. Use a new client_id to copy newly added entries.'
+                    : 'No entries found to copy from the source date.'
                 );
               }
               clearUserTdeeCache(userId);
