@@ -516,6 +516,28 @@ describe('createExternalDataProvider - mutual exclusion', () => {
       externalProviderRepository.createExternalDataProvider
     ).not.toHaveBeenCalled();
   });
+
+  it('answers the same when a concurrent save won and the index refuses the row', async () => {
+    vi.mocked(
+      externalProviderRepository.userHasProviderOfType
+    ).mockResolvedValue(false);
+    vi.mocked(
+      externalProviderRepository.createExternalDataProvider
+    ).mockRejectedValueOnce(
+      Object.assign(new Error('duplicate key'), {
+        code: '23505',
+        constraint: 'uq_external_data_providers_user_dexcom',
+      })
+    );
+
+    await expectBadRequest(
+      externalProviderService.createExternalDataProvider(OWNER, {
+        provider_type: 'dexcom',
+        provider_name: 'Dexcom 2',
+      }),
+      /already have a Dexcom provider/
+    );
+  });
 });
 
 describe('updateExternalDataProvider - mutual exclusion + invalidation', () => {

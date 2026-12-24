@@ -27,6 +27,7 @@ import { resolveIsAdminByUserId } from '../utils/adminCheck.js';
 import { resolveCorosMcpUrl } from '../integrations/coros/corosConstants.js';
 import { normalizeDexcomRegion } from '../integrations/dexcom/dexcomRegions.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
+import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import {
   MCP_SERVER_PROVIDER_TYPE,
   ROUTING_PROVIDER_TYPE,
@@ -109,6 +110,15 @@ function badRequest(message: string) {
 
 // Dexcom's link, sync, status and disconnect work on the user's Dexcom row, and
 // its readings share one reserved source, so a user has at most one Dexcom row.
+// The index decides; the check before a save only answers earlier.
+const ONE_DEXCOM_INDEX = 'uq_external_data_providers_user_dexcom';
+
+function secondDexcomProviderError() {
+  return badRequest(
+    'You already have a Dexcom provider. Edit that one instead of adding another.'
+  );
+}
+
 async function refuseSecondDexcomProvider(
   userId: string,
   exceptProviderId: string | null = null
@@ -120,9 +130,7 @@ async function refuseSecondDexcomProvider(
       exceptProviderId
     )
   ) {
-    throw badRequest(
-      'You already have a Dexcom provider. Edit that one instead of adding another.'
-    );
+    throw secondDexcomProviderError();
   }
 }
 
@@ -542,6 +550,9 @@ async function createExternalDataProvider(
     }
     return newProvider;
   } catch (error) {
+    if (isUniqueViolationOn(error, ONE_DEXCOM_INDEX)) {
+      throw secondDexcomProviderError();
+    }
     log(
       'error',
       `Error creating external data provider for user ${authenticatedUserId} in externalProviderService:`,
@@ -707,6 +718,9 @@ async function updateExternalDataProvider(
     }
     return updatedProvider;
   } catch (error) {
+    if (isUniqueViolationOn(error, ONE_DEXCOM_INDEX)) {
+      throw secondDexcomProviderError();
+    }
     log(
       'error',
       `Error updating external data provider ${providerId} by user ${authenticatedUserId} in externalProviderService:`,
