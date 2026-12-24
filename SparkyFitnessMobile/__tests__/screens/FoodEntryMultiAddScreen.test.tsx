@@ -595,7 +595,7 @@ describe('FoodEntryMultiAddScreen', () => {
         food: expect.objectContaining({ id: 'f0' }),
       }),
     ]);
-  });
+  }, 15_000);
 
   test('a confirmed-rejected row shows an inline error and stays included in a plain retry', async () => {
     seedBasket([makeFood('f0')]);

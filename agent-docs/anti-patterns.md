@@ -322,9 +322,9 @@ pnpm --filter sparkyfitnessserver test & pnpm --filter sparkyfitnessfrontend tes
 ### ✅ RIGHT: Run one package's validation and tests at a time (sequentially)
 
 ```bash
-cd SparkyFitnessServer && pnpm test && pnpm run validate
-cd ../SparkyFitnessFrontend && pnpm test && pnpm run validate
-cd ../SparkyFitnessMobile && pnpm test && pnpm run validate
+(cd SparkyFitnessServer && pnpm run test:ci && pnpm run validate) &&
+  (cd SparkyFitnessFrontend && pnpm run test:ci && pnpm run validate) &&
+  (cd SparkyFitnessMobile && pnpm run test:ci && pnpm run validate)
 ```
 
 ---

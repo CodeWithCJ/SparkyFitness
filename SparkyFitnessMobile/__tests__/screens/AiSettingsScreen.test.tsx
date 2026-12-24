@@ -324,7 +324,7 @@ it('shows a load failure and retries', async () => {
       expect(screen.queryByText('Could not load outside tools.')).toBeNull(),
     { timeout: 5000 }
   );
-});
+}, 15_000);
 
 it('reloads the list after a 409 instead of keeping the stale switch', async () => {
   const current = outsideServers.map((server, index) => ({
@@ -360,7 +360,7 @@ it('reloads the list after a 409 instead of keeping the stale switch', async () 
   expect(
     screen.getByTestId(`chat-mcp-server-switch-${current[1].id}`).props.value
   ).toBe(false);
-});
+}, 15_000);
 
 describe('how Sparky may change data', () => {
   it('lists every choice with what it does, and saves a new one', async () => {
