@@ -36,7 +36,7 @@ it.each([
         components={{ docLink: <a href="https://example.test" /> }}
       />
     );
-    expect(container.querySelector('a')?.textContent).not.toBe('');
+    expect(container.querySelector('a')?.textContent).toBeTruthy();
     unmount();
   }
 });
