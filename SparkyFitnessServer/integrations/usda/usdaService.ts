@@ -4,6 +4,7 @@ import {
   normalizeBarcode,
   normalizeServingUnit,
 } from '../../utils/foodUtils.js';
+import { detailCache } from '../foodProviders/detailCache.js';
 // Scale a per-100g map of provider nutrient values to a variant's serving and
 // round to keep small micronutrient values (e.g. 18 mg magnesium) meaningful.
 function scaleProviderNutrients(
@@ -18,6 +19,12 @@ function scaleProviderNutrients(
 }
 // Using native fetch (standard in Node 22+)
 const USDA_API_BASE_URL = 'https://api.nal.usda.gov/fdc/v1';
+
+// The bulk endpoint takes at most 20 ids. A search never waits longer than the
+// timeout for the extra servings: rows then show as they would without them.
+const USDA_BULK_FOODS_LIMIT = 20;
+const USDA_PORTIONS_TIMEOUT_MS = 3000;
+const USDA_PORTIONS_CACHE = 'usda-portions';
 
 // Excludes Branded (manufacturer SKU noise) by default so a plain query like
 // "chicken breast" reaches the generic entry instead of retail duplicates.
@@ -147,6 +154,13 @@ export interface UsdaPortion {
   modifier?: string;
 }
 
+/** A serving as search results send it; details call it a portion. */
+export interface UsdaMeasure {
+  gramWeight: number;
+  disseminationText?: string;
+  rank?: number;
+}
+
 export interface UsdaFood {
   description: string;
   brandName?: string;
@@ -160,6 +174,7 @@ export interface UsdaFood {
   packageWeight?: string;
   foodNutrients?: UsdaNutrient[];
   foodPortions?: UsdaPortion[];
+  foodMeasures?: UsdaMeasure[];
 }
 
 export interface UsdaSearchResponse {
@@ -307,6 +322,93 @@ async function getUsdaFoodDetails(
     );
     throw error;
   }
+}
+
+/**
+ * Fills `foodPortions` for search results that came without servings (SR Legacy
+ * and Foundation foods), with one bulk request per 20 foods. Best effort: a
+ * failure leaves the results as they were.
+ */
+async function attachUsdaPortions(
+  foods: UsdaFood[],
+  apiKey: string | undefined,
+  signal?: AbortSignal
+): Promise<void> {
+  const missing: UsdaFood[] = [];
+  for (const food of foods) {
+    if (
+      food.dataType === 'Branded' ||
+      food.foodMeasures?.length ||
+      food.foodPortions?.length
+    ) {
+      continue;
+    }
+    const cached = detailCache.get<UsdaPortion[]>(
+      USDA_PORTIONS_CACHE,
+      String(food.fdcId)
+    );
+    if (cached) food.foodPortions = cached;
+    else missing.push(food);
+  }
+  if (missing.length === 0) return;
+
+  const url = `${USDA_API_BASE_URL}/foods?${new URLSearchParams({
+    api_key: apiKey || '',
+  }).toString()}`;
+  const timeout = AbortSignal.timeout(USDA_PORTIONS_TIMEOUT_MS);
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const chunks: UsdaFood[][] = [];
+  for (let i = 0; i < missing.length; i += USDA_BULK_FOODS_LIMIT) {
+    chunks.push(missing.slice(i, i + USDA_BULK_FOODS_LIMIT));
+  }
+
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      try {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          // One nutrient (energy) keeps the reply small; portions come anyway.
+          body: JSON.stringify({
+            fdcIds: chunk.map((food) => Number(food.fdcId)),
+            format: 'full',
+            nutrients: [208],
+          }),
+          signal: requestSignal,
+        });
+        if (!response.ok) {
+          throw new Error(`USDA API returned status ${response.status}`);
+        }
+        const details = (await response.json()) as UsdaFood[];
+        const portionsById = new Map(
+          details.map((detail) => [
+            String(detail.fdcId),
+            detail.foodPortions ?? [],
+          ])
+        );
+        for (const food of chunk) {
+          const portions = portionsById.get(String(food.fdcId));
+          if (!portions) continue;
+          food.foodPortions = portions;
+          detailCache.set(USDA_PORTIONS_CACHE, String(food.fdcId), portions);
+        }
+      } catch (error) {
+        log('warn', 'USDA servings lookup for search results failed:', error);
+      }
+    })
+  );
+}
+
+/** The food's servings, whether it came from a search or a details request. */
+function usdaPortionsOf(food: UsdaFood): UsdaPortion[] {
+  if (food.foodPortions?.length) return food.foodPortions;
+  return [...(food.foodMeasures ?? [])]
+    .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
+    .map((measure) => ({
+      gramWeight: measure.gramWeight,
+      amount: 1,
+      portionDescription: measure.disseminationText,
+    }));
 }
 
 function evaluateFraction(fractionStr: string | null | undefined): number {
@@ -603,75 +705,77 @@ function mapUsdaBarcodeProduct(food: UsdaFood) {
     }
   }
 
-  // 4. Portions from foodPortions (for SR Legacy, Foundation, and Survey foods)
-  if (Array.isArray(food.foodPortions)) {
-    for (const portion of food.foodPortions) {
-      const gramWeight = portion.gramWeight;
-      if (gramWeight > 0) {
-        let amount = portion.amount > 0 ? portion.amount : 1.0;
-        let unit = 'serving';
+  // 4. Portions (for SR Legacy, Foundation, and Survey foods)
+  for (const portion of usdaPortionsOf(food)) {
+    const gramWeight = portion.gramWeight;
+    // USDA's placeholder for an unstated amount is not a unit anyone can log.
+    const isPlaceholder =
+      portion.portionDescription?.trim().toLowerCase() ===
+      'quantity not specified';
+    if (gramWeight > 0 && !isPlaceholder) {
+      let amount = portion.amount > 0 ? portion.amount : 1.0;
+      let unit = 'serving';
 
-        const measureUnitName = portion.measureUnit?.name;
-        if (
-          measureUnitName &&
-          measureUnitName.toLowerCase() !== 'undetermined' &&
-          measureUnitName.toLowerCase() !== 'quantity not specified' &&
-          measureUnitName.toLowerCase() !== 'not specified'
-        ) {
-          unit = measureUnitName;
-        } else if (portion.portionDescription) {
-          unit = portion.portionDescription;
-        } else if (portion.modifier) {
-          unit = portion.modifier;
-        }
-
-        // Check if description has a mixed weight/count pattern (e.g. "30g or 1 piece", "1 piece (30g)")
-        const mixed = parseMixedPortionDescription(
-          portion.portionDescription || portion.modifier
-        );
-        if (mixed) {
-          amount = mixed.amount;
-          unit = mixed.unit;
-          const finalGramWeight =
-            gramWeight > 0 ? gramWeight : mixed.weight > 0 ? mixed.weight : 0;
-          addVariant(amount, unit, finalGramWeight / 100, false);
-          continue;
-        }
-
-        // Parse quantity prefix from unit text if present (e.g. "1 cup", "1/2 cup")
-        const match = unit.trim().match(/^([\d\s./]+)\s+(.+)$/);
-        if (match) {
-          const parsedSize = evaluateFraction(match[1]);
-          const parsedUnit = match[2].trim();
-          if (parsedSize > 0 && parsedUnit) {
-            amount = parsedSize;
-            unit = parsedUnit;
-          }
-        }
-
-        // Guard against numeric IDs (like "10205" or "90000") that sometimes populate the modifier field
-        if (/^\d+$/.test(unit)) {
-          if (
-            portion.portionDescription &&
-            !/^\d+$/.test(portion.portionDescription)
-          ) {
-            unit = portion.portionDescription;
-            const descMatch = unit.trim().match(/^([\d\s./]+)\s+(.+)$/);
-            if (descMatch) {
-              const parsedSize = evaluateFraction(descMatch[1]);
-              const parsedUnit = descMatch[2].trim();
-              if (parsedSize > 0 && parsedUnit && !/^\d+$/.test(parsedUnit)) {
-                amount = parsedSize;
-                unit = parsedUnit;
-              }
-            }
-          } else {
-            unit = 'serving';
-          }
-        }
-
-        addVariant(amount, unit, gramWeight / 100, false);
+      const measureUnitName = portion.measureUnit?.name;
+      if (
+        measureUnitName &&
+        measureUnitName.toLowerCase() !== 'undetermined' &&
+        measureUnitName.toLowerCase() !== 'quantity not specified' &&
+        measureUnitName.toLowerCase() !== 'not specified'
+      ) {
+        unit = measureUnitName;
+      } else if (portion.portionDescription) {
+        unit = portion.portionDescription;
+      } else if (portion.modifier) {
+        unit = portion.modifier;
       }
+
+      // Check if description has a mixed weight/count pattern (e.g. "30g or 1 piece", "1 piece (30g)")
+      const mixed = parseMixedPortionDescription(
+        portion.portionDescription || portion.modifier
+      );
+      if (mixed) {
+        amount = mixed.amount;
+        unit = mixed.unit;
+        const finalGramWeight =
+          gramWeight > 0 ? gramWeight : mixed.weight > 0 ? mixed.weight : 0;
+        addVariant(amount, unit, finalGramWeight / 100, false);
+        continue;
+      }
+
+      // Parse quantity prefix from unit text if present (e.g. "1 cup", "1/2 cup")
+      const match = unit.trim().match(/^([\d\s./]+)\s+(.+)$/);
+      if (match) {
+        const parsedSize = evaluateFraction(match[1]);
+        const parsedUnit = match[2].trim();
+        if (parsedSize > 0 && parsedUnit) {
+          amount = parsedSize;
+          unit = parsedUnit;
+        }
+      }
+
+      // Guard against numeric IDs (like "10205" or "90000") that sometimes populate the modifier field
+      if (/^\d+$/.test(unit)) {
+        if (
+          portion.portionDescription &&
+          !/^\d+$/.test(portion.portionDescription)
+        ) {
+          unit = portion.portionDescription;
+          const descMatch = unit.trim().match(/^([\d\s./]+)\s+(.+)$/);
+          if (descMatch) {
+            const parsedSize = evaluateFraction(descMatch[1]);
+            const parsedUnit = descMatch[2].trim();
+            if (parsedSize > 0 && parsedUnit && !/^\d+$/.test(parsedUnit)) {
+              amount = parsedSize;
+              unit = parsedUnit;
+            }
+          }
+        } else {
+          unit = 'serving';
+        }
+      }
+
+      addVariant(amount, unit, gramWeight / 100, false);
     }
   }
 
@@ -699,6 +803,7 @@ function mapUsdaBarcodeProduct(food: UsdaFood) {
 }
 export { searchUsdaFoods };
 export { getUsdaFoodDetails };
+export { attachUsdaPortions };
 export { searchUsdaFoodsByBarcode };
 export { mapUsdaBarcodeProduct };
 export default {

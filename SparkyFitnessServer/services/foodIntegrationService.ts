@@ -4,6 +4,7 @@ import {
   assertNoFatSecretApiError,
   foodNutrientCache,
   CACHE_DURATION_MS,
+  FOOD_CACHE_MAX_ENTRIES,
   FATSECRET_API_BASE_URL,
 } from '../integrations/fatsecret/fatsecretService.js';
 import MealieService from '../integrations/mealie/mealieService.js';
@@ -266,7 +267,10 @@ async function getFatSecretNutrients(
             : await requestNutrients(false);
       }
     }
-    // Store in cache
+    // Store in cache, dropping the oldest entry once it is full
+    if (foodNutrientCache.size >= FOOD_CACHE_MAX_ENTRIES) {
+      foodNutrientCache.delete(foodNutrientCache.keys().next().value);
+    }
     foodNutrientCache.set(cacheKeyFor(servedPremier), {
       data: data,
       expiry: Date.now() + CACHE_DURATION_MS,

@@ -6,6 +6,7 @@ vi.mock('../integrations/fatsecret/fatsecretService.js', () => ({
   // Created inside the factory: vi.mock is hoisted above module scope.
   foodNutrientCache: new Map(),
   CACHE_DURATION_MS: 60_000,
+  FOOD_CACHE_MAX_ENTRIES: 100,
   FATSECRET_API_BASE_URL: 'https://platform.fatsecret.com/rest',
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));

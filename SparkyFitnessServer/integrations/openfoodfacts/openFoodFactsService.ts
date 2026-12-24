@@ -1427,9 +1427,10 @@ function extractOffProviderNutrients(
   return { values, units };
 }
 
-function mapOpenFoodFactsProduct(
+// One mapping at one basis: the label serving (auto-scale) or 100 g/ml.
+function mapOffProductAtBasis(
   product: OffProduct,
-  { autoScale = true, language = 'en' } = {}
+  { autoScale, language }: { autoScale: boolean; language: string }
 ) {
   const nutriments = product.nutriments || {};
   const statedServingQuantity = parseOffNumber(product.serving_quantity);
@@ -1697,6 +1698,35 @@ function mapOpenFoodFactsProduct(
       ? { variants: [metricVariant, householdVariant] }
       : {}),
   };
+}
+
+function mapOpenFoodFactsProduct(
+  product: OffProduct,
+  { autoScale = true, language = 'en' } = {}
+) {
+  const food = mapOffProductAtBasis(product, { autoScale, language });
+  if (autoScale) return food;
+  // With auto-scale off the default stays 100 g/ml, so the label's serving (and
+  // its household name) is mapped at its own weight and listed beside it.
+  const declared = parseOffNumber(product.serving_quantity);
+  const base = food.default_variant;
+  if (
+    declared === null ||
+    declared <= 0 ||
+    declared === base.serving_size ||
+    contradictsDeclaredServing(
+      parseOffHouseholdServing(product.serving_size).weight,
+      declared,
+      base.serving_unit
+    )
+  ) {
+    return food;
+  }
+  const scaled = mapOffProductAtBasis(product, { autoScale: true, language });
+  const servings = (scaled.variants ?? [scaled.default_variant]).map(
+    (variant) => ({ ...variant, is_default: false })
+  );
+  return { ...food, variants: [base, ...servings] };
 }
 export { searchOpenFoodFacts, isPublicOpenFoodFactsHost };
 export { searchOpenFoodFactsByBarcodeFields };
