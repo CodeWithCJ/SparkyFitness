@@ -2308,6 +2308,25 @@ describe('MeasurementsAddScreen — body fat calculator', () => {
     expect(getField(screen, 'waist').props.value).toBe('');
   });
 
+  test('a typed value wins over the last recorded one', async () => {
+    setProfile({ gender: 'male', date_of_birth: '1990-01-01' });
+    setPreferences({
+      default_weight_unit: 'kg',
+      default_measurement_unit: 'cm',
+      body_fat_algorithm: 'U.S. Navy',
+    });
+    setLatestMeasurements({ height: 175, waist: 84, neck: 38 });
+    const screen = renderScreen();
+    fireEvent.changeText(getField(screen, 'waist'), '80');
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('calculate-body-fat'));
+    });
+
+    // 12.8 for the typed waist of 80; the recorded 84 would give 16.2.
+    expect(getField(screen, 'bodyFatPercentage').props.value).toBe('12.8');
+  });
+
   test('Use recent off requires the form values to be filled in', async () => {
     setProfile({ gender: 'male', date_of_birth: '1990-01-01' });
     setPreferences({

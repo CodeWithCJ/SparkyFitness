@@ -224,60 +224,102 @@ export const calculateRelativeFatMass = (
   return result !== null && result > 0 ? result : null;
 };
 
+/** Metric inputs for a body-fat calculation, as the API stores them (kg / cm). */
+export interface BodyFatMeasurementInputs {
+  weightKg: number | null;
+  heightCm: number | null;
+  waistCm: number | null;
+  neckCm: number | null;
+  hipsCm: number | null;
+}
+
 /**
- * The Navy estimate as a nullable convenience over `calculateBodyFatNavy`:
- * missing inputs or a waist no larger than the neck give null instead of a
- * throw or the 0 that function returns outside its domain.
+ * The inputs a body-fat calculation runs on. A value in the form always wins;
+ * with `useRecent`, an empty field is filled from the last recorded value.
+ * `recentValues` must be the latest on or before the day being edited, so a
+ * past day never uses a later measurement.
+ *
+ * The web and mobile Calculate buttons and the web check-in's derived estimate
+ * all resolve through here, so they cannot show different numbers.
  */
-export const estimateBodyFatNavy = (
-  gender: BodyFatGender | null | undefined,
-  heightCm: number | null | undefined,
-  waistCm: number | null | undefined,
-  neckCm: number | null | undefined,
-  hipsCm?: number | null
-): number | null => {
-  if (!gender) return null;
-  const height = positiveOrNull(heightCm);
-  const waist = positiveOrNull(waistCm);
-  const neck = positiveOrNull(neckCm);
-  if (height === null || waist === null || neck === null) return null;
-  if (gender === 'female' && positiveOrNull(hipsCm) === null) return null;
-  try {
-    const result = calculateBodyFatNavy(
+export const resolveBodyFatInputs = (params: {
+  useRecent: boolean;
+  formValues: BodyFatMeasurementInputs;
+  recentValues: Partial<BodyFatMeasurementInputs>;
+}): BodyFatMeasurementInputs => {
+  const { useRecent, formValues, recentValues } = params;
+  if (!useRecent) return formValues;
+  return {
+    weightKg: formValues.weightKg ?? recentValues.weightKg ?? null,
+    heightCm: formValues.heightCm ?? recentValues.heightCm ?? null,
+    waistCm: formValues.waistCm ?? recentValues.waistCm ?? null,
+    neckCm: formValues.neckCm ?? recentValues.neckCm ?? null,
+    hipsCm: formValues.hipsCm ?? recentValues.hipsCm ?? null,
+  };
+};
+
+/** Why a body-fat calculation gave no value, as codes the apps translate. */
+export type BodyFatCalculationFailure =
+  | 'profile-required'
+  | 'bmi-required-fields'
+  | 'navy-required-fields'
+  | 'uncomputable';
+
+export type BodyFatCalculationResult =
+  | { ok: true; percentage: number }
+  | { ok: false; reason: BodyFatCalculationFailure };
+
+/**
+ * Runs the person's chosen algorithm ('BMI Method', anything else is U.S. Navy)
+ * over the resolved inputs. A result the check-in could not save (0 or less,
+ * 100 or more, such as a waist no larger than the neck) is `uncomputable`.
+ */
+export const calculateBodyFatPercentage = (params: {
+  algorithm: string | null | undefined;
+  gender: string | null | undefined;
+  /** Age in whole years on the day being calculated; only the BMI Method uses it. */
+  age: number | null | undefined;
+  inputs: BodyFatMeasurementInputs;
+}): BodyFatCalculationResult => {
+  const { algorithm, gender, inputs } = params;
+  if (gender !== 'male' && gender !== 'female') {
+    return { ok: false, reason: 'profile-required' };
+  }
+  const height = positiveOrNull(inputs.heightCm);
+
+  let percentage: number;
+  if (algorithm === BodyFatAlgorithm.BMI) {
+    const weight = positiveOrNull(inputs.weightKg);
+    const age = positiveOrNull(params.age);
+    if (weight === null || height === null || age === null) {
+      return { ok: false, reason: 'bmi-required-fields' };
+    }
+    percentage = calculateBodyFatBmi(weight, height, age, gender);
+  } else {
+    const waist = positiveOrNull(inputs.waistCm);
+    const neck = positiveOrNull(inputs.neckCm);
+    const hips = positiveOrNull(inputs.hipsCm);
+    if (
+      height === null ||
+      waist === null ||
+      neck === null ||
+      (gender === 'female' && hips === null)
+    ) {
+      return { ok: false, reason: 'navy-required-fields' };
+    }
+    percentage = calculateBodyFatNavy(
       gender,
       height,
       waist,
       neck,
-      hipsCm ?? undefined
+      hips ?? undefined
     );
-    return Number.isFinite(result) && result > 0 ? result : null;
-  } catch {
-    return null;
   }
-};
 
-/**
- * The BMI-method estimate as a nullable convenience over
- * `calculateBodyFatBmi`, for surfaces that follow the person's chosen
- * body-fat algorithm instead of always showing the Navy estimate.
- */
-export const estimateBodyFatBmi = (
-  weightKg: number | null | undefined,
-  heightCm: number | null | undefined,
-  ageYears: number | null | undefined,
-  gender: BodyFatGender | null | undefined
-): number | null => {
-  if (!gender) return null;
-  const weight = positiveOrNull(weightKg);
-  const height = positiveOrNull(heightCm);
-  const age = positiveOrNull(ageYears);
-  if (weight === null || height === null || age === null) return null;
-  try {
-    const result = calculateBodyFatBmi(weight, height, age, gender);
-    return Number.isFinite(result) && result > 0 ? result : null;
-  } catch {
-    return null;
+  if (!Number.isFinite(percentage) || percentage <= 0 || percentage >= 100) {
+    return { ok: false, reason: 'uncomputable' };
   }
+  return { ok: true, percentage };
 };
 
 /** Which existing body-fat algorithm a derived estimate came from. */
@@ -335,6 +377,18 @@ export const computeDerivedBodyIndices = (
   // the BMI category: a known minor gets the plain measurements only.
   const isMinor = typeof input.ageYears === 'number' && input.ageYears < 18;
   const adultGender = isMinor ? null : input.gender;
+  const bodyFat = calculateBodyFatPercentage({
+    algorithm: input.bodyFatAlgorithm,
+    gender: adultGender,
+    age: input.ageYears,
+    inputs: {
+      weightKg: input.weightKg ?? null,
+      heightCm: input.heightCm ?? null,
+      waistCm: input.waistCm ?? null,
+      neckCm: input.neckCm ?? null,
+      hipsCm: input.hipsCm ?? null,
+    },
+  });
   return {
     bmi,
     bmiCategory: input.pregnant ? null : bmiCategory(bmi, input.ageYears),
@@ -348,20 +402,6 @@ export const computeDerivedBodyIndices = (
     ),
     bodyFatEstimateMethod:
       input.bodyFatAlgorithm === BodyFatAlgorithm.BMI ? 'bmi' : 'navy',
-    bodyFatEstimate:
-      input.bodyFatAlgorithm === BodyFatAlgorithm.BMI
-        ? estimateBodyFatBmi(
-            input.weightKg,
-            input.heightCm,
-            input.ageYears,
-            adultGender
-          )
-        : estimateBodyFatNavy(
-            adultGender,
-            input.heightCm,
-            input.waistCm,
-            input.neckCm,
-            input.hipsCm
-          ),
+    bodyFatEstimate: bodyFat.ok ? bodyFat.percentage : null,
   };
 };

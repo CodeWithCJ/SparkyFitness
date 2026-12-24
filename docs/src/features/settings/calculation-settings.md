@@ -68,7 +68,7 @@ which is why the Calculation Settings toggle exists.
 
 ## 2. Body Fat Algorithms
 
-Body Fat Percentage is used directly in lean-mass BMR formulas (Katch-McArdle/Cunningham). SparkyFitness can estimate body fat percentage from your measurements using two algorithms:
+Body Fat Percentage is used directly in lean-mass BMR formulas (Katch-McArdle/Cunningham). SparkyFitness can estimate body fat percentage from your measurements using two algorithms. The one you pick here is used by **Calculate** on the web and in the app, by the estimate under [Derived indices](/features/measurements#derived-indices), and by its chart in Reports. An estimate never replaces a body fat value you recorded or synced unless you save it yourself.
 
 ### U.S. Navy Method
 

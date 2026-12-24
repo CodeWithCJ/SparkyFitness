@@ -116,6 +116,8 @@ function readHiddenIndices(
 interface CheckInFormProps {
   /** Derived indices for the values in the form; absent on surfaces that do not offer them. */
   derivedIndices?: DerivedBodyIndices;
+  /** The day has a saved or synced body fat, so no body-fat estimate is shown beside it. */
+  hasRecordedBodyFat?: boolean;
   /** Whose derived-indices selection this is, so a shared browser keeps it per person. */
   activeUserId?: string;
   bodyFatPercentage: string;
@@ -129,7 +131,7 @@ interface CheckInFormProps {
   customNotes: Record<string, string>;
   customPlaceholders: Record<string, number | string | null>;
   customValues: Record<string, string>;
-  handleCalculateBodyFat: () => Promise<void>;
+  handleCalculateBodyFat: () => void;
   handleSubmit: (e: React.SubmitEvent) => Promise<void>;
   height: string;
   hips: string;
@@ -159,6 +161,7 @@ interface CheckInFormProps {
 
 export const CheckInForm: React.FC<CheckInFormProps> = ({
   derivedIndices,
+  hasRecordedBodyFat = false,
   activeUserId,
   bodyFatPercentage,
   muscleMassKg,
@@ -295,6 +298,12 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
     }
   };
 
+  const recordedReplacesEstimate =
+    hasRecordedBodyFat &&
+    derivedIndices != null &&
+    derivedIndices.bodyFatEstimate !== null &&
+    isIndexVisible('bodyFatEstimate');
+
   const derivedIndexRows: { key: DerivedBodyIndexKey; text: string }[] = [];
   if (derivedIndices) {
     if (derivedIndices.bmi !== null && isIndexVisible('bmi')) {
@@ -347,6 +356,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
     }
     if (
       derivedIndices.bodyFatEstimate !== null &&
+      !hasRecordedBodyFat &&
       isIndexVisible('bodyFatEstimate')
     ) {
       derivedIndexRows.push({
@@ -518,7 +528,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
                         <p>
                           {t(
                             'checkIn.useMostRecentForCalculation',
-                            'Use most recent Weight, Height, Waist, Neck, and Hips for body fat calculation'
+                            'Fill empty Weight, Height, Waist, Neck, and Hips with your last recorded values for the body fat calculation'
                           )}
                         </p>
                       </TooltipContent>
@@ -776,6 +786,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
                   ))}
                 </dl>
               ) : (
+                !recordedReplacesEstimate &&
                 DERIVED_BODY_INDEX_KEYS.some((key) => isIndexVisible(key)) && (
                   <p className="text-xs text-muted-foreground">
                     {t(
@@ -784,6 +795,14 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
                     )}
                   </p>
                 )
+              )}
+              {recordedReplacesEstimate && (
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    'checkIn.derivedIndices.recordedBodyFat',
+                    'This day already has a body fat value, so no estimate is shown. Calculations use your recorded value.'
+                  )}
+                </p>
               )}
             </section>
           )}

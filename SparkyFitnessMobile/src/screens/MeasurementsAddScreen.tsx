@@ -48,11 +48,15 @@ import { parseDecimalInput } from '../utils/numericInput';
 import {
   MIN_MEASURED_BMR_KCAL,
   MAX_MEASURED_BMR_KCAL,
-  calculateAge,
+  ageFromDateOfBirth,
+  calculateBodyFatPercentage,
   energyFromKcal,
   isRawSeriesCategory,
   normalizeEnergyUnit,
+  resolveBodyFatInputs,
   withoutHiddenCategories,
+  type BodyFatCalculationFailure,
+  type BodyFatMeasurementInputs,
 } from '@workspace/shared';
 import {
   EMPTY_FORM,
@@ -74,12 +78,6 @@ import {
   shouldOfferStandardHint,
   type StandardFieldHint,
 } from '../utils/measurementHistory';
-import {
-  calculateBodyFatPercentage,
-  resolveBodyFatInputs,
-  type BodyFatCalculationFailure,
-  type BodyFatMeasurementInputs,
-} from '../utils/bodyFatCalculator';
 import {
   syncCustomForm,
   buildCustomOps,
@@ -680,14 +678,10 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       recentValues,
     });
 
-    const age = profile?.date_of_birth
-      ? calculateAge(profile.date_of_birth, preferences?.timezone ?? undefined)
-      : 0;
-
     const result = calculateBodyFatPercentage({
       algorithm: preferences?.body_fat_algorithm,
       gender: profile?.gender,
-      age,
+      age: ageFromDateOfBirth(profile?.date_of_birth, selectedDate),
       inputs,
     });
 
@@ -719,6 +713,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     latestMeasurements,
     useRecentForCalculation,
     profile,
+    selectedDate,
     preferences,
     updateField,
     t,
