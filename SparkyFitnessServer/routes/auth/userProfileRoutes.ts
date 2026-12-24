@@ -9,16 +9,21 @@ import { menstruationStatusSchema } from '@workspace/shared';
 import { makeIpRateLimit } from '../../middleware/ipRateLimit.js';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { getClientIp } from '../../utils/clientIp.js';
-// @ts-expect-error TS(7016): Could not find a declaration file for module 'mult... Remove this comment to see the full error message
-import multer from 'multer';
-import path from 'path';
-import fs from 'fs';
-import { log } from '../../config/logging.js';
 import type { MfaStatusResponse } from '@workspace/shared';
 import { isSmtpConfigured } from '../../services/emailService.js';
-import { fileURLToPath } from 'url';
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import fs from 'node:fs';
+import { log } from '../../config/logging.js';
+import {
+  type AvatarFile,
+  encodeAvatar,
+  uploadAvatar,
+} from '../../middleware/avatarUpload.js';
+import {
+  isSafePathSegment,
+  UPLOADS_BASE_DIR,
+} from '../../utils/uploadsPath.js';
 
 const router = express.Router();
 // The sign-in gate asks for this on open and on resume; keep a stuck client
@@ -30,45 +35,10 @@ const mfaStatusRateLimiter = rateLimit({
   legacyHeaders: false,
   keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
 });
-const baseUploadsDir = process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY
-  ? path.resolve(process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY)
-  : path.join(__dirname, '../../uploads');
-const UPLOADS_DIR = path.join(baseUploadsDir, 'avatars');
-log('info', 'UserProfileRoutes UPLOADS_DIR:', UPLOADS_DIR);
-// Ensure the uploads directory exists
-fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-const storage = multer.diskStorage({
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  destination: (req: any, file: any, cb: any) => {
-    cb(null, UPLOADS_DIR);
-  },
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  filename: (req: any, file: any, cb: any) => {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    const fileExtension = path.extname(file.originalname);
-    cb(null, req.userId + '-' + uniqueSuffix + fileExtension);
-  },
-});
+const UPLOADS_DIR = path.join(UPLOADS_BASE_DIR, 'avatars');
 // Email->userId lookup is an existence/UUID oracle; without a limit it can be
 // enumerated freely by any authenticated caller (including read-only API keys).
 const findByEmailRateLimit = makeIpRateLimit('find-by-email', 20, 60 * 1000);
-const upload = multer({
-  storage: storage,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  fileFilter: (req: any, file: any, cb: any) => {
-    const allowedTypes = /jpeg|jpg|png|gif/;
-    const extname = allowedTypes.test(
-      path.extname(file.originalname).toLowerCase()
-    );
-    const mimetype = allowedTypes.test(file.mimetype);
-    if (mimetype && extname) {
-      return cb(null, true);
-    } else {
-      cb(new Error('Only images (jpeg, jpg, png, gif) are allowed.'));
-    }
-  },
-});
 /**
  * @swagger
  * /identity/user:
@@ -457,7 +427,7 @@ router.post(
  *   post:
  *     summary: Upload user avatar
  *     tags: [Identity & Security]
- *     description: Uploads a new avatar image for the authenticated user.
+ *     description: Uploads a JPEG, PNG or GIF avatar (5 MB maximum, 50 megapixels across all frames).
  *     security:
  *       - cookieAuth: []
  *     requestBody:
@@ -487,6 +457,8 @@ router.post(
  *         description: No file uploaded or invalid file type.
  *       401:
  *         description: Unauthorized.
+ *       413:
+ *         description: Avatar exceeds the 5 MB limit.
  *       500:
  *         description: Internal server error.
  */
@@ -494,32 +466,41 @@ router.post(
   '/profiles/avatar',
   authenticate,
   demoGuard,
-  upload.single('avatar'),
-  async (req, res, next) => {
-    try {
-      // @ts-expect-error TS(2339): Property 'file' does not exist on type 'Request<{}... Remove this comment to see the full error message
-      if (!req.file) {
-        return res
-          .status(400)
-          .json({ error: 'No file uploaded or invalid file type.' });
-      }
-      // The avatar URL should be a relative path that the frontend can use.
-      // The logic for serving the file will handle the rest.
-      // @ts-expect-error TS(2339): Property 'file' does not exist on type 'Request<{}... Remove this comment to see the full error message
-      const avatarUrl = `/uploads/avatars/${req.file.filename}`;
-      // Update the profile of the active user context
+  uploadAvatar,
+  async (req, res) => {
+    const { file } = req as { file?: AvatarFile };
+    const avatar = file && (await encodeAvatar(file));
+    if (!avatar) {
+      return res
+        .status(400)
+        .json({ error: 'No file uploaded or invalid file type.' });
+    }
 
+    const filename = `${randomUUID()}.${avatar.ext}`;
+    const avatarPath = path.join(UPLOADS_DIR, filename);
+    const avatarUrl = `/uploads/avatars/${filename}`;
+    await fs.promises.mkdir(UPLOADS_DIR, { recursive: true });
+    const handle = await fs.promises.open(avatarPath, 'wx');
+    try {
+      try {
+        await handle.writeFile(avatar.buffer);
+      } finally {
+        await handle.close();
+      }
       await authService.updateUserProfile(req.userId, {
         avatar_url: avatarUrl,
       });
-      res.status(200).json({
-        message: 'Avatar uploaded successfully.',
-        avatar_url: avatarUrl,
-      });
     } catch (error) {
-      log('error', 'Error in avatar upload route:', error);
-      next(error);
+      await fs.promises.unlink(avatarPath).catch((cleanupError) => {
+        log('error', 'Failed to remove unsaved avatar', cleanupError);
+      });
+      throw error;
     }
+
+    res.status(200).json({
+      message: 'Avatar uploaded successfully.',
+      avatar_url: avatarUrl,
+    });
   }
 );
 /**
@@ -554,12 +535,13 @@ router.post(
 router.get('/profiles/avatar/:filename', authenticate, (req, res, next) => {
   try {
     const { filename } = req.params;
-    const avatarPath = path.join(UPLOADS_DIR, filename);
-    // Security check: Ensure the filename is safe to prevent directory traversal
-    if (filename.includes('..')) {
+    if (!isSafePathSegment(filename)) {
       return res.status(400).json({ error: 'Invalid filename.' });
     }
+    const avatarPath = path.join(UPLOADS_DIR, filename);
     if (fs.existsSync(avatarPath)) {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Disposition', 'attachment');
       res.sendFile(avatarPath);
     } else {
       res.status(404).json({ error: 'Avatar not found.' });
