@@ -1,7 +1,8 @@
 /**
  * Check-ins are unique per user and day. Two writes for the same day that
- * overlap both find no row and insert; the second must update the first
- * rather than fail on the unique index and lose its values.
+ * overlap take turns on a per-user lock, ranked or not, so the second reads
+ * the day only after the first lands and keeps both writes' values. The insert
+ * still updates on conflict as a backstop.
  *
  * Skipped unless a test database is reachable, since the tests briefly lock
  * the whole check-in table.
@@ -71,13 +72,17 @@ describe.runIf(RUN)('overlapping check-in writes for one day', () => {
       await vi.waitFor(
         async () => {
           const waiting = await db.query(
-            `SELECT count(*)::int AS n FROM pg_locks l
+            `SELECT
+               count(*) FILTER (WHERE c.relname = 'check_in_measurements')::int AS on_table,
+               count(*) FILTER (WHERE l.locktype = 'advisory')::int AS on_lock
+             FROM pg_locks l
              LEFT JOIN pg_class c ON c.oid = l.relation
-             WHERE NOT l.granted
-               AND (c.relname = 'check_in_measurements'
-                 OR l.locktype = 'advisory')`
+             WHERE NOT l.granted`
           );
-          expect(waiting.rows[0].n).toBeGreaterThanOrEqual(writes.length);
+          expect(waiting.rows[0].on_table).toBeGreaterThanOrEqual(1);
+          expect(waiting.rows[0].on_lock).toBeGreaterThanOrEqual(
+            writes.length - 1
+          );
         },
         { timeout: 10000, interval: 50 }
       );
@@ -154,6 +159,59 @@ describe.runIf(RUN)('overlapping check-in writes for one day', () => {
     expect(await dayRows('2026-09-21')).toEqual([
       { steps: null, weight: 80, body_fat_percentage: 20 },
     ]);
+  });
+
+  it('keeps a manual edit made while a sync holds the day', async () => {
+    await measurementRepository.upsertCheckInMeasurements(
+      userId,
+      userId,
+      '2026-09-23',
+      { weight: 80 },
+      'Fitbit'
+    );
+    await gate.query('BEGIN');
+    await gate.query(
+      "SELECT pg_advisory_xact_lock(hashtext('check-in-sources:' || $1))",
+      [userId]
+    );
+    const edit = measurementRepository.updateCheckInMeasurements(
+      userId,
+      userId,
+      '2026-09-23',
+      { weight: 75 },
+      'manual'
+    );
+    try {
+      await vi.waitFor(
+        async () => {
+          const waiting = await db.query(
+            `SELECT count(*)::int AS n FROM pg_locks
+             WHERE locktype = 'advisory' AND NOT granted`
+          );
+          expect(waiting.rows[0].n).toBe(1);
+        },
+        { timeout: 10000, interval: 50 }
+      );
+      // What a sync holding the lock would write after reading the day.
+      await gate.query(
+        `UPDATE public.check_in_measurements SET weight = 90
+         WHERE user_id = $1 AND entry_date = '2026-09-23'`,
+        [userId]
+      );
+    } finally {
+      await gate.query('COMMIT');
+    }
+    await edit;
+
+    const stored = await db.query(
+      `SELECT c.weight, s.source
+       FROM public.check_in_measurements c
+       JOIN public.check_in_measurement_sources s
+         ON s.check_in_measurement_id = c.id AND s.field = 'weight'
+       WHERE c.user_id = $1 AND c.entry_date = '2026-09-23'`,
+      [userId]
+    );
+    expect(stored.rows).toEqual([{ weight: 75, source: 'manual' }]);
   });
 
   it('merges two overlapping batches', async () => {

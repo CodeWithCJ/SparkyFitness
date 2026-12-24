@@ -592,15 +592,12 @@ async function bulkUpsertCheckInMeasurements(
     const sourcesByDate = new Map<string, Record<string, string>>();
     // The fields each entry brought that no higher source has won (so far).
     const standingFields = entries.map(() => new Set<string>());
-    // Which entry each date's merged value came from, by column.
-    const holdersByDate = new Map<string, Record<string, number>>();
     for (const [index, entry] of entries.entries()) {
       const { entryDate, measurements, source } = entry;
       const filteredMeasurements = { ...measurements };
       delete filteredMeasurements.id;
       const merged = mergedByDate.get(entryDate) ?? {};
       const sources = sourcesByDate.get(entryDate) ?? {};
-      const holders = holdersByDate.get(entryDate) ?? {};
       for (const key of Object.keys(filteredMeasurements)) {
         if (!ALLOWED_CHECK_IN_COLUMNS.includes(key)) {
           console.warn(
@@ -615,26 +612,27 @@ async function bulkUpsertCheckInMeasurements(
         ) {
           continue;
         }
-        // A higher source displaces an earlier entry's value, which then no
-        // longer counts as written for it. A same-rank source only follows it,
-        // as the last write always has.
-        const holder = holders[key];
+        // A higher source displaces the earlier entries' values for the day,
+        // which then no longer count as written for them. A same-rank source
+        // only follows them, as the last write always has.
         if (
           key !== 'steps' &&
-          holder !== undefined &&
+          key in merged &&
           priority.length > 0 &&
           !canReplaceMeasurement(priority, source, sources[key])
         ) {
-          standingFields[holder].delete(key);
+          for (let earlier = 0; earlier < index; earlier++) {
+            if (entries[earlier].entryDate === entryDate) {
+              standingFields[earlier].delete(key);
+            }
+          }
         }
         standingFields[index].add(key);
         merged[key] = filteredMeasurements[key];
         sources[key] = source;
-        holders[key] = index;
       }
       mergedByDate.set(entryDate, merged);
       sourcesByDate.set(entryDate, sources);
-      holdersByDate.set(entryDate, holders);
     }
     const hasMeasurements = (date: string) =>
       Object.keys(mergedByDate.get(date)!).length > 0;

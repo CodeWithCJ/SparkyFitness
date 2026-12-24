@@ -249,6 +249,11 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
         },
         {
           entryDate: '2025-02-01',
+          measurements: { weight: 89 },
+          source: 'Fitbit',
+        },
+        {
+          entryDate: '2025-02-01',
           measurements: { weight: 77 },
           source: 'Withings',
         },
@@ -256,7 +261,7 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
     );
 
     expect(findCall('pg_advisory_xact_lock')).toBeDefined();
-    expect(result).toEqual([null, insertedRow]);
+    expect(result).toEqual([null, null, insertedRow]);
   });
 
   it('rolls back the transaction and rethrows when a write fails', async () => {
