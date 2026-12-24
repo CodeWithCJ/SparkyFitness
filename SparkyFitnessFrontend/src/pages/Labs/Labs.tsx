@@ -137,7 +137,11 @@ const Labs = () => {
         : status === 'high'
           ? t('labs.status.high', 'High')
           : t('labs.status.inRange', 'In range');
-    return <Badge variant={statusVariant(status)}>{text}</Badge>;
+    return (
+      <Badge className="shrink-0" variant={statusVariant(status)}>
+        {text}
+      </Badge>
+    );
   };
 
   const loading = customMarkers.isLoading || latest.isLoading;
@@ -254,7 +258,7 @@ const Labs = () => {
                       </div>
                       {marker.latest && (
                         <div className="flex max-w-[60%] shrink-0 items-center gap-2">
-                          <span className="text-sm">
+                          <span className="min-w-0 break-words text-sm">
                             {labResultText(marker.latest)}
                           </span>
                           {statusLabel(marker.latest, marker)}
