@@ -223,6 +223,42 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
     expect(result).toEqual([null]);
   });
 
+  it('returns null for an entry whose value a higher source replaced', async () => {
+    const insertedRow = { id: 'ci-1', entry_date: '2025-02-01', weight: 77 };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    mockClient.query.mockImplementation(async (text: string) => {
+      if (text.includes('SELECT measurement_source_priority')) {
+        return {
+          rows: [{ measurement_source_priority: ['Withings', 'Fitbit'] }],
+        };
+      }
+      if (text.includes('INSERT INTO check_in_measurements')) {
+        return { rows: [insertedRow] };
+      }
+      return { rows: [] };
+    });
+
+    const result = await measurementRepository.bulkUpsertCheckInMeasurements(
+      'user-1',
+      'acting-1',
+      [
+        {
+          entryDate: '2025-02-01',
+          measurements: { weight: 88 },
+          source: 'Fitbit',
+        },
+        {
+          entryDate: '2025-02-01',
+          measurements: { weight: 77 },
+          source: 'Withings',
+        },
+      ]
+    );
+
+    expect(findCall('pg_advisory_xact_lock')).toBeDefined();
+    expect(result).toEqual([null, insertedRow]);
+  });
+
   it('rolls back the transaction and rethrows when a write fails', async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     mockClient.query.mockImplementation(async (text: string) => {

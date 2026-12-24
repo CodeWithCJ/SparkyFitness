@@ -17,7 +17,7 @@ import {
   CHECK_IN_SOURCES_SQL,
   getCheckInSourcesWithClient,
   getSourcePriorityWithClient,
-  lockRankedCheckInsWithClient,
+  lockCheckInSourcesWithClient,
   recordCheckInSourcesWithClient,
   type CheckInSourceWrite,
 } from './measurementSourceRepository.js';
@@ -160,6 +160,8 @@ async function upsertStepData(
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
     await client.query('BEGIN');
+    // The total read below must still be current when the source is credited.
+    await lockCheckInSourcesWithClient(client, userId);
     const existingRecord = await client.query(
       'SELECT * FROM check_in_measurements WHERE user_id = $1 AND entry_date = $2',
       [userId, date]
@@ -447,10 +449,10 @@ async function upsertCheckInMeasurements(
       return null; // Return null if no measurements to update/insert
     }
     await client.query('BEGIN');
+    // Ranked or not: the day read below decides which values keep their
+    // source, so it must still be current when the write lands.
+    await lockCheckInSourcesWithClient(client, userId);
     const priority = await getSourcePriorityWithClient(client, userId);
-    if (priority.length > 0) {
-      await lockRankedCheckInsWithClient(client, userId);
-    }
     const existingRecord = await client.query(
       'SELECT * FROM check_in_measurements WHERE user_id = $1 AND entry_date = $2',
       [userId, entryDate]
@@ -579,10 +581,10 @@ async function bulkUpsertCheckInMeasurements(
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
     await client.query('BEGIN');
+    // Ranked or not: the day read below decides which values keep their
+    // source, so it must still be current when the write lands.
+    await lockCheckInSourcesWithClient(client, userId);
     const priority = await getSourcePriorityWithClient(client, userId);
-    if (priority.length > 0) {
-      await lockRankedCheckInsWithClient(client, userId);
-    }
     // Merge measurements per date (later record wins per column), whitelisting
     // columns exactly as upsertCheckInMeasurements does.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -590,12 +592,15 @@ async function bulkUpsertCheckInMeasurements(
     const sourcesByDate = new Map<string, Record<string, string>>();
     // The fields each entry brought that no higher source has won (so far).
     const standingFields = entries.map(() => new Set<string>());
+    // Which entry each date's merged value came from, by column.
+    const holdersByDate = new Map<string, Record<string, number>>();
     for (const [index, entry] of entries.entries()) {
       const { entryDate, measurements, source } = entry;
       const filteredMeasurements = { ...measurements };
       delete filteredMeasurements.id;
       const merged = mergedByDate.get(entryDate) ?? {};
       const sources = sourcesByDate.get(entryDate) ?? {};
+      const holders = holdersByDate.get(entryDate) ?? {};
       for (const key of Object.keys(filteredMeasurements)) {
         if (!ALLOWED_CHECK_IN_COLUMNS.includes(key)) {
           console.warn(
@@ -610,12 +615,26 @@ async function bulkUpsertCheckInMeasurements(
         ) {
           continue;
         }
+        // A higher source displaces an earlier entry's value, which then no
+        // longer counts as written for it. A same-rank source only follows it,
+        // as the last write always has.
+        const holder = holders[key];
+        if (
+          key !== 'steps' &&
+          holder !== undefined &&
+          priority.length > 0 &&
+          !canReplaceMeasurement(priority, source, sources[key])
+        ) {
+          standingFields[holder].delete(key);
+        }
         standingFields[index].add(key);
         merged[key] = filteredMeasurements[key];
         sources[key] = source;
+        holders[key] = index;
       }
       mergedByDate.set(entryDate, merged);
       sourcesByDate.set(entryDate, sources);
+      holdersByDate.set(entryDate, holders);
     }
     const hasMeasurements = (date: string) =>
       Object.keys(mergedByDate.get(date)!).length > 0;
@@ -930,6 +949,9 @@ async function updateCheckInMeasurements(
       WHERE user_id = $${fieldsToUpdate.length + 2} AND entry_date = $${fieldsToUpdate.length + 3}
       RETURNING *`;
     await client.query('BEGIN');
+    // Same order as the sync writers, advisory lock before row lock, so a sync
+    // that read the day before this edit cannot then overwrite it.
+    await lockCheckInSourcesWithClient(client, userId);
     const before = await client.query(
       'SELECT * FROM check_in_measurements WHERE user_id = $1 AND entry_date = $2 FOR UPDATE',
       [userId, entryDate]

@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import {
   USER_ORIGINATED_SOURCES,
+  measurementSourceKey,
   type MeasurementSourcePriorityResponse,
 } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
@@ -37,12 +38,24 @@ export async function getSourcePriorityWithClient(
   return result.rows[0]?.measurement_source_priority ?? [];
 }
 
+/** The person's source ranking, highest first, outside any transaction. */
+async function getSourcePriority(userId: string): Promise<string[]> {
+  const client: PoolClient = await getClient(userId);
+  try {
+    return await getSourcePriorityWithClient(client, userId);
+  } finally {
+    client.release();
+  }
+}
+
 /**
- * Makes one person's ranked check-in writes take turns. A write decides from
- * the sources it reads, so two at once could both see a free day and the lower
- * source could land last. Held until the transaction ends.
+ * Makes one person's check-in writes take turns, ranked or not. Each write
+ * reads the day's values and sources, then decides what to keep and whom to
+ * credit, so a write in between could leave a value credited to the wrong
+ * source or let a lower source land last. Take it right after BEGIN, before
+ * any read or row lock. Held until the transaction ends.
  */
-export async function lockRankedCheckInsWithClient(
+export async function lockCheckInSourcesWithClient(
   client: PoolClient,
   userId: string
 ): Promise<void> {
@@ -132,7 +145,9 @@ async function getMeasurementSourcePriority(
     const priority = await getSourcePriorityWithClient(client, userId);
     const available = await client.query<{ source: string }>(
       `SELECT source FROM (
-         SELECT source FROM check_in_measurement_sources WHERE user_id = $1
+         -- Steps keep the highest total and are never ranked.
+         SELECT source FROM check_in_measurement_sources
+         WHERE user_id = $1 AND field <> 'steps'
          UNION
          SELECT source FROM exercise_entries
          WHERE user_id = $1 AND exercise_name = 'Active Calories'
@@ -141,9 +156,20 @@ async function getMeasurementSourcePriority(
        ORDER BY lower(source), source`,
       [userId, [...USER_ORIGINATED_SOURCES]]
     );
+    // One label per source, however its tag is spelled, since the ranking
+    // takes each source once.
+    const seen = new Set<string>();
+    const availableSources = available.rows
+      .map((row) => row.source)
+      .filter((source) => {
+        const key = measurementSourceKey(source);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
     return {
       source_priority: priority,
-      available_sources: available.rows.map((row) => row.source),
+      available_sources: availableSources,
     };
   } finally {
     client.release();
@@ -170,6 +196,7 @@ async function setMeasurementSourcePriority(
 }
 
 export default {
+  getSourcePriority,
   getMeasurementSourcePriority,
   setMeasurementSourcePriority,
 };

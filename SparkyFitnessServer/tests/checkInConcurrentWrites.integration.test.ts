@@ -60,8 +60,9 @@ describe.runIf(RUN)('overlapping check-in writes for one day', () => {
 
   let gate: pg.Client;
 
-  // Holds back inserts (but not reads) until every write is waiting to insert,
-  // so each one has already looked up the day and found no row.
+  // Holds back inserts (but not reads) until every write is waiting: the
+  // first to insert, the others for the per-user check-in lock it holds, which
+  // makes them read the day only after it lands.
   const raceToInsert = async (writes: (() => Promise<unknown>)[]) => {
     await gate.query('BEGIN');
     await gate.query('LOCK TABLE public.check_in_measurements IN SHARE MODE');
@@ -71,8 +72,10 @@ describe.runIf(RUN)('overlapping check-in writes for one day', () => {
         async () => {
           const waiting = await db.query(
             `SELECT count(*)::int AS n FROM pg_locks l
-             JOIN pg_class c ON c.oid = l.relation
-             WHERE c.relname = 'check_in_measurements' AND NOT l.granted`
+             LEFT JOIN pg_class c ON c.oid = l.relation
+             WHERE NOT l.granted
+               AND (c.relname = 'check_in_measurements'
+                 OR l.locktype = 'advisory')`
           );
           expect(waiting.rows[0].n).toBeGreaterThanOrEqual(writes.length);
         },
