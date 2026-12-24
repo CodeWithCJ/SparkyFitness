@@ -795,9 +795,16 @@ const updateFoodVariantSchema = z
   })
   .strict();
 
+const copyClientId = uuidSchema
+  .optional()
+  .describe(
+    'Optional UUID for copy_from_yesterday. Reuse only to retry the same copy in the same diary. Omit or change for a new serving.'
+  );
+
 const copyFromYesterdaySchema = z
   .object({
     action: z.literal('copy_from_yesterday'),
+    client_id: copyClientId,
     target_date: optionalDateSchema.describe(
       withDayNote('Date to copy entries to (defaults to today)')
     ),
@@ -809,6 +816,8 @@ const copyFromYesterdaySchema = z
       .describe('UUID of a built-in or custom meal type'),
     meal_type: z
       .string()
+      .trim()
+      .min(1)
       .max(50)
       .optional()
       .describe("Specific meal type to copy (e.g., 'breakfast')"),
@@ -1245,6 +1254,7 @@ export const manageFoodInput = z.object({
     'Markdown reference note (for create_food / create_meal / save_as_meal_template / set_food_notes; empty string clears it)'
   ),
   // copy_from_yesterday
+  client_id: copyClientId,
   target_date: optionalDateSchema.describe(
     withDayNote('Target date (defaults to today)')
   ),

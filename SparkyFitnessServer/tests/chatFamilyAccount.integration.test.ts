@@ -234,6 +234,44 @@ describe.runIf(RUN)("chat in a family member's account", () => {
     ]);
   });
 
+  it('copies a day once for a diary delegate and checks access again on replay', async () => {
+    const copy = {
+      action: 'copy_from_yesterday',
+      source_date: '2026-01-10',
+      target_date: '2026-01-11',
+      client_id: randomUUID(),
+    };
+    const tool = 'sparky_manage_food';
+    const delegate = chatIn(OWNER, DIARY);
+    await delegate(tool, logFood(copy.source_date));
+    await delegate(tool, { ...logFood(copy.source_date), meal_type: 'lunch' });
+
+    expect(await delegate(tool, copy)).toBe(
+      '✅ Copied 2 meal slots to 2026-01-11.'
+    );
+    expect(await chatIn(OWNER, REPORTS)(tool, copy)).toMatch(
+      /^Error \[FORBIDDEN\]/
+    );
+    expect(await chatIn(OWNER, DIARY)(tool, copy)).toBe(
+      '✅ Already copied 2 meal slots to 2026-01-11.'
+    );
+    expect(await ownerEntries(copy.target_date)).toEqual([
+      { user_id: OWNER, created_by_user_id: DIARY },
+      { user_id: OWNER, created_by_user_id: DIARY },
+    ]);
+    expect(await delegate(tool, { ...copy, meal_type: 'breakfast' })).toMatch(
+      /^Error \[VALIDATION\]/
+    );
+    expect(
+      await delegate(tool, {
+        ...copy,
+        client_id: randomUUID(),
+        meal_type: 'breakfast',
+      })
+    ).toBe('✅ Copied 1 meal slot to 2026-01-11.');
+    expect(await ownerEntries(copy.target_date)).toHaveLength(3);
+  });
+
   describe('by name, without switching', () => {
     const DAY = '2026-02-01';
 
