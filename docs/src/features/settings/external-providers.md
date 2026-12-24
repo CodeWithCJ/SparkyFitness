@@ -137,7 +137,7 @@ Unlike the live-searched providers, the BLS works as an **imported catalog** (#3
 
 For the import dialog, its controls and deleting the catalog, see the [German Nutrient Database guide](/features/settings/bls).
 
-_Contains data from: Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0 — Deutsche Nährstoffdatenbank. Karlsruhe. DOI: 10.25826/Data20251217-134202-0, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Imported and reformatted by SparkyFitness (values kept as published per 100 g; float artifacts rounded). The Max Rubner-Institut does not endorse SparkyFitness._
+_Contains data from: Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (BLS), Version 4.0 — Deutsche Nährstoffdatenbank. Karlsruhe. DOI: 10.25826/Data20251217-134202-0, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Imported and reformatted by SparkyFitness (values kept as published per 100 g, except carbohydrate, where the published fibre value is added back to give total carbohydrate; float artifacts rounded). The Max Rubner-Institut does not endorse SparkyFitness._
 
 ## Open Food Facts Accounts and Contributions
 

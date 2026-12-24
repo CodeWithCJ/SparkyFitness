@@ -14,7 +14,11 @@ import type {
   FoodCatalogItemRow,
   FoodCatalogSourceRow,
 } from '../../models/foodCatalogRepository.js';
-import { RANKING_NAMES, rankProviderMatches } from '../../utils/foodRanking.js';
+import {
+  PARTIAL_SERVING_DATA,
+  RANKING_NAMES,
+  rankProviderMatches,
+} from '../../utils/foodRanking.js';
 import type { ProviderSearchResult } from '../../services/externalFoodSearchService.js';
 import type { FoodProviderAdapter, ProviderCallContext } from './types.js';
 import { buildPer100gFood, buildSearchSummaryFood } from './per100gMapper.js';
@@ -477,6 +481,9 @@ export function createCatalogAdapter(
               )
             : null;
           if (!full) return summary;
+          // Missing core values are zeros in the serving, so the item stays
+          // marked partial and the assistant must verify it before quoting it.
+          if (!full.has_core_nutrition) full[PARTIAL_SERVING_DATA] = true;
           if (summary[RANKING_NAMES]) {
             full[RANKING_NAMES] = summary[RANKING_NAMES];
           }

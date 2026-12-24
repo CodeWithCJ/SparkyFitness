@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PoolClient } from 'pg';
+import { PARTIAL_SERVING_DATA } from '../utils/foodRanking.js';
 
 vi.mock('../db/poolManager.js', () => ({
   getSystemClient: vi.fn(),
@@ -698,6 +699,19 @@ describe('catalogAdapter carbohydrate basis and search nutrients', () => {
 
     expect(food.default_variant.carbs).toBe(17.9);
     expect(food.default_variant.dietary_fiber).toBe(2.1);
+  });
+
+  it('keeps a result without core nutrition marked partial', async () => {
+    vi.mocked(searchCatalogWithSource).mockResolvedValue({
+      source,
+      items: [itemRow({ nutrients: { ENERC: 76, FIBT: 2.1 } })],
+      totalMatches: 1,
+    });
+
+    const result = await net.search(ctx('de'), 'hafer', 1, 20);
+    const [food] = result.foods as MappedProviderFood[];
+
+    expect(food?.[PARTIAL_SERVING_DATA]).toBe(true);
   });
 
   it('returns fibre and sugars with search results, not only macros', async () => {

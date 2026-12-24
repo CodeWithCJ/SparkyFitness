@@ -1296,6 +1296,13 @@ router.delete(
  *               file:
  *                 type: string
  *                 format: binary
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               language:
+ *                 type: string
+ *                 enum: [de]
  *     responses:
  *       200:
  *         description: Import completed successfully (when wait=true)

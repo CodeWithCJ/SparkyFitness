@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import {
   ChevronDown,
@@ -702,13 +703,20 @@ const CustomFoodSourceForm = ({
 export const CustomFoodSourceSettings = () => {
   const { t } = useTranslation();
   const { data, isLoading, isError } = useCustomFoodSourceSettingsQuery();
+  const [openItem, setOpenItem] = useState('');
 
   const formKey = data
     ? `${data.configured ? 'configured' : 'empty'}-${data.updatedAt ?? ''}`
     : 'initial';
 
   return (
-    <Accordion type="single" collapsible className="w-full">
+    <Accordion
+      type="single"
+      collapsible
+      className="w-full"
+      value={openItem}
+      onValueChange={setOpenItem}
+    >
       <AccordionItem
         value="custom-food-source-settings"
         className="border rounded-lg"
@@ -728,7 +736,11 @@ export const CustomFoodSourceSettings = () => {
             </Badge>
           )}
         </AccordionTrigger>
-        <AccordionContent className="p-4 pt-0 space-y-4">
+        {/* Kept mounted so closing the section keeps unsaved edits. */}
+        <AccordionContent
+          forceMount
+          className={cn('p-4 pt-0 space-y-4', !openItem && 'hidden')}
+        >
           {isLoading && (
             <p className="text-sm text-muted-foreground">
               {t('admin.customFoodSource.loading', 'Loading...')}
