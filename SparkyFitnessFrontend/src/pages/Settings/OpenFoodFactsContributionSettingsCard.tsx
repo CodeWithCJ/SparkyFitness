@@ -120,7 +120,7 @@ const OpenFoodFactsContributionSettingsContent = ({
                   'Only data you entered from physical packaging is eligible. Open Food Facts publishes structured data under the ODbL and Database Contents License and your own photos under CC BY-SA. Each contribution requires separate data and photo rights confirmations. <link>Contributor terms</link>'
                 }
                 components={{
-                  link: (
+                  docLink: (
                     <a
                       href="https://world.openfoodfacts.org/terms-of-use"
                       target="_blank"

@@ -83,7 +83,7 @@ const AboutDialog: React.FC<AboutDialogProps> = ({
                     'Join our community on Discord: <link>discord.gg/vcnMT5cPEA</link>'
                   }
                   components={{
-                    link: (
+                    docLink: (
                       <a
                         href="https://discord.gg/vcnMT5cPEA"
                         target="_blank"
@@ -101,7 +101,7 @@ const AboutDialog: React.FC<AboutDialogProps> = ({
                     'For more information, visit the <link>GitHub repository</link>.'
                   }
                   components={{
-                    link: (
+                    docLink: (
                       <a
                         href="https://github.com/CodeWithCJ/SparkyFitness"
                         target="_blank"

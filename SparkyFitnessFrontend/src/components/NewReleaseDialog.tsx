@@ -441,7 +441,7 @@ const NewReleaseDialog: React.FC<NewReleaseDialogProps> = ({
                 defaults={'View on GitHub: <link>{{htmlUrl}}</link>'}
                 values={{ htmlUrl: releaseInfo.htmlUrl }}
                 components={{
-                  link: (
+                  docLink: (
                     <a
                       href={releaseInfo.htmlUrl}
                       target="_blank"

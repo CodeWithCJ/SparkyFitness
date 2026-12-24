@@ -145,7 +145,7 @@ const RoutinesCard = ({ date }: RoutinesCardProps) => {
               i18nKey="routines.empty"
               defaults="No routines yet. Mark a yes/no category as a routine in <link>Settings → Custom categories</link>."
               components={{
-                link: (
+                docLink: (
                   <Link
                     to="/settings?section=custom-categories"
                     className="underline underline-offset-2"

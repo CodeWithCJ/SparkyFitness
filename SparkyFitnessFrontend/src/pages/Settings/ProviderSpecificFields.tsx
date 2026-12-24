@@ -1,4 +1,5 @@
 import { Input } from '@/components/ui/input';
+import { ProviderKeyLink } from './ProviderKeyLink';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -382,7 +383,7 @@ export const ProviderSpecificFields = ({
                 'Open Food Facts is a community-driven database that supports localization. Sparky automatically queries products in your active language setting in SparkyFitness. For more information, visit the <link>Open Food Facts Portal</link> or learn about language support in the <link2>Open Food Facts Translations Wiki</link2>.'
               }
               components={{
-                link: (
+                docLink: (
                   <a
                     href="https://world.openfoodfacts.org/"
                     target="_blank"
@@ -435,7 +436,7 @@ export const ProviderSpecificFields = ({
                     defaults="For more information & client credentials, see <1>saganos/yazio_public_api</1>."
                     components={{
                       1: yazioRepoLinkElement,
-                      link: yazioRepoLinkElement,
+                      docLink: yazioRepoLinkElement,
                     }}
                   />
                 ) : (
@@ -601,7 +602,7 @@ export const ProviderSpecificFields = ({
           <Trans
             i18nKey="settings.providerSpecificFields.thisIntegrationUsesOAuth2You2"
             defaults={
-              'This integration uses OAuth2. You will be redirected to the provider to authorize access after adding or updating the provider.<br/>In your <link>{{dashboard}}</link>, you must set your callback URL to:'
+              'This integration uses OAuth2. You will be redirected to the provider to authorize access after adding or updating the provider.<br/>In your <docLink>{{dashboard}}</docLink>, you must set your callback URL to:'
             }
             values={{
               dashboard: providerDashboard
@@ -610,7 +611,7 @@ export const ProviderSpecificFields = ({
             }}
             components={{
               br: <br />,
-              link: providerDashboard ? (
+              docLink: providerDashboard ? (
                 <a
                   href={providerDashboard.url}
                   target="_blank"
@@ -648,7 +649,7 @@ export const ProviderSpecificFields = ({
             }
             components={{
               br: <br />,
-              link: (
+              docLink: (
                 <a
                   href="https://www.strava.com/settings/api"
                   target="_blank"
@@ -709,6 +710,9 @@ export const ProviderSpecificFields = ({
           )}
         </p>
       )}
+      {provider.provider_type === 'hevy' && (
+        <ProviderKeyLink providerType="hevy" />
+      )}
 
       {provider.provider_type === 'liftosaur' && (
         <p className="text-sm text-muted-foreground col-span-2">
@@ -721,6 +725,9 @@ export const ProviderSpecificFields = ({
           />
         </p>
       )}
+      {provider.provider_type === 'liftosaur' && (
+        <ProviderKeyLink providerType="liftosaur" />
+      )}
 
       {provider.provider_type === 'intervals' && (
         <p className="text-sm text-muted-foreground col-span-2">
@@ -729,6 +736,9 @@ export const ProviderSpecificFields = ({
             'Find your Athlete ID and API Key on intervals.icu under Settings > Developer Settings.'
           )}
         </p>
+      )}
+      {provider.provider_type === 'intervals' && (
+        <ProviderKeyLink providerType="intervals" />
       )}
 
       {provider.provider_type === 'nutritionix' && (
@@ -739,7 +749,7 @@ export const ProviderSpecificFields = ({
               'Get your App ID and App Key from the <link>Nutritionix Developer Portal</link>.'
             }
             components={{
-              link: (
+              docLink: (
                 <a
                   href="https://developer.nutritionix.com/"
                   target="_blank"
@@ -762,7 +772,7 @@ export const ProviderSpecificFields = ({
             components={{
               strong: <strong />,
               br: <br />,
-              link: (
+              docLink: (
                 <a
                   href="https://platform.fatsecret.com/my-account/dashboard"
                   target="_blank"
@@ -784,7 +794,7 @@ export const ProviderSpecificFields = ({
               'Get your API Key from the <link>USDA FoodData Central API Guide</link>.'
             }
             components={{
-              link: (
+              docLink: (
                 <a
                   href="https://fdc.nal.usda.gov/api-guide.html"
                   target="_blank"
@@ -866,7 +876,7 @@ export const ProviderSpecificFields = ({
                 'If your active language in SparkyFitness is not supported, the API queries will default to English. For more details, see the official portal at <link>Swiss Food Composition Database</link>.'
               }
               components={{
-                link: (
+                docLink: (
                   <a
                     href="https://naehrwertdaten.ch/en/"
                     target="_blank"
@@ -928,7 +938,7 @@ export const ProviderSpecificFields = ({
                 'The Free Exercise DB provider is public, free, and requires no credentials. It fetches exercise data directly from the community repository at <link>yuhonas/free-exercise-db on GitHub</link>.'
               }
               components={{
-                link: (
+                docLink: (
                   <a
                     href="https://github.com/yuhonas/free-exercise-db"
                     target="_blank"
@@ -951,7 +961,7 @@ export const ProviderSpecificFields = ({
                 'The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <link>wger Project Website</link>.'
               }
               components={{
-                link: (
+                docLink: (
                   <a
                     href="https://wger.de/"
                     target="_blank"

@@ -52,7 +52,7 @@ export const FoodProviderApiKeyField = ({
               'Get your API Key from the <link>USDA FoodData Central API Guide</link>.'
             }
             components={{
-              link: (
+              docLink: (
                 <a
                   href={
                     meta?.apiKeyUrl ||

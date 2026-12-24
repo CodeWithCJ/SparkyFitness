@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button';
+import { ProviderKeyLink } from './ProviderKeyLink';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -222,7 +223,7 @@ export const EditProviderForm = ({
                 'Open Food Facts is a community-driven database that supports localization. Sparky automatically queries products in your active language setting in SparkyFitness. For more information, visit the <link>Open Food Facts Portal</link> or learn about language support in the <link2>Open Food Facts Translations Wiki</link2>.'
               }
               components={{
-                link: (
+                docLink: (
                   <a
                     href="https://world.openfoodfacts.org/"
                     target="_blank"
@@ -459,7 +460,7 @@ export const EditProviderForm = ({
                         className="text-red-800 dark:text-red-200 underline font-medium"
                       />
                     ),
-                    link: (
+                    docLink: (
                       <a
                         href="https://github.com/saganos/yazio_public_api"
                         target="_blank"
@@ -577,7 +578,7 @@ export const EditProviderForm = ({
               'Get your App ID and App Key from the <link>Nutritionix Developer Portal</link>.'
             }
             components={{
-              link: (
+              docLink: (
                 <a
                   href="https://developer.nutritionix.com/"
                   target="_blank"
@@ -597,7 +598,7 @@ export const EditProviderForm = ({
               'Get your Client ID and Client Secret from the <link>Fatsecret Platform Dashboard</link>, under <strong>REST API OAuth 2.0 Credentials</strong> (not the OAuth 1.0 Consumer Key/Secret).'
             }
             components={{
-              link: (
+              docLink: (
                 <a
                   href="https://platform.fatsecret.com/my-account/dashboard"
                   target="_blank"
@@ -674,7 +675,7 @@ export const EditProviderForm = ({
               }
               components={{
                 br: <br />,
-                link: (
+                docLink: (
                   <a
                     href="https://developer.withings.com/dashboard/"
                     target="_blank"
@@ -862,7 +863,7 @@ export const EditProviderForm = ({
               }
               components={{
                 br: <br />,
-                link: (
+                docLink: (
                   <a
                     href="https://dev.fitbit.com/apps"
                     target="_blank"
@@ -948,7 +949,7 @@ export const EditProviderForm = ({
               }
               components={{
                 br: <br />,
-                link: (
+                docLink: (
                   <a
                     href="https://developer.ouraring.com/applications"
                     target="_blank"
@@ -1034,7 +1035,7 @@ export const EditProviderForm = ({
               }
               components={{
                 br: <br />,
-                link: (
+                docLink: (
                   <a
                     href="https://www.strava.com/settings/api"
                     target="_blank"
@@ -1133,7 +1134,7 @@ export const EditProviderForm = ({
               components={{
                 strong: <strong />,
                 br: <br />,
-                link: (
+                docLink: (
                   <a
                     href="https://console.cloud.google.com/apis/credentials"
                     target="_blank"
@@ -1211,6 +1212,7 @@ export const EditProviderForm = ({
               'Get your API Key from Hevy Settings > API Key.'
             )}
           </p>
+          <ProviderKeyLink providerType="hevy" />
         </>
       )}
       {editData.provider_type === 'liftosaur' && (
@@ -1247,6 +1249,7 @@ export const EditProviderForm = ({
               components={{ span: <span className="font-mono" /> }}
             />
           </p>
+          <ProviderKeyLink providerType="liftosaur" />
         </>
       )}
       {editData.provider_type === 'intervals' && (
@@ -1293,6 +1296,7 @@ export const EditProviderForm = ({
               'Find your Athlete ID and API Key on intervals.icu under Settings > Developer Settings.'
             )}
           </p>
+          <ProviderKeyLink providerType="intervals" />
         </>
       )}
       <ProviderSyncFrequencyFields
@@ -1326,7 +1330,7 @@ export const EditProviderForm = ({
                 'If your active language in SparkyFitness is not supported, the API queries will default to English. For more details, see the official portal at <link>Swiss Food Composition Database</link>.'
               }
               components={{
-                link: (
+                docLink: (
                   <a
                     href="https://naehrwertdaten.ch/en/"
                     target="_blank"
@@ -1349,7 +1353,7 @@ export const EditProviderForm = ({
                 'The Canadian Nutrient File (CNF) contains information published by Health Canada under the <link>Open Government Licence – Canada</link>. It is free, public, and requires no credentials. Supported languages are <strong>English (en)</strong> and <strong2>French (fr)</strong2>.'
               }
               components={{
-                link: (
+                docLink: (
                   <a
                     href="https://open.canada.ca/en/open-government-licence-canada"
                     target="_blank"
@@ -1369,7 +1373,7 @@ export const EditProviderForm = ({
                 'For more details, see the official portal at <link>Canadian Nutrient File (Health Canada)</link>.'
               }
               components={{
-                link: (
+                docLink: (
                   <a
                     href="https://open.canada.ca/data/en/dataset/1b6139bd-ed7e-4043-bc28-ff00e10f3109"
                     target="_blank"
@@ -1392,7 +1396,7 @@ export const EditProviderForm = ({
                 'The Free Exercise DB provider is public, free, and requires no credentials. It fetches exercise data directly from the community repository at <link>yuhonas/free-exercise-db on GitHub</link>.'
               }
               components={{
-                link: (
+                docLink: (
                   <a
                     href="https://github.com/yuhonas/free-exercise-db"
                     target="_blank"
@@ -1415,7 +1419,7 @@ export const EditProviderForm = ({
                 'The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <link>wger Project Website</link>.'
               }
               components={{
-                link: (
+                docLink: (
                   <a
                     href="https://wger.de/"
                     target="_blank"

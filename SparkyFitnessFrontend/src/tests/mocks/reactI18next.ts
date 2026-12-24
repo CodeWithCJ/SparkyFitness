@@ -1,4 +1,5 @@
 import React from 'react';
+import { linkTagProcessor } from '@/utils/i18nLinkTag';
 
 type TranslationOptions = Record<string, unknown>;
 
@@ -104,7 +105,20 @@ export const Trans = ({
   React.createElement(
     React.Fragment,
     null,
-    ...render(parse(interpolate(defaults ?? i18nKey ?? '', values)), components)
+    ...render(
+      // The same <link> rename the app's i18n applies to every string.
+      parse(
+        String(
+          linkTagProcessor.process(
+            interpolate(defaults ?? i18nKey ?? '', values),
+            '',
+            {},
+            undefined
+          )
+        )
+      ),
+      components
+    )
   );
 
 export const initReactI18next = { type: '3rdParty', init: () => undefined };

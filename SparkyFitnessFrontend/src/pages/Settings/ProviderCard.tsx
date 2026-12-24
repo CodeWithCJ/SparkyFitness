@@ -81,6 +81,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import { ExternalDataProvider } from './ExternalProviderSettings';
 
 import { useTranslation } from 'react-i18next';
+import { KEY_PROVIDER_PORTALS } from './providerKeyPortals';
 interface ProviderCardProps {
   provider: ExternalDataProvider;
   isLoading: boolean;
@@ -133,6 +134,7 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
     label: 'Open Food Facts Portal',
     url: 'https://world.openfoodfacts.org/',
   },
+  ...KEY_PROVIDER_PORTALS,
   coros_mcp: {
     label: 'COROS Training Hub',
     url: 'https://t.coros.com',
@@ -895,7 +897,7 @@ export const ProviderCard = ({
                 strong2: <strong />,
                 strong3: <strong />,
                 strong4: <strong />,
-                link: (
+                docLink: (
                   <a
                     href="https://naehrwertdaten.ch/en/"
                     target="_blank"
@@ -1121,7 +1123,7 @@ export const ProviderCard = ({
                 'Fetches exercise data directly from the community repository at <link>yuhonas/free-exercise-db on GitHub</link>.'
               }
               components={{
-                link: (
+                docLink: (
                   <a
                     href="https://github.com/yuhonas/free-exercise-db"
                     target="_blank"
@@ -1142,7 +1144,7 @@ export const ProviderCard = ({
                 'The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <link>wger Project Website</link>.'
               }
               components={{
-                link: (
+                docLink: (
                   <a
                     href="https://wger.de/"
                     target="_blank"
@@ -1170,7 +1172,7 @@ export const ProviderCard = ({
                 }
                 values={{ label: portalLabel }}
                 components={{
-                  link: (
+                  docLink: (
                     <a
                       href={portalUrl}
                       target="_blank"
