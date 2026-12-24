@@ -3069,6 +3069,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
                   returnDepth: route.params.returnDepth,
                   returnRoute: route.params.returnRoute,
                   mealPlanTarget,
+                  ...(recipeImportTarget ? { recipeImportTarget } : {}),
                   entryNotes,
                   entryTime: entryTimeTouched.current ? entryTime : undefined,
                   entryPhotos: entryPhotos.length > 0 ? entryPhotos : undefined,

@@ -1820,6 +1820,38 @@ describe('FoodEntryAddScreen', () => {
     }
   );
 
+  it('keeps the recipe import ingredient when the barcode source is switched', () => {
+    const barcodeLookup: BarcodeLookupContext = {
+      barcode: '1234567890123',
+      providerId: 'local',
+    };
+    const recipeImportTarget = {
+      draftKey: 'draft',
+      ingredientId: 'milk',
+      quantity: 250,
+      unit: 'g',
+    };
+    renderScreen({
+      item: baseLocalItem,
+      barcodeLookup,
+      pickerMode: 'meal-builder',
+      returnDepth: 2,
+      recipeImportTarget,
+    });
+    const props = mockBarcodeSources.mock.lastCall?.[0] as {
+      onSelect: (item: FoodInfoItem, context: BarcodeLookupContext) => void;
+    };
+    props.onSelect(baseExternalItem, barcodeLookup);
+    expect(mockNavigation.replace).toHaveBeenCalledWith(
+      'FoodEntryAdd',
+      expect.objectContaining({
+        pickerMode: 'meal-builder',
+        returnDepth: 2,
+        recipeImportTarget,
+      })
+    );
+  });
+
   describe('entry time after switching barcode source', () => {
     let previousDiaryDate: string;
 

@@ -397,6 +397,7 @@ export type RootStackParamList = {
         pendingScannedBarcode?: string;
         scannedBarcodeNonce?: number;
         mealPlanTarget?: MealPlanPickerTarget;
+        recipeImportTarget?: RecipeImportPickerTarget;
         mealTypeId?: string;
         entryTime?: string;
       }
@@ -445,6 +446,7 @@ export type RootStackParamList = {
         /** Preserved when the scan was started from a meal detail screen. */
         mealTypeId?: string;
         mealPlanTarget?: MealPlanPickerTarget;
+        recipeImportTarget?: RecipeImportPickerTarget;
         /** Route to pop back to after a logged food/meal is saved. */
         returnRoute?: keyof RootStackParamList;
       }
