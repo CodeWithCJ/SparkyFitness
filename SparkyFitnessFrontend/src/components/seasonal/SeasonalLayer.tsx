@@ -11,6 +11,7 @@ import { markGreetingShown, wasGreetingShown } from '@/utils/seasonalStorage';
 import { SeasonalGreeting } from './SeasonalGreeting';
 import { SeasonalFireworks } from './SeasonalFireworks';
 import { SeasonalParticles } from './SeasonalParticles';
+import { YearInReviewAutoOpen } from './YearInReviewAutoOpen';
 
 /** Pages where nothing should move over what the person is doing. */
 const QUIET_PATHS = [
@@ -86,6 +87,9 @@ function SeasonalDay({
   return (
     <>
       {greeting && <SeasonalGreeting onDone={done} />}
+      {!greeting && season === 'newYear' && (
+        <YearInReviewAutoOpen userId={userId} day={day} preview={preview} />
+      )}
       {!reducedMotion && !over && (
         <>
           <SeasonalParticles season={season} onDark={greeting} />

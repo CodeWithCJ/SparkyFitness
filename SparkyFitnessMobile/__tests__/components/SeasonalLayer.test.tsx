@@ -28,6 +28,13 @@ jest.mock('../../src/components/ActiveWorkoutBar', () => ({
 // The particles are hidden from screen readers, so queries must include them.
 const HIDDEN = { includeHiddenElements: true };
 
+jest.mock('../../src/components/seasonal/YearInReviewAutoOpen', () => {
+  const { View } = jest.requireActual('react-native');
+  return {
+    YearInReviewAutoOpen: () => <View testID="year-review-auto" />,
+  };
+});
+
 describe('SeasonalLayer', () => {
   beforeEach(() => {
     Object.assign(mockState, {
@@ -46,6 +53,14 @@ describe('SeasonalLayer', () => {
 
     render(<SeasonalLayer />);
     expect(screen.queryByTestId('seasonal-greeting')).toBeNull();
+  });
+
+  it('offers Year in Review after the greeting around New Year only', () => {
+    mockState.today = '2026-12-31';
+    render(<SeasonalLayer />);
+    expect(screen.queryByTestId('year-review-auto')).toBeNull();
+    fireEvent.press(screen.getByTestId('seasonal-greeting'));
+    expect(screen.getByTestId('year-review-auto')).toBeTruthy();
   });
 
   it.each([

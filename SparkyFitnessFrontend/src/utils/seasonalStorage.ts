@@ -39,6 +39,13 @@ export function markGreetingShown(userId: string, day: string): void {
   }
 }
 
+const autoReviewKey = (userId: string) =>
+  `sparky.yearInReviewAutoShown.${userId}`;
+
+export const wasReviewAutoShown = (userId: string, year: number) =>
+  read(autoReviewKey(userId)) === String(year);
+export const markReviewAutoShown = (userId: string, year: number) =>
+  write(autoReviewKey(userId), String(year));
 export const wasReviewCardDismissed = (userId: string, year: number) =>
   read(reviewCardKey(userId)) === String(year);
 export const dismissReviewCard = (userId: string, year: number) =>

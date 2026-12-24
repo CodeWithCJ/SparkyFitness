@@ -25,6 +25,10 @@ jest.mock('@/hooks/usePrefersReducedMotion', () => ({
   usePrefersReducedMotion: () => mockState.reducedMotion,
 }));
 
+jest.mock('@/components/seasonal/YearInReviewAutoOpen', () => ({
+  YearInReviewAutoOpen: () => <div data-testid="year-review-auto" />,
+}));
+
 const renderAt = (path = '/') =>
   render(
     <MemoryRouter initialEntries={[path]}>
@@ -52,6 +56,14 @@ describe('SeasonalLayer', () => {
 
     renderAt();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('offers Year in Review after the greeting around New Year only', () => {
+    mockState.today = '2026-12-31';
+    renderAt();
+    expect(screen.queryByTestId('year-review-auto')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button'));
+    expect(screen.getByTestId('year-review-auto')).toBeInTheDocument();
   });
 
   it('closes the greeting on its own', () => {

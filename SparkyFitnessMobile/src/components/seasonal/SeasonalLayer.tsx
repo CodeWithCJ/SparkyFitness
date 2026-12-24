@@ -16,6 +16,16 @@ import { navigationRef } from '../ActiveWorkoutBar';
 import { SeasonalGreeting } from './SeasonalGreeting';
 import { SeasonalParticles } from './SeasonalParticles';
 import { SeasonalFireworks } from './SeasonalFireworks';
+import { YearInReviewAutoOpen } from './YearInReviewAutoOpen';
+
+/** The tabs: Year in Review only opens itself from one of these. */
+const HOME_ROUTES: ReadonlySet<string> = new Set([
+  'Tabs',
+  'Dashboard',
+  'Diary',
+  'Library',
+  'Settings',
+]);
 
 /** Screens where nothing should move over what the person is doing. */
 const QUIET_ROUTES: ReadonlySet<string> = new Set([
@@ -144,6 +154,9 @@ function SeasonalDay({
   return (
     <>
       {greeting && <SeasonalGreeting onDone={done} />}
+      {!greeting && season === 'newYear' && HOME_ROUTES.has(route) && (
+        <YearInReviewAutoOpen userId={userId} day={day} preview={preview} />
+      )}
       {!reducedMotion && active && !over && (
         <>
           <SeasonalParticles season={season} color={color} />

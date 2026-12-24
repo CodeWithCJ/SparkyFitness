@@ -242,6 +242,7 @@ export const PREFERENCE_DEFAULTS = {
   weightPlateauDismissedEnd: {} as Record<string, string>,
   seasonalGreetingShown: {} as Record<string, string>,
   yearInReviewDismissed: {} as Record<string, number>,
+  yearInReviewAutoShown: {} as Record<string, number>,
   chatConversationId: null as string | null,
   chatConversationServiceId: null as string | null,
   reportNutrientOrder: [] as string[],
@@ -427,6 +428,9 @@ export type AppPreferencesData = {
   setSeasonalGreetingShown: (userId: string, day: string) => void;
   /** The year of the Year in Review card each account dismissed. */
   yearInReviewDismissed: Record<string, number>;
+  /** The year of the Year in Review each account had opened for it. */
+  yearInReviewAutoShown: Record<string, number>;
+  setYearInReviewAutoShown: (userId: string, year: number) => void;
   setYearInReviewDismissed: (userId: string, year: number) => void;
   /** The Sparky chat conversation ID, kept across reopening the chat; null until first use. */
   chatConversationId: string | null;
@@ -957,6 +961,13 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
             [userId]: day,
           },
         })),
+      setYearInReviewAutoShown: (userId, year) =>
+        set((state) => ({
+          yearInReviewAutoShown: {
+            ...state.yearInReviewAutoShown,
+            [userId]: year,
+          },
+        })),
       setYearInReviewDismissed: (userId, year) =>
         set((state) => ({
           yearInReviewDismissed: {
@@ -1187,6 +1198,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         compareRecentQuestions: state.compareRecentQuestions,
         weightPlateauDismissedEnd: state.weightPlateauDismissedEnd,
         yearInReviewDismissed: state.yearInReviewDismissed,
+        yearInReviewAutoShown: state.yearInReviewAutoShown,
         chatConversationId: state.chatConversationId,
         chatConversationServiceId: state.chatConversationServiceId,
         reportNutrientOrder: state.reportNutrientOrder,

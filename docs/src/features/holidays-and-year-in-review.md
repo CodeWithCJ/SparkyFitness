@@ -18,11 +18,12 @@ To turn them off, go to **Settings → Features → Seasonal effects**. The webs
 
 A few slides about one year: workouts, weight lifted and distance, streaks and favourite day, top exercises, food logging, steps and sleep, and a closing summary.
 
-| Control            | What it does                                                                                     |
-| ------------------ | ------------------------------------------------------------------------------------------------ |
-| **Year in Review** | Opens it. Web: the **Reports** page. App: **Library → Reports**.                                 |
-| Home card          | Appears on the web Diary and app Dashboard from December 26 to January 15, until you dismiss it. |
-| **‹ ›**            | Picks the year, up to five years back. January opens on the year just ended.                     |
-| Sides of the slide | Previous and next slide.                                                                         |
+| Control            | What it does                                                                                                    |
+| ------------------ | --------------------------------------------------------------------------------------------------------------- |
+| **Year in Review** | Opens it. Web: the **Reports** page. App: **Library → Reports**.                                                |
+| Opens by itself    | Once, on your first visit from December 31 to January 2, after the greeting, if the year has something to show. |
+| Home card          | Appears on the web Diary and app Dashboard from December 26 to January 15, until you dismiss it.                |
+| **‹ ›**            | Picks the year, up to five years back. January opens on the year just ended.                                    |
+| Sides of the slide | Previous and next slide.                                                                                        |
 
 A slide with nothing logged is left out. Only you can see your Year in Review, not people with access to your diary.
