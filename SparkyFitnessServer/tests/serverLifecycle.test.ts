@@ -55,6 +55,15 @@ const startedOnImport = [
 ].some((service) => service.mock.calls.length > 0);
 importListener.mockRestore();
 
+function mockSuccessfulListen() {
+  return vi.spyOn(Server.prototype, 'listen').mockImplementation(function (
+    this: Server
+  ) {
+    queueMicrotask(() => this.emit('listening'));
+    return this;
+  });
+}
+
 describe('server lifecycle', () => {
   beforeEach(() => {
     vi.stubEnv('SPARKY_FITNESS_ADMIN_EMAIL', '');
@@ -93,19 +102,37 @@ describe('server lifecycle', () => {
     expect(getSession).toHaveBeenCalledTimes(2);
   });
 
-  it('schedules jobs and installs shutdown and schema monitoring on successful bind', async () => {
-    vi.spyOn(Server.prototype, 'listen').mockImplementation(function (
-      this: Server
-    ) {
-      queueMicrotask(() => this.emit('listening'));
-      return this;
-    });
+  it('waits for trusted provider sync to finish before scheduling jobs or listening', async () => {
+    const listen = mockSuccessfulListen();
+    let finishSync!: () => void;
+    syncTrustedProviders.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishSync = () => resolve([]);
+      })
+    );
+
+    const startup = startServer();
+    try {
+      await vi.waitFor(() =>
+        expect(syncTrustedProviders).toHaveBeenCalledOnce()
+      );
+      expect(jobs).not.toHaveBeenCalled();
+      expect(listen).not.toHaveBeenCalled();
+    } finally {
+      finishSync();
+      await startup;
+    }
+    expect(jobs).toHaveBeenCalledOnce();
+    expect(listen).toHaveBeenCalledOnce();
+  });
+
+  it('installs shutdown and schema monitoring on successful bind', async () => {
+    mockSuccessfulListen();
     const server = await startServer();
     for (const sideEffect of startupEffects) {
       expect(sideEffect).toHaveBeenCalledOnce();
     }
     expect(upsert).toHaveBeenCalledBefore(syncTrustedProviders);
-    expect(syncTrustedProviders).toHaveBeenCalledBefore(jobs);
     expect(install).toHaveBeenCalledWith(server);
     expect(server.keepAliveTimeout).toBe(181000);
     expect(server.headersTimeout).toBe(182000);
