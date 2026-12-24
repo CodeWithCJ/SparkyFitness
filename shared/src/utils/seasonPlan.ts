@@ -8,6 +8,7 @@ import {
 import {
   findProgram,
   programVersions,
+  RUN_PROGRAMS,
   type RunProgram,
 } from './runPrograms.ts';
 
@@ -18,6 +19,8 @@ import {
  * is a race plan (`buildRacePlan`); the ones before it are built-in programs,
  * as many as there is time for. Only one program runs at a time, so a block is
  * started by the person when the one before it ends; nothing starts by itself.
+ * What it suggests can be changed block by block (`editSeason`): other programs,
+ * other first days, blocks more or fewer.
  */
 
 /** A program that can come before the race block. */
@@ -79,8 +82,10 @@ export interface SeasonBlock {
   startDay: string;
   endDay: string;
   weeks: number;
-  /** The weekdays this block runs on, race weekday included. */
+  /** The weekdays this block runs on. */
   runDays: number[];
+  /** Its own lifting days, when it does not take the season's. */
+  liftingDays?: number[];
 }
 
 export interface SeasonPlan {
@@ -139,6 +144,13 @@ export function spreadRunDays(
   return [...best, raceWeekday].sort((a, b) => a - b);
 }
 
+/** On fewer days than a program has workouts a week, it takes longer. */
+const weeksOn = (program: RunProgram, runDays: readonly number[]): number =>
+  Math.max(
+    program.weeks,
+    Math.ceil(program.workouts.length / Math.max(1, runDays.length))
+  );
+
 /** The version of a program for the days there are, and how long it takes. */
 function stageBlock(
   programId: string,
@@ -151,12 +163,7 @@ function stageBlock(
     versions[0];
   if (!program) return null;
   const runDays = spreadRunDays(days, raceWeekday, program.workoutsPerWeek);
-  // On fewer days than the program has runs, it takes longer.
-  const weeks = Math.max(
-    program.weeks,
-    Math.ceil(program.workouts.length / runDays.length)
-  );
-  return { program, runDays, weeks };
+  return { program, runDays, weeks: weeksOn(program, runDays) };
 }
 
 /** Where a person is after the programs they started, from where they began. */
@@ -254,6 +261,219 @@ export function buildSeasonPlan(input: SeasonPlanInput): SeasonPlan {
   return { ...base, blocks, problem: null };
 }
 
+/** What the blocks still to come have to fit between. */
+export interface SeasonFrame {
+  distance: RaceDistance;
+  /** How much the person runs when the first of these blocks starts. */
+  level: RaceLevel;
+  /** YYYY-MM-DD */
+  raceDay: string;
+  /** The first day a block may start on. */
+  from: string;
+}
+
+/** A block as it is asked for: how long it takes follows from its program. */
+export type SeasonBlockDraft = Pick<
+  SeasonBlock,
+  'programId' | 'startDay' | 'runDays' | 'liftingDays'
+>;
+
+export type SeasonEdit =
+  | { type: 'start'; index: number; day: string }
+  | { type: 'program'; index: number; programId: string }
+  | { type: 'runDays'; index: number; days: readonly number[] }
+  | { type: 'liftingDays'; index: number; days: readonly number[] }
+  /** Puts a program in front of the block at `index`. */
+  | { type: 'add'; index: number; programId: string }
+  | { type: 'remove'; index: number };
+
+const blockDays = (draft: SeasonBlockDraft): number => {
+  const program = draft.programId ? findProgram(draft.programId) : null;
+  return program ? weeksOn(program, draft.runDays) * 7 : 0;
+};
+
+/** The first and last day the race block can start on. */
+function raceStarts(
+  drafts: readonly SeasonBlockDraft[],
+  { distance, level, raceDay }: SeasonFrame
+): { first: string; last: string } {
+  const minWeeks = minRaceWeeks(
+    distance,
+    levelAfterPrograms(
+      level,
+      drafts.flatMap((d) => (d.programId ? [d.programId] : []))
+    )
+  );
+  return {
+    first: addDays(raceDay, 1 - MAX_RACE_PLAN_WEEKS * 7),
+    last: addDays(raceDay, 1 - minWeeks * 7),
+  };
+}
+
+const later = (a: string, b: string) => (compareDays(a, b) >= 0 ? a : b);
+const earlier = (a: string, b: string) => (compareDays(a, b) <= 0 ? a : b);
+
+/**
+ * Puts blocks on the calendar without overlap, the race block last. The one at
+ * `anchor` keeps its first day; the others move only as far as they have to,
+ * and the race block gives up time down to the least it needs. Null when they
+ * do not fit before the race.
+ */
+export function arrangeSeason(
+  drafts: readonly SeasonBlockDraft[],
+  frame: SeasonFrame,
+  anchor = 0
+): SeasonBlock[] | null {
+  const last = drafts.length - 1;
+  const race = raceStarts(drafts, frame);
+  const starts = drafts.map((d) => d.startDay);
+  const lengths = drafts.map(blockDays);
+  const pushLater = (from: number) => {
+    for (let i = from; i <= last; i += 1) {
+      starts[i] = later(starts[i]!, addDays(starts[i - 1]!, lengths[i - 1]!));
+    }
+  };
+  starts[last] = later(starts[last]!, race.first);
+  pushLater(anchor + 1);
+  starts[last] = earlier(starts[last]!, race.last);
+  for (let i = last - 1; i >= 0; i -= 1) {
+    starts[i] = earlier(starts[i]!, addDays(starts[i + 1]!, -lengths[i]!));
+  }
+  starts[0] = later(starts[0]!, frame.from);
+  pushLater(1);
+  if (compareDays(starts[last]!, race.last) > 0) return null;
+
+  return drafts.map((draft, i) => {
+    const startDay = starts[i]!;
+    const isRace = draft.programId === null;
+    return {
+      kind: isRace ? 'race' : 'program',
+      programId: draft.programId,
+      startDay,
+      endDay: isRace ? frame.raceDay : addDays(startDay, lengths[i]! - 1),
+      weeks: isRace
+        ? Math.floor((daysBetween(startDay, frame.raceDay) + 1) / 7)
+        : lengths[i]! / 7,
+      runDays: [...draft.runDays],
+      ...(draft.liftingDays && { liftingDays: [...draft.liftingDays] }),
+    };
+  });
+}
+
+/** The first and last day a block can be moved to with every block still fitting. */
+export function seasonStartRange(
+  blocks: readonly SeasonBlockDraft[],
+  frame: SeasonFrame,
+  index: number
+): { first: string; last: string } {
+  const race = raceStarts(blocks, frame);
+  const total = (list: readonly SeasonBlockDraft[]) =>
+    list.reduce((sum, block) => sum + blockDays(block), 0);
+  const first = addDays(frame.from, total(blocks.slice(0, index)));
+  return {
+    first: index === blocks.length - 1 ? later(first, race.first) : first,
+    last: addDays(race.last, -total(blocks.slice(index))),
+  };
+}
+
+/** Whole weeks with nothing planned in front of a block, and since when. */
+export function seasonGap(
+  blocks: readonly SeasonBlock[],
+  frame: SeasonFrame,
+  index: number
+): { from: string; weeks: number } {
+  const before = blocks[index - 1];
+  const from = before ? addDays(before.endDay, 1) : frame.from;
+  const days = daysBetween(from, blocks[index]!.startDay);
+  return { from, weeks: Math.max(0, Math.floor(days / 7)) };
+}
+
+/** Blocks as the server takes them. */
+export const seasonBlocksInput = (blocks: readonly SeasonBlock[]) =>
+  blocks.map((block) => ({
+    program_id: block.programId,
+    start_date: block.startDay,
+    run_days: block.runDays,
+    ...(block.liftingDays && { lifting_days: block.liftingDays }),
+  }));
+
+/** The blocks after a change, or null when it does not fit before the race. */
+export function editSeason(
+  blocks: readonly SeasonBlock[],
+  frame: SeasonFrame,
+  edit: SeasonEdit
+): SeasonBlock[] | null {
+  const { index } = edit;
+  const at = (change: Partial<SeasonBlockDraft>) =>
+    arrangeSeason(
+      blocks.map((block, i) => (i === index ? { ...block, ...change } : block)),
+      frame,
+      index
+    );
+  // The race block runs on every day there is for running.
+  const daysFor = (programId: string) =>
+    spreadRunDays(
+      blocks.at(-1)!.runDays,
+      dayOfWeek(frame.raceDay),
+      findProgram(programId)?.workoutsPerWeek ?? 1
+    );
+  switch (edit.type) {
+    case 'start':
+      return at({ startDay: edit.day });
+    case 'program':
+      return at({
+        programId: edit.programId,
+        runDays: daysFor(edit.programId),
+      });
+    case 'runDays':
+      return edit.days.length < 2 ? null : at({ runDays: [...edit.days] });
+    case 'liftingDays':
+      return at({ liftingDays: [...edit.days] });
+    case 'remove':
+      return arrangeSeason(
+        blocks.filter((_, i) => i !== index),
+        frame
+      );
+    case 'add': {
+      const { from } = seasonGap(blocks, frame, index);
+      const next = blocks[index]!;
+      // As soon as there is room, with its weeks ending where the next begins.
+      const wait = Math.max(0, daysBetween(from, next.startDay)) % 7;
+      return arrangeSeason(
+        [
+          ...blocks.slice(0, index),
+          {
+            programId: edit.programId,
+            startDay: addDays(from, wait),
+            runDays: daysFor(edit.programId),
+            liftingDays: next.liftingDays,
+          },
+          ...blocks.slice(index),
+        ],
+        frame,
+        index
+      );
+    }
+  }
+}
+
+/** The programs a block can be changed to, or that can be added before it. */
+export function seasonProgramChoices(
+  blocks: readonly SeasonBlock[],
+  frame: SeasonFrame,
+  type: 'program' | 'add',
+  index: number
+): { program: RunProgram; weeks: number }[] {
+  return RUN_PROGRAMS.flatMap((program) => {
+    const after = editSeason(blocks, frame, {
+      type,
+      index,
+      programId: program.id,
+    });
+    return after ? [{ program, weeks: after[index]!.weeks }] : [];
+  });
+}
+
 /** As much of a stored block as its place in the season needs. */
 export interface SeasonBlockState {
   status: 'waiting' | 'started' | 'skipped';
@@ -303,5 +523,54 @@ export function seasonStatus<T extends SeasonBlockState>(
       next !== null &&
       (finished || compareDays(today, next.start_date) >= 0),
     over,
+  };
+}
+
+/** The first day a block still to come may be planned on. */
+export function seasonEditFrom<T extends SeasonBlockState>(
+  { current, ready }: SeasonStatus<T>,
+  today: string
+): string {
+  return ready || !current ? today : later(today, addDays(current.end_date, 1));
+}
+
+/** The stored blocks still to come and what they have to fit between. */
+export function seasonToEdit<
+  T extends SeasonBlockState & {
+    kind: SeasonBlock['kind'];
+    program_id: string | null;
+    run_days: number[];
+    lifting_days: number[];
+  },
+>(
+  season: {
+    race_date: string;
+    race_distance: RaceDistance;
+    level: RaceLevel;
+    blocks: readonly T[];
+  },
+  from: string
+): { drafts: SeasonBlockDraft[]; frame: SeasonFrame } {
+  return {
+    drafts: season.blocks
+      .filter((b) => b.status === 'waiting')
+      .map((b) => ({
+        programId: b.program_id,
+        startDay: b.start_date,
+        runDays: b.run_days,
+        liftingDays: b.lifting_days,
+      })),
+    frame: {
+      distance: season.race_distance,
+      // Skipped programs taught nothing.
+      level: levelAfterPrograms(
+        season.level,
+        season.blocks.flatMap((b) =>
+          b.status === 'started' && b.program_id ? [b.program_id] : []
+        )
+      ),
+      raceDay: season.race_date,
+      from,
+    },
   };
 }

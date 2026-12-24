@@ -87,6 +87,13 @@ const day = (name: string, group: string) =>
     ...screen.getByRole('group', { name: group }).querySelectorAll('button'),
   ].find((b) => b.textContent === name)!;
 
+const pick = (field: string, option: string) => {
+  fireEvent.keyDown(screen.getAllByRole('combobox', { name: field })[0]!, {
+    key: 'Enter',
+  });
+  fireEvent.click(screen.getByRole('option', { name: option }));
+};
+
 describe('SeasonPlanCard', () => {
   beforeEach(() => jest.clearAllMocks());
 
@@ -167,23 +174,79 @@ describe('SeasonPlanCard', () => {
     ]);
   });
 
-  it('changes the days of a block and keeps at least two to run', async () => {
-    await setup(planned);
+  it('fills the free weeks and moves a block before saving', async () => {
+    await setup(
+      {
+        ...none,
+        defaults: {
+          race_date: '2026-12-05',
+          race_distance: 'half',
+          level: 'some',
+        },
+        lifting_plan: null,
+      },
+      { answer: planned }
+    );
+    fireEvent.click(screen.getByText('Plan a season'));
+    expect(screen.getByTestId('season-gap-0')).toHaveTextContent(
+      'Nothing planned from'
+    );
+    pick('Add a program', 'Zone 2 base · 3 days a week · 10 weeks');
     fireEvent.click(
-      screen.getByRole('button', { name: 'Change the days of 10K race plan' })
+      screen.getAllByRole('button', { name: /^Change Zone 2 base/ })[0]!
     );
-    fireEvent.click(day('Tue', 'Run days'));
-    fireEvent.click(day('Thu', 'Run days'));
-    expect(screen.getByText('Save')).toBeDisabled();
-    fireEvent.click(day('Wed', 'Run days'));
+    pick('Program', 'Zone 2 base · 4 days a week · 10 weeks');
+    const firstDay = () => screen.getByLabelText('First day');
+    expect(firstDay()).toHaveAttribute('min', '2026-01-05');
+    // Too soon: kept in the field, but no block moves.
+    fireEvent.change(firstDay(), { target: { value: '2026-01-04' } });
+    fireEvent.change(firstDay(), { target: { value: '2026-01-07' } });
+    fireEvent.click(screen.getByText('Save season plan'));
+    await screen.findByText('Skip this block');
+    const { blocks } = sent()[2];
+    expect(blocks[0]).toEqual({
+      program_id: 'zone2Base4',
+      start_date: '2026-01-07',
+      run_days: [0, 2, 4, 6],
+    });
+    expect(blocks.at(-1).program_id).toBeNull();
+  });
+
+  it('changes the blocks of a saved season', async () => {
+    await setup(planned);
+    fireEvent.click(screen.getByText('Change blocks'));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Change 10K race plan' })
+    );
+    const run = 'Run days of 10K race plan';
+    fireEvent.click(day('Tue', run));
+    fireEvent.click(day('Thu', run));
+    expect(screen.getByRole('alert')).toHaveTextContent('That does not fit');
+    fireEvent.click(day('Wed', run));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(day('Fri', 'Lifting days of 10K race plan'));
     fireEvent.click(screen.getByText('Save'));
-    await waitFor(() =>
-      expect(screen.queryByText('Save')).not.toBeInTheDocument()
-    );
+    await screen.findByText('Skip this block');
     expect(sent()).toEqual([
-      'PATCH',
-      '/v2/season-plan/blocks/b',
-      { run_days: [0, 3], lifting_days: [] },
+      'PUT',
+      '/v2/season-plan/blocks',
+      {
+        waiting: ['a', 'b'],
+        blocks: [
+          {
+            program_id: 'zone2Base',
+            start_date: '2026-01-05',
+            run_days: [0, 2, 4],
+            lifting_days: [1, 3],
+          },
+          {
+            program_id: null,
+            start_date: '2026-03-16',
+            run_days: [0, 3, 4],
+            lifting_days: [5],
+          },
+        ],
+      },
     ]);
   });
 
@@ -204,6 +267,6 @@ describe('SeasonPlanCard', () => {
     await setup(planned, { today: '2026-05-11' });
     expect(screen.getByText(/Race day has passed/)).toBeInTheDocument();
     expect(screen.queryByText(/^Start /)).not.toBeInTheDocument();
-    expect(screen.queryByText('Change days')).not.toBeInTheDocument();
+    expect(screen.queryByText('Change blocks')).not.toBeInTheDocument();
   });
 });

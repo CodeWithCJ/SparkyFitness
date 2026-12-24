@@ -13,17 +13,33 @@ A season plan lines up the running programs that lead to a race, one after the o
 | **How much you run now** | Decides which programs fit. Starts from your latest [fitness test](/features/exercises/fitness-tests) when you have one |
 | **Run days** | The weekdays you can run. The weekday of your race is always added, so your long runs land on it |
 | **Lifting days** | The days for your rotating workout plan. Shown only when you have exactly one active |
-| Preview | The blocks with their dates and run days, as you change the settings |
+| Blocks | The suggested programs with their dates and run days. Change any of them, see below |
 | **Save season plan** | Saves the blocks and sets the race in your running goals. Starts nothing |
 
-If there is not enough time, it says how many weeks the race takes and the earliest race day that works. With a lot of time, the first block starts later.
+If there is not enough time, it says how many weeks the race takes and the earliest race day that works.
+
+## Change the blocks
+
+You can do this before you save, and later with **Change blocks**.
+
+| Control | What it does |
+| --- | --- |
+| **Change** | Opens a block |
+| **Program** | Another program, or the same one with more or fewer runs a week, such as Zone 2 base on 3 days |
+| **First day** | When the block starts. Blocks in the way move along, and the race plan gets shorter if it has to |
+| **Run days**, **Lifting days** | Other days for this block. Keep at least two days to run. Lifting days are there once the season is saved |
+| **Add a program** | Fills free weeks, shown as **Nothing planned from ...**, or adds one before the race plan |
+| **Remove this block** | Leaves its weeks free |
+| **Back to the suggested plan** | Drops your changes. Changing the race, your run days or how much you run does the same |
+
+Only programs and dates that fit before the race are offered.
 
 ## Follow it
 
 | In the plan | What it does |
 | --- | --- |
 | **Now**, **Next**, **Done**, **Skipped** | Where you are |
-| **Change days** | Other run or lifting days for a block that has not started. Keep at least two days to run |
+| **Change blocks** | Opens the blocks that have not started, as above |
 | **Start ...** | Starts the next block today. It takes the place of the program you are following, so it asks first |
 | **Skip this block** | Moves on to the block after it. The race plan cannot be skipped |
 | **Plan again** | Opens the settings again. Saving replaces the season |

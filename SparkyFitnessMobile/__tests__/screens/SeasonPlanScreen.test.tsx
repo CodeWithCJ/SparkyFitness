@@ -36,11 +36,32 @@ jest.mock('react-native-toast-message', () => ({
   __esModule: true,
   default: { show: jest.fn() },
 }));
-let mockSelectDate: (day: string) => void;
+// The race day's calendar has no limits; a block's first day has.
+interface MockCalendar {
+  minDate?: string;
+  maxDate?: string;
+  onSelectDate: (day: string) => void;
+}
+let mockRaceDay: MockCalendar;
+let mockFirstDay: MockCalendar;
 jest.mock('../../src/components/CalendarSheet', () => ({
   __esModule: true,
-  default: (props: { onSelectDate: (day: string) => void }) => {
-    mockSelectDate = props.onSelectDate;
+  default: (props: MockCalendar) => {
+    if (props.minDate) mockFirstDay = props;
+    else mockRaceDay = props;
+    return null;
+  },
+}));
+interface MockPicker {
+  title: string;
+  options: { label: string; value: string }[];
+  onSelect: (id: string) => void;
+}
+let mockPickers: Record<string, MockPicker> = {};
+jest.mock('../../src/components/BottomSheetPicker', () => ({
+  __esModule: true,
+  default: (props: MockPicker) => {
+    mockPickers[props.title] = props;
     return null;
   },
 }));
@@ -86,7 +107,7 @@ const planned: SeasonPlanResponse = {
 const mutations = {
   create: jest.fn(),
   remove: jest.fn(),
-  update: jest.fn(),
+  change: jest.fn(),
   start: jest.fn(),
   skip: jest.fn(),
 };
@@ -117,6 +138,7 @@ const text = (testID: string) =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockToday = '2026-01-05';
+  mockPickers = {};
   jest
     .mocked(useRunProgram)
     .mockReturnValue({ program: null, loaded: true } as never);
@@ -144,7 +166,7 @@ describe('SeasonPlanScreen', () => {
   it('says when there is too little time and does not save', () => {
     setup({ ...none, lifting_plan: null });
     expect(screen.queryByTestId('season-lifting-day-1') === null).toBe(true);
-    React.act(() => mockSelectDate('2026-02-01'));
+    React.act(() => mockRaceDay.onSelectDate('2026-02-01'));
     expect(text('season-preview')).toContain('at least 8 weeks');
     fireEvent.press(screen.getByTestId('season-save'));
     expect(mutations.create).not.toHaveBeenCalled();
@@ -170,15 +192,77 @@ describe('SeasonPlanScreen', () => {
     alert.mockRestore();
   });
 
-  it('changes the days of a block, skips one and plans again', () => {
+  it('fills the free weeks, changes a program and moves a block', () => {
+    setup({
+      ...none,
+      defaults: {
+        race_date: '2026-12-05',
+        race_distance: 'half',
+        level: 'some',
+      },
+      lifting_plan: null,
+    });
+    expect(text('season-gap-0')).toContain('Nothing planned from');
+    React.act(() => mockPickers['Add a program'].onSelect('zone2Base'));
+    fireEvent.press(screen.getByTestId('season-change-0'));
+    const program = mockPickers['Program'];
+    expect(program.options.map((o) => o.label)).toContain(
+      'Zone 2 base · 4 days a week · 10 weeks'
+    );
+    React.act(() => program.onSelect('zone2Base4'));
+    expect(mockFirstDay.minDate).toBe('2026-01-05');
+    React.act(() => mockFirstDay.onSelectDate('2026-01-07'));
+    fireEvent.press(screen.getByTestId('season-save'));
+    const { blocks } = mutations.create.mock.calls[0][0];
+    expect(blocks[0]).toEqual({
+      program_id: 'zone2Base4',
+      start_date: '2026-01-07',
+      run_days: [0, 2, 4, 6],
+    });
+    expect(blocks.at(-1).program_id).toBeNull();
+
+    // Another answer above goes back to the suggestion.
+    fireEvent.press(screen.getByTestId('season-level-regular'));
+    fireEvent.press(screen.getByTestId('season-save'));
+    expect(mutations.create.mock.calls[1][0].blocks).toBeUndefined();
+  });
+
+  it('changes the blocks of a saved season', () => {
     setup(planned);
-    fireEvent.press(screen.getByTestId('season-change-b'));
+    fireEvent.press(screen.getByTestId('season-edit'));
+    fireEvent.press(screen.getByTestId('season-change-1'));
+    for (const day of [0, 2]) {
+      fireEvent.press(screen.getByTestId(`edit-run-day-${day}`));
+    }
+    expect(screen.getByTestId('season-refused')).toBeTruthy();
     fireEvent.press(screen.getByTestId('edit-run-day-3'));
-    fireEvent.press(screen.getByTestId('season-days-save'));
-    expect(mutations.update).toHaveBeenCalledWith(
-      { id: 'b', run_days: [0, 2, 3, 4], lifting_days: [] },
+    expect(screen.queryByTestId('season-refused') === null).toBe(true);
+    fireEvent.press(screen.getByTestId('edit-lifting-day-5'));
+    fireEvent.press(screen.getByTestId('season-blocks-save'));
+    expect(mutations.change).toHaveBeenCalledWith(
+      {
+        waiting: ['a', 'b'],
+        blocks: [
+          {
+            program_id: 'zone2Base',
+            start_date: '2026-01-05',
+            run_days: [0, 2, 4],
+            lifting_days: [1, 3],
+          },
+          {
+            program_id: null,
+            start_date: '2026-03-16',
+            run_days: [2, 3, 4],
+            lifting_days: [5],
+          },
+        ],
+      },
       expect.anything()
     );
+  });
+
+  it('skips a block and plans again', () => {
+    setup(planned);
     fireEvent.press(screen.getByTestId('season-skip'));
     expect(mutations.skip).toHaveBeenCalledWith('a', expect.anything());
     fireEvent.press(screen.getByTestId('season-plan-again'));
@@ -192,7 +276,7 @@ describe('SeasonPlanScreen', () => {
     setup(planned);
     expect(screen.getByText(/Race day has passed/)).toBeTruthy();
     expect(screen.queryByTestId('season-start') === null).toBe(true);
-    expect(screen.queryByTestId('season-change-b') === null).toBe(true);
+    expect(screen.queryByTestId('season-edit') === null).toBe(true);
   });
 
   it('offers to try again when it cannot be read', () => {

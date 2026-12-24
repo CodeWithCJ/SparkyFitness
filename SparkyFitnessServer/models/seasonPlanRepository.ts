@@ -5,7 +5,6 @@ import type {
   Season,
   SeasonBlock,
   SeasonBlockResponse,
-  UpdateSeasonBlockBody,
   UpsertRunProgramBody,
 } from '@workspace/shared';
 import { customProgramId } from '@workspace/shared';
@@ -105,41 +104,51 @@ export async function getSeason(userId: string): Promise<Season | null> {
   }
 }
 
-/** Saves a season in place of the one there is. */
-export async function replaceSeason(
+/** Writes blocks after the ones at the first `offset` places. */
+async function insertBlocks(
+  client: Client,
   userId: string,
   season: {
     distance: RaceDistance;
     level: RaceLevel;
     blocks: readonly SeasonBlock[];
     liftingDays: readonly number[];
+  },
+  offset = 0
+): Promise<void> {
+  for (const [index, block] of season.blocks.entries()) {
+    const race = block.kind === 'race';
+    await client.query(
+      `INSERT INTO training_blocks
+         (user_id, position, kind, program_id, race_distance, start_level,
+          start_date, end_date, run_days, lifting_days)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::smallint[], $10::smallint[])`,
+      [
+        userId,
+        offset + index,
+        block.kind,
+        block.programId,
+        race ? season.distance : null,
+        race ? season.level : null,
+        block.startDay,
+        block.endDay,
+        block.runDays,
+        block.liftingDays ?? season.liftingDays,
+      ]
+    );
   }
+}
+
+/** Saves a season in place of the one there is. */
+export async function replaceSeason(
+  userId: string,
+  season: Parameters<typeof insertBlocks>[2]
 ): Promise<void> {
   await inTransaction(userId, async (client) => {
     await client.query('DELETE FROM training_blocks WHERE user_id = $1', [
       userId,
     ]);
-    for (const [position, block] of season.blocks.entries()) {
-      const race = block.kind === 'race';
-      await client.query(
-        `INSERT INTO training_blocks
-           (user_id, position, kind, program_id, race_distance, start_level,
-            start_date, end_date, run_days, lifting_days)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::smallint[], $10::smallint[])`,
-        [
-          userId,
-          position,
-          block.kind,
-          block.programId,
-          race ? season.distance : null,
-          race ? season.level : null,
-          block.startDay,
-          block.endDay,
-          block.runDays,
-          season.liftingDays,
-        ]
-      );
-    }
+    await insertBlocks(client, userId, season);
   });
 }
 
@@ -150,22 +159,43 @@ export async function deleteSeason(userId: string): Promise<void> {
   );
 }
 
-/** Changes a waiting block's days. False when there is no such block. */
-export async function updateWaitingBlock(
+/**
+ * Puts other blocks in place of the ones still to come. False when those are
+ * no longer the ones named, so a change never undoes a start or a skip.
+ */
+export async function replaceWaitingBlocks(
   userId: string,
-  id: string,
-  { run_days, lifting_days }: UpdateSeasonBlockBody
+  waiting: readonly string[],
+  blocksFor: (season: Season) => readonly SeasonBlock[]
 ): Promise<boolean> {
   return inTransaction(userId, async (client) => {
-    const result = await client.query(
-      `UPDATE training_blocks SET
-         run_days = COALESCE($3::smallint[], run_days),
-         lifting_days = COALESCE($4::smallint[], lifting_days),
-         updated_at = NOW()
-       WHERE user_id = $1 AND id = $2 AND status = 'waiting'`,
-      [userId, id, run_days ?? null, lifting_days ?? null]
+    const season = await readSeason(client, userId);
+    const current = season?.blocks.filter((b) => b.status === 'waiting') ?? [];
+    if (
+      !season ||
+      current.length === 0 ||
+      current.map((b) => b.id).join() !== waiting.join()
+    ) {
+      return false;
+    }
+    const blocks = blocksFor(season);
+    await client.query(
+      "DELETE FROM training_blocks WHERE user_id = $1 AND status = 'waiting'",
+      [userId]
     );
-    return (result.rowCount ?? 0) > 0;
+    // Blocks are started and skipped in order, so the kept ones come first.
+    await insertBlocks(
+      client,
+      userId,
+      {
+        distance: season.race_distance,
+        level: season.level,
+        blocks,
+        liftingDays: [],
+      },
+      season.blocks.length - current.length
+    );
+    return true;
   });
 }
 

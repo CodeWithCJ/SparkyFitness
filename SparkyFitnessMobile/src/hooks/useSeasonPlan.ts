@@ -2,15 +2,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   SeasonPlanResponse,
   StartSeasonBlockBody,
-  UpdateSeasonBlockBody,
 } from '@workspace/shared';
 import {
+  changeSeasonBlocks,
   createSeasonPlan,
   deleteSeasonPlan,
   fetchSeasonPlan,
   skipSeasonBlock,
   startSeasonBlock,
-  updateSeasonBlock,
 } from '../services/api/seasonPlanApi';
 import {
   customRunProgramsQueryKey,
@@ -62,11 +61,7 @@ export function useSeasonPlan() {
     refetch: query.refetch,
     create: useMutation({ mutationFn: createSeasonPlan, ...options }),
     remove: useMutation({ mutationFn: deleteSeasonPlan, ...options }),
-    update: useMutation({
-      mutationFn: ({ id, ...body }: UpdateSeasonBlockBody & { id: string }) =>
-        updateSeasonBlock(id, body),
-      ...options,
-    }),
+    change: useMutation({ mutationFn: changeSeasonBlocks, ...options }),
     start: useMutation({
       mutationFn: ({ id, ...body }: StartSeasonBlockBody & { id: string }) =>
         startSeasonBlock(id, body),

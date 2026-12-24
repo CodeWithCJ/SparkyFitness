@@ -1,13 +1,14 @@
 import express, { type NextFunction, type Response } from 'express';
 import {
+  changeSeasonBlocksBodySchema,
   createSeasonPlanBodySchema,
   startSeasonBlockBodySchema,
-  updateSeasonBlockBodySchema,
 } from '@workspace/shared';
 import { createRequireSelfActor } from '../../middleware/requireSelfMiddleware.js';
 import { CustomRunProgramLimitError } from '../../models/runProgramRepository.js';
 import seasonPlanService, {
   SeasonBlockChangedError,
+  SeasonBlocksDoNotFitError,
   SeasonNotPossibleError,
 } from '../../services/seasonPlanService.js';
 
@@ -44,6 +45,9 @@ function refuse(error: unknown, res: Response, next: NextFunction) {
       earliest_race_date: earliestRaceDay,
     });
   }
+  if (error instanceof SeasonBlocksDoNotFitError) {
+    return res.status(400).json({ error: error.message, problem: 'tooShort' });
+  }
   if (error instanceof CustomRunProgramLimitError) {
     return res
       .status(400)
@@ -72,13 +76,13 @@ const invalid = (res: Response, details: unknown) =>
  *         description: Not the person's own account.
  *   post:
  *     summary: Plan a season
- *     description: Works back from race day and saves the blocks, in place of the season there is. Also sets the race in the running goals. Starts nothing.
+ *     description: Works back from race day and saves the blocks, in place of the season there is. With blocks of the person's own choice in the body, those are saved instead. Also sets the race in the running goals. Starts nothing.
  *     tags: [Exercise]
  *     responses:
  *       200:
  *         description: The season.
  *       400:
- *         description: Invalid body, too little time before the race or fewer than two days to run.
+ *         description: Invalid body, too little time before the race, blocks that do not fit or fewer than two days to run.
  *       403:
  *         description: Not the person's own account.
  *   delete:
@@ -119,19 +123,18 @@ router.delete('/', async (req, res, next) => {
 
 /**
  * @swagger
- * /v2/season-plan/blocks/{id}:
- *   patch:
- *     summary: Change the run or lifting days of a block that has not started
+ * /v2/season-plan/blocks:
+ *   put:
+ *     summary: Change the blocks still to come
+ *     description: Their programs, first days, run and lifting days, and which there are. Blocks that were started or skipped stay. How long a block takes follows from its program; one that would overlap is moved.
  *     tags: [Exercise]
- *     parameters:
- *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
  *     responses:
  *       200:
  *         description: The season.
  *       400:
- *         description: Invalid body.
+ *         description: Invalid body, or the blocks do not fit before the race.
  *       409:
- *         description: The block has started or is gone.
+ *         description: A block was started, skipped or changed since.
  * /v2/season-plan/blocks/{id}/start:
  *   post:
  *     summary: Start the next block
@@ -158,16 +161,12 @@ router.delete('/', async (req, res, next) => {
  *       409:
  *         description: It is not the next block waiting.
  */
-router.patch('/blocks/:id', async (req, res, next) => {
-  const parsed = updateSeasonBlockBodySchema.safeParse(req.body);
+router.put('/blocks', async (req, res, next) => {
+  const parsed = changeSeasonBlocksBodySchema.safeParse(req.body);
   if (!parsed.success) return invalid(res, parsed.error.format());
   try {
     res.json(
-      await seasonPlanService.updateSeasonBlock(
-        req.userId,
-        req.params.id,
-        parsed.data
-      )
+      await seasonPlanService.changeSeasonBlocks(req.userId, parsed.data)
     );
   } catch (error) {
     refuse(error, res, next);

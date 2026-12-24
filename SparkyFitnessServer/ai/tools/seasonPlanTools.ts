@@ -16,6 +16,7 @@ import {
   getSeasonPlan,
   previewSeasonPlan,
   SeasonBlockChangedError,
+  SeasonBlocksDoNotFitError,
   SeasonNotPossibleError,
   startSeasonBlock,
 } from '../../services/seasonPlanService.js';
@@ -100,8 +101,8 @@ This tool takes a FLAT object with an "action" field. Do NOT nest fields under t
 
 Actions:
 - action: 'get_season_plan' — the season, which block is next and whether it is time to start it.
-- action: 'preview_season_plan' (fields: race_date, race_distance, level, run_days, lifting_days?) — shows the blocks and saves nothing. Says so when there is not enough time.
-- action: 'create_season_plan' (same fields, confirmed) — saves it in place of any season there is and sets the race in the running goals. Starts nothing. Needs confirmed=true after the user has seen a preview and agreed.
+- action: 'preview_season_plan' (fields: race_date, race_distance, level, run_days, lifting_days?, blocks?) — shows the blocks and saves nothing. Says so when there is not enough time. Pass blocks to try other programs, first days or more blocks than it suggests, e.g. zone2Base (3 runs a week) for zone2Base4 (4), or a program in the free weeks before the first one.
+- action: 'create_season_plan' (same fields, confirmed) — saves it in place of any season there is, progress in it included, and sets the race in the running goals. Starts nothing. Needs confirmed=true after the user has seen a preview and agreed.
 - action: 'start_season_block' (fields: block_id, confirmed) — starts the next block. It REPLACES the run program the user is following. Needs confirmed=true after the user has agreed.
 
 Ask how much they run now rather than guessing the level, and never argue for a race that is too close.`,
@@ -147,6 +148,7 @@ Ask how much they run now rather than guessing the level, and never argue for a 
             level: args.level,
             run_days: args.run_days,
             lifting_days: args.lifting_days,
+            blocks: args.blocks,
           };
           if (
             args.action === 'preview_season_plan' ||
@@ -164,6 +166,11 @@ Ask how much they run now rather than guessing the level, and never argue for a 
         } catch (error) {
           if (error instanceof SeasonNotPossibleError) {
             return ERRORS.VALIDATION(describePreview(error.plan));
+          }
+          if (error instanceof SeasonBlocksDoNotFitError) {
+            return ERRORS.VALIDATION(
+              'These blocks do not fit before the race. Nothing was saved. Start one sooner or leave one out.'
+            );
           }
           if (error instanceof SeasonBlockChangedError) {
             return ERRORS.VALIDATION(

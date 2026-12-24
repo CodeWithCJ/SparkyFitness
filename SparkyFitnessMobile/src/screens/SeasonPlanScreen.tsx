@@ -4,15 +4,20 @@ import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import {
-  toggleTrainingDay,
+  arrangeSeason,
+  seasonBlocksInput,
+  seasonEditFrom,
+  seasonToEdit,
   type Season,
+  type SeasonBlock,
   type SeasonBlockResponse,
+  type SeasonFrame,
 } from '@workspace/shared';
 import {
   raceDistanceLabel,
   racePlanTitles,
-  WeekdayCircles,
 } from '../components/recording/RaceFormParts';
+import SeasonBlocksEditor from '../components/recording/SeasonBlocksEditor';
 import SeasonPlanForm from '../components/recording/SeasonPlanForm';
 import Button from '../components/ui/Button';
 import { useAccountToday } from '../hooks/useAccountToday';
@@ -40,15 +45,16 @@ const SeasonPlanScreen: React.FC<Props> = () => {
   const insets = useSafeAreaInsets();
   const today = useAccountToday();
   const { program, loaded } = useRunProgram();
-  const { plan, isError, refetch, create, remove, update, start, skip } =
+  const { plan, isError, refetch, create, remove, change, start, skip } =
     useSeasonPlan();
   const [planning, setPlanning] = useState(false);
-  const [editing, setEditing] = useState<{
-    id: string;
-    run: number[];
-    lifting: number[];
+  /** The blocks still to come, while they are being changed. */
+  const [edits, setEditing] = useState<{
+    waiting: string[];
+    blocks: SeasonBlock[];
+    frame: SeasonFrame;
   } | null>(null);
-  const busy = [create, remove, update, start, skip].some((m) => m.isPending);
+  const busy = [create, remove, change, start, skip].some((m) => m.isPending);
 
   const header = useScreenHeader({
     title: t('screens.seasonPlan', { defaultValue: 'Season plan' }),
@@ -141,6 +147,20 @@ const SeasonPlanScreen: React.FC<Props> = () => {
   const view = (season: Season) => {
     const status = seasonStatusOf(season, program ?? null, today);
     const { next, ready, over } = status;
+    const { drafts, frame } = seasonToEdit(
+      season,
+      seasonEditFrom(status, today)
+    );
+    // Null when the race is too close for what is left.
+    const editable = over || !next ? null : arrangeSeason(drafts, frame);
+    const waiting = season.blocks
+      .filter((b) => b.status === 'waiting')
+      .map((b) => b.id);
+    // Edits of blocks that have changed since are of no use any more.
+    const editing = edits?.waiting.join() === waiting.join() ? edits : null;
+    const listed = editing
+      ? season.blocks.filter((b) => b.status !== 'waiting')
+      : season.blocks;
     return (
       <View testID="season-view">
         <Text className="text-text-primary text-lg font-bold">
@@ -164,9 +184,8 @@ const SeasonPlanScreen: React.FC<Props> = () => {
             })}
           </Text>
         ) : null}
-        {season.blocks.map((block) => {
+        {listed.map((block) => {
           const state = blockState(block, status);
-          const open = editing?.id === block.id ? editing : null;
           return (
             <View
               key={block.id}
@@ -202,157 +221,126 @@ const SeasonPlanScreen: React.FC<Props> = () => {
                   })}
                 </Text>
               ) : null}
-              {open ? (
-                <View className="mt-3">
-                  <Text className="text-text-primary text-sm mb-2">
-                    {t('runPrograms.season.runDays', {
-                      defaultValue: 'Run days',
-                    })}
-                  </Text>
-                  <WeekdayCircles
-                    days={open.run}
-                    onToggle={(day) =>
-                      setEditing({
-                        ...open,
-                        run: toggleTrainingDay(open.run, day),
-                      })
-                    }
-                    testID="edit-run-day"
-                    label={t('runPrograms.season.runDays', {
-                      defaultValue: 'Run days',
-                    })}
-                  />
-                  {plan?.lifting_plan ? (
-                    <>
-                      <Text className="text-text-primary text-sm mt-3 mb-2">
-                        {t('runPrograms.season.liftingDays', {
-                          defaultValue: 'Lifting days',
-                        })}
-                      </Text>
-                      <WeekdayCircles
-                        days={open.lifting}
-                        onToggle={(day) =>
-                          setEditing({
-                            ...open,
-                            lifting: toggleTrainingDay(open.lifting, day),
-                          })
-                        }
-                        testID="edit-lifting-day"
-                        label={t('runPrograms.season.liftingDays', {
-                          defaultValue: 'Lifting days',
-                        })}
-                      />
-                    </>
-                  ) : null}
-                  <View className="flex-row mt-3">
-                    <View className="flex-1 mr-2">
-                      <Button
-                        variant="primary"
-                        disabled={busy || open.run.length < 2}
-                        onPress={() =>
-                          update.mutate(
-                            {
-                              id: block.id,
-                              run_days: open.run,
-                              ...(plan?.lifting_plan && {
-                                lifting_days: open.lifting,
-                              }),
-                            },
-                            {
-                              onSuccess: () => setEditing(null),
-                              onError: failed,
-                            }
-                          )
-                        }
-                        testID="season-days-save"
-                      >
-                        {t('common.save', { defaultValue: 'Save' })}
-                      </Button>
-                    </View>
-                    <View className="flex-1">
-                      <Button variant="ghost" onPress={() => setEditing(null)}>
-                        {t('common.cancel', { defaultValue: 'Cancel' })}
-                      </Button>
-                    </View>
-                  </View>
-                </View>
-              ) : block.status === 'waiting' && !over ? (
-                <View className="mt-2">
-                  <Button
-                    variant="ghost"
-                    disabled={busy}
-                    onPress={() =>
-                      setEditing({
-                        id: block.id,
-                        run: block.run_days,
-                        lifting: block.lifting_days,
-                      })
-                    }
-                    testID={`season-change-${block.id}`}
-                  >
-                    {t('runPrograms.season.changeDays', {
-                      defaultValue: 'Change days',
-                    })}
-                  </Button>
-                </View>
-              ) : null}
             </View>
           );
         })}
-        {next ? (
-          <View className="mt-4">
-            <Button
-              variant={ready ? 'primary' : 'outline'}
-              disabled={busy}
-              loading={start.isPending}
-              onPress={() => askStart(season, next)}
-              testID="season-start"
-            >
-              {t('runPrograms.season.start', {
-                name: seasonBlockName(t, season, next.program_id),
-                defaultValue: 'Start {{name}}',
-              })}
-            </Button>
+        {editing ? (
+          <View className="bg-surface rounded-xl p-4 mt-3">
+            <SeasonBlocksEditor
+              blocks={editing.blocks}
+              frame={editing.frame}
+              lifting={plan?.lifting_plan != null}
+              onChange={(blocks) => setEditing({ ...editing, blocks })}
+            />
+            <View className="flex-row mt-1">
+              <View className="flex-1 mr-2">
+                <Button
+                  variant="primary"
+                  disabled={busy}
+                  loading={change.isPending}
+                  onPress={() =>
+                    change.mutate(
+                      {
+                        waiting: editing.waiting,
+                        blocks: seasonBlocksInput(editing.blocks),
+                      },
+                      { onSuccess: () => setEditing(null), onError: failed }
+                    )
+                  }
+                  testID="season-blocks-save"
+                >
+                  {t('common.save', { defaultValue: 'Save' })}
+                </Button>
+              </View>
+              <View className="flex-1">
+                <Button
+                  variant="ghost"
+                  onPress={() => setEditing(null)}
+                  testID="season-blocks-cancel"
+                >
+                  {t('common.cancel', { defaultValue: 'Cancel' })}
+                </Button>
+              </View>
+            </View>
           </View>
-        ) : null}
-        {next && next.kind !== 'race' ? (
-          <View className="mt-2">
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onPress={() => skip.mutate(next.id, { onError: failed })}
-              testID="season-skip"
-            >
-              {t('runPrograms.season.skip', {
-                defaultValue: 'Skip this block',
-              })}
-            </Button>
-          </View>
-        ) : null}
-        <View className="flex-row mt-2">
-          <View className="flex-1 mr-2">
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onPress={() => setPlanning(true)}
-              testID="season-plan-again"
-            >
-              {t('runPrograms.season.planAgain', {
-                defaultValue: 'Plan again',
-              })}
-            </Button>
-          </View>
-          <View className="flex-1">
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onPress={askRemove}
-              testID="season-remove"
-            >
-              {t('runPrograms.season.remove', { defaultValue: 'Remove' })}
-            </Button>
-          </View>
-        </View>
+        ) : (
+          <>
+            {next ? (
+              <View className="mt-4">
+                <Button
+                  variant={ready ? 'primary' : 'outline'}
+                  disabled={busy}
+                  loading={start.isPending}
+                  onPress={() => askStart(season, next)}
+                  testID="season-start"
+                >
+                  {t('runPrograms.season.start', {
+                    name: seasonBlockName(t, season, next.program_id),
+                    defaultValue: 'Start {{name}}',
+                  })}
+                </Button>
+              </View>
+            ) : null}
+            {editable ? (
+              <View className="mt-2">
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onPress={() =>
+                    setEditing({
+                      waiting,
+                      blocks: editable,
+                      frame,
+                    })
+                  }
+                  testID="season-edit"
+                >
+                  {t('runPrograms.season.editBlocks', {
+                    defaultValue: 'Change blocks',
+                  })}
+                </Button>
+              </View>
+            ) : null}
+            {next && next.kind !== 'race' ? (
+              <View className="mt-2">
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onPress={() => skip.mutate(next.id, { onError: failed })}
+                  testID="season-skip"
+                >
+                  {t('runPrograms.season.skip', {
+                    defaultValue: 'Skip this block',
+                  })}
+                </Button>
+              </View>
+            ) : null}
+            <View className="flex-row mt-2">
+              <View className="flex-1 mr-2">
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onPress={() => setPlanning(true)}
+                  testID="season-plan-again"
+                >
+                  {t('runPrograms.season.planAgain', {
+                    defaultValue: 'Plan again',
+                  })}
+                </Button>
+              </View>
+              <View className="flex-1">
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onPress={askRemove}
+                  testID="season-remove"
+                >
+                  {t('runPrograms.season.remove', { defaultValue: 'Remove' })}
+                </Button>
+              </View>
+            </View>
+          </>
+        )}
       </View>
     );
   };

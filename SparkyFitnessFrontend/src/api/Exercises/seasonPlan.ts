@@ -1,10 +1,10 @@
 import { apiCall } from '@/api/api';
 import type {
+  ChangeSeasonBlocksBody,
   CreateSeasonPlanBody,
   SeasonPlanResponse,
   StartSeasonBlockBody,
   StartSeasonBlockResponse,
-  UpdateSeasonBlockBody,
 } from '@workspace/shared';
 
 export const getSeasonPlan = (): Promise<SeasonPlanResponse> =>
@@ -19,12 +19,11 @@ export const createSeasonPlan = (
 export const deleteSeasonPlan = (): Promise<SeasonPlanResponse> =>
   apiCall('/v2/season-plan', { method: 'DELETE' });
 
-/** Changes the days of a block that has not started. */
-export const updateSeasonBlock = (
-  id: string,
-  body: UpdateSeasonBlockBody
+/** Changes the blocks still to come. */
+export const changeSeasonBlocks = (
+  body: ChangeSeasonBlocksBody
 ): Promise<SeasonPlanResponse> =>
-  apiCall(`/v2/season-plan/blocks/${id}`, { method: 'PATCH', body });
+  apiCall('/v2/season-plan/blocks', { method: 'PUT', body });
 
 /** Starts the next block, in place of the program being followed. */
 export const startSeasonBlock = (

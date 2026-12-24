@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { findProgram } from '../../utils/runPrograms.ts';
 import { runDayStringSchema } from './RunProgram.api.zod.ts';
 
 export const raceDistanceSchema = z.enum(['5k', '10k', 'half', 'marathon']);
@@ -54,6 +55,36 @@ export const seasonPlanResponseSchema = z.object({
 });
 export type SeasonPlanResponse = z.infer<typeof seasonPlanResponseSchema>;
 
+/**
+ * The blocks the person chose, first to last, the race plan at the end. How
+ * long each takes follows from its program; the server moves one that would
+ * overlap and refuses what does not fit before the race.
+ */
+export const seasonBlocksInputSchema = z
+  .array(
+    z.object({
+      /** A built-in program; null for the race plan. */
+      program_id: z
+        .string()
+        .refine((id) => findProgram(id) !== null, 'Unknown program.')
+        .nullable(),
+      start_date: runDayStringSchema,
+      run_days: weekdays.min(2),
+      /** Left out, the block takes the season's. */
+      lifting_days: weekdays.optional(),
+    })
+  )
+  .min(1)
+  .max(12)
+  .refine(
+    (blocks) =>
+      blocks.every(
+        (b, i) => (b.program_id === null) === (i === blocks.length - 1)
+      ),
+    'The race plan has to be the last block, and the only one.'
+  );
+export type SeasonBlocksInput = z.infer<typeof seasonBlocksInputSchema>;
+
 /** Makes the season, replacing the one there is. */
 export const createSeasonPlanBodySchema = z.object({
   race_date: runDayStringSchema,
@@ -62,19 +93,20 @@ export const createSeasonPlanBodySchema = z.object({
   /** The race's weekday is always added. */
   run_days: weekdays,
   lifting_days: weekdays.optional(),
+  /** Left out, the server plans them. */
+  blocks: seasonBlocksInputSchema.optional(),
 });
 export type CreateSeasonPlanBody = z.infer<typeof createSeasonPlanBodySchema>;
 
-/** Changes the days of a block that has not started. */
-export const updateSeasonBlockBodySchema = z
-  .object({
-    run_days: weekdays.min(2).optional(),
-    lifting_days: weekdays.optional(),
-  })
-  .refine((body) => body.run_days || body.lifting_days, {
-    message: 'Nothing to change.',
-  });
-export type UpdateSeasonBlockBody = z.infer<typeof updateSeasonBlockBodySchema>;
+/** Changes the blocks still to come; the ones started or skipped stay. */
+export const changeSeasonBlocksBodySchema = z.object({
+  /** The waiting blocks this change was made from, so none is lost or redone. */
+  waiting: z.array(z.string().uuid()).min(1).max(12),
+  blocks: seasonBlocksInputSchema,
+});
+export type ChangeSeasonBlocksBody = z.infer<
+  typeof changeSeasonBlocksBodySchema
+>;
 
 const title = z.string().trim().min(1).max(40);
 export const startSeasonBlockBodySchema = z.object({

@@ -5,6 +5,7 @@ import {
   raceDistanceSchema,
   raceLevelSchema,
   runDayStringSchema,
+  seasonBlocksInputSchema,
 } from '@workspace/shared';
 import { withDayNote } from './common.js';
 import { confirmedSchema, weekdaySchema } from './runProgram.js';
@@ -23,6 +24,7 @@ const seasonFields = {
   level: raceLevelSchema,
   run_days: days.min(1),
   lifting_days: days.optional(),
+  blocks: seasonBlocksInputSchema.optional(),
 };
 
 export const planSeasonSchema = z.discriminatedUnion('action', [
@@ -73,6 +75,26 @@ export const planSeasonInput = z.object({
     .optional()
     .describe(
       'Weekdays to lift on. Set on the one active rotating workout plan when a block starts; leave out to keep the plan as it is.'
+    ),
+  blocks: z
+    .array(
+      z.object({
+        program_id: z
+          .string()
+          .nullable()
+          .describe(
+            'A built-in program id, e.g. zone2Base; null for the race plan.'
+          ),
+        start_date: z.string().describe('First day, YYYY-MM-DD.'),
+        run_days: z
+          .array(z.number())
+          .describe('0 (Sunday) to 6, at least two.'),
+        lifting_days: z.array(z.number()).optional(),
+      })
+    )
+    .optional()
+    .describe(
+      'Only when the user wants other blocks than the suggested ones: all of them, first to last, the race plan last. Start from a preview and change what they asked for.'
     ),
   block_id: z.string().optional(),
   confirmed: z.boolean().optional(),

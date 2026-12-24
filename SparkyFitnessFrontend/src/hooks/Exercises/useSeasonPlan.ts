@@ -3,15 +3,14 @@ import { useTranslation } from 'react-i18next';
 import type {
   SeasonPlanResponse,
   StartSeasonBlockBody,
-  UpdateSeasonBlockBody,
 } from '@workspace/shared';
 import {
+  changeSeasonBlocks,
   createSeasonPlan,
   deleteSeasonPlan,
   getSeasonPlan,
   skipSeasonBlock,
   startSeasonBlock,
-  updateSeasonBlock,
 } from '@/api/Exercises/seasonPlan';
 import { runProgramKeys } from '@/api/keys/runPrograms';
 import { useRunProgramInvalidation } from '@/hooks/useInvalidateKeys';
@@ -53,11 +52,7 @@ export const useSeasonPlan = () => {
     query,
     create: useMutation({ mutationFn: createSeasonPlan, ...options }),
     remove: useMutation({ mutationFn: deleteSeasonPlan, ...options }),
-    update: useMutation({
-      mutationFn: ({ id, ...body }: UpdateSeasonBlockBody & { id: string }) =>
-        updateSeasonBlock(id, body),
-      ...options,
-    }),
+    change: useMutation({ mutationFn: changeSeasonBlocks, ...options }),
     start: useMutation({
       mutationFn: ({ id, ...body }: StartSeasonBlockBody & { id: string }) =>
         startSeasonBlock(id, body),

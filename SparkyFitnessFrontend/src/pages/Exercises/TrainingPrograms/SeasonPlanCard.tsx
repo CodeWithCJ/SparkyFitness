@@ -1,19 +1,23 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  arrangeSeason,
+  seasonBlocksInput,
+  seasonEditFrom,
   seasonStatus,
-  toggleTrainingDay,
+  seasonToEdit,
   type RunProgramResponse,
+  type SeasonBlock,
   type SeasonBlockResponse,
+  type SeasonFrame,
 } from '@workspace/shared';
 import ConfirmationDialog from '@/components/ui/ConfirmationDialog';
-import WeekdayPicker from '@/components/WeekdayPicker';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
 import { useSeasonPlan } from '@/hooks/Exercises/useSeasonPlan';
 import { formatDayLabel, programName } from '@/utils/runPrograms';
+import SeasonBlocksEditor from './SeasonBlocksEditor';
 import SeasonPlanForm from './SeasonPlanForm';
 import { dayList, raceDistanceLabel, racePlanTitles } from './seasonText';
 
@@ -30,18 +34,19 @@ interface SeasonPlanCardProps {
 const SeasonPlanCard = ({ program, today }: SeasonPlanCardProps) => {
   const { t } = useTranslation();
   const locale = t('i18n.locale', 'en-US');
-  const { query, create, remove, update, start, skip } = useSeasonPlan();
+  const { query, create, remove, change, start, skip } = useSeasonPlan();
   const [planning, setPlanning] = useState(false);
   const [asking, setAsking] = useState<'start' | 'remove' | null>(null);
-  const [editing, setEditing] = useState<{
-    id: string;
-    run: number[];
-    lifting: number[];
+  /** The blocks still to come, while they are being changed. */
+  const [edits, setEditing] = useState<{
+    waiting: string[];
+    blocks: SeasonBlock[];
+    frame: SeasonFrame;
   } | null>(null);
   const plan = query.data;
   if (!plan) return null;
   const { season, lifting_plan } = plan;
-  const busy = [create, remove, update, start, skip].some((m) => m.isPending);
+  const busy = [create, remove, change, start, skip].some((m) => m.isPending);
 
   const title = (
     <CardTitle className="text-lg">
@@ -97,7 +102,7 @@ const SeasonPlanCard = ({ program, today }: SeasonPlanCardProps) => {
     );
   }
 
-  const { current, next, ready, over } = seasonStatus(
+  const statusOf = seasonStatus(
     season.blocks,
     program && {
       program_id: program.program_id,
@@ -106,6 +111,13 @@ const SeasonPlanCard = ({ program, today }: SeasonPlanCardProps) => {
     },
     today
   );
+  const { current, next, ready, over } = statusOf;
+  const { drafts, frame } = seasonToEdit(
+    season,
+    seasonEditFrom(statusOf, today)
+  );
+  // Null when the race is too close for what is left.
+  const editable = over || !next ? null : arrangeSeason(drafts, frame);
   const blockName = (block: SeasonBlockResponse) =>
     block.program_id
       ? programName(t, block.program_id)
@@ -161,6 +173,15 @@ const SeasonPlanCard = ({ program, today }: SeasonPlanCardProps) => {
             { date: formatDayLabel(next.start_date, locale, 'long') }
           );
 
+  const waiting = season.blocks
+    .filter((b) => b.status === 'waiting')
+    .map((b) => b.id);
+  // Edits of blocks that have changed since are of no use any more.
+  const editing = edits?.waiting.join() === waiting.join() ? edits : null;
+  const listed = editing
+    ? season.blocks.filter((b) => b.status !== 'waiting')
+    : season.blocks;
+
   return (
     <Card data-testid="season-plan">
       <CardHeader>{title}</CardHeader>
@@ -175,7 +196,7 @@ const SeasonPlanCard = ({ program, today }: SeasonPlanCardProps) => {
           </p>
         ) : null}
         <ol className="divide-y">
-          {season.blocks.map((block) => (
+          {listed.map((block) => (
             <li key={block.id} className="space-y-3 py-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -206,142 +227,101 @@ const SeasonPlanCard = ({ program, today }: SeasonPlanCardProps) => {
                       : null}
                   </p>
                 </div>
-                {block.status === 'waiting' &&
-                !over &&
-                editing?.id !== block.id ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy}
-                    aria-label={t(
-                      'trainingPrograms.season.changeDaysOf',
-                      'Change the days of {{name}}',
-                      { name: blockName(block) }
-                    )}
-                    onClick={() =>
-                      setEditing({
-                        id: block.id,
-                        run: block.run_days,
-                        lifting: block.lifting_days,
-                      })
-                    }
-                  >
-                    {t('trainingPrograms.season.changeDays', 'Change days')}
-                  </Button>
-                ) : null}
               </div>
-              {editing?.id === block.id ? (
-                <div className="space-y-3">
-                  <div className="space-y-2">
-                    <Label>
-                      {t('trainingPrograms.season.runDays', 'Run days')}
-                    </Label>
-                    <WeekdayPicker
-                      label={t('trainingPrograms.season.runDays', 'Run days')}
-                      days={editing.run}
-                      onToggle={(day) =>
-                        setEditing({
-                          ...editing,
-                          run: toggleTrainingDay(editing.run, day),
-                        })
-                      }
-                    />
-                  </div>
-                  {lifting_plan ? (
-                    <div className="space-y-2">
-                      <Label>
-                        {t(
-                          'trainingPrograms.season.liftingDays',
-                          'Lifting days'
-                        )}
-                      </Label>
-                      <WeekdayPicker
-                        label={t(
-                          'trainingPrograms.season.liftingDays',
-                          'Lifting days'
-                        )}
-                        days={editing.lifting}
-                        onToggle={(day) =>
-                          setEditing({
-                            ...editing,
-                            lifting: toggleTrainingDay(editing.lifting, day),
-                          })
-                        }
-                      />
-                    </div>
-                  ) : null}
-                  <div className="flex gap-2">
-                    <Button
-                      size="sm"
-                      disabled={busy || editing.run.length < 2}
-                      onClick={() =>
-                        update.mutate(
-                          {
-                            id: block.id,
-                            run_days: editing.run,
-                            ...(lifting_plan && {
-                              lifting_days: editing.lifting,
-                            }),
-                          },
-                          { onSuccess: () => setEditing(null) }
-                        )
-                      }
-                    >
-                      {t('common.save', 'Save')}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setEditing(null)}
-                    >
-                      {t('common.cancel', 'Cancel')}
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
             </li>
           ))}
         </ol>
-        <div className="flex flex-wrap gap-2">
-          {next ? (
-            <Button
-              size="sm"
-              variant={ready ? 'default' : 'outline'}
-              disabled={busy}
-              onClick={() => setAsking('start')}
-            >
-              {t('trainingPrograms.season.start', 'Start {{name}}', {
-                name: blockName(next),
-              })}
-            </Button>
-          ) : null}
-          {next && next.kind !== 'race' ? (
+        {editing ? (
+          <div className="space-y-3">
+            <SeasonBlocksEditor
+              blocks={editing.blocks}
+              frame={editing.frame}
+              lifting={lifting_plan !== null}
+              onChange={(blocks) => setEditing({ ...editing, blocks })}
+            />
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  change.mutate(
+                    {
+                      waiting: editing.waiting,
+                      blocks: seasonBlocksInput(editing.blocks),
+                    },
+                    { onSuccess: () => setEditing(null) }
+                  )
+                }
+              >
+                {t('common.save', 'Save')}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setEditing(null)}
+              >
+                {t('common.cancel', 'Cancel')}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {next ? (
+              <Button
+                size="sm"
+                variant={ready ? 'default' : 'outline'}
+                disabled={busy}
+                onClick={() => setAsking('start')}
+              >
+                {t('trainingPrograms.season.start', 'Start {{name}}', {
+                  name: blockName(next),
+                })}
+              </Button>
+            ) : null}
+            {editable ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() =>
+                  setEditing({
+                    waiting,
+                    blocks: editable,
+                    frame,
+                  })
+                }
+              >
+                {t('trainingPrograms.season.editBlocks', 'Change blocks')}
+              </Button>
+            ) : null}
+            {next && next.kind !== 'race' ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => skip.mutate(next.id)}
+              >
+                {t('trainingPrograms.season.skip', 'Skip this block')}
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="ghost"
               disabled={busy}
-              onClick={() => skip.mutate(next.id)}
+              onClick={() => setPlanning(true)}
             >
-              {t('trainingPrograms.season.skip', 'Skip this block')}
+              {t('trainingPrograms.season.planAgain', 'Plan again')}
             </Button>
-          ) : null}
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => setPlanning(true)}
-          >
-            {t('trainingPrograms.season.planAgain', 'Plan again')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => setAsking('remove')}
-          >
-            {t('trainingPrograms.season.remove', 'Remove')}
-          </Button>
-        </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setAsking('remove')}
+            >
+              {t('trainingPrograms.season.remove', 'Remove')}
+            </Button>
+          </div>
+        )}
       </CardContent>
       <ConfirmationDialog
         open={asking === 'start' && next !== null}

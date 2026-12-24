@@ -8,7 +8,7 @@ const repo = vi.hoisted(() => ({
   getSeason: vi.fn(),
   replaceSeason: vi.fn(),
   deleteSeason: vi.fn(),
-  updateWaitingBlock: vi.fn(),
+  replaceWaitingBlocks: vi.fn(),
   skipBlock: vi.fn(),
   startBlock: vi.fn(),
   getRotatingPlans: vi.fn(),
@@ -97,6 +97,17 @@ const body = {
   lifting_days: [3, 1, 3],
 };
 
+/** Three runs a week and a week later than planned, before the race plan. */
+const chosen = [
+  {
+    program_id: 'fiveToTenK',
+    start_date: '2026-01-12',
+    run_days: [4, 0, 2],
+    lifting_days: [5],
+  },
+  { program_id: null, start_date: '2026-03-02', run_days: [0, 2, 4] },
+];
+
 /** Starts the block at `index` for real, as far as its program. */
 const startAt = (index: number, stored = season) =>
   repo.startBlock.mockImplementation(async (_user, _id, programFor) => {
@@ -183,6 +194,43 @@ describe('season plan routes', () => {
     );
   });
 
+  it('saves the blocks the person chose, without overlap', async () => {
+    const res = await request(app)
+      .post('/season')
+      .send({ ...body, blocks: chosen });
+    expect(res.status).toBe(200);
+    expect(repo.replaceSeason.mock.lastCall![1].blocks).toEqual([
+      expect.objectContaining({
+        programId: 'fiveToTenK',
+        startDay: '2026-01-12',
+        endDay: '2026-03-08',
+        runDays: [0, 2, 4],
+        liftingDays: [5],
+      }),
+      expect.objectContaining({ kind: 'race', startDay: '2026-03-09' }),
+    ]);
+  });
+
+  it('changes the blocks still to come, or says they do not fit', async () => {
+    let saved: unknown;
+    repo.replaceWaitingBlocks.mockImplementation(
+      async (_user, _waiting, blocksFor) => {
+        saved = blocksFor(season);
+        return true;
+      }
+    );
+    const put = (blocks: object[]) =>
+      request(app)
+        .put('/season/blocks')
+        .send({ waiting: [ID, RACE_ID], blocks });
+    expect((await put(chosen)).status).toBe(200);
+    expect(saved).toHaveLength(2);
+    const long = { ...chosen[0], program_id: 'marathon' };
+    const res = await put([long, chosen[1]!]);
+    expect(res.status).toBe(400);
+    expect(res.body.problem).toBe('tooShort');
+  });
+
   it('says how much time a race needs', async () => {
     const res = await request(app)
       .post('/season')
@@ -248,15 +296,15 @@ describe('season plan routes', () => {
   it('refuses a block that is not next, and a season that is over', async () => {
     repo.startBlock.mockResolvedValue(null);
     repo.skipBlock.mockResolvedValue(false);
-    repo.updateWaitingBlock.mockResolvedValue(false);
+    repo.replaceWaitingBlocks.mockResolvedValue(false);
     const base = `/season/blocks/${ID}`;
     expect((await request(app).post(`${base}/start`)).status).toBe(409);
     expect((await request(app).post(`${base}/skip`)).status).toBe(409);
     expect(
       (
         await request(app)
-          .patch(base)
-          .send({ run_days: [1, 2] })
+          .put('/season/blocks')
+          .send({ waiting: [ID, RACE_ID], blocks: chosen })
       ).status
     ).toBe(409);
     repo.startBlock.mockClear();
@@ -276,10 +324,29 @@ describe('season plan routes', () => {
     expect((await request(app).post('/season/blocks/x/start')).status).toBe(
       404
     );
-    for (const wrong of [{}, { run_days: [1] }, { run_days: [1, 7] }]) {
-      const res = await request(app).patch(`/season/blocks/${ID}`).send(wrong);
+    const [first, race] = chosen;
+    for (const blocks of [
+      [],
+      [first],
+      [race, first],
+      [race, race],
+      [{ ...first, program_id: 'nope' }, race],
+      [{ ...first, run_days: [1] }, race],
+      [{ ...first, run_days: [1, 7] }, race],
+    ]) {
+      const res = await request(app)
+        .put('/season/blocks')
+        .send({ waiting: [ID], blocks });
       expect(res.status).toBe(400);
+      expect(
+        (
+          await request(app)
+            .post('/season')
+            .send({ ...body, blocks })
+        ).status
+      ).toBe(400);
     }
+    expect(repo.replaceWaitingBlocks).not.toHaveBeenCalled();
   });
 
   it('is for the person themselves only', async () => {
@@ -319,6 +386,18 @@ describe('sparky_plan_season', () => {
       'Season planned'
     );
     expect(repo.replaceSeason).toHaveBeenCalled();
+  });
+  it("previews blocks of the person's choice", async () => {
+    const preview = { ...create, action: 'preview_season_plan' };
+    expect(await call({ ...preview, blocks: chosen })).toContain(
+      'fiveToTenK: 2026-01-12 to 2026-03-08'
+    );
+    expect(
+      await call({
+        ...preview,
+        blocks: [{ ...chosen[0], program_id: 'marathon' }, chosen[1]],
+      })
+    ).toContain('do not fit');
   });
   it('says when there is too little time', async () => {
     const text = await call({

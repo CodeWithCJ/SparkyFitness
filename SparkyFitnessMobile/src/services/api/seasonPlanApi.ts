@@ -1,9 +1,9 @@
 import type {
+  ChangeSeasonBlocksBody,
   CreateSeasonPlanBody,
   SeasonPlanResponse,
   StartSeasonBlockBody,
   StartSeasonBlockResponse,
-  UpdateSeasonBlockBody,
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
 
@@ -38,16 +38,15 @@ export const deleteSeasonPlan = (): Promise<SeasonPlanResponse> =>
     method: 'DELETE',
   });
 
-/** Changes the days of a block that has not started. */
-export const updateSeasonBlock = (
-  id: string,
-  body: UpdateSeasonBlockBody
+/** Changes the blocks still to come. */
+export const changeSeasonBlocks = (
+  body: ChangeSeasonBlocksBody
 ): Promise<SeasonPlanResponse> =>
   apiFetch<SeasonPlanResponse>({
-    endpoint: `${ENDPOINT}/blocks/${id}`,
+    endpoint: `${ENDPOINT}/blocks`,
     serviceName: SERVICE_NAME,
-    operation: 'update season block',
-    method: 'PATCH',
+    operation: 'change season blocks',
+    method: 'PUT',
     body,
   });
 

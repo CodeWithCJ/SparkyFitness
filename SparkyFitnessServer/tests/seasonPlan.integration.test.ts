@@ -15,6 +15,7 @@ import {
 } from '../models/runProgramRepository.js';
 import seasonPlanService, {
   SeasonBlockChangedError,
+  SeasonBlocksDoNotFitError,
   SeasonNotPossibleError,
 } from '../services/seasonPlanService.js';
 
@@ -163,35 +164,77 @@ describe.runIf(RUN)('season plan', () => {
     });
     expect(await trainingDays()).toEqual([1, 3]);
 
-    // A started block keeps its days, a waiting one can change.
+    // What is still to come can change, but not from an outdated view.
+    const blocks = [
+      {
+        program_id: 'fiveToTenK',
+        start_date: second!.start_date,
+        run_days: [6, 2],
+        lifting_days: [5],
+      },
+      {
+        program_id: null,
+        start_date: race!.start_date,
+        run_days: race!.run_days,
+      },
+    ];
     await expect(
-      seasonPlanService.updateSeasonBlock(OWNER, first!.id, {
-        run_days: [1, 2],
+      seasonPlanService.changeSeasonBlocks(OWNER, {
+        waiting: [first!.id, second!.id, race!.id],
+        blocks,
       })
     ).rejects.toThrow(SeasonBlockChangedError);
-    await seasonPlanService.updateSeasonBlock(OWNER, race!.id, {
-      lifting_days: [],
+    await expect(
+      seasonPlanService.changeSeasonBlocks(OWNER, {
+        waiting: [second!.id, race!.id],
+        blocks: [{ ...blocks[0]!, program_id: 'marathon' }, blocks[1]!],
+      })
+    ).rejects.toThrow(SeasonBlocksDoNotFitError);
+    plan = await seasonPlanService.changeSeasonBlocks(OWNER, {
+      waiting: [second!.id, race!.id],
+      blocks,
+    });
+    expect(plan.season!.blocks[0]).toMatchObject({
+      id: first!.id,
+      status: 'started',
+    });
+    const [changed, raceBlock] = waiting(plan);
+    expect(changed).toMatchObject({
+      program_id: 'fiveToTenK',
+      run_days: [2, 6],
+      lifting_days: [5],
+    });
+    expect(raceBlock).toMatchObject({ lifting_days: [], end_date: RACE });
+    expect(raceBlock!.start_date > changed!.end_date).toBe(true);
+    expect(plan.season).toMatchObject({
+      race_date: RACE,
+      race_distance: 'half',
+      level: 'some',
     });
 
-    plan = await seasonPlanService.skipSeasonBlock(OWNER, second!.id);
-    expect(waiting(plan).map((b) => b.id)).toEqual([race!.id]);
+    plan = await seasonPlanService.skipSeasonBlock(OWNER, changed!.id);
+    expect(waiting(plan).map((b) => b.id)).toEqual([raceBlock!.id]);
     await expect(
-      seasonPlanService.skipSeasonBlock(OWNER, race!.id)
+      seasonPlanService.skipSeasonBlock(OWNER, raceBlock!.id)
     ).rejects.toThrow(SeasonBlockChangedError);
 
     // A program that was finished earlier does not count as progress here.
     await upsertRunProgram(OWNER, { program_id: 'walkFit', enabled: true });
-    const started = await seasonPlanService.startSeasonBlock(OWNER, race!.id, {
-      titles: {
-        plan: 'Halbmarathon',
-        easy: 'Locker',
-        long: 'Lang',
-        tempo: 'Tempo',
-        intervals: 'Intervalle',
-        shakeout: 'Auflockern',
-        race: 'Renntag',
-      },
-    });
+    const started = await seasonPlanService.startSeasonBlock(
+      OWNER,
+      raceBlock!.id,
+      {
+        titles: {
+          plan: 'Halbmarathon',
+          easy: 'Locker',
+          long: 'Lang',
+          tempo: 'Tempo',
+          intervals: 'Intervalle',
+          shakeout: 'Auflockern',
+          race: 'Renntag',
+        },
+      }
+    );
     expect(started.lifting).toBe('unchanged');
     expect(await trainingDays()).toEqual([1, 3]);
     const program = await getRunProgram(OWNER);
@@ -199,7 +242,7 @@ describe.runIf(RUN)('season plan', () => {
       name: 'Halbmarathon',
       program_id: started.season!.blocks[2]!.started_program_id,
       end_date: RACE,
-      run_days: race!.run_days,
+      run_days: raceBlock!.run_days,
     });
     expect(program!.workouts!.at(-1)!.title).toBe('Renntag');
     expect(await listCustomRunPrograms(OWNER)).toHaveLength(1);

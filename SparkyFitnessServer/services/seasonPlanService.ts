@@ -1,4 +1,5 @@
 import {
+  arrangeSeason,
   buildRacePlan,
   buildSeasonPlan,
   levelAfterPrograms,
@@ -8,15 +9,18 @@ import {
   RACE_PACE,
   racePaceFromFiveK,
   todayInZone,
+  seasonToEdit,
+  type ChangeSeasonBlocksBody,
   type CreateSeasonPlanBody,
   type RaceDistance,
   type Season,
+  type SeasonBlockDraft,
   type SeasonBlockResponse,
+  type SeasonBlocksInput,
   type SeasonPlan,
   type SeasonPlanResponse,
   type StartSeasonBlockBody,
   type StartSeasonBlockResponse,
-  type UpdateSeasonBlockBody,
 } from '@workspace/shared';
 import { log } from '../config/logging.js';
 import { getLatestFitnessTest } from '../models/fitnessTestRepository.js';
@@ -26,9 +30,9 @@ import {
   getRotatingPlans,
   getSeason,
   replaceSeason,
+  replaceWaitingBlocks,
   skipBlock,
   startBlock,
-  updateWaitingBlock,
   type BlockProgram,
 } from '../models/seasonPlanRepository.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -43,6 +47,14 @@ export class SeasonNotPossibleError extends Error {
         : `There is not enough time before the race: at least ${plan.minWeeks} weeks are needed.`
     );
     this.name = 'SeasonNotPossibleError';
+  }
+}
+
+/** The blocks the person chose do not fit before the race. */
+export class SeasonBlocksDoNotFitError extends Error {
+  constructor() {
+    super('These blocks do not fit before the race.');
+    this.name = 'SeasonBlocksDoNotFitError';
   }
 }
 
@@ -95,18 +107,39 @@ async function getSeasonPlan(userId: string): Promise<SeasonPlanResponse> {
   };
 }
 
-/** What a request would plan, as of the person's today. Saves nothing. */
+const toDrafts = (blocks: SeasonBlocksInput): SeasonBlockDraft[] =>
+  blocks.map((block) => ({
+    programId: block.program_id,
+    startDay: block.start_date,
+    runDays: uniqueDays(block.run_days),
+    ...(block.lifting_days && { liftingDays: uniqueDays(block.lifting_days) }),
+  }));
+
+/**
+ * What a request would plan, as of the person's today. Saves nothing. Blocks
+ * the person chose take the place of the suggested ones.
+ */
 async function previewSeasonPlan(
   userId: string,
   body: CreateSeasonPlanBody
 ): Promise<SeasonPlan> {
-  return buildSeasonPlan({
+  const today = await todayFor(userId);
+  const plan = buildSeasonPlan({
     distance: body.race_distance,
     level: body.level,
     raceDay: body.race_date,
-    today: await todayFor(userId),
+    today,
     runDays: body.run_days,
   });
+  if (plan.problem || !body.blocks) return plan;
+  const blocks = arrangeSeason(toDrafts(body.blocks), {
+    distance: body.race_distance,
+    level: body.level,
+    raceDay: body.race_date,
+    from: today,
+  });
+  if (!blocks) throw new SeasonBlocksDoNotFitError();
+  return { ...plan, blocks };
 }
 
 /** Plans the season, in place of the one there is, and counts down to its race. */
@@ -132,16 +165,21 @@ async function createSeasonPlan(
   return getSeasonPlan(userId);
 }
 
-async function updateSeasonBlock(
+/** Changes the blocks still to come: their programs, days and number. */
+async function changeSeasonBlocks(
   userId: string,
-  id: string,
-  body: UpdateSeasonBlockBody
+  body: ChangeSeasonBlocksBody
 ): Promise<SeasonPlanResponse> {
-  const updated = await updateWaitingBlock(userId, id, {
-    run_days: body.run_days && uniqueDays(body.run_days),
-    lifting_days: body.lifting_days && uniqueDays(body.lifting_days),
+  const today = await todayFor(userId);
+  const changed = await replaceWaitingBlocks(userId, body.waiting, (season) => {
+    const blocks = arrangeSeason(
+      toDrafts(body.blocks),
+      seasonToEdit(season, today).frame
+    );
+    if (!blocks) throw new SeasonBlocksDoNotFitError();
+    return blocks;
   });
-  if (!updated) throw new SeasonBlockChangedError();
+  if (!changed) throw new SeasonBlockChangedError();
   return getSeasonPlan(userId);
 }
 
@@ -279,7 +317,7 @@ export {
   getSeasonPlan,
   previewSeasonPlan,
   createSeasonPlan,
-  updateSeasonBlock,
+  changeSeasonBlocks,
   skipSeasonBlock,
   deleteSeasonPlan,
   startSeasonBlock,
@@ -288,7 +326,7 @@ export default {
   getSeasonPlan,
   previewSeasonPlan,
   createSeasonPlan,
-  updateSeasonBlock,
+  changeSeasonBlocks,
   skipSeasonBlock,
   deleteSeasonPlan,
   startSeasonBlock,

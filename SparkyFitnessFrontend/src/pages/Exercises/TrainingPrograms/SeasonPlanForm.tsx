@@ -5,10 +5,12 @@ import {
   buildSeasonPlan,
   RACE_DISTANCES,
   RACE_LEVELS,
+  seasonBlocksInput,
   toggleTrainingDay,
   type CreateSeasonPlanBody,
   type RaceDistance,
   type RaceLevel,
+  type SeasonBlock,
   type SeasonPlanResponse,
 } from '@workspace/shared';
 import WeekdayPicker from '@/components/WeekdayPicker';
@@ -22,8 +24,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { formatDayLabel, programName } from '@/utils/runPrograms';
-import { dayList, raceDistanceLabel, raceLevelLabel } from './seasonText';
+import { formatDayLabel } from '@/utils/runPrograms';
+import SeasonBlocksEditor from './SeasonBlocksEditor';
+import { raceDistanceLabel, raceLevelLabel } from './seasonText';
 
 interface SeasonPlanFormProps {
   plan: SeasonPlanResponse;
@@ -65,6 +68,15 @@ const SeasonPlanForm = ({
   const [liftingDays, setLiftingDays] = useState<number[]>([
     ...(race?.lifting_days ?? lifting_plan?.training_days ?? []),
   ]);
+  // The blocks as the person changed them; null while they are the suggested
+  // ones. They belong to the answers above, so another answer drops them.
+  const [edited, setEdited] = useState<SeasonBlock[] | null>(null);
+  const answer =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      set(value);
+      setEdited(null);
+    };
   const preview = raceDay
     ? buildSeasonPlan({ distance, level, raceDay, today, runDays })
     : null;
@@ -80,6 +92,7 @@ const SeasonPlanForm = ({
           level,
           run_days: runDays,
           ...(lifting_plan && { lifting_days: liftingDays }),
+          ...(edited && { blocks: seasonBlocksInput(edited) }),
         });
       }}
     >
@@ -90,7 +103,9 @@ const SeasonPlanForm = ({
           </Label>
           <Select
             value={distance}
-            onValueChange={(value) => setDistance(value as RaceDistance)}
+            onValueChange={(value) =>
+              answer(setDistance)(value as RaceDistance)
+            }
           >
             <SelectTrigger id="season-distance">
               <SelectValue />
@@ -113,7 +128,7 @@ const SeasonPlanForm = ({
             type="date"
             min={today}
             value={raceDay}
-            onChange={(e) => setRaceDay(e.target.value)}
+            onChange={(e) => answer(setRaceDay)(e.target.value)}
           />
         </div>
         <div className="space-y-1.5">
@@ -122,7 +137,7 @@ const SeasonPlanForm = ({
           </Label>
           <Select
             value={level}
-            onValueChange={(value) => setLevel(value as RaceLevel)}
+            onValueChange={(value) => answer(setLevel)(value as RaceLevel)}
           >
             <SelectTrigger id="season-level">
               <SelectValue />
@@ -142,7 +157,9 @@ const SeasonPlanForm = ({
         <WeekdayPicker
           label={t('trainingPrograms.season.runDays', 'Run days')}
           days={runDays}
-          onToggle={(day) => setRunDays((days) => toggleTrainingDay(days, day))}
+          onToggle={(day) =>
+            answer(setRunDays)(toggleTrainingDay(runDays, day))
+          }
         />
         <p className="text-xs text-muted-foreground">
           {t(
@@ -166,7 +183,7 @@ const SeasonPlanForm = ({
           <p className="text-xs text-muted-foreground">
             {t(
               'trainingPrograms.season.form.liftingDaysHint',
-              'Set on {{plan}} when a block starts. You can pick other days for each block later.',
+              'Set on {{plan}} when a block starts. After saving you can pick other days for each block.',
               { plan: lifting_plan.name }
             )}
           </p>
@@ -201,33 +218,26 @@ const SeasonPlanForm = ({
             )}
           </p>
         ) : (
-          <ol className="space-y-2">
-            {preview.blocks.map((block) => (
-              <li key={block.startDay} className="text-sm">
-                <span className="font-medium">
-                  {block.programId
-                    ? programName(t, block.programId)
-                    : t(
-                        'trainingPrograms.season.titles.plan',
-                        '{{label}} race plan',
-                        { label: raceDistanceLabel(t, distance) }
-                      )}
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {t(
-                    'trainingPrograms.season.form.block',
-                    '{{start}} to {{end}} · {{weeks}} weeks · {{days}}',
-                    {
-                      start: formatDayLabel(block.startDay, locale),
-                      end: formatDayLabel(block.endDay, locale),
-                      weeks: block.weeks,
-                      days: dayList(block.runDays, locale),
-                    }
-                  )}
-                </span>
-              </li>
-            ))}
-          </ol>
+          <>
+            <SeasonBlocksEditor
+              blocks={edited ?? preview.blocks}
+              frame={{ distance, level, raceDay, from: today }}
+              onChange={setEdited}
+            />
+            {edited ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setEdited(null)}
+              >
+                {t(
+                  'trainingPrograms.season.form.suggested',
+                  'Back to the suggested plan'
+                )}
+              </Button>
+            ) : null}
+          </>
         )}
       </div>
       {season ? (

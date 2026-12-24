@@ -6,23 +6,25 @@ import {
   buildSeasonPlan,
   RACE_DISTANCES,
   RACE_LEVELS,
+  seasonBlocksInput,
   toggleTrainingDay,
   type CreateSeasonPlanBody,
   type RaceDistance,
   type RaceLevel,
+  type SeasonBlock,
   type SeasonPlanResponse,
 } from '@workspace/shared';
 import CalendarSheet, { type CalendarSheetRef } from '../CalendarSheet';
 import Button from '../ui/Button';
 import { formatLocalizedNumber } from '../../localization';
 import { formatDayLabel } from '../../utils/dayLabel';
-import { dayList, seasonBlockName } from '../../utils/seasonPlanText';
 import {
   RaceChip,
   raceDistanceLabel,
   raceLevelLabel,
   WeekdayCircles,
 } from './RaceFormParts';
+import SeasonBlocksEditor from './SeasonBlocksEditor';
 
 interface Props {
   plan: SeasonPlanResponse;
@@ -71,6 +73,15 @@ const SeasonPlanForm: React.FC<Props> = ({
   const [liftingDays, setLiftingDays] = useState<number[]>([
     ...(race?.lifting_days ?? lifting_plan?.training_days ?? []),
   ]);
+  // The blocks as the person changed them; null while they are the suggested
+  // ones. They belong to the answers above, so another answer drops them.
+  const [edited, setEdited] = useState<SeasonBlock[] | null>(null);
+  const answer =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      set(value);
+      setEdited(null);
+    };
   const preview = buildSeasonPlan({ distance, level, raceDay, today, runDays });
 
   return (
@@ -90,7 +101,7 @@ const SeasonPlanForm: React.FC<Props> = ({
             key={id}
             label={raceDistanceLabel(t, id)}
             selected={distance === id}
-            onPress={() => setDistance(id)}
+            onPress={() => answer(setDistance)(id)}
             testID={`season-distance-${id}`}
           />
         ))}
@@ -116,7 +127,7 @@ const SeasonPlanForm: React.FC<Props> = ({
             key={id}
             label={raceLevelLabel(t, id)}
             selected={level === id}
-            onPress={() => setLevel(id)}
+            onPress={() => answer(setLevel)(id)}
             testID={`season-level-${id}`}
           />
         ))}
@@ -126,7 +137,7 @@ const SeasonPlanForm: React.FC<Props> = ({
       </Heading>
       <WeekdayCircles
         days={runDays}
-        onToggle={(day) => setRunDays((days) => toggleTrainingDay(days, day))}
+        onToggle={(day) => answer(setRunDays)(toggleTrainingDay(runDays, day))}
         testID="season-run-day"
         label={t('runPrograms.season.runDays', { defaultValue: 'Run days' })}
       />
@@ -157,7 +168,7 @@ const SeasonPlanForm: React.FC<Props> = ({
             {t('runPrograms.season.liftingDaysHint', {
               plan: lifting_plan.name,
               defaultValue:
-                'Set on {{plan}} when a block starts. You can pick other days for each block later.',
+                'Set on {{plan}} when a block starts. After saving you can pick other days for each block.',
             })}
           </Text>
         </>
@@ -180,27 +191,24 @@ const SeasonPlanForm: React.FC<Props> = ({
             })}
           </Text>
         ) : (
-          preview.blocks.map((block, i) => (
-            <View key={block.startDay} className={i > 0 ? 'mt-3' : ''}>
-              <Text className="text-text-primary text-sm font-semibold">
-                {seasonBlockName(
-                  t,
-                  { race_distance: distance },
-                  block.programId
-                )}
-              </Text>
-              <Text className="text-text-secondary text-xs mt-0.5">
-                {t('runPrograms.season.block', {
-                  start: formatDayLabel(block.startDay),
-                  end: formatDayLabel(block.endDay),
-                  weeks: formatLocalizedNumber(block.weeks),
-                  days: dayList(block.runDays),
-                  defaultValue:
-                    '{{start}} to {{end}} · {{weeks}} weeks · {{days}}',
+          <>
+            <SeasonBlocksEditor
+              blocks={edited ?? preview.blocks}
+              frame={{ distance, level, raceDay, from: today }}
+              onChange={setEdited}
+            />
+            {edited ? (
+              <Button
+                variant="ghost"
+                onPress={() => setEdited(null)}
+                testID="season-suggested"
+              >
+                {t('runPrograms.season.suggested', {
+                  defaultValue: 'Back to the suggested plan',
                 })}
-              </Text>
-            </View>
-          ))
+              </Button>
+            ) : null}
+          </>
         )}
       </View>
       {season ? (
@@ -223,6 +231,7 @@ const SeasonPlanForm: React.FC<Props> = ({
               level,
               run_days: runDays,
               ...(lifting_plan && { lifting_days: liftingDays }),
+              ...(edited && { blocks: seasonBlocksInput(edited) }),
             })
           }
           testID="season-save"
@@ -240,7 +249,7 @@ const SeasonPlanForm: React.FC<Props> = ({
       <CalendarSheet
         ref={calendarRef}
         selectedDate={raceDay}
-        onSelectDate={setRaceDay}
+        onSelectDate={answer(setRaceDay)}
       />
     </View>
   );
