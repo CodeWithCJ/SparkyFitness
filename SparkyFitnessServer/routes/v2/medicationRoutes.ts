@@ -839,6 +839,14 @@ const updateEntry: RequestHandler = async (req, res, next) => {
     res.json(entry);
   } catch (error) {
     if (respondEntryReferenceError(res, error)) return;
+    // Backstop: the route middleware normally refuses a supplement dose
+    // without diary access before the handler runs, but the shared write's
+    // own guard can still fire on a race - answer 403 like the sibling
+    // handlers.
+    if (error instanceof MedicationEntryDiaryAccessError) {
+      res.status(403).json({ error: error.message });
+      return;
+    }
     if (error instanceof MedicationEntryConflictError) {
       // The row's status changed between the caller's read and this write:
       // the expected_status precondition rejected it. 409 lets the client

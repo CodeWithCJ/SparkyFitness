@@ -271,6 +271,64 @@ describe('a dose tap carrying write preconditions offline', () => {
     const [row] = await rows();
     expect(row.kind).toBe(MEDICATION_PRN_LOG);
   });
+
+  const serverRow = (patch: object = {}) => ({
+    ...shownEntry,
+    ...patch,
+  });
+
+  const guardedTap = () =>
+    changeEntry(
+      'e9',
+      {
+        schedule_id: 's1',
+        status: 'taken',
+        taken_at: `${DAY}T08:05:00.000Z`,
+        expected_status: 'snoozed',
+        expected_entry_date: DAY,
+        expected_schedule_id: 's1',
+      },
+      shownEntry
+    );
+
+  it('replays as a conflict when a newer decision intervened', async () => {
+    mock(updateEntry).mockRejectedValue(offline());
+    await guardedTap();
+    const [row] = await rows();
+    mock(updateEntry).mockClear();
+
+    // Another device skipped the dose while the tap waited: the newer
+    // decision stands and the replay must not overwrite it.
+    mock(listMedications).mockResolvedValue([]);
+    mock(listEntries).mockResolvedValue([serverRow({ status: 'skipped' })]);
+    expect(await send(row)).toEqual({ outcome: 'conflict' });
+    expect(updateEntry).not.toHaveBeenCalled();
+  });
+
+  it('transitions an unchanged observed row carrying commit-time preconditions', async () => {
+    mock(updateEntry).mockRejectedValue(offline());
+    await guardedTap();
+    const [row] = await rows();
+    mock(updateEntry).mockClear();
+
+    // The row is still as the tap saw it: the transition proceeds, and
+    // the replayed update carries the preconditions the online tap would
+    // have sent, so the server rechecks the observed state at commit time.
+    mock(listMedications).mockResolvedValue([]);
+    mock(listEntries).mockResolvedValue([serverRow({})]);
+    mock(updateEntry).mockResolvedValue(serverRow({ status: 'taken' }));
+    expect(await send(row)).toEqual({ outcome: 'synced' });
+    expect(updateEntry).toHaveBeenCalledWith(
+      'e9',
+      expect.objectContaining({
+        status: 'taken',
+        expected_status: 'snoozed',
+        expected_entry_date: DAY,
+        expected_schedule_id: 's1',
+      }),
+      undefined
+    );
+  });
 });
 
 it('repeats an as-needed create under its key, then removes it', async () => {

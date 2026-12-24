@@ -21,6 +21,7 @@ import {
   type CatalogNames,
   type MedicationCreate,
 } from '../offline/medicationSetup';
+import { accountGeneration } from '../offline/accountGeneration';
 import { useKeptOnPhone } from '../offline/savedOnPhoneToast';
 import {
   changeEntry,
@@ -650,6 +651,12 @@ export function useLogDose(
       markSlotsInFlight(slotKeys);
       let changed = 0;
       let failed = false;
+      // An account switch mid-sequence would write the old account's dose
+      // IDs under the new identity - or queue them on the new account's
+      // outbox - so the sequence takes the account's number and stops
+      // pressing buttons the moment it changes. The write already in
+      // flight finishes under the account that asked for it.
+      const startedUnder = accountGeneration();
       try {
         // One button at a time, in order: each tap's write settles before
         // the next is pressed. `entryForDue` resolves each slot through the
@@ -657,6 +664,7 @@ export function useLogDose(
         // entry to at most one slot, so two slots in one batch can never
         // claim the same entry; a slot with no match creates a new entry.
         for (const due of actionable) {
+          if (accountGeneration() !== startedUnder) break;
           const outcome = await logDose(due, status, {
             silent: true,
             owned: true,

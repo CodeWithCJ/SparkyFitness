@@ -1503,6 +1503,17 @@ describe('Medication Routes V2', () => {
       expect(res.statusCode).toBe(400);
     });
 
+    it('answers 403 when updating a counted supplement dose without diary access', async () => {
+      vi.mocked(medicationEntryRepository.updateEntry).mockRejectedValue(
+        new MedicationEntryDiaryAccessError()
+      );
+      const res = await request(app)
+        .put(`/api/v2/medications/entries/${UID}`)
+        .set('Cookie', cookie)
+        .send({ status: 'taken' });
+      expect(res.statusCode).toBe(403);
+    });
+
     it('deletes an entry', async () => {
       vi.mocked(medicationEntryRepository.deleteEntry).mockResolvedValue(true);
       const res = await request(app)

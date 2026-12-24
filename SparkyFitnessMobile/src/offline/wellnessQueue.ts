@@ -11,6 +11,7 @@ import type {
   CreateSymptomEntryBody,
   EndSymptomEpisodeBody,
   LogInjectionInput,
+  MedicationEntryStatus,
   MoodCheckinCreateBody,
   MoodCheckinUpdateBody,
   UpdateInjectionInput,
@@ -173,7 +174,7 @@ export interface DosePayload {
   /** Notes typed on a dose that has not uploaded yet. */
   notes?: string | null;
   /** What `seenEntryId` held, so stock counts only what changes. */
-  seenStatus?: string;
+  seenStatus?: MedicationEntryStatus;
   /** When it was taken, to tell whether a stock count already includes it. */
   seenTakenAt?: string | null;
 }

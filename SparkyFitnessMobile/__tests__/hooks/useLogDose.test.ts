@@ -7,6 +7,7 @@ import {
   deleteEntry,
 } from '../../src/services/api/medicationsApi';
 import type { DueDose } from '../../src/utils/medications';
+import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
 import type { MedicationDetail, MedicationEntry } from '@workspace/shared';
 import {
   createTestQueryClient,
@@ -1091,5 +1092,44 @@ describe('useLogDose', () => {
     expect(Toast.show).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'error' })
     );
+  });
+
+  test('logDosesBatch stops pressing buttons when the account changes', async () => {
+    const firstCreate = deferred<MedicationEntry>();
+    let creates = 0;
+    mockCreateEntry.mockImplementation(() => {
+      creates += 1;
+      return creates === 1
+        ? firstCreate.promise
+        : Promise.resolve(buildEntry());
+    });
+    const { result } = renderLogDose([], twoSlotMeds);
+
+    let batchPromise!: Promise<number>;
+    act(() => {
+      batchPromise = result.current.logDosesBatch(
+        [dueMorning, dueEvening],
+        'taken'
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // The account switches while the first dose's write is pending: the
+    // sequence must not press the next button under the new identity -
+    // the old account's medication IDs would ride along with it.
+    bumpAccountGeneration();
+    let batchCount = -1;
+    await act(async () => {
+      firstCreate.resolve(buildEntry());
+      batchCount = await batchPromise;
+    });
+
+    // The first dose landed under the account that asked for it; the
+    // second button was never pressed.
+    expect(creates).toBe(1);
+    expect(mockCreateEntry).toHaveBeenCalledTimes(1);
+    expect(batchCount).toBe(1);
   });
 });

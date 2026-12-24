@@ -212,6 +212,12 @@ async function sendDose(row: OutboxRow, config: Config): Promise<SendResult> {
       )(dose.medicationId, dose.scheduleId);
 
       if (!entry) {
+        // A tap that observed a row must not fabricate a different outcome
+        // when that row is gone: the online guarded tap answers 404 and the
+        // slot stays as stored. A forced overwrite still creates.
+        if (dose.seenEntryId && dose.status && !dose.force) {
+          return { outcome: 'conflict' };
+        }
         if (dose.status) {
           await createEntry(
             {
@@ -237,6 +243,19 @@ async function sendDose(row: OutboxRow, config: Config): Promise<SendResult> {
           ? { outcome: 'synced' }
           : { outcome: 'conflict' };
       }
+      // A tap that observed the row's state transitions it only while that
+      // state still holds: a decision stored in between (e.g. skipped on
+      // another device) is newer and stands - the same answer the online
+      // guarded tap gets from the server's 409. A forced overwrite is the
+      // person's explicit choice and passes through.
+      if (
+        !dose.force &&
+        dose.status &&
+        dose.seenStatus !== undefined &&
+        entry.status !== dose.seenStatus
+      ) {
+        return { outcome: 'conflict' };
+      }
       if (!dose.status) {
         await removeIfThere(() => deleteEntry(entry.id, config));
       } else if (
@@ -251,6 +270,17 @@ async function sendDose(row: OutboxRow, config: Config): Promise<SendResult> {
             status: dose.status,
             taken_at: dose.takenAt ?? undefined,
             ...(dose.notes !== undefined && { notes: dose.notes }),
+            // Commit-time preconditions mirror the online guarded tap: the
+            // server rechecks the observed state, so a decision committed
+            // between this read and the write conflicts instead of
+            // overwriting. A forced overwrite carries no guard - the
+            // person chose this phone's version knowing the clash.
+            ...(dose.seenStatus !== undefined &&
+              !dose.force && {
+                expected_status: dose.seenStatus,
+                expected_entry_date: dose.entryDate,
+                expected_schedule_id: entry.schedule_id,
+              }),
           },
           config
         );
