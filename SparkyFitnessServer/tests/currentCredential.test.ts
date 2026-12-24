@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from 'better-auth/api';
 import express from 'express';
@@ -34,6 +35,9 @@ vi.mock('../utils/actForUser.js', () => ({
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
+import { authenticate } from '../middleware/authMiddleware.js';
+import { demoRestrictionGuard } from '../middleware/demoGuardMiddleware.js';
+import currentCredentialRoutes from '../routes/auth/currentCredentialRoutes.js';
 import apiKeyRoutes from '../routes/auth/apiKeyRoutes.js';
 import {
   clearApiKeySessionCache,
@@ -42,6 +46,8 @@ import {
 
 const app = express();
 app.use(express.json(), cookieParser());
+app.use('/api/identity', currentCredentialRoutes);
+app.use(authenticate, demoRestrictionGuard);
 app.use('/api/identity', apiKeyRoutes);
 const path = '/api/identity/current-credential';
 const expiry = new Date('2099-01-01T00:00:00Z');
@@ -86,6 +92,20 @@ describe('current credential with the application authentication middleware', ()
     });
   });
 
+  // The server boots on import. Check the mount order used by the app above.
+  it('mounts inspection before the general authentication pass', () => {
+    const source = readFileSync(
+      new URL('../SparkyFitnessServer.ts', import.meta.url),
+      'utf8'
+    );
+    const inspection = source.indexOf(
+      "app.use('/api/identity', currentCredentialRoutes)"
+    );
+    const generalAuth = source.indexOf('authenticate(req, res, next)');
+    expect(inspection).toBeGreaterThan(-1);
+    expect(inspection).toBeLessThan(generalAuth);
+  });
+
   it.each([
     [read, 'alice', 'read', expiry.toISOString()],
     [full, 'alice', 'full', expiry.toISOString()],
@@ -105,6 +125,8 @@ describe('current credential with the application authentication middleware', ()
         scope,
         expiresAt,
       });
+      expect(getSession).toHaveBeenCalledTimes(1);
+      expect(getApiKeyAccess).toHaveBeenCalledTimes(1);
       expect(listApiKeys).not.toHaveBeenCalled();
     }
   );
@@ -121,7 +143,24 @@ describe('current credential with the application authentication middleware', ()
       scope: 'read',
       credentialType: 'apiKey',
     });
-    expect(getApiKeyAccess).toHaveBeenCalledWith('alice', 'read');
+    expect(getSession).toHaveBeenCalledTimes(1);
+    expect(getApiKeyAccess).toHaveBeenCalledExactlyOnceWith('alice', 'read');
+  });
+
+  it('applies demo restrictions to the authenticated account', async () => {
+    vi.stubEnv('SPARKY_FITNESS_DEMO_MODE', 'true');
+    vi.stubEnv('SPARKY_FITNESS_DEMO_EMAIL', 'private@example.com');
+    try {
+      const result = await request(app)
+        .get(path)
+        .set('X-API-Key', read)
+        .set('Content-Type', 'multipart/form-data')
+        .expect(403);
+      expect(result.body.code).toBe('DEMO_UPLOAD_RESTRICTED');
+      expect(getSession).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('does not use an ambient session to validate an invalid key', async () => {
@@ -152,12 +191,26 @@ describe('current credential with the application authentication middleware', ()
       .set('X-API-Key', read)
       .set('x-on-behalf-of-user-id', 'bob')
       .expect(400);
-    await request(app)
-      .get(path)
-      .set('X-API-Key', read)
-      .set('Authorization', 'Bearer ' + full)
-      .expect(400);
   });
+
+  it.each([
+    { 'X-API-Key': read, Authorization: 'Bearer ' + full },
+    { 'X-API-Key': full, Authorization: 'Bearer ' + read },
+    { Authorization: ['Bearer ' + read, 'Bearer ' + full] },
+    { 'X-API-Key': [read, full] },
+    { Authorization: 'Bearer ' + full + ' extra' },
+  ])(
+    'rejects ambiguous or malformed credentials before authentication (case %#)',
+    async (headers) => {
+      await request(app)
+        .get(path)
+        .set(headers)
+        .expect(400)
+        .expect('Cache-Control', 'no-store');
+      expect(getSession).not.toHaveBeenCalled();
+      expect(getApiKeyAccess).not.toHaveBeenCalled();
+    }
+  );
 
   it.each([
     ['KEY_DISABLED', 403],
@@ -230,6 +283,7 @@ describe('current credential with the application authentication middleware', ()
       scope: 'full',
       expiresAt: expiry.toISOString(),
     });
+    expect(getSession).toHaveBeenCalledTimes(1);
     expect(getApiKeyAccess).not.toHaveBeenCalled();
     listApiKeys.mockResolvedValueOnce({
       apiKeys: [{ id: 'read' }, { id: 'full' }],
