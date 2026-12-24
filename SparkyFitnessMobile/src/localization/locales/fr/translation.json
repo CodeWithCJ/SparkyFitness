@@ -296,7 +296,8 @@
       "notAdded": "Non repris de l'étiquette : {{names}}",
       "notAddedMore_one": "{{names}} et {{count}} autre",
       "notAddedMore_many": "{{names}} et {{count}} autres",
-      "notAddedMore_other": "{{names}} et {{count}} autres"
+      "notAddedMore_other": "{{names}} et {{count}} autres",
+      "labelReadOnThisDevice": "Étiquette lue sur cet appareil"
     },
     "glp1": {
       "inventory": {
@@ -872,7 +873,9 @@
       "mindfulness": "Minuteur de méditation",
       "challenges": "Défis",
       "coaches": "Coachs",
-      "immunizations": "Rappels de vaccins"
+      "immunizations": "Rappels de vaccins",
+      "routines": "Rappels de routine",
+      "fueling": "Rappels de ravitaillement"
     },
     "actions": {
       "completeSet": "Terminer la série",
@@ -885,7 +888,9 @@
       "logBrushing": "Noter un brossage",
       "openCheckin": "Enregistrement",
       "endFast": "Terminer le jeûne",
-      "openCoach": "Ouvrir le coach"
+      "openCoach": "Ouvrir le coach",
+      "markDone": "Fait",
+      "logFuel": "Noter"
     },
     "permission": {
       "notificationsOff": "Notifications désactivées",
@@ -950,6 +955,18 @@
       "dueSoon_one": "{{name}} est à faire dans {{count}} jour.",
       "dueSoon_many": "{{name}} est à faire dans {{count}} jours.",
       "dueSoon_other": "{{name}} est à faire dans {{count}} jours."
+    },
+    "routine": {
+      "title": "Rappel de routine",
+      "body": "C'est l'heure : {{name}}"
+    },
+    "fueling": {
+      "title": "C'est l'heure du ravitaillement ⚡",
+      "body": "Prenez {{grams}} g de glucides."
+    },
+    "fuelingDrink": {
+      "title": "C'est l'heure de boire 💧",
+      "body": "Buvez environ {{ml}} ml."
     }
   },
   "activeWorkout": {
@@ -1142,7 +1159,15 @@
       "amrapBonusReps": "Bonus AMRAP dès (rép)",
       "amrapBonusMultiplier": "Multiplicateur",
       "optionOff": "Aucun",
-      "failureHint": "Une séance manquée maintient le poids ; dès que plus de séances d'affilée échouent qu'autorisé, la suivante baisse du % de décharge (10 % si vide). Une dernière série AMRAP (ou à l'échec) atteignant les rép du bonus multiplie la hausse suivante (2× si vide)."
+      "failureHint": "Une séance manquée maintient le poids ; dès que plus de séances d'affilée échouent qu'autorisé, la suivante baisse du % de décharge (10 % si vide). Une dernière série AMRAP (ou à l'échec) atteignant les rép du bonus multiplie la hausse suivante (2× si vide).",
+      "doubleSummary": "Double · {{min}}–{{max}} rép · +{{value}} {{unit}}",
+      "modeDouble": "Double",
+      "failureHintDouble": "Échec : une série sous le bas de la plage, ou pas plus de répétitions que la dernière fois à cette charge. Après plus d'échecs d'affilée que permis, la séance suivante baisse du pourcentage de décharge (5 % si vide) et les répétitions continuent de monter. Une dernière série AMRAP (ou jusqu'à l'échec) qui atteint les répétitions bonus multiplie la prochaine augmentation (×2 si vide).",
+      "repRange": "Plage de rép / série",
+      "repRangeMin": "Bas de la plage",
+      "repRangeMax": "Haut de la plage",
+      "repStep": "Pas de rép / séance",
+      "repStepHint": "Les répétitions montent au plus jusqu'au haut de la plage. Le RPE et le RIR sont enregistrés pour vos rapports, mais ne modifient pas ces suggestions."
     },
     "nextSet": "Série suivante",
     "failedToDeleteWorkout": "Échec de la suppression de la séance abandonnée du journal.",
@@ -1657,7 +1682,9 @@
       "immunizations": "Vaccinations",
       "immunizationsSubtitle": "Vos vaccins reçus et la date du prochain rappel",
       "workoutSplits": "Programmes d'entraînement",
-      "workoutSplitsSubtitle": "Programmes prêts à l'emploi : corps entier, haut/bas, push/pull/legs"
+      "workoutSplitsSubtitle": "Programmes prêts à l'emploi : corps entier, haut/bas, push/pull/legs",
+      "fuelingPlan": "Plan de ravitaillement",
+      "fuelingPlanSubtitle": "Glucides et rappels pour sorties longues et courses"
     },
     "serverSettings": "Paramètres du serveur",
     "passkeys": "Clés d'accès",
@@ -1782,7 +1809,8 @@
     "runProgramBrowse": "Tous les programmes",
     "dailyScoresForDay": "Scores quotidiens · {{day}}",
     "customReports": "Graphiques personnalisés",
-    "aiServiceForm": "Service d'IA"
+    "aiServiceForm": "Service d'IA",
+    "fuelingPlan": "Plan de ravitaillement"
   },
   "healthMetrics": {
     "steps": "Pas",
@@ -3622,7 +3650,8 @@
       "providerExpand_one": "{{provider}}, {{count}} résultat, touchez pour {{action}}",
       "providerExpand_many": "{{provider}}, {{count}} résultats, touchez pour {{action}}",
       "providerExpand_other": "{{provider}}, {{count}} résultats, touchez pour {{action}}",
-      "providerChange": "Fournisseur {{provider}}, touchez pour changer"
+      "providerChange": "Fournisseur {{provider}}, touchez pour changer",
+      "describeMeal": "Décrire un repas"
     },
     "errors": {
       "detailsUnavailable": "Détails indisponibles",
@@ -4626,7 +4655,8 @@
       "timeout": "Délai dépassé. Vérifiez la connexion au serveur.",
       "retryOnDevice": "Cet iPhone n'a pas pu lire l'étiquette.",
       "restartApp": "Impossible d'ouvrir la galerie. Veuillez redémarrer l'app.",
-      "offlineBarcode": "Pas de connexion. Ce code-barres ne figure pas parmi les aliments enregistrés sur votre téléphone."
+      "offlineBarcode": "Pas de connexion. Ce code-barres ne figure pas parmi les aliments enregistrés sur votre téléphone.",
+      "retryOnThisDevice": "Cet appareil n'a pas pu lire l'étiquette."
     },
     "permission": {
       "camera": "Autorisez l'accès à l'appareil photo pour l'afficher",
@@ -4702,7 +4732,9 @@
     "camera": {
       "unavailable": "Caméra indisponible",
       "restartHelp": "Relancez la caméra pour réessayer."
-    }
+    },
+    "labelReadOnThisDevice": "Étiquette lue sur cet appareil",
+    "retryOnThisDevice": "Relire sur cet appareil"
   },
   "foodForm": {
     "equivalentSizes": "Tailles équivalentes",
@@ -6506,7 +6538,6 @@
     "successDays_one": "Repas copié sur {{count}} jour",
     "successDays_other": "Repas copié sur {{count}} jours",
     "successDays_many": "Repas copié sur {{count}} jours",
-    "failedDays": "Copié sur {{copied}} jours sur {{total}}",
     "failedDaysList": "Non copié : {{days}}"
   },
   "foodDelete": {
@@ -7020,7 +7051,10 @@
     "syncPhaseActivities": "activités",
     "syncPhaseNutrition": "nutrition",
     "journal": "Carnet",
-    "journalHint": "Prendre du recul"
+    "journalHint": "Prendre du recul",
+    "describeMeal": "Décrire un repas",
+    "describeMealHint": "Saisie ou dictée",
+    "describeShort": "Décrire"
   },
   "diarySettings": {
     "updateFailed": "Échec de la mise à jour du paramètre.",
@@ -7291,7 +7325,9 @@
     "challenges": "Défis",
     "challengesSubtitle": "Votre place dans vos défis en cours",
     "dailyScores": "Scores quotidiens",
-    "dailyScoresSubtitle": "Afficher les scores de récupération, d'effort et de sommeil par rapport à votre historique"
+    "dailyScoresSubtitle": "Afficher les scores de récupération, d'effort et de sommeil par rapport à votre historique",
+    "routines": "Routines",
+    "routinesSubtitle": "Afficher les routines du jour à cocher, avec leurs séries"
   },
   "chat": {
     "title": "Sparky",
@@ -7416,6 +7452,16 @@
       "body": "Cela supprime définitivement votre historique de chat avec Sparky. Action irréversible.",
       "cancel": "Annuler",
       "clear": "Effacer"
+    },
+    "mealEstimate": {
+      "title": "Estimation du repas",
+      "untitled": "Repas",
+      "totals": "{{energy}} · P {{protein}} g · G {{carbs}} g · L {{fat}} g",
+      "itemAmount": "{{grams}} g · {{energy}}",
+      "more_one": "+{{count}} autre",
+      "more_other": "+{{count}} autres",
+      "more_many": "+{{count}} autres",
+      "review": "Vérifier et noter"
     }
   },
   "notificationSettings": {
@@ -7472,7 +7518,10 @@
     "challenges": "Défis",
     "immunizations": "Vaccins",
     "immunizationReminders": "Rappels de vaccins",
-    "immunizationRemindersSubtitle": "Un rappel une semaine avant la date d'un vaccin, puis le jour même"
+    "immunizationRemindersSubtitle": "Un rappel une semaine avant la date d'un vaccin, puis le jour même",
+    "routines": "Routines",
+    "routineReminders": "Rappels de routine",
+    "routineRemindersSubtitle": "Un rappel à chaque heure prévue de la routine"
   },
   "serverSettingsUi": {
     "activeServerChanged": "Serveur actif modifié",
@@ -8218,6 +8267,40 @@
       "noComparison": "Pas assez d'historique pour comparer",
       "up": "En hausse de {{value}} en 4 semaines",
       "down": "En baisse de {{value}} en 4 semaines"
+    },
+    "runPower": {
+      "title": "Puissance de course",
+      "watts": "{{value}} W",
+      "percent": "{{value}} %",
+      "average": "Moyenne",
+      "max": "Max",
+      "normalized": "Normalisée",
+      "variability": "Indice de variabilité",
+      "decoupling": "Dérive puissance / FC",
+      "zones": "Zones de puissance",
+      "zoneFrom": "à partir de {{value}} W",
+      "zonesBasis": "Zones calculées à partir d'une puissance critique de {{value}} W, estimée à 95 % des 20 meilleures minutes de cette sortie. Une sortie facile la sous-estime : fiez-vous aux zones d'un effort intense.",
+      "zonesBasisSet": "Zones calculées à partir de votre puissance critique de {{value}} W.",
+      "saveFailed": "Impossible d'enregistrer la puissance critique.",
+      "criticalPower": "Puissance critique",
+      "criticalPowerPlaceholder": "Watts, de {{min}} à {{max}}",
+      "useEstimate": "Utiliser l'estimation",
+      "changeCriticalPower": "Modifier ma puissance critique",
+      "setCriticalPower": "Définir ma puissance critique"
+    },
+    "runDynamics": {
+      "title": "Dynamique de course",
+      "ms": "{{value}} ms",
+      "mm": "{{value}} mm",
+      "cm": "{{value}} cm",
+      "signedPercent": "{{value}} %",
+      "groundContact": "Temps de contact au sol",
+      "verticalOscillation": "Oscillation verticale",
+      "strideLength": "Longueur de foulée",
+      "verticalRatio": "Rapport vertical",
+      "groundContactDrift": "Évolution du contact au sol, du début à la fin",
+      "groundContactChart": "Temps de contact au sol (ms)",
+      "note": "Un rapport vertical plus faible signifie qu'une moindre part de chaque foulée part vers le haut plutôt que vers l'avant. Un temps de contact au sol qui augmente au fil d'une sortie longue est un signe de fatigue."
     }
   },
   "muscles": {
@@ -8477,7 +8560,22 @@
       "unavailable": "Indisponible sur cet appareil. Nécessite iOS 27 ou plus récent, avec Apple Intelligence activé et prêt.",
       "labelScan": {
         "title": "Lire les étiquettes sur l'appareil",
-        "description": "Lit les étiquettes nutritionnelles avec Apple Intelligence sur cet appareil. S'il n'y parvient pas, le fournisseur d'IA du serveur prend le relais."
+        "description": "Lit les étiquettes nutritionnelles avec Apple Intelligence sur cet appareil. S'il n'y parvient pas, le fournisseur d'IA du serveur prend le relais.",
+        "androidDescription": "Lire les étiquettes nutritionnelles avec Gemini Nano sur cet appareil. S'il ne parvient pas à lire une étiquette, le fournisseur d'IA du serveur prend le relais."
+      },
+      "androidTitle": "Sur l'appareil (Gemini Nano)",
+      "checking": "Vérification de la disponibilité de l'IA sur l'appareil…",
+      "androidUnavailable": "Non disponible sur cet appareil. Il faut un appareil Android compatible avec Android AICore et Gemini Nano.",
+      "downloadable": {
+        "title": "Téléchargement du modèle nécessaire",
+        "description": "Téléchargez Gemini Nano pour lire les étiquettes nutritionnelles et de compléments sur cet appareil. En attendant, les scans d'étiquettes utilisent le fournisseur d'IA du serveur.",
+        "action": "Télécharger le modèle"
+      },
+      "downloading": {
+        "title": "Téléchargement de Gemini Nano…",
+        "progress": "{{percent}} % ({{downloadedMb}} / {{totalMb}} Mo)",
+        "indeterminate": "Téléchargement du modèle sur l'appareil. Les scans d'étiquettes utiliseront le fournisseur d'IA du serveur jusqu'à la fin.",
+        "action": "Téléchargement…"
       }
     },
     "chatMcp": {
@@ -8597,7 +8695,8 @@
     "jumpRopeSaved": "Corde à sauter enregistrée",
     "watchJumpRopeSaved": "Corde à sauter de votre montre enregistrée",
     "treadmillCorrected": "La machine affichait {{shown}} {{unit}} ; enregistré à {{saved}} {{unit}} avec votre correction de tapis.",
-    "treadmillCorrectionOn": "Votre correction de tapis de {{percent}} est appliquée au chiffre saisi."
+    "treadmillCorrectionOn": "Votre correction de tapis de {{percent}} est appliquée au chiffre saisi.",
+    "waitingToUpload": "Enregistrée sur ce téléphone. Les records personnels et le reste de l'analyse apparaîtront une fois l'envoi effectué."
   },
   "personalRecords": {
     "group": {
@@ -11085,7 +11184,12 @@
     "deleteTitle": "Supprimer la catégorie",
     "deleteMessage": "Supprimer {{name}} ? Les mesures enregistrées dans cette catégorie ne seront plus disponibles.",
     "deleteSuccess": "Catégorie supprimée",
-    "deleteFailed": "Échec de la suppression de la catégorie"
+    "deleteFailed": "Échec de la suppression de la catégorie",
+    "routineLabel": "Routine",
+    "routineEveryDay": "Tous les jours",
+    "routineSpecificDays": "Jours précis",
+    "routineEveryNDays": "Tous les {{days}} jours",
+    "routineReminders": "Heures de rappel : {{times}}"
   },
   "customCategoryEdit": {
     "createTitle": "Ajouter une catégorie",
@@ -11115,7 +11219,34 @@
       "required": "Le nom et l'unité de mesure sont obligatoires."
     },
     "saveSuccess": "Catégorie enregistrée",
-    "saveFailed": "Échec de l'enregistrement de la catégorie"
+    "saveFailed": "Échec de l'enregistrement de la catégorie",
+    "routine": {
+      "sectionTitle": "Routine",
+      "notesPlaceholder": "Tout ce qu'il faut retenir sur cette routine",
+      "scheduleDaily": "Tous les jours",
+      "scheduleSpecificDays": "Jours précis",
+      "scheduleEveryNDays": "Tous les N jours",
+      "daysHint": "Choisissez les jours où elle est prévue.",
+      "intervalDays": "Tous les combien de jours ?",
+      "duplicateReminder": "Cette heure de rappel existe déjà",
+      "startDate": "Date de début (AAAA-MM-JJ)",
+      "reminders": "Heures de rappel (facultatif)",
+      "remindersHint": "Les rappels sont envoyés par l'application mobile, 3 par jour au maximum.",
+      "removeReminder": "Supprimer le rappel {{number}}",
+      "addReminder": "Ajouter un rappel",
+      "errors": {
+        "title": "Vérifiez la routine",
+        "days": "Choisissez au moins un jour de la semaine.",
+        "interval": "Saisissez un nombre de jours entre 1 et 365.",
+        "startDate": "Saisissez la date de début au format AAAA-MM-JJ."
+      },
+      "showAsRoutine": "Afficher comme routine",
+      "group": "Groupe (facultatif)",
+      "groupPlaceholder": "ex. Soins",
+      "notes": "Notes (facultatif)",
+      "schedule": "Planification"
+    },
+    "dataTypeBoolean": "Oui / Non"
   },
   "compareReport": {
     "screen": {
@@ -12372,7 +12503,7 @@
     "presetUpdateQueued": "La séance enregistrée sera mise à jour à votre retour en ligne",
     "presetUpdateSkipped": "Séance enregistrée « {{name}} » non mise à jour, car elle a été modifiée ailleurs",
     "presetUpdated": "Séance enregistrée « {{name}} » mise à jour",
-    "diaryNote": "Les aliments et séances de la dernière semaine sont disponibles hors ligne. Le sommeil et les autres entrées nécessitent une connexion.",
+    "diaryNote": "Les aliments, séances et sorties de la dernière semaine sont disponibles hors ligne. Le sommeil et les autres entrées nécessitent une connexion.",
     "diaryNothingSaved": "Rien d'enregistré pour ce jour",
     "finishedTitle": "Enregistrée sur ce téléphone",
     "finishedMessage": "Elle sera envoyée quand votre serveur sera joignable.",
@@ -12384,7 +12515,7 @@
     "notReadyMessage": "Connectez-vous une fois à votre serveur pour que ce téléphone enregistre ce dont une séance a besoin.",
     "banner": "Hors ligne : données enregistrées sur ce téléphone",
     "bannerHint": "Vérifie à nouveau la connexion",
-    "intro": "Séances, aliments, repas, nouveaux aliments et boissons peuvent être notés sans connexion. Ils sont gardés sur ce téléphone et envoyés quand votre serveur est joignable.",
+    "intro": "Les séances, les sorties à pied ou à vélo enregistrées, les aliments, les repas, les nouveaux aliments et les boissons peuvent être notés sans connexion. Ils sont gardés sur ce téléphone et envoyés quand votre serveur est joignable.",
     "waitingHeading": "En attente d'envoi",
     "nothingWaiting": "Rien en attente",
     "nothingWaitingSubtitle": "Tout ce qui était sur ce téléphone a été envoyé.",
@@ -12431,9 +12562,12 @@
       "workout": "Séance",
       "other": "Modification enregistrée",
       "food": "Entrée d'aliment",
-      "water": "Boisson"
+      "water": "Boisson",
+      "run": "Sortie",
+      "watchRun": "Sortie sur la montre",
+      "runFollowUp": "Détails de la sortie"
     },
-    "libraryNote": "Les séances, exercices, aliments et repas enregistrés sur ce téléphone sont disponibles hors ligne. Le reste de la bibliothèque nécessite une connexion.",
+    "libraryNote": "Les séances, exercices, aliments, repas, programmes d'entraînement et le calendrier d'entraînement enregistrés sur ce téléphone sont disponibles hors ligne. Les programmes et les plans peuvent être modifiés une fois la connexion rétablie. Tout le reste de la bibliothèque nécessite une connexion.",
     "ownerless": {
       "title": "Aucun compte associé",
       "message": "Cet envoi a été enregistré avant que le téléphone sache à quel compte il appartenait : il ne sera donc pas envoyé. Vous pouvez l'abandonner.",
@@ -12454,7 +12588,16 @@
     "diaryDaysKeptValue_one": "{{count}} jour d'alimentation",
     "diaryDaysKeptValue_many": "{{count}} jours d'alimentation",
     "diaryDaysKeptValue_other": "{{count}} jours d'alimentation",
-    "keptOnPhoneMessage": "Elle sera envoyée depuis Paramètres > Hors ligne, qui vous demandera quelle version garder si le serveur en a une différente."
+    "keptOnPhoneMessage": "Elle sera envoyée depuis Paramètres > Hors ligne, qui vous demandera quelle version garder si le serveur en a une différente.",
+    "runSavedTitle": "Enregistrée sur ce téléphone",
+    "runSavedMessage": "Elle sera envoyée quand votre serveur sera joignable.",
+    "runWaitingTitle": "En attente d'envoi",
+    "runWaitingHint": "Ses détails seront visibles une fois l'envoi effectué.",
+    "discardRun": {
+      "message": "Retirer cette sortie la supprime définitivement. Si elle a déjà atteint votre serveur, elle y est aussi supprimée.",
+      "notNow": "Déjà envoyée",
+      "notNowHint": "Supprimez-la de nouveau pour la retirer."
+    }
   },
   "featureSettings": {
     "title": "Fonctionnalités",
@@ -12526,6 +12669,10 @@
     "symptoms": {
       "title": "Symptômes",
       "description": "Notez les symptômes et les épisodes avec leur intensité, leurs déclencheurs et ce qui a aidé, et suivez-les dans le temps. Tant que c'est désactivé, les rappels sur les épisodes en cours s'arrêtent, puis reprennent quand vous le réactivez."
+    },
+    "routines": {
+      "title": "Routines",
+      "description": "Des habitudes planifiées à cocher, comme le brossage des dents ou les soins de la peau, avec rappels et séries. Tant que c'est désactivé, les rappels de routine s'arrêtent, puis reprennent quand vous le réactivez."
     }
   },
   "challenges": {
@@ -12661,7 +12808,16 @@
     "copying": "Copie…",
     "success": "Copié depuis hier",
     "failed": "Échec de la copie depuis hier",
-    "loadError": "Impossible de charger les repas d'hier."
+    "loadError": "Impossible de charger les repas d'hier.",
+    "changePreference": "Modifier la préférence",
+    "askAgain": "Demander à nouveau lors d'une copie depuis hier",
+    "future": "Les changements ne s'appliquent qu'aux prochaines copies.",
+    "nowHint": "Tous les aliments copiés prendront l'heure actuelle.",
+    "originalHint": "Chaque aliment gardera son heure d'origine.",
+    "remember": "Ne plus demander sur cet appareil",
+    "resetHint": "Touchez « Modifier la préférence » après la copie pour que la question soit de nouveau posée.",
+    "useCurrentTime": "Régler l'heure du repas sur l'heure actuelle",
+    "preferenceError": "Impossible de charger votre préférence de copie enregistrée."
   },
   "watchComplications": {
     "deleteTitle": "Supprimer la complication",
@@ -12807,7 +12963,9 @@
       "focusHabit": "Habitude à travailler",
       "noHabit": "Aucune pour l'instant",
       "off": "Les coachs sont désactivés. Activez-les dans Paramètres → Fonctionnalités pour recevoir des messages courts et opportuns de coachs qui suivent votre alimentation, votre entraînement et votre sommeil.",
-      "openFeatures": "Ouvrir Fonctionnalités"
+      "openFeatures": "Ouvrir Fonctionnalités",
+      "unavailableHabit": "Habitude plus disponible",
+      "pickHabit": "Choisissez une habitude, sinon ce coach reste silencieux. Les habitudes sont des mesures personnalisées de type oui / non."
     },
     "aboutMe": {
       "title": "À mon sujet",
@@ -12971,7 +13129,10 @@
       "workout_is_cardio": "Séance de cardio (1 = oui)",
       "workout_duration_min": "Durée de la séance",
       "workout_hard": "Séance difficile (1 = oui)",
-      "workout_new_pr": "Record battu pendant la séance (1 = oui)"
+      "workout_new_pr": "Record battu pendant la séance (1 = oui)",
+      "steps_pct_of_goal": "Pas (% de l'objectif)",
+      "mood_pct_of_avg": "Humeur du jour (% de l'habituelle)",
+      "symptom_days_last_7": "Jours avec symptômes (7 derniers jours)"
     },
     "rules": {
       "recovery": {
@@ -14294,5 +14455,132 @@
     "vo2MaxChange": "VO2 max {{value}} en 4 semaines",
     "vo2MaxChangeEstimate": "VO2 max estimée {{value}} en 4 semaines",
     "disclaimer": "Déduit de votre propre charge d'entraînement et de votre VO2 max sur les quatre dernières semaines. Un repère, pas un jugement."
+  },
+  "routines": {
+    "title": "Routines",
+    "hideNotes": "Masquer les notes",
+    "errors": {
+      "save": "Impossible d'enregistrer la routine."
+    },
+    "doneCount": "{{done}} sur {{total}} faites",
+    "nothingDue": "Rien de prévu aujourd'hui.",
+    "showNotDue_one": "Non prévue aujourd'hui ({{count}})",
+    "showNotDue_other": "Non prévues aujourd'hui ({{count}})",
+    "showNotDue_many": "Non prévues aujourd'hui ({{count}})",
+    "hideNotDue_one": "Masquer la routine non prévue ({{count}})",
+    "hideNotDue_other": "Masquer les routines non prévues ({{count}})",
+    "hideNotDue_many": "Masquer les routines non prévues ({{count}})",
+    "showNotes": "Afficher les notes",
+    "stateDone": "faite",
+    "stateNotDone": "non faite",
+    "toggleA11y": "{{name}}, {{state}}",
+    "streak_one": "🔥 {{count}} jour",
+    "streak_other": "🔥 {{count}} jours",
+    "streak_many": "🔥 {{count}} jours"
+  },
+  "fuelingPlan": {
+    "title": "Plan de ravitaillement",
+    "description": "Planifiez les glucides d'une sortie longue ou d'une course et recevez un rappel pour chaque portion.",
+    "hours": "Heures",
+    "minutes": "Minutes",
+    "effort": "Effort (zone de fréquence cardiaque)",
+    "zoneOption": "Z{{zone}}",
+    "experience": "Entraînement digestif",
+    "experienceBeginner": "Débutant",
+    "experienceIntermediate": "Intermédiaire",
+    "experienceAdvanced": "Avancé",
+    "carbsOverride": "Vos glucides (g/h)",
+    "portionOverride": "Portion (g)",
+    "useDefault": "Par défaut",
+    "product": "Produit de ravitaillement",
+    "defaultProduct": "Gel énergétique",
+    "chooseFood": "Choisir un aliment enregistré",
+    "chooseFoodButton": "Choisir un aliment enregistré",
+    "searchFoods": "Rechercher dans vos aliments",
+    "foodsFailed": "Impossible de charger vos aliments.",
+    "noFoods": "Aucun aliment trouvé.",
+    "foodCarbs": "{{carbs}} g de glucides pour {{size}} {{unit}}",
+    "foodNoCarbs": "Cet aliment n'indique pas de glucides.",
+    "foodLinked": "Avec {{name}} : {{carbs}} g de glucides par portion.",
+    "clearFood": "Effacer",
+    "race": {
+      "title": "Course : {{name}}",
+      "titleNoName": "Votre course",
+      "when_one": "{{date}}, dans {{count}} jour",
+      "when_other": "{{date}}, dans {{count}} jours",
+      "when_many": "{{date}}, dans {{count}} jours",
+      "notStarted": "La montée en charge commence le {{date}}. D'ici là, continuez à vous entraîner à {{current}} g/h.",
+      "ramping": "Cette semaine, entraînez-vous à {{current}} g/h. L'objectif de course est de {{target}} g/h.",
+      "holding": "Entraînez-vous avec la quantité de course, {{target}} g/h, jusqu'au jour de la course.",
+      "short": "À moins de trois semaines de l'échéance, il n'y a pas assez de temps pour monter jusqu'à {{target}} g/h. Restez à ce que votre estomac tolère déjà, ou visez moins le jour de la course.",
+      "week": "{{date}} : {{carbs}} g/h",
+      "use": "Planifier cette sortie à {{carbs}} g/h"
+    },
+    "drink": {
+      "title": "Rappels d'hydratation",
+      "subtitle": "Un rappel séparé pour boire pendant la sortie. La quantité nécessaire dépend de votre transpiration et de la météo : réglez ce qui vous convient.",
+      "interval": "Toutes les (min)",
+      "amount": "Par prise (ml)",
+      "summary": "{{ml}} ml toutes les {{interval}} min, soit {{perHour}} ml par heure.",
+      "high": "C'est beaucoup de liquide par heure. Boire plus que ce que vous perdez peut être dangereux.",
+      "running_one": "{{count}} rappel d'hydratation de {{ml}} ml est programmé.",
+      "running_other": "{{count}} rappels d'hydratation de {{ml}} ml sont programmés.",
+      "running_many": "{{count}} rappels d'hydratation de {{ml}} ml sont programmés."
+    },
+    "productHint": "Nom de ce que vous emportez, ou choisissez un aliment enregistré. Le bouton Noter d'un rappel l'ajoute à votre journal dans Collations.",
+    "logged": "{{grams}} g de glucides notés.",
+    "logFailed": "Impossible de noter les glucides. Ajoutez-les à votre journal.",
+    "summary": "{{carbs}} g/h : prenez {{portion}} g toutes les {{interval}} min",
+    "total": "Environ {{total}} g de glucides au total.",
+    "defaultRange": "La fourchette habituelle pour cette durée est de {{min}} à {{max}} g/h.",
+    "schedule": "Rappels à {{times}} après le départ.",
+    "notNeeded": "Les sorties de moins d'une heure ne nécessitent généralement pas de ravitaillement. Saisissez vos propres glucides par heure pour en prévoir un quand même.",
+    "running": "Les rappels sont programmés",
+    "runningDetail_one": "{{count}} rappel de {{portion}} g est programmé.",
+    "runningDetail_other": "{{count}} rappels de {{portion}} g sont programmés.",
+    "runningDetail_many": "{{count}} rappels de {{portion}} g sont programmés.",
+    "stop": "Arrêter les rappels",
+    "startsIn": "Début des rappels",
+    "startNow": "Maintenant",
+    "startIn15": "15 min",
+    "startIn30": "30 min",
+    "startIn60": "1 heure",
+    "start": "Programmer les rappels",
+    "restart": "Remplacer les rappels",
+    "started": "Les rappels de ravitaillement sont programmés.",
+    "previousNotStopped": "Certains rappels de votre plan précédent n'ont pas encore pu être arrêtés. L'arrêt sera retenté la prochaine fois.",
+    "nothingToSchedule": "Ce plan n'a plus de rappels à programmer.",
+    "notPermitted": "Activez les notifications pour recevoir les rappels de ravitaillement.",
+    "startFailed": "Impossible de programmer les rappels.",
+    "stopFailed": "Certains rappels n'ont pas pu être arrêtés. L'arrêt sera retenté la prochaine fois.",
+    "unstopped": "Certains rappels d'un plan précédent n'ont pas pu être arrêtés.",
+    "stopAgain": "Réessayer l'arrêt",
+    "disclaimer": "Conseils généraux, pas un avis médical. Testez votre plan à l'entraînement avant le jour de la course."
+  },
+  "foodDescribe": {
+    "blockedTitle": "Impossible d'estimer ce repas",
+    "blockedMessage": "Le fournisseur d'IA a refusé cette description. Reformulez-la et réessayez.",
+    "title": "Décrire un repas",
+    "cancel": "Annuler",
+    "estimate": "Estimer",
+    "estimating": "Estimation de votre repas…",
+    "descriptionLabel": "Qu'avez-vous mangé ?",
+    "descriptionHint": "ex. ½ blanc de poulet grillé, une poignée de salade, une tranche de cheddar",
+    "inputLabel": "Description du repas",
+    "placeholder": "Saisissez ou dictez votre repas…",
+    "dictate": "Dicter le repas",
+    "descriptionTooLong": "Description trop longue"
+  },
+  "weightPlateau": {
+    "title": "Votre tendance de poids s'est stabilisée",
+    "dismiss": "Fermer",
+    "summary_one": "Votre tendance de poids lissée est restée dans une fourchette étroite pendant {{count}} jour ({{weighIns}} pesées).",
+    "summary_other": "Votre tendance de poids lissée est restée dans une fourchette étroite pendant {{count}} jours ({{weighIns}} pesées).",
+    "summary_many": "Votre tendance de poids lissée est restée dans une fourchette étroite pendant {{count}} jours ({{weighIns}} pesées).",
+    "intro": "C'est fréquent et cela arrive à la plupart des gens à un moment ou à un autre. Quelques points à examiner :",
+    "suggestionLogging": "Saisie : vérifiez que la plupart des repas, en-cas et boissons sont enregistrés, week-ends compris.",
+    "suggestionAdaptive": "TDEE adaptatif : si votre objectif calorique est adaptatif, il est peut-être encore en train de s'ajuster à vos données récentes.",
+    "suggestionNoise": "Eau et variations de la balance : le sel, les glucides, l'entraînement, le sommeil et les hormones peuvent masquer un changement pendant une semaine ou deux.",
+    "suggestionMaintenance": "Période au niveau de maintien : une phase planifiée aux calories de maintien est aussi un choix raisonnable."
   }
 }

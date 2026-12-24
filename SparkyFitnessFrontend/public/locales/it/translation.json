@@ -4211,7 +4211,6 @@
     "addFoodToDatabaseTitle": "Aggiungi alimento al database",
     "addFoodToDatabaseDescription": "Cerca gli alimenti da aggiungere al tuo database personale.",
     "failedToRefreshFoodFromSource": "Impossibile aggiornare i dati dell'alimento dalla fonte.",
-    "foodRefreshedFromSource": "Dati dell'alimento aggiornati dalla fonte. Controlla e salva per applicarli.",
     "manual": "Manuale",
     "duplicateFood": "Duplica alimento",
     "duplicateFoodDialogTitle": "Duplica alimento",

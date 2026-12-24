@@ -4497,7 +4497,6 @@
     "foodAddedToMealSuccess": "{{foodName}} беше добавена към вашето ястие.",
     "failedToAddFoodToMeal": "Неуспешно добавяне на {{foodName}} към ястието.",
     "failedToRefreshFoodFromSource": "Неуспешно опресняване на данните за храната от източника.",
-    "foodRefreshedFromSource": "Данните за храната са опреснени от източника. Прегледайте и запазете, за да приложите.",
     "system": "Системна",
     "private": "Лична",
     "family": "Семейна",

@@ -6362,7 +6362,6 @@
     "successDays_many": "Приём пищи скопирован на {{count}} дней",
     "foodSuccess": "Продукт скопирован",
     "foodFailed": "Не удалось скопировать продукт",
-    "failedDays": "Дней с успешным копированием: {{copied}} / {{total}}",
     "failedDaysList": "Не скопировано: {{days}}"
   },
   "foodDelete": {

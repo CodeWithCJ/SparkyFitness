@@ -3828,7 +3828,6 @@
     "deleteMealPlanKeepsPastHistoryHint": "Este alimento se usa en tus planes de comidas. Al eliminarlo se quitarán de tu diario las comidas planificadas futuras, conservando el historial ya registrado.",
     "deleteWithHistory": "Eliminar incluyendo el historial",
     "failedToRefreshFoodFromSource": "No se pudieron actualizar los datos de los alimentos desde la fuente.",
-    "foodRefreshedFromSource": "Datos de los alimentos actualizados desde la fuente. Revisa y guarda para aplicar.",
     "manual": "Manual"
   },
   "mealManagement": {
