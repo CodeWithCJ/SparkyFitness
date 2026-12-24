@@ -27,6 +27,8 @@ export const foodPhotoScaleContextSchema = z.object({
   frameWidthCm: z.number().finite().positive(),
   frameHeightCm: z.number().finite().positive(),
   cameraDistanceCm: z.number().finite().positive().optional(),
+  /** Which photo was measured, counted from 1. Absent means the first. */
+  imageNumber: z.number().int().positive().optional(),
 });
 
 export type FoodPhotoScaleContext = z.infer<typeof foodPhotoScaleContextSchema>;

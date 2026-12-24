@@ -1033,9 +1033,10 @@ router.post(
           code: 'INVALID_REQUEST',
         });
       }
-      const { frameWidthCm, frameHeightCm, cameraDistanceCm } =
+      const { frameWidthCm, frameHeightCm, cameraDistanceCm, imageNumber } =
         scaleResult.data;
       if (
+        (imageNumber !== undefined && imageNumber > photoImages.length) ||
         frameWidthCm > MAX_SCALE_DIMENSION_CM ||
         frameHeightCm > MAX_SCALE_DIMENSION_CM ||
         (cameraDistanceCm !== undefined &&
@@ -1050,6 +1051,7 @@ router.post(
         frameWidthCm,
         frameHeightCm,
         ...(cameraDistanceCm !== undefined ? { cameraDistanceCm } : {}),
+        ...(imageNumber !== undefined ? { imageNumber } : {}),
       };
     }
 

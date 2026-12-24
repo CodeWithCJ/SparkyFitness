@@ -242,6 +242,42 @@ describe('POST /food-crud/estimate-food-photo', () => {
     );
   });
 
+  it('keeps which photo the scale was measured on', async () => {
+    // @ts-expect-error mocked
+    foodPhotoEstimationService.estimateFoodPhotoNutrition.mockResolvedValue({
+      success: true,
+      estimate: sampleEstimate,
+    });
+    const image = { image: 'aGVsbG8=', mime_type: 'image/jpeg' };
+    const scaleContext = {
+      frameWidthCm: 40,
+      frameHeightCm: 30,
+      imageNumber: 2,
+    };
+    const res = await request(app)
+      .post('/food-crud/estimate-food-photo')
+      .send({ images: [image, image], scaleContext });
+    expect(res.statusCode).toBe(200);
+    expect(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).toHaveBeenCalledWith(expect.objectContaining({ scaleContext }));
+  });
+
+  it('rejects a scaleContext for a photo that was not sent', async () => {
+    const res = await request(app)
+      .post('/food-crud/estimate-food-photo')
+      .send({
+        image: 'aGVsbG8=',
+        mime_type: 'image/jpeg',
+        scaleContext: {
+          frameWidthCm: 40,
+          frameHeightCm: 30,
+          imageNumber: 2,
+        },
+      });
+    expect(res.statusCode).toBe(400);
+  });
+
   it('accepts a scaleContext without cameraDistanceCm', async () => {
     // @ts-expect-error mocked
     foodPhotoEstimationService.estimateFoodPhotoNutrition.mockResolvedValue({

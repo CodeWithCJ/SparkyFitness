@@ -3744,6 +3744,10 @@
       "arScaleDetecting": "Detecting table...",
       "arScaleReady": "Table scale ready",
       "arScaleOff": "AR scale off",
+      "arHintFindTable": "Slide the phone slowly side to side over the table",
+      "arHintTiltDown": "Tilt the phone to look down",
+      "arHintMoveHigher": "Move a little higher",
+      "arScaleFrame": "{{width}} × {{height}} {{unit}} · {{distance}} {{unit}} away",
       "notSetUp": "AI photo estimates aren't set up",
       "setupHelp": "Open SparkyFitness in a browser and visit Settings → AI to add an AI provider, then return here.",
       "logManually": "Log manually"
@@ -4253,6 +4257,8 @@
     "saveNutritionFuture": "Save nutrition for future use"
   },
   "foodPhotoImprove": {
+    "arScaleSent": "Also sent to AI: the photo covers {{width}} × {{height}} {{unit}} of the table.",
+    "arScaleSentDistance": "Camera distance: {{distance}} {{unit}}.",
     "grams": "grams",
     "ounces": "ounces",
     "readingPhoto": "Reading your photo…",
@@ -8128,6 +8134,11 @@
     "saveFailed": "Failed to save draft"
   },
   "foodPhotoIntro": {
+    "tableScale": "Table scale",
+    "tableScaleFlat": "Hold flat, 25–35 cm up",
+    "tableScaleSteep": "Too steep",
+    "tableScaleTilted": "Tilted: less accurate",
+    "tableScaleHelp": "Turn it on with the badge at the top of the camera. Point down at the food on a table, from about 25 to 35 cm up, and slide the phone slowly side to side until the scale is ready. The measured size helps judge portions. It is approximate and does not weigh food.",
     "title": "Estimate nutrition from a photo",
     "subtitle": "Turn a meal photo into an editable nutrition estimate.",
     "weight": "Add weight when you know it",
