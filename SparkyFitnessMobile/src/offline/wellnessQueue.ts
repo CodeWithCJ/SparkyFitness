@@ -175,6 +175,8 @@ export interface DosePayload {
   notes?: string | null;
   /** What `seenEntryId` held, so stock counts only what changes. */
   seenStatus?: MedicationEntryStatus;
+  /** The schedule the observed row held - null when it had none. */
+  seenScheduleId?: string | null;
   /** When it was taken, to tell whether a stock count already includes it. */
   seenTakenAt?: string | null;
 }
@@ -242,6 +244,7 @@ const MERGES: Record<string, (waiting: unknown, next: unknown) => unknown> = {
         clientId: old.clientId,
         seenEntryId: old.seenEntryId,
         seenStatus: old.seenStatus,
+        seenScheduleId: old.seenScheduleId,
         seenTakenAt: old.seenTakenAt,
         ...(old.submitted && { submitted: true }),
       }),

@@ -38,8 +38,10 @@ import {
   removeEntry,
 } from '../../src/offline/medicationOffline';
 import {
+  doseEntityId,
   MEDICATION_DOSE_SET,
   MEDICATION_PRN_LOG,
+  queueWellness,
   type DosePayload,
 } from '../../src/offline/wellnessQueue';
 import type { MedicationEntry } from '@workspace/shared';
@@ -325,6 +327,139 @@ describe('a dose tap carrying write preconditions offline', () => {
         expected_status: 'snoozed',
         expected_entry_date: DAY,
         expected_schedule_id: 's1',
+      }),
+      undefined
+    );
+  });
+
+  it('syncs a replay whose write already committed', async () => {
+    mock(updateEntry).mockRejectedValue(offline());
+    await guardedTap();
+    const [row] = await rows();
+    mock(updateEntry).mockClear();
+
+    // The PUT committed but its answer was lost, so the tap was queued:
+    // the server already holds the requested state - a no-op success,
+    // not a conflict for the person to resolve.
+    mock(listMedications).mockResolvedValue([]);
+    mock(listEntries).mockResolvedValue([serverRow({ status: 'taken' })]);
+    expect(await send(row)).toEqual({ outcome: 'synced' });
+    expect(updateEntry).not.toHaveBeenCalled();
+  });
+
+  it('conflicts a tap that observed the row but not its status', async () => {
+    // A row queued by an older build: it names the entry it saw without
+    // the status it saw. With nothing to compare, the replay conflicts
+    // for the person to decide instead of overwriting.
+    await queueWellness(
+      MEDICATION_DOSE_SET,
+      doseEntityId('m1', 's1', DAY),
+      DAY,
+      {
+        medicationId: 'm1',
+        scheduleId: 's1',
+        entryDate: DAY,
+        status: 'taken',
+        takenAt: null,
+        clientId: 'legacy-1',
+        seenEntryId: 'e9',
+      }
+    );
+    const [row] = await rows();
+    mock(listMedications).mockResolvedValue([]);
+    mock(listEntries).mockResolvedValue([serverRow({ status: 'snoozed' })]);
+    expect(await send(row)).toEqual({ outcome: 'conflict' });
+    expect(updateEntry).not.toHaveBeenCalled();
+  });
+
+  it('conflicts when the observed slotless row was claimed before replay', async () => {
+    mock(updateEntry).mockRejectedValue(offline());
+    // A tap claiming a slotless row for the morning slot: the observed
+    // schedule is null.
+    await changeEntry(
+      'e9',
+      {
+        schedule_id: 's1',
+        status: 'taken',
+        taken_at: `${DAY}T08:05:00.000Z`,
+        expected_status: 'snoozed',
+        expected_entry_date: DAY,
+        expected_schedule_id: null,
+      },
+      { ...shownEntry, schedule_id: null }
+    );
+    const [row] = await rows();
+    mock(updateEntry).mockClear();
+
+    // Another client assigned the row to this slot before the replay:
+    // the tap's guard was made against a slotless row, so the replay
+    // must not re-attach over the change.
+    mock(listMedications).mockResolvedValue([]);
+    mock(listEntries).mockResolvedValue([serverRow({ schedule_id: 's1' })]);
+    expect(await send(row)).toEqual({ outcome: 'conflict' });
+    expect(updateEntry).not.toHaveBeenCalled();
+  });
+
+  it('reattaches a row that is still slotless, guarding the observed schedule', async () => {
+    mock(updateEntry).mockRejectedValue(offline());
+    await changeEntry(
+      'e9',
+      {
+        schedule_id: 's1',
+        status: 'taken',
+        taken_at: `${DAY}T08:05:00.000Z`,
+        expected_status: 'snoozed',
+        expected_entry_date: DAY,
+        expected_schedule_id: null,
+      },
+      { ...shownEntry, schedule_id: null }
+    );
+    const [row] = await rows();
+    mock(updateEntry).mockClear();
+
+    // The medication's one daily slot is known, so the still-slotless row
+    // is placed for it: the tap's claim proceeds, guarded by the observed
+    // (null) schedule.
+    mock(listMedications).mockResolvedValue([
+      {
+        id: 'm1',
+        user_id: 'u1',
+        name: 'Lisinopril',
+        display_name: null,
+        type_id: 'pill',
+        route_id: null,
+        strength_value: null,
+        strength_unit: null,
+        dose_amount: 1,
+        dose_unit: 'tablet',
+        reason_text: null,
+        effectiveness_rating: null,
+        color: null,
+        icon: null,
+        photo_path: null,
+        is_active: true,
+        is_quick: false,
+        is_glp1: false,
+        notes: null,
+        source: 'manual',
+        custom_fields: {},
+        created_at: `${DAY}T00:00:00.000Z`,
+        updated_at: `${DAY}T00:00:00.000Z`,
+        schedules: [
+          { id: 's1', schedule_type_id: 'daily', time_of_day: '08:00' },
+        ],
+      },
+    ]);
+    mock(listEntries).mockResolvedValue([serverRow({ schedule_id: null })]);
+    mock(updateEntry).mockResolvedValue(serverRow({ schedule_id: 's1' }));
+    expect(await send(row)).toEqual({ outcome: 'synced' });
+    expect(updateEntry).toHaveBeenCalledWith(
+      'e9',
+      expect.objectContaining({
+        schedule_id: 's1',
+        status: 'taken',
+        expected_status: 'snoozed',
+        expected_schedule_id: null,
       }),
       undefined
     );
