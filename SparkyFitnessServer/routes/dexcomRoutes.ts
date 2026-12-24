@@ -81,7 +81,7 @@ export function getDexcomRedirectUri(requestedRedirectUri?: unknown): string {
 router.get(
   '/authorize',
   authMiddleware.authenticate,
-  // Self-only: the diary gate resolves to diary_read on GET, which would expose
+  // Self-only: a permission gate resolves to read access on GET, which would expose
   // the owner's OAuth client id to a read-only delegate.
   requireSelfActor,
   async (req, res) => {
@@ -184,7 +184,10 @@ router.post(
 router.post(
   '/sync',
   authMiddleware.authenticate,
-  checkPermissionMiddleware('diary'),
+  // The readings land in health_metric_samples, which the check-in permission
+  // guards, and the sync writes as the owner, so row security won't stop a
+  // delegate who only has the diary.
+  checkPermissionMiddleware('checkin'),
   async (req, res) => {
     try {
       const bodyResult = SyncBodySchema.safeParse(req.body);
@@ -265,7 +268,7 @@ router.post(
 router.post(
   '/disconnect',
   authMiddleware.authenticate,
-  checkPermissionMiddleware('diary'),
+  checkPermissionMiddleware('checkin'),
   // Only the owner can link again, so only the owner can unlink.
   requireSelfActor,
   async (req, res) => {
@@ -297,7 +300,7 @@ router.post(
 router.get(
   '/status',
   authMiddleware.authenticate,
-  checkPermissionMiddleware('diary'),
+  checkPermissionMiddleware('checkin'),
   async (req, res) => {
     try {
       const userId = req.userId;

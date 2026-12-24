@@ -10,7 +10,7 @@ import express from 'express';
 // and fails closed. When permission is denied the handler never runs, so the
 // integration services are mocked as inert.
 const { permissionState } = vi.hoisted(() => ({
-  permissionState: { allow: true },
+  permissionState: { allow: true, granted: null as string | null },
 }));
 
 vi.mock('../middleware/authMiddleware.js', () => ({
@@ -28,8 +28,8 @@ vi.mock('../middleware/authMiddleware.js', () => ({
 vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   default: vi.fn(
-    () => (_req: any, res: any, next: any) =>
-      permissionState.allow
+    (type: string) => (_req: any, res: any, next: any) =>
+      permissionState.allow && (permissionState.granted ?? type) === type
         ? next()
         : res.status(403).json({ error: 'Forbidden' })
   ),
@@ -87,6 +87,7 @@ const cases: Array<[string, express.Router]> = [
 
 beforeEach(() => {
   permissionState.allow = true;
+  permissionState.granted = null;
 });
 
 describe('integration routers reject switched-context delegates lacking diary access', () => {
@@ -114,6 +115,17 @@ describe('Huawei disconnect', () => {
       .post('/huawei/disconnect')
       .send({});
     expect(res.statusCode).toBe(403);
+  });
+});
+
+describe('Dexcom sync', () => {
+  it('refuses a delegate who has the diary but not check-ins', async () => {
+    permissionState.granted = 'diary';
+    const app = appWith('/dexcom', dexcomRoutes);
+    const sync = await request(app).post('/dexcom/sync').send({});
+    expect(sync.statusCode).toBe(403);
+    const status = await request(app).get('/dexcom/status');
+    expect(status.statusCode).toBe(403);
   });
 });
 
