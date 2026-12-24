@@ -639,6 +639,7 @@ describe('chatService', () => {
 
     it.each([
       { mealType: 'breakfast' },
+      { mealType: null },
       { meal_typ: 'breakfast' },
       { log_food: { food_name: 'Oats' } },
     ])(
@@ -668,6 +669,40 @@ describe('chatService', () => {
         expect(JSON.stringify(feedback)).toContain('Unrecognized key');
       }
     );
+
+    it('treats null optional meal selectors as omitted in chat', async () => {
+      const ownerId = '33333333-3333-4333-8333-333333333333';
+      vi.mocked(createOrReplayMealCopy).mockResolvedValueOnce({
+        copied: 2,
+        skippedEmpty: 0,
+        replayed: false,
+      });
+      scriptModel([
+        toolCallStep({
+          action: 'copy_from_yesterday',
+          source_date: '2026-06-09',
+          target_date: '2026-06-10',
+          meal_type: null,
+          meal_type_id: null,
+        }),
+        textStep('Copied the day.'),
+      ]);
+      await chatService.processChatMessage(
+        [{ role: 'user', content: 'Copy the whole day' }],
+        'svc-1',
+        ownerId,
+        ownerId
+      );
+      expect(createOrReplayMealCopy).toHaveBeenCalledExactlyOnceWith(
+        ownerId,
+        ownerId,
+        expect.objectContaining({
+          kind: 'day',
+          sourceDate: '2026-06-09',
+          targetDate: '2026-06-10',
+        })
+      );
+    });
 
     it.each([true, false])(
       'executes a log_food tool call and avoids inviting a duplicate retry when summary=%s',

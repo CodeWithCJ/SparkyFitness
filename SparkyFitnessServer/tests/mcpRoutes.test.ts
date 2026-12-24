@@ -800,6 +800,8 @@ describe('POST /mcp with a read-only API key (#2678)', () => {
 
   it.each([
     { action: 'copy_from_yesterday', mealType: 'breakfast' },
+    { action: 'copy_from_yesterday', mealType: null },
+    { meal_typ: null },
     { meal_typ: 'breakfast' },
     { action: 'copy_from_yesterday', log_food: { food_name: 'Oats' } },
   ])(
@@ -842,6 +844,8 @@ describe('POST /mcp with a read-only API key (#2678)', () => {
       action: 'copy_from_yesterday',
       source_date: '2026-06-09',
       target_date: '2026-06-10',
+      meal_type: null,
+      meal_type_id: null,
       client_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
     };
     const denied = await callTool(
