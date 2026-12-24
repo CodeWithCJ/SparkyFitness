@@ -163,6 +163,8 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
   const [arScaleSupported] = useState(() => isArScaleSupported());
   const [arScaleEnabled, setArScaleEnabled] = useState(false);
   const [arFailed, setArFailed] = useState(false);
+  // A tap on the badge wins over the saved setting still being read.
+  const arScaleChosen = useRef(false);
   const [arScaleStatus, setArScaleStatus] = useState<ArScaleStatus | null>(
     null
   );
@@ -857,7 +859,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
     if (!arScaleSupported) return;
     let active = true;
     void isArScaleEnabled().then((enabled) => {
-      if (active) setArScaleEnabled(enabled);
+      if (active && !arScaleChosen.current) setArScaleEnabled(enabled);
     });
     return () => {
       active = false;
@@ -880,6 +882,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       setArScaleStatus(null);
       return;
     }
+    arScaleChosen.current = true;
     setArScaleEnabled(!arScaleEnabled);
     void saveArScaleEnabled(!arScaleEnabled);
     setArScaleStatus(null);

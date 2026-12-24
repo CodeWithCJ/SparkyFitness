@@ -85,6 +85,9 @@ public class ArFoodCameraView: ExpoView, ARSCNViewDelegate {
   /// Latest world heights of the mapped table, oldest first. They are kept
   /// when ARKit misses, which it often does on plain surfaces.
   private var tableHeights: [Float] = []
+  private var tableHeightSeen: TimeInterval = 0
+  /// Short misses are normal; after this the readings may be of another surface.
+  private let tableHeightLifetime: TimeInterval = 1
   /// Recently tracked surface details by ARKit id, for tables too plain for
   /// ARKit to map as a plane.
   private var detailHeights: [UInt64: (height: Float, seen: TimeInterval)] = [:]
@@ -311,8 +314,11 @@ public class ArFoodCameraView: ExpoView, ARSCNViewDelegate {
     let mapped = mappedPlaneHeight(in: size, below: position.y)
     let detail = detailLevelHeight(frame: frame, below: position.y)
     if let height = mapped ?? detail {
+      tableHeightSeen = frame.timestamp
       tableHeights.append(height)
       if tableHeights.count > steadySampleCount { tableHeights.removeFirst() }
+    } else if frame.timestamp - tableHeightSeen > tableHeightLifetime {
+      tableHeights = []
     }
     let sorted = tableHeights.sorted()
     guard

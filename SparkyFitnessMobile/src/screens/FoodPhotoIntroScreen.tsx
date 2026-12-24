@@ -10,6 +10,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Button from '../components/ui/Button';
+import { withAlpha } from '../utils/colors';
 import ArScaleGuide from '../components/ArScaleGuide';
 import Icon, { IconName } from '../components/Icon';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -106,7 +107,7 @@ const FoodPhotoIntroScreen: React.FC<Props> = ({ navigation, route }) => {
             <Bullet
               icon="scale"
               iconColor={accentPrimary}
-              iconBackground={`${accentPrimary}1F`}
+              iconBackground={withAlpha(accentPrimary, 0.12)}
               title={t('foodPhotoIntro.tableScale', {
                 defaultValue: 'Table scale',
               })}
