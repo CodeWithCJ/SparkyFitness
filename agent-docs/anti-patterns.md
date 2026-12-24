@@ -309,6 +309,26 @@ Never read the value in one query and write it in another; two requests can both
 
 ---
 
+## Running Tests & Validation
+
+### ❌ WRONG: Running Server, Frontend, and Mobile test suites in parallel
+
+```bash
+pnpm --filter sparkyfitnessserver test & pnpm --filter sparkyfitnessfrontend test & pnpm --filter sparkyfitnessmobile test
+```
+
+**Result:** Spawns dozens of Jest and Vitest workers simultaneously, exhausting CPU and memory, hanging the developer machine, and causing spurious worker `SIGSEGV` crashes and `waitFor`/DB pool timeouts.
+
+### ✅ RIGHT: Run one package's validation and tests at a time (sequentially)
+
+```bash
+(cd SparkyFitnessServer && pnpm run test:ci && pnpm run validate) &&
+  (cd SparkyFitnessFrontend && pnpm run test:ci && pnpm run validate) &&
+  (cd SparkyFitnessMobile && pnpm run test:ci && pnpm run validate)
+```
+
+---
+
 ## What To Do Instead
 
 - **Need to customize behavior per package?** Put the logic in the service layer, not the schema.

@@ -124,31 +124,34 @@ describe('COROS FIT download budget per COROS account', () => {
       [providerId]
     );
 
-    const attempts = Array.from({ length: 70 }, (_, i) =>
-      (i % 2 === 0 ? first : second).repo.reserveFitDownload(providerId, 45)
+    const limit = 20;
+    const attempts = Array.from({ length: 32 }, (_, i) =>
+      (i % 2 === 0 ? first : second).repo.reserveFitDownload(providerId, limit)
     );
     const results = await Promise.all(attempts);
 
     const granted = results.filter((r) => r !== null);
-    expect(granted).toHaveLength(45);
+    expect(granted).toHaveLength(limit);
     expect(granted.map((r) => r!.used).sort((a, b) => a - b)).toEqual(
-      Array.from({ length: 45 }, (_, i) => i + 1)
+      Array.from({ length: limit }, (_, i) => i + 1)
     );
     // Both processes got a share: they really drew from the same counter.
     const fromFirst = results.filter((r, i) => r !== null && i % 2 === 0);
     const fromSecond = results.filter((r, i) => r !== null && i % 2 === 1);
     expect(fromFirst.length).toBeGreaterThan(0);
     expect(fromSecond.length).toBeGreaterThan(0);
-    expect((await budgetRow(providerId)).used).toBe(45);
+    expect((await budgetRow(providerId)).used).toBe(limit);
 
-    expect(await second.repo.reserveFitDownload(providerId, 45)).toBeNull();
-    expect(await first.repo.reserveFitDownload(providerId, 45)).toBeNull();
+    expect(await second.repo.reserveFitDownload(providerId, limit)).toBeNull();
+    expect(await first.repo.reserveFitDownload(providerId, limit)).toBeNull();
     // Other accounts keep their own budget.
-    expect(await second.repo.reserveFitDownload(otherProviderId, 45)).toEqual({
+    expect(
+      await second.repo.reserveFitDownload(otherProviderId, limit)
+    ).toEqual({
       day: await utcToday(),
       used: 1,
     });
-  });
+  }, 30_000);
 
   it('starts over on the next UTC day', async () => {
     if (!dbAvailable) return;
@@ -208,37 +211,38 @@ describe('COROS FIT download budget per COROS account', () => {
       const ownRow = await linked(userId, 'COROS shared 1');
       const otherUsersRow = await linked(linkedUserId, 'COROS shared 2');
 
+      const limit = 20;
       const results = await Promise.all(
-        Array.from({ length: 70 }, (_, i) =>
+        Array.from({ length: 32 }, (_, i) =>
           (i % 2 === 0 ? first : second).repo.reserveFitDownload(
             i % 2 === 0 ? ownRow : otherUsersRow,
-            45
+            limit
           )
         )
       );
 
       const granted = results.filter((r) => r !== null);
-      expect(granted).toHaveLength(45);
+      expect(granted).toHaveLength(limit);
       expect(granted.map((r) => r!.used).sort((a, b) => a - b)).toEqual(
-        Array.from({ length: 45 }, (_, i) => i + 1)
+        Array.from({ length: limit }, (_, i) => i + 1)
       );
       const ownUsed = (await budgetRow(ownRow)).used;
       const otherUsed = (await budgetRow(otherUsersRow)).used;
       expect(ownUsed).toBeGreaterThan(0);
       expect(otherUsed).toBeGreaterThan(0);
-      expect(ownUsed + otherUsed).toBe(45);
-      expect(await first.repo.reserveFitDownload(ownRow, 45)).toBeNull();
+      expect(ownUsed + otherUsed).toBe(limit);
+      expect(await first.repo.reserveFitDownload(ownRow, limit)).toBeNull();
 
       // A download given back returns to the row that took it, and the
       // account can spend it again through either row.
       await second.repo.releaseFitDownload(otherUsersRow, await utcToday());
       expect((await budgetRow(otherUsersRow)).used).toBe(otherUsed - 1);
-      expect(await first.repo.reserveFitDownload(ownRow, 45)).toEqual({
+      expect(await first.repo.reserveFitDownload(ownRow, limit)).toEqual({
         day: await utcToday(),
-        used: 45,
+        used: limit,
       });
     } finally {
       await db.query('DELETE FROM public."user" WHERE id = $1', [linkedUserId]);
     }
-  });
+  }, 30_000);
 });
