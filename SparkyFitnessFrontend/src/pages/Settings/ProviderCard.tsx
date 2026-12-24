@@ -145,6 +145,10 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
     label: 'Swedish Food Agency (Livsmedelsverket) Open Data',
     url: 'https://www.livsmedelsverket.se/en/about-us/open-data/food-composition-data/',
   },
+  bls: {
+    label: 'Max Rubner-Institut BLS website',
+    url: 'https://blsdb.de',
+  },
 };
 
 export const ProviderCard = ({
@@ -886,16 +890,16 @@ export const ProviderCard = ({
         {provider.provider_type === 'swissfood' && (
           <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
             <Trans
-              i18nKey="settings.providerCard.supportedLanguagesEnglishEnGerman"
+              i18nKey="settings.providerCard.supportedLanguagesEnglishEnGerman2"
               defaults={
-                'Supported languages: <strong>English (en)</strong>, <strong2>German (de)</strong2>, <strong3>French (fr)</strong3>, and <strong4>Italian (it)</strong4>. Defaults to English if your active language is not supported. <link>Swiss Food Composition Database</link>'
+                'Supported languages: <strong>English (en)</strong>, <strong2>German (de)</strong2>, <strong3>French (fr)</strong3>, and <strong4>Italian (it)</strong4>. Defaults to English if your active language is not supported. <site>Swiss Food Composition Database</site>'
               }
               components={{
                 strong: <strong />,
                 strong2: <strong />,
                 strong3: <strong />,
                 strong4: <strong />,
-                link: (
+                site: (
                   <a
                     href="https://naehrwertdaten.ch/en/"
                     target="_blank"
@@ -1041,7 +1045,7 @@ export const ProviderCard = ({
             <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
               <Trans
                 i18nKey="settings.bls.providerCardLicence"
-                defaults="Contains information published by the Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS) licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Supported languages: <3>German (de)</3> and <5>English (en)</5>. <7>Bundeslebensmittelschlüssel (BLS)</7>"
+                defaults="Bundeslebensmittelschlüssel (BLS), published by the Max Rubner-Institut and licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Supported languages: <3>German (de)</3> and <5>English (en)</5>."
                 components={{
                   1: (
                     <a
@@ -1053,14 +1057,6 @@ export const ProviderCard = ({
                   ),
                   3: <strong />,
                   5: <strong />,
-                  7: (
-                    <a
-                      href="https://blsdb.de"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary hover:underline font-medium ml-1"
-                    />
-                  ),
                 }}
               />
             </p>
@@ -1116,12 +1112,12 @@ export const ProviderCard = ({
         {provider.provider_type === 'free-exercise-db' && (
           <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
             <Trans
-              i18nKey="settings.providerCard.fetchesExerciseDataDirectlyFrom2"
+              i18nKey="settings.providerCard.fetchesExerciseDataDirectlyFrom3"
               defaults={
-                'Fetches exercise data directly from the community repository at <link>yuhonas/free-exercise-db on GitHub</link>.'
+                'Fetches exercise data directly from the community repository at <site>yuhonas/free-exercise-db on GitHub</site>.'
               }
               components={{
-                link: (
+                site: (
                   <a
                     href="https://github.com/yuhonas/free-exercise-db"
                     target="_blank"
@@ -1137,12 +1133,12 @@ export const ProviderCard = ({
         {provider.provider_type === 'wger' && (
           <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
             <Trans
-              i18nKey="settings.providerCard.theWgerProviderIsPublic2"
+              i18nKey="settings.providerCard.theWgerProviderIsPublic3"
               defaults={
-                'The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <link>wger Project Website</link>.'
+                'The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <site>wger Project Website</site>.'
               }
               components={{
-                link: (
+                site: (
                   <a
                     href="https://wger.de/"
                     target="_blank"
@@ -1164,13 +1160,13 @@ export const ProviderCard = ({
           return (
             <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
               <Trans
-                i18nKey="settings.providerCard.forMoreDetailsOrTo2"
+                i18nKey="settings.providerCard.forMoreDetailsOrTo3"
                 defaults={
-                  'For more details or to manage your integration, visit the <link>{{label}}</link>.'
+                  'For more details or to manage your integration, visit the <site>{{label}}</site>.'
                 }
                 values={{ label: portalLabel }}
                 components={{
-                  link: (
+                  site: (
                     <a
                       href={portalUrl}
                       target="_blank"

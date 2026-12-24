@@ -130,7 +130,7 @@ describe.skipIf(state !== 'ready')('one global BLS provider row', () => {
   it('refuses a second global BLS row, even under another name or another administrator', async () => {
     await addProvider({
       user: adminA,
-      name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      name: 'German Nutrient Database (BLS)',
       type: 'bls',
       isPublic: true,
     });

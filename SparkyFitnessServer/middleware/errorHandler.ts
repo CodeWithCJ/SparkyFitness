@@ -23,7 +23,7 @@ const checkConstraintMessages: Record<string, string> = {
 // says only that "a resource" exists; here the person can be told which.
 const uniqueViolationMessages: Record<string, string> = {
   uq_external_data_providers_global_bls:
-    'The German Federal Food Code (BLS) provider already exists. Use its card to turn it on or off.',
+    'The German Nutrient Database (BLS) provider already exists. Use its card to turn it on or off.',
 };
 
 interface ErrorFields {

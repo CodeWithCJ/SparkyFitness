@@ -43,7 +43,7 @@ const GlobalProviderSettings = () => {
             'Global Data Providers'
           )}
         </AccordionTrigger>
-        <AccordionContent className="pt-2 pb-6 space-y-6">
+        <AccordionContent className="p-4 pt-0 space-y-6">
           <div className="text-sm text-muted-foreground bg-muted/40 border p-4 rounded-lg leading-relaxed">
             {t(
               'admin.globalProviderSettings.globalProvidersAreSharedTransparently',

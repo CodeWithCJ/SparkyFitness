@@ -217,12 +217,12 @@ export const EditProviderForm = ({
           </p>
           <p className="text-sm text-muted-foreground col-span-2">
             <Trans
-              i18nKey="settings.editProviderForm.openFoodFactsIsA2"
+              i18nKey="settings.editProviderForm.openFoodFactsIsA3"
               defaults={
-                'Open Food Facts is a community-driven database that supports localization. Sparky automatically queries products in your active language setting in SparkyFitness. For more information, visit the <link>Open Food Facts Portal</link> or learn about language support in the <link2>Open Food Facts Translations Wiki</link2>.'
+                'Open Food Facts is a community-driven database that supports localization. Sparky automatically queries products in your active language setting in SparkyFitness. For more information, visit the <site>Open Food Facts Portal</site> or learn about language support in the <link2>Open Food Facts Translations Wiki</link2>.'
               }
               components={{
-                link: (
+                site: (
                   <a
                     href="https://world.openfoodfacts.org/"
                     target="_blank"
@@ -572,12 +572,12 @@ export const EditProviderForm = ({
       {editData.provider_type === 'nutritionix' && (
         <p className="text-sm text-muted-foreground col-span-2">
           <Trans
-            i18nKey="settings.editProviderForm.getYourAppIDAnd2"
+            i18nKey="settings.editProviderForm.getYourAppIDAnd3"
             defaults={
-              'Get your App ID and App Key from the <link>Nutritionix Developer Portal</link>.'
+              'Get your App ID and App Key from the <site>Nutritionix Developer Portal</site>.'
             }
             components={{
-              link: (
+              site: (
                 <a
                   href="https://developer.nutritionix.com/"
                   target="_blank"
@@ -592,12 +592,12 @@ export const EditProviderForm = ({
       {editData.provider_type === 'fatsecret' && (
         <p className="text-sm text-muted-foreground col-span-2">
           <Trans
-            i18nKey="settings.editProviderForm.getYourClientIDAnd2"
+            i18nKey="settings.editProviderForm.getYourClientIDAnd3"
             defaults={
-              'Get your Client ID and Client Secret from the <link>Fatsecret Platform Dashboard</link>, under <strong>REST API OAuth 2.0 Credentials</strong> (not the OAuth 1.0 Consumer Key/Secret).'
+              'Get your Client ID and Client Secret from the <site>Fatsecret Platform Dashboard</site>, under <strong>REST API OAuth 2.0 Credentials</strong> (not the OAuth 1.0 Consumer Key/Secret).'
             }
             components={{
-              link: (
+              site: (
                 <a
                   href="https://platform.fatsecret.com/my-account/dashboard"
                   target="_blank"
@@ -668,13 +668,13 @@ export const EditProviderForm = ({
           </div>
           <p className="text-sm text-muted-foreground col-span-2">
             <Trans
-              i18nKey="settings.editProviderForm.withingsIntegrationUsesOAuth2You2"
+              i18nKey="settings.editProviderForm.withingsIntegrationUsesOAuth2You3"
               defaults={
-                'Withings integration uses OAuth2. You will be redirected to Withings to authorize access after adding the provider.<br/>In your <link>Withings Developer Dashboard</link>, you must set your callback URL to:'
+                'Withings integration uses OAuth2. You will be redirected to Withings to authorize access after adding the provider.<br/>In your <site>Withings Developer Dashboard</site>, you must set your callback URL to:'
               }
               components={{
                 br: <br />,
-                link: (
+                site: (
                   <a
                     href="https://developer.withings.com/dashboard/"
                     target="_blank"
@@ -856,13 +856,13 @@ export const EditProviderForm = ({
           </div>
           <p className="text-sm text-muted-foreground col-span-2">
             <Trans
-              i18nKey="settings.editProviderForm.fitbitIntegrationUsesOAuth2You2"
+              i18nKey="settings.editProviderForm.fitbitIntegrationUsesOAuth2You3"
               defaults={
-                'Fitbit integration uses OAuth2. You will be redirected to Fitbit to authorize access after adding the provider.<br/>In your <link>Fitbit Developer Dashboard</link>, you must set your callback URL to:'
+                'Fitbit integration uses OAuth2. You will be redirected to Fitbit to authorize access after adding the provider.<br/>In your <site>Fitbit Developer Dashboard</site>, you must set your callback URL to:'
               }
               components={{
                 br: <br />,
-                link: (
+                site: (
                   <a
                     href="https://dev.fitbit.com/apps"
                     target="_blank"
@@ -942,13 +942,13 @@ export const EditProviderForm = ({
           </div>
           <p className="text-sm text-muted-foreground col-span-2">
             <Trans
-              i18nKey="settings.editProviderForm.ouraIntegrationUsesOAuth2You2"
+              i18nKey="settings.editProviderForm.ouraIntegrationUsesOAuth2You3"
               defaults={
-                'Oura integration uses OAuth2. You will be redirected to Oura to authorize access after adding the provider.<br/>In your <link>Oura Developer Portal</link>, you must set your callback URL to:'
+                'Oura integration uses OAuth2. You will be redirected to Oura to authorize access after adding the provider.<br/>In your <site>Oura Developer Portal</site>, you must set your callback URL to:'
               }
               components={{
                 br: <br />,
-                link: (
+                site: (
                   <a
                     href="https://developer.ouraring.com/applications"
                     target="_blank"
@@ -1028,13 +1028,13 @@ export const EditProviderForm = ({
           </div>
           <p className="text-sm text-muted-foreground col-span-2">
             <Trans
-              i18nKey="settings.editProviderForm.stravaIntegrationUsesOAuth2You2"
+              i18nKey="settings.editProviderForm.stravaIntegrationUsesOAuth2You3"
               defaults={
-                'Strava integration uses OAuth2. You will be redirected to Strava to authorize access after adding or updating the provider.<br/>In your <link>Strava API Dashboard</link>, you must set your "Authorization Callback Domain" to:'
+                'Strava integration uses OAuth2. You will be redirected to Strava to authorize access after adding or updating the provider.<br/>In your <site>Strava API Dashboard</site>, you must set your "Authorization Callback Domain" to:'
               }
               components={{
                 br: <br />,
-                link: (
+                site: (
                   <a
                     href="https://www.strava.com/settings/api"
                     target="_blank"
@@ -1126,14 +1126,14 @@ export const EditProviderForm = ({
           </div>
           <p className="text-sm text-muted-foreground col-span-2">
             <Trans
-              i18nKey="settings.editProviderForm.googleHealthIntegrationUsesOAuth22"
+              i18nKey="settings.editProviderForm.googleHealthIntegrationUsesOAuth23"
               defaults={
-                'Google Health integration uses OAuth2. After saving, click <strong>Connect</strong> on the provider card to authorize access.<br/>In your <link>Google Cloud Console</link>, your OAuth 2.0 Web Application client must have this callback URL:'
+                'Google Health integration uses OAuth2. After saving, click <strong>Connect</strong> on the provider card to authorize access.<br/>In your <site>Google Cloud Console</site>, your OAuth 2.0 Web Application client must have this callback URL:'
               }
               components={{
                 strong: <strong />,
                 br: <br />,
-                link: (
+                site: (
                   <a
                     href="https://console.cloud.google.com/apis/credentials"
                     target="_blank"
@@ -1321,12 +1321,12 @@ export const EditProviderForm = ({
           </p>
           <p className="text-sm text-muted-foreground">
             <Trans
-              i18nKey="settings.editProviderForm.ifYourActiveLanguageIn2"
+              i18nKey="settings.editProviderForm.ifYourActiveLanguageIn3"
               defaults={
-                'If your active language in SparkyFitness is not supported, the API queries will default to English. For more details, see the official portal at <link>Swiss Food Composition Database</link>.'
+                'If your active language in SparkyFitness is not supported, the API queries will default to English. For more details, see the official portal at <site>Swiss Food Composition Database</site>.'
               }
               components={{
-                link: (
+                site: (
                   <a
                     href="https://naehrwertdaten.ch/en/"
                     target="_blank"
@@ -1344,12 +1344,12 @@ export const EditProviderForm = ({
         <div className="col-span-2 space-y-2">
           <p className="text-sm text-muted-foreground">
             <Trans
-              i18nKey="settings.editProviderForm.theCanadianNutrientFileCNF2"
+              i18nKey="settings.editProviderForm.theCanadianNutrientFileCNF3"
               defaults={
-                'The Canadian Nutrient File (CNF) contains information published by Health Canada under the <link>Open Government Licence – Canada</link>. It is free, public, and requires no credentials. Supported languages are <strong>English (en)</strong> and <strong2>French (fr)</strong2>.'
+                'The Canadian Nutrient File (CNF) contains information published by Health Canada under the <site>Open Government Licence – Canada</site>. It is free, public, and requires no credentials. Supported languages are <strong>English (en)</strong> and <strong2>French (fr)</strong2>.'
               }
               components={{
-                link: (
+                site: (
                   <a
                     href="https://open.canada.ca/en/open-government-licence-canada"
                     target="_blank"
@@ -1364,14 +1364,53 @@ export const EditProviderForm = ({
           </p>
           <p className="text-sm text-muted-foreground">
             <Trans
-              i18nKey="settings.editProviderForm.forMoreDetailsSeeThe2"
+              i18nKey="settings.editProviderForm.forMoreDetailsSeeThe3"
               defaults={
-                'For more details, see the official portal at <link>Canadian Nutrient File (Health Canada)</link>.'
+                'For more details, see the official portal at <site>Canadian Nutrient File (Health Canada)</site>.'
               }
               components={{
-                link: (
+                site: (
                   <a
                     href="https://open.canada.ca/data/en/dataset/1b6139bd-ed7e-4043-bc28-ff00e10f3109"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary hover:underline font-medium"
+                  />
+                ),
+              }}
+            />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'bls' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <Trans
+              i18nKey="settings.bls.providerSpecificDescription"
+              defaults="The German Nutrient Database (Bundeslebensmittelschlüssel, BLS) is published by the Max Rubner-Institut and licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. It is free, public, and requires no credentials. Supported languages are <3>German (de)</3> and <5>English (en)</5>."
+              components={{
+                1: (
+                  <a
+                    href="https://creativecommons.org/licenses/by/4.0/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary hover:underline font-medium"
+                  />
+                ),
+                3: <strong />,
+                5: <strong />,
+              }}
+            />
+          </p>
+          <p className="text-sm text-muted-foreground">
+            <Trans
+              i18nKey="settings.bls.providerSpecificPortal"
+              defaults="For more details, see the official <1>Max Rubner-Institut BLS website</1>."
+              components={{
+                1: (
+                  <a
+                    href="https://blsdb.de"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-primary hover:underline font-medium"
@@ -1387,12 +1426,12 @@ export const EditProviderForm = ({
         <div className="col-span-2 space-y-2">
           <p className="text-sm text-muted-foreground">
             <Trans
-              i18nKey="settings.editProviderForm.theFreeExerciseDBProvider2"
+              i18nKey="settings.editProviderForm.theFreeExerciseDBProvider3"
               defaults={
-                'The Free Exercise DB provider is public, free, and requires no credentials. It fetches exercise data directly from the community repository at <link>yuhonas/free-exercise-db on GitHub</link>.'
+                'The Free Exercise DB provider is public, free, and requires no credentials. It fetches exercise data directly from the community repository at <site>yuhonas/free-exercise-db on GitHub</site>.'
               }
               components={{
-                link: (
+                site: (
                   <a
                     href="https://github.com/yuhonas/free-exercise-db"
                     target="_blank"
@@ -1410,12 +1449,12 @@ export const EditProviderForm = ({
         <div className="col-span-2 space-y-2">
           <p className="text-sm text-muted-foreground">
             <Trans
-              i18nKey="settings.editProviderForm.theWgerProviderIsPublic2"
+              i18nKey="settings.editProviderForm.theWgerProviderIsPublic3"
               defaults={
-                'The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <link>wger Project Website</link>.'
+                'The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <site>wger Project Website</site>.'
               }
               components={{
-                link: (
+                site: (
                   <a
                     href="https://wger.de/"
                     target="_blank"

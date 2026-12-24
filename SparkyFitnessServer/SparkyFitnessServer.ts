@@ -350,8 +350,8 @@ app.use(
   mcpRoutes
 );
 // The BLS import route is the one /api/ path the proxy lets take a large body
-// (an uploaded archive, docker/nginx.conf), and its only JSON body is
-// `{ url }`. This parser runs before authentication like every one here, so it
+// (an uploaded archive, docker/nginx.conf), and its only JSON body is the
+// language choice. This parser runs before authentication like every one here, so it
 // is capped far below the global limit and mounted first: a body it accepts is
 // marked as parsed and the global parser skips it, and one over the cap is
 // refused (413) before anything is buffered. Multipart uploads are not JSON

@@ -68,11 +68,14 @@ function renderComponent() {
       mutations: { retry: false },
     },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <CustomFoodSourceSettings />
     </QueryClientProvider>
   );
+  // The section starts collapsed, like the other admin sections.
+  fireEvent.click(screen.getByRole('button', { name: /Custom Food Source/ }));
+  return view;
 }
 
 beforeEach(() => {
@@ -88,6 +91,18 @@ beforeEach(() => {
 });
 
 describe('CustomFoodSourceSettings', () => {
+  it('keeps unsaved edits when the section is closed and reopened', async () => {
+    renderComponent();
+    const name = await screen.findByDisplayValue('My Russian Food DB');
+    fireEvent.change(name, { target: { value: 'Draft name' } });
+
+    const header = screen.getByRole('button', { name: /Custom Food Source/ });
+    fireEvent.click(header);
+    fireEvent.click(header);
+
+    expect(screen.getByDisplayValue('Draft name')).toBeInTheDocument();
+  });
+
   it('loads the saved configuration and expands the response mapping', async () => {
     renderComponent();
     expect(
