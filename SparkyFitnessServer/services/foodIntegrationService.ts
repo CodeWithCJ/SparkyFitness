@@ -107,6 +107,7 @@ async function searchFatSecretFoods(
 // Re-checked hourly so an account that upgrades picks images up on its own.
 const premierUnavailableUntil = new Map<string, number>();
 const PREMIER_RECHECK_MS = 60 * 60 * 1000;
+const FATSECRET_DETAIL_TIMEOUT_MS = 10_000;
 
 /**
  * True only for failures that mean "this account cannot use premier", i.e. the
@@ -141,19 +142,17 @@ function isPremierEntitlementError(error: unknown): boolean {
  * non-OK body to keep `fatSecretErrorCode` available for classification.
  */
 function throwFatSecretHttpError(errorText: string, status: number): never {
+  let error: unknown = new Error(`FatSecret API error: ${errorText}`);
   try {
     assertNoFatSecretApiError(JSON.parse(errorText));
   } catch (parsedError) {
-    if (parsedError instanceof SyntaxError) {
-      // Not JSON; fall through to the generic error below.
-    } else {
-      throw parsedError;
-    }
+    // A body that is not JSON keeps the generic error.
+    if (!(parsedError instanceof SyntaxError)) error = parsedError;
   }
-  const error = new Error(`FatSecret API error: ${errorText}`);
   // Only the rate limit is passed on, so search enrichment stops asking. Other
   // upstream statuses (a 401, say) must not become this server's response.
-  throw status === 429 ? Object.assign(error, { status }) : error;
+  if (status === 429) Object.assign(error as Error, { status });
+  throw error;
 }
 
 async function getFatSecretNutrients(
@@ -213,6 +212,8 @@ async function getFatSecretNutrients(
       log('info', `FatSecret Nutrients URL: ${nutrientsUrl}`);
       const response = await fetch(nutrientsUrl, {
         method: 'GET',
+        // Search waits for every row, so a stalled lookup must give up.
+        signal: AbortSignal.timeout(FATSECRET_DETAIL_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',

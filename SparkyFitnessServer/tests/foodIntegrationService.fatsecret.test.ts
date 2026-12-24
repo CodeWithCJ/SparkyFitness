@@ -23,6 +23,7 @@ vi.mock('../integrations/norish/norishService.js', () => ({
 import { getFatSecretNutrients } from '../services/foodIntegrationService.js';
 import {
   getFatSecretAccessToken,
+  assertNoFatSecretApiError,
   foodNutrientCache,
 } from '../integrations/fatsecret/fatsecretService.js';
 
@@ -212,5 +213,32 @@ describe('getFatSecretNutrients caching and premier fallback', () => {
     await getFatSecretNutrients('2', 'client-f', 'secret');
     expect(cache.has('oldest')).toBe(false);
     expect(cache.size).toBe(100);
+  });
+
+  it('keeps the 429 status on a parsed FatSecret error', async () => {
+    vi.mocked(assertNoFatSecretApiError).mockImplementation(() => {
+      throw Object.assign(new Error('Too many requests'), { status: 502 });
+    });
+    globalThis.fetch = vi.fn().mockImplementation(
+      async () =>
+        new Response('{"error":{"message":"Too many requests"}}', {
+          status: 429,
+        })
+    );
+
+    await expect(
+      getFatSecretNutrients('1', 'client-j', 'secret')
+    ).rejects.toMatchObject({ status: 429 });
+    vi.mocked(assertNoFatSecretApiError).mockReset();
+  });
+
+  it('gives each detail request a time limit', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(jsonResponse(payload(true)));
+
+    await getFatSecretNutrients('1', 'client-s', 'secret');
+
+    expect(
+      vi.mocked(globalThis.fetch).mock.calls[0]?.[1]?.signal
+    ).toBeDefined();
   });
 });
