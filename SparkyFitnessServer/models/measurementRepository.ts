@@ -19,6 +19,7 @@ import {
   getSourcePriorityWithClient,
   lockCheckInSourcesWithClient,
   recordCheckInSourcesWithClient,
+  WEIGHT_SOURCE_SQL,
   type CheckInSourceWrite,
 } from './measurementSourceRepository.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
@@ -552,6 +553,62 @@ async function upsertCheckInMeasurements(
     client.release();
   }
 }
+/** One record of a check-in batch. */
+export interface CheckInWrite {
+  entryDate: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  measurements: Record<string, any>;
+  source: string;
+  /**
+   * Values that depend on the day's weight, worked out under the write's lock
+   * from the weight the day will keep (undefined when it has none). Null when
+   * they can't be; the record then writes nothing.
+   */
+  fromWeight?: (weight: number | undefined) => Record<string, number> | null;
+}
+
+/**
+ * The weight each day with a `fromWeight` record will keep: the stored one,
+ * then the batch's in order, as the write itself decides. Read under the lock.
+ */
+async function getKeptWeightsWithClient(
+  client: PoolClient,
+  userId: string,
+  entries: CheckInWrite[],
+  priority: string[]
+): Promise<Map<string, { weight: number; source: string | null }>> {
+  const kept = new Map<string, { weight: number; source: string | null }>();
+  const dates = new Set(
+    entries.filter((entry) => entry.fromWeight).map((entry) => entry.entryDate)
+  );
+  if (dates.size === 0) return kept;
+  const stored = await client.query<{
+    entry_date: string;
+    weight: string;
+    source: string | null;
+  }>(
+    `SELECT entry_date, weight, ${WEIGHT_SOURCE_SQL}
+     FROM check_in_measurements
+     WHERE user_id = $1 AND entry_date = ANY($2::date[]) AND weight > 0`,
+    [userId, [...dates]]
+  );
+  for (const row of stored.rows) {
+    kept.set(String(row.entry_date), {
+      weight: Number(row.weight),
+      source: row.source,
+    });
+  }
+  for (const { entryDate, measurements, source } of entries) {
+    const weight = Number(measurements?.weight);
+    if (!dates.has(entryDate) || !(weight > 0)) continue;
+    const current = kept.get(entryDate);
+    if (!current || canReplaceMeasurement(priority, current.source, source)) {
+      kept.set(entryDate, { weight, source });
+    }
+  }
+  return kept;
+}
+
 /**
  * Batch counterpart of upsertCheckInMeasurements/upsertStepData for health-data
  * ingestion: one client + one transaction for the whole batch instead of one
@@ -572,8 +629,7 @@ async function bulkUpsertCheckInMeasurements(
   userId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entries: Array<{ entryDate: string; measurements: any; source: string }>
+  entries: CheckInWrite[]
 ) {
   if (!entries || entries.length === 0) {
     return [];
@@ -585,6 +641,12 @@ async function bulkUpsertCheckInMeasurements(
     // source, so it must still be current when the write lands.
     await lockCheckInSourcesWithClient(client, userId);
     const priority = await getSourcePriorityWithClient(client, userId);
+    const keptWeights = await getKeptWeightsWithClient(
+      client,
+      userId,
+      entries,
+      priority
+    );
     // Merge measurements per date (later record wins per column), whitelisting
     // columns exactly as upsertCheckInMeasurements does.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -593,8 +655,11 @@ async function bulkUpsertCheckInMeasurements(
     // The fields each entry brought that no higher source has won (so far).
     const standingFields = entries.map(() => new Set<string>());
     for (const [index, entry] of entries.entries()) {
-      const { entryDate, measurements, source } = entry;
-      const filteredMeasurements = { ...measurements };
+      const { entryDate, measurements, source, fromWeight } = entry;
+      const filteredMeasurements = {
+        ...measurements,
+        ...fromWeight?.(keptWeights.get(entryDate)?.weight),
+      };
       delete filteredMeasurements.id;
       const merged = mergedByDate.get(entryDate) ?? {};
       const sources = sourcesByDate.get(entryDate) ?? {};

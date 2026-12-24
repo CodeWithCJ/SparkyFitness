@@ -264,6 +264,62 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
     expect(result).toEqual([null, null, insertedRow]);
   });
 
+  it('converts from the weight the day keeps, read under the lock', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    mockClient.query.mockImplementation(async (text: string) => {
+      if (text.includes('SELECT measurement_source_priority')) {
+        return {
+          rows: [{ measurement_source_priority: ['Withings', 'Fitbit'] }],
+        };
+      }
+      if (text.includes('AND weight > 0')) {
+        return {
+          rows: [
+            { entry_date: '2025-02-01', weight: '90', source: 'manual' },
+            { entry_date: '2025-02-02', weight: '70', source: 'Fitbit' },
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+    const seen: unknown[] = [];
+    const fromWeight = (weight: number | undefined) => {
+      seen.push(weight);
+      return null;
+    };
+    const weigh = (entryDate: string, weight: number, source: string) => ({
+      entryDate,
+      measurements: { weight },
+      source,
+    });
+
+    await measurementRepository.bulkUpsertCheckInMeasurements(
+      'user-1',
+      'acting-1',
+      [
+        weigh('2025-02-01', 100, 'Withings'),
+        weigh('2025-02-02', 80, 'Withings'),
+        weigh('2025-02-02', 100, 'Fitbit'),
+        ...['2025-02-01', '2025-02-02', '2025-02-03'].map((entryDate) => ({
+          entryDate,
+          measurements: {},
+          source: 'Withings',
+          fromWeight,
+        })),
+      ]
+    );
+
+    expect(seen).toEqual([90, 80, undefined]);
+    const statements = mockClient.query.mock.calls.map(
+      ([text]: [string]) => text
+    );
+    expect(
+      statements.findIndex((text: string) => text.includes('advisory'))
+    ).toBeLessThan(
+      statements.findIndex((text: string) => text.includes('AND weight > 0'))
+    );
+  });
+
   it('rolls back the transaction and rethrows when a write fails', async () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     mockClient.query.mockImplementation(async (text: string) => {

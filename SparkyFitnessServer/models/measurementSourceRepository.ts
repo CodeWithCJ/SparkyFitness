@@ -38,16 +38,6 @@ export async function getSourcePriorityWithClient(
   return result.rows[0]?.measurement_source_priority ?? [];
 }
 
-/** The person's source ranking, highest first, outside any transaction. */
-async function getSourcePriority(userId: string): Promise<string[]> {
-  const client: PoolClient = await getClient(userId);
-  try {
-    return await getSourcePriorityWithClient(client, userId);
-  } finally {
-    client.release();
-  }
-}
-
 /**
  * Makes one person's check-in writes take turns, ranked or not. Each write
  * reads the day's values and sources, then decides what to keep and whom to
@@ -196,7 +186,6 @@ async function setMeasurementSourcePriority(
 }
 
 export default {
-  getSourcePriority,
   getMeasurementSourcePriority,
   setMeasurementSourcePriority,
 };

@@ -9,8 +9,9 @@ import {
   type HealthEntryContext,
   type PreparedHealthEntry,
 } from '../services/healthDataHandlers.js';
-import measurementRepository from '../models/measurementRepository.js';
-import measurementSourceRepository from '../models/measurementSourceRepository.js';
+import measurementRepository, {
+  type CheckInWrite,
+} from '../models/measurementRepository.js';
 import waterContainerRepository from '../models/waterContainerRepository.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import * as mindfulnessRepository from '../models/mindfulnessRepository.js';
@@ -35,19 +36,6 @@ vi.mock('../models/measurementRepository.js', () => ({
     getCheckInMeasurementsByDateRange: vi.fn(),
   },
 }));
-vi.mock('../models/measurementSourceRepository.js', async (importOriginal) => {
-  const actual =
-    await importOriginal<
-      typeof import('../models/measurementSourceRepository.js')
-    >();
-  return {
-    ...actual,
-    default: {
-      ...actual.default,
-      getSourcePriority: vi.fn().mockResolvedValue([]),
-    },
-  };
-});
 vi.mock('../models/waterContainerRepository.js', () => ({
   default: {
     getPrimaryWaterContainerByUserId: vi.fn(),
@@ -821,17 +809,32 @@ describe('bodyWaterMassHandler.handleBatch', () => {
     vi.mocked(measurementRepository.bulkUpsertCheckInMeasurements).mock
       .calls[0][2];
 
-  beforeEach(() => {
-    vi.clearAllMocks();
+  // Stands in for the write, which converts under its lock with the weight the
+  // day keeps. Records what each conversion gave.
+  let converted: unknown[];
+  const writeWithKeptWeight = (keptWeight: number | undefined) => {
+    converted = [];
     vi.mocked(
       measurementRepository.bulkUpsertCheckInMeasurements
-    ).mockResolvedValue([{ id: 'row-1' }, { id: 'row-2' }] as never);
-    vi.mocked(
-      measurementRepository.getCheckInMeasurementsByDateRange
-    ).mockResolvedValue([] as never);
+    ).mockImplementation((async (
+      _userId: string,
+      _actingUserId: string,
+      rows: CheckInWrite[]
+    ) =>
+      rows.map((row, i) => {
+        if (!row.fromWeight) return { id: `row-${i}` };
+        const values = row.fromWeight(keptWeight);
+        converted.push(values);
+        return values && { id: `row-${i}` };
+      })) as never);
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    writeWithKeptWeight(80);
   });
 
-  it('converts kg to a percentage using a weight from the same batch', async () => {
+  it('converts kg to a percentage with the weight the write keeps', async () => {
     const outcomes = await bodyWaterMassHandler.handleBatch!(
       [
         prepared({ type: 'BodyWaterMass', value: 45 }),
@@ -841,58 +844,20 @@ describe('bodyWaterMassHandler.handleBatch', () => {
     );
 
     expect(outcomes.map((o) => o.status)).toEqual(['success', 'success']);
-    expect(writtenRows()).toEqual([
-      {
-        entryDate: '2026-08-03',
-        measurements: { body_water_percentage: 56.25 },
-        source: 'manual',
-      },
-      {
-        entryDate: '2026-08-03',
-        measurements: { weight: 80 },
-        source: 'manual',
-      },
-    ]);
-    expect(
-      measurementRepository.getCheckInMeasurementsByDateRange
-    ).not.toHaveBeenCalled();
-  });
-
-  it('falls back to the stored weight of the same day', async () => {
-    vi.mocked(
-      measurementRepository.getCheckInMeasurementsByDateRange
-    ).mockResolvedValue([
-      { entry_date: '2026-08-04', weight: '79.00' },
-      { entry_date: '2026-08-03', weight: '80.00' },
-    ] as never);
-
-    const outcomes = await bodyWaterMassHandler.handleBatch!(
-      [prepared({ type: 'BodyWaterMass', value: 44 })],
-      ctx
-    );
-
-    expect(outcomes[0].status).toBe('success');
-    expect(
-      measurementRepository.getCheckInMeasurementsByDateRange
-    ).toHaveBeenCalledWith('user-1', '2026-08-03', '2026-08-03');
-    expect(writtenRows()).toEqual([
-      {
-        entryDate: '2026-08-03',
-        measurements: { body_water_percentage: 55 },
-        source: 'manual',
-      },
-    ]);
+    expect(converted).toEqual([{ body_water_percentage: 56.25 }]);
+    expect(writtenRows()[1]).toEqual({
+      entryDate: '2026-08-03',
+      measurements: { weight: 80 },
+      source: 'manual',
+    });
   });
 
   it('skips the record when there is no weight on that day', async () => {
-    vi.mocked(
-      measurementRepository.getCheckInMeasurementsByDateRange
-    ).mockResolvedValue([{ entry_date: '2026-08-03', weight: null }] as never);
+    writeWithKeptWeight(undefined);
 
     const outcomes = await bodyWaterMassHandler.handleBatch!(
       [
         prepared({ type: 'BodyWaterMass', value: 44 }),
-        // A weight on another day must not be used.
         prepared({ type: 'weight', value: 80 }, '2026-08-02'),
       ],
       ctx
@@ -900,39 +865,7 @@ describe('bodyWaterMassHandler.handleBatch', () => {
 
     expect(outcomes[0].status).toBe('skipped');
     expect(outcomes[1].status).toBe('success');
-    expect(writtenRows()).toEqual([
-      {
-        entryDate: '2026-08-02',
-        measurements: { weight: 80 },
-        source: 'manual',
-      },
-    ]);
-  });
-
-  it('converts with the weight a source ranking keeps', async () => {
-    vi.mocked(
-      measurementSourceRepository.getSourcePriority
-    ).mockResolvedValueOnce(['Health Connect', 'Fitbit']);
-
-    const outcomes = await bodyWaterMassHandler.handleBatch!(
-      [
-        prepared({ type: 'weight', value: 80, source: 'Health Connect' }),
-        prepared({ type: 'weight', value: 100, source: 'Fitbit' }),
-        prepared({
-          type: 'BodyWaterMass',
-          value: 40,
-          source: 'Health Connect',
-        }),
-      ],
-      ctx
-    );
-
-    expect(outcomes[2].status).toBe('success');
-    expect(writtenRows()[2]).toEqual({
-      entryDate: '2026-08-03',
-      measurements: { body_water_percentage: 50 },
-      source: 'Health Connect',
-    });
+    expect(converted).toEqual([null]);
   });
 
   it('fails only the record whose source is not text', async () => {
@@ -973,9 +906,9 @@ describe('bodyWaterMassHandler.handleBatch', () => {
     ]);
   });
 
-  it('reports an error instead of skipping when the weight lookup fails', async () => {
+  it('reports an error instead of skipping when a lookup in the write fails', async () => {
     vi.mocked(
-      measurementRepository.getCheckInMeasurementsByDateRange
+      measurementRepository.bulkUpsertCheckInMeasurements
     ).mockRejectedValue(new Error('connection lost'));
 
     const outcomes = await bodyWaterMassHandler.handleBatch!(
