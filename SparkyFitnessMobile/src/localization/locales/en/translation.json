@@ -12767,6 +12767,9 @@
     "deleteMarkerFailed": "Could not delete the marker"
   },
   "serverStatus": {
+    "updateApp": "App update recommended",
+    "updateServer": "Server update recommended",
+    "versionMismatch": "App {{appVersion}} and server {{serverVersion}} differ. Some features may not work as expected.",
     "notConfiguredTitle": "No server configured",
     "notConfiguredSubtitle": "Set up your server connection in Settings.",
     "goToSettings": "Go to Settings",

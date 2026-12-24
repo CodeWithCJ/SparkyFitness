@@ -3,6 +3,12 @@ import type {
   CompareSinceParams,
 } from '../services/api/compareApi';
 
+export const serverVersionQueryKey = (
+  id: string | undefined,
+  url: string | undefined,
+  app: string | null
+) => ['serverVersion', id, url, app] as const;
+
 export const serverConnectionQueryKey = ['serverConnection'] as const;
 
 /** Journal timeline, drafts, calendar and insights. */
