@@ -54,7 +54,10 @@ import {
   useReportsData,
 } from '@/hooks/Reports/useReports';
 import { useFastingDataRange } from '@/hooks/Fasting/useFasting';
-import { useFirstMeasurementDay } from '@/hooks/CheckIn/useCheckIn';
+import {
+  useFirstMeasurementDay,
+  useLatestCheckInMeasurements,
+} from '@/hooks/CheckIn/useCheckIn';
 import { useMedicationMarks } from '@/hooks/Reports/useMedicationMarks';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { Medication } from '@/types/medications';
@@ -254,6 +257,14 @@ const Reports = () => {
     active: activeTab === 'measurements',
   });
 
+  const { data: checkInAtRangeStart } = useLatestCheckInMeasurements(
+    startDate,
+    {
+      enabled: !!startDate && activeTab === 'measurements',
+      silent: true,
+    }
+  );
+
   const measurementChartWidgets = useMeasurementChartWidgets({
     // Pass the raw (possibly undefined) value so the hook's stable
     // EMPTY_MEASUREMENTS fallback is used while loading. The destructured
@@ -269,6 +280,7 @@ const Reports = () => {
         ? profile.gender
         : null,
     dateOfBirth: profile?.date_of_birth ?? null,
+    heightBeforeRangeCm: checkInAtRangeStart?.height ?? null,
     startDate,
     endDate,
     customCategories,

@@ -5367,7 +5367,7 @@
     "dailyCheckIn": "Daily Check-In",
     "derivedIndices": {
       "title": "Derived indices",
-      "hint": "Calculated from the measurements above. Body-fat values are estimates.",
+      "hint": "Calculated from the measurements above, using your last recorded value for an empty field. Body-fat values are estimates.",
       "bmi": "BMI",
       "waistToHeight": "Waist-to-height ratio",
       "waistToHip": "Waist-to-hip ratio",
@@ -6787,7 +6787,6 @@
     "waistToHeightRatio": "Waist-to-height ratio",
     "waistToHipRatio": "Waist-to-hip ratio",
     "relativeFatMass": "Relative Fat Mass (estimate)",
-    "bodyFatNavyPercentage": "Body Fat % (Navy estimate)",
     "bodyFatEstimatePercentage": "Body Fat % (estimate)",
     "referenceLine": "Reference",
     "nutrientBalance": "{{nutrient}} Balance",

@@ -163,7 +163,9 @@ describe('computeDerivedBodyIndices', () => {
     expect(indices.waistToHip).toBeCloseTo(84 / 98, 10);
     expect(indices.waistToHipThreshold).toBe(0.9);
     expect(indices.relativeFatMass).toBeCloseTo(64 - 20 * (175 / 84), 10);
-    expect(indices.bodyFatEstimate).toBe(calculateBodyFatNavy('male', 175, 84, 38));
+    expect(indices.bodyFatEstimate).toBe(
+      calculateBodyFatNavy('male', 175, 84, 38)
+    );
     expect(indices.bodyFatEstimateMethod).toBe('navy');
   });
 
@@ -211,6 +213,28 @@ describe('computeDerivedBodyIndices', () => {
     });
     expect(indices.bmi).not.toBeNull();
     expect(indices.bmiCategory).toBeNull();
+  });
+
+  it('gives a known minor no adult body-fat estimate or reference', () => {
+    const measurements = {
+      weightKg: 60,
+      heightCm: 165,
+      waistCm: 72,
+      hipsCm: 88,
+      neckCm: 33,
+      gender: 'male',
+    } as const;
+    const minor = computeDerivedBodyIndices({ ...measurements, ageYears: 17 });
+    expect(minor.relativeFatMass).toBeNull();
+    expect(minor.bodyFatEstimate).toBeNull();
+    expect(minor.waistToHipThreshold).toBeNull();
+    expect(minor.waistToHip).not.toBeNull();
+    expect(minor.waistToHeight).not.toBeNull();
+
+    const adult = computeDerivedBodyIndices({ ...measurements, ageYears: 18 });
+    expect(adult.relativeFatMass).not.toBeNull();
+    expect(adult.bodyFatEstimate).not.toBeNull();
+    expect(adult.waistToHipThreshold).toBe(0.9);
   });
 
   it('keeps the BMI value but drops the adult category for a minor', () => {

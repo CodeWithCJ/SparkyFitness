@@ -194,9 +194,9 @@ describe('CheckInForm', () => {
       expect(
         screen.getByTestId('derived-index-relativeFatMass')
       ).toHaveTextContent('Estimate');
-      expect(screen.getByTestId('derived-index-bodyFatEstimate')).toHaveTextContent(
-        '%'
-      );
+      expect(
+        screen.getByTestId('derived-index-bodyFatEstimate')
+      ).toHaveTextContent('%');
     });
 
     it('recalculates when the weight or waist in the form changes', () => {
@@ -285,6 +285,26 @@ describe('CheckInForm', () => {
           derivedIndices={indicesFor(70, 84)}
         />
       );
+      expect(screen.getByTestId('derived-index-bmi')).toBeVisible();
+    });
+
+    it('stores the hidden indices, so an index added later is shown', () => {
+      render(
+        <CheckInForm
+          {...defaultProps}
+          activeUserId="person-a"
+          derivedIndices={indicesFor(70, 84)}
+        />
+      );
+      fireEvent.click(screen.getByRole('checkbox', { name: 'BMI' }));
+
+      expect(
+        JSON.parse(
+          localStorage.getItem('sparky.hiddenDerivedBodyIndices.person-a') ?? ''
+        )
+      ).toEqual(['bmi']);
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'BMI' }));
       expect(screen.getByTestId('derived-index-bmi')).toBeVisible();
     });
 

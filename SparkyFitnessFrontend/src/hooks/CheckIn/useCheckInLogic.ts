@@ -58,10 +58,11 @@ import {
   withoutHiddenCategories,
 } from '@workspace/shared';
 import { useAuth } from '../useAuth';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { useSearchParams } from 'react-router-dom';
 import { isManualSeriesRow } from '@/utils/rawStressSeries';
-import { addDays, compareDays, todayInZone } from '@workspace/shared';
+import { addDays, isWithinPregnancy, todayInZone } from '@workspace/shared';
 import { sortRecentMeasurements } from '@/utils/recentMeasurements';
 
 /**
@@ -163,6 +164,7 @@ function useDerivedState<T>(derivedValue: T, selectedDate: string) {
 export const useCheckInLogic = (currentUserId: string | undefined) => {
   const { t } = useTranslation();
   const { user } = useAuth();
+  const { isActingOnBehalf } = useActiveUser();
   const {
     weightUnit: defaultWeightUnit,
     measurementUnit: defaultMeasurementUnit,
@@ -438,11 +440,15 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   // Sex and age-at-the-selected-date come from the profile; age is worked out
   // at the entry's date, not today, so history keeps the age it had then.
   const { data: profile } = useProfileQuery(currentUserId);
-  // Pregnancy at the selected date suppresses the adult BMI category (the
-  // numeric BMI still shows). Only asked for a female profile, so other
-  // check-ins make no extra request.
+  // The adult BMI category does not apply in pregnancy (the numeric BMI still
+  // shows), so it is hidden until pregnancy is ruled out: for a profile that
+  // is not male, only once the overview has loaded. Pregnancy data is
+  // owner-only, so someone acting for the person can never rule it out and
+  // sees no category at all, which gives nothing about a pregnancy away.
+  const couldBePregnant = profile?.gender !== 'male';
   const { data: pregnancyOverview } = usePregnancyOverview(selectedDate, {
-    enabled: profile?.gender === 'female',
+    enabled: !!profile && couldBePregnant && !isActingOnBehalf,
+    silent: true,
   });
   const derivedIndices: DerivedBodyIndices = useMemo(() => {
     const effective = (formValue: string, latest: number | null) => {
@@ -453,42 +459,15 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       profile?.gender === 'male' || profile?.gender === 'female'
         ? profile.gender
         : null;
-    // Pregnancy suppression, female profiles only (the query is gated the
-    // same way, and cached data must not leak across a profile change):
-    // unknown while the overview loads or fails suppresses the category —
-    // a hidden category beats one shown during pregnancy — and a loaded
-    // pregnancy suppresses only for dates inside it. The overview returns
-    // the *active* pregnancy whatever date was asked, so its start (LMP,
-    // else conception, else due date minus the 280-day term) and end bound
-    // the selected date here.
-    const pregnancy = pregnancyOverview?.pregnancy ?? null;
-    const dayOf = (value: string | null | undefined): string | null => {
-      if (!value) return null;
-      const match = /^(\d{4}-\d{2}-\d{2})/.exec(value);
-      return match ? match[1] : null;
-    };
-    const pregnancyStartDay =
-      dayOf(pregnancy?.lmp_date) ??
-      dayOf(pregnancy?.conception_date) ??
-      (dayOf(pregnancy?.due_date)
-        ? addDays(dayOf(pregnancy?.due_date) as string, -280)
-        : null);
-    const pregnancyEndDay = dayOf(pregnancy?.ended_on);
-    const withinPregnancy =
-      pregnancy === null
-        ? false
-        : pregnancyStartDay === null
-          ? true
-          : compareDays(selectedDate, pregnancyStartDay) >= 0 &&
-            (pregnancyEndDay === null ||
-              compareDays(selectedDate, pregnancyEndDay) <= 0);
-    // Until the profile itself is known, sex and pregnancy status are both
-    // unknown, so the adult category stays hidden the same way (the numeric
-    // BMI still shows). Once it loads, the female-only check above applies.
-    const pregnant =
-      !profile ||
-      (profile.gender === 'female' &&
-        (!pregnancyOverview || withinPregnancy));
+    const pregnancyRuledOut =
+      !!profile &&
+      (!couldBePregnant ||
+        (!isActingOnBehalf &&
+          !!pregnancyOverview &&
+          !(
+            pregnancyOverview.pregnancy &&
+            isWithinPregnancy(pregnancyOverview.pregnancy, selectedDate)
+          )));
     return computeDerivedBodyIndices({
       weightKg: effective(weight, placeholders.weight),
       heightCm: effective(height, placeholders.height),
@@ -497,7 +476,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       neckCm: effective(neck, placeholders.neck),
       gender,
       ageYears: ageFromDateOfBirth(profile?.date_of_birth, selectedDate),
-      pregnant,
+      pregnant: !pregnancyRuledOut,
       bodyFatAlgorithm,
     });
   }, [
@@ -510,6 +489,8 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     profile,
     selectedDate,
     pregnancyOverview,
+    couldBePregnant,
+    isActingOnBehalf,
     bodyFatAlgorithm,
   ]);
 

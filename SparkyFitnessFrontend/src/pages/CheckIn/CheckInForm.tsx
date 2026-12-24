@@ -90,29 +90,26 @@ const MeasurementField = ({
   </div>
 );
 
-const ALL_DERIVED_INDICES_VISIBLE: Record<DerivedBodyIndexKey, boolean> =
-  Object.fromEntries(
-    DERIVED_BODY_INDEX_KEYS.map((key) => [key, true])
-  ) as Record<DerivedBodyIndexKey, boolean>;
+const NO_HIDDEN_INDICES: readonly DerivedBodyIndexKey[] = [];
 
-function derivedIndicesStorageKey(activeUserId: string | undefined): string {
-  return `sparky.derivedBodyIndices.${activeUserId ?? 'anonymous'}`;
+function hiddenIndicesStorageKey(activeUserId: string | undefined): string {
+  return `sparky.hiddenDerivedBodyIndices.${activeUserId ?? 'anonymous'}`;
 }
 
-function readVisibleDerivedIndices(
+// The hidden indices are what is stored, so an index added later shows up for
+// people who had already made a choice.
+function readHiddenIndices(
   activeUserId: string | undefined
-): Record<DerivedBodyIndexKey, boolean> {
+): readonly DerivedBodyIndexKey[] {
   try {
-    const raw = localStorage.getItem(derivedIndicesStorageKey(activeUserId));
-    if (!raw) return ALL_DERIVED_INDICES_VISIBLE;
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return ALL_DERIVED_INDICES_VISIBLE;
-    const visible = new Set(parsed);
-    return Object.fromEntries(
-      DERIVED_BODY_INDEX_KEYS.map((key) => [key, visible.has(key)])
-    ) as Record<DerivedBodyIndexKey, boolean>;
+    const parsed: unknown = JSON.parse(
+      localStorage.getItem(hiddenIndicesStorageKey(activeUserId)) ?? '[]'
+    );
+    return Array.isArray(parsed)
+      ? DERIVED_BODY_INDEX_KEYS.filter((key) => parsed.includes(key))
+      : NO_HIDDEN_INDICES;
   } catch {
-    return ALL_DERIVED_INDICES_VISIBLE;
+    return NO_HIDDEN_INDICES;
   }
 }
 
@@ -209,30 +206,32 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
   // Keeping the person the choice belongs to (instead of syncing prop changes
   // through an effect) means another person's defaults apply immediately
   // after a profile switch, with no stale selection leaking across.
-  const storedVisibleDerivedIndices = useMemo(
-    () => readVisibleDerivedIndices(activeUserId),
+  const storedHiddenIndices = useMemo(
+    () => readHiddenIndices(activeUserId),
     [activeUserId]
   );
-  const [derivedIndexChoice, setDerivedIndexChoice] = useState<{
+  const [hiddenChoice, setHiddenChoice] = useState<{
     userId: string | undefined;
-    visible: Record<DerivedBodyIndexKey, boolean>;
+    hidden: readonly DerivedBodyIndexKey[];
   } | null>(null);
-  const visibleDerivedIndices =
-    derivedIndexChoice !== null &&
-    derivedIndexChoice.userId === activeUserId
-      ? derivedIndexChoice.visible
-      : storedVisibleDerivedIndices;
+  const hiddenIndices =
+    hiddenChoice !== null && hiddenChoice.userId === activeUserId
+      ? hiddenChoice.hidden
+      : storedHiddenIndices;
+  const isIndexVisible = (key: DerivedBodyIndexKey) =>
+    !hiddenIndices.includes(key);
 
   const setDerivedIndexVisible = (
     key: DerivedBodyIndexKey,
     visible: boolean
   ) => {
-    const next = { ...visibleDerivedIndices, [key]: visible };
-    setDerivedIndexChoice({ userId: activeUserId, visible: next });
+    const others = hiddenIndices.filter((hiddenKey) => hiddenKey !== key);
+    const hidden = visible ? others : [...others, key];
+    setHiddenChoice({ userId: activeUserId, hidden });
     try {
       localStorage.setItem(
-        derivedIndicesStorageKey(activeUserId),
-        JSON.stringify(DERIVED_BODY_INDEX_KEYS.filter((k) => next[k]))
+        hiddenIndicesStorageKey(activeUserId),
+        JSON.stringify(hidden)
       );
     } catch {
       // Storage unavailable: the choice still applies for this visit.
@@ -298,7 +297,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
 
   const derivedIndexRows: { key: DerivedBodyIndexKey; text: string }[] = [];
   if (derivedIndices) {
-    if (derivedIndices.bmi !== null && visibleDerivedIndices.bmi) {
+    if (derivedIndices.bmi !== null && isIndexVisible('bmi')) {
       const category = derivedIndices.bmiCategory
         ? ` · ${bmiCategoryLabel(derivedIndices.bmiCategory)}`
         : '';
@@ -309,7 +308,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
     }
     if (
       derivedIndices.waistToHeight !== null &&
-      visibleDerivedIndices.waistToHeight
+      isIndexVisible('waistToHeight')
     ) {
       derivedIndexRows.push({
         key: 'waistToHeight',
@@ -320,10 +319,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
         )}`,
       });
     }
-    if (
-      derivedIndices.waistToHip !== null &&
-      visibleDerivedIndices.waistToHip
-    ) {
+    if (derivedIndices.waistToHip !== null && isIndexVisible('waistToHip')) {
       const reference =
         derivedIndices.waistToHipThreshold !== null
           ? ` · ${t(
@@ -339,7 +335,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
     }
     if (
       derivedIndices.relativeFatMass !== null &&
-      visibleDerivedIndices.relativeFatMass
+      isIndexVisible('relativeFatMass')
     ) {
       derivedIndexRows.push({
         key: 'relativeFatMass',
@@ -351,7 +347,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
     }
     if (
       derivedIndices.bodyFatEstimate !== null &&
-      visibleDerivedIndices.bodyFatEstimate
+      isIndexVisible('bodyFatEstimate')
     ) {
       derivedIndexRows.push({
         key: 'bodyFatEstimate',
@@ -742,7 +738,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
                 <p className="text-xs text-muted-foreground">
                   {t(
                     'checkIn.derivedIndices.hint',
-                    'Calculated from the measurements above. Body-fat values are estimates.'
+                    'Calculated from the measurements above, using your last recorded value for an empty field. Body-fat values are estimates.'
                   )}
                 </p>
               </div>
@@ -755,7 +751,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
                   >
                     <Checkbox
                       id={`derived-index-toggle-${key}`}
-                      checked={visibleDerivedIndices[key]}
+                      checked={isIndexVisible(key)}
                       onCheckedChange={(checked) =>
                         setDerivedIndexVisible(key, checked === true)
                       }
@@ -780,9 +776,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
                   ))}
                 </dl>
               ) : (
-                DERIVED_BODY_INDEX_KEYS.some(
-                  (key) => visibleDerivedIndices[key]
-                ) && (
+                DERIVED_BODY_INDEX_KEYS.some((key) => isIndexVisible(key)) && (
                   <p className="text-xs text-muted-foreground">
                     {t(
                       'checkIn.derivedIndices.missingInputs',

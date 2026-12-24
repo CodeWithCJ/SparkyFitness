@@ -292,7 +292,7 @@ export interface DerivedBodyIndexInput {
   gender?: BodyFatGender | null;
   /** Age in whole years at the measurement, when known. */
   ageYears?: number | null;
-  /** Pregnant at the measurement: the adult BMI category does not apply (the numeric BMI still does). */
+  /** Pregnant at the measurement, or not ruled out: the adult BMI category is left out (the numeric BMI is not). */
   pregnant?: boolean;
   /**
    * The person's chosen body-fat algorithm; the derived estimate follows it
@@ -331,14 +331,18 @@ export const computeDerivedBodyIndices = (
 ): DerivedBodyIndices => {
   const bmi = calculateBmi(input.weightKg, input.heightCm);
   const waistToHip = calculateWaistToHip(input.waistCm, input.hipsCm);
+  // The body-fat formulas and the waist-to-hip reference are for adults, like
+  // the BMI category: a known minor gets the plain measurements only.
+  const isMinor = typeof input.ageYears === 'number' && input.ageYears < 18;
+  const adultGender = isMinor ? null : input.gender;
   return {
     bmi,
     bmiCategory: input.pregnant ? null : bmiCategory(bmi, input.ageYears),
     waistToHeight: calculateWaistToHeight(input.waistCm, input.heightCm),
     waistToHip,
-    waistToHipThreshold: waistToHipThreshold(input.gender),
+    waistToHipThreshold: waistToHipThreshold(adultGender),
     relativeFatMass: calculateRelativeFatMass(
-      input.gender,
+      adultGender,
       input.heightCm,
       input.waistCm
     ),
@@ -350,10 +354,10 @@ export const computeDerivedBodyIndices = (
             input.weightKg,
             input.heightCm,
             input.ageYears,
-            input.gender
+            adultGender
           )
         : estimateBodyFatNavy(
-            input.gender,
+            adultGender,
             input.heightCm,
             input.waistCm,
             input.neckCm,

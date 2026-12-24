@@ -453,8 +453,6 @@ describe('useMeasurementChartWidgets', () => {
             hips: 98,
             neck: 38,
           },
-          // No height on this row: the series falls back to the most recent
-          // height in the range, so its BMI is still computable.
           { entry_date: '2026-11-08', weight: 71, waist: 85 },
         ] as never,
         gender: 'male',
@@ -479,60 +477,57 @@ describe('useMeasurementChartWidgets', () => {
     expect(waistToHeight?.title).toBe('Waist-to-height ratio');
   });
 
-  it('derives series values, falling back to the most recent height in the range', () => {
-    const byDate = derivedBodyIndicesByDate(
-      [
-        {
-          entry_date: '2026-11-01',
-          weight: 72,
-          height: 175,
-          waist: 88,
-          hips: 100,
-          neck: 38,
-        },
-        // No height on this row: the fallback height (175) must still
-        // produce a BMI and a waist-to-height value for it.
-        { entry_date: '2026-11-08', weight: 70, waist: 84 },
-        // A later 0 height must not shadow the valid fallback.
-        { entry_date: '2026-11-15', weight: 69, height: 0, waist: 83 },
-      ] as never,
-      {
-        gender: 'male',
-        dateOfBirth: '1990-06-15',
-        bodyFatAlgorithm: 'U.S. Navy',
-      }
-    );
+  describe('derivedBodyIndicesByDate', () => {
+    const options = {
+      gender: 'male',
+      dateOfBirth: '1990-06-15',
+      bodyFatAlgorithm: 'U.S. Navy',
+      heightBeforeRangeCm: null,
+    } as const;
+    const bmiOf = (weight: number, height: number) =>
+      weight / (height / 100) ** 2;
 
-    const secondRow = byDate.get('2026-11-08');
-    expect(secondRow?.bmi).toBeCloseTo(70 / 1.75 ** 2, 6);
-    expect(secondRow?.waistToHeight).toBeCloseTo(84 / 175, 6);
-    expect(secondRow?.bodyFatEstimate).toBeNull();
+    it('uses the height recorded before the range when no row has one', () => {
+      const byDate = derivedBodyIndicesByDate(
+        [{ entry_date: '2026-11-08', weight: 70, waist: 84 }] as never,
+        { ...options, heightBeforeRangeCm: 175 }
+      );
+      expect(byDate.get('2026-11-08')?.bmi).toBeCloseTo(bmiOf(70, 175), 6);
+      expect(byDate.get('2026-11-08')?.waistToHeight).toBeCloseTo(84 / 175, 6);
+      expect(byDate.get('2026-11-08')?.bodyFatEstimate).toBeNull();
+    });
 
-    const thirdRow = byDate.get('2026-11-15');
-    expect(thirdRow?.bmi).toBeCloseTo(69 / 1.75 ** 2, 6);
-  });
-
-  it('still offers the derived charts when the profile sex is unknown', () => {
-    const { result } = renderHook(() =>
-      useMeasurementChartWidgets({
-        measurementData: [
-          {
-            entry_date: '2026-11-01',
-            weight: 70,
-            height: 175,
-            waist: 84,
-            hips: 98,
-            neck: 38,
-          },
+    it('carries each height forward only, whatever the row order', () => {
+      const byDate = derivedBodyIndicesByDate(
+        [
+          { entry_date: '2026-11-22', weight: 43 },
+          { entry_date: '2026-11-15', weight: 42, height: 152 },
+          // A 0 is not a height and must not replace the earlier one.
+          { entry_date: '2026-11-08', weight: 41, height: 0 },
+          { entry_date: '2026-11-01', weight: 40, height: 150 },
         ] as never,
-        startDate: '2026-11-01',
-        endDate: '2026-11-23',
-      })
-    );
+        options
+      );
+      expect(byDate.get('2026-11-08')?.bmi).toBeCloseTo(bmiOf(41, 150), 6);
+      expect(byDate.get('2026-11-15')?.bmi).toBeCloseTo(bmiOf(42, 152), 6);
+      expect(byDate.get('2026-11-22')?.bmi).toBeCloseTo(bmiOf(43, 152), 6);
+    });
 
-    // BMI/waist-to-height need no sex, so their widgets are offered either way.
-    const keys = result.current.map((w) => w.key);
-    expect(keys).toContain('relative_fat_mass');
-    expect(keys).toContain('bmi');
+    it('uses the first height for older rows, and none when none exists', () => {
+      const older = { entry_date: '2026-11-01', weight: 72 };
+      expect(
+        derivedBodyIndicesByDate(
+          [
+            older,
+            { entry_date: '2026-11-08', weight: 70, height: 175 },
+          ] as never,
+          options
+        ).get('2026-11-01')?.bmi
+      ).toBeCloseTo(bmiOf(72, 175), 6);
+      expect(
+        derivedBodyIndicesByDate([older] as never, options).get('2026-11-01')
+          ?.bmi
+      ).toBeNull();
+    });
   });
 });

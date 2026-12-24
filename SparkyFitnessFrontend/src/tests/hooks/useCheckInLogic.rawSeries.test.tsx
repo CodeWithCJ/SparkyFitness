@@ -109,6 +109,9 @@ jest.mock('@/hooks/use-toast', () => ({ toast: jest.fn() }));
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'u1', activeUserId: 'u1' } }),
 }));
+jest.mock('@/contexts/ActiveUserContext', () => ({
+  useActiveUser: () => ({ activeUserId: 'u1', isActingOnBehalf: false }),
+}));
 jest.mock('@/hooks/Settings/useWebFeatures', () => ({
   useWebFeatures: () => ({
     hiddenCustomCategories: new Set<string>(),

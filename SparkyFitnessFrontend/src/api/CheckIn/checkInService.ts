@@ -85,11 +85,13 @@ export const updateCheckInMeasurementField = async (payload: {
  * loadCheckInMeasurementsForDate.
  */
 export const loadLatestCheckInMeasurements = async (
-  selectedDate: string
+  selectedDate: string,
+  options?: { suppressErrorToast?: boolean }
 ): Promise<CheckInMeasurementsResponse | null> => {
   const response = await apiCall(`/measurements/check-in/${selectedDate}`, {
     method: 'GET',
     suppress404Toast: true,
+    ...options,
   });
   // if there are no entries the backend returns an empty object
   if (!response || Object.keys(response).length === 0) {
