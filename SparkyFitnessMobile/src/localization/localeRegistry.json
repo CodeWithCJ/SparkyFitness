@@ -8,6 +8,18 @@
       "displayNameKey": "settings.language.english",
       "defaultDisplayName": "English"
     },
+    "bg": {
+      "languageCode": "bg",
+      "intlLocale": "bg-BG",
+      "displayNameKey": "settings.language.bulgarian",
+      "defaultDisplayName": "Български"
+    },
+    "cs": {
+      "languageCode": "cs",
+      "intlLocale": "cs-CZ",
+      "displayNameKey": "settings.language.czech",
+      "defaultDisplayName": "Čeština"
+    },
     "de": {
       "languageCode": "de",
       "intlLocale": "de-DE",
@@ -37,6 +49,12 @@
       "intlLocale": "it-IT",
       "displayNameKey": "settings.language.italian",
       "defaultDisplayName": "Italiano"
+    },
+    "ko": {
+      "languageCode": "ko",
+      "intlLocale": "ko-KR",
+      "displayNameKey": "settings.language.korean",
+      "defaultDisplayName": "한국어"
     },
     "lv": {
       "languageCode": "lv",
