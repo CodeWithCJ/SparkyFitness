@@ -776,6 +776,123 @@ class GarminConcurrencyFairnessTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(routes.garmin_concurrency_semaphore._value, 2)
             self.assertEqual(routes.garmin_sync_semaphore._value, 1)
 
+    async def test_garmin_resume_login_returns_503_when_queue_times_out(self):
+        with _patch_concurrency(2), mock.patch.object(
+            routes, "MFA_QUEUE_WAIT_SECONDS", 0.05
+        ):
+            resume_called = False
+
+            class FakeClient:
+                def dumps(self):
+                    return json.dumps({"di_token": "tok"})
+
+            class FakeGarmin:
+                def __init__(self, **kwargs):
+                    self.client = FakeClient()
+
+                def resume_login(self, client_state, mfa_code):
+                    nonlocal resume_called
+                    resume_called = True
+
+            async def _receive():
+                return {
+                    "type": "http.request",
+                    "body": json.dumps(
+                        {
+                            "user_id": "user-1",
+                            "client_state": {"cookie": "abc"},
+                            "mfa_code": "123456",
+                        }
+                    ).encode(),
+                    "more_body": False,
+                }
+
+            fake_request = Request(
+                {"type": "http", "method": "POST", "path": "/auth/garmin/resume_login", "headers": []},
+                _receive,
+            )
+
+            # Hold the single sync slot at N=2 so resume_login cannot be admitted in time.
+            await routes.garmin_sync_semaphore.acquire()
+            try:
+                with mock.patch.object(routes, "Garmin", FakeGarmin), mock.patch.object(
+                    routes, "logger"
+                ):
+                    with self.assertRaises(HTTPException) as ctx:
+                        await asyncio.wait_for(
+                            routes.garmin_resume_login(fake_request), timeout=2
+                        )
+                    self.assertEqual(ctx.exception.status_code, 503)
+                    self.assertFalse(resume_called)
+            finally:
+                routes.garmin_sync_semaphore.release()
+            self.assertEqual(routes.garmin_concurrency_semaphore._value, 2)
+            self.assertEqual(routes.garmin_sync_semaphore._value, 1)
+
+    async def test_garmin_resume_login_rechecks_deadline_and_does_not_interrupt_running_call(self):
+        with _patch_concurrency(2), mock.patch.object(
+            routes, "MFA_QUEUE_WAIT_SECONDS", 0.15
+        ):
+            resume_called = False
+
+            class FakeClient:
+                def dumps(self):
+                    return json.dumps({"di_token": "tok"})
+
+            class SlowFakeGarmin:
+                def __init__(self, **kwargs):
+                    self.client = FakeClient()
+
+                def resume_login(self, client_state, mfa_code):
+                    nonlocal resume_called
+                    resume_called = True
+                    # Exceeds MFA_QUEUE_WAIT_SECONDS once running; must finish cleanly.
+                    time.sleep(0.25)
+
+            async def _receive():
+                return {
+                    "type": "http.request",
+                    "body": json.dumps(
+                        {
+                            "user_id": "user-1",
+                            "client_state": {"cookie": "abc"},
+                            "mfa_code": "123456",
+                        }
+                    ).encode(),
+                    "more_body": False,
+                }
+
+            fake_request = Request(
+                {"type": "http", "method": "POST", "path": "/auth/garmin/resume_login", "headers": []},
+                _receive,
+            )
+
+            with mock.patch.object(routes, "Garmin", SlowFakeGarmin), mock.patch.object(
+                routes, "logger"
+            ):
+                resp = await routes.garmin_resume_login(fake_request)
+            self.assertEqual(resp["status"], "success")
+            self.assertTrue(resume_called)
+
+            # Delay dispatch past the admission deadline after the handler starts:
+            # the worker rechecks the deadline and returns 503 without calling resume_login.
+            resume_called = False
+            original_safe_call = routes.safe_garmin_call
+
+            async def _delayed_call(fn, *args, **kwargs):
+                await asyncio.sleep(0.2)
+                return await original_safe_call(fn, *args, **kwargs)
+
+            with mock.patch.object(
+                routes, "Garmin", SlowFakeGarmin
+            ), mock.patch.object(routes, "logger"), mock.patch.object(
+                routes, "safe_garmin_call", _delayed_call
+            ):
+                with self.assertRaises(HTTPException) as ctx:
+                    await routes.garmin_resume_login(fake_request)
+            self.assertEqual(ctx.exception.status_code, 503)
+            self.assertFalse(resume_called)
+
     async def test_summary_captured_at_excludes_slot_queue_wait(self):
         with _patch_concurrency(2):
             loop = asyncio.get_running_loop()

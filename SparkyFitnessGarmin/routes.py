@@ -138,6 +138,9 @@ _garmin_executor = concurrent.futures.ThreadPoolExecutor(
 )
 # Shorter than the phone's 30 s request timeout, so a queued send gives up first.
 COURSE_QUEUE_WAIT_SECONDS = 20
+# Well below the server's 120 s timeout so a queued MFA continuation fails with
+# HTTP 503 before the server stops waiting, avoiding burning a one-shot code.
+MFA_QUEUE_WAIT_SECONDS = 20
 
 
 def _metric_counts(data) -> dict:
@@ -314,12 +317,26 @@ async def garmin_resume_login(request: Request):
         # Any instance can finish the sign-in from the state login() returned,
         # so it survives a restart and works with more than one replica.
         garmin = Garmin(is_cn=IS_CN, return_on_mfa=True)
-        await safe_garmin_call(garmin.resume_login, client_state, str(mfa_code))
+        queue_deadline = time.monotonic() + MFA_QUEUE_WAIT_SECONDS
+
+        def _resume_login_before_deadline():
+            if time.monotonic() >= queue_deadline:
+                raise _GarminQueueTimeoutError()
+            return garmin.resume_login(client_state, str(mfa_code))
+
+        await safe_garmin_call(
+            _resume_login_before_deadline,
+            queue_timeout=MFA_QUEUE_WAIT_SECONDS,
+        )
         tokens = json.loads(garmin.client.dumps())
 
         logger.info(f"Successfully resumed Garmin login for user {user_id}.")
         return {"status": "success", "tokens": tokens}
 
+    except _GarminQueueTimeoutError:
+        raise HTTPException(
+            status_code=503, detail="Garmin service is busy. Try again in a moment."
+        )
     # A wrong code or an unusable state is the user's to fix, not a server
     # fault: a 5xx here would make the main server retry and send the same
     # code to Garmin again.
