@@ -282,6 +282,13 @@ describe('Huawei workouts', () => {
     ).toMatchObject({ avg_heart_rate: 151, max_heart_rate: 170 });
   });
 
+  it('deletes nothing in a window holding a record without an id', async () => {
+    await run([window([record('a'), { activityType: 56 }])]);
+    expect(
+      exerciseEntryRepository.deleteExerciseEntriesByEntrySourceAndDate
+    ).not.toHaveBeenCalled();
+  });
+
   it('skips duplicates, abnormal, unfinished and non-workout records', async () => {
     await run([
       window([

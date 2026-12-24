@@ -302,11 +302,13 @@ async function processWorkouts(
 
   // Clear workouts removed at Huawei, only where the window was read whole. A
   // window with no record and no deletion is left alone, so an unexpectedly
-  // empty answer cannot wipe history.
+  // empty answer cannot wipe history. A record without an id could be any
+  // stored workout, so its window deletes nothing either.
   for (const window of windows) {
     if (
       !window.complete ||
-      (window.records.length === 0 && window.deleted.length === 0)
+      (window.records.length === 0 && window.deleted.length === 0) ||
+      window.records.some((item) => !(item as { id?: unknown } | null)?.id)
     ) {
       continue;
     }
