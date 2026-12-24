@@ -11,6 +11,7 @@ import type { FoodEntry } from '../../types/foodEntries';
 import type {
   ExerciseSessionResponse,
   CalorieBalance,
+  DailySummaryRangeResponse,
   SupplementTotals,
   WaterIntakeBreakdown,
   AdjustedGoals,
@@ -91,3 +92,14 @@ export const fetchDailySummary = (
     .catch(() => undefined);
   return request;
 };
+
+/** Each day's calorie balance, worked out by the server the same way as the Diary's. */
+export const fetchDailySummaryRange = (
+  startDate: string,
+  endDate: string
+): Promise<DailySummaryRangeResponse> =>
+  apiFetch<DailySummaryRangeResponse>({
+    endpoint: `/api/daily-summary/range?${new URLSearchParams({ startDate, endDate }).toString()}`,
+    serviceName: 'Daily Summary API',
+    operation: 'fetch daily summary range',
+  });

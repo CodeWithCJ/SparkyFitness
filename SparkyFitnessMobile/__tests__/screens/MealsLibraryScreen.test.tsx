@@ -121,9 +121,50 @@ describe('MealsLibraryScreen', () => {
     });
   });
 
+  it('filters by quick, high protein and tag chips', () => {
+    const quick = {
+      ...createMeal('meal-q', 'Quick Salad', 300),
+      prep_minutes: 5,
+      cook_minutes: 10,
+      tags: ['Lunch'],
+    };
+    const shake = createMeal('meal-s', 'Protein Shake', 200);
+    // 40 g protein is 160 of 200 kcal: high protein.
+    shake.foods[0].protein = 40;
+    const stew = {
+      ...createMeal('meal-t', 'Slow Stew', 600),
+      prep_minutes: 20,
+      cook_minutes: 180,
+      tags: ['dinner'],
+    };
+    mockUseMeals.mockReturnValue({
+      meals: [quick, shake, stew],
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    } as any);
+    const screen = renderScreen();
+
+    fireEvent.press(screen.getByText('Quick (20 min or less)'));
+    expect(screen.getByText('Quick Salad')).toBeTruthy();
+    expect(screen.queryByText('Slow Stew')).toBeNull();
+
+    fireEvent.press(screen.getByText('High protein'));
+    expect(screen.getByText('Protein Shake')).toBeTruthy();
+    expect(screen.queryByText('Quick Salad')).toBeNull();
+
+    fireEvent.press(screen.getByText('dinner'));
+    expect(screen.getByText('Slow Stew')).toBeTruthy();
+    expect(screen.queryByText('Protein Shake')).toBeNull();
+
+    fireEvent.press(screen.getByText('All'));
+    expect(screen.getByText('Quick Salad')).toBeTruthy();
+    expect(screen.getByText('Slow Stew')).toBeTruthy();
+  });
+
   it('opens the visible recipe ingredient import entry', () => {
     const screen = renderScreen();
-    fireEvent.press(screen.getByText('Import recipe ingredients'));
+    fireEvent.press(screen.getByText('Import Mealie ingredients'));
     expect(navigation.navigate).toHaveBeenCalledWith('RecipeImport');
   });
 

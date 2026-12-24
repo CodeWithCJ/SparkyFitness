@@ -180,6 +180,15 @@ export function useAddSheetActions({
     navigateFromSheet('FoodScan', { date });
   }, [getActiveDiaryDate, navigateFromSheet]);
 
+  const handleDescribeMeal = useCallback(() => {
+    const date =
+      getActiveDiaryDate() ?? useDiaryDateStore.getState().selectedDate;
+    navigateFromSheet('FoodPhotoFlow', {
+      screen: 'Describe',
+      params: { date },
+    });
+  }, [getActiveDiaryDate, navigateFromSheet]);
+
   const checkServerConnected = useCallback(
     (message: string, defaultMessage: string): boolean => {
       const isConnected = queryClient.getQueryData(serverConnectionQueryKey);
@@ -449,6 +458,7 @@ export function useAddSheetActions({
     getLastActiveTab,
     handleAddFood,
     handleBarcodeScan,
+    handleDescribeMeal,
     handleStartWorkout,
     handleLogWorkout,
     handleAddActivity,

@@ -51,7 +51,9 @@ vi.mock('../models/mealPlanTemplateRepository.js', () => ({
   },
 }));
 vi.mock('./mealPlanTemplateService.js', () => ({ default: {} }));
-vi.mock('../services/mealPlanTemplateService.js', () => ({ default: {} }));
+vi.mock('../services/mealPlanTemplateService.js', () => ({
+  default: { updateMealPlanTemplate: vi.fn() },
+}));
 vi.mock('../models/mealType.js', () => ({
   default: { getAllMealTypes: vi.fn().mockResolvedValue([]) },
 }));
@@ -60,6 +62,8 @@ import mealService from '../services/mealService.js';
 import mealRepository from '../models/mealRepository.js';
 import foodRepository from '../models/foodRepository.js';
 import foodEntryRepository from '../models/foodEntry.js';
+import mealPlanTemplateRepository from '../models/mealPlanTemplateRepository.js';
+import mealPlanTemplateService from '../services/mealPlanTemplateService.js';
 
 describe('mealService validation', () => {
   beforeEach(() => {
@@ -117,6 +121,35 @@ describe('mealService validation', () => {
           foods: [],
         })
       ).rejects.toMatchObject({ name: 'ValidationError' });
+    });
+
+    it('normalizes recipe steps on create', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (mealRepository as any).createMeal.mockResolvedValue({ id: 'meal-1' });
+      await mealService.createMeal('user-1', {
+        name: 'Soup',
+        foods: [],
+        recipe_steps: [{ text: ' Boil water ', timer_seconds: 300 }],
+        prep_minutes: 5,
+      });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const payload = (mealRepository as any).createMeal.mock.calls[0][0];
+      expect(payload.recipe_steps).toEqual([
+        { text: 'Boil water', section: null, timer_seconds: 300 },
+      ]);
+      expect(payload.prep_minutes).toBe(5);
+    });
+
+    it('rejects an empty recipe step on create', async () => {
+      await expect(
+        mealService.createMeal('user-1', {
+          name: 'Soup',
+          foods: [],
+          recipe_steps: [{ text: '' }],
+        })
+      ).rejects.toMatchObject({ name: 'ValidationError' });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      expect((mealRepository as any).createMeal).not.toHaveBeenCalled();
     });
 
     it('defaults serving_size and total_servings to 1 when missing on create', async () => {
@@ -249,6 +282,32 @@ describe('mealService validation', () => {
       expect((mealRepository as any).updateMeal).not.toHaveBeenCalled();
     });
 
+    it('rejects invalid recipe fields before writing', async () => {
+      await expect(
+        mealService.updateMeal('user-1', 'meal-1', {
+          source_url: 'javascript:alert(1)',
+        })
+      ).rejects.toMatchObject({
+        name: 'ValidationError',
+        message: expect.stringContaining('source_url'),
+      });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      expect((mealRepository as any).updateMeal).not.toHaveBeenCalled();
+    });
+
+    it('passes only the recipe keys that were sent, normalized', async () => {
+      await mealService.updateMeal('user-1', 'meal-1', {
+        tags: [' Dinner', 'dinner', 'Quick'],
+        cook_minutes: '20',
+      });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const payload = (mealRepository as any).updateMeal.mock.calls[0][2];
+      expect(payload.tags).toEqual(['Dinner', 'Quick']);
+      expect(payload.cook_minutes).toBe(20);
+      expect('recipe_steps' in payload).toBe(false);
+      expect('prep_minutes' in payload).toBe(false);
+    });
+
     it('forces serving_size to 1 when serving_unit is switched to "serving"', async () => {
       await mealService.updateMeal('user-1', 'meal-1', {
         serving_unit: 'serving',
@@ -256,6 +315,22 @@ describe('mealService validation', () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const payload = (mealRepository as any).updateMeal.mock.calls[0][2];
       expect(payload.serving_size).toBe(1);
+    });
+
+    it("re-syncs its own active plans, not a family member's", async () => {
+      const own = { id: 'plan-1', user_id: 'user-1', is_active: true };
+      vi.mocked(
+        mealPlanTemplateRepository.getMealPlanTemplatesByMealId
+      ).mockResolvedValueOnce([
+        own,
+        { ...own, id: 'plan-2', user_id: 'user-2' },
+        { ...own, id: 'plan-3', is_active: false },
+      ]);
+      await mealService.updateMeal('user-1', 'meal-1', { name: 'New name' });
+
+      const calls = vi.mocked(mealPlanTemplateService.updateMealPlanTemplate)
+        .mock.calls;
+      expect(calls.map(([id]) => id)).toEqual(['plan-1']);
     });
   });
 
@@ -771,6 +846,138 @@ describe('mealService validation', () => {
 
     it('sums added sugars when every ingredient knows them, zero included', async () => {
       expect(await resolvedAddedSugars([food(5), food(0)])).toBe(5);
+    });
+  });
+
+  describe('linked sub-meal recursive snapshot resolution', () => {
+    const PARENT_ID = 'parent-meal';
+    const SUB_ID = 'sub-meal';
+
+    it('uses the food serving_size for ordinary food rows measured in servings', async () => {
+      vi.mocked(mealRepository.getMealById).mockImplementation(((id: string) =>
+        Promise.resolve(
+          id === PARENT_ID
+            ? {
+                id: PARENT_ID,
+                serving_size: 1,
+                serving_unit: 'serving',
+                total_servings: 1,
+                foods: [
+                  {
+                    item_type: 'meal',
+                    child_meal_id: SUB_ID,
+                    quantity: 1,
+                    unit: 'serving',
+                  },
+                ],
+              }
+            : {
+                id: SUB_ID,
+                name: 'Sub Meal',
+                serving_size: 1,
+                serving_unit: 'serving',
+                total_servings: 1,
+                foods: [
+                  {
+                    item_type: 'food',
+                    food_id: 'eggs',
+                    child_meal_id: null,
+                    child_meal_serving_size: null,
+                    quantity: 2,
+                    unit: 'serving',
+                    serving_size: 100,
+                    serving_unit: 'g',
+                    calories: 155,
+                    protein: 13,
+                    carbs: 1,
+                    fat: 11,
+                  },
+                ],
+              }
+        )) as never);
+
+      const meal = await mealService.getMealById('user-1', PARENT_ID);
+      expect(meal.foods[0].calories).toBe(310);
+      expect(meal.foods[0].protein).toBe(26);
+      expect(meal.foods[0].carbs).toBe(2);
+      expect(meal.foods[0].fat).toBe(22);
+    });
+
+    it('keeps partial sums for other nutrients while only added_sugars goes unknown', async () => {
+      vi.mocked(mealRepository.getMealById).mockImplementation(((id: string) =>
+        Promise.resolve(
+          id === PARENT_ID
+            ? {
+                id: PARENT_ID,
+                serving_size: 1,
+                serving_unit: 'serving',
+                total_servings: 1,
+                foods: [
+                  {
+                    item_type: 'meal',
+                    child_meal_id: SUB_ID,
+                    quantity: 1,
+                    unit: 'serving',
+                  },
+                ],
+              }
+            : {
+                id: SUB_ID,
+                name: 'Sub Meal',
+                serving_size: 50,
+                serving_unit: 'ml',
+                total_servings: 4,
+                foods: [
+                  {
+                    item_type: 'food',
+                    food_id: 'f1',
+                    quantity: 100,
+                    unit: 'g',
+                    serving_size: 100,
+                    serving_unit: 'g',
+                    calories: 200,
+                    protein: 20,
+                    carbs: 10,
+                    fat: 5,
+                    added_sugars: 4,
+                  },
+                  {
+                    item_type: 'food',
+                    food_id: 'f2',
+                    quantity: 100,
+                    unit: 'g',
+                    serving_size: 100,
+                    serving_unit: 'g',
+                    calories: 100,
+                    protein: null,
+                    carbs: 5,
+                    fat: 2,
+                    added_sugars: null,
+                  },
+                ],
+              }
+        )) as never);
+
+      const meal = await mealService.getMealById('user-1', PARENT_ID);
+      expect(meal.foods[0].calories).toBe(300);
+      expect(meal.foods[0].protein).toBe(20);
+      expect(meal.foods[0].carbs).toBe(15);
+      expect(meal.foods[0].fat).toBe(7);
+      expect(meal.foods[0].added_sugars).toBeNull();
+
+      const snap = await mealService.resolveChildMealSnapshot('user-1', SUB_ID);
+      expect(snap).toMatchObject({
+        name: 'Sub Meal',
+        serving_size: 200,
+        serving_unit: 'ml',
+        child_serving_size: 50,
+        total_servings: 4,
+        calories: 300,
+        protein: 20,
+        carbs: 15,
+        fat: 7,
+        added_sugars: null,
+      });
     });
   });
 });

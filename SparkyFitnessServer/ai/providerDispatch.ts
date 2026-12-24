@@ -1,6 +1,10 @@
 import undici from 'undici';
 import { randomUUID } from 'node:crypto';
-import { isGpt6Model } from '@workspace/shared';
+import {
+  isGpt6Model,
+  requiresApiKey,
+  requiresCustomUrl,
+} from '@workspace/shared';
 import convert from 'heic-convert';
 import sharp from 'sharp';
 import { log } from '../config/logging.js';
@@ -88,6 +92,10 @@ export interface DispatchRequest {
   temperature?: number;
   /** Default 90_000; 300_000 for custom-URL services (ollama, openai_compatible, custom). */
   timeoutMs?: number;
+  /** Optional upper bound on the resolved timeout; caps provider/default timeouts without extending them. */
+  maxTimeoutMs?: number;
+  /** Optional caller abort signal (e.g. server shutdown) to cancel in-flight fetches and retry waits. */
+  signal?: AbortSignal;
   /** Stable conversation identifier for providers that require session affinity. */
   sessionId?: string;
 }
@@ -143,16 +151,59 @@ const MAX_DETAIL_BODY_CHARS = 500;
 
 const MAX_FETCH_RETRIES = 3;
 const INITIAL_BACKOFF_MS = 2_000;
+const MIN_RETRY_HEADROOM_MS = 1_000;
+// Transient overload/rate-limit statuses that providers ask clients to retry:
+// 429 rate limit, 503 service unavailable (e.g. Gemini high-demand spikes),
+// and 529 overloaded (Anthropic).
+const RETRYABLE_HTTP_STATUSES = new Set([429, 503, 529]);
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve(true);
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function requestSignal(ms: number, signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(ms);
+  return signal ? AbortSignal.any([timeout, signal]) : timeout;
+}
+
+// Standard HTTP Retry-After header: delta-seconds or HTTP-date.
+function parseRetryAfterHeaderMs(
+  header: string | null | undefined,
+  nowMs: number
+): number | null {
+  if (!header) return null;
+  const trimmed = header.trim();
+  if (!trimmed) return null;
+  if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    if (!Number.isFinite(seconds) || seconds < 0) return null;
+    const ms = Math.ceil(seconds * 1000);
+    return Number.isFinite(ms) ? ms : null;
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    return Math.max(0, dateMs - nowMs);
+  }
+  return null;
 }
 
 // Gemini embeds the wait time in the error body: "Please retry in 11.69562819s"
 function parseRetryAfterMs(body: string): number | null {
   const match = body.match(/retry in (\d+(?:\.\d+)?)s/i);
   if (match) {
-    return Math.ceil(parseFloat(match[1]) * 1000) + 500;
+    const ms = Math.ceil(parseFloat(match[1]) * 1000) + 500;
+    return Number.isFinite(ms) ? ms : null;
   }
   return null;
 }
@@ -208,25 +259,10 @@ function providerFamily(serviceType: string): ProviderFamily | null {
   }
 }
 
-function requiresCustomUrl(serviceType: string): boolean {
-  return (
-    serviceType === 'ollama' ||
-    serviceType === 'openai_compatible' ||
-    serviceType === 'custom'
-  );
-}
-
 // Local / self-hosted server types (LM Studio, llama.cpp, Ollama) commonly run
-// without an API key, so a blank key must not hard-fail them. Cloud providers
-// always need one. This mirrors the chat path, which sends `api_key || 'no-key'`
-// for these same types instead of rejecting the request.
-export function requiresApiKey(serviceType: string): boolean {
-  return (
-    serviceType !== 'ollama' &&
-    serviceType !== 'openai_compatible' &&
-    serviceType !== 'custom'
-  );
-}
+// without an API key, so a blank key must not hard-fail them. The rule lives in
+// shared so the web and mobile forms agree with the dispatcher.
+export { requiresApiKey };
 
 // Canonicalize an image MIME type before it drives any downstream decision.
 // MIME types are case-insensitive and may carry stray whitespace (RFC 2045), so
@@ -1034,15 +1070,29 @@ function extractOpenAiFamily(data: unknown): ExtractResult {
       detail: 'AI service truncated the response (finish_reason: length).',
     };
   }
+  // Reasoning models such as Mistral's return `content` as chunks, with
+  // `thinking` chunks before the answer, so read the answer by chunk type.
   const content = message?.content;
-  if (typeof content !== 'string' || content.trim() === '') {
+  const text =
+    typeof content === 'string'
+      ? content
+      : Array.isArray(content)
+        ? (content as Array<{ type?: unknown; text?: unknown }>)
+            .filter(
+              (chunk) =>
+                chunk?.type === 'text' && typeof chunk.text === 'string'
+            )
+            .map((chunk) => chunk.text)
+            .join('')
+        : '';
+  if (text.trim() === '') {
     return {
       kind: 'error',
       category: 'no_content',
       detail: 'AI service returned no content.',
     };
   }
-  return { kind: 'text', text: content };
+  return { kind: 'text', text };
 }
 
 function extractAnthropic(data: unknown, hasSchema: boolean): ExtractResult {
@@ -1172,14 +1222,19 @@ function isTimeoutFailure(error: unknown): boolean {
   );
 }
 
-async function readResponse(response: Response): Promise<HttpOutcome> {
+async function readResponse(
+  response: Response,
+  preReadBody?: string
+): Promise<HttpOutcome> {
   if (!response.ok) {
-    let body = '';
-    try {
-      body = await response.text();
-    } catch (error) {
-      if (isTimeoutFailure(error)) return { error: timeoutError() };
-      // best-effort; body stays empty
+    let body = preReadBody ?? '';
+    if (preReadBody === undefined) {
+      try {
+        body = await response.text();
+      } catch (error) {
+        if (isTimeoutFailure(error)) return { error: timeoutError() };
+        // best-effort; body stays empty
+      }
     }
     // A 400 naming a request parameter is otherwise surfaced as raw JSON the
     // user has to decode; say it in a sentence instead.
@@ -1231,7 +1286,8 @@ async function readResponse(response: Response): Promise<HttpOutcome> {
 async function performFetch(
   built: BuiltRequest,
   timeoutMs: number,
-  networkPolicy?: AiNetworkPolicy
+  networkPolicy?: AiNetworkPolicy,
+  signal?: AbortSignal
 ): Promise<HttpOutcome> {
   // undici waits at most 300 s for response headers and between body chunks,
   // whatever the abort signal says, so a longer allowance needs a dispatcher
@@ -1254,7 +1310,8 @@ async function performFetch(
       fetchImpl,
       built,
       timeoutMs,
-      ownAgent ? forNativeFetch(ownAgent) : undefined
+      ownAgent ? forNativeFetch(ownAgent) : undefined,
+      signal
     );
   } finally {
     ownGuarded?.close();
@@ -1280,22 +1337,32 @@ async function performFetchWith(
   fetchImpl: typeof fetch,
   built: BuiltRequest,
   timeoutMs: number,
-  dispatcher?: unknown
+  dispatcher?: unknown,
+  signal?: AbortSignal
 ): Promise<HttpOutcome> {
+  const deadline = Date.now() + timeoutMs;
   let response: Response | undefined;
+  let preReadBody: string | undefined;
   for (let attempt = 0; attempt <= MAX_FETCH_RETRIES; attempt++) {
+    if (signal?.aborted) {
+      return { error: timeoutError() };
+    }
+    const remainingMs = attempt === 0 ? timeoutMs : deadline - Date.now();
+    if (remainingMs <= 0) {
+      return { error: timeoutError() };
+    }
+    preReadBody = undefined;
     try {
       response = await fetchImpl(built.url, {
         method: 'POST',
         headers: built.headers,
         body: JSON.stringify(built.body),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: requestSignal(remainingMs, signal),
         // undici-only option; absent, fetch uses its usual dispatcher.
         ...(dispatcher ? { dispatcher } : {}),
       } as RequestInit);
     } catch (error) {
-      const name = (error as { name?: string } | null)?.name;
-      if (name === 'TimeoutError' || name === 'AbortError') {
+      if (isTimeoutFailure(error)) {
         return { error: timeoutError() };
       }
       const blockedError = getOutboundUrlBlockedError(error);
@@ -1318,30 +1385,52 @@ async function performFetchWith(
       };
     }
 
-    if (response.status === 429 && attempt < MAX_FETCH_RETRIES) {
+    if (
+      RETRYABLE_HTTP_STATUSES.has(response.status) &&
+      attempt < MAX_FETCH_RETRIES
+    ) {
       let body = '';
       try {
         body = await response.text();
-      } catch {
+      } catch (error) {
+        if (isTimeoutFailure(error)) return { error: timeoutError() };
         // best-effort
       }
-      await sleep(
-        parseRetryAfterMs(body) ?? INITIAL_BACKOFF_MS * Math.pow(2, attempt)
-      );
+      const nowMs = Date.now();
+      const delayMs =
+        parseRetryAfterHeaderMs(
+          response.headers?.get?.('retry-after'),
+          nowMs
+        ) ??
+        parseRetryAfterMs(body) ??
+        INITIAL_BACKOFF_MS * Math.pow(2, attempt);
+      if (deadline - nowMs - delayMs < MIN_RETRY_HEADROOM_MS) {
+        preReadBody = body;
+        break;
+      }
+      const slept = await sleep(delayMs, signal);
+      if (!slept) {
+        preReadBody = body;
+        break;
+      }
       continue;
     }
 
     break;
   }
 
-  return readResponse(response!);
+  return readResponse(response!, preReadBody);
 }
 
 async function performOllama(
   built: BuiltRequest,
   timeoutMs: number,
-  networkPolicy?: AiNetworkPolicy
+  networkPolicy?: AiNetworkPolicy,
+  signal?: AbortSignal
 ): Promise<HttpOutcome> {
+  if (signal?.aborted) {
+    return { error: timeoutError() };
+  }
   // The undici Agent carries the long header/body timeouts Ollama needs; it is
   // passed via the non-standard `dispatcher` fetch option (not in DOM types).
   const agent = networkPolicy
@@ -1363,7 +1452,7 @@ async function performOllama(
         redirect: 'manual',
         // The agent's waits are per header and per chunk; this bounds the whole
         // request to the same time, as the other providers are bounded.
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: requestSignal(timeoutMs, signal),
         // @ts-expect-error undici dispatcher option is not in fetch DOM types
         dispatcher: forNativeFetch(agent),
       });
@@ -1405,15 +1494,30 @@ async function performOllama(
 }
 
 function resolveTimeout(req: DispatchRequest, family: ProviderFamily): number {
-  if (typeof req.timeoutMs === 'number') return req.timeoutMs;
-  const own = req.provider.request_timeout_seconds;
-  if (typeof own === 'number' && Number.isFinite(own) && own > 0) {
-    return Math.round(own * 1000);
+  let base: number;
+  if (typeof req.timeoutMs === 'number') {
+    base = req.timeoutMs;
+  } else {
+    const own = req.provider.request_timeout_seconds;
+    if (typeof own === 'number' && Number.isFinite(own) && own > 0) {
+      base = Math.round(own * 1000);
+    } else if (
+      family === 'ollama' ||
+      requiresCustomUrl(req.provider.service_type)
+    ) {
+      base = LOCAL_MODEL_TIMEOUT_MS;
+    } else {
+      base = DEFAULT_TIMEOUT_MS;
+    }
   }
-  if (family === 'ollama' || requiresCustomUrl(req.provider.service_type)) {
-    return LOCAL_MODEL_TIMEOUT_MS;
+  if (
+    typeof req.maxTimeoutMs === 'number' &&
+    Number.isFinite(req.maxTimeoutMs) &&
+    req.maxTimeoutMs > 0
+  ) {
+    return Math.min(base, req.maxTimeoutMs);
   }
-  return DEFAULT_TIMEOUT_MS;
+  return base;
 }
 
 export function extractJsonCandidate(text: string): unknown {
@@ -1611,17 +1715,19 @@ export async function dispatchAiRequest(
   let built = buildRequest(family, buildCtx(temperature), Boolean(parseJson));
 
   const timeoutMs = resolveTimeout(req, family);
-  const send = () =>
+  const dispatchDeadline = Date.now() + timeoutMs;
+  const send = (budgetMs: number) =>
     family === 'ollama'
-      ? performOllama(built, timeoutMs, networkPolicy)
-      : performFetch(built, timeoutMs, networkPolicy);
+      ? performOllama(built, budgetMs, networkPolicy, req.signal)
+      : performFetch(built, budgetMs, networkPolicy, req.signal);
 
-  let outcome = await send();
+  let outcome = await send(timeoutMs);
 
   // Self-heal: if the provider rejected a sampling parameter we sent, drop it,
-  // remember the rejection, and retry exactly once. This is what lets a model
-  // family we have never heard of work on first use. Bounded to a single extra
-  // attempt, and independent of the 429 backoff loop inside performFetch.
+  // remember the rejection, and retry exactly once within the remaining
+  // dispatch deadline. This is what lets a model family we have never heard of
+  // work on first use. Bounded to a single extra attempt, and independent of
+  // the retry backoff loop inside performFetch.
   if ('error' in outcome && temperature !== undefined && outcome.rawBody) {
     const rejected = detectRejectedParam(
       outcome.error.status ?? 0,
@@ -1629,8 +1735,11 @@ export async function dispatchAiRequest(
     );
     if (rejected === 'temperature') {
       recordRejectedParam(serviceType, model, rejected);
-      built = buildRequest(family, buildCtx(undefined), Boolean(parseJson));
-      outcome = await send();
+      const retryBudgetMs = dispatchDeadline - Date.now();
+      if (retryBudgetMs > 0) {
+        built = buildRequest(family, buildCtx(undefined), Boolean(parseJson));
+        outcome = await send(retryBudgetMs);
+      }
     }
   }
 

@@ -55,7 +55,13 @@ interface DiaryPage {
   total_count: number;
   has_more: boolean;
   next_offset: number | null;
-  entries: { id: string; exercise_name?: string }[];
+  entries: {
+    id: string;
+    exercise_name?: string;
+    session_id?: string;
+    session?: Record<string, unknown>;
+    score?: string;
+  }[];
   sets: { exercise_entry_id: string; reps?: number }[];
 }
 
@@ -109,6 +115,7 @@ async function addEntry(
 let summaryId: string;
 let squatId: string;
 let presetChildId: string;
+let sessionId: string;
 let unnamedId: string;
 let runId: string;
 
@@ -129,9 +136,26 @@ describe.runIf(RUN)('sparky_get_exercise_diary on a real database', () => {
     );
     // An exercise of a logged workout that happens to have that name: kept.
     const [session] = await query(
-      `INSERT INTO public.exercise_preset_entries (user_id, name, entry_date)
-       VALUES ($1, 'Circuit', $2) RETURNING id`,
+      `INSERT INTO public.exercise_preset_entries
+         (user_id, name, entry_date, location, notes)
+       VALUES ($1, 'Circuit', $2, 'Home Gym', 'Felt good') RETURNING id`,
       [OWNER, DAY1]
+    );
+    sessionId = session.id as string;
+    await query(
+      `INSERT INTO public.exercise_entry_activity_details
+         (exercise_preset_entry_id, provider_name, detail_type, detail_data)
+       VALUES ($1, 'manual', 'wod_score', $2)`,
+      [
+        sessionId,
+        {
+          workout_format: 'amrap',
+          score_type: 'rounds_reps',
+          rounds_completed: 5,
+          reps_completed: 3,
+          status: 'rx',
+        },
+      ]
     );
     presetChildId = await addEntry(
       DAY1,
@@ -142,6 +166,21 @@ describe.runIf(RUN)('sparky_get_exercise_diary on a real database', () => {
     // No name at all: still a workout.
     unnamedId = await addEntry(DAY1, null, 4);
     runId = await addEntry(DAY2, 'diary Run', 1);
+    await query(
+      `INSERT INTO public.exercise_entry_activity_details
+         (exercise_entry_id, provider_name, detail_type, detail_data)
+       VALUES ($1, 'manual', 'wod_score', $2)`,
+      [
+        runId,
+        {
+          workout_format: 'amrap',
+          score_type: 'rounds_reps',
+          rounds_completed: 2,
+          reps_completed: 1,
+          status: 'rx',
+        },
+      ]
+    );
   });
 
   afterAll(async () => {
@@ -178,6 +217,67 @@ describe.runIf(RUN)('sparky_get_exercise_diary on a real database', () => {
 
     expect(page.total_count).toBe(5);
     expect(page.entries[0].id).toBe(summaryId);
+  });
+
+  it('shows the session with its location and score', async () => {
+    const page = await diary({ date: DAY1 });
+
+    expect(page.entries.find((e) => e.id === presetChildId)).toMatchObject({
+      session_id: sessionId,
+      session: {
+        name: 'Circuit',
+        location: 'Home Gym',
+        notes: 'Felt good',
+        score: 'AMRAP — 5 rounds + 3 reps (Rx)',
+      },
+    });
+    expect(page.entries.find((e) => e.id === squatId)).not.toHaveProperty(
+      'session'
+    );
+  });
+
+  it('shows the score of a single exercise on its entry', async () => {
+    const page = await diary({ date: DAY2 });
+    expect(page.entries).toEqual([
+      expect.objectContaining({
+        id: runId,
+        score: 'AMRAP — 2 rounds + 1 rep (Rx)',
+      }),
+    ]);
+  });
+
+  it('lists the newest entries of any date first with latest', async () => {
+    const first = await diary({ latest: true, limit: 2 });
+    expect(first.total_count).toBe(4);
+    expect(first.entries.map((e) => e.id)).toEqual([runId, unnamedId]);
+
+    const second = await diary({
+      latest: true,
+      limit: 2,
+      offset: first.next_offset,
+    });
+    expect(second.entries.map((e) => e.id)).toEqual([presetChildId, squatId]);
+
+    const upToDay1 = await diary({ latest: true, end_date: DAY1, limit: 1 });
+    expect(upToDay1.entries.map((e) => e.id)).toEqual([unnamedId]);
+  });
+
+  it('puts an entry without a date last, not first, with latest', async () => {
+    const [undated] = await query(
+      `INSERT INTO public.exercise_entries
+         (user_id, exercise_name, entry_date, duration_minutes, calories_burned)
+       VALUES ($1, 'diary Undated', NULL, 30, 200) RETURNING id`,
+      [OWNER]
+    );
+    try {
+      const page = await diary({ latest: true });
+      expect(page.entries[0].id).toBe(runId);
+      expect(page.entries.at(-1)?.id).toBe(undated.id);
+    } finally {
+      await query('DELETE FROM public.exercise_entries WHERE id = $1', [
+        undated.id,
+      ]);
+    }
   });
 
   it('pages without gaps or repeats', async () => {

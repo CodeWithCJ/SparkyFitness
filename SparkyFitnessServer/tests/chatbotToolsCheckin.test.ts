@@ -3103,3 +3103,80 @@ describe('blood pressure actions', () => {
     expect(String(result)).toContain('"home_average":null');
   });
 });
+
+describe('date sent instead of entry_date', () => {
+  // Through the published schema, which drops fields it does not know.
+  const manage = (args: Record<string, unknown>) =>
+    tools.sparky_manage_checkin.execute!(
+      manageCheckinInput.parse(args) as never,
+      opts
+    );
+  const DAY = '2026-06-01';
+
+  it.each([
+    { action: 'log_biometrics', weight: 80, weight_unit: 'kg' },
+    { weight: 80, weight_unit: 'kg' },
+  ])('logs measurements on date (%o)', async (call) => {
+    vi.mocked(measurementService.upsertCheckInMeasurements).mockResolvedValue({
+      id: 'ci-1',
+    });
+    await manage({ ...call, date: DAY });
+    expect(measurementService.upsertCheckInMeasurements).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      DAY,
+      { weight: 80 }
+    );
+  });
+
+  it('logs blood pressure on date', async () => {
+    vi.mocked(bloodPressureService.logBloodPressure).mockResolvedValue({
+      status: 'duplicate',
+    } as never);
+    await manage({
+      action: 'log_blood_pressure',
+      systolic_mmhg: 120,
+      diastolic_mmhg: 80,
+      date: DAY,
+    });
+    expect(bloodPressureService.logBloodPressure).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      'UTC',
+      new Date(`${DAY}T12:00:00Z`),
+      expect.anything()
+    );
+  });
+
+  it('refuses date on log_fasting, which goes by start_time', async () => {
+    const result = await manage({
+      action: 'log_fasting',
+      start_time: '2026-06-02T18:00:00Z',
+      date: DAY,
+    });
+    expect(result).toMatch(/^Error \[VALIDATION\]/);
+  });
+
+  it.each(['list_categories', 'get_fasting_status'])(
+    'ignores date on %s, which takes no day',
+    async (action) => {
+      const result = await manage({ action, date: DAY });
+      expect(result).not.toContain('Error [VALIDATION]');
+    }
+  );
+
+  it('refuses date on a history, naming the fields it takes', async () => {
+    const result = await manage({
+      action: 'get_biometrics_history',
+      date: DAY,
+    });
+    expect(result).toMatch(/^Error \[VALIDATION\]/);
+    expect(result).toContain('"date"');
+    expect(result).toContain('start_date');
+  });
+
+  it('does not take a page size with date for a history request', async () => {
+    const result = await manage({ date: DAY, limit: 5 });
+    expect(result).toContain("'list_checkin_diary' accepts only: entry_date");
+  });
+});

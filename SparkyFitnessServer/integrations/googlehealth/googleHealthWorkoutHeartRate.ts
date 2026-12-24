@@ -136,19 +136,22 @@ export async function attachHeartRateToLoggedWorkouts(
       // Time in zone comes from the gaps between readings, so one is not enough.
       if (during.length < 2) continue;
       try {
-        await exerciseEntryService.attachWatchTelemetryToExerciseEntry(
-          userId,
-          userId,
-          workout.id,
-          during,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          undefined,
-          SOURCE
-        );
-        attached += 1;
+        const written =
+          await exerciseEntryService.attachWatchTelemetryToExerciseEntry(
+            userId,
+            userId,
+            workout.id,
+            during,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            SOURCE,
+            undefined,
+            { onlyIfSessionFinished: true }
+          );
+        if (written !== false) attached += 1;
       } catch (error) {
         log(
           'warn',

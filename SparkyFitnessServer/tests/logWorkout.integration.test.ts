@@ -59,7 +59,7 @@ let squatId: string;
 let rowId: string;
 let privateOtherId: string;
 
-function manageExercise(args: Record<string, unknown>) {
+function runExerciseTool(name: string, args: Record<string, unknown>) {
   const tools = buildChatbotTools(
     OWNER,
     'UTC',
@@ -70,9 +70,12 @@ function manageExercise(args: Record<string, unknown>) {
     { actorUserId: OWNER }
   );
   return dbContextStorage.run({ authenticatedUserId: OWNER }, () =>
-    tools.sparky_manage_exercise.execute!(args, toolOpts)
+    tools[name].execute!(args, toolOpts)
   ) as Promise<string>;
 }
+
+const manageExercise = (args: Record<string, unknown>) =>
+  runExerciseTool('sparky_manage_exercise', args);
 
 async function query(
   sql: string,
@@ -382,18 +385,30 @@ describe.runIf(RUN)('log_workout on a real database', () => {
       `Created as custom exercises: "logworkout Nordic Curl" (exercise_id: ${created.id})`
     );
 
-    const diary = await manageExercise({
-      action: 'list_exercise_diary',
-      entry_date: DATE,
-    });
-    const names = [...diary.matchAll(/\*\*(logworkout [^*]+)\*\*/g)].map(
-      (m) => m[1]
+    const diary = JSON.parse(
+      await runExerciseTool('sparky_get_exercise_diary', { date: DATE })
+    );
+    const names = diary.entries.map(
+      (entry: { exercise_name: string }) => entry.exercise_name
     );
     expect(names).toEqual([
       'logworkout Row (Plate Loaded)',
       'logworkout Back Squat',
       'logworkout Nordic Curl',
     ]);
+    // Newest first still lists the exercises of one workout in their order.
+    const latest = JSON.parse(
+      await runExerciseTool('sparky_get_exercise_diary', {
+        date: DATE,
+        latest: true,
+      })
+    );
+    expect(
+      latest.entries.map(
+        (entry: { exercise_name: string }) => entry.exercise_name
+      )
+    ).toEqual(names);
+    expect(latest.entries[0]).toHaveProperty('session');
 
     const [first] = await ownerEntries();
     const rated = await manageExercise({

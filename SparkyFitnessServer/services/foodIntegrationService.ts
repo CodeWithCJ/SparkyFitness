@@ -9,14 +9,38 @@ import {
 import MealieService from '../integrations/mealie/mealieService.js';
 import TandoorService from '../integrations/tandoor/tandoorService.js';
 import NorishService from '../integrations/norish/norishService.js';
-import { resolveIsAdminByUserId } from '../utils/adminCheck.js';
-import { resolveFoodProviderNetworkPolicy } from '../utils/outboundUrlPolicy.js';
+import { foodProviderPolicyFor } from '../utils/foodProviderPolicy.js';
+import { toProviderImagePath } from '../utils/foodProviderImagePath.js';
 
-// Non-admins get a guarded outbound fetch (blocks redirect-to-internal and
-// private-resolving hostnames); admins keep the plain fetch. Resolved per call
-// from the acting user so it reflects their current role.
-async function foodProviderPolicyFor(userId: string) {
-  return resolveFoodProviderNetworkPolicy(await resolveIsAdminByUserId(userId));
+/**
+ * Points a recipe's pictures at the server route (#4031) when they sit on the
+ * provider's own origin, so a device that cannot reach the provider (away from
+ * home, behind a login, http on an https page) still shows them. Pictures on
+ * another host stay plain URLs.
+ */
+function withProviderImagePaths<
+  T extends { image_url?: string | null; image_source_url?: string | null },
+>(
+  food: T,
+  providerId: string | null | undefined,
+  baseUrl: string | null | undefined
+): T {
+  const rewritten = { ...food };
+  if (food.image_url !== undefined) {
+    rewritten.image_url = toProviderImagePath(
+      food.image_url,
+      providerId,
+      baseUrl
+    );
+  }
+  if (food.image_source_url !== undefined) {
+    rewritten.image_source_url = toProviderImagePath(
+      food.image_source_url,
+      providerId,
+      baseUrl
+    );
+  }
+  return rewritten;
 }
 
 async function searchFatSecretFoods(
@@ -288,7 +312,7 @@ async function searchMealieFoods(
         userId
       );
       return {
-        ...food,
+        ...withProviderImagePaths(food, providerId, baseUrl),
         default_variant: variant,
         variants: [variant],
       };
@@ -305,7 +329,8 @@ async function getMealieFoodDetails(
   baseUrl: string | undefined,
   apiKey: string | undefined,
   userId: string,
-  providerId: string | undefined
+  providerId: string | undefined,
+  signal?: AbortSignal
 ) {
   if (!baseUrl || !apiKey)
     throw new Error('Mealie server URL and API key are required.');
@@ -316,11 +341,20 @@ async function getMealieFoodDetails(
   try {
     const networkPolicy = await foodProviderPolicyFor(userId);
     const mealieService = new MealieService(baseUrl, apiKey, networkPolicy);
-    const mealieRecipe = await mealieService.getRecipeDetails(slug);
+    const mealieRecipe = await mealieService.getRecipeDetails(slug, {
+      signal,
+    });
     if (!mealieRecipe) {
       return null;
     }
-    return mealieService.mapMealieRecipeToSparkyFood(mealieRecipe, userId);
+    const mapped = mealieService.mapMealieRecipeToSparkyFood(
+      mealieRecipe,
+      userId
+    );
+    return {
+      ...mapped,
+      food: withProviderImagePaths(mapped.food, providerId, baseUrl),
+    };
   } catch (error) {
     log(
       'error',
@@ -366,7 +400,7 @@ async function searchTandoorFoods(
         userId
       );
       return {
-        ...food,
+        ...withProviderImagePaths(food, providerId, baseUrl),
         default_variant: variant,
         variants: [variant],
       };
@@ -388,7 +422,8 @@ async function getTandoorFoodDetails(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  providerId: any
+  providerId: any,
+  signal?: AbortSignal
 ) {
   log(
     'debug',
@@ -397,11 +432,20 @@ async function getTandoorFoodDetails(
   try {
     const networkPolicy = await foodProviderPolicyFor(userId);
     const tandoorService = new TandoorService(baseUrl, apiKey, networkPolicy);
-    const tandoorRecipe = await tandoorService.getRecipeDetails(id);
+    const tandoorRecipe = await tandoorService.getRecipeDetails(id, {
+      signal,
+    });
     if (!tandoorRecipe) {
       return null;
     }
-    return tandoorService.mapTandoorRecipeToSparkyFood(tandoorRecipe, userId);
+    const mapped = tandoorService.mapTandoorRecipeToSparkyFood(
+      tandoorRecipe,
+      userId
+    );
+    return {
+      ...mapped,
+      food: withProviderImagePaths(mapped.food, providerId, baseUrl),
+    };
   } catch (error) {
     log(
       'error',
@@ -439,7 +483,7 @@ async function searchNorishFoods(
         userId
       );
       return {
-        ...food,
+        ...withProviderImagePaths(food, providerId, baseUrl),
         default_variant: variant,
         variants: [variant],
       };
@@ -456,7 +500,8 @@ async function getNorishFoodDetails(
   baseUrl: string | null | undefined,
   apiKey: string | null | undefined,
   userId: string,
-  providerId: string | null | undefined
+  providerId: string | null | undefined,
+  signal?: AbortSignal
 ) {
   log(
     'debug',
@@ -465,11 +510,20 @@ async function getNorishFoodDetails(
   try {
     const networkPolicy = await foodProviderPolicyFor(userId);
     const norishService = new NorishService(baseUrl, apiKey, networkPolicy);
-    const norishRecipe = await norishService.getRecipeDetails(id);
+    const norishRecipe = await norishService.getRecipeDetails(id, {
+      signal,
+    });
     if (!norishRecipe) {
       return null;
     }
-    return norishService.mapNorishRecipeToSparkyFood(norishRecipe, userId);
+    const mapped = norishService.mapNorishRecipeToSparkyFood(
+      norishRecipe,
+      userId
+    );
+    return {
+      ...mapped,
+      food: withProviderImagePaths(mapped.food, providerId, baseUrl),
+    };
   } catch (error) {
     log(
       'error',

@@ -1,14 +1,20 @@
 import React from 'react';
+import Toast from 'react-native-toast-message';
 import { Alert, Dimensions } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import FoodForm, { type FoodFormProps } from '../../src/components/FoodForm';
 import { requestAiUnitConversion } from '../../src/services/api/aiConversionApi';
 import { useEnergyUnit } from '../../src/hooks/useEnergyUnit';
-import type { FoodUnitVariant } from '../../src/types/foodUnitVariants';
+import type { NutritionLabelScan } from '../../src/utils/labelScanFood';
+import type {
+  FoodUnitSelectionResult,
+  FoodUnitVariant,
+} from '../../src/types/foodUnitVariants';
 
 const mockBottomSheetPicker = jest.fn();
 const mockFoodUnitSelectorSheet = jest.fn();
 let mockUnitSelectionPayload: any;
+let mockCustomNutrients: { name: string; unit: string }[] = [];
 let mockUserAiConfigAllowed = false;
 let mockActiveAiServiceSetting: any = null;
 let mockUserPreferences: any = undefined;
@@ -71,7 +77,7 @@ jest.mock('../../src/hooks', () => ({
 }));
 jest.mock('../../src/hooks/useCustomNutrients', () => ({
   useCustomNutrients: () => ({
-    customNutrients: [],
+    customNutrients: mockCustomNutrients,
     isLoading: false,
     isError: false,
     refetch: jest.fn(),
@@ -260,6 +266,7 @@ describe('FoodForm', () => {
   beforeEach(() => {
     mockBottomSheetPicker.mockClear();
     mockFoodUnitSelectorSheet.mockClear();
+    mockCustomNutrients = [];
     mockUserAiConfigAllowed = false;
     mockActiveAiServiceSetting = null;
     mockUserPreferences = undefined;
@@ -337,6 +344,40 @@ describe('FoodForm', () => {
         protein: '15',
         carbs: '12.345',
         fat: '6',
+      })
+    );
+  });
+
+  it('only scales the logged fat breakdown while auto scale is on', () => {
+    const onSubmit = jest.fn();
+    const screen = render(
+      <FoodForm
+        showAutoScaleNutrition
+        initialValues={{
+          name: 'Yogurt',
+          servingSize: '100',
+          servingUnit: 'g',
+          fat: '8',
+          polyunsaturatedFat: '2.003',
+          monounsaturatedFat: '4',
+        }}
+        onSubmit={onSubmit}
+      />
+    );
+    fireEvent.changeText(screen.getByDisplayValue('100'), '80');
+    fireEvent(
+      screen.getByLabelText('Auto Scale Nutrition'),
+      'valueChange',
+      true
+    );
+    fireEvent.changeText(screen.getByDisplayValue('80'), '40');
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        servingSize: '40',
+        fat: '4',
+        polyunsaturatedFat: '1.0015',
+        monounsaturatedFat: '2',
       })
     );
   });
@@ -1153,10 +1194,26 @@ describe('FoodForm', () => {
     });
   });
 
-  describe('AI unit conversion and added sugars', () => {
+  describe('AI unit conversion and nutrient values', () => {
+    const estimateFor = (fromAmount: number) => ({
+      fromAmount,
+      fromUnit: 'cup',
+      toUnit: 'g',
+      estimatedAmount: fromAmount * 240,
+      confidence: 'medium' as const,
+    });
+
+    const delayNextEstimate = () => {
+      const pending = Promise.withResolvers<ReturnType<typeof estimateFor>>();
+      jest.mocked(requestAiUnitConversion).mockReturnValueOnce(pending.promise);
+      return pending;
+    };
+
     const renderAiConversion = (
       anchorAddedSugars: number | null,
-      onSubmit: jest.Mock = jest.fn()
+      onSubmit: jest.Mock,
+      controlled = true,
+      confirmSavedUnit?: () => Promise<boolean>
     ) => {
       mockUserAiConfigAllowed = true;
       mockActiveAiServiceSetting = { provider: 'openai' };
@@ -1170,6 +1227,7 @@ describe('FoodForm', () => {
           protein: 0,
           carbs: 0,
           fat: 0,
+          custom_nutrients: { Zinc: 8 },
         },
         requiresNutritionUpdate: true,
       };
@@ -1183,39 +1241,73 @@ describe('FoodForm', () => {
         protein: 0,
         carbs: 0,
         fat: 0,
+        dietary_fiber: 5,
+        sugars: 0,
         added_sugars: anchorAddedSugars,
+        custom_nutrients: { Zinc: 5 },
       };
-      (requestAiUnitConversion as jest.Mock).mockResolvedValue({
-        estimatedAmount: 240,
-        confidence: 'medium',
-      });
+      jest
+        .mocked(requestAiUnitConversion)
+        .mockReset()
+        .mockImplementation(async ({ fromAmount }) => estimateFor(fromAmount));
 
-      const screen = render(
-        <FoodForm
-          showAutoScaleNutrition
-          initialAutoScaleNutritionEnabled
-          initialValues={{
-            name: 'Oats',
-            servingSize: '100',
-            servingUnit: 'g',
-            calories: '100',
-            protein: '0',
-            carbs: '0',
-            fat: '0',
-          }}
-          unitSelector={{
-            variants: [anchor],
-            selectedSelection: { kind: 'existing', variant: anchor },
-            onUnitSelectionChange: jest.fn(),
-          }}
-          onSubmit={onSubmit}
-        />
-      );
+      const scoop = {
+        ...anchor,
+        id: 'variant-scoop',
+        is_default: false,
+        serving_size: 1,
+        serving_unit: 'scoop',
+        sodium: 66,
+        added_sugars: 7,
+      };
+      const variants = [anchor, scoop];
+      // Adjust Nutrition passes the converted draft back into the form and
+      // holds custom nutrients separately until Save.
+      function Editor({ scan }: { scan?: NutritionLabelScan }) {
+        const [customNutrients, setCustomNutrients] = React.useState<
+          FoodFormProps['customNutrients']
+        >(scoop.custom_nutrients);
+        const [selection, setSelection] =
+          React.useState<FoodUnitSelectionResult>({
+            kind: 'existing',
+            variant: scoop,
+          });
+        return (
+          <FoodForm
+            showAutoScaleNutrition
+            initialAutoScaleNutritionEnabled
+            nutritionLabelScan={scan}
+            initialValues={{ name: 'Oats' }}
+            customNutrients={customNutrients}
+            onCustomNutrientsChange={setCustomNutrients}
+            unitSelector={{
+              variants,
+              selectedSelection: selection,
+              onUnitSelectionChange: controlled
+                ? async (next) => {
+                    if (
+                      next.kind === 'existing' &&
+                      confirmSavedUnit &&
+                      !(await confirmSavedUnit())
+                    ) {
+                      return null;
+                    }
+                    setCustomNutrients(next.variant.custom_nutrients ?? {});
+                    setSelection(next);
+                  }
+                : undefined,
+            }}
+            onSubmit={(data) => onSubmit({ ...data, customNutrients })}
+          />
+        );
+      }
+      const screen = render(<Editor />);
       fireEvent.press(screen.getByText('Show more nutrients ▾'));
-      // Added Sugars is the last numeric input; the selected variant seeds it.
-      const numericInputs = screen.getAllByPlaceholderText('0');
-      fireEvent.changeText(numericInputs[numericInputs.length - 1], '7');
-      return screen;
+      return {
+        ...screen,
+        scanLabel: (result: NutritionLabelScan['result']) =>
+          screen.rerender(<Editor scan={{ result, nonce: 1 }} />),
+      };
     };
 
     const addedSugarsInput = (screen: ReturnType<typeof render>) => {
@@ -1229,16 +1321,314 @@ describe('FoodForm', () => {
       await waitFor(() => expect(requestAiUnitConversion).toHaveBeenCalled());
     };
 
-    it('clears added sugars when the trusted anchor does not know them', async () => {
-      const screen = renderAiConversion(null);
-      expect(screen.getByDisplayValue('7')).toBeTruthy();
+    const saveManualNutrition = (screen: ReturnType<typeof render>) => {
+      jest
+        .mocked(Alert.alert)
+        .mockImplementationOnce((_title, _message, buttons) => {
+          buttons?.find((button) => button.text === 'Save Anyway')?.onPress?.();
+        });
+      fireEvent.press(screen.getByText('Add Food'));
+    };
 
+    it.each([true, false])(
+      'clears unknown nutrients through conversion, rescaling and save (controlled: %s)',
+      async (controlled) => {
+        const onSubmit = jest.fn();
+        const screen = renderAiConversion(null, onSubmit, controlled);
+        expect(screen.getByLabelText('Sodium (mg)').props.value).toBe('66');
+        expect(screen.getByDisplayValue('7')).toBeTruthy();
+
+        await convertWithAi(screen);
+
+        await screen.findByDisplayValue('240');
+        expect(screen.getByLabelText('Sodium (mg)').props.value).toBe('');
+        expect(addedSugarsInput(screen).props.value).toBe('');
+
+        // Auto-scale and Save both read the unrounded values behind the inputs.
+        fireEvent.changeText(screen.getByDisplayValue('1'), '2');
+        fireEvent.press(screen.getByText('Add Food'));
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            servingSize: '2',
+            servingUnit: 'cup',
+            calories: '480',
+            fiber: '24',
+            sugars: '0',
+            sodium: '',
+            addedSugars: '',
+          })
+        );
+      }
+    );
+
+    it.each([true, false])(
+      'ignores an estimate for the previous size and retries with the edited size (controlled: %s)',
+      async (controlled) => {
+        const onSubmit = jest.fn();
+        const screen = renderAiConversion(null, onSubmit, controlled);
+        const first = delayNextEstimate();
+        await convertWithAi(screen);
+        fireEvent.changeText(screen.getByDisplayValue('1'), '2');
+        await act(async () => first.resolve(estimateFor(1)));
+
+        // A stale result could reset the visible size or only the precise
+        // value used for the next conversion and Save.
+        expect(screen.getByDisplayValue('2')).toBeTruthy();
+        expect(screen.queryByDisplayValue('240')).toBeNull();
+        fireEvent.press(screen.getByText('Convert with AI'));
+        expect(requestAiUnitConversion).toHaveBeenLastCalledWith(
+          expect.objectContaining({ fromAmount: 2, fromUnit: 'cup' })
+        );
+        await screen.findByDisplayValue('480');
+        fireEvent.press(screen.getByText('Add Food'));
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            servingSize: '2',
+            servingUnit: 'cup',
+            calories: '480',
+            sodium: '',
+            addedSugars: '',
+          })
+        );
+      }
+    );
+
+    it.each(['12.345', '0', ''])(
+      'keeps a manual added sugars edit of "%s" when an earlier estimate finishes',
+      async (value) => {
+        const onSubmit = jest.fn();
+        const screen = renderAiConversion(5, onSubmit);
+        const pending = delayNextEstimate();
+        await convertWithAi(screen);
+        fireEvent.changeText(addedSugarsInput(screen), value);
+        expect(screen.getByText('Convert with AI')).toBeTruthy();
+        await act(async () => pending.resolve(estimateFor(1)));
+
+        expect(addedSugarsInput(screen).props.value).toBe(value);
+        saveManualNutrition(screen);
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({ addedSugars: value, sodium: '66' })
+        );
+      }
+    );
+
+    it('keeps a custom nutrient edit through Save when an earlier estimate finishes', async () => {
+      mockCustomNutrients = [{ name: 'Zinc', unit: 'mg' }];
+      const onSubmit = jest.fn();
+      const screen = renderAiConversion(null, onSubmit);
+      const pending = delayNextEstimate();
+      await convertWithAi(screen);
+      fireEvent.changeText(screen.getByDisplayValue('8'), '19');
+      await act(async () => pending.resolve(estimateFor(1)));
+
+      expect(screen.getByDisplayValue('19')).toBeTruthy();
+      saveManualNutrition(screen);
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ customNutrients: { Zinc: 19 }, sodium: '66' })
+      );
+    });
+
+    it.each([{ serving_size: 100, serving_unit: 'g' }, {}])(
+      'keeps scanned nutrition through Save when an earlier estimate finishes (serving patch: %j)',
+      async (serving) => {
+        const onSubmit = jest.fn();
+        const screen = renderAiConversion(null, onSubmit);
+        const pending = delayNextEstimate();
+        await convertWithAi(screen);
+        screen.scanLabel({
+          ...serving,
+          calories: 317,
+          protein: 12.345,
+          sodium: 0,
+        });
+        await act(async () => pending.resolve(estimateFor(1)));
+
+        expect(screen.getByDisplayValue('317')).toBeTruthy();
+        expect(screen.getByLabelText('Sodium (mg)').props.value).toBe('0');
+        saveManualNutrition(screen);
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            servingSize: String(serving.serving_size ?? 1),
+            servingUnit: serving.serving_unit ?? 'cup',
+            calories: '317',
+            protein: '12.345',
+            sodium: '0',
+          })
+        );
+      }
+    );
+
+    it('keeps the estimate when the scan has no recognized serving or nutrient values', async () => {
+      const screen = renderAiConversion(null, jest.fn());
+      const pending = delayNextEstimate();
+      await convertWithAi(screen);
+      screen.scanLabel({ name: 'Oats', calories: null });
+      expect(screen.getByText('Estimating…')).toBeTruthy();
+      await act(async () => pending.resolve(estimateFor(1)));
+      expect(screen.getByDisplayValue('240')).toBeTruthy();
+    });
+
+    it('retries with the scanned amount and unit while the old estimate is pending', async () => {
+      const onSubmit = jest.fn();
+      const screen = renderAiConversion(null, onSubmit);
+      const first = delayNextEstimate();
+      const second = delayNextEstimate();
+      await convertWithAi(screen);
+      screen.scanLabel({ serving_size: 2, serving_unit: 'tbsp' });
+      fireEvent.press(screen.getByText('Convert with AI'));
+      expect(requestAiUnitConversion).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          fromAmount: 2,
+          fromUnit: 'tbsp',
+          toUnit: 'g',
+        })
+      );
+      await act(async () => first.resolve(estimateFor(1)));
+      expect(screen.getByText('Estimating…')).toBeTruthy();
+      await act(async () =>
+        second.resolve({
+          ...estimateFor(2),
+          fromUnit: 'tbsp',
+          estimatedAmount: 30,
+        })
+      );
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          servingSize: '2',
+          servingUnit: 'tbsp',
+          calories: '30',
+        })
+      );
+    });
+
+    it('requires a new serving size after the user clears it mid-estimate', async () => {
+      const screen = renderAiConversion(null, jest.fn());
+      const first = delayNextEstimate();
+      await convertWithAi(screen);
+      fireEvent.changeText(screen.getByDisplayValue('1'), '');
+      await act(async () => first.resolve(estimateFor(1)));
+      fireEvent.press(screen.getByText('Convert with AI'));
+      expect(requestAiUnitConversion).toHaveBeenCalledTimes(1);
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({ text1: 'Set a serving size first' })
+      );
+    });
+
+    const selectSavedGrams = async (screen: ReturnType<typeof render>) => {
+      mockUnitSelectionPayload = {
+        kind: 'existing',
+        variant: {
+          id: 'variant-g',
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 100,
+          protein: 0,
+          carbs: 0,
+          fat: 0,
+        },
+      };
+      await act(async () => {
+        fireEvent.press(screen.getByText('Use Converted Unit'));
+      });
+    };
+
+    it('preserves the edited serving and unknown nutrients when canceling after an estimate', async () => {
+      const onSubmit = jest.fn();
+      const cancel = jest.fn(async () => false);
+      const screen = renderAiConversion(null, onSubmit, true, cancel);
+      await convertWithAi(screen);
+      await screen.findByDisplayValue('240');
+      // The completed estimate describes one cup. Restoring it would undo this edit.
+      fireEvent.changeText(screen.getByDisplayValue('1'), '2');
+      await selectSavedGrams(screen);
+
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(screen.getByDisplayValue('480')).toBeTruthy();
+      expect(screen.getByLabelText('Sodium (mg)').props.value).toBe('');
+      expect(addedSugarsInput(screen).props.value).toBe('');
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          servingUnit: 'cup',
+          servingSize: '2',
+          calories: '480',
+          fiber: '24',
+          sugars: '0',
+          sodium: '',
+          potassium: '',
+          addedSugars: '',
+        })
+      );
+    });
+
+    it('keeps the cup draft retryable when a saved unit switch is canceled', async () => {
+      const onSubmit = jest.fn();
+      const confirmation = Promise.withResolvers<boolean>();
+      const screen = renderAiConversion(
+        null,
+        onSubmit,
+        true,
+        () => confirmation.promise
+      );
+      const first = delayNextEstimate();
+      await convertWithAi(screen);
+      await selectSavedGrams(screen);
+
+      // The old estimate can finish while the discard dialog is open.
+      await act(async () =>
+        first.resolve({ ...estimateFor(1), estimatedAmount: 120 })
+      );
+      await act(async () => confirmation.resolve(false));
+      expect(screen.queryByDisplayValue('120')).toBeNull();
+      fireEvent.press(screen.getByText('Convert with AI'));
+      expect(requestAiUnitConversion).toHaveBeenCalledTimes(2);
+      expect(requestAiUnitConversion).toHaveBeenLastCalledWith(
+        expect.objectContaining({ fromAmount: 1, fromUnit: 'cup', toUnit: 'g' })
+      );
+      await screen.findByDisplayValue('240');
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          servingUnit: 'cup',
+          servingSize: '1',
+          calories: '240',
+        })
+      );
+    });
+
+    it('keeps a saved unit selected while an earlier estimate finishes', async () => {
+      const onSubmit = jest.fn();
+      const screen = renderAiConversion(null, onSubmit);
+      const first = delayNextEstimate();
       await convertWithAi(screen);
 
-      await waitFor(() => {
-        expect(screen.getByDisplayValue('240')).toBeTruthy();
-        expect(screen.queryByDisplayValue('7')).toBeNull();
-      });
+      await selectSavedGrams(screen);
+      await act(async () => first.resolve(estimateFor(1)));
+      fireEvent.press(screen.getByText('Add Food'));
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          servingSize: '100',
+          servingUnit: 'g',
+          calories: '100',
+        })
+      );
+    });
+
+    it('ignores an old failure while the new estimate is pending', async () => {
+      const screen = renderAiConversion(null, jest.fn());
+      const first = delayNextEstimate();
+      const second = delayNextEstimate();
+      jest.mocked(Toast.show).mockClear();
+      await convertWithAi(screen);
+      fireEvent.changeText(screen.getByDisplayValue('1'), '2');
+      fireEvent.press(screen.getByText('Convert with AI'));
+
+      await act(async () => first.reject(new Error('Old estimate failed')));
+      expect(Toast.show).not.toHaveBeenCalled();
+      expect(screen.getByText('Estimating…')).toBeTruthy();
+      await act(async () => second.resolve(estimateFor(2)));
+      expect(screen.getByDisplayValue('480')).toBeTruthy();
     });
 
     it('scales a known zero added sugars instead of clearing it', async () => {
@@ -1333,9 +1723,12 @@ describe('FoodForm', () => {
         protein: 0.0005,
         carbs: 0.0008,
         fat: 0.0002,
+        polyunsaturated_fat: 0.00005,
+        monounsaturated_fat: 0.0001,
       },
     };
 
+    const onSubmit = jest.fn();
     const screen = render(
       <FoodForm
         showAutoScaleNutrition
@@ -1377,7 +1770,7 @@ describe('FoodForm', () => {
           },
           onUnitSelectionChange: jest.fn(),
         }}
-        onSubmit={jest.fn()}
+        onSubmit={onSubmit}
       />
     );
 
@@ -1395,6 +1788,14 @@ describe('FoodForm', () => {
     expect(screen.getByDisplayValue('0.1')).toBeTruthy();
     expect(screen.getByDisplayValue('0.16')).toBeTruthy();
     expect(screen.getByDisplayValue('0.04')).toBeTruthy();
+    fireEvent.press(screen.getByText('Add Food'));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        servingUnit: 'mg',
+        polyunsaturatedFat: '0.01',
+        monounsaturatedFat: '0.02',
+      })
+    );
   });
 
   it('keeps the serving-size number for compatible zero-calorie foods', async () => {
@@ -1545,7 +1946,7 @@ describe('FoodForm', () => {
     );
   });
 
-  it('does not submit a previous added sugars value when the selected variant has none', () => {
+  it('clears previous nutrient values when the selected variant has none', () => {
     const onSubmit = jest.fn();
     const known: FoodUnitVariant = {
       id: 'variant-1',
@@ -1556,6 +1957,7 @@ describe('FoodForm', () => {
       protein: 10,
       carbs: 8,
       fat: 4,
+      sodium: 66,
       added_sugars: 7.25,
     };
     const unknown: FoodUnitVariant = {
@@ -1563,6 +1965,7 @@ describe('FoodForm', () => {
       id: 'variant-oz',
       serving_size: 1,
       serving_unit: 'oz',
+      sodium: undefined,
       added_sugars: null,
     };
     const initialValues = {
@@ -1592,7 +1995,7 @@ describe('FoodForm', () => {
     fireEvent.press(screen.getByText('Add Food'));
 
     expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({ addedSugars: '' })
+      expect.objectContaining({ sodium: '', addedSugars: '' })
     );
   });
 

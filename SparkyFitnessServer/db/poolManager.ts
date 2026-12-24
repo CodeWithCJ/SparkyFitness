@@ -2,6 +2,7 @@ import pg from 'pg';
 import { log } from '../config/logging.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
+  getWorkAbortSignal,
   isInsideWorkScope,
   noteWorkActivity,
   throwIfWorkAborted,
@@ -61,6 +62,41 @@ function noteQueriesAsWorkActivity(pool: pg.Pool): void {
     }) as typeof client.query;
   });
 }
+const RESTORED_WHILE_RUNNING =
+  'A backup was restored while this work ran; it stopped so it does not write what it read before the restore.';
+
+/**
+ * A restore in place cannot end the sessions of a role the owner may not
+ * signal (the app role on a reduced-privilege install), so a connection a
+ * write request or job holds across it stays open. Its next query is refused
+ * while a restore runs and once the restored database is in, as a new
+ * connection would be. Callback and streaming queries (cursors, COPY) pass
+ * unchecked, and so do ROLLBACK and COMMIT, so stopped work can still end its
+ * transaction: one that touched a table blocks the load until it ends, so a
+ * transaction spanning a restore has written nothing.
+ */
+function refuseHeldQueriesAfterRestore(pool: pg.Pool): void {
+  pool.on('connect', (client) => {
+    const query = client.query.bind(client) as (...args: unknown[]) => unknown;
+    client.query = ((...args: unknown[]) => {
+      if (!(isWriteRequest() || isInsideWorkScope()) || !isCheckableQuery(args))
+        return query(...args);
+      return refuseWorkDuringRestore({
+        query: query as pg.ClientBase['query'],
+      }).then(() => query(...args));
+    }) as typeof client.query;
+  });
+}
+
+function isCheckableQuery(args: unknown[]): boolean {
+  const [first] = args;
+  if (typeof args.at(-1) === 'function') return false;
+  const config = first as { submit?: unknown; text?: unknown } | undefined;
+  if (typeof config?.submit === 'function') return false;
+  const text = typeof first === 'string' ? first : config?.text;
+  return typeof text === 'string' && !/^\s*(ROLLBACK|COMMIT|END)\b/i.test(text);
+}
+
 function createOwnerPoolInstance() {
   const newPool = new Pool({
     user: process.env.SPARKY_FITNESS_DB_USER,
@@ -79,6 +115,7 @@ function createOwnerPoolInstance() {
   });
   handleConnectionLoss(newPool, 'owner');
   noteQueriesAsWorkActivity(newPool);
+  refuseHeldQueriesAfterRestore(newPool);
   return newPool;
 }
 function createAppPoolInstance() {
@@ -99,6 +136,7 @@ function createAppPoolInstance() {
   });
   handleConnectionLoss(newPool, 'app');
   noteQueriesAsWorkActivity(newPool);
+  refuseHeldQueriesAfterRestore(newPool);
   trackPoolProgress(newPool);
   return newPool;
 }
@@ -114,13 +152,78 @@ function _getRawAppPool() {
   }
   return appPoolInstance;
 }
+async function acquireWithAbortSignal(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  connect: () => Promise<any>,
+  signal: AbortSignal | undefined
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<any> {
+  if (!signal) return connect();
+  signal.throwIfAborted();
+  let handedOff = false;
+  let releasedLate = false;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const releaseLate = (lateClient: any) => {
+    if (handedOff || releasedLate) return;
+    releasedLate = true;
+    lateClient.release();
+  };
+  const pending = connect();
+  let onAbort: (() => void) | undefined;
+  try {
+    const client = await Promise.race([
+      pending,
+      new Promise<never>((_resolve, reject) => {
+        onAbort = () => {
+          pending.then(releaseLate, () => {});
+          reject(signal.reason ?? new Error('Work aborted'));
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+      }),
+    ]);
+    if (releasedLate) {
+      signal.throwIfAborted();
+    }
+    handedOff = true;
+    return client;
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+  }
+}
+
+async function raceWithAbortSignal<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined
+): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    promise.catch(() => {});
+    throw signal.reason ?? new Error('Work aborted');
+  }
+  let onAbort: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_resolve, reject) => {
+        onAbort = () => {
+          promise.catch(() => {});
+          reject(signal.reason ?? new Error('Work aborted'));
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+      }),
+    ]);
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+  }
+}
+
 /**
  * Borrows a client with RLS context set for the target user and authenticated actor.
  * The caller must release it in a finally block; failed context setup discards it.
  * Connection errors while acquiring or setting the context are retried for a
  * few seconds; the caller's own statements are never retried. Refuses inside
  * work that was stopped (see utils/abortScope.ts), also when it was stopped
- * while the acquire waited.
+ * while the acquire or context setup waited.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function getClient(
@@ -133,26 +236,41 @@ async function getClient(
     );
   }
   throwIfWorkAborted();
-  await refuseWorkDuringRestore();
+  const workSignal = getWorkAbortSignal();
+  await raceWithAbortSignal(refuseWorkDuringRestore(), workSignal);
   const store = dbContextStorage.getStore();
   const actualAuthUserId =
     (store?.actorIsFixed && store.authenticatedUserId) ||
     authenticatedUserId ||
     store?.authenticatedUserId ||
     userId;
-  const client = await retryOnConnectionError(async () => {
-    const client = await _getRawAppPool().connect();
-    try {
-      await client.query('SELECT public.set_app_context($1, $2)', [
-        userId,
-        actualAuthUserId,
-      ]);
-      return client;
-    } catch (error) {
-      client.release(true);
-      throw error;
-    }
-  }, requestConnectRetry);
+  const client = await retryOnConnectionError(
+    async () => {
+      const client = await acquireWithAbortSignal(
+        () => _getRawAppPool().connect(),
+        workSignal
+      );
+      if (workSignal?.aborted) {
+        client.release();
+        workSignal.throwIfAborted();
+      }
+      try {
+        await raceWithAbortSignal(
+          client.query('SELECT public.set_app_context($1, $2)', [
+            userId,
+            actualAuthUserId,
+          ]),
+          workSignal
+        );
+        return client;
+      } catch (error) {
+        client.release(true);
+        throw error;
+      }
+    },
+    requestConnectRetry,
+    workSignal
+  );
   return unlessWorkAborted(client);
 }
 /**
@@ -172,10 +290,13 @@ function withFixedActor<T>(actorUserId: string, work: () => T): T {
 }
 async function getSystemClient() {
   throwIfWorkAborted();
-  await refuseWorkDuringRestore();
+  const workSignal = getWorkAbortSignal();
+  await raceWithAbortSignal(refuseWorkDuringRestore(), workSignal);
   const client = await retryOnConnectionError(
-    async () => _getRawOwnerPool().connect(),
-    requestConnectRetry
+    () =>
+      acquireWithAbortSignal(() => _getRawOwnerPool().connect(), workSignal),
+    requestConnectRetry,
+    workSignal
   );
   return unlessWorkAborted(client);
 }
@@ -186,7 +307,8 @@ async function getSystemClient() {
  * write into the restored database or race the uploads swap. A write request
  * or scheduled job still running once the restored database is in gets none
  * either, since it may write what it read before. A connection it already
- * holds is ended by the swap.
+ * holds is ended by the swap, or refused its next query after a restore in
+ * place (refuseHeldQueriesAfterRestore).
  */
 async function refuseWorkDuringRestore(
   connection?: Pick<pg.ClientBase, 'query'>
@@ -198,9 +320,7 @@ async function refuseWorkDuringRestore(
     );
   }
   if (restoredSinceAdmitted()) {
-    throw new Error(
-      'A backup was restored while this work ran; it stopped so it does not write what it read before the restore.'
-    );
+    throw new Error(RESTORED_WHILE_RUNNING);
   }
 }
 // The acquire can wait (queued behind a full pool, connect retries) past the
@@ -208,13 +328,21 @@ async function refuseWorkDuringRestore(
 async function unlessWorkAborted<
   T extends Pick<pg.PoolClient, 'release' | 'query'>,
 >(client: T): Promise<T> {
+  const workSignal = getWorkAbortSignal();
+  let inFlight = false;
   try {
     throwIfWorkAborted();
     // On the connection already held: asking the pool for another while
     // holding this one can starve a full pool.
-    await refuseWorkDuringRestore(client);
+    inFlight = true;
+    await raceWithAbortSignal(refuseWorkDuringRestore(client), workSignal);
+    inFlight = false;
   } catch (error) {
-    client.release();
+    if (inFlight && workSignal?.aborted) {
+      client.release(true);
+    } else {
+      client.release();
+    }
     throw error;
   }
   noteWorkActivity();

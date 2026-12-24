@@ -2,6 +2,7 @@ import express, { RequestHandler } from 'express';
 import {
   CreateMedicationBodySchema,
   UpdateMedicationBodySchema,
+  UpdateMedicationStockBodySchema,
   CreateScheduleBodySchema,
   UpdateScheduleBodySchema,
   CreatePenBodySchema,
@@ -556,6 +557,17 @@ const createMedication: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateMedicationBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // The app repeating a create whose reply was lost.
+    if (body.data.id) {
+      const stored = await medicationRepository.getMedicationById(
+        req.userId,
+        body.data.id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     const med = await medicationRepository.createMedication(
       req.userId,
       body.data
@@ -595,6 +607,30 @@ const updateMedication: RequestHandler = async (req, res, next) => {
       params.data.id,
       body.data
     );
+    if (!med) {
+      res.status(404).json({ error: 'Medication not found' });
+      return;
+    }
+    res.json(med);
+  } catch (error) {
+    next(error);
+  }
+};
+
+const updateMedicationStock: RequestHandler = async (req, res, next) => {
+  try {
+    const params = UuidParamSchema.safeParse(req.params);
+    if (!params.success) return badRequest(res, params.error);
+    const body = UpdateMedicationStockBodySchema.safeParse(req.body);
+    if (!body.success) return badRequest(res, body.error);
+    const found = await medicationRepository.updateStock(
+      req.userId,
+      params.data.id,
+      body.data
+    );
+    const med = found
+      ? await medicationRepository.getMedicationById(req.userId, params.data.id)
+      : null;
     if (!med) {
       res.status(404).json({ error: 'Medication not found' });
       return;
@@ -660,6 +696,16 @@ const createEntry: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateMedicationEntryBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    if (body.data.client_id) {
+      const stored = await medicationEntryRepository.findEntryByClientId(
+        req.userId,
+        body.data.client_id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     // Resolve timezone-aware defaults so we don't fall back to UTC CURRENT_DATE
     if (!body.data.entry_date) {
       const tz = await loadUserTimezone(req.userId);
@@ -935,6 +981,31 @@ router.put(
 );
 router.delete('/:id', deleteMedication);
 
+/**
+ * @swagger
+ * /v2/medications/{id}/stock:
+ *   put:
+ *     summary: Set, refill or stop tracking a medication's stock
+ *     tags: [Medications]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               quantity: { type: number, nullable: true }
+ *               add: { type: number }
+ *               units_per_dose: { type: number, nullable: true }
+ *               low_stock_threshold: { type: number, nullable: true }
+ *               low_stock_days: { type: integer, nullable: true }
+ *     responses:
+ *       200: { description: The medication with its stock_remaining }
+ *       404: { description: Medication not found }
+ */
+router.put('/:id/stock', updateMedicationStock);
+
 // --- Schedules ------------------------------------------------------------
 
 const addSchedule: RequestHandler = async (req, res, next) => {
@@ -943,6 +1014,17 @@ const addSchedule: RequestHandler = async (req, res, next) => {
     if (!params.success) return badRequest(res, params.error);
     const body = CreateScheduleBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // The app repeating a create whose reply was lost.
+    if (body.data.id) {
+      const stored = await medicationRepository.findSchedule(
+        req.userId,
+        body.data.id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     const schedule = await medicationRepository.addSchedule(
       req.userId,
       params.data.medicationId,
@@ -1040,6 +1122,17 @@ const createPen: RequestHandler = async (req, res, next) => {
     if (!params.success) return badRequest(res, params.error);
     const body = CreatePenBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // The app repeating a create whose reply was lost.
+    if (body.data.id) {
+      const stored = await medicationPenRepository.findPen(
+        req.userId,
+        body.data.id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     const pen = await medicationPenRepository.createPen(
       req.userId,
       params.data.medicationId,
@@ -1114,6 +1207,16 @@ const createInjection: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateInjectionBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    if (body.data.client_id) {
+      const stored = await injectionRepository.findInjectionByClientId(
+        req.userId,
+        body.data.client_id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     // Resolve timezone-aware defaults so we don't fall back to UTC CURRENT_DATE
     if (!body.data.entry_date) {
       const tz = await loadUserTimezone(req.userId);
@@ -1130,6 +1233,11 @@ const createInjection: RequestHandler = async (req, res, next) => {
     );
     res.status(201).json(injection);
   } catch (error) {
+    // The medication or pen was deleted: retrying cannot help, so say so.
+    if ((error as { code?: string }).code === '23503') {
+      res.status(400).json({ error: 'Medication or pen not found' });
+      return;
+    }
     next(error);
   }
 };
@@ -1204,6 +1312,17 @@ const createStep: RequestHandler = async (req, res, next) => {
     if (!params.success) return badRequest(res, params.error);
     const body = CreateTitrationStepBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // The app repeating a create whose reply was lost.
+    if (body.data.id) {
+      const stored = await titrationRepository.findStep(
+        req.userId,
+        body.data.id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     const step = await titrationRepository.createStep(
       req.userId,
       params.data.medicationId,

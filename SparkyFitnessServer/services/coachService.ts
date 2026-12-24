@@ -128,6 +128,7 @@ function builtinView(
       ...(catalog?.toolCategories ?? []),
     ] as ChatToolCategorySlug[],
     settings: row?.settings ?? {},
+    write_mode: row?.write_mode ?? null,
     unread,
   };
 }
@@ -146,6 +147,7 @@ function customView(row: UserCoachRow, unread: number): CoachView {
     instructions: row.instructions,
     tool_categories: toolCategoriesOf(row),
     settings: row.settings ?? {},
+    write_mode: row.write_mode ?? null,
     unread,
   };
 }
@@ -273,6 +275,7 @@ export async function updateBuiltinCoach(
           }
         : undefined,
       settings,
+      writeMode: patch.write_mode,
     }
   );
   return builtinView(key, row, 0);
@@ -294,6 +297,8 @@ function customInput(
     aiRule:
       patch.ai_rule !== undefined ? patch.ai_rule : (current?.aiRule ?? null),
     enabled: patch.enabled ?? current?.enabled ?? false,
+    // Left out keeps the stored value; null clears it.
+    writeMode: patch.write_mode,
   };
   const problem = customCoachModeProblem({
     mode: merged.mode,
@@ -406,6 +411,9 @@ export async function previewBuiltinCoach(
       includeStalls: key === 'training',
       includeGoalStreaks: key === 'nutrition',
       includeCycle: true,
+      includeSteps: true,
+      includeMoodTrend: true,
+      includeSymptoms: true,
     }
   );
 }
@@ -429,6 +437,9 @@ export async function previewDraft(
     includeStalls: true,
     includeGoalStreaks: true,
     includeCycle: true,
+    includeSteps: true,
+    includeMoodTrend: true,
+    includeSymptoms: true,
   });
 }
 
@@ -438,6 +449,13 @@ export async function getUnread(userId: string) {
     total: by_coach.reduce((sum, item) => sum + item.count, 0),
     by_coach,
   };
+}
+
+/** Today's questions not answered yet, in the person's own day, since an
+ * answer is saved to today (`answerNudge`). */
+export async function getOpenQuestions(userId: string) {
+  const tz = await loadUserTimezone(userId);
+  return aiCoachRepository.listOpenQuestions(userId, todayInZone(tz));
 }
 
 export async function markThreadRead(userId: string, coachId: string) {
@@ -635,6 +653,7 @@ export default {
   previewBuiltinCoach,
   previewDraft,
   getUnread,
+  getOpenQuestions,
   markThreadRead,
   reactToNudge,
   getKnowledge,

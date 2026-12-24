@@ -1,4 +1,8 @@
 import { useRef, useState } from 'react';
+import { serverMayBeDown } from '../utils/serverErrors';
+import { accountGeneration } from '../offline/accountGeneration';
+import { toastIfKeptOnPhone } from '../offline/savedOnPhoneToast';
+import { queuedCount } from '../offline/wellnessQueue';
 import {
   View,
   Text,
@@ -9,6 +13,8 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { useQueryClient } from '@tanstack/react-query';
+import { serverOnScreen } from '../hooks/serverOnScreen';
 import { useCSSVariable } from 'uniwind';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { FooterSaveBar } from '../components/FormScreenChrome';
@@ -51,6 +57,7 @@ import {
   type SymptomScaleType,
   type SymptomImpact,
   type CreateSymptomEntryBody,
+  CreateSymptomDefinitionBody,
 } from '@workspace/shared';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SymptomLog'>;
@@ -60,6 +67,7 @@ const BRISTOL_TYPES = [1, 2, 3, 4, 5, 6, 7] as const;
 
 export default function SymptomLogScreen({ navigation, route }: Props) {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const locale = useAppLocale();
   const builtInLabels = getBuiltInSymptomLabels(t);
   const tr = (label: string) =>
@@ -320,6 +328,9 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
   };
 
   const saveEntry = async () => {
+    const startedUnder = accountGeneration();
+    // The definition and the log go to the server the screen is showing.
+    const serverConfig = serverOnScreen(queryClient) ?? undefined;
     if (!symptomName.trim()) {
       Alert.alert(
         t('common.error', { defaultValue: 'Error' }),
@@ -344,6 +355,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
     // A built-in becomes a saved definition the first time it is logged, as on
     // the web, so the entry can point at it.
     let entrySymptomId = symptomId;
+    let definition: CreateSymptomDefinitionBody | undefined;
     if (!entrySymptomId && !existingEntry && selectedChoice) {
       entrySymptomId = selectedChoice.definitionId;
       // Saving a built-in overwrites a saved definition of the same name, so
@@ -360,13 +372,18 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
         return;
       }
       if (!entrySymptomId) {
+        const body = definitionBodyFromChoice(selectedChoice);
         try {
-          const def = await saveDefinition.mutateAsync(
-            definitionBodyFromChoice(selectedChoice)
-          );
-          entrySymptomId = def.id;
-        } catch {
-          return;
+          const saved = await saveDefinition.mutateAsync({
+            ...body,
+            quietWhenUnreachable: true,
+            ...(serverConfig && { serverConfig }),
+          });
+          entrySymptomId = saved.id;
+        } catch (error) {
+          if (!serverMayBeDown(error)) return;
+          // Saved along with the log once the server can be reached.
+          definition = body;
         }
       }
     }
@@ -419,10 +436,18 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       })),
     };
 
+    const queuedBefore = queuedCount();
     if (existingEntry) {
       await updateEntry.mutateAsync({ id: existingEntry.id, body: payload });
+      toastIfKeptOnPhone(queuedBefore, t);
     } else {
-      await logEntry.mutateAsync(payload);
+      await logEntry.mutateAsync({
+        ...payload,
+        ...(definition && { definition, queueOnly: true }),
+        startedUnder,
+        ...(serverConfig && { serverConfig }),
+      });
+      toastIfKeptOnPhone(queuedBefore, t);
     }
     navigation.goBack();
   };

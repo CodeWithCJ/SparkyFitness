@@ -1,3 +1,4 @@
+import type { ChatWriteMode } from '@workspace/shared';
 import { randomUUID } from 'node:crypto';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import type {
@@ -42,6 +43,8 @@ export interface UserCoachRow {
   settings: Record<string, unknown>;
   enabled: boolean;
   sort_order: number;
+  /** Null: the same as the person's own chat setting. */
+  write_mode: ChatWriteMode | null;
 }
 
 export interface CheckinCandidate {
@@ -79,7 +82,7 @@ const PROFILE_COLUMNS = `user_id, diet_type, foods_avoid, foods_prefer, tone, no
   paused_until::text AS paused_until, pause_reason, last_checkin_at`;
 
 const COACH_COLUMNS = `id, user_id, builtin_key, name, instructions, tool_categories,
-  mode, rules, ai_rule, settings, enabled, sort_order`;
+  mode, rules, ai_rule, settings, enabled, sort_order, write_mode`;
 
 /** Postgres prints a time as `08:00:00`; the app speaks `HH:MM`. */
 function toHourMinute(time: string): string {
@@ -163,18 +166,20 @@ async function upsertBuiltinCoach(
     enabled?: boolean;
     rules?: CoachRuleOverrides;
     settings?: Record<string, unknown>;
+    writeMode?: UserCoachRow['write_mode'];
   }
 ): Promise<UserCoachRow> {
   const client = await getClient(userId);
   try {
     const result = await client.query(
-      `INSERT INTO user_coaches (user_id, builtin_key, tool_categories, sort_order, enabled, rules, settings)
+      `INSERT INTO user_coaches (user_id, builtin_key, tool_categories, sort_order, enabled, rules, settings, write_mode)
        VALUES ($1, $2, $3, $4, COALESCE($5, false), COALESCE($6::jsonb, '{"version":1,"rules":[]}'::jsonb),
-               COALESCE($7::jsonb, '{}'::jsonb))
+               COALESCE($7::jsonb, '{}'::jsonb), $8)
        ON CONFLICT (user_id, builtin_key) WHERE builtin_key IS NOT NULL DO UPDATE SET
          enabled = COALESCE($5, user_coaches.enabled),
          rules = COALESCE($6::jsonb, user_coaches.rules),
          settings = user_coaches.settings || COALESCE($7::jsonb, '{}'::jsonb),
+         write_mode = CASE WHEN $9::boolean THEN $8 ELSE user_coaches.write_mode END,
          updated_at = now()
        RETURNING ${COACH_COLUMNS}`,
       [
@@ -185,6 +190,8 @@ async function upsertBuiltinCoach(
         patch.enabled ?? null,
         patch.rules ? JSON.stringify(patch.rules) : null,
         patch.settings ? JSON.stringify(patch.settings) : null,
+        patch.writeMode ?? null,
+        patch.writeMode !== undefined,
       ]
     );
     return result.rows[0] as UserCoachRow;
@@ -259,12 +266,49 @@ async function clearNudgesForDay(
 ): Promise<number> {
   const client = await getClient(userId);
   try {
-    const result = await client.query(
+    await client.query('BEGIN');
+    // The chat copies go with them, so no message is left in a coach's
+    // thread whose buttons point at a nudge that is gone.
+    const removed = await client.query(
       `DELETE FROM coach_nudges
-       WHERE user_id = $1 AND local_day = $2`,
+       WHERE user_id = $1 AND local_day = $2
+       RETURNING chat_message_id`,
       [userId, localDay]
     );
-    return result.rowCount ?? 0;
+    const chatIds = (removed.rows as { chat_message_id: string }[]).map(
+      (row) => row.chat_message_id
+    );
+    if (chatIds.length > 0) {
+      await client.query(
+        `DELETE FROM sparky_chat_history
+         WHERE user_id = $1 AND id = ANY($2::uuid[])`,
+        [userId, chatIds]
+      );
+    }
+    await client.query('COMMIT');
+    return removed.rowCount ?? 0;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** The last local day a message was sent because of this signal (for a
+ * record, the day it was celebrated), or null. */
+async function getLastDayWithSignal(
+  userId: string,
+  signal: string
+): Promise<string | null> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT max(local_day)::text AS day FROM coach_nudges
+       WHERE user_id = $1 AND because @> $2::jsonb`,
+      [userId, JSON.stringify([{ signal }])]
+    );
+    return (result.rows[0] as { day: string | null } | undefined)?.day ?? null;
   } finally {
     client.release();
   }
@@ -287,6 +331,31 @@ async function getNudgeKeysForDay(
         (row: { coach_id: string; rule_key: string }) =>
           `${row.coach_id}:${row.rule_key}`
       )
+    );
+  } finally {
+    client.release();
+  }
+}
+
+/** Exercise session/entry ids that already have a post-workout coach nudge. */
+async function findNudgedExerciseEntryIds(
+  userId: string,
+  entryIds: string[]
+): Promise<Set<string>> {
+  if (entryIds.length === 0) return new Set();
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT exercise_entry_id FROM coach_nudges
+       WHERE user_id = $1 AND exercise_entry_id = ANY($2::uuid[])`,
+      [userId, entryIds]
+    );
+    return new Set(
+      result.rows
+        .map(
+          (row: { exercise_entry_id: string | null }) => row.exercise_entry_id
+        )
+        .filter((id: string | null): id is string => id !== null)
     );
   } finally {
     client.release();
@@ -413,6 +482,33 @@ async function listUnreadMessages(userId: string, since: Date | null) {
   }
 }
 
+/** Questions asked on this local day and not answered yet, newest first,
+ * with the text the chat shows. */
+async function listOpenQuestions(userId: string, localDay: string) {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT n.id AS nudge_id, n.coach_id, c.name AS coach_name, c.builtin_key,
+              n.question, h.content AS text, n.created_at
+       FROM coach_nudges n
+       JOIN user_coaches c ON c.id = n.coach_id AND c.user_id = n.user_id
+       JOIN sparky_chat_history h ON h.id = n.chat_message_id AND h.user_id = n.user_id
+       WHERE n.user_id = $1 AND n.local_day = $2
+         AND n.question IS NOT NULL AND n.answered_at IS NULL
+       ORDER BY n.created_at DESC LIMIT 10`,
+      [userId, localDay]
+    );
+    return result.rows.map(
+      (row: { created_at: Date } & Record<string, unknown>) => ({
+        ...row,
+        created_at: row.created_at.toISOString(),
+      })
+    );
+  } finally {
+    client.release();
+  }
+}
+
 async function markRead(userId: string, coachId: string): Promise<void> {
   const client = await getClient(userId);
   try {
@@ -447,6 +543,8 @@ export interface CustomCoachInput {
   rules: CoachRules;
   aiRule: string | null;
   enabled: boolean;
+  /** Undefined keeps what is stored. */
+  writeMode?: UserCoachRow['write_mode'];
 }
 
 async function countCustomCoaches(userId: string): Promise<number> {
@@ -470,8 +568,8 @@ async function createCustomCoach(
   try {
     const result = await client.query(
       `INSERT INTO user_coaches
-         (user_id, name, instructions, tool_categories, mode, rules, ai_rule, enabled, sort_order)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 100)
+         (user_id, name, instructions, tool_categories, mode, rules, ai_rule, enabled, sort_order, write_mode)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 100, $9)
        RETURNING ${COACH_COLUMNS}`,
       [
         userId,
@@ -482,6 +580,7 @@ async function createCustomCoach(
         JSON.stringify(input.rules),
         input.aiRule,
         input.enabled,
+        input.writeMode ?? null,
       ]
     );
     return result.rows[0] as UserCoachRow;
@@ -500,7 +599,9 @@ async function updateCustomCoach(
   try {
     const result = await client.query(
       `UPDATE user_coaches SET name = $3, instructions = $4, tool_categories = $5,
-         mode = $6, rules = $7, ai_rule = $8, enabled = $9, updated_at = now()
+         mode = $6, rules = $7, ai_rule = $8, enabled = $9,
+         write_mode = CASE WHEN $11::boolean THEN $10 ELSE write_mode END,
+         updated_at = now()
        WHERE user_id = $1 AND id = $2 AND builtin_key IS NULL
        RETURNING ${COACH_COLUMNS}`,
       [
@@ -513,6 +614,8 @@ async function updateCustomCoach(
         JSON.stringify(input.rules),
         input.aiRule,
         input.enabled,
+        input.writeMode ?? null,
+        input.writeMode !== undefined,
       ]
     );
     return (result.rows[0] as UserCoachRow | undefined) ?? null;
@@ -806,6 +909,29 @@ async function claimEventScan(
   }
 }
 
+/** Restores the event-scan cursor when shutdown or budget expiry interrupts a
+ * scan before every workout in the claimed window finishes. Rewinds only
+ * backward to `previousSince` so overlapping restores always preserve the
+ * earliest unfinished lower bound; already-saved workouts are skipped via
+ * `findNudgedExerciseEntryIds`. */
+async function unclaimEventScan(
+  userId: string,
+  previousSince: Date
+): Promise<boolean> {
+  const client = await getSystemClient();
+  try {
+    const result = await client.query(
+      `UPDATE coach_profile
+       SET last_event_scan_at = $2
+       WHERE user_id = $1 AND last_event_scan_at > $2`,
+      [userId, previousSince]
+    );
+    return result.rowCount === 1;
+  } finally {
+    client.release();
+  }
+}
+
 /** Rules a person's thumbs-down switched off, with the coach they belong to. */
 async function listNudgesForKnowledge(userId: string) {
   const client = await getClient(userId);
@@ -853,6 +979,8 @@ export default {
   countNudgesForDay,
   clearNudgesForDay,
   getNudgeKeysForDay,
+  getLastDayWithSignal,
+  findNudgedExerciseEntryIds,
   getNudge,
   listNudgeStates,
   countWinsForDay,
@@ -864,10 +992,12 @@ export default {
   recordAnswer,
   clearAnswer,
   claimEventScan,
+  unclaimEventScan,
   listNudgesForKnowledge,
   insertNudgeWithChatMessage,
   getUnreadCounts,
   listUnreadMessages,
+  listOpenQuestions,
   markRead,
   markAllRead,
   getCoachById,

@@ -15,13 +15,25 @@ vi.mock('../models/globalSettingsRepository.js', () => ({
     saveGlobalSettings: vi.fn(),
     isUserAiConfigAllowed: vi.fn(),
   },
+  getMfaMandatorySetting: vi.fn().mockResolvedValue(false),
+  isMfaMandatory: vi.fn().mockResolvedValue(false),
+}));
+vi.mock('../models/userRepository.js', () => ({
+  // The admin below signs in with a password.
+  default: { getCredentialPasswordHash: vi.fn().mockResolvedValue('$2a$h') },
 }));
 vi.mock('../services/openFoodFactsSyncSettingsService.js', () => ({
   getOpenFoodFactsAdminSyncStatus: vi.fn(),
   saveGlobalSettingsWithOpenFoodFactsSync: vi.fn(),
 }));
+let adminHasMfa = false;
 vi.mock('../middleware/authMiddleware', () => ({
-  isAdmin: vi.fn((req, res, next) => next()), // Mock authenticate/admin success
+  // Mock authenticate/admin success, as an admin with or without MFA.
+  isAdmin: vi.fn((req, _res, next) => {
+    req.authenticatedUserId = 'admin-1';
+    req.user = { id: 'admin-1', twoFactorEnabled: adminHasMfa };
+    next();
+  }),
   authenticate: vi.fn((req, res, next) => next()),
 }));
 const app = express();
@@ -57,6 +69,39 @@ describe('Global Settings Routes', () => {
     });
   });
   describe('PUT /admin/global-settings', () => {
+    describe('"Enforce MFA for all users"', () => {
+      beforeEach(() => {
+        adminHasMfa = false;
+        vi.mocked(saveGlobalSettingsWithOpenFoodFactsSync).mockResolvedValue({
+          id: 1,
+        } as never);
+      });
+
+      it('refuses turning it on for an admin without MFA', async () => {
+        const res = await request(app)
+          .put('/admin/global-settings')
+          .send({ is_mfa_mandatory: true });
+        expect(res.statusCode).toBe(409);
+        expect(res.body.code).toBe('MFA_REQUIRED_FOR_ADMIN');
+        expect(saveGlobalSettingsWithOpenFoodFactsSync).not.toHaveBeenCalled();
+      });
+
+      it('turns it on for an admin with MFA', async () => {
+        adminHasMfa = true;
+        const res = await request(app)
+          .put('/admin/global-settings')
+          .send({ is_mfa_mandatory: true });
+        expect(res.statusCode).toBe(200);
+      });
+
+      it('saves other settings with the switch off', async () => {
+        const res = await request(app)
+          .put('/admin/global-settings')
+          .send({ is_mfa_mandatory: false, allow_user_ai_config: true });
+        expect(res.statusCode).toBe(200);
+      });
+    });
+
     it('should update and return global settings', async () => {
       const inputSettings = { allow_user_ai_config: true };
       const savedSettings = { id: 1, allow_user_ai_config: true };

@@ -42,6 +42,8 @@ vi.mock('../integrations/fitbit/fitbitService.js', () => ({ default: {} }));
 vi.mock('../services/fitbitService.js', () => ({ default: {} }));
 vi.mock('../integrations/oura/ouraService.js', () => ({ default: {} }));
 vi.mock('../services/ouraService.js', () => ({ default: {} }));
+vi.mock('../integrations/huawei/huaweiService.js', () => ({ default: {} }));
+vi.mock('../services/huaweiService.js', () => ({ default: {} }));
 vi.mock('../integrations/polar/polarService.js', () => ({ default: {} }));
 vi.mock('../services/polarService.js', () => ({ default: {} }));
 vi.mock('../integrations/strava/stravaService.js', () => ({ default: {} }));
@@ -53,6 +55,7 @@ vi.mock('../services/corosService.js', () => ({ default: {} }));
 
 import fitbitRoutes from '../routes/fitbitRoutes.js';
 import ouraRoutes from '../routes/ouraRoutes.js';
+import huaweiRoutes from '../routes/huaweiRoutes.js';
 import polarRoutes from '../routes/polarRoutes.js';
 import stravaRoutes from '../routes/stravaRoutes.js';
 import withingsRoutes from '../routes/withingsRoutes.js';
@@ -68,6 +71,7 @@ function appWith(mountPath: string, router: express.Router) {
 const cases: Array<[string, express.Router]> = [
   ['/fitbit', fitbitRoutes],
   ['/oura', ouraRoutes],
+  ['/huawei', huaweiRoutes],
   ['/polar', polarRoutes],
   ['/strava', stravaRoutes],
   ['/withings', withingsRoutes],
@@ -94,6 +98,16 @@ describe('integration routers reject switched-context delegates lacking diary ac
       expect(res.statusCode).toBe(403);
     });
   }
+});
+
+describe('Huawei disconnect', () => {
+  it('refuses a switched delegate who has diary access', async () => {
+    permissionState.allow = true;
+    const res = await request(appWith('/huawei', huaweiRoutes))
+      .post('/huawei/disconnect')
+      .send({});
+    expect(res.statusCode).toBe(403);
+  });
 });
 
 // Account linking is self-only, so it must fail for a delegate even when the

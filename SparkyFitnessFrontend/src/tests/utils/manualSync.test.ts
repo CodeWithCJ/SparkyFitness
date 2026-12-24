@@ -37,6 +37,7 @@ describe('manualSyncRequest', () => {
     ['liftosaur', '/integrations/liftosaur/sync', true],
     ['intervals', '/integrations/intervals/sync', true],
     ['zeppbridge', '/integrations/zeppbridge/sync', true],
+    ['huawei', '/integrations/huawei/sync', false],
   ] as const)('%s posts to %s', (type, path, withProviderId) => {
     const request = manualSyncRequest(type, 'row-1', {
       startDate: '2026-12-01',

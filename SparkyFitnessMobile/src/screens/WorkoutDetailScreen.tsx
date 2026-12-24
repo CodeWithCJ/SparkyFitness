@@ -10,6 +10,8 @@ import { useTranslation } from 'react-i18next';
 import { View, Text, TouchableOpacity, Share } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { isServerKnownUnreachable } from '../offline/connection';
+import { accountGeneration } from '../offline/accountGeneration';
+import { getActiveServerConfig, type ServerConfig } from '../services/storage';
 import { queueAfterConnectionFailure } from '../offline/queueAfterFailure';
 import { queueWorkoutUpdate } from '../offline/workoutHandOver';
 import { useQueryClient } from '@tanstack/react-query';
@@ -88,6 +90,7 @@ import { addLog } from '../services/LogService';
 import { getAppLocale } from '../localization/i18n';
 import { extractActivitySummary } from '../utils/activityDetails';
 import {
+  activeWorkoutRunKey,
   seedCompletionFromSession,
   useActiveWorkoutStore,
 } from '../stores/activeWorkoutStore';
@@ -147,6 +150,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     ? 'pl-PL'
     : 'en-US';
   const [session, setSession] = useState(route.params.session);
+  const [sessionAccount] = useState(accountGeneration);
   // Time in each zone across the whole workout, from the zones the watch
   // stored per exercise. Null for a workout logged without one.
   const heartRateZones = useWorkoutHeartRateZones(session.exercises);
@@ -398,22 +402,96 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     }, [session])
   );
 
+  const startInFlightRef = useRef(false);
+
+  // Identifies the live run a start was authorized against, so a lookup that
+  // resolves after another workout became live cannot replace that run.
+  const liveRunIdentity = useCallback(() => {
+    const state = useActiveWorkoutStore.getState();
+    return `${state.sessionId ?? ''}|${String(activeWorkoutRunKey(state) ?? '')}`;
+  }, []);
+
+  const getStartServerConfig =
+    useCallback(async (): Promise<ServerConfig | null> => {
+      let serverConfig: ServerConfig | null;
+      try {
+        serverConfig = await getActiveServerConfig();
+      } catch {
+        Toast.show({
+          type: 'error',
+          text1: t('exerciseMutations.errors.saveWorkout', {
+            defaultValue: 'Failed to save workout',
+          }),
+          text2: t('common.tryAgain', {
+            defaultValue: 'Please try again.',
+          }),
+        });
+        return null;
+      }
+      if (serverConfig == null) {
+        Toast.show({
+          type: 'error',
+          text1: t('liveWorkout.noServerTitle', {
+            defaultValue: 'No Server Connected',
+          }),
+          text2: t('liveWorkout.noServerMessage', {
+            defaultValue:
+              'Configure your server connection in Settings to start a workout.',
+          }),
+        });
+      }
+      return serverConfig;
+    }, [t]);
+
   // Seed the store from this saved session and enter the live screen. `atSetId`
   // starts the cursor on a specific set (the "Start workout here" long-press).
   const enterLiveWorkout = useCallback(
-    (atSetId?: string) => {
-      // Chained so the exact-alarm prompt never stacks on top of the OS
-      // notification-permission dialog.
-      void ensureNotificationPermission().then(() =>
-        maybePromptForExactAlarmPermission()
-      );
-      const store = useActiveWorkoutStore.getState();
-      if (atSetId != null) store.startWorkoutAtSet(session, atSetId);
-      else store.startWorkout(session);
-      armWatchForActiveSession(t);
-      navigation.replace('ActiveWorkout');
+    async (atSetId?: string) => {
+      if (startInFlightRef.current) return;
+      startInFlightRef.current = true;
+      const authorizedRun = liveRunIdentity();
+      try {
+        const serverConfig = await getStartServerConfig();
+        if (sessionAccount !== accountGeneration()) {
+          startInFlightRef.current = false;
+          return;
+        }
+        if (liveRunIdentity() !== authorizedRun) {
+          startInFlightRef.current = false;
+          return;
+        }
+        if (serverConfig == null) {
+          startInFlightRef.current = false;
+          return;
+        }
+        // Chained so the exact-alarm prompt never stacks on top of the OS
+        // notification-permission dialog.
+        void ensureNotificationPermission().then(() =>
+          maybePromptForExactAlarmPermission()
+        );
+        const store = useActiveWorkoutStore.getState();
+        if (atSetId != null)
+          store.startWorkoutAtSet(session, atSetId, serverConfig.id);
+        else
+          store.startWorkout(session, {
+            sourceServerConfigId: serverConfig.id,
+          });
+        armWatchForActiveSession(t);
+        navigation.replace('ActiveWorkout');
+        startInFlightRef.current = false;
+      } catch (error) {
+        startInFlightRef.current = false;
+        throw error;
+      }
     },
-    [session, navigation, t]
+    [
+      getStartServerConfig,
+      liveRunIdentity,
+      session,
+      sessionAccount,
+      navigation,
+      t,
+    ]
   );
 
   // Start this workout, first resolving any other in-progress session through
@@ -426,12 +504,12 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         queryClient,
         {
           onGoToWorkout: () => navigation.navigate('ActiveWorkout'),
-          onClearAndStart: () => enterLiveWorkout(atSetId),
+          onClearAndStart: () => void enterLiveWorkout(atSetId),
         },
         t
       );
       if (prompted) return;
-      enterLiveWorkout(atSetId);
+      void enterLiveWorkout(atSetId);
     },
     [queryClient, navigation, enterLiveWorkout, t]
   );
@@ -450,90 +528,121 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const resumeWorkout = useCallback(async () => {
     if (isResumingWorkout) return;
     setIsResumingWorkout(true);
+    const authorizedRun = liveRunIdentity();
     try {
-      const reopened = await updateWorkout(session.id, {
-        finished_at: null,
-        ...(session.revision != null
-          ? { revision: Number(session.revision) }
-          : {}),
-      });
-      const resumedEntryDate = reopened.entry_date ?? session.entry_date;
-      if (resumedEntryDate != null) {
-        invalidateExerciseCache(queryClient, normalizeDate(resumedEntryDate));
-      }
-      void ensureNotificationPermission().then(() =>
-        maybePromptForExactAlarmPermission()
-      );
-      const store = useActiveWorkoutStore.getState();
-      store.startWorkout(reopened);
-      armWatchForActiveSession(t);
-      navigation.replace('ActiveWorkout');
-    } catch (error) {
-      if (serverMayBeDown(error)) {
-        // No server (#1983): resume on this phone. Reopening is skipped; the
-        // first save once the server is back presents the revision this
-        // screen saw, so a change made elsewhere meanwhile is noticed, and
-        // finishing stamps the session finished again.
+      const serverConfig = await getStartServerConfig();
+      if (sessionAccount !== accountGeneration()) return;
+      if (liveRunIdentity() !== authorizedRun) return;
+      if (serverConfig == null) return;
+      try {
+        const reopened = await updateWorkout(
+          session.id,
+          {
+            finished_at: null,
+            ...(session.revision != null
+              ? { revision: Number(session.revision) }
+              : {}),
+          },
+          serverConfig
+        );
+        if (sessionAccount !== accountGeneration()) return;
+        if (liveRunIdentity() !== authorizedRun) return;
+        const resumedEntryDate = reopened.entry_date ?? session.entry_date;
+        if (resumedEntryDate != null) {
+          invalidateExerciseCache(queryClient, normalizeDate(resumedEntryDate));
+        }
+        void ensureNotificationPermission().then(() =>
+          maybePromptForExactAlarmPermission()
+        );
         const store = useActiveWorkoutStore.getState();
-        store.startWorkout(session);
-        if (session.revision != null) {
-          useActiveWorkoutStore.setState({
-            offlineBaseRevision: Number(session.revision),
+        store.startWorkout(reopened, {
+          sourceServerConfigId: serverConfig.id,
+        });
+        armWatchForActiveSession(t);
+        navigation.replace('ActiveWorkout');
+      } catch (error) {
+        if (sessionAccount !== accountGeneration()) return;
+        if (liveRunIdentity() !== authorizedRun) return;
+        if (serverMayBeDown(error)) {
+          // No server (#1983): resume on this phone. Reopening is skipped; the
+          // first save once the server is back presents the revision this
+          // screen saw, so a change made elsewhere meanwhile is noticed, and
+          // finishing stamps the session finished again.
+          const store = useActiveWorkoutStore.getState();
+          store.startWorkout(session, {
+            sourceServerConfigId: serverConfig.id,
+          });
+          if (session.revision != null) {
+            useActiveWorkoutStore.setState({
+              offlineBaseRevision: Number(session.revision),
+            });
+          }
+          armWatchForActiveSession(t);
+          Toast.show({
+            type: 'info',
+            text1: t('offline.startedTitle', {
+              defaultValue: 'Started offline',
+            }),
+            text2: t('offline.startedMessage', {
+              defaultValue:
+                'This workout is kept on this phone and uploads when your server can be reached.',
+            }),
+          });
+          navigation.replace('ActiveWorkout');
+          return;
+        }
+        if (error instanceof ApiError && error.statusCode === 409) {
+          // Retrying with the same revision would fail again: pull the
+          // server's current session into this screen so the next Resume
+          // presents the fresh revision.
+          try {
+            const fresh = await getWorkout(session.id);
+            setSession(fresh);
+            const freshEntryDate = fresh.entry_date ?? session.entry_date;
+            if (freshEntryDate != null) {
+              invalidateExerciseCache(
+                queryClient,
+                normalizeDate(freshEntryDate)
+              );
+            }
+          } catch {
+            // Best-effort refresh; the toast below still tells the user.
+          }
+          Toast.show({
+            type: 'error',
+            text1: t('workout.resumeConflictTitle', {
+              defaultValue: 'Workout changed elsewhere',
+            }),
+            text2: t('workout.resumeConflictMessage', {
+              defaultValue:
+                'This workout was updated on another device or tab. Reload it and try again.',
+            }),
+          });
+        } else {
+          Toast.show({
+            type: 'error',
+            text1: t('workout.resumeFailedTitle', {
+              defaultValue: 'Could not resume workout',
+            }),
+            text2: t('workout.resumeFailedMessage', {
+              defaultValue: 'Please try again.',
+            }),
           });
         }
-        armWatchForActiveSession(t);
-        Toast.show({
-          type: 'info',
-          text1: t('offline.startedTitle', {
-            defaultValue: 'Started offline',
-          }),
-          text2: t('offline.startedMessage', {
-            defaultValue:
-              'This workout is kept on this phone and uploads when your server can be reached.',
-          }),
-        });
-        navigation.replace('ActiveWorkout');
-        return;
-      }
-      if (error instanceof ApiError && error.statusCode === 409) {
-        // Retrying with the same revision would fail again: pull the
-        // server's current session into this screen so the next Resume
-        // presents the fresh revision.
-        try {
-          const fresh = await getWorkout(session.id);
-          setSession(fresh);
-          const freshEntryDate = fresh.entry_date ?? session.entry_date;
-          if (freshEntryDate != null) {
-            invalidateExerciseCache(queryClient, normalizeDate(freshEntryDate));
-          }
-        } catch {
-          // Best-effort refresh; the toast below still tells the user.
-        }
-        Toast.show({
-          type: 'error',
-          text1: t('workout.resumeConflictTitle', {
-            defaultValue: 'Workout changed elsewhere',
-          }),
-          text2: t('workout.resumeConflictMessage', {
-            defaultValue:
-              'This workout was updated on another device or tab. Reload it and try again.',
-          }),
-        });
-      } else {
-        Toast.show({
-          type: 'error',
-          text1: t('workout.resumeFailedTitle', {
-            defaultValue: 'Could not resume workout',
-          }),
-          text2: t('workout.resumeFailedMessage', {
-            defaultValue: 'Please try again.',
-          }),
-        });
       }
     } finally {
       setIsResumingWorkout(false);
     }
-  }, [isResumingWorkout, navigation, queryClient, session, t]);
+  }, [
+    getStartServerConfig,
+    isResumingWorkout,
+    liveRunIdentity,
+    navigation,
+    queryClient,
+    session,
+    sessionAccount,
+    t,
+  ]);
 
   const beginResumeWorkout = useCallback(() => {
     const prompted = promptForActiveWorkoutConflict(
@@ -564,26 +673,37 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     [canEdit]
   );
 
+  const startHereAtMenuTarget = useCallback(() => {
+    if (setMenuTargetId != null) beginWorkout(setMenuTargetId);
+  }, [beginWorkout, setMenuTargetId]);
+
   const setMenuItems = useMemo<ActionSheetItem[]>(() => {
     if (setMenuTargetId == null) return [];
-    const items: ActionSheetItem[] = [
+    return [
       {
         key: 'edit',
         label: t('common.edit', { defaultValue: 'Edit' }),
         onPress: startEditing,
       },
+      ...(isWorkoutActive
+        ? []
+        : [
+            {
+              key: 'start-here',
+              label: t('workoutDetail.actions.startHere', {
+                defaultValue: 'Start workout here',
+              }),
+              onPress: startHereAtMenuTarget,
+            },
+          ]),
     ];
-    if (!isWorkoutActive) {
-      items.push({
-        key: 'start-here',
-        label: t('workoutDetail.actions.startHere', {
-          defaultValue: 'Start workout here',
-        }),
-        onPress: () => beginWorkout(setMenuTargetId),
-      });
-    }
-    return items;
-  }, [setMenuTargetId, isWorkoutActive, startEditing, beginWorkout, t]);
+  }, [
+    setMenuTargetId,
+    isWorkoutActive,
+    startEditing,
+    startHereAtMenuTarget,
+    t,
+  ]);
 
   // "Save as preset": review-and-save through the preset create form,
   // prefilled from this session. Not gated on canEdit — templating a synced

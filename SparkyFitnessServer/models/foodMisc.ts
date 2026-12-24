@@ -1,8 +1,10 @@
 import { getClient, getSystemClient } from '../db/poolManager.js';
+import { holdImageSnapshotSource } from './diaryImageSnapshotLock.js';
 import { FOOD_VARIANT_NUTRIENT_FIELDS } from '@workspace/shared';
 import type { FoodVariantNutrientField } from '@workspace/shared';
 import type { FoodEntrySnapshot } from '../types/nutrition.js';
 import { convertEntryQuantity } from '../utils/foodEntryQuantityConversion.js';
+import { normalizePortionUnit } from '../utils/foodPortionResolver.js';
 import {
   doseScale,
   supplementScanWhere,
@@ -508,13 +510,19 @@ async function updateFoodEntriesSnapshot(
   foodId: string,
   variantId: string,
   newSnapshotData: FoodEntrySnapshot,
-  syncImages: boolean = true
+  syncImages: boolean = true,
+  expectedSource?: {
+    foodUpdatedAt: string;
+    variantUpdatedAt: string;
+  }
 ): Promise<{
   rowCount: number;
   replacedEntryImages: string[];
   // The entries whose photos were read: the only image folders the caller may
   // clean up (a stored path can name any folder).
   syncedEntryIds: string[];
+  /** True when a newer food/variant revision skipped the propagation. */
+  superseded: boolean;
 }> {
   const client = await getClient(userId); // User-specific operation
   try {
@@ -524,6 +532,67 @@ async function updateFoodEntriesSnapshot(
     // file: nothing would ever reference it again, and nothing would delete it.
     await client.query('BEGIN');
 
+    // The photos come from the food as it is inside this transaction, not as
+    // the caller read it earlier: a recipe picture save (#4031) that finished
+    // in between would otherwise have this refresh put the route path back
+    // over the local copy it just gave these entries. The food's picture lock
+    // makes a save in progress finish first, and a save that starts now wait
+    // and then move these entries itself (models/diaryImageSnapshotLock.ts).
+    // Taken before the entry row locks, in the order the save takes them.
+    let images = newSnapshotData.images ?? [];
+    if (syncImages) {
+      await holdImageSnapshotSource(client, 'food', foodId);
+      const food = await client.query(
+        'SELECT images FROM foods WHERE id = $1',
+        [foodId]
+      );
+      if (food.rows.length > 0) {
+        const stored: unknown = food.rows[0].images;
+        images = Array.isArray(stored)
+          ? stored.filter(
+              (image): image is string =>
+                typeof image === 'string' && image.length > 0
+            )
+          : [];
+      }
+    }
+
+    if (expectedSource) {
+      // Bulk sync propagates the revision it committed. Lock the variant then
+      // the food (the serving-edit lock order) and skip if the owner saved a
+      // newer edit first, so an older bulk propagation cannot overwrite a
+      // newer explicit diary refresh.
+      const variantRow = await client.query(
+        `SELECT updated_at::text AS updated_at
+           FROM food_variants
+          WHERE id = $1 AND food_id = $2
+          FOR SHARE`,
+        [variantId, foodId]
+      );
+      const foodRow = await client.query(
+        `SELECT updated_at::text AS updated_at
+           FROM foods
+          WHERE id = $1
+          FOR SHARE`,
+        [foodId]
+      );
+      const variantUpdatedAt = variantRow.rows[0]?.updated_at as
+        string | undefined;
+      const foodUpdatedAt = foodRow.rows[0]?.updated_at as string | undefined;
+      if (
+        variantUpdatedAt !== expectedSource.variantUpdatedAt ||
+        foodUpdatedAt !== expectedSource.foodUpdatedAt
+      ) {
+        await client.query('ROLLBACK');
+        return {
+          rowCount: 0,
+          replacedEntryImages: [],
+          syncedEntryIds: [],
+          superseded: true,
+        };
+      }
+    }
+
     // Locks the rows the UPDATE touches and reads what it needs from them:
     // each entry's current serving, so its logged quantity can be carried into
     // the new serving unit, and (when photos are synced) its diary-set photos.
@@ -532,7 +601,7 @@ async function updateFoodEntriesSnapshot(
     // The whole images column, not the unnested paths: FOR UPDATE cannot be
     // applied to a set-returning function or a DISTINCT query.
     const existing = await client.query(
-      `SELECT id, quantity, serving_size, serving_unit, images
+      `SELECT id, quantity, serving_size, serving_unit, unit, images
          FROM food_entries
         WHERE user_id = $1
           AND food_id = $2
@@ -545,6 +614,7 @@ async function updateFoodEntriesSnapshot(
       quantity: number | string | null;
       serving_size: number | string | null;
       serving_unit: string | null;
+      unit: string | null;
       images: unknown;
     }[];
 
@@ -563,7 +633,7 @@ async function updateFoodEntriesSnapshot(
     // Entries whose serving unit changes get their quantity converted (see
     // convertEntryQuantity); everything else keeps the quantity it has.
     const convertedIds: string[] = [];
-    const convertedQuantities: number[] = [];
+    const convertedQuantities: (number | null)[] = [];
     const toNumber = (value: number | string | null | undefined) =>
       value === null || value === undefined ? null : Number(value);
     const newServingSize = toNumber(newSnapshotData.serving_size);
@@ -572,12 +642,38 @@ async function updateFoodEntriesSnapshot(
     // taking the new serving without a converted quantity is the bug this
     // conversion exists to prevent.
     const updatableIds: string[] = [];
-    const newUnit = (newSnapshotData.serving_unit ?? '').trim();
+    // Compared in standard spelling: "grams" and "g" are the same unit, and treating them as
+    // different would drop the entry from the update instead of carrying its quantity over.
+    const newUnit = normalizePortionUnit(newSnapshotData.serving_unit ?? '');
+    // An entry logged in the same unit under another spelling ("grams" against
+    // "g") keeps its quantity, but its own `unit` has to follow the food to the
+    // spelling the variant now uses: the editor and the water total compare that
+    // column against serving_unit as an exact string.
+    const newUnitSpelling = (newSnapshotData.serving_unit ?? '').trim();
+    // Every reader lowercases this column before comparing it, so a case variant
+    // of the standard spelling is safe to write back. An alias is not: the water
+    // total's `sf_volume_unit_to_ml` returns NULL for `milliliters`, so an entry
+    // logged `ml` keeps it when the food spells the same serving that way.
+    const newUnitIsReaderSafe = newUnitSpelling.toLowerCase() === newUnit;
+    const spellingOnly = (unit: string | null) =>
+      newUnitIsReaderSafe &&
+      normalizePortionUnit(unit ?? '') === newUnit &&
+      (unit ?? '') !== newUnitSpelling;
     for (const row of rows) {
-      const unitChanged = (row.serving_unit ?? '').trim() !== newUnit;
+      const unitChanged =
+        normalizePortionUnit(row.serving_unit ?? '') !== newUnit;
       const quantity = toNumber(row.quantity);
+      // Only the entry's own logged unit decides this: an entry logged as
+      // `2 serving` on an `ounces` snapshot is not in ounces, so its unit stays.
+      const resyncSpelling = spellingOnly(row.unit);
       if (quantity === null) {
-        if (!unitChanged) updatableIds.push(String(row.id));
+        if (!unitChanged) {
+          updatableIds.push(String(row.id));
+          if (resyncSpelling) {
+            convertedIds.push(String(row.id));
+            convertedQuantities.push(null);
+          }
+        }
         continue;
       }
       const converted = convertEntryQuantity(
@@ -588,7 +684,13 @@ async function updateFoodEntriesSnapshot(
         newSnapshotData.serving_unit ?? null
       );
       if (converted === null) {
-        if (!unitChanged) updatableIds.push(String(row.id));
+        if (!unitChanged) {
+          updatableIds.push(String(row.id));
+          if (resyncSpelling) {
+            convertedIds.push(String(row.id));
+            convertedQuantities.push(quantity);
+          }
+        }
         continue;
       }
       updatableIds.push(String(row.id));
@@ -626,6 +728,8 @@ async function updateFoodEntriesSnapshot(
           water_ml = $25,
           alcohol_g = $26,
           added_sugars = $27,
+          allergens = $34::text[],
+          traces = $35::text[],
           -- Right-hand sides read the row as it was, so serving_unit here is
           -- the entry's old unit. Converted rows move to the new unit.
           quantity = COALESCE(
@@ -640,7 +744,7 @@ async function updateFoodEntriesSnapshot(
           END
           -- The user picked "nutrition only", so the photo column is left out
           -- of the statement and every entry keeps the photo it shows today.
-          ${syncImages ? ', images = $34::jsonb' : ''}
+          ${syncImages ? ', images = $36::jsonb' : ''}
        WHERE user_id = $28 AND food_id = $29 AND variant_id = $30
          -- Only the rows locked and read above: an entry logged after that
          -- read would otherwise get the new serving with an unconverted quantity.
@@ -680,22 +784,45 @@ async function updateFoodEntriesSnapshot(
         convertedIds,
         convertedQuantities,
         updatableIds,
+        newSnapshotData.allergens ?? null,
+        newSnapshotData.traces ?? null,
         // Postgres rejects a bind with more parameters than the statement
-        // references, so $34 is only supplied when the SET clause uses it.
-        ...(syncImages ? [JSON.stringify(newSnapshotData.images ?? [])] : []),
+        // references, so $36 is only supplied when the SET clause uses it.
+        ...(syncImages ? [JSON.stringify(images)] : []),
       ]
     );
+    // Entries left out above keep their serving and nutrition, but allergen
+    // warnings do not depend on the serving, so they still get the new ones.
+    const skippedIds = rows
+      .map((row) => String(row.id))
+      .filter((id) => !updatableIds.includes(id));
+    let skippedUpdated = 0;
+    if (skippedIds.length > 0) {
+      const skippedResult = await client.query(
+        `UPDATE food_entries
+            SET allergens = $1::text[], traces = $2::text[]
+          WHERE user_id = $3 AND id::text = ANY($4::text[])`,
+        [
+          newSnapshotData.allergens ?? null,
+          newSnapshotData.traces ?? null,
+          userId,
+          skippedIds,
+        ]
+      );
+      skippedUpdated = skippedResult.rowCount ?? 0;
+    }
     // Committed before the caller unlinks anything: a file deleted for a
     // transaction that then rolled back would be gone with its row intact.
     await client.query('COMMIT');
 
     return {
-      rowCount: result.rowCount ?? 0,
+      rowCount: (result.rowCount ?? 0) + skippedUpdated,
       syncedEntryIds: rows.map((row) => String(row.id)),
       // Only report photos that actually stopped being referenced.
       replacedEntryImages: replacedEntryImages.filter(
-        (image) => !(newSnapshotData.images ?? []).includes(image)
+        (image) => !images.includes(image)
       ),
+      superseded: false,
     };
   } catch (error) {
     // Best-effort: the connection may already be unusable, and the original

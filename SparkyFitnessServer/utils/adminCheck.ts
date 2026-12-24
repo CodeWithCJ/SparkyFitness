@@ -1,4 +1,5 @@
 import userRepository from '../models/userRepository.js';
+import type { QueryDeadlineOptions } from '../db/queryDeadline.js';
 
 // Loose shape of the Better Auth user object that may be attached to a request.
 type AdminUser = { email?: unknown; role?: unknown } | null | undefined;
@@ -11,7 +12,8 @@ type AdminUser = { email?: unknown; role?: unknown } | null | undefined;
  */
 export async function resolveIsAdmin(
   user: AdminUser,
-  authenticatedUserId: string
+  authenticatedUserId: string,
+  options?: QueryDeadlineOptions
 ): Promise<boolean> {
   const adminEmail = process.env.SPARKY_FITNESS_ADMIN_EMAIL;
   if (adminEmail && user?.email === adminEmail) {
@@ -22,7 +24,8 @@ export async function resolveIsAdmin(
     return false;
   }
   const role =
-    user?.role || (await userRepository.getUserRole(authenticatedUserId));
+    user?.role ||
+    (await userRepository.getUserRole(authenticatedUserId, options));
   return role === 'admin';
 }
 
@@ -34,11 +37,12 @@ export async function resolveIsAdmin(
  * whose role column has not (yet) been promoted.
  */
 export async function resolveIsAdminByUserId(
-  authenticatedUserId: string
+  authenticatedUserId: string,
+  options?: QueryDeadlineOptions
 ): Promise<boolean> {
   if (!authenticatedUserId) {
     return false;
   }
-  const user = await userRepository.findUserById(authenticatedUserId);
-  return resolveIsAdmin(user, authenticatedUserId);
+  const user = await userRepository.findUserById(authenticatedUserId, options);
+  return resolveIsAdmin(user, authenticatedUserId, options);
 }

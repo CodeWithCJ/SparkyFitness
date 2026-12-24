@@ -3,8 +3,11 @@ import {
   CACHE_COLLECTIONS,
   SINGLE_DOCUMENT_KEY,
 } from '../../offline/collections';
+import { accountGeneration } from '../../offline/accountGeneration';
+import { getOfflineDb } from '../../offline/db';
 import { withOfflineFallback } from '../../offline/withOfflineFallback';
 import { apiFetch } from './apiClient';
+import type { ServerConfig } from '../storage';
 import { UserPreferences } from '../../types/preferences';
 import { isValidTimeZone } from '@workspace/shared';
 import { addLog } from '../LogService';
@@ -118,8 +121,32 @@ export const fetchMoveRingActiveCaloriesSetting = async (): Promise<boolean> =>
  * via server-side COALESCE. POST would be an upsert that resets omitted fields
  * to defaults on INSERT.
  */
+/**
+ * Keeps a preferences answer the server just gave as the phone's saved copy,
+ * so an offline read right after a save does not bring back an older one.
+ * Failures are ignored: the save itself succeeded.
+ */
+export const rememberPreferences = async (
+  value: UserPreferences,
+  serverConfigId: string | null,
+  generation: number
+): Promise<void> => {
+  try {
+    if (!serverConfigId || accountGeneration() !== generation) return;
+    const db = await getOfflineDb();
+    // The account can change while the file opens; checked again at the write.
+    if (accountGeneration() !== generation) return;
+    await putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.preferences, [
+      { key: SINGLE_DOCUMENT_KEY, payload: value },
+    ]);
+  } catch {
+    // Saving for later is a bonus.
+  }
+};
+
 export const updatePreferences = async (
-  data: Partial<UserPreferences>
+  data: Partial<UserPreferences>,
+  serverConfig?: ServerConfig
 ): Promise<UserPreferences> => {
   return apiFetch<UserPreferences>({
     endpoint: '/api/user-preferences',
@@ -127,6 +154,7 @@ export const updatePreferences = async (
     operation: 'update preferences',
     method: 'PUT',
     body: data,
+    serverConfig,
   });
 };
 

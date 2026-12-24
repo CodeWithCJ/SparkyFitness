@@ -1,5 +1,6 @@
 import { getClient } from '../db/poolManager.js';
 import { MedicationEntryReferenceError } from '../utils/medicationEntryErrors.js';
+import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import {
   isDuplicateOfSyncedDose,
   isManualDuplicateOfSyncedDose,
@@ -13,7 +14,49 @@ import type {
 
 const ENTRY_COLS = `id, medication_id, schedule_id, user_id, status, taken_at, scheduled_for, entry_date,
   med_name_snapshot, dose_amount_snapshot, dose_unit_snapshot, notes, source, custom_fields, created_at, updated_at,
-  nutrients_snapshot, source_id`;
+  nutrients_snapshot, source_id, client_id`;
+
+const CLIENT_ID_INDEX = 'idx_medication_entries_user_client_id';
+
+/**
+ * True while a dose still has the time it was given because only its day was
+ * known (`custom_fields.assumed_taken_at`). Such a time says nothing about
+ * which imported dose it is, so it is never matched to one. Setting a real
+ * time ends this.
+ */
+function hasAssumedTime(dose: {
+  taken_at?: string | Date | null;
+  custom_fields?: Record<string, unknown> | null;
+}): boolean {
+  const assumed = dose.custom_fields?.assumed_taken_at;
+  return (
+    typeof assumed === 'string' &&
+    !!dose.taken_at &&
+    new Date(assumed).getTime() === new Date(dose.taken_at).getTime()
+  );
+}
+
+/**
+ * The dose an earlier request with the same client id already created, if any.
+ * Lets the mobile offline queue replay a log without recording it twice.
+ */
+async function findEntryByClientId(
+  userId: string,
+  clientId: string,
+  held?: Awaited<ReturnType<typeof getClient>>
+) {
+  const client = held ?? (await getClient(userId));
+  try {
+    const result = await client.query(
+      `SELECT ${ENTRY_COLS} FROM medication_entries
+        WHERE user_id = $1 AND client_id = $2`,
+      [userId, clientId]
+    );
+    return result.rows[0] ?? null;
+  } finally {
+    if (!held) client.release();
+  }
+}
 
 async function createEntry(userId: string, data: CreateMedicationEntryBody) {
   // PostgreSQL returns lowercase UUIDs. Normalize once so the duplicate check
@@ -86,11 +129,15 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
     // intake. Update the imported row instead of adding a second one, so a
     // supplement's nutrients are never counted twice. Imported medications
     // start without a schedule, so this is the usual way a person logs them.
-    if (medicationId && data.source !== SYNCED_MEDICATION_SOURCE) {
+    if (
+      medicationId &&
+      data.source !== SYNCED_MEDICATION_SOURCE &&
+      !hasAssumedTime(data)
+    ) {
       const takenAt = data.taken_at ? new Date(data.taken_at) : new Date();
       if (Number.isFinite(takenAt.getTime())) {
         const nearby = await client.query(
-          `SELECT id, medication_id, status, taken_at, source
+          `SELECT id, medication_id, status, taken_at, source, client_id
              FROM medication_entries
             WHERE user_id = $1 AND medication_id = $2 AND source = $3
               AND taken_at BETWEEN $4::timestamptz - interval '10 minutes'
@@ -104,9 +151,21 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
         );
         const status = data.status ?? 'taken';
         const duplicate = (
-          nearby.rows as (DoseForDuplicateCheck & { id: string })[]
-        ).find((row) =>
-          isManualDuplicateOfSyncedDose(
+          nearby.rows as (DoseForDuplicateCheck & {
+            id: string;
+            client_id?: string | null;
+          })[]
+        ).find((row) => {
+          // A row already answering to another replay key keeps it; taking it
+          // over would let that request's retry insert a second dose.
+          if (
+            row.client_id &&
+            data.client_id &&
+            row.client_id !== data.client_id
+          ) {
+            return false;
+          }
+          return isManualDuplicateOfSyncedDose(
             {
               medication_id: medicationId,
               status,
@@ -114,8 +173,8 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
               source: data.source ?? 'manual',
             },
             [row]
-          )
-        );
+          );
+        });
         if (duplicate) {
           // The manual log takes ownership of the row: both save orders then
           // leave a manual dose in place when Apple undoes its sample, instead
@@ -138,6 +197,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
                dose_amount_snapshot = COALESCE(dose_amount_snapshot, $9),
                dose_unit_snapshot = COALESCE(dose_unit_snapshot, $10),
                nutrients_snapshot = COALESCE(nutrients_snapshot, $11::jsonb),
+               client_id = COALESCE($13::uuid, client_id),
                updated_at = NOW()
               WHERE id = $1 AND user_id = $3
               RETURNING ${ENTRY_COLS}`,
@@ -156,6 +216,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
                 ? JSON.stringify(nutrientsSnapshot)
                 : null,
               data.source ?? null,
+              data.client_id ?? null,
             ]
           );
           if (updated.rows[0]) {
@@ -173,9 +234,9 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
       `INSERT INTO medication_entries (
          medication_id, schedule_id, user_id, status, taken_at, scheduled_for, entry_date,
          med_name_snapshot, dose_amount_snapshot, dose_unit_snapshot, notes, source, custom_fields,
-         nutrients_snapshot)
+         client_id, nutrients_snapshot)
        VALUES ($1, $2, $3, COALESCE($4, 'taken'), COALESCE($5, NOW()), $6, COALESCE($7, CURRENT_DATE),
-         $8, $9, $10, $11, COALESCE($12, 'manual'), COALESCE($13, '{}'::jsonb), $14)
+         $8, $9, $10, $11, COALESCE($12, 'manual'), COALESCE($13, '{}'::jsonb), $14, $15)
        RETURNING ${ENTRY_COLS}`,
       [
         medicationId,
@@ -191,6 +252,7 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
         data.notes ?? null,
         data.source ?? null,
         data.custom_fields ? JSON.stringify(data.custom_fields) : null,
+        data.client_id ?? null,
         nutrientsSnapshot !== null && nutrientsSnapshot !== undefined
           ? JSON.stringify(nutrientsSnapshot)
           : null,
@@ -200,6 +262,11 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
     return result.rows[0];
   } catch (err) {
     await client.query('ROLLBACK');
+    // Two copies of one replayed request raced: the other committed first.
+    if (data.client_id && isUniqueViolationOn(err, CLIENT_ID_INDEX)) {
+      const winner = await findEntryByClientId(userId, data.client_id, client);
+      if (winner) return winner;
+    }
     throw err;
   } finally {
     client.release();
@@ -301,6 +368,7 @@ async function listEntriesWithInjections(
               i.dose_mg AS dose_amount_snapshot, 'mg'::text AS dose_unit_snapshot,
               i.notes, i.source, i.custom_fields, i.created_at, i.updated_at,
               NULL::jsonb AS nutrients_snapshot, NULL::varchar AS source_id,
+              i.client_id,
               i.site, 'injection'::text AS entry_type
          FROM injection_entries i
          LEFT JOIN medications m ON m.id = i.medication_id
@@ -381,7 +449,7 @@ async function upsertSyncedEntry(
       }
     } else {
       const nearby = await client.query(
-        `SELECT id, medication_id, status, taken_at, source
+        `SELECT id, medication_id, status, taken_at, source, custom_fields
            FROM medication_entries
           WHERE user_id = $1 AND medication_id = $2
             AND (source IS NULL OR source <> $3)
@@ -391,17 +459,22 @@ async function upsertSyncedEntry(
         [userId, data.medication_id, data.source, data.taken_at]
       );
       const duplicate = (
-        nearby.rows as (DoseForDuplicateCheck & { id: string })[]
-      ).find((row) =>
-        isDuplicateOfSyncedDose(
-          {
-            medication_id: data.medication_id,
-            status: data.status,
-            taken_at: data.taken_at,
-            source: data.source,
-          },
-          [row]
-        )
+        nearby.rows as (DoseForDuplicateCheck & {
+          id: string;
+          custom_fields?: Record<string, unknown> | null;
+        })[]
+      ).find(
+        (row) =>
+          !hasAssumedTime(row) &&
+          isDuplicateOfSyncedDose(
+            {
+              medication_id: data.medication_id,
+              status: data.status,
+              taken_at: data.taken_at,
+              source: data.source,
+            },
+            [row]
+          )
       );
       if (duplicate) {
         // Keep the manual row and record the Apple sample on it. The marker
@@ -580,6 +653,8 @@ async function updateEntry(
       }
     }
 
+    let customFields = 'custom_fields';
+    let takenAtParam: number | null = null;
     for (const key of fields) {
       if (data[key] !== undefined) {
         if (key === 'custom_fields') {
@@ -588,21 +663,32 @@ async function updateEntry(
           );
           // The consumed-sample id is a sync association, not person data.
           // Keep it when a full custom-field replacement arrives, or the next
-          // import would add the same Apple sample a second time.
-          updates.push(
-            `custom_fields = CASE
-               WHEN custom_fields->>'consumed_source_id' IS NOT NULL
-               THEN $${index}::jsonb
-                 || jsonb_build_object('consumed_source_id', custom_fields->>'consumed_source_id')
-               ELSE $${index}::jsonb
-             END`
-          );
+          // import would add the same Apple sample a second time. The assumed
+          // time says how to read taken_at, so it stays as well.
+          customFields = `$${index}::jsonb
+            || CASE WHEN custom_fields->>'consumed_source_id' IS NOT NULL
+                 THEN jsonb_build_object('consumed_source_id', custom_fields->>'consumed_source_id')
+                 ELSE '{}'::jsonb END
+            || CASE WHEN custom_fields->>'assumed_taken_at' IS NOT NULL
+                 THEN jsonb_build_object('assumed_taken_at', custom_fields->>'assumed_taken_at')
+                 ELSE '{}'::jsonb END`;
         } else {
+          if (key === 'taken_at') takenAtParam = index;
           updates.push(`${key} = $${index}`);
           values.push(data[key]);
         }
         index++;
       }
+    }
+    // A time the person changed is no longer assumed, even if it is later set
+    // back to the same instant.
+    if (takenAtParam !== null) {
+      customFields = `CASE WHEN taken_at IS DISTINCT FROM $${takenAtParam}::timestamptz
+          THEN (${customFields}) - 'assumed_taken_at'
+          ELSE ${customFields} END`;
+    }
+    if (customFields !== 'custom_fields') {
+      updates.push(`custom_fields = ${customFields}`);
     }
 
     if (updates.length === 0) {
@@ -650,6 +736,7 @@ export {
   deleteSyncedEntry,
 };
 export default {
+  findEntryByClientId,
   createEntry,
   listEntries,
   listEntriesWithInjections,

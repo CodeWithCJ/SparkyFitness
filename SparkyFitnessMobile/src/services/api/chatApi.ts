@@ -87,6 +87,7 @@ interface RawHistoryPart {
   mediaType?: unknown;
   mimeType?: unknown;
   filename?: unknown;
+  providerMetadata?: { sparky?: { takenAt?: unknown } } | null;
 }
 
 function resolveImageMediaType(
@@ -164,11 +165,15 @@ function normalizeHistoryPart(part: unknown): NormalizedHistoryPart | null {
       typeof raw.filename === 'string' && raw.filename.trim().length > 0
         ? raw.filename.trim()
         : undefined;
+    const takenAt = raw.providerMetadata?.sparky?.takenAt;
     return {
       type: 'file',
       mediaType,
       url,
       ...(filename ? { filename } : {}),
+      ...(typeof takenAt === 'string'
+        ? { providerMetadata: { sparky: { takenAt } } }
+        : {}),
     };
   }
 

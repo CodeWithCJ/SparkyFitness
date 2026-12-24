@@ -47,12 +47,12 @@ export const FoodProviderApiKeyField = ({
       {isUsda ? (
         <p className="text-sm text-muted-foreground col-span-2">
           <Trans
-            i18nKey="settings.editProviderForm.getYourAPIKeyFrom3"
+            i18nKey="settings.editProviderForm.getYourAPIKeyFrom4"
             defaults={
-              'Get your API Key from the <link>USDA FoodData Central API Guide</link>.'
+              'Get your API Key from the <site>USDA FoodData Central API Guide</site>.'
             }
             components={{
-              link: (
+              site: (
                 <a
                   href={
                     meta?.apiKeyUrl ||

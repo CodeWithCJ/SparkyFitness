@@ -17,6 +17,7 @@ const mockNavigation = {
   goBack: jest.fn(),
   push: jest.fn(),
   navigate: jest.fn(),
+  replace: jest.fn(),
   isFocused: jest.fn(() => true),
 } as any;
 
@@ -93,6 +94,31 @@ jest.mock('../../src/components/BottomSheetPicker', () => {
         ))}
       </View>
     ),
+  };
+});
+
+// The sheet runs its own queries; here it only records how it was opened and
+// hands back what a test passes to `mockSheet.onAdd`.
+const mockSheet: {
+  present: jest.Mock;
+  onAdd?: (ingredient: MealIngredientDraft) => void;
+  onMoreSources?: (query: string) => void;
+  onClose?: () => void;
+} = { present: jest.fn() };
+jest.mock('../../src/components/recipes/AddIngredientSheet', () => {
+  const React = require('react');
+  return {
+    __esModule: true,
+    default: React.forwardRef((props: any, ref: any) => {
+      mockSheet.onAdd = props.onAdd;
+      mockSheet.onMoreSources = props.onMoreSources;
+      mockSheet.onClose = props.onClose;
+      React.useImperativeHandle(ref, () => ({
+        present: mockSheet.present,
+        dismiss: jest.fn(),
+      }));
+      return null;
+    }),
   };
 });
 
@@ -222,6 +248,170 @@ describe('MealAddScreen', () => {
     mockUpdateMealAsync.mockResolvedValue(undefined);
   });
 
+  it('fills a new meal from an imported recipe and settles matched lines', () => {
+    const screen = renderScreen({
+      ...route,
+      params: {
+        importedRecipe: {
+          method: 'structured',
+          name: 'Lemon Salmon',
+          description: 'Quick dinner',
+          servings: 4,
+          prepMinutes: 15,
+          cookMinutes: 30,
+          sourceUrl: 'https://example.com/salmon',
+          imageUrl: null,
+          tags: ['dinner'],
+          steps: [{ text: 'Bake.', section: null, timer_seconds: null }],
+          ingredients: [
+            {
+              text: '4 salmon fillets',
+              quantity: 4,
+              unit: null,
+              name: 'salmon fillets',
+            },
+            {
+              text: 'Salt to taste',
+              quantity: null,
+              unit: null,
+              name: 'Salt to taste',
+            },
+          ],
+        },
+      },
+    });
+
+    expect(screen.getByDisplayValue('Lemon Salmon')).toBeTruthy();
+    expect(screen.getByDisplayValue('Quick dinner')).toBeTruthy();
+    expect(screen.getByDisplayValue('4')).toBeTruthy();
+    expect(screen.getByText('Ingredients to match (2)')).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText('Skip Salt to taste'));
+    expect(screen.queryByText('Salt to taste')).toBeNull();
+
+    fireEvent.press(screen.getByLabelText('Find food for 4 salmon fillets'));
+    expect(mockSheet.present).toHaveBeenCalledWith({
+      query: 'salmon fillets',
+      line: expect.objectContaining({ text: '4 salmon fillets' }),
+    });
+
+    act(() => {
+      mockSheet.onAdd?.(buildIngredient({ food_name: 'Salmon' }));
+    });
+
+    expect(screen.queryByText('4 salmon fillets')).toBeNull();
+    expect(screen.queryByText(/Ingredients to match/)).toBeNull();
+    expect(screen.getByText(/^Salmon/)).toBeTruthy();
+  });
+
+  it('keeps an imported line when food search closes without a food', () => {
+    const screen = renderScreen({
+      ...route,
+      params: {
+        importedRecipe: {
+          method: 'ai',
+          name: 'Toast',
+          description: null,
+          servings: null,
+          prepMinutes: null,
+          cookMinutes: null,
+          sourceUrl: null,
+          imageUrl: null,
+          tags: [],
+          steps: [],
+          ingredients: [
+            {
+              text: '1 slice bread',
+              quantity: 1,
+              unit: 'slice',
+              name: 'bread',
+            },
+          ],
+        },
+      },
+    });
+
+    fireEvent.press(screen.getByLabelText('Find food for 1 slice bread'));
+    act(() => {
+      mockSheet.onClose?.();
+      focusCallback?.();
+    });
+    expect(screen.getByText('1 slice bread')).toBeTruthy();
+  });
+
+  it('settles a line matched through full food search', () => {
+    const screen = renderScreen({
+      ...route,
+      params: {
+        importedRecipe: {
+          method: 'ai',
+          name: 'Toast',
+          description: null,
+          servings: null,
+          prepMinutes: null,
+          cookMinutes: null,
+          sourceUrl: null,
+          imageUrl: null,
+          tags: [],
+          steps: [],
+          ingredients: [
+            {
+              text: '1 slice bread',
+              quantity: 1,
+              unit: 'slice',
+              name: 'bread',
+            },
+          ],
+        },
+      },
+    });
+
+    fireEvent.press(screen.getByLabelText('Find food for 1 slice bread'));
+    act(() => {
+      mockSheet.onMoreSources?.('bread');
+    });
+    expect(navigation.push).toHaveBeenCalledWith('FoodSearch', {
+      pickerMode: 'meal-builder',
+      subMeals: { excludeMealId: undefined },
+      initialQuery: 'bread',
+    });
+
+    mockConsumePendingMealIngredientSelection.mockReturnValueOnce({
+      ingredient: buildIngredient({ food_name: 'Bread' }),
+    });
+    act(() => {
+      focusCallback?.();
+    });
+    expect(screen.queryByText('1 slice bread')).toBeNull();
+  });
+
+  it('opens the add-ingredient sheet from Add Food', () => {
+    const screen = renderScreen();
+    fireEvent.press(screen.getByLabelText('Add Food'));
+    expect(mockSheet.present).toHaveBeenCalledWith();
+    act(() => {
+      mockSheet.onAdd?.(buildIngredient({ food_name: 'Oats' }));
+    });
+    expect(screen.getByText(/^Oats/)).toBeTruthy();
+    expect(screen.getByText('Whole meal')).toBeTruthy();
+  });
+
+  it('offers recipe import only on an untouched new meal', () => {
+    const screen = renderScreen();
+    fireEvent.press(
+      screen.getByText('Import a recipe from a link, text or photo')
+    );
+    expect(navigation.replace).toHaveBeenCalledWith('RecipeSourceImport');
+
+    fireEvent.changeText(
+      screen.getByPlaceholderText('e.g. Chicken Rice Bowl'),
+      'Lunch'
+    );
+    expect(
+      screen.queryByText('Import a recipe from a link, text or photo')
+    ).toBeNull();
+  });
+
   it('shows an error when the meal name is missing and does not submit', () => {
     const screen = renderScreen();
 
@@ -338,6 +528,12 @@ describe('MealAddScreen', () => {
       serving_size: 1,
       serving_unit: 'serving',
       total_servings: 2,
+      // No recipe detail entered: every recipe field is sent cleared.
+      prep_minutes: null,
+      cook_minutes: null,
+      source_url: null,
+      tags: [],
+      recipe_steps: [],
       foods: [
         {
           food_id: 'food-1',
@@ -462,6 +658,68 @@ describe('MealAddScreen', () => {
     expect(screen.getByText(/Chicken/)).toBeTruthy();
   });
 
+  it('loads recipe fields and saves them back with an added step', async () => {
+    const meal = buildMeal({
+      prep_minutes: 5,
+      cook_minutes: 25,
+      source_url: 'https://example.com/r',
+      tags: ['Dinner', 'Quick'],
+      recipe_steps: [{ text: 'Chop', section: null, timer_seconds: 120 }],
+    });
+    mockUseMeal.mockReturnValue({
+      meal,
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    });
+
+    const screen = renderScreen({
+      ...route,
+      params: { mode: 'edit', mealId: meal.id, initialMeal: meal },
+    });
+
+    expect(screen.getByDisplayValue('Chop')).toBeTruthy();
+    expect(screen.getByDisplayValue('Dinner, Quick')).toBeTruthy();
+    expect(screen.getAllByLabelText('Timer (min)')[0]?.props.value).toBe('2');
+
+    fireEvent.press(screen.getByLabelText('Add step'));
+    fireEvent.changeText(screen.getByLabelText('Step 2'), 'Simmer');
+    pressAction(screen, navigation, 'Save');
+
+    await waitFor(() => {
+      expect(mockUpdateMealAsync).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpdateMealAsync.mock.calls[0][0]).toMatchObject({
+      prep_minutes: 5,
+      cook_minutes: 25,
+      source_url: 'https://example.com/r',
+      tags: ['Dinner', 'Quick'],
+      recipe_steps: [
+        { text: 'Chop', section: null, timer_seconds: 120 },
+        { text: 'Simmer', section: null, timer_seconds: null },
+      ],
+    });
+  });
+
+  it('does not save a recipe with an invalid source link', () => {
+    const meal = buildMeal();
+    mockUseMeal.mockReturnValue({
+      meal,
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    });
+    const screen = renderScreen({
+      ...route,
+      params: { mode: 'edit', mealId: meal.id, initialMeal: meal },
+    });
+
+    fireEvent.changeText(screen.getByLabelText('Source link'), 'example.com');
+    pressAction(screen, navigation, 'Save');
+
+    expect(mockUpdateMealAsync).not.toHaveBeenCalled();
+  });
+
   it('updates an existing meal without changing public visibility', async () => {
     const meal = buildMeal({ is_public: true });
     mockUseMeal.mockReturnValue({
@@ -495,6 +753,12 @@ describe('MealAddScreen', () => {
       serving_size: 1,
       serving_unit: 'serving',
       total_servings: 2,
+      // No recipe detail entered: every recipe field is sent cleared.
+      prep_minutes: null,
+      cook_minutes: null,
+      source_url: null,
+      tags: [],
+      recipe_steps: [],
       foods: [
         {
           food_id: 'food-1',
@@ -735,6 +999,9 @@ describe('MealAddScreen', () => {
       });
 
       fireEvent.press(screen.getByText('Add Food'));
+      act(() => {
+        mockSheet.onMoreSources?.('');
+      });
 
       expect(navigation.push).toHaveBeenCalledWith('FoodSearch', {
         pickerMode: 'meal-builder',

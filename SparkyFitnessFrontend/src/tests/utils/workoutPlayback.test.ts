@@ -107,6 +107,17 @@ describe('workoutPlayback utils', () => {
     ).toBe(true);
   });
 
+  it('caps the sets built for an EMOM preset with a huge time cap', () => {
+    const preset = {
+      ...createPresetFixture(),
+      workout_format: 'emom',
+      time_cap_seconds: 2_000_000_000,
+    } as unknown as WorkoutPreset;
+    const draft = createWorkoutPlaybackDraftFromPreset(preset, '2026-04-27');
+
+    expect(draft.exercises[0]?.sets).toHaveLength(200);
+  });
+
   it('ignores a stray "[" or quote stored as a preset exercise image', () => {
     const base = createPresetFixture();
     const preset = {
@@ -1289,6 +1300,42 @@ describe('resolveDraftExerciseTargets (#4172)', () => {
     });
     expect(targets.engineIncrementKg).toBe(2.5);
     expect(targets.exercise.sets.map((s) => s.weight)).toEqual([62.5, 67.5]);
+  });
+
+  it('climbs the reps of a double progression, then adds the weight', () => {
+    const settings = {
+      progression_mode: 'double_progression',
+      rep_goal: 12,
+      rep_range_min: 8,
+      increment_type: 'weight',
+      increment_value: 2.5,
+    };
+    const sets = [
+      { weight: 40, reps: 8 },
+      { weight: 40, reps: 8 },
+    ];
+    const climbing = targetsOf(bench(settings, sets), 'kg', {
+      previousSets: session([
+        [40, 10],
+        [40, 9],
+      ]),
+    });
+    expect(valuesOf(climbing.exercise)).toEqual([
+      [40, 11],
+      [40, 10],
+    ]);
+
+    const atTop = targetsOf(bench(settings, sets), 'kg', {
+      previousSets: session([
+        [40, 12],
+        [40, 12],
+      ]),
+    });
+    expect(atTop.engineIncrementKg).toBe(2.5);
+    expect(valuesOf(atTop.exercise)).toEqual([
+      [42.5, 8],
+      [42.5, 8],
+    ]);
   });
 
   it('gives a set with no counterpart last time its planned weight', () => {

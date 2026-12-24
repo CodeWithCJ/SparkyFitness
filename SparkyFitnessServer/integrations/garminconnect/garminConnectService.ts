@@ -255,6 +255,14 @@ async function prepareGarminTokens(
   };
 }
 
+async function resetWaterPushForNewAccount(userId: string): Promise<void> {
+  // Loaded only here: this runs once, when the Garmin account changes.
+  const waterPushRepo =
+    await import('../../models/garminWaterPushRepository.js');
+  await waterPushRepo.setPushSetting(userId, false);
+  await waterPushRepo.clearPushes(userId);
+}
+
 async function handleGarminTokens(
   userId: string,
   tokensObj: GarminTokenPayload
@@ -278,6 +286,16 @@ async function handleGarminTokens(
 
     let savedProvider;
     if (provider && provider.id) {
+      if (
+        provider.external_user_id &&
+        tokens.external_user_id &&
+        provider.external_user_id !== tokens.external_user_id
+      ) {
+        // A different Garmin account: what was sent, and the opt-in to send,
+        // belonged to the old one. Done before the link changes, so a failure
+        // leaves the old link and a retry of the login does the reset again.
+        await resetWaterPushForNewAccount(userId);
+      }
       savedProvider =
         await externalProviderRepository.updateExternalDataProvider(
           provider.id,
@@ -535,6 +553,26 @@ async function postGarminData<T extends { new_tokens?: GarminTokenPayload }>(
     );
   }
   return response.data;
+}
+
+/**
+ * The tokens of the caller's own Garmin link, picked from their own providers
+ * so a public provider another account owns can never shadow it.
+ */
+async function getOwnGarminTokens(userId: string): Promise<string> {
+  const providers =
+    await externalProviderRepository.getExternalDataProvidersByUserId(
+      userId,
+      userId
+    );
+  const provider = providers.find(
+    (p: { provider_name: string; user_id: string; garth_dump?: string }) =>
+      p.provider_name === 'garmin' && p.user_id === userId
+  );
+  if (!provider || !provider.garth_dump) {
+    throw new Error('Garmin tokens not found for this user.');
+  }
+  return provider.garth_dump;
 }
 
 /**
@@ -943,6 +981,31 @@ async function fetchHeartRateZones(userId: string): Promise<unknown[]> {
   }
 }
 
+/** The gear (shoes, bikes, ...) on the person's Garmin account. */
+async function fetchGarminGear(userId: string): Promise<unknown[]> {
+  try {
+    const tokens = await getOwnGarminTokens(userId);
+    const response = await postWithRetry<{
+      gear?: unknown[];
+      new_tokens?: GarminTokenPayload;
+    }>(`${GARMIN_MICROSERVICE_URL}/data/gear`, {
+      user_id: userId,
+      tokens,
+    });
+    if (response.data.new_tokens) {
+      await saveRefreshedGarminTokens(userId, tokens, response.data.new_tokens);
+    }
+    return response.data.gear ?? [];
+  } catch (error: unknown) {
+    const { detail, errorData } = formatGarminMicroserviceError(error);
+    log('error', `Error fetching gear for user ${userId}:`, errorData);
+    throw garminIntegrationError(
+      `Failed to read gear from Garmin: ${detail}`,
+      error
+    );
+  }
+}
+
 /**
  * One request to the microservice's root route. Never throws: any failure,
  * including a timeout, reads as unreachable.
@@ -1182,6 +1245,129 @@ async function requestGarminMicroserviceHealth(): Promise<boolean> {
   }
 }
 
+interface WeighInToSend {
+  date: string;
+  weight_kg: number;
+  body_fat_percentage: number | null;
+  previous_weight_kg: number | null;
+}
+
+interface WeighInResult {
+  date: string;
+  status: 'sent' | 'already_on_garmin';
+}
+
+/** Sends weigh-ins to the person's Garmin account (the service skips ones it already has). */
+async function pushWeighIns(
+  userId: string,
+  entries: WeighInToSend[]
+): Promise<WeighInResult[]> {
+  try {
+    const tokens = await getDecryptedGarminTokens(userId);
+    const response = await postWithRetry<{
+      results?: WeighInResult[];
+      new_tokens?: GarminTokenPayload;
+    }>(
+      `${GARMIN_MICROSERVICE_URL}/data/push_weight`,
+      {
+        user_id: userId,
+        tokens,
+        entries,
+      },
+      // A write is never retried: the first attempt may still be running.
+      0
+    );
+    if (response.data.new_tokens) {
+      // Garmin has accepted the weigh-ins by now; a failure to keep refreshed
+      // tokens must not turn into a failed send.
+      try {
+        await saveRefreshedGarminTokens(
+          userId,
+          tokens,
+          response.data.new_tokens
+        );
+      } catch (saveError: unknown) {
+        log(
+          'error',
+          `Could not save refreshed Garmin tokens for user ${userId} after sending weigh-ins:`,
+          saveError
+        );
+      }
+    }
+    return response.data.results ?? [];
+  } catch (error: unknown) {
+    const { detail, errorData } = formatGarminMicroserviceError(error);
+    log('error', `Error sending weigh-ins for user ${userId}:`, errorData);
+    throw garminIntegrationError(
+      `Failed to send weigh-ins to Garmin: ${detail}`,
+      error
+    );
+  }
+}
+
+export interface WaterChangeToSend {
+  date: string;
+  /** Millilitres to add to Garmin's total for the day; negative takes away. */
+  change_ml: number;
+}
+
+export interface WaterChangeResult {
+  date: string;
+  status: 'sent' | 'no_change' | 'partial';
+  /** For 'partial', only the part Garmin took before a later part failed. */
+  change_ml: number;
+}
+
+/**
+ * Adds each day's change to the person's Garmin hydration total. Garmin adds
+ * every log to the day, so the answer lists only the days it took; `error`
+ * says why the rest were not sent.
+ */
+async function pushWaterChanges(
+  userId: string,
+  entries: WaterChangeToSend[]
+): Promise<{ results: WaterChangeResult[]; error: string | null }> {
+  try {
+    const tokens = await getDecryptedGarminTokens(userId);
+    const response = await postWithRetry<{
+      results?: WaterChangeResult[];
+      error?: string | null;
+      new_tokens?: GarminTokenPayload;
+    }>(
+      `${GARMIN_MICROSERVICE_URL}/data/push_water`,
+      { user_id: userId, tokens, entries },
+      // A write is never retried: a repeat would add the water twice.
+      0
+    );
+    if (response.data.new_tokens) {
+      try {
+        await saveRefreshedGarminTokens(
+          userId,
+          tokens,
+          response.data.new_tokens
+        );
+      } catch (saveError: unknown) {
+        log(
+          'error',
+          `Could not save refreshed Garmin tokens for user ${userId} after sending water:`,
+          saveError
+        );
+      }
+    }
+    return {
+      results: response.data.results ?? [],
+      error: response.data.error ?? null,
+    };
+  } catch (error: unknown) {
+    const { detail, errorData } = formatGarminMicroserviceError(error);
+    log('error', `Error sending water for user ${userId}:`, errorData);
+    throw garminIntegrationError(
+      `Failed to send water to Garmin: ${detail}`,
+      error
+    );
+  }
+}
+
 export {
   garminLogin,
   garminResumeLogin,
@@ -1194,6 +1380,7 @@ export {
   syncGarminHealthAndWellness,
   fetchGarminActivitiesAndWorkouts,
   fetchGarminNutritionDiary,
+  fetchGarminGear,
   fetchHeartRateZones,
   pushRunWorkout,
   pushRunWeek,
@@ -1202,6 +1389,8 @@ export {
   formatGarminMicroserviceError,
   checkGarminMicroserviceHealth,
   pushCourse,
+  pushWeighIns,
+  pushWaterChanges,
 };
 
 export default {
@@ -1216,6 +1405,7 @@ export default {
   syncGarminHealthAndWellness,
   fetchGarminActivitiesAndWorkouts,
   fetchGarminNutritionDiary,
+  fetchGarminGear,
   fetchHeartRateZones,
   pushRunWorkout,
   pushRunWeek,
@@ -1224,4 +1414,6 @@ export default {
   formatGarminMicroserviceError,
   checkGarminMicroserviceHealth,
   pushCourse,
+  pushWeighIns,
+  pushWaterChanges,
 };

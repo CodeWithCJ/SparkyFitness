@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FOOD_ESTIMATE_TEXT_MAX_LENGTH } from '@workspace/shared';
 
 export const AnalyzeFoodImageSchema = z
   .object({
@@ -34,7 +35,34 @@ export const AnalyzeFoodImageSchema = z
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .optional()
       .describe(
-        'Optional. Calendar day (YYYY-MM-DD) the user asked this to be logged for (e.g. "yesterday", "last Monday"). Omit for today; the meal card defaults to the user\'s current day.'
+        'Optional. Calendar day (YYYY-MM-DD) the user asked this to be logged for (e.g. "yesterday", "last Monday"), or, when they named none and the message says when the photo was taken, that day (the first photo\'s when there are several). Omit for today; the meal card defaults to the user\'s current day.'
+      ),
+  })
+  .strict();
+
+export const EstimateMealDescriptionSchema = z
+  .object({
+    description: z
+      .string()
+      .max(FOOD_ESTIMATE_TEXT_MAX_LENGTH)
+      .trim()
+      .min(1)
+      .describe(
+        'What the user ate, in their own words, including ingredients and portions (e.g. "half a grilled chicken breast, a handful of mixed greens, a slice of cheddar, one small Roma tomato").'
+      ),
+    meal_type: z
+      .string()
+      .min(1)
+      .optional()
+      .describe(
+        'Optional. The meal slot the user named: breakfast | lunch | dinner | snacks, or a custom meal type name.'
+      ),
+    entry_date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional()
+      .describe(
+        'Optional. Calendar day (YYYY-MM-DD) the user asked about (e.g. "yesterday"). Omit for today.'
       ),
   })
   .strict();
@@ -51,4 +79,7 @@ export const ScanLabelSchema = z
   .strict();
 
 export type AnalyzeFoodImageInput = z.infer<typeof AnalyzeFoodImageSchema>;
+export type EstimateMealDescriptionInput = z.infer<
+  typeof EstimateMealDescriptionSchema
+>;
 export type ScanLabelInput = z.infer<typeof ScanLabelSchema>;

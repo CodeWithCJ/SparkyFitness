@@ -56,19 +56,44 @@ function scaleDistanceStep(
       Math.max(roundTo10(was * (1 - MAX_EASE_PERCENT / 100)), meters)
     );
   }
+  if (factor < 1 && step.meters) meters = Math.min(meters, step.meters);
   if (meters === step.meters) return step;
+  const seconds = Math.max(
+    5,
+    Math.round(
+      step.meters
+        ? (step.seconds * meters) / step.meters
+        : meters * EXPECTED_SECONDS_PER_METER
+    )
+  );
   return {
     ...step,
     meters,
-    seconds: Math.max(
-      5,
-      Math.round(
-        step.meters
-          ? (step.seconds * meters) / step.meters
-          : meters * EXPECTED_SECONDS_PER_METER
-      )
-    ),
+    // Easing never lengthens the expected time, even for a very short one.
+    seconds: factor < 1 ? Math.min(seconds, step.seconds) : seconds,
   };
+}
+
+/**
+ * Whether easing a workout's running by `percent` (negative) would shorten at
+ * least one work step; `adjustRunning` never lengthens a step, so a workout of
+ * only very short steps would come back unchanged.
+ */
+export function canEaseWorkout(
+  workout: ProgramWorkout,
+  percent: number
+): boolean {
+  const factor = 1 + percent / 100;
+  return workout.plan.steps.some((step) => {
+    if (step.kind !== 'work') return false;
+    if (isDistanceStep(step)) {
+      const meters = step.meters ?? 0;
+      return Math.max(MIN_STEP_METERS, roundTo10(meters * factor)) < meters;
+    }
+    return (
+      Math.max(MIN_RUN_SECONDS, roundTo5(step.seconds * factor)) < step.seconds
+    );
+  });
 }
 
 /** Index of the first workout of `week` (0-based), or -1. */
@@ -169,6 +194,8 @@ export function adjustRunning(
           Math.max(roundTo5(was * (1 - MAX_EASE_PERCENT / 100)), seconds)
         );
       }
+      // Easing never lengthens a step, however short it already is.
+      if (percent < 0) seconds = Math.min(seconds, step.seconds);
       if (seconds !== step.seconds) changed = true;
       return { ...step, seconds };
     });

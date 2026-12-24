@@ -20,6 +20,37 @@ class HeartRateZonesRequest(BaseModel):
     personal_api_token: str | None = None
 
 
+class GearRequest(BaseModel):
+    user_id: str
+    tokens: str
+
+
+class WeighInItem(BaseModel):
+    date: str
+    weight_kg: float
+    body_fat_percentage: float | None = None
+    # What this app last sent for the day, when it sent one.
+    previous_weight_kg: float | None = None
+
+
+class PushWeightRequest(BaseModel):
+    user_id: str
+    tokens: str
+    entries: list[WeighInItem]
+
+
+class WaterChangeItem(BaseModel):
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    # Millilitres to add to Garmin's total for the day; negative takes away.
+    change_ml: float = Field(ge=-50000, le=50000)
+
+
+class PushWaterRequest(BaseModel):
+    user_id: str
+    tokens: str
+    entries: list[WaterChangeItem]
+
+
 class HealthAndWellnessRequest(BaseModel):
     user_id: str
     tokens: str | None = None

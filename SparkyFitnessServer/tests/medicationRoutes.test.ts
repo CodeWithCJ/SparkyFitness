@@ -1194,6 +1194,38 @@ describe('Medication Routes V2', () => {
       expect(res.body).toEqual(payload);
     });
 
+    it.each([
+      'stepDays=0',
+      'stepDays=-1',
+      'stepDays=abc',
+      'stepDays=0.0000001',
+      'fromDay=10&toDay=0',
+      'fromDay=0&toDay=1e9',
+      'fromDay=Infinity',
+    ])('refuses an unbounded curve query (%s)', async (qs) => {
+      vi.mocked(glp1Service.getSerumCurve).mockClear();
+      const res = await request(app)
+        .get(`/api/v2/medications/${UID}/glp1/serum-curve?${qs}`)
+        .set('Cookie', cookie);
+      expect(res.statusCode).toBe(400);
+      expect(glp1Service.getSerumCurve).not.toHaveBeenCalled();
+    });
+
+    it('accepts a curve request with no parameters', async () => {
+      vi.mocked(glp1Service.getSerumCurve).mockResolvedValue({
+        drugId: null,
+        curve: [],
+        currentLevelFraction: null,
+        doseDays: [],
+        anchorDate: null,
+        disclaimer: 'x',
+      });
+      const res = await request(app)
+        .get(`/api/v2/medications/${UID}/glp1/serum-curve`)
+        .set('Cookie', cookie);
+      expect(res.statusCode).toBe(200);
+    });
+
     it('returns the site suggestion', async () => {
       const payload = {
         suggestedSiteId: 'right_arm',

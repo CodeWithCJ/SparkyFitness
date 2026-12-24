@@ -414,6 +414,9 @@ export async function processGarminHealthAndWellnessData(
           // Value and stamp travel as a pair: a NULL stamp marks an unordered
           // legacy snapshot, which the gate only lets fill a NULL slot.
           total_calories_captured_at: totalCaloriesCapturedAt,
+          // Garmin's resting figure, kept with this total as its resting part.
+          total_calories_resting:
+            totalCalories !== null ? (summaryItem.bmr_calories ?? null) : null,
           resting_heart_rate: summaryItem.resting_heart_rate ?? null,
           exercise_minutes: intensityItem?.total_intensity_minutes ?? null,
           body_battery_highest:
@@ -1122,6 +1125,7 @@ export async function processGarminSleepData(
       const {
         device_details: deviceDetails,
         overnight_series: overnightSeries,
+        is_nap: isNap,
         ...entry
       } = sleepEntry;
       const result = await measurementService.processSleepEntry(
@@ -1129,7 +1133,11 @@ export async function processGarminSleepData(
         actingUserId,
         // The rest is shaped by the Garmin service's sleep mapper, which
         // isn't typed yet.
-        entry as SleepEntryInput
+        entry as SleepEntryInput,
+        undefined,
+        // The day was cleared above, so a nap is always its own session, even
+        // one that ends within the 4-hour window that would join it to the night.
+        { newSession: isNap === true }
       );
       // Score breakdown, sleep need, naps, breathing, skin temperature and
       // the overnight series; the night was just re-created, so this is

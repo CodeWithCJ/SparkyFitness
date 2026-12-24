@@ -16,6 +16,8 @@ The system is built with **least-privilege boundary isolation** using PostgreSQL
 
 AI service model and reasoning settings remain private to their owner. An administrator can publish a shared configuration; family diary access does not grant access to personal AI credentials or settings.
 
+A meal's recipe details (steps, prep and cook times, tags and source link) are part of the meal, so whoever can see or edit a meal through Family Access sees or edits its recipe too. No separate permission is needed.
+
 Mealie ingredient imports and nutrition sync are available only for your own account. Family delegates can use the resulting reusable meals and diary snapshots through the normal meal-library and diary permissions. Recipe-provider credentials, saved source-food mappings and integration provenance are private, even when a meal is shared. Editing or logging a meal never changes the original Mealie recipe or an earlier diary entry.
 
 Saved Mealie matches are suggestions for each new preparation and require confirmation again. The provider owner can inspect and forget saved choices in the ingredient-import browser or forget an individual suggestion while reviewing a recipe. Forgetting a choice does not change an existing meal or diary entry; delegates cannot view or remove these private choices.
@@ -55,6 +57,12 @@ To copy in the other direction, open **Family Diaries**, choose a member and a m
 
 ---
 
+## Copying within a shared diary
+
+With **Manage Diary**, you can copy meals within the diary you are managing. When an app uses the atomic copy API, that diary keeps a record of the request and the number of meals copied or skipped. Retrying the same request leaves the original copy in place. If you switch profiles, return to the original diary before retrying. The server rejects the retry while another diary is active.
+
+---
+
 ## Chat in a Switched Profile
 
 When you switch to someone's profile on the web, the AI assistant works in their account with your access:
@@ -66,7 +74,20 @@ When you switch to someone's profile on the web, the AI assistant works in their
 - The conversation is yours: it is saved in your own chat history, not theirs, and kept apart from your chats in your own profile.
 - It uses your own AI service, as do label scans and other AI features. To change which one, switch back to your own profile.
 
-Outside MCP tool servers are off by default for each person. Each person turns them on for their own chat in AI settings. Family access cannot change these choices, and chat offers no outside tools while acting for a family member.
+Outside MCP tool servers are off by default for each person. Each person turns them on for their own chat in AI settings. Family access cannot change these choices, and chat offers no outside tools while acting for a family member. After chat works in someone's account by name, outside tools stay off while that step is still among the recent messages chat has loaded.
+
+---
+
+## Chat for Someone by Name
+
+You don't have to switch profiles to ask chat about someone. From your own profile, name the person: "Log two eggs for Alex's breakfast" or "How much protein has Alex had today?" It works for everyone who gave you access.
+
+- Chat can do for them only what their permissions allow, and it says whose account it used.
+- If you name someone who hasn't given you access, chat tells you instead of using your own diary.
+- Before a delete, or a change for someone your latest message doesn't name, chat asks first and names the account. Write the name with a capital, as in "for Alex", or chat asks to be sure.
+- Food photos and the Meal Card save to your own diary. For someone else, name the foods.
+- The same things stay in your own account as after a switch, such as settings and run programs.
+- Their data goes to the AI service you use for chat.
 
 ---
 
@@ -93,6 +114,8 @@ SparkyFitness uses 7 granular permissions to determine exactly what a connected 
 
 **Mood check-ins:** delegates with **Manage Check-in** or **View Reports** access see each of your mood check-ins for a day, including its journal text.
 
+**Routines:** routines are yes/no custom categories with a schedule. They and their daily ticks follow the check-in permission: a delegate with **Manage Check-in** can see and tick them, one with **View Reports** can read them, and cycle categories can never be routines.
+
 **Daily completeness and journal notes:** delegates with **Manage Diary** can set or clear the daily completeness markers (Food, Drinks, Medication, Supplements). Journal notes are private to their owner and are not part of diary access: delegates cannot read or change journal notes, their pictures or custom reflection prompts, even with **Manage Diary** or **View Reports**. Journal notes have their own **Journal** tab and are never shown under Symptoms. An entry type can be one of the standard types or any custom name the writer types. Custom reflection prompts are stored in the owner's private journal settings and only the owner can read, change or reset them.
 
 ---
@@ -116,13 +139,17 @@ Certain tables contain private user data that is **never** accessible to any fam
 - Running goals (`run_goals` table): your weekly running distance target and the race you are counting down to. Like the run program, they are personal and never shared or delegated.
 - Your own run plans (`custom_run_programs` table): plans you wrote yourself, with their names and workouts. They are personal, so they are never shared or delegated.
 - Running fitness tests (`fitness_tests` table): your 5K time trials, 30-minute runs and Cooper tests (outdoors or on a treadmill), their results and the training paces each one gave. They are personal training data, so they are never shared or delegated, and they are not available while you act on behalf of someone else.
+- Garmin weight push log (`garmin_weight_pushes` table): the weight and body fat SparkyFitness last sent to your Garmin Connect account. It belongs to your Garmin connection, so it is never shared or delegated, and only you can turn sending on or off.
+- Garmin water push log (`garmin_water_pushes` table): how much water SparkyFitness has sent to your Garmin Connect account for each day. It belongs to your Garmin connection, so it is never shared or delegated, and only you can turn sending on or off.
 - Intervals.icu nutrition push log (`intervals_nutrition_pushes` table): the daily calorie and macro totals SparkyFitness last wrote to your Intervals.icu account. It belongs to your Intervals.icu connection, so it is never shared or delegated, and only you can turn pushing on or off or remove the pushed data.
 - Your saved routes (`routes` table): routes you drew, imported or saved from a workout, with their points and turn cues. They are personal, so they are never shared or delegated.
 - Your plates and bars (`plate_inventories` table): the bars you own and how many pairs of each plate, for the plate calculator. They are personal, so they are never shared or delegated, and the server refuses requests for them while you act on behalf of someone else. Someone logging workouts for you sees the calculator with the standard set for your weight unit.
+- Your shopping list (`shopping_list_items` table): the things you mean to buy, typed in or added from a recipe. It is personal, so it is never shared or delegated, and the server refuses requests for it while you act on behalf of someone else. Adding a family member's or a public recipe copies its ingredients onto your own list.
 - Your NFC tags (`action_tags` table): each tag's random code, its name and the action a tap runs, such as logging a drink from one of your water containers, a food or a saved meal. Tags are personal, so they are never shared or delegated, and the server refuses requests for them while you act on behalf of someone else. The sticker itself holds only the code.
 - Your saved Custom reports (`custom_reports` table): the charts and formulas you built in Reports > Custom. They are personal, so they are never shared or delegated, and the server refuses requests for them while you act on behalf of someone else.
 - Journal notes (`journal_entries` table), their pictures (`journal_entry_photos` table) and custom reflection prompts (`journal_user_settings` table): personal writing and pictures are strictly owner-only, never shared or delegated, even with **Manage Diary** or **View Reports**. Picture files are served only through the authenticated `GET /api/v2/journal/photos/file/{id}` route and are excluded from the public uploads URLs. Journal API routes refuse every switched or delegated context, the website hides the **Journal** tab and shows an owner-only notice while you act for someone else, and general preference responses never include custom journal prompts.
 - Lab report scans in progress (`lab_report_scan_jobs` table): while a scan of a lab report PDF or photo runs on the server, its result is held for you alone, removed as soon as your app has read it; one that is never collected stops being readable after an hour and is deleted by the next cleanup, which runs every 15 minutes. It is never shared or delegated.
+- Bulk food sync jobs (`food_source_sync_jobs` and `food_source_sync_job_items` tables): a "Sync from source" run belongs to the person who started it and is never shared or delegated. Its per-food results and skipped reasons stay readable for 7 days, then the worker deletes them.
 - [Challenges](/features/challenges) you are in (`challenges` and the other `challenge_*` tables): your challenges, their standings and workout cards. Joining a challenge shares only your scores, display name and workout summaries with that challenge's members, never your diary. A family member who manages your diary does not see your challenges and cannot create, join or leave one for you.
 
 ### 2. Tier 2: Read-Only Profile & Settings Data
@@ -130,11 +157,11 @@ Certain tables contain private user data that is **never** accessible to any fam
 The following data can be **read** by delegates who hold at least one of `can_manage_diary`, `can_manage_checkin`, `can_manage_medications`, `can_manage_symptoms`, or `can_view_reports` — but **only the account owner can modify it**:
 
 - Profile information (`profiles` table — name, date of birth, height, avatar, gender, the optional menstruation status, etc.)
-- General preferences (`user_preferences` table — themes, units, calculation methods, the optional separate activity-calorie and exercise macro adjustment and split settings, calorie safety-floor settings, weekly weight-change goals, calorie cycling settings, report chart scaling, heart rate zone settings (max and resting heart rate, zone method, custom zones — the Heart Rate Zones screen is also owner-only for family members), estimated blood alcohol settings (distribution formula, elimination rate, display unit; the estimate itself and its AI tool are owner-only, see [Estimated Blood Alcohol](/features/diary/blood-alcohol)), your choices of which optional features are on or off on the website and in the mobile app, and Chat/Vision/Voice selections; custom journal reflection prompts are private to the owner and are never included in general preference responses). The website and the mobile app use those feature choices to show or hide parts of their own screens (today Medications, lab results, immunizations, blood pressure, Oral care, Symptoms, Fasting, Mindfulness and AI coaches), the mobile app also stops medication reminders while Medications is off there, brushing reminders while Oral care is off there, fasting goal alerts while Fasting is off there, and the reminders of ongoing symptom episodes while Symptoms is off there, and the server sends coach check-ins only to people who turned AI coaches on; they grant or block no access, and the website ignores them while someone acts for you, so that person sees Medications, Oral care, Symptoms, Fasting and Mindfulness as their permissions allow. Someone acting for you can see them, but only you can change them. Weekly weight-change goals sync across web and mobile and use the same owner-only editing rules as other calculation preferences; changing them does not grant family members additional access. Voice visibility, the System/AI selection, and the separate activity-calorie choice also sync across web and mobile. Only the owner can change them; disabling voice preserves the selected model.
+- General preferences (`user_preferences` table — themes, units, calculation methods, the optional separate activity-calorie and exercise macro adjustment and split settings, calorie safety-floor settings, weekly weight-change goals, calorie cycling settings, report chart scaling, heart rate zone settings (max and resting heart rate, zone method, custom zones — the Heart Rate Zones screen is also owner-only for family members), running critical power (the watts the run power zones are based on), estimated blood alcohol settings (distribution formula, elimination rate, display unit; the estimate itself and its AI tool are owner-only, see [Estimated Blood Alcohol](/features/diary/blood-alcohol)), your choices of which optional features are on or off on the website and in the mobile app, and Chat/Vision/Voice selections; custom journal reflection prompts are private to the owner and are never included in general preference responses). The website and the mobile app use those feature choices to show or hide parts of their own screens (today Medications, lab results, immunizations, blood pressure, Oral care, Symptoms, Fasting, Mindfulness and AI coaches), the mobile app also stops medication reminders while Medications is off there, brushing reminders while Oral care is off there, fasting goal alerts while Fasting is off there, and the reminders of ongoing symptom episodes while Symptoms is off there, and the server sends coach check-ins only to people who turned AI coaches on; they grant or block no access, and the website ignores them while someone acts for you, so that person sees Medications, Oral care, Symptoms, Fasting and Mindfulness as their permissions allow. Someone acting for you can see them, but only you can change them. Weekly weight-change goals sync across web and mobile and use the same owner-only editing rules as other calculation preferences; changing them does not grant family members additional access. Voice visibility, the System/AI selection, and the separate activity-calorie choice also sync across web and mobile. Only the owner can change them; disabling voice preserves the selected model.
 - Nutrient column display preferences (`user_nutrient_display_preferences`)
 - Calorie settings history (`user_calorie_rule_history` — the goal mode, activity level, BMR, exercise macro adjustment and split, calorie cycling, calorie burn deduplication and other calculation settings in force from each change on, so past days keep their calorie and macro targets). It is recorded automatically when the owner changes those settings; family members can see it alongside the preferences, but cannot change it.
 - Dashboard widget layout and the website tabs you hid (`user_dashboard_layouts`). Hidden tabs only change your own view: someone acting for you sees the tabs their permissions allow.
-- Onboarding data and completion status (`onboarding_data`, `onboarding_status`). The setup questions are only ever shown to you: someone acting for you never gets them, and the server refuses to answer, skip or reset them, or to change your goal weight, for you.
+- Onboarding data and completion status (`onboarding_data`, `onboarding_status`). The setup questions are only ever shown to you: someone acting for you never gets them, and the server refuses to answer, skip or reset them, or to change your goal weight, its target date or your body fat goal, or read its plan, for you. They can see your goals on your charts.
 
 Your breastfeeding settings, including your baby's date of birth, are yours alone: nobody acting for you or viewing your diary receives them. They see your calorie goal with the extra in it, and a "+N kcal breastfeeding" line.
 

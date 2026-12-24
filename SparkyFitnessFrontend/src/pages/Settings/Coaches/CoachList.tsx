@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   MAX_CUSTOM_COACHES,
+  coachHabitCategories,
   getBuiltinCoach,
   type CoachCondition,
   type CoachView,
@@ -30,6 +31,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { useCustomCategories } from '@/hooks/Settings/useCustomCategories';
 import { CoachEditorDialog } from './CoachEditorDialog';
+import { CoachWriteModeSelect } from './CoachWriteModeSelect';
 import {
   becauseText,
   coachDescription,
@@ -144,6 +146,16 @@ function CoachRow({ coach }: { coach: CoachView }) {
         {t('coaches.rulesToggle', 'When it speaks up')}
       </Button>
       <BuiltinSettings coach={coach} />
+      {coach.write_mode !== undefined && (
+        <CoachWriteModeSelect
+          id={`coach-write-${key}`}
+          value={coach.write_mode}
+          disabled={update.isPending}
+          onChange={(write_mode) =>
+            update.mutate({ key, body: { write_mode } })
+          }
+        />
+      )}
       {open && (
         <div className="space-y-4">
           {coach.rules.rules.map((rule) => (
@@ -260,9 +272,7 @@ function BuiltinSettings({ coach }: { coach: CoachView }) {
     typeof coach.settings['focus_habit_id'] === 'string'
       ? coach.settings['focus_habit_id']
       : NO_HABIT;
-  const habits = categories.filter(
-    (category) => category.data_type === 'boolean'
-  );
+  const habits = coachHabitCategories(categories);
   return (
     <div className="flex flex-wrap items-end gap-4">
       {wanted.includes('weekday') && (

@@ -1,6 +1,11 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { cacheCount, cacheStats, getCacheRow } from '../offline/cacheStore';
+import {
+  cacheCount,
+  cacheStats,
+  getCacheRow,
+  listCacheRows,
+} from '../offline/cacheStore';
 import { CACHE_COLLECTIONS, PACK_COMPLETED_KEY } from '../offline/collections';
 import { getOfflineDb } from '../offline/db';
 import { subscribeOutboxChanged } from '../offline/events';
@@ -10,11 +15,17 @@ import { uploadsToShow } from '../offline/workoutHandOver';
 import { signedInUserId } from '../offline/syncEngine';
 import type { OutboxRow } from '../offline/types';
 import { getActiveServerConfigId } from '../services/storage';
+import {
+  readWaitingWatchRuns,
+  type WaitingWatchRun,
+} from '../services/watchRunQueue';
 import { offlineStatusQueryKey } from './queryKeys';
 
 export interface OfflineStatus {
   /** Uploads the active server has not confirmed, oldest first. */
   waiting: OutboxRow[];
+  /** Runs the watch recorded alone that are not filed yet (their own queue). */
+  watchRuns: WaitingWatchRun[];
   /** Documents kept for offline use on this phone, and their size. */
   cachedDocuments: number;
   cachedBytes: number;
@@ -28,10 +39,14 @@ export interface OfflineStatus {
   foodsKept: number;
   mealsKept: number;
   foodDaysKept: number;
+  /** Medications, and days of their doses, kept for offline use. */
+  medicationsKept: number;
+  doseDaysKept: number;
 }
 
 const EMPTY: OfflineStatus = {
   waiting: [],
+  watchRuns: [],
   cachedDocuments: 0,
   cachedBytes: 0,
   lastRefreshedAt: null,
@@ -40,6 +55,8 @@ const EMPTY: OfflineStatus = {
   foodsKept: 0,
   mealsKept: 0,
   foodDaysKept: 0,
+  medicationsKept: 0,
+  doseDaysKept: 0,
 };
 
 async function readOfflineStatus(): Promise<OfflineStatus> {
@@ -72,8 +89,20 @@ async function readOfflineStatus(): Promise<OfflineStatus> {
     });
   }
   keptExercises.sort((a, b) => a.name.localeCompare(b.name));
+  const medications = await getCacheRow(
+    db,
+    serverConfigId,
+    CACHE_COLLECTIONS.medications,
+    'all'
+  );
+  const doseDays = await listCacheRows(
+    db,
+    serverConfigId,
+    CACHE_COLLECTIONS.medicationEntriesDay
+  );
   return {
     waiting,
+    watchRuns: await readWaitingWatchRuns().catch(() => []),
     cachedDocuments: stats.documents,
     cachedBytes: stats.bytes,
     lastRefreshedAt: marker?.fetchedAt ?? null,
@@ -86,6 +115,12 @@ async function readOfflineStatus(): Promise<OfflineStatus> {
       serverConfigId,
       CACHE_COLLECTIONS.diaryFoodDay
     ),
+    medicationsKept:
+      (medications?.payload as { value: unknown[] } | undefined)?.value
+        .length ?? 0,
+    // A range read is kept beside the days, and is not a day of its own.
+    doseDaysKept: doseDays.filter((row) => !row.key.startsWith('range:'))
+      .length,
   };
 }
 

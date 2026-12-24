@@ -25,6 +25,7 @@ import CalendarSheet, {
 } from '../components/CalendarSheet';
 import DateNavigator from '../components/DateNavigator';
 import FormInput from '../components/FormInput';
+import WaitingMark from '../components/WaitingMark';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useHeaderActionColors } from '../hooks/useHeaderActionColors';
@@ -53,6 +54,8 @@ import {
   useJournalEntries,
   useJournalStats,
 } from '../hooks/useJournal';
+import { toastIfKeptOnPhone } from '../offline/savedOnPhoneToast';
+import { queuedCount } from '../offline/wellnessQueue';
 
 const PAST_DAYS = 730;
 const FUTURE_DAYS = 366;
@@ -99,6 +102,10 @@ const JournalScreen: React.FC = () => {
   const [viewing, setViewing] = useState<JournalEntryResponse | null>(null);
   const [editing, setEditing] = useState<JournalEditorInitial | null>(null);
   const deleteMutation = useDeleteJournalEntry();
+  const queuedBeforeRef = useRef(0);
+  useEffect(() => {
+    if (editing) queuedBeforeRef.current = queuedCount();
+  }, [editing]);
 
   useEffect(() => {
     const timer = setTimeout(() => setSearch(searchInput.trim()), 300);
@@ -411,6 +418,7 @@ const JournalScreen: React.FC = () => {
                 </Text>
               ) : null}
               <View className="mt-2 flex-row flex-wrap items-center gap-2">
+                <WaitingMark entry={entry} />
                 <View className="self-start rounded-md bg-background px-2 py-0.5">
                   <Text className="text-[10px] font-medium text-text-secondary">
                     {journalCategoryLabel(t, entry.category)}
@@ -825,7 +833,7 @@ const JournalScreen: React.FC = () => {
             <TouchableOpacity
               accessibilityRole="button"
               onPress={() => openNew()}
-              className="mt-4 rounded-lg bg-accent-primary px-4 py-2"
+              className="mt-4 rounded-lg bg-accent-fill px-4 py-2"
             >
               <Text className="text-sm font-semibold text-white">
                 {showDayEmpty
@@ -939,6 +947,7 @@ const JournalScreen: React.FC = () => {
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
+            if (toastIfKeptOnPhone(queuedBeforeRef.current, t)) return;
             Toast.show({
               type: 'success',
               text1: t('journal.saved', { defaultValue: 'Entry saved' }),

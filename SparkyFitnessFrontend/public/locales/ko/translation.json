@@ -3995,7 +3995,6 @@
     "deleteMealPlanKeepsPastHistoryHint": "이 음식은 내 식단 계획에서 사용 중이에요. 삭제하면 일지에서 앞으로 계획된 식사가 제거되지만, 이미 기록한 지난 내역은 보존돼요.",
     "deleteWithHistory": "기록 포함 삭제",
     "failedToRefreshFoodFromSource": "원본에서 음식 데이터를 새로 고치지 못했어요.",
-    "foodRefreshedFromSource": "원본에서 음식 데이터를 새로 고쳤어요. 검토 후 저장하면 적용돼요.",
     "manual": "직접 입력"
   },
   "mealManagement": {

@@ -92,6 +92,15 @@
       "subtitle": "Para gráficas de glucosa.",
       "saveFailed": "No se pudo guardar la unidad de glucosa.",
       "loadFailed": "No se pudo cargar la preferencia. Toca para reintentar."
+    },
+    "nutriScore": {
+      "regionSubtitle": "El envoltotio indica alto contenido de azucar, grasa, sodio o calorías.",
+      "regionNone": "Ninguno",
+      "regionBrazil": "Brasil (ANVISA)",
+      "regionChile": "Chile",
+      "regionMexico": "Méjico",
+      "saveFailed": "No se pudo guardar los ajustes de la etiqueta.",
+      "loadFailed": "No se pudo cargar la preferencia. Pulsa para reintentar."
     }
   },
   "common": {
@@ -1425,7 +1434,6 @@
       "analyzing": "Analizando etiqueta...",
       "retake": "Repetir",
       "usePhoto": "Usar foto",
-      "cropHelp": "Arrastra las esquinas para encuadrar la etiqueta nutricional.",
       "cropPhoto": "Foto de etiqueta nutricional",
       "cropMove": "Mover recorte de etiqueta",
       "cropTopLeft": "Control de recorte superior izquierdo",
@@ -7819,11 +7827,9 @@
   },
   "aiSettings": {
     "server": {
-      "title": "Proveedor de IA del servidor",
       "loading": "Comprobando…",
       "error": "No se pudo comprobar el proveedor de IA.",
-      "none": "No hay ningún proveedor de IA configurado",
-      "description": "Se utiliza para escanear etiquetas, a menos que una opción en el dispositivo se encargue de ello. Los proveedores se configuran en la app web."
+      "none": "No hay ningún proveedor de IA configurado"
     },
     "onDevice": {
       "title": "En el dispositivo (Apple Intelligence)",
@@ -8783,10 +8789,7 @@
       "description": "Tu peso objetivo. Los gráficos de peso lo utilizan para mostrar tu progreso.",
       "placeholder": "Peso objetivo ({{unit}})",
       "invalid": "Introduce un peso mayor que cero.",
-      "save": "Guardar peso objetivo",
-      "clear": "Borrar",
-      "saved": "Peso objetivo guardado.",
-      "saveFailed": "No se pudo guardar el peso objetivo."
+      "clear": "Borrar"
     }
   },
   "reports": {

@@ -90,6 +90,7 @@ export const createExternalProvider = async (
         'garmin_personal',
         'fitbit',
         'oura',
+        'huawei',
         'googlehealth',
         'strava',
         'polar',
@@ -295,6 +296,57 @@ export const handleManualSyncOura = async (
     await postManualSync('oura', undefined, { startDate, endDate, mock });
   } catch (error: unknown) {
     console.error('Error initiating manual Oura sync:', error);
+    throw error;
+  }
+};
+
+export const handleConnectHuawei = async () => {
+  try {
+    const redirectUri = `${window.location.origin}/huawei/callback`;
+    const response = await apiCall(
+      `/integrations/huawei/authorize?redirect_uri=${encodeURIComponent(redirectUri)}`,
+      {
+        method: 'GET',
+      }
+    );
+    if (response && response.authUrl) {
+      window.location.href = response.authUrl;
+    } else {
+      throw new Error('Failed to get Huawei authorization URL.');
+    }
+  } catch (error: unknown) {
+    console.error('Error connecting to Huawei:', error);
+    throw error;
+  }
+};
+
+export const handleDisconnectHuawei = async () => {
+  if (
+    !confirm(
+      'Are you sure you want to disconnect from Huawei Health? This will revoke access and delete all associated tokens.'
+    )
+  )
+    return;
+
+  try {
+    await apiCall(`/integrations/huawei/disconnect`, {
+      method: 'POST',
+    });
+  } catch (error: unknown) {
+    console.error('Error disconnecting from Huawei:', error);
+    throw error;
+  }
+};
+
+export const handleManualSyncHuawei = async (
+  startDate?: string,
+  endDate?: string,
+  mock?: SyncMockOptions
+) => {
+  try {
+    await postManualSync('huawei', undefined, { startDate, endDate, mock });
+  } catch (error: unknown) {
+    console.error('Error initiating manual Huawei sync:', error);
     throw error;
   }
 };
@@ -616,6 +668,10 @@ const fetchOuraStatus = async (): Promise<OAuthStatusResponse> => {
   return apiCall('/integrations/oura/status');
 };
 
+const fetchHuaweiStatus = async (): Promise<OAuthStatusResponse> => {
+  return apiCall('/integrations/huawei/status');
+};
+
 const fetchPolarStatus = async (
   providerId: string
 ): Promise<OAuthStatusResponse> => {
@@ -788,6 +844,14 @@ export const getEnrichedProviders = async (): Promise<
               const status = await fetchOuraStatus();
               enriched.oura_last_sync_at = status.lastSyncAt;
               enriched.oura_token_expires = status.tokenExpiresAt;
+            }
+            break;
+          }
+          case 'huawei': {
+            if (provider.has_token) {
+              const status = await fetchHuaweiStatus();
+              enriched.huawei_last_sync_at = status.lastSyncAt;
+              enriched.huawei_token_expires = status.tokenExpiresAt;
             }
             break;
           }

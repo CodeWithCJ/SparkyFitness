@@ -1,6 +1,7 @@
 import {
   createConcurrencyLimiter,
   runTasksInBatches,
+  runTasksWithConcurrency,
   TimeoutError,
   withTimeout,
 } from '../../src/utils/concurrency';
@@ -140,5 +141,104 @@ describe('createConcurrencyLimiter', () => {
     expect(started).toEqual([1, 2, 3, 4]);
     expect(results[2]).toEqual({ status: 'fulfilled', value: 3 });
     expect(results[3]).toEqual({ status: 'fulfilled', value: 4 });
+  });
+});
+
+describe('runTasksWithConcurrency', () => {
+  test('starts the next item as soon as a slot frees up', async () => {
+    jest.useFakeTimers();
+    try {
+      const started: number[] = [];
+      const delays: Record<number, number> = { 1: 100, 2: 10, 3: 10, 4: 10 };
+      const runPromise = runTasksWithConcurrency([1, 2, 3, 4], 2, (value) => {
+        started.push(value);
+        return new Promise<number>((resolve) =>
+          setTimeout(() => resolve(value), delays[value])
+        );
+      });
+
+      // Item 1 is still running; with fixed batches 3 would wait for it.
+      await jest.advanceTimersByTimeAsync(10);
+      expect(started).toEqual([1, 2, 3]);
+      await jest.advanceTimersByTimeAsync(10);
+      expect(started).toEqual([1, 2, 3, 4]);
+
+      await jest.advanceTimersByTimeAsync(100);
+      const results = await runPromise;
+      expect(results).toEqual(
+        [1, 2, 3, 4].map((value) => ({
+          status: 'fulfilled',
+          value,
+        }))
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('never exceeds the concurrency limit', async () => {
+    let active = 0;
+    let maxActive = 0;
+    await runTasksWithConcurrency([1, 2, 3, 4, 5, 6, 7], 3, async () => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      active--;
+    });
+    expect(maxActive).toBe(3);
+  });
+
+  test('stops starting new items after a matching error', async () => {
+    jest.useFakeTimers();
+    try {
+      const started: number[] = [];
+      const runPromise = runTasksWithConcurrency(
+        [1, 2, 3, 4],
+        2,
+        async (value) => {
+          started.push(value);
+          return withTimeout(
+            new Promise<never>(() => {}),
+            50,
+            `Metric ${value}`
+          );
+        },
+        { stopOnError: (error) => error instanceof TimeoutError }
+      );
+
+      await jest.advanceTimersByTimeAsync(50);
+      const results = await runPromise;
+
+      expect(started).toEqual([1, 2]);
+      expect(results[0].status).toBe('rejected');
+      expect(results[1].status).toBe('rejected');
+      expect(results[2]).toEqual({ status: 'skipped' });
+      expect(results[3]).toEqual({ status: 'skipped' });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('keeps going after errors that do not match stopOnError', async () => {
+    const results = await runTasksWithConcurrency(
+      [1, 2, 3],
+      1,
+      async (value) => {
+        if (value === 2) throw new Error('boom');
+        return value;
+      },
+      { stopOnError: (error) => error instanceof TimeoutError }
+    );
+    expect(results.map((r) => r.status)).toEqual([
+      'fulfilled',
+      'rejected',
+      'fulfilled',
+    ]);
+  });
+
+  test('returns an empty list for no items', async () => {
+    await expect(
+      runTasksWithConcurrency([], 3, async () => 1)
+    ).resolves.toEqual([]);
   });
 });

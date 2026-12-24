@@ -1,8 +1,13 @@
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
+import {
+  holdImageSnapshotSource,
+  holdImageSnapshotSourcesAcrossTransaction,
+} from './diaryImageSnapshotLock.js';
 import { log } from '../config/logging.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
 import format from 'pg-format';
+import { copiedVariantId } from '../utils/foodEntrySnapshot.js';
 import { sanitizeCustomNutrients } from '../utils/foodUtils.js';
 import { toImageArray } from '../utils/imageLocalizer.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
@@ -40,7 +45,7 @@ interface ReviewedSourceEntry extends FoodEntryInput {
   food_entry_meal_id: string | null;
 }
 
-interface SourceMealContainer {
+export interface SourceMealContainer {
   id: string;
   meal_template_id: string | null;
   entry_time: string | null;
@@ -259,7 +264,10 @@ async function createFoodEntry(
     // For entries that are components of a logged meal (food_entry_meal_id present),
     // snapshot data should be directly provided in entryData.
     if (entryData.food_id) {
-      // This is an individual food entry
+      // This is an individual food entry. Held until COMMIT, so a picture the
+      // server is saving for this food either lands before this read or moves
+      // this entry once it commits (models/diaryImageSnapshotLock.ts).
+      await holdImageSnapshotSource(client, 'food', entryData.food_id);
       const foodSnapshotQuery = await client.query(
         `SELECT f.name, f.brand, f.images AS food_images, fv.*
          FROM foods f
@@ -273,7 +281,11 @@ async function createFoodEntry(
           foodSnapshotQuery.rows[0].custom_nutrients || {};
       }
       if (foodSnapshotQuery.rows.length === 0) {
-        throw new Error('Food or variant not found for snapshotting.');
+        // A 404 lets a client tell a deleted food from any other failure.
+        throw Object.assign(
+          new Error('Food or variant not found for snapshotting.'),
+          { statusCode: 404 }
+        );
       }
       snapshot = foodSnapshotQuery.rows[0];
       // Apply inline nutrition overrides if provided by the client.
@@ -695,8 +707,10 @@ async function updateFoodEntry(
         iron = CASE WHEN $42 THEN $27 ELSE iron END,
         glycemic_index = CASE WHEN $42 THEN $28 ELSE glycemic_index END,
         custom_nutrients = CASE WHEN $42 THEN $29 ELSE custom_nutrients END,
-        allergens = CASE WHEN $42 THEN $32 ELSE allergens END,
-        traces = CASE WHEN $42 THEN $33 ELSE traces END,
+        -- Also needs $43: a preserved snapshot carries no allergens or traces
+        -- and keeps the stored ones instead of a stale read.
+        allergens = CASE WHEN $42 AND $43::boolean THEN $32::text[] ELSE allergens END,
+        traces = CASE WHEN $42 AND $43::boolean THEN $33::text[] ELSE traces END,
         entry_time = $34,
         -- NULL means "key omitted": keep whatever override is already stored.
         -- Clearing the override is done by sending an empty array.
@@ -758,6 +772,8 @@ async function updateFoodEntry(
         snapshotData.added_sugars ?? null,
         entryData.cooked_quantity ?? null,
         snapshot !== undefined,
+        snapshotData.allergens !== undefined ||
+          snapshotData.traces !== undefined,
       ]
     );
     const updatedRow = result.rows[0];
@@ -943,6 +959,8 @@ async function getFoodEntriesByDateAndMealType(
         fe.added_sugars,
         fe.glycemic_index,
         fe.custom_nutrients,
+        fe.allergens,
+        fe.traces,
         f.provider_verified,
         -- Per-entry override photo, plus the parent food's own images so the
         -- diary can fall back when the entry has no override of its own.
@@ -1037,13 +1055,14 @@ async function getFoodEntriesByDateRange(
 }
 async function getFoodEntryByDetails(
   userId: string,
-  foodId: string,
+  foodId: string | null,
   mealType: string,
   entryDate: string,
   variantId: string | null,
-  foodEntryMealId = null
+  foodEntryMealId: string | null = null,
+  providedClient?: PoolClient
 ) {
-  const client = await getClient(userId); // User-specific operation
+  const client = providedClient ?? (await getClient(userId)); // User-specific operation
   try {
     const result = await client.query(
       `SELECT fe.id 
@@ -1062,7 +1081,7 @@ async function getFoodEntryByDetails(
     );
     return result.rows[0]; // Returns the entry if found, otherwise undefined
   } finally {
-    client.release();
+    if (!providedClient) client.release();
   }
 }
 
@@ -1088,8 +1107,52 @@ async function copyFoodEntriesWithReview({
   const client = await getClient(targetUserId, actingUserId);
   let transactionStarted = false;
   let releaseError: Error | undefined;
+  let releaseImageSnapshots: (() => Promise<void>) | undefined;
+  const sourceFilter = selections
+    ? 'fe.id = ANY($3::uuid[])'
+    : 'fe.meal_type_id = $3';
+  const sourceParams = [
+    sourceUserId,
+    sourceDate,
+    selections ? selections.map(({ entryId }) => entryId) : sourceMealTypeId,
+  ];
 
   try {
+    // The copied meals take their template's pictures in this SERIALIZABLE
+    // snapshot, which no lock inside the transaction can make newer. Hold the
+    // templates' picture locks on the connection from before BEGIN until after
+    // COMMIT, so a recipe picture save (#4031) either finishes first or waits
+    // and then moves these rows (models/diaryImageSnapshotLock.ts).
+    const templates = (await client.query(
+      `SELECT DISTINCT fem.meal_template_id
+       FROM food_entries fe
+       JOIN food_entry_meals fem ON fem.id = fe.food_entry_meal_id
+       WHERE fe.user_id = $1
+         AND fe.entry_date = $2
+         AND ${sourceFilter}
+         AND fem.meal_template_id IS NOT NULL`,
+      sourceParams
+    )) as { rows: Array<{ meal_template_id?: unknown }> };
+    const heldTemplateIds = new Set(
+      templates.rows.flatMap(({ meal_template_id }) =>
+        typeof meal_template_id === 'string'
+          ? [meal_template_id.toLowerCase()]
+          : []
+      )
+    );
+    try {
+      releaseImageSnapshots = await holdImageSnapshotSourcesAcrossTransaction(
+        client,
+        'meal',
+        heldTemplateIds
+      );
+    } catch (lockError) {
+      // A lock taken before the one that failed may still be held when
+      // releasing it failed too: drop the connection, which ends the session
+      // and frees it, instead of pooling it with the lock.
+      releaseError = lockError as Error;
+      throw lockError;
+    }
     await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
     transactionStarted = true;
 
@@ -1135,19 +1198,15 @@ async function copyFoodEntriesWithReview({
         fe.alcohol_g,
         fe.added_sugars,
         fe.glycemic_index,
-        fe.custom_nutrients
+        fe.custom_nutrients,
+        fe.allergens,
+        fe.traces
        FROM food_entries fe
        WHERE fe.user_id = $1
          AND fe.entry_date = $2
-         AND ${selections ? 'fe.id = ANY($3::uuid[])' : 'fe.meal_type_id = $3'}
+         AND ${sourceFilter}
        FOR SHARE`,
-      [
-        sourceUserId,
-        sourceDate,
-        selections
-          ? selections.map(({ entryId }) => entryId)
-          : sourceMealTypeId,
-      ]
+      sourceParams
     )) as { rows: ReviewedSourceEntry[] };
     const sourceEntries = sourceResult.rows;
     if (
@@ -1230,6 +1289,15 @@ async function copyFoodEntriesWithReview({
           )) as { rows: SourceMealContainer[] };
           const sourceMeal = sourceMealResult.rows[0];
           if (!sourceMeal) throw reviewedCopyConflict();
+          // The meal was linked to another template after the lookup above, so
+          // its picture lock is not held: ask for a fresh copy rather than
+          // copy a picture a save could move without seeing this row.
+          if (
+            sourceMeal.meal_template_id &&
+            !heldTemplateIds.has(sourceMeal.meal_template_id.toLowerCase())
+          ) {
+            throw reviewedCopyConflict();
+          }
 
           const targetMealResult = (await client.query(
             `INSERT INTO food_entry_meals (
@@ -1305,12 +1373,12 @@ async function copyFoodEntriesWithReview({
           cholesterol, sodium, potassium, dietary_fiber, sugars, vitamin_a,
           vitamin_c, calcium, iron, caffeine_mg, water_ml, alcohol_g,
           glycemic_index, custom_nutrients, notes, meal_id, added_sugars,
-          cooked_quantity
+          cooked_quantity, allergens, traces
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
           $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26,
           $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40,
-          $41, $42
+          $41, $42, $43, $44
         ) RETURNING *`,
         [
           targetUserId,
@@ -1320,7 +1388,7 @@ async function copyFoodEntriesWithReview({
           entry.unit,
           targetDate,
           entry.entry_time ?? null,
-          entry.variant_id,
+          copiedVariantId(entry),
           null,
           targetFoodEntryMealId,
           actingUserId,
@@ -1358,6 +1426,8 @@ async function copyFoodEntriesWithReview({
           // The cooked weight belongs to the copied quantity. A quantity
           // picked in the review no longer matches it, so it is dropped.
           copiedCookedQuantity(entry, quantityByEntryId.get(entry.id)),
+          entry.allergens ?? null,
+          entry.traces ?? null,
         ]
       );
       copiedEntries.push(...inserted.rows);
@@ -1378,6 +1448,14 @@ async function copyFoodEntriesWithReview({
     }
     throw error;
   } finally {
+    if (releaseImageSnapshots) {
+      try {
+        await releaseImageSnapshots();
+      } catch (unlockError) {
+        // Dropping the connection ends its session and so frees the locks.
+        releaseError ??= unlockError as Error;
+      }
+    }
     client.release(releaseError);
   }
 }
@@ -1395,6 +1473,10 @@ async function copySelectedFoodEntries(input: SelectedFoodEntryCopyInput) {
   });
 }
 
+// Only the logged-meal rebuild supplies an ID, from DELETE ... RETURNING.
+// Copies and new ingredients always get a fresh database ID.
+type BulkFoodEntry = FoodEntryInput & { retainedComponentId?: string };
+
 /**
  * Inserts many `food_entries` rows in one statement on a caller-supplied
  * client. Split out of `bulkCreateFoodEntries` so a transactional caller can
@@ -1403,10 +1485,13 @@ async function copySelectedFoodEntries(input: SelectedFoodEntryCopyInput) {
  */
 async function bulkCreateFoodEntriesWithClient(
   client: PoolClient,
-  entriesData: FoodEntryInput[]
+  entriesData: BulkFoodEntry[]
 ) {
   const query = `
       INSERT INTO food_entries (
+        allergens,
+        traces,
+        id,
         user_id, 
         food_id, 
         meal_type_id, 
@@ -1449,7 +1534,7 @@ async function bulkCreateFoodEntriesWithClient(
         notes,
         cooked_quantity
       )
-      VALUES %L RETURNING *`;
+      VALUES`;
   const values = entriesData.map((entry: FoodEntryInput) => [
     entry.user_id,
     entry.food_id,
@@ -1494,19 +1579,37 @@ async function bulkCreateFoodEntriesWithClient(
     sanitizeNotes(entry.notes) ?? null,
     entry.cooked_quantity ?? null,
   ]);
-  const formattedQuery = format(query, values);
-  const result = await client.query(formattedQuery);
+  // pg-format expands nested arrays into SQL value lists. Bind the first
+  // two columns as text[] through pg so an empty list stays distinct from NULL.
+  const labels = entriesData.flatMap((entry) => [
+    entry.allergens ?? null,
+    entry.traces ?? null,
+  ]);
+  const rows = values.map((row, i) => {
+    const id = entriesData[i].retainedComponentId;
+    return format(
+      '($%s, $%s, %s, %L)',
+      2 * i + 1,
+      2 * i + 2,
+      id ? format('%L', id) : 'DEFAULT',
+      row
+    );
+  });
+  const result = await client.query(
+    `${query} ${rows.join(', ')} RETURNING *`,
+    labels
+  );
   return result.rows;
 }
 
 async function bulkCreateFoodEntries(
-  entriesData: FoodEntryInput[],
+  entriesData: BulkFoodEntry[],
   authenticatedUserId: string,
   options?: { client?: PoolClient }
 ) {
   log(
     'info',
-    `bulkCreateFoodEntries in foodEntry.js: entriesData: ${JSON.stringify(entriesData)}, authenticatedUserId: ${authenticatedUserId}`
+    `bulkCreateFoodEntries: inserting ${entriesData.length} food entries`
   );
   // For bulk create, assuming all entries belong to the same user,
   // and the first entry's user_id can be used for RLS context.
@@ -1578,6 +1681,15 @@ async function getFoodEntryComponentsByFoodEntryMealId(
     client.release();
   }
 }
+export interface StoredMealComponent {
+  id: string;
+  food_id: string | null;
+  variant_id: string | null;
+  food_name: string | null;
+  allergens: string[] | null;
+  traces: string[] | null;
+}
+
 async function deleteFoodEntryComponentsByFoodEntryMealId(
   foodEntryMealId: string,
   userId: string,
@@ -1587,13 +1699,16 @@ async function deleteFoodEntryComponentsByFoodEntryMealId(
     'info',
     `deleteFoodEntryComponentsByFoodEntryMealId in foodEntry.js: foodEntryMealId: ${foodEntryMealId}, userId: ${userId}`
   );
-  const client = providedClient ?? (await getClient(userId));
+  const client: PoolClient = providedClient ?? (await getClient(userId));
   try {
-    const result = await client.query(
-      'DELETE FROM food_entries WHERE food_entry_meal_id = $1 RETURNING id',
-      [foodEntryMealId]
+    // The edit transaction must use the raw snapshots of exactly the rows
+    // it replaces, without the diary read's fallback to current library labels.
+    const result = await client.query<StoredMealComponent>(
+      `DELETE FROM food_entries WHERE food_entry_meal_id = $1 AND user_id = $2
+       RETURNING id, food_id, variant_id, food_name, allergens, traces`,
+      [foodEntryMealId, userId]
     );
-    return result.rowCount > 0;
+    return result.rows;
   } finally {
     if (!providedClient) client.release();
   }
@@ -1659,24 +1774,93 @@ async function getFoodEntriesBatch(
   }
 }
 
-// Most recent food entries with catalog name/brand. Backs the chatbot
-// sparky_get_recent_food_entries tool.
-async function getRecentFoodEntries(userId: string, limit: number) {
+export interface LatestDiaryPage {
+  // In order, newest first. A meal row is a logged meal; its ingredients are
+  // food rows of their own, as in the date-range diary.
+  rows: { kind: 'food' | 'meal'; entry: Record<string, unknown> }[];
+  totalCount: number;
+}
+
+// One page of the newest food and meal entries, optionally within a date
+// range, with the catalog name/brand of each food. The date, then the moment
+// it was logged, decide the order. Backs `latest` of the chatbot
+// sparky_get_food_diary tool.
+async function getLatestFoodDiaryPage(
+  userId: string,
+  {
+    startDate = null,
+    endDate = null,
+    limit,
+    offset,
+  }: {
+    startDate?: string | null;
+    endDate?: string | null;
+    limit: number;
+    offset: number;
+  }
+): Promise<LatestDiaryPage> {
   const client = await getClient(userId);
+  let rollbackFailed = false;
   try {
-    const result = await client.query(
+    const inRange = (alias: string) =>
+      `${alias}.user_id = $1
+         AND ($2::date IS NULL OR ${alias}.entry_date >= $2::date)
+         AND ($3::date IS NULL OR ${alias}.entry_date <= $3::date)`;
+    const range = [userId, startDate, endDate];
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const count = await client.query(
+      `SELECT (SELECT COUNT(*) FROM food_entries fe WHERE ${inRange('fe')})::int
+            + (SELECT COUNT(*) FROM food_entry_meals fem WHERE ${inRange('fem')})::int AS total`,
+      range
+    );
+    const page = await client.query(
+      `SELECT 'food' AS kind, fe.id, fe.entry_date, fe.created_at
+       FROM food_entries fe WHERE ${inRange('fe')}
+       UNION ALL
+       SELECT 'meal' AS kind, fem.id, fem.entry_date, fem.created_at
+       FROM food_entry_meals fem WHERE ${inRange('fem')}
+       ORDER BY entry_date DESC, created_at DESC, kind DESC, id DESC
+       LIMIT $4 OFFSET $5`,
+      [...range, limit, offset]
+    );
+    const keys: { kind: 'food' | 'meal'; id: string }[] = page.rows;
+    const idsOf = (kind: string) =>
+      keys.filter((key) => key.kind === kind).map((key) => key.id);
+    const foods = await client.query(
       `SELECT fe.*, mt.name AS meal_type, f.name AS food_name_from_catalog, f.brand AS brand_from_catalog
        FROM food_entries fe
        LEFT JOIN meal_types mt ON mt.id = fe.meal_type_id
        LEFT JOIN foods f ON f.id = fe.food_id
-       WHERE fe.user_id = $1
-       ORDER BY fe.entry_date DESC, fe.created_at DESC
-       LIMIT $2`,
-      [userId, limit]
+       WHERE fe.id = ANY($1::uuid[])`,
+      [idsOf('food')]
     );
-    return result.rows;
+    const meals = await client.query(
+      `SELECT fem.*, mt.name AS meal_type
+       FROM food_entry_meals fem
+       LEFT JOIN meal_types mt ON mt.id = fem.meal_type_id
+       WHERE fem.id = ANY($1::uuid[])`,
+      [idsOf('meal')]
+    );
+    await client.query('COMMIT');
+    const byId = new Map<string, Record<string, unknown>>(
+      [...foods.rows, ...meals.rows].map((row) => [row.id, row])
+    );
+    return {
+      rows: keys.flatMap(({ kind, id }) => {
+        const entry = byId.get(id);
+        return entry ? [{ kind, entry }] : [];
+      }),
+      totalCount: count.rows[0].total,
+    };
+  } catch (error) {
+    // A connection that cannot roll back is not given back to the pool.
+    rollbackFailed = await client.query('ROLLBACK').then(
+      () => false,
+      () => true
+    );
+    throw error;
   } finally {
-    client.release();
+    client.release(rollbackFailed || undefined);
   }
 }
 
@@ -1759,7 +1943,7 @@ export { getFoodEntryById };
 export { getFoodEntryComponentsByFoodEntryMealId };
 export { deleteFoodEntryComponentsByFoodEntryMealId };
 export { getFoodEntriesBatch };
-export { getRecentFoodEntries };
+export { getLatestFoodDiaryPage };
 export { getFoodUsage };
 
 /**
@@ -1805,7 +1989,7 @@ export default {
   getFoodEntryComponentsByFoodEntryMealId,
   deleteFoodEntryComponentsByFoodEntryMealId,
   getFoodEntriesBatch,
-  getRecentFoodEntries,
+  getLatestFoodDiaryPage,
   getFoodUsage,
   getLastCookedFoodEntry,
   getLastLoggedPortion,

@@ -139,15 +139,30 @@ function appLoggedSql(entryAlias: string): string {
  */
 function linkRoleLoggedSql(entryAlias: string): string {
   return `(CASE WHEN ${entryAlias}.calorie_link_id IS NOT NULL
-            THEN ${loggedSideSql(entryAlias)}
+            THEN ${linkSideLoggedSql(entryAlias)}
             ELSE ${appLoggedSql(entryAlias)} END)`;
+}
+
+/**
+ * The logged (manual) side of a link: a link between two synced workouts
+ * stores it in `calorie_link_role` (`primary` is the logged side, as shared
+ * `calorieLinkSideOf` reads it), any other link reads it from the source.
+ */
+function linkSideLoggedSql(entryAlias: string): string {
+  return `(CASE ${entryAlias}.calorie_link_role
+            WHEN 'primary' THEN TRUE
+            WHEN 'secondary' THEN FALSE
+            ELSE ${loggedSideSql(entryAlias)} END)`;
 }
 
 /** `linkRoleLoggedSql` for an entry already read from the database. */
 export function isLinkLoggedEntry(
   source: string | null | undefined,
-  hasOwnLink: boolean
+  hasOwnLink: boolean,
+  linkRole?: string | null
 ): boolean {
+  if (hasOwnLink && linkRole === 'primary') return true;
+  if (hasOwnLink && linkRole === 'secondary') return false;
   return hasOwnLink
     ? isCalorieLinkWorkoutSource(source)
     : isCalorieLinkWorkoutSource(source) ||
@@ -220,7 +235,7 @@ export function coveredByLinkedSyncSql(
               AND linked.calorie_link_id = ${effectiveLinkSql(e)}
               AND linked.entry_date = ${e}.entry_date
               AND linked.${column} > 0
-              AND NOT ${loggedSideSql('linked')}))`;
+              AND NOT ${linkSideLoggedSql('linked')}))`;
 }
 
 /**

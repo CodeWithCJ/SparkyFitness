@@ -104,6 +104,26 @@ function enableRequestConnectRetry(): void {
   requestConnectRetry.windowMs = requestConnectRetryWindowMs;
 }
 
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  if (signal.aborted) {
+    return Promise.reject(signal.reason ?? new Error('Work aborted'));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason ?? new Error('Work aborted'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 /**
  * Runs `attempt` again with exponential backoff while it fails with a
  * connection error. Only for work that has not sent any of the caller's
@@ -111,21 +131,27 @@ function enableRequestConnectRetry(): void {
  */
 async function retryOnConnectionError<T>(
   attempt: () => Promise<T>,
-  { windowMs, initialDelayMs, maxDelayMs, message }: ConnectRetryOptions
+  { windowMs, initialDelayMs, maxDelayMs, message }: ConnectRetryOptions,
+  signal?: AbortSignal
 ): Promise<T> {
   const deadline = Date.now() + windowMs;
   let retried = false;
   for (let delay = initialDelayMs; ; delay = Math.min(delay * 2, maxDelayMs)) {
+    signal?.throwIfAborted();
     let result: T;
     try {
       result = await attempt();
     } catch (error) {
-      if (!isConnectionError(error) || Date.now() + delay > deadline) {
+      if (
+        signal?.aborted ||
+        !isConnectionError(error) ||
+        Date.now() + delay > deadline
+      ) {
         throw error;
       }
       noteRetry(message, error, delay, !retried);
       retried = true;
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      await sleepWithSignal(delay, signal);
       continue;
     }
     noteConnected();

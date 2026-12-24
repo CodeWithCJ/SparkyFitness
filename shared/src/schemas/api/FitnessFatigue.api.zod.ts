@@ -64,6 +64,10 @@ export const readinessSchema = z.object({
       skinTemperature: readinessVitalSchema.optional(),
     })
     .optional(),
+  /** Recent average main sleep and the need it was scored against; absent from older servers. */
+  sleep: z
+    .object({ hours: z.number().min(0), needHours: z.number().positive() })
+    .optional(),
   /** Watch factors still learning the usual range; absent from older servers. */
   learning: z.array(z.enum(['restingHeartRate', 'hrv'])).optional(),
   /** Measurements well above the usual that capped the score. */

@@ -152,6 +152,25 @@ async function findFastForMeal(
 }
 
 /**
+ * The fast that already covers the time after a meal. One that was started
+ * earlier, by hand, and ended since counts too: an automatic fast over the same
+ * hours cannot be saved, so it must not be shown as running.
+ */
+async function findCurrentFastForMeal(
+  userId: string,
+  meal: EatingEvent,
+  now: Date
+) {
+  return (
+    (await fastingRepository.findCompletedFastEndingAfter(
+      userId,
+      meal.end,
+      now
+    )) ?? (await findFastForMeal(userId, meal))
+  );
+}
+
+/**
  * Fetch raw caloric food entries within date range.
  */
 async function fetchFoodPoints(
@@ -315,7 +334,11 @@ export async function getCurrentAutoFast(
       return null;
     }
 
-    const existingFast = await findFastForMeal(userId, lastMealToday);
+    const existingFast = await findCurrentFastForMeal(
+      userId,
+      lastMealToday,
+      now
+    );
     if (
       existingFast &&
       existingFast.status === 'COMPLETED' &&
@@ -387,7 +410,7 @@ export async function getCurrentAutoFast(
     return null;
   }
 
-  const existingFast = await findFastForMeal(userId, lastEvent);
+  const existingFast = await findCurrentFastForMeal(userId, lastEvent, now);
   if (
     existingFast &&
     existingFast.status === 'COMPLETED' &&

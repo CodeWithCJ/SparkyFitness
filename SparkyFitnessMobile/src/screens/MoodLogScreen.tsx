@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { toastIfKeptOnPhone } from '../offline/savedOnPhoneToast';
+import { queuedCount } from '../offline/wellnessQueue';
 import {
   ActivityIndicator,
   Alert,
@@ -680,6 +682,7 @@ function CheckinComposer({
       return;
     }
     let created: MoodEntry | undefined;
+    const queuedBefore = queuedCount();
     try {
       if (editing) {
         await updateCheckin.mutateAsync({
@@ -707,6 +710,7 @@ function CheckinComposer({
     // The single success point after a save. Only a new check-in prompts;
     // an edit never does.
     leaveAfterMoodSave(navigation, t, guidedCheckIn, !editing, created);
+    toastIfKeptOnPhone(queuedBefore, t);
   };
 
   // Set at once rather than on the next render, so a second confirm sent

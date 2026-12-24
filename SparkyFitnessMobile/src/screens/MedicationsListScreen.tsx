@@ -1,4 +1,10 @@
-import React, { useState, useCallback, useMemo, useRef } from 'react';
+import React, {
+  useState,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   View,
@@ -21,6 +27,7 @@ import ActionSheet, {
 import MedicalDisclaimer from '../components/MedicalDisclaimer';
 import SegmentedControl, { type Segment } from '../components/SegmentedControl';
 import MedicationRow from '../components/medications/MedicationRow';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import type { RootStackScreenProps } from '../types/navigation';
 import {
   filterMedsBySubtype,
@@ -47,6 +54,13 @@ const MedicationsListScreen: React.FC<MedicationsListScreenProps> = ({
   const addSheetRef = useRef<ActionSheetRef>(null);
 
   const { data: medications, isLoading, isError, refetch } = useMedications();
+
+  // The widgets link here: close if the feature has been turned off.
+  const { isEnabled } = useMobileFeatures();
+  const featureOn = isEnabled('medications');
+  useEffect(() => {
+    if (!featureOn) navigation.goBack();
+  }, [featureOn, navigation]);
 
   const hasSupplements = useMemo(
     () => (medications ?? []).some((m) => m.is_supplement),
@@ -184,7 +198,7 @@ const MedicationsListScreen: React.FC<MedicationsListScreenProps> = ({
             })}
           </Text>
           <TouchableOpacity
-            className="mt-4 bg-accent-primary px-6 py-3 rounded-xl"
+            className="mt-4 bg-accent-fill px-6 py-3 rounded-xl"
             onPress={() => navigation.navigate('MedicationForm', {})}
           >
             <Text className="text-white font-semibold">

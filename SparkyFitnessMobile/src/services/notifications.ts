@@ -6,12 +6,15 @@ import Toast from 'react-native-toast-message';
 import { addLog } from './LogService';
 import {
   BRUSHING_TIMER_KIND,
+  COOKING_TIMER_KIND,
   MEDITATION_TIMER_KIND,
   MOOD_CHECKIN_KIND,
   ORAL_CARE_REMINDER_KIND,
 } from '../utils/checkinReminderTimes';
 import { CHALLENGE_WEEK_LEADER_KIND } from '../utils/challenges';
 import { IMMUNIZATION_REMINDER_KIND } from '../utils/immunizationReminders';
+import { ROUTINE_REMINDER_KIND } from '../utils/routineReminders';
+import { REFILL_REMINDER_KIND } from '../utils/refillReminders';
 import i18n from '../localization/i18n';
 import { fireSuccessHaptic } from './haptics';
 import {
@@ -27,6 +30,11 @@ import {
 } from '../stores/appPreferencesStore';
 
 const CHANNEL_ID = 'workout-timer';
+const FUELING_CHANNEL_ID = 'fueling';
+export const FUELING_REMINDER_CATEGORY = 'fueling-reminder';
+export const FUELING_LOG_ACTION = 'fueling-log';
+export const FUELING_REMINDER_KIND = 'fueling';
+export const FUELING_DRINK_REMINDER_KIND = 'fueling-drink';
 export const FASTING_CHANNEL_ID = 'fasting';
 /** Marks the fasting goal and pre-goal alerts, so turning Fasting off can
  * clear every one already shown (#3487). */
@@ -36,7 +44,9 @@ export const HYDRATION_CHANNEL_ID = 'hydration';
 export const MOOD_CHECKIN_CHANNEL_ID = 'mood-checkin';
 export const ORAL_CARE_CHANNEL_ID = 'oral-care';
 export const IMMUNIZATION_CHANNEL_ID = 'immunizations';
+export const ROUTINE_CHANNEL_ID = 'routines';
 const MINDFULNESS_CHANNEL_ID = 'mindfulness';
+const COOKING_CHANNEL_ID = 'cooking';
 export const MEDICATION_REMINDER_CHANNEL_ID = 'medication-reminders';
 export const CHALLENGES_CHANNEL_ID = 'challenges';
 export const COACHES_CHANNEL_ID = 'coaches';
@@ -79,6 +89,8 @@ export const FASTING_GOAL_CATEGORY = 'fasting-goal';
 export const FASTING_END_ACTION = 'FASTING_END';
 export const COACH_NUDGE_CATEGORY = 'coach-nudge';
 export const COACH_OPEN_ACTION = 'COACH_OPEN';
+export const ROUTINE_REMINDER_CATEGORY = 'routine-reminder';
+export const ROUTINE_DONE_ACTION = 'ROUTINE_DONE';
 export const QUICK_SNOOZE_ACTION = 'QUICK_SNOOZE';
 export const MEDICATION_TAKEN_ACTION = 'medication-taken';
 export const MEDICATION_SKIP_ACTION = 'medication-skip';
@@ -121,6 +133,14 @@ export async function registerLocalizedNotificationPresentation(): Promise<void>
       importance: AndroidImportance.HIGH,
       enableVibrate: true,
     });
+    await Notifications.setNotificationChannelAsync(FUELING_CHANNEL_ID, {
+      name: notificationCopy(
+        'notifications.channels.fueling',
+        'Fueling reminders'
+      ),
+      importance: AndroidImportance.HIGH,
+      enableVibrate: true,
+    });
     await ensureMoodCheckinChannel();
     await ensureSymptomReminderChannel();
     await Notifications.setNotificationChannelAsync(
@@ -144,6 +164,15 @@ export async function registerLocalizedNotificationPresentation(): Promise<void>
     { minutes: snoozeMinutes }
   );
 
+  // Opens the app so the log goes through the normal signed-in client, and so a
+  // cold start can finish it from `getLastNotificationResponse`.
+  await Notifications.setNotificationCategoryAsync(FUELING_REMINDER_CATEGORY, [
+    {
+      identifier: FUELING_LOG_ACTION,
+      buttonTitle: notificationCopy('notifications.actions.logFuel', 'Log it'),
+      options: { opensAppToForeground: true },
+    },
+  ]);
   await Notifications.setNotificationCategoryAsync(REST_COMPLETE_CATEGORY, [
     {
       identifier: COMPLETE_SET_ACTION,
@@ -224,90 +253,53 @@ export async function registerLocalizedNotificationPresentation(): Promise<void>
       },
     ]
   );
-  await Notifications.setNotificationCategoryAsync(
-    HYDRATION_REMINDER_CATEGORY,
-    [
+  // A reminder with its own button and Remind in N min, both handled by
+  // quickActionNotificationHandler's reminder table.
+  const reminderCategory = (
+    category: string,
+    action: { id: string; title: string; opensApp?: boolean }
+  ) =>
+    Notifications.setNotificationCategoryAsync(category, [
       {
-        identifier: HYDRATION_LOG_ACTION,
-        buttonTitle: notificationCopy(
-          'notifications.actions.logWater',
-          'Log water'
-        ),
-        options: { opensAppToForeground: false },
+        identifier: action.id,
+        buttonTitle: action.title,
+        options: { opensAppToForeground: action.opensApp ?? false },
       },
       {
         identifier: QUICK_SNOOZE_ACTION,
         buttonTitle: remindInTitle,
         options: { opensAppToForeground: false },
       },
-    ]
-  );
-  await Notifications.setNotificationCategoryAsync(
-    ORAL_CARE_REMINDER_CATEGORY,
-    [
-      {
-        identifier: ORAL_CARE_LOG_ACTION,
-        buttonTitle: notificationCopy(
-          'notifications.actions.logBrushing',
-          'Log brushing'
-        ),
-        options: { opensAppToForeground: false },
-      },
-      {
-        identifier: QUICK_SNOOZE_ACTION,
-        buttonTitle: remindInTitle,
-        options: { opensAppToForeground: false },
-      },
-    ]
-  );
-  await Notifications.setNotificationCategoryAsync(
-    MOOD_CHECKIN_REMINDER_CATEGORY,
-    [
-      {
-        identifier: MOOD_CHECKIN_OPEN_ACTION,
-        buttonTitle: notificationCopy(
-          'notifications.actions.openCheckin',
-          'Check in'
-        ),
-        options: { opensAppToForeground: true },
-      },
-      {
-        identifier: QUICK_SNOOZE_ACTION,
-        buttonTitle: remindInTitle,
-        options: { opensAppToForeground: false },
-      },
-    ]
-  );
-  await Notifications.setNotificationCategoryAsync(FASTING_GOAL_CATEGORY, [
-    {
-      identifier: FASTING_END_ACTION,
-      buttonTitle: notificationCopy(
-        'notifications.actions.endFast',
-        'End fast'
-      ),
-      options: { opensAppToForeground: false },
-    },
-    {
-      identifier: QUICK_SNOOZE_ACTION,
-      buttonTitle: remindInTitle,
-      options: { opensAppToForeground: false },
-    },
-  ]);
-  await Notifications.setNotificationCategoryAsync(COACH_NUDGE_CATEGORY, [
-    {
-      identifier: COACH_OPEN_ACTION,
-      buttonTitle: notificationCopy(
-        'notifications.actions.openCoach',
-        'Open coach'
-      ),
-      options: { opensAppToForeground: true },
-    },
-    {
-      identifier: QUICK_SNOOZE_ACTION,
-      buttonTitle: remindInTitle,
-      options: { opensAppToForeground: false },
-    },
-  ]);
+    ]);
+  await reminderCategory(HYDRATION_REMINDER_CATEGORY, {
+    id: HYDRATION_LOG_ACTION,
+    title: notificationCopy('notifications.actions.logWater', 'Log water'),
+  });
+  await reminderCategory(ORAL_CARE_REMINDER_CATEGORY, {
+    id: ORAL_CARE_LOG_ACTION,
+    title: notificationCopy(
+      'notifications.actions.logBrushing',
+      'Log brushing'
+    ),
+  });
+  await reminderCategory(MOOD_CHECKIN_REMINDER_CATEGORY, {
+    id: MOOD_CHECKIN_OPEN_ACTION,
+    title: notificationCopy('notifications.actions.openCheckin', 'Check in'),
+    opensApp: true,
+  });
+  await reminderCategory(FASTING_GOAL_CATEGORY, {
+    id: FASTING_END_ACTION,
+    title: notificationCopy('notifications.actions.endFast', 'End fast'),
+  });
+  await reminderCategory(COACH_NUDGE_CATEGORY, {
+    id: COACH_OPEN_ACTION,
+    title: notificationCopy('notifications.actions.openCoach', 'Open coach'),
+    opensApp: true,
+  });
+  await reminderCategory(ROUTINE_REMINDER_CATEGORY, {
+    id: ROUTINE_DONE_ACTION,
+    title: notificationCopy('notifications.actions.markDone', 'Done'),
+  });
 }
 
 export async function ensureMoodCheckinChannel(): Promise<void> {
@@ -334,6 +326,18 @@ export async function ensureOralCareChannel(): Promise<void> {
   });
 }
 
+export async function ensureRoutineChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync(ROUTINE_CHANNEL_ID, {
+    name: notificationCopy(
+      'notifications.channels.routines',
+      'Routine reminders'
+    ),
+    importance: AndroidImportance.HIGH,
+    enableVibrate: true,
+  });
+}
+
 export async function ensureImmunizationChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync(IMMUNIZATION_CHANNEL_ID, {
@@ -342,6 +346,15 @@ export async function ensureImmunizationChannel(): Promise<void> {
       'Vaccine reminders'
     ),
     importance: AndroidImportance.DEFAULT,
+  });
+}
+
+async function ensureCookingChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync(COOKING_CHANNEL_ID, {
+    name: notificationCopy('notifications.channels.cooking', 'Cooking timers'),
+    importance: AndroidImportance.HIGH,
+    enableVibrate: true,
   });
 }
 
@@ -462,7 +475,11 @@ export async function initNotifications(): Promise<void> {
           kind === MOOD_CHECKIN_KIND ||
           kind === ORAL_CARE_REMINDER_KIND ||
           kind === IMMUNIZATION_REMINDER_KIND ||
-          kind === CHALLENGE_WEEK_LEADER_KIND;
+          kind === ROUTINE_REMINDER_KIND ||
+          kind === REFILL_REMINDER_KIND ||
+          kind === CHALLENGE_WEEK_LEADER_KIND ||
+          kind === FUELING_REMINDER_KIND ||
+          kind === FUELING_DRINK_REMINDER_KIND;
         // iOS also runs this while the app is frontmost-but-inactive (screen
         // locking, app switcher), where the chime never plays — so there the
         // ping carries the cue itself instead of being hidden as a duplicate.
@@ -471,7 +488,9 @@ export async function initNotifications(): Promise<void> {
         // The brushing and meditation timers cue in the app; their pings are
         // for when it is not.
         const brushingPingOwnsCue =
-          (kind === BRUSHING_TIMER_KIND || kind === MEDITATION_TIMER_KIND) &&
+          (kind === BRUSHING_TIMER_KIND ||
+            kind === MEDITATION_TIMER_KIND ||
+            kind === COOKING_TIMER_KIND) &&
           AppState.currentState !== 'active';
         return {
           shouldShowBanner:
@@ -487,7 +506,10 @@ export async function initNotifications(): Promise<void> {
             restPingOwnsCue ||
             brushingPingOwnsCue,
           // Muted only while the chime owns the cue, so the two never double up.
-          shouldPlaySound: !(isRestPing && willPlayRestCompleteSound()),
+          shouldPlaySound: !(
+            (isRestPing && willPlayRestCompleteSound()) ||
+            (kind === COOKING_TIMER_KIND && willPlayRestCompleteSound())
+          ),
           shouldSetBadge: false,
         };
       },
@@ -731,19 +753,20 @@ function createTimerDoneNotification(config: TimerDoneNotification) {
     await clearScheduled();
   };
 
-  const schedule = async (seconds: number): Promise<void> => {
+  /** True when a ping was actually scheduled and kept. */
+  const schedule = async (seconds: number): Promise<boolean> => {
     // Claim a generation before the first await, so a cancel or a newer
     // schedule made while the old ping is being cancelled makes this one stale.
     const token = ++generation;
     const isStale = () => token !== generation;
     await clearScheduled();
-    if (isStale()) return;
-    if (seconds <= 0) return;
-    if (!useAppPreferencesStore.getState().notificationsEnabled) return;
-    if (!(await hasNotificationPermission()) || isStale()) return;
+    if (isStale()) return false;
+    if (seconds <= 0) return false;
+    if (!useAppPreferencesStore.getState().notificationsEnabled) return false;
+    if (!(await hasNotificationPermission()) || isStale()) return false;
     try {
       await config.ensureChannel();
-      if (isStale()) return;
+      if (isStale()) return false;
       const id = await Notifications.scheduleNotificationAsync({
         content: {
           title: notificationCopy(config.titleKey, config.titleFallback),
@@ -760,11 +783,13 @@ function createTimerDoneNotification(config: TimerDoneNotification) {
       });
       if (isStale()) {
         await cancelId(id);
-        return;
+        return false;
       }
       scheduledId = id;
+      return true;
     } catch (err) {
       addLog(`${config.logName} failed: ${(err as Error).message}`, 'ERROR');
+      return false;
     }
   };
 
@@ -806,6 +831,25 @@ export const scheduleMeditationTimerNotification =
   meditationTimerNotification.schedule;
 export const cancelMeditationTimerNotification =
   meditationTimerNotification.cancel;
+
+const cookingTimerNotification = createTimerDoneNotification({
+  logName: 'scheduleCookingTimerNotification',
+  kind: COOKING_TIMER_KIND,
+  channelId: COOKING_CHANNEL_ID,
+  ensureChannel: ensureCookingChannel,
+  titleKey: 'notifications.cookingTimer.title',
+  titleFallback: 'Timer done',
+  bodyKey: 'notifications.cookingTimer.body',
+  bodyFallback: 'A cooking timer in SparkyFitness has finished.',
+});
+
+/**
+ * Pings when the next cook mode timer runs out while the app is not in
+ * front; cook mode reschedules it whenever its timers change.
+ */
+export const scheduleCookingTimerNotification =
+  cookingTimerNotification.schedule;
+export const cancelCookingTimerNotification = cookingTimerNotification.cancel;
 
 /** Dismiss every already-delivered rest ping from the tray. */
 async function dismissDeliveredRestNotifications(): Promise<void> {
@@ -1083,6 +1127,170 @@ export async function scheduleWaterReminderNotifications(
   return ids;
 }
 
+/**
+ * Schedules one fueling reminder per future time and returns the ids that were
+ * scheduled. Unlike the hydration chain this is something the person started on
+ * purpose, so it only needs notifications turned on and the OS permission.
+ * All or nothing: a half-scheduled plan would leave the person under-fueled
+ * with no sign anything was missing.
+ */
+interface FuelingScheduleOptions {
+  /**
+   * Called with the reminders a failed schedule could not roll back, so the
+   * caller can keep them for a later cancel.
+   */
+  onUncancelled?: (ids: string[]) => void;
+}
+
+/** Cancels a half-scheduled chain and reports the ids that would not cancel. */
+async function rollBackFuelingChain(
+  ids: string[],
+  options: FuelingScheduleOptions
+): Promise<void> {
+  const results = await Promise.allSettled(
+    ids.map((id) => cancelScheduledNotification(id, { rethrow: true }))
+  );
+  const stuck = ids.filter((_, index) => results[index].status === 'rejected');
+  if (stuck.length > 0) options.onUncancelled?.(stuck);
+}
+
+export async function scheduleFuelingReminderNotifications(
+  times: Date[],
+  portionGrams: number,
+  productName: string,
+  food: {
+    foodId: string;
+    variantId: string;
+    servingSize: number;
+    servingUnit: string;
+  } | null = null,
+  options: FuelingScheduleOptions = {}
+): Promise<string[]> {
+  if (!useAppPreferencesStore.getState().notificationsEnabled) return [];
+  if (!(await hasNotificationPermission())) return [];
+
+  const serverId = await currentServerId();
+  const nowMs = Date.now();
+  const ids: string[] = [];
+  for (const time of times) {
+    const timeMs = time.getTime();
+    if (Number.isNaN(timeMs) || timeMs <= nowMs) continue;
+    // Notifications turned off mid-way: what was set is undone below.
+    if (!useAppPreferencesStore.getState().notificationsEnabled) break;
+    try {
+      const id = await Notifications.scheduleNotificationAsync({
+        content: {
+          title: notificationCopy(
+            'notifications.fueling.title',
+            'Time to fuel ⚡'
+          ),
+          body: notificationCopy(
+            'notifications.fueling.body',
+            'Take {{grams}} g of carbs.',
+            { grams: portionGrams }
+          ),
+          sound: true,
+          categoryIdentifier: FUELING_REMINDER_CATEGORY,
+          data: {
+            kind: FUELING_REMINDER_KIND,
+            // The Log it button acts on the server that made the plan.
+            ...(serverId ? { serverId } : {}),
+            portionGrams: String(portionGrams),
+            productName,
+            ...(food
+              ? {
+                  foodId: food.foodId,
+                  variantId: food.variantId,
+                  servingSize: String(food.servingSize),
+                  servingUnit: food.servingUnit,
+                }
+              : {}),
+          },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: time,
+          channelId: FUELING_CHANNEL_ID,
+        },
+      });
+      ids.push(id);
+    } catch (err) {
+      addLog(
+        `scheduleFuelingReminderNotifications failed: ${(err as Error).message}`,
+        'ERROR'
+      );
+      await rollBackFuelingChain(ids, options);
+      return [];
+    }
+  }
+  // A switch-off that ran while this chain was being set cancelled the whole
+  // queue only up to that moment, so anything sent after it is undone here.
+  if (!useAppPreferencesStore.getState().notificationsEnabled) {
+    await rollBackFuelingChain(ids, options);
+    return [];
+  }
+  return ids;
+}
+
+/**
+ * Schedules one drink reminder per future time on the fueling channel, with the
+ * same all-or-nothing rule and permission gate as the carbohydrate reminders.
+ */
+export async function scheduleDrinkReminderNotifications(
+  times: Date[],
+  mlPerDrink: number,
+  options: FuelingScheduleOptions = {}
+): Promise<string[]> {
+  if (!useAppPreferencesStore.getState().notificationsEnabled) return [];
+  if (!(await hasNotificationPermission())) return [];
+
+  const nowMs = Date.now();
+  const ids: string[] = [];
+  for (const time of times) {
+    const timeMs = time.getTime();
+    if (Number.isNaN(timeMs) || timeMs <= nowMs) continue;
+    // Notifications turned off mid-way: what was set is undone below.
+    if (!useAppPreferencesStore.getState().notificationsEnabled) break;
+    try {
+      const id = await Notifications.scheduleNotificationAsync({
+        content: {
+          title: notificationCopy(
+            'notifications.fuelingDrink.title',
+            'Time to drink 💧'
+          ),
+          body: notificationCopy(
+            'notifications.fuelingDrink.body',
+            'Have a drink, about {{ml}} ml.',
+            { ml: mlPerDrink }
+          ),
+          sound: true,
+          data: { kind: FUELING_DRINK_REMINDER_KIND },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          date: time,
+          channelId: FUELING_CHANNEL_ID,
+        },
+      });
+      ids.push(id);
+    } catch (err) {
+      addLog(
+        `scheduleDrinkReminderNotifications failed: ${(err as Error).message}`,
+        'ERROR'
+      );
+      await rollBackFuelingChain(ids, options);
+      return [];
+    }
+  }
+  // A switch-off that ran while this chain was being set cancelled the whole
+  // queue only up to that moment, so anything sent after it is undone here.
+  if (!useAppPreferencesStore.getState().notificationsEnabled) {
+    await rollBackFuelingChain(ids, options);
+    return [];
+  }
+  return ids;
+}
+
 export async function cancelScheduledNotificationsMatching(
   predicate: (request: Notifications.NotificationRequest) => boolean
 ): Promise<void> {
@@ -1102,7 +1310,8 @@ export async function cancelScheduledNotificationsMatching(
 }
 
 export async function cancelScheduledNotification(
-  id: string | null
+  id: string | null,
+  options: { rethrow?: boolean } = {}
 ): Promise<void> {
   if (id == null) return;
   try {
@@ -1112,7 +1321,44 @@ export async function cancelScheduledNotification(
       `cancelScheduledNotification failed: ${(err as Error).message}`,
       'ERROR'
     );
+    // A caller that keeps the id for a retry needs to know it failed.
+    if (options.rethrow) throw err;
   }
+}
+
+/**
+ * Clears the fueling reminders already shown in the tray, so a Log it button
+ * from a finished or replaced plan cannot be pressed.
+ */
+export async function dismissDeliveredFuelingNotifications(): Promise<void> {
+  if (
+    typeof Notifications.getPresentedNotificationsAsync !== 'function' ||
+    typeof Notifications.dismissNotificationAsync !== 'function'
+  ) {
+    return;
+  }
+  let presented: Notifications.Notification[] = [];
+  try {
+    presented = await Notifications.getPresentedNotificationsAsync();
+  } catch {
+    // nothing to dismiss
+  }
+  await Promise.all(
+    presented
+      .filter((n) => {
+        const kind = n.request.content.data?.kind;
+        return (
+          kind === FUELING_REMINDER_KIND || kind === FUELING_DRINK_REMINDER_KIND
+        );
+      })
+      .map(async (n) => {
+        try {
+          await Notifications.dismissNotificationAsync(n.request.identifier);
+        } catch {
+          // already dismissed
+        }
+      })
+  );
 }
 
 /**

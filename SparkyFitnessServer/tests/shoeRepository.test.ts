@@ -61,3 +61,20 @@ describe('shoe default transactions', () => {
     expect(release).toHaveBeenCalledOnce();
   });
 });
+
+describe('Garmin gear link', () => {
+  it('stores the gear id without dashes in lower case and links earlier Garmin runs', async () => {
+    await createShoe('user-1', {
+      name: 'Trainer',
+      garmin_gear_uuid: 'ABCD-EF01',
+    });
+    const insert = query.mock.calls.find((c) =>
+      String(c[0]).includes('INSERT INTO shoes')
+    );
+    expect(insert?.[1]).toContain('abcdef01');
+    const link = query.mock.calls.find((c) =>
+      String(c[0]).includes("lower(ee.source) = 'garmin'")
+    );
+    expect(link?.[0]).toContain('ee.shoe_id IS NULL');
+  });
+});

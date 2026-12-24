@@ -21,6 +21,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
 
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { debug } from '@/utils/logging';
@@ -35,6 +40,8 @@ import { DailyProgressSkeleton } from './DailyProgressSkeleton';
 import { getEnergyUnitString } from '@/utils/nutritionCalculations';
 import { formatWeight } from '@/utils/numberFormatting';
 import { EnergyCircle } from './EnergyProgressCircle';
+import { DayInProgressBreakdown } from './DayInProgressBreakdown';
+import { MaintenanceLine } from './MaintenanceLine';
 import {
   ACTIVITY_MULTIPLIERS,
   computeCalorieTarget,
@@ -170,6 +177,7 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
 
   const totalCaloriesBurned = calorieBalance.burned;
   const netCalories = calorieBalance.net;
+  const fatLossEstimate = calorieBalance.fatLossEstimate;
 
   const projectedBurn = tdeeProjection?.projectedBurn ?? 0;
   const projectedTarget = tdeeProjection?.targetCalories ?? goalCalories;
@@ -410,6 +418,9 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
                 : undefined
             }
           />
+          {calorieBalance.maintenance && (
+            <MaintenanceLine maintenance={calorieBalance.maintenance} />
+          )}
           {/* Energy Breakdown */}
           <div className="grid grid-cols-3 gap-2 text-center text-sm">
             {/* Eaten */}
@@ -806,6 +817,9 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
                   {display.projectedBurn} {getEnergyUnitString(energyUnit)}
                 </span>
               </div>
+              {tdeeProjection.dayInProgress && (
+                <DayInProgressBreakdown burn={tdeeProjection.dayInProgress} />
+              )}
               <div className="flex justify-between text-xs">
                 <span className="text-gray-500 dark:text-slate-400">
                   {t(
@@ -817,22 +831,25 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
                   {display.projectedTarget} {getEnergyUnitString(energyUnit)}
                 </span>
               </div>
-              <div className="border-t border-orange-200 dark:border-slate-600 pt-1 text-[10px] text-gray-500 dark:text-slate-400">
-                {tdeeProjection.source === 'health_connect_total'
-                  ? t(
-                      'exercise.dailyProgress.healthConnectProjectionSource',
-                      'Device total calories'
-                    )
-                  : tdeeProjection.source === 'active_plus_bmr'
+              {/* A day in progress names its sources in the breakdown. */}
+              {!tdeeProjection.dayInProgress && (
+                <div className="border-t border-orange-200 dark:border-slate-600 pt-1 text-[10px] text-gray-500 dark:text-slate-400">
+                  {tdeeProjection.source === 'health_connect_total'
                     ? t(
-                        'exercise.dailyProgress.fallbackProjectionSource',
-                        'BMR + active calories fallback'
+                        'exercise.dailyProgress.healthConnectProjectionSource',
+                        'Device total calories'
                       )
-                    : t(
-                        'exercise.dailyProgress.legacyProjectionSource',
-                        'Device projection'
-                      )}
-              </div>
+                    : tdeeProjection.source === 'active_plus_bmr'
+                      ? t(
+                          'exercise.dailyProgress.fallbackProjectionSource',
+                          'BMR + active calories fallback'
+                        )
+                      : t(
+                          'exercise.dailyProgress.legacyProjectionSource',
+                          'Device projection'
+                        )}
+                </div>
+              )}
             </div>
           ) : (
             /* Dynamic / Fixed / Percentage modes: original Net Energy box */
@@ -857,6 +874,83 @@ const DailyProgress = ({ selectedDate }: { selectedDate: string }) => {
                     energyUnit: getEnergyUnitString(energyUnit),
                   }
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* Rough daily fat-loss estimate (#1992) */}
+          {fatLossEstimate && (
+            <div
+              className="text-center p-2 bg-emerald-50 dark:bg-slate-700 rounded-lg space-y-0.5"
+              data-testid="daily-fat-loss-estimate"
+            >
+              <div className="flex items-center justify-center gap-1 text-sm font-medium text-emerald-700 dark:text-emerald-400">
+                <span>
+                  {fatLossEstimate.deficitKcal >= 0
+                    ? t(
+                        'exercise.dailyProgress.deficitEstimate',
+                        'Estimated deficit: {{deficit}} {{energyUnit}} · ≈ {{grams}} g body fat',
+                        {
+                          deficit: Math.round(
+                            convertEnergy(
+                              fatLossEstimate.deficitKcal,
+                              'kcal',
+                              energyUnit
+                            )
+                          ),
+                          energyUnit: getEnergyUnitString(energyUnit),
+                          grams: fatLossEstimate.fatChangeGrams,
+                        }
+                      )
+                    : t(
+                        'exercise.dailyProgress.surplusEstimate',
+                        'Estimated surplus: {{surplus}} {{energyUnit}}',
+                        {
+                          surplus: Math.round(
+                            convertEnergy(
+                              Math.abs(fatLossEstimate.deficitKcal),
+                              'kcal',
+                              energyUnit
+                            )
+                          ),
+                          energyUnit: getEnergyUnitString(energyUnit),
+                        }
+                      )}
+                </span>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      className="inline-flex items-center justify-center cursor-help"
+                      aria-label={t(
+                        'exercise.dailyProgress.deficitEstimateInfoLabel',
+                        'About this estimate'
+                      )}
+                      data-testid="daily-fat-loss-estimate-info"
+                    >
+                      <Info className="w-3.5 h-3.5" />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-64 text-xs leading-relaxed">
+                    {fatLossEstimate.isPartialDay
+                      ? t(
+                          'exercise.dailyProgress.deficitEstimateTodayNote',
+                          'Includes resting burn. Full-day estimate if you eat nothing more today. Rough estimate using {{kcalPerKg}} kcal per kg. Not medical advice.',
+                          {
+                            kcalPerKg:
+                              fatLossEstimate.kcalPerKg.toLocaleString(),
+                          }
+                        )
+                      : t(
+                          'exercise.dailyProgress.deficitEstimateNote',
+                          'Includes resting burn. Rough estimate using {{kcalPerKg}} kcal per kg. Not medical advice.',
+                          {
+                            kcalPerKg:
+                              fatLossEstimate.kcalPerKg.toLocaleString(),
+                          }
+                        )}
+                  </PopoverContent>
+                </Popover>
               </div>
             </div>
           )}

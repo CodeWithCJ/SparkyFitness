@@ -2,6 +2,7 @@ import { parseZipArchive } from '../utils/zipUtils.js';
 import {
   parseXml,
   type XmlNode,
+  type XmlElementBudget,
   findDescendantsByLocalName,
   findFirstChildByLocalName,
   findChildrenByLocalName,
@@ -602,13 +603,14 @@ function parseImmunizationActivity(
  */
 export function extractCcdaXml(
   xmlContent: string,
-  userTimezone?: string
+  userTimezone?: string,
+  elementBudget?: XmlElementBudget
 ): {
   vitals: ParsedVital[];
   labs: ParsedLab[];
   immunizations: ParsedImmunization[];
 } {
-  const root = parseXml(xmlContent);
+  const root = parseXml(xmlContent, elementBudget);
   const vitals: ParsedVital[] = [];
   const labs: ParsedLab[] = [];
   const immunizations: ParsedImmunization[] = [];
@@ -928,6 +930,8 @@ export function parseClinicalRecordBuffer(
     const MAX_XML_ENTRIES = 32;
     const MAX_TOTAL_UNCOMPRESSED_BYTES = 64 * 1024 * 1024;
     const MAX_EXTRACTED_RECORDS = 50000;
+    // Elements parsed across all documents of one archive.
+    const elementBudget: XmlElementBudget = { remaining: 1_000_000 };
 
     const entries = parseZipArchive(buffer);
     let xmlEntryCount = 0;
@@ -962,7 +966,11 @@ export function parseClinicalRecordBuffer(
       }
 
       try {
-        const extracted = extractCcdaXml(data.toString('utf-8'), userTimezone);
+        const extracted = extractCcdaXml(
+          data.toString('utf-8'),
+          userTimezone,
+          elementBudget
+        );
         pkg.vitals.push(...extracted.vitals);
         pkg.labs.push(...extracted.labs);
         pkg.immunizations.push(...extracted.immunizations);

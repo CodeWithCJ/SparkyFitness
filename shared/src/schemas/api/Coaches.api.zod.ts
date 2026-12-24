@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { coachWriteModeSchema } from './ChatWriteMode.api.zod.ts';
 import { CHAT_TOOL_CATEGORY_SLUGS } from '../../constants/chatToolCategories.ts';
 import {
   COACH_QUESTIONS,
@@ -79,6 +80,8 @@ export const coachViewSchema = z.object({
   instructions: z.string().nullable(),
   tool_categories: z.array(z.enum(CHAT_TOOL_CATEGORY_SLUGS)),
   settings: z.record(z.string(), z.unknown()),
+  /** Absent from a server that has no such setting. */
+  write_mode: coachWriteModeSchema.nullable().optional(),
   unread: z.number().int().min(0),
 });
 export type CoachView = z.infer<typeof coachViewSchema>;
@@ -106,12 +109,14 @@ export const updateBuiltinCoachBodySchema = z
     enabled: z.boolean().optional(),
     rules: coachRuleOverridesSchema.shape.rules.optional(),
     settings: builtinCoachSettingsSchema.optional(),
+    write_mode: coachWriteModeSchema.nullable().optional(),
   })
   .refine(
     (body) =>
       body.enabled !== undefined ||
       body.rules !== undefined ||
-      body.settings !== undefined
+      body.settings !== undefined ||
+      body.write_mode !== undefined
   );
 export type UpdateBuiltinCoachBody = z.infer<
   typeof updateBuiltinCoachBodySchema
@@ -127,6 +132,7 @@ const customCoachFields = z.object({
   rules: coachRulesSchema,
   ai_rule: z.string().trim().min(1).max(500).nullable(),
   enabled: z.boolean(),
+  write_mode: coachWriteModeSchema.nullable(),
 });
 
 type CustomCoachShape = Pick<
@@ -148,7 +154,13 @@ export function customCoachModeProblem(
 }
 
 export const createCustomCoachBodySchema = customCoachFields
-  .partial({ instructions: true, rules: true, ai_rule: true, enabled: true })
+  .partial({
+    instructions: true,
+    rules: true,
+    ai_rule: true,
+    enabled: true,
+    write_mode: true,
+  })
   .superRefine((body, ctx) => {
     const problem = customCoachModeProblem(body);
     if (problem) ctx.addIssue({ code: 'custom', message: problem });
@@ -171,7 +183,7 @@ export const coachPreviewResponseSchema = z.object({
   /** Set when the AI decides, so there is nothing to check without it. */
   note: z.enum(['ai_decides']).optional(),
   would_speak: z.boolean(),
-  part: z.enum(['morning', 'evening']),
+  part: z.enum(['morning', 'afternoon', 'evening']),
   matches: z.array(
     z.object({ rule_key: z.string(), because: z.array(coachBecauseSchema) })
   ),
@@ -209,6 +221,23 @@ export const coachUnreadMessagesResponseSchema = z.array(
 );
 export type CoachUnreadMessages = z.infer<
   typeof coachUnreadMessagesResponseSchema
+>;
+
+/** Today's coach questions not yet answered, newest first, for answering
+ * outside the chat (Siri). */
+export const coachOpenQuestionsResponseSchema = z.array(
+  z.object({
+    nudge_id: z.string(),
+    coach_id: z.string(),
+    coach_name: z.string().nullable(),
+    builtin_key: z.string().nullable(),
+    question: z.enum(COACH_QUESTIONS),
+    text: z.string(),
+    created_at: z.string(),
+  })
+);
+export type CoachOpenQuestions = z.infer<
+  typeof coachOpenQuestionsResponseSchema
 >;
 
 export const reactToNudgeBodySchema = z.object({

@@ -72,9 +72,30 @@ A stopped or finished plan keeps its row, with **Active** beside it, and **Edit*
 
 ## Goal weight
 
-The weight you are working towards. Enter it in your unit and press **Save goal weight**; **Clear** removes it. The Diary's [Weight](/features/diary/weight) card draws it as a dashed line and uses it for the projected date.
+The weight you are working towards. Enter it in your unit and press **Save goal weight**; **Clear** removes it. The Diary's [Weight](/features/diary/weight) card draws it as a dashed line and uses it for the projected date. On the website the goal weight, its target date and **Clear** have their own buttons. In the mobile app they are saved with the rest of your goals when you tap **Save** at the top of Settings → Goals: **Clear** empties the field and **Remove date** drops the date, and neither takes effect until you tap **Save**. The mobile Weight chart uses it for the dashed goal line and the projected goal date. To aim for a body composition instead, see [Body Fat Goal](#body-fat-goal).
 
 The aim and the pace are separate: the weekly change is set in [Calculation Settings → Goal Mode](/features/settings/calculation-settings), and it changes the calorie target, not the saved weight.
+
+### Target date
+
+You can also pick an optional **target date**: the day you want to reach your goal weight (web Goals page, and Settings → Goals in the app). The date never changes your calories on its own. Instead, SparkyFitness shows:
+
+- **The pace the date needs**, for example "lose 0.5 kg a week (about 430 kcal a day under maintenance)", worked out from your current trend weight.
+- **What your current calorie goal gives.** This covers every goal mode (Cut, High cut, Weekly weight change, Manual and the rest), using the same maintenance estimate as the weekly calorie review, plus the day that pace would reach your goal.
+- **Ahead or behind**: how many days you are ahead of or behind a straight path from the day you set the goal to the target date.
+- **Warnings, never blocks**: the same green, yellow and red pace thresholds as Calculation Settings (for loss: above 1% and 1.5% of body weight a week; for gain: 0.25% and 0.5%). The safe minimum is your real **safety floor** from [Calculation Settings](/features/settings/calculation-settings): with **Standard**, the higher of your resting metabolic rate and the clinical minimum (1,500 kcal for men, 1,200 for women); with **Custom**, your own value; with **Disabled**, no floor. When the date would need calories under the floor, the earliest date reachable above it is shown.
+
+When your setting is too slow, too fast, or points the wrong way, you can tap **Use … a week** to switch your calorie goal to **Weekly weight change** at that pace (or **Use High cut** when its pace is close). Nothing changes until you tap. If the pace would put calories under your safety floor, the calorie engine would raise the target back to the floor, so that pace is not offered: you see the warning and the earliest reachable date, and a **Use the fastest allowed** button for the fastest pace the floor permits. With the floor **Disabled** nothing holds the target back, so the warning is shown but the button for the pace stays. Once the date passes, you are asked to pick a new one; the date is never moved for you. When your trend reaches the goal, you are offered to switch the calorie goal to Maintain.
+
+## Body Fat Goal
+
+If you are doing body recomposition (losing fat while keeping or building muscle), your weight can stay flat while your body changes, so a goal weight alone does not show progress. Set a **Body Fat Goal** under **Goals**, next to Goal Weight, on the website or in the mobile app (Settings → Goals). Enter a percentage from 3% to 60%, to one decimal place. On the website it has its own **Save** and **Clear** buttons, like Goal Weight. In the mobile app it is saved with the rest of your goals when you tap **Save** at the top of the screen; empty the field and tap **Save** to remove it.
+
+- **Charts**: the Body Fat % chart (website: Reports → Measurements; mobile: Reports → Measurements) draws the goal as a dashed line, shows your smoothed trend and weekly rate of change, and projects the date you will reach the goal at that rate. The projection uses the same smoothing and rules as the weight goal date: it needs about two weeks of readings and at least four of them, and says so when you are holding steady, moving away from the goal, or more than two years out.
+- **Implied goal weight**: next to the goal, SparkyFitness estimates the weight that goal means if your lean mass stays the same: lean mass = weight × (1 − body fat %), and goal weight = lean mass ÷ (1 − goal body fat %). For example, 80 kg at 25% is 60 kg of lean mass, so a 15% goal means about 70.6 kg. It is labelled as an estimate: lean mass changes during a cut or a bulk, so treat it as a guide, not a target.
+- **Measurement method**: body fat readings vary a lot between methods (smart scales, calipers, tape formulas, DEXA), and a bathroom scale can move several points from day to day with hydration. Compare readings from one method, taken the same way (for example, every morning before eating), and expect the trend, not any single reading, to tell you where you are.
+
+The body fat goal does not change your calorie target; the weekly weight-change setting in Calculation Settings still does that. Like the goal weight, only you can change it, but someone with access to your reports sees it on your charts.
 
 ## Reset Onboarding
 

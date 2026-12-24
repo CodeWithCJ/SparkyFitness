@@ -6,6 +6,8 @@ import {
   within,
 } from '@testing-library/react-native';
 import Toast from 'react-native-toast-message';
+import type { FoodUnitSelectionResult } from '../../src/types/foodUnitVariants';
+import { useEnergyUnit } from '../../src/hooks/useEnergyUnit';
 import FoodUnitSelectorSheet from '../../src/components/FoodUnitSelectorSheet';
 
 const mockIcon = jest.fn();
@@ -127,11 +129,147 @@ describe('FoodUnitSelectorSheet', () => {
 
     expect(screen.getByText('Select Unit')).toBeTruthy();
     expect(screen.queryByText('Available Units')).toBeNull();
-    expect(screen.queryByText('100 g (120 cal)')).toBeNull();
+    expect(screen.queryByText('100 g (120 kcal)')).toBeNull();
     expect(screen.queryByText('Custom')).toBeNull();
     expect(screen.queryByText('Custom unit...')).toBeNull();
     expect(screen.queryByText('Use Unit')).toBeNull();
   });
+
+  it('updates both serving labels when the energy preference loads', () => {
+    const current = variants[0];
+    const logged = { ...current, protein: 6, isLoggedSnapshot: true as const };
+    const sheet = () => (
+      <FoodUnitSelectorSheet
+        variants={[logged, current]}
+        selectedVariantId={logged.id}
+        selectedSelection={{ kind: 'existing', variant: logged }}
+        onSelect={jest.fn()}
+        renderTrigger={() => <></>}
+      />
+    );
+    const screen = render(sheet());
+    expect(screen.getByText('100 g (120 kcal) — Logged')).toBeTruthy();
+    jest.mocked(useEnergyUnit).mockReturnValue('kJ');
+    try {
+      screen.rerender(sheet());
+      expect(screen.getByText('100 g (502 kJ) — Logged')).toBeTruthy();
+      expect(screen.getByText('100 g (502 kJ) — Current')).toBeTruthy();
+    } finally {
+      jest.mocked(useEnergyUnit).mockReturnValue('kcal');
+    }
+  });
+
+  it.each(['g', 'scoop'])(
+    'lets the user switch between logged and current %s with the same ID',
+    async (unit) => {
+      const current = { ...variants[0], serving_unit: unit };
+      const logged = {
+        ...current,
+        protein: 6,
+        isLoggedSnapshot: true as const,
+      };
+      const onSelect = jest.fn();
+      const renderSheet = (variant: typeof current | typeof logged) => (
+        <FoodUnitSelectorSheet
+          variants={[logged, current]}
+          selectedVariantId={variant.id}
+          selectedSelection={{ kind: 'existing', variant }}
+          onSelect={onSelect}
+          renderTrigger={() => <></>}
+        />
+      );
+      const screen = render(renderSheet(logged));
+      expect(screen.getByText(/— Logged$/)).toBeTruthy();
+      fireEvent.press(screen.getByText(/— Current$/));
+      await waitFor(() =>
+        expect(onSelect).toHaveBeenCalledWith({
+          kind: 'existing',
+          variant: current,
+        })
+      );
+      screen.rerender(renderSheet(current));
+      expect(
+        screen.getByTestId('food-unit-custom-variant-variant-g').props
+          .accessibilityState.selected
+      ).toBe(true);
+      fireEvent.press(screen.getByText(/— Logged$/));
+      await waitFor(() =>
+        expect(onSelect).toHaveBeenLastCalledWith({
+          kind: 'existing',
+          variant: logged,
+        })
+      );
+    }
+  );
+
+  it('keeps Current nutrition through two conversions without a saved draft ID', async () => {
+    const current = { ...variants[0], protein: 9, glycemic_index: 'high' };
+    const logged = {
+      ...current,
+      protein: 6,
+      glycemic_index: 'low',
+      isLoggedSnapshot: true as const,
+    };
+    const onSelect = jest.fn<void, [FoodUnitSelectionResult]>();
+    const sheet = (selection: FoodUnitSelectionResult) => (
+      <FoodUnitSelectorSheet
+        variants={[logged, current]}
+        selectedVariantId={
+          selection.kind === 'existing' ? selection.variant.id : undefined
+        }
+        selectedSelection={selection}
+        onSelect={onSelect}
+        renderTrigger={() => <></>}
+      />
+    );
+    const screen = render(sheet({ kind: 'existing', variant: current }));
+    fireEvent.press(screen.getByTestId('food-unit-option-oz'));
+    await waitFor(() => expect(onSelect).toHaveBeenCalledTimes(1));
+    const ounces = onSelect.mock.calls[0][0];
+    expect(ounces.kind).toBe('draft');
+    expect(ounces.variant.protein).toBeCloseTo(2.55);
+
+    screen.rerender(sheet(ounces));
+    fireEvent.press(screen.getByTestId('food-unit-option-lb'));
+    await waitFor(() => expect(onSelect).toHaveBeenCalledTimes(2));
+    const pounds = onSelect.mock.calls[1][0].variant;
+    expect(pounds.protein).toBeCloseTo(40.82, 1);
+    expect(pounds.glycemic_index).toBe('high');
+  });
+
+  it.each(['incomplete', 'AI-estimated'])(
+    'does not use an %s cup draft to calculate milliliters',
+    async (kind) => {
+      const onSelect = jest.fn();
+      const screen = render(
+        <FoodUnitSelectorSheet
+          variants={variants}
+          selectedSelection={{
+            kind: 'draft',
+            requiresNutritionUpdate: kind === 'incomplete',
+            variant: {
+              ...variants[0],
+              id: undefined,
+              serving_unit: 'cup',
+              serving_size: 1,
+              source: kind === 'AI-estimated' ? 'ai_estimate' : 'manual',
+            },
+          }}
+          onSelect={onSelect}
+          renderTrigger={() => <></>}
+        />
+      );
+      fireEvent.press(screen.getByTestId('food-unit-option-ml'));
+      await waitFor(() =>
+        expect(onSelect).toHaveBeenCalledWith(
+          expect.objectContaining({
+            kind: 'draft',
+            requiresNutritionUpdate: true,
+          })
+        )
+      );
+    }
+  );
 
   it('highlights the selected grouped row and uses stronger green checkmarks for compatible units', () => {
     const screen = render(
@@ -274,7 +412,7 @@ describe('FoodUnitSelectorSheet', () => {
         backgroundColor: 'raised',
       })
     );
-    expect(screen.queryByText('100 g (120 cal)')).toBeNull();
+    expect(screen.queryByText('100 g (120 kcal)')).toBeNull();
   });
 
   it('immediately selects compatible units', async () => {

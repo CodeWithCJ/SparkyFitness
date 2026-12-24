@@ -3045,7 +3045,6 @@
       "analyzing": "Analýza etikety...",
       "retake": "Pořídit znovu",
       "usePhoto": "Použít fotografii",
-      "cropHelp": "Přetažením rohů orámujte nutriční tabulku.",
       "cropPhoto": "Fotka nutriční tabulky",
       "cropMove": "Posunout výřez štítku",
       "cropTopLeft": "Úchyt výřezu vlevo nahoře",
@@ -7417,11 +7416,9 @@
   },
   "aiSettings": {
     "server": {
-      "title": "Poskytovatel AI na serveru",
       "loading": "Kontrola…",
       "error": "Poskytovatele AI se nepodařilo zkontrolovat.",
-      "none": "Není nastaven žádný poskytovatel AI",
-      "description": "Používá se pro skenování etiket, pokud je nezpracuje některá z níže uvedených možností v zařízení. Poskytovatelé se nastavují ve webové aplikaci."
+      "none": "Není nastaven žádný poskytovatel AI"
     },
     "onDevice": {
       "title": "V zařízení (Apple Intelligence)",
@@ -9795,10 +9792,7 @@
       "description": "Vaše cílová hmotnost. Grafy hmotnosti ji využívají k zobrazení vašeho pokroku.",
       "placeholder": "Cílová hmotnost ({{unit}})",
       "invalid": "Zadejte hmotnost větší než nula.",
-      "save": "Uložit cílovou hmotnost",
-      "clear": "Vymazat",
-      "saved": "Cílová hmotnost byla uložena.",
-      "saveFailed": "Cílovou hmotnost se nepodařilo uložit."
+      "clear": "Vymazat"
     },
     "meals": {
       "mustBe100": "Procenta jídel musí dávat dohromady 100 %.",

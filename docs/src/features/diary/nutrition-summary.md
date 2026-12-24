@@ -14,10 +14,10 @@ Your totals for the day against your goals, with a short trend under them.
 | --- | --- |
 | <img src="/icons/list-filter.svg" width="20" height="20" alt="Details"> | **Details** opens **Daily Nutrient Breakdown** for the day, your custom nutrients included |
 | <img src="/icons/clipboard-copy.svg" width="20" height="20" alt="Copy day"> | **Copy entire day to date**: pick a date, then every meal is copied to it |
-| <img src="/icons/history.svg" width="20" height="20" alt="Copy yesterday"> | **Copy all from yesterday**, with no dialog |
+| <img src="/icons/history.svg" width="20" height="20" alt="Copy yesterday"> | **Copy all from yesterday** adds the previous day’s meals to the date you are viewing |
 | **Edit Goals** | Changes the goals for that date only |
 
-To copy a single meal, use the copy button on that meal card.
+Choose a different date to copy a whole day. All populated meals save together. For a single meal or help with an interrupted copy, see [Meals](/features/diary/meals#if-a-copy-is-interrupted).
 
 ## Reading a value
 

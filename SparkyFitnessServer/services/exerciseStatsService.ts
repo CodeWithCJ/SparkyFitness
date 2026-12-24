@@ -754,7 +754,12 @@ async function queryExerciseActivities(
         EXISTS (
           SELECT 1 FROM public.exercise_entry_gps_points g
           WHERE g.exercise_entry_id = exercise_entries.id
-            AND jsonb_array_length(g.points) > 0
+            -- Fast path checks point 0; jsonb_path_exists handles mixed tracks
+            -- whose leading sample is a coordinate-free sensor reading.
+            AND (
+              (g.points -> 0) ? 'lat'
+              OR jsonb_path_exists(g.points, '$[*].lat')
+            )
         ) as has_gps_track
       FROM public.exercise_entries
       WHERE ${whereSql}

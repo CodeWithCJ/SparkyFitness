@@ -1,4 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { toastIfKeptOnPhone } from '../../offline/savedOnPhoneToast';
+import { queuedCount } from '../../offline/wellnessQueue';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import Toast from 'react-native-toast-message';
@@ -121,9 +123,11 @@ const Glp1LogInjectionCard: React.FC<Glp1LogInjectionCardProps> = ({ med }) => {
     // pinned to noon local time, which keeps it on that day in any timezone.
     const injectedAt =
       date === getTodayDate() ? new Date() : new Date(`${date}T12:00:00`);
+    const queuedBefore = queuedCount();
     logInjection.mutate(
       {
         medication_id: med.id,
+        name: med.name,
         site,
         dose_mg: dose,
         injected_at: injectedAt.toISOString(),
@@ -138,6 +142,7 @@ const Glp1LogInjectionCard: React.FC<Glp1LogInjectionCardProps> = ({ med }) => {
           setDoseText('');
           setNotes('');
           setPenChoice(null);
+          if (toastIfKeptOnPhone(queuedBefore, t)) return;
           Toast.show({
             type: 'success',
             text1: t('medications.glp1.log.logged', {

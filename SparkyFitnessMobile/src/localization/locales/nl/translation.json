@@ -3206,7 +3206,6 @@
       "analyzing": "Etiket analyseren...",
       "retake": "Opnieuw",
       "usePhoto": "Foto Gebruiken",
-      "cropHelp": "Sleep de hoeken om het voedingswaardenetiket in te kaderen.",
       "cropPhoto": "Foto van voedingswaardenetiket",
       "cropMove": "Uitsnede van etiket verplaatsen",
       "cropTopLeft": "Hoekgreep linksboven",
@@ -5806,7 +5805,6 @@
     "foodFailed": "Voeding kopiëren mislukt",
     "successDays_one": "Maaltijd gekopieerd naar {{count}} dag",
     "successDays_other": "Maaltijd gekopieerd naar {{count}} dagen",
-    "failedDays": "Gekopieerd naar {{copied}} van {{total}} dagen",
     "failedDaysList": "Niet gekopieerd: {{days}}"
   },
   "foodDelete": {
@@ -7656,11 +7654,9 @@
   },
   "aiSettings": {
     "server": {
-      "title": "Server-AI-provider",
       "loading": "Controleren…",
       "error": "De AI-provider kon niet worden gecontroleerd.",
-      "none": "Er is geen AI-provider geconfigureerd",
-      "description": "Wordt gebruikt voor etikettenscans, tenzij een on-device-optie hieronder ze afhandelt. Providers worden ingesteld in de webapp."
+      "none": "Er is geen AI-provider geconfigureerd"
     },
     "onDevice": {
       "title": "Op het apparaat (Apple Intelligence)",
@@ -8913,10 +8909,7 @@
       "description": "Uw streefgewicht. Gewichtsgrafieken gebruiken het om uw voortgang te tonen.",
       "placeholder": "Streefgewicht ({{unit}})",
       "invalid": "Voer een gewicht boven nul in.",
-      "save": "Streefgewicht opslaan",
-      "clear": "Wissen",
-      "saved": "Streefgewicht opgeslagen.",
-      "saveFailed": "Streefgewicht opslaan mislukt."
+      "clear": "Wissen"
     },
     "meals": {
       "mustBe100": "De percentages per maaltijd moeten samen 100% zijn.",

@@ -71,10 +71,11 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
 }) => {
   const { t } = useTranslation();
   const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
-  const [accentPrimary, mutedColor] = useCSSVariable([
+  const [accentPrimary, accentFill, mutedColor] = useCSSVariable([
     '--color-accent-primary',
+    '--color-accent-fill',
     '--color-icon-decorative',
-  ]) as [string, string];
+  ]) as [string, string, string];
 
   const angle: PhotoType = route.params?.angle ?? 'front';
 
@@ -357,7 +358,7 @@ const ProgressPhotoTimelapseScreen: React.FC<Props> = ({
             onPress={togglePlay}
             hitSlop={10}
             className="w-14 h-14 rounded-full items-center justify-center"
-            style={{ backgroundColor: accentPrimary }}
+            style={{ backgroundColor: accentFill }}
             accessibilityRole="button"
             accessibilityLabel={
               isRunning

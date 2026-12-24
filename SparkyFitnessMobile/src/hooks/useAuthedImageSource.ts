@@ -1,17 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
+import { getActiveServerConfig } from '../services/storage';
 import {
-  getActiveServerConfig,
-  proxyHeadersToRecord,
-} from '../services/storage';
-import { getAuthHeaders } from '../services/api/authService';
-import { normalizeUrl } from '../services/api/apiClient';
+  buildAuthedImageSource,
+  type AuthedImageSource,
+} from '../utils/authedImageSource';
 import type { ServerConfig } from '../services/storage';
 
-export type AuthedImageSource = {
-  uri: string;
-  headers: Record<string, string>;
-};
+export type { AuthedImageSource };
 
 /**
  * Builds `<SafeImage>` sources for images that sit behind authentication.
@@ -62,22 +58,17 @@ export function useAuthedImageSource(pathPrefix: string) {
     (photoId: string): AuthedImageSource | null => {
       if (!photoId || !config) return null;
 
-      // Unlike the exercise and food image sources, these carry the session
-      // token, so a plaintext base URL would put it on the wire. Null renders
-      // SafeImage's fallback, which every caller here already handles.
-      const base = normalizeUrl(config.url);
-      if (!__DEV__ && base.toLowerCase().startsWith('http://')) return null;
-
       const cached = cacheRef.current.get(photoId);
       if (cached) return cached;
 
-      const source: AuthedImageSource = {
-        uri: `${base}${pathPrefix}${encodeURIComponent(photoId)}`,
-        headers: {
-          ...proxyHeadersToRecord(config.proxyHeaders),
-          ...getAuthHeaders(config),
-        },
-      };
+      // Unlike the exercise and food image sources, these carry the session
+      // token, so the builder returns null for a plaintext base URL. Null
+      // renders SafeImage's fallback, which every caller here already handles.
+      const source = buildAuthedImageSource(
+        config,
+        `${pathPrefix}${encodeURIComponent(photoId)}`
+      );
+      if (!source) return null;
       cacheRef.current.set(photoId, source);
       return source;
     },

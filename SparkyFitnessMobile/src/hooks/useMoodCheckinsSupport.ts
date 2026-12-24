@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { todayInZone } from '@workspace/shared';
-import { fetchMoodCheckinsForDate } from '../services/api/moodApi';
+import { readMoodCheckins } from '../offline/wellnessReads';
 import { getDeviceTimezone } from '../utils/dateUtils';
 import { usePreferences } from './usePreferences';
 import { moodCheckinsSupportQueryKey } from './queryKeys';
@@ -33,7 +33,7 @@ export function useMoodCheckinsSupport(): {
     // A failed probe throws so React Query retries and keeps any earlier answer
     // rather than caching "unknown" over it.
     queryFn: async () =>
-      (await fetchMoodCheckinsForDate(todayInZone(timezone))) !== null,
+      (await readMoodCheckins(todayInZone(timezone))) !== null,
   });
 
   return {

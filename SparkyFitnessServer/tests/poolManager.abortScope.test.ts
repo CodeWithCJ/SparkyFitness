@@ -83,6 +83,129 @@ describe('connections inside stopped work', () => {
     expect(client.release).toHaveBeenCalledOnce();
   });
 
+  it('destroys the client immediately when set_app_context stalls and the scope aborts', async () => {
+    const controller = new AbortController();
+    const client = {
+      query: vi.fn().mockImplementationOnce(() => new Promise(() => undefined)),
+      release: vi.fn(),
+    };
+    appPool!.connect.mockResolvedValueOnce(client);
+
+    const pending = runWithAbortSignal(controller.signal, () =>
+      getClient('user-1')
+    );
+    await vi.waitFor(() => {
+      expect(client.query).toHaveBeenCalledWith(
+        'SELECT public.set_app_context($1, $2)',
+        ['user-1', 'user-1']
+      );
+    });
+
+    controller.abort(new Error('lookup timed out'));
+
+    await expect(pending).rejects.toThrow('lookup timed out');
+    expect(client.release).toHaveBeenCalledTimes(1);
+    expect(client.release).toHaveBeenCalledWith(true);
+  });
+
+  it('rejects immediately when pool.connect stalls and releases a late-arriving client', async () => {
+    const controller = new AbortController();
+    const client = fakeClient();
+    let resolveConnect!: (c: typeof client) => void;
+    appPool!.connect.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveConnect = resolve;
+        })
+    );
+
+    const pending = runWithAbortSignal(controller.signal, () =>
+      getClient('user-1')
+    );
+    await vi.waitFor(() => {
+      expect(appPool!.connect).toHaveBeenCalledOnce();
+    });
+
+    controller.abort(new Error('pool wait aborted'));
+    await expect(pending).rejects.toThrow('pool wait aborted');
+    expect(client.release).not.toHaveBeenCalled();
+
+    // Late pool acquisition must release back to the pool without running queries.
+    resolveConnect(client);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(client.query).not.toHaveBeenCalled();
+    expect(client.release).toHaveBeenCalledTimes(1);
+    expect(client.release).toHaveBeenCalledWith();
+  });
+
+  it('destroys the client if the post-acquire restore check stalls and the scope aborts', async () => {
+    const { restoreInProgress } = await import('../services/restoreLock.js');
+    const check = vi.mocked(restoreInProgress);
+    check.mockReset();
+    check
+      .mockResolvedValueOnce(false)
+      .mockImplementationOnce(() => new Promise(() => undefined));
+    const controller = new AbortController();
+    const client = fakeClient();
+    ownerPool!.connect.mockResolvedValueOnce(client);
+
+    try {
+      const pending = runWithAbortSignal(controller.signal, () =>
+        getSystemClient()
+      );
+      await vi.waitFor(() => {
+        expect(check).toHaveBeenCalledTimes(2);
+      });
+
+      controller.abort(new Error('restore check aborted'));
+      await expect(pending).rejects.toThrow('restore check aborted');
+      expect(client.release).toHaveBeenCalledTimes(1);
+      expect(client.release).toHaveBeenCalledWith(true);
+    } finally {
+      check.mockReset();
+      check.mockResolvedValue(false);
+    }
+  });
+
+  it('aborts getClient and getSystemClient if the initial restore check stalls', async () => {
+    const { restoreInProgress } = await import('../services/restoreLock.js');
+    const check = vi.mocked(restoreInProgress);
+    check.mockReset();
+    check.mockImplementation(() => new Promise(() => undefined));
+
+    try {
+      const appController = new AbortController();
+      const pendingApp = runWithAbortSignal(appController.signal, () =>
+        getClient('user-1')
+      );
+      await vi.waitFor(() => {
+        expect(check).toHaveBeenCalledTimes(1);
+      });
+      appController.abort(new Error('initial app restore check aborted'));
+      await expect(pendingApp).rejects.toThrow(
+        'initial app restore check aborted'
+      );
+      expect(appPool!.connect).not.toHaveBeenCalled();
+
+      const sysController = new AbortController();
+      const pendingSys = runWithAbortSignal(sysController.signal, () =>
+        getSystemClient()
+      );
+      await vi.waitFor(() => {
+        expect(check).toHaveBeenCalledTimes(2);
+      });
+      sysController.abort(new Error('initial sys restore check aborted'));
+      await expect(pendingSys).rejects.toThrow(
+        'initial sys restore check aborted'
+      );
+      expect(ownerPool!.connect).not.toHaveBeenCalled();
+    } finally {
+      check.mockReset();
+      check.mockResolvedValue(false);
+    }
+  });
+
   it('reports activity only for connections handed out', async () => {
     const onActivity = vi.fn();
     const controller = new AbortController();

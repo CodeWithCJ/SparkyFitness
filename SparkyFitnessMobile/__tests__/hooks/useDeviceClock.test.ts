@@ -1,7 +1,11 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { AppState } from 'react-native';
 
-import { useDeviceTimezone, useToday } from '../../src/hooks/useDeviceClock';
+import {
+  useDeviceTimezone,
+  useNowMs,
+  useToday,
+} from '../../src/hooks/useDeviceClock';
 import { getDeviceTimezone, getTodayDate } from '../../src/utils/dateUtils';
 
 jest.mock('../../src/utils/dateUtils', () => ({
@@ -46,6 +50,18 @@ describe('useDeviceClock', () => {
     });
 
     expect(result.current).toBe('2026-12-01');
+  });
+
+  it('moves the clock on past a minute after the poll', () => {
+    jest.setSystemTime(new Date('2026-11-30T10:00:10Z'));
+    const { result } = renderHook(() => useNowMs());
+    expect(result.current).toBe(Date.parse('2026-11-30T10:00:00Z'));
+
+    act(() => {
+      jest.advanceTimersByTime(60_000);
+    });
+
+    expect(result.current).toBe(Date.parse('2026-11-30T10:01:00Z'));
   });
 
   it('picks up a changed time zone', () => {

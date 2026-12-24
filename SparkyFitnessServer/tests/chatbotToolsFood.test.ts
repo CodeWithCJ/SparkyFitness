@@ -1,4 +1,5 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { addDays, todayInZone } from '@workspace/shared';
 import { buildFoodTools } from '../ai/tools/foodTools.js';
 import foodCoreService from '../services/foodCoreService.js';
@@ -12,6 +13,7 @@ import { PARTIAL_SERVING_DATA } from '../utils/foodRanking.js';
 import { VALID_PROVIDER_TYPES } from '../constants/foodProviders.js';
 import foodRepository from '../models/foodRepository.js';
 import { MergeFoodsError } from '../models/foodMerge.js';
+import { ValidationError } from '../utils/errors.js';
 import type { FoodUsageRow } from '../models/food.js';
 import { withFixedActor } from '../db/poolManager.js';
 import foodEntryMealRepository from '../models/foodEntryMealRepository.js';
@@ -57,7 +59,9 @@ vi.mock('../services/mealService', () => ({
   default: {
     searchMeals: vi.fn(),
     getMealById: vi.fn(),
+    createMeal: vi.fn(),
     createMealFromDiaryEntries: vi.fn(),
+    resolveChildMealSnapshot: vi.fn(),
   },
 }));
 vi.mock('../services/preferenceService', () => ({
@@ -84,7 +88,7 @@ vi.mock('../models/foodRepository', () => ({
     getFoodVariantById: vi.fn(),
     updateFoodVariant: vi.fn(),
     getFoodVariantsByFoodId: vi.fn(),
-    getRecentFoodEntries: vi.fn(),
+    getLatestFoodDiaryPage: vi.fn(),
     getFoodUsage: vi.fn(),
   },
 }));
@@ -183,6 +187,9 @@ const eggsUsageRow: FoodUsageRow = {
   provider_verified: false,
   images: [],
   notes: null,
+  fruit_veg_legume_percent: null,
+  provider_nutriscore_grade: null,
+  nutri_score_category: null,
   times_used: 0,
   last_used: null,
 };
@@ -272,11 +279,11 @@ beforeEach(() => {
 describe('sparky_manage_food validation', () => {
   it('renders zod issues plus a corrective retry example for a missing per-action field', async () => {
     const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', search_type: 'broad' },
+      { action: 'lookup_food_nutrition' },
       opts
     );
     expect(result).toBe(
-      'Error [VALIDATION]: search_food call was invalid — food_name: Invalid input: expected string, received undefined. Retry sparky_manage_food with all required fields, for example: {"action":"search_food","food_name":"banana","search_type":"broad"}'
+      'Error [VALIDATION]: lookup_food_nutrition call was invalid — food_name: Invalid input: expected string, received undefined. Retry sparky_manage_food with all required fields, for example: {"action":"lookup_food_nutrition","food_name":"banana"}'
     );
   });
 
@@ -456,220 +463,6 @@ describe('list_meal_types', () => {
   });
 });
 
-describe('search_food', () => {
-  it('renders broad matches with the default-variant macro line', async () => {
-    vi.mocked(foodRepository.getFoodsWithPagination).mockResolvedValue([
-      eggsRow,
-    ]);
-    vi.mocked(foodRepository.countFoods).mockResolvedValue(1);
-
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: 'egg', search_type: 'broad' },
-      opts
-    );
-
-    expect(result).toBe(
-      `# Food Search: "egg" (broad, sort: auto; usage = last 90 days)\n\n**Eggs** (Farm Fresh)\n  100 g: 155 kcal | P: 13g | C: 1.1g | F: 11g\n  Not logged in the last 90 days\n  ID: ${FOOD_ID} | Variant: ${VARIANT_ID}\n\n---\nShowing 1 of 1 results.`
-    );
-    const today = todayInZone('UTC');
-    expect(foodRepository.searchFoodsWithUsage).toHaveBeenCalledWith('user-1', {
-      searchTerm: 'egg',
-      exactName: false,
-      sinceDate: addDays(today, -89),
-      untilDate: today,
-      sort: 'auto',
-      usedOnly: false,
-      limit: 20,
-      offset: 0,
-    });
-  });
-
-  it('shows usage, passes sort and used_only, and points to the logged matches', async () => {
-    vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue({
-      rows: [
-        { ...eggsUsageRow, times_used: 12, last_used: '2026-11-30' },
-        {
-          ...eggsUsageRow,
-          id: FOOD_ID_2,
-          name: 'Egg Noodles',
-          times_used: 0,
-          last_used: null,
-        },
-      ],
-      totalCount: 2,
-      usedCount: 1,
-    });
-
-    const result = (await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: 'egg', search_type: 'broad' },
-      opts
-    )) as string;
-
-    expect(result).toContain(
-      '1 of 2 matches were logged in the last 90 days; prefer those unless the user names another.'
-    );
-    expect(result).toContain(
-      '  Logged 12 times in the last 90 days, last on 2026-11-30\n  ID:'
-    );
-    expect(result).toContain(
-      '**Egg Noodles** (Farm Fresh)\n  100 g: 155 kcal | P: 13g | C: 1.1g | F: 11g\n  Not logged in the last 90 days'
-    );
-
-    await tools.sparky_manage_food.execute!(
-      {
-        action: 'search_food',
-        food_name: 'egg',
-        search_type: 'broad',
-        sort: 'recent',
-        used_only: 'true',
-      } as any,
-      opts
-    );
-    expect(foodRepository.searchFoodsWithUsage).toHaveBeenLastCalledWith(
-      'user-1',
-      expect.objectContaining({ sort: 'recent', usedOnly: true })
-    );
-  });
-
-  it('runs an exact search with usage as an exact-name SQL search', async () => {
-    vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue({
-      rows: [{ ...eggsUsageRow, id: FOOD_ID_2, name: 'eggs', times_used: 3 }],
-      totalCount: 1,
-      usedCount: 1,
-    });
-
-    const result = (await tools.sparky_manage_food.execute!(
-      {
-        action: 'search_food',
-        food_name: 'Eggs',
-        search_type: 'exact',
-        used_only: true,
-      } as any,
-      opts
-    )) as string;
-    expect(result).toContain(FOOD_ID_2);
-    expect(result).toContain('Showing 1 of 1 results.');
-    expect(foodRepository.searchFoodsWithUsage).toHaveBeenCalledWith(
-      'user-1',
-      expect.objectContaining({
-        searchTerm: 'Eggs',
-        exactName: true,
-        sort: 'auto',
-        usedOnly: true,
-        limit: 20,
-        offset: 0,
-      })
-    );
-    expect(foodRepository.getFoodsWithPagination).not.toHaveBeenCalled();
-  });
-
-  it('says nothing matching was logged when a broad used_only search is empty', async () => {
-    vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue({
-      rows: [],
-      totalCount: 0,
-      usedCount: 0,
-    });
-    const result = await tools.sparky_manage_food.execute!(
-      {
-        action: 'search_food',
-        food_name: 'egg',
-        search_type: 'broad',
-        used_only: true,
-      } as any,
-      opts
-    );
-    expect(result).toBe(
-      'No food matching "egg" was logged in the last 90 days. Search again without used_only to see every matching food.'
-    );
-  });
-
-  it('does not offer close matches when used_only hides an existing exact match', async () => {
-    vi.mocked(foodRepository.getFoodsWithPagination).mockResolvedValue([
-      { ...eggsRow, name: 'Eggs' },
-    ]);
-
-    const result = await tools.sparky_manage_food.execute!(
-      {
-        action: 'search_food',
-        food_name: 'Eggs',
-        search_type: 'exact',
-        used_only: true,
-      } as any,
-      opts
-    );
-
-    expect(result).toBe(
-      'No food named exactly "Eggs" was logged in the last 90 days. Search again without used_only to see every food with that name.'
-    );
-  });
-
-  it('filters exact matches by case-insensitive name equality in the tool layer', async () => {
-    vi.mocked(foodRepository.getFoodsWithPagination).mockResolvedValue([
-      { ...eggsRow, id: FOOD_ID_2, name: 'Eggs Benedict Mix' },
-      { ...eggsRow, name: 'eggs' },
-    ]);
-
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: 'Eggs', search_type: 'exact' },
-      opts
-    );
-
-    expect(result).toBe(
-      `# Food Search: "Eggs" (exact, sort: auto; usage = last 90 days)\n\n**eggs** (Farm Fresh)\n  100 g: 155 kcal | P: 13g | C: 1.1g | F: 11g\n  Not logged in the last 90 days\n  ID: ${FOOD_ID} | Variant: ${VARIANT_ID}\n\n---\nShowing 1 of 1 results.`
-    );
-    expect(foodRepository.getFoodsWithPagination).toHaveBeenCalledWith(
-      'Eggs',
-      null,
-      'user-1',
-      500,
-      0,
-      null
-    );
-    expect(foodRepository.countFoods).not.toHaveBeenCalled();
-  });
-
-  it('rounds float noise and string numerics in the macro line', async () => {
-    vi.mocked(foodRepository.getFoodsWithPagination).mockResolvedValue([
-      {
-        ...eggsRow,
-        default_variant: {
-          ...eggsRow.default_variant,
-          serving_size: '30.00',
-          serving_unit: 'piece',
-          calories: 405.00000000000006,
-          protein: 44.500000000000014,
-          carbs: '2.25',
-          fat: 0.04,
-        },
-      },
-    ]);
-    vi.mocked(foodRepository.countFoods).mockResolvedValue(1);
-
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: 'egg', search_type: 'broad' },
-      opts
-    );
-
-    expect(result).toContain(
-      '\n  30 piece: 405 kcal | P: 44.5g | C: 2.3g | F: 0.04g\n'
-    );
-  });
-
-  it('renders no results for an empty search', async () => {
-    vi.mocked(foodRepository.getFoodsWithPagination).mockResolvedValue([]);
-    vi.mocked(foodRepository.countFoods).mockResolvedValue(0);
-
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: 'nope', search_type: 'broad' },
-      opts
-    );
-
-    expect(result).toBe(
-      '# Food Search: "nope" (broad, sort: auto; usage = last 90 days)\n\nNo results found.\n\n---\nShowing 0 of 0 results.'
-    );
-  });
-});
-
 describe('lookup_food_nutrition', () => {
   it('tells the AI to quote a USDA name only when it holds search syntax', () => {
     const { description } = tools.sparky_manage_food;
@@ -682,28 +475,6 @@ describe('lookup_food_nutrition', () => {
     );
     expect(description).toContain(
       'with provider_type "usda" quote such a name'
-    );
-  });
-
-  it('marks an AI estimate in search_food results', async () => {
-    vi.mocked(foodRepository.getFoodsWithPagination).mockResolvedValue([
-      {
-        ...eggsRow,
-        default_variant: {
-          ...eggsRow.default_variant,
-          source: 'ai_estimate',
-          ai_confidence: 'low',
-        },
-      },
-    ] as never);
-
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: 'Eggs', search_type: 'broad' },
-      opts
-    );
-
-    expect(result).toContain(
-      '| AI estimate (low confidence)\n  Not logged in the last 90 days\n  ID:'
     );
   });
 
@@ -4843,182 +4614,175 @@ describe('log_meal', () => {
       `Error [VALIDATION]: Meal with ID "${MEAL_ID}" not found.`
     );
   });
-});
 
-describe('list_diary', () => {
-  it('renders grouped entries with scaled nutrition and the energy total', async () => {
-    vi.mocked(foodEntryService.getFoodEntriesByDate).mockResolvedValue([
+  it('converts serving counts into the template serving_unit when logging a custom-unit meal', async () => {
+    const soupFoods = [
       {
-        id: ENTRY_ID,
-        food_name: 'Oatmeal',
-        quantity: 50,
-        unit: 'g',
-        serving_size: 100,
-        serving_unit: 'g',
-        meal_type: 'breakfast',
-        meal_type_id: MEAL_TYPE_ID,
-        calories: 380,
-        protein: 13,
-        carbs: 67,
-        fat: 7,
+        item_type: 'food',
+        food_id: FOOD_ID,
+        variant_id: VARIANT_ID,
+        quantity: 1000,
+        unit: 'ml',
       },
+    ];
+    vi.mocked(mealService.getMealById).mockResolvedValue({
+      id: MEAL_ID,
+      name: 'Soup Batch',
+      serving_size: 250,
+      serving_unit: 'ml',
+      total_servings: 4,
+      foods: soupFoods,
+    });
+    vi.mocked(foodEntryService.createFoodEntryMeal).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+
+    const resById = await tools.sparky_manage_food.execute!(
       {
-        id: FOOD_ID_2,
-        food_name: 'Banana',
-        quantity: 2,
-        unit: 'serving',
-        serving_size: 1,
-        serving_unit: 'serving',
-        meal_type: 'snacks',
-        calories: 89,
-        protein: 1.1,
-        carbs: 23,
-        fat: 0.3,
+        action: 'log_meal',
+        meal_id: MEAL_ID,
+        meal_type: 'lunch',
+        entry_date: '2026-06-10',
+        quantity: 1,
       },
-    ]);
-    vi.mocked(
-      foodEntryMealRepository.getFoodEntryMealsByDate
-    ).mockResolvedValue([
+      opts
+    );
+
+    expect(resById).toBe(
+      '✅ Meal "Soup Batch" logged for Lunch on 2026-06-10.'
+    );
+    expect(foodEntryService.createFoodEntryMeal).toHaveBeenLastCalledWith(
+      'user-1',
+      'user-1',
+      {
+        user_id: 'user-1',
+        meal_template_id: MEAL_ID,
+        meal_type_id: 'lunch-id',
+        entry_date: '2026-06-10',
+        name: 'Soup Batch',
+        quantity: 250,
+        unit: 'ml',
+        entry_total_servings: 1000,
+        foods: soupFoods,
+        _clientMealModelVersion: 2,
+      }
+    );
+
+    vi.mocked(mealService.searchMeals).mockResolvedValue([
       {
         id: MEAL_ID,
-        name: 'Protein Shake',
-        quantity: 1,
-        meal_type: 'breakfast',
+        name: 'Soup Batch',
+        serving_size: 250,
+        serving_unit: 'ml',
+        total_servings: 4,
+        foods: [],
       },
     ]);
 
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'list_diary', entry_date: '2026-06-10' },
-      opts
-    );
-
-    expect(result).toBe(
-      `# Food Diary: 2026-06-10\n\n## Breakfast\n- **Oatmeal** — 50 g (190 kcal)\n  ID: ${ENTRY_ID} | Type: food_entry | Meal type: breakfast (${MEAL_TYPE_ID})\n- **Protein Shake** (meal template) — 1x\n  ID: ${MEAL_ID} | Type: food_entry_meal\n\n## Snacks\n- **Banana** — 2 serving (178 kcal)\n  ID: ${FOOD_ID_2} | Type: food_entry\n\n---\n**Total Energy:** 368 kcal`
-    );
-  });
-
-  it('defaults to today and renders the empty state', async () => {
-    vi.mocked(foodEntryService.getFoodEntriesByDate).mockResolvedValue([]);
-    vi.mocked(
-      foodEntryMealRepository.getFoodEntryMealsByDate
-    ).mockResolvedValue([]);
-
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'list_diary' },
-      opts
-    );
-
-    expect(result).toBe(
-      '# Food Diary: Today\n\nNo entries found for this date.'
-    );
-    expect(foodEntryService.getFoodEntriesByDate).toHaveBeenCalledWith(
-      'user-1',
-      'user-1',
-      todayInZone('UTC')
-    );
-  });
-
-  it("computes the default 'today' in the user's timezone", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-06-10T20:00:00Z'));
-    try {
-      vi.mocked(foodEntryService.getFoodEntriesByDate).mockResolvedValue([]);
-      vi.mocked(
-        foodEntryMealRepository.getFoodEntryMealsByDate
-      ).mockResolvedValue([]);
-
-      const tokyoTools = buildFoodTools('user-1', 'Asia/Tokyo');
-      await tokyoTools.sparky_manage_food.execute!(
-        { action: 'list_diary' },
-        opts
-      );
-      expect(foodEntryService.getFoodEntriesByDate).toHaveBeenLastCalledWith(
-        'user-1',
-        'user-1',
-        '2026-06-11'
-      );
-
-      const utcTools = buildFoodTools('user-1', 'UTC');
-      await utcTools.sparky_manage_food.execute!(
-        { action: 'list_diary' },
-        opts
-      );
-      expect(foodEntryService.getFoodEntriesByDate).toHaveBeenLastCalledWith(
-        'user-1',
-        'user-1',
-        '2026-06-10'
-      );
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('converts displayed calories when the user prefers kJ', async () => {
-    vi.mocked(preferenceService.getUserPreferences).mockResolvedValue({
-      energy_unit: 'kJ',
-    });
-    vi.mocked(foodEntryService.getFoodEntriesByDate).mockResolvedValue([
+    await tools.sparky_manage_food.execute!(
       {
-        id: ENTRY_ID,
-        food_name: 'Oatmeal',
-        quantity: 50,
-        unit: 'g',
-        serving_size: 100,
-        serving_unit: 'g',
-        meal_type: 'breakfast',
-        calories: 380,
-        protein: 13,
-        carbs: 67,
-        fat: 7,
+        action: 'log_meal',
+        meal_name: 'soup batch',
+        meal_type: 'dinner',
+        entry_date: '2026-06-10',
+        quantity: 2,
+        unit: 'servings',
       },
-    ]);
-    vi.mocked(
-      foodEntryMealRepository.getFoodEntryMealsByDate
-    ).mockResolvedValue([]);
-
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'list_diary', entry_date: '2026-06-10' },
       opts
     );
 
-    // 380 kcal × 0.5 = 190 kcal → ×4.184 = 794.96 → rounded 795 kJ
-    expect(result).toBe(
-      `# Food Diary: 2026-06-10\n\n## Breakfast\n- **Oatmeal** — 50 g (795 kJ)\n  ID: ${ENTRY_ID} | Type: food_entry\n\n---\n**Total Energy:** 795 kJ`
+    expect(foodEntryService.createFoodEntryMeal).toHaveBeenLastCalledWith(
+      'user-1',
+      'user-1',
+      expect.objectContaining({
+        meal_template_id: MEAL_ID,
+        quantity: 500,
+        unit: 'ml',
+      })
     );
+    const emptyTemplatePayload = vi
+      .mocked(foodEntryService.createFoodEntryMeal)
+      .mock.calls.at(-1)?.[2];
+    expect(emptyTemplatePayload?.entry_total_servings).toBeUndefined();
+    expect(emptyTemplatePayload?.foods).toBeUndefined();
   });
-});
 
-describe('list_diary rounding', () => {
-  it('totals unrounded entry energy and rounds when printed', async () => {
-    const entry = {
-      food_name: 'Nuts',
-      quantity: 1,
-      unit: 'g',
-      serving_size: 1,
-      serving_unit: 'g',
-      meal_type: 'snacks',
-      calories: 100.4,
-      protein: 1,
-      carbs: 1,
-      fat: 1,
-    };
-    vi.mocked(foodEntryService.getFoodEntriesByDate).mockResolvedValue([
-      { ...entry, id: ENTRY_ID },
-      { ...entry, id: FOOD_ID_2 },
-      { ...entry, id: FOOD_ID },
-    ]);
-    vi.mocked(
-      foodEntryMealRepository.getFoodEntryMealsByDate
-    ).mockResolvedValue([]);
+  it('preserves explicit template units, converts compatible units, and rejects incompatible units on log_meal', async () => {
+    vi.mocked(mealService.getMealById).mockResolvedValue({
+      id: MEAL_ID,
+      name: 'Soup Batch',
+      serving_size: 250,
+      serving_unit: 'ml',
+      total_servings: 4,
+      foods: [],
+    });
+    vi.mocked(foodEntryService.createFoodEntryMeal).mockResolvedValue({
+      id: ENTRY_ID,
+    });
 
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'list_diary', entry_date: '2026-06-10' },
+    await tools.sparky_manage_food.execute!(
+      {
+        action: 'log_meal',
+        meal_id: MEAL_ID,
+        meal_type: 'lunch',
+        entry_date: '2026-06-10',
+        quantity: 250,
+        unit: 'ml',
+      },
       opts
     );
+    expect(foodEntryService.createFoodEntryMeal).toHaveBeenLastCalledWith(
+      'user-1',
+      'user-1',
+      expect.objectContaining({ quantity: 250, unit: 'ml' })
+    );
 
-    // Each entry shows 100; the total is round(301.2), not 3 x 100.
-    expect(result).toContain('— 1 g (100 kcal)');
-    expect(result).toContain('**Total Energy:** 301 kcal');
+    await tools.sparky_manage_food.execute!(
+      {
+        action: 'log_meal',
+        meal_id: MEAL_ID,
+        meal_type: 'lunch',
+        entry_date: '2026-06-10',
+        quantity: 0.5,
+        unit: 'l',
+      },
+      opts
+    );
+    expect(foodEntryService.createFoodEntryMeal).toHaveBeenLastCalledWith(
+      'user-1',
+      'user-1',
+      expect.objectContaining({ quantity: 500, unit: 'ml' })
+    );
+
+    vi.mocked(foodEntryService.createFoodEntryMeal).mockClear();
+    const badUnit = await tools.sparky_manage_food.execute!(
+      {
+        action: 'log_meal',
+        meal_id: MEAL_ID,
+        meal_type: 'lunch',
+        entry_date: '2026-06-10',
+        quantity: 100,
+        unit: 'g',
+      },
+      opts
+    );
+    expect(badUnit).toContain('Error [VALIDATION]');
+    expect(badUnit).toContain('incompatible with meal "Soup Batch"');
+    expect(foodEntryService.createFoodEntryMeal).not.toHaveBeenCalled();
+
+    const tinyLog = await tools.sparky_manage_food.execute!(
+      {
+        action: 'log_meal',
+        meal_id: MEAL_ID,
+        meal_type: 'lunch',
+        entry_date: '2026-06-10',
+        quantity: 0.0000000001,
+        unit: 'l',
+      },
+      opts
+    );
+    expect(tinyLog).toContain('Error [VALIDATION]');
+    expect(foodEntryService.createFoodEntryMeal).not.toHaveBeenCalled();
   });
 });
 
@@ -5782,7 +5546,7 @@ describe('update_entry', () => {
     expect(foodEntryService.updateFoodEntryMeal).not.toHaveBeenCalled();
   });
 
-  // A redundant quantity copied from list_diary must not trigger a rebuild:
+  // A redundant quantity copied from the diary must not trigger a rebuild:
   // when the value equals the container's current quantity the move stays
   // metadata-only.
   it('moves a meal entry when a redundant quantity equals the existing value', async () => {
@@ -6596,7 +6360,7 @@ describe('save_as_meal_template', () => {
     expect(foodEntryService.copyAllFoodEntries).not.toHaveBeenCalled();
   });
 
-  // Regression: list_diary rows carry entry_id + entry_type together with
+  // Regression: diary rows carry entry_id + entry_type together with
   // food_name/meal_name, so entry-targeted operations must win over log/
   // lookup inference — otherwise the salvage logic would drop entry_id and run
   // a different data-writing operation.
@@ -6821,6 +6585,771 @@ describe('save_as_meal_template', () => {
 
     expect(result).toBe(DB_ERROR_TEXT);
   });
+
+  it('forwards custom total_servings, serving_size, and serving_unit on save_as_meal_template', async () => {
+    vi.mocked(mealService.createMealFromDiaryEntries).mockResolvedValue({
+      id: MEAL_ID,
+      name: 'Batch Chili',
+      total_servings: 6,
+      serving_size: 250,
+      serving_unit: 'g',
+    });
+    vi.mocked(mealService.getMealById).mockResolvedValue({
+      id: MEAL_ID,
+      name: 'Batch Chili',
+      total_servings: 6,
+      serving_size: 250,
+      serving_unit: 'g',
+      foods: [{}, {}, {}],
+    });
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'save_as_meal_template',
+        entry_date: '2026-06-10',
+        meal_type: 'dinner',
+        meal_name: 'Batch Chili',
+        total_servings: 6,
+        serving_size: 250,
+        serving_unit: 'grams',
+      },
+      opts
+    );
+
+    expect(mealService.createMealFromDiaryEntries).toHaveBeenCalledWith(
+      'user-1',
+      '2026-06-10',
+      'dinner-id',
+      'Batch Chili',
+      null,
+      false,
+      null,
+      1,
+      6,
+      250,
+      'g',
+      null
+    );
+    expect(result).toContain(
+      'Meal template "Batch Chili" saved with 3 food items'
+    );
+    expect(result).toContain('6 servings');
+  });
+});
+
+describe('create_meal', () => {
+  const VARIANT_ID_2 = '77777777-7777-4777-8777-777777777777';
+  const CHILD_MEAL_ID = '88888888-8888-4888-8888-888888888888';
+
+  const riceRow = {
+    id: FOOD_ID_2,
+    name: 'White Rice',
+    brand: null,
+    user_id: 'user-1',
+    default_variant: {
+      id: VARIANT_ID_2,
+      food_id: FOOD_ID_2,
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 130,
+      protein: 2.7,
+      carbs: 28,
+      fat: 0.3,
+      saturated_fat: 0.1,
+      polyunsaturated_fat: null,
+      monounsaturated_fat: null,
+      trans_fat: null,
+      cholesterol: 0,
+      sodium: 1,
+      potassium: 35,
+      dietary_fiber: 0.4,
+      sugars: 0.1,
+      vitamin_a: null,
+      vitamin_c: null,
+      calcium: 10,
+      iron: 0.2,
+      caffeine_mg: null,
+      water_ml: null,
+      alcohol_g: null,
+      added_sugars: 5,
+      glycemic_index: 'High',
+      custom_nutrients: { selenium: 7.5 },
+    },
+  };
+
+  it('creates a multi-serving meal template directly by food_id with full nutrition snapshots and no diary writes', async () => {
+    vi.mocked(foodRepository.getFoodById).mockImplementation(async (id) => {
+      if (id === FOOD_ID) return eggsRow;
+      if (id === FOOD_ID_2) return riceRow;
+      return null;
+    });
+    vi.mocked(foodRepository.getFoodVariantsByFoodId).mockResolvedValue([]);
+    vi.mocked(mealService.createMeal).mockResolvedValue({
+      id: MEAL_ID,
+      name: 'Egg Rice Bowl',
+      serving_size: 1,
+      serving_unit: 'serving',
+      total_servings: 4,
+    });
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Egg Rice Bowl',
+        description: 'Meal prep',
+        notes: 'Cook rice, scramble eggs.',
+        total_servings: 4,
+        ingredients: [
+          { food_id: FOOD_ID, quantity: 400, unit: 'g' },
+          { food_id: FOOD_ID_2, quantity: 600, unit: 'g' },
+        ],
+      },
+      opts
+    );
+
+    expect(mealService.createMeal).toHaveBeenCalledWith('user-1', {
+      name: 'Egg Rice Bowl',
+      description: 'Meal prep',
+      notes: 'Cook rice, scramble eggs.',
+      is_public: false,
+      serving_size: 1,
+      serving_unit: 'serving',
+      total_servings: 4,
+      foods: [
+        expect.objectContaining({
+          item_type: 'food',
+          food_id: FOOD_ID,
+          variant_id: VARIANT_ID,
+          quantity: 400,
+          unit: 'g',
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 155,
+          protein: 13,
+          carbs: 1.1,
+          fat: 11,
+          sodium: 124,
+          added_sugars: null,
+        }),
+        expect.objectContaining({
+          item_type: 'food',
+          food_id: FOOD_ID_2,
+          variant_id: VARIANT_ID_2,
+          quantity: 600,
+          unit: 'g',
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 130,
+          protein: 2.7,
+          carbs: 28,
+          fat: 0.3,
+          added_sugars: 5,
+          glycemic_index: 'High',
+          custom_nutrients: { selenium: 7.5 },
+        }),
+      ],
+    });
+    expect(foodEntryService.createFoodEntry).not.toHaveBeenCalled();
+    expect(foodEntryService.createFoodEntryMeal).not.toHaveBeenCalled();
+    // Total: Eggs 4*155=620 + Rice 6*130=780 => 1400 kcal / 4 servings = 350 kcal
+    expect(result).toContain(
+      '✅ Meal template "Egg Rice Bowl" created with 2 ingredients (4 servings).'
+    );
+    expect(result).toContain('Per serving: 350 kcal');
+    expect(result).toContain(`meal_id: ${MEAL_ID}`);
+  });
+
+  it('creates a meal with custom serving_unit and serving_size and converts ingredient units', async () => {
+    vi.mocked(foodRepository.getFoodById).mockResolvedValue(riceRow);
+    vi.mocked(foodRepository.getFoodVariantsByFoodId).mockResolvedValue([]);
+    vi.mocked(mealService.createMeal).mockResolvedValue({
+      id: MEAL_ID,
+      name: 'Rice Pot',
+      serving_size: 250,
+      serving_unit: 'g',
+      total_servings: 4,
+    });
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Rice Pot',
+        total_servings: 4,
+        serving_size: 250,
+        serving_unit: 'grams',
+        ingredients: [{ food_id: FOOD_ID_2, quantity: 0.5, unit: 'kg' }],
+      },
+      opts
+    );
+
+    expect(mealService.createMeal).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        serving_size: 250,
+        serving_unit: 'g',
+        total_servings: 4,
+        foods: [
+          expect.objectContaining({
+            food_id: FOOD_ID_2,
+            quantity: 500,
+            unit: 'g',
+          }),
+        ],
+      })
+    );
+    expect(result).toContain('4 servings of 250 g');
+    expect(result).toContain(`meal_id: ${MEAL_ID}`);
+  });
+
+  it('resolves ingredients by exact food_name and accepts JSON-string ingredients', async () => {
+    vi.mocked(foodRepository.getFoodsWithPagination).mockResolvedValue([
+      eggsRow,
+    ]);
+    vi.mocked(foodRepository.getFoodVariantsByFoodId).mockResolvedValue([]);
+    vi.mocked(mealService.createMeal).mockResolvedValue({
+      id: MEAL_ID,
+      name: 'Omelette',
+      serving_size: 1,
+      serving_unit: 'serving',
+      total_servings: 2,
+    });
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Omelette',
+        total_servings: 2,
+        ingredients: JSON.stringify([
+          { food_name: 'eggs', quantity: 2, unit: 'serving' },
+        ]),
+      },
+      opts
+    );
+
+    expect(mealService.createMeal).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        total_servings: 2,
+        foods: [
+          expect.objectContaining({
+            food_id: FOOD_ID,
+            variant_id: VARIANT_ID,
+            quantity: 200,
+            unit: 'g',
+          }),
+        ],
+      })
+    );
+    expect(result).toContain('Meal template "Omelette" created');
+  });
+
+  it('infers create_meal when action is omitted and ingredients are supplied', async () => {
+    vi.mocked(foodRepository.getFoodById).mockResolvedValue(eggsRow);
+    vi.mocked(foodRepository.getFoodVariantsByFoodId).mockResolvedValue([]);
+    vi.mocked(mealService.createMeal).mockResolvedValue({
+      id: MEAL_ID,
+      name: 'Quick Eggs',
+      serving_size: 1,
+      serving_unit: 'serving',
+      total_servings: 1,
+    });
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        meal_name: 'Quick Eggs',
+        ingredients: [{ food_id: FOOD_ID, quantity: 100, unit: 'g' }],
+      },
+      opts
+    );
+
+    expect(mealService.createMeal).toHaveBeenCalled();
+    expect(foodEntryService.createFoodEntryMeal).not.toHaveBeenCalled();
+    expect(result).toContain('Meal template "Quick Eggs" created');
+  });
+
+  it('lists close matches and writes nothing when a food_name is missing', async () => {
+    vi.mocked(foodRepository.getFoodsWithPagination).mockResolvedValue([
+      { ...eggsRow, name: 'Eggs, Whole' },
+    ]);
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Scramble',
+        ingredients: [{ food_name: 'Eggs', quantity: 100, unit: 'g' }],
+      },
+      opts
+    );
+
+    expect(result).toContain('Error [VALIDATION]');
+    expect(result).toContain('Eggs, Whole');
+    expect(result).toContain(FOOD_ID);
+    expect(mealService.createMeal).not.toHaveBeenCalled();
+  });
+
+  it('collects all ingredient errors before writing (incompatible units, non-UUID external IDs, missing foods)', async () => {
+    vi.mocked(foodRepository.getFoodById).mockImplementation(async (id) => {
+      if (id === FOOD_ID) return eggsRow;
+      return null;
+    });
+    vi.mocked(foodRepository.getFoodVariantsByFoodId).mockResolvedValue([]);
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Broken Meal',
+        ingredients: [
+          { food_id: 'usda-12345', quantity: 100, unit: 'g' },
+          { food_id: FOOD_ID, quantity: 1, unit: 'cup' },
+          { food_id: FOOD_ID_2, quantity: 50, unit: 'g' },
+        ],
+      },
+      opts
+    );
+
+    expect(result).toContain('Error [VALIDATION]');
+    expect(result).toContain('Ingredient #1');
+    expect(result).toContain('Ingredient #2');
+    expect(result).toContain('Ingredient #3');
+    expect(mealService.createMeal).not.toHaveBeenCalled();
+  });
+
+  it('rejects empty ingredients, malformed JSON, and conflicting food_id + child_meal_id', async () => {
+    const emptyRes = await tools.sparky_manage_food.execute!(
+      { action: 'create_meal', meal_name: 'Empty', ingredients: [] },
+      opts
+    );
+    expect(emptyRes).toContain('Error [VALIDATION]');
+
+    const badJsonRes = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Bad JSON',
+        ingredients: '{not json',
+      },
+      opts
+    );
+    expect(badJsonRes).toContain('Error [VALIDATION]');
+
+    const conflictRes = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Conflict',
+        ingredients: [
+          {
+            food_id: FOOD_ID,
+            child_meal_id: CHILD_MEAL_ID,
+            quantity: 1,
+            unit: 'serving',
+          },
+        ],
+      },
+      opts
+    );
+    expect(conflictRes).toContain('Error [VALIDATION]');
+    expect(mealService.createMeal).not.toHaveBeenCalled();
+  });
+
+  it('supports linking an existing sub-meal via child_meal_id and surfaces ValidationError from mealService', async () => {
+    vi.mocked(mealService.resolveChildMealSnapshot).mockResolvedValue({
+      name: 'House Sauce',
+      serving_size: 200,
+      serving_unit: 'ml',
+      child_serving_size: 50,
+      total_servings: 4,
+      calories: 400,
+      protein: 4,
+      carbs: 20,
+      fat: 32,
+      added_sugars: null,
+      custom_nutrients: {},
+    });
+    vi.mocked(mealService.createMeal).mockResolvedValue({
+      id: MEAL_ID,
+      name: 'Sauced Bowl',
+      serving_size: 1,
+      serving_unit: 'serving',
+      total_servings: 2,
+    });
+
+    const okRes = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Sauced Bowl',
+        total_servings: 2,
+        ingredients: [
+          { child_meal_id: CHILD_MEAL_ID, quantity: 2, unit: 'serving' },
+        ],
+      },
+      opts
+    );
+
+    expect(mealService.resolveChildMealSnapshot).toHaveBeenCalledWith(
+      'user-1',
+      CHILD_MEAL_ID,
+      expect.any(Map)
+    );
+    expect(mealService.createMeal).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        foods: [
+          expect.objectContaining({
+            item_type: 'meal',
+            child_meal_id: CHILD_MEAL_ID,
+            quantity: 100,
+            unit: 'ml',
+            serving_size: 200,
+            serving_unit: 'ml',
+            calories: 400,
+            protein: 4,
+            carbs: 20,
+            fat: 32,
+            added_sugars: null,
+            custom_nutrients: null,
+          }),
+        ],
+      })
+    );
+    // Child total is 400 kcal over 200ml (4 servings of 50ml). Using 2 servings = 200 kcal -> / 2 servings = 100 kcal.
+    expect(okRes).toContain('Per serving: 100 kcal');
+
+    vi.mocked(mealService.createMeal).mockRejectedValueOnce(
+      new ValidationError('Meal nesting is too deep (max 5 levels).')
+    );
+    const errRes = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Too Deep',
+        ingredients: [
+          { child_meal_id: CHILD_MEAL_ID, quantity: 1, unit: 'serving' },
+        ],
+      },
+      opts
+    );
+    expect(errRes).toBe(
+      'Error [VALIDATION]: Meal nesting is too deep (max 5 levels).'
+    );
+  });
+
+  it('handles explicit variant_id, null keys inside JSON-string ingredients, and child-meal unit conversion/rejection', async () => {
+    const PIECE_VARIANT_ID = '99999999-9999-4999-8999-999999999999';
+    vi.mocked(foodRepository.getFoodById).mockResolvedValue(eggsRow);
+    vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+      id: PIECE_VARIANT_ID,
+      food_id: FOOD_ID,
+      serving_size: 1,
+      serving_unit: 'piece',
+      calories: 70,
+      protein: 6,
+      carbs: 0.5,
+      fat: 5,
+    });
+    vi.mocked(foodRepository.getFoodVariantsByFoodId).mockResolvedValue([]);
+    vi.mocked(mealService.resolveChildMealSnapshot).mockResolvedValue({
+      name: 'Broth',
+      serving_size: 1000,
+      serving_unit: 'ml',
+      child_serving_size: 250,
+      total_servings: 4,
+      calories: 0,
+      protein: 0,
+      carbs: 0,
+      fat: 0,
+      added_sugars: null,
+      custom_nutrients: {},
+    });
+    vi.mocked(mealService.createMeal).mockResolvedValue({
+      id: MEAL_ID,
+      name: 'Egg Drop Soup',
+      serving_size: 1,
+      serving_unit: 'serving',
+      total_servings: 2,
+    });
+
+    const okRes = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Egg Drop Soup',
+        total_servings: 2,
+        ingredients: JSON.stringify([
+          {
+            food_id: FOOD_ID,
+            food_name: null,
+            variant_id: PIECE_VARIANT_ID,
+            quantity: 4,
+            unit: 'pieces',
+          },
+          {
+            child_meal_id: CHILD_MEAL_ID,
+            quantity: 0.5,
+            unit: 'l',
+          },
+        ]),
+      },
+      opts
+    );
+
+    expect(mealService.createMeal).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        foods: [
+          expect.objectContaining({
+            food_id: FOOD_ID,
+            variant_id: PIECE_VARIANT_ID,
+            quantity: 4,
+            unit: 'piece',
+            calories: 70,
+          }),
+          expect.objectContaining({
+            item_type: 'meal',
+            child_meal_id: CHILD_MEAL_ID,
+            quantity: 500,
+            unit: 'ml',
+            serving_size: 1000,
+            serving_unit: 'ml',
+          }),
+        ],
+      })
+    );
+    expect(okRes).toContain('Per serving: 140 kcal');
+
+    const badChildUnit = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Bad Unit',
+        ingredients: [
+          { child_meal_id: CHILD_MEAL_ID, quantity: 100, unit: 'g' },
+        ],
+      },
+      opts
+    );
+    expect(badChildUnit).toContain('Error [VALIDATION]');
+    expect(badChildUnit).toContain(
+      'incompatible with linked meal serving unit'
+    );
+  });
+
+  it('keeps unknown or incomplete macros as unknown in the per-serving confirmation', async () => {
+    const PARTIAL_FOOD_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const PARTIAL_VARIANT_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const partialFoodRow = {
+      id: PARTIAL_FOOD_ID,
+      name: 'Mystery Broth',
+      default_variant: {
+        id: PARTIAL_VARIANT_ID,
+        food_id: PARTIAL_FOOD_ID,
+        serving_size: 100,
+        serving_unit: 'g',
+        is_default: true,
+        calories: 100,
+        protein: null,
+        carbs: null,
+        fat: null,
+      },
+      variants: [],
+    };
+    vi.mocked(foodRepository.getFoodById).mockImplementation(async (id) =>
+      id === PARTIAL_FOOD_ID ? partialFoodRow : eggsRow
+    );
+    vi.mocked(foodRepository.getFoodVariantsByFoodId).mockResolvedValue([]);
+    vi.mocked(mealService.createMeal).mockResolvedValue({
+      id: MEAL_ID,
+      name: 'Partial Macros Meal',
+      serving_size: 1,
+      serving_unit: 'serving',
+      total_servings: 1,
+    });
+
+    const singlePartial = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Partial Macros Meal',
+        ingredients: [{ food_id: PARTIAL_FOOD_ID, quantity: 100, unit: 'g' }],
+      },
+      opts
+    );
+    expect(singlePartial).toContain(
+      'Per serving: 100 kcal | P unknown | C unknown | F unknown.'
+    );
+
+    const mixedPartial = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Mixed Partial Meal',
+        total_servings: 2,
+        ingredients: [
+          { food_id: FOOD_ID, quantity: 100, unit: 'g' },
+          { food_id: PARTIAL_FOOD_ID, quantity: 100, unit: 'g' },
+        ],
+      },
+      opts
+    );
+    expect(mixedPartial).toContain(
+      'Per serving: 128 kcal | P unknown | C unknown | F unknown.'
+    );
+
+    const allNullRow = {
+      id: PARTIAL_FOOD_ID,
+      name: 'Empty Nutrition',
+      default_variant: {
+        id: PARTIAL_VARIANT_ID,
+        food_id: PARTIAL_FOOD_ID,
+        serving_size: 100,
+        serving_unit: 'g',
+        is_default: true,
+        calories: null,
+        protein: null,
+        carbs: null,
+        fat: null,
+      },
+      variants: [],
+    };
+    vi.mocked(foodRepository.getFoodById).mockResolvedValue(allNullRow);
+    const allUnknown = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Unknown Meal',
+        ingredients: [{ food_id: PARTIAL_FOOD_ID, quantity: 100, unit: 'g' }],
+      },
+      opts
+    );
+    expect(allUnknown).not.toContain('Per serving:');
+  });
+
+  it('forwards resolved linked-meal snapshots (including custom nutrients) and rejects missing child meals', async () => {
+    vi.mocked(mealService.resolveChildMealSnapshot).mockResolvedValueOnce({
+      name: 'Child Meal',
+      serving_size: 1,
+      serving_unit: 'serving',
+      child_serving_size: 1,
+      total_servings: 1,
+      calories: 510,
+      protein: 36,
+      carbs: 22,
+      fat: 27,
+      sodium: 180,
+      added_sugars: null,
+      custom_nutrients: { Omega3: 1.5 },
+    });
+    vi.mocked(mealService.createMeal).mockResolvedValue({
+      id: MEAL_ID,
+      name: 'Parent Meal',
+      serving_size: 1,
+      serving_unit: 'serving',
+      total_servings: 1,
+    });
+
+    const result = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Parent Meal',
+        ingredients: [
+          { child_meal_id: CHILD_MEAL_ID, quantity: 1, unit: 'serving' },
+        ],
+      },
+      opts
+    );
+
+    expect(result).toContain('Per serving: 510 kcal | P 36g | C 22g | F 27g.');
+    expect(mealService.createMeal).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        foods: [
+          expect.objectContaining({
+            item_type: 'meal',
+            child_meal_id: CHILD_MEAL_ID,
+            serving_size: 1,
+            serving_unit: 'serving',
+            calories: 510,
+            protein: 36,
+            carbs: 22,
+            fat: 27,
+            sodium: 180,
+            added_sugars: null,
+            custom_nutrients: { Omega3: 1.5 },
+          }),
+        ],
+      })
+    );
+
+    vi.mocked(mealService.resolveChildMealSnapshot).mockResolvedValueOnce(null);
+    const missingRes = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Missing Child',
+        ingredients: [
+          { child_meal_id: CHILD_MEAL_ID, quantity: 1, unit: 'serving' },
+        ],
+      },
+      opts
+    );
+    expect(missingRes).toContain('Error [VALIDATION]');
+    expect(missingRes).toContain('was not found or is not accessible');
+  });
+
+  it('rejects ingredients whose rounded stored quantity becomes zero', async () => {
+    vi.mocked(foodRepository.getFoodById).mockResolvedValue({
+      id: FOOD_ID,
+      name: 'Tiny Spice',
+      default_variant: {
+        id: VARIANT_ID,
+        food_id: FOOD_ID,
+        serving_size: 1,
+        serving_unit: 'serving',
+        calories: 10,
+        protein: 0,
+        carbs: 2,
+        fat: 0,
+      },
+      variants: [],
+    });
+    vi.mocked(foodRepository.getFoodVariantsByFoodId).mockResolvedValue([]);
+    vi.mocked(mealService.resolveChildMealSnapshot).mockResolvedValue({
+      name: 'Broth',
+      serving_size: 1,
+      serving_unit: 'serving',
+      child_serving_size: 1,
+      total_servings: 1,
+      calories: 0,
+      protein: 0,
+      carbs: 0,
+      fat: 0,
+      added_sugars: null,
+      custom_nutrients: {},
+    });
+
+    const tinyFoodRes = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Zero Qty Food',
+        ingredients: [
+          { food_id: FOOD_ID, quantity: 0.0000004, unit: 'serving' },
+        ],
+      },
+      opts
+    );
+    expect(tinyFoodRes).toContain('Error [VALIDATION]');
+    expect(tinyFoodRes).toContain('rounds to zero');
+    expect(mealService.createMeal).not.toHaveBeenCalled();
+
+    const tinyChildRes = await tools.sparky_manage_food.execute!(
+      {
+        action: 'create_meal',
+        meal_name: 'Zero Qty Child',
+        ingredients: [
+          {
+            child_meal_id: CHILD_MEAL_ID,
+            quantity: 0.0000004,
+            unit: 'serving',
+          },
+        ],
+      },
+      opts
+    );
+    expect(tinyChildRes).toContain('Error [VALIDATION]');
+    expect(tinyChildRes).toContain('rounds to zero');
+    expect(mealService.createMeal).not.toHaveBeenCalled();
+  });
 });
 
 describe('log_water', () => {
@@ -6874,121 +7403,6 @@ describe('log_water', () => {
     );
     expect(mockClient.query).toHaveBeenCalledWith('COMMIT');
     getClientSpy.mockRestore();
-  });
-});
-
-describe('get_nutritional_summary', () => {
-  it('renders per-day macro breakdowns with the conditional Other line', async () => {
-    vi.mocked(reportRepository.getDailyNutritionTotalsRange).mockResolvedValue([
-      {
-        entry_date: new Date(2026, 5, 1),
-        calories: 1850.5,
-        protein: 95.2,
-        carbs: 210,
-        fat: 65.5,
-        saturated_fat: 12,
-        polyunsaturated_fat: 8,
-        monounsaturated_fat: 20,
-        trans_fat: 0,
-        cholesterol: 180,
-        sodium: 2300,
-        potassium: 3400,
-        fiber: 25,
-        sugar: 48,
-        vitamin_a: 80,
-        vitamin_c: 60,
-        calcium: 90,
-        iron: 70,
-      },
-      {
-        entry_date: new Date(2026, 5, 2),
-        calories: 1500,
-        protein: 80,
-        carbs: 180,
-        fat: 50,
-        saturated_fat: 0,
-        cholesterol: 0,
-        sodium: 1800,
-        potassium: 0,
-        fiber: 20,
-        sugar: 30,
-      },
-    ]);
-
-    const result = await tools.sparky_manage_food.execute!(
-      {
-        action: 'get_nutritional_summary',
-        start_date: '2026-06-01',
-        end_date: '2026-06-07',
-      },
-      opts
-    );
-
-    expect(result).toBe(
-      '# Nutritional Summary (2026-06-01 to 2026-06-07)\n\n**2026-06-01**:\n  Macros: 1851 kcal | P: 95.2g | C: 210g | F: 65.5g\n  Fiber: 25g | Sugar: 48g | Sodium: 2300mg\n  Other: SatFat: 12g | Chol: 180mg | Potas: 3400mg\n\n**2026-06-02**:\n  Macros: 1500 kcal | P: 80g | C: 180g | F: 50g\n  Fiber: 20g | Sugar: 30g | Sodium: 1800mg\n'
-    );
-    expect(reportRepository.getDailyNutritionTotalsRange).toHaveBeenCalledWith(
-      'user-1',
-      '2026-06-01',
-      '2026-06-07'
-    );
-  });
-
-  it('warns when a day excludes ambiguous legacy entries', async () => {
-    vi.mocked(reportRepository.getDailyNutritionTotalsRange).mockResolvedValue([
-      {
-        entry_date: new Date(2026, 5, 1),
-        calories: 100,
-        protein: 10,
-        carbs: 20,
-        fat: 3,
-        legacy_ambiguous_entry_count: 1,
-      },
-    ]);
-
-    const result = await tools.sparky_manage_food.execute!(
-      {
-        action: 'get_nutritional_summary',
-        start_date: '2026-06-01',
-        end_date: '2026-06-01',
-      },
-      opts
-    );
-
-    expect(result).toContain(
-      'Warning: Totals exclude legacy entries with ambiguous units.'
-    );
-  });
-
-  it('converts calories to kJ when the user prefers it', async () => {
-    vi.mocked(preferenceService.getUserPreferences).mockResolvedValue({
-      energy_unit: 'kJ',
-    });
-    vi.mocked(reportRepository.getDailyNutritionTotalsRange).mockResolvedValue([
-      {
-        entry_date: new Date(2026, 5, 1),
-        calories: 1000,
-        protein: 80,
-        carbs: 100,
-        fat: 30,
-        sodium: 1500,
-        fiber: 20,
-        sugar: 25,
-      },
-    ]);
-
-    const result = await tools.sparky_manage_food.execute!(
-      {
-        action: 'get_nutritional_summary',
-        start_date: '2026-06-01',
-        end_date: '2026-06-01',
-      },
-      opts
-    );
-
-    expect(result).toBe(
-      '# Nutritional Summary (2026-06-01 to 2026-06-01)\n\n**2026-06-01**:\n  Macros: 4184 kJ | P: 80g | C: 100g | F: 30g\n  Fiber: 20g | Sugar: 25g | Sodium: 1500mg\n'
-    );
   });
 });
 
@@ -7061,76 +7475,16 @@ describe('get_water_history', () => {
 
 describe('service errors surface as tool error strings', () => {
   it('maps an unexpected service failure to DB_ERROR', async () => {
-    vi.mocked(foodEntryService.getFoodEntriesByDate).mockRejectedValue(
+    vi.mocked(foodEntryService.getFoodEntriesByDateRange).mockRejectedValue(
       new Error('connection refused')
     );
 
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'list_diary', entry_date: '2026-06-10' },
+    const result = await tools.sparky_get_food_diary.execute!(
+      { date: '2026-06-10' },
       opts
     );
 
     expect(result).toBe(DB_ERROR_TEXT);
-  });
-});
-
-describe('sparky_list_foods', () => {
-  it('returns the paginated catalog with the default variant folded into variants', async () => {
-    vi.mocked(foodRepository.getFoodsWithPagination).mockResolvedValue([
-      {
-        id: FOOD_ID,
-        name: 'Eggs',
-        brand: null,
-        is_custom: true,
-        user_id: 'user-1',
-        default_variant: { id: VARIANT_ID, calories: 155 },
-      },
-      {
-        id: FOOD_ID_2,
-        name: 'Quick Add',
-        brand: null,
-        is_custom: true,
-        user_id: 'user-1',
-        default_variant: { id: null },
-      },
-    ]);
-    vi.mocked(foodRepository.countFoods).mockResolvedValue(2);
-
-    const result = await tools.sparky_list_foods.execute!(
-      { search: 'egg' },
-      opts
-    );
-
-    // Compact render; per-row projection drops null `brand` and redundant `user_id`.
-    expect(result).toBe(
-      JSON.stringify({
-        data: [
-          {
-            id: FOOD_ID,
-            name: 'Eggs',
-            is_custom: true,
-            variants: [{ id: VARIANT_ID, calories: 155 }],
-          },
-          {
-            id: FOOD_ID_2,
-            name: 'Quick Add',
-            is_custom: true,
-            variants: [],
-          },
-        ],
-        has_more: false,
-        next_offset: null,
-        total_count: 2,
-      })
-    );
-    expect(foodRepository.getFoodsWithPagination).toHaveBeenCalledWith(
-      'egg',
-      null,
-      'user-1',
-      20,
-      0,
-      null
-    );
   });
 });
 
@@ -7203,14 +7557,213 @@ describe('sparky_get_food_details', () => {
 });
 
 describe('sparky_search_foods', () => {
-  it('requires a query', async () => {
-    const result = await tools.sparky_search_foods.execute!(
-      {} as { query: string },
-      opts
+  const search = async (input: Record<string, unknown>) =>
+    JSON.parse(
+      (await tools.sparky_search_foods.execute!(input as never, opts)) as string
     );
-    expect(result).toBe(
-      'Error [VALIDATION]: query: Invalid input: expected string, received undefined'
+  const found = (
+    rows: FoodUsageRow[],
+    usedCount = 0
+  ): Awaited<ReturnType<typeof foodRepository.searchFoodsWithUsage>> => ({
+    rows,
+    totalCount: rows.length,
+    usedCount,
+  });
+
+  it.each([{}, { query: ' ', sort: 'name' }])(
+    'browses every food without a query (%j)',
+    async (input) => {
+      vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue(
+        found([eggsUsageRow])
+      );
+      const result = await search(input);
+      expect(result.data).toHaveLength(1);
+      expect(foodRepository.searchFoodsWithUsage).toHaveBeenCalledWith(
+        'user-1',
+        expect.objectContaining({
+          searchTerm: null,
+          sort: 'sort' in input ? 'name' : 'auto',
+          limit: 20,
+          offset: 0,
+        })
+      );
+    }
+  );
+
+  it("searches the last 90 days of the user's own zone", async () => {
+    vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue(found([]));
+    await search({ query: 'egg' });
+    const today = todayInZone('UTC');
+    expect(foodRepository.searchFoodsWithUsage).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({
+        sinceDate: addDays(today, -89),
+        untilDate: today,
+      })
     );
+  });
+
+  it('takes limit and offset as strings and clamps the limit', async () => {
+    vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue(found([]));
+    await search({ query: 'egg', limit: '200', offset: '40' });
+    expect(foodRepository.searchFoodsWithUsage).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ limit: 50, offset: 40 })
+    );
+  });
+
+  it('says where the next page starts, and when there is none', async () => {
+    const page = (totalCount: number) => ({
+      ...found([eggsUsageRow, eggsUsageRow]),
+      totalCount,
+    });
+    vi.mocked(foodRepository.searchFoodsWithUsage)
+      .mockResolvedValueOnce(page(5))
+      .mockResolvedValueOnce(page(4));
+    expect(await search({ query: 'egg', limit: 2, offset: 2 })).toMatchObject({
+      has_more: true,
+      next_offset: 4,
+    });
+    expect(await search({ query: 'egg', limit: 2, offset: 2 })).toMatchObject({
+      has_more: false,
+      next_offset: null,
+    });
+  });
+
+  it('says so when an exact search finds nothing and nothing is close', async () => {
+    vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue(found([]));
+    vi.mocked(foodRepository.getFoodsWithPagination).mockResolvedValue([]);
+    const result = await search({ query: 'Qwertz', search_type: 'exact' });
+    expect(result.note).toBe(
+      'No food is named exactly "Qwertz", and there are no close matches.'
+    );
+  });
+
+  it('takes a name longer than 200 characters, as before', async () => {
+    vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue(found([]));
+    await search({ query: 'x'.repeat(300) });
+    expect(foodRepository.searchFoodsWithUsage).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ searchTerm: 'x'.repeat(300) })
+    );
+  });
+
+  it('runs an exact search as an exact-name SQL search', async () => {
+    vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue(
+      found([{ ...eggsUsageRow, name: 'eggs', times_used: 3 }], 1)
+    );
+    const result = await search({ query: 'Eggs', search_type: 'exact' });
+    expect(result.data[0].name).toBe('eggs');
+    expect(result).not.toHaveProperty('note');
+    expect(foodRepository.searchFoodsWithUsage).toHaveBeenCalledWith(
+      'user-1',
+      expect.objectContaining({ searchTerm: 'Eggs', exactName: true })
+    );
+  });
+
+  it('refuses an exact search without a name', async () => {
+    expect(
+      await tools.sparky_search_foods.execute!({ search_type: 'exact' }, opts)
+    ).toContain('Error [VALIDATION]: search_type "exact" needs a query.');
+    expect(foodRepository.searchFoodsWithUsage).not.toHaveBeenCalled();
+  });
+
+  it.each(['exact', 'broad'])(
+    'says a %s used_only search hides foods instead of calling them missing',
+    async (search_type) => {
+      vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue(
+        found([])
+      );
+      const result = await search({
+        query: 'Eggs',
+        search_type,
+        used_only: true,
+      });
+      expect(result.note).toBe(
+        'No matching food was logged in the last 90 days. Search again without used_only to see every matching food.'
+      );
+      expect(foodRepository.getFoodsWithPagination).not.toHaveBeenCalled();
+    }
+  );
+
+  it('leaves out nutrients of 0, but never calories or macros', async () => {
+    vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue(
+      found([
+        {
+          ...eggsUsageRow,
+          default_variant: {
+            ...eggsRow.default_variant,
+            protein: 44.500000000000014,
+            fat: 0,
+            source: 'ai_estimate',
+            ai_confidence: 'low',
+          },
+        },
+      ])
+    );
+    const [variant] = (await search({ query: 'egg' })).data[0].variants;
+    expect(variant).toMatchObject({
+      id: VARIANT_ID,
+      calories: 155,
+      protein: 44.5,
+      fat: 0,
+      sodium: 124,
+      source: 'ai_estimate',
+      ai_confidence: 'low',
+    });
+    expect(variant).not.toHaveProperty('dietary_fiber');
+    expect(variant).not.toHaveProperty('net_carbs');
+  });
+
+  it('adds net carbs when the user counts those', async () => {
+    vi.mocked(preferenceService.getUserPreferences).mockResolvedValue({
+      carb_display_basis: 'excluding_fiber',
+    });
+    vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue(
+      found([
+        {
+          ...eggsUsageRow,
+          default_variant: {
+            ...eggsRow.default_variant,
+            carbs: 10.3,
+            dietary_fiber: 2.1,
+          },
+        },
+      ])
+    );
+    const [variant] = (await search({ query: 'egg' })).data[0].variants;
+    expect(variant).toMatchObject({ carbs: 10.3, net_carbs: 8.2 });
+  });
+
+  it('carries the health score without its empty warning lists', async () => {
+    vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue(
+      found([
+        {
+          ...eggsUsageRow,
+          provider_type: 'openfoodfacts',
+          provider_nutriscore_grade: 'b',
+        },
+      ])
+    );
+    const [food] = (await search({ query: 'egg' })).data;
+    expect(food.health_score).toMatchObject({ nutri_score: { grade: 'b' } });
+    expect(JSON.stringify(food.health_score)).not.toContain('[]');
+  });
+
+  it('gives no net carbs for unknown carbs', async () => {
+    vi.mocked(preferenceService.getUserPreferences).mockResolvedValue({
+      carb_display_basis: 'excluding_fiber',
+    });
+    vi.mocked(foodRepository.searchFoodsWithUsage).mockResolvedValue(
+      found([
+        {
+          ...eggsUsageRow,
+          default_variant: { ...eggsRow.default_variant, carbs: null },
+        },
+      ])
+    );
+    const [variant] = (await search({ query: 'egg' })).data[0].variants;
+    expect(variant).not.toHaveProperty('net_carbs');
   });
 
   it('searches the catalog by name', async () => {
@@ -7573,12 +8126,20 @@ describe('sparky_get_food_diary', () => {
         start_date: '2026-06-10',
         end_date: '2026-06-10',
         carb_display_basis: 'total',
-        food_entries: foodEntries,
-        meal_entries: mealEntries,
+        total_calories: 0,
+        nutrition_warning:
+          'total_calories leaves out 1 food entry without saved calories. Tell the user the total is incomplete; change an entry only with an amount they give.',
+        food_entries: foodEntries.map((entry) => ({
+          entry_type: 'food_entry',
+          ...entry,
+        })),
+        meal_entries: mealEntries.map((entry) => ({
+          entry_type: 'food_entry_meal',
+          ...entry,
+        })),
         total_count: 2,
         has_more: false,
         next_offset: null,
-        totals_scope: 'page',
       })
     );
     expect(foodEntryService.getFoodEntriesByDateRange).toHaveBeenCalledWith(
@@ -7590,6 +8151,318 @@ describe('sparky_get_food_diary', () => {
     expect(
       foodEntryMealRepository.getFoodEntryMealsByDateRange
     ).toHaveBeenCalledWith('user-1', '2026-06-10', '2026-06-10');
+  });
+
+  const nuts = {
+    food_name: 'Nuts',
+    entry_date: '2026-06-10',
+    quantity: 1,
+    unit: 'g',
+    serving_size: 1,
+    serving_unit: 'g',
+    calories: 100.4,
+    carbs: 5.3,
+    dietary_fiber: 2.1,
+  };
+  const readDiary = async (input: Record<string, unknown>) =>
+    JSON.parse(
+      (await tools.sparky_get_food_diary.execute!(
+        input as never,
+        opts
+      )) as string
+    );
+
+  it('answers a manage call with only a date range from the daily totals', async () => {
+    vi.mocked(reportRepository.getDailyNutritionTotalsRange).mockResolvedValue(
+      []
+    );
+    await tools.sparky_manage_food.execute!(
+      { start_date: '2026-06-01', end_date: '2026-06-07' },
+      opts
+    );
+    expect(reportRepository.getDailyNutritionTotalsRange).toHaveBeenCalledWith(
+      'user-1',
+      '2026-06-01',
+      '2026-06-07'
+    );
+    expect(foodEntryService.getFoodEntriesByDateRange).not.toHaveBeenCalled();
+  });
+
+  it('says which entries the total leaves out and types every entry', async () => {
+    vi.mocked(foodEntryService.getFoodEntriesByDateRange).mockResolvedValue([
+      { ...nuts, id: ENTRY_ID, entry_time: '08:00:00' },
+      { ...nuts, id: FOOD_ID, unit: '2 tbsp', entry_time: '09:00:00' },
+    ]);
+    vi.mocked(
+      foodEntryMealRepository.getFoodEntryMealsByDateRange
+    ).mockResolvedValue([{ id: MEAL_ID, name: 'Shake' }] as never);
+
+    // The entry left out is not on this page.
+    const page = await readDiary({ date: '2026-06-10', limit: 2 });
+    expect(page.nutrition_warning).toBe(
+      'total_calories leaves out 1 food entry (nutrients_basis "serving") whose amount eaten cannot be worked out. Tell the user the total is incomplete; change an entry only with an amount they give.'
+    );
+    expect(page.food_entries[0].entry_type).toBe('food_entry');
+    expect(page.meal_entries[0].entry_type).toBe('food_entry_meal');
+  });
+
+  it('does not count unknown calories as zero', async () => {
+    vi.mocked(foodEntryService.getFoodEntriesByDateRange).mockResolvedValue([
+      { ...nuts, id: ENTRY_ID },
+      { ...nuts, id: FOOD_ID, calories: null },
+      { ...nuts, id: FOOD_ID_2, calories: 0 },
+    ]);
+    vi.mocked(
+      foodEntryMealRepository.getFoodEntryMealsByDateRange
+    ).mockResolvedValue([]);
+
+    const page = await readDiary({ date: '2026-06-10' });
+    expect(page.total_calories).toBe(100);
+    expect(page.nutrition_warning).toBe(
+      'total_calories leaves out 1 food entry without saved calories. Tell the user the total is incomplete; change an entry only with an amount they give.'
+    );
+  });
+
+  it('fits a day of 15 entries in one reply', async () => {
+    vi.mocked(foodEntryService.getFoodEntriesByDateRange).mockResolvedValue(
+      Array.from({ length: 15 }, (_, index) => ({
+        ...nuts,
+        id: `${ENTRY_ID.slice(0, -2)}${index + 10}`,
+        meal_type: 'lunch',
+        meal_type_id: MEAL_ID,
+        quantity: 2,
+        entry_time: '12:00:00',
+        saturated_fat: 1.2,
+        trans_fat: 0,
+        cholesterol: 0,
+        sodium: 120,
+        potassium: 0,
+        vitamin_a: 0,
+        vitamin_c: 0,
+        calcium: 0,
+        iron: 0,
+      }))
+    );
+    vi.mocked(
+      foodEntryMealRepository.getFoodEntryMealsByDateRange
+    ).mockResolvedValue([]);
+    const page = await readDiary({ date: '2026-06-10' });
+    expect(page.food_entries).toHaveLength(15);
+    expect(page.food_entries[0]).toMatchObject({ sodium: 240 });
+    expect(page.food_entries[0]).not.toHaveProperty('potassium');
+  });
+
+  it('asks for an action when the fields fit no read', async () => {
+    const result = await tools.sparky_manage_food.execute!(
+      { entry_date: '2026-06-10', unit: 'g' },
+      opts
+    );
+    expect(result).toContain('The fields do not say what to do.');
+    expect(result).toContain('use sparky_get_food_diary');
+    expect(result).not.toContain('list_diary');
+  });
+
+  it('answers a manage call without an action from the diary', async () => {
+    vi.mocked(foodEntryService.getFoodEntriesByDateRange).mockResolvedValue([
+      { ...nuts, id: ENTRY_ID },
+    ]);
+    vi.mocked(
+      foodEntryMealRepository.getFoodEntryMealsByDateRange
+    ).mockResolvedValue([]);
+    const result = await tools.sparky_manage_food.execute!(
+      { entry_date: '2026-06-10' },
+      opts
+    );
+    expect(JSON.parse(result as string)).toMatchObject({
+      start_date: '2026-06-10',
+      food_entries: [{ id: ENTRY_ID }],
+    });
+  });
+
+  it('totals the whole range, not the page, before rounding', async () => {
+    vi.mocked(foodEntryService.getFoodEntriesByDateRange).mockResolvedValue([
+      { ...nuts, id: ENTRY_ID },
+      { ...nuts, id: FOOD_ID_2 },
+      { ...nuts, id: FOOD_ID },
+      // Not scaled, so not countable.
+      { ...nuts, id: MEAL_ID, unit: '2 tbsp', serving_unit: 'tbsp' },
+    ]);
+    vi.mocked(
+      foodEntryMealRepository.getFoodEntryMealsByDateRange
+    ).mockResolvedValue([]);
+
+    const result = await readDiary({ date: '2026-06-10', limit: '1' });
+
+    expect(result.food_entries).toHaveLength(1);
+    expect(result.total_calories).toBe(301);
+    expect(result).not.toHaveProperty('total_kj');
+  });
+
+  it('adds kJ and net carbs for a user who counts those', async () => {
+    vi.mocked(preferenceService.getUserPreferences).mockResolvedValue({
+      energy_unit: 'kJ',
+      carb_display_basis: 'excluding_fiber',
+    });
+    vi.mocked(foodEntryService.getFoodEntriesByDateRange).mockResolvedValue([
+      { ...nuts, id: ENTRY_ID },
+    ]);
+    vi.mocked(
+      foodEntryMealRepository.getFoodEntryMealsByDateRange
+    ).mockResolvedValue([]);
+
+    expect(await readDiary({ date: '2026-06-10' })).toMatchObject({
+      carb_display_basis: 'excluding_fiber',
+      total_calories: 100,
+      total_kj: 420,
+      food_entries: [{ calories: 100.4, energy_kj: 420, carbs: 3.2 }],
+    });
+  });
+
+  it('counts carbs per serving the same way as the carbs eaten', async () => {
+    vi.mocked(preferenceService.getUserPreferences).mockResolvedValue({
+      carb_display_basis: 'excluding_fiber',
+    });
+    vi.mocked(foodEntryService.getFoodEntriesByDateRange).mockResolvedValue([
+      {
+        id: ENTRY_ID,
+        food_name: 'Beans',
+        quantity: 200,
+        unit: 'g',
+        serving_size: 100,
+        serving_unit: 'g',
+        calories: 100,
+        carbs: 20,
+        dietary_fiber: 5,
+        entry_date: '2026-06-10',
+      },
+    ]);
+    vi.mocked(
+      foodEntryMealRepository.getFoodEntryMealsByDateRange
+    ).mockResolvedValue([]);
+
+    expect(await readDiary({ date: '2026-06-10' })).toMatchObject({
+      food_entries: [{ carbs: 30, per_serving: { carbs: 15 } }],
+    });
+  });
+
+  it("defaults to today in the user's timezone", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-10T20:00:00Z'));
+    try {
+      vi.mocked(foodEntryService.getFoodEntriesByDateRange).mockResolvedValue(
+        []
+      );
+      vi.mocked(
+        foodEntryMealRepository.getFoodEntryMealsByDateRange
+      ).mockResolvedValue([]);
+      await buildFoodTools('user-1', 'Asia/Tokyo').sparky_get_food_diary
+        .execute!({}, opts);
+      expect(
+        foodEntryService.getFoodEntriesByDateRange
+      ).toHaveBeenLastCalledWith(
+        'user-1',
+        'user-1',
+        '2026-06-11',
+        '2026-06-11'
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('returns the newest entries of any date with latest', async () => {
+    vi.mocked(foodRepository.getLatestFoodDiaryPage).mockResolvedValue({
+      rows: [
+        { kind: 'meal', entry: { id: MEAL_ID, name: 'Shake' } },
+        {
+          kind: 'food',
+          entry: {
+            ...nuts,
+            id: ENTRY_ID,
+            quantity: 2,
+            food_name_from_catalog: 'Nuts, raw',
+          },
+        },
+      ],
+      totalCount: 3,
+    });
+
+    const result = await readDiary({ latest: true, limit: 2 });
+
+    expect(result).toMatchObject({
+      start_date: null,
+      end_date: null,
+      entries: [
+        { entry_type: 'food_entry_meal', id: MEAL_ID, name: 'Shake' },
+        {
+          entry_type: 'food_entry',
+          id: ENTRY_ID,
+          calories: 200.8,
+          nutrients_basis: 'consumed',
+          per_serving: { calories: 100.4 },
+        },
+      ],
+      total_count: 3,
+      has_more: true,
+      next_offset: 2,
+    });
+    expect(foodRepository.getLatestFoodDiaryPage).toHaveBeenCalledWith(
+      'user-1',
+      { startDate: null, endDate: null, limit: 2, offset: 0 }
+    );
+  });
+
+  it('uses kJ and net carbs for the newest entries too', async () => {
+    vi.mocked(preferenceService.getUserPreferences).mockResolvedValue({
+      energy_unit: 'kJ',
+      carb_display_basis: 'excluding_fiber',
+    });
+    vi.mocked(foodRepository.getLatestFoodDiaryPage).mockResolvedValue({
+      rows: [{ kind: 'food', entry: { ...nuts, id: ENTRY_ID } }],
+      totalCount: 1,
+    });
+
+    expect(await readDiary({ latest: true })).toMatchObject({
+      carb_display_basis: 'excluding_fiber',
+      entries: [{ energy_kj: 420, carbs: 3.2 }],
+    });
+  });
+
+  it('refuses latest with the dates in the wrong order', async () => {
+    const result = await buildFoodTools('user-1', 'Europe/Berlin')
+      .sparky_get_food_diary.execute!(
+      { latest: true, start_date: '2026-06-02', end_date: '2026-06-01' },
+      opts
+    );
+    expect(result).toContain('start_date must be on or before end_date.');
+    expect(
+      await tools.sparky_get_food_diary.execute!(
+        { latest: true, date: '2026-02-30' },
+        opts
+      )
+    ).toContain('Dates must be in YYYY-MM-DD format.');
+    expect(foodRepository.getLatestFoodDiaryPage).not.toHaveBeenCalled();
+  });
+
+  it('keeps latest within the dates given', async () => {
+    vi.mocked(foodRepository.getLatestFoodDiaryPage).mockResolvedValue({
+      rows: [],
+      totalCount: 0,
+    });
+    await readDiary({ latest: 'true', start_date: '2026-06-01' });
+    expect(foodRepository.getLatestFoodDiaryPage).toHaveBeenCalledWith(
+      'user-1',
+      { startDate: '2026-06-01', endDate: null, limit: 20, offset: 0 }
+    );
+    await readDiary({
+      latest: true,
+      start_date: '2020-01-01',
+      end_date: '2026-06-01',
+    });
+    expect(foodRepository.getLatestFoodDiaryPage).toHaveBeenLastCalledWith(
+      'user-1',
+      { startDate: '2020-01-01', endDate: '2026-06-01', limit: 20, offset: 0 }
+    );
   });
 
   it('paginates food and meal entries together without gaps', async () => {
@@ -7821,7 +8694,6 @@ describe('sparky_get_food_diary', () => {
   it('says in the description that nutrients are already scaled', () => {
     for (const name of [
       'sparky_get_food_diary',
-      'sparky_get_recent_food_entries',
       'sparky_get_food_usage',
     ] as const) {
       expect(tools[name].description).toContain('never multiply');
@@ -7909,6 +8781,34 @@ describe('sparky_get_food_diary', () => {
 });
 
 describe('sparky_get_nutrition_summary', () => {
+  it('converts to kJ and warns when a day excludes ambiguous entries', async () => {
+    vi.mocked(preferenceService.getUserPreferences).mockResolvedValue({
+      energy_unit: 'kJ',
+    });
+    vi.mocked(reportRepository.getDailyNutritionTotalsRange).mockResolvedValue([
+      {
+        entry_date: '2026-06-01',
+        calories: 1000,
+        protein: 80,
+        legacy_ambiguous_entry_count: 1,
+      },
+    ]);
+
+    const result = await tools.sparky_get_nutrition_summary.execute!(
+      { date: '2026-06-01' },
+      opts
+    );
+
+    expect(JSON.parse(result as string)[0]).toMatchObject({
+      entry_date: '2026-06-01',
+      calories: 4184,
+      protein: 80,
+      nutrition_warning: expect.stringContaining(
+        'Totals exclude legacy entries with ambiguous units.'
+      ),
+    });
+  });
+
   it('defaults the range to today', async () => {
     const today = todayInZone('UTC');
     vi.mocked(reportRepository.getDailyNutritionTotalsRange).mockResolvedValue(
@@ -7964,23 +8864,6 @@ describe('sparky_get_nutrition_summary', () => {
       iron: 0.04,
       potassium: 0,
     });
-  });
-});
-
-describe('sparky_get_recent_food_entries', () => {
-  it('clamps the limit to 200', async () => {
-    vi.mocked(foodRepository.getRecentFoodEntries).mockResolvedValue([]);
-
-    const result = await tools.sparky_get_recent_food_entries.execute!(
-      { limit: 200 },
-      opts
-    );
-
-    expect(result).toBe('[]');
-    expect(foodRepository.getRecentFoodEntries).toHaveBeenCalledWith(
-      'user-1',
-      200
-    );
   });
 });
 
@@ -8217,7 +9100,7 @@ it('logs and lists literal servings without multiplying a multi-serving referenc
       variant_id: VARIANT_ID,
     })
   );
-  vi.mocked(foodEntryService.getFoodEntriesByDate).mockResolvedValue([
+  vi.mocked(foodEntryService.getFoodEntriesByDateRange).mockResolvedValue([
     {
       ...reference,
       id: ENTRY_ID,
@@ -8227,16 +9110,17 @@ it('logs and lists literal servings without multiplying a multi-serving referenc
       meal_type: 'Breakfast',
     },
   ]);
-  vi.mocked(foodEntryMealRepository.getFoodEntryMealsByDate).mockResolvedValue(
-    []
+  vi.mocked(
+    foodEntryMealRepository.getFoodEntryMealsByDateRange
+  ).mockResolvedValue([]);
+  const diary = JSON.parse(
+    (await tools.sparky_get_food_diary.execute!(
+      { date: '2026-10-16' },
+      opts
+    )) as string
   );
-  const diary = await tools.sparky_manage_food.execute!(
-    { action: 'list_diary', entry_date: '2026-10-16' },
-    opts
-  );
-  expect(diary).toContain('200 kcal');
-  expect(diary).toContain('**Total Energy:** 200 kcal');
-  expect(diary).not.toContain('900 kcal');
+  expect(diary.food_entries[0].calories).toBe(200);
+  expect(diary.total_calories).toBe(200);
 });
 
 describe('diary nutrients_basis', () => {
@@ -8324,17 +9208,6 @@ describe('diary nutrients_basis', () => {
     per_serving: { calories: 47, protein: 8 },
   };
 
-  it('applies to recent entries', async () => {
-    vi.mocked(foodRepository.getRecentFoodEntries).mockResolvedValue([
-      scalableRow,
-    ]);
-    const result = await tools.sparky_get_recent_food_entries.execute!(
-      {},
-      opts
-    );
-    expect(JSON.parse(result as string)[0]).toMatchObject(scaled);
-  });
-
   it('applies to food usage', async () => {
     vi.mocked(foodRepository.getFoodUsage).mockResolvedValue({
       rows: [scalableRow],
@@ -8353,6 +9226,19 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
   const OTHER_ID = '88888888-8888-4888-8888-888888888888';
   const UNRELATED_ID = '99999999-9999-4999-8999-999999999999';
   const FULL_NAME = 'Kaffeemilch Tagesmenge (150 ml fettarme Milch, 3 Kaffee)';
+
+  // What an exact search says when it found nothing.
+  const searchNote = async (input: {
+    query: string;
+    search_type?: 'exact' | 'broad';
+    limit?: number;
+    offset?: number;
+  }) =>
+    String(
+      JSON.parse(
+        (await tools.sparky_search_foods.execute!(input, opts)) as string
+      ).note ?? ''
+    );
 
   // The server search matches every word, so the full name finds nothing;
   // a single word finds the cut-off legacy row and others.
@@ -8373,10 +9259,7 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
       ],
     });
 
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: FULL_NAME, search_type: 'exact' },
-      opts
-    );
+    const result = await searchNote({ query: FULL_NAME, search_type: 'exact' });
 
     expect(result).toBe(
       `No food is named exactly "${FULL_NAME}". Close matches (not exact):\n- "Kaffeemilch Tagesmenge (150 ml", food_id: ${LEGACY_ID}\n- "Kaffeemilch mit Milch" ("Alpro"), food_id: ${OTHER_ID}\nAsk the user whether one of them is the food meant before using its food_id.`
@@ -8388,10 +9271,7 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
       kaffeemilch: [{ id: UNRELATED_ID, name: 'Kaffeemilchpulver' }],
     });
 
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: FULL_NAME, search_type: 'exact' },
-      opts
-    );
+    const result = await searchNote({ query: FULL_NAME, search_type: 'exact' });
 
     expect(result).not.toContain('Close matches');
   });
@@ -8574,14 +9454,10 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
       kaffeemilch: [{ id: LEGACY_ID, name: 'Kaffeemilch Tagesmen' }],
     });
 
-    const result = await tools.sparky_manage_food.execute!(
-      {
-        action: 'search_food',
-        food_name: 'Kaffeemilch Tagesmenge',
-        search_type: 'exact',
-      },
-      opts
-    );
+    const result = await searchNote({
+      query: 'Kaffeemilch Tagesmenge',
+      search_type: 'exact',
+    });
 
     expect(result).toContain(`- "Kaffeemilch Tagesmen", food_id: ${LEGACY_ID}`);
   });
@@ -8591,10 +9467,7 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
       kaffee: [{ id: UNRELATED_ID, name: 'Kaffeemilch' }],
     });
 
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: 'Kaffee', search_type: 'exact' },
-      opts
-    );
+    const result = await searchNote({ query: 'Kaffee', search_type: 'exact' });
 
     expect(result).not.toContain('Close matches');
   });
@@ -8604,10 +9477,7 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
       dose: [{ id: OTHER_ID, name: 'Dose Mais' }],
     });
 
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: 'Dose', search_type: 'exact' },
-      opts
-    );
+    const result = await searchNote({ query: 'Dose', search_type: 'exact' });
 
     expect(result).toContain(`- "Dose Mais", food_id: ${OTHER_ID}`);
   });
@@ -8625,10 +9495,7 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
       { id: OTHER_ID, name: stored },
     ] as never);
 
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: query, search_type: 'exact' },
-      opts
-    );
+    const result = await searchNote({ query: query, search_type: 'exact' });
 
     expect(result).toContain(`- "${stored}", food_id: ${OTHER_ID}`);
   });
@@ -8695,10 +9562,7 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
       })) as never
     );
 
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: FULL_NAME, search_type: 'exact' },
-      opts
-    );
+    const result = await searchNote({ query: FULL_NAME, search_type: 'exact' });
 
     expect(String(result).match(/food_id:/g) ?? []).toHaveLength(5);
   });
@@ -8706,10 +9570,10 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
   it('splits words joined by a comma or slash', async () => {
     byTerm({ skyr: [{ id: OTHER_ID, name: 'Skyr, natur' }] });
 
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: 'Skyr,natur', search_type: 'exact' },
-      opts
-    );
+    const result = await searchNote({
+      query: 'Skyr,natur',
+      search_type: 'exact',
+    });
 
     expect(result).toContain(`- "Skyr, natur", food_id: ${OTHER_ID}`);
   });
@@ -8724,10 +9588,10 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
       ],
     });
 
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: 'Skyr natur', search_type: 'exact' },
-      opts
-    );
+    const result = await searchNote({
+      query: 'Skyr natur',
+      search_type: 'exact',
+    });
 
     expect(
       String(result)
@@ -8744,15 +9608,11 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
       ],
     });
 
-    const result = await tools.sparky_manage_food.execute!(
-      {
-        action: 'search_food',
-        food_name: FULL_NAME,
-        search_type: 'exact',
-        limit: 1,
-      },
-      opts
-    );
+    const result = await searchNote({
+      query: FULL_NAME,
+      search_type: 'exact',
+      limit: 1,
+    });
 
     expect(String(result).match(/food_id:/g) ?? []).toHaveLength(1);
   });
@@ -8900,14 +9760,10 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
       natur: [{ id: LEGACY_ID, name: 'Skyr Natur Vanille' }],
     });
 
-    const result = await tools.sparky_manage_food.execute!(
-      {
-        action: 'search_food',
-        food_name: 'Bio Skyr Natur',
-        search_type: 'exact',
-      },
-      opts
-    );
+    const result = await searchNote({
+      query: 'Bio Skyr Natur',
+      search_type: 'exact',
+    });
 
     expect(result).toContain(`- "Skyr Natur Vanille", food_id: ${LEGACY_ID}`);
   });
@@ -8917,15 +9773,11 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
       kaffeemilch: [{ id: LEGACY_ID, name: 'Kaffeemilch Tagesmenge (150 ml' }],
     });
 
-    const result = await tools.sparky_manage_food.execute!(
-      {
-        action: 'search_food',
-        food_name: FULL_NAME,
-        search_type: 'exact',
-        offset: 20,
-      },
-      opts
-    );
+    const result = await searchNote({
+      query: FULL_NAME,
+      search_type: 'exact',
+      offset: 20,
+    });
 
     expect(result).not.toContain('Close matches');
   });
@@ -9341,10 +10193,7 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
   it('matches a one-word query that is not the start of the name', async () => {
     byTerm({ skyr: [{ id: LEGACY_ID, name: 'Natur Skyr Vanille' }] });
 
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: 'Skyr', search_type: 'exact' },
-      opts
-    );
+    const result = await searchNote({ query: 'Skyr', search_type: 'exact' });
 
     expect(result).toBe(
       `No food is named exactly "Skyr". Close matches (not exact):\n- "Natur Skyr Vanille", food_id: ${LEGACY_ID}\nAsk the user whether one of them is the food meant before using its food_id.`
@@ -9360,10 +10209,7 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
       ],
     });
 
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: 'Ei 50 g', search_type: 'exact' },
-      opts
-    );
+    const result = await searchNote({ query: 'Ei 50 g', search_type: 'exact' });
 
     expect(result).toBe(
       `No food is named exactly "Ei 50 g". Close matches (not exact):\n- "Ei Bio", food_id: ${LEGACY_ID}\n- "Hühner-Ei", food_id: ${OTHER_ID}\nAsk the user whether one of them is the food meant before using its food_id.`
@@ -9373,14 +10219,10 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
   it('counts a repeated word once', async () => {
     byTerm({ skyr: [{ id: UNRELATED_ID, name: 'Skyr Skyr Drink' }] });
 
-    const result = await tools.sparky_manage_food.execute!(
-      {
-        action: 'search_food',
-        food_name: 'Skyr Natur',
-        search_type: 'exact',
-      },
-      opts
-    );
+    const result = await searchNote({
+      query: 'Skyr Natur',
+      search_type: 'exact',
+    });
 
     expect(result).not.toContain(UNRELATED_ID);
   });
@@ -9420,10 +10262,7 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
   it('offers no close match for a name without usable words', async () => {
     byTerm({ '100': [{ id: UNRELATED_ID, name: 'Hähnchen 100 g' }] });
 
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'search_food', food_name: '100 g', search_type: 'exact' },
-      opts
-    );
+    const result = await searchNote({ query: '100 g', search_type: 'exact' });
 
     expect(result).not.toContain('Close matches');
     expect(result).not.toContain(UNRELATED_ID);
@@ -9437,5 +10276,236 @@ describe('sparky_manage_food close matches, estimates and update_food', () => {
 
     expect(result).toContain('new_name (or brand)');
     expect(foodCoreService.updateFood).not.toHaveBeenCalled();
+  });
+});
+
+describe('days sent under another name', () => {
+  // Through the published schema, which drops fields it does not know.
+  const manage = (args: Record<string, unknown>) =>
+    tools.sparky_manage_food.execute!(
+      (tools.sparky_manage_food.inputSchema as z.ZodType).parse(args) as never,
+      opts
+    );
+  const DAY = '2026-06-10';
+  const OTHER_DAY = '2026-06-12';
+  const names = [
+    'date',
+    'target_date',
+    'source_date',
+    'start_date',
+    'end_date',
+  ];
+  const diaryRow = {
+    id: ENTRY_ID,
+    food_name: 'Oatmeal',
+    quantity: 50,
+    unit: 'g',
+    meal_type: 'breakfast',
+    meal_type_id: 'default-id',
+  };
+
+  beforeEach(() => {
+    const spy = vi.spyOn(poolManager, 'getClient').mockResolvedValue({
+      query: vi.fn().mockResolvedValue({}),
+      release: vi.fn(),
+    } as never);
+    vi.mocked(measurementRepository.insertWaterIntakeLog).mockResolvedValue({
+      id: ENTRY_ID,
+    });
+    return () => spy.mockRestore();
+  });
+
+  it.each(names)('log_water takes %s as entry_date', async (name) => {
+    const result = await manage({
+      action: 'log_water',
+      amount_ml: 250,
+      [name]: DAY,
+    });
+    expect(result).toBe(`✅ Logged 250ml water for ${DAY}.`);
+  });
+
+  it('log_food takes date as entry_date', async () => {
+    vi.mocked(foodRepository.getFoodById).mockResolvedValue(eggsRow);
+    vi.mocked(foodEntryService.createFoodEntry).mockResolvedValue({
+      food_name: 'Eggs',
+    });
+    await manage({
+      action: 'log_food',
+      food_id: FOOD_ID,
+      quantity: 1,
+      meal_type: 'lunch',
+      date: DAY,
+    });
+    expect(foodEntryService.createFoodEntry).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      expect.objectContaining({ entry_date: DAY })
+    );
+  });
+
+  it.each(names)(
+    'delete_entry by name looks on the day in %s',
+    async (name) => {
+      vi.mocked(foodEntryService.getFoodEntriesByDate).mockResolvedValue([
+        diaryRow,
+      ]);
+      vi.mocked(foodEntryService.deleteFoodEntry).mockResolvedValue(true);
+      await manage({
+        action: 'delete_entry',
+        food_name: 'Oatmeal',
+        [name]: DAY,
+      });
+      expect(foodEntryService.getFoodEntriesByDate).toHaveBeenCalledWith(
+        'user-1',
+        'user-1',
+        DAY
+      );
+    }
+  );
+
+  it.each(names)(
+    'update_entry by name looks on the day in %s',
+    async (name) => {
+      vi.mocked(foodEntryService.getFoodEntriesByDate).mockResolvedValue([
+        diaryRow,
+      ]);
+      vi.mocked(foodEntryService.updateFoodEntry).mockResolvedValue({
+        id: ENTRY_ID,
+      });
+      await manage({
+        action: 'update_entry',
+        food_name: 'Oatmeal',
+        quantity: 60,
+        [name]: DAY,
+      });
+      expect(foodEntryService.getFoodEntriesByDate).toHaveBeenCalledWith(
+        'user-1',
+        'user-1',
+        DAY
+      );
+    }
+  );
+
+  it.each([
+    { action: 'log_water', amount_ml: 250 },
+    { action: 'delete_entry', food_name: 'Oatmeal' },
+    { action: 'update_entry', food_name: 'Oatmeal', quantity: 60 },
+  ])('refuses $action with two different days', async (call) => {
+    const result = await manage({
+      ...call,
+      date: DAY,
+      target_date: OTHER_DAY,
+    });
+    expect(result).toMatch(/^Error \[VALIDATION\]/);
+    expect(result).toContain('entry_date');
+    expect(foodEntryService.getFoodEntriesByDate).not.toHaveBeenCalled();
+    expect(measurementRepository.insertWaterIntakeLog).not.toHaveBeenCalled();
+  });
+
+  it('keeps entry_date when another day is sent too', async () => {
+    const result = await manage({
+      action: 'log_water',
+      amount_ml: 250,
+      entry_date: DAY,
+      date: OTHER_DAY,
+    });
+    expect(result).toBe(`✅ Logged 250ml water for ${DAY}.`);
+  });
+
+  it('still deletes by entry_id, where the day does not matter', async () => {
+    vi.mocked(foodEntryService.deleteFoodEntry).mockResolvedValue(true);
+    const result = await manage({
+      action: 'delete_entry',
+      entry_id: ENTRY_ID,
+      date: DAY,
+      target_date: OTHER_DAY,
+    });
+    expect(result).toBe('✅ Entry deleted.');
+  });
+
+  it('logs a named meal on date without an action', async () => {
+    vi.mocked(mealService.getMealById).mockResolvedValue(null as never);
+    const result = await manage({ meal_name: 'Chili', date: DAY });
+    expect(result).toContain('meal_type');
+    expect(mealService.searchMeals).not.toHaveBeenCalled();
+  });
+
+  // Which end of the copy the day belongs to cannot be told.
+  it.each(['date', 'entry_date', 'start_date', 'end_date'])(
+    'refuses copy_from_yesterday with %s',
+    async (name) => {
+      vi.mocked(foodEntryService.copyAllFoodEntries).mockResolvedValue([{}]);
+      for (const given of [{}, { source_date: OTHER_DAY }]) {
+        const result = await manage({
+          action: 'copy_from_yesterday',
+          ...given,
+          [name]: DAY,
+        });
+        expect(result).toMatch(/^Error \[VALIDATION\]/);
+        expect(result).toContain('source_date');
+        expect(result).toContain('target_date');
+      }
+      expect(foodEntryService.copyAllFoodEntries).not.toHaveBeenCalled();
+    }
+  );
+
+  it('copies when both ends are named, whatever else is sent', async () => {
+    vi.mocked(foodEntryService.copyAllFoodEntries).mockResolvedValue([{}]);
+    await manage({
+      action: 'copy_from_yesterday',
+      source_date: DAY,
+      target_date: OTHER_DAY,
+      date: OTHER_DAY,
+    });
+    expect(foodEntryService.copyAllFoodEntries).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      DAY,
+      OTHER_DAY
+    );
+  });
+
+  it('takes the same day under two names', async () => {
+    const result = await manage({
+      action: 'log_water',
+      amount_ml: 250,
+      source_date: DAY,
+      target_date: DAY,
+    });
+    expect(result).toBe(`✅ Logged 250ml water for ${DAY}.`);
+  });
+
+  // Today is where a copy goes anyway.
+  it.each(['date', 'entry_date'])(
+    'copies to today when %s is today',
+    async (name) => {
+      vi.mocked(foodEntryService.copyAllFoodEntries).mockResolvedValue([{}]);
+      for (const given of [{}, { source_date: DAY }]) {
+        await manage({
+          action: 'copy_from_yesterday',
+          ...given,
+          [name]: 'today',
+        });
+      }
+      const today = todayInZone('UTC');
+      expect(
+        vi
+          .mocked(foodEntryService.copyAllFoodEntries)
+          .mock.calls.map((c) => c.slice(2, 4))
+      ).toEqual([
+        [addDays(today, -1), today],
+        [DAY, today],
+      ]);
+    }
+  );
+
+  it('refuses today for a copy to another day', async () => {
+    const result = await manage({
+      action: 'copy_from_yesterday',
+      target_date: DAY,
+      date: 'today',
+    });
+    expect(result).toMatch(/^Error \[VALIDATION\]/);
+    expect(foodEntryService.copyAllFoodEntries).not.toHaveBeenCalled();
   });
 });

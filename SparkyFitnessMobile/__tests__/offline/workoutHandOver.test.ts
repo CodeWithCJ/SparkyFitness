@@ -147,6 +147,15 @@ describe('handing the live workout to the upload queue', () => {
     expect(await isSessionAwaitingServer(SESSION_ID)).toBe(false);
   });
 
+  it('does not queue a live workout that belongs to a different server', async () => {
+    useActiveWorkoutStore.getState().startWorkout(session(), {
+      sourceServerConfigId: 's2',
+    });
+
+    expect(await queueActiveWorkoutForUpload({ finishedAt: null })).toBeNull();
+    expect(await listUnconfirmedOutbox(db, 's1')).toEqual([]);
+  });
+
   it('queues nothing when there is no live workout', async () => {
     expect(await queueActiveWorkoutForUpload({ finishedAt: null })).toBeNull();
     expect(await listUnconfirmedOutbox(db, 's1')).toEqual([]);

@@ -228,6 +228,46 @@ async function hasOverlappingFast(
   }
 }
 
+/**
+ * The completed fast that ran past `instant` and ended last, if any. One dated
+ * to start after `startedBy` covers none of the time up to then.
+ */
+async function findCompletedFastEndingAfter(
+  userId: string,
+  instant: string | Date,
+  startedBy: string | Date,
+  dbClient?: PoolClient
+): Promise<{
+  id: string;
+  status: string;
+  start_time: string;
+  end_time: string | null;
+} | null> {
+  const client = dbClient ?? (await getClient(userId));
+  try {
+    const result = await client.query(
+      `SELECT id, status, start_time, end_time FROM fasting_logs
+       WHERE user_id = $1
+         AND status = 'COMPLETED'
+         AND end_time > $2::timestamptz
+         AND start_time <= $3::timestamptz
+       ORDER BY end_time DESC
+       LIMIT 1`,
+      [userId, instant, startedBy]
+    );
+    return (
+      (result.rows[0] as {
+        id: string;
+        status: string;
+        start_time: string;
+        end_time: string | null;
+      }) || null
+    );
+  } finally {
+    if (!dbClient) client.release();
+  }
+}
+
 async function findFastNearStartTime(
   userId: string,
   startTime: string | Date,
@@ -328,7 +368,6 @@ async function getFastingById(id: any, userId: any, dbClient?: PoolClient) {
 async function getCurrentFast(userId: any, dbClient?: PoolClient) {
   const client = dbClient ?? (await getClient(userId));
   try {
-    console.log(`[Repo] getCurrentFast checking for userId: ${userId}`);
     const result = await client.query(
       `SELECT * FROM fasting_logs
        WHERE user_id = $1 AND status = 'ACTIVE'
@@ -336,10 +375,6 @@ async function getCurrentFast(userId: any, dbClient?: PoolClient) {
        LIMIT 1`,
       [userId]
     );
-    console.log(`[Repo] getCurrentFast result count: ${result.rowCount}`);
-    if (result.rowCount > 0) {
-      console.log(`[Repo] Found active fast: ${result.rows[0].id}`);
-    }
     return result.rows[0];
   } finally {
     if (!dbClient) {
@@ -351,7 +386,6 @@ async function getCurrentFast(userId: any, dbClient?: PoolClient) {
 async function getFastingHistory(userId: any, limit = 50, offset = 0) {
   const client = await getClient(userId);
   try {
-    console.log(`[Repo] getFastingHistory checking for userId: ${userId}`);
     const result = await client.query(
       `SELECT fl.*
        FROM fasting_logs fl
@@ -360,7 +394,6 @@ async function getFastingHistory(userId: any, limit = 50, offset = 0) {
        LIMIT $2 OFFSET $3`,
       [userId, limit, offset]
     );
-    console.log(`[Repo] getFastingHistory result count: ${result.rowCount}`);
     return result.rows;
   } finally {
     client.release();
@@ -572,6 +605,7 @@ export default {
   createManualFast,
   withUserLock,
   findFastNearStartTime,
+  findCompletedFastEndingAfter,
   hasOverlappingFast,
   endFast,
   getFastingById,

@@ -1,5 +1,6 @@
 import RecipeImportSourcePanel from '../components/recipeImport/RecipeImportSourcePanel';
 import { useRecipeImportAccess } from '../hooks/useRecipeImport';
+import { useShoppingListMutations } from '../hooks/useShoppingList';
 import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, TouchableOpacity, View, Alert } from 'react-native';
@@ -12,6 +13,7 @@ import Icon from '../components/Icon';
 import Button from '../components/ui/Button';
 import FoodNutritionSummary from '../components/FoodNutritionSummary';
 import { NoteMarkdown } from '../components/NoteMarkdown';
+import RecipeDetailsCard from '../components/recipes/RecipeDetailsCard';
 import { usableFoodImages } from '../utils/foodImages';
 import SegmentedControl from '../components/SegmentedControl';
 import StatusView from '../components/StatusView';
@@ -71,6 +73,7 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const recipeScope = useRecipeImportAccess();
+  const { addMeal: addMealToShoppingList } = useShoppingListMutations();
   const energyUnit = useEnergyUnit();
   const { mealId, initialMeal } = route.params;
   const insets = useSafeAreaInsets();
@@ -532,6 +535,34 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
 
         {/* After the ingredients: the nutrition and the food list are what this
             screen is opened to check. */}
+        <RecipeDetailsCard
+          meal={meal}
+          images={usableFoodImages(meal.images)}
+          foods={effectiveFoods}
+          totalServings={meal.total_servings}
+          onStartCooking={() =>
+            navigation.navigate('CookMode', {
+              mealId: meal.id,
+              initialMeal: meal,
+            })
+          }
+        />
+
+        {recipeScope && meal.foods.length > 0 ? (
+          <Button
+            variant="secondary"
+            onPress={() => addMealToShoppingList.mutate({ meal_id: meal.id })}
+            disabled={addMealToShoppingList.isPending}
+            accessibilityLabel={t('shoppingList.addRecipe', {
+              defaultValue: 'Add ingredients to shopping list',
+            })}
+          >
+            {t('shoppingList.addRecipe', {
+              defaultValue: 'Add ingredients to shopping list',
+            })}
+          </Button>
+        ) : null}
+
         {meal.notes ? (
           <View className="bg-surface rounded-xl p-4 shadow-sm">
             <Text className="text-text-secondary text-sm mb-2">

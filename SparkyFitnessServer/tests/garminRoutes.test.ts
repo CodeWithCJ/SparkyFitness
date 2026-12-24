@@ -9,6 +9,8 @@ import garminRoutes, {
 import garminConnectService from '../integrations/garminconnect/garminConnectService.js';
 import garminService from '../services/garminService.js';
 import externalProviderRepository from '../models/externalProviderRepository.js';
+import garminWeightPush from '../integrations/garminconnect/garminWeightPush.js';
+import garminWaterPush from '../integrations/garminconnect/garminWaterPush.js';
 import {
   pushNextRunWorkoutToGarmin,
   pushRunProgramWeekToGarmin,
@@ -88,6 +90,22 @@ vi.mock('../integrations/garminconnect/garminMeasurementMapping.js', () => ({
   default: {},
 }));
 
+vi.mock('../integrations/garminconnect/garminWeightPush.js', () => ({
+  default: {
+    getPushStatus: vi.fn(),
+    setPushEnabled: vi.fn(),
+    pushWeight: vi.fn(),
+  },
+}));
+vi.mock('../integrations/garminconnect/garminWaterPush.js', () => ({
+  default: {
+    getPushStatus: vi.fn(),
+    setPushEnabled: vi.fn(),
+    pushWater: vi.fn(),
+    resetForNewAccount: vi.fn(),
+    subtractPushedWater: vi.fn(async (_userId: string, h: unknown) => h),
+  },
+}));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../models/globalSettingsRepository.js', () => ({
   // The mock-data options are off unless an admin turned them on; these route
@@ -223,6 +241,30 @@ describe('POST /integrations/garmin/personal/connect', () => {
       .send({ api_key: 'bad-key' });
 
     expect(res.statusCode).not.toBe(200);
+  });
+});
+
+describe('POST /integrations/garmin/sync date range', () => {
+  const body = (b: object) =>
+    request(app).post('/integrations/garmin/sync').send(b);
+
+  it.each([
+    [{ startDate: '2020-01-01', endDate: '2024-01-01' }, /cannot exceed 365/],
+    [{ startDate: '2026-03-10', endDate: '2026-03-01' }, /before or equal/],
+    [{ startDate: '03/01/2026', endDate: '2026-03-02' }, /YYYY-MM-DD/],
+    [{ startDate: '2020-01-01' }, /cannot exceed 365/],
+  ])('refuses %j before claiming the account', async (b, message) => {
+    vi.mocked(startProviderSync).mockClear();
+    const res = await body(b);
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toMatch(message);
+    expect(startProviderSync).not.toHaveBeenCalled();
+  });
+
+  it('still runs with no dates', async () => {
+    vi.mocked(startProviderSync).mockClear();
+    await body({});
+    expect(startProviderSync).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -623,5 +665,88 @@ describe('POST /integrations/garmin/push-strength-plan', () => {
       externalProviderRepository.getExternalDataProviderByUserIdAndProviderName as any
     ).mockResolvedValue(null);
     expect((await send({})).statusCode).toBe(400);
+  });
+});
+
+describe('Garmin weight push routes', () => {
+  it('reports the setting and what was sent', async () => {
+    vi.mocked(garminWeightPush.getPushStatus).mockResolvedValue({
+      pushWeight: true,
+      pushedDays: 2,
+      pushedSince: '2026-12-01',
+    });
+    const res = await request(app).get('/integrations/garmin/weight-push');
+    expect(res.statusCode).toBe(200);
+    expect(res.body.pushWeight).toBe(true);
+  });
+
+  it('turns sending on and refuses a non-boolean', async () => {
+    vi.mocked(garminWeightPush.setPushEnabled).mockResolvedValue(true);
+    const ok = await request(app)
+      .put('/integrations/garmin/weight-push')
+      .send({ enabled: true });
+    expect(ok.statusCode).toBe(200);
+    expect(garminWeightPush.setPushEnabled).toHaveBeenCalledWith(
+      expect.anything(),
+      true
+    );
+    const bad = await request(app)
+      .put('/integrations/garmin/weight-push')
+      .send({ enabled: 'yes' });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('sends now and returns the counts', async () => {
+    vi.mocked(garminWeightPush.pushWeight).mockResolvedValue({
+      sent: 1,
+      alreadyOnGarmin: 0,
+    });
+    const res = await request(app).post('/integrations/garmin/weight-push/run');
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ sent: 1, alreadyOnGarmin: 0 });
+  });
+});
+
+describe('Garmin water push routes', () => {
+  it('reports the setting and what was sent', async () => {
+    vi.mocked(garminWaterPush.getPushStatus).mockResolvedValue({
+      pushWater: true,
+      pushedDays: 3,
+      pushedSince: '2026-12-01',
+    });
+    const res = await request(app).get('/integrations/garmin/water-push');
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({
+      pushWater: true,
+      pushedDays: 3,
+      pushedSince: '2026-12-01',
+    });
+  });
+
+  it('turns sending on and refuses a non-boolean', async () => {
+    vi.mocked(garminWaterPush.setPushEnabled).mockResolvedValue(true);
+    const ok = await request(app)
+      .put('/integrations/garmin/water-push')
+      .send({ enabled: true });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.body).toEqual({ pushWater: true });
+    const bad = await request(app)
+      .put('/integrations/garmin/water-push')
+      .send({ enabled: 1 });
+    expect(bad.statusCode).toBe(400);
+  });
+
+  it('sends now and returns the count', async () => {
+    vi.mocked(garminWaterPush.pushWater).mockResolvedValue({ sent: 2 });
+    const res = await request(app).post('/integrations/garmin/water-push/run');
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({ sent: 2 });
+  });
+
+  it('answers 409 while a Garmin sync holds the account', async () => {
+    vi.mocked(startProviderSync).mockResolvedValueOnce(null);
+    const res = await request(app).post('/integrations/garmin/water-push/run');
+    expect(res.statusCode).toBe(409);
+    expect(garminWaterPush.pushWater).not.toHaveBeenCalled();
   });
 });

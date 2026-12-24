@@ -354,6 +354,7 @@ describe('processGarminHealthAndWellnessData - daily summary calories', () => {
         active_calories: 2180,
         bmr_calories: 2414,
         total_calories: 4594,
+        total_calories_resting: 2414,
       })
     );
     expect(
@@ -398,8 +399,10 @@ describe('processGarminHealthAndWellnessData - daily summary calories', () => {
       'user-1',
       'user-1',
       expect.objectContaining({
+        bmr_calories: 2414,
         total_calories: null,
         total_calories_captured_at: null,
+        total_calories_resting: null,
       })
     );
   });

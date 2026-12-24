@@ -3,6 +3,7 @@ name: CI Tests
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "SparkyFitnessFrontend/**"
       - "SparkyFitnessMobile/**"
@@ -25,10 +26,17 @@ permissions:
   # dorny/paths-filter lists a pull request's changed files through the API.
   pull-requests: read
 
+# A new push on a PR cancels the previous run; each push to main gets its own group.
+concurrency:
+  group: ci-tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Detect which components changed
   changes:
     name: Detect Changes
+    # Draft PRs do not use runners; CI starts when the PR is marked ready for review.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     outputs:
       frontend: ${{ steps.filter.outputs.frontend }}
@@ -118,6 +126,20 @@ jobs:
               - 'SparkyFitnessServer/models/userRepository.ts'
               - 'SparkyFitnessServer/tests/adminUserFullName.integration.test.ts'
               - 'SparkyFitnessServer/tests/foodUsageSearch.integration.test.ts'
+              - 'SparkyFitnessServer/tests/foodEntryCopy.integration.test.ts'
+              - 'SparkyFitnessServer/tests/latestFoodDiary.integration.test.ts'
+              - 'SparkyFitnessServer/models/mealCopyRepository.ts'
+              - 'SparkyFitnessServer/models/mealType.ts'
+              - 'SparkyFitnessServer/services/mealCopyService.ts'
+              - 'SparkyFitnessServer/routes/v2/mealCopyRoutes.ts'
+              - 'shared/src/schemas/api/MealCopy.api.zod.ts'
+              - 'SparkyFitnessServer/models/foodEntry.ts'
+              - 'SparkyFitnessServer/models/foodEntryMealRepository.ts'
+              - 'SparkyFitnessServer/tests/diaryImageSnapshotLock.integration.test.ts'
+              - 'SparkyFitnessServer/models/diaryImageSnapshotLock.ts'
+              - 'SparkyFitnessServer/models/mealRepository.ts'
+              - 'SparkyFitnessServer/middleware/imageUpload.ts'
+              - 'SparkyFitnessServer/models/foodMisc.ts'
               - 'SparkyFitnessServer/tests/importedWorkoutHeartRate.integration.test.ts'
               - 'SparkyFitnessServer/services/importedWorkoutHeartRate.ts'
               - 'SparkyFitnessServer/models/foodMerge.ts'
@@ -167,6 +189,17 @@ jobs:
               - 'SparkyFitnessServer/tests/bulkImports.integration.test.ts'
               - 'SparkyFitnessServer/services/bulkImports.ts'
               - 'SparkyFitnessServer/tests/onBehalfOf.integration.test.ts'
+              - 'SparkyFitnessServer/routes/mcpRoutes.ts'
+              - 'SparkyFitnessServer/ai/mcp/mcpAdapter.ts'
+              - 'SparkyFitnessServer/ai/tools/index.ts'
+              - 'SparkyFitnessServer/ai/tools/foodNameResolution.ts'
+              - 'SparkyFitnessServer/ai/tools/workoutPlanTools.ts'
+              - 'SparkyFitnessServer/models/mealPlanTemplateRepository.ts'
+              - 'SparkyFitnessServer/models/workoutFeedbackRepository.ts'
+              - 'SparkyFitnessServer/services/planProposalService.ts'
+              - 'SparkyFitnessServer/tests/chatFamilyAccount.integration.test.ts'
+              - 'SparkyFitnessServer/ai/tools/familyMembers.ts'
+              - 'SparkyFitnessServer/ai/chatApprovalSummary.ts'
               - 'SparkyFitnessServer/middleware/onBehalfOfMiddleware.ts'
               - 'SparkyFitnessServer/utils/actForUser.ts'
               - 'SparkyFitnessServer/utils/permissionUtils.ts'
@@ -415,11 +448,11 @@ jobs:
       # The schema + RLS policies are now applied and the non-superuser app role
       # exists, so the permission matrix can verify every table's real RLS
       # behaviour as the app role (superuser DB user seeds, app role is enforced).
-      - name: Verify RLS, Strava cleanup, OIDC providers, Better Auth schema, sign-in rate limits, provider sync claims, sleep entry and custom category uniqueness, concurrent check-ins, grouped workout locking, calorie rule history, linking a synced strength session, optional feature choices, one Active Calories entry per day, one custom measurement reading per slot, every symptom reading kept, overlapping workout edits, riding out a database restart, weekly goal plans, releasing sync claims on shutdown, restoring beside the live database and swapping it in, one scheduled job run per tick across instances, one food import per user across instances, family delegation with stored grants, migration transactions, startup RLS apply, per-address limits shared across instances, a shared COROS download budget, demo account seeding across instances and startup locking, Active Calories kept through a workout re-sync, chatbot coach and exercise aggregates, logging a whole workout from chat, food search by usage and merging duplicate foods, paging the exercise diary, an admin renaming another account, keeping heart rate entered by hand during an imported-workout fill
+      - name: Verify RLS, Strava cleanup, OIDC providers, Better Auth schema, sign-in rate limits, provider sync claims, sleep entry and custom category uniqueness, concurrent check-ins, grouped workout locking, calorie rule history, linking a synced strength session, optional feature choices, one Active Calories entry per day, one custom measurement reading per slot, every symptom reading kept, overlapping workout edits, riding out a database restart, weekly goal plans, releasing sync claims on shutdown, restoring beside the live database and swapping it in or, without CREATEDB, in place, one scheduled job run per tick across instances, one food import per user across instances, family delegation with stored grants, migration transactions, startup RLS apply, per-address limits shared across instances, a shared COROS download budget, demo account seeding across instances and startup locking, Active Calories kept through a workout re-sync, chatbot coach and exercise aggregates, logging a whole workout from chat, food search by usage and merging duplicate foods, paging the exercise diary, an admin renaming another account, keeping heart rate entered by hand during an imported-workout fill, diary pictures following a saved recipe picture
         run: |
           pnpm exec vitest run --no-file-parallelism tests/hevyWorkoutPersistence.integration.test.ts
           # One file at a time: the cleanup migration tests and other files' fixture deletes lock the same tables and can deadlock.
-          pnpm exec vitest run --no-file-parallelism tests/rlsPermissionMatrix.integration.test.ts tests/stravaActivityDetailCleanup.integration.test.ts tests/betterAuthSchemaCheck.integration.test.ts tests/oidcProviderRepository.integration.test.ts tests/authRateLimitDatabase.integration.test.ts tests/providerSyncClaim.integration.test.ts tests/uniqueWrites.integration.test.ts tests/checkInConcurrentWrites.integration.test.ts tests/groupedWorkoutLockOrder.integration.test.ts tests/calorieRuleHistory.integration.test.ts tests/exerciseCalorieLink.integration.test.ts tests/exerciseProgressModality.integration.test.ts tests/featureChoices.integration.test.ts tests/activeCaloriesConcurrentWrites.integration.test.ts tests/customMeasurementConcurrentWrites.integration.test.ts tests/symptomSeverityRace.integration.test.ts tests/workoutUpdateConcurrentWrites.integration.test.ts tests/dbConnectRetry.integration.test.ts tests/weeklyGoalPlans.integration.test.ts tests/nutrientGoalDirections.integration.test.ts tests/migrationTransactions.integration.test.ts tests/shutdownDrain.integration.test.ts tests/rlsPolicyApply.integration.test.ts tests/ipRateLimit.integration.test.ts tests/restoreSwap.integration.test.ts tests/scheduledJobs.integration.test.ts tests/bulkImports.integration.test.ts tests/onBehalfOf.integration.test.ts tests/checkInPhotoFileAccess.integration.test.ts tests/corosFitBudget.integration.test.ts tests/demoSeedConcurrency.integration.test.ts tests/healthResyncActiveCalories.integration.test.ts tests/waterAggregateLock.integration.test.ts tests/coachAggregates.integration.test.ts tests/mainSleepOrder.integration.test.ts tests/workoutSessionCounts.integration.test.ts tests/dayStatus.integration.test.ts tests/logWorkout.integration.test.ts tests/foodUsageSearch.integration.test.ts tests/exerciseDiaryPage.integration.test.ts tests/adminUserFullName.integration.test.ts tests/exerciseMerge.integration.test.ts tests/importedWorkoutHeartRate.integration.test.ts
+          pnpm exec vitest run --no-file-parallelism tests/rlsPermissionMatrix.integration.test.ts tests/stravaActivityDetailCleanup.integration.test.ts tests/betterAuthSchemaCheck.integration.test.ts tests/oidcProviderRepository.integration.test.ts tests/authRateLimitDatabase.integration.test.ts tests/providerSyncClaim.integration.test.ts tests/uniqueWrites.integration.test.ts tests/checkInConcurrentWrites.integration.test.ts tests/groupedWorkoutLockOrder.integration.test.ts tests/calorieRuleHistory.integration.test.ts tests/exerciseCalorieLink.integration.test.ts tests/exerciseProgressModality.integration.test.ts tests/featureChoices.integration.test.ts tests/activeCaloriesConcurrentWrites.integration.test.ts tests/customMeasurementConcurrentWrites.integration.test.ts tests/symptomSeverityRace.integration.test.ts tests/workoutUpdateConcurrentWrites.integration.test.ts tests/dbConnectRetry.integration.test.ts tests/weeklyGoalPlans.integration.test.ts tests/nutrientGoalDirections.integration.test.ts tests/migrationTransactions.integration.test.ts tests/shutdownDrain.integration.test.ts tests/rlsPolicyApply.integration.test.ts tests/ipRateLimit.integration.test.ts tests/restoreSwap.integration.test.ts tests/scheduledJobs.integration.test.ts tests/bulkImports.integration.test.ts tests/onBehalfOf.integration.test.ts tests/chatFamilyAccount.integration.test.ts tests/checkInPhotoFileAccess.integration.test.ts tests/corosFitBudget.integration.test.ts tests/demoSeedConcurrency.integration.test.ts tests/healthResyncActiveCalories.integration.test.ts tests/waterAggregateLock.integration.test.ts tests/coachAggregates.integration.test.ts tests/mainSleepOrder.integration.test.ts tests/workoutSessionCounts.integration.test.ts tests/dayStatus.integration.test.ts tests/logWorkout.integration.test.ts tests/foodUsageSearch.integration.test.ts tests/foodEntryCopy.integration.test.ts tests/latestFoodDiary.integration.test.ts tests/exerciseDiaryPage.integration.test.ts tests/adminUserFullName.integration.test.ts tests/exerciseMerge.integration.test.ts tests/importedWorkoutHeartRate.integration.test.ts tests/diaryImageSnapshotLock.integration.test.ts
           # Initialization reapplies policies, so run it after the other database tests.
           RUN_DATABASE_INITIALIZATION_TEST=1 pnpm exec vitest run tests/initializeDatabase.integration.test.ts
         env:

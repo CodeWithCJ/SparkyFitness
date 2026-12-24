@@ -7,11 +7,16 @@ const mocks = vi.hoisted(() => ({
     listCoaches: vi.fn(),
     countNudgesForDay: vi.fn(),
     getNudgeKeysForDay: vi.fn(),
+    findNudgedExerciseEntryIds: vi.fn(),
     getProfile: vi.fn(),
     insertNudgeWithChatMessage: vi.fn(),
     countWinsForDay: vi.fn(),
     claimEventScan: vi.fn(),
+    unclaimEventScan: vi.fn(),
+    getLastDayWithSignal: vi.fn(),
   },
+  isShuttingDown: vi.fn(() => false),
+  shutdownController: new AbortController(),
   getCoachSignals: vi.fn(),
   composeCoachMessage: vi.fn(),
   judgeCustomCoach: vi.fn(),
@@ -70,10 +75,18 @@ vi.mock('../services/allergenPreferenceService.js', () => ({
   default: { getAllergenPreferences: vi.fn().mockResolvedValue([]) },
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+vi.mock('../utils/shutdownHooks.js', () => ({
+  isShuttingDown: () => mocks.isShuttingDown(),
+  get shutdownSignal() {
+    return mocks.shutdownController.signal;
+  },
+}));
 
 import {
   CHECKIN_GRACE_MINUTES,
   dueCheckinSlot,
+  isFirstCheckinOfDay,
+  personalRecordSinceDay,
   runCheckinNow,
   runCoachCheckins,
 } from '../services/coachCheckinService.js';
@@ -117,6 +130,10 @@ beforeEach(() => {
   mocks.repo.getProfile.mockResolvedValue(null);
   mocks.repo.countWinsForDay.mockResolvedValue(0);
   mocks.repo.claimEventScan.mockResolvedValue(null);
+  mocks.repo.unclaimEventScan.mockResolvedValue(true);
+  mocks.repo.getLastDayWithSignal.mockResolvedValue(null);
+  mocks.isShuttingDown.mockReturnValue(false);
+  mocks.shutdownController = new AbortController();
   mocks.buildSuggestion.mockResolvedValue({ suggestion: null, facts: {} });
   mocks.judgeCustomCoach.mockResolvedValue(null);
   mocks.getEntriesCreatedSince.mockResolvedValue([]);
@@ -187,6 +204,28 @@ describe('runCoachCheckins', () => {
       custom: { coach: { coachId: 'coach-1', builtinKey: 'recovery' } },
     });
     expect(chat.metadata.account_user_id).toBeUndefined();
+  });
+
+  it('does not fire evening deficit rules during the 13:00 afternoon check-in', async () => {
+    // 2026-11-25 13:05 in Berlin (UTC+1) is 12:05 UTC.
+    const afternoonNow = new Date('2026-11-25T12:05:00Z');
+    mocks.repo.listCoaches.mockResolvedValue([
+      recoveryRow,
+      {
+        ...recoveryRow,
+        id: 'coach-2',
+        builtin_key: 'nutrition',
+        sort_order: 30,
+      },
+    ]);
+    mocks.getCoachSignals.mockResolvedValue({
+      hours_since_strength: 28,
+      protein_pct_of_goal: 19,
+    });
+    await runCoachCheckins(afternoonNow);
+    expect(mocks.repo.claimCheckin).toHaveBeenCalledOnce();
+    expect(mocks.composeCoachMessage).not.toHaveBeenCalled();
+    expect(mocks.repo.insertNudgeWithChatMessage).not.toHaveBeenCalled();
   });
 
   it('stays quiet when nothing matches, and makes no AI call', async () => {
@@ -481,8 +520,72 @@ describe('runCoachCheckins', () => {
       expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledOnce();
       // Not at the later check-ins of the same day.
       mocks.repo.insertNudgeWithChatMessage.mockClear();
+      mocks.repo.listCheckinCandidates.mockResolvedValue([
+        candidate({ last_checkin_at: new Date('2026-11-25T07:00:00Z') }),
+      ]);
       await runCoachCheckins(new Date('2026-11-25T12:05:00Z'));
       expect(mocks.repo.insertNudgeWithChatMessage).not.toHaveBeenCalled();
+    });
+
+    it('runs the weekly review at the next check-in when the first was missed', async () => {
+      // 13:05 Berlin; the 08:00 check-in never ran (the last was yesterday).
+      mocks.repo.listCheckinCandidates.mockResolvedValue([
+        candidate({ last_checkin_at: new Date('2026-11-24T18:00:00Z') }),
+      ]);
+      mocks.repo.listCoaches.mockResolvedValue([
+        coach('weekly_review', 'c-weekly', { settings: { weekday: 3 } }),
+      ]);
+      mocks.buildSuggestion.mockResolvedValue({
+        suggestion: null,
+        facts: { days_logged: 6 },
+      });
+      await runCoachCheckins(new Date('2026-11-25T12:05:00Z'));
+      expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledOnce();
+    });
+
+    it('works out goal streaks for a custom rule that reads them', async () => {
+      mocks.repo.listCoaches.mockResolvedValue([
+        {
+          ...recoveryRow,
+          id: 'mine',
+          builtin_key: null,
+          name: 'Streaks',
+          mode: 'rules',
+          ai_rule: null,
+          settings: {},
+          rules: {
+            version: 1,
+            rules: [
+              {
+                id: 'cal',
+                enabled: true,
+                when: 'any',
+                conditions: [
+                  {
+                    signal: 'calorie_goal_hit_streak_days',
+                    op: 'gte',
+                    value: 3,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ]);
+      await runCoachCheckins(NOW);
+      expect(mocks.getCoachSignals.mock.calls[0][3]).toMatchObject({
+        includeGoalStreaks: true,
+      });
+    });
+
+    it('counts records from the day of the previous check-in', async () => {
+      mocks.repo.listCheckinCandidates.mockResolvedValue([
+        candidate({ last_checkin_at: new Date('2026-11-24T18:00:00Z') }),
+      ]);
+      await runCoachCheckins(new Date('2026-11-25T07:05:00Z'));
+      expect(mocks.getCoachSignals.mock.calls[0][3]).toMatchObject({
+        prSinceDay: '2026-11-24',
+      });
     });
   });
 
@@ -554,6 +657,45 @@ describe('runCoachCheckins', () => {
       expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledOnce();
     });
 
+    it.each([
+      ['steps_pct_of_goal', 'includeSteps'],
+      ['mood_pct_of_avg', 'includeMoodTrend'],
+      ['symptom_days_last_7', 'includeSymptoms'],
+    ] as const)(
+      'works out %s only for a rule that is on',
+      async (signal, option) => {
+        const includes = async (enabled: boolean) => {
+          mocks.getCoachSignals.mockClear();
+          mocks.repo.listCoaches.mockResolvedValue([
+            custom({
+              rules: {
+                version: 1,
+                rules: [
+                  {
+                    id: 'watch',
+                    enabled,
+                    when: 'any',
+                    conditions: [{ signal, op: 'gte', value: 3 }],
+                  },
+                ],
+              },
+            }),
+          ]);
+          await runCoachCheckins(NOW);
+          const { includeSteps, includeMoodTrend, includeSymptoms } =
+            mocks.getCoachSignals.mock.calls[0][3];
+          return { includeSteps, includeMoodTrend, includeSymptoms };
+        };
+        const none = {
+          includeSteps: false,
+          includeMoodTrend: false,
+          includeSymptoms: false,
+        };
+        expect(await includes(true)).toEqual({ ...none, [option]: true });
+        expect(await includes(false)).toEqual(none);
+      }
+    );
+
     it('lets the AI decide, once a day, and stays quiet when it says no', async () => {
       mocks.repo.listCoaches.mockResolvedValue([
         custom({ mode: 'ai_judge', ai_rule: 'tell me if off track' }),
@@ -603,6 +745,7 @@ describe('runCoachCheckins', () => {
         since: new Date('2026-11-25T17:00:00Z'),
       });
       mocks.repo.listCoaches.mockResolvedValue([recoveryRow]);
+      mocks.repo.findNudgedExerciseEntryIds.mockResolvedValue(new Set());
       mocks.getEntriesCreatedSince.mockResolvedValue([entry()]);
       mocks.describeWorkout.mockReturnValue(workout());
     });
@@ -653,6 +796,305 @@ describe('runCoachCheckins', () => {
       await runCoachCheckins(NOW);
       expect(mocks.repo.insertNudgeWithChatMessage).not.toHaveBeenCalled();
     });
+
+    it('skips sessions that already have a stored nudge before composing an AI message', async () => {
+      mocks.repo.findNudgedExerciseEntryIds.mockResolvedValue(
+        new Set(['session-1'])
+      );
+      await runCoachCheckins(NOW);
+      expect(mocks.composeCoachMessage).not.toHaveBeenCalled();
+      expect(mocks.repo.insertNudgeWithChatMessage).not.toHaveBeenCalled();
+    });
+
+    it('restores the scan cursor when shutdown interrupts remaining workouts in the claimed window', async () => {
+      const previousSince = new Date('2026-11-25T17:00:00Z');
+      mocks.repo.claimEventScan.mockResolvedValue({ since: previousSince });
+      mocks.getEntriesCreatedSince.mockResolvedValue([
+        entry({ id: 'e1', exercise_preset_entry_id: 'session-1' }),
+        entry({ id: 'e2', exercise_preset_entry_id: 'session-2' }),
+      ]);
+      mocks.composeCoachMessage.mockImplementationOnce(async () => {
+        mocks.isShuttingDown.mockReturnValue(true);
+        mocks.shutdownController.abort();
+        return {
+          text: 'Coach note (recovery).',
+          source: 'template_fallback',
+          templateKey: 'coaches.templates.recovery.after_strength_session',
+          templateParams: { workout_minutes: 45 },
+        };
+      });
+
+      await runCoachCheckins(NOW);
+
+      expect(mocks.composeCoachMessage).toHaveBeenCalledTimes(1);
+      expect(mocks.composeCoachMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          deadlineMs: expect.any(Number),
+          signal: mocks.shutdownController.signal,
+        })
+      );
+      expect(mocks.repo.unclaimEventScan).toHaveBeenCalledWith(
+        'u1',
+        previousSince
+      );
+    });
+
+    it('restores the effective first-scan lookback lower bound when claimed.since is null', async () => {
+      mocks.repo.claimEventScan.mockResolvedValue({ since: null });
+      mocks.getEntriesCreatedSince.mockImplementationOnce(async () => {
+        mocks.isShuttingDown.mockReturnValue(true);
+        return [entry({ id: 'e1', exercise_preset_entry_id: 'session-1' })];
+      });
+
+      await runCoachCheckins(NOW);
+
+      expect(mocks.repo.unclaimEventScan).toHaveBeenCalledWith(
+        'u1',
+        new Date(NOW.getTime() - 30 * 60_000)
+      );
+    });
+
+    it('keeps the scan cursor advanced when all matching workouts finish', async () => {
+      await runCoachCheckins(NOW);
+      expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledOnce();
+      expect(mocks.repo.unclaimEventScan).not.toHaveBeenCalled();
+    });
+
+    it('continues to later workouts when only one workout allowance expires and still restores the cursor', async () => {
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(NOW);
+        const previousSince = new Date('2026-11-25T17:00:00Z');
+        mocks.repo.claimEventScan.mockResolvedValue({ since: previousSince });
+        mocks.repo.countNudgesForDay.mockResolvedValue(2); // 1 daily slot remaining
+        mocks.repo.listCoaches.mockResolvedValue([
+          {
+            ...recoveryRow,
+            id: 'c-slow-suggest',
+            builtin_key: null,
+            name: 'Plan watcher',
+            mode: 'rules',
+            ai_rule: null,
+            settings: {},
+            rules: {
+              version: 1,
+              rules: [
+                {
+                  id: 'slow_suggest_rule',
+                  when: 'after_workout',
+                  enabled: true,
+                  suggest: 'plan_changes',
+                  conditions: [
+                    { signal: 'workout_is_strength', op: 'eq', value: 1 },
+                  ],
+                },
+              ],
+            },
+          },
+          recoveryRow,
+        ]);
+        mocks.getEntriesCreatedSince.mockResolvedValue([
+          entry({ id: 'e1', exercise_preset_entry_id: 'session-1' }),
+          entry({ id: 'e2', exercise_preset_entry_id: 'session-2' }),
+        ]);
+        // Workout 1 gets 60s of the 120s scan budget; its first coach spends 61s
+        // in buildSuggestion and returns no suggestion, expiring only workout 1's share.
+        mocks.buildSuggestion
+          .mockImplementationOnce(async () => {
+            vi.advanceTimersByTime(61_000);
+            return { suggestion: null, facts: {} };
+          })
+          .mockResolvedValue({ suggestion: null, facts: {} });
+
+        await runCoachCheckins(NOW);
+
+        // Workout 2 must still run and deliver with the remaining ~59s and 1 daily slot.
+        expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledOnce();
+        const [, nudge] = mocks.repo.insertNudgeWithChatMessage.mock.calls[0];
+        expect(nudge).toMatchObject({ exerciseEntryId: 'session-2' });
+        // Workout 1 had an unattempted second coach, so the scan cursor is restored.
+        expect(mocks.repo.unclaimEventScan).toHaveBeenCalledWith(
+          'u1',
+          previousSince
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('restores the scan cursor and propagates the error when workout delivery throws', async () => {
+      const previousSince = new Date('2026-11-25T17:00:00Z');
+      mocks.repo.claimEventScan.mockResolvedValue({ since: previousSince });
+      mocks.repo.getProfile.mockResolvedValue({
+        max_messages_per_day: 3,
+        paused_until: null,
+        last_checkin_at: NOW,
+      });
+      mocks.getCoachSignals.mockResolvedValue({});
+      mocks.composeCoachMessage.mockRejectedValueOnce(
+        new Error('delivery boom')
+      );
+
+      await expect(runCheckinNow('u1', NOW)).rejects.toThrow('delivery boom');
+
+      expect(mocks.repo.unclaimEventScan).toHaveBeenCalledWith(
+        'u1',
+        previousSince
+      );
+    });
+
+    it('evaluates standalone planned rows once edited or started, while skipping untouched ones', async () => {
+      mocks.getEntriesCreatedSince.mockResolvedValue([
+        entry({
+          id: 'plan-untouched',
+          exercise_preset_entry_id: null,
+          source: 'Workout Plan',
+          edited: false,
+          sets: [],
+          session: null,
+        }),
+        entry({
+          id: 'plan-logged',
+          exercise_preset_entry_id: null,
+          source: 'Workout Plan',
+          edited: true,
+          sets: [{ started_at: '2026-11-25T17:40:00Z', completed_at: null }],
+          session: null,
+        }),
+      ]);
+      await runCoachCheckins(NOW);
+      expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledOnce();
+      const [, nudge] = mocks.repo.insertNudgeWithChatMessage.mock.calls[0];
+      expect(nudge).toMatchObject({ exerciseEntryId: 'plan-logged' });
+    });
+
+    it('skips in-progress, edited-planned, and resumed preset sessions until finished', async () => {
+      mocks.getEntriesCreatedSince.mockResolvedValue([
+        entry({
+          id: 'e-plan-edited',
+          exercise_preset_entry_id: 'session-plan-edited',
+          source: 'Workout Plan',
+          edited: true,
+          session: {
+            source: 'Workout Plan',
+            finished_at: null,
+            edited: true,
+            has_plan_assignment: true,
+            sets: [],
+          },
+        }),
+        entry({
+          id: 'e-live-in-progress',
+          exercise_preset_entry_id: 'session-live',
+          source: 'sparky',
+          edited: true,
+          session: {
+            source: 'sparky',
+            finished_at: null,
+            edited: true,
+            has_plan_assignment: false,
+            sets: [{ started_at: '1', completed_at: '1' }],
+          },
+        }),
+        entry({
+          id: 'e-resumed',
+          exercise_preset_entry_id: 'session-resumed',
+          source: 'Manual',
+          edited: true,
+          session: {
+            source: 'Manual',
+            finished_at: null,
+            edited: true,
+            has_plan_assignment: false,
+            sets: [{ started_at: '1', completed_at: null }],
+          },
+        }),
+      ]);
+      await runCoachCheckins(NOW);
+      expect(mocks.composeCoachMessage).not.toHaveBeenCalled();
+      expect(mocks.repo.insertNudgeWithChatMessage).not.toHaveBeenCalled();
+    });
+
+    it('evaluates finished preset sessions and completed non-live preset sessions', async () => {
+      mocks.getEntriesCreatedSince.mockResolvedValue([
+        entry({
+          id: 'e-finished',
+          exercise_preset_entry_id: 'session-finished',
+          source: 'Workout Plan',
+          edited: true,
+          session: {
+            source: 'Workout Plan',
+            finished_at: '2026-11-25T17:55:00Z',
+            edited: true,
+            has_plan_assignment: true,
+            sets: [{ started_at: '1', completed_at: '1' }],
+          },
+        }),
+        entry({
+          id: 'e-manual-preset',
+          exercise_preset_entry_id: 'session-manual-preset',
+          source: 'Workout Preset',
+          edited: false,
+          session: {
+            source: 'Workout Preset',
+            finished_at: null,
+            edited: false,
+            has_plan_assignment: false,
+            sets: [],
+          },
+        }),
+      ]);
+      await runCoachCheckins(NOW);
+      expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledTimes(2);
+      expect(
+        mocks.repo.insertNudgeWithChatMessage.mock.calls.map(
+          ([, nudge]) => nudge.exerciseEntryId
+        )
+      ).toEqual(['session-finished', 'session-manual-preset']);
+    });
+  });
+});
+
+describe('isFirstCheckinOfDay', () => {
+  it('is the first when nothing ran yet, or the last one was another day', () => {
+    expect(isFirstCheckinOfDay(null, 'Europe/Berlin', '2026-11-25')).toBe(true);
+    // 23:30 Berlin on the 24th.
+    expect(
+      isFirstCheckinOfDay(
+        new Date('2026-11-24T22:30:00Z'),
+        'Europe/Berlin',
+        '2026-11-25'
+      )
+    ).toBe(true);
+    // 00:30 Berlin on the 25th.
+    expect(
+      isFirstCheckinOfDay(
+        new Date('2026-11-24T23:30:00Z'),
+        'Europe/Berlin',
+        '2026-11-25'
+      )
+    ).toBe(false);
+  });
+});
+
+describe('personalRecordSinceDay', () => {
+  const tz = 'Europe/Berlin';
+  const yesterdayEvening = new Date('2026-11-24T18:00:00Z');
+  it('starts at the previous check-in’s day', () => {
+    expect(
+      personalRecordSinceDay(yesterdayEvening, tz, '2026-11-25', null)
+    ).toBe('2026-11-24');
+    expect(personalRecordSinceDay(null, tz, '2026-11-25', null)).toBe(
+      '2026-11-25'
+    );
+  });
+  it('skips a day whose record was already celebrated', () => {
+    expect(
+      personalRecordSinceDay(yesterdayEvening, tz, '2026-11-25', '2026-11-24')
+    ).toBe('2026-11-25');
+    expect(
+      personalRecordSinceDay(yesterdayEvening, tz, '2026-11-25', '2026-11-20')
+    ).toBe('2026-11-24');
   });
 });
 
@@ -705,11 +1147,116 @@ describe('runCheckinNow', () => {
     expect((await runCheckinNow('u1', NOW)).reason).toBe('no_coaches');
   });
 
+  it('runs the first-check-in rules while nothing was said today', async () => {
+    // 09:05 Berlin on a Wednesday; the 08:00 check-in ran and said nothing.
+    const morning = new Date('2026-11-25T08:05:00Z');
+    mocks.repo.getProfile.mockResolvedValue(
+      profile({ last_checkin_at: new Date('2026-11-25T07:00:00Z') })
+    );
+    mocks.repo.listCoaches.mockResolvedValue([
+      {
+        ...recoveryRow,
+        id: 'c-weekly',
+        builtin_key: 'weekly_review',
+        settings: { weekday: 3 },
+        rules: { version: 1, rules: [] },
+      },
+    ]);
+    mocks.buildSuggestion.mockResolvedValue({
+      suggestion: null,
+      facts: { days_logged: 6 },
+    });
+    mocks.repo.countNudgesForDay.mockResolvedValueOnce(0).mockResolvedValue(1);
+    expect((await runCheckinNow('u1', morning)).sent).toBe(1);
+    // Records still count from the previous check-in's day.
+    expect(mocks.getCoachSignals.mock.calls[0][3]).toMatchObject({
+      prSinceDay: '2026-11-25',
+    });
+  });
+
   it('still never repeats what was already said today', async () => {
     mocks.repo.getNudgeKeysForDay.mockResolvedValue(
       new Set(['coach-1:protein_after_strength'])
     );
     expect((await runCheckinNow('u1', NOW)).sent).toBe(0);
     expect(mocks.composeCoachMessage).not.toHaveBeenCalled();
+  });
+
+  it('splits the check-in AI budget across planned coaches and passes shutdownSignal', async () => {
+    mocks.repo.listCoaches.mockResolvedValue([
+      recoveryRow,
+      {
+        ...recoveryRow,
+        id: 'coach-2',
+        builtin_key: 'nutrition',
+        sort_order: 2,
+        rules: { version: 1, rules: [] },
+      },
+    ]);
+    mocks.getCoachSignals.mockResolvedValue({
+      hours_since_strength: 20,
+      protein_pct_of_goal: 40,
+      fiber_pct_of_goal: 30,
+    });
+
+    const startedAt = Date.now();
+    await runCoachCheckins(NOW);
+
+    expect(mocks.composeCoachMessage).toHaveBeenCalledTimes(2);
+    const firstCall = mocks.composeCoachMessage.mock.calls[0]?.[0] as {
+      deadlineMs?: number;
+      signal?: AbortSignal;
+    };
+    const secondCall = mocks.composeCoachMessage.mock.calls[1]?.[0] as {
+      deadlineMs?: number;
+      signal?: AbortSignal;
+    };
+    expect((firstCall.deadlineMs ?? 0) - startedAt).toBeGreaterThan(0);
+    expect((firstCall.deadlineMs ?? 0) - startedAt).toBeLessThanOrEqual(61_000);
+    expect(firstCall.signal).toBe(mocks.shutdownController.signal);
+    expect((secondCall.deadlineMs ?? 0) - startedAt).toBeGreaterThan(0);
+    expect((secondCall.deadlineMs ?? 0) - startedAt).toBeLessThanOrEqual(
+      121_000
+    );
+    expect(secondCall.signal).toBe(mocks.shutdownController.signal);
+  });
+
+  it('divides the check-in budget across all eligible coaches even when only 1 message slot remains', async () => {
+    mocks.repo.countNudgesForDay.mockResolvedValue(2); // max_messages_per_day = 3 -> budget = 1
+    mocks.repo.listCoaches.mockResolvedValue([
+      {
+        ...recoveryRow,
+        id: 'coach-judge',
+        builtin_key: null,
+        name: 'Custom judge',
+        mode: 'ai_judge',
+        ai_rule: 'Warn if recovery is low',
+        sort_order: 1,
+      },
+      {
+        ...recoveryRow,
+        id: 'coach-2',
+        builtin_key: 'nutrition',
+        sort_order: 2,
+        rules: { version: 1, rules: [] },
+      },
+    ]);
+    mocks.getCoachSignals.mockResolvedValue({
+      protein_pct_of_goal: 40,
+      fiber_pct_of_goal: 30,
+    });
+    // First coach (judged) returns null without spending the remaining slot.
+    mocks.judgeCustomCoach.mockResolvedValueOnce(null);
+
+    const startedAt = Date.now();
+    await runCoachCheckins(NOW);
+
+    expect(mocks.judgeCustomCoach).toHaveBeenCalledTimes(1);
+    const judgeCall = mocks.judgeCustomCoach.mock.calls[0]?.[0] as {
+      deadlineMs?: number;
+    };
+    expect((judgeCall.deadlineMs ?? 0) - startedAt).toBeGreaterThan(0);
+    expect((judgeCall.deadlineMs ?? 0) - startedAt).toBeLessThanOrEqual(61_000);
+    expect(mocks.composeCoachMessage).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,7 +1,9 @@
 import onboardingRepository, {
   type OnboardingSubmission,
 } from '../models/onboardingRepository.js';
+import { todayInZone } from '@workspace/shared';
 import { log } from '../config/logging.js';
+import { loadUserTimezone } from '../utils/timezoneLoader.js';
 
 /**
  * Finishing the onboarding as Female turns cycle tracking on (#3487 step 7).
@@ -89,26 +91,58 @@ async function skipOnboarding(userId: string) {
   }
 }
 /**
- * Sets or clears the user's target weight without touching the rest of onboarding.
+ * Sets or clears the user's target weight, and its target date when given,
+ * without touching the rest of onboarding.
  * @param userId - The UUID of the user.
- * @param targetWeightKg - Target weight in kg, or null to clear it.
+ * @param targetWeightKg - Target weight in kg, or null to clear it (and the date).
+ * @param targetDate - YYYY-MM-DD, null to clear, or undefined to keep the saved date.
  */
-async function setTargetWeight(userId: string, targetWeightKg: number | null) {
+async function setTargetWeight(
+  userId: string,
+  targetWeightKg: number | null,
+  targetDate?: string | null
+) {
   try {
-    await onboardingRepository.setTargetWeight(userId, targetWeightKg);
+    const today = todayInZone(await loadUserTimezone(userId));
+    // The saved pair comes back from the same statement that wrote it, so an
+    // overlapping update cannot mix its date into this response.
+    return await onboardingRepository.setTargetWeight(
+      userId,
+      targetWeightKg,
+      targetDate,
+      today
+    );
   } catch (error) {
     log('error', `Error saving target weight for user ${userId}:`, error);
     throw new Error('Failed to save target weight.', { cause: error });
   }
 }
+/**
+ * Sets or clears the user's target body fat % without touching the rest of onboarding.
+ * @param userId - The UUID of the user.
+ * @param targetBodyFatPercent - Target body fat in percent, or null to clear it.
+ */
+async function setTargetBodyFat(
+  userId: string,
+  targetBodyFatPercent: number | null
+) {
+  try {
+    await onboardingRepository.setTargetBodyFat(userId, targetBodyFatPercent);
+  } catch (error) {
+    log('error', `Error saving target body fat for user ${userId}:`, error);
+    throw new Error('Failed to save target body fat.', { cause: error });
+  }
+}
 export { processOnboardingData };
 export { setTargetWeight };
+export { setTargetBodyFat };
 export { checkOnboardingStatus };
 export { resetOnboardingStatus };
 export { skipOnboarding };
 export default {
   processOnboardingData,
   setTargetWeight,
+  setTargetBodyFat,
   checkOnboardingStatus,
   resetOnboardingStatus,
   skipOnboarding,

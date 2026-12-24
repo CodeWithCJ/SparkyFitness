@@ -21,6 +21,7 @@ import {
   FlatListProps,
   FlatList,
   Platform,
+  ScrollView,
 } from 'react-native';
 import styles from './wheel-picker.style';
 import WheelPickerItem from './wheel-picker-item';
@@ -69,8 +70,9 @@ const WheelPicker: React.FC<Props> = ({
   flatListProps = {},
 }) => {
   const momentumStarted = useRef(false);
-  // Track if we just handled a user scroll to avoid over-scrolling animation
-  const handledUserScroll = useRef(false);
+  // Track which index the user just scrolled to so normal echoes skip
+  // scrollToIndex, while parent canonicalization (e.g. DST gap) still scrolls.
+  const lastUserScrollIndex = useRef<number | null>(null);
   const lastEmittedValueRef = useRef<number | string>(value);
 
   const selectedIndex = options.findIndex((item) => item.value === value);
@@ -110,10 +112,10 @@ const WheelPicker: React.FC<Props> = ({
       index++;
     }
 
-    const nextValue = options[index]?.value || 0;
+    const nextValue = options[index]?.value ?? 0;
     if (index !== selectedIndex && nextValue !== lastEmittedValueRef.current) {
       lastEmittedValueRef.current = nextValue;
-      handledUserScroll.current = true;
+      lastUserScrollIndex.current = index;
       onChange(nextValue);
     }
   };
@@ -195,8 +197,9 @@ const WheelPicker: React.FC<Props> = ({
    * especially when parent state canonicalizes values (e.g., looped seconds wheel).
    */
   useEffect(() => {
-    if (handledUserScroll.current) {
-      handledUserScroll.current = false;
+    const userScrollIndex = lastUserScrollIndex.current;
+    lastUserScrollIndex.current = null;
+    if (userScrollIndex !== null && userScrollIndex === selectedIndex) {
       return;
     }
 
@@ -223,53 +226,61 @@ const WheelPicker: React.FC<Props> = ({
         ]}
         className={selectedIndicatorClassName}
       />
-      <Animated.FlatList
-        {...flatListProps}
-        ref={flatListRef}
-        nestedScrollEnabled
-        removeClippedSubviews
-        windowSize={7}
-        initialNumToRender={Math.max(8, visibleRest * 4)}
-        maxToRenderPerBatch={12}
-        updateCellsBatchingPeriod={16}
-        style={styles.scrollView}
-        showsVerticalScrollIndicator={false}
-        onScroll={Animated.event(
-          [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-          { useNativeDriver: true }
-        )}
-        onScrollEndDrag={handleScrollEndDrag}
-        onMomentumScrollBegin={handleMomentumScrollBegin}
-        onMomentumScrollEnd={handleMomentumScrollEnd}
-        snapToOffsets={offsets}
-        decelerationRate={decelerationRate}
-        initialScrollIndex={selectedIndex}
-        getItemLayout={(_, index) => ({
-          length: itemHeight,
-          offset: itemHeight * index,
-          index,
-        })}
-        data={paddedOptions}
-        keyExtractor={(item, index) =>
-          item ? `${item.value}-${item.text}-${index}` : `null-${index}`
-        }
-        renderItem={({ item: option, index }) => (
-          <WheelPickerItem
-            key={`option-${index}`}
-            index={index}
-            option={option}
-            style={itemStyle}
-            textStyle={itemTextStyle}
-            textClassName={itemTextClassName}
-            height={itemHeight}
-            currentScrollIndex={currentScrollIndex}
-            scaleFunction={scaleFunction}
-            rotationFunction={rotationFunction}
-            opacityFunction={opacityFunction}
-            visibleRest={visibleRest}
-          />
-        )}
-      />
+      {/*
+        The wheel is its own vertical scroll region even when the sheet or
+        screen around it scrolls. Reset React Native's plain-ScrollView context
+        so the list is not treated as a page list nested in that ScrollView
+        (VirtualizedLists warning in development; Modal resets it the same way).
+      */}
+      <ScrollView.Context.Provider value={null}>
+        <Animated.FlatList
+          {...flatListProps}
+          ref={flatListRef}
+          nestedScrollEnabled
+          removeClippedSubviews
+          windowSize={7}
+          initialNumToRender={Math.max(8, visibleRest * 4)}
+          maxToRenderPerBatch={12}
+          updateCellsBatchingPeriod={16}
+          style={styles.scrollView}
+          showsVerticalScrollIndicator={false}
+          onScroll={Animated.event(
+            [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+            { useNativeDriver: true }
+          )}
+          onScrollEndDrag={handleScrollEndDrag}
+          onMomentumScrollBegin={handleMomentumScrollBegin}
+          onMomentumScrollEnd={handleMomentumScrollEnd}
+          snapToOffsets={offsets}
+          decelerationRate={decelerationRate}
+          initialScrollIndex={selectedIndex}
+          getItemLayout={(_, index) => ({
+            length: itemHeight,
+            offset: itemHeight * index,
+            index,
+          })}
+          data={paddedOptions}
+          keyExtractor={(item, index) =>
+            item ? `${item.value}-${item.text}-${index}` : `null-${index}`
+          }
+          renderItem={({ item: option, index }) => (
+            <WheelPickerItem
+              key={`option-${index}`}
+              index={index}
+              option={option}
+              style={itemStyle}
+              textStyle={itemTextStyle}
+              textClassName={itemTextClassName}
+              height={itemHeight}
+              currentScrollIndex={currentScrollIndex}
+              scaleFunction={scaleFunction}
+              rotationFunction={rotationFunction}
+              opacityFunction={opacityFunction}
+              visibleRest={visibleRest}
+            />
+          )}
+        />
+      </ScrollView.Context.Provider>
     </View>
   );
 };

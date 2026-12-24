@@ -32,8 +32,12 @@ import { ValidationError } from '../utils/errors.js';
 import {
   plannedEntryEditedSql,
   plannedSessionJsonSql,
+  unfinishedPresetSessionSql,
 } from '../utils/plannedEntrySql.js';
-import { getDefaultShoeForRunWithClient } from './shoeRepository.js';
+import {
+  getDefaultShoeForRunWithClient,
+  getShoeForGarminGearWithClient,
+} from './shoeRepository.js';
 import { getDefaultBikeForRideWithClient } from './bikeRepository.js';
 import {
   mergeManualFields,
@@ -463,6 +467,39 @@ async function updateExerciseEntryTelemetryOnly(
   }
 }
 
+/**
+ * Writes a provider's own average and maximum heart rate over the values taken
+ * from its samples. A value not given keeps what is stored, and so does an
+ * average the person corrected in the diary.
+ */
+async function updateExerciseEntryHeartRate(
+  id: string,
+  userId: string,
+  heartRate: { avg_heart_rate?: unknown; max_heart_rate?: unknown }
+) {
+  const client = await getClient(userId);
+  try {
+    await client.query(
+      `UPDATE exercise_entries
+       SET avg_heart_rate = CASE
+             WHEN 'avg_heart_rate' = ANY(COALESCE(manual_fields, '{}'))
+               THEN avg_heart_rate
+             ELSE COALESCE($1, avg_heart_rate)
+           END,
+           max_heart_rate = COALESCE($2, max_heart_rate), updated_at = now()
+       WHERE id = $3 AND user_id = $4`,
+      [
+        heartRate.avg_heart_rate ?? null,
+        heartRate.max_heart_rate ?? null,
+        id,
+        userId,
+      ]
+    );
+  } finally {
+    client.release();
+  }
+}
+
 /** Partial payload accepted by applyWatchTelemetryAtomically. */
 export interface WatchTelemetryFields {
   avg_heart_rate?: number | null;
@@ -678,7 +715,12 @@ async function applyWatchTelemetryAtomically(
    * before this lock, and a hand-entered average saved since must not be
    * overwritten.
    */
-  onlyIfSessionHasNoHeartRate = false
+  onlyIfSessionHasNoHeartRate = false,
+  /**
+   * Write nothing when the entry belongs to an unfinished workout session,
+   * checked under the row lock.
+   */
+  onlyIfSessionFinished = false
 ): Promise<boolean> {
   const client = await getClient(userId, actingUserId);
   try {
@@ -699,6 +741,7 @@ async function applyWatchTelemetryAtomically(
             watch_telemetry_observed_at?: unknown;
             exercise_preset_entry_id?: string | null;
             calorie_link_id?: string | null;
+            manual_fields?: unknown;
           }
         | undefined;
       if (!entry) {
@@ -721,10 +764,28 @@ async function applyWatchTelemetryAtomically(
           return false;
         }
       }
+      if (onlyIfSessionFinished && entry.exercise_preset_entry_id) {
+        const { rows } = await client.query(
+          `SELECT 1 FROM exercise_preset_entries epe
+           WHERE epe.id = $1
+             AND epe.user_id = $2
+             AND ${unfinishedPresetSessionSql('epe', '$2')}
+           LIMIT 1`,
+          [entry.exercise_preset_entry_id, userId]
+        );
+        if (rows.length > 0) {
+          await client.query('ROLLBACK');
+          return false;
+        }
+      }
       const { fields, skipHr } = filterStaleWatchTelemetryFields(
         entry,
         proposed
       );
+      // Read under the row lock: an average corrected in the diary stays.
+      if (storedManualFields(entry.manual_fields).includes('avg_heart_rate')) {
+        delete fields.avg_heart_rate;
+      }
       await _updateExerciseEntryWatchTelemetryWithClient(
         client,
         id,
@@ -853,6 +914,7 @@ async function _updateExerciseEntryWithClient(
     markManualFields?: readonly string[];
     resolveUpdate?: ResolveExerciseEntryUpdate;
     deferCalorieLinkReapply?: boolean;
+    preserveExistingTelemetryColumns?: readonly string[];
   } = {}
 ) {
   // A link created after an unlocked read would be ignored, and locking one
@@ -1013,13 +1075,33 @@ async function _updateExerciseEntryWithClient(
   // whatever is already on the row. Using a raw object spread for these would let an
   // `undefined` key present in updateData (e.g. a metric Garmin didn't compute for this
   // activity type) silently blank out a previously-synced value.
+  const preserveExistingColumns = new Set(
+    options.preserveExistingTelemetryColumns ?? []
+  );
+  const hasStoredTelemetryValue = (value: unknown): boolean =>
+    value !== null && value !== undefined && value !== '';
+  const hasStoredSpeedSummary =
+    hasStoredTelemetryValue(currentEntry.avg_speed_mps) ||
+    hasStoredTelemetryValue(currentEntry.max_speed_mps);
   for (const column of EXERCISE_ENTRY_TELEMETRY_COLUMNS) {
     // A live link owns calories_applied. The estimate may change; the link is
     // reapplied below from the stored resolution, not from this request.
     const linkOwnsApplied =
       column === 'calories_applied' && currentEntry.calorie_link_id;
+    const keepStoredSpeedSummary =
+      preserveExistingColumns.has(column) &&
+      (column === 'avg_speed_mps' ||
+        column === 'max_speed_mps' ||
+        column === 'avg_moving_speed_mps') &&
+      hasStoredSpeedSummary;
+    const keepStoredTelemetry =
+      keepStoredSpeedSummary ||
+      (preserveExistingColumns.has(column) &&
+        hasStoredTelemetryValue(currentEntry[column]));
     mergedData[column] =
-      !linkOwnsApplied && updateData[column] !== undefined
+      !linkOwnsApplied &&
+      !keepStoredTelemetry &&
+      updateData[column] !== undefined
         ? updateData[column]
         : currentEntry[column];
   }
@@ -1286,6 +1368,7 @@ interface ExerciseEntryCreateInput {
 
 /**
  * The shoe a newly created entry starts with: the one the caller set, else
+ * the pair linked to the Garmin gear a Garmin run carries, else
  * the user's default pair when the entry is a run (see
  * getDefaultShoeForRunWithClient for the date rule). Applies to every source
  * (provider syncs, imports, the diary, the AI chat, the app's recorder),
@@ -1296,10 +1379,23 @@ async function shoeForNewEntryWithClient(
   client: PoolClient,
   userId: string,
   entryData: ExerciseEntryCreateInput,
-  snapshot: { name?: string | null; category?: string | null }
+  snapshot: { name?: string | null; category?: string | null },
+  entrySource: string
 ): Promise<string | null> {
   if (entryData.shoe_id !== undefined) {
     return typeof entryData.shoe_id === 'string' ? entryData.shoe_id : null;
+  }
+  if (
+    entrySource.toLowerCase() === 'garmin' &&
+    typeof entryData.gear_external_id === 'string' &&
+    entryData.gear_external_id
+  ) {
+    const linked = await getShoeForGarminGearWithClient(
+      client,
+      userId,
+      entryData.gear_external_id
+    );
+    if (linked) return linked;
   }
   const { sport } = classifyActivitySport({
     exerciseName: entryData.exercise_name || snapshot.name,
@@ -1348,6 +1444,7 @@ async function _createExerciseEntryWithClient(
   options: {
     skipDuplicateCheck?: boolean;
     deferCalorieLinkReapply?: boolean;
+    preserveExistingTelemetryColumns?: readonly string[];
   } = {}
 ) {
   try {
@@ -1443,6 +1540,8 @@ async function _createExerciseEntryWithClient(
           returnNullIfMissing: true,
           preserveManualFields: syncDuplicateCheck,
           deferCalorieLinkReapply: options.deferCalorieLinkReapply,
+          preserveExistingTelemetryColumns:
+            options.preserveExistingTelemetryColumns,
         }
       );
       if (!updatedEntry) {
@@ -1474,6 +1573,8 @@ async function _createExerciseEntryWithClient(
               returnNullIfMissing: true,
               preserveManualFields: syncDuplicateCheck,
               deferCalorieLinkReapply: options.deferCalorieLinkReapply,
+              preserveExistingTelemetryColumns:
+                options.preserveExistingTelemetryColumns,
             }
           );
         }
@@ -1546,7 +1647,13 @@ async function _createExerciseEntryWithClient(
         ...telemetryValuesFrom(entryData),
         entryData.record_timezone ?? null,
         snapshot.health_activity_type ?? null,
-        await shoeForNewEntryWithClient(client, userId, entryData, snapshot),
+        await shoeForNewEntryWithClient(
+          client,
+          userId,
+          entryData,
+          snapshot,
+          entrySource
+        ),
         await bikeForNewEntryWithClient(client, userId, entryData, snapshot),
         snapshot.bodyweight_percentage ?? 100,
       ];
@@ -1634,6 +1741,7 @@ async function createExerciseEntry(
   options: {
     skipDuplicateCheck?: boolean;
     activityDetail?: ExerciseEntryActivityDetail | null;
+    preserveExistingTelemetryColumns?: readonly string[];
   } = {}
 ) {
   const client = await getClient(userId);
@@ -2944,27 +3052,50 @@ async function getExerciseDiaryRange(
   }
 }
 
+export interface ExerciseDiarySession {
+  id: string;
+  name: string | null;
+  notes: string | null;
+  location: string | null;
+}
+
+export interface ExerciseDiaryScore {
+  exercise_entry_id: string | null;
+  exercise_preset_entry_id: string | null;
+  detail_type: string;
+  detail_data: unknown;
+}
+
 // One page of a date range's exercise entries, with catalog name/category,
-// the sets of those entries and the range's total entry count. A device's
+// the sets of those entries, the sessions they belong to, their WOD scores and
+// the range's total entry count. A null date leaves that side open; `latest`
+// puts the newest first. A device's
 // daily "Active Calories" row is left out unless includeDailyEnergy is set;
 // a logged workout's exercise with that name (a preset child) stays, as in
-// getDailyExerciseCalorieSplitRange. Within one call the three reads share a
+// getDailyExerciseCalorieSplitRange. Within one call the reads share a
 // snapshot, so total_count matches the page.
 // Backs the chatbot sparky_get_exercise_diary tool.
 async function getExerciseDiaryPage(
   userId: string,
-  startDate: string,
-  endDate: string,
+  startDate: string | null,
+  endDate: string | null,
   {
     limit,
     offset,
     includeDailyEnergy = false,
-  }: { limit: number; offset: number; includeDailyEnergy?: boolean }
+    latest = false,
+  }: {
+    limit: number;
+    offset: number;
+    includeDailyEnergy?: boolean;
+    latest?: boolean;
+  }
 ) {
   const client = await getClient(userId);
   let rollbackFailed = false;
   try {
-    const where = `ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3${
+    const direction = latest ? 'DESC' : 'ASC';
+    const where = `ee.user_id = $1 AND ($2::date IS NULL OR ee.entry_date >= $2::date) AND ($3::date IS NULL OR ee.entry_date <= $3::date)${
       includeDailyEnergy
         ? ''
         : ` AND (${workoutEntryPredicateSql('ee')} OR ee.exercise_preset_entry_id IS NOT NULL)`
@@ -2979,12 +3110,22 @@ async function getExerciseDiaryPage(
        FROM exercise_entries ee
        LEFT JOIN exercises e ON e.id = ee.exercise_id
        WHERE ${where}
-       ORDER BY ee.entry_date ASC, ee.created_at ASC, ee.id ASC
+       ORDER BY ee.entry_date ${direction} NULLS LAST, ee.created_at ${direction} NULLS LAST, ee.sort_order ASC, ee.id ASC
        LIMIT $4 OFFSET $5`,
       [userId, startDate, endDate, limit, offset]
     );
     const entryIds = entriesResult.rows.map((row: { id: string }) => row.id);
+    const sessionIds = [
+      ...new Set(
+        entriesResult.rows.flatMap(
+          (row: { exercise_preset_entry_id: string | null }) =>
+            row.exercise_preset_entry_id ? [row.exercise_preset_entry_id] : []
+        )
+      ),
+    ];
     let sets: Record<string, unknown>[] = [];
+    let sessions: ExerciseDiarySession[] = [];
+    let scores: ExerciseDiaryScore[] = [];
     if (entryIds.length > 0) {
       const setsResult = await client.query(
         `SELECT * FROM exercise_entry_sets
@@ -2993,11 +3134,29 @@ async function getExerciseDiaryPage(
         [entryIds]
       );
       sets = setsResult.rows;
+      const scoresResult = await client.query(
+        `SELECT exercise_entry_id, exercise_preset_entry_id, detail_type, detail_data
+         FROM exercise_entry_activity_details
+         WHERE detail_type = 'wod_score'
+           AND (exercise_entry_id = ANY($1::uuid[]) OR exercise_preset_entry_id = ANY($2::uuid[]))`,
+        [entryIds, sessionIds]
+      );
+      scores = scoresResult.rows;
+    }
+    if (sessionIds.length > 0) {
+      const sessionsResult = await client.query(
+        `SELECT id, name, notes, location
+         FROM exercise_preset_entries WHERE id = ANY($1::uuid[])`,
+        [sessionIds]
+      );
+      sessions = sessionsResult.rows;
     }
     await client.query('COMMIT');
     return {
       entries: entriesResult.rows,
       sets,
+      sessions,
+      scores,
       totalCount: countResult.rows[0].total as number,
     };
   } catch (error) {
@@ -3009,26 +3168,6 @@ async function getExerciseDiaryPage(
     throw error;
   } finally {
     client.release(rollbackFailed || undefined);
-  }
-}
-
-// Most recent exercise entries with catalog name/category. Backs the chatbot
-// sparky_get_recent_exercise_entries tool.
-async function getRecentExerciseEntries(userId: string, limit: number) {
-  const client = await getClient(userId);
-  try {
-    const result = await client.query(
-      `SELECT ee.*, e.name AS exercise_name_from_catalog, e.category AS exercise_category_from_catalog
-       FROM exercise_entries ee
-       LEFT JOIN exercises e ON e.id = ee.exercise_id
-       WHERE ee.user_id = $1
-       ORDER BY ee.entry_date DESC, ee.created_at DESC
-       LIMIT $2`,
-      [userId, limit]
-    );
-    return result.rows;
-  } finally {
-    client.release();
   }
 }
 
@@ -3144,6 +3283,7 @@ export { getExerciseEntryOwnerId };
 export { updateExerciseEntry };
 export { isExerciseImageReferenced };
 export { updateExerciseEntryTelemetryOnly };
+export { updateExerciseEntryHeartRate };
 export { _updateExerciseEntryTelemetryOnlyWithClient };
 export { updateExerciseEntriesDateByPresetEntryIdWithClient };
 export { getWorkoutPlanAssignmentIdByPresetEntryIdWithClient };
@@ -3163,7 +3303,6 @@ export { getDailyExerciseCalorieSplitRange };
 export { getExerciseCalorieEntryRowsRange };
 export { getExerciseDiaryRange };
 export { getExerciseDiaryPage };
-export { getRecentExerciseEntries };
 export { getExerciseUsage };
 export { getWaterEstimatedSumForDate };
 export { getWaterEstimatedSumForDateRange };
@@ -3182,6 +3321,7 @@ export default {
   updateExerciseEntry,
   isExerciseImageReferenced,
   updateExerciseEntryTelemetryOnly,
+  updateExerciseEntryHeartRate,
   _updateExerciseEntryTelemetryOnlyWithClient,
   applyWatchTelemetryAtomically,
   filterStaleWatchTelemetryFields,
@@ -3201,7 +3341,6 @@ export default {
   getWorkoutDayCounts,
   getExerciseDiaryRange,
   getExerciseDiaryPage,
-  getRecentExerciseEntries,
   getExerciseUsage,
   getWaterEstimatedSumForDate,
   getWaterEstimatedSumForDateRange,

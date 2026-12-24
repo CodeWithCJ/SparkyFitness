@@ -1,5 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
+import { isDayString } from '@workspace/shared';
 import { addLog } from '../services/LogService';
 
 /**
@@ -30,6 +31,8 @@ export type PickedChatImage = {
   dataUrl: string;
   name: string;
   mimeType: 'image/jpeg';
+  /** Local clock time where the photo was taken, as `YYYY-MM-DD HH:mm`. */
+  takenAt?: string;
 };
 
 /**
@@ -47,6 +50,7 @@ type ImageAsset = {
   width?: number;
   height?: number;
   fileName?: string | null;
+  exif?: ImagePicker.ImagePickerAsset['exif'];
 };
 
 function resizeActions(
@@ -168,6 +172,21 @@ function normalizeChatPhotoName(
   return `${withoutExt || `photo-${index + 1}`}.jpg`;
 }
 
+/**
+ * The only EXIF value that leaves the phone. It has no time zone and is not
+ * converted, so a meal keeps the day it was photographed on. Some cameras write
+ * zeros when their clock is not set, which count as no time.
+ */
+function readTakenAt(exif: ImageAsset['exif']): string | undefined {
+  const match = /^(\d{4}):(\d{2}):(\d{2}) ([01]\d|2[0-3]):([0-5]\d)/.exec(
+    String(exif?.DateTimeOriginal ?? '')
+  );
+  if (!match) return undefined;
+  const [, year, month, date, hour, minute] = match;
+  const day = `${year}-${month}-${date}`;
+  return isDayString(day) ? `${day} ${hour}:${minute}` : undefined;
+}
+
 export async function prepareChatImage(
   asset: ImageAsset,
   index = 0
@@ -184,11 +203,13 @@ export async function prepareChatImage(
   const base64 = processed.base64;
   if (!base64) throw new Error('Failed to encode photo for chat');
 
+  const takenAt = readTakenAt(asset.exif);
   return {
     uri: processed.uri,
     dataUrl: `data:image/jpeg;base64,${base64}`,
     name: normalizeChatPhotoName(asset.fileName, index),
     mimeType: 'image/jpeg',
+    ...(takenAt && { takenAt }),
   };
 }
 
@@ -207,6 +228,7 @@ export async function pickChatImagesFromLibrary(
     quality: 1,
     allowsMultipleSelection: cappedLimit > 1,
     selectionLimit: cappedLimit,
+    exif: true,
   });
   if (result.canceled) return [];
 
@@ -220,4 +242,41 @@ export async function pickChatImagesFromLibrary(
     picked.push(await prepareChatImage(assets[i], i));
   }
   return picked;
+}
+
+/** A recipe photo for the server's AI reader: JPEG, base64, long edge 1600. */
+export type PickedRecipePhoto = { uri: string; base64: string };
+
+async function prepareRecipePhoto(
+  asset: ImageAsset
+): Promise<PickedRecipePhoto> {
+  const processed = await ImageManipulator.manipulateAsync(
+    asset.uri,
+    resizeActions(asset, MAX_DIMENSION),
+    {
+      compress: COMPRESS_QUALITY,
+      format: ImageManipulator.SaveFormat.JPEG,
+      base64: true,
+    }
+  );
+  if (!processed.base64) throw new Error('Failed to encode recipe photo');
+  return { uri: processed.uri, base64: processed.base64 };
+}
+
+/** Takes or picks one photo of a recipe (a cookbook page, a card). */
+export async function pickRecipePhoto(
+  source: 'camera' | 'library'
+): Promise<CameraPickResult<PickedRecipePhoto>> {
+  if (source === 'camera') {
+    const result = await capturePhoto();
+    if (result.status !== 'ok') return result;
+    return { status: 'ok', image: await prepareRecipePhoto(result.image) };
+  }
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: 'images',
+    quality: 1,
+  });
+  const asset = result.canceled ? undefined : result.assets?.[0];
+  if (!asset?.uri) return { status: 'cancelled' };
+  return { status: 'ok', image: await prepareRecipePhoto(asset) };
 }

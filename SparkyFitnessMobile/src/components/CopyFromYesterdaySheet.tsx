@@ -1,3 +1,5 @@
+import CopyTimeToggle from './CopyTimeToggle';
+import { useCopyTime } from '../hooks/useCopyTime';
 import {
   forwardRef,
   useCallback,
@@ -22,7 +24,7 @@ import {
 import Icon from './Icon';
 import { useMealTypes } from '../hooks/useMealTypes';
 import { useDailySummary } from '../hooks/useDailySummary';
-import { getLocalizedMealLabel } from '../constants/meals';
+import { getMealTypeLabels, entryMealTypeId } from '../utils/mealNutrition';
 import type { CopyFromYesterdayPayload } from '../hooks/useCopyFromYesterday';
 
 export interface CopyFromYesterdaySheetRef {
@@ -32,7 +34,10 @@ export interface CopyFromYesterdaySheetRef {
 
 interface CopyFromYesterdaySheetProps {
   isPending?: boolean;
-  onCopy: (payload: CopyFromYesterdayPayload) => void;
+  onCopy: (
+    payload: CopyFromYesterdayPayload,
+    options: { onSuccess: () => void }
+  ) => void;
 }
 
 /**
@@ -46,6 +51,7 @@ const CopyFromYesterdaySheet = forwardRef<
 >(({ isPending = false, onCopy }, ref) => {
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const presentation = useRef(0);
   const { sheetStyle } = useSheetEdgeInsets();
 
   const [surfaceBg, textMuted, accentPrimary, textPrimary] = useCSSVariable([
@@ -56,11 +62,16 @@ const CopyFromYesterdaySheet = forwardRef<
   ]) as [string, string, string, string];
 
   const [targetDate, setTargetDate] = useState<string>('');
+  const copyTime = useCopyTime('yesterday');
   const [checkedMealIds, setCheckedMealIds] = useState<Set<string>>(new Set());
 
   const [isOpen, setIsOpen] = useState(false);
 
-  const { mealTypes, defaultMealTypeId } = useMealTypes();
+  const {
+    mealTypes,
+    allMealTypes = mealTypes,
+    defaultMealTypeId,
+  } = useMealTypes();
   // The source day is the day before the target, computed locally; the server
   // computes the same for the request.
   const sourceDate = targetDate ? addDays(targetDate, -1) : '';
@@ -74,20 +85,21 @@ const CopyFromYesterdaySheet = forwardRef<
     enabled: Boolean(sourceDate),
   });
 
-  // Which meal-type names have entries on the source day, so an empty meal can
-  // be greyed out. Loaded lazily: while it is still loading nothing is disabled.
-  const sourceMealNames = useMemo(() => {
-    const names = new Set<string>();
-    for (const entry of summary?.foodEntries ?? []) {
-      if (entry.meal_type) names.add(entry.meal_type);
-    }
-    return names;
-  }, [summary]);
-
-  const hasAnySourceEntries = sourceMealNames.size > 0;
+  const labels = getMealTypeLabels(mealTypes, t);
+  const sourceMealIds = useMemo(
+    () =>
+      new Set(
+        (summary?.foodEntries ?? []).map((entry) =>
+          entryMealTypeId(entry, allMealTypes)
+        )
+      ),
+    [summary, allMealTypes]
+  );
+  const hasAnySourceEntries = !!summary?.foodEntries?.length;
 
   useImperativeHandle(ref, () => ({
     present: (date: string) => {
+      presentation.current += 1;
       setTargetDate(date);
       // Pre-check the clock-guess meal; the rest start unchecked.
       setCheckedMealIds(
@@ -115,32 +127,23 @@ const CopyFromYesterdaySheet = forwardRef<
     },
     [markOpen]
   );
-  const handleDismiss = useCallback(() => setIsOpen(false), []);
+  const handleDismiss = useCallback(() => {
+    presentation.current += 1;
+    setIsOpen(false);
+  }, []);
 
   useSheetHardwareBack(isOpen, () => bottomSheetRef.current?.dismiss());
 
   const renderBackdrop = useSheetBackdrop();
 
-  const displayMealType = useCallback(
-    (mealType: { name: string; user_id: string | null }) => {
-      if (mealType.user_id != null) return mealType.name;
-      const key =
-        mealType.name.toLowerCase() === 'snack'
-          ? 'snacks'
-          : mealType.name.toLowerCase();
-      return getLocalizedMealLabel(t, key);
-    },
-    [t]
-  );
-
   const isMealEnabled = useCallback(
-    (name: string) => (summaryLoading ? true : sourceMealNames.has(name)),
-    [summaryLoading, sourceMealNames]
+    (id: string) => summaryLoading || sourceMealIds.has(id),
+    [summaryLoading, sourceMealIds]
   );
 
   const toggleMeal = useCallback(
-    (mealId: string, name: string) => {
-      if (!isMealEnabled(name)) return;
+    (mealId: string) => {
+      if (!isMealEnabled(mealId)) return;
       setCheckedMealIds((prev) => {
         const next = new Set(prev);
         if (next.has(mealId)) {
@@ -157,25 +160,55 @@ const CopyFromYesterdaySheet = forwardRef<
   const checkedIds = useMemo(() => {
     const ids: string[] = [];
     for (const mealType of mealTypes) {
-      if (checkedMealIds.has(mealType.id) && isMealEnabled(mealType.name)) {
+      if (checkedMealIds.has(mealType.id) && isMealEnabled(mealType.id)) {
         ids.push(mealType.id);
       }
     }
     return ids;
   }, [mealTypes, checkedMealIds, isMealEnabled]);
 
+  const waitingForChoice = checkedIds.length === 1 && !copyTime.visible;
+  const submit = useCallback(
+    (payload: CopyFromYesterdayPayload) => {
+      if (isPending) return;
+      // Keep the selection on failure. A late success belongs only to the
+      // sheet that submitted it, even if the user reopened it for the same day.
+      const opened = presentation.current;
+      onCopy(payload, {
+        onSuccess: () => {
+          if (opened === presentation.current)
+            bottomSheetRef.current?.dismiss();
+        },
+      });
+    },
+    [isPending, onCopy]
+  );
+
   const handleCopySelected = useCallback(() => {
     // While the source summary loads, isMealEnabled is true for every meal, so
     // the pre-checked meal keeps checkedIds nonempty and the button would copy
     // a possibly-empty meal. Wait until availability is known.
-    if (summaryLoading || checkedIds.length === 0) return;
-    onCopy({ kind: 'selected', mealIds: checkedIds, targetDate });
-  }, [summaryLoading, checkedIds, targetDate, onCopy]);
+    if (summaryLoading || waitingForChoice || checkedIds.length === 0) return;
+    submit({
+      kind: 'selected',
+      mealIds: checkedIds,
+      targetDate,
+      ...(checkedIds.length === 1 &&
+        copyTime.enabled && { useCurrentTime: true }),
+    });
+  }, [
+    summaryLoading,
+    waitingForChoice,
+    checkedIds,
+    targetDate,
+    submit,
+    copyTime.enabled,
+  ]);
 
   const handleCopyAll = useCallback(() => {
     if (!hasAnySourceEntries) return;
-    onCopy({ kind: 'all', targetDate });
-  }, [hasAnySourceEntries, targetDate, onCopy]);
+    submit({ kind: 'all', targetDate });
+  }, [hasAnySourceEntries, targetDate, submit]);
 
   return (
     <BottomSheetModal
@@ -234,18 +267,19 @@ const CopyFromYesterdaySheet = forwardRef<
               ) : (
                 <View className="mb-4">
                   {mealTypes.map((mealType) => {
-                    const enabled = isMealEnabled(mealType.name);
-                    const isChecked = checkedMealIds.has(mealType.id);
+                    const enabled = isMealEnabled(mealType.id);
+                    const isChecked =
+                      enabled && checkedMealIds.has(mealType.id);
                     return (
                       <TouchableOpacity
                         key={mealType.id}
                         accessibilityRole="checkbox"
-                        accessibilityLabel={displayMealType(mealType)}
+                        accessibilityLabel={labels.get(mealType.id)}
                         accessibilityState={{
                           checked: isChecked,
                           disabled: !enabled,
                         }}
-                        onPress={() => toggleMeal(mealType.id, mealType.name)}
+                        onPress={() => toggleMeal(mealType.id)}
                         activeOpacity={0.7}
                         testID={`copy-yesterday-meal-${mealType.id}`}
                         className="flex-row items-center px-4 py-3"
@@ -268,7 +302,7 @@ const CopyFromYesterdaySheet = forwardRef<
                           className="flex-1 text-base font-medium ml-3"
                           style={{ color: enabled ? textPrimary : textMuted }}
                         >
-                          {displayMealType(mealType)}
+                          {labels.get(mealType.id)}
                         </Text>
                       </TouchableOpacity>
                     );
@@ -276,6 +310,7 @@ const CopyFromYesterdaySheet = forwardRef<
                 </View>
               )}
 
+              {checkedIds.length === 1 && <CopyTimeToggle {...copyTime} />}
               <View className="flex-row gap-3">
                 <View className="flex-1">
                   <Button
@@ -285,7 +320,10 @@ const CopyFromYesterdaySheet = forwardRef<
                       defaultValue: 'Copy Selected',
                     })}
                     disabled={
-                      isPending || summaryLoading || checkedIds.length === 0
+                      isPending ||
+                      summaryLoading ||
+                      waitingForChoice ||
+                      checkedIds.length === 0
                     }
                   >
                     {t('copyFromYesterday.copySelected', {

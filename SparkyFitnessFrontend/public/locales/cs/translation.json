@@ -4915,7 +4915,6 @@
     "removeFromFavorites": "Odebrat z oblíbených",
     "notes": "Poznámky",
     "failedToRefreshFoodFromSource": "Obnovení dat o jídle ze zdroje se nezdařilo.",
-    "foodRefreshedFromSource": "Data o jídle byla obnovena ze zdroje. Zkontrolujte je a uložte pro použití.",
     "manual": "Ručně",
     "bulkDeleteDescription": "Odebrat těchto {{count}} potravin z knihovny a ze všech jídel a jídelníčků. Již zaznamenané položky zůstanou v deníku.",
     "deleteKeepsDiaryHint": "Smazáním se potravina odebere z knihovny, jídel a jídelníčků. Záznamy v deníku si ponechají název, značku a nutriční hodnoty.",

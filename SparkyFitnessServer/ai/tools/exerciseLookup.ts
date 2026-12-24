@@ -1,4 +1,5 @@
 import exerciseService from '../../services/exerciseService.js';
+import { pickByName } from './foodNameResolution.js';
 
 // Case-insensitive exact name lookup (MCP's `name ILIKE $1` without
 // wildcards). The server search returns substring matches; the exact match,
@@ -11,8 +12,5 @@ export async function findExerciseByExactName(userId: string, name: string) {
     undefined,
     undefined
   );
-  return rows.find(
-    (e: { name: unknown }) =>
-      String(e.name).toLowerCase() === name.toLowerCase()
-  );
+  return pickByName(rows, name, userId);
 }

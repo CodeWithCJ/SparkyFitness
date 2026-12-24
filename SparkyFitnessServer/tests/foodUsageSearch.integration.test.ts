@@ -208,6 +208,37 @@ describe.runIf(RUN)('food usage search and merge', () => {
       });
     });
 
+    it('browses every food without a search term', async () => {
+      const own = new Set(Object.values(ids));
+      const browse = async (sort: FoodUsageSort) =>
+        (await search(sort, { term: null })).rows.filter((r) => own.has(r.id));
+
+      expect((await browse('auto')).slice(0, 3).map((r) => r.id)).toEqual([
+        ids.substringUsed,
+        ids.prefixUsed,
+        ids.exactUsed,
+      ]);
+      const names = (await browse('name')).map((r) => r.name.toLowerCase());
+      expect(names).toHaveLength(5);
+      expect(names).toEqual([...names].sort());
+    });
+
+    it('returns what the health score is computed from', async () => {
+      await db.query(
+        `UPDATE public.foods SET fruit_veg_legume_percent = 40,
+           provider_nutriscore_grade = 'b', nutri_score_category = 'general'
+         WHERE id = $1`,
+        [ids.exactUnused]
+      );
+      const result = await search('auto');
+      const row = result.rows.find((r) => r.id === ids.exactUnused);
+      expect(Number(row?.fruit_veg_legume_percent)).toBe(40);
+      expect(row).toMatchObject({
+        provider_nutriscore_grade: 'b',
+        nutri_score_category: 'general',
+      });
+    });
+
     it('relevance keeps the name-only order', async () => {
       const result = await search('relevance');
       const order = result.rows.map((r) => r.id);
@@ -622,6 +653,7 @@ describe.runIf(RUN)('food usage search and merge', () => {
         'recipe_food_mappings.food_id',
         'user_water_containers.linked_food_id',
         'food_favorites.food_id',
+        'shopping_list_items.food_id',
         // Pending Open Food Facts contribution of the removed food: dropped.
         'openfoodfacts_sync_queue.food_id',
         // Variant ids survive the merge, so these stay valid.

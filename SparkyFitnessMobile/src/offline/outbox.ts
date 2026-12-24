@@ -106,13 +106,33 @@ export interface OutboxEnqueue {
 export async function enqueueOutbox(
   db: OfflineDb,
   item: OutboxEnqueue,
-  now: number = Date.now()
-): Promise<string> {
+  now?: number,
+  /**
+   * Combines the waiting row's payload with the new one instead of replacing
+   * it, inside the same transaction, so two quick saves cannot lose a field.
+   */
+  merge?: (waiting: unknown, next: unknown) => unknown
+): Promise<string>;
+export async function enqueueOutbox(
+  db: OfflineDb,
+  item: OutboxEnqueue,
+  now: number | undefined,
+  merge: ((waiting: unknown, next: unknown) => unknown) | undefined,
+  /** Only join a row that is already waiting; null when there is none. */
+  onlyIfWaiting: true
+): Promise<string | null>;
+export async function enqueueOutbox(
+  db: OfflineDb,
+  item: OutboxEnqueue,
+  now: number = Date.now(),
+  merge?: (waiting: unknown, next: unknown) => unknown,
+  onlyIfWaiting?: boolean
+): Promise<string | null> {
   return db.transaction(async (tx) => {
     // Only this account's own waiting row is replaced: the queue is keyed by
     // server, so another account's row under the same key is left alone.
-    const existing = await tx.first<{ id: string }>(
-      `SELECT id FROM outbox
+    const existing = await tx.first<{ id: string; payload: string }>(
+      `SELECT id, payload FROM outbox
        WHERE server_config_id = ? AND entity_id = ? AND kind = ?
          AND user_id IS ?
          AND status IN (${UNCONFIRMED_SQL})
@@ -128,7 +148,11 @@ export async function enqueueOutbox(
              updated_at = ?
          WHERE id = ?`,
         [
-          JSON.stringify(item.payload),
+          JSON.stringify(
+            merge
+              ? merge(parseJson(existing.payload), item.payload)
+              : item.payload
+          ),
           item.payloadVersion,
           item.entryDate ?? null,
           item.userId,
@@ -139,6 +163,7 @@ export async function enqueueOutbox(
       );
       return existing.id;
     }
+    if (onlyIfWaiting) return null;
     await tx.run(
       `INSERT INTO outbox
          (id, server_config_id, user_id, kind, entity_id, depends_on,
@@ -189,6 +214,20 @@ export async function listUnconfirmedOutbox(
   return records.map(toRow);
 }
 
+/** Every row of one kind for one server, confirmed or not, oldest first. */
+export async function listOutboxByKind(
+  db: OfflineDb,
+  serverConfigId: string,
+  kind: string
+): Promise<OutboxRow[]> {
+  const records = await db.all<OutboxRecord>(
+    `SELECT rowid, * FROM outbox WHERE server_config_id = ? AND kind = ?
+     ORDER BY created_at, id`,
+    [serverConfigId, kind]
+  );
+  return records.map(toRow);
+}
+
 /** How many uploads one server is still waiting for. */
 export async function countUnconfirmedOutbox(
   db: OfflineDb,
@@ -229,7 +268,9 @@ export async function updateOutboxRow(
   now: number = Date.now(),
   options: { onlyIfStatus?: OutboxStatus; onlyIfUpdatedAt?: number } = {}
 ): Promise<boolean> {
-  const sets: string[] = ['updated_at = ?'];
+  // Strictly increasing, so two writes in one millisecond still differ and a
+  // conditional write can tell the row changed.
+  const sets: string[] = ['updated_at = MAX(?, updated_at + 1)'];
   const params: SqlParam[] = [now];
   const set = (column: string, value: SqlParam) => {
     sets.push(`${column} = ?`);
@@ -282,14 +323,20 @@ export async function updateOutboxRow(
 export async function deleteUnconfirmedForEntity(
   db: OfflineDb,
   serverConfigId: string,
-  entityId: string
+  entityId: string,
+  // Given, only that account's rows go: another account on the same phone may
+  // hold waiting work under the same id.
+  userId?: string | null
 ): Promise<void> {
   await db.transaction(async (tx) => {
+    const ownerOnly = userId === undefined ? '' : ' AND user_id IS ?';
     const rows = await tx.all<{ id: string }>(
       `SELECT id FROM outbox
        WHERE server_config_id = ? AND entity_id = ?
-         AND status IN (${UNCONFIRMED_SQL})`,
-      [serverConfigId, entityId]
+         AND status IN (${UNCONFIRMED_SQL})${ownerOnly}`,
+      userId === undefined
+        ? [serverConfigId, entityId]
+        : [serverConfigId, entityId, userId]
     );
     for (const row of rows) {
       await tx.run(

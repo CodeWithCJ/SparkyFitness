@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   coachTemplateKey,
+  coachTemplateParams,
   type CoachBecause,
   type CoachQuestion,
   type CoachSignalSnapshot,
@@ -12,11 +13,14 @@ import {
   type JsonSchemaNode,
 } from '../ai/providerDispatch.js';
 import { resolveTextAiProvider } from '../ai/resolveTextAiProvider.js';
+import { isQueryDeadlineError } from '../db/queryDeadline.js';
 import type {
   CoachNudgeSource,
   CoachProfileRow,
 } from '../models/aiCoachRepository.js';
 import { log } from '../config/logging.js';
+import { runWithAbortSignal } from '../utils/abortScope.js';
+import { coachFactText } from './coachFactText.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MAX_MESSAGE_CHARS = 400;
@@ -52,6 +56,10 @@ export interface ComposeCoachMessageInput {
   templateSubkey?: string;
   /** Words a change this message proposes, for the AI to mention. */
   proposes?: string;
+  /** Absolute epoch-ms deadline for the delivery (pre-dispatch awaits + AI call). */
+  deadlineMs?: number;
+  /** Optional abort signal (e.g. server shutdown) to cut off retries promptly. */
+  signal?: AbortSignal;
 }
 
 export interface ComposedCoachMessage {
@@ -69,7 +77,13 @@ function factsOf(
 ): string[] {
   return [
     ...because.map((item) => `${item.signal}: ${item.value}`),
-    ...Object.entries(extra).map(([name, value]) => `${name}: ${value}`),
+    ...Object.entries(extra).map(([name, value]) => {
+      const label =
+        name === 'average_intake_percent_of_target'
+          ? `${name} (average daily intake as a percent of the calorie target, not adherence)`
+          : name;
+      return `${label}: ${value}`;
+    }),
   ];
 }
 
@@ -91,11 +105,19 @@ export function templateMessage(
     `coaches.templates.${coachKey ?? 'custom'}.${ruleId}${subkey ? `.${subkey}` : ''}`,
     params
   );
-  const facts = Object.entries(params)
-    .map(([name, value]) => `${name} ${value}`)
-    .join(', ');
-  const label = coachName ?? `Coach note (${coachKey ?? 'custom'})`;
-  return { text: `${label}${facts ? `: ${facts}` : ''}.`, key, params };
+  // A Set, as a workout's length comes both as a signal and as an extra fact.
+  const facts = [
+    ...new Set(
+      Object.entries(params).map(([name, value]) => coachFactText(name, value))
+    ),
+  ].join(', ');
+  const label =
+    coachName ?? `Coach note (${(coachKey ?? 'custom').replace(/_/g, ' ')})`;
+  return {
+    text: `${label}.${facts ? ` ${facts}.` : ''}`,
+    key,
+    params: coachTemplateParams(params),
+  };
 }
 
 const ASK_TEXT: Record<CoachQuestion, string> = {
@@ -129,6 +151,83 @@ function profileLines(
   return lines.join('\n');
 }
 
+type ProviderLookupResult =
+  | {
+      status: 'ok';
+      resolved: Awaited<ReturnType<typeof resolveTextAiProvider>>;
+    }
+  | { status: 'interrupted' };
+
+/**
+ * Resolves the text AI provider while honoring the caller's absolute deadline
+ * and abort signal: bounds the underlying PostgreSQL statements via
+ * `SET LOCAL statement_timeout`, cancels further DB client checkouts through
+ * `runWithAbortSignal`, and races against the deadline so slow DB/provider
+ * resolution cannot overrun the delivery budget or accumulate held clients.
+ */
+async function resolveProviderBeforeDeadline(
+  userId: string,
+  deadlineMs: number | undefined,
+  signal: AbortSignal | undefined
+): Promise<ProviderLookupResult> {
+  if (signal?.aborted) return { status: 'interrupted' };
+  const remainingMs =
+    deadlineMs !== undefined ? deadlineMs - Date.now() : undefined;
+  if (remainingMs !== undefined && remainingMs <= 0) {
+    return { status: 'interrupted' };
+  }
+  if (remainingMs === undefined && !signal) {
+    return resolveTextAiProvider(userId)
+      .then((resolved) => ({ status: 'ok' as const, resolved }))
+      .catch(() => ({ status: 'ok' as const, resolved: null }));
+  }
+
+  const lookupController = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let resolveInterrupt: ((result: ProviderLookupResult) => void) | undefined;
+
+  const interrupted = new Promise<ProviderLookupResult>((resolve) => {
+    resolveInterrupt = resolve;
+  });
+
+  const abortLookup = () => {
+    if (!lookupController.signal.aborted) {
+      lookupController.abort(new Error('Provider lookup interrupted'));
+    }
+    resolveInterrupt?.({ status: 'interrupted' });
+  };
+
+  const onAbort = () => abortLookup();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  if (remainingMs !== undefined) {
+    timer = setTimeout(abortLookup, remainingMs);
+  }
+
+  const lookup = runWithAbortSignal(lookupController.signal, () =>
+    resolveTextAiProvider(userId, undefined, {
+      ...(deadlineMs !== undefined ? { deadlineMs } : {}),
+      signal: lookupController.signal,
+    })
+  )
+    .then((resolved) =>
+      lookupController.signal.aborted
+        ? { status: 'interrupted' as const }
+        : { status: 'ok' as const, resolved }
+    )
+    .catch((error) =>
+      lookupController.signal.aborted || isQueryDeadlineError(error)
+        ? { status: 'interrupted' as const }
+        : { status: 'ok' as const, resolved: null }
+    );
+
+  try {
+    return await Promise.race([lookup, interrupted]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener('abort', onAbort);
+  }
+}
+
 export async function composeCoachMessage(
   input: ComposeCoachMessageInput
 ): Promise<ComposedCoachMessage> {
@@ -147,8 +246,25 @@ export async function composeCoachMessage(
     templateParams: template.params,
   });
 
-  const resolved = await resolveTextAiProvider(input.userId).catch(() => null);
+  // Rule-based coaches intentionally fall back to their fixed template on
+  // timeout or shutdown abort so the user still receives the matched nudge.
+  const lookup = await resolveProviderBeforeDeadline(
+    input.userId,
+    input.deadlineMs,
+    input.signal
+  );
+  if (lookup.status === 'interrupted') return fallback('template_fallback');
+  const resolved = lookup.resolved;
   if (!resolved) return fallback('template');
+
+  const remainingMs =
+    input.deadlineMs !== undefined ? input.deadlineMs - Date.now() : undefined;
+  if (
+    input.signal?.aborted ||
+    (remainingMs !== undefined && remainingMs <= 0)
+  ) {
+    return fallback('template_fallback');
+  }
 
   const coachPrompt = input.coachKey ? readPrompt(input.coachKey) : '';
   const prompt = [
@@ -180,6 +296,8 @@ export async function composeCoachMessage(
     jsonSchema: MESSAGE_SCHEMA,
     schemaName: 'coach_message',
     temperature: MESSAGE_TEMPERATURE,
+    ...(remainingMs !== undefined ? { maxTimeoutMs: remainingMs } : {}),
+    ...(input.signal ? { signal: input.signal } : {}),
   });
   if (!result.ok) {
     log(
@@ -221,6 +339,10 @@ export interface JudgeCoachInput {
   allergens: string[];
   language: string | null;
   toolCategories?: string[];
+  /** Absolute epoch-ms deadline for the delivery (pre-dispatch awaits + AI call). */
+  deadlineMs?: number;
+  /** Optional abort signal (e.g. server shutdown) to cut off retries promptly. */
+  signal?: AbortSignal;
 }
 
 const CATEGORY_SIGNAL_PREFIXES: Record<string, string[]> = {
@@ -265,8 +387,23 @@ function isSignalInCategories(signal: string, categories: string[]): boolean {
 export async function judgeCustomCoach(
   input: JudgeCoachInput
 ): Promise<string | null> {
-  const resolved = await resolveTextAiProvider(input.userId).catch(() => null);
-  if (!resolved) return null;
+  // Judged custom coaches have no fixed template, so timeout or shutdown abort
+  // stays quiet (null) rather than sending an unjudged fallback message.
+  const lookup = await resolveProviderBeforeDeadline(
+    input.userId,
+    input.deadlineMs,
+    input.signal
+  );
+  if (lookup.status === 'interrupted' || !lookup.resolved) return null;
+  const resolved = lookup.resolved;
+  const remainingMs =
+    input.deadlineMs !== undefined ? input.deadlineMs - Date.now() : undefined;
+  if (
+    input.signal?.aborted ||
+    (remainingMs !== undefined && remainingMs <= 0)
+  ) {
+    return null;
+  }
   const numbers = Object.entries(input.signals)
     .filter(([name, value]) => {
       if (value === null || value === undefined) return false;
@@ -296,6 +433,8 @@ export async function judgeCustomCoach(
     jsonSchema: JUDGE_SCHEMA,
     schemaName: 'coach_judge',
     temperature: MESSAGE_TEMPERATURE,
+    ...(remainingMs !== undefined ? { maxTimeoutMs: remainingMs } : {}),
+    ...(input.signal ? { signal: input.signal } : {}),
   });
   if (!result.ok) {
     log(

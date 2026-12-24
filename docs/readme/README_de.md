@@ -94,6 +94,7 @@ SparkyFitness lässt sich mit externen Plattformen, Wearables und Referenzdatenb
 - **Oura**
 - **Withings**
 - **COROS**
+- **Huawei Health** (ungetestet)
 - **Amazfit / Zepp** (experimentell, über ZeppBridge)
 
 ### Workouts und Aktivitätstracking

@@ -18,6 +18,7 @@ import {
   instantToDayWithOffset,
   isDayString,
   isValidTimeZone,
+  type WorkoutIncompleteSeriesKey,
 } from '@workspace/shared';
 import type { SleepStageEvent } from '../../types/mobileHealthData';
 
@@ -57,6 +58,7 @@ export interface HealthDataPayloadItem extends BaseHealthDataPayloadItem {
   sets?: unknown[];
   source_id?: string;
   unit?: string;
+  incomplete_series?: WorkoutIncompleteSeriesKey[];
   [key: string]: unknown;
 }
 

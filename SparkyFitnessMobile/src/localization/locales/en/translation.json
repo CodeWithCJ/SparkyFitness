@@ -1,4 +1,20 @@
 {
+  "mealCopy": {
+    "unconfirmed": "Unable to confirm copy",
+    "retryTitle": "Retry original copy?",
+    "now": "Use current time",
+    "times": "Keep original times",
+    "warning": "The original copy may already be saved. Retry it safely or start a new copy with your current selection. A new copy can add another serving.",
+    "legacyTitle": "Older server detected",
+    "legacy": "This server may copy only part of your selection. Retrying can add duplicates. Check your diary before repeating a copy.",
+    "all": "All meals",
+    "retry": "Retry original copy",
+    "new": "Start new copy",
+    "continue": "Continue",
+    "replayed": "Already saved. No additional entries were added.",
+    "result": "Copied {{copied}} · Skipped {{skipped}} empty",
+    "uncertain": "Check your diary or retry the original copy."
+  },
   "barcodeSources": {
     "currentSource": "Source: {{name}}",
     "local": "Your foods",
@@ -353,12 +369,15 @@
       "workoutTimer": "Workout timer",
       "fasting": "Fasting",
       "hydration": "Hydration reminders",
+      "fueling": "Fueling reminders",
       "moodCheckin": "Mood check-ins",
       "oralCare": "Brushing reminders",
+      "routines": "Routine reminders",
       "mindfulness": "Meditation timer",
       "challenges": "Challenges",
       "coaches": "Coaches",
-      "immunizations": "Vaccine reminders"
+      "immunizations": "Vaccine reminders",
+      "cooking": "Cooking timers"
     },
     "moodCheckin": {
       "title": "How are you feeling?",
@@ -366,6 +385,7 @@
     },
     "actions": {
       "completeSet": "Complete Set",
+      "logFuel": "Log it",
       "logAsTaken": "Log as taken",
       "logAllAsTaken": "Log all as taken",
       "skip": "Skip",
@@ -375,7 +395,8 @@
       "logBrushing": "Log brushing",
       "openCheckin": "Check in",
       "endFast": "End fast",
-      "openCoach": "Open coach"
+      "openCoach": "Open coach",
+      "markDone": "Done"
     },
     "permission": {
       "notificationsOff": "Notifications off",
@@ -407,9 +428,21 @@
       "title": "Time to hydrate 💧",
       "body": "You haven't logged any water in a while."
     },
+    "fueling": {
+      "title": "Time to fuel ⚡",
+      "body": "Take {{grams}} g of carbs."
+    },
+    "fuelingDrink": {
+      "title": "Time to drink 💧",
+      "body": "Have a drink, about {{ml}} ml."
+    },
     "oralCare": {
       "title": "Time to brush",
       "body": "Two minutes for your teeth, then log it."
+    },
+    "routine": {
+      "title": "Routine reminder",
+      "body": "Time for {{name}}"
     },
     "brushingTimer": {
       "title": "Brushing done",
@@ -430,6 +463,15 @@
       "dueToday": "{{name}} is due today.",
       "dueSoon_one": "{{name}} is due in {{count}} day.",
       "dueSoon_other": "{{name}} is due in {{count}} days."
+    },
+    "cookingTimer": {
+      "title": "Timer done",
+      "body": "A cooking timer in SparkyFitness has finished."
+    },
+    "refill": {
+      "title": "Running low",
+      "body": "Time to refill {{name}}.",
+      "bodyHidden": "Time to refill a medication."
     }
   },
   "activeWorkout": {
@@ -463,7 +505,15 @@
       "amrapBonusReps": "AMRAP bonus at reps",
       "amrapBonusMultiplier": "Increment multiple",
       "optionOff": "Off",
-      "failureHint": "A missed session holds the weight; once more sessions in a row miss than allowed, the next one drops by the deload % (10% if empty). An AMRAP (or failure) last set reaching the bonus reps multiplies the next increase (2× if empty)."
+      "failureHint": "A missed session holds the weight; once more sessions in a row miss than allowed, the next one drops by the deload % (10% if empty). An AMRAP (or failure) last set reaching the bonus reps multiplies the next increase (2× if empty).",
+      "doubleSummary": "Double · {{min}}–{{max}} reps · +{{value}} {{unit}}",
+      "modeDouble": "Double",
+      "repRange": "Rep Range / Set",
+      "repRangeMin": "Bottom of the range",
+      "repRangeMax": "Top of the range",
+      "repStep": "Rep step / session",
+      "repStepHint": "Reps go up at most to the top of the range. RPE and RIR are saved for your reports but do not change these suggestions.",
+      "failureHintDouble": "Missed: a set below the bottom, or no more reps than last time at this weight. After more misses in a row than allowed, the next session drops by the deload % (5% if empty) and the reps keep climbing. An AMRAP (or failure) last set reaching the bonus reps multiplies the next increase (2× if empty)."
     },
     "liveActivity": {
       "rest": "Rest",
@@ -881,6 +931,9 @@
     "exercise": "Exercise",
     "measurements": "Measurements",
     "scanFood": "Scan Food",
+    "describeMeal": "Describe Meal",
+    "describeMealHint": "Type or speak",
+    "describeShort": "Describe",
     "workout": "Workout",
     "liveSets": "Live sets & reps",
     "activity": "Activity",
@@ -1007,6 +1060,8 @@
       "recentItemsHint": "Foods, meals, and exercises you log will appear here for quick access.",
       "reports": "Reports",
       "reportsSubtitle": "Nutrition, sleep, mood and exercise trends",
+      "fuelingPlan": "Fueling plan",
+      "fuelingPlanSubtitle": "Carbs and reminders for long runs and races",
       "runPrograms": "Training programs",
       "runProgramsSubtitle": "Run and walk plans from Beginner 5K to marathon",
       "runProgramsActive": "{{name}} · {{progress}}",
@@ -1027,7 +1082,9 @@
       "immunizations": "Immunizations",
       "immunizationsSubtitle": "Vaccines you have had and when the next is due",
       "workoutSplits": "Workout programs",
-      "workoutSplitsSubtitle": "Ready-made splits like full body, upper/lower and push/pull/legs"
+      "workoutSplitsSubtitle": "Ready-made splits like full body, upper/lower and push/pull/legs",
+      "shoppingList": "Shopping list",
+      "shoppingListSubtitle": "What to buy for your recipes"
     },
     "sleep": "Sleep",
     "healthTrendsSettings": "Health Trends",
@@ -1058,6 +1115,7 @@
     "heartRateReport": "Heart Rate",
     "runSummary": "Activity saved",
     "runPrograms": "Training programs",
+    "fuelingPlan": "Fueling plan",
     "personalRecords": "Personal records",
     "watchRunLive": "On your watch",
     "watchRunLiveRun": "Run on your watch",
@@ -1091,7 +1149,8 @@
     "immunizationImport": "Import record",
     "workoutSplits": "Workout programs",
     "customReports": "Custom charts",
-    "runProgramBrowse": "All programs"
+    "runProgramBrowse": "All programs",
+    "aiServiceForm": "AI service"
   },
   "activityShare": {
     "title": "Share Activity",
@@ -1768,6 +1827,8 @@
     "labResultsSubtitle": "Show your latest lab results and which are out of range",
     "oralCare": "Oral care",
     "oralCareSubtitle": "Show brushing against your goal and your streak",
+    "routines": "Routines",
+    "routinesSubtitle": "Show today's routines to tick off, with their streaks",
     "challenges": "Challenges",
     "challengesSubtitle": "Show your place in the challenges you are in"
   },
@@ -1823,6 +1884,8 @@
     "restTimerSubtitle": "Alert when a rest period ends, even in the background.",
     "fastingGoals": "Fasting Goals",
     "fastingGoalsSubtitle": "Alert when you reach your fasting goal.",
+    "fastingLiveTimer": "Fasting Timer",
+    "fastingLiveTimerSubtitle": "Show a live timer while you are fasting.",
     "medications": "Medications",
     "medicationReminders": "Medication Reminders",
     "medicationRemindersSubtitle": "Reminders for scheduled medications.",
@@ -1863,6 +1926,9 @@
     "oralCareReminderTimeAccessibility": "Brushing reminder {{number}}, {{time}}",
     "oralCareRemoveReminder": "Remove brushing reminder {{number}}",
     "oralCareAddReminder": "Add reminder",
+    "routines": "Routines",
+    "routineReminders": "Routine reminders",
+    "routineRemindersSubtitle": "A reminder at each routine's scheduled times",
     "challengeWeek": "Week leader",
     "challengeWeekSubtitle": "The last evening of each challenge week: who leads each weekly challenge you are in",
     "challenges": "Challenges",
@@ -1878,6 +1944,8 @@
     "defaultRest": "Default rest period",
     "defaultRestSubtitle": "Rest between sets for newly added exercises.",
     "defaultRestAccessibility": "Default rest period, {{duration}}",
+    "liveEvents": "Live workout webhooks",
+    "liveEventsHint": "Send workout, set and rest timer events to your server for subscribed webhooks. Requires a connection.",
     "restSound": "Rest timer sound",
     "restSoundSubtitle": "Play a sound when the rest timer ends while the app is open.",
     "keepAwake": "Keep screen awake",
@@ -2214,6 +2282,7 @@
       "labelNoMatchMessage": "No supplement facts could be read from that photo. Crop closely to the Supplement Facts panel, or enter the label by hand.",
       "labelFailed": "Could not read the label. Check that an AI provider is set up and try again.",
       "labelReadOnDevice": "Label read on this iPhone",
+      "labelReadOnThisDevice": "Label read on this device",
       "labelReadByServer": "Label read by the server AI",
       "noMatchTitle": "No match found",
       "noMatchMessage": "No supplement was found for that barcode. You can enter the label by hand.",
@@ -2361,6 +2430,7 @@
       }
     },
     "adherence": {
+      "needsConnection": "Connect to see older days.",
       "screenTitle": "Adherence",
       "openTitle": "Adherence & log",
       "openSubtitle": "Checklist, streaks, month calendar and dose history",
@@ -2470,6 +2540,26 @@
       "saved": "Dose updated",
       "saveFailed": "Failed to save: {{error}}",
       "site": "Injection site"
+    },
+    "stock": {
+      "title": "Stock",
+      "low": "Low stock",
+      "out": "Out of stock",
+      "servings": "servings",
+      "units": "units",
+      "daysLeft_one": "About {{count}} day left",
+      "daysLeft_other": "About {{count}} days left",
+      "notTracked": "Count what you have and Sparky subtracts each dose you log as taken.",
+      "refill": "Refill",
+      "edit": "Edit stock",
+      "track": "Track stock",
+      "onHand": "On hand ({{unit}})",
+      "unitsPerDose": "Used per dose",
+      "lowThreshold": "Low at or below ({{unit}})",
+      "lowDays": "Low when days left reach",
+      "stop": "Stop tracking",
+      "added": "Amount added ({{unit}})",
+      "saveFailed": "Failed to update stock"
     }
   },
   "scheduleSummary": {
@@ -2958,6 +3048,8 @@
     "resumeFailedMessage": "Please try again.",
     "finishStampFailedTitle": "Could not mark the workout as finished",
     "finishStampFailedMessage": "Your sets were saved, but marking the workout finished failed. Retry to complete it.",
+    "finishReplacedTitle": "Earlier workout not finished",
+    "finishReplacedMessage": "Another workout started before this one could be finished.",
     "healthActivityType": "Health activity type",
     "healthActivityTypeAutomatic": "Automatic ({{type}})",
     "healthActivityTypeHintApple": "Used when your workouts are written to Apple Health.",
@@ -2966,6 +3058,9 @@
     "healthActivityTypeAll": "All activities",
     "healthActivityTypeSearch": "Search activities",
     "keepOnPhone": "Keep on this phone",
+    "saveConflictTitle": "Workout changed elsewhere",
+    "saveConflictMessage": "The server has a different copy of this workout. Save this phone's sets anyway, or keep it on this phone to compare later?",
+    "savePhonesSets": "Save this phone's sets",
     "bodyweightPercentage": {
       "label": "Bodyweight %",
       "help": "Percentage of your body weight moved (e.g. 65% for push-ups)."
@@ -3248,7 +3343,22 @@
     },
     "unitPickerLabel": "Unit, {{unit}}",
     "notes": "Notes (optional)",
-    "notesPlaceholder": "e.g. the recipe, or how you prepare this"
+    "notesPlaceholder": "e.g. the recipe, or how you prepare this",
+    "nutrition": {
+      "perServing": "Per serving",
+      "wholeMeal": "Whole meal",
+      "total": "Total",
+      "protein": "Protein",
+      "carbs": "Carbs",
+      "fat": "Fat",
+      "grams": "{{value}} g",
+      "share": "({{percent}})"
+    },
+    "ingredientsTitle": "Ingredients",
+    "noIngredients": "Add the foods that go into this meal. Its nutrition is worked out from them.",
+    "importRecipe": "Import a recipe from a link, text or photo",
+    "fewerServings": "Fewer servings",
+    "moreServings": "More servings"
   },
   "nutrition": {
     "protein": "protein",
@@ -3431,6 +3541,10 @@
       "title": "Oral care",
       "description": "Log brushing, flossing and the rest, with a daily goal and a streak. While it is off, brushing reminders stop and come back when you turn it on."
     },
+    "routines": {
+      "title": "Routines",
+      "description": "Scheduled habits to tick off, such as brushing or skincare, with reminders and streaks. While it is off, routine reminders stop and come back when you turn it on."
+    },
     "fasting": {
       "title": "Fasting",
       "description": "Time your fasts, with a goal, a history and a report. While it is off, goal alerts stop and come back when you turn it on; a fast already running keeps running."
@@ -3442,6 +3556,10 @@
     "aiCoaches": {
       "title": "Coaches",
       "description": "AI coaches that watch your food, training and sleep and send a short message when something is worth saying."
+    },
+    "recipesTab": {
+      "title": "Recipes tab",
+      "description": "Show your recipes in place of the Library tab. Foods, exercises and the rest of Library stay one tap away."
     },
     "nutriScore": {
       "title": "Nutri-Score",
@@ -3549,6 +3667,7 @@
   },
   "foodScan": {
     "labelReadOnDevice": "Label read on this iPhone",
+    "labelReadOnThisDevice": "Label read on this device",
     "labelReadByServer": "Label read by the server AI",
     "segment": {
       "barcode": "Barcode",
@@ -3565,7 +3684,8 @@
       "lookupBarcode": "Couldn't look up this barcode. Please try again.",
       "offlineBarcode": "No connection. This barcode isn't in the foods saved on your phone.",
       "timeout": "Request timed out. Check your server connection.",
-      "retryOnDevice": "This iPhone could not read the label."
+      "retryOnDevice": "This iPhone could not read the label.",
+      "retryOnThisDevice": "This device could not read the label."
     },
     "permission": {
       "camera": "We need your permission to show the camera",
@@ -3639,7 +3759,8 @@
       "takeMealPhoto": "Take meal photo"
     },
     "retryWithServer": "Read again with the server AI",
-    "retryOnDevice": "Read again on this iPhone"
+    "retryOnDevice": "Read again on this iPhone",
+    "retryOnThisDevice": "Read again on this device"
   },
   "cycleToday": {
     "menstrualFlow": "Menstrual Flow",
@@ -3868,6 +3989,7 @@
     "glycemicIndex": "Glycemic Index",
     "totalCarbs": "Total Carbs",
     "netCarbs": "Net Carbs",
+    "netCarbs_short": "Net Carbs",
     "glycemicIndexNone": "None",
     "glycemicIndexVeryLow": "Very Low",
     "glycemicIndexLow": "Low",
@@ -3886,6 +4008,11 @@
     "title": "Summary",
     "projectedTdeeWithUnit": "Projected TDEE: {{value}} {{unit}}",
     "goalModeTargetWithUnit": "Goal Mode target: {{value}} {{unit}}",
+    "deficitEstimate": "Estimated deficit: {{deficit}} {{unit}} · ≈ {{grams}} g body fat",
+    "surplusEstimate": "Estimated surplus: {{surplus}} {{unit}}",
+    "deficitEstimateNote": "Includes resting burn. Rough estimate using {{kcalPerKg}} kcal per kg. Not medical advice.",
+    "deficitEstimateTodayNote": "Includes resting burn. Full-day estimate if you eat nothing more today. Rough estimate using {{kcalPerKg}} kcal per kg. Not medical advice.",
+    "deficitEstimateInfoLabel": "About this estimate",
     "healthConnectProjectionSource": "Device total calories",
     "fallbackProjectionSource": "BMR + active calories fallback",
     "legacyProjectionSource": "Device projection",
@@ -3939,6 +4066,41 @@
       }
     },
     "scanNutritionLabel": "Scan nutrition label",
+    "sourceSync": "Sync from source",
+    "sourceSyncing": "Syncing…",
+    "sourceSyncTitle": "Sync from source?",
+    "sourceSyncNow": "Sync now",
+    "sourceSyncNowDesc": "Every serving takes the source’s nutrition and servings the source lists are added. Your servings, default serving and name stay. Unsaved changes on this screen are discarded.",
+    "sourceSyncWithDiary": "Sync and update past diary entries",
+    "sourceSyncWithDiaryDesc": "Also rewrites the diary entries you logged with this food.",
+    "sourceSyncUpdated": "Synced from source",
+    "sourceSyncUnchanged": "Already matches the source",
+    "sourceSyncNotSynced": "Not synced",
+    "sourceSyncFailed": "Could not sync this food from its source.",
+    "sourceSyncUnconfirmed": "It may have been saved in part. Open the food again to check.",
+    "sourceSyncServingsUpdated_one": "{{count}} serving updated",
+    "sourceSyncServingsUpdated_other": "{{count}} servings updated",
+    "sourceSyncServingsAdded_one": "{{count}} added",
+    "sourceSyncServingsAdded_other": "{{count}} added",
+    "sourceSyncDiaryEntries_one": "{{count}} diary entry updated",
+    "sourceSyncDiaryEntries_other": "{{count}} diary entries updated",
+    "sourceSyncWarnings": {
+      "no_unit_conversion": "Some servings match nothing at the source and were left unchanged.",
+      "meal_serving_conversion": "Some meal ingredients could not be converted and were left unchanged.",
+      "diary_sync_superseded": "Some diary entries were not updated because the food changed during the sync.",
+      "meal_update_failed": "Your meals that use this food could not be updated.",
+      "diary_update_failed": "Past diary entries could not be updated."
+    },
+    "sourceSyncReasons": {
+      "no_active_provider": "No active provider is configured for this food’s source.",
+      "source_not_found": "The source no longer has this food.",
+      "source_changed": "The food’s source changed during the sync.",
+      "missing_core_nutrition": "The source has no calories or macros for this food.",
+      "no_unit_conversion": "None of this food’s servings match the source.",
+      "missing_variant": "This food has no serving to update.",
+      "provider_error": "Could not read from the source.",
+      "food_not_found": "Food not found in your library."
+    },
     "equivalentSizes": "Equivalent sizes",
     "selectUnit": "Select Unit",
     "unit": "unit",
@@ -4941,6 +5103,8 @@
     "customTracked": "Custom Tracked Nutrients"
   },
   "mealTypes": {
+    "defaultLabel": "{{name}} (Default)",
+    "customLabel": "{{name}} (Custom)",
     "breakfast": "Breakfast",
     "lunch": "Lunch",
     "snacks": "Snacks",
@@ -5001,6 +5165,8 @@
     },
     "pickers": {
       "selectServing": "Select Serving",
+      "loggedServing": "{{serving}} — Logged",
+      "currentServing": "{{serving}} — Current",
       "convertTo": "Convert to",
       "selectMeal": "Select Meal"
     },
@@ -5150,6 +5316,20 @@
       "otherEquipmentHeading": "Other equipment"
     }
   },
+  "foodDescribe": {
+    "blockedTitle": "Could not estimate this meal",
+    "blockedMessage": "The AI provider declined this description. Reword it and try again.",
+    "title": "Describe meal",
+    "cancel": "Cancel",
+    "estimate": "Estimate",
+    "estimating": "Estimating your meal…",
+    "descriptionLabel": "What did you eat?",
+    "descriptionHint": "e.g. ½ grilled chicken breast, a handful of greens, a slice of cheddar",
+    "inputLabel": "Meal description",
+    "placeholder": "Type or dictate your meal…",
+    "dictate": "Dictate meal",
+    "descriptionTooLong": "Description too long"
+  },
   "foodSearch": {
     "foodResultCard": {
       "tapForFullNutrition": "Tap for full nutrition",
@@ -5163,6 +5343,7 @@
       "allProviders": "All Providers"
     },
     "accessibility": {
+      "describeMeal": "Describe meal",
       "moreFiltered": "More options, filtered to {{filter}}",
       "moreOptions": "More options",
       "clearSearch": "Clear search",
@@ -5339,8 +5520,13 @@
   },
   "calorieLink": {
     "action": "Link a synced workout",
+    "actionSynced": "Link to the same workout from another source",
     "linked": "Linked to a synced workout",
     "title": "Link a synced workout",
+    "titleSynced": "Link the same workout from another source",
+    "descriptionSynced": "If another app or device synced this workout too, link the two so its calories count once. Both estimates are kept.",
+    "noneSynced": "No workouts from another source found for this day.",
+    "otherWorkout": "The other workout ({{value}})",
     "description": "If a watch or health app recorded this session too, link the two so its calories count once. Both estimates are kept.",
     "loading": "Looking for synced workouts...",
     "loadError": "Could not load synced workouts.",
@@ -5934,6 +6120,15 @@
       "body": "This permanently deletes your Sparky chat history. This cannot be undone.",
       "cancel": "Cancel",
       "clear": "Clear"
+    },
+    "mealEstimate": {
+      "title": "Meal estimate",
+      "untitled": "Meal",
+      "totals": "{{energy}} · P {{protein}} g · C {{carbs}} g · F {{fat}} g",
+      "itemAmount": "{{grams}} g · {{energy}}",
+      "more_one": "+{{count}} more",
+      "more_other": "+{{count}} more",
+      "review": "Review & log"
     }
   },
   "foodImagePicker": {
@@ -6701,6 +6896,7 @@
     },
     "targetDate": "Target date",
     "targetMeal": "Target meal",
+    "chooseTargetMeal": "Choose a target meal",
     "copy": "Copy",
     "copying": "Copying...",
     "duplicateTitle": "Can't copy meal",
@@ -6797,10 +6993,20 @@
     "foodFailed": "Failed to copy food",
     "successDays_one": "Meal copied to {{count}} day",
     "successDays_other": "Meal copied to {{count}} days",
-    "failedDays": "Copied to {{copied}} of {{total}} days",
+    "confirmedDays_one": "Confirmed {{copied}} of {{count}} day",
+    "confirmedDays_other": "Confirmed {{copied}} of {{count}} days",
+    "checkDays": "Check your diary before retrying: {{days}}",
     "failedDaysList": "Not copied: {{days}}"
   },
   "copyFromYesterday": {
+    "changePreference": "Change preference",
+    "askAgain": "Ask again when copying from yesterday",
+    "future": "Changes apply to future copies only.",
+    "nowHint": "All copied foods will use the current time of day.",
+    "originalHint": "Each food will keep its original time.",
+    "remember": "Don’t ask again on this device",
+    "resetHint": "Tap “Change preference” after copying to ask again.",
+    "useCurrentTime": "Set eaten time to the current time of day",
     "title": "Copy from yesterday",
     "subtitle": "Bring yesterday’s meals into this day",
     "emptySource": "There is nothing to copy from yesterday.",
@@ -6809,6 +7015,7 @@
     "copying": "Copying...",
     "success": "Copied from yesterday",
     "failed": "Failed to copy from yesterday",
+    "preferenceError": "Could not load your saved copy preference.",
     "loadError": "Could not load yesterday’s meals."
   },
   "foodDelete": {
@@ -7947,7 +8154,9 @@
   "workoutPresetLibrary": {},
   "time": {
     "hoursShort": "h",
-    "minutesShort": "m"
+    "minutesShort": "m",
+    "am": "AM",
+    "pm": "PM"
   },
   "exerciseImage": {
     "playAnimation": "Play exercise animation",
@@ -8644,6 +8853,9 @@
       "distance": "Distance",
       "duration": "Duration",
       "pace": "Pace",
+      "speed": "Speed",
+      "kmh": "{{value}} km/h",
+      "mph": "{{value}} mph",
       "avgHeartRate": "Avg heart rate",
       "avgHeartRateFrom": "Avg heart rate · {{source}}",
       "caloriesLabel": "Calories",
@@ -8651,6 +8863,7 @@
       "routeA11y": "Route of this workout, from the green dot to the red ring",
       "noRouteStored": "No GPS route stored. Indoor workouts do not have one, and a workout synced from another app only has a route if that app shared it.",
       "heartRate": "Heart Rate",
+      "minimum": "Min {{value}}",
       "average": "Avg {{value}}",
       "peak": "Max {{value}}",
       "onlyAverage": "Average heart rate {{value}}. Beat-by-beat samples were not stored.",
@@ -8885,6 +9098,40 @@
       "fromTypical_other": "Estimated from your last {{formattedCount}} runs, so less precise. A hard run of 3 km or more sharpens it.",
       "fromTest": "Set by your latest fitness test. Threshold pace is about {{pace}} {{unit}}."
     },
+    "runPower": {
+      "title": "Running Power",
+      "watts": "{{value}} W",
+      "percent": "{{value}}%",
+      "average": "Average",
+      "max": "Max",
+      "normalized": "Normalized",
+      "variability": "Variability index",
+      "decoupling": "Power to heart rate drift",
+      "zones": "Power zones",
+      "zoneFrom": "from {{value}} W",
+      "zonesBasis": "Zones from a critical power of {{value}} W, estimated as 95% of this run’s best 20 minutes. An easy run under-estimates it, so read zones from a hard effort.",
+      "zonesBasisSet": "Zones from your critical power of {{value}} W.",
+      "saveFailed": "Could not save critical power.",
+      "criticalPower": "Critical power",
+      "criticalPowerPlaceholder": "Watts, {{min}} to {{max}}",
+      "useEstimate": "Use the estimate",
+      "changeCriticalPower": "Change my critical power",
+      "setCriticalPower": "Set my critical power"
+    },
+    "runDynamics": {
+      "title": "Running Dynamics",
+      "ms": "{{value}} ms",
+      "mm": "{{value}} mm",
+      "cm": "{{value}} cm",
+      "signedPercent": "{{value}}%",
+      "groundContact": "Ground contact time",
+      "verticalOscillation": "Vertical oscillation",
+      "strideLength": "Stride length",
+      "verticalRatio": "Vertical ratio",
+      "groundContactDrift": "Ground contact change, start to finish",
+      "groundContactChart": "Ground contact time (ms)",
+      "note": "A lower vertical ratio means less of each step goes up instead of forward. Ground contact time that climbs through a long run is a sign of tiring."
+    },
     "volume": {
       "title": "Weekly Muscle Volume",
       "subtitle": "Hard sets per muscle against {{min}} to {{max}} a week. A set counts 1 for its main muscles and 0.5 for helper muscles; warm-ups and sets logged as easy are left out.",
@@ -8930,7 +9177,12 @@
     "deleteTitle": "Delete category",
     "deleteMessage": "Delete {{name}}? Measurements logged under it will no longer be available.",
     "deleteSuccess": "Category deleted",
-    "deleteFailed": "Failed to delete category"
+    "deleteFailed": "Failed to delete category",
+    "routineLabel": "Routine",
+    "routineEveryDay": "Every day",
+    "routineSpecificDays": "Specific days",
+    "routineEveryNDays": "Every {{days}} days",
+    "routineReminders": "Reminder times: {{times}}"
   },
   "customCategoryEdit": {
     "createTitle": "Add category",
@@ -8948,6 +9200,33 @@
     "dataType": "Data type",
     "dataTypeNumeric": "Numeric",
     "dataTypeText": "Text",
+    "dataTypeBoolean": "Yes / No",
+    "routine": {
+      "sectionTitle": "Routine",
+      "showAsRoutine": "Show as a routine",
+      "group": "Group (optional)",
+      "groupPlaceholder": "e.g. Care",
+      "notes": "Notes (optional)",
+      "notesPlaceholder": "Anything to remember about this routine",
+      "schedule": "Schedule",
+      "scheduleDaily": "Every day",
+      "scheduleSpecificDays": "Specific days",
+      "scheduleEveryNDays": "Every N days",
+      "daysHint": "Pick the days it is due.",
+      "intervalDays": "Every how many days?",
+      "duplicateReminder": "That reminder time is already set",
+      "startDate": "Start date (YYYY-MM-DD)",
+      "reminders": "Reminder times (optional)",
+      "remindersHint": "Reminders are sent by the mobile app, up to 3 a day.",
+      "removeReminder": "Remove reminder {{number}}",
+      "addReminder": "Add reminder",
+      "errors": {
+        "title": "Check the routine",
+        "days": "Pick at least one weekday.",
+        "interval": "Enter a number of days from 1 to 365.",
+        "startDate": "Enter the start date as YYYY-MM-DD."
+      }
+    },
     "frequency": "Frequency",
     "frequencyAll": "All (unlimited entries)",
     "frequencyDaily": "Daily (one per day)",
@@ -8975,20 +9254,57 @@
       "loading": "Loading outside tools…"
     },
     "server": {
-      "title": "Server AI provider",
       "loading": "Checking…",
       "error": "Could not check the AI provider.",
       "none": "No AI provider is configured",
-      "description": "Used for label scans unless an on-device option below handles them. Providers are set up in the web app."
+      "inUseTitle": "In use now",
+      "inUseDescription": "The service your chat and other text AI features use right now. Photos and labels can use a different one, chosen above. Label scans can run on this phone instead, below."
     },
     "onDevice": {
       "title": "On-device (Apple Intelligence)",
+      "androidTitle": "On-device (Gemini Nano)",
       "description": "These run on this phone. Anything the on-device model cannot handle falls back to the server provider.",
+      "checking": "Checking on-device AI availability…",
       "unavailable": "Not available on this device. It needs iOS 27 or later with Apple Intelligence turned on and ready.",
+      "androidUnavailable": "Not available on this device. It needs a supported Android device with Android AICore and Gemini Nano.",
       "labelScan": {
         "title": "Scan Labels On Device",
-        "description": "Read nutrition labels with Apple Intelligence on this device. If it cannot read a label, the server AI provider is used instead."
+        "description": "Read nutrition labels with Apple Intelligence on this device. If it cannot read a label, the server AI provider is used instead.",
+        "androidDescription": "Read nutrition labels with Gemini Nano on this device. If it cannot read a label, the server AI provider is used instead."
+      },
+      "downloadable": {
+        "title": "Model download required",
+        "description": "Download Gemini Nano to read nutrition and supplement labels on this device. Until it is ready, label scans use the server AI provider.",
+        "action": "Download model"
+      },
+      "downloading": {
+        "title": "Downloading Gemini Nano…",
+        "progress": "{{percent}}% ({{downloadedMb}} / {{totalMb}} MB)",
+        "indeterminate": "Downloading the on-device model. Label scans will use the server AI provider until this finishes.",
+        "action": "Downloading…"
       }
+    },
+    "chatWrite": {
+      "title": "When Sparky wants to change your data",
+      "modes": {
+        "always_allow": "Always allow",
+        "ask_for_edit_delete": "Ask before replacing or deleting",
+        "always_ask": "Ask before every change",
+        "read_only": "Read only"
+      },
+      "hints": {
+        "always_allow": "Sparky adds, changes and deletes right away, without asking.",
+        "ask_for_edit_delete": "New food, water and workouts save right away. Changing or deleting something you already have waits for your Allow.",
+        "always_ask": "Every change waits for your Allow, including new food and water.",
+        "read_only": "Sparky can look at your data and answer questions."
+      },
+      "limits": {
+        "always_allow": "No Allow or Deny step for your data, and no undo button. It still asks before changing a family member's data you didn't name, or after reading the web or an outside tool.",
+        "ask_for_edit_delete": "Doesn't ask before adding. Habit ticks, favorites and workout ratings also save without asking.",
+        "always_ask": "Doesn't ask just to read your data or answer questions.",
+        "read_only": "Can't add, change or delete anything. Buttons you tap yourself still work."
+      },
+      "saveError": "Could not save. Please try again."
     }
   },
   "customNutrients": {
@@ -9278,6 +9594,82 @@
     "heatmapA11y": "Heatmap of days with a fast",
     "less": "Less",
     "more": "More"
+  },
+  "fuelingPlan": {
+    "title": "Fueling plan",
+    "description": "Plan the carbohydrates for a long run or race and get a reminder for each portion.",
+    "hours": "Hours",
+    "minutes": "Minutes",
+    "effort": "Effort (heart rate zone)",
+    "zoneOption": "Z{{zone}}",
+    "experience": "Gut training",
+    "experienceBeginner": "Beginner",
+    "experienceIntermediate": "Intermediate",
+    "experienceAdvanced": "Advanced",
+    "carbsOverride": "Your carbs (g/h)",
+    "portionOverride": "Portion (g)",
+    "useDefault": "Default",
+    "product": "Fuel product",
+    "defaultProduct": "Energy gel",
+    "chooseFood": "Choose a saved food",
+    "chooseFoodButton": "Choose a saved food",
+    "searchFoods": "Search your foods",
+    "foodsFailed": "Could not load your foods.",
+    "noFoods": "No foods found.",
+    "foodCarbs": "{{carbs}} g carbs per {{size}} {{unit}}",
+    "foodNoCarbs": "That food has no carbohydrates listed.",
+    "foodLinked": "Using {{name}}: {{carbs}} g of carbohydrate per serving.",
+    "clearFood": "Clear",
+    "race": {
+      "title": "Race: {{name}}",
+      "titleNoName": "Your race",
+      "when_one": "{{date}}, in {{count}} day",
+      "when_other": "{{date}}, in {{count}} days",
+      "notStarted": "The build-up starts on {{date}}. Until then keep practising {{current}} g/h.",
+      "ramping": "This week practise {{current}} g/h. The race target is {{target}} g/h.",
+      "holding": "Practise the race amount, {{target}} g/h, until race day.",
+      "short": "Under three weeks to go is not enough time to build up to {{target}} g/h. Stay at what your stomach already handles, or aim lower on race day.",
+      "week": "{{date}}: {{carbs}} g/h",
+      "use": "Plan this run at {{carbs}} g/h"
+    },
+    "drink": {
+      "title": "Drink reminders",
+      "subtitle": "A separate reminder to drink during the run. How much you need depends on your sweat and the weather, so set what suits you.",
+      "interval": "Every (min)",
+      "amount": "Each drink (ml)",
+      "summary": "{{ml}} ml every {{interval}} min, {{perHour}} ml an hour.",
+      "high": "That is a lot of fluid an hour. Drinking more than you lose can be harmful.",
+      "running_one": "{{count}} drink reminder of {{ml}} ml is scheduled.",
+      "running_other": "{{count}} drink reminders of {{ml}} ml are scheduled."
+    },
+    "productHint": "Name of what you carry, or pick a saved food. The Log it button on a reminder adds it to your diary as Snacks.",
+    "logged": "Logged {{grams}} g of carbs.",
+    "logFailed": "Could not log the carbs. Add them to your diary.",
+    "summary": "{{carbs}} g/h: take {{portion}} g every {{interval}} min",
+    "total": "About {{total}} g of carbohydrate in total.",
+    "defaultRange": "The usual range for this duration is {{min}} to {{max}} g/h.",
+    "schedule": "Reminders at {{times}} after the start.",
+    "notNeeded": "Runs under an hour usually do not need fueling. Enter your own carbs per hour to plan one anyway.",
+    "running": "Reminders are set",
+    "runningDetail_one": "{{count}} reminder of {{portion}} g is scheduled.",
+    "runningDetail_other": "{{count}} reminders of {{portion}} g are scheduled.",
+    "stop": "Stop reminders",
+    "startsIn": "Start reminders",
+    "startNow": "Now",
+    "startIn15": "15 min",
+    "startIn30": "30 min",
+    "startIn60": "1 hour",
+    "start": "Set reminders",
+    "restart": "Replace reminders",
+    "started": "Fueling reminders are set.",
+    "previousNotStopped": "Some reminders from your earlier plan could not be stopped yet. Stopping them is tried again next time.",
+    "nothingToSchedule": "This plan has no reminders left to schedule.",
+    "notPermitted": "Turn on notifications to get fueling reminders.",
+    "startFailed": "Could not set the reminders.",
+    "stopFailed": "Some reminders could not be stopped. Stopping is tried again next time.",
+    "unstopped": "Some reminders from an earlier plan could not be stopped.",
+    "stopAgain": "Try stopping again",
+    "disclaimer": "General guidance, not medical advice. Practise your plan in training before race day."
   },
   "warmupSettings": {
     "title": "Warm-up Calculator",
@@ -9772,6 +10164,13 @@
       "title": "Warm-up and cool-down",
       "off": "Off"
     },
+    "heat": {
+      "title": "Adjust for heat",
+      "slower": "Hot and humid ({{temperature}}, dew point {{dewPoint}}): pace ranges {{percent}}% slower",
+      "asSet": "Hot and humid ({{temperature}}, dew point {{dewPoint}}): pace ranges as you set them",
+      "tooHot": "Too hot and humid for pace targets ({{temperature}}, dew point {{dewPoint}}): run by heart rate or effort, or move the run to a cooler time. Pace targets are off for this run.",
+      "tooHotKept": "Too hot and humid for pace targets ({{temperature}}, dew point {{dewPoint}}): run by heart rate or effort, or move the run to a cooler time."
+    },
     "paceBand": {
       "title": "Pace alert",
       "description": "Buzzes, and speaks with voice cues on, when you stay outside your pace range.",
@@ -9872,16 +10271,48 @@
       "meals": "Meal calorie distribution",
       "presets": "Goal presets",
       "weekly": "Weekly plans",
-      "goalWeight": "Goal weight"
+      "goalWeight": "Goal weight",
+      "bodyFat": "Body fat goal"
     },
     "goalWeight": {
       "description": "Your target weight. Weight charts use it to show your progress.",
       "placeholder": "Goal weight ({{unit}})",
       "invalid": "Enter a weight above zero.",
-      "save": "Save goal weight",
       "clear": "Clear",
-      "saved": "Goal weight saved.",
-      "saveFailed": "Failed to save goal weight."
+      "dateLabel": "Target date (optional)",
+      "pickDate": "Pick a date",
+      "removeDate": "Remove date",
+      "dateHint": "Pick a day to see the weekly pace it needs. Your calorie goal only changes if you choose to use that pace.",
+      "saveHint": "Changes are saved with Save at the top.",
+      "dateNeedsWeight": "Enter a goal weight to go with the target date."
+    },
+    "goalWeightPlan": {
+      "reached": "You have reached {{goal}}.",
+      "datePassed": "Your target date ({{date}}) has passed. Pick a new date to see the pace it needs.",
+      "requiredLoss": "To reach {{goal}} by {{date}}: lose {{pace}} {{unit}} a week (about {{energy}} a day under maintenance).",
+      "requiredGain": "To reach {{goal}} by {{date}}: gain {{pace}} {{unit}} a week (about {{energy}} a day over maintenance).",
+      "setting": "Your {{mode}} setting: about {{pace}} {{unit}} a week, reaching {{goal}} around {{date}}.",
+      "settingNoReach": "Your {{mode}} setting does not move you toward this goal.",
+      "settingTooSlow": "Your {{mode}} setting moves toward this goal, but too slowly to reach it within two years.",
+      "noSetting": "Once there is a maintenance estimate and a calorie goal, this compares them with your date.",
+      "onCourse": "Your calorie goal is on course for this date.",
+      "onPath": "You are on the planned path.",
+      "ahead_one": "{{count}} day ahead of the planned path.",
+      "ahead_other": "{{count}} days ahead of the planned path.",
+      "behind_one": "{{count}} day behind the planned path.",
+      "behind_other": "{{count}} days behind the planned path.",
+      "wrongDirectionLoss": "Your calorie goal is not set to lose weight; this goal needs a loss.",
+      "wrongDirectionGain": "Your calorie goal is not set to gain weight; this goal needs a gain.",
+      "paceYellow": "This date needs {{percent}}% of your body weight a week, which is on the fast side.",
+      "paceRed": "This date needs {{percent}}% of your body weight a week, which is very fast. A later date is easier to keep up.",
+      "belowFloor": "This pace would put calories under the safe minimum.",
+      "belowFloorEarliest": "This pace would put calories under the safe minimum. The earliest date reachable above it is about {{date}}.",
+      "useLossPace": "Use lose {{pace}} {{unit}} a week",
+      "useGainPace": "Use gain {{pace}} {{unit}} a week",
+      "useHighCut": "Use {{mode}}",
+      "switchToMaintain": "Switch calorie goal to {{mode}}",
+      "belowFloorOff": "This pace would put calories under the standard safe minimum. Your safety floor is off, so nothing will hold it back.",
+      "useFastestAllowed": "Use the fastest allowed: lose {{pace}} {{unit}} a week"
     },
     "meals": {
       "mustBe100": "Meal percentages must total 100%.",
@@ -10012,6 +10443,13 @@
     "cyclingNoteTodayWithUnit": "Calorie cycling is on, so the calories below are your base target and each day is higher or lower. Today it is {{calories}} {{unit}}.",
     "cyclingPausedWeeklyPlan": "Calorie cycling is paused today by an active weekly goal plan. The calories below set today’s plan target directly.",
     "adjustedGoalFailed": "Could not load today’s adjusted goal target.",
+    "bodyFat": {
+      "description": "Your target body fat percentage, for body recomposition. The Body fat chart in Reports draws it as a goal line, projects when you will reach it and estimates the weight it means at your current lean mass.",
+      "methodNote": "Body fat readings vary a lot between methods (smart scales, calipers, tape formulas, DEXA) and even day to day on the same scale. Compare readings from one method, taken the same way.",
+      "placeholder": "Body fat goal (%)",
+      "invalid": "Enter a body fat goal from {{min}}% to {{max}}%.",
+      "clearHint": "Leave it empty and save to remove the goal."
+    },
     "macroCalorieMismatch": "Calories do not match macros (~{{expected}} {{unit}})."
   },
   "reports": {
@@ -10088,7 +10526,22 @@
     "daysLogged": "Days logged",
     "dailyAverages": "Daily averages",
     "loadFailed": "Failed to load nutrition data",
-    "empty": "No food logged in this period",
+    "noCompletedDays": "No days qualify for an average in this period",
+    "daysIncluded": "Days included",
+    "coverage": "{{included}} of {{total}} days averaged · Faded bars excluded",
+    "reviewDays": "Review days and tracking filter",
+    "threshold": "Exclude days logged below this share of their calorie goal. This only estimates tracking completeness.",
+    "included": "Included",
+    "unlogged": "No food logged",
+    "unfinished": "Day in progress",
+    "belowGoal": "Below filter",
+    "partial": "Incomplete",
+    "complete": "Complete",
+    "auto": "Automatic",
+    "unavailable": "Daily status unavailable. Using recorded calories only.",
+    "comparisonUnavailable": "Previous-period comparison unavailable because daily tracking status could not be loaded for both periods.",
+    "saveUnconfirmed": "Could not confirm the change. The latest daily status may not be available yet.",
+    "saveFailed": "Could not save daily status.",
     "kcalWithUnit": "{{value}} {{unit}}",
     "grams": "{{value}} g",
     "changeHint": "{{change}} vs previous {{days}} days",
@@ -10354,7 +10807,13 @@
     "insightWaistDown": "Your waist is down {{amount}}.",
     "insightWaistUp": "Your waist is up {{amount}}.",
     "insightToGoal": "You are {{amount}} from your goal weight.",
-    "insightSteps": "You averaged {{steps}} steps on the days you recorded them."
+    "insightSteps": "You averaged {{steps}} steps on the days you recorded them.",
+    "bodyFatGoal": "Body fat goal",
+    "bodyFatToGoal": "{{amount}} points to go",
+    "impliedGoalWeight": "Goal weight at this lean mass",
+    "impliedGoalWeightHint": "An estimate: your latest weight and body fat, with lean mass kept the same. Body fat readings vary by method.",
+    "bodyFatChartTitle": "Body fat",
+    "bodyFatChartEmpty": "No body fat readings for this period"
   },
   "substancesReport": {
     "title": "Caffeine and alcohol",
@@ -10396,6 +10855,7 @@
   },
   "runSummary": {
     "done": "Done",
+    "waitingToUpload": "Saved on this phone. Personal records and the rest of the analysis appear once it uploads.",
     "runSaved": "Run saved",
     "walkSaved": "Walk saved",
     "rideSaved": "Ride saved",
@@ -10524,6 +10984,21 @@
       "easeLoad": "Your training jumped well above your usual this week. Ease the running in the next {{workouts}} workouts by {{percent}}% to bring it back toward your usual?",
       "easeBackAction": "Ease back in",
       "easeBackDismiss": "Not now",
+      "easeReadiness": {
+        "low": "Readiness is low today ({{score}}): {{reason}}. Make today's run {{percent}}% shorter?",
+        "moderate": "Readiness is moderate today ({{score}}): {{reason}}. Make today's run {{percent}}% shorter?",
+        "action": "Ease today",
+        "dismiss": "Keep the plan",
+        "reason": {
+          "sleep": "your recent sleep averaged {{slept}}, under your {{need}}",
+          "sleepShort": "your recent sleep was short",
+          "hrv": "your HRV is {{current}} ms against your usual {{baseline}} ms",
+          "hrvLow": "your HRV is below your usual",
+          "restingHeartRate": "your resting heart rate is {{current}} bpm against your usual {{baseline}} bpm",
+          "restingHeartRateHigh": "your resting heart rate is above your usual",
+          "form": "your training form is low"
+        }
+      },
       "scheduledToday": "Scheduled Today",
       "scheduled": "Scheduled",
       "upNext": "Up next",
@@ -11315,6 +11790,14 @@
       "outdoor": "Outdoor",
       "inclineAdjusted": "Treadmill, {{incline}}% incline, adjusted",
       "inclineNotAdjusted": "Treadmill, {{incline}}% incline, not adjusted"
+    },
+    "fromActivity": {
+      "title": "Use as a fitness test",
+      "intro": "This run holds a hard stretch that can set your training paces. The fastest stretch of the required length counts, so on a short run it can include a warm-up or cool-down.",
+      "introIndoor": "This indoor run holds a hard stretch that can set your training paces. The fastest stretch of the required length counts, so on a short run it can include a warm-up or cool-down. With no incline given it is counted as run.",
+      "where": "From {{start}} to {{end}} into the run · Threshold {{threshold}}",
+      "save": "Save as my fitness test",
+      "saveFailed": "Could not save the fitness test. Try again."
     }
   },
   "routes": {
@@ -12497,6 +12980,25 @@
     "eventsInView": "Events in view",
     "noEventsInView": "No timed events in this window."
   },
+  "routines": {
+    "title": "Routines",
+    "doneCount": "{{done}} of {{total}} done",
+    "nothingDue": "Nothing due today.",
+    "showNotDue_one": "Not due today ({{count}})",
+    "showNotDue_other": "Not due today ({{count}})",
+    "hideNotDue_one": "Hide not due today ({{count}})",
+    "hideNotDue_other": "Hide not due today ({{count}})",
+    "showNotes": "Show notes",
+    "hideNotes": "Hide notes",
+    "stateDone": "done",
+    "stateNotDone": "not done",
+    "toggleA11y": "{{name}}, {{state}}",
+    "streak_one": "🔥 {{count}} day",
+    "streak_other": "🔥 {{count}} days",
+    "errors": {
+      "save": "Could not save the routine."
+    }
+  },
   "oralCare": {
     "title": "Oral care",
     "loading": "Loading oral care...",
@@ -12710,6 +13212,9 @@
     "cancelledReason": "Cancelled reason:"
   },
   "offline": {
+    "needsConnection": "This needs a connection.",
+    "savedTitle": "Saved on this phone",
+    "savedMessage": "It uploads when the server can be reached.",
     "keptAdded_one": "Pictures of {{count}} exercise will be kept offline",
     "keptAdded_other": "Pictures of {{count}} exercises will be kept offline",
     "keptRemoved_one": "{{count}} exercise no longer kept offline",
@@ -12738,10 +13243,19 @@
     "presetUpdateQueued": "Saved workout will be updated when you are back online",
     "presetUpdateSkipped": "Saved workout \"{{name}}\" was not updated because it was changed elsewhere",
     "presetUpdated": "Saved workout \"{{name}}\" updated",
-    "diaryNote": "Food and workouts from the last week are available offline. Sleep and the other entries need a connection.",
+    "diaryNote": "Food, workouts and runs from the last week are available offline. Medications, mood, measurements and symptoms can be logged from the + button and the Dashboard. Sleep and the other entries need a connection.",
     "diaryNothingSaved": "Nothing saved for this day",
     "finishedTitle": "Saved on this phone",
     "finishedMessage": "It uploads when your server can be reached.",
+    "runSavedTitle": "Saved on this phone",
+    "runSavedMessage": "It uploads when your server can be reached.",
+    "runWaitingTitle": "Waiting to upload",
+    "runWaitingHint": "Its details are there once it has uploaded.",
+    "discardRun": {
+      "message": "Removing this run deletes it for good. If it has already reached your server it is deleted there too.",
+      "notNow": "Already uploaded",
+      "notNowHint": "Delete it again to remove it."
+    },
     "deleteSavedTitle": "Deleted on this phone",
     "deleteSavedMessage": "It is removed from your server once it can be reached.",
     "startedTitle": "Started offline",
@@ -12750,7 +13264,7 @@
     "notReadyMessage": "Connect to your server once so this phone can save what a workout needs.",
     "banner": "Offline: showing data saved on this phone",
     "bannerHint": "Checks the connection again",
-    "intro": "Workouts, food, meals, new foods and drinks can be logged without a connection. They are kept on this phone and uploaded when your server can be reached.",
+    "intro": "Workouts, recorded runs and rides, food, meals, new foods, drinks, medications, mood, journal entries, measurements and symptoms can be logged without a connection. They are kept on this phone and uploaded when your server can be reached.",
     "waitingHeading": "Waiting to upload",
     "nothingWaiting": "Nothing is waiting",
     "nothingWaitingSubtitle": "Everything on this phone has been uploaded.",
@@ -12800,12 +13314,26 @@
       "saveSeparately": "Keep both"
     },
     "kind": {
+      "medicationSetup": "Medication",
+      "schedule": "Medication schedule",
+      "pen": "Pen or vial",
+      "titration": "Dose step",
+      "stock": "Medication stock",
       "workout": "Workout",
+      "run": "Run",
+      "watchRun": "Run on watch",
+      "runFollowUp": "Run details",
       "food": "Food entry",
       "water": "Drink",
-      "other": "Saved change"
+      "other": "Saved change",
+      "measurement": "Measurements",
+      "journal": "Journal entry",
+      "mood": "Mood check-in",
+      "medication": "Medication dose",
+      "injection": "Injection",
+      "symptom": "Symptom log"
     },
-    "libraryNote": "Workouts, exercises, foods and meals saved on this phone are available offline. Everything else in the Library needs a connection.",
+    "libraryNote": "Workouts, exercises, foods, meals, training programs and the training calendar saved on this phone are available offline. Programs and plans can be changed once you are connected. Everything else in the Library needs a connection.",
     "foodHeading": "Food and water kept offline",
     "foodIntro": "Your recent and most used foods, your own foods (up to 2,000), saved meals, your meal types and water containers are kept, along with the Diary and totals of the last week. They refresh whenever you are connected.",
     "foodsKeptTitle": "Foods",
@@ -12817,7 +13345,23 @@
     "diaryDaysKeptTitle": "Diary days",
     "diaryDaysKeptValue_one": "{{count}} day of food",
     "diaryDaysKeptValue_other": "{{count}} days of food",
-    "keptOnPhoneMessage": "It uploads from Settings > Offline, which asks which copy to keep if the server has a different one."
+    "keptOnPhoneMessage": "It uploads from Settings > Offline, which asks which copy to keep if the server has a different one.",
+    "dose": {
+      "taken": "taken",
+      "skipped": "skipped",
+      "notLogged": "not logged",
+      "message": "On this phone {{name}} is {{status}}. It was logged differently on another device. Which one do you want to keep?",
+      "keepPhone": "Keep this phone’s",
+      "keepServer": "Keep the other"
+    },
+    "medicationsHeading": "Medications kept offline",
+    "medicationsIntro": "Your medications with their schedules, their doses of the last 90 days, and a GLP-1's injections, pens and dose plan are kept, so you can use them with no connection. They refresh whenever you are connected.",
+    "medicationsKeptTitle": "Medications",
+    "medicationsKeptValue_one": "{{count}} medication",
+    "medicationsKeptValue_other": "{{count}} medications",
+    "doseDaysKeptTitle": "Dose days",
+    "doseDaysKeptValue_one": "{{count}} day of doses",
+    "doseDaysKeptValue_other": "{{count}} days of doses"
   },
   "challenges": {
     "card": {
@@ -12954,6 +13498,8 @@
       "weekday": "Runs on",
       "focusHabit": "Habit to focus on",
       "noHabit": "None yet",
+      "unavailableHabit": "Habit no longer available",
+      "pickHabit": "Pick a habit, or this coach stays quiet. Habits are yes/no custom measurements.",
       "openFeatures": "Open Features"
     },
     "aboutMe": {
@@ -13096,6 +13642,7 @@
       "fiber_pct_of_goal": "Fibre (% of goal)",
       "calories_pct_of_goal": "Calories (% of goal)",
       "water_pct_of_goal": "Water (% of goal)",
+      "steps_pct_of_goal": "Steps (% of goal)",
       "hours_since_strength": "Hours since a strength workout",
       "hours_since_hard_cardio": "Hours since hard cardio",
       "sleep_minutes_vs_avg": "Sleep against your usual",
@@ -13108,6 +13655,8 @@
       "calorie_goal_hit_streak_days": "Days in a row you were on your calorie goal",
       "stalled_lifts": "Lifts that stopped progressing",
       "mood_checkin_today": "Mood check-in today (1 = yes)",
+      "mood_pct_of_avg": "Mood today (% of your usual)",
+      "symptom_days_last_7": "Symptom days (last 7 days)",
       "focus_habit_done_today": "Focus habit done today (1 = yes)",
       "focus_habit_streak_days": "Focus habit streak",
       "cycle_phase": "Cycle phase",
@@ -13188,7 +13737,7 @@
         }
       },
       "weekly_review": {
-        "weekly": "Your week: you followed your target on about {{followed_target_percent}}% of it over {{days_logged}} logged days.",
+        "weekly_average_intake": "Your week: your weighted average intake was about {{average_intake_percent_of_target}}% of your calorie target over {{days_logged}} logged days.",
         "weekly_no_target": "No daily calorie target is set, so there is nothing to compare your {{days_logged}} logged days with. Set one to see how closely you follow it."
       },
       "training": {
@@ -13310,6 +13859,174 @@
       "reasonNoCoaches": "No coach is switched on. Switch one on in the list below.",
       "reasonLimit": "Today's message limit is already reached.",
       "reasonNothing": "Nothing to say right now: no rule matches today's data, or the coaches already said it today."
+    },
+    "writeMode": {
+      "title": "Changes to your data",
+      "same": "Same as Sparky"
+    }
+  },
+  "recipes": {
+    "title": "Recipe",
+    "prepTime": "Prep time (min)",
+    "cookTime": "Cook time (min)",
+    "tags": "Tags",
+    "sourceUrl": "Source link",
+    "steps": "Steps",
+    "stepNumber": "Step {{number}}",
+    "editor": {
+      "title": "Recipe (optional)",
+      "description": "Add steps, times and tags to keep this meal as a recipe. Nutrition still comes from the ingredients above.",
+      "tagsPlaceholder": "e.g., dinner, vegetarian, quick",
+      "noSteps": "No steps yet.",
+      "moveUp": "Move step up",
+      "moveDown": "Move step down",
+      "removeStep": "Remove step",
+      "stepPlaceholder": "What to do in this step",
+      "section": "Section",
+      "sectionShortPlaceholder": "Section (optional)",
+      "timer": "Timer (min)",
+      "addStep": "Add step"
+    },
+    "view": {
+      "prep": "Prep {{minutes}} min",
+      "cook": "Cook {{minutes}} min",
+      "total": "Total {{minutes}} min",
+      "timer": "{{minutes}} min {{seconds}} s",
+      "timerMinutes": "{{minutes}} min",
+      "openSource": "Open the original recipe"
+    },
+    "errors": {
+      "title": "Check the recipe",
+      "prepMinutes": "Prep time must be a whole number of minutes, up to a week.",
+      "cookMinutes": "Cook time must be a whole number of minutes, up to a week.",
+      "sourceUrl": "The source link must start with http:// or https://.",
+      "timer": "A step timer must be a number of minutes, up to a day.",
+      "steps": "One of the recipe steps is too long, or there are too many steps."
+    },
+    "tab": {
+      "title": "Recipes",
+      "newRecipe": "New recipe",
+      "openLibrary": "Open Library"
+    },
+    "library": {
+      "minutes": "{{minutes}} min",
+      "servings_one": "{{servings}} serv",
+      "servings_other": "{{servings}} serv",
+      "protein": "P {{grams}}g",
+      "carbs": "C {{grams}}g",
+      "fat": "F {{grams}}g",
+      "filterAll": "All",
+      "filterQuick": "Quick (20 min or less)",
+      "filterHighProtein": "High protein",
+      "importTitle": "Import a recipe",
+      "noFilterMatch": "No recipes match this filter",
+      "showAll": "Show all",
+      "importBodySources": "Paste a recipe link, text or a photo, or bring one in from your Mealie server, and match its ingredients to your foods.",
+      "importSource": "Link, text or photo",
+      "importMealie": "Import Mealie ingredients"
+    },
+    "scaler": {
+      "title": "Cook for",
+      "fewer": "Fewer servings",
+      "more": "More servings",
+      "servings_one": "{{servings}} serving",
+      "servings_other": "{{servings}} servings",
+      "note": "Amounts for cooking only. The saved recipe and its nutrition per serving do not change."
+    },
+    "import": {
+      "title": "Import a recipe",
+      "description": "Read a recipe from a web page, text or a photo. You then match each ingredient to a food before saving.",
+      "tabUrl": "Web link",
+      "tabText": "Paste text",
+      "tabPhoto": "Photo",
+      "urlLabel": "Recipe web address",
+      "urlHint": "Your server opens the page, so the recipe site sees your server rather than your browser. Pages without recipe data are read by your AI service, if one is set up.",
+      "textLabel": "Recipe text",
+      "textPlaceholder": "Paste the ingredients and steps",
+      "aiHint": "Read by your AI service.",
+      "photoLabel": "Photo of a recipe",
+      "takePhoto": "Take photo",
+      "choosePhoto": "Choose photo",
+      "cameraDenied": "Allow camera access in Settings to take a photo.",
+      "photoTooLarge": "That photo is larger than 10 MB.",
+      "photoFailed": "That photo could not be opened.",
+      "submit": "Read recipe",
+      "matchTitle_one": "Ingredients to match ({{count}})",
+      "matchTitle_other": "Ingredients to match ({{count}})",
+      "matchDescription": "Find the food for each line from the recipe. Nutrition comes from the foods you choose; lines you skip are not counted.",
+      "findFood": "Find food",
+      "findFoodFor": "Find food for {{line}}",
+      "skipLine": "Skip {{line}}",
+      "errors": {
+        "INVALID_URL": "Enter a web address starting with http:// or https://.",
+        "URL_BLOCKED": "That address is on a private network and cannot be read.",
+        "FETCH_FAILED": "The page could not be reached. Check the address and try again.",
+        "NOT_HTML": "That address is not a web page.",
+        "TOO_LARGE": "That page is too large to read.",
+        "NO_RECIPE_FOUND": "No recipe could be found there.",
+        "AI_UNAVAILABLE": "Set up an AI service in Settings to read recipes from text or photos.",
+        "AI_FAILED": "The AI service could not read the recipe. Try again.",
+        "IMAGE_UNREADABLE": "That photo could not be read. Try a smaller JPEG, PNG or WebP.",
+        "generic": "The recipe could not be read. Try again."
+      }
+    },
+    "addIngredient": {
+      "title": "Add ingredient",
+      "fromRecipe": "From the recipe: {{line}}",
+      "change": "Choose another food",
+      "portion": "Portion",
+      "amount": "Amount in {{unit}}",
+      "addToMeal": "Add to meal",
+      "searchPlaceholder": "Search your foods",
+      "search": "Search your foods",
+      "scan": "Scan a barcode",
+      "matching": "Matching foods",
+      "recent": "Recent foods",
+      "addFood": "Add {{name}}",
+      "noMatches": "None of your foods match.",
+      "moreSources": "Search online sources or create a food",
+      "protein": "P: {{value}} g",
+      "carbs": "C: {{value}} g",
+      "fat": "F: {{value}} g"
+    },
+    "cook": {
+      "title": "Cook",
+      "start": "Start cooking",
+      "loading": "Loading recipe...",
+      "loadError": "The recipe could not be loaded",
+      "stepsTab": "Steps",
+      "ingredientsTab": "Ingredients",
+      "noSteps": "This recipe has no steps yet.",
+      "stepOf": "Step {{step}} of {{total}}",
+      "startTimer": "Start timer",
+      "stopTimer": "Stop timer",
+      "timerDone": "Time is up",
+      "timerChip": "Step {{step}} timer, {{time}} left",
+      "timerChipShort": "Step {{step}} · {{time}}",
+      "previous": "Previous",
+      "next": "Next",
+      "finish": "Done cooking"
+    }
+  },
+  "shoppingList": {
+    "title": "Shopping list",
+    "addPlaceholder": "Add an item, e.g. 2 l milk",
+    "addLabel": "Add an item",
+    "add": "Add",
+    "loadError": "The shopping list could not be loaded",
+    "empty": "Nothing to buy. Add items here, or add a recipe from its page.",
+    "inBasket": "In the basket ({{number}})",
+    "clearTicked": "Clear ticked",
+    "clearAll": "Clear list",
+    "clearAllTitle": "Clear the list?",
+    "clearAllMessage": "Every line is removed, ticked or not.",
+    "fromRecipe": "For {{recipe}}",
+    "remove": "Remove {{name}}",
+    "addRecipe": "Add ingredients to shopping list",
+    "addedRecipe": "Added to your shopping list",
+    "errors": {
+      "full": "Your shopping list is full.",
+      "generic": "The shopping list could not be changed."
     }
   },
   "imageLightbox": {
@@ -13819,5 +14536,152 @@
     "wordCount_other": "{{count}} words",
     "pictureCount_one": "{{count}} picture",
     "pictureCount_other": "{{count}} pictures"
+  },
+  "aiServices": {
+    "saveFailed": "Could not save the AI service.",
+    "deleteTitle": "Delete this AI service?",
+    "deleteDescription": "Its API key is deleted too. If it was the service in use, AI features switch to another service you can use, if any.",
+    "deleteFailed": "Could not delete the AI service.",
+    "test": {
+      "apiKeyMissing": "The API key is missing or not valid. Add a valid key and try again.",
+      "customUrlMissing": "This service type needs a URL.",
+      "upstreamError": "The AI service returned an error. Check the API key, model and URL.",
+      "timeout": "The AI service did not answer in time. Check the URL and that the server can be reached.",
+      "unsupported": "This service type is not supported.",
+      "unknown": "The connection test failed. Check the settings and try again.",
+      "running": "Testing…",
+      "button": "Test connection",
+      "ok": "Connected. The service answered.",
+      "requestFailed": "Could not run the test. Check your connection."
+    },
+    "model": {
+      "recommended": "{{model}} (recommended)",
+      "other": "Other model…",
+      "default": "Service default",
+      "placeholder": "Model name"
+    },
+    "problem": {
+      "name": "Give the service a name.",
+      "apiKey": "Enter the API key.",
+      "customUrl": "Enter the server URL.",
+      "model": "Enter the model name."
+    },
+    "fields": {
+      "name": "Name",
+      "namePlaceholder": "My AI service",
+      "type": "Service type",
+      "apiKey": "API key",
+      "apiKeyEditHint": "Leave blank to keep the saved key. A new key is stored encrypted.",
+      "apiKeyOptional": "Not needed for most self-hosted servers.",
+      "customUrl": "Server URL",
+      "model": "Model",
+      "reasoningEffort": "Reasoning effort",
+      "reasoningEffortHint": "More effort gives food and meal questions more thinking time, and can be slower and cost more.",
+      "toolProfile": "Chat tools",
+      "toolProfileHint": "Core keeps only the food, exercise and measurement logging tools, for local or slower models.",
+      "voice": "Offer for voice input",
+      "voiceHint": "Turn on only if the model accepts audio. It then appears in Voice settings.",
+      "systemPrompt": "Extra instructions",
+      "systemPromptHint": "Optional. Added to what Sparky is told.",
+      "enabled": "Enabled",
+      "enabledHint": "Only enabled services can be picked for chat and other AI features."
+    },
+    "toolProfile": {
+      "full": "Full (all tools)",
+      "core": "Core (faster, fewer tools)"
+    },
+    "ollama": {
+      "contextTitle": "Raise Ollama's context window",
+      "contextBody": "Ollama uses a 4096-token context by default and silently cuts off anything longer, which breaks tool calls. Set a larger context (for example 16384) on the Ollama server."
+    },
+    "editTitle": "Edit AI service",
+    "addTitle": "Add AI service",
+    "loadFailed": "Could not load your AI services.",
+    "notFound": "AI service not found.",
+    "updateFailed": "Could not change the AI service.",
+    "sharedName": "{{name}} (from your admin)",
+    "loading": "Loading AI services…",
+    "title": "AI services",
+    "noneEnabled": "No AI service is set up yet. Add one below to use chat, photo logging and label scans.",
+    "noneEnabledSaved": "None of your AI services is turned on. Turn one on below to use chat, photo logging and label scans.",
+    "noneSharedOff": "Your admin has set up AI services, but all of them are turned off.",
+    "noneShared": "Your admin has not set up an AI service for this server yet.",
+    "activeLabel": "Used for chat and AI features",
+    "pickOne": "Pick a service",
+    "visionLabel": "Used for photos and labels",
+    "sameAsActive": "Default",
+    "enableNamed": "Enable {{name}}",
+    "add": "Add AI service",
+    "perUserOff": "Your admin manages the AI services on this server, so you cannot add your own.",
+    "sharedTitle": "From your admin",
+    "sharedOff": "{{details}} · turned off by your admin",
+    "types": {
+      "openai": "OpenAI",
+      "openaiCompatible": "OpenAI compatible",
+      "anthropic": "Anthropic",
+      "google": "Google Gemini",
+      "mistral": "Mistral AI",
+      "groq": "Groq",
+      "ollama": "Ollama",
+      "openrouter": "OpenRouter",
+      "xai": "xAI (Grok)",
+      "perplexity": "Perplexity AI",
+      "meta": "Meta",
+      "opencodeGo": "OpenCode Go",
+      "custom": "Custom"
+    },
+    "effort": {
+      "low": "Low",
+      "medium": "Medium (recommended)",
+      "high": "High",
+      "xhigh": "Extra high",
+      "max": "Maximum"
+    }
+  },
+  "weightPlateau": {
+    "title": "Your weight trend has levelled off",
+    "dismiss": "Dismiss",
+    "summary_one": "Your smoothed weight trend has stayed in a narrow range for {{count}} day ({{weighIns}} weigh-ins).",
+    "summary_other": "Your smoothed weight trend has stayed in a narrow range for {{count}} days ({{weighIns}} weigh-ins).",
+    "intro": "This is common and happens to most people at some point. A few things worth a look:",
+    "suggestionLogging": "Logging: check that most meals, snacks and drinks are logged, weekends included.",
+    "suggestionAdaptive": "Adaptive TDEE: if your calorie target is adaptive, it may still be adjusting to your recent data.",
+    "suggestionNoise": "Water and scale noise: salt, carbohydrates, training, sleep and hormones can hide a change for a week or two.",
+    "suggestionMaintenance": "Time at maintenance: a planned stretch at maintenance calories is a reasonable choice too."
+  },
+  "mfaRequirement": {
+    "title": "Two-step sign-in required",
+    "keyBody": "Your server requires two-step sign-in, and an API key cannot set it up. Set it up on the website: this key works again once you have.",
+    "openWebsite": "Open website"
+  },
+  "mfaSetup": {
+    "title": "Set up two-step sign-in",
+    "startIntro": "Your server requires two-step sign-in for every account. Set up an authenticator app to continue.",
+    "passwordPlaceholder": "Your account password",
+    "passwordLabel": "Account password",
+    "setUpAuthenticator": "Set up an authenticator app",
+    "useEmailCodes": "Use email codes instead",
+    "openWebsite": "Set it up on the website instead",
+    "couldNotOpenWebsite": "Could not open the website.",
+    "recheck": "I've set it up on the website",
+    "notSetUpYet": "Two-step sign-in is not set up on this account yet.",
+    "authenticatorIntro": "Add this account to an authenticator app, then enter the 6-digit code it shows.",
+    "openAuthenticator": "Open authenticator app",
+    "noAuthenticatorApp": "No authenticator app was found. Copy the key and add it by hand.",
+    "keyHint": "No app opened? Copy this key and add it by hand:",
+    "copyKey": "Copy key",
+    "keyCopied": "Key copied",
+    "codeLabel": "6-digit code",
+    "verify": "Verify and turn on",
+    "doneIntro": "Two-step sign-in is on. Save your recovery codes: they are shown only once.",
+    "sessionNotSaved": "The app could not keep your sign-in. You will be asked to sign in again with a code.",
+    "copyCodes": "Copy recovery codes",
+    "codesCopied": "Recovery codes copied",
+    "continue": "Continue",
+    "failed": "Something went wrong. Please try again."
+  },
+  "fastingLiveTimer": {
+    "title": "Fasting",
+    "goalAt": "Goal at {{time}}"
   }
 }

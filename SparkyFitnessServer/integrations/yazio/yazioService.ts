@@ -1,6 +1,11 @@
 import { log } from '../../config/logging.js';
 import { normalizeBarcode } from '../../utils/foodUtils.js';
 import {
+  PROVIDER_JSON_MAX_RESPONSE_BYTES,
+  ResponseBodyTooLargeError,
+  readResponseTextWithLimit,
+} from '../../utils/responseBodyLimit.js';
+import {
   createGuardedFetch,
   PUBLIC_ONLY_AI_NETWORK_POLICY,
 } from '../../utils/outboundUrlPolicy.js';
@@ -267,9 +272,24 @@ function hasYazioProviderOAuthConfig(credentials: YazioCredentials): boolean {
   return !!resolved.clientId && !!resolved.clientSecret;
 }
 
-async function parseJsonResponse<T>(response: Response, context: string) {
+async function parseJsonResponse<T>(
+  response: Response,
+  context: string,
+  signal?: AbortSignal
+) {
   if (!response.ok) {
-    const errorText = await response.text();
+    const errorText = await readResponseTextWithLimit(
+      response,
+      PROVIDER_JSON_MAX_RESPONSE_BYTES
+    ).catch((error: unknown) => {
+      if (error instanceof ResponseBodyTooLargeError) {
+        throw Object.assign(
+          new Error(`YAZIO API error (${response.status}): response too large`),
+          { status: 502, statusCode: 502 }
+        );
+      }
+      throw error;
+    });
     log('error', `YAZIO ${context} API error:`, errorText);
     throw Object.assign(
       new Error(`YAZIO API error (${response.status}): ${errorText}`),
@@ -277,7 +297,23 @@ async function parseJsonResponse<T>(response: Response, context: string) {
     );
   }
 
-  return (await response.json()) as T;
+  let bodyText: string;
+  try {
+    bodyText = await readResponseTextWithLimit(
+      response,
+      PROVIDER_JSON_MAX_RESPONSE_BYTES
+    );
+  } catch (error) {
+    if (error instanceof ResponseBodyTooLargeError) {
+      throw Object.assign(new Error('YAZIO API response is too large.'), {
+        status: 502,
+        statusCode: 502,
+      });
+    }
+    throw error;
+  }
+  signal?.throwIfAborted();
+  return JSON.parse(bodyText) as T;
 }
 
 async function getYazioAccessToken(
@@ -847,7 +883,7 @@ async function yazioFetch<T>(
     signal,
   });
   signal?.throwIfAborted();
-  const data = await parseJsonResponse<T>(response, path);
+  const data = await parseJsonResponse<T>(response, path, signal);
   signal?.throwIfAborted();
   return data;
 }

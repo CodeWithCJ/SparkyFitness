@@ -881,6 +881,7 @@ export function toChallengeEntry(row: MemberEntryRow): ChallengeEntry {
     ...(applied !== null ? { caloriesEstimate: estimate } : {}),
     calorieLinkId: row.calorie_link_id ?? null,
     calorieLinkResolution: row.calorie_link_resolution ?? null,
+    calorieLinkRole: row.calorie_link_role ?? null,
     calorieLinkSources: row.calorie_link_sources ?? null,
     elevationM: n(row.elevation_gain_meters),
   };
@@ -1113,17 +1114,27 @@ async function recomputeMemberLocked(
     lock,
     // The save rechecks the freeze marker: a period frozen since it was
     // read above keeps its stored days
-    periods.filter((w) => w.end >= from && w.start <= to)
+    periods.filter((w) => w.end >= from && w.start <= to),
+    // A reset that replaced the challenge since it was read gets none of
+    // this run's stale days.
+    challenge.created_at
   );
 }
 
-/** Scores the member-days waiting in the queue. Returns how many member runs it did. */
-export async function processScoreQueue(): Promise<number> {
+/**
+ * Scores the member-days waiting in the queue. Returns how many member runs it
+ * did. When `challengeIds` is given, only those challenges' queued days are
+ * taken, so a targeted caller (the demo seed) cannot lease unrelated work.
+ */
+export async function processScoreQueue(
+  challengeIds?: readonly string[]
+): Promise<number> {
   if (!(await challengesEnabled())) return 0;
   const batches = await challengeRepository.takeQueuedDays(
     SCORE_BATCH,
     SCORE_QUIET_SECONDS,
-    SCORE_LEASE_SECONDS
+    SCORE_LEASE_SECONDS,
+    challengeIds
   );
   let done = 0;
   const challenges = new Map<string, ChallengeRow | null>();
@@ -1293,7 +1304,8 @@ export async function finalizeChallenge(
             daysEligible: r.daysEligible,
             goalBonus: r.goalBonus,
           },
-        }))
+        })),
+      challenge.created_at
     );
     // A period that was not frozen (someone joined or left meanwhile) stops
     // the run: later periods wait, so periods always freeze in order and a
@@ -1308,7 +1320,7 @@ export async function finalizeChallenge(
     addDays(challenge.end_date, LATE_SYNC_DAYS + 1) <= today &&
     allFrozen
   ) {
-    await challengeRepository.markEnded(challenge.id);
+    await challengeRepository.markEnded(challenge.id, challenge.created_at);
   }
   return count;
 }

@@ -19,6 +19,13 @@ const checkConstraintMessages: Record<string, string> = {
   meal_foods_amounts_finite_nonnegative: amountsMessage,
 };
 
+// Unique indexes whose violation has a message of its own. The generic 409 text
+// says only that "a resource" exists; here the person can be told which.
+const uniqueViolationMessages: Record<string, string> = {
+  uq_external_data_providers_global_bls:
+    'The German Nutrient Database (BLS) provider already exists. Use its card to turn it on or off.',
+};
+
 interface ErrorFields {
   name?: unknown;
   message?: unknown;
@@ -94,6 +101,8 @@ const errorHandler = (
         if (error.code === '23505') {
           statusCode = 409;
           message =
+            (typeof error.constraint === 'string' &&
+              uniqueViolationMessages[error.constraint]) ||
             'Conflict: A resource with this unique identifier already exists.';
         } else if (
           error.code === '23514' &&

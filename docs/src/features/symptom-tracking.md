@@ -54,3 +54,5 @@ Nothing is deleted, and the AI assistant can still log and read your symptoms. S
 Family access has a **Symptoms** permission of its own, so a caregiver can read symptoms without seeing cycle data. See [Family & Friends Sharing](/features/family-friends-sharing).
 
 Next step: [Medications](/features/medications) to carry on from here.
+
+The mobile app can log these with no connection to your server. See [Offline Use](/features/exercises/offline-workouts#medications-mood-journal-measurements-and-symptoms).

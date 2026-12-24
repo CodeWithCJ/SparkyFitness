@@ -34,6 +34,7 @@
 
       /* --color-accent-primary:    hsl(20, 89%, 48%);    */
       --color-accent-primary: hsl(220, 91%, 64%);
+      --color-accent-fill: hsl(220, 91%, 56%);
       --color-accent-muted: hsl(220, 49%, 55%);
       --color-accent-ink: hsl(221, 83%, 38%);
       --color-accent-text: hsl(220, 88%, 94%);
@@ -165,6 +166,7 @@
       --color-icon-decorative: hsl(220, 10%, 50%);
 
       --color-accent-primary: hsl(220, 85%, 60%);
+      --color-accent-fill: hsl(220, 85%, 56%);
       --color-accent-muted: hsl(220, 65%, 66%);
       --color-accent-ink: hsl(220, 85%, 60%);
       --color-accent-text: hsl(221, 100%, 97%);
@@ -292,6 +294,7 @@
       --color-icon-decorative: hsl(220, 10%, 50%);
 
       --color-accent-primary: hsl(220, 85%, 60%);
+      --color-accent-fill: hsl(220, 85%, 56%);
       --color-accent-muted: hsl(220, 65%, 66%);
       --color-accent-ink: hsl(220, 85%, 60%);
       --color-accent-text: hsl(221, 100%, 97%);

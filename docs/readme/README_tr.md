@@ -94,6 +94,7 @@ SparkyFitness; sağlık, beslenme ve fitness alanlarında harici platformlar, gi
 - **Oura**
 - **Withings**
 - **COROS**
+- **Huawei Health** (test edilmedi)
 - **Amazfit / Zepp** (deneysel, ZeppBridge üzerinden)
 
 ### Antrenmanlar ve Aktivite Takibi

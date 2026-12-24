@@ -4,6 +4,7 @@ import {
   scaleMax,
   symptomEntryDays,
 } from '@workspace/shared';
+import WaitingMark from '../components/WaitingMark';
 import { useState, useMemo } from 'react';
 import {
   View,
@@ -473,6 +474,7 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
                     {item.symptom_name_snapshot ||
                       t('symptoms.symptom', { defaultValue: 'Symptom' })}
                   </Text>
+                  <WaitingMark entry={item} />
                   <Text className="text-xs text-text-muted">
                     {item.entry_date}
                     {item.started_at &&
@@ -545,7 +547,7 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
       {/* FAB to log symptom */}
       <TouchableOpacity
         onPress={() => navigation.navigate('SymptomLog')}
-        className="absolute bottom-6 right-6 bg-accent-primary w-14 h-14 rounded-full items-center justify-center shadow-lg border border-white/20"
+        className="absolute bottom-6 right-6 bg-accent-fill w-14 h-14 rounded-full items-center justify-center shadow-lg border border-white/20"
       >
         <Icon name="add" size={24} color="#ffffff" />
       </TouchableOpacity>

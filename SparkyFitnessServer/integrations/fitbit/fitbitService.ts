@@ -4,25 +4,19 @@ import { encrypt, decrypt, ENCRYPTION_KEY } from '../../security/encryption.js';
 import { log } from '../../config/logging.js';
 import { logRawResponse } from '../../utils/diagnosticLogger.js';
 import { withProviderTokenLock } from '../../models/externalProviderRepository.js';
+import { claimOAuthState, persistOAuthState } from '../../utils/oauthState.js';
 const FITBIT_API_BASE_URL = 'https://api.fitbit.com';
 const FITBIT_ACCOUNT_BASE_URL = 'https://www.fitbit.com';
 /**
  * Function to construct the Fitbit authorization URL
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function getAuthorizationUrl(userId: any, redirectUri: any) {
+async function getAuthorizationUrl(userId: string, redirectUri: string) {
   const client = await getSystemClient();
   try {
-    const result = await client.query(
-      `SELECT encrypted_app_id, app_id_iv, app_id_tag
-             FROM external_data_providers
-             WHERE user_id = $1 AND provider_type = 'fitbit'`,
-      [userId]
-    );
-    if (result.rows.length === 0) {
-      throw new Error('Fitbit client credentials not found for user.');
-    }
-    const { encrypted_app_id, app_id_iv, app_id_tag } = result.rows[0];
+    // One statement issues the nonce and returns the credentials, so the
+    // client_id in this URL always belongs to the row holding the nonce.
+    const { state, encrypted_app_id, app_id_iv, app_id_tag } =
+      await persistOAuthState(client, { userId, providerType: 'fitbit' });
     const clientId = await decrypt(
       encrypted_app_id,
       app_id_iv,
@@ -32,7 +26,6 @@ async function getAuthorizationUrl(userId: any, redirectUri: any) {
     // Required scopes for heart rate, steps, SpO2, temperature, weight, profile, and nutrition (for water)
     const scope =
       'activity heartrate oxygen_saturation respiratory_rate sleep weight temperature profile nutrition cardio_fitness';
-    const state = userId;
     return `${FITBIT_ACCOUNT_BASE_URL}/oauth2/authorize?response_type=code&client_id=${clientId}&scope=${scope}&redirect_uri=${redirectUri}&state=${state}`;
   } finally {
     client.release();
@@ -41,27 +34,30 @@ async function getAuthorizationUrl(userId: any, redirectUri: any) {
 /**
  * Function to exchange authorization code for access and refresh tokens
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function exchangeCodeForTokens(userId: any, code: any, redirectUri: any) {
+async function exchangeCodeForTokens(
+  state: unknown,
+  code: string,
+  redirectUri: string,
+  actorUserId: string
+) {
   const client = await getSystemClient();
   try {
-    const providerResult = await client.query(
-      `SELECT encrypted_app_id, app_id_iv, app_id_tag, encrypted_app_key, app_key_iv, app_key_tag
-             FROM external_data_providers
-             WHERE user_id = $1 AND provider_type = 'fitbit'`,
-      [userId]
-    );
-    if (providerResult.rows.length === 0) {
-      throw new Error('Fitbit client credentials not found for user.');
-    }
+    // Consumes the single-use state before anything is decrypted or sent to
+    // Fitbit; the claimed row is the one that gets the tokens.
     const {
+      id: providerRowId,
+      user_id: ownerUserId,
       encrypted_app_id,
       app_id_iv,
       app_id_tag,
       encrypted_app_key,
       app_key_iv,
       app_key_tag,
-    } = providerResult.rows[0];
+    } = await claimOAuthState(client, {
+      state,
+      providerType: 'fitbit',
+      actorUserId,
+    });
     const clientId = await decrypt(
       encrypted_app_id,
       app_id_iv,
@@ -111,9 +107,9 @@ async function exchangeCodeForTokens(userId: any, code: any, redirectUri: any) {
             SET encrypted_access_token = $1, access_token_iv = $2, access_token_tag = $3,
                 encrypted_refresh_token = $4, refresh_token_iv = $5, refresh_token_tag = $6,
                 scope = $7, token_expires_at = $8, external_user_id = $9, is_active = TRUE, updated_at = NOW()
-            WHERE user_id = $10 AND provider_type = 'fitbit'
+            WHERE id = $10 AND user_id = $11 AND provider_type = 'fitbit'
         `;
-    await client.query(updateQuery, [
+    const saved = await client.query(updateQuery, [
       encryptedAccessToken.encryptedText,
       encryptedAccessToken.iv,
       encryptedAccessToken.tag,
@@ -123,8 +119,14 @@ async function exchangeCodeForTokens(userId: any, code: any, redirectUri: any) {
       scope,
       tokenExpiresAt,
       externalUserId,
-      userId,
+      providerRowId,
+      ownerUserId,
     ]);
+    if (!saved.rowCount) {
+      throw new Error(
+        'Fitbit account could not be linked: the provider changed while linking.'
+      );
+    }
     return { success: true, externalUserId };
   } catch (error) {
     // @ts-expect-error TS(2571): Object is of type 'unknown'.

@@ -1,3 +1,5 @@
+import CopyTimeToggle from './CopyTimeToggle';
+import { useCopyTime } from '../hooks/useCopyTime';
 import {
   forwardRef,
   useCallback,
@@ -8,7 +10,6 @@ import {
 } from 'react';
 import { Platform, Text, TouchableOpacity, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import Toast from 'react-native-toast-message';
 import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
@@ -22,16 +23,22 @@ import {
 } from './ui/sheetChrome';
 import Icon from './Icon';
 import { useMealTypes } from '../hooks/useMealTypes';
-import { getLocalizedMealLabel } from '../constants/meals';
-import { getHistoricalMealTypeLabel } from '../utils/mealNutrition';
+import {
+  getHistoricalMealTypeLabel,
+  getMealTypeLabels,
+  entryMealTypeId,
+} from '../utils/mealNutrition';
 import { formatDateLabel } from '../utils/dateUtils';
 import { useCalendarPresentation } from '../utils/calendarLocalization';
-import { addDays, dayToPickerDate, localDateToDay } from '@workspace/shared';
+import {
+  MEAL_COPY_MAX_DAYS as MAX_COPY_DAYS,
+  addDays,
+  dayToPickerDate,
+  localDateToDay,
+} from '@workspace/shared';
 import type { CopyFoodEntriesPayload } from '../services/api/foodEntriesApi';
 
 const QUICK_TARGETS = ['now', 'today', 'tomorrow'] as const;
-/** The most days one meal is copied to at once (#2920). */
-const MAX_COPY_DAYS = 31;
 
 /**
  * A day picked in the calendar as a local YYYY-MM-DD day string. The picker
@@ -121,11 +128,17 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       singleFood?: CopySingleFoodOptions;
     } | null>(null);
     const [targetDate, setTargetDate] = useState<string>('');
+    const copyTime = useCopyTime('date');
+    const shortcut = useCopyTime('yesterday');
     const [targetMealTypeId, setTargetMealTypeId] = useState<string | null>(
       null
     );
 
-    const { mealTypes, defaultMealTypeId } = useMealTypes();
+    const {
+      mealTypes,
+      allMealTypes = mealTypes,
+      defaultMealTypeId,
+    } = useMealTypes();
     // The quick target the person tapped. It is about when to copy, so picking
     // another meal keeps it; picking a calendar day by hand clears it.
     const [quickTarget, setQuickTarget] = useState<QuickTarget | null>(null);
@@ -179,6 +192,15 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
     const canCopySeveralDays =
       onCopyMany != null && !move && source != null && !source.singleFood;
     const isSeveralDays = canCopySeveralDays && severalDays;
+    const sourceId =
+      source &&
+      entryMealTypeId(
+        {
+          meal_type: source.mealTypeName,
+          meal_type_id: source.mealTypeId ?? undefined,
+        },
+        allMealTypes
+      );
     // Copying a whole meal onto itself does nothing useful.
     const severalDayTargets = useMemo(
       () =>
@@ -187,10 +209,10 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
             !(
               source != null &&
               day === source.date &&
-              source.mealTypeId === targetMealTypeId
+              sourceId === targetMealTypeId
             )
         ),
-      [targetDates, source, targetMealTypeId]
+      [targetDates, source, sourceId, targetMealTypeId]
     );
 
     const applyQuickTarget = useCallback(
@@ -226,42 +248,37 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       [targetDate]
     );
 
-    const displayMealType = useCallback(
-      (mealType: { name: string; user_id: string | null }) => {
-        if (mealType.user_id != null) return mealType.name;
-        const key =
-          mealType.name.toLowerCase() === 'snack'
-            ? 'snacks'
-            : mealType.name.toLowerCase();
-        return getLocalizedMealLabel(t, key);
-      },
-      [t]
-    );
-
-    const sourceTitle = useMemo(() => {
-      if (!source) return '';
-      if (source.mealTypeId) {
-        const mt = mealTypes.find((m) => m.id === source.mealTypeId);
-        if (mt) return displayMealType(mt);
-      }
-      return getHistoricalMealTypeLabel(source.mealTypeName, t);
-    }, [source, mealTypes, displayMealType, t]);
+    const labels = getMealTypeLabels(mealTypes, t);
+    const sourceTitle = source
+      ? (sourceId && labels.get(sourceId)) ||
+        getHistoricalMealTypeLabel(source.mealTypeName, t)
+      : '';
+    const needsChoice = !move && !source?.singleFood && !isSeveralDays;
+    const waitingForChoice = needsChoice && !copyTime.visible;
+    // A hidden meal can still be the source. Check the destination against
+    // the visible choices on each render in case the list changes while open.
+    const targetType = mealTypes.find((mt) => mt.id === targetMealTypeId);
+    const actionDisabled =
+      isPending ||
+      waitingForChoice ||
+      !source ||
+      !targetType ||
+      (!move && !source.singleFood && !sourceId) ||
+      (isSeveralDays ? severalDayTargets.length === 0 : !targetDate) ||
+      (move
+        ? move.isDestinationDisabled(targetDate, targetType.id)
+        : // Only a single food can be copied back into the same slot.
+          !isSeveralDays &&
+          !source.singleFood &&
+          source.date === targetDate &&
+          sourceId === targetType.id);
 
     const handleCopy = useCallback(() => {
-      if (isPending || !source || !targetMealTypeId) return;
-      if (!isSeveralDays && !targetDate) return;
+      if (actionDisabled) return;
       if (move) {
-        if (!move.isDestinationDisabled(targetDate, targetMealTypeId)) {
-          move.onConfirm(targetDate, targetMealTypeId);
-        }
+        move.onConfirm(targetDate, targetType.id);
         return;
       }
-      // The server /food-entries/copy endpoint matches meal types by NAME only
-      // (verified contract), so the payload carries names. Selection in the UI
-      // is by canonical id; the name is resolved here so two categories that
-      // share a name but differ by id stay unambiguous client-side.
-      const targetType = mealTypes.find((mt) => mt.id === targetMealTypeId);
-      if (!targetType) return;
 
       // A single food is copied by meal-type id, so duplicate names do not
       // matter for it.
@@ -278,39 +295,15 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
         return;
       }
 
-      // A name-only endpoint cannot tell two same-named types apart. Block the
-      // copy instead of silently copying to/from the wrong type.
-      const nameIsAmbiguous = (name: string) => {
-        const lower = name.toLowerCase();
-        return (
-          mealTypes.filter((mt) => mt.name.toLowerCase() === lower).length > 1
-        );
-      };
-      if (
-        nameIsAmbiguous(source.mealTypeName) ||
-        nameIsAmbiguous(targetType.name)
-      ) {
-        Toast.show({
-          type: 'error',
-          text1: t('copyMeal.duplicateTitle', {
-            defaultValue: "Can't copy meal",
-          }),
-          text2: t('copyMeal.duplicateMessage', {
-            defaultValue:
-              'Duplicate meal-type names cannot currently be used for Copy Meal.',
-          }),
-        });
-        return;
-      }
+      if (!sourceId) return;
 
       if (isSeveralDays) {
-        if (severalDayTargets.length === 0) return;
         onCopyMany?.(
           severalDayTargets.map((day) => ({
             sourceDate: source.date,
-            sourceMealType: source.mealTypeName,
+            sourceMealType: sourceId,
             targetDate: day,
-            targetMealType: targetType.name,
+            targetMealType: targetType.id,
           }))
         );
         return;
@@ -319,24 +312,25 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       onCopy(
         {
           sourceDate: source.date,
-          sourceMealType: source.mealTypeName,
+          sourceMealType: sourceId,
           targetDate,
-          targetMealType: targetType.name,
+          targetMealType: targetType.id,
+          ...(copyTime.enabled && { useCurrentTime: true }),
         },
         { targetMealTypeId: targetType.id, quickTarget }
       );
     }, [
       source,
+      copyTime.enabled,
+      actionDisabled,
       targetDate,
-      targetMealTypeId,
-      mealTypes,
+      targetType,
+      sourceId,
       onCopy,
       onCopyMany,
       isSeveralDays,
       severalDayTargets,
       move,
-      isPending,
-      t,
       quickTarget,
     ]);
 
@@ -425,9 +419,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
                     isSeveralDays ? 'hidden' : ''
                   }`}
                 >
-                  {/* Now logs a single food at the current time. The meal copy
-                    endpoint keeps each entry's own time, so a whole meal gets
-                    Today and Tomorrow only. */}
+                  {/* Single foods have a separate Now shortcut. */}
                   {QUICK_TARGETS.filter(
                     (target) => source.singleFood || target !== 'now'
                   ).map((target) => {
@@ -523,7 +515,11 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
 
                 {/* Target meal type */}
                 <Text className="text-xs font-semibold uppercase text-text-muted mt-4 mb-2">
-                  {t('copyMeal.targetMeal', { defaultValue: 'Target meal' })}
+                  {targetType
+                    ? t('copyMeal.targetMeal', { defaultValue: 'Target meal' })
+                    : t('copyMeal.chooseTargetMeal', {
+                        defaultValue: 'Choose a target meal',
+                      })}
                 </Text>
                 <View className="flex-row flex-wrap gap-2 mb-6">
                   {mealTypes.map((mt) => {
@@ -532,7 +528,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
                       <TouchableOpacity
                         key={mt.id}
                         accessibilityRole="button"
-                        accessibilityLabel={displayMealType(mt)}
+                        accessibilityLabel={labels.get(mt.id)}
                         accessibilityState={{ selected: isSelected }}
                         onPress={() => setTargetMealTypeId(mt.id)}
                         activeOpacity={0.7}
@@ -549,32 +545,21 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
                               : 'text-text-primary'
                           }`}
                         >
-                          {displayMealType(mt)}
+                          {labels.get(mt.id)}
                         </Text>
                       </TouchableOpacity>
                     );
                   })}
                 </View>
 
+                {needsChoice && (
+                  <CopyTimeToggle {...copyTime} shortcut={shortcut} />
+                )}
                 <Button
                   variant="primary"
                   onPress={handleCopy}
                   accessibilityLabel={actionLabel}
-                  disabled={
-                    isPending ||
-                    !targetMealTypeId ||
-                    (isSeveralDays
-                      ? severalDayTargets.length === 0
-                      : !targetDate) ||
-                    // Copying a whole meal onto itself does nothing useful, but a
-                    // single food can be logged again in the same meal.
-                    (move
-                      ? move.isDestinationDisabled(targetDate, targetMealTypeId)
-                      : !isSeveralDays &&
-                        !source.singleFood &&
-                        source.date === targetDate &&
-                        source.mealTypeId === targetMealTypeId)
-                  }
+                  disabled={actionDisabled}
                 >
                   {isPending ? pendingLabel : actionLabel}
                 </Button>

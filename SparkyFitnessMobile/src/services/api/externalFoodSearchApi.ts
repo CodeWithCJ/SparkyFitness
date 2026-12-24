@@ -1,12 +1,13 @@
 import { apiFetch, normalizeUrl } from './apiClient';
 import { AI_TIMEOUT_MS } from '../../utils/concurrency';
-import type {
-  FoodPhotoEstimateErrorCode,
-  FoodPhotoEstimateResponse,
-  FoodPhotoScaleContext,
-  BarcodeLookupResponse,
-  NormalizedFood,
-  NutritionLabelScanResult,
+import {
+  FOOD_ESTIMATE_TEXT_MAX_LENGTH,
+  type FoodPhotoEstimateErrorCode,
+  type FoodPhotoEstimateResponse,
+  type FoodPhotoScaleContext,
+  type BarcodeLookupResponse,
+  type NormalizedFood,
+  type NutritionLabelScanResult,
 } from '@workspace/shared';
 import { readSavedBarcodeResult } from '../../offline/foodLibrary';
 import { withOfflineFallback } from '../../offline/withOfflineFallback';
@@ -757,6 +758,14 @@ export interface ImagePayload {
   mimeType: string;
 }
 
+/** A text-only estimate (#1703): describe the meal in words, no photos. */
+export interface EstimateFoodTextInput {
+  description: string;
+  totalWeight?: number;
+  weightUnit?: 'g' | 'oz';
+  signal?: AbortSignal;
+}
+
 export interface EstimateFoodPhotoInput {
   /** One or more images for a single estimate. Preferred over base64Image/mimeType. */
   images?: ImagePayload[];
@@ -809,23 +818,39 @@ export async function estimateFoodPhoto(
       : input.base64Image && input.mimeType
         ? [{ base64Image: input.base64Image, mimeType: input.mimeType }]
         : [];
-  if (images.length === 0) {
+  const description = input.description ?? '';
+  const trimmedDescription = description.trim();
+  if (images.length === 0 && trimmedDescription === '') {
     throw new FoodPhotoEstimateError(
       'INVALID_REQUEST',
-      'At least one image is required.'
+      'At least one image or a meal description is required.'
+    );
+  }
+  if (
+    images.length === 0 &&
+    description.length > FOOD_ESTIMATE_TEXT_MAX_LENGTH
+  ) {
+    throw new FoodPhotoEstimateError(
+      'INVALID_REQUEST',
+      `Description must be at most ${FOOD_ESTIMATE_TEXT_MAX_LENGTH} characters.`
     );
   }
 
-  const body: Record<string, unknown> = {
-    images: images.map((img) => ({
+  const body: Record<string, unknown> = {};
+  if (images.length > 0) {
+    body.images = images.map((img) => ({
       image: img.base64Image,
       mime_type: img.mimeType,
-    })),
-  };
-  if (input.description !== undefined) body.description = input.description;
+    }));
+  }
+  if (images.length === 0) {
+    body.description = trimmedDescription;
+  } else if (input.description !== undefined) {
+    body.description = input.description;
+  }
   if (input.totalWeight !== undefined) body.total_weight = input.totalWeight;
   if (input.weightUnit !== undefined) body.weight_unit = input.weightUnit;
-  if (input.scaleContext !== undefined) {
+  if (images.length > 0 && input.scaleContext !== undefined) {
     body.scaleContext = {
       frameWidthCm: input.scaleContext.frameWidthCm,
       frameHeightCm: input.scaleContext.frameHeightCm,

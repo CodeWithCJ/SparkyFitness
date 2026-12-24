@@ -496,6 +496,8 @@ export const manageCheckinInput = z.object({
   entry_date: dateSchema
     .optional()
     .describe(withDayNote('Date for the entry (YYYY-MM-DD)')),
+  // Unpublished, it would be dropped and the call would fall back to today.
+  date: dateSchema.optional().describe(withDayNote('Same as entry_date')),
   // biometrics
   weight: z.coerce.number().min(0).optional().describe('Weight value'),
   weight_unit: weightUnitEnum

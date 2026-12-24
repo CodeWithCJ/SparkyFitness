@@ -15,7 +15,8 @@ import {
 } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
-import { dateTypeToDate } from './TimeSheet';
+import { dateToTimeString, dateTypeToDate } from './TimeSheet';
+import TimeWheel, { applyTimeToDate, mergeCalendarDate } from './TimeWheel';
 import Toast from 'react-native-toast-message';
 import { useAppLocale } from '../localization';
 
@@ -151,7 +152,9 @@ const FastingProtocolSheet = forwardRef<FastingProtocolSheetRef>(
 
     const handleStartChange = useCallback(({ date }: { date: DateType }) => {
       const js = dateTypeToDate(date);
-      if (js && !Number.isNaN(js.getTime())) setStartDate(js);
+      if (js && !Number.isNaN(js.getTime())) {
+        setStartDate((prev) => mergeCalendarDate(prev, js));
+      }
     }, []);
 
     const isCustom = selectedPresetId === CUSTOM_PRESET_ID;
@@ -377,52 +380,63 @@ const FastingProtocolSheet = forwardRef<FastingProtocolSheetRef>(
               </TouchableOpacity>
 
               {showStartPicker && (
-                <DateTimePicker
-                  mode="single"
-                  date={startDate}
-                  timePicker
-                  use12Hours={use12Hours}
-                  onChange={handleStartChange}
-                  components={{
-                    IconPrev: (
-                      <Icon name="chevron-back" size={18} color={textPrimary} />
-                    ),
-                    IconNext: (
-                      <Icon
-                        name="chevron-forward"
-                        size={18}
-                        color={textPrimary}
-                      />
-                    ),
-                  }}
-                  styles={{
-                    selected: { backgroundColor: accentPrimary },
-                    selected_label: { color: '#FFFFFF' },
-                    today: { borderColor: accentPrimary, borderWidth: 1 },
-                    day_label: { color: textPrimary },
-                    weekday_label: { color: textSecondary },
-                    month_selector_label: {
-                      color: textPrimary,
-                      fontWeight: '600',
-                    },
-                    year_selector_label: {
-                      color: textPrimary,
-                      fontWeight: '600',
-                    },
-                    time_selector_label: {
-                      color: textPrimary,
-                      fontWeight: '600',
-                    },
-                    disabled_label: { color: textMuted },
-                    month_label: { color: textPrimary },
-                    year_label: { color: textPrimary },
-                    time_label: { color: textPrimary },
-                    selected_month: { backgroundColor: accentPrimary },
-                    selected_month_label: { color: '#FFFFFF' },
-                    selected_year: { backgroundColor: accentPrimary },
-                    selected_year_label: { color: '#FFFFFF' },
-                  }}
-                />
+                <View className="mt-2">
+                  <DateTimePicker
+                    mode="single"
+                    date={startDate}
+                    onChange={handleStartChange}
+                    components={{
+                      IconPrev: (
+                        <Icon
+                          name="chevron-back"
+                          size={18}
+                          color={textPrimary}
+                        />
+                      ),
+                      IconNext: (
+                        <Icon
+                          name="chevron-forward"
+                          size={18}
+                          color={textPrimary}
+                        />
+                      ),
+                    }}
+                    styles={{
+                      selected: { backgroundColor: accentPrimary },
+                      selected_label: { color: '#FFFFFF' },
+                      today: { borderColor: accentPrimary, borderWidth: 1 },
+                      day_label: { color: textPrimary },
+                      weekday_label: { color: textSecondary },
+                      month_selector_label: {
+                        color: textPrimary,
+                        fontWeight: '600',
+                      },
+                      year_selector_label: {
+                        color: textPrimary,
+                        fontWeight: '600',
+                      },
+                      disabled_label: { color: textMuted },
+                      month_label: { color: textPrimary },
+                      year_label: { color: textPrimary },
+                      selected_month: { backgroundColor: accentPrimary },
+                      selected_month_label: { color: '#FFFFFF' },
+                      selected_year: { backgroundColor: accentPrimary },
+                      selected_year_label: { color: '#FFFFFF' },
+                    }}
+                  />
+                  <View className="border-t border-border-subtle mt-1 pt-2">
+                    <Text className="text-xs font-semibold uppercase text-text-muted tracking-wide mb-1 px-1">
+                      {t('fastingEdit.time', { defaultValue: 'Time' })}
+                    </Text>
+                    <TimeWheel
+                      value={dateToTimeString(startDate)}
+                      use12Hours={use12Hours}
+                      onChange={(hhmm) =>
+                        setStartDate((prev) => applyTimeToDate(prev, hhmm))
+                      }
+                    />
+                  </View>
+                </View>
               )}
 
               <Button

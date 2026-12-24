@@ -6,7 +6,7 @@ The Check-In page in SparkyFitness allows you to quickly log your daily progress
 
 ## Measurements tab
 
-Log your weight, height, steps, body metrics, and any custom categories you've created. See [Measurements](/features/measurements) for more information.
+Log your weight, height, steps, body metrics, and any custom categories you've created. See [Measurements](/features/measurements) for more information. A yes/no custom category can be shown as a routine with a schedule and reminders; see [Routines](/features/routines).
 
 ## Fasting & Mood tab
 
@@ -117,3 +117,5 @@ Like any other item in the **+** menu, you can move or hide **Daily Check-In** i
 If a tab is missing, check **Settings → Profile & Account → Features**.
 
 Next step: [Measurements](/features/measurements) to carry on from here.
+
+The mobile app can log your mood, measurements and daily custom values with no connection to your server; progress photos need one. See [Offline Use](/features/exercises/offline-workouts#medications-mood-journal-measurements-and-symptoms).
