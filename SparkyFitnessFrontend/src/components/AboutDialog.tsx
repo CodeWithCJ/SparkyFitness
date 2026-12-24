@@ -78,12 +78,12 @@ const AboutDialog: React.FC<AboutDialogProps> = ({
               </p>
               <div>
                 <Trans
-                  i18nKey="aboutDialog.joinOurCommunityOnDiscord"
+                  i18nKey="aboutDialog.joinOurCommunityOnDiscord2"
                   defaults={
-                    'Join our community on Discord: <link>discord.gg/vcnMT5cPEA</link>'
+                    'Join our community on Discord: <site>discord.gg/vcnMT5cPEA</site>'
                   }
                   components={{
-                    link: (
+                    site: (
                       <a
                         href="https://discord.gg/vcnMT5cPEA"
                         target="_blank"
@@ -96,12 +96,12 @@ const AboutDialog: React.FC<AboutDialogProps> = ({
               </div>
               <div>
                 <Trans
-                  i18nKey="aboutDialog.forMoreInformationVisitThe"
+                  i18nKey="aboutDialog.forMoreInformationVisitThe2"
                   defaults={
-                    'For more information, visit the <link>GitHub repository</link>.'
+                    'For more information, visit the <site>GitHub repository</site>.'
                   }
                   components={{
-                    link: (
+                    site: (
                       <a
                         href="https://github.com/CodeWithCJ/SparkyFitness"
                         target="_blank"

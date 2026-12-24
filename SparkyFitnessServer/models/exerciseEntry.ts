@@ -467,6 +467,39 @@ async function updateExerciseEntryTelemetryOnly(
   }
 }
 
+/**
+ * Writes a provider's own average and maximum heart rate over the values taken
+ * from its samples. A value not given keeps what is stored, and so does an
+ * average the person corrected in the diary.
+ */
+async function updateExerciseEntryHeartRate(
+  id: string,
+  userId: string,
+  heartRate: { avg_heart_rate?: unknown; max_heart_rate?: unknown }
+) {
+  const client = await getClient(userId);
+  try {
+    await client.query(
+      `UPDATE exercise_entries
+       SET avg_heart_rate = CASE
+             WHEN 'avg_heart_rate' = ANY(COALESCE(manual_fields, '{}'))
+               THEN avg_heart_rate
+             ELSE COALESCE($1, avg_heart_rate)
+           END,
+           max_heart_rate = COALESCE($2, max_heart_rate), updated_at = now()
+       WHERE id = $3 AND user_id = $4`,
+      [
+        heartRate.avg_heart_rate ?? null,
+        heartRate.max_heart_rate ?? null,
+        id,
+        userId,
+      ]
+    );
+  } finally {
+    client.release();
+  }
+}
+
 /** Partial payload accepted by applyWatchTelemetryAtomically. */
 export interface WatchTelemetryFields {
   avg_heart_rate?: number | null;
@@ -708,6 +741,7 @@ async function applyWatchTelemetryAtomically(
             watch_telemetry_observed_at?: unknown;
             exercise_preset_entry_id?: string | null;
             calorie_link_id?: string | null;
+            manual_fields?: unknown;
           }
         | undefined;
       if (!entry) {
@@ -748,6 +782,10 @@ async function applyWatchTelemetryAtomically(
         entry,
         proposed
       );
+      // Read under the row lock: an average corrected in the diary stays.
+      if (storedManualFields(entry.manual_fields).includes('avg_heart_rate')) {
+        delete fields.avg_heart_rate;
+      }
       await _updateExerciseEntryWatchTelemetryWithClient(
         client,
         id,
@@ -3245,6 +3283,7 @@ export { getExerciseEntryOwnerId };
 export { updateExerciseEntry };
 export { isExerciseImageReferenced };
 export { updateExerciseEntryTelemetryOnly };
+export { updateExerciseEntryHeartRate };
 export { _updateExerciseEntryTelemetryOnlyWithClient };
 export { updateExerciseEntriesDateByPresetEntryIdWithClient };
 export { getWorkoutPlanAssignmentIdByPresetEntryIdWithClient };
@@ -3282,6 +3321,7 @@ export default {
   updateExerciseEntry,
   isExerciseImageReferenced,
   updateExerciseEntryTelemetryOnly,
+  updateExerciseEntryHeartRate,
   _updateExerciseEntryTelemetryOnlyWithClient,
   applyWatchTelemetryAtomically,
   filterStaleWatchTelemetryFields,

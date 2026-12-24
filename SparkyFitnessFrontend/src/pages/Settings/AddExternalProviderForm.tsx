@@ -16,6 +16,7 @@ import { useAuth } from '@/hooks/useAuth';
 import {
   useConnectFitbitMutation,
   useConnectOuraMutation,
+  useConnectHuaweiMutation,
   useConnectPolarMutation,
   useConnectCorosMutation,
   useConnectStravaMutation,
@@ -81,6 +82,8 @@ const AddExternalProviderForm = ({
     useConnectFitbitMutation();
   const { mutateAsync: handleConnectOura, isPending: isConnectingOura } =
     useConnectOuraMutation();
+  const { mutateAsync: handleConnectHuawei, isPending: isConnectingHuawei } =
+    useConnectHuaweiMutation();
   const { mutateAsync: handleConnectPolar, isPending: isConnectingPolar } =
     useConnectPolarMutation();
   const { mutateAsync: handleConnectCoros, isPending: isConnectingCoros } =
@@ -102,6 +105,7 @@ const AddExternalProviderForm = ({
     isCreatingGlobal ||
     isConnectingFitbit ||
     isConnectingOura ||
+    isConnectingHuawei ||
     isConnectingPolar ||
     isConnectingCoros ||
     isConnectingStrava ||
@@ -129,6 +133,7 @@ const AddExternalProviderForm = ({
     withings: () => handleConnectWithings(),
     fitbit: () => handleConnectFitbit(),
     oura: () => handleConnectOura(),
+    huawei: () => handleConnectHuawei(),
     polar: (id) => handleConnectPolar(id),
     coros_mcp: (id) => handleConnectCoros(id),
     strava: () => handleConnectStrava(),
@@ -426,15 +431,25 @@ const AddExternalProviderForm = ({
             setProvider={setNewProvider}
             fullSyncOnConnect={fullSyncOnConnect}
             setFullSyncOnConnect={setFullSyncOnConnect}
-            onCopy={(text) => {
-              navigator.clipboard.writeText(text);
-              toast({
-                title: t('common.copied', 'Copied!'),
-                description: t(
-                  'settings.addExternalProviderForm.urlCopiedToClipboard',
-                  'URL copied to clipboard.'
-                ),
-              });
+            onCopy={async (text) => {
+              try {
+                await navigator.clipboard.writeText(text);
+                toast({
+                  title: t('common.copied', 'Copied!'),
+                  description: t(
+                    'settings.addExternalProviderForm.urlCopiedToClipboard',
+                    'URL copied to clipboard.'
+                  ),
+                });
+              } catch {
+                toast({
+                  title: t(
+                    'settings.editProviderForm.copyFailed',
+                    'Copy Failed'
+                  ),
+                  variant: 'destructive',
+                });
+              }
             }}
           />
           {!isAdminMode && newProvider.provider_type === 'hevy' && (

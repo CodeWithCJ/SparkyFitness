@@ -1,4 +1,5 @@
 import { Input } from '@/components/ui/input';
+import { ProviderKeyLink } from './ProviderKeyLink';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -43,6 +44,10 @@ const OAUTH_PROVIDER_DASHBOARDS: Record<
     labelKey: `${OAUTH_DASHBOARD_LABELS}.oura`,
     url: 'https://developer.ouraring.com/applications',
   },
+  huawei: {
+    labelKey: `${OAUTH_DASHBOARD_LABELS}.huawei`,
+    url: 'https://developer.huawei.com/consumer/en/console',
+  },
   googlehealth: {
     labelKey: `${OAUTH_DASHBOARD_LABELS}.googlehealth`,
     url: 'https://console.cloud.google.com/apis/credentials',
@@ -80,6 +85,7 @@ export const ProviderSpecificFields = ({
     'withings',
     'fitbit',
     'oura',
+    'huawei',
     'googlehealth',
     'strava',
     'polar',
@@ -98,6 +104,7 @@ export const ProviderSpecificFields = ({
       'withings',
       'fitbit',
       'oura',
+      'huawei',
       'googlehealth',
       'strava',
       'polar',
@@ -220,6 +227,7 @@ export const ProviderSpecificFields = ({
               'withings',
               'fitbit',
               'oura',
+              'huawei',
               'googlehealth',
               'strava',
               'polar',
@@ -262,6 +270,7 @@ export const ProviderSpecificFields = ({
               'withings',
               'fitbit',
               'oura',
+              'huawei',
               'googlehealth',
               'strava',
               'polar',
@@ -594,9 +603,14 @@ export const ProviderSpecificFields = ({
         </>
       )}
 
-      {['withings', 'fitbit', 'oura', 'googlehealth', 'polar'].includes(
-        provider.provider_type || ''
-      ) && (
+      {[
+        'withings',
+        'fitbit',
+        'oura',
+        'huawei',
+        'googlehealth',
+        'polar',
+      ].includes(provider.provider_type || '') && (
         <p className="text-sm text-muted-foreground col-span-2">
           <Trans
             i18nKey="settings.providerSpecificFields.thisIntegrationUsesOAuth2You3"
@@ -628,6 +642,10 @@ export const ProviderSpecificFields = ({
               variant="ghost"
               size="icon"
               className="ml-2 h-5 w-5"
+              aria-label={t(
+                'settings.editProviderForm.copyCallbackUrl',
+                'Copy callback URL'
+              )}
               onClick={(e) => {
                 e.preventDefault();
                 onCopy(getCallbackUrl());
@@ -709,6 +727,9 @@ export const ProviderSpecificFields = ({
           )}
         </p>
       )}
+      {provider.provider_type === 'hevy' && (
+        <ProviderKeyLink providerType="hevy" />
+      )}
 
       {provider.provider_type === 'liftosaur' && (
         <p className="text-sm text-muted-foreground col-span-2">
@@ -721,6 +742,9 @@ export const ProviderSpecificFields = ({
           />
         </p>
       )}
+      {provider.provider_type === 'liftosaur' && (
+        <ProviderKeyLink providerType="liftosaur" />
+      )}
 
       {provider.provider_type === 'intervals' && (
         <p className="text-sm text-muted-foreground col-span-2">
@@ -729,6 +753,9 @@ export const ProviderSpecificFields = ({
             'Find your Athlete ID and API Key on intervals.icu under Settings > Developer Settings.'
           )}
         </p>
+      )}
+      {provider.provider_type === 'intervals' && (
+        <ProviderKeyLink providerType="intervals" />
       )}
 
       {provider.provider_type === 'nutritionix' && (

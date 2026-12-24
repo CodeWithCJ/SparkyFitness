@@ -94,6 +94,7 @@ SparkyFitness با پلتفرم‌های خارجی، دستگاه‌های پو
 - **Oura**
 - **Withings**
 - **COROS**
+- **Huawei Health** (آزمایش‌نشده)
 - **Amazfit / Zepp** (آزمایشی، از طریق ZeppBridge)
 
 ### تمرین‌ها و ردیابی فعالیت
