@@ -58,13 +58,7 @@ async function ensureBar(
   barId: string,
   actor: string
 ): Promise<void> {
-  // Waits for a plates-and-bars save in progress, and holds it off until this
-  // link commits, so a save never deletes a bar under a link it did not see
-  // (see savePlateInventoryWithClient).
-  await client.query(
-    'SELECT 1 FROM plate_inventories WHERE user_id = $1 FOR SHARE',
-    [userId]
-  );
+  await lockInventory(client, userId);
   if (await barExists(client, userId, barId)) return;
   if (barId.startsWith('preset-')) {
     const preference = await client.query<{ default_weight_unit: string }>(
@@ -80,10 +74,30 @@ async function ensureBar(
         inventoryConfigToBody(preset),
         actor
       );
-      if (created || (await barExists(client, userId, barId))) return;
+      if (created) return;
+      // Another save made the inventory after the lock above found no row,
+      // so lock the row it made before trusting the bar in it.
+      await lockInventory(client, userId);
+      if (await barExists(client, userId, barId)) return;
     }
   }
   throw new ValidationError('That bar is not in your plate inventory');
+}
+
+/**
+ * Waits for a plates-and-bars save in progress, and holds it off until this
+ * link commits, so a save never deletes a bar under a link it did not see
+ * (see savePlateInventoryWithClient). Locks nothing while there is no
+ * inventory row.
+ */
+async function lockInventory(
+  client: PoolClient,
+  userId: string
+): Promise<void> {
+  await client.query(
+    'SELECT 1 FROM plate_inventories WHERE user_id = $1 FOR SHARE',
+    [userId]
+  );
 }
 
 async function barExists(

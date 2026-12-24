@@ -23,6 +23,8 @@ interface PlateBarGraphicProps {
   machine?: PlateLoadedMachineFields | null;
   /** The exercise, for the bar or machine the person linked to it. */
   exerciseId?: string | null;
+  /** The account's unit, when the exercise is switched to another (#4049). */
+  preferredWeightUnit?: PlateUnit;
 }
 
 const PLATE_HEIGHT_MIN = 16;
@@ -137,6 +139,7 @@ export default function PlateBarGraphic({
   equipment,
   machine,
   exerciseId,
+  preferredWeightUnit,
 }: PlateBarGraphicProps) {
   const { t } = useTranslation();
   const load = usePlateLoad(
@@ -144,7 +147,8 @@ export default function PlateBarGraphic({
     weightUnit,
     equipment,
     machine,
-    exerciseId
+    exerciseId,
+    preferredWeightUnit
   );
   if (!load) return null;
   const { result, unit, isMachine } = load;

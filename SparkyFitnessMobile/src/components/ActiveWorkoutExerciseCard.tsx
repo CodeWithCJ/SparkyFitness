@@ -1942,6 +1942,15 @@ function ActiveWorkoutExerciseCard({
                   weightUnit
                 )}
                 weightUnit={weightUnit}
+                // The account's unit when this exercise is switched, so the
+                // graphic loads the same plates as the calculator (#4049).
+                preferredWeightUnit={
+                  unitSwitched?.weight
+                    ? weightUnit === 'kg'
+                      ? 'lbs'
+                      : 'kg'
+                    : undefined
+                }
                 equipment={plateEquipment}
                 machine={machine}
                 exerciseId={exercise.exercise_id}

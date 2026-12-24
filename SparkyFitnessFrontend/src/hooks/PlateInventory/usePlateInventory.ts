@@ -89,10 +89,13 @@ export const useSavePlateInventoryMutation = () => {
       // equipment its linked exercises count as.
       invalidateLinks();
     },
-    onError: (error) => {
-      // Read the latest, so reopening the form starts from it.
+    onError: async (error) => {
+      // Read the latest before the save settles, so reopening the form after
+      // the message starts from it.
       if (isPlateInventoryChanged(error)) {
-        queryClient.invalidateQueries({ queryKey: plateInventoryKeys.all });
+        await queryClient.invalidateQueries({
+          queryKey: plateInventoryKeys.all,
+        });
       }
     },
     meta: {
