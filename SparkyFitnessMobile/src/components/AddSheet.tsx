@@ -160,16 +160,21 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     const presentFrameRef = useRef<number | null>(null);
     const [showExerciseMenu, setShowExerciseMenu] = useState(false);
     // A rotation with the sheet open can leave it at the height and position
-    // it had in the other orientation (cut off below the screen when going back
-    // to portrait). Once the content has been measured again, snap to the
-    // current size.
+    // it had in the other orientation (cut off below the screen after going
+    // back to portrait). Opening the sheet measures it from scratch in either
+    // orientation, so close it and open it again, on the same menu. The close
+    // is a present that waits for the dismiss, as when a caller presents it
+    // while it is closing.
+    const wasLandscapeRef = useRef(isLandscape);
     useEffect(() => {
-      if (!isOpenRef.current) return;
-      const timer = setTimeout(() => {
-        bottomSheetRef.current?.snapToIndex(0);
-      }, 350);
-      return () => clearTimeout(timer);
-    }, [isLandscape]);
+      if (wasLandscapeRef.current === isLandscape) return;
+      wasLandscapeRef.current = isLandscape;
+      if (!isOpenRef.current || isDismissingRef.current) return;
+      pendingPresentRef.current = true;
+      pendingInitialMenuRef.current = showExerciseMenu ? 'exercise' : null;
+      isDismissingRef.current = true;
+      bottomSheetRef.current?.dismiss();
+    }, [isLandscape, showExerciseMenu]);
     const addMenuCards = useAppPreferencesStore((st) => st.addMenuCards);
     const addMenuOrder = useAppPreferencesStore((st) => st.addMenuOrder);
     const addMenuRowStyles = useAppPreferencesStore(
