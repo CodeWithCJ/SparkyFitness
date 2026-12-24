@@ -166,4 +166,51 @@ describe('getFatSecretNutrients caching and premier fallback', () => {
     expect(urls[3]).toContain('food_id=2');
     expect(urls[3]).not.toContain('include_food_images=true');
   });
+
+  it('keeps the original expiry when the basic fallback is reused', async () => {
+    const expiry = Date.now() + 1_000;
+    cache.set('client-r:basic:1', { data: payload(false), expiry });
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(new Response('down', { status: 503 }));
+
+    const result = await getFatSecretNutrients('1', 'client-r', 'secret');
+
+    expect(result).toEqual(payload(false));
+    expect(cache.get('client-r:basic:1')?.expiry).toBe(expiry);
+  });
+
+  it('puts the status on a non-JSON rate limit error only', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(async () => new Response('slow', { status: 429 }));
+    await expect(
+      getFatSecretNutrients('1', 'client-l', 'secret')
+    ).rejects.toMatchObject({ status: 429 });
+
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(async () => new Response('no', { status: 401 }));
+    await expect(
+      getFatSecretNutrients('2', 'client-l', 'secret')
+    ).rejects.not.toHaveProperty('status');
+  });
+
+  it('evicts nothing when a full cache rewrites an existing entry', async () => {
+    cache.set('oldest', { data: {}, expiry: 0 });
+    cache.set('client-f:premier:1', { data: {}, expiry: 0 });
+    for (let i = cache.size; i < 100; i++) {
+      cache.set(`filler-${i}`, { data: {}, expiry: 0 });
+    }
+    globalThis.fetch = vi
+      .fn()
+      .mockImplementation(async () => jsonResponse(payload(true)));
+
+    await getFatSecretNutrients('1', 'client-f', 'secret');
+    expect(cache.has('oldest')).toBe(true);
+
+    await getFatSecretNutrients('2', 'client-f', 'secret');
+    expect(cache.has('oldest')).toBe(false);
+    expect(cache.size).toBe(100);
+  });
 });

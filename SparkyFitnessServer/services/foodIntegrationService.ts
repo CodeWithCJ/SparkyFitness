@@ -140,7 +140,7 @@ function isPremierEntitlementError(error: unknown): boolean {
  * `assertNoFatSecretApiError` only covers the first, so re-run it over a parsed
  * non-OK body to keep `fatSecretErrorCode` available for classification.
  */
-function throwFatSecretHttpError(errorText: string): never {
+function throwFatSecretHttpError(errorText: string, status: number): never {
   try {
     assertNoFatSecretApiError(JSON.parse(errorText));
   } catch (parsedError) {
@@ -150,7 +150,10 @@ function throwFatSecretHttpError(errorText: string): never {
       throw parsedError;
     }
   }
-  throw new Error(`FatSecret API error: ${errorText}`);
+  const error = new Error(`FatSecret API error: ${errorText}`);
+  // Only the rate limit is passed on, so search enrichment stops asking. Other
+  // upstream statuses (a 401, say) must not become this server's response.
+  throw status === 429 ? Object.assign(error, { status }) : error;
 }
 
 async function getFatSecretNutrients(
@@ -219,7 +222,7 @@ async function getFatSecretNutrients(
       if (!response.ok) {
         const errorText = await response.text();
         log('error', 'FatSecret Food Get API error:', errorText);
-        throwFatSecretHttpError(errorText);
+        throwFatSecretHttpError(errorText, response.status);
       }
       const body = await response.json();
       assertNoFatSecretApiError(body);
@@ -261,17 +264,20 @@ async function getFatSecretNutrients(
         // starts no cooldown (transient) would miss the cache forever: reads
         // keep using the premier key while writes land on the basic one.
         const cachedBasic = readCache(false);
-        data =
-          cachedBasic !== undefined
-            ? cachedBasic
-            : await requestNutrients(false);
+        // Returned without re-storing, which would extend its 24 hour life.
+        if (cachedBasic !== undefined) return cachedBasic;
+        data = await requestNutrients(false);
       }
     }
-    // Store in cache, dropping the oldest entry once it is full
-    if (foodNutrientCache.size >= FOOD_CACHE_MAX_ENTRIES) {
+    // Store in cache, dropping the oldest entry to make room for a new one
+    const cacheKey = cacheKeyFor(servedPremier);
+    if (
+      !foodNutrientCache.has(cacheKey) &&
+      foodNutrientCache.size >= FOOD_CACHE_MAX_ENTRIES
+    ) {
       foodNutrientCache.delete(foodNutrientCache.keys().next().value);
     }
-    foodNutrientCache.set(cacheKeyFor(servedPremier), {
+    foodNutrientCache.set(cacheKey, {
       data: data,
       expiry: Date.now() + CACHE_DURATION_MS,
     });
