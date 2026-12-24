@@ -238,6 +238,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
   const isSelectionMode = isFoodSelectionMode(pickerMode);
   const selectionPickerMode = isSelectionMode ? pickerMode : undefined;
   const mealPlanTarget = lookupParams?.mealPlanTarget;
+  const recipeImportTarget = lookupParams?.recipeImportTarget;
 
   const cancelBarcodeLookup = useCallback(() => {
     // Invalidate before unlocking so an abandoned request cannot affect a retry.
@@ -361,6 +362,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
     pickerMode: selectionPickerMode,
     returnDepth,
     mealPlanTarget,
+    ...(recipeImportTarget ? { recipeImportTarget } : {}),
     ...extra,
   });
 
@@ -411,6 +413,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           returnDepth,
           mealTypeId,
           mealPlanTarget,
+          ...(recipeImportTarget ? { recipeImportTarget } : {}),
           returnRoute,
           barcodeLookup: {
             barcode,
