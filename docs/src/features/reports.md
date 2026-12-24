@@ -78,6 +78,7 @@ The nutrient columns and charts you see here are controlled by [Settings → Nut
 The **Measurements** tab shows your body measurements and synced health metrics, each in its own chart widget:
 
 - **Body measurements:** all measurements including your weight, height and BMR are shown as a trend chart.
+- **Derived indices:** BMI, waist-to-height, waist-to-hip, Relative Fat Mass and a body fat estimate can each have a chart. They start hidden; turn them on with **Customize layout**. The body fat chart is named after the formula it uses (Navy or BMI) and is separate from your recorded **Body Fat %**. A day appears only when its own measurements were logged; height alone carries over from earlier days, or from the first height in the range when no earlier one exists.
 - **Your custom measurement categories:** every category you create in [Measurements](/features/measurements) also has a trend chart.
 - **Health sync metrics:** information provided by your health sync provider (e.g. Google Health, Apple Health, etc.) is also reported. This includes steps, distance, heart rate, blood pressure, etc.
 

@@ -16,7 +16,6 @@ const oauthConsentDeletionSchema = z.object({
 });
 
 interface McpOAuthAuthGateDependencies {
-  isAuthHandlerMounted: () => boolean;
   isOAuthEnabled: () => Promise<boolean>;
   isOAuthAvailable: () => boolean;
 }
@@ -51,10 +50,7 @@ export function createMcpOAuthAuthGate(
   dependencies: McpOAuthAuthGateDependencies
 ) {
   return async (req: Request, res: Response, next: NextFunction) => {
-    if (
-      !req.originalUrl.startsWith('/api/auth') ||
-      !dependencies.isAuthHandlerMounted()
-    ) {
+    if (!req.originalUrl.startsWith('/api/auth')) {
       return next();
     }
 

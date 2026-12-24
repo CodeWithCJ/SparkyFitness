@@ -9,7 +9,6 @@ import {
   calculateWaistToHip,
   BodyFatAlgorithm,
   computeDerivedBodyIndices,
-  estimateBodyFatNavy,
   waistToHipThreshold,
   WAIST_TO_HEIGHT_REFERENCE,
 } from '@workspace/shared';
@@ -125,27 +124,6 @@ describe('calculateRelativeFatMass', () => {
   });
 });
 
-describe('estimateBodyFatNavy', () => {
-  it('reuses calculateBodyFatNavy', () => {
-    expect(estimateBodyFatNavy('male', 180, 90, 40)).toBe(
-      calculateBodyFatNavy('male', 180, 90, 40)
-    );
-    expect(estimateBodyFatNavy('female', 170, 75, 35, 100)).toBe(
-      calculateBodyFatNavy('female', 170, 75, 35, 100)
-    );
-  });
-
-  it('is null instead of throwing or returning 0 outside its domain', () => {
-    expect(estimateBodyFatNavy(null, 180, 90, 40)).toBeNull();
-    expect(estimateBodyFatNavy('male', null, 90, 40)).toBeNull();
-    expect(estimateBodyFatNavy('male', 180, null, 40)).toBeNull();
-    expect(estimateBodyFatNavy('male', 180, 90, null)).toBeNull();
-    expect(estimateBodyFatNavy('female', 170, 75, 35)).toBeNull();
-    expect(estimateBodyFatNavy('male', 180, 40, 40)).toBeNull();
-    expect(estimateBodyFatNavy('male', 180, -90, 40)).toBeNull();
-  });
-});
-
 describe('computeDerivedBodyIndices', () => {
   it('derives every index from one set of measurements', () => {
     const indices = computeDerivedBodyIndices({
@@ -203,6 +181,24 @@ describe('computeDerivedBodyIndices', () => {
     expect(indices.relativeFatMass).toBeNull();
     expect(indices.bodyFatEstimate).toBeNull();
   });
+
+  it.each([
+    ['a waist no larger than the neck', 'male', 180, 40, 40, null],
+    ['a result over 100%', 'female', 150, 250, 20, 200],
+    ['a woman with no hips', 'female', 170, 75, 35, null],
+  ] as const)(
+    'has no body-fat estimate for %s',
+    (_case, gender, heightCm, waistCm, neckCm, hipsCm) => {
+      const indices = computeDerivedBodyIndices({
+        gender,
+        heightCm,
+        waistCm,
+        neckCm,
+        hipsCm,
+      });
+      expect(indices.bodyFatEstimate).toBeNull();
+    }
+  );
 
   it('keeps the BMI value but drops the adult category in pregnancy', () => {
     const indices = computeDerivedBodyIndices({

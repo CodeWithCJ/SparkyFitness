@@ -257,3 +257,55 @@ describe('permissionUtils - canAccessUserData read/write segregation', () => {
     });
   });
 });
+
+describe('permissionUtils - canAccessUserData client reuse', () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let mockClient: any;
+
+  const OWNER_ID = 'owner-uuid';
+  const DELEGATE_ID = 'delegate-uuid';
+
+  beforeEach(() => {
+    mockClient = {
+      query: vi.fn().mockResolvedValue({ rowCount: 1 }),
+      release: vi.fn(),
+    };
+    // @ts-expect-error TS(2339): mockResolvedValue
+    getClient.mockResolvedValue(mockClient);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('runs the family check on a supplied connection instead of borrowing one', async () => {
+    // The write's transaction client: borrowing a second pool connection
+    // per check lets concurrent family writes exhaust the pool.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const provided: any = {
+      query: vi.fn().mockResolvedValue({ rowCount: 1 }),
+      release: vi.fn(),
+    };
+
+    const allowed = await canAccessUserData(
+      OWNER_ID,
+      'diary',
+      DELEGATE_ID,
+      provided
+    );
+
+    expect(allowed).toBe(true);
+    expect(getClient).not.toHaveBeenCalled();
+    expect(provided.query).toHaveBeenCalled();
+    // The caller owns the connection: it must not be released here.
+    expect(provided.release).not.toHaveBeenCalled();
+  });
+
+  it('still borrows and releases its own connection when none is supplied', async () => {
+    const allowed = await canAccessUserData(OWNER_ID, 'diary', DELEGATE_ID);
+
+    expect(allowed).toBe(true);
+    expect(getClient).toHaveBeenCalledWith(DELEGATE_ID);
+    expect(mockClient.release).toHaveBeenCalled();
+  });
+});

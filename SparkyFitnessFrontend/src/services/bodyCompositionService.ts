@@ -6,9 +6,11 @@
  */
 export {
   BodyFatAlgorithm,
-  calculateBodyFatBmi,
-  calculateBodyFatNavy,
+  calculateBodyFatPercentage,
   computeDerivedBodyIndices,
+  resolveBodyFatInputs,
+  type BodyFatCalculationFailure,
   type BodyFatGender,
+  type BodyFatMeasurementInputs,
   type DerivedBodyIndices,
 } from '@workspace/shared';

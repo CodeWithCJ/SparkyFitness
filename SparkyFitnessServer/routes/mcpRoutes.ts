@@ -12,6 +12,7 @@ import {
   registerRegistryTools,
   registerDevTools,
 } from '../ai/mcp/mcpAdapter.js';
+import { normalizeToolArguments } from '../ai/tools/normalizeToolArguments.js';
 import { resolveRemovedToolCall } from '../ai/tools/toolAliases.js';
 import onBehalfOfMiddleware from '../middleware/onBehalfOfMiddleware.js';
 import { resolveIsAdmin } from '../utils/adminCheck.js';
@@ -95,34 +96,6 @@ const mcpContextCache = new TtlCache<{
 
 // Reported to MCP clients; sourced from package.json so it tracks releases.
 const SERVER_VERSION = versionService.getAppVersion();
-
-/**
- * Recursively strips keys with null values from an object or array.
- * This is used to normalize optional parameters sent as null by LLM clients
- * (e.g. start_date: null) into undefined (omitted) so they satisfy Zod's .optional() validation.
- */
-function stripNulls(val: unknown): unknown {
-  if (Array.isArray(val)) {
-    return val.map((item: unknown) =>
-      item && typeof item === 'object' ? stripNulls(item) : item
-    );
-  }
-  if (val && typeof val === 'object') {
-    const obj = val as Record<string, unknown>;
-    const clean: Record<string, unknown> = {};
-    for (const key of Object.keys(obj)) {
-      const cleanedVal = obj[key];
-      if (cleanedVal !== null) {
-        clean[key] =
-          cleanedVal && typeof cleanedVal === 'object'
-            ? stripNulls(cleanedVal)
-            : cleanedVal;
-      }
-    }
-    return clean;
-  }
-  return val;
-}
 
 /**
  * A blank or malformed `x-on-behalf-of-user-id` is refused: falling back to the
@@ -209,19 +182,16 @@ router.post('/', async (req, res) => {
         ) {
           continue;
         }
-        // Normalize null arguments to undefined (omitted). This prevents
-        // validation errors (MCP -32602) on optional schema fields.
+        const name = String(r.params.name);
         if (r.params.arguments && typeof r.params.arguments === 'object') {
-          r.params.arguments = stripNulls(r.params.arguments);
+          r.params.arguments = normalizeToolArguments(name, r.params.arguments);
         }
         // Old tool and action names (#4138) are rewritten here because the SDK
         // refuses unknown names and enum values before a tool runs. A
         // read-only key always had to name the action.
-        const current = resolveRemovedToolCall(
-          String(r.params.name),
-          r.params.arguments,
-          { inferAction: !readOnly }
-        );
+        const current = resolveRemovedToolCall(name, r.params.arguments, {
+          inferAction: !readOnly,
+        });
         if (current) {
           r.params.name = current.name;
           r.params.arguments = current.args;

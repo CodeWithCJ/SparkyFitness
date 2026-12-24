@@ -29,6 +29,7 @@ const dose = {
   logDose: jest.fn(),
   toggleTaken: jest.fn(),
   logPrn: jest.fn(),
+  isSlotInFlight: jest.fn(() => false),
 } as unknown as ReturnType<typeof useLogDose>;
 const onOpenMedication = jest.fn();
 

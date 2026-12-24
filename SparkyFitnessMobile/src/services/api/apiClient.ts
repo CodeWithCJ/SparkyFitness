@@ -41,6 +41,8 @@ interface ApiFetchOptions {
    * must never reach another one switched to meanwhile.
    */
   serverConfig?: ServerConfig;
+  /** Public probes use proxy headers only. A 401 cannot expire the session. */
+  publicEndpoint?: boolean;
 }
 
 export async function apiFetch<T>(options: ApiFetchOptions): Promise<T> {
@@ -75,6 +77,8 @@ export async function apiFetch<T>(options: ApiFetchOptions): Promise<T> {
       `${baseUrl}${endpoint}`,
       {
         method,
+        // Expo fetch includes native session cookies by default.
+        ...(options.publicEndpoint ? { credentials: 'omit' as const } : {}),
         // Defeat the native HTTP cache (iOS NSURLCache/CFNetwork, Android OkHttp).
         // Left cacheable, it stores GET responses and silently replays
         // If-None-Match/If-Modified-Since on the next request, so the server (or a
@@ -89,7 +93,7 @@ export async function apiFetch<T>(options: ApiFetchOptions): Promise<T> {
         ...(method === 'GET' ? { cache: 'no-store' as const } : {}),
         headers: {
           ...proxyHeadersToRecord(config.proxyHeaders),
-          ...getAuthHeaders(config),
+          ...(!options.publicEndpoint && getAuthHeaders(config)),
           ...(body ? { 'Content-Type': 'application/json' } : {}),
           // Identify this client to the server as understanding the new meal
           // serving model (issue #1023). Older mobile builds omit this header
@@ -105,7 +109,11 @@ export async function apiFetch<T>(options: ApiFetchOptions): Promise<T> {
     );
 
     if (!response.ok) {
-      if (response.status === 401 && config.authType === 'session') {
+      if (
+        !options.publicEndpoint &&
+        response.status === 401 &&
+        config.authType === 'session'
+      ) {
         notifySessionExpired(config.id);
       }
       const errorText = await response.text();

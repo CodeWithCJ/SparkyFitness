@@ -176,6 +176,9 @@
       "brazilianPortuguese": "Português (Brasil)",
       "russian": "Русский",
       "turkish": "Türkçe",
+      "korean": "한국어",
+      "czech": "Čeština",
+      "bulgarian": "Български",
       "pickerHint": "Opens language selection menu",
       "changeFailed": "Couldn't change the language",
       "managedByIOS": "Managed by iOS",
@@ -1978,7 +1981,10 @@
     "focusMedia": "Exercise photo",
     "focusMediaSubtitle": "Show the exercise photo large or as a small thumbnail. You can change it during the workout.",
     "focusMediaLarge": "Large",
-    "focusMediaSmall": "Small"
+    "focusMediaSmall": "Small",
+    "exerciseSearchLanguage": "Exercise search language",
+    "exerciseSearchLanguageSubtitle": "Search online exercise databases that support languages, and name the exercises you add from them, in this language. Free Exercise DB keeps its catalog names.",
+    "exerciseSearchLanguageApp": "Same as app"
   },
   "restPeriod": {
     "title": "Rest period",
@@ -2459,6 +2465,21 @@
       "barTaken": "{{date}}: {{taken}} of {{due}} taken",
       "viewingDate": "Viewing {{date}}",
       "backToToday": "Back to today"
+    },
+    "timeGroups": {
+      "title": "Take at once",
+      "description": "Mark every pending dose at a time with one tap.",
+      "pendingCount_one": "{{count}} dose pending",
+      "pendingCount_other": "{{count}} doses pending",
+      "markAllA11y_one": "Mark all {{count}} dose at {{time}} as taken",
+      "markAllA11y_other": "Mark all {{count}} doses at {{time}} as taken",
+      "markAll": "Mark all as taken",
+      "takenFailed": "Failed to mark some doses as taken",
+      "skippedFailed": "Failed to mark some doses as skipped",
+      "takenToast_one": "Marked {{count}} dose as taken",
+      "takenToast_other": "Marked {{count}} doses as taken",
+      "skippedToast_one": "Marked {{count}} dose as skipped",
+      "skippedToast_other": "Marked {{count}} doses as skipped"
     },
     "checklist": {
       "titleToday": "Today's Checklist",
@@ -3726,6 +3747,10 @@
       "arScaleDetecting": "Detecting table...",
       "arScaleReady": "Table scale ready",
       "arScaleOff": "AR scale off",
+      "arHintFindTable": "Slide the phone slowly side to side over the table",
+      "arHintTiltDown": "Tilt the phone to look down",
+      "arHintMoveHigher": "Move a little higher",
+      "arScaleFrame": "{{width}} × {{height}} {{unit}} · {{distance}} {{unit}} away",
       "notSetUp": "AI photo estimates aren't set up",
       "setupHelp": "Open SparkyFitness in a browser and visit Settings → AI to add an AI provider, then return here.",
       "logManually": "Log manually"
@@ -4235,6 +4260,8 @@
     "saveNutritionFuture": "Save nutrition for future use"
   },
   "foodPhotoImprove": {
+    "arScaleSent": "Also sent to AI: the photo covers {{width}} × {{height}} {{unit}} of the table.",
+    "arScaleSentDistance": "Camera distance: {{distance}} {{unit}}.",
     "grams": "grams",
     "ounces": "ounces",
     "readingPhoto": "Reading your photo…",
@@ -5769,6 +5796,19 @@
     }
   },
   "foodDetail": {
+    "offPhoto": {
+      "title": "This food has no photo",
+      "find": "Find a photo on Open Food Facts",
+      "finding": "Looking...",
+      "use": "Use this photo",
+      "skip": "No thanks",
+      "added": "Photo added",
+      "failed": "Could not look up a photo",
+      "saveFailed": "Could not save the photo",
+      "notFound": "Open Food Facts has no photo of this product.",
+      "hasPhoto": "This food already has a photo. Reopen it to see the photo.",
+      "unavailable": "Open Food Facts could not be asked. Check that it is switched on in your food providers."
+    },
     "warning": {
       "calories": "High in calories",
       "sugars": "High in sugars",
@@ -6996,7 +7036,11 @@
     "confirmedDays_one": "Confirmed {{copied}} of {{count}} day",
     "confirmedDays_other": "Confirmed {{copied}} of {{count}} days",
     "checkDays": "Check your diary before retrying: {{days}}",
-    "failedDaysList": "Not copied: {{days}}"
+    "failedDaysList": "Not copied: {{days}}",
+    "jumpTitle": "Go to {{day}}?",
+    "jumpMessage": "Open the day you copied to, or stay here to copy something else.",
+    "jumpStay": "Stay",
+    "jumpGo": "Go to day"
   },
   "copyFromYesterday": {
     "changePreference": "Change preference",
@@ -8110,6 +8154,11 @@
     "saveFailed": "Failed to save draft"
   },
   "foodPhotoIntro": {
+    "tableScale": "Table scale",
+    "tableScaleFlat": "Hold flat, 25–35 cm up",
+    "tableScaleSteep": "Too steep",
+    "tableScaleTilted": "Tilted: less accurate",
+    "tableScaleHelp": "Turn it on with the badge at the top of the camera. Point down at the food on a table, from about 25 to 35 cm up, and slide the phone slowly side to side until the scale is ready. The measured size helps judge portions. It is approximate and does not weigh food.",
     "title": "Estimate nutrition from a photo",
     "subtitle": "Turn a meal photo into an editable nutrition estimate.",
     "weight": "Add weight when you know it",
@@ -12749,6 +12798,9 @@
     "deleteMarkerFailed": "Could not delete the marker"
   },
   "serverStatus": {
+    "updateApp": "App update recommended",
+    "updateServer": "Server update recommended",
+    "versionMismatch": "App {{appVersion}} and server {{serverVersion}} differ. Some features may not work as expected.",
     "notConfiguredTitle": "No server configured",
     "notConfiguredSubtitle": "Set up your server connection in Settings.",
     "goToSettings": "Go to Settings",

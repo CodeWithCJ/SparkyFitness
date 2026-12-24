@@ -1,3 +1,4 @@
+import type { DatabaseClient } from '../db/clientScope.js';
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import {
@@ -826,19 +827,13 @@ async function updateFoodEntryTime(
   entryId: string,
   userId: string,
   entryTime: string | null,
-  client?: PoolClient
+  client: DatabaseClient
 ) {
-  const ownClient = !client;
-  const activeClient = client ?? (await getClient(userId));
-  try {
-    const result = await activeClient.query(
-      'UPDATE food_entries SET entry_time = $1 WHERE id = $2 AND user_id = $3 RETURNING *',
-      [entryTime, entryId, userId]
-    );
-    return result.rows[0] || null;
-  } finally {
-    if (ownClient) activeClient.release();
-  }
+  const result = await client.query(
+    'UPDATE food_entries SET entry_time = $1 WHERE id = $2 AND user_id = $3 RETURNING *',
+    [entryTime, entryId, userId]
+  );
+  return result.rows[0] || null;
 }
 
 async function getFoodEntriesByDate(userId: string, selectedDate: string) {

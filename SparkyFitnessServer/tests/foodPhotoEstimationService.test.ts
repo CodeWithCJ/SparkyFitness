@@ -473,7 +473,37 @@ describe('estimateFoodPhotoNutrition', () => {
         'The table plane is approximately 55.4 cm from the camera.'
       );
       expect(prompt).toContain(
-        'Use this to calibrate plate diameter and portion gram weights.'
+        'Use it to measure the food instead of assuming a typical portion'
+      );
+      expect(prompt).toContain('cover only the part that is eaten');
+      expect(prompt).toContain('never list it as an item of its own');
+    });
+
+    it('asks for the portion size before the weight', async () => {
+      const m = mockFetch(googleBody(sampleEstimate));
+      await estimateFoodPhotoNutrition({
+        base64Image: TEST_BASE64,
+        mimeType: TEST_MIME,
+        userId: TEST_USER_ID,
+      });
+      const body = JSON.stringify(capturedBody(m));
+      const portionAt = body.indexOf('"portion_description":{');
+      expect(portionAt).toBeGreaterThan(-1);
+      expect(portionAt).toBeLessThan(body.indexOf('"estimated_grams":{'));
+    });
+
+    it('names the measured photo when several are sent', async () => {
+      const m = mockFetch(googleBody(sampleEstimate));
+      await estimateFoodPhotoNutrition({
+        images: [
+          { base64: TEST_BASE64, mimeType: TEST_MIME },
+          { base64: TEST_BASE64, mimeType: TEST_MIME },
+        ],
+        userId: TEST_USER_ID,
+        scaleContext: { frameWidthCm: 40, frameHeightCm: 30, imageNumber: 2 },
+      });
+      expect(googlePromptText(capturedBody(m))).toContain(
+        'the full frame of photo 2 (not the other photos) spans approximately 40 cm × 30 cm.'
       );
     });
 

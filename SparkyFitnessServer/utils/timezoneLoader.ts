@@ -1,17 +1,32 @@
-import { getUserPreferences } from '../models/preferenceRepository.js';
+import type { DatabaseClient } from '../db/clientScope.js';
+import {
+  getUserPreferences,
+  getUserTimezoneWithClient,
+} from '../models/preferenceRepository.js';
 import {
   isValidTimeZone,
   isDayString,
   compareDays,
   todayInZone,
 } from '@workspace/shared';
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function loadUserTimezone(userId: any) {
+
+function timezoneOrUtc(tz: string | null | undefined) {
+  return tz && isValidTimeZone(tz) ? tz : 'UTC';
+}
+
+// Inside a transaction only missing or invalid settings fall back to UTC.
+// A failed query must abort both edits.
+export async function loadUserTimezoneWithClient(
+  client: DatabaseClient,
+  userId: string
+) {
+  return timezoneOrUtc(await getUserTimezoneWithClient(client, userId));
+}
+
+async function loadUserTimezone(userId: string) {
   try {
     const prefs = await getUserPreferences(userId);
-    const tz = prefs?.timezone;
-    if (tz && isValidTimeZone(tz)) return tz;
-    return 'UTC';
+    return timezoneOrUtc(prefs?.timezone);
   } catch {
     return 'UTC';
   }

@@ -2,27 +2,31 @@
 
 Mistakes that burn tokens in code review. Avoid these and you'll ship faster.
 
+## Testing middleware order
+
+A source search for `app.use(...)` also matches a commented-out mount. Copying the production guards into a test app lets the two implementations drift. Use [application tests](testing-patterns.md#application-tests) to exercise the registered stack. Verify both the expected response and whether the downstream handler ran. Keep startup side effects out of `createApp()` so the same stack works in Supertest.
+
 ## Server Data Access
 
 ### ❌ WRONG: Using getSystemClient() for user queries
 
 ```typescript
-const client = getSystemClient(); // BYPASSES RLS!
+const client = await getSystemClient(); // BYPASSES RLS!
 const meals = await client.query('SELECT * FROM foods WHERE user_id = $1', [userId]);
 ```
 
 **Why it's wrong:** RLS is completely bypassed. If userId is forged, the query succeeds anyway. Family-access delegation is ignored.
 
-### ✅ RIGHT: Use getClient() to enforce RLS
+### ✅ RIGHT: Scope the checkout and preserve RLS
 
 ```typescript
-const client = getClient(userId, authenticatedUserId); // Sets RLS context
-try {
-  const meals = await client.query('SELECT * FROM foods WHERE user_id = $1', [userId]);
-} finally {
-  client.release();
-}
+const meals = await withClient(
+  { targetUserId: userId, actorUserId: authenticatedUserId },
+  (client) => client.query('SELECT * FROM foods WHERE user_id = $1', [userId])
+);
 ```
+
+The scope uses `getClient` and releases before independent work. Inside a transaction, pass the borrowed client to helpers. See [Database connections](database-connections.md).
 
 **Exception:** `getSystemClient()` is only for startup, migrations, admin, and RLS policy management. All user data queries use `getClient()`.
 
@@ -306,6 +310,26 @@ if (rows.length === 0) {
 Never read the value in one query and write it in another; two requests can both pass the check. Use one statement or `SELECT ... FOR UPDATE` in a transaction.
 
 **Fine in memory:** caches and sharing of in-flight requests, where a miss only costs a repeat lookup (`splitCache` in `SparkyFitnessServer/services/exerciseStatsService.ts`, `SparkyFitnessServer/utils/apiKeySessionCache.ts`). Provider tokens are the exception when issuing a new one revokes the old one: then every instance must see the same token.
+
+---
+
+## Running Tests & Validation
+
+### ❌ WRONG: Running Server, Frontend, and Mobile test suites in parallel
+
+```bash
+pnpm --filter sparkyfitnessserver test & pnpm --filter sparkyfitnessfrontend test & pnpm --filter sparkyfitnessmobile test
+```
+
+**Result:** Spawns dozens of Jest and Vitest workers simultaneously, exhausting CPU and memory, hanging the developer machine, and causing spurious worker `SIGSEGV` crashes and `waitFor`/DB pool timeouts.
+
+### ✅ RIGHT: Run one package's validation and tests at a time (sequentially)
+
+```bash
+(cd SparkyFitnessServer && pnpm run test:ci && pnpm run validate) &&
+  (cd SparkyFitnessFrontend && pnpm run test:ci && pnpm run validate) &&
+  (cd SparkyFitnessMobile && pnpm run test:ci && pnpm run validate)
+```
 
 ---
 

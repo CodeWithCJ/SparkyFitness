@@ -63,6 +63,7 @@ const MedicationDoseListCard: React.FC<MedicationDoseListCardProps> = ({
             onToggle={() => dose.toggleTaken(due)}
             onTake={() => dose.logDose(due, 'taken')}
             onSkip={() => dose.logDose(due, 'skipped')}
+            disabled={dose.isSlotInFlight(due)}
             title={due.medication.name}
             time={
               due.schedule.time_of_day

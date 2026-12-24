@@ -70,11 +70,11 @@ Cheap ways to learn things:
 - Database table index: read `docs/src/developer/database.md` (quick reference of all ~120 tables with one-line purpose). For detailed schema, read `shared/src/schemas/database/<Table>.zod.ts` (one small Zod file per table).
 - Database security & permissions: `docs/src/developer/database-security-tiers.md` (security tier, permission type, and RLS rules for every table).
 - API request/response contract: `shared/src/schemas/api/<Name>.api.zod.ts`.
-- Definition of done: CI (`.github/workflows/ci-tests.yml`) runs `pnpm run validate` (which includes Knip unused export & dead code checks in frontend and mobile) plus the package's CI test script for each changed package. Run those locally before declaring work complete.
+- Definition of done: CI (`.github/workflows/ci-tests.yml`) runs `pnpm run validate` (which includes Knip unused export & dead code checks in frontend and mobile) plus the package's CI test script for each changed package. Run those locally **one package at a time (sequentially — never run Server, Frontend, and Mobile test suites in parallel)** before declaring work complete.
 
 ## Same-diary meal copies
 
-`POST /api/v2/meal-copies` saves a selection and its retry receipt together. See `shared/src/schemas/api/MealCopy.api.zod.ts` and `SparkyFitnessServer/services/mealCopyService.ts`. Keep the original food-entry routes and internal callers on their existing matching rules.
+`POST /api/v2/meal-copies` saves a selection and its retry receipt together. See `shared/src/schemas/api/MealCopy.api.zod.ts` and `SparkyFitnessServer/services/mealCopyService.ts`. Chat and MCP use the same transactional service for `copy_from_yesterday`. Only the legacy food-entry copy routes retain their original matching rules.
 
 ## Recipe Book
 

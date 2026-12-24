@@ -32,6 +32,7 @@ import preferenceRepository from '../models/preferenceRepository.js';
 import foodRepository from '../models/foodRepository.js';
 import mealTypeRepository from '../models/mealType.js';
 import foodEntryService from '../services/foodEntryService.js';
+import { createOrReplayMealCopy } from '../services/mealCopyService.js';
 import { log } from '../config/logging.js';
 import { createOpenAI } from '@ai-sdk/openai';
 import {
@@ -57,6 +58,9 @@ vi.mock('../services/coachChatContextService.js', () => ({
 vi.mock('../models/chatWriteModeRepository.js', () => ({
   getChatWriteMode: vi.fn(async () => 'ask_for_edit_delete'),
   saveChatWriteMode: vi.fn(),
+}));
+vi.mock('../services/mealCopyService.js', () => ({
+  createOrReplayMealCopy: vi.fn(),
 }));
 vi.mock('../models/chatRepository');
 vi.mock('../models/userRepository');
@@ -631,6 +635,73 @@ describe('chatService', () => {
           user_id: null,
         },
       ]);
+    });
+
+    it.each([
+      { mealType: 'breakfast' },
+      { mealType: null },
+      { meal_typ: 'breakfast' },
+      { log_food: { food_name: 'Oats' } },
+    ])(
+      'rejects unknown copy fields before chat can discard them: %j',
+      async (args) => {
+        const ownerId = '33333333-3333-4333-8333-333333333333';
+        const model = scriptModel([
+          toolCallStep({
+            action: 'copy_from_yesterday',
+            source_date: '2026-06-09',
+            target_date: '2026-06-10',
+            ...args,
+          }),
+          textStep('Could not copy the meal.'),
+        ]);
+        await chatService.processChatMessage(
+          [{ role: 'user', content: 'Copy breakfast' }],
+          'svc-1',
+          ownerId,
+          ownerId
+        );
+        expect(createOrReplayMealCopy).not.toHaveBeenCalled();
+        expect(foodEntryService.createFoodEntry).not.toHaveBeenCalled();
+        const feedback = model.doGenerateCalls[1].prompt.filter(
+          (m) => m.role === 'tool'
+        );
+        expect(JSON.stringify(feedback)).toContain('Unrecognized key');
+      }
+    );
+
+    it('treats null optional meal selectors as omitted in chat', async () => {
+      const ownerId = '33333333-3333-4333-8333-333333333333';
+      vi.mocked(createOrReplayMealCopy).mockResolvedValueOnce({
+        copied: 2,
+        skippedEmpty: 0,
+        replayed: false,
+      });
+      scriptModel([
+        toolCallStep({
+          action: 'copy_from_yesterday',
+          source_date: '2026-06-09',
+          target_date: '2026-06-10',
+          meal_type: null,
+          meal_type_id: null,
+        }),
+        textStep('Copied the day.'),
+      ]);
+      await chatService.processChatMessage(
+        [{ role: 'user', content: 'Copy the whole day' }],
+        'svc-1',
+        ownerId,
+        ownerId
+      );
+      expect(createOrReplayMealCopy).toHaveBeenCalledExactlyOnceWith(
+        ownerId,
+        ownerId,
+        expect.objectContaining({
+          kind: 'day',
+          sourceDate: '2026-06-09',
+          targetDate: '2026-06-10',
+        })
+      );
     });
 
     it.each([true, false])(

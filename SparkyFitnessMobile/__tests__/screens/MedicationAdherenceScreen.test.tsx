@@ -173,6 +173,7 @@ describe('MedicationAdherenceScreen', () => {
       logDose: jest.fn(),
       toggleTaken: jest.fn(),
       logPrn: jest.fn(),
+      isSlotInFlight: jest.fn().mockReturnValue(false),
     });
     mockUseDeleteEntry.mockReturnValue({
       mutate: deleteEntryMutate,

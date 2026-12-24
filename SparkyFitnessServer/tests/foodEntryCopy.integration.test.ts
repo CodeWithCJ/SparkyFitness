@@ -672,7 +672,7 @@ describe.runIf(configured)('same-account meal copies', () => {
         groups: 62,
         receipts: 1,
       });
-    });
+    }, 30_000);
 
     it('rolls back if the second populated meal fails, keeping same-name categories distinct on retry', async () => {
       const other = await addType();

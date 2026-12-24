@@ -3,6 +3,12 @@ import type {
   CompareSinceParams,
 } from '../services/api/compareApi';
 
+export const serverVersionQueryKey = (
+  id: string | undefined,
+  url: string | undefined,
+  app: string | null
+) => ['serverVersion', id, url, app] as const;
+
 export const serverConnectionQueryKey = ['serverConnection'] as const;
 
 /** Journal timeline, drafts, calendar and insights. */
@@ -615,6 +621,11 @@ export const medicationEntriesQueryKey = (opts?: {
   toDate?: string;
   medicationId?: string;
 }) => ['medications', 'entries', opts ?? {}] as const;
+/** Prefix matching every per-filter entries query, for wide reconciliation. */
+export const medicationEntriesRootQueryKey = [
+  'medications',
+  'entries',
+] as const;
 // GLP-1 keys live under the medications root so invalidateMedicationEntryCaches
 // (a dose or injection changes the merged entries feed) refreshes them too.
 export const glp1PensQueryKey = (medicationId: string) =>

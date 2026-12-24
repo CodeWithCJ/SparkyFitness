@@ -162,7 +162,7 @@ export function withoutAccount(value: unknown): unknown {
 }
 
 /**
- * Checked before a tool's own schema, which drops fields it doesn't know. A
+ * Checked before a tool's own schema can drop or reject unknown fields. A
  * call that names an account the tool can't work in must fail rather than run
  * in the user's own: an approved delete can resume after the grant has ended.
  */
@@ -173,9 +173,7 @@ export function checkNamedAccount(
 ): unknown {
   const accounts = [...namedAccounts(input)];
   if (accounts.length === 0) return input;
-  if (!accepted && accounts.every((account) => account === OWN_ACCOUNT))
-    return withoutAccount(input);
-  if (!accepted || accounts.length > 1) {
+  if (accounts.length > 1 || (!accepted && accounts[0] !== OWN_ACCOUNT)) {
     ctx.addIssue({
       code: 'custom',
       path: [FAMILY_MEMBER_FIELD],
@@ -185,12 +183,22 @@ export function checkNamedAccount(
     });
     return input;
   }
-  return isRecord(input)
-    ? {
-        ...(withoutAccount(input) as Record<string, unknown>),
-        [FAMILY_MEMBER_FIELD]: accounts[0],
-      }
-    : input;
+  if (!isRecord(input)) return input;
+  const fields = withoutAccount(input) as Record<string, unknown>;
+  // Lifting the account can leave an empty wrapper that strict schemas reject.
+  // Only consume the matching action's wrapper when it held just the account.
+  if (typeof input.action === 'string') {
+    const wrapper = input[input.action];
+    if (
+      isRecord(wrapper) &&
+      Object.hasOwn(wrapper, FAMILY_MEMBER_FIELD) &&
+      Object.keys(wrapper).length === 1
+    ) {
+      delete fields[input.action];
+    }
+  }
+  if (accepted) fields[FAMILY_MEMBER_FIELD] = accounts[0];
+  return fields;
 }
 
 /**

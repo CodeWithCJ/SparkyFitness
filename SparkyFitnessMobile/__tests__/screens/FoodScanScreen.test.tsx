@@ -19,6 +19,9 @@ import {
   markFoodPhotoIntroSeen,
 } from '../../src/services/foodPhotoIntro';
 
+jest.mock('../../src/hooks/usePreferences', () => ({
+  usePreferences: () => ({ preferences: undefined }),
+}));
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
   useIsFocused: () => true,
@@ -246,6 +249,58 @@ describe('FoodScanScreen', () => {
         })
       )
     );
+  });
+
+  describe('scanning for a recipe import ingredient', () => {
+    const recipeImportTarget = {
+      draftKey: 'recipe-draft',
+      ingredientId: 'yogurt',
+      quantity: 250,
+      unit: 'g',
+    };
+    const importParams = {
+      pickerMode: 'meal-builder',
+      returnDepth: 2,
+      recipeImportTarget,
+    };
+
+    it('keeps the ingredient after a barcode lookup', async () => {
+      mockLookupBarcodeV2.mockResolvedValue(existingFoodResult);
+      const screen = renderScreenWithRoute(importParams);
+
+      fireEvent(screen.getByTestId('camera-view'), 'onBarcodeScanned', {
+        data: '012345678905',
+      });
+
+      await waitFor(() =>
+        expect(mockNavigation.replace).toHaveBeenCalledWith(
+          'FoodEntryAdd',
+          expect.objectContaining(importParams)
+        )
+      );
+    });
+
+    it('keeps the ingredient when an unknown barcode is added manually', async () => {
+      mockLookupBarcodeV2.mockResolvedValue({
+        source: 'remote',
+        food: null,
+      } as any);
+      const screen = renderScreenWithRoute(importParams);
+
+      fireEvent(screen.getByTestId('camera-view'), 'onBarcodeScanned', {
+        data: '012345678905',
+      });
+      fireEvent.press(await screen.findByText('Add Food Manually'));
+
+      expect(mockNavigation.replace).toHaveBeenCalledWith(
+        'FoodForm',
+        expect.objectContaining({
+          ...importParams,
+          mode: 'create-food',
+          barcode: '012345678905',
+        })
+      );
+    });
   });
 
   it.each(['action-tag', 'container-link'] as const)(

@@ -1,24 +1,19 @@
-import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from 'better-auth/api';
-import express from 'express';
-// @ts-expect-error cookie-parser has no bundled types in this project
-import cookieParser from 'cookie-parser';
 // @ts-expect-error supertest has no bundled types in this project
 import request from 'supertest';
+import {
+  apiKeyManagement,
+  createTestApp,
+  getSession,
+} from './helpers/createTestApp.js';
+import {
+  clearApiKeySessionCache,
+  getCachedSession,
+} from '../utils/apiKeySessionCache.js';
 
-const { getSession, getApiKeyAccess, listApiKeys, createApiKey, deleteApiKey } =
-  vi.hoisted(() => ({
-    getSession: vi.fn(),
-    getApiKeyAccess: vi.fn(),
-    listApiKeys: vi.fn(),
-    createApiKey: vi.fn(),
-    deleteApiKey: vi.fn(),
-  }));
-
-vi.mock('../auth.js', () => ({
-  auth: { api: { getSession, listApiKeys, createApiKey, deleteApiKey } },
-}));
+const { listApiKeys, createApiKey, deleteApiKey } = apiKeyManagement;
+const getApiKeyAccess = vi.hoisted(() => vi.fn());
 vi.mock('../models/apiKeyRepository.js', () => ({ getApiKeyAccess }));
 vi.mock('../models/userRepository.js', () => ({
   default: {
@@ -26,29 +21,12 @@ vi.mock('../models/userRepository.js', () => ({
     updateUserLastLogin: vi.fn().mockResolvedValue(undefined),
   },
 }));
-vi.mock('../models/globalSettingsRepository.js', () => ({
-  isMfaMandatory: vi.fn().mockResolvedValue(false),
-}));
 vi.mock('../utils/actForUser.js', () => ({
   canActForUser: (active: string, actor: string) =>
     actor === 'alice' && active === 'bob',
 }));
-vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
-import { authenticate } from '../middleware/authMiddleware.js';
-import { demoRestrictionGuard } from '../middleware/demoGuardMiddleware.js';
-import currentCredentialRoutes from '../routes/auth/currentCredentialRoutes.js';
-import apiKeyRoutes from '../routes/auth/apiKeyRoutes.js';
-import {
-  clearApiKeySessionCache,
-  getCachedSession,
-} from '../utils/apiKeySessionCache.js';
-
-const app = express();
-app.use(express.json(), cookieParser());
-app.use('/api/identity', currentCredentialRoutes);
-app.use(authenticate, demoRestrictionGuard);
-app.use('/api/identity', apiKeyRoutes);
+const app = createTestApp();
 const path = '/api/identity/current-credential';
 const expiry = new Date('2099-01-01T00:00:00Z');
 const read = 'r'.repeat(64);
@@ -92,18 +70,21 @@ describe('current credential with the application authentication middleware', ()
     });
   });
 
-  // The server boots on import. Check the mount order used by the app above.
-  it('mounts inspection before the general authentication pass', () => {
-    const source = readFileSync(
-      new URL('../SparkyFitnessServer.ts', import.meta.url),
-      'utf8'
-    );
-    const inspection = source.indexOf(
-      "app.use('/api/identity', currentCredentialRoutes)"
-    );
-    const generalAuth = source.indexOf('authenticate(req, res, next)');
-    expect(inspection).toBeGreaterThan(-1);
-    expect(inspection).toBeLessThan(generalAuth);
+  it('authenticates a Bearer key exactly once through the registered app', async () => {
+    const result = await request(app)
+      .get(path)
+      .set('Authorization', 'Bearer ' + read)
+      .expect('Cache-Control', 'no-store')
+      .expect(200);
+    expect(result.body).toEqual({
+      authenticatedUserId: 'alice',
+      activeUserId: 'alice',
+      credentialType: 'apiKey',
+      scope: 'read',
+      expiresAt: expiry.toISOString(),
+    });
+    expect(getSession).toHaveBeenCalledTimes(1);
+    expect(getApiKeyAccess).toHaveBeenCalledExactlyOnceWith('alice', 'read');
   });
 
   it.each([
@@ -148,6 +129,8 @@ describe('current credential with the application authentication middleware', ()
   });
 
   it('applies demo restrictions to the authenticated account', async () => {
+    const previousMode = process.env.SPARKY_FITNESS_DEMO_MODE;
+    const previousEmail = process.env.SPARKY_FITNESS_DEMO_EMAIL;
     vi.stubEnv('SPARKY_FITNESS_DEMO_MODE', 'true');
     vi.stubEnv('SPARKY_FITNESS_DEMO_EMAIL', 'private@example.com');
     try {
@@ -159,7 +142,8 @@ describe('current credential with the application authentication middleware', ()
       expect(result.body.code).toBe('DEMO_UPLOAD_RESTRICTED');
       expect(getSession).toHaveBeenCalledTimes(1);
     } finally {
-      vi.unstubAllEnvs();
+      vi.stubEnv('SPARKY_FITNESS_DEMO_MODE', previousMode);
+      vi.stubEnv('SPARKY_FITNESS_DEMO_EMAIL', previousEmail);
     }
   });
 

@@ -44,7 +44,7 @@ jobs:
             }
 
             const noticeBody = [
-              '> ℹ️ **Draft PR Notice:** This draft PR will be automatically closed after **7 days of inactivity** (measured from the latest commit).',
+              '> ℹ️ **Draft PR Notice:** This draft PR will be automatically closed after **7 days with no new commit**. Comments and replies do not reset this.',
               '> Repository maintainers can comment `/keep-draft` to keep it open indefinitely (or `/allow-close` to re-enable auto-closure).',
             ].join('\n');
 

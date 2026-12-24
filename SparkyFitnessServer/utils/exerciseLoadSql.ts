@@ -191,16 +191,40 @@ export function effectiveLinkSql(entryAlias: string): string {
 }
 
 /**
+ * True for a strength exercise logged in the app. Timed and distance work is
+ * left out: two runs on one day are two workouts. `weight_reps` is also the
+ * default for a custom exercise nobody classified (a run that `log_exercise`
+ * created, say), so it needs a strength category or a set with reps or weight.
+ */
+function looseStrengthSql(entryAlias: string): string {
+  const e = entryAlias;
+  return `(${appLoggedSql(e)} AND (
+            ${e}.modality IN
+              ('reps_only', 'bodyweight_reps', 'weight_duration', 'weight_distance')
+            OR (${e}.modality = 'weight_reps' AND (
+              LOWER(COALESCE(${e}.category, '')) IN (
+                'strength', 'powerlifting', 'olympic weightlifting', 'strongman'
+              )
+              OR EXISTS (
+                SELECT 1 FROM public.exercise_entry_sets loose
+                WHERE loose.exercise_entry_id = ${e}.id
+                  AND (loose.reps > 0 OR loose.weight > 0))))))`;
+}
+
+/**
  * The workout session an exercise entry belongs to, unique per day (#4062).
  * Entries the user linked to a synced workout (`effectiveLinkSql`, both
  * sides) are one session; otherwise the exercises of one logged or synced
- * session (`exercise_preset_entry_id`); otherwise the entry alone.
+ * session (`exercise_preset_entry_id`); otherwise the strength exercises
+ * logged one by one in the app that day (`looseStrengthSql`), which are one
+ * trip to the gym and not a workout each; otherwise the entry alone.
  */
 export function workoutSessionKeySql(entryAlias: string): string {
   const e = entryAlias;
   return `(${e}.entry_date::text || '|' || COALESCE(
             'l' || ${effectiveLinkSql(e)}::text,
             'p' || ${e}.exercise_preset_entry_id::text,
+            CASE WHEN ${looseStrengthSql(e)} THEN 'strength' END,
             'e' || ${e}.id::text))`;
 }
 

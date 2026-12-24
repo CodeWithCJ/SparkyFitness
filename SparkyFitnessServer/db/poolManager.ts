@@ -17,6 +17,12 @@ import { applicationName } from './applicationName.js';
 import { trackPoolProgress } from './poolBusy.js';
 const { Pool, types } = pg;
 
+// Only scoped queries opt into cancellation at dispatch. Legacy transactions
+// may still need to persist a rotated token or release a session lock.
+export type ScopedQueryConfig = pg.QueryConfig<unknown[]> & {
+  workSignal: AbortSignal;
+};
+
 export const dbContextStorage = new AsyncLocalStorage<{
   authenticatedUserId: string;
   actorIsFixed?: boolean;
@@ -83,7 +89,14 @@ function refuseHeldQueriesAfterRestore(pool: pg.Pool): void {
         return query(...args);
       return refuseWorkDuringRestore({
         query: query as pg.ClientBase['query'],
-      }).then(() => query(...args));
+      }).then(() => {
+        // The restore probe can outlast the work that requested this query.
+        if (typeof args[0] === 'object') {
+          const config = args[0] as Partial<ScopedQueryConfig>;
+          config.workSignal?.throwIfAborted();
+        }
+        return query(...args);
+      });
     }) as typeof client.query;
   });
 }
@@ -225,9 +238,8 @@ async function raceWithAbortSignal<T>(
  * work that was stopped (see utils/abortScope.ts), also when it was stopped
  * while the acquire or context setup waited.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function getClient(
-  userId: any,
+  userId: string | number | null | undefined,
   authenticatedUserId: string | null = null
 ) {
   if (!userId) {
@@ -255,6 +267,15 @@ async function getClient(
         workSignal.throwIfAborted();
       }
       try {
+        // PostgreSQL accepts a second BEGIN with a warning. Never set a new
+        // actor's context or commit work inside a previous caller's transaction.
+        if (client.getTransactionStatus() !== 'I') {
+          log(
+            'error',
+            'Database checkout was not idle. Discarding the connection before starting work.'
+          );
+          throw new Error('Database connection was not idle at checkout');
+        }
         await raceWithAbortSignal(
           client.query('SELECT public.set_app_context($1, $2)', [
             userId,
