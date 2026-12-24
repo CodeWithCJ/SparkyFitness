@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import contextvars
 import functools
 from contextlib import asynccontextmanager
 import json
 import logging
 import os
+import time
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Request
@@ -131,6 +133,10 @@ garmin_sync_semaphore = asyncio.Semaphore(
 garmin_workout_send_semaphore = asyncio.Semaphore(
     _class_concurrency_limit(MAX_CONCURRENT_GARMIN_REQUESTS)
 )
+_garmin_executor = concurrent.futures.ThreadPoolExecutor(
+    max_workers=MAX_CONCURRENT_GARMIN_REQUESTS,
+    thread_name_prefix="garmin",
+)
 # Shorter than the phone's 30 s request timeout, so a queued send gives up first.
 COURSE_QUEUE_WAIT_SECONDS = 20
 
@@ -143,6 +149,10 @@ def _metric_counts(data) -> dict:
         key: len(value) if isinstance(value, (list, dict)) else 1
         for key, value in data.items()
     }
+
+
+class _GarminQueueTimeoutError(Exception):
+    """Raised when waiting for a Garmin concurrency slot exceeds the caller's budget."""
 
 
 async def _acquire_garmin_permits(
@@ -162,8 +172,11 @@ async def _acquire_garmin_permits(
     if queue_timeout is None:
         await _acquire()
     else:
-        async with asyncio.timeout(queue_timeout):
-            await _acquire()
+        try:
+            async with asyncio.timeout(queue_timeout):
+                await _acquire()
+        except TimeoutError:
+            raise _GarminQueueTimeoutError() from None
 
 
 @asynccontextmanager
@@ -223,7 +236,7 @@ async def _run_garmin_call(
         loop = asyncio.get_running_loop()
         ctx = contextvars.copy_context()
         worker_future = loop.run_in_executor(
-            None, ctx.run, functools.partial(fn, *args, **kwargs)
+            _garmin_executor, ctx.run, functools.partial(fn, *args, **kwargs)
         )
     except BaseException:
         _release_permits()
@@ -374,24 +387,37 @@ async def push_course_route(request_data: PushCourseRequest):
         raise HTTPException(status_code=400, detail="Missing tokens.")
     try:
         garmin = Garmin(is_cn=IS_CN)
-        await safe_garmin_workout_call(garmin.login, request_data.tokens)
-        route = {
-            "name": request_data.name,
-            "activity": request_data.activity,
-            "points": [point.model_dump() for point in request_data.points],
-        }
+        queue_deadline = time.monotonic() + COURSE_QUEUE_WAIT_SECONDS
         # Wait for a slot no longer than the caller will, and give up before
         # starting: a send that starts after the caller has stopped waiting
         # would create a course the person was told did not happen.
         try:
-            course_id = await _run_garmin_call(
+            await _run_garmin_call(
                 garmin_workout_send_semaphore,
-                push_course,
-                garmin,
-                route,
+                garmin.login,
+                request_data.tokens,
                 queue_timeout=COURSE_QUEUE_WAIT_SECONDS,
             )
-        except TimeoutError:
+            route = {
+                "name": request_data.name,
+                "activity": request_data.activity,
+                "points": [point.model_dump() for point in request_data.points],
+            }
+            remaining_wait = queue_deadline - time.monotonic()
+            if remaining_wait <= 0:
+                raise _GarminQueueTimeoutError()
+
+            def _push_course_before_deadline():
+                if time.monotonic() >= queue_deadline:
+                    raise _GarminQueueTimeoutError()
+                return push_course(garmin, route)
+
+            course_id = await _run_garmin_call(
+                garmin_workout_send_semaphore,
+                _push_course_before_deadline,
+                queue_timeout=remaining_wait,
+            )
+        except _GarminQueueTimeoutError:
             raise HTTPException(
                 status_code=503, detail="Garmin service is busy. Try again in a moment."
             )

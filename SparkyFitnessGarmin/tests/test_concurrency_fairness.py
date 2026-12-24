@@ -1,17 +1,24 @@
 import asyncio
+import concurrent.futures
+import contextlib
 import json
 import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
+
+from fastapi import HTTPException
 
 GARMIN_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(GARMIN_DIR))
 
 import routes
 from schemas import (
+    CoursePoint,
     HealthAndWellnessRequest,
+    PushCourseRequest,
     PushStrengthPlanRequest,
     StrengthExercise,
     StrengthPlanItem,
@@ -20,16 +27,23 @@ from schemas import (
 from workout_publish import publish_workout, publish_workout_on_days
 
 
+@contextlib.contextmanager
 def _patch_concurrency(max_concurrent: int):
-    """Return a context manager setting global and class semaphores for limit `N`."""
+    """Context manager setting global/class semaphores and dedicated executor for limit `N`."""
     class_limit = routes._class_concurrency_limit(max_concurrent)
-    return mock.patch.multiple(
-        routes,
-        MAX_CONCURRENT_GARMIN_REQUESTS=max_concurrent,
-        garmin_concurrency_semaphore=asyncio.Semaphore(max_concurrent),
-        garmin_sync_semaphore=asyncio.Semaphore(class_limit),
-        garmin_workout_send_semaphore=asyncio.Semaphore(class_limit),
-    )
+    with concurrent.futures.ThreadPoolExecutor(
+        max_workers=max_concurrent,
+        thread_name_prefix="garmin",
+    ) as executor:
+        with mock.patch.multiple(
+            routes,
+            MAX_CONCURRENT_GARMIN_REQUESTS=max_concurrent,
+            garmin_concurrency_semaphore=asyncio.Semaphore(max_concurrent),
+            garmin_sync_semaphore=asyncio.Semaphore(class_limit),
+            garmin_workout_send_semaphore=asyncio.Semaphore(class_limit),
+            _garmin_executor=executor,
+        ):
+            yield
 
 
 class GarminConcurrencyFairnessTests(unittest.IsolatedAsyncioTestCase):
@@ -586,7 +600,7 @@ class GarminConcurrencyFairnessTests(unittest.IsolatedAsyncioTestCase):
             await routes.garmin_concurrency_semaphore.acquire()
             await routes.garmin_concurrency_semaphore.acquire()
             try:
-                with self.assertRaises(TimeoutError):
+                with self.assertRaises(routes._GarminQueueTimeoutError):
                     await routes._run_garmin_call(
                         routes.garmin_workout_send_semaphore,
                         lambda: "should-not-run",
@@ -598,6 +612,109 @@ class GarminConcurrencyFairnessTests(unittest.IsolatedAsyncioTestCase):
                 routes.garmin_concurrency_semaphore.release()
             self.assertEqual(routes.garmin_concurrency_semaphore._value, 2)
             self.assertEqual(routes.garmin_workout_send_semaphore._value, 1)
+
+    async def test_garmin_calls_use_dedicated_executor(self):
+        with _patch_concurrency(2):
+            thread_name = await routes.safe_garmin_call(
+                lambda: threading.current_thread().name
+            )
+            self.assertTrue(thread_name.startswith("garmin"))
+
+    @staticmethod
+    def _sample_course_request() -> PushCourseRequest:
+        return PushCourseRequest(
+            user_id="user-1",
+            tokens=json.dumps({"di_token": "tok"}),
+            name="Loop",
+            activity="run",
+            points=[
+                CoursePoint(lat=51.0, lon=0.0, alt=10),
+                CoursePoint(lat=51.001, lon=0.0, alt=15),
+            ],
+        )
+
+    @staticmethod
+    def _fake_course_garmin(on_login=None):
+        class FakeGarmin:
+            def __init__(self, is_cn=False):
+                self.client = mock.Mock()
+                self.client.dumps.return_value = json.dumps({"di_token": "tok"})
+
+            def login(self, tokens):
+                if on_login is not None:
+                    on_login(tokens)
+
+        return FakeGarmin
+
+    async def test_push_course_route_returns_503_when_login_queue_times_out(self):
+        with _patch_concurrency(2), mock.patch.object(
+            routes, "COURSE_QUEUE_WAIT_SECONDS", 0.05
+        ):
+            login_called = False
+            push_called = False
+
+            def record_login(_tokens):
+                nonlocal login_called
+                login_called = True
+
+            def fake_push_course(garmin, route):
+                nonlocal push_called
+                push_called = True
+                return 99
+
+            # Occupy the single workout_send slot at N=2 so login queues until expiry.
+            await routes.garmin_workout_send_semaphore.acquire()
+            try:
+                with mock.patch.object(
+                    routes, "Garmin", self._fake_course_garmin(record_login)
+                ), mock.patch.object(routes, "push_course", fake_push_course):
+                    with self.assertRaises(HTTPException) as ctx:
+                        await routes.push_course_route(self._sample_course_request())
+                    self.assertEqual(ctx.exception.status_code, 503)
+                    self.assertFalse(login_called)
+                    self.assertFalse(push_called)
+            finally:
+                routes.garmin_workout_send_semaphore.release()
+            self.assertEqual(routes.garmin_concurrency_semaphore._value, 2)
+            self.assertEqual(routes.garmin_workout_send_semaphore._value, 1)
+
+    async def test_push_course_route_returns_503_when_deadline_expires_after_login(self):
+        with _patch_concurrency(2), mock.patch.object(
+            routes, "COURSE_QUEUE_WAIT_SECONDS", 0.05
+        ):
+            push_called = False
+
+            def slow_login(_tokens):
+                time.sleep(0.08)
+
+            def fake_push_course(garmin, route):
+                nonlocal push_called
+                push_called = True
+                return 99
+
+            with mock.patch.object(
+                routes, "Garmin", self._fake_course_garmin(slow_login)
+            ), mock.patch.object(routes, "push_course", fake_push_course):
+                with self.assertRaises(HTTPException) as ctx:
+                    await routes.push_course_route(self._sample_course_request())
+                self.assertEqual(ctx.exception.status_code, 503)
+                self.assertFalse(push_called)
+
+    async def test_push_course_route_does_not_interrupt_running_course_creation(self):
+        with _patch_concurrency(2), mock.patch.object(
+            routes, "COURSE_QUEUE_WAIT_SECONDS", 0.05
+        ):
+            def slow_push_course(garmin, route):
+                # Exceeds COURSE_QUEUE_WAIT_SECONDS once running; must finish cleanly.
+                time.sleep(0.1)
+                return 42
+
+            with mock.patch.object(
+                routes, "Garmin", self._fake_course_garmin()
+            ), mock.patch.object(routes, "push_course", slow_push_course):
+                resp = await routes.push_course_route(self._sample_course_request())
+                self.assertEqual(resp["status"], "success")
+                self.assertEqual(resp["course_id"], 42)
 
 
 if __name__ == "__main__":
