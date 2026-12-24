@@ -19,7 +19,7 @@ export function blsImportJsonTooLarge(
   if (failure?.type === 'entity.too.large' || failure?.status === 413) {
     res.status(413).json({
       error:
-        'The request is too large. A BLS import takes a download link (up to 64 KiB) or a ZIP file upload.',
+        'The request is too large. A BLS import takes an empty or small request (up to 64 KiB) or a ZIP file upload.',
       code: 'BLS_IMPORT_REQUEST_TOO_LARGE',
     });
     return;

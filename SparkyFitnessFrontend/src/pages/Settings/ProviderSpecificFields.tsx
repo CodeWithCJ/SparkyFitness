@@ -377,12 +377,12 @@ export const ProviderSpecificFields = ({
           </p>
           <p className="text-sm text-muted-foreground col-span-2">
             <Trans
-              i18nKey="settings.providerSpecificFields.openFoodFactsIsA2"
+              i18nKey="settings.providerSpecificFields.openFoodFactsIsA3"
               defaults={
-                'Open Food Facts is a community-driven database that supports localization. Sparky automatically queries products in your active language setting in SparkyFitness. For more information, visit the <link>Open Food Facts Portal</link> or learn about language support in the <link2>Open Food Facts Translations Wiki</link2>.'
+                'Open Food Facts is a community-driven database that supports localization. Sparky automatically queries products in your active language setting in SparkyFitness. For more information, visit the <site>Open Food Facts Portal</site> or learn about language support in the <link2>Open Food Facts Translations Wiki</link2>.'
               }
               components={{
-                link: (
+                site: (
                   <a
                     href="https://world.openfoodfacts.org/"
                     target="_blank"
@@ -599,9 +599,9 @@ export const ProviderSpecificFields = ({
       ) && (
         <p className="text-sm text-muted-foreground col-span-2">
           <Trans
-            i18nKey="settings.providerSpecificFields.thisIntegrationUsesOAuth2You2"
+            i18nKey="settings.providerSpecificFields.thisIntegrationUsesOAuth2You3"
             defaults={
-              'This integration uses OAuth2. You will be redirected to the provider to authorize access after adding or updating the provider.<br/>In your <link>{{dashboard}}</link>, you must set your callback URL to:'
+              'This integration uses OAuth2. You will be redirected to the provider to authorize access after adding or updating the provider.<br/>In your <site>{{dashboard}}</site>, you must set your callback URL to:'
             }
             values={{
               dashboard: providerDashboard
@@ -610,7 +610,7 @@ export const ProviderSpecificFields = ({
             }}
             components={{
               br: <br />,
-              link: providerDashboard ? (
+              site: providerDashboard ? (
                 <a
                   href={providerDashboard.url}
                   target="_blank"
@@ -642,13 +642,13 @@ export const ProviderSpecificFields = ({
       {provider.provider_type === 'strava' && (
         <p className="text-sm text-muted-foreground col-span-2">
           <Trans
-            i18nKey="settings.providerSpecificFields.stravaIntegrationUsesOAuth2You2"
+            i18nKey="settings.providerSpecificFields.stravaIntegrationUsesOAuth2You3"
             defaults={
-              'Strava integration uses OAuth2. You will be redirected to Strava to authorize access after adding or updating the provider.<br/>In your <link>Strava API Dashboard</link>, you must set your "Authorization Callback Domain" to:'
+              'Strava integration uses OAuth2. You will be redirected to Strava to authorize access after adding or updating the provider.<br/>In your <site>Strava API Dashboard</site>, you must set your "Authorization Callback Domain" to:'
             }
             components={{
               br: <br />,
-              link: (
+              site: (
                 <a
                   href="https://www.strava.com/settings/api"
                   target="_blank"
@@ -734,12 +734,12 @@ export const ProviderSpecificFields = ({
       {provider.provider_type === 'nutritionix' && (
         <p className="text-sm text-muted-foreground col-span-2">
           <Trans
-            i18nKey="settings.providerSpecificFields.getYourAppIDAnd2"
+            i18nKey="settings.providerSpecificFields.getYourAppIDAnd3"
             defaults={
-              'Get your App ID and App Key from the <link>Nutritionix Developer Portal</link>.'
+              'Get your App ID and App Key from the <site>Nutritionix Developer Portal</site>.'
             }
             components={{
-              link: (
+              site: (
                 <a
                   href="https://developer.nutritionix.com/"
                   target="_blank"
@@ -755,14 +755,14 @@ export const ProviderSpecificFields = ({
       {provider.provider_type === 'fatsecret' && (
         <p className="text-sm text-muted-foreground col-span-2">
           <Trans
-            i18nKey="settings.providerSpecificFields.noteForFatsecretYouNeed2"
+            i18nKey="settings.providerSpecificFields.noteForFatsecretYouNeed3"
             defaults={
-              'Note: For Fatsecret, you need to set up <strong>your public IP</strong> whitelisting in your Fatsecret developer account. This process can take up to 24 hours.<br/>Get your Client ID and Client Secret from the <link>Fatsecret Platform Dashboard</link>, under <strong2>REST API OAuth 2.0 Credentials</strong2> (not the OAuth 1.0 Consumer Key/Secret).'
+              'Note: For Fatsecret, you need to set up <strong>your public IP</strong> whitelisting in your Fatsecret developer account. This process can take up to 24 hours.<br/>Get your Client ID and Client Secret from the <site>Fatsecret Platform Dashboard</site>, under <strong2>REST API OAuth 2.0 Credentials</strong2> (not the OAuth 1.0 Consumer Key/Secret).'
             }
             components={{
               strong: <strong />,
               br: <br />,
-              link: (
+              site: (
                 <a
                   href="https://platform.fatsecret.com/my-account/dashboard"
                   target="_blank"
@@ -779,12 +779,12 @@ export const ProviderSpecificFields = ({
       {provider.provider_type === 'usda' && (
         <p className="text-sm text-muted-foreground col-span-2">
           <Trans
-            i18nKey="settings.providerSpecificFields.getYourAPIKeyFrom3"
+            i18nKey="settings.providerSpecificFields.getYourAPIKeyFrom4"
             defaults={
-              'Get your API Key from the <link>USDA FoodData Central API Guide</link>.'
+              'Get your API Key from the <site>USDA FoodData Central API Guide</site>.'
             }
             components={{
-              link: (
+              site: (
                 <a
                   href="https://fdc.nal.usda.gov/api-guide.html"
                   target="_blank"
@@ -861,12 +861,12 @@ export const ProviderSpecificFields = ({
           </p>
           <p className="text-sm text-muted-foreground">
             <Trans
-              i18nKey="settings.providerSpecificFields.ifYourActiveLanguageIn2"
+              i18nKey="settings.providerSpecificFields.ifYourActiveLanguageIn3"
               defaults={
-                'If your active language in SparkyFitness is not supported, the API queries will default to English. For more details, see the official portal at <link>Swiss Food Composition Database</link>.'
+                'If your active language in SparkyFitness is not supported, the API queries will default to English. For more details, see the official portal at <site>Swiss Food Composition Database</site>.'
               }
               components={{
-                link: (
+                site: (
                   <a
                     href="https://naehrwertdaten.ch/en/"
                     target="_blank"
@@ -919,16 +919,55 @@ export const ProviderSpecificFields = ({
         </div>
       )}
 
+      {provider.provider_type === 'bls' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <Trans
+              i18nKey="settings.bls.providerSpecificDescription"
+              defaults="The German Nutrient Database (Bundeslebensmittelschlüssel, BLS) is published by the Max Rubner-Institut and licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. It is free, public, and requires no credentials. Supported languages are <3>German (de)</3> and <5>English (en)</5>."
+              components={{
+                1: (
+                  <a
+                    href="https://creativecommons.org/licenses/by/4.0/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary hover:underline font-medium"
+                  />
+                ),
+                3: <strong />,
+                5: <strong />,
+              }}
+            />
+          </p>
+          <p className="text-sm text-muted-foreground">
+            <Trans
+              i18nKey="settings.bls.providerSpecificPortal"
+              defaults="For more details, see the official <1>Max Rubner-Institut BLS website</1>."
+              components={{
+                1: (
+                  <a
+                    href="https://blsdb.de"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary hover:underline font-medium"
+                  />
+                ),
+              }}
+            />
+          </p>
+        </div>
+      )}
+
       {provider.provider_type === 'free-exercise-db' && (
         <div className="col-span-2 space-y-2">
           <p className="text-sm text-muted-foreground">
             <Trans
-              i18nKey="settings.providerSpecificFields.theFreeExerciseDBProvider2"
+              i18nKey="settings.providerSpecificFields.theFreeExerciseDBProvider3"
               defaults={
-                'The Free Exercise DB provider is public, free, and requires no credentials. It fetches exercise data directly from the community repository at <link>yuhonas/free-exercise-db on GitHub</link>.'
+                'The Free Exercise DB provider is public, free, and requires no credentials. It fetches exercise data directly from the community repository at <site>yuhonas/free-exercise-db on GitHub</site>.'
               }
               components={{
-                link: (
+                site: (
                   <a
                     href="https://github.com/yuhonas/free-exercise-db"
                     target="_blank"
@@ -946,12 +985,12 @@ export const ProviderSpecificFields = ({
         <div className="col-span-2 space-y-2">
           <p className="text-sm text-muted-foreground">
             <Trans
-              i18nKey="settings.providerSpecificFields.theWgerProviderIsPublic2"
+              i18nKey="settings.providerSpecificFields.theWgerProviderIsPublic3"
               defaults={
-                'The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <link>wger Project Website</link>.'
+                'The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <site>wger Project Website</site>.'
               }
               components={{
-                link: (
+                site: (
                   <a
                     href="https://wger.de/"
                     target="_blank"

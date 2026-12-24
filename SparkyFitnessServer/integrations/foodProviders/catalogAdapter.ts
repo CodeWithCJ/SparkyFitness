@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import { normalizeSearchText } from '@workspace/shared';
-import type { FoodProviderType } from '@workspace/shared';
+import { toStoredTotalCarbs, type FoodProviderType } from '@workspace/shared';
 import { getSystemClient } from '../../db/poolManager.js';
 import { log } from '../../config/logging.js';
 import {
@@ -182,6 +182,33 @@ function extractPer100g(
   return per100g;
 }
 
+export interface CatalogAdapterOptions {
+  /**
+   * The source reports available carbohydrate (fibre not included), as
+   * European composition tables do. Foods are stored as total carbohydrate
+   * (#1835), so fibre is added back and the net carbs preference subtracts it
+   * once, not twice.
+   */
+  carbsExcludeFiber?: boolean;
+}
+
+/** extractPer100g in the app's stored convention for carbohydrate. */
+function extractStoredPer100g(
+  nutrients: Record<string, number>,
+  columnMapping: Record<string, string>,
+  options: CatalogAdapterOptions
+): Partial<Record<StandardNutrientField, number>> {
+  const per100g = extractPer100g(nutrients, columnMapping);
+  if (options.carbsExcludeFiber && per100g.carbs !== undefined) {
+    per100g.carbs = toStoredTotalCarbs(
+      per100g.carbs,
+      per100g.dietary_fiber,
+      'net'
+    );
+  }
+  return per100g;
+}
+
 function emptyResult(page: number, pageSize: number): ProviderSearchResult {
   return {
     foods: [],
@@ -205,7 +232,8 @@ function mapSearchItem(
   source: FoodCatalogSourceRow,
   ctx: ProviderCallContext,
   providerType: FoodProviderType,
-  sourceKey: string
+  sourceKey: string,
+  options: CatalogAdapterOptions
 ): MappedProviderFood | null {
   const names = parseStringRecord(item.names);
   const name = names ? pickLocalizedName(names, ctx.language) : null;
@@ -224,9 +252,10 @@ function mapSearchItem(
     );
     return null;
   }
-  const per100g = extractPer100g(
+  const per100g = extractStoredPer100g(
     nutrients,
-    parseColumnMapping(source.column_mapping)
+    parseColumnMapping(source.column_mapping),
+    options
   );
   const food = buildSearchSummaryFood({
     providerType,
@@ -254,7 +283,8 @@ function mapDetailsItem(
   source: FoodCatalogSourceRow,
   ctx: ProviderCallContext,
   providerType: FoodProviderType,
-  sourceKey: string
+  sourceKey: string,
+  options: CatalogAdapterOptions
 ): MappedProviderFood | null {
   const names = parseStringRecord(item.names);
   const name = names ? pickLocalizedName(names, ctx.language) : null;
@@ -338,7 +368,7 @@ function mapDetailsItem(
     providerType,
     externalId: item.external_id,
     name,
-    per100g: extractPer100g(nutrients, columnMapping),
+    per100g: extractStoredPer100g(nutrients, columnMapping, options),
     providerNutrients,
     providerNutrientUnits,
     providerNutrientStandard,
@@ -348,7 +378,8 @@ function mapDetailsItem(
 }
 
 export function createCatalogAdapter(
-  sourceKey: FoodProviderType
+  sourceKey: FoodProviderType,
+  options: CatalogAdapterOptions = {}
 ): FoodProviderAdapter {
   const providerType = sourceKey;
 
@@ -408,7 +439,7 @@ export function createCatalogAdapter(
         const toFoods = (rows: FoodCatalogItemRow[]) =>
           rows
             .map((item) =>
-              mapSearchItem(item, source, ctx, providerType, sourceKey)
+              mapSearchItem(item, source, ctx, providerType, sourceKey, options)
             )
             .filter((food): food is MappedProviderFood => food !== null);
         // Rank the FULL window before slicing the page, so page 1 gets the
@@ -427,7 +458,30 @@ export function createCatalogAdapter(
           query
         ).map((entry) => entry.food);
         const ordered = ranked.concat(toFoods(items.slice(rankWindow)));
-        const foods = ordered.slice(start, start + pageSize);
+        // Ranking needs only names, so the full nutrient set is built for the
+        // returned page alone. Without it the clients would show fibre, sugar
+        // and custom nutrients as zero until a food is picked.
+        const itemsById = new Map(
+          items.map((item) => [item.external_id, item])
+        );
+        const foods = ordered.slice(start, start + pageSize).map((summary) => {
+          const item = itemsById.get(summary.provider_external_id);
+          const full = item
+            ? mapDetailsItem(
+                item,
+                source,
+                ctx,
+                providerType,
+                sourceKey,
+                options
+              )
+            : null;
+          if (!full) return summary;
+          if (summary[RANKING_NAMES]) {
+            full[RANKING_NAMES] = summary[RANKING_NAMES];
+          }
+          return full;
+        });
         return {
           foods,
           pagination: {
@@ -462,7 +516,8 @@ export function createCatalogAdapter(
           joined.source,
           ctx,
           providerType,
-          sourceKey
+          sourceKey,
+          options
         );
         if (!food) {
           return null;

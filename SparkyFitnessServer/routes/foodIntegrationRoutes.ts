@@ -1275,7 +1275,7 @@ router.delete(
  * @swagger
  * /foods/bls/bulk-import:
  *   post:
- *     summary: Bulk import a German Federal Food Code (Bundeslebensmittelschlüssel) release into the food catalog
+ *     summary: Bulk import a German Nutrient Database (BLS) release into the food catalog
  *     tags: [External Integrations]
  *     security:
  *       - cookieAuth: []
@@ -1296,14 +1296,6 @@ router.delete(
  *               file:
  *                 type: string
  *                 format: binary
- *               url:
- *                 type: string
- *         application/json:
- *           schema:
- *             type: object
- *             properties:
- *               url:
- *                 type: string
  *     responses:
  *       200:
  *         description: Import completed successfully (when wait=true)
@@ -1328,16 +1320,9 @@ router.post(
         return res.status(401).json({ error: 'Authentication required.' });
       }
 
-      // Only an absent or intentionally blank url means "the official
-      // source". Anything else, a non-string included, goes to the schema
-      // untouched so it is refused (400) rather than silently replaced.
-      const rawUrl = req.body?.url;
-      const suppliedUrl =
-        typeof rawUrl === 'string' ? rawUrl.trim() || undefined : rawUrl;
-
-      const validation = blsBulkImportRequestSchema.safeParse({
-        url: suppliedUrl,
-      });
+      // The strict schema refuses a `url` field: the server only downloads the
+      // official release, so no caller chooses what it fetches.
+      const validation = blsBulkImportRequestSchema.safeParse(req.body ?? {});
 
       if (!validation.success) {
         return res.status(400).json({
@@ -1345,7 +1330,6 @@ router.post(
           details: validation.error.issues,
         });
       }
-      const url = validation.data.url;
 
       const runWait = req.query.wait === 'true';
 
@@ -1356,7 +1340,7 @@ router.post(
         userId,
         uploadedFile?.buffer
           ? { zip: uploadedFile.buffer }
-          : { url: url || OFFICIAL_BLS_ARCHIVE_URL }
+          : { url: OFFICIAL_BLS_ARCHIVE_URL }
       );
       if (!started) {
         return res.status(409).json({

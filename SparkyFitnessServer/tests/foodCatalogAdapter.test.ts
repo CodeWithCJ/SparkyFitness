@@ -52,7 +52,7 @@ function sourceRow(
 ): FoodCatalogSourceRow {
   return {
     source_key: 'bls',
-    display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+    display_name: 'German Nutrient Database (BLS)',
     version: '3.02',
     languages: ['de'],
     nutrient_dictionary: {
@@ -660,6 +660,60 @@ describe('catalogAdapter getDetails', () => {
       Protein: 13.5,
       Fat: 7.2,
       Carbohydrates: 58.7,
+    });
+  });
+});
+
+describe('catalogAdapter carbohydrate basis and search nutrients', () => {
+  const source = sourceRow({
+    column_mapping: {
+      calories: 'ENERC',
+      protein: 'PROT',
+      fat: 'FAT',
+      carbs: 'CHO',
+      dietary_fiber: 'FIBT',
+      sugars: 'SUGAR',
+    },
+  });
+  const item = itemRow({
+    nutrients: {
+      ENERC: 76,
+      PROT: 2,
+      FAT: 0.1,
+      CHO: 15.8,
+      FIBT: 2.1,
+      SUGAR: 0.65,
+    },
+    household_measures: [],
+  });
+  const net = createCatalogAdapter('bls', { carbsExcludeFiber: true });
+
+  it('stores available carbohydrate as total carbohydrate', async () => {
+    vi.mocked(getCatalogEntryWithSource).mockResolvedValue({ source, item });
+
+    const food = (await net.getDetails(
+      ctx('de'),
+      'X123'
+    )) as MappedProviderFood;
+
+    expect(food.default_variant.carbs).toBe(17.9);
+    expect(food.default_variant.dietary_fiber).toBe(2.1);
+  });
+
+  it('returns fibre and sugars with search results, not only macros', async () => {
+    vi.mocked(searchCatalogWithSource).mockResolvedValue({
+      source,
+      items: [item],
+      totalMatches: 1,
+    });
+
+    const result = await net.search(ctx('de'), 'hafer', 1, 20);
+    const [food] = result.foods as MappedProviderFood[];
+
+    expect(food?.default_variant).toMatchObject({
+      carbs: 17.9,
+      dietary_fiber: 2.1,
+      sugars: 0.7,
     });
   });
 });

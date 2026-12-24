@@ -68,11 +68,14 @@ function renderComponent() {
       mutations: { retry: false },
     },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <CustomFoodSourceSettings />
     </QueryClientProvider>
   );
+  // The section starts collapsed, like the other admin sections.
+  fireEvent.click(screen.getByRole('button', { name: /Custom Food Source/ }));
+  return view;
 }
 
 beforeEach(() => {

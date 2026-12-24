@@ -17,12 +17,11 @@ import {
   type CustomFoodSourceTestResponse,
 } from '@workspace/shared';
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from '@/components/ui/accordion';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -709,9 +708,18 @@ export const CustomFoodSourceSettings = () => {
     : 'initial';
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg">
+    <Accordion type="single" collapsible className="w-full">
+      <AccordionItem
+        value="custom-food-source-settings"
+        className="border rounded-lg"
+      >
+        <AccordionTrigger
+          className="flex items-center gap-2 p-4 hover:no-underline"
+          description={t(
+            'admin.customFoodSource.description',
+            'Configure one instance-wide HTTP/JSON food search source for everyone. Only admins can change it.'
+          )}
+        >
           <UtensilsCrossed className="h-5 w-5" aria-hidden />
           {t('admin.customFoodSource.title', 'Custom Food Source')}
           {data?.configured && (
@@ -719,39 +727,33 @@ export const CustomFoodSourceSettings = () => {
               {t('admin.customFoodSource.configured', 'Active')}
             </Badge>
           )}
-        </CardTitle>
-        <CardDescription>
-          {t(
-            'admin.customFoodSource.description',
-            'Configure one instance-wide HTTP/JSON food search source for everyone. Only admins can change it.'
+        </AccordionTrigger>
+        <AccordionContent className="p-4 pt-0 space-y-4">
+          {isLoading && (
+            <p className="text-sm text-muted-foreground">
+              {t('admin.customFoodSource.loading', 'Loading...')}
+            </p>
           )}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {isLoading && (
-          <p className="text-sm text-muted-foreground">
-            {t('admin.customFoodSource.loading', 'Loading...')}
-          </p>
-        )}
 
-        {isError && (
-          <p role="alert" className="text-sm text-destructive">
-            {t(
-              'admin.customFoodSource.loadError',
-              'Could not load the custom food source.'
-            )}
-          </p>
-        )}
+          {isError && (
+            <p role="alert" className="text-sm text-destructive">
+              {t(
+                'admin.customFoodSource.loadError',
+                'Could not load the custom food source.'
+              )}
+            </p>
+          )}
 
-        {!isLoading && !isError && data && (
-          <CustomFoodSourceForm
-            key={formKey}
-            initialConfig={data.config}
-            initialUpdatedAt={data.updatedAt}
-            configured={data.configured}
-          />
-        )}
-      </CardContent>
-    </Card>
+          {!isLoading && !isError && data && (
+            <CustomFoodSourceForm
+              key={formKey}
+              initialConfig={data.config}
+              initialUpdatedAt={data.updatedAt}
+              configured={data.configured}
+            />
+          )}
+        </AccordionContent>
+      </AccordionItem>
+    </Accordion>
   );
 };
