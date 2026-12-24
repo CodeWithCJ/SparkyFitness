@@ -234,8 +234,8 @@ async function syncTrustedProviders() {
     return dynamicTrustedProviders;
   }
 }
-// Initial sync on startup - deferred to SparkyFitnessServer.js after migrations
-// syncTrustedProviders().catch(err => console.error('[AUTH] Startup sync failed:', err));
+// startServer.ts syncs trusted providers after migrations and the OIDC upsert.
+
 /**
  * Window and attempt cap for the credential-checking auth endpoints.
  *

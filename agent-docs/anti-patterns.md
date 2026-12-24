@@ -2,6 +2,10 @@
 
 Mistakes that burn tokens in code review. Avoid these and you'll ship faster.
 
+## Testing middleware order
+
+A source search for `app.use(...)` also matches a commented-out mount. Copying the production guards into a test app lets the two implementations drift. Use [application tests](testing-patterns.md#application-tests) to exercise the registered stack. Verify both the expected response and whether the downstream handler ran. Keep startup side effects out of `createApp()` so the same stack works in Supertest.
+
 ## Server Data Access
 
 ### ❌ WRONG: Using getSystemClient() for user queries
