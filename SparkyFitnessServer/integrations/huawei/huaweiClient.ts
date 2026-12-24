@@ -117,7 +117,8 @@ export function createHuaweiSession(options: {
       });
       const { status } = response;
       const privacy = String(response.headers?.['x-health-app-privacy'] ?? '');
-      if (privacy === '2' || privacy === '3') {
+      // 3 means "not a Health app user, no authorization required".
+      if (privacy === '2') {
         throw new HuaweiApiError('privacy', PRIVACY_OFF_MESSAGE, status);
       }
       if (status >= 200 && status < 300) return response.data as T;

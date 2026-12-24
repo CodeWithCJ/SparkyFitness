@@ -36,6 +36,7 @@ vi.mock('../models/exerciseEntry.js', () => ({
   default: {
     createExerciseEntry: vi.fn(async () => ({ id: 'entry' })),
     deleteExerciseEntriesByEntrySourceAndDate: vi.fn(),
+    updateExerciseEntryTelemetryOnly: vi.fn(),
   },
 }));
 vi.mock('../services/exerciseEntryService.js', () => ({
@@ -189,6 +190,7 @@ describe('Huawei workouts', () => {
       )
     );
     expect(measured).toEqual({
+      max_heart_rate: 90,
       moving_time_seconds: 1500,
       elapsed_time_seconds: 1800,
     });
@@ -213,6 +215,35 @@ describe('Huawei workouts', () => {
       max_heart_rate: 170,
       steps: 3397,
       notes: 'Synced from Huawei Health. Type: running.',
+    });
+  });
+
+  it('writes Huawei figures back after the route and series', async () => {
+    await run([
+      window([
+        record('run-1', {
+          details: [
+            {
+              samplePoints: [
+                {
+                  dataTypeName: 'com.huawei.instantaneous.exercise_heart_rate',
+                  startTime: START * 1e6,
+                  value: [{ fieldName: 'bpm', floatValue: 150 }],
+                },
+              ],
+            },
+          ],
+        }),
+      ]),
+    ]);
+    const update = vi.mocked(
+      exerciseEntryRepository.updateExerciseEntryTelemetryOnly
+    );
+    // The higher stored maximum is cleared so the series is not rejected.
+    expect(update.mock.calls[0]![2]).toEqual({ max_heart_rate: null });
+    expect(update.mock.calls[1]![2]).toMatchObject({
+      max_heart_rate: 170,
+      moving_time_seconds: 1500,
     });
   });
 

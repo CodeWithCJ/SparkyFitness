@@ -684,8 +684,14 @@ export const useDisconnectOuraMutation = () => {
 };
 
 export const useDisconnectHuaweiMutation = () => {
+  const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: handleDisconnectHuawei,
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      }),
   });
 };
 
@@ -703,12 +709,17 @@ export const useManualSyncOuraMutation = () => {
 
 export const useManualSyncHuaweiMutation = () => {
   const invalidateSyncData = useDiaryInvalidation();
+  const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: ({ startDate, endDate, ...mock }: SyncVariables) =>
       handleManualSyncHuawei(startDate, endDate, mock),
-    onSuccess: () => {
+    // A sync that failed part way may still have saved data.
+    onSettled: () => {
       invalidateSyncData();
+      queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      });
     },
   });
 };

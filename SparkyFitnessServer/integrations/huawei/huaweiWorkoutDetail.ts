@@ -8,6 +8,9 @@ import {
   type AttachExerciseEntryGpsTrackRequest,
 } from '@workspace/shared';
 import exerciseEntryService from '../../services/exerciseEntryService.js';
+import exerciseEntryRepository, {
+  type TelemetryFields,
+} from '../../models/exerciseEntry.js';
 import { HUAWEI_SOURCE } from './huaweiConstants.js';
 import {
   fieldNumber,
@@ -216,7 +219,9 @@ export async function applyWorkoutDetail(
   userId: string,
   createdByUserId: string,
   entryId: string,
-  record: HuaweiActivityRecord
+  record: HuaweiActivityRecord,
+  /** Huawei's own figures for the workout, which win over derived ones. */
+  summary: TelemetryFields
 ): Promise<void> {
   const track = buildWorkoutTrack(record);
   if (track.points.length >= 2) {
@@ -245,6 +250,15 @@ export async function applyWorkoutDetail(
     );
   }
   if (track.hrSamples.length > 0) {
+    // A stored maximum above the samples' own would make them look stale and
+    // be dropped. It is written back below.
+    if (summary.max_heart_rate !== undefined) {
+      await exerciseEntryRepository.updateExerciseEntryTelemetryOnly(
+        entryId,
+        userId,
+        { max_heart_rate: null }
+      );
+    }
     await exerciseEntryService.attachWatchTelemetryToExerciseEntry(
       userId,
       createdByUserId,
@@ -258,4 +272,10 @@ export async function applyWorkoutDetail(
       HUAWEI_SOURCE
     );
   }
+  // Route and series writes replace these with derived values.
+  await exerciseEntryRepository.updateExerciseEntryTelemetryOnly(
+    entryId,
+    userId,
+    summary
+  );
 }

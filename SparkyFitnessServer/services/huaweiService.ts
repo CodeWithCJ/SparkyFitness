@@ -188,6 +188,7 @@ async function syncHuaweiData(
       fetchActivityWindow(session, window, tz)
     );
     if (result) windows.push(result);
+    if (result?.truncated) failedRequiredFetches.push('workouts');
   }
   logRawResponse('huawei', 'raw_activity_records', {
     activityRecord: windows.flatMap((window) => window.records),

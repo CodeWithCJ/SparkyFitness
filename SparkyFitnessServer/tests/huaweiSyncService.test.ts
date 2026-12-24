@@ -76,6 +76,19 @@ describe('Huawei sync', () => {
     expect(movedLastSync()).toBe(false);
   });
 
+  it('holds last_sync_at when workout pages were left unread', async () => {
+    activity.mockImplementation(async (_session, window) => ({
+      ...window,
+      records: [],
+      deleted: [],
+      complete: false,
+      truncated: true,
+    }));
+    const result = await huaweiService.syncHuaweiData('user');
+    expect(result.failedRequiredFetches).toContain('workouts');
+    expect(movedLastSync()).toBe(false);
+  });
+
   it('stops when sharing is off in the Huawei Health app', async () => {
     daily.mockRejectedValue(new HuaweiApiError('privacy', 'sharing is off'));
     await expect(huaweiService.syncHuaweiData('user')).rejects.toThrow(

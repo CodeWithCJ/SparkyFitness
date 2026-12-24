@@ -189,10 +189,12 @@ async function refreshAccessToken(userId: string): Promise<string> {
   try {
     return await withProviderTokenLock(client, async () => {
       const result = await client.query(
-        `SELECT encrypted_app_id, app_id_iv, app_id_tag, encrypted_app_key, app_key_iv, app_key_tag,
+        `SELECT id, encrypted_app_id, app_id_iv, app_id_tag, encrypted_app_key, app_key_iv, app_key_tag,
                 encrypted_refresh_token, refresh_token_iv, refresh_token_tag
          FROM external_data_providers
          WHERE user_id = $1 AND provider_type = 'huawei'
+         ORDER BY created_at ASC, id ASC
+         LIMIT 1
          FOR UPDATE`,
         [userId]
       );
@@ -240,7 +242,7 @@ async function refreshAccessToken(userId: string): Promise<string> {
              refresh_token_iv = COALESCE($5, refresh_token_iv),
              refresh_token_tag = COALESCE($6, refresh_token_tag),
              token_expires_at = $7, updated_at = NOW()
-         WHERE user_id = $8 AND provider_type = 'huawei'`,
+         WHERE id = $9 AND user_id = $8 AND provider_type = 'huawei'`,
         [
           access.encryptedText,
           access.iv,
@@ -250,6 +252,7 @@ async function refreshAccessToken(userId: string): Promise<string> {
           refresh?.tag ?? null,
           new Date(Date.now() + (token.expires_in ?? 3600) * 1000),
           userId,
+          row.id,
         ]
       );
       return token.access_token;
@@ -271,7 +274,9 @@ async function getCredentials(userId: string) {
       `SELECT encrypted_app_id, app_id_iv, app_id_tag,
               encrypted_access_token, access_token_iv, access_token_tag, token_expires_at
        FROM external_data_providers
-       WHERE user_id = $1 AND provider_type = 'huawei'`,
+       WHERE user_id = $1 AND provider_type = 'huawei'
+       ORDER BY created_at ASC, id ASC
+       LIMIT 1`,
       [userId]
     );
     row = result.rows[0];
@@ -310,7 +315,9 @@ async function getStatus(userId: string) {
       `SELECT is_active, last_sync_at, token_expires_at, external_user_id,
               encrypted_access_token IS NOT NULL AS linked
        FROM external_data_providers
-       WHERE user_id = $1 AND provider_type = 'huawei'`,
+       WHERE user_id = $1 AND provider_type = 'huawei'
+       ORDER BY created_at ASC, id ASC
+       LIMIT 1`,
       [userId]
     );
     const row = result.rows[0];

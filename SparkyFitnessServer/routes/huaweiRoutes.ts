@@ -1,5 +1,7 @@
 import { resolveMockDataOptions } from '../utils/mockDataOptions.js';
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { getClientIp } from '../utils/clientIp.js';
 import huaweiIntegrationService from '../integrations/huawei/huaweiService.js';
 import huaweiService from '../services/huaweiService.js';
 import { log } from '../config/logging.js';
@@ -18,6 +20,15 @@ import { publicErrorMessage } from '../utils/errors.js';
 import { validateSyncDateRange } from '../utils/syncDateRange.js';
 import { OAuthStateError } from '../utils/oauthState.js';
 const router = express.Router();
+router.use(
+  rateLimit({
+    windowMs: 60_000,
+    limit: 120,
+    standardHeaders: false,
+    legacyHeaders: false,
+    keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+  })
+);
 /**
  * Resolves and validates the canonical Huawei Health redirect URI.
  * Normalizes trailing slashes on base URLs and validates client-requested redirect URIs.
@@ -213,7 +224,17 @@ router.post(
         res.status(409).json(SYNC_ALREADY_RUNNING_RESPONSE);
         return;
       }
-      await started.running;
+      const result = await started.running;
+      if (
+        result.failedRequiredFetches.length > 0 ||
+        result.workoutsFailed > 0
+      ) {
+        res.status(502).json({
+          message:
+            'Huawei Health sync was incomplete: some data could not be read or saved. Sync again later.',
+        });
+        return;
+      }
       res
         .status(200)
         .json({ message: 'Huawei Health data sync completed successfully.' });

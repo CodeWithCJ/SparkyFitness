@@ -103,6 +103,13 @@ describe('Huawei session', () => {
     request.mockResolvedValue(response);
     await expect(session().post('/x', {})).rejects.toMatchObject({ kind });
   });
+
+  it('reads the answer of someone who is not a Health app user', async () => {
+    request.mockResolvedValue(
+      reply(200, { group: [] }, { 'x-health-app-privacy': '3' })
+    );
+    await expect(session().post('/x', {})).resolves.toEqual({ group: [] });
+  });
 });
 
 describe('Huawei windows', () => {

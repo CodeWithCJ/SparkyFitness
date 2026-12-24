@@ -21,14 +21,30 @@ const HuaweiCallback = () => {
   const processed = useRef(false);
   const redirectTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  // Leaving the page (Back) before the redirect cancels it.
-  useEffect(() => () => clearTimeout(redirectTimer.current), []);
+  const mounted = useRef(true);
+
+  // Leaving the page (Back) before the redirect cancels it, also while the
+  // link request is still on its way.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearTimeout(redirectTimer.current);
+    };
+  }, []);
 
   useEffect(() => {
     // The state can be used once, so the callback runs once even if the page
     // re-renders.
     if (processed.current) return;
     processed.current = true;
+
+    const returnToSettings = () => {
+      if (!mounted.current) return;
+      redirectTimer.current = setTimeout(() => {
+        navigate('/settings');
+      }, 1500);
+    };
 
     const processCallback = async () => {
       const params = new URLSearchParams(location.search);
@@ -57,6 +73,7 @@ const HuaweiCallback = () => {
           variant: 'destructive',
         });
         setLoading(false);
+        returnToSettings();
         return;
       }
 
@@ -82,9 +99,7 @@ const HuaweiCallback = () => {
         );
       } finally {
         setLoading(false);
-        redirectTimer.current = setTimeout(() => {
-          navigate('/settings');
-        }, 1500);
+        returnToSettings();
       }
     };
 

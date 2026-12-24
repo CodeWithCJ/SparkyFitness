@@ -171,8 +171,7 @@ export function workoutMeasurements(record: HuaweiActivityRecord) {
       distance:
         distance === null ? null : parseFloat((distance / 1000).toFixed(2)),
       avg_heart_rate: whole(positive(fieldNumber(heartRate, 'avg'))),
-      // The column only accepts 100-250 bpm.
-      max_heart_rate: within(whole(fieldNumber(heartRate, 'max')), 100, 250),
+      max_heart_rate: within(whole(fieldNumber(heartRate, 'max')), 30, 250),
       steps: within(
         whole(positive(value('continuous.steps.total', 'steps'))),
         0,
@@ -232,6 +231,7 @@ async function processWorkout(
   // The raw record without its second-by-second detail, which is stored as
   // route, laps and heart rate instead.
   const { details: _details, ...summary } = record;
+  const measurements = workoutMeasurements(record);
   const entry = await exerciseEntryRepository.createExerciseEntry(
     userId,
     {
@@ -239,7 +239,7 @@ async function processWorkout(
       entry_date: instantToDay(start, timezone),
       entry_time: `${pad(hour)}:${pad(minute)}`,
       duration_minutes: Math.round(milliseconds / 60_000),
-      ...workoutMeasurements(record),
+      ...measurements,
       // shared activitySport parses "Type: X." back out of the notes.
       notes: `Synced from Huawei Health. Type: ${sport?.key ?? record.activityType}.`,
       source_id: record.id,
@@ -261,7 +261,13 @@ async function processWorkout(
   if (entry?.id) {
     // The entry is saved; a route or series that fails only costs the detail,
     // and the workout is counted as failed so the next sync retries it.
-    await applyWorkoutDetail(userId, createdByUserId, entry.id, record);
+    await applyWorkoutDetail(
+      userId,
+      createdByUserId,
+      entry.id,
+      record,
+      measurements
+    );
   }
 }
 

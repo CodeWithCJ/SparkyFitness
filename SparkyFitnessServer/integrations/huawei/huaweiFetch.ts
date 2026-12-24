@@ -125,6 +125,8 @@ export interface ActivityWindowResult extends DayWindow {
   deleted: unknown[];
   /** False when the window could not be read to its last page. */
   complete: boolean;
+  /** True when more pages exist that were not read. */
+  truncated?: boolean;
 }
 
 interface ActivityPage {
@@ -183,8 +185,10 @@ export async function fetchActivityWindow(
       return result;
     }
     // A missing or repeated cursor would loop; leave the window incomplete.
-    if (!cursor || seen.has(cursor)) return result;
+    if (!cursor || seen.has(cursor)) break;
     seen.add(cursor);
   }
+  // More pages exist that were not read.
+  result.truncated = true;
   return result;
 }
