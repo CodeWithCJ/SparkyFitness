@@ -49,14 +49,14 @@ The list under the form holds your latest weight, body measurements and custom v
 
 ## When two sources record the same value
 
-A day holds one value per field. When more than one app or device sends it, the last one to sync is kept. To choose instead, open **Settings → Integrations → Measurement Sources**:
+A day holds one value per field. When more than one app or device sends it, the last one to sync is kept. To choose instead, use the **Measurement Sources** card in **Settings → Developer & Integrations → Food & Exercise Data Providers**:
 
 | Control | What it does |
 | --- | --- |
 | **Rank sources** | Turns the ranking on or off. Off keeps the last value to sync |
 | Arrows | Move a source up or down. A lower source no longer replaces a higher one's value for the day |
 
-The card appears once two sources have sent body measurements or daily Active Calories. What you type yourself always comes first, and steps keep the day's highest total. The ranking applies from then on; values already stored do not change.
+The card appears once two sources have sent body measurements or daily Active Calories. With ranking on, what you type yourself always comes first; with it off, a later sync can replace it. Steps keep the day's highest total either way. The ranking applies from then on; values already stored do not change.
 
 In **Reports → Measurements**, hover over a chart to see where a value came from. Values saved before sources were recorded show none.
 
