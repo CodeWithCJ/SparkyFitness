@@ -5,7 +5,6 @@ import asyncio
 import concurrent.futures
 import contextvars
 import functools
-from contextlib import asynccontextmanager
 import json
 import logging
 import os
@@ -179,27 +178,6 @@ async def _acquire_garmin_permits(
             raise _GarminQueueTimeoutError() from None
 
 
-@asynccontextmanager
-async def garmin_call_slot(
-    class_semaphore: asyncio.Semaphore,
-    queue_timeout: float | None = None,
-):
-    """Acquire a class fairness slot before the global Garmin concurrency semaphore.
-
-    Always acquires `class_semaphore` first and `garmin_concurrency_semaphore`
-    second so opposing classes cannot deadlock, and releases both on exit.
-    """
-    global_semaphore = garmin_concurrency_semaphore
-    await _acquire_garmin_permits(
-        class_semaphore, global_semaphore, queue_timeout=queue_timeout
-    )
-    try:
-        yield
-    finally:
-        global_semaphore.release()
-        class_semaphore.release()
-
-
 async def _run_garmin_call(
     class_semaphore: asyncio.Semaphore,
     fn,
@@ -287,7 +265,7 @@ async def garmin_login(request_data: GarminLoginRequest):
             is_cn=IS_CN,
             return_on_mfa=True,
         )
-        result1, result2 = garmin.login()
+        result1, result2 = await safe_garmin_call(garmin.login)
 
         if result1 == "needs_mfa":
             # result2 is the pending sign-in as plain data. It holds Garmin's
@@ -336,7 +314,7 @@ async def garmin_resume_login(request: Request):
         # Any instance can finish the sign-in from the state login() returned,
         # so it survives a restart and works with more than one replica.
         garmin = Garmin(is_cn=IS_CN, return_on_mfa=True)
-        garmin.resume_login(client_state, str(mfa_code))
+        await safe_garmin_call(garmin.resume_login, client_state, str(mfa_code))
         tokens = json.loads(garmin.client.dumps())
 
         logger.info(f"Successfully resumed Garmin login for user {user_id}.")
@@ -699,12 +677,20 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
             ):
                 steps_value = None
                 summary_data = None
-                # Fallback stamp, taken before the fetch. When Garmin says how
-                # far its totals run (the watch's last upload), that wins below.
-                summary_captured_at = datetime.now(timezone.utc)
+                summary_captured_at = None
                 try:
-                    summary_data = await safe_garmin_call(
-                        garmin.get_user_summary, current_date
+
+                    def _fetch_user_summary(target_date: str):
+                        # Fallback stamp, taken right before the fetch starts
+                        # (after waiting for a slot). When Garmin says how far
+                        # its totals run (the watch's last upload), that wins below.
+                        return (
+                            datetime.now(timezone.utc),
+                            garmin.get_user_summary(target_date),
+                        )
+
+                    summary_captured_at, summary_data = await safe_garmin_call(
+                        _fetch_user_summary, current_date
                     )
                     logger.info(
                         f"[GARMIN_SYNC] get_user_summary({current_date}) RAW RESPONSE KEYS: {list(summary_data.keys()) if summary_data else None}"

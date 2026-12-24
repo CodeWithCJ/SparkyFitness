@@ -6,10 +6,12 @@ import sys
 import threading
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
 from fastapi import HTTPException
+from starlette.requests import Request
 
 GARMIN_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(GARMIN_DIR))
@@ -17,6 +19,7 @@ sys.path.insert(0, str(GARMIN_DIR))
 import routes
 from schemas import (
     CoursePoint,
+    GarminLoginRequest,
     HealthAndWellnessRequest,
     PushCourseRequest,
     PushStrengthPlanRequest,
@@ -715,6 +718,143 @@ class GarminConcurrencyFairnessTests(unittest.IsolatedAsyncioTestCase):
                 resp = await routes.push_course_route(self._sample_course_request())
                 self.assertEqual(resp["status"], "success")
                 self.assertEqual(resp["course_id"], 42)
+
+    async def test_garmin_login_and_resume_login_run_in_worker_thread(self):
+        with _patch_concurrency(2):
+            threads: list[str] = []
+
+            class FakeClient:
+                def dumps(self):
+                    return json.dumps({"di_token": "tok"})
+
+            class FakeGarmin:
+                def __init__(self, **kwargs):
+                    self.client = FakeClient()
+
+                def login(self):
+                    threads.append(threading.current_thread().name)
+                    return ("needs_mfa", {"cookie": "abc"})
+
+                def resume_login(self, client_state, mfa_code):
+                    threads.append(threading.current_thread().name)
+                    return None
+
+            async def _receive():
+                return {
+                    "type": "http.request",
+                    "body": json.dumps(
+                        {
+                            "user_id": "user-1",
+                            "client_state": {"cookie": "abc"},
+                            "mfa_code": "123456",
+                        }
+                    ).encode(),
+                    "more_body": False,
+                }
+
+            fake_request = Request(
+                {"type": "http", "method": "POST", "path": "/auth/garmin/resume_login", "headers": []},
+                _receive,
+            )
+
+            with mock.patch.object(routes, "Garmin", FakeGarmin), mock.patch.object(
+                routes, "logger"
+            ):
+                login_resp = await routes.garmin_login(
+                    GarminLoginRequest(
+                        user_id="user-1",
+                        email="u@example.com",
+                        password="pw",
+                    )
+                )
+                resume_resp = await routes.garmin_resume_login(fake_request)
+
+            self.assertEqual(login_resp["status"], "needs_mfa")
+            self.assertEqual(resume_resp["status"], "success")
+            self.assertEqual(len(threads), 2)
+            self.assertTrue(all(name.startswith("garmin") for name in threads))
+            self.assertEqual(routes.garmin_concurrency_semaphore._value, 2)
+            self.assertEqual(routes.garmin_sync_semaphore._value, 1)
+
+    async def test_summary_captured_at_excludes_slot_queue_wait(self):
+        with _patch_concurrency(2):
+            loop = asyncio.get_running_loop()
+            login_entered = asyncio.Event()
+            release_login = threading.Event()
+            blocker_acquired = asyncio.Event()
+            release_blocker = asyncio.Event()
+            released_at = None
+
+            class FakeClient:
+                def dumps(self):
+                    return json.dumps({"di_token": "tok"})
+
+            class FakeGarmin:
+                def __init__(self, **kwargs):
+                    self.client = FakeClient()
+
+                def login(self, tokens):
+                    loop.call_soon_threadsafe(login_entered.set)
+                    release_login.wait(timeout=5)
+                    return None
+
+                def get_user_summary(self, day):
+                    return {"totalKilocalories": 1800, "activeKilocalories": 300}
+
+            async def _hold_sync_slot():
+                nonlocal released_at
+                await routes.garmin_sync_semaphore.acquire()
+                try:
+                    blocker_acquired.set()
+                    await release_blocker.wait()
+                    released_at = datetime.now(timezone.utc)
+                    released_at = released_at.replace(
+                        microsecond=(released_at.microsecond // 1000) * 1000
+                    )
+                finally:
+                    routes.garmin_sync_semaphore.release()
+
+            health_req = HealthAndWellnessRequest(
+                user_id="user-1",
+                tokens=json.dumps({"di_token": "tok"}),
+                start_date="2026-12-07",
+                end_date="2026-12-07",
+                metric_types=["daily_summary"],
+            )
+
+            with mock.patch.object(routes, "Garmin", FakeGarmin), mock.patch.object(
+                routes, "logger"
+            ):
+                health_task = asyncio.create_task(
+                    routes.get_health_and_wellness(health_req)
+                )
+                blocker_task = None
+                try:
+                    await asyncio.wait_for(login_entered.wait(), timeout=2)
+                    # Queue the contender while login still holds the single sync
+                    # slot so FIFO hands it the slot before get_user_summary runs.
+                    blocker_task = asyncio.create_task(_hold_sync_slot())
+                    await asyncio.sleep(0)
+                    release_login.set()
+                    await asyncio.wait_for(blocker_acquired.wait(), timeout=2)
+                    # Let get_health_and_wellness reach and queue at get_user_summary.
+                    await asyncio.sleep(0.08)
+                    release_blocker.set()
+                    await asyncio.wait_for(blocker_task, timeout=2)
+                    health_resp = await asyncio.wait_for(health_task, timeout=2)
+                finally:
+                    release_login.set()
+                    release_blocker.set()
+                    for task in (blocker_task, health_task):
+                        if task is not None and not task.done():
+                            task.cancel()
+                            with contextlib.suppress(BaseException):
+                                await task
+
+            captured_str = health_resp["data"]["daily_summary"][0]["captured_at"]
+            captured_at = datetime.fromisoformat(captured_str)
+            assert released_at is not None
+            self.assertGreaterEqual(captured_at, released_at)
 
 
 if __name__ == "__main__":
