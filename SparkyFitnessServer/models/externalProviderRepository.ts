@@ -34,6 +34,67 @@ export interface ExpectedGarminLink {
 }
 
 /**
+ * Conditionally promotes an unverified generic/null Garmin `external_user_id`
+ * to a per-link synthetic generation id so concurrent token refreshes keep a
+ * stable generation while explicit relinks replace it. Requires both the stored
+ * `external_user_id` and decrypted tokens to match the caller's snapshot so a
+ * generation id is never stamped over concurrently rotated credentials.
+ * Returns the resulting stored `external_user_id`, or `null` if the row no
+ * longer exists or lacks tokens.
+ */
+async function assignGarminLinkGenerationIfUnverified(
+  userId: string,
+  providerId: string,
+  expectedExternalUserId: string | null,
+  sentTokens: string,
+  generationExternalUserId: string
+): Promise<string | null> {
+  const client = await getClient(userId);
+  try {
+    return await withProviderTokenLock(client, async () => {
+      const { rows } = await client.query(
+        `SELECT id, external_user_id, encrypted_garth_dump, garth_dump_iv, garth_dump_tag
+         FROM external_data_providers
+         WHERE user_id = $1 AND provider_name = 'garmin' AND id = $2
+         FOR UPDATE`,
+        [userId, providerId]
+      );
+      const row = rows[0];
+      if (!row?.encrypted_garth_dump) return null;
+      const currentExternalUserId =
+        typeof row.external_user_id === 'string' ? row.external_user_id : null;
+      const syntheticExternalUserId = `garmin_user_${userId}`;
+      if (
+        currentExternalUserId !== expectedExternalUserId ||
+        (currentExternalUserId !== null &&
+          currentExternalUserId !== '' &&
+          currentExternalUserId !== syntheticExternalUserId)
+      ) {
+        return currentExternalUserId;
+      }
+      const storedTokens = await decrypt(
+        row.encrypted_garth_dump,
+        row.garth_dump_iv,
+        row.garth_dump_tag,
+        ENCRYPTION_KEY
+      );
+      if (storedTokens !== sentTokens) {
+        return currentExternalUserId;
+      }
+      await client.query(
+        `UPDATE external_data_providers
+         SET external_user_id = $1, updated_at = NOW()
+         WHERE id = $2`,
+        [generationExternalUserId, row.id]
+      );
+      return generationExternalUserId;
+    });
+  } finally {
+    client.release();
+  }
+}
+
+/**
  * Saves Garmin tokens that the Garmin service refreshed during a request, but
  * only if the stored tokens are still the ones that request sent. A slower
  * request that started from older tokens would otherwise overwrite newer ones
@@ -1423,6 +1484,7 @@ export { claimProviderSyncRows };
 export { releaseProviderSyncRows };
 export { renewProviderSyncRows };
 export { withProviderTokenLock };
+export { assignGarminLinkGenerationIfUnverified };
 export { replaceGarminTokensIfUnchanged };
 export { getProvidersByType };
 export { getExternalProviderTypes };
@@ -1449,6 +1511,7 @@ export default {
   releaseProviderSyncRows,
   renewProviderSyncRows,
   withProviderTokenLock,
+  assignGarminLinkGenerationIfUnverified,
   replaceGarminTokensIfUnchanged,
   getProvidersByType,
   getSyncConnections,

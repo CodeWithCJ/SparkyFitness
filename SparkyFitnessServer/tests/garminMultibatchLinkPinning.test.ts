@@ -29,6 +29,7 @@ vi.mock('../models/externalProviderRepository.js', () => ({
   default: {
     getExternalDataProviderByUserIdAndProviderName: vi.fn(),
     getExternalDataProvidersByUserId: vi.fn(),
+    assignGarminLinkGenerationIfUnverified: vi.fn(),
     replaceGarminTokensIfUnchanged: vi.fn(),
     updateExternalDataProvider: vi.fn(),
     createExternalDataProvider: vi.fn(),
@@ -160,6 +161,40 @@ describe('multi-batch Garmin workout push link pinning', () => {
       };
       return activeRow as never;
     });
+    vi.mocked(
+      externalProviderRepository.assignGarminLinkGenerationIfUnverified
+    ).mockImplementation(
+      async (
+        userId,
+        providerId,
+        expectedExternalUserId,
+        sentTokens,
+        generationId
+      ) => {
+        if (!activeRow?.garth_dump || activeRow.id !== providerId) {
+          return null;
+        }
+        const current =
+          typeof activeRow.external_user_id === 'string'
+            ? activeRow.external_user_id
+            : null;
+        const synthetic = `garmin_user_${userId}`;
+        if (
+          current !== expectedExternalUserId ||
+          (current !== null && current !== '' && current !== synthetic)
+        ) {
+          return current;
+        }
+        if (activeRow.garth_dump !== sentTokens) {
+          return current;
+        }
+        activeRow = {
+          ...activeRow,
+          external_user_id: generationId,
+        };
+        return generationId;
+      }
+    );
     vi.mocked(
       externalProviderRepository.replaceGarminTokensIfUnchanged
     ).mockImplementation(async (userId, sentTokens, update, expectedLink) => {
@@ -502,10 +537,10 @@ describe('multi-batch Garmin workout push link pinning', () => {
       async (_url, body: { workouts: { date: string; name: string }[] }) => {
         batch += 1;
         if (batch === 1) {
-          // Concurrent sync already saved refreshed tokens with the verified GUID.
+          // Concurrent sync already saved refreshed tokens with the verified GUID
+          // while preserving the link's per-link synthetic generation id.
           activeRow = {
             ...activeRow!,
-            external_user_id: 'guid-account-a',
             garth_dump: JSON.stringify(makeTokens('guid-account-a', 2)),
           };
           return runResults(body.workouts, 0, makeTokens('guid-account-a', 3));
@@ -880,6 +915,348 @@ describe('multi-batch Garmin workout push link pinning', () => {
     );
     expect(runCalls).toBe(1);
     expect(conflictResult).toMatchObject({
+      status: 'pushed',
+      partial: true,
+      stoppedReason: 'link_changed',
+      remainingWorkouts: 6,
+    });
+  });
+
+  it('rejects explicit same-GUID relink after a per-link synthetic row learned that GUID', async () => {
+    activeRow = {
+      id: 'prov-1',
+      provider_name: 'garmin',
+      user_id: 'user-1',
+      external_user_id: 'garmin_user_user-1_orig',
+      garth_dump: JSON.stringify(makeTokens('guid-account-a', 1)),
+    };
+
+    let runCalls = 0;
+    post.mockImplementation(
+      async (_url, body: { workouts: { date: string; name: string }[] }) => {
+        runCalls += 1;
+        if (runCalls === 1) {
+          // Explicit login to the same GUID replaces stored synthetic id S with guid-account-a.
+          await garminConnectService.handleGarminTokens(
+            'user-1',
+            makeTokens('guid-account-a', 2)
+          );
+        }
+        return runResults(body.workouts, runCalls * 100);
+      }
+    );
+
+    const result = await pushRunProgramWeekToGarmin(
+      'user-1',
+      'user-1',
+      false,
+      'program'
+    );
+    expect(runCalls).toBe(1);
+    expect(result).toMatchObject({
+      status: 'pushed',
+      partial: true,
+      stoppedReason: 'link_changed',
+      remainingWorkouts: 6,
+    });
+  });
+
+  it('promotes generic or null unverified pins at pin time so concurrent GUID refreshes continue', async () => {
+    for (const initialExternalUserId of ['garmin_user_user-1', null]) {
+      post.mockReset();
+      activeRow = {
+        id: 'prov-1',
+        provider_name: 'garmin',
+        user_id: 'user-1',
+        external_user_id: initialExternalUserId,
+        garth_dump: JSON.stringify(makeTokens(null, 1)),
+      };
+
+      let runCalls = 0;
+      post.mockImplementation(
+        async (
+          url: string,
+          body: { workouts?: { date: string; name: string }[] }
+        ) => {
+          if (url.endsWith('/data/health_and_wellness')) {
+            return {
+              data: { data: {}, new_tokens: makeTokens('guid-account-a', 2) },
+            };
+          }
+          runCalls += 1;
+          if (runCalls === 1) {
+            await garminConnectService.fetchGarminHealthAndWellnessChunk(
+              'user-1',
+              '2026-12-07',
+              '2026-12-07'
+            );
+          }
+          return runResults(body.workouts ?? [], runCalls * 100);
+        }
+      );
+
+      const session = await garminConnectService.pinGarminLinkSession('user-1');
+      expect(session?.pinned?.storedExternalUserId).toMatch(
+        /^garmin_user_user-1_/
+      );
+      const result = await pushRunProgramWeekToGarmin(
+        'user-1',
+        'user-1',
+        false,
+        'program',
+        session!
+      );
+      expect(runCalls).toBe(2);
+      expect(result.status === 'pushed' && result.workouts).toHaveLength(20);
+      expect(result.status === 'pushed' && result.partial).toBeUndefined();
+      expect(activeRow?.external_user_id).toBe(
+        session?.pinned?.storedExternalUserId
+      );
+    }
+  });
+
+  it('keeps a verified per-link synthetic pin when a same-link refresh omits garmin_guid', async () => {
+    activeRow = {
+      id: 'prov-1',
+      provider_name: 'garmin',
+      user_id: 'user-1',
+      external_user_id: 'garmin_user_user-1_orig',
+      garth_dump: JSON.stringify(makeTokens('guid-account-a', 1)),
+    };
+
+    let runCalls = 0;
+    post.mockImplementation(
+      async (_url, body: { workouts: { date: string; name: string }[] }) => {
+        runCalls += 1;
+        // Batch 1 refreshes tokens without garmin_guid while row preserves S.
+        return runResults(
+          body.workouts,
+          runCalls * 100,
+          runCalls === 1 ? makeTokens(null, 2) : undefined
+        );
+      }
+    );
+
+    const session = await garminConnectService.pinGarminLinkSession('user-1');
+    expect(session?.pinned).toMatchObject({
+      externalUserId: 'guid-account-a',
+      storedExternalUserId: 'garmin_user_user-1_orig',
+      hasVerifiedExternalUserId: true,
+    });
+    const result = await pushRunProgramWeekToGarmin(
+      'user-1',
+      'user-1',
+      false,
+      'program',
+      session!
+    );
+    expect(runCalls).toBe(2);
+    expect(result.status === 'pushed' && result.workouts).toHaveLength(20);
+    expect(result.status === 'pushed' && result.partial).toBeUndefined();
+    expect(activeRow?.external_user_id).toBe('garmin_user_user-1_orig');
+
+    // Control: after an unverified refresh on S, a conflicting verified GUID B
+    // in the next refresh is still rejected and aborts remaining batches.
+    post.mockReset();
+    vi.mocked(
+      externalProviderRepository.replaceGarminTokensIfUnchanged
+    ).mockClear();
+    runCalls = 0;
+    post.mockImplementation(
+      async (_url, body: { workouts: { date: string; name: string }[] }) => {
+        runCalls += 1;
+        return runResults(
+          body.workouts,
+          runCalls * 100,
+          runCalls === 1 ? makeTokens('guid-account-b', 3) : undefined
+        );
+      }
+    );
+    const conflictAfterOmittedGuid = await pushRunProgramWeekToGarmin(
+      'user-1',
+      'user-1',
+      false,
+      'program',
+      session!
+    );
+    expect(runCalls).toBe(1);
+    expect(
+      externalProviderRepository.replaceGarminTokensIfUnchanged
+    ).not.toHaveBeenCalled();
+    expect(conflictAfterOmittedGuid).toMatchObject({
+      status: 'pushed',
+      partial: true,
+      stoppedReason: 'link_changed',
+      remainingWorkouts: 6,
+    });
+  });
+
+  it('retries pin-time promotion with fresh tokens after concurrent token rotation or null-to-generic refresh', async () => {
+    const initialTokens = JSON.stringify(makeTokens(null, 1));
+    const rotatedTokens = JSON.stringify(makeTokens(null, 2));
+    activeRow = {
+      id: 'prov-1',
+      provider_name: 'garmin',
+      user_id: 'user-1',
+      external_user_id: null,
+      garth_dump: initialTokens,
+    };
+
+    let assignAttempts = 0;
+    const defaultAssignImpl = vi
+      .mocked(externalProviderRepository.assignGarminLinkGenerationIfUnverified)
+      .getMockImplementation()!;
+    vi.mocked(
+      externalProviderRepository.assignGarminLinkGenerationIfUnverified
+    ).mockImplementationOnce(
+      async (
+        userId,
+        providerId,
+        expectedExternalUserId,
+        sentTokens,
+        generationId
+      ) => {
+        assignAttempts += 1;
+        // Simulate concurrent non-send refresh updating null -> generic and T1 -> T2.
+        activeRow = {
+          ...activeRow!,
+          external_user_id: 'garmin_user_user-1',
+          garth_dump: rotatedTokens,
+        };
+        return defaultAssignImpl(
+          userId,
+          providerId,
+          expectedExternalUserId,
+          sentTokens,
+          generationId
+        );
+      }
+    );
+
+    const sentTokens: string[] = [];
+    post.mockImplementation(
+      async (
+        _url,
+        body: { tokens: string; workouts: { date: string; name: string }[] }
+      ) => {
+        sentTokens.push(body.tokens);
+        return runResults(body.workouts, sentTokens.length * 100);
+      }
+    );
+
+    const session: {
+      pinned: {
+        providerId: string;
+        externalUserId: string | null;
+        storedExternalUserId: string | null;
+        hasVerifiedExternalUserId: boolean;
+      } | null;
+    } = { pinned: null };
+    const result = await pushRunProgramWeekToGarmin(
+      'user-1',
+      'user-1',
+      false,
+      'program',
+      session
+    );
+    expect(assignAttempts).toBe(1);
+    expect(session.pinned?.storedExternalUserId).toMatch(
+      /^garmin_user_user-1_/
+    );
+    expect(sentTokens[0]).toBe(rotatedTokens);
+    expect(result.status === 'pushed' && result.workouts).toHaveLength(20);
+  });
+
+  it('remembers observed verified GUID when batch 1 save throws so a later conflicting GUID still fails closed', async () => {
+    activeRow = {
+      id: 'prov-1',
+      provider_name: 'garmin',
+      user_id: 'user-1',
+      external_user_id: 'garmin_user_user-1_obs',
+      garth_dump: JSON.stringify(makeTokens(null, 1)),
+    };
+    vi.mocked(
+      externalProviderRepository.replaceGarminTokensIfUnchanged
+    ).mockRejectedValueOnce(new Error('db write failed'));
+
+    // Batch 1 observes GUID A (save throws), then batch 2 receives conflicting GUID B.
+    let calls = 0;
+    post.mockImplementation(
+      async (_url, body: { workouts: { date: string; name: string }[] }) => {
+        calls += 1;
+        return runResults(
+          body.workouts,
+          calls * 100,
+          calls === 1
+            ? makeTokens('guid-account-a', 2)
+            : makeTokens('guid-account-b', 3)
+        );
+      }
+    );
+    const session = await garminConnectService.pinGarminLinkSession('user-1');
+    const twoBatchRun = await pushRunProgramWeekToGarmin(
+      'user-1',
+      'user-1',
+      false,
+      'program',
+      session!
+    );
+    expect(calls).toBe(2);
+    expect(
+      externalProviderRepository.replaceGarminTokensIfUnchanged
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      twoBatchRun.status === 'pushed' && twoBatchRun.workouts
+    ).toHaveLength(20);
+    // Subsequent batch on the same session must stop due to observed GUID mismatch.
+    await expect(
+      pushRunProgramWeekToGarmin('user-1', 'user-1', false, 'program', session!)
+    ).rejects.toMatchObject({
+      name: 'GarminLinkChangedError',
+      reason: 'link_changed',
+      statusCode: 409,
+    });
+
+    // Also verify resolvePinnedGarminSnapshot rejects a concurrent refresh to GUID B
+    // after batch 1 observed GUID A without promoting the DB row.
+    post.mockReset();
+    activeRow = {
+      id: 'prov-1',
+      provider_name: 'garmin',
+      user_id: 'user-1',
+      external_user_id: 'garmin_user_user-1_obs2',
+      garth_dump: JSON.stringify(makeTokens(null, 10)),
+    };
+    vi.mocked(
+      externalProviderRepository.replaceGarminTokensIfUnchanged
+    ).mockRejectedValueOnce(new Error('db write failed'));
+    calls = 0;
+    post.mockImplementation(
+      async (_url, body: { workouts: { date: string; name: string }[] }) => {
+        calls += 1;
+        if (calls === 1) {
+          // Concurrent refresh later writes GUID B under the same per-link synthetic id.
+          activeRow = {
+            ...activeRow!,
+            garth_dump: JSON.stringify(makeTokens('guid-account-b', 11)),
+          };
+          return runResults(
+            body.workouts,
+            100,
+            makeTokens('guid-account-a', 12)
+          );
+        }
+        return runResults(body.workouts, 200);
+      }
+    );
+    const conflictOnNextSnapshot = await pushRunProgramWeekToGarmin(
+      'user-1',
+      'user-1',
+      false,
+      'program'
+    );
+    expect(calls).toBe(1);
+    expect(conflictOnNextSnapshot).toMatchObject({
       status: 'pushed',
       partial: true,
       stoppedReason: 'link_changed',

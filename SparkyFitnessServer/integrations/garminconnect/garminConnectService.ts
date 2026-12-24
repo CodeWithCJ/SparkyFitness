@@ -366,6 +366,8 @@ export interface GarminLinkPin {
 
 export interface GarminLinkSession {
   pinned: GarminLinkPin | null;
+  /** Verified Garmin account id observed from a refreshed token before DB promotion, so conflicting later GUIDs fail closed. */
+  observedExternalUserId?: string;
   /** Set if an accepted batch returned tokens for another verified Garmin account so remaining batches stop cleanly. */
   abortedReason?: GarminLinkStopReason;
 }
@@ -580,6 +582,51 @@ async function getOwnGarminTokens(userId: string): Promise<string> {
   return snapshot.tokens;
 }
 
+async function ensurePerLinkGenerationForUnverifiedSnapshot(
+  userId: string,
+  initialSnapshot: OwnGarminProviderSnapshot
+): Promise<OwnGarminProviderSnapshot | null> {
+  let current: OwnGarminProviderSnapshot | null = initialSnapshot;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!current) {
+      return null;
+    }
+    if (
+      current.hasVerifiedExternalUserId ||
+      isPerLinkSyntheticGarminExternalUserId(
+        userId,
+        current.storedExternalUserId
+      )
+    ) {
+      return current;
+    }
+    const generationId = `${syntheticGarminExternalUserId(userId)}_${randomUUID()}`;
+    const assignedExternalUserId =
+      await externalProviderRepository.assignGarminLinkGenerationIfUnverified(
+        userId,
+        current.providerId,
+        current.storedExternalUserId,
+        current.tokens,
+        generationId
+      );
+    if (assignedExternalUserId === null) {
+      return null;
+    }
+    if (assignedExternalUserId === generationId) {
+      return {
+        ...current,
+        externalUserId: generationId,
+        storedExternalUserId: generationId,
+        hasVerifiedExternalUserId: false,
+      };
+    }
+    // Row changed concurrently (e.g. token rotation, null -> generic refresh, or
+    // promotion by another send); re-read fresh state and retry promotion once.
+    current = await getOwnGarminProviderSnapshot(userId);
+  }
+  return current;
+}
+
 /**
  * Reads the caller's own Garmin provider snapshot and returns an already-pinned
  * session when linked with stored tokens, or `null` when unlinked / missing tokens.
@@ -591,12 +638,19 @@ async function pinGarminLinkSession(
   if (!snapshot) {
     return null;
   }
+  const pinnedSnapshot = await ensurePerLinkGenerationForUnverifiedSnapshot(
+    userId,
+    snapshot
+  );
+  if (!pinnedSnapshot) {
+    return null;
+  }
   return {
     pinned: {
-      providerId: snapshot.providerId,
-      externalUserId: snapshot.externalUserId,
-      storedExternalUserId: snapshot.storedExternalUserId,
-      hasVerifiedExternalUserId: snapshot.hasVerifiedExternalUserId,
+      providerId: pinnedSnapshot.providerId,
+      externalUserId: pinnedSnapshot.externalUserId,
+      storedExternalUserId: pinnedSnapshot.storedExternalUserId,
+      hasVerifiedExternalUserId: pinnedSnapshot.hasVerifiedExternalUserId,
     },
   };
 }
@@ -624,13 +678,20 @@ async function resolvePinnedGarminSnapshot(
     if (!snapshot) {
       throw new Error('Garmin tokens not found for this user.');
     }
+    const pinnedSnapshot = await ensurePerLinkGenerationForUnverifiedSnapshot(
+      userId,
+      snapshot
+    );
+    if (!pinnedSnapshot) {
+      throw new Error('Garmin tokens not found for this user.');
+    }
     linkSession.pinned = {
-      providerId: snapshot.providerId,
-      externalUserId: snapshot.externalUserId,
-      storedExternalUserId: snapshot.storedExternalUserId,
-      hasVerifiedExternalUserId: snapshot.hasVerifiedExternalUserId,
+      providerId: pinnedSnapshot.providerId,
+      externalUserId: pinnedSnapshot.externalUserId,
+      storedExternalUserId: pinnedSnapshot.storedExternalUserId,
+      hasVerifiedExternalUserId: pinnedSnapshot.hasVerifiedExternalUserId,
     };
-    return snapshot;
+    return pinnedSnapshot;
   }
   const pinned = linkSession.pinned;
   if (!snapshot) {
@@ -639,23 +700,52 @@ async function resolvePinnedGarminSnapshot(
   if (snapshot.providerId !== pinned.providerId) {
     throw new GarminLinkChangedError('link_changed');
   }
+  // A per-link synthetic generation id (`garmin_user_<userId>_<uuid>`) stays
+  // fixed across CAS token refreshes and is replaced on explicit login/relink.
+  // Check it before the externalUserId-equality fast path so explicit same-GUID
+  // relinks are still rejected.
+  if (
+    isPerLinkSyntheticGarminExternalUserId(
+      userId,
+      pinned.storedExternalUserId
+    ) &&
+    snapshot.storedExternalUserId !== pinned.storedExternalUserId
+  ) {
+    throw new GarminLinkChangedError('link_changed');
+  }
   if (snapshot.externalUserId !== pinned.externalUserId) {
-    // A per-link synthetic generation id (`garmin_user_<userId>_<uuid>`) stays
-    // fixed across CAS token refreshes and is replaced on explicit login/relink.
-    // If the same link generation learned its verified GUID from a refreshed
-    // token payload, promote the pin; otherwise fail closed.
     if (
-      !pinned.hasVerifiedExternalUserId &&
-      snapshot.hasVerifiedExternalUserId &&
       isPerLinkSyntheticGarminExternalUserId(
         userId,
         pinned.storedExternalUserId
       ) &&
       snapshot.storedExternalUserId === pinned.storedExternalUserId
     ) {
-      pinned.externalUserId = snapshot.externalUserId;
-      pinned.hasVerifiedExternalUserId = true;
-      return snapshot;
+      // If the same link generation learned its verified GUID from a refreshed
+      // token payload, promote the pin unless a different verified GUID was
+      // already observed earlier in this session.
+      if (
+        !pinned.hasVerifiedExternalUserId &&
+        snapshot.hasVerifiedExternalUserId
+      ) {
+        if (
+          linkSession.observedExternalUserId &&
+          snapshot.externalUserId !== linkSession.observedExternalUserId
+        ) {
+          throw new GarminLinkChangedError('link_changed');
+        }
+        pinned.externalUserId = snapshot.externalUserId;
+        pinned.hasVerifiedExternalUserId = true;
+        return snapshot;
+      }
+      // If a later same-link refresh omitted garmin_guid, keep the verified
+      // pin so subsequent batches continue while conflicting GUIDs still fail.
+      if (
+        pinned.hasVerifiedExternalUserId &&
+        !snapshot.hasVerifiedExternalUserId
+      ) {
+        return snapshot;
+      }
     }
     throw new GarminLinkChangedError('link_changed');
   }
@@ -674,10 +764,15 @@ async function saveBatchRefreshedGarminTokens(
   linkSession?: GarminLinkSession
 ): Promise<void> {
   const refreshedGuid = decodeGarminDiToken(newTokens.di_token).garminGuid;
+  const knownVerifiedExternalUserId = linkSession?.pinned
+    ?.hasVerifiedExternalUserId
+    ? linkSession.pinned.externalUserId
+    : linkSession?.observedExternalUserId;
   if (
-    linkSession?.pinned?.hasVerifiedExternalUserId &&
+    linkSession &&
+    knownVerifiedExternalUserId &&
     refreshedGuid &&
-    refreshedGuid !== linkSession.pinned.externalUserId
+    refreshedGuid !== knownVerifiedExternalUserId
   ) {
     // Garmin already accepted this batch; refuse to persist or repin to the
     // conflicting account and mark the session so remaining batches stop.
@@ -688,7 +783,17 @@ async function saveBatchRefreshedGarminTokens(
     linkSession.abortedReason = 'link_changed';
     return;
   }
-  let saved = false;
+  if (
+    linkSession?.pinned &&
+    !linkSession.pinned.hasVerifiedExternalUserId &&
+    isVerifiedGarminExternalUserId(userId, refreshedGuid)
+  ) {
+    // Remember the first verified GUID observed in this session even if DB
+    // promotion throws or CAS skips onto an unverified row, so a later
+    // conflicting GUID still fails closed.
+    linkSession.observedExternalUserId = refreshedGuid;
+  }
+  let saved: boolean;
   try {
     const saveResult = await saveRefreshedGarminTokens(
       userId,

@@ -1,7 +1,10 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import { getClient } from '../db/poolManager.js';
 import { decrypt } from '../security/encryption.js';
-import { replaceGarminTokensIfUnchanged } from '../models/externalProviderRepository.js';
+import {
+  assignGarminLinkGenerationIfUnverified,
+  replaceGarminTokensIfUnchanged,
+} from '../models/externalProviderRepository.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../db/poolManager.js', () => ({
@@ -198,5 +201,113 @@ describe('replaceGarminTokensIfUnchanged', () => {
       'garmin_user_user-1_link-uuid-1',
       'provider-1',
     ]);
+  });
+});
+
+describe('assignGarminLinkGenerationIfUnverified', () => {
+  it('promotes generic, null, or empty external_user_id to a per-link generation id', async () => {
+    for (const initial of ['garmin_user_user-1', null, '']) {
+      vi.clearAllMocks();
+      const client = mockClient([
+        {
+          ...STORED_ROW,
+          external_user_id: initial as unknown as string,
+        },
+      ]);
+      vi.mocked(decrypt).mockResolvedValue('sent-tokens');
+
+      await expect(
+        assignGarminLinkGenerationIfUnverified(
+          'user-1',
+          'provider-1',
+          initial,
+          'sent-tokens',
+          'garmin_user_user-1_gen-1'
+        )
+      ).resolves.toBe('garmin_user_user-1_gen-1');
+
+      expect(statements(client)).toEqual([
+        'BEGIN',
+        'SELECT',
+        'UPDATE',
+        'COMMIT',
+      ]);
+      expect(client.query.mock.calls[1][0]).toMatch(/FOR UPDATE/);
+      expect(client.query.mock.calls[2][1]).toEqual([
+        'garmin_user_user-1_gen-1',
+        'provider-1',
+      ]);
+      expect(client.release).toHaveBeenCalled();
+    }
+  });
+
+  it('does not overwrite when external_user_id changed concurrently', async () => {
+    const client = mockClient([
+      { ...STORED_ROW, external_user_id: 'garmin-guid-a' },
+    ]);
+
+    await expect(
+      assignGarminLinkGenerationIfUnverified(
+        'user-1',
+        'provider-1',
+        'garmin_user_user-1',
+        'sent-tokens',
+        'garmin_user_user-1_gen-1'
+      )
+    ).resolves.toBe('garmin-guid-a');
+
+    expect(statements(client)).toEqual(['BEGIN', 'SELECT', 'COMMIT']);
+    expect(decrypt).not.toHaveBeenCalled();
+    expect(client.release).toHaveBeenCalled();
+  });
+
+  it('does not stamp a generation id when stored tokens rotated concurrently', async () => {
+    const client = mockClient([
+      { ...STORED_ROW, external_user_id: 'garmin_user_user-1' },
+    ]);
+    vi.mocked(decrypt).mockResolvedValue('newer-tokens');
+
+    await expect(
+      assignGarminLinkGenerationIfUnverified(
+        'user-1',
+        'provider-1',
+        'garmin_user_user-1',
+        'sent-tokens',
+        'garmin_user_user-1_gen-1'
+      )
+    ).resolves.toBe('garmin_user_user-1');
+
+    expect(statements(client)).toEqual(['BEGIN', 'SELECT', 'COMMIT']);
+    expect(client.release).toHaveBeenCalled();
+  });
+
+  it('returns null when the row is missing or lacks encrypted tokens', async () => {
+    mockClient([]);
+    await expect(
+      assignGarminLinkGenerationIfUnverified(
+        'user-1',
+        'provider-1',
+        null,
+        'sent-tokens',
+        'garmin_user_user-1_gen-1'
+      )
+    ).resolves.toBeNull();
+
+    mockClient([
+      {
+        id: 'provider-1',
+        external_user_id: null as unknown as string,
+        encrypted_garth_dump: null as unknown as string,
+      },
+    ]);
+    await expect(
+      assignGarminLinkGenerationIfUnverified(
+        'user-1',
+        'provider-1',
+        null,
+        'sent-tokens',
+        'garmin_user_user-1_gen-1'
+      )
+    ).resolves.toBeNull();
   });
 });
