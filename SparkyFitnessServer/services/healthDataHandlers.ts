@@ -2,6 +2,7 @@ import { log } from '../config/logging.js';
 import { dbContextStorage } from '../db/poolManager.js';
 import { VO2_MAX_BOUNDS } from '../utils/vo2MaxDailySummary.js';
 import measurementRepository from '../models/measurementRepository.js';
+import measurementSourceRepository from '../models/measurementSourceRepository.js';
 import exerciseDb from '../models/exercise.js';
 import exerciseEntryDb, {
   EXERCISE_ENTRY_TELEMETRY_COLUMNS,
@@ -65,6 +66,7 @@ import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import {
   BUILT_IN_MOODS,
+  canReplaceMeasurement,
   instantForDay,
   instantHourMinute,
   instantHourMinuteInZone,
@@ -730,12 +732,31 @@ function prepareCheckInMeasurement(
   }
 }
 
+/**
+ * The source a check-in record is credited to. A post without one counts as
+ * typed in, as for every other health type; a source that is not text is an
+ * error for that record alone.
+ */
+function checkInEntrySource(entry: {
+  source?: unknown;
+}): { source: string } | { error: string } {
+  const source = entry?.source;
+  if (source === undefined || source === null || source === '') {
+    return { source: 'manual' };
+  }
+  if (typeof source !== 'string') {
+    return { error: 'Invalid source: must be a string.' };
+  }
+  return { source };
+}
+
 // Health Connect only exposes body water as a mass (BodyWaterMassRecord, kg),
 // while check_in_measurements stores it as body_water_percentage. Convert each
-// body_water_mass record with the same day's weight: from this batch first
-// (later record wins, matching the merge below), otherwise from the stored
-// check-in. Without a weight for that day the record is skipped rather than
-// estimated from another day.
+// body_water_mass record with the weight the day will keep: the batch's weights
+// merged as the write merges them (later record wins, unless a source ranking
+// keeps an earlier one), then the stored weight if the ranking keeps it, or the
+// stored weight when the batch has none. Without a weight for that day the
+// record is skipped rather than estimated from another day.
 async function resolveBodyWaterPercentages(
   entries: PreparedHealthEntry[],
   ctx: HealthBatchContext
@@ -757,13 +778,22 @@ async function resolveBodyWaterPercentages(
   >();
   const pending: Array<{ index: number; entryDate: string; massKg: number }> =
     [];
-  const batchWeights = new Map<string, number>();
+  const batchWeights: Array<{
+    entryDate: string;
+    weight: number;
+    source: string;
+  }> = [];
   entries.forEach(({ entry, parsedDate }, index) => {
     const canonical = TYPE_ALIASES[entry?.type] ?? entry?.type;
     if (canonical === 'weight') {
       const prepared = prepareCheckInMeasurement(entry);
-      if (!('error' in prepared)) {
-        batchWeights.set(parsedDate, prepared.measurements.weight);
+      const source = checkInEntrySource(entry);
+      if (!('error' in prepared) && 'source' in source) {
+        batchWeights.push({
+          entryDate: parsedDate,
+          weight: prepared.measurements.weight,
+          source: source.source,
+        });
       }
     } else if (canonical === 'body_water_mass') {
       const massKg = parseFloat(entry.value);
@@ -780,28 +810,58 @@ async function resolveBodyWaterPercentages(
     return resolved;
   }
 
-  const datesWithoutBatchWeight = [
+  let lookupError: string | null = null;
+  let priority: string[] = [];
+  if (batchWeights.length > 0) {
+    try {
+      priority = await measurementSourceRepository.getSourcePriority(
+        ctx.userId
+      );
+    } catch (error) {
+      lookupError = error instanceof Error ? error.message : String(error);
+    }
+  }
+  // The batch weight each day keeps, merged like bulkUpsertCheckInMeasurements.
+  const batchWinners = new Map<string, { weight: number; source: string }>();
+  for (const { entryDate, weight, source } of batchWeights) {
+    const current = batchWinners.get(entryDate);
+    if (!current || canReplaceMeasurement(priority, current.source, source)) {
+      batchWinners.set(entryDate, { weight, source });
+    }
+  }
+
+  // With a ranking, a stored weight can outrank the batch's, so it is read for
+  // those days too. This runs before the write's lock, so a sync landing in
+  // between can still change the day's weight.
+  const datesToLookUp = [
     ...new Set(
       pending
-        .filter(({ entryDate }) => !batchWeights.has(entryDate))
+        .filter(
+          ({ entryDate }) => !batchWinners.has(entryDate) || priority.length > 0
+        )
         .map(({ entryDate }) => entryDate)
     ),
   ].sort();
-  const storedWeights = new Map<string, number>();
-  let lookupError: string | null = null;
-  if (datesWithoutBatchWeight.length > 0) {
+  const storedWeights = new Map<
+    string,
+    { weight: number; source: string | undefined }
+  >();
+  if (datesToLookUp.length > 0 && lookupError === null) {
     try {
       const rows =
         await measurementRepository.getCheckInMeasurementsByDateRange(
           ctx.userId,
-          datesWithoutBatchWeight[0],
-          datesWithoutBatchWeight[datesWithoutBatchWeight.length - 1]
+          datesToLookUp[0],
+          datesToLookUp[datesToLookUp.length - 1]
         );
       for (const row of rows ?? []) {
         const weight = Number(row.weight);
         // Number(null) is 0 and Number(undefined) is NaN, so both are excluded.
         if (weight > 0 && !storedWeights.has(row.entry_date)) {
-          storedWeights.set(row.entry_date, weight);
+          storedWeights.set(row.entry_date, {
+            weight,
+            source: row.sources?.weight,
+          });
         }
       }
     } catch (error) {
@@ -809,8 +869,17 @@ async function resolveBodyWaterPercentages(
     }
   }
 
+  const keptWeight = (entryDate: string): number | undefined => {
+    const batch = batchWinners.get(entryDate);
+    const stored = storedWeights.get(entryDate);
+    if (!batch) return stored?.weight;
+    if (stored && !canReplaceMeasurement(priority, stored.source, batch.source))
+      return stored.weight;
+    return batch.weight;
+  };
+
   for (const { index, entryDate, massKg } of pending) {
-    const weight = batchWeights.get(entryDate) ?? storedWeights.get(entryDate);
+    const weight = keptWeight(entryDate);
     if (weight === undefined) {
       resolved.set(
         index,
@@ -932,6 +1001,11 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
   }
 
   for (let i = 0; i < entries.length; i++) {
+    const entrySource = checkInEntrySource(entries[i].entry);
+    if ('error' in entrySource) {
+      outcomes[i] = { status: 'error', error: entrySource.error };
+      continue;
+    }
     const prepared =
       bodyWaterPercentages.get(i) ??
       prepareCheckInMeasurement(entries[i].entry);
@@ -994,8 +1068,7 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
       index: i,
       entryDate: entries[i].parsedDate,
       measurements: prepared.measurements,
-      // Sourceless posts count as typed in, as for every other health type.
-      source: entries[i].entry?.source || 'manual',
+      source: entrySource.source,
     });
   }
   if (writes.length > 0) {

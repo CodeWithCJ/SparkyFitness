@@ -10,6 +10,7 @@ import {
   type PreparedHealthEntry,
 } from '../services/healthDataHandlers.js';
 import measurementRepository from '../models/measurementRepository.js';
+import measurementSourceRepository from '../models/measurementSourceRepository.js';
 import waterContainerRepository from '../models/waterContainerRepository.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import * as mindfulnessRepository from '../models/mindfulnessRepository.js';
@@ -34,6 +35,19 @@ vi.mock('../models/measurementRepository.js', () => ({
     getCheckInMeasurementsByDateRange: vi.fn(),
   },
 }));
+vi.mock('../models/measurementSourceRepository.js', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('../models/measurementSourceRepository.js')
+    >();
+  return {
+    ...actual,
+    default: {
+      ...actual.default,
+      getSourcePriority: vi.fn().mockResolvedValue([]),
+    },
+  };
+});
 vi.mock('../models/waterContainerRepository.js', () => ({
   default: {
     getPrimaryWaterContainerByUserId: vi.fn(),
@@ -890,6 +904,51 @@ describe('bodyWaterMassHandler.handleBatch', () => {
       {
         entryDate: '2026-08-02',
         measurements: { weight: 80 },
+        source: 'manual',
+      },
+    ]);
+  });
+
+  it('converts with the weight a source ranking keeps', async () => {
+    vi.mocked(
+      measurementSourceRepository.getSourcePriority
+    ).mockResolvedValueOnce(['Health Connect', 'Fitbit']);
+
+    const outcomes = await bodyWaterMassHandler.handleBatch!(
+      [
+        prepared({ type: 'weight', value: 80, source: 'Health Connect' }),
+        prepared({ type: 'weight', value: 100, source: 'Fitbit' }),
+        prepared({
+          type: 'BodyWaterMass',
+          value: 40,
+          source: 'Health Connect',
+        }),
+      ],
+      ctx
+    );
+
+    expect(outcomes[2].status).toBe('success');
+    expect(writtenRows()[2]).toEqual({
+      entryDate: '2026-08-03',
+      measurements: { body_water_percentage: 50 },
+      source: 'Health Connect',
+    });
+  });
+
+  it('fails only the record whose source is not text', async () => {
+    const outcomes = await bodyWaterMassHandler.handleBatch!(
+      [
+        prepared({ type: 'weight', value: 80, source: 42 }),
+        prepared({ type: 'height', value: 180, unit: 'cm' }),
+      ],
+      ctx
+    );
+
+    expect(outcomes.map((o) => o.status)).toEqual(['error', 'success']);
+    expect(writtenRows()).toEqual([
+      {
+        entryDate: '2026-08-03',
+        measurements: { height: 180 },
         source: 'manual',
       },
     ]);
