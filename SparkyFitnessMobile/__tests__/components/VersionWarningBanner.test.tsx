@@ -6,6 +6,7 @@ import {
   useVersionWarning,
   versionWarning,
 } from '../../src/hooks/useVersionWarning';
+import { serverVersionQueryKey } from '../../src/hooks/queryKeys';
 import { apiFetch } from '../../src/services/api/apiClient';
 import {
   createQueryWrapper,
@@ -51,7 +52,9 @@ describe('version warning', () => {
   });
 
   function mount() {
-    const client = createTestQueryClient();
+    const client = createTestQueryClient({
+      queries: { retry: false, gcTime: Infinity },
+    });
     const view = render(<Warning />, {
       wrapper: createQueryWrapper(client),
     });
@@ -114,6 +117,49 @@ describe('version warning', () => {
     view.rerender(<Warning />);
     expect(await view.findByText('App update recommended')).toBeTruthy();
   });
+
+  it.each([
+    ['1.2.0', false],
+    ['1.3.0', true],
+  ] as const)(
+    'handles dismissal during a pending refresh for %s',
+    async (version, shouldWarn) => {
+      jest
+        .mocked(apiFetch)
+        .mockResolvedValueOnce({ version: '1.2.0' })
+        .mockResolvedValueOnce({ version });
+      const { view, client } = mount();
+      const dismiss = await view.findByRole('button', { name: 'Dismiss' });
+      let finishRead!: (value: string | null) => void;
+      jest.mocked(AsyncStorage.getItem).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishRead = resolve;
+          })
+      );
+      const refresh = client.refetchQueries({ type: 'active' });
+      await waitFor(() => expect(finishRead).toBeDefined());
+      fireEvent.press(dismiss);
+      await waitFor(() => expect(view.toJSON()).toBeNull());
+
+      // The native read started before the dismissal was stored.
+      await act(async () => {
+        finishRead(null);
+        await refresh;
+      });
+      if (shouldWarn) {
+        expect(await view.findByText(/server 1.3.0/)).toBeTruthy();
+      } else {
+        const key = serverVersionQueryKey(
+          testServer.id,
+          testServer.url,
+          '1.0.0'
+        );
+        expect(client.getQueryData(key)).toBeNull();
+        expect(view.toJSON()).toBeNull();
+      }
+    }
+  );
 
   it('checks once more when returning to the foreground', async () => {
     let onChange: ((state: AppStateStatus) => void) | undefined;

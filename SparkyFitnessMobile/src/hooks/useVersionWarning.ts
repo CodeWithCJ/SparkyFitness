@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Application from 'expo-application';
@@ -37,6 +38,7 @@ export function versionWarning(app: unknown, server: unknown) {
 
 export function useVersionWarning(activeConfig?: ServerConfig) {
   const client = useQueryClient();
+  const dismissed = useRef<{ storageKey: string; pair: string } | null>(null);
   const appVersion = Application.nativeApplicationVersion;
   const url = activeConfig && normalizeUrl(activeConfig.url);
   const key = serverVersionQueryKey(activeConfig?.id, url, appVersion);
@@ -66,7 +68,15 @@ export function useVersionWarning(activeConfig?: ServerConfig) {
           warning.appVersion,
           warning.serverVersion,
         ]);
-        if ((await AsyncStorage.getItem(storageKey)) === pair) return null;
+        const stored = await AsyncStorage.getItem(storageKey);
+        // A foreground refresh can finish reading an old value after Dismiss.
+        if (
+          stored === pair ||
+          (dismissed.current?.storageKey === storageKey &&
+            dismissed.current.pair === pair)
+        ) {
+          return null;
+        }
         return { ...warning, storageKey, pair };
       } catch {
         // Older servers and failed checks must leave the diary usable.
@@ -82,6 +92,7 @@ export function useVersionWarning(activeConfig?: ServerConfig) {
     serverVersion: data.serverVersion,
     updateApp: data.updateApp,
     dismiss: () => {
+      dismissed.current = { storageKey: data.storageKey, pair: data.pair };
       client.setQueryData(key, null);
       void AsyncStorage.setItem(data.storageKey, data.pair).catch(() => {});
     },
