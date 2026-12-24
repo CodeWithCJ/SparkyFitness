@@ -1,14 +1,26 @@
 import express from 'express';
+import { z } from 'zod';
 import { authenticate } from '../../middleware/authMiddleware.js';
 import { demoGuard } from '../../middleware/demoGuardMiddleware.js';
 import { auth } from '../../auth.js';
 import {
   API_KEY_SCOPE_PERMISSIONS,
+  apiKeyScopeSchema,
   createApiKeyBodySchema,
 } from '@workspace/shared';
 const router = express.Router();
 
-/** An API key cannot create or delete API keys: a leaked key must not be able to mint a successor or remove the owner's other keys. */
+const noParameters = z.strictObject({});
+const currentCredentialSchema = z.strictObject({
+  authenticatedUserId: z.string().min(1),
+  activeUserId: z.string().min(1),
+  credentialType: z.enum(['apiKey', 'session']),
+  scope: apiKeyScopeSchema,
+  expiresAt: z.date().nullable(),
+});
+
+// authenticate normalizes Bearer API keys to x-api-key. Account-wide key
+// management belongs to interactive sessions, even for full-access keys.
 const requireInteractiveSession: express.RequestHandler = (req, res, next) => {
   if (req.viaApiKey) {
     return res.status(403).json({
@@ -18,15 +30,93 @@ const requireInteractiveSession: express.RequestHandler = (req, res, next) => {
   next();
 };
 
-// auth is required lazily within handlers to avoid early initialization issues during migrations
-// const { auth } = require('../../auth');
+/**
+ * @swagger
+ * /identity/current-credential:
+ *   get:
+ *     summary: Check the account and scope of the current credential
+ *     tags: [Identity & Security]
+ *     description: |
+ *       Send one API key (X-API-Key or Bearer) or a signed-in session, with no
+ *       parameters. Use this instead of listing the account's keys, which now
+ *       requires an interactive session. Legacy unscoped keys have full access.
+ *       Scope describes the credential. Each write still enforces permissions
+ *       for the active account, including any family sharing restrictions.
+ *     responses:
+ *       200:
+ *         description: Current credential only. A null expiry means the key never expires.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               required: [authenticatedUserId, activeUserId, credentialType, scope, expiresAt]
+ *               properties:
+ *                 authenticatedUserId:
+ *                   type: string
+ *                 activeUserId:
+ *                   type: string
+ *                 credentialType:
+ *                   type: string
+ *                   enum: [apiKey, session]
+ *                 scope:
+ *                   type: string
+ *                   enum: [read, full]
+ *                 expiresAt:
+ *                   type: string
+ *                   format: date-time
+ *                   nullable: true
+ *       400:
+ *         description: Unexpected parameters or ambiguous credentials.
+ *       401:
+ *         description: Missing, invalid, revoked or expired credential.
+ *       403:
+ *         description: Disabled credential or account.
+ *       429:
+ *         description: Rate or usage limit reached.
+ *       503:
+ *         description: Authentication temporarily unavailable.
+ */
+router.get(
+  '/current-credential',
+  (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    const authorization = req.headers.authorization;
+    const key = req.headers['x-api-key'];
+    if (
+      !noParameters.safeParse(req.query).success ||
+      req.body !== undefined ||
+      req.headers['x-on-behalf-of-user-id'] !== undefined ||
+      (key !== undefined &&
+        (typeof key !== 'string' || !/^[^\s,]+$/.test(key))) ||
+      (authorization !== undefined &&
+        (key !== undefined || !/^Bearer [^\s,]+$/.test(authorization)))
+    ) {
+      return res
+        .status(400)
+        .json({ error: 'Supply only the current credential.' });
+    }
+    return authenticate(req, res, next, { inspectCredential: true });
+  },
+  (req, res) => {
+    res.json(
+      currentCredentialSchema.parse({
+        authenticatedUserId: req.authenticatedUserId,
+        activeUserId: req.activeUserId,
+        credentialType: req.viaApiKey ? 'apiKey' : 'session',
+        scope: req.apiKeyReadOnly ? 'read' : 'full',
+        expiresAt: req.credentialExpiresAt,
+      })
+    );
+  }
+);
+
 /**
  * @swagger
  * /identity/user/generate-api-key:
  *   post:
  *     summary: Generate an API key for the current user
  *     tags: [Identity & Security]
- *     description: Creates a new Better Auth API key for the currently authenticated user.
+ *     description: Creates a new Better Auth API key for the signed-in account. Requires an interactive session.
  *     requestBody:
  *       required: true
  *       content:
@@ -113,7 +203,7 @@ router.post(
  *   delete:
  *     summary: Delete an API key
  *     tags: [Identity & Security]
- *     description: Deletes a specific Better Auth API key for the currently authenticated user.
+ *     description: Deletes a specific Better Auth API key for the signed-in account. Requires an interactive session.
  *     parameters:
  *       - in: path
  *         name: apiKeyId
@@ -165,29 +255,34 @@ router.delete(
  *   get:
  *     summary: Get the current user's API keys
  *     tags: [Identity & Security]
- *     description: Retrieves a list of Better Auth API keys for the currently authenticated user.
+ *     description: Retrieves a list of Better Auth API keys for the signed-in account. Requires an interactive session.
  *     responses:
  *       200:
  *         description: A list of API keys.
  */
-router.get('/user-api-keys', authenticate, async (req, res, next) => {
-  try {
-    // @ts-expect-error TS(2339): Property 'listApiKeys' does not exist on type 'Inf... Remove this comment to see the full error message
-    // /api-key/list is a GET declared with `query`, not `body`, and it takes
-    // no `userId` — so unlike the other two this one is not a missing `body`
-    // wrapper. It runs behind sessionMiddleware, so the owner comes from the
-    // session. Forwarding the headers keeps the same guarantee the removed
-    // `userId` was there for: the session is the authenticated actor's, never
-    // the switched context, so a delegate cannot list the owner's keys.
-    const result = await auth.api.listApiKeys({
-      headers: req.headers,
-    });
-    // The endpoint returns { apiKeys, total, limit, offset }. The route has
-    // always been documented as returning "a list of API keys", so unwrap to
-    // the array rather than leaking the pagination envelope.
-    res.status(200).json(result?.apiKeys ?? []);
-  } catch (error) {
-    next(error);
+router.get(
+  '/user-api-keys',
+  authenticate,
+  requireInteractiveSession,
+  async (req, res, next) => {
+    try {
+      // @ts-expect-error TS(2339): Property 'listApiKeys' does not exist on type 'Inf... Remove this comment to see the full error message
+      // /api-key/list is a GET declared with `query`, not `body`, and it takes
+      // no `userId` — so unlike the other two this one is not a missing `body`
+      // wrapper. It runs behind sessionMiddleware, so the owner comes from the
+      // session. Forwarding the headers keeps the same guarantee the removed
+      // `userId` was there for: the session is the authenticated actor's, never
+      // the switched context, so a delegate cannot list the owner's keys.
+      const result = await auth.api.listApiKeys({
+        headers: req.headers,
+      });
+      // The endpoint returns { apiKeys, total, limit, offset }. The route has
+      // always been documented as returning "a list of API keys", so unwrap to
+      // the array rather than leaking the pagination envelope.
+      res.status(200).json(result?.apiKeys ?? []);
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 export default router;

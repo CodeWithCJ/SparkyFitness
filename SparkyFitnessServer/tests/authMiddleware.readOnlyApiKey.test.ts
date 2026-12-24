@@ -3,9 +3,9 @@ import type { NextFunction, Request, Response } from 'express';
 
 // Read-only API keys (issue #2678): authenticate refuses everything but reads
 // and a short allowlist of non-mutating POSTs.
-const { mockGetSession, mockGetApiKeyPermissions } = vi.hoisted(() => ({
+const { mockGetSession, mockGetApiKeyAccess } = vi.hoisted(() => ({
   mockGetSession: vi.fn(),
-  mockGetApiKeyPermissions: vi.fn(),
+  mockGetApiKeyAccess: vi.fn(),
 }));
 
 // "Enforce MFA" reads its switch from the database; keep it off here.
@@ -27,8 +27,8 @@ vi.mock('../auth.js', () => ({
 }));
 
 vi.mock('../models/apiKeyRepository.js', () => ({
-  getApiKeyPermissions: mockGetApiKeyPermissions,
-  default: { getApiKeyPermissions: mockGetApiKeyPermissions },
+  getApiKeyAccess: mockGetApiKeyAccess,
+  default: { getApiKeyAccess: mockGetApiKeyAccess },
 }));
 
 vi.mock('../models/userRepository.js', () => ({
@@ -119,7 +119,7 @@ describe('authenticate: read-only API keys (#2678)', () => {
   beforeEach(() => {
     clearApiKeySessionCache();
     mockGetSession.mockReset();
-    mockGetApiKeyPermissions.mockReset();
+    mockGetApiKeyAccess.mockReset();
     mockGetSession.mockResolvedValue({
       user: { id: 'u1', name: 'U' },
       session: { id: 'key-1' },
@@ -128,7 +128,10 @@ describe('authenticate: read-only API keys (#2678)', () => {
 
   describe('with a read-only key', () => {
     beforeEach(() => {
-      mockGetApiKeyPermissions.mockResolvedValue(READ_ONLY);
+      mockGetApiKeyAccess.mockResolvedValue({
+        permissions: READ_ONLY,
+        expires_at: null,
+      });
     });
 
     it('allows GET requests and marks the request', async () => {
@@ -136,7 +139,7 @@ describe('authenticate: read-only API keys (#2678)', () => {
       expect(next).toHaveBeenCalledTimes(1);
       expect(res.statusCode).toBeNull();
       expect(req.apiKeyReadOnly).toBe(true);
-      expect(mockGetApiKeyPermissions).toHaveBeenCalledWith('u1', 'key-1');
+      expect(mockGetApiKeyAccess).toHaveBeenCalledWith('u1', 'key-1');
     });
 
     it.each(['PUT', 'PATCH', 'DELETE'])('refuses %s with 403', async (m) => {
@@ -171,14 +174,17 @@ describe('authenticate: read-only API keys (#2678)', () => {
       await run('GET', '/api/foods');
       const { res, next } = await run('DELETE', '/api/foods/1');
       expect(mockGetSession).toHaveBeenCalledTimes(1);
-      expect(mockGetApiKeyPermissions).toHaveBeenCalledTimes(1);
+      expect(mockGetApiKeyAccess).toHaveBeenCalledTimes(1);
       expect(next).not.toHaveBeenCalled();
       expect(res.statusCode).toBe(403);
     });
   });
 
   it('gives a key without permissions full access (existing keys)', async () => {
-    mockGetApiKeyPermissions.mockResolvedValue(null);
+    mockGetApiKeyAccess.mockResolvedValue({
+      permissions: null,
+      expires_at: null,
+    });
     const { req, res, next } = await run('DELETE', '/api/food-entries/1');
     expect(next).toHaveBeenCalledTimes(1);
     expect(res.statusCode).toBeNull();
@@ -186,13 +192,16 @@ describe('authenticate: read-only API keys (#2678)', () => {
   });
 
   it('gives a key with read and write full access', async () => {
-    mockGetApiKeyPermissions.mockResolvedValue(FULL);
+    mockGetApiKeyAccess.mockResolvedValue({
+      permissions: FULL,
+      expires_at: null,
+    });
     const { next } = await run('POST', '/api/food-entries');
     expect(next).toHaveBeenCalledTimes(1);
   });
 
   it('fails closed when the key cannot be found', async () => {
-    mockGetApiKeyPermissions.mockResolvedValue(undefined);
+    mockGetApiKeyAccess.mockResolvedValue(undefined);
     const { res, next } = await run('POST', '/api/food-entries');
     expect(next).not.toHaveBeenCalled();
     expect(res.statusCode).toBe(403);
@@ -201,7 +210,7 @@ describe('authenticate: read-only API keys (#2678)', () => {
   it('never looks up a scope for session-cookie requests', async () => {
     const { req, next } = await run('DELETE', '/api/food-entries/1', {});
     expect(next).toHaveBeenCalledTimes(1);
-    expect(mockGetApiKeyPermissions).not.toHaveBeenCalled();
+    expect(mockGetApiKeyAccess).not.toHaveBeenCalled();
     expect(req.apiKeyReadOnly).toBe(false);
   });
 });
