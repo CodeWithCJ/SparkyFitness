@@ -338,15 +338,21 @@ const slotKeyOf = (selectedDate: string, due: DueDose) =>
  * Every action shares one per-slot write lock: a slot being written by any
  * action (batch or individual) is inert to the others until that write has
  * reconciled, so two surfaces can never create or update the same dose at
- * the same time. The batch additionally refuses to act while the entry
+ * the same time. The batch fires the group's dose buttons in series - the
+ * same single-dose handler each row button calls, with its toast muted -
+ * under one lock over the whole group; it refuses to act while the entry
  * snapshot is unknown, states the status it observed as a server-side
- * precondition for each update, and reconciles the snapshot before its
- * slots become actionable again.
+ * precondition for each update, and reconciles the snapshot before the
+ * group's slots become actionable again.
  *
  * `entries` must cover `selectedDate` for the medications being acted on, and
  * `medications` must hold those medications: a dose logged without a slot is
  * matched to one slot among them (see `doseEntryLookup`).
  */
+
+/** What a single-dose tap's write did: landed, superseded, failed, skipped. */
+type DoseTapOutcome = 'landed' | 'conflict' | 'failed' | 'skipped';
+
 export function useLogDose(
   selectedDate: string,
   entries: MedicationEntry[] | undefined,
@@ -401,11 +407,26 @@ export function useLogDose(
   }, []);
 
   const logDose = useCallback(
-    (due: DueDose, status: 'taken' | 'skipped') => {
+    async (
+      due: DueDose,
+      status: 'taken' | 'skipped',
+      opts?: { silent?: boolean; owned?: boolean }
+    ): Promise<DoseTapOutcome> => {
       const slotKey = slotKeyOf(selectedDate, due);
       // A batch (or another action, on any mounted surface) is writing this
       // slot: its decision wins, this tap is dropped instead of racing it.
-      if (inFlightSlotKeys.has(slotKey)) return;
+      // `owned` says the caller already holds this slot's lock - the batch
+      // locks its whole group up front - so the check, the marking and the
+      // release belong to that caller, not to this tap.
+      const owned = opts?.owned ?? false;
+      if (!owned && inFlightSlotKeys.has(slotKey)) return 'skipped';
+      // `silent` says a batch is firing this tap: it logs every failure but
+      // stays mute, reporting once for the whole group at the end.
+      const silent = opts?.silent ?? false;
+      const fail = (message: string, error: Error) => {
+        addLog(`${message}: ${error.message}`, 'ERROR');
+        if (!silent) Toast.show({ type: 'error', text1: message });
+      };
       const isTaken = status === 'taken';
       const existing = entryForDue(due);
 
@@ -423,30 +444,33 @@ export function useLogDose(
             name: due.medication.name,
           });
       if (existing && undone) {
-        markSlotsInFlight([slotKey]);
-        // mutateAsync settles per invocation even if the component unmounts
-        // or a second action starts on the same mutation observer, so the
-        // slot lock always releases - after reconciliation. removeEntry
-        // takes the row itself: the offline queue replays the dose from it.
-        deleteEntryMutation
-          .mutateAsync(existing)
-          .then(() => Toast.show({ type: 'info', text1: undoneMessage }))
-          .catch((error) => {
-            // 404: another surface already removed this dose. The slot is
-            // already unmarked - the state this tap asked for - and
-            // reconciliation shows the stored truth.
-            const statusCode = (error as { statusCode?: unknown })?.statusCode;
-            if (statusCode === 404) return;
-            showEntryError(
-              t('medications.dose.failedUnmark', {
-                defaultValue: 'Failed to unmark {{name}}',
-                name: due.medication.name,
-              }),
-              error
-            );
-          })
-          .finally(() => void reconcileAndRelease([slotKey]));
-        return;
+        if (!owned) markSlotsInFlight([slotKey]);
+        try {
+          // mutateAsync settles per invocation even if the component
+          // unmounts or a second action starts on the same mutation
+          // observer, so the slot lock always releases - after
+          // reconciliation. removeEntry takes the row itself: the offline
+          // queue replays the dose from it.
+          await deleteEntryMutation.mutateAsync(existing);
+          if (!silent) Toast.show({ type: 'info', text1: undoneMessage });
+          return 'landed';
+        } catch (error) {
+          // 404: another surface already removed this dose. The slot is
+          // already unmarked - the state this tap asked for - and
+          // reconciliation shows the stored truth.
+          const statusCode = (error as { statusCode?: unknown })?.statusCode;
+          if (statusCode === 404) return 'conflict';
+          fail(
+            t('medications.dose.failedUnmark', {
+              defaultValue: 'Failed to unmark {{name}}',
+              name: due.medication.name,
+            }),
+            error as Error
+          );
+          return 'failed';
+        } finally {
+          if (!owned) void reconcileAndRelease([slotKey]);
+        }
       }
 
       const loggedMessage = isTaken
@@ -465,9 +489,9 @@ export function useLogDose(
         // observed status/day/slot travel as preconditions: a decision stored
         // in between (e.g. by a batch) makes this write a conflict instead of
         // an overwrite.
-        markSlotsInFlight([slotKey]);
-        updateEntryMutation
-          .mutateAsync({
+        if (!owned) markSlotsInFlight([slotKey]);
+        try {
+          await updateEntryMutation.mutateAsync({
             id: existing.id,
             entry: existing,
             body: {
@@ -478,31 +502,33 @@ export function useLogDose(
               expected_entry_date: existing.entry_date,
               expected_schedule_id: existing.schedule_id,
             },
-          })
-          .then(() =>
+          });
+          if (!silent)
             Toast.show({
               type: isTaken ? 'success' : 'info',
               text1: loggedMessage,
-            })
-          )
-          .catch((error) => {
-            // 409: another writer decided this dose first; 404: it is gone.
-            // The slot is unchanged - reconciliation shows the stored truth.
-            const statusCode = (error as { statusCode?: unknown })?.statusCode;
-            if (statusCode === 409 || statusCode === 404) return;
-            showEntryError(
-              t('medications.dose.failedUpdate', {
-                defaultValue: 'Failed to update {{name}}',
-                name: due.medication.name,
-              }),
-              error
-            );
-          })
-          .finally(() => void reconcileAndRelease([slotKey]));
+            });
+          return 'landed';
+        } catch (error) {
+          // 409: another writer decided this dose first; 404: it is gone.
+          // The slot is unchanged - reconciliation shows the stored truth.
+          const statusCode = (error as { statusCode?: unknown })?.statusCode;
+          if (statusCode === 409 || statusCode === 404) return 'conflict';
+          fail(
+            t('medications.dose.failedUpdate', {
+              defaultValue: 'Failed to update {{name}}',
+              name: due.medication.name,
+            }),
+            error as Error
+          );
+          return 'failed';
+        } finally {
+          if (!owned) void reconcileAndRelease([slotKey]);
+        }
       } else {
-        markSlotsInFlight([slotKey]);
-        createEntryMutation
-          .mutateAsync({
+        if (!owned) markSlotsInFlight([slotKey]);
+        try {
+          const created = await createEntryMutation.mutateAsync({
             medication_id: due.medication.id,
             schedule_id: due.schedule.id,
             status,
@@ -511,27 +537,29 @@ export function useLogDose(
             // The offline queue shows the queued dose by name when the
             // server was not reached.
             name: due.medication.name,
-          })
-          .then((created) => {
-            // A replay returns the stored row unchanged when another writer
-            // decided this slot first (e.g. skipped it): the requested
-            // transition did not land, so do not claim success.
-            if (created && created.status !== status) return;
+          });
+          // A replay returns the stored row unchanged when another writer
+          // decided this slot first (e.g. skipped it): the requested
+          // transition did not land, so do not claim success.
+          if (created && created.status !== status) return 'conflict';
+          if (!silent)
             Toast.show({
               type: isTaken ? 'success' : 'info',
               text1: loggedMessage,
             });
-          })
-          .catch((error) =>
-            showEntryError(
-              t('medications.dose.failedLog', {
-                defaultValue: 'Failed to log {{name}}',
-                name: due.medication.name,
-              }),
-              error
-            )
-          )
-          .finally(() => void reconcileAndRelease([slotKey]));
+          return 'landed';
+        } catch (error) {
+          fail(
+            t('medications.dose.failedLog', {
+              defaultValue: 'Failed to log {{name}}',
+              name: due.medication.name,
+            }),
+            error as Error
+          );
+          return 'failed';
+        } finally {
+          if (!owned) void reconcileAndRelease([slotKey]);
+        }
       }
     },
     [
@@ -541,7 +569,6 @@ export function useLogDose(
       updateEntryMutation,
       deleteEntryMutation,
       selectedDate,
-      showEntryError,
       t,
     ]
   );
@@ -572,7 +599,7 @@ export function useLogDose(
           .finally(() => void reconcileAndRelease([slotKey]));
         return;
       }
-      logDose(due, 'taken');
+      void logDose(due, 'taken');
     },
     [
       entryForDue,
@@ -587,11 +614,15 @@ export function useLogDose(
 
   /**
    * Batch-logs a group of dose slots in one user action (e.g. every
-   * pending dose at a given time). Slots that already carry a terminal
-   * entry (taken/skipped) are left untouched, and slots another action
-   * is writing are left to that action. Resolves with the number of
-   * slots changed; failures surface as a single error toast rather
-   * than one per dose.
+   * pending dose at a given time) by firing the group's dose buttons in
+   * series - the same single-dose handler each row button calls, with its
+   * toast muted - so a batch is a rapid sequence of ordinary taps rather
+   * than a parallel fan-out. The whole group is locked while the sequence
+   * runs: slots already decided (taken/skipped) are left untouched, slots
+   * another action is writing are left to that action, and taps arriving
+   * mid-sequence on any slot of the group are dropped. Resolves with the
+   * number of slots changed; failures surface as a single error toast
+   * rather than one per dose.
    */
   const logDosesBatch = useCallback(
     async (dues: DueDose[], status: 'taken' | 'skipped'): Promise<number> => {
@@ -599,91 +630,41 @@ export function useLogDose(
       // "pending" would be a guess, and guessing is how a decided slot gets
       // overwritten. Nothing is offered until the snapshot is known.
       if (entries === undefined) return 0;
-      const actionable = dues.filter(
-        (due) => !inFlightSlotKeys.has(slotKeyOf(selectedDate, due))
-      );
+      const actionable = dues.filter((due) => {
+        if (inFlightSlotKeys.has(slotKeyOf(selectedDate, due))) return false;
+        // A slot that already carries a terminal entry is decided: the
+        // sequence leaves it alone instead of re-marking it.
+        const existing = entryForDue(due);
+        return !(
+          existing &&
+          (existing.status === 'taken' ||
+            existing.status === 'prn_taken' ||
+            existing.status === 'skipped')
+        );
+      });
       if (actionable.length === 0) return 0;
+      // The sequence owns every slot it will write: an individual tap on any
+      // of them is dropped while the batch runs, and the group is released
+      // together after the snapshot reconciles.
       const slotKeys = actionable.map((due) => slotKeyOf(selectedDate, due));
       markSlotsInFlight(slotKeys);
       let changed = 0;
+      let failed = false;
       try {
-        const now = new Date().toISOString();
-        // `entryForDue` resolves each slot through the shared assignment
-        // (`assignEntriesToDues`), which matches each entry to at most one
-        // slot, so two slots in one batch can never claim the same entry; a
-        // slot with no match creates a new entry instead.
-        const results = await Promise.allSettled(
-          actionable.map(async (due) => {
-            const existing = entryForDue(due);
-            if (
-              existing &&
-              (existing.status === 'taken' ||
-                existing.status === 'prn_taken' ||
-                existing.status === 'skipped')
-            ) {
-              return false;
-            }
-            if (existing) {
-              try {
-                // Re-attributes schedule-less (web-logged) entries to the
-                // slot, mirroring the single-dose path. The observed
-                // status/day/slot travel as preconditions: the server
-                // rechecks them at commit time, so a decision recorded
-                // between this read and the write - or a row moved to
-                // another day or slot - makes the write a conflict, never
-                // an overwrite.
-                await updateEntryMutation.mutateAsync({
-                  id: existing.id,
-                  body: {
-                    schedule_id: due.schedule.id,
-                    status,
-                    taken_at: status === 'taken' ? now : undefined,
-                    expected_status: existing.status,
-                    expected_entry_date: existing.entry_date,
-                    expected_schedule_id: existing.schedule_id,
-                  },
-                });
-              } catch (error) {
-                // 409: another writer changed the row; 404: it is gone.
-                // Either way the slot is unchanged, not a failed mark — the
-                // stored decision stands and is never overwritten.
-                const statusCode = (error as { statusCode?: unknown })
-                  ?.statusCode;
-                if (statusCode === 409 || statusCode === 404) return false;
-                throw error;
-              }
-            } else {
-              const created = await createEntryMutation.mutateAsync({
-                medication_id: due.medication.id,
-                schedule_id: due.schedule.id,
-                status,
-                entry_date: selectedDate,
-                taken_at: status === 'taken' ? now : undefined,
-                // The offline queue shows the queued dose by name when the
-                // server was not reached, as the single-dose path does.
-                name: due.medication.name,
-              });
-              // A replay returns the stored row unchanged when another
-              // writer decided this slot first (e.g. skipped it): the
-              // requested mark did not land, so do not count it.
-              if (created && created.status !== status) return false;
-            }
-            return true;
-          })
-        );
-        changed = results.filter(
-          (r) => r.status === 'fulfilled' && r.value === true
-        ).length;
-        if (results.some((r) => r.status === 'rejected')) {
-          const reason = (
-            results.find(
-              (r) => r.status === 'rejected'
-            ) as PromiseRejectedResult
-          ).reason;
-          addLog(
-            `Batch dose log failed: ${reason instanceof Error ? reason.message : String(reason)}`,
-            'ERROR'
-          );
+        // One button at a time, in order: each tap's write settles before
+        // the next is pressed. `entryForDue` resolves each slot through the
+        // shared assignment (`assignEntriesToDues`), which matches each
+        // entry to at most one slot, so two slots in one batch can never
+        // claim the same entry; a slot with no match creates a new entry.
+        for (const due of actionable) {
+          const outcome = await logDose(due, status, {
+            silent: true,
+            owned: true,
+          });
+          if (outcome === 'landed') changed++;
+          else if (outcome === 'failed') failed = true;
+        }
+        if (failed) {
           Toast.show({
             type: 'error',
             text1:
@@ -720,15 +701,7 @@ export function useLogDose(
       }
       return changed;
     },
-    [
-      entries,
-      entryForDue,
-      reconcileAndRelease,
-      createEntryMutation,
-      updateEntryMutation,
-      selectedDate,
-      t,
-    ]
+    [entries, entryForDue, logDose, reconcileAndRelease, selectedDate, t]
   );
 
   // Unlike scheduled slots, a PRN log has no toggle surface to undo a

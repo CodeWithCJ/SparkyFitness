@@ -32,11 +32,17 @@ import {
   fetchJournalEntries,
   updateJournalEntry,
 } from '../../src/services/api/journalApi';
-import { logEntry, removeEntry } from '../../src/offline/medicationOffline';
+import {
+  changeEntry,
+  logEntry,
+  removeEntry,
+} from '../../src/offline/medicationOffline';
 import {
   MEDICATION_DOSE_SET,
+  MEDICATION_PRN_LOG,
   type DosePayload,
 } from '../../src/offline/wellnessQueue';
+import type { MedicationEntry } from '@workspace/shared';
 import {
   createCustomCategory,
   fetchMeasurements,
@@ -198,6 +204,72 @@ describe('a scheduled dose logged offline', () => {
     ]);
     await send(waiting);
     expect(deleteEntry).toHaveBeenCalledWith('e9', undefined);
+  });
+});
+
+describe('a dose tap carrying write preconditions offline', () => {
+  const shownEntry: MedicationEntry = {
+    id: 'e9',
+    medication_id: 'm1',
+    schedule_id: 's1',
+    user_id: 'u1',
+    status: 'snoozed',
+    taken_at: null,
+    scheduled_for: null,
+    entry_date: DAY,
+    med_name_snapshot: 'Lisinopril',
+    dose_amount_snapshot: null,
+    dose_unit_snapshot: null,
+    notes: null,
+    source: 'manual',
+    custom_fields: {},
+    created_at: `${DAY}T07:00:00.000Z`,
+    updated_at: `${DAY}T07:00:00.000Z`,
+  };
+
+  it('stays a slot dose when it carries the observed row as preconditions', async () => {
+    mock(updateEntry).mockRejectedValue(offline());
+    await changeEntry(
+      'e9',
+      {
+        schedule_id: 's1',
+        status: 'taken',
+        taken_at: `${DAY}T08:05:00.000Z`,
+        expected_status: 'snoozed',
+        expected_entry_date: DAY,
+        expected_schedule_id: 's1',
+      },
+      shownEntry
+    );
+
+    const [row] = await rows();
+    expect(row.kind).toBe(MEDICATION_DOSE_SET);
+    // The queued payload carries the slot fields, never the preconditions:
+    // the replay re-checks the stored row itself instead of uploading a
+    // stale guard that can fail with a 409.
+    expect(JSON.stringify(row.payload)).not.toContain('expected_');
+  });
+
+  it('keeps a plain tap on the slot path', async () => {
+    mock(updateEntry).mockRejectedValue(offline());
+    await changeEntry(
+      'e9',
+      {
+        schedule_id: 's1',
+        status: 'taken',
+        taken_at: `${DAY}T08:05:00.000Z`,
+      },
+      shownEntry
+    );
+    const [row] = await rows();
+    expect(row.kind).toBe(MEDICATION_DOSE_SET);
+  });
+
+  it('still routes a real edit to the as-needed queue', async () => {
+    mock(updateEntry).mockRejectedValue(offline());
+    await changeEntry('e9', { notes: 'take with food' }, shownEntry);
+    const [row] = await rows();
+    expect(row.kind).toBe(MEDICATION_PRN_LOG);
   });
 });
 

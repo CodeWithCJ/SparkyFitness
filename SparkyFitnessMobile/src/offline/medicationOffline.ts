@@ -530,6 +530,19 @@ export async function logEntry(
 /** The fields a tap on a dose changes; anything else is an edit. */
 const DOSE_TAP_FIELDS = ['schedule_id', 'status', 'taken_at'];
 
+/**
+ * Write preconditions describe the row the tap was made against, not a
+ * change to it. A tap carrying them is still a dose tap: the slot queue's
+ * replay re-checks the stored row itself, so a guard field must not send
+ * the change to the as-needed queue, where it would upload as a blind
+ * patch and can fail with a 409 on a row that moved in the meantime.
+ */
+const DOSE_TAP_PRECONDITIONS = [
+  'expected_status',
+  'expected_entry_date',
+  'expected_schedule_id',
+];
+
 /** `entry` is what the screen showed. */
 export async function changeEntry(
   id: string,
@@ -542,7 +555,10 @@ export async function changeEntry(
     !!entry &&
     !!scheduleId &&
     (status === 'taken' || status === 'skipped') &&
-    Object.keys(body).every((key) => DOSE_TAP_FIELDS.includes(key));
+    Object.keys(body).every(
+      (key) =>
+        DOSE_TAP_FIELDS.includes(key) || DOSE_TAP_PRECONDITIONS.includes(key)
+    );
   if (isSlot) {
     const saved = await setDose(
       {

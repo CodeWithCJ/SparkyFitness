@@ -734,13 +734,15 @@ describe('useLogDose', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
 
-    // Both slots are being written by the batch: individual taps on them are
-    // dropped instead of creating a second entry for the same dose.
+    // Both slots are locked by the batch (it owns the whole group while the
+    // sequence runs): individual taps on them are dropped instead of
+    // creating a second entry for the same dose. The serial sequence has
+    // written the first dose so far.
     await act(async () => {
       result.current.logDose(dueMorning, 'taken');
       result.current.toggleTaken(dueEvening);
     });
-    expect(mockCreateEntry).toHaveBeenCalledTimes(2);
+    expect(mockCreateEntry).toHaveBeenCalledTimes(1);
 
     gates.forEach((gate) => gate.resolve(buildEntry()));
     let batchCount = -1;
@@ -748,6 +750,7 @@ describe('useLogDose', () => {
       batchCount = await batchPromise;
     });
     expect(batchCount).toBe(2);
+    expect(mockCreateEntry).toHaveBeenCalledTimes(2);
   });
 
   test('logDosesBatch states the status it observed as a write precondition', async () => {
@@ -1015,5 +1018,78 @@ describe('useLogDose', () => {
 
     expect(mockCreateEntry).toHaveBeenCalledTimes(1);
     expect(Toast.show).not.toHaveBeenCalled();
+  });
+
+  test('logDosesBatch fires the group dose buttons in series', async () => {
+    const firstCreate = deferred<MedicationEntry>();
+    let creates = 0;
+    mockCreateEntry.mockImplementation(() => {
+      creates += 1;
+      return creates === 1
+        ? firstCreate.promise
+        : Promise.resolve(buildEntry());
+    });
+    const { result } = renderLogDose([], twoSlotMeds);
+
+    let batchPromise!: Promise<number>;
+    act(() => {
+      batchPromise = result.current.logDosesBatch(
+        [dueMorning, dueEvening],
+        'taken'
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // The first button's write has not settled: the second has not been
+    // pressed yet. A series of ordinary taps, not a parallel fan-out.
+    expect(mockCreateEntry).toHaveBeenCalledTimes(1);
+
+    let batchCount = -1;
+    await act(async () => {
+      firstCreate.resolve(buildEntry());
+      batchCount = await batchPromise;
+    });
+    expect(batchCount).toBe(2);
+    expect(mockCreateEntry).toHaveBeenCalledTimes(2);
+    expect(mockCreateEntry).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ schedule_id: 'sched-2' })
+    );
+  });
+
+  test('logDosesBatch counts a landed dose beside a superseded one without error', async () => {
+    const entries = [
+      buildEntry({
+        id: 'entry-1',
+        schedule_id: 'sched-1',
+        status: 'snoozed',
+        taken_at: null,
+      }),
+    ];
+    mockUpdateEntry.mockImplementation(async (id: string) => {
+      if (id === 'entry-1') {
+        throw Object.assign(new Error('conflict'), { statusCode: 409 });
+      }
+      return buildEntry();
+    });
+    const { result } = renderLogDose(entries, twoSlotMeds);
+
+    let batchCount = -1;
+    await act(async () => {
+      batchCount = await result.current.logDosesBatch(
+        [dueMorning, dueEvening],
+        'taken'
+      );
+    });
+
+    // The morning slot was decided elsewhere: the write conflicts, which is
+    // neither a mark nor a failure. The evening slot lands: one mark, and
+    // no error toast beside it.
+    expect(batchCount).toBe(1);
+    expect(Toast.show).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'error' })
+    );
   });
 });
