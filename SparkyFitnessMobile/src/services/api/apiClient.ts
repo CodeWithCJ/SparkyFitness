@@ -77,6 +77,8 @@ export async function apiFetch<T>(options: ApiFetchOptions): Promise<T> {
       `${baseUrl}${endpoint}`,
       {
         method,
+        // Expo fetch includes native session cookies by default.
+        ...(options.publicEndpoint ? { credentials: 'omit' as const } : {}),
         // Defeat the native HTTP cache (iOS NSURLCache/CFNetwork, Android OkHttp).
         // Left cacheable, it stores GET responses and silently replays
         // If-None-Match/If-Modified-Since on the next request, so the server (or a

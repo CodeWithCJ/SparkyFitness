@@ -1,7 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { AppState, type AppStateStatus } from 'react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import VersionWarningBanner from '../../src/components/VersionWarningBanner';
-import { versionWarning } from '../../src/hooks/useVersionWarning';
+import {
+  useVersionWarning,
+  versionWarning,
+} from '../../src/hooks/useVersionWarning';
 import { apiFetch } from '../../src/services/api/apiClient';
 import {
   createQueryWrapper,
@@ -10,9 +14,11 @@ import {
 } from '../hooks/queryTestUtils';
 
 const mockServer = { activeConfig: testServer };
-jest.mock('../../src/hooks/useServerConfigs', () => ({
-  useServerConfigs: () => mockServer,
-}));
+function Warning() {
+  const warning = useVersionWarning(mockServer.activeConfig);
+  return warning && <VersionWarningBanner warning={warning} />;
+}
+
 jest.mock('../../src/services/api/apiClient', () => ({ apiFetch: jest.fn() }));
 jest.mock('../../src/components/Icon', () => 'Icon');
 
@@ -46,7 +52,7 @@ describe('version warning', () => {
 
   function mount() {
     const client = createTestQueryClient();
-    const view = render(<VersionWarningBanner />, {
+    const view = render(<Warning />, {
       wrapper: createQueryWrapper(client),
     });
     return { view, client };
@@ -86,8 +92,48 @@ describe('version warning', () => {
       id: 'server-b',
       url: 'https://b.example.com',
     };
-    view.rerender(<VersionWarningBanner />);
+    view.rerender(<Warning />);
     expect(await view.findByText('App update recommended')).toBeTruthy();
+  });
+
+  it('ties dismissal to the normalized URL when editing a saved server', async () => {
+    jest.mocked(apiFetch).mockResolvedValue({ version: '2.0.0' });
+    const first = mount();
+    fireEvent.press(await first.view.findByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(first.view.toJSON()).toBeNull());
+    first.view.unmount();
+
+    mockServer.activeConfig = { ...testServer, url: testServer.url + '/' };
+    const { view, client } = mount();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(view.toJSON()).toBeNull();
+    mockServer.activeConfig = {
+      ...testServer,
+      url: 'https://different.example.com',
+    };
+    view.rerender(<Warning />);
+    expect(await view.findByText('App update recommended')).toBeTruthy();
+  });
+
+  it('checks once more when returning to the foreground', async () => {
+    let onChange: ((state: AppStateStatus) => void) | undefined;
+    jest
+      .mocked(AppState.addEventListener)
+      .mockImplementationOnce((_event, listener) => {
+        onChange = listener;
+        return { remove: jest.fn() };
+      });
+    jest
+      .mocked(apiFetch)
+      .mockResolvedValueOnce({ version: '1.0.0' })
+      .mockResolvedValueOnce({ version: '1.0.1' });
+    const { view, client } = mount();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    act(() => onChange?.('background'));
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    act(() => onChange?.('active'));
+    expect(await view.findByText('App update recommended')).toBeTruthy();
+    expect(apiFetch).toHaveBeenCalledTimes(2);
   });
 
   it('ignores a late reply from a previous server and clears a warning on failure', async () => {
@@ -107,7 +153,7 @@ describe('version warning', () => {
       id: 'server-b',
       url: 'https://b.example.com',
     };
-    view.rerender(<VersionWarningBanner />);
+    view.rerender(<Warning />);
     expect(await view.findByText('Server update recommended')).toBeTruthy();
     finish({ version: '2.0.0' });
     await waitFor(() => expect(client.isFetching()).toBe(0));

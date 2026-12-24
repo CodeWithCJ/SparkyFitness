@@ -83,6 +83,7 @@ import { DASHBOARD_TWO_COLUMN_MIN_WIDTH } from '../components/ReadableWidthLayou
 import SegmentedControl, { type Segment } from '../components/SegmentedControl';
 import StatusView from '../components/StatusView';
 import { ServerStatusView } from '../components/ServerGate';
+import { useVersionWarning } from '../hooks/useVersionWarning';
 import VersionWarningBanner from '../components/VersionWarningBanner';
 import OfflineBanner from '../components/OfflineBanner';
 import type { DailySummary } from '../types/dailySummary';
@@ -268,7 +269,10 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     isLoading: isConnectionLoading,
     status: connectionStatus,
     refetch: recheckConnection,
+    connectedServer,
   } = useServerConnection();
+  // Keep the version check mounted while switching days and loading summaries.
+  const versionNotice = useVersionWarning(connectedServer);
   // With the server away the Dashboard shows what the phone holds: the day's
   // totals (the last copy plus what is waiting to upload) and the water card.
   const isOffline = !isConnectionLoading && connectionStatus === 'unreachable';
@@ -931,7 +935,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
               variant: 'primary',
             }}
           />
-          {isConnected && <VersionWarningBanner />}
+          {versionNotice && <VersionWarningBanner warning={versionNotice} />}
         </View>
       );
     }
@@ -969,7 +973,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           />
         }
       >
-        {isConnected && <VersionWarningBanner />}
+        {versionNotice && <VersionWarningBanner warning={versionNotice} />}
         {renderDashboardCardColumns(
           orderedDashboardCards.map((cardKey) => {
             switch (cardKey) {

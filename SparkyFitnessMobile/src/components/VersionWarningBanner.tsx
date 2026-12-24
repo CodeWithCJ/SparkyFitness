@@ -1,14 +1,18 @@
 import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
-import { useVersionWarning } from '../hooks/useVersionWarning';
+import type { useVersionWarning } from '../hooks/useVersionWarning';
 import Icon from './Icon';
 
-export default function VersionWarningBanner() {
+type Warning = NonNullable<ReturnType<typeof useVersionWarning>>;
+
+export default function VersionWarningBanner({
+  warning,
+}: {
+  warning: Warning;
+}) {
   const { t } = useTranslation();
-  const warning = useVersionWarning();
   const color = useCSSVariable('--color-text-secondary') as string;
-  if (!warning) return null;
 
   const { appVersion, serverVersion, updateApp, dismiss } = warning;
   return (

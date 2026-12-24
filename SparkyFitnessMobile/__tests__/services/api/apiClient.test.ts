@@ -498,6 +498,7 @@ describe('apiClient', () => {
           })
         ).rejects.toThrow();
         const headers = mockFetch.mock.calls[0][1].headers;
+        expect(mockFetch.mock.calls[0][1].credentials).toBe('omit');
         expect(headers['X-Proxy']).toBe('proxy');
         expect(headers).not.toHaveProperty('Authorization');
         expect(mockNotifySessionExpired).not.toHaveBeenCalled();

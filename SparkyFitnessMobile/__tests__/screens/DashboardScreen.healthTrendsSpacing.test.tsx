@@ -21,6 +21,8 @@ import {
   useWaterIntakeMutation,
 } from '../../src/hooks';
 import { useWaitingWaterSummary } from '../../src/hooks/useWaitingWaterSummary';
+import * as apiClient from '../../src/services/api/apiClient';
+import { useDiaryDateStore } from '../../src/stores/diaryDateStore';
 import DashboardScreen from '../../src/screens/DashboardScreen';
 import {
   cycleSettingsQueryKey,
@@ -405,6 +407,43 @@ describe('DashboardScreen cards', () => {
       expect(screen.getByText('129g / 215g')).toBeTruthy();
     }
   );
+
+  it('keeps one version probe in flight across uncached day changes', () => {
+    const connection = useServerConnection as jest.Mock;
+    const previousConnection = connection.getMockImplementation();
+    const daily = useDailySummary as jest.Mock;
+    const previousSummary = daily.getMockImplementation();
+    const originalDate = useDiaryDateStore.getState().selectedDate;
+    const fetch = jest
+      .spyOn(apiClient, 'apiFetch')
+      .mockResolvedValue({ version: '2.0.0' });
+    connection.mockReturnValue({
+      isConnected: true,
+      isLoading: false,
+      connectedServer: { id: 'a', url: 'https://a.example.com', apiKey: '' },
+    });
+    try {
+      const view = renderDashboard();
+      expect(screen.getByText('Health Trends')).toBeTruthy();
+      daily.mockReturnValue({ isLoading: true });
+      act(() => useDiaryDateStore.getState().goToPreviousDay());
+      expect(screen.queryByText('Health Trends')).toBeNull();
+      daily.mockImplementation(previousSummary);
+      act(() => useDiaryDateStore.getState().goToNextDay());
+      expect(screen.getByText('Health Trends')).toBeTruthy();
+      const probes = fetch.mock.calls.filter(
+        ([options]) => options.endpoint === '/api/version/current'
+      );
+      expect(probes).toHaveLength(1);
+      expect(probes[0][0].signal?.aborted).toBe(false);
+      view.unmount();
+    } finally {
+      fetch.mockRestore();
+      connection.mockImplementation(previousConnection);
+      daily.mockImplementation(previousSummary);
+      act(() => useDiaryDateStore.getState().setSelectedDate(originalDate));
+    }
+  });
 
   it('wraps the Health Trends card in a view carrying the shared card bottom margin', () => {
     renderDashboard();

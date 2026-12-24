@@ -2,7 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Application from 'expo-application';
 import { apiFetch } from '../services/api/apiClient';
-import { useServerConfigs } from './useServerConfigs';
+import type { ServerConfig } from '../services/storage';
+import { normalizeUrl } from '../utils/serverUrl';
 import { useRefetchOnForeground } from './useRefetchOnForeground';
 import { serverVersionQueryKey } from './queryKeys';
 
@@ -31,20 +32,16 @@ export function versionWarning(app: unknown, server: unknown) {
   return null;
 }
 
-export function useVersionWarning() {
-  const { activeConfig } = useServerConfigs();
+export function useVersionWarning(activeConfig?: ServerConfig) {
   const client = useQueryClient();
   const appVersion = Application.nativeApplicationVersion;
-  const key = serverVersionQueryKey(
-    activeConfig?.id,
-    activeConfig?.url,
-    appVersion
-  );
-  const enabled = !!activeConfig?.url && !!release(appVersion);
+  const url = activeConfig && normalizeUrl(activeConfig.url);
+  const key = serverVersionQueryKey(activeConfig?.id, url, appVersion);
+  const enabled = !!url && !!release(appVersion);
   const { data, refetch } = useQuery({
     queryKey: key,
     enabled,
-    refetchOnMount: 'always',
+    staleTime: 0,
     queryFn: async ({ signal }) => {
       if (!activeConfig) return null;
       try {
@@ -60,7 +57,12 @@ export function useVersionWarning() {
         const warning = versionWarning(appVersion, result?.version);
         if (!warning) return null;
         const storageKey = '@versionWarning:' + activeConfig.id;
-        const pair = appVersion + '/' + warning.serverVersion;
+        // Editing a saved server can change its URL without changing its ID.
+        const pair = JSON.stringify([
+          url,
+          warning.appVersion,
+          warning.serverVersion,
+        ]);
         if ((await AsyncStorage.getItem(storageKey)) === pair) return null;
         return { ...warning, storageKey, pair };
       } catch {
@@ -73,7 +75,9 @@ export function useVersionWarning() {
 
   if (!enabled || !data) return null;
   return {
-    ...data,
+    appVersion: data.appVersion,
+    serverVersion: data.serverVersion,
+    updateApp: data.updateApp,
     dismiss: () => {
       client.setQueryData(key, null);
       void AsyncStorage.setItem(data.storageKey, data.pair).catch(() => {});
