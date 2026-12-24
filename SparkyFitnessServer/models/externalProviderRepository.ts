@@ -870,6 +870,26 @@ async function getProvidersByType(providerType: any) {
     client.release();
   }
 }
+/** Whether the user already has a provider row of this type, other than `exceptId`. */
+async function userHasProviderOfType(
+  userId: string,
+  providerType: string,
+  exceptId: string | null = null
+): Promise<boolean> {
+  const client = await getSystemClient();
+  try {
+    const result = await client.query(
+      `SELECT 1 FROM external_data_providers
+        WHERE user_id = $1 AND provider_type = $2
+          AND ($3::uuid IS NULL OR id <> $3::uuid)
+        LIMIT 1`,
+      [userId, providerType, exceptId]
+    );
+    return result.rows.length > 0;
+  } finally {
+    client.release();
+  }
+}
 /**
  * Claims the provider row(s) a sync is about to run on: the user's row with
  * that id, or the user's row(s) of one provider type. A row is claimable when
@@ -1517,6 +1537,7 @@ export { withProviderTokenLock };
 export { pinOwnGarminProviderSnapshot };
 export { replaceGarminTokensIfUnchanged };
 export { getProvidersByType };
+export { userHasProviderOfType };
 export { getExternalProviderTypes };
 export { getGlobalCustomProvider };
 export { getGlobalExternalDataProviders };
@@ -1544,6 +1565,7 @@ export default {
   pinOwnGarminProviderSnapshot,
   replaceGarminTokensIfUnchanged,
   getProvidersByType,
+  userHasProviderOfType,
   getSyncConnections,
   getExternalProviderTypes,
   getGlobalCustomProvider,

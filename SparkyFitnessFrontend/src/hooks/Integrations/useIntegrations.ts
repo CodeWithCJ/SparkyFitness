@@ -763,19 +763,31 @@ export const useConnectDexcomMutation = () => {
 };
 
 export const useDisconnectDexcomMutation = () => {
+  const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: handleDisconnectDexcom,
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      }),
   });
 };
 
 export const useManualSyncDexcomMutation = () => {
   const invalidateSyncData = useDiaryInvalidation();
+  const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: ({ startDate, endDate, ...mock }: SyncVariables) =>
       handleManualSyncDexcom(startDate, endDate, mock),
-    onSuccess: () => {
+    // A sync that failed part way may still have saved readings, and a refused
+    // token leaves the card needing Connect, so both refresh on any outcome.
+    onSettled: () => {
       invalidateSyncData();
+      queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      });
     },
   });
 };

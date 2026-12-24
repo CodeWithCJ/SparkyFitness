@@ -107,6 +107,25 @@ function badRequest(message: string) {
   return Object.assign(new Error(message), { statusCode: 400 });
 }
 
+// Dexcom's link, sync, status and disconnect work on the user's Dexcom row, and
+// its readings share one reserved source, so a user has at most one Dexcom row.
+async function refuseSecondDexcomProvider(
+  userId: string,
+  exceptProviderId: string | null = null
+) {
+  if (
+    await externalProviderRepository.userHasProviderOfType(
+      userId,
+      'dexcom',
+      exceptProviderId
+    )
+  ) {
+    throw badRequest(
+      'You already have a Dexcom provider. Edit that one instead of adding another.'
+    );
+  }
+}
+
 // A Dexcom row keeps its region key in base_url; only the known keys are stored.
 function dexcomRegionOrBadRequest(value: unknown) {
   try {
@@ -510,6 +529,7 @@ async function createExternalDataProvider(
       delete providerData.app_key;
     }
     if (providerData.provider_type === 'dexcom') {
+      await refuseSecondDexcomProvider(authenticatedUserId);
       providerData.base_url = dexcomRegionOrBadRequest(providerData.base_url);
     }
     const newProvider =
@@ -595,6 +615,12 @@ async function updateExternalDataProvider(
       }
       delete updateData.app_id;
       delete updateData.app_key;
+    }
+    if (
+      updateData.provider_type === 'dexcom' &&
+      existingProvider?.provider_type !== 'dexcom'
+    ) {
+      await refuseSecondDexcomProvider(authenticatedUserId, providerId);
     }
     if (
       effectiveProviderType === 'dexcom' &&

@@ -35,9 +35,12 @@ vi.mock('../integrations/dexcom/dexcomService.js', async (importActual) => ({
 }));
 vi.mock('../services/dexcomService.js', () => ({
   default: {
-    syncDexcomData: vi
-      .fn()
-      .mockResolvedValue({ success: true, source: 'live_api' }),
+    syncDexcomData: vi.fn().mockResolvedValue({
+      success: true,
+      source: 'live_api',
+      samplesWritten: 0,
+      failedRequiredFetches: [],
+    }),
     disconnectDexcom: vi.fn().mockResolvedValue({ success: true }),
     getStatus: vi.fn().mockResolvedValue({
       connected: true,
@@ -165,7 +168,23 @@ describe('POST /dexcom/sync', () => {
       .post('/dexcom/sync')
       .send({ startDate: 'not-a-date' });
     expect(res.statusCode).toBe(400);
+    const nonexistent = await request(app)
+      .post('/dexcom/sync')
+      .send({ startDate: '2026-02-30' });
+    expect(nonexistent.statusCode).toBe(400);
     expect(dexcomService.syncDexcomData).not.toHaveBeenCalled();
+  });
+
+  it('answers 502 when a span of readings could not be read', async () => {
+    vi.mocked(dexcomService.syncDexcomData).mockResolvedValueOnce({
+      success: true,
+      source: 'live_api',
+      samplesWritten: 0,
+      failedRequiredFetches: ['glucose readings from 2026-12-01T00:00:00'],
+    });
+    const res = await request(app).post('/dexcom/sync').send({});
+    expect(res.statusCode).toBe(502);
+    expect(res.body.message).toMatch(/incomplete/);
   });
 
   it('says so when the account must be connected again', async () => {

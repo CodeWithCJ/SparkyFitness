@@ -1,9 +1,14 @@
+import crypto from 'crypto';
 import axios from 'axios';
 import { getSystemClient } from '../../db/poolManager.js';
 import { encrypt, decrypt, ENCRYPTION_KEY } from '../../security/encryption.js';
 import { log } from '../../config/logging.js';
 import { withProviderTokenLock } from '../../models/externalProviderRepository.js';
-import { claimOAuthState, persistOAuthState } from '../../utils/oauthState.js';
+import {
+  claimOAuthState,
+  OAuthStateError,
+  persistOAuthState,
+} from '../../utils/oauthState.js';
 import { dexcomHostFor } from './dexcomRegions.js';
 
 const LOGIN_PATH = '/v3/oauth2/login';
@@ -99,6 +104,12 @@ async function getAuthorizationUrl(userId: string, redirectUri: string) {
 /**
  * Exchanges the authorization code for tokens on the provider row that holds
  * the given state.
+ *
+ * Claiming the state leaves a per-attempt marker in `oauth_state`, in the same
+ * committed transaction, and the tokens are stored only while that marker is
+ * still there. Disconnect clears it and a newer Connect replaces it, so a
+ * callback that finishes after either one stores nothing and fails with
+ * OAuthStateError('unknown') (409 from the route).
  */
 async function exchangeCodeForTokens(
   state: unknown,
@@ -108,6 +119,10 @@ async function exchangeCodeForTokens(
 ) {
   const client = await getSystemClient();
   try {
+    // Never matches the state grammar, so no callback can claim it.
+    const linkMarker = `linking:${crypto.randomBytes(16).toString('hex')}`;
+    // withProviderTokenLock commits even when the claim throws, so an expired
+    // state is still burned; the marker is written only after a good claim.
     const {
       id: providerId,
       user_id: ownerUserId,
@@ -117,10 +132,17 @@ async function exchangeCodeForTokens(
       encrypted_app_key,
       app_key_iv,
       app_key_tag,
-    } = await claimOAuthState(client, {
-      state,
-      providerType: 'dexcom',
-      actorUserId,
+    } = await withProviderTokenLock(client, async () => {
+      const claimed = await claimOAuthState(client, {
+        state,
+        providerType: 'dexcom',
+        actorUserId,
+      });
+      await client.query(
+        'UPDATE external_data_providers SET oauth_state = $1 WHERE id = $2',
+        [linkMarker, claimed.id]
+      );
+      return claimed;
     });
     if (!encrypted_app_key || !app_key_iv || !app_key_tag) {
       throw new Error('Dexcom client secret is not configured.');
@@ -162,13 +184,13 @@ async function exchangeCodeForTokens(
     const encryptedAccessToken = await encrypt(access_token, ENCRYPTION_KEY);
     const encryptedRefreshToken = await encrypt(refresh_token, ENCRYPTION_KEY);
     const tokenExpiresAt = new Date(Date.now() + (expires_in ?? 7200) * 1000);
-    await client.query(
+    const stored = await client.query(
       `UPDATE external_data_providers
           SET encrypted_access_token = $1, access_token_iv = $2, access_token_tag = $3,
               encrypted_refresh_token = $4, refresh_token_iv = $5, refresh_token_tag = $6,
               scope = $7, token_expires_at = $8, external_user_id = $9,
-              is_active = TRUE, updated_at = NOW()
-        WHERE id = $10`,
+              oauth_state = NULL, is_active = TRUE, updated_at = NOW()
+        WHERE id = $10 AND oauth_state = $11`,
       [
         encryptedAccessToken.encryptedText,
         encryptedAccessToken.iv,
@@ -180,8 +202,15 @@ async function exchangeCodeForTokens(
         tokenExpiresAt,
         externalUserId,
         providerId,
+        linkMarker,
       ]
     );
+    if (!stored.rowCount) {
+      throw new OAuthStateError(
+        'unknown',
+        'Dexcom was disconnected or connected again while this link was in progress; nothing was stored.'
+      );
+    }
     return { success: true, ownerUserId, externalUserId };
   } catch (error) {
     log(
@@ -455,6 +484,23 @@ async function getStatus(userId: string) {
   }
 }
 
+/** Forgets the token pair after Dexcom refused it; the link state is kept. */
+async function clearTokens(userId: string) {
+  const client = await getSystemClient();
+  try {
+    await client.query(
+      `UPDATE external_data_providers
+          SET encrypted_access_token = NULL, access_token_iv = NULL, access_token_tag = NULL,
+              encrypted_refresh_token = NULL, refresh_token_iv = NULL, refresh_token_tag = NULL,
+              token_expires_at = NULL, external_user_id = NULL, updated_at = NOW()
+        WHERE user_id = $1 AND provider_type = 'dexcom'`,
+      [userId]
+    );
+  } finally {
+    client.release();
+  }
+}
+
 /** Forgets the tokens; the client id, secret and region stay for a reconnect. */
 async function disconnectDexcom(userId: string) {
   const client = await getSystemClient();
@@ -508,7 +554,9 @@ async function fetchEgvs(
           axios.isAxiosError(retryError) &&
           retryError.response?.status === 401
         ) {
-          // A fresh token refused too: stop rather than refresh per span.
+          // A fresh token refused too: stop rather than refresh per span, and
+          // forget the pair so the card offers Connect instead of Sync.
+          await clearTokens(userId);
           throw new DexcomReauthRequiredError(
             'Dexcom refused a freshly issued access token. Click Connect to sign in again.'
           );

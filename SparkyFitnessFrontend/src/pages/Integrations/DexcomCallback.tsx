@@ -17,10 +17,29 @@ const DexcomCallback = () => {
   const [message, setMessage] = useState('Processing Dexcom authorization...');
   const { mutateAsync: linkDexcomAccount } = useLinkDexcomMutation();
   const processed = useRef(false);
+  const redirectTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const mounted = useRef(true);
+
+  // Leaving the page before the redirect cancels it, also while the link
+  // request is still on its way.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearTimeout(redirectTimer.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (processed.current) return;
     processed.current = true;
+
+    const returnToSettings = () => {
+      if (!mounted.current) return;
+      redirectTimer.current = setTimeout(() => {
+        navigate('/settings');
+      }, 1500);
+    };
 
     const processCallback = async () => {
       const params = new URLSearchParams(location.search);
@@ -28,19 +47,28 @@ const DexcomCallback = () => {
       const state = params.get('state');
 
       if (!code) {
-        setMessage('Error: Missing Dexcom authorization code.');
+        // Dexcom sends `error` instead of `code` when the sign-in was refused.
+        const description =
+          params.get('error') === 'access_denied'
+            ? t(
+                'integrations.dexcomCallback.cancelled',
+                'The Dexcom authorization was cancelled.'
+              )
+            : t(
+                'integrations.dexcomCallback.missingAuthorizationCodeInCallback',
+                'Missing authorization code in callback.'
+              );
+        setMessage(description);
         toast({
           title: t(
             'integrations.dexcomCallback.dexcomOAuthError',
             'Dexcom OAuth Error'
           ),
-          description: t(
-            'integrations.dexcomCallback.missingAuthorizationCodeInCallback',
-            'Missing authorization code in callback.'
-          ),
+          description,
           variant: 'destructive',
         });
         setLoading(false);
+        returnToSettings();
         return;
       }
 
@@ -77,9 +105,7 @@ const DexcomCallback = () => {
         }
       } finally {
         setLoading(false);
-        setTimeout(() => {
-          navigate('/settings');
-        }, 1500);
+        returnToSettings();
       }
     };
 

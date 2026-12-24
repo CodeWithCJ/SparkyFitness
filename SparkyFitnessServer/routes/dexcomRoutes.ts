@@ -216,7 +216,16 @@ router.post(
         res.status(409).json(SYNC_ALREADY_RUNNING_RESPONSE);
         return;
       }
-      await started.running;
+      const result = await started.running;
+      // A failed span is collected rather than thrown, so the readings from
+      // the other spans still count; the answer must still say it fell short.
+      if (result.failedRequiredFetches.length > 0) {
+        res.status(502).json({
+          message:
+            'Dexcom sync was incomplete: some glucose readings could not be read. Sync again later.',
+        });
+        return;
+      }
       res
         .status(200)
         .json({ message: 'Dexcom data sync completed successfully.' });

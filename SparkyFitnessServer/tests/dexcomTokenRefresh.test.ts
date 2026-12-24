@@ -5,6 +5,7 @@ import { encrypt, decrypt } from '../security/encryption.js';
 import dexcomService, {
   DexcomReauthRequiredError,
 } from '../integrations/dexcom/dexcomService.js';
+import { OAuthStateError } from '../utils/oauthState.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('axios', () => ({
@@ -147,5 +148,52 @@ describe('Dexcom token refresh', () => {
       /refresh_token/
     );
     expect(statements(client)).toEqual(['BEGIN', 'SELECT', 'COMMIT']);
+  });
+});
+
+describe('Dexcom link callback', () => {
+  it('stores nothing when a disconnect or newer Connect replaced the link while it ran', async () => {
+    const client = mockClient();
+    const issued = `${'a'.repeat(64)}.${Date.now()}`;
+    client.query
+      .mockResolvedValueOnce({ rows: [], rowCount: null }) // BEGIN
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: 'provider-1',
+            user_id: 'user-1',
+            encrypted_app_id: 'app-id',
+            app_id_iv: 'iv',
+            app_id_tag: 'tag',
+            encrypted_app_key: 'app-key',
+            app_key_iv: 'iv',
+            app_key_tag: 'tag',
+          },
+        ],
+        rowCount: 1,
+      }) // claim
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 }) // marker
+      .mockResolvedValueOnce({ rows: [], rowCount: null }) // COMMIT
+      .mockResolvedValueOnce({ rows: [{ base_url: 'us' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // token write
+    vi.mocked(axios.post).mockResolvedValue({
+      data: { access_token: 'new-access', refresh_token: 'new-refresh' },
+    });
+    vi.mocked(axios.get).mockResolvedValue({ data: {} });
+
+    await expect(
+      dexcomService.exchangeCodeForTokens(
+        issued,
+        'auth-code-1',
+        'http://localhost:8080/dexcom/callback',
+        'user-1'
+      )
+    ).rejects.toBeInstanceOf(OAuthStateError);
+
+    const marker = client.query.mock.calls[2][1]?.[0];
+    expect(marker).toMatch(/^linking:/);
+    const [tokenWrite, params] = client.query.mock.calls[5];
+    expect(tokenWrite).toMatch(/WHERE id = \$10 AND oauth_state = \$11/);
+    expect(params?.[10]).toBe(marker);
   });
 });

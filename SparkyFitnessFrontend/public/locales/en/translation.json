@@ -9112,6 +9112,7 @@
       "missingAuthorizationCodeInCallback": "Missing authorization code in callback."
     },
     "dexcomCallback": {
+      "cancelled": "The Dexcom authorization was cancelled.",
       "dexcomOAuthError": "Dexcom OAuth Error",
       "missingAuthorizationCodeInCallback": "Missing authorization code in callback."
     },

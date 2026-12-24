@@ -178,7 +178,8 @@ async function syncDexcomData(
     }
     cursor = chunkEnd;
   }
-  logRawResponse('dexcom', 'raw_egvs', { data: pulled });
+  // logRawResponse stores this under `data`, where replayFromBundle reads it.
+  logRawResponse('dexcom', 'raw_egvs', pulled);
 
   if (customStartDate) {
     // A chosen range says nothing about the days since the last sync, so it
