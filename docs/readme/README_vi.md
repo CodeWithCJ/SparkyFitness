@@ -94,6 +94,7 @@ SparkyFitness tích hợp với các nền tảng bên ngoài, thiết bị đeo
 - **Oura**
 - **Withings**
 - **COROS**
+- **Huawei Health** (chưa kiểm thử)
 - **Amazfit / Zepp** (thử nghiệm, qua ZeppBridge)
 
 ### Bài tập và theo dõi hoạt động

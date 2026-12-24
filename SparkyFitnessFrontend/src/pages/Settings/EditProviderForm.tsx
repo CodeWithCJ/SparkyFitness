@@ -984,6 +984,92 @@ export const EditProviderForm = ({
           </p>
         </>
       )}
+      {editData.provider_type === 'huawei' && (
+        <>
+          <div>
+            <Label>
+              {t('settings.editProviderForm.clientID', 'Client ID')}
+            </Label>
+            <Input
+              type="text"
+              value={editData.app_id || ''}
+              onChange={(e) =>
+                setEditData((prev) => ({
+                  ...prev,
+                  app_id: e.target.value,
+                }))
+              }
+              placeholder={t(
+                'settings.editProviderForm.enterHuaweiClientID',
+                'Enter Huawei Client ID'
+              )}
+              autoComplete="off"
+            />
+          </div>
+          <div>
+            <Label>
+              {t('settings.editProviderForm.clientSecret', 'Client Secret')}
+            </Label>
+            <Input
+              type="password"
+              value={editData.app_key || ''}
+              onChange={(e) =>
+                setEditData((prev) => ({
+                  ...prev,
+                  app_key: e.target.value,
+                }))
+              }
+              placeholder={t(
+                'settings.editProviderForm.enterHuaweiClientSecret',
+                'Enter Huawei Client Secret'
+              )}
+              autoComplete="off"
+            />
+          </div>
+          <p className="text-sm text-muted-foreground col-span-2">
+            <Trans
+              i18nKey="settings.editProviderForm.huaweiIntegrationUsesOAuth2You"
+              defaults={
+                "Huawei Health uses your own Huawei app. You will be redirected to Huawei to authorize access after adding the provider.<br/>In the <docLink>HUAWEI Developers console</docLink>, you must set your app's callback URL to exactly:"
+              }
+              components={{
+                br: <br />,
+                docLink: (
+                  <a
+                    href="https://developer.huawei.com/consumer/en/console"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-500 underline"
+                  />
+                ),
+              }}
+            />
+            <strong className="flex items-center">
+              {`${window.location.origin}/huawei/callback`}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="ml-2 h-5 w-5"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigator.clipboard.writeText(
+                    `${window.location.origin}/huawei/callback`
+                  );
+                  toast({
+                    title: t('common.copied', 'Copied!'),
+                    description: t(
+                      'settings.editProviderForm.callbackURLCopiedToClipboard',
+                      'Callback URL copied to clipboard.'
+                    ),
+                  });
+                }}
+              >
+                <Clipboard className="h-4 w-4" />
+              </Button>
+            </strong>
+          </p>
+        </>
+      )}
       {editData.provider_type === 'strava' && (
         <>
           <div>

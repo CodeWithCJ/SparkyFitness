@@ -23,6 +23,7 @@ const SCHEDULED_PROVIDER_TYPES = new Set([
   'garmin',
   'fitbit',
   'oura',
+  'huawei',
   'googlehealth',
   'strava',
   'polar',

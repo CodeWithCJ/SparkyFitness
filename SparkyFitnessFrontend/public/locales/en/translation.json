@@ -2793,6 +2793,7 @@
         "withings": "Withings Developer Dashboard",
         "fitbit": "Fitbit Developer Dashboard",
         "oura": "Oura Developer Portal",
+        "huawei": "HUAWEI Developers console",
         "googlehealth": "Google Cloud Console",
         "polar": "Polar AccessLink Admin"
       }
@@ -3624,6 +3625,8 @@
       "enterFitbitClientSecret": "Enter Fitbit Client Secret",
       "enterOuraClientID": "Enter Oura Client ID",
       "enterOuraClientSecret": "Enter Oura Client Secret",
+      "enterHuaweiClientID": "Enter Huawei Client ID",
+      "enterHuaweiClientSecret": "Enter Huawei Client Secret",
       "enterStravaClientID": "Enter Strava Client ID",
       "enterStravaClientSecret": "Enter Strava Client Secret",
       "domainCopiedToClipboard": "Domain copied to clipboard.",
@@ -3656,6 +3659,7 @@
       "noteGarminConnectIntegrationIs2": "Note: Garmin Connect integration is tested with few metrics only. Ensure your Docker Compose is updated to include Garmin section.<br/>Sparky Fitness does not store your Garmin email or password. They are used only during login to obtain secure tokens.",
       "fitbitIntegrationUsesOAuth2You2": "Fitbit integration uses OAuth2. You will be redirected to Fitbit to authorize access after adding the provider.<br/>In your <link>Fitbit Developer Dashboard</link>, you must set your callback URL to:",
       "ouraIntegrationUsesOAuth2You2": "Oura integration uses OAuth2. You will be redirected to Oura to authorize access after adding the provider.<br/>In your <link>Oura Developer Portal</link>, you must set your callback URL to:",
+      "huaweiIntegrationUsesOAuth2You": "Huawei Health uses your own Huawei app. You will be redirected to Huawei to authorize access after adding the provider.<br/>In the <docLink>HUAWEI Developers console</docLink>, you must set your app's callback URL to exactly:",
       "stravaIntegrationUsesOAuth2You2": "Strava integration uses OAuth2. You will be redirected to Strava to authorize access after adding or updating the provider.<br/>In your <link>Strava API Dashboard</link>, you must set your \"Authorization Callback Domain\" to:",
       "googleHealthIntegrationUsesOAuth22": "Google Health integration uses OAuth2. After saving, click <strong>Connect</strong> on the provider card to authorize access.<br/>In your <link>Google Cloud Console</link>, your OAuth 2.0 Web Application client must have this callback URL:",
       "generateAnAPIKeyIn2": "Generate an API key in the Liftosaur app: Settings > API Keys (starts with <span>lftsk_</span>). A Liftosaur Pro subscription is required to use the Liftosaur API.",
@@ -9043,6 +9047,8 @@
     "intervalsPushToggleError": "Could not save the Intervals.icu nutrition push setting.",
     "ouraLinkError": "Failed to link Oura account.",
     "ouraLinkSuccess": "Oura account successfully linked!",
+    "huaweiLinkError": "Failed to link Huawei Health account.",
+    "huaweiLinkSuccess": "Huawei Health account successfully linked!",
     "polarError": "Failed to link Polar account. Please try again.",
     "polarSuccess": "Your Polar account has been successfully linked.",
     "stravaError": "Failed to link Strava account. Please try again.",
@@ -9064,6 +9070,12 @@
     "ouraCallback": {
       "ouraOAuthError": "Oura OAuth Error",
       "missingAuthorizationCodeInCallback": "Missing authorization code in callback."
+    },
+    "huaweiCallback": {
+      "processing": "Processing Huawei Health authorization...",
+      "cancelled": "The Huawei authorization was cancelled.",
+      "missingAuthorizationCodeInCallback": "Huawei did not authorize the app. Check that your app in HUAWEI Developers is approved for every permission listed in the guide.",
+      "huaweiOAuthError": "Huawei Health OAuth Error"
     },
     "polarCallback": {
       "polarOAuthError": "Polar OAuth Error",

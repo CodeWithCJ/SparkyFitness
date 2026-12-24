@@ -1,6 +1,7 @@
 import {
   linkFitbitAccount,
   linkOuraAccount,
+  linkHuaweiAccount,
   linkGoogleHealthAccount,
   linkPolarFlowAccount,
   linkCorosAccount,
@@ -34,8 +35,11 @@ import {
   handleDisconnectFitbit,
   handleManualSyncFitbit,
   handleConnectOura,
+  handleConnectHuawei,
   handleDisconnectOura,
+  handleDisconnectHuawei,
   handleManualSyncOura,
+  handleManualSyncHuawei,
   handleConnectPolar,
   handleDisconnectPolar,
   handleManualSyncPolar,
@@ -98,6 +102,26 @@ export const useLinkOuraMutation = () => {
       successMessage: t(
         'integrations.ouraLinkSuccess',
         'Oura account successfully linked!'
+      ),
+    },
+  });
+};
+
+export const useLinkHuaweiMutation = () => {
+  const { t } = useTranslation();
+  const invalidate = useDiaryInvalidation();
+
+  return useMutation({
+    mutationFn: linkHuaweiAccount,
+    onSuccess: invalidate,
+    meta: {
+      errorMessage: t(
+        'integrations.huaweiLinkError',
+        'Failed to link Huawei Health account.'
+      ),
+      successMessage: t(
+        'integrations.huaweiLinkSuccess',
+        'Huawei Health account successfully linked!'
       ),
     },
   });
@@ -647,9 +671,21 @@ export const useConnectOuraMutation = () => {
   });
 };
 
+export const useConnectHuaweiMutation = () => {
+  return useMutation({
+    mutationFn: handleConnectHuawei,
+  });
+};
+
 export const useDisconnectOuraMutation = () => {
   return useMutation({
     mutationFn: handleDisconnectOura,
+  });
+};
+
+export const useDisconnectHuaweiMutation = () => {
+  return useMutation({
+    mutationFn: handleDisconnectHuawei,
   });
 };
 
@@ -659,6 +695,18 @@ export const useManualSyncOuraMutation = () => {
   return useMutation({
     mutationFn: ({ startDate, endDate, ...mock }: SyncVariables) =>
       handleManualSyncOura(startDate, endDate, mock),
+    onSuccess: () => {
+      invalidateSyncData();
+    },
+  });
+};
+
+export const useManualSyncHuaweiMutation = () => {
+  const invalidateSyncData = useDiaryInvalidation();
+
+  return useMutation({
+    mutationFn: ({ startDate, endDate, ...mock }: SyncVariables) =>
+      handleManualSyncHuawei(startDate, endDate, mock),
     onSuccess: () => {
       invalidateSyncData();
     },

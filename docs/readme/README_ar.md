@@ -94,6 +94,7 @@ SparkyFitness منصة مُستضافة ذاتيًا لتتبّع اللياقة
 - **Oura**
 - **Withings**
 - **COROS**
+- **Huawei Health** (غير مُختبَر)
 - **Amazfit / Zepp** (تجريبي، عبر ZeppBridge)
 
 ### التمارين وتتبع النشاط

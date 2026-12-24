@@ -43,6 +43,10 @@ const OAUTH_PROVIDER_DASHBOARDS: Record<
     labelKey: `${OAUTH_DASHBOARD_LABELS}.oura`,
     url: 'https://developer.ouraring.com/applications',
   },
+  huawei: {
+    labelKey: `${OAUTH_DASHBOARD_LABELS}.huawei`,
+    url: 'https://developer.huawei.com/consumer/en/console',
+  },
   googlehealth: {
     labelKey: `${OAUTH_DASHBOARD_LABELS}.googlehealth`,
     url: 'https://console.cloud.google.com/apis/credentials',
@@ -80,6 +84,7 @@ export const ProviderSpecificFields = ({
     'withings',
     'fitbit',
     'oura',
+    'huawei',
     'googlehealth',
     'strava',
     'polar',
@@ -98,6 +103,7 @@ export const ProviderSpecificFields = ({
       'withings',
       'fitbit',
       'oura',
+      'huawei',
       'googlehealth',
       'strava',
       'polar',
@@ -220,6 +226,7 @@ export const ProviderSpecificFields = ({
               'withings',
               'fitbit',
               'oura',
+              'huawei',
               'googlehealth',
               'strava',
               'polar',
@@ -262,6 +269,7 @@ export const ProviderSpecificFields = ({
               'withings',
               'fitbit',
               'oura',
+              'huawei',
               'googlehealth',
               'strava',
               'polar',
@@ -594,9 +602,14 @@ export const ProviderSpecificFields = ({
         </>
       )}
 
-      {['withings', 'fitbit', 'oura', 'googlehealth', 'polar'].includes(
-        provider.provider_type || ''
-      ) && (
+      {[
+        'withings',
+        'fitbit',
+        'oura',
+        'huawei',
+        'googlehealth',
+        'polar',
+      ].includes(provider.provider_type || '') && (
         <p className="text-sm text-muted-foreground col-span-2">
           <Trans
             i18nKey="settings.providerSpecificFields.thisIntegrationUsesOAuth2You2"
