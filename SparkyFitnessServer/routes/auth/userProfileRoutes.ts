@@ -16,8 +16,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { log } from '../../config/logging.js';
 import {
-  type AvatarFile,
-  encodeAvatar,
+  avatarUploadError,
+  processAvatar,
   uploadAvatar,
 } from '../../middleware/avatarUpload.js';
 import {
@@ -427,7 +427,11 @@ router.post(
  *   post:
  *     summary: Upload user avatar
  *     tags: [Identity & Security]
- *     description: Uploads a JPEG, PNG or GIF avatar (5 MB maximum, 50 megapixels across all frames).
+ *     description: |
+ *       Upload a JPEG or PNG up to 50 megapixels or a GIF up to 60 frames and
+ *       16 megapixels across all frames. The file limit is 5 MB. Images fit
+ *       within 512 by 512 pixels without cropping or enlarging. Each signed-in
+ *       account can attempt five uploads per minute.
  *     security:
  *       - cookieAuth: []
  *     requestBody:
@@ -454,11 +458,15 @@ router.post(
  *                 avatar_url:
  *                   type: string
  *       400:
- *         description: No file uploaded or invalid file type.
+ *         description: Missing or invalid image, or pixel or frame limit exceeded.
  *       401:
  *         description: Unauthorized.
  *       413:
  *         description: Avatar exceeds the 5 MB limit.
+ *       429:
+ *         description: Account upload limit reached. Retry-After gives the wait in seconds.
+ *       503:
+ *         description: Avatar processing is busy. Retry-After gives the wait in seconds.
  *       500:
  *         description: Internal server error.
  */
@@ -467,14 +475,9 @@ router.post(
   authenticate,
   demoGuard,
   uploadAvatar,
-  async (req, res) => {
-    const { file } = req as { file?: AvatarFile };
-    const avatar = file && (await encodeAvatar(file));
-    if (!avatar) {
-      return res
-        .status(400)
-        .json({ error: 'No file uploaded or invalid file type.' });
-    }
+  async (req: express.Request, res: express.Response) => {
+    const avatar = await processAvatar(req, res);
+    if (!avatar) return;
 
     const filename = `${randomUUID()}.${avatar.ext}`;
     const avatarPath = path.join(UPLOADS_DIR, filename);
@@ -501,7 +504,8 @@ router.post(
       message: 'Avatar uploaded successfully.',
       avatar_url: avatarUrl,
     });
-  }
+  },
+  avatarUploadError
 );
 /**
  * @swagger
