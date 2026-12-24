@@ -92,15 +92,20 @@ async function replaceGarminTokensIfUnchanged(
         ENCRYPTION_KEY
       );
       if (storedTokens !== sentTokens) return false;
-      // Never downgrade an existing link's external_user_id (verified GUID or
-      // per-link synthetic id) back to the generic synthetic fallback when a
-      // refreshed token payload lacks `garmin_guid`.
+      // Never downgrade an existing link's external_user_id back to the generic
+      // synthetic fallback, and preserve a per-link synthetic generation id
+      // (`garmin_user_<userId>_<uuid>`) across refreshes so concurrent sends can
+      // distinguish a same-link refresh from an explicit relink.
       const syntheticExternalUserId = `garmin_user_${userId}`;
-      const nextExternalUserId =
-        update.external_user_id === syntheticExternalUserId &&
+      const isPerLinkSyntheticId =
         typeof row.external_user_id === 'string' &&
-        row.external_user_id.length > 0 &&
-        row.external_user_id !== syntheticExternalUserId
+        row.external_user_id.startsWith(`${syntheticExternalUserId}_`);
+      const nextExternalUserId =
+        isPerLinkSyntheticId ||
+        (update.external_user_id === syntheticExternalUserId &&
+          typeof row.external_user_id === 'string' &&
+          row.external_user_id.length > 0 &&
+          row.external_user_id !== syntheticExternalUserId)
           ? row.external_user_id
           : update.external_user_id;
       await client.query(

@@ -176,4 +176,27 @@ describe('replaceGarminTokensIfUnchanged', () => {
       'provider-1',
     ]);
   });
+
+  it('preserves a per-link synthetic external_user_id even when a refresh learns a verified GUID', async () => {
+    const client = mockClient([
+      { ...STORED_ROW, external_user_id: 'garmin_user_user-1_link-uuid-1' },
+    ]);
+    vi.mocked(decrypt).mockResolvedValue('sent-tokens');
+
+    await expect(
+      replaceGarminTokensIfUnchanged('user-1', 'sent-tokens', {
+        ...UPDATE,
+        external_user_id: 'garmin-guid-a',
+      })
+    ).resolves.toBe(true);
+
+    expect(client.query.mock.calls[2][1]).toEqual([
+      'enc-new',
+      'iv',
+      'tag',
+      null,
+      'garmin_user_user-1_link-uuid-1',
+      'provider-1',
+    ]);
+  });
 });

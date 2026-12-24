@@ -374,6 +374,16 @@ function syntheticGarminExternalUserId(userId: string): string {
   return `garmin_user_${userId}`;
 }
 
+function isPerLinkSyntheticGarminExternalUserId(
+  userId: string,
+  externalUserId: string | null | undefined
+): externalUserId is string {
+  return (
+    typeof externalUserId === 'string' &&
+    externalUserId.startsWith(`${syntheticGarminExternalUserId(userId)}_`)
+  );
+}
+
 function isSyntheticGarminExternalUserId(
   userId: string,
   externalUserId: string
@@ -626,10 +636,27 @@ async function resolvePinnedGarminSnapshot(
   if (!snapshot) {
     throw new GarminLinkChangedError('link_removed');
   }
-  if (
-    snapshot.providerId !== pinned.providerId ||
-    snapshot.externalUserId !== pinned.externalUserId
-  ) {
+  if (snapshot.providerId !== pinned.providerId) {
+    throw new GarminLinkChangedError('link_changed');
+  }
+  if (snapshot.externalUserId !== pinned.externalUserId) {
+    // A per-link synthetic generation id (`garmin_user_<userId>_<uuid>`) stays
+    // fixed across CAS token refreshes and is replaced on explicit login/relink.
+    // If the same link generation learned its verified GUID from a refreshed
+    // token payload, promote the pin; otherwise fail closed.
+    if (
+      !pinned.hasVerifiedExternalUserId &&
+      snapshot.hasVerifiedExternalUserId &&
+      isPerLinkSyntheticGarminExternalUserId(
+        userId,
+        pinned.storedExternalUserId
+      ) &&
+      snapshot.storedExternalUserId === pinned.storedExternalUserId
+    ) {
+      pinned.externalUserId = snapshot.externalUserId;
+      pinned.hasVerifiedExternalUserId = true;
+      return snapshot;
+    }
     throw new GarminLinkChangedError('link_changed');
   }
   return snapshot;
@@ -661,8 +688,9 @@ async function saveBatchRefreshedGarminTokens(
     linkSession.abortedReason = 'link_changed';
     return;
   }
+  let saved = false;
   try {
-    await saveRefreshedGarminTokens(
+    const saveResult = await saveRefreshedGarminTokens(
       userId,
       snapshot.tokens,
       newTokens,
@@ -674,23 +702,74 @@ async function saveBatchRefreshedGarminTokens(
         ? snapshot.externalUserId
         : undefined
     );
+    saved = saveResult.saved;
   } catch (saveError: unknown) {
     log(
       'error',
       `Could not save refreshed Garmin tokens for user ${userId} after sending workouts:`,
       saveError
     );
+    return;
   }
-  // Upgrade a synthetic/null pin to the verified GUID once Garmin returns one,
-  // even if CAS skipped the write due to a concurrent same-account refresh.
   if (
-    linkSession?.pinned &&
-    !linkSession.pinned.hasVerifiedExternalUserId &&
-    isVerifiedGarminExternalUserId(userId, refreshedGuid)
+    !linkSession?.pinned ||
+    linkSession.pinned.hasVerifiedExternalUserId ||
+    !isVerifiedGarminExternalUserId(userId, refreshedGuid)
   ) {
+    return;
+  }
+  if (saved) {
     linkSession.pinned.externalUserId = refreshedGuid;
-    linkSession.pinned.storedExternalUserId = refreshedGuid;
+    if (
+      !isPerLinkSyntheticGarminExternalUserId(
+        userId,
+        linkSession.pinned.storedExternalUserId
+      )
+    ) {
+      linkSession.pinned.storedExternalUserId = refreshedGuid;
+    }
     linkSession.pinned.hasVerifiedExternalUserId = true;
+    return;
+  }
+  // CAS skipped the write; reconcile against the current owner-scoped snapshot
+  // so we never advance past an unchanged row or ignore a conflicting GUID.
+  try {
+    const currentSnapshot = await getOwnGarminProviderSnapshot(userId);
+    if (!currentSnapshot) {
+      linkSession.abortedReason = 'link_removed';
+      return;
+    }
+    if (currentSnapshot.providerId !== linkSession.pinned.providerId) {
+      linkSession.abortedReason = 'link_changed';
+      return;
+    }
+    if (
+      isPerLinkSyntheticGarminExternalUserId(
+        userId,
+        linkSession.pinned.storedExternalUserId
+      ) &&
+      currentSnapshot.storedExternalUserId !==
+        linkSession.pinned.storedExternalUserId
+    ) {
+      linkSession.abortedReason = 'link_changed';
+      return;
+    }
+    if (currentSnapshot.hasVerifiedExternalUserId) {
+      if (currentSnapshot.externalUserId !== refreshedGuid) {
+        linkSession.abortedReason = 'link_changed';
+        return;
+      }
+      linkSession.pinned.externalUserId = currentSnapshot.externalUserId;
+      linkSession.pinned.storedExternalUserId =
+        currentSnapshot.storedExternalUserId;
+      linkSession.pinned.hasVerifiedExternalUserId = true;
+    }
+  } catch (readError: unknown) {
+    log(
+      'warn',
+      `Could not reconcile Garmin link snapshot for user ${userId} after skipped token save:`,
+      readError
+    );
   }
 }
 
