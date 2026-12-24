@@ -48,6 +48,6 @@ Only programs and dates that fit before the race are offered.
 - Nothing starts by itself. The next block is offered when you finish the program you are on, or on its planned first day. You can start it sooner.
 - Starting a block sets its lifting days on your rotating plan. Plans with fixed weekdays stay as they are; the [training calendar](/features/exercises/training-calendar) can suggest better days for those.
 - The race plan is written on the day you start it, from the blocks you did, and saved with your own plans.
-- You can also ask Sparky in the chat to plan a season. It shows the blocks first and saves only after you agree.
+- You can also ask Sparky in the chat to plan a season, change its blocks, or start or skip the next one. It shows what will change and saves only after you agree.
 
 A season plan is personal. Someone acting on your behalf cannot see or change it.

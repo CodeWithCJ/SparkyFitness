@@ -204,7 +204,10 @@ describe.runIf(RUN)('season plan', () => {
       run_days: [2, 6],
       lifting_days: [5],
     });
-    expect(raceBlock).toMatchObject({ lifting_days: [], end_date: RACE });
+    expect(raceBlock).toMatchObject({
+      lifting_days: [1, 3],
+      end_date: RACE,
+    });
     expect(raceBlock!.start_date > changed!.end_date).toBe(true);
     expect(plan.season).toMatchObject({
       race_date: RACE,

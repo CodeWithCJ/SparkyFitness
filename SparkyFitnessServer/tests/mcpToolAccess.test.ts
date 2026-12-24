@@ -129,6 +129,8 @@ describe('MCP_TOOL_READ_ACCESS (#2678)', () => {
       ['preview_season_plan', true],
       ['create_season_plan', false],
       ['start_season_block', false],
+      ['change_season_blocks', false],
+      ['skip_season_block', false],
     ] as const) {
       expect(
         isToolCallAllowedReadOnly('sparky_plan_season', { action }),

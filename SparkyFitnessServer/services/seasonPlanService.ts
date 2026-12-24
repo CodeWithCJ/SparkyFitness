@@ -14,6 +14,7 @@ import {
   type CreateSeasonPlanBody,
   type RaceDistance,
   type Season,
+  type SeasonBlock,
   type SeasonBlockDraft,
   type SeasonBlockResponse,
   type SeasonBlocksInput,
@@ -165,20 +166,42 @@ async function createSeasonPlan(
   return getSeasonPlan(userId);
 }
 
+/** The person's choice of blocks still to come, on the calendar. */
+function arrangeWaiting(
+  season: Season,
+  blocks: SeasonBlocksInput,
+  today: string
+): SeasonBlock[] {
+  const arranged = arrangeSeason(
+    toDrafts(blocks),
+    seasonToEdit(season, today).frame
+  );
+  if (!arranged) throw new SeasonBlocksDoNotFitError();
+  return arranged;
+}
+
+/** What `changeSeasonBlocks` would save. Saves nothing. */
+async function previewSeasonBlocks(
+  userId: string,
+  body: ChangeSeasonBlocksBody
+): Promise<SeasonBlock[]> {
+  const season = await getSeason(userId);
+  const waiting = season?.blocks.filter((b) => b.status === 'waiting') ?? [];
+  if (!season || waiting.map((b) => b.id).join() !== body.waiting.join()) {
+    throw new SeasonBlockChangedError();
+  }
+  return arrangeWaiting(season, body.blocks, await todayFor(userId));
+}
+
 /** Changes the blocks still to come: their programs, days and number. */
 async function changeSeasonBlocks(
   userId: string,
   body: ChangeSeasonBlocksBody
 ): Promise<SeasonPlanResponse> {
   const today = await todayFor(userId);
-  const changed = await replaceWaitingBlocks(userId, body.waiting, (season) => {
-    const blocks = arrangeSeason(
-      toDrafts(body.blocks),
-      seasonToEdit(season, today).frame
-    );
-    if (!blocks) throw new SeasonBlocksDoNotFitError();
-    return blocks;
-  });
+  const changed = await replaceWaitingBlocks(userId, body.waiting, (season) =>
+    arrangeWaiting(season, body.blocks, today)
+  );
   if (!changed) throw new SeasonBlockChangedError();
   return getSeasonPlan(userId);
 }
@@ -316,6 +339,7 @@ async function startSeasonBlock(
 export {
   getSeasonPlan,
   previewSeasonPlan,
+  previewSeasonBlocks,
   createSeasonPlan,
   changeSeasonBlocks,
   skipSeasonBlock,
@@ -325,6 +349,7 @@ export {
 export default {
   getSeasonPlan,
   previewSeasonPlan,
+  previewSeasonBlocks,
   createSeasonPlan,
   changeSeasonBlocks,
   skipSeasonBlock,

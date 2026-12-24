@@ -407,6 +407,42 @@ describe('sparky_plan_season', () => {
     });
     expect(text).toContain('earliest race day is 2026-03-01');
   });
+  it('changes a saved season only when confirmed', async () => {
+    const change = {
+      action: 'change_season_blocks',
+      waiting: [ID, RACE_ID],
+      blocks: chosen,
+    };
+    const preview = await call(change);
+    expect(preview).toContain('fiveToTenK: 2026-01-12 to 2026-03-08');
+    expect(preview).toContain('lifts on Fri');
+    expect(preview).toContain('Nothing was saved');
+    expect(repo.replaceWaitingBlocks).not.toHaveBeenCalled();
+    repo.replaceWaitingBlocks.mockResolvedValue(true);
+    expect(await call({ ...change, confirmed: true })).toContain(
+      'The season was changed'
+    );
+    expect(repo.replaceWaitingBlocks).toHaveBeenCalledWith(
+      'owner',
+      [ID, RACE_ID],
+      expect.any(Function)
+    );
+    // Blocks left out would be lost, so an incomplete list is refused.
+    expect(await call({ ...change, waiting: [ID] })).toContain(
+      'Call get_season_plan again'
+    );
+  });
+  it('skips a block only when confirmed', async () => {
+    const skip = { action: 'skip_season_block', block_id: ID };
+    expect(await call(skip)).toContain('Nothing was changed');
+    expect(repo.skipBlock).not.toHaveBeenCalled();
+    repo.skipBlock.mockResolvedValue(true);
+    expect(await call({ ...skip, confirmed: true })).toContain('was skipped');
+    repo.skipBlock.mockResolvedValue(false);
+    expect(await call({ ...skip, confirmed: true })).toContain(
+      'the race plan cannot be skipped'
+    );
+  });
   it('starts a block only when confirmed', async () => {
     const start = { action: 'start_season_block', block_id: ID };
     expect(await call(start)).toContain('Nothing was changed');

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  changeSeasonBlocksBodySchema,
   RACE_DISTANCES,
   RACE_LEVELS,
   raceDistanceSchema,
@@ -14,7 +15,9 @@ export const SEASON_PLAN_ACTIONS = [
   'get_season_plan',
   'preview_season_plan',
   'create_season_plan',
+  'change_season_blocks',
   'start_season_block',
+  'skip_season_block',
 ] as const;
 
 const days = z.array(weekdaySchema).max(7);
@@ -36,6 +39,20 @@ export const planSeasonSchema = z.discriminatedUnion('action', [
     .object({
       action: z.literal('create_season_plan'),
       ...seasonFields,
+      confirmed: confirmedSchema,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('change_season_blocks'),
+      ...changeSeasonBlocksBodySchema.shape,
+      confirmed: confirmedSchema,
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('skip_season_block'),
+      block_id: z.string().uuid(),
       confirmed: confirmedSchema,
     })
     .strict(),
@@ -94,7 +111,13 @@ export const planSeasonInput = z.object({
     )
     .optional()
     .describe(
-      'Only when the user wants other blocks than the suggested ones: all of them, first to last, the race plan last. Start from a preview and change what they asked for.'
+      'Only when the user wants other blocks than the suggested ones: all of them, first to last, the race plan last. Start from a preview, or from get_season_plan for a saved season, and change what they asked for.'
+    ),
+  waiting: z
+    .array(z.string())
+    .optional()
+    .describe(
+      'For change_season_blocks: the block_id of every waiting block, in order, as get_season_plan gave them.'
     ),
   block_id: z.string().optional(),
   confirmed: z.boolean().optional(),

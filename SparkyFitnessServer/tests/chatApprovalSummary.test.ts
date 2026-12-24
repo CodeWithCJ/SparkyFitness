@@ -540,5 +540,13 @@ it('says what planning a season or starting a block changes', async () => {
     text: 'Start the next block and replace your run program',
     kind: 'change',
   });
+  expect(await summary({ action: 'change_season_blocks' })).toEqual({
+    text: 'The blocks of your season plan still to come',
+    kind: 'change',
+  });
+  expect(await summary({ action: 'skip_season_block' })).toEqual({
+    text: 'Skip the next block of your season plan',
+    kind: 'change',
+  });
   expect(await summary({ action: 'get_season_plan' })).toBeUndefined();
 });

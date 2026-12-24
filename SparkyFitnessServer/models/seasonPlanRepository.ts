@@ -191,7 +191,8 @@ export async function replaceWaitingBlocks(
         distance: season.race_distance,
         level: season.level,
         blocks,
-        liftingDays: [],
+        // As the race block had them, for a block that names none.
+        liftingDays: current.at(-1)!.lifting_days,
       },
       season.blocks.length - current.length
     );

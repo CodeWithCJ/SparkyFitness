@@ -64,7 +64,12 @@ export const DESTRUCTIVE_ACTIONS: Readonly<Record<string, readonly string[]>> =
     sparky_manage_symptoms: ['delete_definition'],
     sparky_manage_water_containers: ['delete_water_container'],
     sparky_plan_training_week: ['apply_training_week'],
-    sparky_plan_season: ['create_season_plan', 'start_season_block'],
+    sparky_plan_season: [
+      'create_season_plan',
+      'change_season_blocks',
+      'start_season_block',
+      'skip_season_block',
+    ],
     sparky_manage_workout_plans: ['delete_workout_plan'],
   };
 

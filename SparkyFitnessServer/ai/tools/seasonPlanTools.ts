@@ -12,12 +12,15 @@ import {
   getRunProgram,
 } from '../../models/runProgramRepository.js';
 import {
+  changeSeasonBlocks,
   createSeasonPlan,
   getSeasonPlan,
+  previewSeasonBlocks,
   previewSeasonPlan,
   SeasonBlockChangedError,
   SeasonBlocksDoNotFitError,
   SeasonNotPossibleError,
+  skipSeasonBlock,
   startSeasonBlock,
 } from '../../services/seasonPlanService.js';
 import { normalizeActionArgs } from './dates.js';
@@ -37,7 +40,9 @@ const dayList = (days: readonly number[]) =>
   days.map((day) => WEEKDAY_NAMES[day]).join(', ');
 
 const blockLine = (block: SeasonBlock): string =>
-  `- ${block.programId ?? 'race plan'}: ${block.startDay} to ${block.endDay} (${block.weeks} weeks), runs on ${dayList(block.runDays)}`;
+  `- ${block.programId ?? 'race plan'}: ${block.startDay} to ${block.endDay} (${block.weeks} weeks), runs on ${dayList(block.runDays)}${
+    block.liftingDays?.length ? `, lifts on ${dayList(block.liftingDays)}` : ''
+  }`;
 
 function describePreview(plan: SeasonPlan): string {
   if (plan.problem === 'tooFewDays') {
@@ -103,6 +108,8 @@ Actions:
 - action: 'get_season_plan' — the season, which block is next and whether it is time to start it.
 - action: 'preview_season_plan' (fields: race_date, race_distance, level, run_days, lifting_days?, blocks?) — shows the blocks and saves nothing. Says so when there is not enough time. Pass blocks to try other programs, first days or more blocks than it suggests, e.g. zone2Base (3 runs a week) for zone2Base4 (4), or a program in the free weeks before the first one.
 - action: 'create_season_plan' (same fields, confirmed) — saves it in place of any season there is, progress in it included, and sets the race in the running goals. Starts nothing. Needs confirmed=true after the user has seen a preview and agreed.
+- action: 'change_season_blocks' (fields: waiting, blocks, confirmed) — changes a saved season: programs, first days, days, one block more or less. Blocks started or skipped stay. Call get_season_plan first; pass every waiting block's id in waiting and ALL blocks still to come in blocks, with their run and lifting days, changed only where the user asked. Without confirmed it shows the result and saves nothing; needs confirmed=true after the user has agreed. Use this rather than create_season_plan for a season that exists, unless the race itself changes.
+- action: 'skip_season_block' (fields: block_id, confirmed) — passes over the next block; the race plan cannot be skipped. It cannot be undone. Needs confirmed=true after the user has agreed.
 - action: 'start_season_block' (fields: block_id, confirmed) — starts the next block. It REPLACES the run program the user is following. Needs confirmed=true after the user has agreed.
 
 Ask how much they run now rather than guessing the level, and never argue for a race that is too close.`,
@@ -142,6 +149,32 @@ Ask how much they run now rather than guessing the level, and never argue for a 
               }`
             );
           }
+          if (args.action === 'change_season_blocks') {
+            const change = { waiting: args.waiting, blocks: args.blocks };
+            if (args.confirmed !== true) {
+              const blocks = await previewSeasonBlocks(userId, change);
+              return `Blocks still to come, first to last:\n${blocks.map(blockLine).join('\n')}\nNothing was saved. If the user agrees, call this action again with confirmed=true.`;
+            }
+            return formatConfirmation(
+              `The season was changed.\n${await describeSeason(
+                userId,
+                today,
+                await changeSeasonBlocks(userId, change)
+              )}`
+            );
+          }
+          if (args.action === 'skip_season_block') {
+            if (args.confirmed !== true) {
+              return 'Skipping a block cannot be undone. Confirm with the user first. If they agree, call this action again with confirmed=true. Nothing was changed.';
+            }
+            return formatConfirmation(
+              `The block was skipped.\n${await describeSeason(
+                userId,
+                today,
+                await skipSeasonBlock(userId, args.block_id)
+              )}`
+            );
+          }
           const body = {
             race_date: args.race_date,
             race_distance: args.race_distance,
@@ -174,7 +207,7 @@ Ask how much they run now rather than guessing the level, and never argue for a 
           }
           if (error instanceof SeasonBlockChangedError) {
             return ERRORS.VALIDATION(
-              'That is not the next block waiting. Nothing was changed. Call get_season_plan again.'
+              'That is not possible with the season as it is now: only the next block can be started or skipped, the race plan cannot be skipped, and a change needs every waiting block. Nothing was changed. Call get_season_plan again.'
             );
           }
           if (error instanceof CustomRunProgramLimitError) {
