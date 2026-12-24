@@ -38,8 +38,10 @@ import { useCSSVariable } from 'uniwind';
 import {
   CameraView,
   useCameraPermissions,
+  type AvailableLenses,
   type BarcodeScanningResult,
   type BarcodeSettings,
+  type LensInfo,
 } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import {
@@ -83,6 +85,14 @@ import {
 import { addLog } from '../services/LogService';
 import { isFoodSelectionMode } from '../utils/foodPickerMode';
 import { useSideInsets } from '../hooks/useVerticalBar';
+import {
+  formatLensLabel,
+  loadSavedCameraLens,
+  nextLens,
+  normalizeLenses,
+  resolveSavedLens,
+  saveCameraLens,
+} from '../utils/cameraLens';
 
 type FoodScanScreenProps = RootStackScreenProps<'FoodScan'>;
 
@@ -230,6 +240,38 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
   const [photoGateVisible, setPhotoGateVisible] = useState(false);
   const introCheckedRef = useRef(false);
   const cameraRef = useRef<CameraView>(null);
+  // iOS lens picker (#4396): expo-camera only reports and selects lenses on
+  // iOS. The picker shows only when more than one lens is reported, so
+  // Android and single-lens devices are unchanged.
+  const lensPickerSupported = Platform.OS === 'ios';
+  const [availableLenses, setAvailableLenses] = useState<LensInfo[]>([]);
+  const [savedLens, setSavedLens] = useState<string | null>(null);
+  const lensChosenRef = useRef(false);
+  const selectedLens = lensPickerSupported
+    ? resolveSavedLens(savedLens, availableLenses)
+    : undefined;
+  useEffect(() => {
+    if (!lensPickerSupported) return;
+    let active = true;
+    void loadSavedCameraLens().then((lens) => {
+      if (active && lens && !lensChosenRef.current) setSavedLens(lens);
+    });
+    return () => {
+      active = false;
+    };
+  }, [lensPickerSupported]);
+  const handleAvailableLensesChanged = useCallback(
+    ({ lenses }: AvailableLenses) => {
+      setAvailableLenses(normalizeLenses(lenses));
+    },
+    []
+  );
+  const handleCycleLens = () => {
+    lensChosenRef.current = true;
+    const next = nextLens(selectedLens, availableLenses);
+    setSavedLens(next ?? null);
+    void saveCameraLens(next);
+  };
   const date = lookupParams?.date;
   const pickerMode = lookupParams?.pickerMode ?? 'log-entry';
   const returnDepth = lookupParams?.returnDepth;
@@ -847,6 +889,18 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
     arScaleEnabled &&
     !arFailed;
 
+  const showLensPicker =
+    lensPickerSupported &&
+    cameraVisible &&
+    !arScaleActive &&
+    availableLenses.length > 1;
+  const selectedLensInfo = availableLenses.find(
+    (lens) => lens.deviceType === selectedLens
+  );
+  const selectedLensLabel = selectedLens
+    ? formatLensLabel(selectedLens, selectedLensInfo?.localizedName)
+    : t('foodScan.lens.auto', { defaultValue: 'Auto' });
+
   const handleArScaleStatus = useCallback((status: ArScaleStatus) => {
     if (!status.available) {
       setArScaleStatus(null);
@@ -1055,14 +1109,6 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
             key={`${scanMode}-${cameraSession}`}
             ref={cameraRef}
             facing="back"
-            onCameraReady={() => {
-              if (
-                appActiveRef.current &&
-                cameraSession === cameraSessionRef.current &&
-                navigation.isFocused()
-              )
-                setCameraReady(true);
-            }}
             onMountError={() => {
               if (
                 appActiveRef.current &&
@@ -1083,6 +1129,24 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
             }
             style={StyleSheet.absoluteFill}
             enableTorch={flashlight}
+            selectedLens={selectedLens}
+            onAvailableLensesChanged={
+              lensPickerSupported ? handleAvailableLensesChanged : undefined
+            }
+            onCameraReady={() => {
+              if (
+                appActiveRef.current &&
+                cameraSession === cameraSessionRef.current &&
+                navigation.isFocused()
+              )
+                setCameraReady(true);
+              if (lensPickerSupported) {
+                void cameraRef.current
+                  ?.getAvailableLensesAsync?.()
+                  .then((lenses) => setAvailableLenses(normalizeLenses(lenses)))
+                  .catch(() => undefined);
+              }
+            }}
           />
         )
       ) : null}
@@ -1238,6 +1302,30 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           </TouchableOpacity>
         ) : null}
       </View>
+
+      {showLensPicker ? (
+        <View
+          pointerEvents="box-none"
+          className="absolute left-16 right-16 items-center"
+          style={{ top: 64 }}
+        >
+          <TouchableOpacity
+            onPress={handleCycleLens}
+            accessibilityRole="button"
+            accessibilityLabel={t('foodScan.accessibility.switchLens', {
+              lens: selectedLensLabel,
+              defaultValue: 'Camera lens: {{lens}}. Tap to switch lens',
+            })}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            className="bg-black/55 rounded-full px-3 py-1.5"
+            testID="lens-picker"
+          >
+            <Text className="text-white text-sm font-semibold">
+              {selectedLensLabel}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {scanMode === 'photo' &&
       photoModeAvailable &&
