@@ -432,6 +432,22 @@ describe('sparky_get_activity_samples background heart rate', () => {
     expect(out).toContain('1 samples');
   });
 
+  it('reads no more than a day of background samples for a huge duration', async () => {
+    entryById.mockResolvedValue({
+      ...header(ENTRY_A, 'Running'),
+      user_id: USER,
+      duration_minutes: 10_000_000,
+    });
+    healthSamples.mockResolvedValue(background(inWindow));
+
+    await run({ exercise_entry_id: ENTRY_A });
+
+    expect(healthSamples.mock.calls[0]?.slice(3)).toEqual([
+      '2030-01-14',
+      '2030-01-16',
+    ]);
+  });
+
   it('does not read background samples when the trackpoints have heart rate', async () => {
     gpsRow.mockResolvedValue(track([point(0, 120, SPEED)]));
     healthSamples.mockResolvedValue(background(inWindow));

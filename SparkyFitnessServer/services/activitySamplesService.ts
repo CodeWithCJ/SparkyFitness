@@ -237,6 +237,15 @@ async function loadRecording(
   return sources;
 }
 
+// The diary stores any duration, and the duration sizes the background read,
+// so cap it as importedWorkoutHeartRate does (MAX_WORKOUT_MS).
+const MAX_WORKOUT_MINUTES = 24 * 60;
+
+const capDuration = (entry: ExerciseEntryHeader): ExerciseEntryHeader =>
+  Number(entry.duration_minutes) > MAX_WORKOUT_MINUTES
+    ? { ...entry, duration_minutes: MAX_WORKOUT_MINUTES }
+    : entry;
+
 /**
  * The heart rate buckets for workouts logged on `day`. Buckets are dated in
  * the user's timezone (`tz`) and an entry in the one it was recorded in, so
@@ -254,7 +263,7 @@ function readHeartRateBuckets(
   let from = addDays(day, -1);
   let to = addDays(day, 1);
   for (const entry of entries) {
-    const window = workoutClockWindow(entry, tz);
+    const window = workoutClockWindow(capDuration(entry), tz);
     if (!window || !Number.isFinite(window.endMs)) continue;
     const first = instantToDay(window.startMs, tz);
     const last = instantToDay(window.endMs, tz);
@@ -277,11 +286,13 @@ function backgroundHeartRate(
   tz: string
 ): ActivitySample[] {
   return usable(
-    buildWorkoutHeartRateSeries(buckets, entry.id, entry, tz).map((p) => ({
-      timestampMs: p.timestamp,
-      heartRate: toHeartRate(p.bpm),
-      speedMps: null,
-    }))
+    buildWorkoutHeartRateSeries(buckets, entry.id, capDuration(entry), tz).map(
+      (p) => ({
+        timestampMs: p.timestamp,
+        heartRate: toHeartRate(p.bpm),
+        speedMps: null,
+      })
+    )
   );
 }
 
@@ -418,10 +429,12 @@ async function getActivitySamples(
   for (const entry of candidates) {
     const background = backgroundHeartRate(await dayBuckets(), entry, tz);
     if (background.length > 0) {
+      const activity = combineSources(entry, [
+        { source: 'health_samples', samples: background },
+      ]);
+      // A choice list shows no samples, so hold only the first series.
       sampled.push(
-        combineSources(entry, [
-          { source: 'health_samples', samples: background },
-        ])
+        sampled.length === 0 ? activity : { ...activity, samples: [] }
       );
     }
   }
