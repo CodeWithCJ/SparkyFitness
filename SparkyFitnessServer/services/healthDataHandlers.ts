@@ -867,6 +867,8 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     }
     for (const { entry, parsedDate } of entries) {
       if (!parsedDate || entry?.source === 'clinical_import') continue;
+      // A record the write below refuses must not hold the day.
+      if ('error' in checkInEntrySource(entry)) continue;
       const preparedNonClinical = prepareCheckInMeasurement(entry);
       if ('error' in preparedNonClinical) continue;
       if (preparedNonClinical.measurements.weight !== undefined) {

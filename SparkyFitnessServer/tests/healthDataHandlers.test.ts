@@ -2106,4 +2106,31 @@ describe('check-in handlers with clinical_import weight and height', () => {
       measurementRepository.bulkUpsertCheckInMeasurements
     ).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['weight', 'kg', 80, 90],
+    ['height', 'cm', 178, 180],
+  ])(
+    'imports a clinical %s when the other record that day has an invalid source',
+    async (type, unit, clinical, other) => {
+      const outcomes = await weightHandler.handleBatch!(
+        [
+          prepared({ type, value: clinical, unit, source: 'clinical_import' }),
+          prepared({ type, value: other, unit, source: 42 }),
+        ],
+        ctx
+      );
+
+      expect(outcomes.map((o) => o.status)).toEqual(['success', 'error']);
+      expect(
+        measurementRepository.bulkUpsertCheckInMeasurements
+      ).toHaveBeenCalledWith('user-1', 'actor-1', [
+        {
+          entryDate: '2026-11-27',
+          measurements: { [type]: clinical },
+          source: 'clinical_import',
+        },
+      ]);
+    }
+  );
 });
