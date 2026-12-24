@@ -869,6 +869,205 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       ]);
     }, 120_000);
 
+    it('moves the uploads when psql fails after the load committed', async () => {
+      await resetLive();
+      // A psql that loads, then reports a failure, as when the connection
+      // drops before the commit's acknowledgment arrives.
+      const bin = fs.mkdtempSync(path.join(root, 'bin-'));
+      const realPsql = execFileSync('sh', ['-c', 'command -v psql'])
+        .toString()
+        .trim();
+      fs.writeFileSync(
+        path.join(bin, 'psql'),
+        `#!/bin/sh\n"${realPsql}" "$@"\nexit 2\n`,
+        { mode: 0o755 }
+      );
+      const savedPath = process.env.PATH;
+      process.env.PATH = `${bin}:${savedPath}`;
+      try {
+        const result = await backupService.performRestore(
+          restoredArchive('in-place-unacknowledged.tar.gz')
+        );
+
+        expect(result).toEqual({ success: true });
+      } finally {
+        process.env.PATH = savedPath;
+      }
+      expect(await liveRows()).toEqual(['restored']);
+      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+        'new.jpg',
+      ]);
+    }, 120_000);
+
+    it('rolls back when the restore lock is lost after the whole dump was sent', async () => {
+      await resetLive();
+      // A psql that takes all of its input, COMMIT included, then waits to
+      // run it until the test has ended the lock's session.
+      const bin = fs.mkdtempSync(path.join(root, 'bin-'));
+      const input = path.join(bin, 'input.sql');
+      const go = path.join(bin, 'go');
+      const realPsql = execFileSync('sh', ['-c', 'command -v psql'])
+        .toString()
+        .trim();
+      fs.writeFileSync(
+        path.join(bin, 'psql'),
+        `#!/bin/sh
+if [ "$1" = "--version" ]; then exec "${realPsql}" "$@"; fi
+cat > "${input}.part" && mv "${input}.part" "${input}"
+while [ ! -e "${go}" ]; do sleep 0.05; done
+exec "${realPsql}" "$@" < "${input}"
+`,
+        { mode: 0o755 }
+      );
+      const savedPath = process.env.PATH;
+      process.env.PATH = `${bin}:${savedPath}`;
+      let result: Awaited<ReturnType<typeof backupService.performRestore>>;
+      try {
+        const restoring = backupService.performRestore(
+          restoredArchive('in-place-lock-lost.tar.gz')
+        );
+        while (!fs.existsSync(input)) {
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        const { rowCount } = await admin.query(
+          `SELECT pg_terminate_backend(l.pid) FROM pg_locks l
+            WHERE l.locktype = 'advisory' AND l.objsubid = 1 AND l.granted
+              AND ((l.classid::bigint << 32) | l.objid::bigint)
+                  = hashtextextended($1, 0)`,
+          [restoreLock.restoreLockKey(DB_NAME)]
+        );
+        expect(rowCount).toBe(1);
+        fs.writeFileSync(go, '');
+        result = await restoring;
+      } finally {
+        process.env.PATH = savedPath;
+      }
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('restore lock was lost');
+      expect(await liveRows()).toEqual(['live']);
+      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+        'old.jpg',
+      ]);
+    }, 120_000);
+
+    /**
+     * A psql that loads, then waits before it exits, so a test can end the
+     * restore lock's session between the commit and the upload move.
+     */
+    function psqlPausingAfterLoad() {
+      const bin = fs.mkdtempSync(path.join(root, 'bin-'));
+      const loaded = path.join(bin, 'loaded');
+      const go = path.join(bin, 'go');
+      const realPsql = execFileSync('sh', ['-c', 'command -v psql'])
+        .toString()
+        .trim();
+      fs.writeFileSync(
+        path.join(bin, 'psql'),
+        `#!/bin/sh
+if [ "$1" = "--version" ]; then exec "${realPsql}" "$@"; fi
+"${realPsql}" "$@"; code=$?
+touch "${loaded}"
+while [ ! -e "${go}" ]; do sleep 0.05; done
+exit $code
+`,
+        { mode: 0o755 }
+      );
+      const savedPath = process.env.PATH;
+      process.env.PATH = `${bin}:${savedPath}`;
+      return {
+        restore: () => {
+          process.env.PATH = savedPath;
+        },
+        async afterLoad(during: () => Promise<void>) {
+          while (!fs.existsSync(loaded)) {
+            await new Promise((r) => setTimeout(r, 20));
+          }
+          try {
+            await during();
+          } finally {
+            fs.writeFileSync(go, '');
+          }
+        },
+      };
+    }
+
+    const endRestoreLockSession = async () => {
+      const { rowCount } = await admin.query(
+        `SELECT pg_terminate_backend(l.pid) FROM pg_locks l
+          WHERE l.locktype = 'advisory' AND l.objsubid = 1 AND l.granted
+            AND ((l.classid::bigint << 32) | l.objid::bigint)
+                = hashtextextended($1, 0)`,
+        [restoreLock.restoreLockKey(DB_NAME)]
+      );
+      expect(rowCount).toBe(1);
+    };
+
+    it('takes the lock back to move the uploads when it is lost after the commit', async () => {
+      await resetLive();
+      const psql = psqlPausingAfterLoad();
+      let restoring:
+        ReturnType<typeof backupService.performRestore> | undefined;
+      try {
+        restoring = backupService.performRestore(
+          restoredArchive('in-place-relock.tar.gz')
+        );
+        await psql.afterLoad(endRestoreLockSession);
+
+        expect(await restoring).toEqual({ success: true });
+      } finally {
+        psql.restore();
+        // Settled also when a step failed, so it never outlives the test.
+        await restoring?.catch(() => {});
+      }
+      expect(await liveRows()).toEqual(['restored']);
+      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+        'new.jpg',
+      ]);
+    }, 120_000);
+
+    it('leaves the uploads staged when another holds the lock by then', async () => {
+      await resetLive();
+      const psql = psqlPausingAfterLoad();
+      let result: Awaited<ReturnType<typeof backupService.performRestore>>;
+      let restoring:
+        ReturnType<typeof backupService.performRestore> | undefined;
+      try {
+        restoring = backupService.performRestore(
+          restoredArchive('in-place-relock-taken.tar.gz')
+        );
+        await psql.afterLoad(async () => {
+          await endRestoreLockSession();
+          // As another instance starting a restore would.
+          await admin.query(
+            'SELECT pg_advisory_lock(hashtextextended($1, 0))',
+            [restoreLock.restoreLockKey(DB_NAME)]
+          );
+        });
+        result = await restoring;
+      } finally {
+        psql.restore();
+        await restoring?.catch(() => {});
+        await admin.query(
+          'SELECT pg_advisory_unlock(hashtextextended($1, 0))',
+          [restoreLock.restoreLockKey(DB_NAME)]
+        );
+      }
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('uploads were not moved');
+      expect(result.error).toContain('database comment still reads');
+      expect(await liveRows()).toEqual(['restored']);
+      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+        'old.jpg',
+      ]);
+      expect(
+        fs
+          .readdirSync(path.join(uploads, '_staging'))
+          .some((f) => f.startsWith('restored-'))
+      ).toBe(true);
+    }, 120_000);
+
     it('gives up, changing nothing, when a table stays locked', async () => {
       await resetLive();
       // A role the owner may not end, so its lock stays.
@@ -938,11 +1137,28 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       expect(await liveRows()).toEqual(['live']);
     }, 60_000);
 
-    it('refuses up front when the owner holds grants on another database', async () => {
+    // A grant the owner could revoke itself: made by a role it acts as (the
+    // app role, here the owner of the other database).
+    const grantAsApp = (database: string) =>
+      admin.query(
+        `SET ROLE ${APP}; GRANT CONNECT ON DATABASE ${database} TO ${OWNER}; RESET ROLE`
+      );
+    const holdsGrant = async (database: string) => {
+      const { rows } = await admin.query(
+        `SELECT EXISTS (
+           SELECT 1 FROM pg_database d, aclexplode(d.datacl) a
+            WHERE d.datname = $1 AND a.grantee = $2::regrole
+         ) AS granted`,
+        [database, OWNER]
+      );
+      return rows[0].granted as boolean;
+    };
+
+    it('refuses up front when it would revoke a grant on another database', async () => {
       await resetLive();
       const elsewhere = `${DB_NAME}_elsewhere`;
-      await admin.query(`CREATE DATABASE ${elsewhere}`);
-      await admin.query(`GRANT CONNECT ON DATABASE ${elsewhere} TO ${OWNER}`);
+      await admin.query(`CREATE DATABASE ${elsewhere} OWNER ${APP}`);
+      await grantAsApp(elsewhere);
       try {
         const result = await backupService.performRestore(
           restoredArchive('in-place-grants.tar.gz')
@@ -956,23 +1172,62 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       expect(await liveRows()).toEqual(['live']);
     }, 60_000);
 
-    it('refuses up front when the owner holds a grant on a server setting', async () => {
+    it('stops before the load when such a grant comes after the check', async () => {
       await resetLive();
-      await admin.query(`GRANT SET ON PARAMETER log_statement TO ${OWNER}`);
+      const elsewhere = `${DB_NAME}_late_grant`;
+      await admin.query(`CREATE DATABASE ${elsewhere} OWNER ${APP}`);
       try {
-        const result = await backupService.performRestore(
-          restoredArchive('in-place-parameter.tar.gz')
+        const restoring = backupService.performRestore(
+          restoredArchive('in-place-late-grant.tar.gz')
         );
+        // The restore unpacks the archive once the up-front check passed.
+        while (
+          !fs.readdirSync(backups).some((f) => f.startsWith('restore_temp_'))
+        ) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        await grantAsApp(elsewhere);
+
+        const result = await restoring;
 
         expect(result.success).toBe(false);
-        expect(result.error).toContain('parameter log_statement');
+        expect(result.error).toContain(`database ${elsewhere}`);
+        // DROP OWNED never ran, so the grant is still there.
+        expect(await holdsGrant(elsewhere)).toBe(true);
+      } finally {
+        await admin.query(`DROP DATABASE ${elsewhere}`);
+      }
+      expect(await liveRows()).toEqual(['live']);
+    }, 120_000);
+
+    it("restores and keeps others' grants on other databases and settings", async () => {
+      await resetLive();
+      // Granted by a superuser, as on an install set up with reduced
+      // privileges: DROP OWNED cannot revoke these and leaves a warning.
+      const elsewhere = `${DB_NAME}_dba_grant`;
+      await admin.query(`CREATE DATABASE ${elsewhere}`);
+      await admin.query(`GRANT CONNECT ON DATABASE ${elsewhere} TO ${OWNER}`);
+      await admin.query(`GRANT SET ON PARAMETER log_statement TO ${OWNER}`);
+      try {
+        expect(
+          await backupService.performRestore(
+            restoredArchive('in-place-dba-grants.tar.gz')
+          )
+        ).toEqual({ success: true });
+        expect(await holdsGrant(elsewhere)).toBe(true);
+        const { rows } = await admin.query(
+          'SELECT has_parameter_privilege($1, $2, $3) AS sets',
+          [OWNER, 'log_statement', 'SET']
+        );
+        expect(rows).toEqual([{ sets: true }]);
       } finally {
         await admin.query(
           `REVOKE SET ON PARAMETER log_statement FROM ${OWNER}`
         );
+        await admin.query(`DROP DATABASE ${elsewhere}`);
       }
-      expect(await liveRows()).toEqual(['live']);
-    }, 60_000);
+      expect(await liveRows()).toEqual(['restored']);
+    }, 120_000);
 
     it("ends the owner's other sessions before replacing the data", async () => {
       await resetLive();
@@ -990,6 +1245,43 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       expect(result).toEqual({ success: true });
       await expect(held.query('SELECT 1')).rejects.toThrow();
       await held.end().catch(() => {});
+    }, 120_000);
+
+    it('upgrades only once a starting instance is done with the schema', async () => {
+      await resetLive();
+      // A boot holding the schema initialization lock (a superuser session,
+      // which the load leaves alone).
+      const booting = new pg.Client({ ...target, database: DB_NAME });
+      await booting.connect();
+      const { SCHEMA_INITIALIZATION_LOCK } =
+        await import('../utils/initializeDatabase.js');
+      await booting.query('SELECT pg_advisory_lock(hashtext($1))', [
+        SCHEMA_INITIALIZATION_LOCK,
+      ]);
+      let settled = false;
+      const restoring = backupService
+        .performRestore(restoredArchive('in-place-booting.tar.gz'))
+        .finally(() => (settled = true));
+      const waitsForBoot = async () => {
+        const { rows } = await booting.query(
+          `SELECT 1 FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+            WHERE d.datname = current_database() AND l.locktype = 'advisory'
+              AND NOT l.granted AND l.objid::int = hashtext($1)`,
+          [SCHEMA_INITIALIZATION_LOCK]
+        );
+        return rows.length > 0;
+      };
+      try {
+        while (!settled && !(await waitsForBoot())) {
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        // Loaded, and waiting on the boot before it upgrades.
+        expect(settled).toBe(false);
+        expect(await liveRows()).toEqual(['restored']);
+      } finally {
+        await booting.end();
+      }
+      expect(await restoring).toEqual({ success: true });
     }, 120_000);
 
     it("leaves other roles' sessions even when the owner may signal them", async () => {
@@ -1060,6 +1352,46 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
         await straddling.catch(() => {});
         await admin.query(`GRANT ${APP} TO ${OWNER}`);
       }
+    }, 120_000);
+
+    it('refuses the commit of a write begun before the restore', async () => {
+      await resetLive();
+      await ownerQuery(`GRANT INSERT ON t TO ${APP}`);
+      restoreLock.resetRestoreCheckForTests();
+      const client = await restoreLock.runAsWriteRequest(() =>
+        poolManager.getRawAppPool().connect()
+      );
+      let restoring: Promise<unknown> | undefined;
+      try {
+        await restoreLock.runAsWriteRequest(async () => {
+          const { rows: own } = await client.query(
+            'SELECT pg_backend_pid() AS pid'
+          );
+          const pid = (own as Array<{ pid: number }>)[0]!.pid;
+          await client.query('BEGIN');
+          await client.query("INSERT INTO t VALUES ('late')");
+          restoring = backupService.performRestore(
+            restoredArchive('in-place-late-commit.tar.gz')
+          );
+          while (!(await restoreLock.restoreInProgress())) {
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          // Committed now, it would miss the safety backup and then be
+          // replaced by the load.
+          await expect(client.query('COMMIT')).rejects.toThrow(/restore/i);
+          // Rolled back with the refusal, as a caller that commits in
+          // finally and releases right after never rolls back itself.
+          const { rows } = await admin.query(
+            'SELECT state FROM pg_stat_activity WHERE pid = $1',
+            [pid]
+          );
+          expect(rows).toEqual([{ state: 'idle' }]);
+        });
+      } finally {
+        client.release();
+      }
+      expect(await restoring).toEqual({ success: true });
+      expect(await liveRows()).toEqual(['restored']);
     }, 120_000);
 
     it('stops a write request that was admitted before the restore', async () => {

@@ -35,9 +35,9 @@ If the archive is damaged, the load fails, or the swap cannot happen, your curre
 
 1. It first takes a regular backup of your current data and uploads, after new changes have stopped. It shows up under **Available Backups** like any other, so going back is a restore of that backup. If that backup fails, nothing is changed.
 2. It then loads the backup into your database in a single transaction: it ends the other sessions of the database user on your database (other server instances' included, which reconnect on their own), drops everything the database user owns there and loads the backup in its place. If anything fails, including a backup file that is cut short, the transaction is undone and your data is left exactly as it was.
-3. Finally it brings the restored data up to the running version's schema, as a server start would, and swaps in the uploads as described above. If that upgrade fails, the restore says so; restart the server, which retries it.
+3. Finally it brings the restored data up to the running version's schema, as a server start would, and swaps in the uploads as described above. If that upgrade fails, the restore says so; restart the server, which retries it. If it reports that the uploads were not moved, the database is already restored, unless another restore ran since: stop every server instance and check that the database comment (`SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database();`) is still the one the message names. Only then move everything in `uploads` except `_staging` into a folder of your own, move the contents of the `restored-*` folder in `_staging` into `uploads` with their names unchanged, and start it again. If the comment differs, leave `uploads` and the folder as they are. If the server then cannot start, restore the backup it took first by hand, as described under [Manual Restore](#_2-manual-restore-disaster-recovery), clearing the database the way that works without `CREATEDB`.
 
-While the backup loads, the app waits instead of showing data: every request that reads the database pauses until the load is done. If a table stays busy for more than 15 seconds when the restore starts (a long report, or a session left open in a transaction), the restore stops and nothing is changed; try again later. The restore also refuses up front, changing nothing, when something in the database belongs to another database role, or when the database user holds privileges on other databases, tablespaces or server settings, because dropping what the user owns would also revoke those. Very large databases can exceed PostgreSQL's lock table in a single transaction (`out of shared memory`, with a hint to raise `max_locks_per_transaction`); that also changes nothing.
+While the backup loads, the app waits instead of showing data: every request that reads the database pauses until the load is done. If a table stays busy for more than 15 seconds when the restore starts (a long report, or a session left open in a transaction), the restore stops and nothing is changed; try again later. The restore also refuses up front, changing nothing, when something in the database belongs to another database role, or when the database user holds privileges on other databases, tablespaces or server settings that one of its own roles granted, because dropping what the user owns would also revoke those. Privileges a superuser or another role granted it stay as they are. Very large databases can exceed PostgreSQL's lock table in a single transaction (`out of shared memory`, with a hint to raise `max_locks_per_transaction`); that also changes nothing.
 
 A restore in place sets the database's comment (`COMMENT ON DATABASE`) to mark it as restored, replacing any comment you gave it.
 
@@ -123,6 +123,14 @@ This process is for situations where the SparkyFitness application or its Docker
         # Create database
         docker run --rm -e PGPASSWORD=${DB_PASSWORD} postgres:latest createdb -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} ${DB_NAME}
         ```
+        **Without `CREATEDB`** (an external database set up with reduced privileges), the database user cannot drop and recreate the database. Clear what it owns in it instead, which leaves the database empty for the load:
+
+        ```bash
+        docker run --rm -e PGPASSWORD=${DB_PASSWORD} postgres:latest psql -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} -d ${DB_NAME} -c 'DROP OWNED BY CURRENT_USER'
+        ```
+
+        This also revokes privileges on other databases, tablespaces or settings that one of the user's own roles granted it (those a superuser granted stay); the restore in place refuses to run when there are such grants, so check with your database administrator first if you are unsure.
+
         *Note: If your `sparkyfitness-db` container is not running, you might need to start it temporarily or adjust `DB_HOST` to `localhost` if PostgreSQL is directly accessible on the host.*
 
 6.  **Restore Database from Dump:**

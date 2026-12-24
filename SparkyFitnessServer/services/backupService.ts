@@ -14,6 +14,7 @@ import { resetPool } from '../db/poolManager.js';
 import type { PoolClient } from 'pg';
 import { applyMigrations } from '../utils/dbMigrations.js';
 import { applyRlsPolicies } from '../utils/applyRlsPolicies.js';
+import { SCHEMA_INITIALIZATION_LOCK } from '../utils/initializeDatabase.js';
 import {
   liveDatabaseId,
   openOwnerClient,
@@ -548,16 +549,19 @@ async function whySwapIsNotPossible(
 }
 
 /**
- * What keeps a restore in place from running, if anything. It starts with
+ * A query for what keeps a restore in place from running, if anything (run
+ * up front, and again in the load's transaction). It starts with
  * DROP OWNED BY the owner, which drops what the owner owns here, so anything
  * another role owns would stay and clash with the backup's copy (objects of
  * extensions are left out: the backup only recreates an extension that is
- * missing). DROP OWNED also revokes what other roles granted the owner on
- * shared objects, other databases, tablespaces and server settings included,
- * which a restore of this database must not touch. Read through a session on
- * the live database.
+ * missing). DROP OWNED also revokes what the owner was granted on shared
+ * objects (other databases, tablespaces, server settings), which a restore of
+ * this database must not touch, but only grants it could revoke itself: those
+ * whose grantor is a role it acts as. Others' grants (a superuser's are
+ * recorded as the object owner's) stay, with a warning. Run on the live
+ * database.
  */
-async function inPlaceBlockers(client: pg.Client): Promise<string[]> {
+async function inPlaceBlockersQuery(client: pg.Client): Promise<string> {
   const {
     rows: [{ server_version_num: version }],
   } = await client.query<{ server_version_num: string }>(
@@ -569,10 +573,10 @@ async function inPlaceBlockers(client: pg.Client): Promise<string[]> {
       ? `UNION
        SELECT 'privileges on parameter ' || p.parname
          FROM pg_parameter_acl p, aclexplode(p.paracl) a
-        WHERE a.grantee = (SELECT oid FROM me)`
+        WHERE a.grantee = (SELECT oid FROM me)
+          AND pg_has_role((SELECT oid FROM me), a.grantor, 'USAGE')`
       : '';
-  const { rows } = await client.query<{ name: string }>(
-    `WITH me AS (SELECT oid FROM pg_roles WHERE rolname = current_user),
+  return `WITH me AS (SELECT oid FROM pg_roles WHERE rolname = current_user),
      user_schemas AS (
        SELECT oid, nspname, nspowner FROM pg_namespace
         WHERE nspname NOT IN ('pg_catalog', 'information_schema')
@@ -632,19 +636,19 @@ async function inPlaceBlockers(client: pg.Client): Promise<string[]> {
        SELECT 'privileges on database ' || d.datname AS name
          FROM pg_database d, aclexplode(d.datacl) a
         WHERE a.grantee = (SELECT oid FROM me) AND d.datdba <> (SELECT oid FROM me)
+          AND pg_has_role((SELECT oid FROM me), a.grantor, 'USAGE')
        UNION
        SELECT 'privileges on tablespace ' || t.spcname
          FROM pg_tablespace t, aclexplode(t.spcacl) a
         WHERE a.grantee = (SELECT oid FROM me) AND t.spcowner <> (SELECT oid FROM me)
+          AND pg_has_role((SELECT oid FROM me), a.grantor, 'USAGE')
        ${parameterGrants}
      )
      SELECT name FROM (
        SELECT name FROM clashing UNION ALL SELECT name FROM granted_elsewhere
      ) blockers
      ORDER BY name
-     LIMIT 6`
-  );
-  return rows.map((row) => row.name);
+     LIMIT 6`;
 }
 
 /**
@@ -753,6 +757,8 @@ function skipStatementsThisInstallCannotRun(roles: InstallRoles) {
 interface InPlaceLoad {
   before: string;
   after: string;
+  /** The database comment `after` sets, which tells that it committed. */
+  comment: string;
 }
 
 /**
@@ -858,15 +864,26 @@ async function loadDump(
         PGPASSWORD: process.env.SPARKY_FITNESS_DB_PASSWORD,
         ...process.env,
       },
-      stdio: ['pipe', 'ignore', 'inherit'],
+      stdio: ['pipe', 'ignore', 'pipe'],
     }
   );
+  // Logged as before, and the last of it kept for the error.
+  let errorOutput = '';
+  psql.stderr.on('data', (chunk: Buffer) => {
+    process.stderr.write(chunk);
+    errorOutput = (errorOutput + chunk.toString()).slice(-2000);
+  });
   const exited = new Promise<void>((resolve, reject) => {
-    psql.on('close', (code) =>
-      code === 0
+    psql.on('close', (code) => {
+      const reason = errorOutput.match(/ERROR:\s+(.*)/)?.[1];
+      return code === 0
         ? resolve()
-        : reject(new Error(`psql process exited with code ${code}`))
-    );
+        : reject(
+            new Error(
+              `psql process exited with code ${code}${reason ? `: ${reason}` : ''}`
+            )
+          );
+    });
     psql.on('error', reject);
   });
   // In place, the load is one transaction that commits only once the whole
@@ -905,6 +922,11 @@ async function loadDump(
 async function upgradeRestoredDatabase(database: string) {
   const client = await openOwnerClient(database);
   try {
+    // In place this is the live database, which a starting instance may be
+    // upgrading too; its lock is freed when the client ends.
+    await client.query('SELECT pg_advisory_lock(hashtext($1))', [
+      SCHEMA_INITIALIZATION_LOCK,
+    ]);
     // Both only query through the client they are given.
     await applyMigrations(client as unknown as PoolClient);
     await applyRlsPolicies(client as unknown as PoolClient);
@@ -1102,9 +1124,44 @@ const IN_PLACE_LOCK_TIMEOUT = '15s';
  * comment marks the database as restored in the same transaction (see
  * restoreLock.liveDatabaseId).
  */
-function inPlaceStatements(client: pg.Client, dbName: string): InPlaceLoad {
+/**
+ * Takes the restore lock back on a new connection after the one holding it
+ * was lost past the commit of a restore in place, so the uploads can still
+ * follow. Only while no other restore holds it and the live database still
+ * carries this restore's comment (another restore that ran in between
+ * changed it); otherwise undefined, and the uploads stay staged.
+ */
+async function relockForUploads(
+  dbName: string,
+  comment: string
+): Promise<pg.Client | undefined> {
+  let client: pg.Client | undefined;
+  try {
+    client = await openOwnerClient();
+    const { rows } = await client.query<{ locked: boolean }>(
+      'SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked',
+      [restoreLockKey(dbName)]
+    );
+    if (rows[0]!.locked && (await carriesComment(dbName, comment))) {
+      return client;
+    }
+  } catch (error) {
+    log('error', 'Taking the restore lock back failed:', error);
+  }
+  await client?.end().catch(() => {});
+  return undefined;
+}
+
+function inPlaceStatements(
+  client: pg.Client,
+  dbName: string,
+  blockersQuery: string,
+  lockPid: number
+): InPlaceLoad {
   const comment = restoreGenerationComment(randomBytes(8).toString('hex'));
+  const lockKey = client.escapeLiteral(restoreLockKey(dbName));
   return {
+    comment,
     // The owner's own sessions (and those of roles it inherits) are ended
     // first, as a swap ends them: a client held across the restore (an import
     // keeps one while it downloads) would otherwise write into the restored
@@ -1113,6 +1170,8 @@ function inPlaceStatements(client: pg.Client, dbName: string): InPlaceLoad {
     // held clients' queries once the restore is in (db/poolManager.ts). The
     // session holding this restore's lock stays, for a database named
     // postgres.
+    // The up-front check runs again right before DROP OWNED, as part of the
+    // load: a grant made on another database since then would be revoked.
     before: `SET lock_timeout = '${IN_PLACE_LOCK_TIMEOUT}';
 SELECT count(pg_terminate_backend(a.pid))
   FROM pg_stat_activity a JOIN pg_roles r ON r.oid = a.usesysid
@@ -1123,19 +1182,71 @@ SELECT count(pg_terminate_backend(a.pid))
      SELECT 1 FROM pg_locks l
       WHERE l.pid = a.pid AND l.locktype = 'advisory' AND l.objsubid = 1
         AND ((l.classid::bigint << 32) | l.objid::bigint)
-            = hashtextextended(${client.escapeLiteral(restoreLockKey(dbName))}, 0));
+            = hashtextextended(${lockKey}, 0));
+DO $recheck$
+DECLARE found text;
+BEGIN
+  SELECT string_agg(name, ', ') INTO found FROM (${blockersQuery}) blockers;
+  IF found IS NOT NULL THEN
+    RAISE EXCEPTION 'The restore stopped before changing anything: since it started, the database user was granted or given %', found;
+  END IF;
+END
+$recheck$;
 DROP OWNED BY CURRENT_USER;
 `,
-    after: `\nCOMMENT ON DATABASE ${client.escapeIdentifier(dbName)} IS ${client.escapeLiteral(comment)};\n`,
+    // Right before the commit, as part of the load: once the session holding
+    // the restore lock is gone another instance may start a restore.
+    after: `
+DO $lockcheck$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_locks l
+     WHERE l.pid = ${lockPid} AND l.locktype = 'advisory' AND l.objsubid = 1
+       AND l.granted
+       AND ((l.classid::bigint << 32) | l.objid::bigint)
+           = hashtextextended(${lockKey}, 0)) THEN
+    RAISE EXCEPTION 'The connection holding the restore lock was lost, so the load was rolled back and nothing changed.';
+  END IF;
+END
+$lockcheck$;
+COMMENT ON DATABASE ${client.escapeIdentifier(dbName)} IS ${client.escapeLiteral(comment)};\n`,
   };
 }
 
+/** Whether the database has the comment, or undefined when it cannot tell. */
+async function carriesComment(
+  dbName: string,
+  comment: string
+): Promise<boolean | undefined> {
+  try {
+    const db = await openOwnerClient(dbName);
+    try {
+      const { rows } = await db.query<{ comment: string | null }>(
+        `SELECT shobj_description(oid, 'pg_database') AS comment
+           FROM pg_database WHERE datname = current_database()`
+      );
+      return rows[0]?.comment === comment;
+    } finally {
+      await db.end().catch(() => {});
+    }
+  } catch (error) {
+    log('error', 'Checking whether the restore committed failed:', error);
+    return undefined;
+  }
+}
+
 /** Refuses a restore in place that would leave or touch what it must not. */
-async function assertCanRestoreInPlace(dbName: string, why: string) {
+async function assertCanRestoreInPlace(
+  dbName: string,
+  why: string
+): Promise<string> {
   const live = await openOwnerClient(dbName);
+  let query: string;
   let blockers: string[];
   try {
-    blockers = await inPlaceBlockers(live);
+    query = await inPlaceBlockersQuery(live);
+    const { rows } = await live.query<{ name: string }>(query);
+    blockers = rows.map((row) => row.name);
   } finally {
     await live.end().catch(() => {});
   }
@@ -1144,6 +1255,7 @@ async function assertCanRestoreInPlace(dbName: string, why: string) {
       `This restore has to replace the data in place (${why}), which drops everything the database user ${process.env.SPARKY_FITNESS_DB_USER} owns and revokes what it was granted elsewhere, but it found ${blockers.join(', ')}. Grant CREATEDB to the database user to restore beside the live database instead, or move those objects or grants. Nothing was changed.`
     );
   }
+  return query;
 }
 
 async function installRoles(client: pg.Client): Promise<InstallRoles> {
@@ -1167,6 +1279,8 @@ async function restoreHoldingLock(
   let stagingDb: string | undefined;
   let uploadsStaging: string | undefined;
   let endRestoreMark: (() => void) | undefined;
+  let committedComment: string | undefined;
+  let relocked: pg.Client | undefined;
   try {
     await fsp.access(backupFilePath, fsp.constants.R_OK);
     await assertPsqlCanRestrict();
@@ -1174,7 +1288,9 @@ async function restoreHoldingLock(
     // database, the backup replaces the data in place instead of loading
     // beside it.
     const inPlace = await whySwapIsNotPossible(client, dbName);
-    if (inPlace) await assertCanRestoreInPlace(dbName, inPlace);
+    const blockersQuery = inPlace
+      ? await assertCanRestoreInPlace(dbName, inPlace)
+      : undefined;
     await dropStaleStagingDatabases(client, dbName);
     tempRestoreDir = path.join(BACKUP_DIR, `restore_temp_${Date.now()}`);
     await fsp.mkdir(tempRestoreDir, { recursive: true });
@@ -1267,12 +1383,33 @@ async function restoreHoldingLock(
     if (inPlace) {
       log('warn', `Restoring the backup into ${dbName} in place...`);
       // One transaction: a failure rolls back to the data as it was.
-      await loadDump(
-        dumpPath,
+      const {
+        rows: [{ pid: lockPid }],
+      } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+      const statements = inPlaceStatements(
+        client,
         dbName,
-        roles,
-        inPlaceStatements(client, dbName)
+        blockersQuery!,
+        lockPid
       );
+      committedComment = statements.comment;
+      try {
+        await loadDump(dumpPath, dbName, roles, statements);
+      } catch (error) {
+        // psql can fail after the server committed (the connection lost
+        // before the acknowledgment), and then the uploads must follow.
+        const committed = await carriesComment(dbName, statements.comment);
+        if (committed === false) throw error;
+        if (committed === undefined) {
+          const kept = uploadsStaging;
+          uploadsStaging = undefined;
+          throw new Error(
+            `Loading the backup failed, and whether the database was replaced could not be checked. The restored uploads are kept in ${kept}; the data from before is in ${safetyBackup}.`,
+            { cause: error }
+          );
+        }
+        log('warn', 'psql failed after the load was committed:', error);
+      }
       log(
         'info',
         `Database restored in place; the data from before is in ${safetyBackup}.`
@@ -1306,9 +1443,26 @@ async function restoreHoldingLock(
       await resetPool();
     } catch (error) {
       throw new Error(
-        `The database was restored, but resetting the connection pools failed, so the uploads were not moved. The restored uploads are in ${staged}; the previous ones are still in place.`,
+        `The database was restored, but resetting the connection pools failed, so the uploads were not moved. The restored uploads are in ${staged}; the previous ones are still in place.${committedComment ? ` Move them in by hand only while the database comment still reads "${committedComment}".` : ''}`,
         { cause: error }
       );
+    }
+    // The restore lock is a session lock: once its connection is gone another
+    // instance may start a restore, so the uploads move only under the lock.
+    const holding = await client.query('SELECT 1').then(
+      () => true,
+      () => false
+    );
+    if (!holding) {
+      relocked = committedComment
+        ? await relockForUploads(dbName, committedComment)
+        : undefined;
+      if (!relocked) {
+        throw new Error(
+          `The database was restored, but the connection holding the restore lock was lost and the lock could not be taken back for this restore, so the uploads were not moved. The restored uploads are in ${staged}; the previous ones are still in place. Move them in by hand only while the database comment still reads "${committedComment}".`
+        );
+      }
+      log('warn', 'Took the restore lock back after its connection was lost.');
     }
     try {
       await swapUploads(staged, retiredUploads);
@@ -1351,6 +1505,7 @@ async function restoreHoldingLock(
     return { success: false, error: describeError(error) };
   } finally {
     endRestoreMark?.();
+    await relocked?.end().catch(() => {});
     if (tempRestoreDir) {
       await fsp
         .rm(tempRestoreDir, { recursive: true, force: true })

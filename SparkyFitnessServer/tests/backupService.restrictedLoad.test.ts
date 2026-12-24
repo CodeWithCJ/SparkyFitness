@@ -18,8 +18,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock('child_process', () => {
   const execFile = vi.fn();
   const spawn = (_file: string, args: string[]) => {
-    const child = new EventEmitter() as EventEmitter & { stdin: PassThrough };
+    const child = new EventEmitter() as EventEmitter & {
+      stdin: PassThrough;
+      stderr: PassThrough;
+    };
     child.stdin = new PassThrough();
+    child.stderr = new PassThrough();
     const record = { args, stdin: '' };
     mocks.spawned.push(record);
     child.stdin.on('data', (chunk: Buffer) => {
@@ -73,6 +77,7 @@ describe('loadDump restricted mode', () => {
     await loadDump(dumpPath, 'live', ROLES, {
       before: 'SELECT 1;\n',
       after: 'SELECT 2;\n',
+      comment: 'restored',
     });
     const { stdin } = mocks.spawned[0]!;
     expect(stdin).toMatch(restrictLine);
