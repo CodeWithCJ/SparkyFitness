@@ -12,12 +12,27 @@ export default function VersionWarningBanner({
   warning: Warning;
 }) {
   const { t } = useTranslation();
-  const color = useCSSVariable('--color-text-secondary') as string;
+  const [secondary, onAccent] = useCSSVariable([
+    '--color-text-secondary',
+    '--color-on-accent',
+  ]) as [string, string];
 
   const { appVersion, serverVersion, updateApp, dismiss } = warning;
   return (
-    <View className="mb-3 flex-row items-center rounded-2xl bg-surface pl-4 py-3">
-      <Icon name="info-circle" size={20} color={color} />
+    <View
+      className={`mb-3 flex-row items-center rounded-2xl pl-4 py-3 ${
+        updateApp
+          ? 'border border-accent-primary bg-accent-primary/10'
+          : 'bg-surface'
+      }`}
+    >
+      {updateApp ? (
+        <View className="h-8 w-8 items-center justify-center rounded-full bg-accent-fill">
+          <Icon name="arrow-up" size={20} color={onAccent} />
+        </View>
+      ) : (
+        <Icon name="info-circle" size={20} color={secondary} />
+      )}
       <View className="flex-1 ml-3" accessibilityLiveRegion="polite">
         <Text className="font-semibold text-text-primary">
           {updateApp
@@ -28,7 +43,13 @@ export default function VersionWarningBanner({
                 defaultValue: 'Server update recommended',
               })}
         </Text>
-        <Text className="text-sm text-text-secondary">
+        <Text
+          className={
+            updateApp
+              ? 'text-sm text-text-primary'
+              : 'text-sm text-text-secondary'
+          }
+        >
           {t('serverStatus.versionMismatch', {
             defaultValue:
               'App {{appVersion}} and server {{serverVersion}} differ. Some features may not work as expected.',
@@ -43,7 +64,7 @@ export default function VersionWarningBanner({
         onPress={dismiss}
         className="h-12 w-12 items-center justify-center"
       >
-        <Icon name="close" size={18} color={color} />
+        <Icon name="close" size={18} color={secondary} />
       </Pressable>
     </View>
   );
