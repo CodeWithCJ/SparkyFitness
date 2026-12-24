@@ -5,7 +5,7 @@ Syncs glucose readings from your Dexcom account and shows them on the glucose ti
 ## Connect
 
 1. At [developer.dexcom.com](https://developer.dexcom.com/) register your own app. SparkyFitness does not ship a shared one. Set its **Redirect URI** to the one shown on the provider form in SparkyFitness.
-2. In SparkyFitness go to **Settings → Developer & Integrations → Food & Exercise Data Providers**, press **Add New Data Provider** and pick **Dexcom**. Paste the app's **Client ID** and **Client Secret**, and choose your **Region**.
+2. In SparkyFitness go to **Settings → Developer & Integrations → Food & Exercise Data Providers**, press **Add New Data Provider** and pick **Dexcom**. Paste the app's **Client ID** and **Client Secret**, and choose your **Region**. An account can have one Dexcom provider; to change its app or region, edit it.
 3. Give it a **Provider Name**, turn on **Activate this provider** and press **Add Provider**. The Dexcom sign-in opens; allow access. If it did not finish, press **Connect** on the card.
 
 If the approval fails, check that the **Redirect URI** in your Dexcom app matches the one on the form.
