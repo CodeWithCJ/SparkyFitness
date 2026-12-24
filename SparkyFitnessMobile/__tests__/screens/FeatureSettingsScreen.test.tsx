@@ -225,6 +225,7 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-nutriScore',
       'feature-row-mindfulness',
       'feature-row-aiCoaches',
+      'feature-row-seasonal',
     ]);
   });
 

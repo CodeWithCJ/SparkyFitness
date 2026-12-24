@@ -19,6 +19,7 @@ import { notifySessionExpired } from '../services/api/authService';
 import { getActiveServerConfig } from '../services/storage';
 import { resetWhatsNewBanner } from '../services/whatsNewBanner';
 import { resetAnnouncementModal } from './AnnouncementModal';
+import { useSeasonalPreviewStore } from '../stores/seasonalPreviewStore';
 import { CycleCardRingContent, type CycleRingContentInfo } from './CycleCard';
 import {
   openHealthConnectSettings,
@@ -108,6 +109,7 @@ const cycleGalleryLabel = (
 
 const DevTools: React.FC = () => {
   const { t } = useTranslation();
+  const previewSeason = useSeasonalPreviewStore((s) => s.preview);
   const [isSeeding, setIsSeeding] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const {
@@ -450,6 +452,39 @@ const DevTools: React.FC = () => {
           defaultValue: 'These tools are only visible in development builds.',
         })}
       </Text>
+
+      <Text className="text-sm text-text-primary">
+        {t('devTools.season.title', { defaultValue: 'Holiday effects' })}
+      </Text>
+      <Text className="text-text-muted mb-3 text-[13px]">
+        {t('devTools.season.description', {
+          defaultValue:
+            'Preview the splash and particles. Lasts until Stop or a restart.',
+        })}
+      </Text>
+      <View className="flex-row gap-2 flex-wrap mb-3">
+        <Button
+          variant="primary"
+          className="py-2 px-4 rounded-lg"
+          onPress={() => previewSeason('christmas')}
+        >
+          {t('devTools.season.christmas', { defaultValue: 'Christmas' })}
+        </Button>
+        <Button
+          variant="primary"
+          className="py-2 px-4 rounded-lg"
+          onPress={() => previewSeason('newYear')}
+        >
+          {t('devTools.season.newYear', { defaultValue: 'New Year' })}
+        </Button>
+        <Button
+          variant="secondary"
+          className="py-2 px-4 rounded-lg"
+          onPress={() => previewSeason(null)}
+        >
+          {t('devTools.season.stop', { defaultValue: 'Stop' })}
+        </Button>
+      </View>
 
       <Text className="text-sm text-text-primary">
         {t('devTools.seed.title', { defaultValue: 'Seed Health Data' })}

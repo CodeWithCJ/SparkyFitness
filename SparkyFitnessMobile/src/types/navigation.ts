@@ -372,6 +372,7 @@ export type RootStackParamList = {
   HeartRateReport: undefined;
   CompareReport: undefined;
   CustomReports: undefined;
+  YearInReview: undefined;
   CustomReportEdit: { reportId?: string } | undefined;
   CardioSession: {
     session: ExerciseActivityQueryItem;

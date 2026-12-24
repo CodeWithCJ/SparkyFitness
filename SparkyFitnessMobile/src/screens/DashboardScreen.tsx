@@ -73,6 +73,7 @@ import LabResultsCard from '../components/labs/LabResultsCard';
 import OralCareCard from '../components/oralCare/OralCareCard';
 import { oralCareQueryKeyRoot } from '../hooks/useOralCare';
 import RoutinesCard from '../components/RoutinesCard';
+import YearInReviewCard from '../components/YearInReviewCard';
 import { routinesQueryKeyRoot, useRoutinesForDay } from '../hooks/useRoutines';
 import ChallengesCard from '../components/challenges/ChallengesCard';
 import { challengesQueryKeyRoot } from '../hooks/useChallenges';
@@ -951,6 +952,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
             />
           </View>
           {versionNotice && <VersionWarningBanner warning={versionNotice} />}
+          <YearInReviewCard />
         </ScrollView>
       );
     }

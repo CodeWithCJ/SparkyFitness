@@ -240,6 +240,8 @@ export const PREFERENCE_DEFAULTS = {
   hiddenReportSections: [] as ReportSectionKey[],
   compareRecentQuestions: [] as CompareQuestion[],
   weightPlateauDismissedEnd: {} as Record<string, string>,
+  seasonalGreetingShown: {} as Record<string, string>,
+  yearInReviewDismissed: {} as Record<string, number>,
   chatConversationId: null as string | null,
   chatConversationServiceId: null as string | null,
   reportNutrientOrder: [] as string[],
@@ -420,6 +422,12 @@ export type AppPreferencesData = {
   /** End date of the last dismissed weight plateau, by account id. */
   weightPlateauDismissedEnd: Record<string, string>;
   setWeightPlateauDismissedEnd: (userId: string, day: string) => void;
+  // Not saved: the splash shows again each time the app is launched.
+  seasonalGreetingShown: Record<string, string>;
+  setSeasonalGreetingShown: (userId: string, day: string) => void;
+  /** The year of the Year in Review card each account dismissed. */
+  yearInReviewDismissed: Record<string, number>;
+  setYearInReviewDismissed: (userId: string, year: number) => void;
   /** The Sparky chat conversation ID, kept across reopening the chat; null until first use. */
   chatConversationId: string | null;
   /** The AI provider the conversation ID was started with; a new provider starts a new conversation. */
@@ -942,6 +950,20 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
             [userId]: day,
           },
         })),
+      setSeasonalGreetingShown: (userId, day) =>
+        set((state) => ({
+          seasonalGreetingShown: {
+            ...state.seasonalGreetingShown,
+            [userId]: day,
+          },
+        })),
+      setYearInReviewDismissed: (userId, year) =>
+        set((state) => ({
+          yearInReviewDismissed: {
+            ...state.yearInReviewDismissed,
+            [userId]: year,
+          },
+        })),
       addCompareRecentQuestion: (q) =>
         set((state) => ({
           compareRecentQuestions: withRecentQuestion(
@@ -1164,6 +1186,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         hiddenReportSections: state.hiddenReportSections,
         compareRecentQuestions: state.compareRecentQuestions,
         weightPlateauDismissedEnd: state.weightPlateauDismissedEnd,
+        yearInReviewDismissed: state.yearInReviewDismissed,
         chatConversationId: state.chatConversationId,
         chatConversationServiceId: state.chatConversationServiceId,
         reportNutrientOrder: state.reportNutrientOrder,
