@@ -843,12 +843,35 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     };
     const cleared: FieldKey[] = [];
 
+    // A field still holding what was loaded for the day is saved from the stored
+    // metric value, so saving does not round it to the text shown in the form.
+    const storedIfUntouched = (
+      key: 'weight' | 'height' | 'waist' | 'neck' | 'hips'
+    ): number | null =>
+      prefilledKeys.has(key) && !dirtyFieldsRef.current.has(key)
+        ? (measurements?.[key] ?? null)
+        : null;
+
     const apply = (
       key: FieldKey,
       result: FieldResult,
       toStorage: (n: number) => number
     ): boolean => {
       if (result.kind === 'invalid') return false;
+      if (result.kind === 'value') {
+        const stored =
+          key === 'weight' ||
+          key === 'height' ||
+          key === 'waist' ||
+          key === 'neck' ||
+          key === 'hips'
+            ? storedIfUntouched(key)
+            : null;
+        if (stored != null) {
+          payload[key] = stored;
+          return true;
+        }
+      }
       if (result.kind === 'omit') return true;
       if (result.kind === 'clear') {
         payload[key] = null;
@@ -894,7 +917,8 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
           });
           return;
         }
-        payload.weight = stonesLbsToKg(stones, lbs);
+        payload.weight =
+          storedIfUntouched('weight') ?? stonesLbsToKg(stones, lbs);
       }
     } else {
       if (
@@ -961,7 +985,8 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
           });
           return;
         }
-        payload.height = feetInchesToCm(feet, inches);
+        payload.height =
+          storedIfUntouched('height') ?? feetInchesToCm(feet, inches);
       }
     } else {
       if (
@@ -1269,6 +1294,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     doSave();
   }, [
     form,
+    measurements,
     prefilledKeys,
     selectedDate,
     weightMode,
