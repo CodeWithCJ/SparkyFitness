@@ -9,7 +9,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import RestPeriodSheet, {
   type RestPeriodSheetRef,
 } from '../components/RestPeriodSheet';
-import { PickerTrigger } from '../components/BottomSheetPicker';
+import BottomSheetPicker, {
+  PickerTrigger,
+} from '../components/BottomSheetPicker';
 import { formatRestLabel } from '../components/RestPeriodChip';
 import SettingsRow from '../components/SettingsRow';
 import GuidedWorkoutSettingsSection from '../components/GuidedWorkoutSettingsSection';
@@ -17,7 +19,11 @@ import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import SegmentedControl from '../components/SegmentedControl';
 import Switch from '../components/ui/Switch';
 import LiveHeartRateModule from '../../modules/live-heart-rate';
-import { useAppPreferencesStore } from '../stores/appPreferencesStore';
+import {
+  useAppPreferencesStore,
+  type ExerciseSearchLanguage,
+} from '../stores/appPreferencesStore';
+import { SHIPPED_LOCALES } from '../localization/localeRegistry';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import {
@@ -109,6 +115,25 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
   );
   const focusMedia = useAppPreferencesStore((s) => s.focusMediaDefault);
   const setFocusMedia = useAppPreferencesStore((s) => s.setFocusMediaDefault);
+  const exerciseSearchLanguage = useAppPreferencesStore(
+    (s) => s.exerciseSearchLanguage
+  );
+  const setExerciseSearchLanguage = useAppPreferencesStore(
+    (s) => s.setExerciseSearchLanguage
+  );
+  const exerciseSearchLanguageOptions = [
+    {
+      label: t('workoutSettings.exerciseSearchLanguageApp', {
+        defaultValue: 'Same as app',
+      }),
+      value: 'app' as ExerciseSearchLanguage,
+    },
+    ...Object.entries(SHIPPED_LOCALES).map(([value, metadata]) => ({
+      // i18n-audit-ignore-next-line dynamic-i18n-key -- registry metadata is a bounded static translation-key map
+      label: t(metadata.displayNameKey, metadata.defaultDisplayName),
+      value: value as ExerciseSearchLanguage,
+    })),
+  ];
   const restSheetRef = useRef<RestPeriodSheetRef>(null);
   const header = useScreenHeader({
     title: t('workoutSettings.title', { defaultValue: 'Workout Settings' }),
@@ -361,6 +386,28 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
                 onSelect={setFocusMedia}
               />
             </View>
+          }
+        />
+
+        <SettingsRow
+          title={t('workoutSettings.exerciseSearchLanguage', {
+            defaultValue: 'Exercise search language',
+          })}
+          subtitle={t('workoutSettings.exerciseSearchLanguageSubtitle', {
+            defaultValue:
+              'Search online exercise databases that support languages, and name the exercises you add from them, in this language. Free Exercise DB keeps its catalog names.',
+          })}
+          subtitleNumberOfLines={0}
+          rightAccessory={
+            <BottomSheetPicker
+              value={exerciseSearchLanguage}
+              options={exerciseSearchLanguageOptions}
+              onSelect={setExerciseSearchLanguage}
+              title={t('workoutSettings.exerciseSearchLanguage', {
+                defaultValue: 'Exercise search language',
+              })}
+              containerStyle={{ flex: 1, maxWidth: 200 }}
+            />
           }
         />
 

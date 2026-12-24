@@ -39,7 +39,7 @@ export interface WgerExerciseTranslation {
   name: string;
   exercise: number;
   description: string;
-  language: number; // maps to WGER_LANGUAGE_MAP: de=1, en=2, es=4, fr=10, it=13
+  language: number; // maps to WGER_LANGUAGE_MAP: de=1, en=2, es=4, fr=12, it=13, pl=14
 }
 
 export interface WgerExerciseImage {

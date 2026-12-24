@@ -10,7 +10,9 @@ import {
   foodSourceRefreshResultSchema,
   foodSourceSyncOptionsRequestSchema,
 } from '@workspace/shared';
+import { z } from 'zod';
 import foodService from '../services/foodService.js';
+import { findOpenFoodFactsPhoto } from '../services/foodCoreService.js';
 import foodRepository from '../models/foodRepository.js';
 import foodSourceSyncService from '../services/foodSourceSyncService.js';
 import labelScanService, {
@@ -48,6 +50,7 @@ const barcodeLookupRateLimiter = createUserRateLimiter(60, 60_000);
 const foodUpdateRateLimiter = createUserRateLimiter(60, 60_000);
 const foodCreateRateLimiter = createUserRateLimiter(60, 60_000);
 const foodImportRateLimiter = createUserRateLimiter(5, 10 * 60_000);
+const foodPhotoLookupRateLimiter = createUserRateLimiter(30, 60_000);
 
 const enforceFoodCreateRateLimit: express.RequestHandler = (req, res, next) => {
   const retryAfter = foodCreateRateLimiter.hit(
@@ -1264,6 +1267,72 @@ router.put(
  *       404:
  *         description: Food not found.
  */
+/**
+ * @swagger
+ * /foods/{id}/open-food-facts-photo:
+ *   get:
+ *     summary: Find a picture on Open Food Facts for a food without one
+ *     tags: [Nutrition & Meals]
+ *     description: >
+ *       Looks the food up on Open Food Facts by its Open Food Facts id or
+ *       barcode and returns the product picture, if it has one. Nothing is
+ *       saved; set the picture with PUT /foods/{id}. Only for the person's own
+ *       foods, and only while an Open Food Facts source is switched on.
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         required: true
+ *     responses:
+ *       200:
+ *         description: >
+ *           `status` is found, not_found, no_barcode, has_photo or
+ *           unavailable; `image_url` is set only when found.
+ *       403:
+ *         description: The food belongs to someone else.
+ *       404:
+ *         description: Food not found.
+ *       429:
+ *         description: Too many lookups.
+ */
+// codeql[js/missing-rate-limiting] foodPhotoLookupRateLimiter (createUserRateLimiter) bounds per-user lookups; CodeQL only recognizes express-rate-limit.
+router.get(
+  '/:id/open-food-facts-photo',
+  authenticate,
+  async (req, res, next) => {
+    const retryAfter = foodPhotoLookupRateLimiter.hit(
+      req.authenticatedUserId ?? req.userId
+    );
+    if (retryAfter > 0) {
+      res.set('Retry-After', String(retryAfter));
+      return res
+        .status(429)
+        .json({ error: 'Too many photo lookups. Please try again shortly.' });
+    }
+    const { id } = req.params;
+    if (!z.string().uuid().safeParse(id).success) {
+      return res.status(404).json({ error: 'Food not found.' });
+    }
+    try {
+      const result = await findOpenFoodFactsPhoto(
+        req.authenticatedUserId ?? req.userId,
+        id
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      const message = getErrorMessage(error);
+      if (message?.startsWith('Forbidden')) {
+        return res.status(403).json({ error: message });
+      }
+      if (message === 'Food not found.') {
+        return res.status(404).json({ error: message });
+      }
+      next(error);
+    }
+  }
+);
 router.get('/:id/deletion-impact', authenticate, async (req, res, next) => {
   const { id } = req.params;
   if (!id) {

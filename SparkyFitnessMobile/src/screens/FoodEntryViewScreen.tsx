@@ -74,6 +74,7 @@ import { useFoodVariants } from '../hooks/useFoodVariants';
 import { useDeleteFoodEntry } from '../hooks/useDeleteFoodEntry';
 import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import { useCopyFoodEntry } from '../hooks/useCopyFoodEntry';
+import { useOfferJumpToCopiedDay } from '../hooks/useOfferJumpToCopiedDay';
 import CopyMealSheet, {
   type CopyMealSheetRef,
 } from '../components/CopyMealSheet';
@@ -218,8 +219,12 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
   const calendarRef = useRef<CalendarSheetRef>(null);
   const timeSheetRef = useRef<TimeSheetRef>(null);
   const copySheetRef = useRef<CopyMealSheetRef>(null);
+  const offerJumpToCopiedDay = useOfferJumpToCopiedDay();
   const { copyFood, isPending: isCopyPending } = useCopyFoodEntry({
-    onSuccess: () => copySheetRef.current?.dismiss(),
+    onSuccess: (targetDate) => {
+      copySheetRef.current?.dismiss();
+      offerJumpToCopiedDay(normalizeDate(entry.entry_date), targetDate);
+    },
   });
 
   useEffect(() => {

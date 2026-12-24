@@ -22,6 +22,7 @@ import {
   withRecentQuestion,
 } from '@workspace/shared';
 import { create } from 'zustand';
+import type { SupportedLanguage } from '../localization/localeRegistry';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import {
   ADD_MENU_ITEM_KEYS,
@@ -104,6 +105,11 @@ const LEGACY_KEYS = {
 type LegacyKey = keyof typeof LEGACY_KEYS;
 
 export type FocusMediaDefault = 'expanded' | 'minimized';
+/**
+ * Language exercise providers are searched in: `app` follows the app's
+ * language, any other value is a shipped locale key (#2002).
+ */
+export type ExerciseSearchLanguage = 'app' | SupportedLanguage;
 /** What a timed hold does at its planned length in the focus view. */
 export type FocusHoldAtZero = 'keep' | 'log';
 
@@ -226,6 +232,7 @@ export const PREFERENCE_DEFAULTS = {
   watchHoldCountdown: true,
   watchWorkoutTopLine: 'time' as WatchWorkoutTopLine,
   focusMediaDefault: 'expanded' as FocusMediaDefault,
+  exerciseSearchLanguage: 'app' as ExerciseSearchLanguage,
   focusNowBanner: true,
   focusHoldAtZero: 'keep' as FocusHoldAtZero,
   focusShowPrevious: true,
@@ -453,6 +460,8 @@ export type AppPreferencesData = {
   watchWorkoutTopLine: WatchWorkoutTopLine;
   /** Whether the focus view opens with the large photo card or a thumbnail. */
   focusMediaDefault: FocusMediaDefault;
+  /** Language exercise providers are searched and imported in. */
+  exerciseSearchLanguage: ExerciseSearchLanguage;
   /** Whether the focus view opens the effort sheet after Log set. */
   /** Whether the focus view shows the Now banner while another exercise is open. */
   focusNowBanner: boolean;
@@ -606,6 +615,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setWatchHoldCountdown: (value: boolean) => void;
   setWatchWorkoutTopLine: (value: WatchWorkoutTopLine) => void;
   setFocusMediaDefault: (value: FocusMediaDefault) => void;
+  setExerciseSearchLanguage: (value: ExerciseSearchLanguage) => void;
   setFocusNowBanner: (value: boolean) => void;
   setFocusHoldAtZero: (value: FocusHoldAtZero) => void;
   setFocusShowPrevious: (value: boolean) => void;
@@ -1007,6 +1017,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       setWatchHoldCountdown: (value) => set({ watchHoldCountdown: value }),
       setWatchWorkoutTopLine: (value) => set({ watchWorkoutTopLine: value }),
       setFocusMediaDefault: (value) => set({ focusMediaDefault: value }),
+      setExerciseSearchLanguage: (value) =>
+        set({ exerciseSearchLanguage: value }),
       setFocusNowBanner: (value) => set({ focusNowBanner: value }),
       setFocusHoldAtZero: (value) => set({ focusHoldAtZero: value }),
       setFocusShowPrevious: (value) => set({ focusShowPrevious: value }),
@@ -1150,6 +1162,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         watchHoldCountdown: state.watchHoldCountdown,
         watchWorkoutTopLine: state.watchWorkoutTopLine,
         focusMediaDefault: state.focusMediaDefault,
+        exerciseSearchLanguage: state.exerciseSearchLanguage,
         focusNowBanner: state.focusNowBanner,
         focusHoldAtZero: state.focusHoldAtZero,
         focusShowPrevious: state.focusShowPrevious,
