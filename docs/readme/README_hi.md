@@ -94,6 +94,7 @@ SparkyFitness स्वास्थ्य, पोषण और फ़िटन�
 - **Oura**
 - **Withings**
 - **COROS**
+- **Huawei Health** (बिना परीक्षण)
 - **Amazfit / Zepp** (प्रायोगिक, ZeppBridge के ज़रिए)
 
 ### वर्कआउट और गतिविधि ट्रैकिंग

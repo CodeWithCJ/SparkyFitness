@@ -28,6 +28,7 @@ export type OAuthStateProviderType =
   | 'coros_mcp'
   | 'strava'
   | 'oura'
+  | 'huawei'
   | 'fitbit'
   | 'googlehealth';
 

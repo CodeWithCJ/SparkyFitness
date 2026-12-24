@@ -94,6 +94,7 @@ SparkyFitness เชื่อมต่อกับแพลตฟอร์มภ
 - **Oura**
 - **Withings**
 - **COROS**
+- **Huawei Health** (ยังไม่ได้ทดสอบ)
 - **Amazfit / Zepp** (ทดลอง ผ่าน ZeppBridge)
 
 ### การออกกำลังกายและการติดตามกิจกรรม

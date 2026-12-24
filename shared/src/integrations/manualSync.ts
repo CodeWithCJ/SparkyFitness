@@ -23,6 +23,7 @@ export const MANUAL_SYNC_PROVIDER_TYPES = [
   'liftosaur',
   'intervals',
   'zeppbridge',
+  'huawei',
 ] as const;
 
 export type ManualSyncProviderType =

@@ -94,6 +94,7 @@ SparkyFitness s'intègre à des plateformes externes, des objets connectés et d
 - **Oura**
 - **Withings**
 - **COROS**
+- **Huawei Health** (non testé)
 - **Amazfit / Zepp** (expérimental, via ZeppBridge)
 
 ### Entraînements et suivi d'activité

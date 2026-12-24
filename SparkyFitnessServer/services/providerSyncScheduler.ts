@@ -5,6 +5,7 @@ import garminService from './garminService.js';
 import { getGarminSyncPhaseErrors } from './garminSyncResult.js';
 import fitbitService from './fitbitService.js';
 import ouraService from './ouraService.js';
+import huaweiService from './huaweiService.js';
 import polarService from './polarService.js';
 import corosService from './corosService.js';
 import stravaService from './stravaService.js';
@@ -136,6 +137,19 @@ export const PROVIDER_SYNC_CONFIGS: readonly ProviderSyncConfig[] = [
       const result = await ouraService.syncOuraData(p.user_id, 'scheduled');
       await updateLastSyncIfComplete(
         'Oura',
+        p,
+        result.failedRequiredFetches,
+        result.workoutsFailed
+      );
+    },
+  },
+  {
+    name: 'Huawei Health',
+    types: ['huawei'],
+    sync: async (p) => {
+      const result = await huaweiService.syncHuaweiData(p.user_id, 'scheduled');
+      await updateLastSyncIfComplete(
+        'Huawei Health',
         p,
         result.failedRequiredFetches,
         result.workoutsFailed

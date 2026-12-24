@@ -36,6 +36,7 @@ import stravaService from '../integrations/strava/stravaService.js';
 import ouraService from '../integrations/oura/ouraService.js';
 import fitbitService from '../integrations/fitbit/fitbitService.js';
 import googleHealthService from '../integrations/googlehealth/googleHealthService.js';
+import huaweiService from '../integrations/huawei/huaweiService.js';
 import { OAuthStateError } from '../utils/oauthState.js';
 
 const ACTOR = 'user-1';
@@ -80,6 +81,12 @@ const providers: Array<[string, string, Exchange]> = [
     'oura',
     (state, actor) =>
       ouraService.exchangeCodeForTokens(state, 'code', 'https://x/cb', actor),
+  ],
+  [
+    'huawei',
+    'huawei',
+    (state, actor) =>
+      huaweiService.exchangeCodeForTokens(state, 'code', 'https://x/cb', actor),
   ],
   [
     'fitbit',

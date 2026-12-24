@@ -94,6 +94,7 @@ SparkyFitness integreert met externe platforms, wearables en referentiedatabases
 - **Oura**
 - **Withings**
 - **COROS**
+- **Huawei Health** (niet getest)
 - **Amazfit / Zepp** (experimenteel, via ZeppBridge)
 
 ### Workouts en activiteiten bijhouden
