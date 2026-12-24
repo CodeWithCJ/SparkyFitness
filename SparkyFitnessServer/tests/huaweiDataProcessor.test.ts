@@ -162,7 +162,8 @@ describe('Huawei daily totals', () => {
       'user',
       'user',
       100,
-      '2026-01-01'
+      '2026-01-01',
+      'Huawei'
     );
     const metric = vi.mocked(genericHealthRepository.upsertDailyHealthMetrics)
       .mock.calls[0]![2];
