@@ -82,6 +82,27 @@ public class ArFoodCameraView: ExpoView, ARSCNViewDelegate {
     tiltDegrees: nil
   )
   private var lastEmissionTime: CFTimeInterval = 0
+  /// Latest world heights of the mapped table, oldest first. They are kept
+  /// when ARKit misses, which it often does on plain surfaces.
+  private var tableHeights: [Float] = []
+  /// Recently tracked surface details by ARKit id, for tables too plain for
+  /// ARKit to map as a plane.
+  private var detailHeights: [UInt64: (height: Float, seen: TimeInterval)] = [:]
+  private let detailLifetime: TimeInterval = 4
+  private let minDetailCount = 15
+  /// Food is photographed from well within this; the floor is further away.
+  private let maxTableDistanceMetres: Float = 0.8
+  /// Box around every camera position since tracking became normal. ARKit only
+  /// learns real-world size from movement, so a still phone is not trusted.
+  private var cameraMin: simd_float3?
+  private var cameraMax: simd_float3?
+  /// About 1.5 seconds of readings at the emission rate.
+  private let steadySampleCount = 6
+  private let steadySpreadMetres: Float = 0.01
+  private let minCameraTravelMetres: Float = 0.08
+  /// Beyond this angle from straight down the far edge of the frame runs off
+  /// towards the horizon and the measured size stops meaning anything.
+  private let maxTiltDegrees: Float = 65
   /// At most four scale updates per second reach JavaScript.
   private let emissionInterval: CFTimeInterval = 0.25
 
@@ -137,6 +158,10 @@ public class ArFoodCameraView: ExpoView, ARSCNViewDelegate {
     arSession.run(configuration, options: [.resetTracking, .removeExistingAnchors])
     isRunning = true
     hasEmitted = false
+    tableHeights = []
+    detailHeights = [:]
+    cameraMin = nil
+    cameraMax = nil
     latestMetadata = ArScaleMetadata(
       available: true,
       planeDetected: false,
@@ -205,15 +230,97 @@ public class ArFoodCameraView: ExpoView, ARSCNViewDelegate {
     onScaleStatus(metadata.dictionary())
   }
 
-  private func raycast(at point: CGPoint) -> ARRaycastResult? {
-    guard let query = arView.raycastQuery(
-      from: point,
-      allowing: .estimatedPlane,
-      alignment: .horizontal
-    ) else {
-      return nil
+  /// World height of the mapped plane in view, or nil when there is none.
+  /// Only mapped planes count: ARKit's single-frame estimate can land on top
+  /// of the food, which makes everything measure too small.
+  private func mappedPlaneHeight(in size: CGSize, below cameraHeight: Float) -> Float? {
+    var hits: [UUID: (count: Int, plane: ARPlaneAnchor, height: Float)] = [:]
+    for x in [0.2, 0.5, 0.8] {
+      for y in [0.25, 0.5, 0.75] {
+        let point = CGPoint(x: size.width * x, y: size.height * y)
+        guard
+          let query = arView.raycastQuery(
+            from: point, allowing: .existingPlaneGeometry, alignment: .horizontal),
+          let hit = arSession.raycast(query).first,
+          let plane = hit.anchor as? ARPlaneAnchor
+        else { continue }
+        let height = hit.worldTransform.columns.3.y
+        guard height < cameraHeight else { continue }
+        hits[plane.identifier] = ((hits[plane.identifier]?.count ?? 0) + 1, plane, height)
+      }
     }
-    return arSession.raycast(query).first
+    func area(_ plane: ARPlaneAnchor) -> Float {
+      return plane.planeExtent.width * plane.planeExtent.height
+    }
+    // The surface filling most of the frame is the table, not a book or lid.
+    return hits.values.max {
+      ($0.count, area($0.plane)) < ($1.count, area($1.plane))
+    }?.height
+  }
+
+  /// Height at which most tracked details sit. A ruler, a plate rim, crumbs
+  /// and table edges lie close to one level while food spreads over several,
+  /// and the lowest strong level wins so a flat food top is not the table.
+  private func detailLevelHeight(frame: ARFrame, below cameraHeight: Float) -> Float? {
+    let now = frame.timestamp
+    if let cloud = frame.rawFeaturePoints {
+      for (id, point) in zip(cloud.identifiers, cloud.points) {
+        let drop = cameraHeight - point.y
+        if drop > 0.05 && drop < maxTableDistanceMetres {
+          detailHeights[id] = (point.y, now)
+        }
+      }
+    }
+    detailHeights = detailHeights.filter { now - $0.value.seen <= detailLifetime }
+    let heights = detailHeights.values.map { $0.height }.sorted()
+
+    let band: Float = 0.015
+    var levels: [(count: Int, height: Float)] = []
+    var end = 0
+    for start in heights.indices {
+      while end < heights.count && heights[end] - heights[start] <= band { end += 1 }
+      levels.append((end - start, heights[(start + end) / 2]))
+    }
+    guard let strongest = levels.map({ $0.count }).max(), strongest >= minDetailCount
+    else { return nil }
+    guard
+      let first = levels.firstIndex(where: {
+        $0.count >= minDetailCount && $0.count * 2 >= strongest
+      })
+    else { return nil }
+    // The first match only touches the level; take its fullest band nearby.
+    let base = heights[first]
+    return levels.indices
+      .filter { heights[$0] >= base && heights[$0] - base <= band }
+      .max { levels[$0].count < levels[$1].count }
+      .map { levels[$0].height }
+  }
+
+  /// Adds this frame's reading and returns the table height once the phone has
+  /// moved enough and the recent readings agree; nil until then.
+  private func steadyTableHeight(frame: ARFrame, in size: CGSize) -> Float? {
+    guard case .normal = frame.camera.trackingState else { return nil }
+    let column = frame.camera.transform.columns.3
+    let position = simd_float3(column.x, column.y, column.z)
+    let low = simd_min(cameraMin ?? position, position)
+    let high = simd_max(cameraMax ?? position, position)
+    cameraMin = low
+    cameraMax = high
+
+    // Read on every frame so the details are ready if the plane is lost.
+    let mapped = mappedPlaneHeight(in: size, below: position.y)
+    let detail = detailLevelHeight(frame: frame, below: position.y)
+    if let height = mapped ?? detail {
+      tableHeights.append(height)
+      if tableHeights.count > steadySampleCount { tableHeights.removeFirst() }
+    }
+    let sorted = tableHeights.sorted()
+    guard
+      simd_distance(low, high) >= minCameraTravelMetres,
+      sorted.count == steadySampleCount,
+      sorted[sorted.count - 1] - sorted[0] <= steadySpreadMetres
+    else { return nil }
+    return sorted[sorted.count / 2]
   }
 
   /// Centre crop that makes the captured ARKit image match the aspect-fill
@@ -274,112 +381,64 @@ public class ArFoodCameraView: ExpoView, ARSCNViewDelegate {
   }
 
   private func measureScale(frame: ARFrame) -> ArScaleMetadata {
-    let viewBounds = arView.bounds
-    guard viewBounds.width > 0, viewBounds.height > 0 else {
-      return ArScaleMetadata(
-        available: true,
-        planeDetected: false,
-        cameraDistanceCm: nil,
-        frameWidthCm: nil,
-        frameHeightCm: nil,
-        tiltDegrees: nil
-      )
-    }
-
     let cameraTransform = frame.camera.transform
-    let forward = simd_normalize(
-      simd_float3(
-        -cameraTransform.columns.2.x,
-        -cameraTransform.columns.2.y,
-        -cameraTransform.columns.2.z
-      )
-    )
-    let vertical = simd_float3(0, 1, 0)
-    let facingUp = Double(min(1, max(0, abs(simd_dot(forward, vertical)))))
-    let tilt = acos(facingUp) * 180 / .pi
-
-    let center = CGPoint(x: viewBounds.midX, y: viewBounds.midY)
-    guard let centerHit = raycast(at: center) else {
-      return ArScaleMetadata(
-        available: true,
-        planeDetected: false,
-        cameraDistanceCm: nil,
-        frameWidthCm: nil,
-        frameHeightCm: nil,
-        tiltDegrees: round1(Double(tilt))
-      )
-    }
-
-    let hitTranslation = centerHit.worldTransform.columns.3
-    let hitPosition = simd_float3(hitTranslation.x, hitTranslation.y, hitTranslation.z)
-    let cameraTranslation = cameraTransform.columns.3
-    let cameraPosition = simd_float3(
-      cameraTranslation.x,
-      cameraTranslation.y,
-      cameraTranslation.z
-    )
-    let distanceMeters = max(Double(simd_distance(hitPosition, cameraPosition)), 0.05)
-    let distanceCm = distanceMeters * 100
-
-    // Raycast the four midpoints of the preview edges against the table plane
-    // so the measured span follows the plane even when the phone is tilted.
-    let left = raycast(at: CGPoint(x: 0, y: viewBounds.midY))
-    let right = raycast(at: CGPoint(x: viewBounds.width, y: viewBounds.midY))
-    let top = raycast(at: CGPoint(x: viewBounds.midX, y: 0))
-    let bottom = raycast(at: CGPoint(x: viewBounds.midX, y: viewBounds.height))
-
-    var widthCm: Double?
-    var heightCm: Double?
-    if let left, let right {
-      widthCm = simdDistanceCm(left.worldTransform, right.worldTransform)
-    }
-    if let top, let bottom {
-      heightCm = simdDistanceCm(top.worldTransform, bottom.worldTransform)
-    }
-
-    // Edges may miss a small table while the centre hits it; estimate the span
-    // at that depth from the camera intrinsics instead.
-    let intrinsics = frame.camera.intrinsics
-    let resolution = frame.camera.imageResolution
-    let fx = Double(intrinsics.columns.0.x)
-    let fy = Double(intrinsics.columns.1.y)
-    let orientation = currentImageOrientation()
-    let isPortrait = orientation == .right || orientation == .left
-    if fx > 0, fy > 0, resolution.width > 0, resolution.height > 0 {
-      let crop = previewCropRect(
-        for: CGRect(origin: .zero, size: resolution),
-        orientation: orientation
-      )
-      let visibleWidthFraction = Double(crop.width) / Double(resolution.width)
-      let visibleHeightFraction = Double(crop.height) / Double(resolution.height)
-      if widthCm == nil {
-        let sensorSpan = isPortrait
-          ? (Double(resolution.height) / fy) * visibleHeightFraction
-          : (Double(resolution.width) / fx) * visibleWidthFraction
-        widthCm = distanceMeters * sensorSpan * 100
-      }
-      if heightCm == nil {
-        let sensorSpan = isPortrait
-          ? (Double(resolution.width) / fx) * visibleWidthFraction
-          : (Double(resolution.height) / fy) * visibleHeightFraction
-        heightCm = distanceMeters * sensorSpan * 100
-      }
-    }
-
-    return ArScaleMetadata(
+    // The camera looks along its negative Z axis.
+    let facingDown = min(1, max(0, cameraTransform.columns.2.y))
+    let tilt = acos(facingDown) * 180 / .pi
+    var metadata = ArScaleMetadata(
       available: true,
-      planeDetected: true,
-      cameraDistanceCm: round1(distanceCm),
-      frameWidthCm: widthCm.map(round1),
-      frameHeightCm: heightCm.map(round1),
+      planeDetected: false,
+      cameraDistanceCm: nil,
+      frameWidthCm: nil,
+      frameHeightCm: nil,
       tiltDegrees: round1(Double(tilt))
     )
-  }
 
-  private func simdDistanceCm(_ a: simd_float4x4, _ b: simd_float4x4) -> Double {
-    let pa = simd_float3(a.columns.3.x, a.columns.3.y, a.columns.3.z)
-    let pb = simd_float3(b.columns.3.x, b.columns.3.y, b.columns.3.z)
-    return Double(simd_distance(pa, pb)) * 100
+    let viewBounds = arView.bounds
+    guard viewBounds.width > 0, viewBounds.height > 0 else { return metadata }
+    let cameraHeight = cameraTransform.columns.3.y
+
+    guard
+      let tableHeight = steadyTableHeight(frame: frame, in: viewBounds.size),
+      tilt <= maxTiltDegrees, tableHeight < cameraHeight
+    else {
+      return metadata
+    }
+
+    var table = matrix_identity_float4x4
+    table.columns.3.y = tableHeight
+    let orientation = window?.windowScene?.interfaceOrientation ?? .portrait
+    func onTable(_ x: CGFloat, _ y: CGFloat) -> simd_float3? {
+      return frame.camera.unprojectPoint(
+        CGPoint(x: x, y: y),
+        ontoPlane: table,
+        orientation: orientation,
+        viewportSize: viewBounds.size
+      )
+    }
+
+    guard
+      let middle = onTable(viewBounds.midX, viewBounds.midY),
+      let left = onTable(0, viewBounds.midY),
+      let right = onTable(viewBounds.width, viewBounds.midY)
+    else {
+      return metadata
+    }
+
+    let cameraPosition = simd_float3(
+      cameraTransform.columns.3.x,
+      cameraHeight,
+      cameraTransform.columns.3.z
+    )
+    metadata.planeDetected = true
+    metadata.cameraDistanceCm = round1(Double(simd_distance(middle, cameraPosition)) * 100)
+    let widthCm = Double(simd_distance(left, right)) * 100
+    metadata.frameWidthCm = round1(widthCm)
+    // Scale at the centre of the frame, not the table area in view: a tilted
+    // phone sees far more table towards the top, which would make the height
+    // (and so the food) look many times larger than it is.
+    metadata.frameHeightCm = round1(widthCm * Double(viewBounds.height / viewBounds.width))
+    return metadata
   }
 
   // MARK: - Capture

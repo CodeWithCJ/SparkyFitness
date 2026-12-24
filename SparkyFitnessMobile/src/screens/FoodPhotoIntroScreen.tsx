@@ -10,10 +10,12 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Button from '../components/ui/Button';
+import ArScaleGuide from '../components/ArScaleGuide';
 import Icon, { IconName } from '../components/Icon';
 import type { RootStackScreenProps } from '../types/navigation';
 import { markFoodPhotoIntroSeen } from '../services/foodPhotoIntro';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
+import { isArScaleSupported } from '../../modules/ar-food-camera';
 
 type Props = RootStackScreenProps<'FoodPhotoIntro'>;
 
@@ -99,6 +101,24 @@ const FoodPhotoIntroScreen: React.FC<Props> = ({ navigation, route }) => {
           })}
         </Text>
 
+        {isArScaleSupported() ? (
+          <>
+            <Bullet
+              icon="scale"
+              iconColor={accentPrimary}
+              iconBackground={`${accentPrimary}1F`}
+              title={t('foodPhotoIntro.tableScale', {
+                defaultValue: 'Table scale',
+              })}
+            >
+              {t('foodPhotoIntro.tableScaleHelp', {
+                defaultValue:
+                  'Turn it on with the badge at the top of the camera. Point down at the food on a table, from about 25 to 35 cm up, and slide the phone slowly side to side until the scale is ready. The measured size helps judge portions. It is approximate and does not weigh food.',
+              })}
+            </Bullet>
+            <ArScaleGuide />
+          </>
+        ) : null}
         <Bullet
           icon="scale"
           iconColor={accentPrimary}

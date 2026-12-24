@@ -61,14 +61,16 @@ const RESPONSE_SCHEMA: JsonSchemaNode = {
             description:
               "The same food as a plain, generic, searchable name: drop preparation adjectives, brands, and quantities. 'grilled chicken thigh' -> 'chicken thigh'; '1 cup white jasmine rice' -> 'jasmine rice'; 'steamed broccoli florets' -> 'broccoli'. This is used to look the item up in a food database, so keep it to the noun the food would be filed under.",
           },
-          estimated_grams: {
-            type: 'number',
-            description: 'Estimated weight of this item in grams',
-          },
+          // Before estimated_grams on purpose: models answer in schema order, so the
+          // size is described before a weight is committed to.
           portion_description: {
             type: 'string',
             description:
               "Human-readable portion, e.g. '1 medium thigh', '1 cup cooked', 'about 1/2 plate'",
+          },
+          estimated_grams: {
+            type: 'number',
+            description: 'Estimated weight of this item in grams',
           },
           preparation: {
             type: 'string',
@@ -165,8 +167,8 @@ const RESPONSE_SCHEMA: JsonSchemaNode = {
         required: [
           'name',
           'canonical_name',
-          'estimated_grams',
           'portion_description',
+          'estimated_grams',
           'preparation',
           'calories_kcal',
           'protein_g',
@@ -191,8 +193,8 @@ const RESPONSE_SCHEMA: JsonSchemaNode = {
         propertyOrdering: [
           'name',
           'canonical_name',
-          'estimated_grams',
           'portion_description',
+          'estimated_grams',
           'preparation',
           'calories_kcal',
           'protein_g',
@@ -323,14 +325,34 @@ function resolveLanguageLabel(rawLanguage?: string | null): string {
   return 'English';
 }
 
-function formatScaleReference(scaleContext: FoodPhotoScaleContext): string {
+function formatScaleReference(
+  scaleContext: FoodPhotoScaleContext,
+  imageCount: number
+): string {
   const cm = (value: number) => String(Math.round(value * 10) / 10);
-  let line = `Camera scale reference at table plane: the full image frame spans approximately ${cm(scaleContext.frameWidthCm)} cm × ${cm(scaleContext.frameHeightCm)} cm.`;
+  const frame =
+    imageCount > 1
+      ? `the full frame of photo ${scaleContext.imageNumber ?? 1} (not the other photos)`
+      : 'the full image frame';
+  let line = `Camera scale reference at table plane: ${frame} spans approximately ${cm(scaleContext.frameWidthCm)} cm × ${cm(scaleContext.frameHeightCm)} cm.`;
   if (scaleContext.cameraDistanceCm !== undefined) {
     line += ` The table plane is approximately ${cm(scaleContext.cameraDistanceCm)} cm from the camera.`;
   }
-  line += ' Use this to calibrate plate diameter and portion gram weights.';
-  return line;
+  return `${line} Use it to measure the food instead of assuming a typical portion:
+    - For each item, compare its width in the photo with the frame width to get
+      its size in cm, and include that size in "portion_description"
+      (e.g. "1 mandarin, about 6 cm wide").
+    - The scale is exact only at the table. Food standing above it is closer to
+      the camera and looks larger, so reduce the measured size: multiply it by
+      (camera distance - height of the food's widest point) / camera distance.
+    - Work out "estimated_grams" from the corrected size, the likely height or
+      thickness, and the food's density. Do not fall back to a standard serving
+      weight when the measured size disagrees with it.
+    - "estimated_grams" and the nutrition cover only the part that is eaten.
+      When peel, shell, pit or bone is left out, say so in "assumptions" with
+      the approximate whole weight, and never list it as an item of its own.
+    - A total weight provided by the user still takes priority over the measured
+      size.`;
 }
 
 function buildPrompt(
@@ -431,7 +453,7 @@ Rules:
   - Lower your confidence when portions are ambiguous or ingredients hidden.
   - Only ask clarifying questions that would materially change the estimate.`;
   if (!scaleContext || imageCount === 0) return basePrompt;
-  return `${basePrompt}\n  - ${formatScaleReference(scaleContext)}`;
+  return `${basePrompt}\n  - ${formatScaleReference(scaleContext, imageCount)}`;
 }
 
 export interface PhotoImage {
