@@ -67,6 +67,11 @@ export interface ActivitySamples {
   heart_rate_source: SampleSource | null;
   /** Where the speed readings came from; null when there are none. */
   speed_source: SampleSource | null;
+  /**
+   * True when the heart rate is from background samples and the logged
+   * duration was over the 24 h read cap, so later readings may be missing.
+   */
+  heart_rate_capped: boolean;
   /** Sorted by time; empty when the entry has no heart rate or speed samples. */
   samples: ActivitySample[];
 }
@@ -241,8 +246,11 @@ async function loadRecording(
 // so cap it as importedWorkoutHeartRate does (MAX_WORKOUT_MS).
 const MAX_WORKOUT_MINUTES = 24 * 60;
 
+const exceedsCap = (entry: ExerciseEntryHeader): boolean =>
+  Number(entry.duration_minutes) > MAX_WORKOUT_MINUTES;
+
 const capDuration = (entry: ExerciseEntryHeader): ExerciseEntryHeader =>
-  Number(entry.duration_minutes) > MAX_WORKOUT_MINUTES
+  exceedsCap(entry)
     ? { ...entry, duration_minutes: MAX_WORKOUT_MINUTES }
     : entry;
 
@@ -297,6 +305,35 @@ function backgroundHeartRate(
 }
 
 /**
+ * One sample per reading instant from two time-sorted series: heart rate from
+ * the first, speed from the second, both on one sample where their times
+ * match. No reading is dropped, so the averages are those of each series.
+ */
+function mergeOnClock(
+  heartRates: readonly ActivitySample[],
+  speeds: readonly ActivitySample[]
+): ActivitySample[] {
+  const merged: ActivitySample[] = heartRates.map((s) => ({
+    ...s,
+    speedMps: null,
+  }));
+  const unpaired = new Map<number, ActivitySample[]>();
+  for (const sample of merged) {
+    if (sample.heartRate === null) continue;
+    const atInstant = unpaired.get(sample.timestampMs);
+    if (atInstant) atInstant.push(sample);
+    else unpaired.set(sample.timestampMs, [sample]);
+  }
+  for (const { timestampMs, speedMps } of speeds) {
+    if (speedMps === null) continue;
+    const match = unpaired.get(timestampMs)?.shift();
+    if (match) match.speedMps = speedMps;
+    else merged.push({ timestampMs, heartRate: null, speedMps });
+  }
+  return usable(merged);
+}
+
+/**
  * Heart rate from the first source that has it; speed from that source when
  * it has speed, else from the first source that does. Two different sources
  * are merged on the clock.
@@ -312,10 +349,7 @@ function combineSources(
       : (sources.find((s) => hasSpeed(s.samples)) ?? null);
   let samples: ActivitySample[];
   if (hr && speed && hr !== speed) {
-    samples = usable([
-      ...hr.samples.map((s) => ({ ...s, speedMps: null })),
-      ...speed.samples.map((s) => ({ ...s, heartRate: null })),
-    ]);
+    samples = mergeOnClock(hr.samples, speed.samples);
   } else {
     samples = (hr ?? speed)?.samples ?? [];
   }
@@ -323,6 +357,12 @@ function combineSources(
     entry,
     heart_rate_source: hr?.source ?? null,
     speed_source: speed?.source ?? null,
+    // The cap only limits a timed entry: without a start time the days read
+    // do not depend on the duration.
+    heart_rate_capped:
+      hr?.source === 'health_samples' &&
+      Boolean(entry.entry_time) &&
+      exceedsCap(entry),
     samples,
   };
 }

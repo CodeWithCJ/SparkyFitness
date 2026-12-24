@@ -66,7 +66,13 @@ function sourceLine(
 }
 
 function renderActivity(
-  { entry, heart_rate_source, speed_source, samples }: ActivitySamples,
+  {
+    entry,
+    heart_rate_source,
+    speed_source,
+    heart_rate_capped,
+    samples,
+  }: ActivitySamples,
   interval: number,
   unit: SpeedUnit,
   tz: string,
@@ -90,6 +96,11 @@ function renderActivity(
     `- First sample: ${start} (${tz})`,
     `- Sampled span: ${Math.floor(seconds / 60)} min ${seconds % 60} s, ${stats.sample_count} samples`,
     `- Heart rate: avg ${formatHeartRate(stats.avg_hr)}, max ${formatHeartRate(stats.max_hr)} bpm`,
+    ...(heart_rate_capped
+      ? [
+          '- Note: the logged duration is over 24 hours, but background heart rate was only looked for as if it were 24 hours, so later readings may be missing.',
+        ]
+      : []),
     speed_source === null && heart_rate_source === 'health_samples'
       ? '- Speed: none (background samples carry heart rate only)'
       : `- Speed: avg ${formatSpeed(stats.avg_speed_mps, unit)}, max ${formatSpeed(stats.max_speed_mps, unit)} ${unit}`,

@@ -242,6 +242,9 @@ describe('sparky_get_activity_samples', () => {
     expect(out).toContain(
       '(heart rate from stored trackpoints; speed from synced activity file)'
     );
+    // One sample per instant, not one per source.
+    expect(out).toContain('2 samples');
+    expect(out).toContain('0 | 121 | 122 | 9.0 | 2');
     // Heart rate stays the trackpoints' own.
     expect(out).toContain('- Heart rate: avg 121, max 122 bpm');
     expect(out).toContain('- Speed: avg 9.0, max 9.0 km/h');
@@ -440,12 +443,13 @@ describe('sparky_get_activity_samples background heart rate', () => {
     });
     healthSamples.mockResolvedValue(background(inWindow));
 
-    await run({ exercise_entry_id: ENTRY_A });
+    const out = await run({ exercise_entry_id: ENTRY_A });
 
     expect(healthSamples.mock.calls[0]?.slice(3)).toEqual([
       '2030-01-14',
       '2030-01-16',
     ]);
+    expect(out).toContain('the logged duration is over 24 hours');
   });
 
   it('does not read background samples when the trackpoints have heart rate', async () => {
