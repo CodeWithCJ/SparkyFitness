@@ -479,6 +479,30 @@ describe('apiClient', () => {
         );
       });
 
+      test('a public version probe keeps proxy headers and a 401 leaves the session alone', async () => {
+        mockFetch.mockResolvedValue({
+          ok: false,
+          status: 401,
+          text: async () => 'Unauthorized',
+        });
+        await expect(
+          apiFetch({
+            endpoint: '/api/version/current',
+            serviceName: 'Version',
+            operation: 'getCurrent',
+            publicEndpoint: true,
+            serverConfig: {
+              ...sessionConfig,
+              proxyHeaders: [{ name: 'X-Proxy', value: 'proxy' }],
+            },
+          })
+        ).rejects.toThrow();
+        const headers = mockFetch.mock.calls[0][1].headers;
+        expect(headers['X-Proxy']).toBe('proxy');
+        expect(headers).not.toHaveProperty('Authorization');
+        expect(mockNotifySessionExpired).not.toHaveBeenCalled();
+      });
+
       test('401 with session config calls notifySessionExpired', async () => {
         mockGetActiveServerConfig.mockResolvedValue(sessionConfig);
         mockFetch.mockResolvedValue({

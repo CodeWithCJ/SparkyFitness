@@ -83,6 +83,7 @@ import { DASHBOARD_TWO_COLUMN_MIN_WIDTH } from '../components/ReadableWidthLayou
 import SegmentedControl, { type Segment } from '../components/SegmentedControl';
 import StatusView from '../components/StatusView';
 import { ServerStatusView } from '../components/ServerGate';
+import VersionWarningBanner from '../components/VersionWarningBanner';
 import OfflineBanner from '../components/OfflineBanner';
 import type { DailySummary } from '../types/dailySummary';
 import { NUTRIENT_META, getNutrientLabel } from '../constants/nutrients';
@@ -913,22 +914,25 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     // Error state
     if (isError || isPreferencesError || isMeasurementsError) {
       return (
-        <StatusView
-          icon="alert-circle"
-          iconTone="danger"
-          iconSize={64}
-          title={t('dashboard.loadFailed', {
-            defaultValue: 'Failed to load summary',
-          })}
-          subtitle={t('dashboard.checkConnection', {
-            defaultValue: 'Please check your connection and try again.',
-          })}
-          action={{
-            label: t('common.retry', { defaultValue: 'Retry' }),
-            onPress: () => refetch(),
-            variant: 'primary',
-          }}
-        />
+        <View className="flex-1 px-4">
+          <StatusView
+            icon="alert-circle"
+            iconTone="danger"
+            iconSize={64}
+            title={t('dashboard.loadFailed', {
+              defaultValue: 'Failed to load summary',
+            })}
+            subtitle={t('dashboard.checkConnection', {
+              defaultValue: 'Please check your connection and try again.',
+            })}
+            action={{
+              label: t('common.retry', { defaultValue: 'Retry' }),
+              onPress: () => refetch(),
+              variant: 'primary',
+            }}
+          />
+          {isConnected && <VersionWarningBanner />}
+        </View>
       );
     }
 
@@ -965,6 +969,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           />
         }
       >
+        {isConnected && <VersionWarningBanner />}
         {renderDashboardCardColumns(
           orderedDashboardCards.map((cardKey) => {
             switch (cardKey) {
