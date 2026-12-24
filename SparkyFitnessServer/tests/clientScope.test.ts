@@ -152,23 +152,6 @@ describe('scoped app connections', () => {
   });
 
   for (const scope of [withClient, withTransaction]) {
-    it.each(['T', 'E', null] as const)(
-      `${scope.name} discards a non-idle checkout (status %s) before any work`,
-      async (status) => {
-        const client = checkout();
-        client.getTransactionStatus.mockReturnValue(status);
-        const work = vi.fn();
-        await expect(scope(context, work)).rejects.toThrow('idle');
-        expect(work).not.toHaveBeenCalled();
-        expect(client.query).not.toHaveBeenCalled();
-        expect(client.release).toHaveBeenCalledExactlyOnceWith(true);
-        expect(log).toHaveBeenCalledExactlyOnceWith(
-          'error',
-          expect.stringContaining('Discarding')
-        );
-      }
-    );
-
     it(`${scope.name} refuses new SQL after cancellation inside the callback`, async () => {
       const client = checkout();
       const stop = new AbortController();
@@ -182,8 +165,12 @@ describe('scoped app connections', () => {
           })
         )
       ).rejects.toBe(reason);
+      const read = expect.objectContaining({
+        text: 'read',
+        workSignal: stop.signal,
+      });
       expect(client.query.mock.calls.flat()).toEqual(
-        scope === withTransaction ? ['BEGIN', 'read', 'ROLLBACK'] : ['read']
+        scope === withTransaction ? ['BEGIN', read, 'ROLLBACK'] : [read]
       );
       expect(client.release).toHaveBeenCalledExactlyOnceWith(false);
     });

@@ -39,10 +39,12 @@ return getTotals(targetUserId, actorUserId, entry.date);
 - Await each operation before starting the next on the same client. With `Promise.all` or `Promise.race`, one branch can finish the callback while a sibling still intends to write.
 - Never retain the client or its query function, start detached work, release the connection or issue `BEGIN`, `COMMIT` or `ROLLBACK` yourself.
 
-Both helpers reject a checkout with a non-idle transaction status, log an error and discard the connection before starting work.
-Otherwise, a new caller could commit an earlier caller's unfinished transaction.
+`getClient` checks that the connection is idle before setting the target and actor, including for callers that manage their own transactions.
+If a previous caller left a transaction open, it logs an error, discards the connection and rejects the checkout.
+PostgreSQL accepts a second `BEGIN` with a warning, so continuing could commit the previous caller's work.
 
-The helpers check for cancellation before each borrowed query, reject overlapping queries and close the borrowed client when the callback settles.
+The helpers check for cancellation before each borrowed query and again after any asynchronous restore check, just before dispatch.
+They reject overlapping queries and close the borrowed client when the callback settles.
 They wait for pending SQL before cleanup and reject an otherwise successful callback that returned early.
 Only a transaction can roll back writes already sent to PostgreSQL.
 

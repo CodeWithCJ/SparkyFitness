@@ -26,6 +26,11 @@ export function throwIfWorkAborted(): void {
   abortScopeStorage.getStore()?.throwIfAborted();
 }
 
+/** Carry the caller's cancellation through an asynchronous dispatch check. */
+export function getWorkAbortSignal(): AbortSignal | undefined {
+  return abortScopeStorage.getStore();
+}
+
 /** True inside work started with runWithAbortSignal (jobs, provider syncs). */
 export function isInsideWorkScope(): boolean {
   return abortScopeStorage.getStore() !== undefined;

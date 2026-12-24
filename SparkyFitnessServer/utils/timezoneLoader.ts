@@ -23,8 +23,7 @@ export async function loadUserTimezoneWithClient(
   return timezoneOrUtc(await getUserTimezoneWithClient(client, userId));
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function loadUserTimezone(userId: any) {
+async function loadUserTimezone(userId: string) {
   try {
     const prefs = await getUserPreferences(userId);
     return timezoneOrUtc(prefs?.timezone);

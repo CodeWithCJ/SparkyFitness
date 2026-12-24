@@ -36,7 +36,10 @@ import * as preferences from '../models/preferenceRepository.js';
 import {
   logWaterIntakeAmount,
   updateWaterIntakeLogTime,
+  upsertWaterIntake,
 } from '../services/measurementService.js';
+import { resetRestoreCheckForTests } from '../services/restoreLock.js';
+import { runWithAbortSignal } from '../utils/abortScope.js';
 import * as webhooks from '../services/webhookService.js';
 import {
   hasTestDatabase,
@@ -493,22 +496,72 @@ describe.runIf(RUN)('hydration with one app connection', () => {
     expect(rows[0].pid).not.toBe(abandonedPid);
   });
 
+  async function abandonDrinkEdit(id: string): Promise<number> {
+    const legacy: pg.PoolClient = await getClient(user);
+    try {
+      await legacy.query('BEGIN');
+      const { rows } = await legacy.query<{ pid: number }>(
+        'UPDATE water_intake_entries SET water_ml=999 WHERE id=$1 RETURNING pg_backend_pid() AS pid',
+        [id]
+      );
+      return rows[0].pid;
+    } finally {
+      // Simulate a legacy caller accidentally returning an open transaction.
+      legacy.release();
+    }
+  }
+
+  async function storedAmount(id: string) {
+    const { rows } = await db.query<{ water_ml: number }>(
+      'SELECT water_ml FROM water_intake_entries WHERE id=$1',
+      [id]
+    );
+    return rows[0].water_ml;
+  }
+
+  it('prevents a container replay from committing an abandoned edit by another user', async () => {
+    const key = randomUUID();
+    const replay = () =>
+      upsertWaterIntake(delegate, delegate, day, 1, null, key);
+    const original = await replay();
+    expect(original).toMatchObject({ water_ml: 250 });
+    const id = await drink();
+    await abandonDrinkEdit(id);
+
+    await expect(replay()).rejects.toThrow('idle');
+    expect(await storedAmount(id)).toBe(200);
+    expect(await replay()).toEqual(original);
+  });
+
+  it('stops an autocommit write cancelled during the restore check', async () => {
+    const id = await drink();
+    const stop = new AbortController();
+    const reason = new Error('cancelled during restore check');
+    const work = runWithAbortSignal(stop.signal, () =>
+      withClient({ targetUserId: user }, async (client) => {
+        const { rows } = await client.query<{ water_ml: number }>(
+          'SELECT water_ml FROM water_intake_entries WHERE id=$1',
+          [id]
+        );
+        expect(rows).toEqual([{ water_ml: 200 }]);
+        // Force the held connection to query pg_locks before sending the UPDATE.
+        resetRestoreCheckForTests();
+        const pending = client.query(
+          'UPDATE water_intake_entries SET water_ml=999 WHERE id=$1',
+          [id]
+        );
+        stop.abort(reason);
+        return pending;
+      })
+    );
+    await expect(work).rejects.toBe(reason);
+    expect(await storedAmount(id)).toBe(200);
+  });
+
   for (const scope of [withClient, withTransaction]) {
     it(`${scope.name} refuses a legacy checkout with an open transaction`, async () => {
       const id = await drink();
-      const legacy = await getClient(user);
-      let pid: number;
-      try {
-        await legacy.query('BEGIN');
-        const result = await legacy.query(
-          'UPDATE water_intake_entries SET water_ml=999 WHERE id=$1 RETURNING pg_backend_pid() AS pid',
-          [id]
-        );
-        pid = result.rows[0].pid;
-      } finally {
-        // Simulate a legacy caller accidentally returning an open transaction.
-        legacy.release();
-      }
+      const pid = await abandonDrinkEdit(id);
       const work = vi.fn();
       await expect(scope({ targetUserId: delegate }, work)).rejects.toThrow(
         'idle'

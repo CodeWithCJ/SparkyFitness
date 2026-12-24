@@ -1,7 +1,7 @@
 import type { PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { log } from '../config/logging.js';
-import { throwIfWorkAborted } from '../utils/abortScope.js';
-import { getClient } from './poolManager.js';
+import { getWorkAbortSignal, throwIfWorkAborted } from '../utils/abortScope.js';
+import { getClient, type ScopedQueryConfig } from './poolManager.js';
 
 // Promise queries only. pg's callback and streaming overloads can return
 // before the work on the connection is complete.
@@ -18,18 +18,6 @@ export type TransactionClient = DatabaseClient &
   Pick<PoolClient, 'getTransactionStatus'>;
 
 type UserContext = { targetUserId: string; actorUserId?: string };
-
-// A legacy borrower may have returned an open transaction. PostgreSQL
-// accepts another BEGIN with a warning, so our COMMIT could persist its work.
-function requireIdleCheckout(client: PoolClient): PoolClient {
-  if (client.getTransactionStatus() === 'I') return client;
-  client.release(true);
-  log(
-    'error',
-    'Database checkout was not idle. Discarding the connection before starting work.'
-  );
-  throw new Error('Database connection was not idle at checkout');
-}
 
 async function runScoped<T>(
   client: PoolClient,
@@ -60,12 +48,14 @@ async function runScoped<T>(
     }
     // Cancellation can arrive between statements. Cleanup uses the owning
     // client directly so ROLLBACK still runs when the work has stopped.
-    try {
-      throwIfWorkAborted();
-    } catch (error) {
-      return Promise.reject(error);
-    }
-    const result = borrowed.query<Row>(...args);
+    const workSignal = getWorkAbortSignal();
+    if (workSignal?.aborted) return Promise.reject(workSignal.reason);
+    const config: ScopedQueryConfig | undefined = workSignal
+      ? { text: args[0], values: args[1], workSignal }
+      : undefined;
+    const result = config
+      ? borrowed.query<Row>(config)
+      : borrowed.query<Row>(...args);
     // Observe both outcomes before the caller resumes. The caller still
     // receives the original result or error.
     pending = result.then(settled, settled);
@@ -95,9 +85,7 @@ export async function withClient<T>(
   { targetUserId, actorUserId }: UserContext,
   operation: (db: DatabaseClient) => Promise<T>
 ): Promise<T> {
-  const client = requireIdleCheckout(
-    await getClient(targetUserId, actorUserId)
-  );
+  const client: PoolClient = await getClient(targetUserId, actorUserId);
   let result: T;
   let discard: boolean;
   try {
@@ -124,9 +112,7 @@ export async function withTransaction<T>(
   { targetUserId, actorUserId }: UserContext,
   operation: (db: TransactionClient) => Promise<T>
 ): Promise<T> {
-  const client = requireIdleCheckout(
-    await getClient(targetUserId, actorUserId)
-  );
+  const client: PoolClient = await getClient(targetUserId, actorUserId);
   let discard = true;
   try {
     await client.query('BEGIN');
