@@ -304,6 +304,7 @@ const ExternalProviderList = ({
       sync_frequency:
         editData.provider_type === 'withings' ||
         editData.provider_type === 'garmin' ||
+        editData.provider_type === 'garmin_personal' ||
         editData.provider_type === 'fitbit' ||
         editData.provider_type === 'oura' ||
         editData.provider_type === 'huawei' ||

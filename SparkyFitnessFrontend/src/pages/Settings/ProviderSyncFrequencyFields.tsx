@@ -21,6 +21,7 @@ interface ProviderSyncFrequencyFieldsProps {
 const SCHEDULED_PROVIDER_TYPES = new Set([
   'withings',
   'garmin',
+  'garmin_personal',
   'fitbit',
   'oura',
   'huawei',

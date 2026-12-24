@@ -17,6 +17,8 @@ import { RoutingProviderFields } from './RoutingProviderFields';
 import { ZeppBridgeFields } from './ZeppBridgeFields';
 import { McpServerFields } from './McpServerFields';
 import {
+  GARMIN_PERSONAL_API_KEY_URL,
+  GARMIN_PERSONAL_PROVIDER_TYPE,
   MCP_SERVER_PROVIDER_TYPE,
   getFoodProviderMetadata,
 } from '@workspace/shared';
@@ -600,6 +602,48 @@ export const ProviderSpecificFields = ({
               autoComplete="current-password"
             />
           </div>
+        </>
+      )}
+
+      {provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE && (
+        <>
+          <div className="col-span-2">
+            <Label htmlFor="add-garmin-personal-api-key">
+              {t(
+                'settings.providerSpecificFields.garminPersonalApiKey',
+                'Personal API key'
+              )}
+            </Label>
+            <Input
+              id="add-garmin-personal-api-key"
+              type="password"
+              value={provider.app_key || ''}
+              onChange={(e) =>
+                setProvider((prev) => ({ ...prev, app_key: e.target.value }))
+              }
+              placeholder={t(
+                'settings.providerSpecificFields.enterGarminPersonalApiKey',
+                'Paste your Garmin Personal API key'
+              )}
+              autoComplete="off"
+            />
+          </div>
+          <p className="text-sm text-muted-foreground col-span-2">
+            <Trans
+              i18nKey="settings.providerSpecificFields.garminPersonalApiKeyHelp"
+              defaults="Create a key in Garmin Connect under <link>Settings, Personal API Token</link>. Garmin's official API is read-only and has fewer metrics than Garmin (unofficial): sending workouts to the watch is not available."
+              components={{
+                link: (
+                  <a
+                    href={GARMIN_PERSONAL_API_KEY_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline"
+                  />
+                ),
+              }}
+            />
+          </p>
         </>
       )}
 

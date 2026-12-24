@@ -18,7 +18,7 @@ import {
   pushWorkoutPlanToGarmin,
   MAX_PLAN_WEEKS,
 } from '../services/garminWorkoutPushService.js';
-import { isDayString } from '@workspace/shared';
+import { GARMIN_PERSONAL_PROVIDER_TYPE, isDayString } from '@workspace/shared';
 import {
   getGarminSyncPhaseErrors,
   isGarminServiceUnreachable,
@@ -27,6 +27,7 @@ import {
 import {
   SYNC_ALREADY_RUNNING_RESPONSE,
   startProviderSync,
+  syncClaimTarget,
 } from '../services/providerSyncClaim.js';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
@@ -55,8 +56,18 @@ interface GarminStatusResponse {
   tokenExpiresAt?: Date | string | null;
   /** Only checked while a Garmin provider exists. */
   serviceReachable?: boolean;
+  /** `garmin` (sign-in) or `garmin_personal` (Personal API key). */
+  providerType?: string;
+  /**
+   * A Personal API key connection whose key Garmin refused (deleted, replaced
+   * or expired in Garmin Connect); syncing needs a new key.
+   */
+  keyRefused?: boolean;
   message: string;
 }
+
+/** Garmin Personal API keys are long opaque strings; this only bounds them. */
+const PERSONAL_API_KEY_MAX_LENGTH = 4096;
 /**
  * A sealed sign-in can be answered again after a wrong code until it expires,
  * so cap the codes a user can try in that window; Garmin's own throttling is
@@ -130,6 +141,58 @@ router.post(
       } else {
         res.status(200).json(result);
       }
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /integrations/garmin/personal/connect:
+ *   post:
+ *     summary: Connect Garmin with a Garmin Connect Personal API key
+ *     description: The key is checked with Garmin before it is saved. It replaces a Garmin sign-in connection if there is one. The Personal API is read-only, so sending workouts and courses still needs the sign-in.
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               api_key: { type: 'string' }
+ *             required: [api_key]
+ *     responses:
+ *       200:
+ *         description: Connected.
+ *       400:
+ *         description: No key was sent.
+ *       401:
+ *         description: Garmin refused the key (wrong, expired or deleted).
+ */
+router.post(
+  '/personal/connect',
+  authenticate,
+  // Linking is self-only, as for /login: a delegate must not attach their own
+  // Garmin account to the owner.
+  requireSelfActor,
+  async (req, res, next) => {
+    try {
+      const userId = req.userId;
+      const apiKey =
+        typeof req.body?.api_key === 'string' ? req.body.api_key.trim() : '';
+      if (!apiKey || apiKey.length > PERSONAL_API_KEY_MAX_LENGTH) {
+        return res
+          .status(400)
+          .json({ error: 'A Garmin Personal API key is required.' });
+      }
+      const provider = await garminConnectService.connectGarminPersonalApi(
+        userId,
+        apiKey
+      );
+      res.status(200).json({ status: 'success', provider });
     } catch (error) {
       next(error);
     }
@@ -526,8 +589,19 @@ router.post(
         'info',
         `[garminRoutes] Manual full sync requested for user ${userId}${startDate ? ` from ${startDate}` : ''}${endDate ? ` to ${endDate}` : ''}`
       );
+      // Claim the Garmin row itself: it is either provider type, and a claim
+      // by type would miss a Personal API connection.
+      const connection =
+        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
+          userId,
+          'garmin'
+        );
       const started = await startProviderSync(
-        { userId, providerType: 'garmin' },
+        syncClaimTarget(
+          userId,
+          'garmin',
+          connection?.user_id === userId ? connection.id : null
+        ),
         () =>
           garminService.syncGarminData(
             userId,
@@ -615,6 +689,11 @@ router.get(
           tokenExpiresAt: provider.token_expires_at,
           serviceReachable:
             await garminConnectService.checkGarminMicroserviceHealth(),
+          providerType: provider.provider_type,
+          // Connecting always stores a token, and a refused key clears it.
+          keyRefused:
+            provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE &&
+            !provider.token_expires_at,
           // externalUserId: provider.external_user_id ? `${provider.external_user_id.substring(0, 4)}...` : null, // Example masking
           message: 'Garmin Connect is linked.',
         };

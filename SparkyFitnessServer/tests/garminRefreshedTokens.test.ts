@@ -24,6 +24,14 @@ vi.mock('../models/externalProviderRepository.js', () => ({
   },
 }));
 
+vi.mock('../models/garminPersonalApiRepository.js', () => ({
+  getGarminConnection: vi.fn(),
+  refreshPersonalApiToken: vi.fn(),
+  saveGarminPersonalApiConnection: vi.fn(),
+}));
+const { getGarminConnection } =
+  await import('../models/garminPersonalApiRepository.js');
+
 const { default: garminConnectService } =
   await import('../integrations/garminconnect/garminConnectService.js');
 
@@ -38,6 +46,13 @@ beforeEach(() => {
   vi.mocked(
     externalProviderRepository.getExternalDataProviderByUserIdAndProviderName
   ).mockResolvedValue({ id: 'provider-1', garth_dump: 'sent-tokens' } as never);
+  vi.mocked(getGarminConnection).mockResolvedValue({
+    providerType: 'garmin',
+    garthDump: 'sent-tokens',
+    apiKey: null,
+    accessToken: null,
+    tokenExpiresAt: null,
+  });
   post.mockResolvedValue({ data: { data: {}, new_tokens: NEW_TOKENS } });
 });
 

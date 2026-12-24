@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type {
-  HeartRateZonesResponse,
-  UpdateHeartRateZonesBody,
+import {
+  GARMIN_PROVIDER_TYPES,
+  type HeartRateZonesResponse,
+  type UpdateHeartRateZonesBody,
 } from '@workspace/shared';
 import {
   fetchGarminHeartRateZones,
@@ -12,7 +13,8 @@ import { heartRateZonesQueryKey } from './queryKeys';
 import { useExternalProviders } from './useExternalProviders';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 
-const GARMIN_ONLY = new Set(['garmin']);
+// Both kinds of Garmin connection (sign-in and Personal API key) read zones.
+const GARMIN_ONLY = new Set<string>(GARMIN_PROVIDER_TYPES);
 
 /**
  * The person's heart rate zones as the server works them out (their own

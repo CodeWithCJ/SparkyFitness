@@ -50,7 +50,7 @@ describe('intervalsService.syncIntervalsData', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     query = vi.fn(async (sql: string) =>
-      sql.includes("provider_type = 'garmin'")
+      sql.includes("provider_name = 'garmin'")
         ? { rows: [], rowCount: 0 }
         : { rows: [providerRow], rowCount: 1 }
     );

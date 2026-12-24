@@ -18,6 +18,7 @@ export const MANUAL_SYNC_PROVIDER_TYPES = [
   'coros_mcp',
   'withings',
   'garmin',
+  'garmin_personal',
   'googlehealth',
   'hevy',
   'liftosaur',
@@ -38,6 +39,7 @@ export function isManualSyncProviderType(
 /** Types connected without an access token (their own login or API key). */
 const SYNCS_WITHOUT_TOKEN: readonly ManualSyncProviderType[] = [
   'garmin',
+  'garmin_personal',
   'hevy',
   'liftosaur',
   'intervals',
@@ -118,6 +120,8 @@ export interface ManualSyncRequest {
 
 const ROUTE_SEGMENT: Partial<Record<ManualSyncProviderType, string>> = {
   coros_mcp: 'coros',
+  // Both Garmin connection kinds share one sync route.
+  garmin_personal: 'garmin',
 };
 
 /** Types whose route needs the provider row's id in the body. */
@@ -180,7 +184,7 @@ export function readManualSyncResponse(
   type: ManualSyncProviderType,
   body: unknown
 ): ManualSyncOutcome {
-  if (type === 'garmin') {
+  if (type === 'garmin' || type === 'garmin_personal') {
     const parsed = garminManualSyncResponseSchema.safeParse(body);
     if (
       parsed.success &&

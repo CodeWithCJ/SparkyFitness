@@ -345,6 +345,7 @@ export default defineConfig({
             { text: 'Garmin weight', link: '/features/settings/garmin-weight-push' },
             { text: 'Garmin water', link: '/features/settings/garmin-water-push' },
             { text: 'ZeppBridge (Amazfit / Zepp)', link: '/features/settings/zeppbridge' },
+            { text: 'Garmin', link: '/features/settings/garmin' },
             { text: 'Intervals.icu', link: '/features/settings/intervals' },
             { text: 'Liftosaur', link: '/features/settings/liftosaur' },
             { text: 'Hevy', link: '/features/settings/hevy' },

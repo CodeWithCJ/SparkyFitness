@@ -436,6 +436,7 @@ export * from './constants/mcpServerProviderTypes.ts';
 export * from './schemas/api/McpServer.api.zod.ts';
 export * from './schemas/api/MfaStatus.api.zod.ts';
 export * from './constants/weatherProviderTypes.ts';
+export * from './constants/garminProviderTypes.ts';
 export * from './utils/runProgramAdjust.ts';
 export * from './utils/runProgramBreak.ts';
 export * from './utils/runProgramRealign.ts';

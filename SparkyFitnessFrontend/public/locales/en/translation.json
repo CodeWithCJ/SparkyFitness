@@ -3672,7 +3672,10 @@
       "europeMcpeuCorosComNot": "Europe (mcpeu.coros.com) <span>(not yet tested)</span>",
       "mainlandChinaMcpcnCorosCom": "Mainland China (mcpcn.coros.com) <span>(not yet tested)</span>",
       "ensureLocalUrl": "Also ensure your local URL is correct if testing locally.",
-      "stravaCallbackNote": "Note: Strava callback URL on the server is configured to: <strong>{{value}}</strong>"
+      "stravaCallbackNote": "Note: Strava callback URL on the server is configured to: <strong>{{value}}</strong>",
+      "garminPersonalApiKeyRefused": "Garmin no longer accepts this key",
+      "connectedToGarminWithApiKey": "Connected to Garmin with a Personal API key",
+      "garminPersonalApiKeyReplace": "The key is stored encrypted and is never shown again. To use a new key, disconnect first and add Garmin again."
     },
     "externalProviderList": {
       "dragToReorderProvider": "Drag to reorder provider",
@@ -3770,6 +3773,7 @@
       "mcpServerToolCount_one": "Chat may use {{count}} tool",
       "mcpServerToolCount_other": "Chat may use {{count}} tools",
       "mcpServerSendsUserId": "Tells the server who is chatting",
+      "garminPersonalApiKeyRefused": "Garmin no longer accepts this Personal API key. Disconnect, create a new key in Garmin Connect and add Garmin again.",
       "mcpServerTrustsResults": "Adds food from its results without asking"
     },
     "zeppBridgeProvider": {
@@ -3883,7 +3887,10 @@
       "europeMcpeuCorosComNot": "Europe (mcpeu.coros.com) <span>(not yet tested)</span>",
       "mainlandChinaMcpcnCorosCom": "Mainland China (mcpcn.coros.com) <span>(not yet tested)</span>",
       "ensureLocalUrl": "Also ensure your local URL is correct if testing locally.",
-      "stravaCallbackNote": "Note: Strava callback URL on the server is configured to: <strong>{{value}}</strong>"
+      "stravaCallbackNote": "Note: Strava callback URL on the server is configured to: <strong>{{value}}</strong>",
+      "garminPersonalApiKey": "Personal API key",
+      "enterGarminPersonalApiKey": "Paste your Garmin Personal API key",
+      "garminPersonalApiKeyHelp": "Create a key in Garmin Connect under <link>Settings, Personal API Token</link>. Garmin's official API is read-only and has fewer metrics than Garmin (unofficial): sending workouts to the watch is not available."
     },
     "waterContainerManager": {
       "food": "Food",
@@ -9116,7 +9123,8 @@
     "withingsCallback": {
       "withingsOAuthError": "Withings OAuth Error",
       "missingOAuthCodeOrState": "Missing OAuth code or state in callback."
-    }
+    },
+    "garminPersonalApiConnectError": "Garmin did not accept this Personal API key."
   },
   "mealCreation": {
     "convertToMeal": "Create Meal from Diary",
