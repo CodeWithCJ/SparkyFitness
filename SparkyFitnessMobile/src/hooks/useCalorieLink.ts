@@ -6,7 +6,7 @@ import {
   setCalorieLink,
 } from '../services/api/exerciseApi';
 import { invalidateExerciseCache } from './invalidateExerciseCache';
-import { calorieLinkQueryKey } from './queryKeys';
+import { calorieLinkQueryKey, heartRateSamplesQueryKeyRoot } from './queryKeys';
 
 /**
  * Synced workouts that may be the same session as a logged workout, plus its
@@ -35,6 +35,10 @@ function useCalorieLinkMutation<TVariables, TResult>(
       invalidateExerciseCache(queryClient, entryDate);
       void queryClient.invalidateQueries({
         queryKey: calorieLinkQueryKey(entryId),
+      });
+      // Linking can give the workout the synced one's heart rate.
+      void queryClient.invalidateQueries({
+        queryKey: [...heartRateSamplesQueryKeyRoot],
       });
     },
   });

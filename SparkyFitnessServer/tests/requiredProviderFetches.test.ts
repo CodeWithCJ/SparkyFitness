@@ -18,6 +18,9 @@ vi.mock('../utils/diagnosticLogger.js', () => ({
 }));
 vi.mock('../integrations/strava/stravaService.js');
 vi.mock('../integrations/strava/stravaDataProcessor.js');
+vi.mock('../services/linkedWorkoutHeartRate.js', () => ({
+  attachHeartRateToLinkedWorkouts: vi.fn().mockResolvedValue(0),
+}));
 vi.mock('../integrations/googlehealth/googleHealthService.js');
 vi.mock('../integrations/googlehealth/googleHealthDataProcessor.js');
 

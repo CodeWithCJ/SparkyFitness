@@ -39,6 +39,10 @@ The workouts you did on the day, and the calories they burned.
 
 The row buttons appear only when they apply: Play needs instructions, Gear needs an exercise of your own, Link needs a workout from a device. The picture on a row opens a larger view.
 
+Linking a workout you logged yourself, such as a ride or a row, also gives it the heart rate your tracker stored during the synced workout: average, maximum and time in zone. It works for workouts of one exercise that have no heart rate yet. If the readings have not arrived, the next Google Health sync covering that day fills them in. Unlinking keeps the heart rate.
+
+In the mobile app, opening a logged workout that has stored heart rate readings shows them as a graph, with the lowest, average and highest value, above the time in each zone.
+
 **The total row** adds the sets, the time, the average heart rate and the calories. When a device also reports its own active calories, the total takes the larger figure, because the device already counted the logged workouts.
 
 **No entries** shows **No exercise entries for this day.**
