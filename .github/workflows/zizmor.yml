@@ -50,7 +50,6 @@ jobs:
           import pathlib
           import subprocess
           import tempfile
-          import urllib.parse
 
           def git(*args):
               return subprocess.check_output(["git", "-C", "source", *args])
@@ -109,7 +108,10 @@ jobs:
                   baseline[key] -= 1
                   continue
               rule, path, *_ = key
-              filename = urllib.parse.quote(path, safe="/. -_")
+              # The runner decodes only these five escapes in command properties.
+              filename = (path.replace("%", "%25")
+                          .replace("\r", "%0D").replace("\n", "%0A")
+                          .replace(":", "%3A").replace(",", "%2C"))
               print(f"::error file={filename},line={line},title=Zizmor::{rule} https://docs.zizmor.sh/audits/#{rule}")
               errors += 1
           print(f"Zizmor found {errors} new finding(s).")

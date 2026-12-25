@@ -142,6 +142,19 @@ test('renamed workflows and nested composite actions cannot evade the scan', (t)
   }
 });
 
+test('annotation paths escape only GitHub runner property delimiters', (t) => {
+  const path = '.github/workflows/build+test (é)%0A,:\r\n.yml';
+  const bad = clean.replace('run: echo example', 'uses: actions/setup-node@v4');
+  const result = compare(t, {}, { [path]: bad });
+  assert.equal(result.status, 1, result.log);
+  assert.ok(
+    result.log.includes(
+      '::error file=.github/workflows/build+test (é)%250A%2C%3A%0D%0A.yml,line=10,',
+    ),
+    result.log,
+  );
+});
+
 test('reject symlinks and invalid YAML without printing untrusted commands', (t) => {
   for (const value of [null, 'name: [\n::notice::untrusted']) {
     const result = compare(t, {}, { [file]: value });

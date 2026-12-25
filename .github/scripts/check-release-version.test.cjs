@@ -215,6 +215,14 @@ test("the draft and notes use the exact commit checked before creation", () => {
   }
 });
 
+test("manual publishes queue all services together for each tag", () => {
+  const path = join(__dirname, "../workflows/manual-docker-deploy.yml");
+  const { concurrency } = load(readFileSync(path, "utf8"));
+  assert.equal(concurrency.group, "manual-docker-${{ inputs.tag }}");
+  assert.equal(concurrency.queue, "max");
+  assert.equal(concurrency["cancel-in-progress"] ?? false, false);
+});
+
 test("both image workflows check the actual image tag before login", () => {
   for (const name of ["auto-docker-deploy", "manual-docker-deploy"]) {
     const steps = stepsFor(name, "push_to_registries");

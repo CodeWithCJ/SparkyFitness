@@ -21,7 +21,8 @@ permissions: {}
 
 concurrency:
   group: manual-docker-${{ inputs.tag }}
-  cancel-in-progress: false
+  # Keep pending service builds, including requests that publish all services.
+  queue: max
 
 jobs:
   push_to_registries:
