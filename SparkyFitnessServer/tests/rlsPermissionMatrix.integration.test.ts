@@ -58,6 +58,7 @@ import {
   vi,
 } from 'vitest';
 import { getClient, getSystemClient, endPool } from '../db/poolManager.js';
+import { recordSeenSourcesWithClient } from '../models/measurementSourceRepository.js';
 import challengeRepository, {
   type QueuedMemberDays,
 } from '../models/challengeRepository.js';
@@ -272,6 +273,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     weekly_goal_plans: 'diary',
     // check-in / wellness
     check_in_measurements: 'checkin',
+    check_in_measurement_sources: 'checkin',
     check_in_photos: 'checkin',
     custom_categories: 'checkin',
     custom_measurements: 'checkin',
@@ -336,6 +338,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     // symptom_entries: symptom helpers plus a cycle-source carve-out, so it has
     // bespoke (pinned) policies rather than the generic generator's.
     symptom_entries: 'custom',
+    // Owner reads; diary and check-in delegates may only add.
+    measurement_sources_seen: 'custom',
     user_calorie_rule_history: 'custom',
     user_dashboard_layouts: 'custom',
     user_medication_display_preferences: 'custom',
@@ -741,6 +745,38 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       } finally {
         client.release();
       }
+    });
+  });
+
+  it('lets diary and check-in delegates add a seen source, and only them', async () => {
+    const added: Partial<Record<DelegateKey, boolean>> = {};
+    for (const key of Object.keys(D) as DelegateKey[]) {
+      const client = await getClient(OWNER, D[key]);
+      try {
+        // Twice: a source already there must not fail a delegate either.
+        await recordSeenSourcesWithClient(client, OWNER, ['Fitbit']);
+        await recordSeenSourcesWithClient(client, OWNER, ['Fitbit']);
+        added[key] = true;
+        const read = await client.query(
+          'SELECT 1 FROM measurement_sources_seen'
+        );
+        expect(read.rows).toEqual([]);
+      } catch (error) {
+        expect(error).toMatchObject({ code: '42501' });
+        added[key] = false;
+      } finally {
+        client.release();
+      }
+    }
+    expect(added).toEqual({
+      diary: true,
+      checkin: true,
+      meds: false,
+      reports: false,
+      foodlib: false,
+      exlib: false,
+      none: false,
+      symptoms: false,
     });
   });
 

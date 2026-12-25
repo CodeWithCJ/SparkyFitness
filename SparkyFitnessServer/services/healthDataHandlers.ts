@@ -1,7 +1,9 @@
 import { log } from '../config/logging.js';
 import { dbContextStorage } from '../db/poolManager.js';
 import { VO2_MAX_BOUNDS } from '../utils/vo2MaxDailySummary.js';
-import measurementRepository from '../models/measurementRepository.js';
+import measurementRepository, {
+  type CheckInWrite,
+} from '../models/measurementRepository.js';
 import exerciseDb from '../models/exercise.js';
 import exerciseEntryDb, {
   EXERCISE_ENTRY_TELEMETRY_COLUMNS,
@@ -730,110 +732,55 @@ function prepareCheckInMeasurement(
   }
 }
 
+/**
+ * The source a check-in record is credited to. A post without one counts as
+ * typed in, as for every other health type; a source that is not text is an
+ * error for that record alone.
+ */
+function checkInEntrySource(entry: {
+  source?: unknown;
+}): { source: string } | { error: string } {
+  const source = entry?.source;
+  if (source === undefined || source === null) {
+    return { source: 'manual' };
+  }
+  if (typeof source !== 'string') {
+    return { error: 'Invalid source: must be a string.' };
+  }
+  return { source: source.trim() === '' ? 'manual' : source };
+}
+
 // Health Connect only exposes body water as a mass (BodyWaterMassRecord, kg),
-// while check_in_measurements stores it as body_water_percentage. Convert each
-// body_water_mass record with the same day's weight: from this batch first
-// (later record wins, matching the merge below), otherwise from the stored
-// check-in. Without a weight for that day the record is skipped rather than
-// estimated from another day.
-async function resolveBodyWaterPercentages(
-  entries: PreparedHealthEntry[],
-  ctx: HealthBatchContext
-): Promise<
-  Map<
-    number,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    | { measurements: Record<string, any> }
-    | { error: string }
-    | { skipped: string }
-  >
-> {
-  const resolved = new Map<
-    number,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    | { measurements: Record<string, any> }
-    | { error: string }
-    | { skipped: string }
-  >();
-  const pending: Array<{ index: number; entryDate: string; massKg: number }> =
-    [];
-  const batchWeights = new Map<string, number>();
-  entries.forEach(({ entry, parsedDate }, index) => {
-    const canonical = TYPE_ALIASES[entry?.type] ?? entry?.type;
-    if (canonical === 'weight') {
-      const prepared = prepareCheckInMeasurement(entry);
-      if (!('error' in prepared)) {
-        batchWeights.set(parsedDate, prepared.measurements.weight);
-      }
-    } else if (canonical === 'body_water_mass') {
-      const massKg = parseFloat(entry.value);
-      if (isNaN(massKg) || massKg <= 0) {
-        resolved.set(index, {
-          error: `Invalid value for ${entry.type}. Must be a positive number.`,
-        });
-      } else {
-        pending.push({ index, entryDate: parsedDate, massKg });
-      }
-    }
-  });
-  if (pending.length === 0) {
-    return resolved;
+// while check_in_measurements stores it as body_water_percentage. The bulk
+// write calls this under its lock with the weight the day will keep. Without a
+// weight for that day the record is skipped rather than estimated from another
+// day.
+function bodyWaterFromWeight(
+  type: string,
+  massKg: number,
+  weight: number | undefined
+):
+  | { measurements: { body_water_percentage: number } }
+  | { outcome: HandlerOutcome } {
+  if (weight === undefined) {
+    return {
+      outcome: {
+        status: 'skipped',
+        reason:
+          'Body water mass needs a weight on the same day to be stored as a percentage.',
+      },
+    };
   }
-
-  const datesWithoutBatchWeight = [
-    ...new Set(
-      pending
-        .filter(({ entryDate }) => !batchWeights.has(entryDate))
-        .map(({ entryDate }) => entryDate)
-    ),
-  ].sort();
-  const storedWeights = new Map<string, number>();
-  let lookupError: string | null = null;
-  if (datesWithoutBatchWeight.length > 0) {
-    try {
-      const rows =
-        await measurementRepository.getCheckInMeasurementsByDateRange(
-          ctx.userId,
-          datesWithoutBatchWeight[0],
-          datesWithoutBatchWeight[datesWithoutBatchWeight.length - 1]
-        );
-      for (const row of rows ?? []) {
-        const weight = Number(row.weight);
-        // Number(null) is 0 and Number(undefined) is NaN, so both are excluded.
-        if (weight > 0 && !storedWeights.has(row.entry_date)) {
-          storedWeights.set(row.entry_date, weight);
-        }
-      }
-    } catch (error) {
-      lookupError = error instanceof Error ? error.message : String(error);
-    }
+  const percentage = Math.round((massKg / weight) * 10000) / 100;
+  if (percentage > 100) {
+    return {
+      outcome: {
+        status: 'error',
+        error: `Invalid value for ${type}. Body water mass cannot exceed the weight of the same day.`,
+      },
+    };
   }
-
-  for (const { index, entryDate, massKg } of pending) {
-    const weight = batchWeights.get(entryDate) ?? storedWeights.get(entryDate);
-    if (weight === undefined) {
-      resolved.set(
-        index,
-        lookupError !== null
-          ? { error: `Failed to process entry: ${lookupError}` }
-          : {
-              skipped:
-                'Body water mass needs a weight on the same day to be stored as a percentage.',
-            }
-      );
-      continue;
-    }
-    const percentage = Math.round((massKg / weight) * 10000) / 100;
-    resolved.set(
-      index,
-      percentage > 100
-        ? {
-            error: `Invalid value for ${entries[index].entry.type}. Body water mass cannot exceed the weight of the same day.`,
-          }
-        : { measurements: { body_water_percentage: percentage } }
-    );
-  }
-  return resolved;
+  return { measurements: { body_water_percentage: percentage } };
 }
 
 // Shared batched write for the check-in family (steps/weight/body_fat/height):
@@ -853,6 +800,8 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     entryDate: string;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     measurements: Record<string, any>;
+    source: string;
+    fromWeight?: CheckInWrite['fromWeight'];
   }> = [];
   // Garmin reports BMR as a daily *accumulation*, not a rate: `bmrKilocalories`
   // sits in the daily summary beside `totalKilocalories`, so a sync while the day
@@ -876,7 +825,6 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
   const todayForUser = hasGuardedBmrWrite
     ? todayInZone(await loadUserTimezone(ctx.userId))
     : null;
-  const bodyWaterPercentages = await resolveBodyWaterPercentages(entries, ctx);
 
   // For clinical_import entries, skip weight and height on days that already
   // have a value in check_in_measurements (or from another entry on that day)
@@ -919,6 +867,8 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     }
     for (const { entry, parsedDate } of entries) {
       if (!parsedDate || entry?.source === 'clinical_import') continue;
+      // A record the write below refuses must not hold the day.
+      if ('error' in checkInEntrySource(entry)) continue;
       const preparedNonClinical = prepareCheckInMeasurement(entry);
       if ('error' in preparedNonClinical) continue;
       if (preparedNonClinical.measurements.weight !== undefined) {
@@ -931,17 +881,42 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
   }
 
   for (let i = 0; i < entries.length; i++) {
-    const prepared =
-      bodyWaterPercentages.get(i) ??
-      prepareCheckInMeasurement(entries[i].entry);
-    if ('skipped' in prepared) {
-      log(
-        'info',
-        `healthDataHandlers: skipping ${entries[i].entry?.type} for ${entries[i].parsedDate} — no weight on that day to convert it to a percentage.`
-      );
-      outcomes[i] = { status: 'skipped', reason: prepared.skipped };
+    const entrySource = checkInEntrySource(entries[i].entry);
+    if ('error' in entrySource) {
+      outcomes[i] = { status: 'error', error: entrySource.error };
       continue;
     }
+    const { entry, parsedDate } = entries[i];
+    if ((TYPE_ALIASES[entry?.type] ?? entry?.type) === 'body_water_mass') {
+      const massKg = parseFloat(entry.value);
+      if (isNaN(massKg) || massKg <= 0) {
+        outcomes[i] = {
+          status: 'error',
+          error: `Invalid value for ${entry.type}. Must be a positive number.`,
+        };
+        continue;
+      }
+      writes.push({
+        index: i,
+        entryDate: parsedDate,
+        measurements: {},
+        source: entrySource.source,
+        fromWeight: (weight) => {
+          const converted = bodyWaterFromWeight(entry.type, massKg, weight);
+          if ('measurements' in converted) return converted.measurements;
+          if (converted.outcome.status === 'skipped') {
+            log(
+              'info',
+              `healthDataHandlers: skipping ${entry.type} for ${parsedDate} — no weight on that day to convert it to a percentage.`
+            );
+          }
+          outcomes[i] = converted.outcome;
+          return null;
+        },
+      });
+      continue;
+    }
+    const prepared = prepareCheckInMeasurement(entry);
     if ('error' in prepared) {
       outcomes[i] = { status: 'error', error: prepared.error };
       continue;
@@ -993,6 +968,7 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
       index: i,
       entryDate: entries[i].parsedDate,
       measurements: prepared.measurements,
+      source: entrySource.source,
     });
   }
   if (writes.length > 0) {
@@ -1000,16 +976,23 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
       const written = await measurementRepository.bulkUpsertCheckInMeasurements(
         ctx.userId,
         ctx.actingUserId,
-        writes.map(({ entryDate, measurements }) => ({
+        writes.map(({ entryDate, measurements, source, fromWeight }) => ({
           entryDate,
           measurements,
+          source,
+          ...(fromWeight && { fromWeight }),
         }))
       );
       writes.forEach((write, position) => {
-        outcomes[write.index] = {
-          status: 'success',
-          data: written?.[position],
-        };
+        // Already answered while converting: nothing was written for it.
+        if (outcomes[write.index]) return;
+        outcomes[write.index] =
+          written?.[position] === null
+            ? {
+                status: 'skipped',
+                reason: 'A higher-ranked source already has this for the day.',
+              }
+            : { status: 'success', data: written?.[position] };
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -1338,6 +1321,9 @@ const activeCaloriesHandler: HealthTypeHandler = {
       };
     }
     const exerciseSource = source || 'Health Data';
+    if (typeof exerciseSource !== 'string') {
+      return { status: 'error', error: 'Invalid source: must be a string.' };
+    }
     const exerciseId = await exerciseDb.getOrCreateActiveCaloriesExercise(
       ctx.userId,
       exerciseSource
@@ -1350,6 +1336,13 @@ const activeCaloriesHandler: HealthTypeHandler = {
       ctx.parsedDate,
       exerciseSource
     );
+    // A write stamps its own source, so another one means the ranking kept it.
+    if (result?.source && result.source !== exerciseSource) {
+      return {
+        status: 'skipped',
+        reason: 'A higher-ranked source already has this for the day.',
+      };
+    }
     return { status: 'success', data: result };
   },
 };
@@ -1454,7 +1447,7 @@ const bodyWaterHandler: HealthTypeHandler = {
 };
 
 // Health Connect body water arrives as a mass in kg and is converted to
-// body_water_percentage in checkInHandleBatch (see resolveBodyWaterPercentages).
+// body_water_percentage in checkInHandleBatch (see bodyWaterFromWeight).
 const bodyWaterMassHandler: HealthTypeHandler = {
   handle: handleCheckInEntry,
   handleBatch: checkInHandleBatch,

@@ -1,4 +1,5 @@
 import {
+  canReplaceMeasurement,
   CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY,
   EXERCISE_ENTRY_MAX_SETS,
   compareByEntryTime,
@@ -19,6 +20,10 @@ import type { PoolClient } from 'pg';
 import format from 'pg-format';
 import { log } from '../config/logging.js';
 import exerciseRepository from './exercise.js';
+import {
+  getSourcePriorityWithClient,
+  recordSeenSourcesWithClient,
+} from './measurementSourceRepository.js';
 import activityDetailsRepository from './activityDetailsRepository.js';
 import * as workoutTelemetryRepository from './workoutTelemetryRepository.js';
 import {
@@ -108,7 +113,7 @@ async function upsertExerciseEntryData(
     let existingEntry;
     try {
       const existingResult = await client.query(
-        `SELECT id, calories_burned FROM exercise_entries
+        `SELECT id, calories_burned, source FROM exercise_entries
          WHERE user_id = $1 AND entry_date = $3
            AND (exercise_id = $2 OR (
              $4 = 'Active Calories' AND exercise_name = $4 AND source = $5
@@ -130,6 +135,26 @@ async function upsertExerciseEntryData(
         `Failed to check existing active calories exercise entry or fetch exercise name: ${error.message}`,
         { cause: error }
       );
+    }
+    await recordSeenSourcesWithClient(client, userId, [sourceValue]);
+    if (
+      existingEntry &&
+      !canReplaceMeasurement(
+        await getSourcePriorityWithClient(client, userId),
+        existingEntry.source,
+        sourceValue
+      )
+    ) {
+      log(
+        'info',
+        `Keeping the active calories of ${date}: ${existingEntry.source} is ranked above ${sourceValue}.`
+      );
+      const kept = await client.query(
+        'SELECT * FROM exercise_entries WHERE id = $1',
+        [existingEntry.id]
+      );
+      await client.query('COMMIT');
+      return kept.rows[0];
     }
     let result;
     if (existingEntry) {

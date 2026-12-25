@@ -247,7 +247,8 @@ describe('processWithingsMeasures malformed payloads', () => {
       UID,
       CID,
       expect.any(String),
-      expect.objectContaining({ weight: 80.5 })
+      expect.objectContaining({ weight: 80.5 }),
+      'Withings'
     );
     expect(vi.mocked(log)).toHaveBeenCalledWith(
       'warn',

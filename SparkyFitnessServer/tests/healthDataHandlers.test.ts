@@ -9,7 +9,9 @@ import {
   type HealthEntryContext,
   type PreparedHealthEntry,
 } from '../services/healthDataHandlers.js';
-import measurementRepository from '../models/measurementRepository.js';
+import measurementRepository, {
+  type CheckInWrite,
+} from '../models/measurementRepository.js';
 import waterContainerRepository from '../models/waterContainerRepository.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import * as mindfulnessRepository from '../models/mindfulnessRepository.js';
@@ -180,6 +182,17 @@ describe('activeCaloriesHandler', () => {
     expect(
       vi.mocked(exerciseEntryDb.upsertExerciseEntryData).mock.calls[0]![5]
     ).toBe('HealthKit');
+  });
+
+  it('reports a total a higher-ranked source kept out as skipped', async () => {
+    vi.mocked(exerciseEntryDb.upsertExerciseEntryData).mockResolvedValueOnce({
+      id: 'entry-1',
+      source: 'Withings',
+    } as never);
+
+    const outcome = await handler.handle({ value: 640, source: 'Fitbit' }, ctx);
+
+    expect(outcome.status).toBe('skipped');
   });
 });
 
@@ -807,17 +820,32 @@ describe('bodyWaterMassHandler.handleBatch', () => {
     vi.mocked(measurementRepository.bulkUpsertCheckInMeasurements).mock
       .calls[0][2];
 
-  beforeEach(() => {
-    vi.clearAllMocks();
+  // Stands in for the write, which converts under its lock with the weight the
+  // day keeps. Records what each conversion gave.
+  let converted: unknown[];
+  const writeWithKeptWeight = (keptWeight: number | undefined) => {
+    converted = [];
     vi.mocked(
       measurementRepository.bulkUpsertCheckInMeasurements
-    ).mockResolvedValue([{ id: 'row-1' }, { id: 'row-2' }] as never);
-    vi.mocked(
-      measurementRepository.getCheckInMeasurementsByDateRange
-    ).mockResolvedValue([] as never);
+    ).mockImplementation((async (
+      _userId: string,
+      _actingUserId: string,
+      rows: CheckInWrite[]
+    ) =>
+      rows.map((row, i) => {
+        if (!row.fromWeight) return { id: `row-${i}` };
+        const values = row.fromWeight(keptWeight);
+        converted.push(values);
+        return values && { id: `row-${i}` };
+      })) as never);
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    writeWithKeptWeight(80);
   });
 
-  it('converts kg to a percentage using a weight from the same batch', async () => {
+  it('converts kg to a percentage with the weight the write keeps', async () => {
     const outcomes = await bodyWaterMassHandler.handleBatch!(
       [
         prepared({ type: 'BodyWaterMass', value: 45 }),
@@ -827,49 +855,20 @@ describe('bodyWaterMassHandler.handleBatch', () => {
     );
 
     expect(outcomes.map((o) => o.status)).toEqual(['success', 'success']);
-    expect(writtenRows()).toEqual([
-      {
-        entryDate: '2026-08-03',
-        measurements: { body_water_percentage: 56.25 },
-      },
-      { entryDate: '2026-08-03', measurements: { weight: 80 } },
-    ]);
-    expect(
-      measurementRepository.getCheckInMeasurementsByDateRange
-    ).not.toHaveBeenCalled();
-  });
-
-  it('falls back to the stored weight of the same day', async () => {
-    vi.mocked(
-      measurementRepository.getCheckInMeasurementsByDateRange
-    ).mockResolvedValue([
-      { entry_date: '2026-08-04', weight: '79.00' },
-      { entry_date: '2026-08-03', weight: '80.00' },
-    ] as never);
-
-    const outcomes = await bodyWaterMassHandler.handleBatch!(
-      [prepared({ type: 'BodyWaterMass', value: 44 })],
-      ctx
-    );
-
-    expect(outcomes[0].status).toBe('success');
-    expect(
-      measurementRepository.getCheckInMeasurementsByDateRange
-    ).toHaveBeenCalledWith('user-1', '2026-08-03', '2026-08-03');
-    expect(writtenRows()).toEqual([
-      { entryDate: '2026-08-03', measurements: { body_water_percentage: 55 } },
-    ]);
+    expect(converted).toEqual([{ body_water_percentage: 56.25 }]);
+    expect(writtenRows()[1]).toEqual({
+      entryDate: '2026-08-03',
+      measurements: { weight: 80 },
+      source: 'manual',
+    });
   });
 
   it('skips the record when there is no weight on that day', async () => {
-    vi.mocked(
-      measurementRepository.getCheckInMeasurementsByDateRange
-    ).mockResolvedValue([{ entry_date: '2026-08-03', weight: null }] as never);
+    writeWithKeptWeight(undefined);
 
     const outcomes = await bodyWaterMassHandler.handleBatch!(
       [
         prepared({ type: 'BodyWaterMass', value: 44 }),
-        // A weight on another day must not be used.
         prepared({ type: 'weight', value: 80 }, '2026-08-02'),
       ],
       ctx
@@ -877,8 +876,25 @@ describe('bodyWaterMassHandler.handleBatch', () => {
 
     expect(outcomes[0].status).toBe('skipped');
     expect(outcomes[1].status).toBe('success');
+    expect(converted).toEqual([null]);
+  });
+
+  it('fails only the record whose source is not text', async () => {
+    const outcomes = await bodyWaterMassHandler.handleBatch!(
+      [
+        prepared({ type: 'weight', value: 80, source: 42 }),
+        prepared({ type: 'height', value: 180, unit: 'cm' }),
+      ],
+      ctx
+    );
+
+    expect(outcomes.map((o) => o.status)).toEqual(['error', 'success']);
     expect(writtenRows()).toEqual([
-      { entryDate: '2026-08-02', measurements: { weight: 80 } },
+      {
+        entryDate: '2026-08-03',
+        measurements: { height: 180 },
+        source: 'manual',
+      },
     ]);
   });
 
@@ -901,9 +917,9 @@ describe('bodyWaterMassHandler.handleBatch', () => {
     ]);
   });
 
-  it('reports an error instead of skipping when the weight lookup fails', async () => {
+  it('reports an error instead of skipping when a lookup in the write fails', async () => {
     vi.mocked(
-      measurementRepository.getCheckInMeasurementsByDateRange
+      measurementRepository.bulkUpsertCheckInMeasurements
     ).mockRejectedValue(new Error('connection lost'));
 
     const outcomes = await bodyWaterMassHandler.handleBatch!(
@@ -2005,8 +2021,16 @@ describe('check-in handlers with clinical_import weight and height', () => {
     expect(
       measurementRepository.bulkUpsertCheckInMeasurements
     ).toHaveBeenCalledWith('user-1', 'actor-1', [
-      { entryDate: '2026-11-27', measurements: { height: 178 } },
-      { entryDate: '2026-11-28', measurements: { weight: 80.9 } },
+      {
+        entryDate: '2026-11-27',
+        measurements: { height: 178 },
+        source: 'clinical_import',
+      },
+      {
+        entryDate: '2026-11-28',
+        measurements: { weight: 80.9 },
+        source: 'clinical_import',
+      },
     ]);
   });
 
@@ -2042,8 +2066,16 @@ describe('check-in handlers with clinical_import weight and height', () => {
     expect(
       measurementRepository.bulkUpsertCheckInMeasurements
     ).toHaveBeenCalledWith('user-1', 'actor-1', [
-      { entryDate: '2026-11-27', measurements: { weight: 81.0 } },
-      { entryDate: '2026-11-28', measurements: { weight: 80.0 } },
+      {
+        entryDate: '2026-11-27',
+        measurements: { weight: 81.0 },
+        source: 'clinical_import',
+      },
+      {
+        entryDate: '2026-11-28',
+        measurements: { weight: 80.0 },
+        source: 'manual',
+      },
     ]);
   });
 
@@ -2085,4 +2117,31 @@ describe('check-in handlers with clinical_import weight and height', () => {
       measurementRepository.bulkUpsertCheckInMeasurements
     ).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['weight', 'kg', 80, 90],
+    ['height', 'cm', 178, 180],
+  ])(
+    'imports a clinical %s when the other record that day has an invalid source',
+    async (type, unit, clinical, other) => {
+      const outcomes = await weightHandler.handleBatch!(
+        [
+          prepared({ type, value: clinical, unit, source: 'clinical_import' }),
+          prepared({ type, value: other, unit, source: 42 }),
+        ],
+        ctx
+      );
+
+      expect(outcomes.map((o) => o.status)).toEqual(['success', 'error']);
+      expect(
+        measurementRepository.bulkUpsertCheckInMeasurements
+      ).toHaveBeenCalledWith('user-1', 'actor-1', [
+        {
+          entryDate: '2026-11-27',
+          measurements: { [type]: clinical },
+          source: 'clinical_import',
+        },
+      ]);
+    }
+  );
 });

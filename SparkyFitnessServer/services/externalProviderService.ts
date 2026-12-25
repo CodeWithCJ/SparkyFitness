@@ -25,7 +25,10 @@ import {
 } from '../utils/outboundUrlPolicy.js';
 import { resolveIsAdminByUserId } from '../utils/adminCheck.js';
 import { resolveCorosMcpUrl } from '../integrations/coros/corosConstants.js';
+import { normalizeDexcomRegion } from '../integrations/dexcom/dexcomRegions.js';
+import { updateDexcomProvider } from '../integrations/dexcom/dexcomService.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
+import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import {
   MCP_SERVER_PROVIDER_TYPE,
   ROUTING_PROVIDER_TYPE,
@@ -104,6 +107,43 @@ async function validateFoodProviderBaseUrl(
 // default 500 Internal Server Error.
 function badRequest(message: string) {
   return Object.assign(new Error(message), { statusCode: 400 });
+}
+
+// Dexcom's link, sync, status and disconnect work on the user's Dexcom row, and
+// its readings share one reserved source, so a user has at most one Dexcom row.
+// The index decides; the check before a save only answers earlier.
+const ONE_DEXCOM_INDEX = 'uq_external_data_providers_user_dexcom';
+
+function secondDexcomProviderError() {
+  return badRequest(
+    'You already have a Dexcom provider. Edit that one instead of adding another.'
+  );
+}
+
+async function refuseSecondDexcomProvider(
+  userId: string,
+  exceptProviderId: string | null = null
+) {
+  if (
+    await externalProviderRepository.userHasProviderOfType(
+      userId,
+      'dexcom',
+      exceptProviderId
+    )
+  ) {
+    throw secondDexcomProviderError();
+  }
+}
+
+// A Dexcom row keeps its region key in base_url; only the known keys are stored.
+function dexcomRegionOrBadRequest(value: unknown) {
+  try {
+    return normalizeDexcomRegion(value);
+  } catch (err: unknown) {
+    throw badRequest(
+      err instanceof Error ? err.message : 'Invalid Dexcom region'
+    );
+  }
 }
 
 // Chat acts on what a tool server returns, so one is only ever an admin's global
@@ -497,6 +537,10 @@ async function createExternalDataProvider(
       delete providerData.app_id;
       delete providerData.app_key;
     }
+    if (providerData.provider_type === 'dexcom') {
+      await refuseSecondDexcomProvider(authenticatedUserId);
+      providerData.base_url = dexcomRegionOrBadRequest(providerData.base_url);
+    }
     const newProvider =
       await externalProviderRepository.createExternalDataProvider(providerData);
     if (
@@ -507,6 +551,9 @@ async function createExternalDataProvider(
     }
     return newProvider;
   } catch (error) {
+    if (isUniqueViolationOn(error, ONE_DEXCOM_INDEX)) {
+      throw secondDexcomProviderError();
+    }
     log(
       'error',
       `Error creating external data provider for user ${authenticatedUserId} in externalProviderService:`,
@@ -581,6 +628,19 @@ async function updateExternalDataProvider(
       delete updateData.app_id;
       delete updateData.app_key;
     }
+    const becomesDexcom =
+      updateData.provider_type === 'dexcom' &&
+      existingProvider?.provider_type !== 'dexcom';
+    if (becomesDexcom) {
+      await refuseSecondDexcomProvider(authenticatedUserId, providerId);
+    }
+    if (
+      effectiveProviderType === 'dexcom' &&
+      // The other type's URL is not a region, so entering Dexcom always sets one.
+      (becomesDexcom || updateData.base_url !== undefined)
+    ) {
+      updateData.base_url = dexcomRegionOrBadRequest(updateData.base_url);
+    }
     if (isYazio) {
       // Only preserve stored credentials when the row is already YAZIO. When the
       // type is being changed to YAZIO from another provider, the stored
@@ -644,12 +704,16 @@ async function updateExternalDataProvider(
       }
     }
 
-    const updatedProvider =
-      await externalProviderRepository.updateExternalDataProvider(
-        providerId,
-        authenticatedUserId,
-        updateData
-      );
+    const save =
+      effectiveProviderType === 'dexcom' ||
+      existingProvider?.provider_type === 'dexcom'
+        ? updateDexcomProvider
+        : externalProviderRepository.updateExternalDataProvider;
+    const updatedProvider = await save(
+      providerId,
+      authenticatedUserId,
+      updateData
+    );
     if (!updatedProvider) {
       throw new Error(
         'External data provider not found or not authorized to update.'
@@ -660,6 +724,9 @@ async function updateExternalDataProvider(
     }
     return updatedProvider;
   } catch (error) {
+    if (isUniqueViolationOn(error, ONE_DEXCOM_INDEX)) {
+      throw secondDexcomProviderError();
+    }
     log(
       'error',
       `Error updating external data provider ${providerId} by user ${authenticatedUserId} in externalProviderService:`,

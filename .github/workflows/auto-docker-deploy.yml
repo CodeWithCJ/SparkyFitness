@@ -30,49 +30,39 @@ jobs:
 
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # Nothing here pushes with git, so no token stays in .git/config.
+          # Build the commit that triggered the job, even after a delayed approval.
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Get latest release tag
         id: get_latest_release
-        uses: actions/github-script@v6
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
-            // A release run, or a dispatch from a v* tag, builds that tag, so name
-            // the images after it. Looking up the newest release instead would put
-            // an older tag's code under a newer release's name.
-            const release = context.payload.release;
-            const builtTag =
-              context.eventName === 'release' && release && !release.prerelease && !release.draft
-                ? release.tag_name
-                : context.eventName === 'workflow_dispatch' && context.ref.startsWith('refs/tags/')
-                  ? context.ref.slice('refs/tags/'.length)
-                  : null;
-            if (builtTag) {
-              core.setOutput('tag', builtTag);
-              // Approval can come late, and an older tag can be dispatched by
-              // hand, so only the newest release moves `latest`.
-              const { data: newest } = await github.rest.repos.getLatestRelease({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-              });
-              core.setOutput('latest', String(newest.tag_name === builtTag));
-              return;
+            // main can advance without a version bump. Only rebuild the
+            // commit from a tag event, even if main reports the same version.
+            if (!context.ref.startsWith('refs/tags/')) {
+              throw new Error('Run Publish Docker Images from a release tag, not a branch.');
             }
-            core.setOutput('latest', 'true');
-            const { data: releases } = await github.rest.repos.listReleases({
+            const tag = context.ref.slice('refs/tags/'.length);
+            if (context.eventName === 'release' && context.payload.release.tag_name !== tag) {
+              throw new Error('Release tag does not match the workflow ref.');
+            }
+            const { data: newest } = await github.rest.repos.getLatestRelease({
               owner: context.repo.owner,
               repo: context.repo.repo,
             });
-            const latestRelease = releases.find(release => !release.prerelease && !release.draft);
-            if (latestRelease) {
-              core.setOutput('tag', latestRelease.tag_name);
-            } else {
-              core.setOutput('tag', 'latest'); // Fallback if no releases found
-            }
+            core.setOutput('tag', tag);
+            core.setOutput('latest', String(tag === newest.tag_name));
           result-encoding: string
+
+      - name: Verify release version before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.get_latest_release.outputs.tag }}
+        run: node .github/scripts/check-release-version.cjs "$TAG" --image
 
       - name: Log in to Docker Hub
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
@@ -92,7 +82,7 @@ jobs:
 
       - name: Set lowercase repository name
         id: repo
-        run: echo "name=${GITHUB_REPOSITORY,,}" >> $GITHUB_OUTPUT
+        run: echo "name=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -123,7 +113,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Generate artifact attestation Frontend
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-name: ghcr.io/${{ steps.repo.outputs.name }}-frontend
           subject-digest: ${{ steps.push-frontend.outputs.digest }}
@@ -155,7 +145,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Generate artifact attestation server
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-name: ghcr.io/${{ steps.repo.outputs.name }}-server
           subject-digest: ${{ steps.push-server.outputs.digest }}
@@ -187,7 +177,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Generate artifact attestation Garmin Microservice
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-name: ghcr.io/${{ steps.repo.outputs.name }}-garmin
           subject-digest: ${{ steps.push-garmin.outputs.digest }}

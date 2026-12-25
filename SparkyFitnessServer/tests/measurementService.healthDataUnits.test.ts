@@ -186,7 +186,11 @@ describe('processHealthData default units (#567)', () => {
       expect(
         measurementRepository.bulkUpsertCheckInMeasurements
       ).toHaveBeenCalledWith(userId, actingUserId, [
-        { entryDate: '2025-02-01', measurements: { height: expectedHeight } },
+        {
+          entryDate: '2025-02-01',
+          measurements: { height: expectedHeight },
+          source,
+        },
       ]);
       expect(measurementRepository.createCustomCategory).not.toHaveBeenCalled();
       expect(
@@ -251,6 +255,7 @@ describe('processHealthData default units (#567)', () => {
       {
         entryDate: '2025-02-01',
         measurements: { body_fat_percentage: 18.4 },
+        source: 'HealthConnect',
       },
     ]);
     expect(measurementRepository.createCustomCategory).not.toHaveBeenCalled();
@@ -289,8 +294,16 @@ describe('processHealthData default units (#567)', () => {
     expect(
       measurementRepository.bulkUpsertCheckInMeasurements
     ).toHaveBeenCalledWith(userId, actingUserId, [
-      { entryDate: '2025-02-01', measurements: { steps: 5000 } },
-      { entryDate: '2025-02-01', measurements: { weight: 70.5 } },
+      {
+        entryDate: '2025-02-01',
+        measurements: { steps: 5000 },
+        source: 'HealthKit',
+      },
+      {
+        entryDate: '2025-02-01',
+        measurements: { weight: 70.5 },
+        source: 'HealthKit',
+      },
     ]);
   });
 });

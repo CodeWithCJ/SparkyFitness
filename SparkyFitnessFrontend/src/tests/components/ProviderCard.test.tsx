@@ -196,6 +196,10 @@ describe('ProviderCard token expiry', () => {
     ],
     ['oura', { oura_last_sync_at: lastSync, oura_token_expires: tokenExpires }],
     [
+      'dexcom',
+      { dexcom_last_sync_at: lastSync, dexcom_token_expires: tokenExpires },
+    ],
+    [
       'strava',
       { strava_last_sync_at: lastSync, strava_token_expires: tokenExpires },
     ],

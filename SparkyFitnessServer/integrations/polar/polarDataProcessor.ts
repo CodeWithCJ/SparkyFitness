@@ -353,7 +353,8 @@ async function processPolarPhysicalInfo(
         userId,
         createdByUserId,
         entryDate,
-        measurementsToUpsert
+        measurementsToUpsert,
+        'Polar'
       );
       log(
         'info',
@@ -496,7 +497,8 @@ async function processPolarActivity(
         userId,
         createdByUserId,
         steps,
-        entryDate
+        entryDate,
+        'Polar'
       );
     }
 
