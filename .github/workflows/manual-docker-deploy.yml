@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Docker image tag"
+        description: "Development tag or matching release version (latest is reserved)"
         required: true
         default: "dev"
       service:
@@ -22,8 +22,8 @@ jobs:
     name: Push Docker image to multiple registries
     runs-on: ubuntu-latest
     # The Docker Hub and GHCR credentials live in this environment, which only
-    # main and v* tags can use and which waits for a maintainer's approval. Run
-    # this from main: a run from another branch cannot reach the credentials.
+    # main and v* tags can use and which waits for a maintainer's approval.
+    # Use main for dev builds and the matching Git tag for versioned images.
     environment: release
     # Pushes to GHCR with GHCR_TOKEN, not GITHUB_TOKEN. The attestations are
     # pushed with the same login.
@@ -36,7 +36,8 @@ jobs:
       - name: Check out the repo
         uses: actions/checkout@v4
         with:
-          # Nothing here pushes with git, so no token stays in .git/config.
+          # Build the commit that triggered the job, even after a delayed approval.
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Verify versioned image tags before publishing

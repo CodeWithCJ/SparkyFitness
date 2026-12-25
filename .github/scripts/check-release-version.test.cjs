@@ -20,8 +20,11 @@ function filesAt(version) {
 
 function candidate(version, overrides = {}) {
   const files = { ...filesAt(version), ...overrides };
-  return (file) =>
-    file === "version.txt" ? files[file] : JSON.stringify(files[file]);
+  return (file, optional = false) => {
+    if (!optional && files[file] === undefined)
+      throw new Error(`Missing ${file}`);
+    return file === "version.txt" ? files[file] : JSON.stringify(files[file]);
+  };
 }
 
 test("a release must match the committed packages, even when the tag is newer", () => {
@@ -51,13 +54,51 @@ test("four-part hotfixes update the apps but keep the Release Please baseline", 
   assert.throws(() => checkReleaseVersion("v1.7.3.2", hotfix), /1\.7\.3\.1/);
 });
 
-test("only manual image builds allow development tags", () => {
-  const manual = { manualImage: true };
+test("only hotfixes can omit the Home Assistant manifest", () => {
+  const manifest = "custom_components/sparkyfitness/manifest.json";
+  const missing = { [manifest]: undefined };
+  checkReleaseVersion("v1.13.2.1", candidate("1.13.2.1", missing));
+  assert.throws(
+    () => checkReleaseVersion("v1.14.1", candidate("1.14.1", missing)),
+    /Missing custom_components/,
+  );
+  const stale = candidate("1.13.2.1", { [manifest]: { version: "1.13.2" } });
+  assert.throws(() => checkReleaseVersion("v1.13.2.1", stale), /manifest.json/);
+  assert.throws(
+    () =>
+      checkReleaseVersion("v1.13.2.1", (file) =>
+        file === manifest ? "{" : stale(file),
+      ),
+    SyntaxError,
+  );
+});
+
+test("manual versioned builds require the matching Git tag and package versions", () => {
+  const read = candidate("1.14.0");
+  const manual = { manualImage: true, ref: "refs/tags/v1.14.0" };
+  for (const tag of ["v1.14.0", "1.14.0"]) {
+    checkReleaseVersion(tag, read, manual);
+    for (const ref of ["refs/heads/main", "refs/tags/v1.13.2", undefined]) {
+      assert.throws(
+        () => checkReleaseVersion(tag, read, { ...manual, ref }),
+        /Git tag/,
+      );
+    }
+    assert.throws(
+      () => checkReleaseVersion(tag, candidate("1.13.2"), manual),
+      /1\.13\.2/,
+    );
+  }
+});
+
+test("manual builds accept dev but reserve latest for release automation", () => {
+  const manual = { manualImage: true, ref: "refs/heads/main" };
   const read = candidate("1.13.2");
   checkReleaseVersion("dev", read, manual);
-  for (const tag of ["v1.14.0", "1.14.0"]) {
-    assert.throws(() => checkReleaseVersion(tag, read, manual), /1\.13\.2/);
-  }
+  assert.throws(
+    () => checkReleaseVersion("latest", read, manual),
+    /publish latest/,
+  );
   for (const tag of [
     "dev",
     "latest",
@@ -100,6 +141,10 @@ test("both image workflows check the actual image tag before login", () => {
     const check = steps.findIndex((step) =>
       step.run?.includes("check-release-version.cjs"),
     );
+    const checkout = steps.find((step) =>
+      step.uses?.startsWith("actions/checkout"),
+    );
+    assert.equal(checkout.with.ref, "${{ github.sha }}");
     const login = steps.findIndex((step) =>
       step.uses?.startsWith("docker/login-action"),
     );
@@ -118,7 +163,7 @@ test("both image workflows check the actual image tag before login", () => {
   }
 });
 
-test("an older release or tag dispatch never borrows the newest version", async () => {
+async function selectTag(context) {
   const steps = stepsFor("auto-docker-deploy", "push_to_registries");
   const { script } = steps.find(
     (step) => step.id === "get_latest_release",
@@ -127,26 +172,53 @@ test("an older release or tag dispatch never borrows the newest version", async 
   const select = new AsyncFunction("github", "context", "core", script);
   const getLatestRelease = async () => ({ data: { tag_name: "v1.14.1" } });
   const github = { rest: { repos: { getLatestRelease } } };
-  for (const context of [
-    { eventName: "release", payload: { release: { tag_name: "v1.14.0" } } },
-    { eventName: "workflow_dispatch", payload: {}, ref: "refs/tags/v1.14.0" },
-    { eventName: "workflow_dispatch", payload: {}, ref: "refs/heads/main" },
-  ]) {
-    const outputs = {};
-    await select(
-      github,
-      { ...context, repo: {} },
-      {
-        setOutput: (key, value) => {
-          outputs[key] = value;
-        },
+  const outputs = {};
+  await select(
+    github,
+    { ...context, repo: {} },
+    {
+      setOutput: (key, value) => {
+        outputs[key] = value;
       },
+    },
+  );
+  return outputs;
+}
+
+test("a branch dispatch cannot publish the latest release from another SHA", async () => {
+  await assert.rejects(
+    selectTag({
+      eventName: "workflow_dispatch",
+      ref: "refs/heads/main",
+      sha: "a".repeat(40),
+    }),
+    /release tag/,
+  );
+  await assert.rejects(
+    selectTag({
+      eventName: "release",
+      ref: "refs/tags/v1.14.0",
+      payload: { release: { tag_name: "v1.14.1" } },
+    }),
+    /does not match/,
+  );
+});
+
+test("only the newest release tag moves latest, including on rebuild", async () => {
+  for (const tag of ["v1.14.0", "v1.14.1"]) {
+    const ref = "refs/tags/" + tag;
+    const expected = { tag, latest: String(tag === "v1.14.1") };
+    assert.deepEqual(
+      await selectTag({ eventName: "workflow_dispatch", ref }),
+      expected,
     );
     assert.deepEqual(
-      outputs,
-      context.ref === "refs/heads/main"
-        ? { tag: "v1.14.1", latest: "true" }
-        : { tag: "v1.14.0", latest: "false" },
+      await selectTag({
+        eventName: "release",
+        ref,
+        payload: { release: { tag_name: tag } },
+      }),
+      expected,
     );
   }
 });

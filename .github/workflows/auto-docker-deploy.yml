@@ -32,7 +32,8 @@ jobs:
       - name: Check out the repo
         uses: actions/checkout@v4
         with:
-          # Nothing here pushes with git, so no token stays in .git/config.
+          # Build the commit that triggered the job, even after a delayed approval.
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Get latest release tag
@@ -40,23 +41,19 @@ jobs:
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
-            // A release run, or a dispatch from a v* tag, builds that tag, so name
-            // the images after it. Looking up the newest release instead would put
-            // an older tag's code under a newer release's name.
-            const release = context.payload.release;
-            const builtTag =
-              context.eventName === 'release' && release
-                ? release.tag_name
-                : context.eventName === 'workflow_dispatch' && context.ref.startsWith('refs/tags/')
-                  ? context.ref.slice('refs/tags/'.length)
-                  : null;
-            // A dispatch on main rebuilds the newest release. Require a real
-            // version for the check below, even when moving the latest alias.
+            // main can advance without a version bump. Only rebuild the
+            // commit from a tag event, even if main reports the same version.
+            if (!context.ref.startsWith('refs/tags/')) {
+              throw new Error('Run Publish Docker Images from a release tag, not a branch.');
+            }
+            const tag = context.ref.slice('refs/tags/'.length);
+            if (context.eventName === 'release' && context.payload.release.tag_name !== tag) {
+              throw new Error('Release tag does not match the workflow ref.');
+            }
             const { data: newest } = await github.rest.repos.getLatestRelease({
               owner: context.repo.owner,
               repo: context.repo.repo,
             });
-            const tag = builtTag || newest.tag_name;
             core.setOutput('tag', tag);
             core.setOutput('latest', String(tag === newest.tag_name));
           result-encoding: string

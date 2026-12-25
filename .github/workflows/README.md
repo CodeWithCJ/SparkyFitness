@@ -136,7 +136,7 @@ Config lives in `release-please-config.json`; the current version in `.release-p
 
 For a normal release, merge the Release Please PR and publish its draft. The manual workflow checks the target commit's application versions, `version.txt` and `.release-please-manifest.json` against the requested tag. It rejects existing tags and uses the checked commit SHA for both the notes and the draft, even if the target branch advances.
 
-For a four-part hotfix, run `pnpm run set-version v1.7.3.1` with the intended version and commit the changes first. The hotfix check leaves the two Release Please baseline files at their three-part version. To check a committed candidate locally, run `node .github/scripts/check-release-version.cjs v1.7.3.1` from that checkout.
+For a four-part hotfix, run `pnpm run set-version v1.7.3.1` with the intended version and commit the changes first. For hotfixes, the two Release Please baseline files keep their three-part version. A hotfix on a branch that predates Home Assistant can omit its manifest. When present, the manifest must match the hotfix version. To check a committed candidate locally, run `node .github/scripts/check-release-version.cjs v1.7.3.1` from that checkout.
 
 If a published release has incorrect versions, keep its tag and images intact. Reconcile the Release Please baseline with the published version, then cut a new patch release through the normal process.
 
@@ -148,9 +148,9 @@ If a published release has incorrect versions, keep its tag and images intact. R
 
 **Purpose**: Build and push the Docker images for a release
 
-**Triggers**: Release publication, and manual workflow dispatch. Its job runs in the `release` environment, so it waits for a maintainer's approval and can only run from `main` or a `v*` tag. A run from a tag names the images after that tag. Only the newest release moves the `latest` tag, so approving an older release's run late, or dispatching an older tag, does not move it back.
+**Triggers**: Release publication and manual dispatch from a release tag. The job waits for a maintainer's approval in the `release` environment and builds the commit recorded by the event. Branch dispatches fail even when the branch still reports the same version. Only the newest release moves the `latest` tag, so approving an older release's run late, or dispatching an older tag, does not move it back.
 
-Before registry login, the workflow checks the selected release tag against the checked-out commit, including releases published directly on GitHub. A mismatch stops all three image builds. The manual image workflow applies the same check to version tags and still accepts development tags such as `dev`.
+Before registry login, the workflow checks the selected release tag against the checked-out commit, including releases published directly on GitHub. A mismatch stops all three image builds. Only this workflow can publish `latest`.
 
 **Requires**: `DOCKER_USERNAME`, `DOCKER_PASSWORD` and `GHCR_TOKEN` in the `release` environment. See [GHCR publishing](#ghcr-publishing).
 
@@ -158,7 +158,7 @@ Before registry login, the workflow checks the selected release tag against the 
 
 #### `manual-docker-deploy.yml`
 
-**Purpose**: Manual Docker deployment workflow
+**Purpose**: Publish one or all images using a development tag such as `dev`, or rebuild a version from the corresponding Git tag. For example, to publish `v1.14.1` or `1.14.1`, dispatch from `v1.14.1`. The workflow rejects `latest`.
 
 **Triggers**: Manual workflow dispatch, from `main` or a `v*` tag only. Its job runs in the `release` environment and waits for a maintainer's approval; a dispatch from any other branch fails before it can read the Docker Hub or GHCR credentials.
 
@@ -197,7 +197,7 @@ Create the token at <https://github.com/settings/tokens/new?scopes=write:package
 - Lints the result against a fresh `getumbrel/umbrel-apps` checkout with `npm run lint:apps -- sparkyfitness --check-images`, in a separate, tokenless job — the App Store's own install/lint scripts never run in a job that can write to this repository
 - Opens a PR here on `umbrel/update-app-package`
 
-It runs after `Publish Docker Images` rather than on `release: published` because the package pins image digests, and those images do not exist until that workflow has pushed them. A `workflow_dispatch` re-run of `Publish Docker Images` (which rebuilds the current branch under the latest tag rather than a new release) is excluded, so a manual rebuild can't be mistaken for a new release.
+It runs after `Publish Docker Images` rather than on `release: published` because the package pins image digests, and those images do not exist until that workflow has pushed them. A `workflow_dispatch` re-run of `Publish Docker Images` (which rebuilds an existing tag) is excluded, so a manual rebuild can't be mistaken for a new release.
 
 Submitting to the App Store is a separate workflow (`umbrel-app-submit.yml`) that only runs once this PR is merged — that merge is the human review gate, not something this workflow bypasses by opening both PRs in the same run.
 
