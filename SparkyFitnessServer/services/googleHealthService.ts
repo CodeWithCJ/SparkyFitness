@@ -5,6 +5,7 @@ import googleHealthDataProcessor from '../integrations/googlehealth/googleHealth
 import { isPermissionRejection } from './providerFetchResult.js';
 import { attachHeartRateToLoggedWorkouts } from '../integrations/googlehealth/googleHealthWorkoutHeartRate.js';
 import { syncAllDayHeartRate } from '../integrations/googlehealth/googleHealthAllDayHeartRate.js';
+import { attachHeartRateToLinkedWorkouts } from './linkedWorkoutHeartRate.js';
 import { getSystemClient } from '../db/poolManager.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { todayInZone, addDays } from '@workspace/shared';
@@ -706,6 +707,10 @@ async function syncGoogleHealthData(
         `[googleHealthService] Failed to sync all-day heart rate for user ${userId}: ${(error as Error).message}`
       );
     }
+
+    // Workouts linked to a synced one take its exact times, so they go before
+    // the ones matched by their own start time. Never throws.
+    await attachHeartRateToLinkedWorkouts(userId, { startDate, endDate });
 
     // Heart rate for workouts logged in SparkyFitness during this range. Like
     // the fetches above, a failure is logged and the rest of the sync stands.

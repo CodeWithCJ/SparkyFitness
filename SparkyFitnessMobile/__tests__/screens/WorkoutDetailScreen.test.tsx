@@ -45,6 +45,20 @@ jest.mock('../../src/services/api/exerciseStatsApi', () => ({
   fetchWorkoutHrZones: (entryId: string) => mockFetchWorkoutHrZones(entryId),
 }));
 
+let mockOnLinkChange:
+  | ((
+      resolution: 'sparkyfitness' | null,
+      applied: Record<string, number | null>
+    ) => void)
+  | undefined;
+jest.mock('../../src/components/LinkSyncedWorkoutSheet', () => ({
+  __esModule: true,
+  default: (props: { onLinkChange: typeof mockOnLinkChange }) => {
+    mockOnLinkChange = props.onLinkChange;
+    return null;
+  },
+}));
+
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: jest.fn(),
 }));
@@ -285,6 +299,32 @@ describe('WorkoutDetailScreen', () => {
       refetch: jest.fn(),
     } as any);
     mockGetActiveServerConfig.mockResolvedValue(SERVER_CONFIG);
+  });
+
+  it('shows the heart rate a link brought in, and keeps it when unlinked', async () => {
+    const { getWorkout } = jest.requireMock(
+      '../../src/services/api/exerciseApi'
+    ) as { getWorkout: jest.Mock };
+    getWorkout.mockResolvedValue(
+      buildSession({
+        exercises: [
+          buildExercise({ avg_heart_rate: 131, max_heart_rate: 158 }),
+        ],
+      })
+    );
+    const screen = renderScreen(buildSession());
+    expect(screen.queryByText('131')).toBeNull();
+
+    await act(async () => mockOnLinkChange?.('sparkyfitness', {}));
+
+    expect(getWorkout).toHaveBeenCalledWith('session-1');
+    expect(await screen.findByText('131')).toBeTruthy();
+    expect(screen.getByText('158')).toBeTruthy();
+    expect(mockFetchWorkoutHrZones).toHaveBeenCalledWith('entry-1');
+
+    await act(async () => mockOnLinkChange?.(null, {}));
+    expect(getWorkout).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('131')).toBeTruthy();
   });
 
   it('renders collapsed exercise rows and expands into the card set table', () => {

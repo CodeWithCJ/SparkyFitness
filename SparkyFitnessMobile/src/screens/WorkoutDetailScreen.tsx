@@ -228,6 +228,30 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       ? session.exercises[0].id
       : null;
   const isLinked = session.exercises.some((ex) => !!ex.calorie_link_resolution);
+  // Linking can give the workout the synced one's heart rate. Only those
+  // fields are taken over, so nothing else on this screen is replaced.
+  const refreshHeartRate = async () => {
+    try {
+      const fresh = await getWorkout(session.id);
+      const byId = new Map(fresh.exercises.map((ex) => [ex.id, ex]));
+      setSession((current) => ({
+        ...current,
+        exercises: current.exercises.map((exercise) => {
+          const updated = byId.get(exercise.id);
+          return updated
+            ? {
+                ...exercise,
+                avg_heart_rate: updated.avg_heart_rate,
+                max_heart_rate: updated.max_heart_rate,
+                hr_source: updated.hr_source,
+              }
+            : exercise;
+        }),
+      }));
+    } catch {
+      // The link is saved; the heart rate shows the next time it is opened.
+    }
+  };
   const entryDate = session.entry_date ?? '';
   const normalizedDate = normalizeDate(entryDate);
 
@@ -1547,7 +1571,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           ref={linkSheetRef}
           entryId={linkEntryId}
           entryDate={normalizedDate}
-          onLinkChange={(resolution, applied) =>
+          onLinkChange={(resolution, applied) => {
             setSession((current) => ({
               ...current,
               exercises: current.exercises.map((exercise) => ({
@@ -1555,8 +1579,9 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                 calorie_link_resolution: resolution,
                 calories_applied: applied[exercise.id] ?? null,
               })),
-            }))
-          }
+            }));
+            if (resolution !== null) void refreshHeartRate();
+          }}
         />
       )}
 

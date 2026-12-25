@@ -45,6 +45,7 @@ import {
 import exerciseCalorieLinkService, {
   CalorieLinkError,
 } from '../services/exerciseCalorieLinkService.js';
+import { attachHeartRateToLinkedWorkouts } from '../services/linkedWorkoutHeartRate.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -1725,7 +1726,9 @@ router.post(
  *       daily balance (`calories_applied`); both keep their own
  *       `calories_burned`. `resolution` is `sparkyfitness`, `synced`, `higher`,
  *       `lower`, `average` or `custom` (then `custom_calories` is the session's
- *       total). Replaces an earlier link of the same workout.
+ *       total). Replaces an earlier link of the same workout. A logged workout
+ *       of one exercise without heart rate also gets the heart rate stored
+ *       during the synced workout.
  *     parameters:
  *       - in: path
  *         name: id
@@ -1828,6 +1831,13 @@ router.put(
         req.originalUserId || req.userId,
         id,
         parsed.data
+      );
+      // The synced workout says when this one took place, so its heart rate
+      // can be found. Awaited so the client's next read has it; never throws.
+      await attachHeartRateToLinkedWorkouts(
+        req.userId,
+        { entryId: id },
+        req.originalUserId || req.userId
       );
       res.status(200).json(result);
     } catch (error) {

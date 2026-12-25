@@ -844,3 +844,89 @@ export async function getWorkoutEntriesWithoutHeartRate(
     client.release();
   }
 }
+
+/**
+ * A logged workout without heart rate, with one entry of the synced workout it
+ * is linked to. The raw fields are text from the provider's stored record and
+ * unvalidated: the caller parses them.
+ */
+export interface LinkedEntryWithoutHeartRate {
+  id: string;
+  source: string | null;
+  synced_id: string;
+  synced_source: string | null;
+  synced_entry_date: string;
+  synced_entry_time: string | null;
+  synced_record_timezone: string | null;
+  synced_duration_minutes: number | null;
+  synced_elapsed_seconds: string | null;
+  synced_raw_start: string | null;
+  synced_raw_end: string | null;
+}
+
+/**
+ * Linked workouts (`calorie_link_id`) that have no heart rate and are a single
+ * exercise, one row per entry on the other side of the link. Links between two
+ * synced workouts carry a role and are left out. The caller checks the sources.
+ */
+export async function getLinkedEntriesWithoutHeartRate(
+  userId: string,
+  scope: { entryId: string } | { startDate: string; endDate: string }
+): Promise<LinkedEntryWithoutHeartRate[]> {
+  const byEntry = 'entryId' in scope;
+  const client = await getClient(userId);
+  try {
+    const res = (await client.query(
+      `SELECT e.id,
+              e.source,
+              s.id AS synced_id,
+              s.source AS synced_source,
+              to_char(s.entry_date, 'YYYY-MM-DD') AS synced_entry_date,
+              s.entry_time::text AS synced_entry_time,
+              s.record_timezone AS synced_record_timezone,
+              s.duration_minutes::float8 AS synced_duration_minutes,
+              COALESCE(s.elapsed_time_seconds::text,
+                       d.detail_data ->> 'elapsed_time') AS synced_elapsed_seconds,
+              -- Google Health keeps the times in exercise.interval, Strava in
+              -- start_date.
+              COALESCE(d.detail_data #>> '{exercise,interval,startTime}',
+                       d.detail_data ->> 'startTime',
+                       d.detail_data ->> 'start_date') AS synced_raw_start,
+              COALESCE(d.detail_data #>> '{exercise,interval,endTime}',
+                       d.detail_data ->> 'endTime') AS synced_raw_end
+       FROM exercise_entries e
+       JOIN exercise_entries s
+         ON s.user_id = e.user_id
+        AND s.calorie_link_id = e.calorie_link_id
+        AND s.id <> e.id
+       LEFT JOIN LATERAL (
+         SELECT detail_data
+         FROM exercise_entry_activity_details
+         WHERE exercise_entry_id = s.id
+           AND provider_name = s.source
+           AND detail_type = 'full_activity_data'
+           AND s.source IN ('Google Health', 'Strava')
+         ORDER BY created_at NULLS LAST, id
+         LIMIT 1
+       ) d ON TRUE
+       WHERE e.user_id = $1
+         AND ${byEntry ? 'e.id = $2::uuid' : 'e.entry_date BETWEEN $2::date AND $3::date'}
+         AND e.calorie_link_id IS NOT NULL
+         AND e.calorie_link_role IS NULL
+         AND e.avg_heart_rate IS NULL
+         AND NOT EXISTS (
+           SELECT 1 FROM exercise_entries other
+           WHERE other.user_id = e.user_id
+             AND other.exercise_preset_entry_id = e.exercise_preset_entry_id
+             AND other.id <> e.id
+         )
+       ORDER BY e.entry_date, e.id, s.id`,
+      byEntry
+        ? [userId, scope.entryId]
+        : [userId, scope.startDate, scope.endDate]
+    )) as { rows: LinkedEntryWithoutHeartRate[] };
+    return res.rows;
+  } finally {
+    client.release();
+  }
+}
