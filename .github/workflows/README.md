@@ -134,9 +134,15 @@ Config lives in `release-please-config.json`; the current version in `.release-p
 
 **Triggers**: Manual workflow dispatch (`tag`, optional `previous_tag` and `target`)
 
-For a normal release, merge the Release Please PR and publish its draft. The manual workflow checks the target commit's application versions, `version.txt` and `.release-please-manifest.json` against the requested tag. It rejects existing tags and uses the checked commit SHA for both the notes and the draft, even if the target branch advances.
+For a normal release, merge the Release Please PR and publish its draft. Run a manual draft from protected `main` and select the branch or commit to check with `target`. The manual workflow checks the target commit's application versions, `version.txt` and `.release-please-manifest.json` against the requested tag. It rejects existing tags and uses the checked commit SHA for both the notes and the draft, even if the target branch advances.
 
-For a four-part hotfix, run `pnpm run set-version v1.7.3.1` with the intended version and commit the changes first. For hotfixes, the two Release Please baseline files keep their three-part version. A hotfix on a branch that predates Home Assistant can omit its manifest. When present, the manifest must match the hotfix version. To check a committed candidate locally, run `node .github/scripts/check-release-version.cjs v1.7.3.1` from that checkout.
+For a four-part hotfix, run `pnpm run set-version v1.7.3.1` with the intended version and commit the changes first. Leave the two Release Please baseline files at their three-part version. A hotfix on a branch that predates Home Assistant can omit its manifest. When present, the manifest must match the hotfix version.
+
+The validator uses Mike Farah's `yq` v4 to check both top-level version fields in `helm/chart/Chart.yaml`. For example, `v1.7.3.1` requires `version: 1.7.3-1` and `appVersion: "v1.7.3.1"`. To check a committed candidate locally, run `node /path/to/main/.github/scripts/check-release-version.cjs v1.7.3.1` from the target checkout.
+
+**Maintenance branches**
+
+GitHub runs the workflow from the event ref. Before tagging a maintenance release, backport the guarded Docker workflows and validator, and make sure the branch's version script also updates the chart. Historical tags retain their original workflows. Do not approve rebuilds from tags without these checks.
 
 If a published release has incorrect versions, keep its tag and images intact. Reconcile the Release Please baseline with the published version, then cut a new patch release through the normal process.
 
@@ -150,7 +156,7 @@ If a published release has incorrect versions, keep its tag and images intact. R
 
 **Triggers**: Release publication and manual dispatch from a release tag. The job waits for a maintainer's approval in the `release` environment and builds the commit recorded by the event. Branch dispatches fail even when the branch still reports the same version. Only the newest release moves the `latest` tag, so approving an older release's run late, or dispatching an older tag, does not move it back.
 
-Before registry login, the workflow checks the selected release tag against the checked-out commit, including releases published directly on GitHub. A mismatch stops all three image builds. Only this workflow can publish `latest`.
+Before registry login, both Docker workflows verify versioned builds against the published GitHub release and resolve the Git tag to the checked-out commit. Drafts, missing releases, failed lookups and moved tags stop publication. Only the automatic publisher moves `latest` on refs with these checks.
 
 **Requires**: `DOCKER_USERNAME`, `DOCKER_PASSWORD` and `GHCR_TOKEN` in the `release` environment. See [GHCR publishing](#ghcr-publishing).
 
@@ -160,7 +166,7 @@ Before registry login, the workflow checks the selected release tag against the 
 
 **Purpose**: Publish one or all images using a development tag such as `dev`, or rebuild a version from the corresponding Git tag. For example, to publish `v1.14.1` or `1.14.1`, dispatch from `v1.14.1`. The workflow rejects `latest`.
 
-**Triggers**: Manual workflow dispatch, from `main` or a `v*` tag only. Its job runs in the `release` environment and waits for a maintainer's approval; a dispatch from any other branch fails before it can read the Docker Hub or GHCR credentials.
+**Triggers**: Manual workflow dispatch, from `main` for development builds or a published `v*` tag for versioned builds. Its job runs in the `release` environment and waits for a maintainer's approval; a dispatch from any other branch fails before it can read the Docker Hub or GHCR credentials.
 
 ---
 
@@ -418,7 +424,7 @@ Each point below was tried, broke, or was ruled out. Change one only with a new 
 
 ### Testing Workflows Locally
 
-Run the PR workflow regression tests with `pnpm install --filter . --frozen-lockfile --ignore-scripts` and `node --test .github/scripts/check-release-version.test.cjs .github/scripts/pr-validation.test.cjs .github/scripts/pr-commands.test.cjs .github/scripts/pr-followup.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs`. They run in `pr-validation-tests.yml`.
+Install Mike Farah’s `yq` v4 for the release checks. Run the PR workflow regression tests with `pnpm install --filter . --frozen-lockfile --ignore-scripts` and `node --test .github/scripts/check-release-version.test.cjs .github/scripts/pr-validation.test.cjs .github/scripts/pr-commands.test.cjs .github/scripts/pr-followup.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs`. They run in `pr-validation-tests.yml`.
 
 You can test GitHub Actions locally using [act](https://github.com/nektos/act):
 

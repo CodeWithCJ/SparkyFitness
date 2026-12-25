@@ -34,7 +34,7 @@ jobs:
 
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Build the commit that triggered the job, even after a delayed approval.
           ref: ${{ github.sha }}
@@ -42,6 +42,7 @@ jobs:
 
       - name: Verify versioned image tags before publishing
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: node .github/scripts/check-release-version.cjs "$TAG" --manual-image
 
@@ -93,7 +94,7 @@ jobs:
 
       - name: Generate artifact attestation Frontend
         if: ${{ inputs.service == 'all' || inputs.service == 'frontend' }}
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-name: ghcr.io/${{ github.repository }}-frontend
           subject-digest: ${{ steps.push-frontend.outputs.digest }}
@@ -128,7 +129,7 @@ jobs:
 
       - name: Generate artifact attestation server
         if: ${{ inputs.service == 'all' || inputs.service == 'server' }}
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-name: ghcr.io/${{ github.repository }}-server
           subject-digest: ${{ steps.push-server.outputs.digest }}
@@ -163,7 +164,7 @@ jobs:
 
       - name: Generate artifact attestation Garmin Microservice
         if: ${{ inputs.service == 'all' || inputs.service == 'garmin' }}
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-name: ghcr.io/${{ github.repository }}-garmin
           subject-digest: ${{ steps.push-garmin.outputs.digest }}

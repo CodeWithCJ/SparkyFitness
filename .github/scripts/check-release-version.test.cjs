@@ -3,7 +3,10 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { test } = require("node:test");
 const { load } = require("js-yaml");
-const { checkReleaseVersion } = require("./check-release-version.cjs");
+const {
+  checkReleaseVersion,
+  checkPublishedRelease,
+} = require("./check-release-version.cjs");
 
 function filesAt(version) {
   return {
@@ -15,6 +18,12 @@ function filesAt(version) {
     "custom_components/sparkyfitness/manifest.json": { version },
     ".release-please-manifest.json": { ".": version },
     "version.txt": version + "\n",
+    "helm/chart/Chart.yaml": `version: ${version.split(".").length === 4 ? version.replace(/\.(\d+)$/, "-$1") : version}
+appVersion: "v${version}"
+dependencies:
+  - name: postgresql
+    version: 1.9.5
+`,
   };
 }
 
@@ -23,7 +32,9 @@ function candidate(version, overrides = {}) {
   return (file, optional = false) => {
     if (!optional && files[file] === undefined)
       throw new Error(`Missing ${file}`);
-    return file === "version.txt" ? files[file] : JSON.stringify(files[file]);
+    return typeof files[file] === "string"
+      ? files[file]
+      : JSON.stringify(files[file]);
   };
 }
 
@@ -31,7 +42,7 @@ test("a release must match the committed packages, even when the tag is newer", 
   checkReleaseVersion("v1.14.0", candidate("1.14.0"));
   assert.throws(
     () => checkReleaseVersion("v1.14.0", candidate("1.13.2")),
-    /SparkyFitnessServer.*1\.13\.2"\nSparkyFitnessFrontend.*1\.13\.2/,
+    /SparkyFitnessServer.*1\.13\.2".*\nSparkyFitnessFrontend.*1\.13\.2/,
   );
 });
 
@@ -52,6 +63,25 @@ test("four-part hotfixes update the apps but keep the Release Please baseline", 
   });
   checkReleaseVersion("v1.7.3.1", hotfix);
   assert.throws(() => checkReleaseVersion("v1.7.3.2", hotfix), /1\.7\.3\.1/);
+});
+
+test("Helm checks both top-level fields with the hotfix chart suffix", () => {
+  const file = "helm/chart/Chart.yaml";
+  const check = (chart) =>
+    checkReleaseVersion("v1.7.3.1", candidate("1.7.3.1", { [file]: chart }));
+  check('version: 1.7.3-1\nappVersion: "v1.7.3.1"');
+  assert.throws(
+    () => check('version: 1.7.3.1\nappVersion: "v1.7.3.1"'),
+    /Chart.yaml version/,
+  );
+  assert.throws(
+    () => check('version: 1.7.3-1\nappVersion: "v1.7.3"'),
+    /Chart.yaml appVersion/,
+  );
+  assert.throws(
+    () => check('appVersion: "v1.7.3.1"\ndependencies:\n  - version: 1.7.3-1'),
+    /Chart.yaml version/,
+  );
 });
 
 test("only hotfixes can omit the Home Assistant manifest", () => {
@@ -77,7 +107,7 @@ test("manual versioned builds require the matching Git tag and package versions"
   const read = candidate("1.14.0");
   const manual = { manualImage: true, ref: "refs/tags/v1.14.0" };
   for (const tag of ["v1.14.0", "1.14.0"]) {
-    checkReleaseVersion(tag, read, manual);
+    assert.equal(checkReleaseVersion(tag, read, manual), "v1.14.0");
     for (const ref of ["refs/heads/main", "refs/tags/v1.13.2", undefined]) {
       assert.throws(
         () => checkReleaseVersion(tag, read, { ...manual, ref }),
@@ -94,7 +124,7 @@ test("manual versioned builds require the matching Git tag and package versions"
 test("manual builds accept dev but reserve latest for release automation", () => {
   const manual = { manualImage: true, ref: "refs/heads/main" };
   const read = candidate("1.13.2");
-  checkReleaseVersion("dev", read, manual);
+  assert.equal(checkReleaseVersion("dev", read, manual), undefined);
   assert.throws(
     () => checkReleaseVersion("latest", read, manual),
     /publish latest/,
@@ -109,6 +139,56 @@ test("manual builds accept dev but reserve latest for release automation", () =>
     assert.throws(
       () => checkReleaseVersion(tag, read),
       /Expected a release tag/,
+    );
+  }
+});
+
+test("an older published release is valid only at its tagged commit", () => {
+  const release = {
+    tag_name: "v1.14.0",
+    draft: false,
+    published_at: "2026-12-25T00:35:56Z",
+    target_commitish: "main",
+  };
+  const sha = "a".repeat(40);
+  const api = (path) => {
+    if (path === "releases/tags/v1.14.0") return release;
+    assert.equal(path, "commits/refs/tags/v1.14.0");
+    return { sha };
+  };
+  checkPublishedRelease("v1.14.0", sha, api);
+  assert.throws(
+    () => checkPublishedRelease("v1.14.0", "b".repeat(40), api),
+    /checked-out commit/,
+  );
+});
+
+test("an existing tag alone, a draft, or a failed lookup cannot authorize publishing", () => {
+  const tag = "v1.14.1";
+  const sha = "a".repeat(40);
+  const published = {
+    tag_name: tag,
+    draft: false,
+    published_at: "2026-12-25T00:35:56Z",
+  };
+  for (const release of [
+    { ...published, draft: true },
+    { ...published, published_at: null },
+    { ...published, tag_name: "v1.14.0" },
+  ]) {
+    assert.throws(
+      () => checkPublishedRelease(tag, sha, () => release),
+      /No published/,
+    );
+  }
+  for (const failed of ["releases/", "commits/"]) {
+    assert.throws(
+      () =>
+        checkPublishedRelease(tag, sha, (path) => {
+          if (path.startsWith(failed)) throw new Error("lookup failed");
+          return published;
+        }),
+      /lookup failed/,
     );
   }
 });
@@ -149,10 +229,9 @@ test("both image workflows check the actual image tag before login", () => {
       step.uses?.startsWith("docker/login-action"),
     );
     assert.ok(check > 0 && check < login);
-    assert.equal(
-      steps[check].run.includes("--manual-image"),
-      name === "manual-docker-deploy",
-    );
+    const mode = name === "manual-docker-deploy" ? "--manual-image" : "--image";
+    assert.ok(steps[check].run.endsWith(mode));
+    assert.equal(steps[check].env.GH_TOKEN, "${{ github.token }}");
     const metadata = steps.filter((step) =>
       step.uses?.startsWith("docker/metadata-action"),
     );

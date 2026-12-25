@@ -30,7 +30,7 @@ jobs:
 
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Build the commit that triggered the job, even after a delayed approval.
           ref: ${{ github.sha }}
@@ -60,8 +60,9 @@ jobs:
 
       - name: Verify release version before publishing
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.get_latest_release.outputs.tag }}
-        run: node .github/scripts/check-release-version.cjs "$TAG"
+        run: node .github/scripts/check-release-version.cjs "$TAG" --image
 
       - name: Log in to Docker Hub
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
@@ -112,7 +113,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Generate artifact attestation Frontend
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-name: ghcr.io/${{ steps.repo.outputs.name }}-frontend
           subject-digest: ${{ steps.push-frontend.outputs.digest }}
@@ -144,7 +145,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Generate artifact attestation server
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-name: ghcr.io/${{ steps.repo.outputs.name }}-server
           subject-digest: ${{ steps.push-server.outputs.digest }}
@@ -176,7 +177,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Generate artifact attestation Garmin Microservice
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-name: ghcr.io/${{ steps.repo.outputs.name }}-garmin
           subject-digest: ${{ steps.push-garmin.outputs.digest }}
