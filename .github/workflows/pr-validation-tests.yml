@@ -8,6 +8,11 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
+      - ".github/scripts/check-release-version.cjs"
+      - ".github/scripts/check-release-version.test.cjs"
+      - ".github/workflows/draft-release.yml"
+      - ".github/workflows/auto-docker-deploy.yml"
+      - ".github/workflows/manual-docker-deploy.yml"
       - ".github/scripts/pr-policy.cjs"
       - ".github/scripts/pr-validation.test.cjs"
       - ".github/scripts/pr-commands.cjs"
@@ -30,6 +35,11 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
+      - ".github/scripts/check-release-version.cjs"
+      - ".github/scripts/check-release-version.test.cjs"
+      - ".github/workflows/draft-release.yml"
+      - ".github/workflows/auto-docker-deploy.yml"
+      - ".github/workflows/manual-docker-deploy.yml"
       - ".github/scripts/pr-policy.cjs"
       - ".github/scripts/pr-validation.test.cjs"
       - ".github/scripts/pr-commands.cjs"
@@ -66,4 +76,4 @@ jobs:
         with:
           node-version: "26"
       - run: pnpm install --filter . --frozen-lockfile --ignore-scripts
-      - run: node --test .github/scripts/pr-validation.test.cjs .github/scripts/pr-commands.test.cjs .github/scripts/pr-followup.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs
+      - run: node --test .github/scripts/check-release-version.test.cjs .github/scripts/pr-validation.test.cjs .github/scripts/pr-commands.test.cjs .github/scripts/pr-followup.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs

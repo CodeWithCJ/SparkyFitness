@@ -37,7 +37,7 @@ jobs:
 
       - name: Get latest release tag
         id: get_latest_release
-        uses: actions/github-script@v6
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             // A release run, or a dispatch from a v* tag, builds that tag, so name
@@ -45,34 +45,26 @@ jobs:
             // an older tag's code under a newer release's name.
             const release = context.payload.release;
             const builtTag =
-              context.eventName === 'release' && release && !release.prerelease && !release.draft
+              context.eventName === 'release' && release
                 ? release.tag_name
                 : context.eventName === 'workflow_dispatch' && context.ref.startsWith('refs/tags/')
                   ? context.ref.slice('refs/tags/'.length)
                   : null;
-            if (builtTag) {
-              core.setOutput('tag', builtTag);
-              // Approval can come late, and an older tag can be dispatched by
-              // hand, so only the newest release moves `latest`.
-              const { data: newest } = await github.rest.repos.getLatestRelease({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-              });
-              core.setOutput('latest', String(newest.tag_name === builtTag));
-              return;
-            }
-            core.setOutput('latest', 'true');
-            const { data: releases } = await github.rest.repos.listReleases({
+            // A dispatch on main rebuilds the newest release. Require a real
+            // version for the check below, even when moving the latest alias.
+            const { data: newest } = await github.rest.repos.getLatestRelease({
               owner: context.repo.owner,
               repo: context.repo.repo,
             });
-            const latestRelease = releases.find(release => !release.prerelease && !release.draft);
-            if (latestRelease) {
-              core.setOutput('tag', latestRelease.tag_name);
-            } else {
-              core.setOutput('tag', 'latest'); // Fallback if no releases found
-            }
+            const tag = builtTag || newest.tag_name;
+            core.setOutput('tag', tag);
+            core.setOutput('latest', String(tag === newest.tag_name));
           result-encoding: string
+
+      - name: Verify release version before publishing
+        env:
+          TAG: ${{ steps.get_latest_release.outputs.tag }}
+        run: node .github/scripts/check-release-version.cjs "$TAG"
 
       - name: Log in to Docker Hub
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
@@ -92,7 +84,7 @@ jobs:
 
       - name: Set lowercase repository name
         id: repo
-        run: echo "name=${GITHUB_REPOSITORY,,}" >> $GITHUB_OUTPUT
+        run: echo "name=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0

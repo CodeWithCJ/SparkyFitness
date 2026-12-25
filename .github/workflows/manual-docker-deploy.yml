@@ -39,6 +39,11 @@ jobs:
           # Nothing here pushes with git, so no token stays in .git/config.
           persist-credentials: false
 
+      - name: Verify versioned image tags before publishing
+        env:
+          TAG: ${{ inputs.tag }}
+        run: node .github/scripts/check-release-version.cjs "$TAG" --manual-image
+
       - name: Log in to Docker Hub
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:

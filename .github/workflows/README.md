@@ -134,6 +134,12 @@ Config lives in `release-please-config.json`; the current version in `.release-p
 
 **Triggers**: Manual workflow dispatch (`tag`, optional `previous_tag` and `target`)
 
+For a normal release, merge the Release Please PR and publish its draft. The manual workflow checks the target commit's application versions, `version.txt` and `.release-please-manifest.json` against the requested tag. It rejects existing tags and uses the checked commit SHA for both the notes and the draft, even if the target branch advances.
+
+For a four-part hotfix, run `pnpm run set-version v1.7.3.1` with the intended version and commit the changes first. The hotfix check leaves the two Release Please baseline files at their three-part version. To check a committed candidate locally, run `node .github/scripts/check-release-version.cjs v1.7.3.1` from that checkout.
+
+If a published release has incorrect versions, keep its tag and images intact. Reconcile the Release Please baseline with the published version, then cut a new patch release through the normal process.
+
 ---
 
 ### Deployment Workflows
@@ -143,6 +149,8 @@ Config lives in `release-please-config.json`; the current version in `.release-p
 **Purpose**: Build and push the Docker images for a release
 
 **Triggers**: Release publication, and manual workflow dispatch. Its job runs in the `release` environment, so it waits for a maintainer's approval and can only run from `main` or a `v*` tag. A run from a tag names the images after that tag. Only the newest release moves the `latest` tag, so approving an older release's run late, or dispatching an older tag, does not move it back.
+
+Before registry login, the workflow checks the selected release tag against the checked-out commit, including releases published directly on GitHub. A mismatch stops all three image builds. The manual image workflow applies the same check to version tags and still accepts development tags such as `dev`.
 
 **Requires**: `DOCKER_USERNAME`, `DOCKER_PASSWORD` and `GHCR_TOKEN` in the `release` environment. See [GHCR publishing](#ghcr-publishing).
 
@@ -410,7 +418,7 @@ Each point below was tried, broke, or was ruled out. Change one only with a new 
 
 ### Testing Workflows Locally
 
-Run the PR workflow regression tests with `pnpm install --filter . --frozen-lockfile --ignore-scripts` and `node --test .github/scripts/pr-validation.test.cjs .github/scripts/pr-commands.test.cjs .github/scripts/pr-followup.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs`. They run in `pr-validation-tests.yml`.
+Run the PR workflow regression tests with `pnpm install --filter . --frozen-lockfile --ignore-scripts` and `node --test .github/scripts/check-release-version.test.cjs .github/scripts/pr-validation.test.cjs .github/scripts/pr-commands.test.cjs .github/scripts/pr-followup.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs`. They run in `pr-validation-tests.yml`.
 
 You can test GitHub Actions locally using [act](https://github.com/nektos/act):
 
