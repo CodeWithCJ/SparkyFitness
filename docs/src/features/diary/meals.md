@@ -94,6 +94,8 @@ You can change the amounts or swap a food for the next cooking session. Past dia
 
 ### Keeping a meal as a recipe
 
+**Recipe book** is on by default. You can turn it off under **Settings → Features → Nutrition** separately on the website and in the mobile app. You can still edit, log, plan and share saved meals, import Mealie ingredients and use your shopping list. Turn it back on to see your recipe details again.
+
 Any saved meal can also be a recipe. In the meal editor (web) or the meal form (mobile), the optional **Recipe** section adds:
 
 - **Prep time** and **Cook time** in minutes. The total is shown on the meal.

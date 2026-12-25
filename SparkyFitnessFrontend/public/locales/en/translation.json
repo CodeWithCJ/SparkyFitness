@@ -4071,6 +4071,12 @@
       "aiCoaches": {
         "description": "AI coaches that watch your food, training and sleep and send a short message when something is worth saying. Set them up in Settings → Wellness → Coaches."
       },
+      "recipeBook": {
+        "label": "Recipe book",
+        "discardChanges": "Discard recipe changes",
+        "paused": "Recipe book is off. Turn it back on to continue your draft.",
+        "description": "Show recipe details, filters, cooking instructions and imports from a link, text or photo. Saved meals stay available when this is off."
+      },
       "recipesTab": {
         "label": "Recipes tab"
       },
@@ -7881,6 +7887,7 @@
       "routines": "Personal care to tick off each day",
       "symptoms": "How you feel, and what sets it off",
       "fasting": "A fasting timer and history",
+      "recipeBook": "Recipes and cooking steps",
       "mindfulness": "Breathing and meditation",
       "offInMobileApp": "Currently off in the mobile app",
       "offOnWebsite": "Currently off on the website",

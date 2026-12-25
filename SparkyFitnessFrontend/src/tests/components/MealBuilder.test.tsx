@@ -14,6 +14,14 @@ jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
 
+jest.mock('@/hooks/Settings/useFeatureChoices', () => ({
+  useSetWebFeatureChoice: () => ({
+    state: 'ready',
+    isPending: false,
+    setFeatureOn: jest.fn(),
+  }),
+}));
+
 // Mock contexts
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ activeUserId: 'test-user-id' }),
@@ -513,6 +521,185 @@ describe('MealBuilder', () => {
       );
     });
   });
+
+  it('saves meal changes without validating or replacing a hidden recipe', async () => {
+    mockGetMealById.mockResolvedValue({
+      id: 'meal1',
+      name: 'Soup',
+      serving_size: 1,
+      serving_unit: 'serving',
+      source_url: 'legacy link',
+      tags: ['Dinner'],
+      recipe_steps: [{ text: 'Chop', section: null, timer_seconds: null }],
+      foods: sampleFoods,
+    });
+    mockUpdateMeal.mockResolvedValue({ id: 'meal1' });
+    renderWithClient(<MealBuilder mealId="meal1" showRecipeBook={false} />);
+    const name = await screen.findByDisplayValue('Soup');
+    expect(screen.queryByDisplayValue('Chop')).toBeNull();
+    expect(screen.queryByText('Add step')).toBeNull();
+    fireEvent.change(name, { target: { value: 'Hot soup' } });
+    fireEvent.click(screen.getByText('Save Meal'));
+    await waitFor(() => expect(mockUpdateMeal).toHaveBeenCalled());
+    const saved = mockUpdateMeal.mock.calls[0][1];
+    expect(saved.name).toBe('Hot soup');
+    for (const key of [
+      'prep_minutes',
+      'cook_minutes',
+      'tags',
+      'source_url',
+      'recipe_steps',
+    ]) {
+      expect(saved).not.toHaveProperty(key);
+    }
+  });
+
+  it('pauses a manually edited recipe and restores the edits for saving', async () => {
+    mockGetMealById.mockResolvedValue({
+      id: 'meal1',
+      name: 'Soup',
+      serving_size: 1,
+      serving_unit: 'serving',
+      recipe_steps: [{ text: 'Chop', section: null, timer_seconds: null }],
+      foods: sampleFoods,
+    });
+    mockUpdateMeal.mockResolvedValue({ id: 'meal1' });
+    const { rerender } = renderWithClient(<MealBuilder mealId="meal1" />);
+    fireEvent.change(await screen.findByDisplayValue('Chop'), {
+      target: { value: 'Chop finely' },
+    });
+    rerender(<MealBuilder mealId="meal1" showRecipeBook={false} />);
+    expect(screen.queryByText('Save Meal')).toBeNull();
+    expect(screen.getByText('Turn on')).toBeInTheDocument();
+    rerender(<MealBuilder mealId="meal1" />);
+    expect(screen.getByDisplayValue('Chop finely')).toBeVisible();
+    fireEvent.click(screen.getByText('Save Meal'));
+    await waitFor(() => expect(mockUpdateMeal).toHaveBeenCalled());
+    expect(mockUpdateMeal.mock.calls[0][1].recipe_steps[0].text).toBe(
+      'Chop finely'
+    );
+  });
+
+  describe('unfinished recipe tags', () => {
+    beforeEach(() => {
+      mockGetMealById.mockResolvedValue({
+        id: 'meal1',
+        name: 'Soup',
+        tags: ['Dinner'],
+        serving_size: 1,
+        serving_unit: 'serving',
+        foods: sampleFoods,
+      });
+      mockUpdateMeal.mockResolvedValue({ id: 'meal1' });
+    });
+
+    it('pauses for pending text alone and restores it for a single commit', async () => {
+      const { rerender } = renderWithClient(<MealBuilder mealId="meal1" />);
+      fireEvent.change(await screen.findByLabelText('Tags'), {
+        target: { value: '  Vegetar' },
+      });
+      rerender(<MealBuilder mealId="meal1" showRecipeBook={false} />);
+      expect(screen.queryByText('Save Meal')).toBeNull();
+      expect(screen.getByText('Turn on')).toBeInTheDocument();
+
+      rerender(<MealBuilder mealId="meal1" />);
+      const input = screen.getByLabelText('Tags');
+      expect(input).toHaveValue('  Vegetar');
+      fireEvent.change(input, { target: { value: '  Vegetarian' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(input).toHaveValue('');
+      fireEvent.change(input, { target: { value: 'Unfinished' } });
+      fireEvent.click(screen.getByText('Save Meal'));
+      await waitFor(() => expect(mockUpdateMeal).toHaveBeenCalled());
+      expect(mockUpdateMeal.mock.calls[0][1].tags).toEqual([
+        'Dinner',
+        'Vegetarian',
+      ]);
+    });
+
+    it('discards pending text and restores the original saved tags', async () => {
+      const { rerender } = renderWithClient(<MealBuilder mealId="meal1" />);
+      const input = await screen.findByLabelText('Tags');
+      fireEvent.change(input, { target: { value: 'Quick' } });
+      fireEvent.keyDown(input, { key: ',' });
+      expect(input).toHaveValue('');
+      fireEvent.change(input, { target: { value: 'Veg' } });
+      rerender(<MealBuilder mealId="meal1" showRecipeBook={false} />);
+      fireEvent.click(screen.getByText('Discard recipe changes'));
+      expect(screen.getByText('Save Meal')).toBeVisible();
+
+      rerender(<MealBuilder mealId="meal1" />);
+      expect(screen.getByLabelText('Tags')).toHaveValue('');
+      expect(screen.getByText('Dinner')).toBeVisible();
+      expect(screen.queryByText('Quick')).toBeNull();
+    });
+
+    it('clears pending text when another meal loads', async () => {
+      const { rerender } = renderWithClient(<MealBuilder mealId="meal1" />);
+      fireEvent.change(await screen.findByLabelText('Tags'), {
+        target: { value: 'Veg' },
+      });
+      mockGetMealById.mockResolvedValue({
+        id: 'meal2',
+        name: 'Salad',
+        foods: sampleFoods,
+      });
+      rerender(<MealBuilder mealId="meal2" />);
+      await screen.findByDisplayValue('Salad');
+      expect(screen.getByLabelText('Tags')).toHaveValue('');
+    });
+  });
+
+  it.each([false, true])(
+    'copies the saved recipe while off (initial recipe visibility: %s)',
+    async (initiallyVisible) => {
+      const recipe = {
+        prep_minutes: 10,
+        cook_minutes: 20,
+        source_url: 'https://example.com/soup',
+        tags: ['Dinner'],
+        recipe_steps: [{ text: 'Simmer', section: 'Soup', timer_seconds: 125 }],
+      };
+      mockGetMealById.mockResolvedValue({
+        id: 'meal1',
+        name: 'Soup',
+        is_public: true,
+        serving_size: 1,
+        serving_unit: 'serving',
+        foods: sampleFoods,
+        ...recipe,
+      });
+      mockCreateMeal.mockResolvedValue({ id: 'copy' });
+      const { rerender } = renderWithClient(
+        <MealBuilder
+          duplicateFromMealId="meal1"
+          showRecipeBook={initiallyVisible}
+        />
+      );
+
+      await screen.findByDisplayValue('Soup (copy)');
+      if (initiallyVisible) {
+        // A late preference must not save edits the user can no longer see.
+        fireEvent.change(screen.getByDisplayValue('Simmer'), {
+          target: { value: 'Unsaved step' },
+        });
+        rerender(
+          <MealBuilder duplicateFromMealId="meal1" showRecipeBook={false} />
+        );
+        expect(screen.queryByDisplayValue('Unsaved step')).toBeNull();
+        expect(screen.queryByText('Save Meal')).toBeNull();
+        fireEvent.click(screen.getByText('Discard recipe changes'));
+      }
+      expect(screen.queryByDisplayValue('Simmer')).toBeNull();
+      fireEvent.click(screen.getByText('Save Meal'));
+      await waitFor(() => expect(mockCreateMeal).toHaveBeenCalled());
+      expect(mockCreateMeal.mock.calls[0][0]).toMatchObject({
+        ...recipe,
+        is_public: false,
+      });
+      expect(mockUpdateMeal).not.toHaveBeenCalled();
+    }
+  );
 
   it('blocks saving a recipe with an invalid source link', async () => {
     mockGetMealById.mockResolvedValue({

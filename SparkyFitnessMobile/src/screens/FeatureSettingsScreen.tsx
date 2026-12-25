@@ -158,9 +158,14 @@ function ChoiceFeatureRows({
   useRefetchOnFocus(choice.reload, choice.state === 'serverTooOld');
   const lines = [
     description,
-    t('featureSettings.appOnly', {
-      defaultValue: 'Only this app. The website has its own switch.',
-    }),
+    isFeatureOffered(feature, 'web')
+      ? t('featureSettings.appOnly', {
+          defaultValue:
+            'Affects mobile apps only. The website has its own switch.',
+        })
+      : t('featureSettings.mobileOnly', {
+          defaultValue: 'Affects mobile apps only.',
+        }),
   ];
   if (choice.state === 'serverTooOld') {
     lines.push(
@@ -370,6 +375,23 @@ function AiCoachesFeatureRows() {
   );
 }
 
+function RecipeBookFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="recipeBook"
+      icon="book"
+      title={t('featureSettings.recipeBook.title', {
+        defaultValue: 'Recipe book',
+      })}
+      description={t('featureSettings.recipeBook.description', {
+        defaultValue:
+          'Show recipe details, filters, cooking instructions and imports from a link, text or photo. Saved meals stay available when this is off.',
+      })}
+    />
+  );
+}
+
 /** The Library tab becomes the recipe library; the rest of Library is one tap
  * away from it. Off by default. */
 function RecipesTabFeatureRows() {
@@ -466,6 +488,8 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <MindfulnessFeatureRows />;
     case 'aiCoaches':
       return <AiCoachesFeatureRows />;
+    case 'recipeBook':
+      return <RecipeBookFeatureRows />;
     case 'recipesTab':
       return <RecipesTabFeatureRows />;
     case 'seasonal':
@@ -484,6 +508,7 @@ export default function FeatureSettingsScreen(
 ) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
+  const showRecipeBook = useMobileFeatures().isEnabled('recipeBook');
   const usesNativeHeader = useNativeIOSHeadersActive();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const header = useScreenHeader({
@@ -512,7 +537,8 @@ export default function FeatureSettingsScreen(
           const keys = FEATURE_KEYS.filter(
             (key) =>
               OPTIONAL_FEATURES[key].group === group &&
-              isFeatureOffered(key, 'mobile')
+              isFeatureOffered(key, 'mobile') &&
+              (key !== 'recipesTab' || showRecipeBook)
           );
           if (keys.length === 0) return null;
           return (
