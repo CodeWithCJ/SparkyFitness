@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import {
   useClaimRecovery,
+  useConfirmRecoveryContact,
   useGenerateRecoveryCodes,
   useRecoveryStatus,
   useRemoveRecoveryContact,
@@ -33,6 +34,7 @@ export function RecoveryCard() {
     t('account.recovery.requestSent', 'Request sent.')
   );
   const removeContact = useRemoveRecoveryContact();
+  const confirmContact = useConfirmRecoveryContact();
   const startReset = useStartRecovery(
     t('account.recovery.started', 'Started. They have been told.')
   );
@@ -53,6 +55,11 @@ export function RecoveryCard() {
       { email, waitDays, password },
       { onSuccess: () => setEmail('') }
     );
+  };
+
+  const handleConfirmContact = async () => {
+    const password = await askPassword();
+    if (password !== null) confirmContact.mutate(password);
   };
 
   const date = (value: string) =>
@@ -129,7 +136,14 @@ export function RecoveryCard() {
               })}
               {data.contact.status === 'pending' &&
                 ` · ${t('account.recovery.pending', 'Pending')}`}
+              {data.contact.status === 'accepted' &&
+                ` · ${t('account.child.toConfirm', 'Waiting for you to confirm')}`}
             </span>
+            {data.contact.status === 'accepted' && (
+              <Button size="sm" onClick={handleConfirmContact}>
+                {t('account.child.confirm', 'Confirm')}
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"

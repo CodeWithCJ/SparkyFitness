@@ -4387,8 +4387,8 @@
     "mockup": {
       "customChartsTitle": "Weight and calories",
       "customChartsBadge": "Dashboard",
-      "customChartsSeries": "2 series \u00b7 weekly",
-      "customChartsTrend": "Trend \u22120.3 kg/wk",
+      "customChartsSeries": "2 series · weekly",
+      "customChartsTrend": "Trend −0.3 kg/wk",
       "offlineBadge": "Offline",
       "offlineWaiting": "Waiting to upload",
       "offlineQueueItems": "1 workout, 2 foods, 1 drink",
@@ -14808,6 +14808,8 @@
     "cancelReset": "Cancel the reset",
     "decline": "Decline",
     "accept": "Accept",
-    "actionFailed": "That did not work. Please try again."
+    "actionFailed": "That did not work. Please try again.",
+    "needsConfirmation": "Accepted. It starts once they confirm it is you.",
+    "useWebsite": "You are connected with an API key. Answer this on your server's website."
   }
 }

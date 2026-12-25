@@ -15,8 +15,8 @@ export async function answerAccountRequest(
   kind: AccountRequestKind,
   id: string,
   accept: boolean
-): Promise<void> {
-  await apiFetch({
+): Promise<{ needsConfirmation?: boolean }> {
+  return apiFetch<{ needsConfirmation?: boolean }>({
     endpoint: `/api/v2/account/requests/${kind}/${id}/${accept ? 'accept' : 'decline'}`,
     serviceName: 'Account API',
     operation: 'answer account request',

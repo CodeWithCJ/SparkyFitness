@@ -69,4 +69,16 @@ function sweepExpired() {
   void trackBackgroundWork(sweep);
 }
 
-export default { hit };
+/** Forgets the hits counted for `key`. */
+async function clear(key: string): Promise<void> {
+  const client = await getSystemClient();
+  try {
+    await client.query('DELETE FROM system.rate_limit_windows WHERE key = $1', [
+      key,
+    ]);
+  } finally {
+    client.release();
+  }
+}
+
+export default { hit, clear };

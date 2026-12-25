@@ -332,6 +332,7 @@ router.put('/users/:userId/status', async (req, res, next) => {
  *           schema:
  *             type: object
  *             properties:
+ *               currentPassword: { type: string, description: The admin's own password. }
  *               role:
  *                 type: string
  *                 enum: [user, admin]
@@ -587,6 +588,13 @@ router.post('/users/:userId/reset-password', async (req, res, next) => {
  *           format: uuid
  *         required: true
  *         description: The ID of the user to reset MFA for.
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               currentPassword: { type: string, description: The admin's own password. }
  *     responses:
  *       200:
  *         description: MFA reset successfully.
@@ -615,6 +623,51 @@ router.post('/users/:userId/mfa/reset', async (req, res, next) => {
 });
 // Invites (#3006): the person chooses their own password, and the admin gets a
 // link only when the server cannot email it.
+//
+// Changing a role, deleting a user, resetting MFA and creating an invite all
+// need `currentPassword` in the body. An admin without a password (single
+// sign-on) needs a sign-in from the last 15 minutes instead.
+/**
+ * @swagger
+ * /admin/invites:
+ *   get:
+ *     summary: List open account invites
+ *     tags: [Admin]
+ *     responses:
+ *       200:
+ *         description: Open invites.
+ *   post:
+ *     summary: Invite someone by email
+ *     tags: [Admin]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [email]
+ *             properties:
+ *               email: { type: string, format: email }
+ *               currentPassword:
+ *                 type: string
+ *                 description: The admin's own password. Leave out for an account without one.
+ *     responses:
+ *       201:
+ *         description: The invite, with its link when the server cannot email it.
+ *       403:
+ *         description: Password wrong, or the sign-in is too old.
+ * /admin/invites/{inviteId}:
+ *   delete:
+ *     summary: Revoke an open invite
+ *     tags: [Admin]
+ *     parameters:
+ *       - { in: path, name: inviteId, required: true, schema: { type: string } }
+ *     responses:
+ *       200:
+ *         description: Revoked.
+ *       404:
+ *         description: No open invite with that id.
+ */
 router.get('/invites', async (req, res) => {
   res.json({ invites: await listOpenInvites() });
 });

@@ -83,6 +83,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS account_security_events_daily_idx
     ON public.account_security_events (user_id, actor_user_id, event_type, event_day)
     WHERE event_type IN ('account_opened', 'admin_signed_in');
 
+-- 'accepted': the invited account could not be verified, so it waits to be
+-- confirmed and grants nothing yet.
+ALTER TABLE public.child_account_parents
+    DROP CONSTRAINT IF EXISTS child_account_parents_status_check;
+ALTER TABLE public.child_account_parents
+    ADD CONSTRAINT child_account_parents_status_check
+    CHECK (status IN ('pending', 'accepted', 'active'));
+ALTER TABLE public.account_recovery_contacts
+    DROP CONSTRAINT IF EXISTS account_recovery_contacts_status_check;
+ALTER TABLE public.account_recovery_contacts
+    ADD CONSTRAINT account_recovery_contacts_status_check
+    CHECK (status IN ('pending', 'accepted', 'active'));
+
 ALTER TABLE public.global_settings
     ADD COLUMN IF NOT EXISTS enable_child_accounts boolean NOT NULL DEFAULT false;
 

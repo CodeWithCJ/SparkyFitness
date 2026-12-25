@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { toast } from '@/hooks/use-toast';
 import {
   useAccountRequests,
   useAnswerRequest,
@@ -50,6 +51,23 @@ export function PendingRequestsCard() {
     })),
   ];
 
+  const respond = (item: Item, accept: boolean) =>
+    answer.mutate(
+      { kind: item.kind, id: item.id, accept },
+      {
+        onSuccess: (result) => {
+          if (result?.needsConfirmation) {
+            toast({
+              description: t(
+                'account.requests.needsConfirmation',
+                'Accepted. It starts once they confirm it is you.'
+              ),
+            });
+          }
+        },
+      }
+    );
+
   if (items.length === 0) return null;
 
   return (
@@ -70,9 +88,7 @@ export function PendingRequestsCard() {
               <Button
                 size="sm"
                 disabled={answer.isPending}
-                onClick={() =>
-                  answer.mutate({ kind: item.kind, id: item.id, accept: true })
-                }
+                onClick={() => respond(item, true)}
               >
                 {t('account.requests.accept', 'Accept')}
               </Button>
@@ -80,9 +96,7 @@ export function PendingRequestsCard() {
                 size="sm"
                 variant="outline"
                 disabled={answer.isPending}
-                onClick={() =>
-                  answer.mutate({ kind: item.kind, id: item.id, accept: false })
-                }
+                onClick={() => respond(item, false)}
               >
                 {t('account.requests.decline', 'Decline')}
               </Button>

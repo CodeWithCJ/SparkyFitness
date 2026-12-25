@@ -607,7 +607,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({
           </div>
         </nav>
 
-        <AccountNoticeBanner enabled={!isActingOnBehalf} />
+        <AccountNoticeBanner showRequests={!isActingOnBehalf} />
 
         <div className="pb-16 sm:pb-0">
           {/* Don't mount a disallowed page while the redirect effect runs, or it

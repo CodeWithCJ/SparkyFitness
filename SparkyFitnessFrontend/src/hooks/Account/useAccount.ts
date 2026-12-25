@@ -5,6 +5,7 @@ import {
   deleteFamilyAccess,
 } from '@/api/Settings/familyAccessService';
 import { accountKeys } from '@/api/keys/account';
+import { authKeys } from '@/api/keys/auth';
 import { familyAccessKeys } from '@/api/keys/settings';
 
 /** Someone else can change these, so they are read again whenever shown. */
@@ -27,6 +28,11 @@ export const useRecoveryStatus = () =>
   useQuery({
     queryKey: accountKeys.recovery(),
     queryFn: accountService.getRecovery,
+    // A waiting reset becomes claimable while the page is open.
+    refetchInterval: (query) =>
+      query.state.data?.trustedBy.some((person) => person.request)
+        ? 60 * 1000
+        : false,
   });
 
 export const useAccountHistory = () =>
@@ -56,6 +62,8 @@ export function useAccountAction<TVariables, TResult>(
       Promise.all([
         queryClient.invalidateQueries({ queryKey: accountKeys.all }),
         queryClient.invalidateQueries({ queryKey: familyAccessKeys.all }),
+        // The profile switcher lists who can be opened.
+        queryClient.invalidateQueries({ queryKey: authKeys.identity }),
       ]),
     meta: successMessage ? { successMessage } : undefined,
   });
@@ -136,7 +144,17 @@ export const useShareChildReports = (childId: string, successMessage: string) =>
 export const useRemoveChildShare = () => useAccountAction(deleteFamilyAccess);
 
 export const useRequestParent = (successMessage: string) =>
-  useAccountAction(accountService.requestParent, successMessage);
+  useAccountAction(
+    (vars: { email: string; currentPassword: string }) =>
+      accountService.requestParent(vars.email, vars.currentPassword),
+    successMessage
+  );
+
+export const useConfirmParent = () =>
+  useAccountAction(accountService.confirmParent);
+
+export const useConfirmRecoveryContact = () =>
+  useAccountAction(accountService.confirmContact);
 
 export const useCancelParentRequest = () =>
   useAccountAction(accountService.cancelParentRequest);

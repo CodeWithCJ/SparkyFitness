@@ -74,7 +74,7 @@ export const childParentSchema = z.object({
   id: z.string(),
   email: z.string(),
   full_name: z.string().nullable(),
-  status: z.enum(['pending', 'active']),
+  status: z.enum(['pending', 'accepted', 'active']),
 });
 
 export const childAccountSchema = z.object({
@@ -148,7 +148,7 @@ export const recoveryStatusResponseSchema = z.object({
     .object({
       email: z.string(),
       wait_days: z.number(),
-      status: z.enum(['pending', 'active']),
+      status: z.enum(['pending', 'accepted', 'active']),
     })
     .nullable(),
   /** People who chose the signed-in account as their trusted contact. */

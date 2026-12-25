@@ -14540,7 +14540,8 @@
       "recoveryContact": "{{name}} ({{email}}) asks you to be their trusted contact, to help them back in if they are locked out.",
       "title": "Waiting for your answer",
       "accept": "Accept",
-      "decline": "Decline"
+      "decline": "Decline",
+      "needsConfirmation": "Accepted. It starts once they confirm it is you."
     },
     "child": {
       "verifyNotice": "A verification email was sent. You get access once it is confirmed.",
@@ -14576,7 +14577,9 @@
       "parentName": "Parent: {{name}}",
       "add": "Add child",
       "requestParent": "Under 18? Ask a parent to manage this account",
-      "ask": "Ask"
+      "ask": "Ask",
+      "toConfirm": "Waiting for you to confirm",
+      "confirm": "Confirm"
     },
     "history": {
       "opened": "Opened your account",

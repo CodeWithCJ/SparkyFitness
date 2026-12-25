@@ -2,6 +2,7 @@ import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Button from './ui/Button';
 import { useAccountNotices } from '../hooks/useAccountNotices';
+import { useServerConfigs } from '../hooks/useServerConfigs';
 import type { AccountRequestKind } from '../services/api/accountApi';
 
 interface Item {
@@ -14,6 +15,8 @@ interface Item {
 export default function AccountNoticeCard() {
   const { t, i18n } = useTranslation();
   const { data, answer, cancelRecovery } = useAccountNotices();
+  // The server takes an answer only from a signed-in session, not an API key.
+  const apiKeyOnly = useServerConfigs().activeConfig?.authType === 'apiKey';
 
   const resets = data?.recoveryRequests ?? [];
   const items: Item[] = [
@@ -83,27 +86,36 @@ export default function AccountNoticeCard() {
           className="mb-2 rounded-2xl border border-accent-primary bg-accent-primary/10 p-4"
         >
           <Text className="text-sm text-text-primary mb-2">{item.text}</Text>
-          <View className="flex-row justify-end">
-            <Button
-              variant="link"
-              disabled={answer.isPending}
-              onPress={() =>
-                answer.mutate({ kind: item.kind, id: item.id, accept: false })
-              }
-            >
-              {t('account.decline', { defaultValue: 'Decline' })}
-            </Button>
-            <Button
-              variant="primary"
-              disabled={answer.isPending}
-              onPress={() =>
-                answer.mutate({ kind: item.kind, id: item.id, accept: true })
-              }
-              className="ml-3 py-2"
-            >
-              {t('account.accept', { defaultValue: 'Accept' })}
-            </Button>
-          </View>
+          {apiKeyOnly ? (
+            <Text className="text-sm text-text-secondary">
+              {t('account.useWebsite', {
+                defaultValue:
+                  "You are connected with an API key. Answer this on your server's website.",
+              })}
+            </Text>
+          ) : (
+            <View className="flex-row justify-end">
+              <Button
+                variant="link"
+                disabled={answer.isPending}
+                onPress={() =>
+                  answer.mutate({ kind: item.kind, id: item.id, accept: false })
+                }
+              >
+                {t('account.decline', { defaultValue: 'Decline' })}
+              </Button>
+              <Button
+                variant="primary"
+                disabled={answer.isPending}
+                onPress={() =>
+                  answer.mutate({ kind: item.kind, id: item.id, accept: true })
+                }
+                className="ml-3 py-2"
+              >
+                {t('account.accept', { defaultValue: 'Accept' })}
+              </Button>
+            </View>
+          )}
         </View>
       ))}
     </View>

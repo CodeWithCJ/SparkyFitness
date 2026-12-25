@@ -18,7 +18,11 @@ export const accountService = {
     api.get('/v2/account/history'),
   getRequests: (): Promise<AccountRequestsResponse> =>
     api.get('/v2/account/requests', { suppressErrorToast: true }),
-  answerRequest: (kind: RequestKind, id: string, accept: boolean) =>
+  answerRequest: (
+    kind: RequestKind,
+    id: string,
+    accept: boolean
+  ): Promise<{ needsConfirmation?: boolean }> =>
     api.post(
       `/v2/account/requests/${kind}/${id}/${accept ? 'accept' : 'decline'}`
     ),
@@ -46,8 +50,13 @@ export const accountService = {
     api.put(`/v2/account/children/${childId}/password`, {
       body: { password, currentPassword },
     }),
-  requestParent: (email: string) =>
-    api.post('/v2/account/parents', { body: { email } }),
+  requestParent: (email: string, currentPassword: string) =>
+    api.post('/v2/account/parents', { body: { email, currentPassword } }),
+  confirmParent: (id: string) => api.post(`/v2/account/parents/${id}/confirm`),
+  confirmContact: (currentPassword: string) =>
+    api.post('/v2/account/recovery/contact/confirm', {
+      body: { currentPassword },
+    }),
   cancelParentRequest: (id: string) => api.delete(`/v2/account/parents/${id}`),
 
   getRecovery: (): Promise<RecoveryStatusResponse> =>

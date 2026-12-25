@@ -58,6 +58,10 @@ async function createResetToken(
 export async function generateRecoveryCodes(userId: string) {
   const codes = Array.from({ length: CODE_COUNT }, newCode);
   await withSystemTransaction(async (client) => {
+    // Two requests at once would otherwise leave both batches valid.
+    await client.query('SELECT 1 FROM "user" WHERE id = $1 FOR NO KEY UPDATE', [
+      userId,
+    ]);
     await client.query(
       'DELETE FROM account_recovery_codes WHERE user_id = $1',
       [userId]
@@ -90,19 +94,31 @@ export async function recoverWithCode(email: string, code: string) {
   const used =
     user && !user.banned
       ? await withSystemClient(async (client) => {
-          const { rowCount } = await client.query(
+          const { rows } = await client.query<{ id: string }>(
             `UPDATE account_recovery_codes SET used_at = now()
-              WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL`,
+              WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL
+              RETURNING id`,
             [user.id, hashToken(normalizeCode(code))]
           );
-          return !!rowCount;
+          return rows[0]?.id;
         })
-      : false;
+      : undefined;
   if (!user || !used) throw httpError(400, INVALID_CODE);
   await recordAccountEvent(user.id, null, 'recovery', { action: 'code_used' });
-  return {
-    token: await createResetToken(user.id, CODE_RESET_MINUTES * 60 * 1000),
-  };
+  try {
+    return {
+      token: await createResetToken(user.id, CODE_RESET_MINUTES * 60 * 1000),
+    };
+  } catch (error) {
+    // No token was made, so the code can be used again.
+    await withSystemClient((client) =>
+      client.query(
+        'UPDATE account_recovery_codes SET used_at = NULL WHERE id = $1',
+        [used]
+      )
+    );
+    throw error;
+  }
 }
 
 export async function getRecoveryStatus(
@@ -117,7 +133,7 @@ export async function getRecoveryStatus(
     const contact = await client.query<{
       email: string;
       wait_days: number;
-      status: 'pending' | 'active';
+      status: 'pending' | 'accepted' | 'active';
     }>(
       `SELECT contact_email AS email, wait_days, status
          FROM account_recovery_contacts WHERE user_id = $1`,
@@ -168,6 +184,9 @@ export async function setRecoveryContact(
   await requireEmailPasswordLogin();
   const me = await findIdentityById(userId);
   if (!me) throw httpError(404, 'Account not found.');
+  if (me.is_restricted_child) {
+    throw httpError(403, 'A parent resets the password for this account.');
+  }
   if (me.email.toLowerCase() === email) {
     throw httpError(400, 'Choose someone other than yourself.');
   }
@@ -243,21 +262,50 @@ export async function answerContactRequest(
   userId: string,
   ownerUserId: string,
   accept: boolean
-): Promise<void> {
+): Promise<{ needsConfirmation: boolean }> {
+  // An address nobody verified could have been registered by anyone, so the
+  // owner has to confirm who accepted.
   const answered = await withSystemClient(async (client) => {
     const sql = accept
       ? `UPDATE account_recovery_contacts c
-            SET status = 'active', contact_user_id = me.id, accepted_at = now()
+            SET status = CASE WHEN me.email_verified THEN 'active' ELSE 'accepted' END,
+                contact_user_id = me.id, accepted_at = now()
            FROM "user" me
-          WHERE c.user_id = $1 AND me.id = $2 AND ${MY_CONTACT_REQUEST}`
+          WHERE c.user_id = $1 AND me.id = $2 AND ${MY_CONTACT_REQUEST}
+          RETURNING c.status`
       : `DELETE FROM account_recovery_contacts c USING "user" me
-          WHERE c.user_id = $1 AND me.id = $2 AND ${MY_CONTACT_REQUEST}`;
-    const { rowCount } = await client.query(sql, [ownerUserId, userId]);
-    return !!rowCount;
+          WHERE c.user_id = $1 AND me.id = $2 AND ${MY_CONTACT_REQUEST}
+          RETURNING c.status`;
+    const { rows } = await client.query<{ status: string }>(sql, [
+      ownerUserId,
+      userId,
+    ]);
+    return rows[0];
   });
   if (!answered) throw httpError(404, 'Request not found.');
   await recordAccountEvent(ownerUserId, userId, 'recovery', {
     action: accept ? 'contact_accepted' : 'contact_declined',
+  });
+  return { needsConfirmation: accept && answered.status === 'accepted' };
+}
+
+/** The owner confirms a contact whose email the server could not verify. */
+export async function confirmRecoveryContact(userId: string): Promise<void> {
+  const me = await findIdentityById(userId);
+  if (me?.is_restricted_child) {
+    throw httpError(403, 'A parent resets the password for this account.');
+  }
+  const confirmed = await withSystemClient(async (client) => {
+    const { rowCount } = await client.query(
+      `UPDATE account_recovery_contacts SET status = 'active'
+        WHERE user_id = $1 AND status = 'accepted'`,
+      [userId]
+    );
+    return !!rowCount;
+  });
+  if (!confirmed) throw httpError(404, 'Request not found.');
+  await recordAccountEvent(userId, userId, 'recovery', {
+    action: 'contact_confirmed',
   });
 }
 
@@ -379,9 +427,22 @@ export async function claimContactRecovery(
   await recordAccountEvent(row.user_id, contactUserId, 'recovery', {
     action: 'reset_link_issued',
   });
-  const token = await createResetToken(
-    row.user_id,
-    CONTACT_RESET_HOURS * 60 * 60 * 1000
-  );
+  let token: string;
+  try {
+    token = await createResetToken(
+      row.user_id,
+      CONTACT_RESET_HOURS * 60 * 60 * 1000
+    );
+  } catch (error) {
+    // No link was made, so the contact can ask again.
+    await withSystemClient((client) =>
+      client.query(
+        `UPDATE account_recovery_requests SET status = 'waiting', resolved_at = NULL
+          WHERE id = $1`,
+        [requestId]
+      )
+    );
+    throw error;
+  }
   return { link: frontendUrl(`/reset-password?token=${token}`) };
 }

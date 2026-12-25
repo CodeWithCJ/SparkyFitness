@@ -1,4 +1,5 @@
 import type { Request } from 'express';
+import rateLimitWindowRepository from '../models/rateLimitWindowRepository.js';
 import userRepository from '../models/userRepository.js';
 import { verifyCurrentPassword } from '../services/authService.js';
 
@@ -33,6 +34,9 @@ export async function requireFreshProof(
       }
       throw error;
     }
+    // Only wrong guesses should count: a bulk action sends one right password
+    // many times.
+    await rateLimitWindowRepository.clear(`password-check|${userId}`);
     return;
   }
   const signedInAt = req.sessionCreatedAt?.getTime() ?? 0;

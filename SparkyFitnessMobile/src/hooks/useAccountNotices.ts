@@ -49,6 +49,16 @@ export function useAccountNotices() {
       id: string;
       accept: boolean;
     }) => answerAccountRequest(vars.kind, vars.id, vars.accept),
+    onSuccess: (result) => {
+      if (result?.needsConfirmation) {
+        Toast.show({
+          type: 'info',
+          text1: t('account.needsConfirmation', {
+            defaultValue: 'Accepted. It starts once they confirm it is you.',
+          }),
+        });
+      }
+    },
     onError,
     onSettled: settled,
   });

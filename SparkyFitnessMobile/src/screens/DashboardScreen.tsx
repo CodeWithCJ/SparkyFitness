@@ -125,6 +125,7 @@ import {
   customReportDataQueryKeyRoot,
   externalProvidersQueryKey,
   familyUsersQueryKey,
+  accountRequestsQueryKey,
 } from '../hooks/queryKeys';
 import { refreshCycleSettings } from '../hooks/useCycleSettings';
 import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
@@ -723,6 +724,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       queryClient.invalidateQueries({ queryKey: waterContainersQueryKey }),
       // Sharing can be granted on the website: rediscover family members.
       queryClient.invalidateQueries({ queryKey: familyUsersQueryKey }),
+      // A reset warning or a request can arrive while the dashboard is open.
+      queryClient.invalidateQueries({ queryKey: accountRequestsQueryKey }),
       // Pinned custom charts read saved reports and their data, which can change on the web.
       queryClient.invalidateQueries({ queryKey: customReportsQueryKey }),
       queryClient.invalidateQueries({ queryKey: customReportDataQueryKeyRoot }),

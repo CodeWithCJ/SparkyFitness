@@ -211,12 +211,14 @@ A parent can create and manage an account for someone under 18. An admin turns t
 2. Enter the child's name, email, password and date of birth. Fasting and AI coaches stay off unless you tick them.
 3. To add a second parent, enter their email. They have to accept.
 
+If the server could not verify the email of the person who accepted (for example when email is not set up), it shows **Waiting for you to confirm**. Nothing is shared until you press **Confirm**. Check with them first: anyone could have registered that address. This applies to sharing, a second parent and a trusted contact.
+
 | What | How it works |
 | --- | --- |
 | What parents see | Diary, check-in, medications, symptoms and reports, and the child's libraries. Cycle, pregnancy and journal stay private |
 | What the child sees | Your food and exercise libraries only |
 | Sharing for the child | Only a parent adds it, for example reports for a grandparent |
-| Date of birth | The child cannot change it. A parent can correct it for 7 days; later changes cannot extend parent access |
+| Date of birth | The child cannot change it. The parent who created the account can correct it for 7 days; otherwise a change cannot extend parent access |
 | Forgotten password | A parent sets a new one |
 | Calorie targets | The safety minimum stays on. Targets are built for adults, so ask a doctor about a child |
 | Leaving | When the last parent leaves, it becomes an ordinary account |

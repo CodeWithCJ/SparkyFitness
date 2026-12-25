@@ -9,18 +9,23 @@ import {
 
 /**
  * Shown on every page: a reset someone started on this account (with Cancel),
- * and requests waiting for an answer. Only for the signed-in account itself.
+ * and requests waiting for an answer. The warning is about the signed-in
+ * account, so it stays while acting for someone else.
  */
-export function AccountNoticeBanner({ enabled }: { enabled: boolean }) {
+export function AccountNoticeBanner({
+  showRequests,
+}: {
+  showRequests: boolean;
+}) {
   const { t, i18n } = useTranslation();
-  const { data } = useAccountRequests(enabled);
+  const { data } = useAccountRequests();
   // Settings lists the requests themselves, so only the reset warning shows there.
   const { pathname } = useLocation();
-  const listedBelow = pathname.startsWith('/settings');
+  const listedBelow = !showRequests || pathname.startsWith('/settings');
   const cancel = useCancelRecovery(
     t('account.recovery.cancelled', 'The reset was cancelled.')
   );
-  if (!enabled || !data) return null;
+  if (!data) return null;
 
   const waiting = listedBelow
     ? 0

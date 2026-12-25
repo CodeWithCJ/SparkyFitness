@@ -1,4 +1,6 @@
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { getClientIp } from '../../utils/clientIp.js';
 import { z } from 'zod';
 import {
   deleteShare,
@@ -10,6 +12,13 @@ import { demoGuard } from '../../middleware/demoGuardMiddleware.js';
 import authService from '../../services/authService.js';
 import { log } from '../../config/logging.js';
 const router = express.Router();
+const shareRateLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
 
 /** Accepts the spaced permission names older clients sent. */
 const permissionsSchema = z
@@ -255,28 +264,34 @@ router.get('/family-access', authenticate, async (req, res, next) => {
  *       500:
  *         description: Server error.
  */
-router.post('/family-access', authenticate, demoGuard, async (req, res) => {
-  const input = createShareSchema.safeParse(req.body);
-  if (!input.success) {
-    return res
-      .status(400)
-      .json({ error: 'Family Email and Access Permissions are required.' });
+router.post(
+  '/family-access',
+  shareRateLimit,
+  authenticate,
+  demoGuard,
+  async (req, res) => {
+    const input = createShareSchema.safeParse(req.body);
+    if (!input.success) {
+      return res
+        .status(400)
+        .json({ error: 'Family Email and Access Permissions are required.' });
+    }
+    if (req.viaApiKey) {
+      return res
+        .status(403)
+        .json({ error: 'This action cannot be done with an API key.' });
+    }
+    const actor = req.authenticatedUserId || req.userId;
+    const { owner_user_id, family_email, ...rest } = input.data;
+    // Status and the other person's id are never taken from the request.
+    const entry = await requestShare(actor, owner_user_id ?? actor, {
+      email: family_email,
+      access_permissions: rest.access_permissions,
+      access_end_date: rest.access_end_date || null,
+    });
+    res.status(201).json(entry);
   }
-  if (req.viaApiKey) {
-    return res
-      .status(403)
-      .json({ error: 'This action cannot be done with an API key.' });
-  }
-  const actor = req.authenticatedUserId || req.userId;
-  const { owner_user_id, family_email, ...rest } = input.data;
-  // Status and the other person's id are never taken from the request.
-  const entry = await requestShare(actor, owner_user_id ?? actor, {
-    email: family_email,
-    access_permissions: rest.access_permissions,
-    access_end_date: rest.access_end_date || null,
-  });
-  res.status(201).json(entry);
-});
+);
 /**
  * @swagger
  * /identity/family-access/{id}:
@@ -326,19 +341,25 @@ router.post('/family-access', authenticate, demoGuard, async (req, res) => {
  *       500:
  *         description: Server error.
  */
-router.put('/family-access/:id', authenticate, demoGuard, async (req, res) => {
-  const id = z.uuid().safeParse(req.params.id);
-  const update = updateShareSchema.safeParse(req.body);
-  if (!id.success || !update.success) {
-    return res.status(400).json({ error: 'Invalid family access update.' });
+router.put(
+  '/family-access/:id',
+  shareRateLimit,
+  authenticate,
+  demoGuard,
+  async (req, res) => {
+    const id = z.uuid().safeParse(req.params.id);
+    const update = updateShareSchema.safeParse(req.body);
+    if (!id.success || !update.success) {
+      return res.status(400).json({ error: 'Invalid family access update.' });
+    }
+    const entry = await updateShare(
+      req.authenticatedUserId || req.userId,
+      id.data,
+      update.data
+    );
+    res.status(200).json(entry);
   }
-  const entry = await updateShare(
-    req.authenticatedUserId || req.userId,
-    id.data,
-    update.data
-  );
-  res.status(200).json(entry);
-});
+);
 /**
  * @swagger
  * /identity/family-access/{id}:
@@ -372,6 +393,7 @@ router.put('/family-access/:id', authenticate, demoGuard, async (req, res) => {
  */
 router.delete(
   '/family-access/:id',
+  shareRateLimit,
   authenticate,
   demoGuard,
   async (req, res) => {

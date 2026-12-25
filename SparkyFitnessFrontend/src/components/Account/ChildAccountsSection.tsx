@@ -22,6 +22,8 @@ import {
   useAddParent,
   useCancelParentRequest,
   useChildAccounts,
+  useConfirmParent,
+  useConfirmShare,
   useCreateChild,
   useLeaveChild,
   useRemoveChildShare,
@@ -182,6 +184,9 @@ function ChildRow({ child }: { child: ChildAccount }) {
     t('account.child.shareAsked', 'Request sent.')
   );
   const removeShare = useRemoveChildShare();
+  const confirmShare = useConfirmShare();
+  const confirmParent = useConfirmParent();
+  const cancelParent = useCancelParentRequest();
 
   const lastParent =
     child.parents.filter((parent) => parent.status === 'active').length <= 1;
@@ -225,11 +230,29 @@ function ChildRow({ child }: { child: ChildAccount }) {
       <div>
         <p className="font-medium">{t('account.child.parents', 'Parents')}</p>
         {child.parents.map((parent) => (
-          <p key={parent.id}>
-            {parent.full_name ?? parent.email}
-            {parent.status === 'pending' &&
-              ` · ${t('account.child.pending', 'Pending')}`}
-          </p>
+          <div key={parent.id} className="flex flex-wrap items-center gap-2">
+            <span>
+              {parent.full_name ?? parent.email}
+              {parent.status === 'pending' &&
+                ` · ${t('account.child.pending', 'Pending')}`}
+              {parent.status === 'accepted' &&
+                ` · ${parent.email} · ${t('account.child.toConfirm', 'Waiting for you to confirm')}`}
+            </span>
+            {parent.status === 'accepted' && (
+              <Button size="sm" onClick={() => confirmParent.mutate(parent.id)}>
+                {t('account.child.confirm', 'Confirm')}
+              </Button>
+            )}
+            {parent.status !== 'active' && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => cancelParent.mutate(parent.id)}
+              >
+                {t('account.child.removeShare', 'Remove')}
+              </Button>
+            )}
+          </div>
         ))}
         {child.parents.length < 2 && (
           <form
@@ -272,7 +295,14 @@ function ChildRow({ child }: { child: ChildAccount }) {
               {share.full_name ?? share.email}
               {share.status === 'pending' &&
                 ` · ${t('account.child.pending', 'Pending')}`}
+              {share.status === 'accepted' &&
+                ` · ${share.email} · ${t('account.child.toConfirm', 'Waiting for you to confirm')}`}
             </span>
+            {share.status === 'accepted' && (
+              <Button size="sm" onClick={() => confirmShare.mutate(share.id)}>
+                {t('account.child.confirm', 'Confirm')}
+              </Button>
+            )}
             <Button
               size="sm"
               variant="ghost"
@@ -379,6 +409,8 @@ export function ChildAccountsSection() {
     t('account.child.parentAsked', 'Request sent.')
   );
   const cancelRequest = useCancelParentRequest();
+  const confirmParent = useConfirmParent();
+  const { askPassword, passwordDialog } = usePasswordConfirm();
 
   if (!data) return null;
   const { enabled, isChild, myParents, children } = data;
@@ -390,6 +422,7 @@ export function ChildAccountsSection() {
         <CardTitle>{t('account.child.title', 'Child accounts')}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
+        {passwordDialog}
         {isChild && (
           <p className="text-sm">
             {t(
@@ -408,8 +441,15 @@ export function ChildAccountsSection() {
               })}
               {parent.status === 'pending' &&
                 ` · ${t('account.child.pending', 'Pending')}`}
+              {parent.status === 'accepted' &&
+                ` · ${parent.email} · ${t('account.child.toConfirm', 'Waiting for you to confirm')}`}
             </span>
-            {parent.status === 'pending' && (
+            {parent.status === 'accepted' && !isChild && (
+              <Button size="sm" onClick={() => confirmParent.mutate(parent.id)}>
+                {t('account.child.confirm', 'Confirm')}
+              </Button>
+            )}
+            {parent.status !== 'active' && !isChild && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -434,11 +474,14 @@ export function ChildAccountsSection() {
         {enabled && !isChild && !children.length && myParents.length < 2 && (
           <form
             className="space-y-1 text-sm"
-            onSubmit={(event) => {
+            onSubmit={async (event) => {
               event.preventDefault();
-              requestParent.mutate(parentEmail, {
-                onSuccess: () => setParentEmail(''),
-              });
+              const currentPassword = await askPassword();
+              if (currentPassword === null) return;
+              requestParent.mutate(
+                { email: parentEmail, currentPassword },
+                { onSuccess: () => setParentEmail('') }
+              );
             }}
           >
             <Label htmlFor="request-parent">

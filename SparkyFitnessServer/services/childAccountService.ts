@@ -145,11 +145,43 @@ const linksActive = (childEmailVerified: boolean): boolean =>
 export async function activateParentLinks(childUserId: string): Promise<void> {
   await withSystemClient((client) =>
     client.query(
+      // Only for the child's address: a parent verifying theirs changes nothing.
       `UPDATE family_access SET is_active = true, updated_at = now()
-        WHERE is_parent_link AND (owner_user_id = $1 OR family_user_id = $1)`,
+        WHERE is_parent_link AND (owner_user_id = $1 OR family_user_id = $1)
+          AND EXISTS (SELECT 1 FROM child_accounts WHERE child_user_id = $1)`,
       [childUserId]
     )
   );
+}
+
+/**
+ * Turns parent links on for a child whose address is verified. The verification
+ * hook runs once, so a parent's next visit repairs a failed run.
+ */
+async function syncParentLinks(childUserId: string): Promise<void> {
+  const child = await findIdentityById(childUserId);
+  if (child && linksActive(child.email_verified)) {
+    await activateParentLinks(childUserId);
+  }
+}
+
+/**
+ * A login a parent set the password of, whose address nobody has verified. It
+ * must not be joined to single sign-on: that would hand the address's real
+ * owner an account someone else can open.
+ */
+export async function isUnverifiedParentCreatedAccount(
+  userId: string
+): Promise<boolean> {
+  return withSystemClient(async (client) => {
+    const { rowCount } = await client.query(
+      `SELECT 1 FROM child_accounts c JOIN "user" u ON u.id = c.child_user_id
+        WHERE c.child_user_id = $1 AND c.created_by IS DISTINCT FROM c.child_user_id
+          AND NOT u.email_verified`,
+      [userId]
+    );
+    return !!rowCount;
+  });
 }
 
 export async function createChild(
@@ -337,7 +369,10 @@ export async function requestParent(
     await client.query(
       `INSERT INTO child_accounts (child_user_id, ends_at, dob_editable_until, created_by)
        VALUES ($1, $2, now() + make_interval(days => $3), $1)
-       ON CONFLICT (child_user_id) DO NOTHING`,
+       ON CONFLICT (child_user_id) DO UPDATE SET ends_at = EXCLUDED.ends_at
+         WHERE NOT EXISTS (SELECT 1 FROM child_account_parents p
+                            WHERE p.child_user_id = child_accounts.child_user_id
+                              AND p.status = 'active')`,
       [childId, endsAt, DOB_CORRECTION_DAYS]
     );
     await insertPendingParent(client, childId, email, target?.id ?? null);
@@ -370,24 +405,71 @@ export async function listParentRequests(userId: string) {
   });
 }
 
+/** Gives an accepted or confirmed parent their access. */
+async function activateParent(
+  client: PoolClient,
+  request: {
+    id: string;
+    childId: string;
+    parentId: string;
+    endsAt: Date;
+    childEmailVerified: boolean;
+    childRole: string | null;
+  }
+): Promise<void> {
+  if (request.childRole === 'admin') {
+    throw httpError(400, 'An admin account cannot be a child account.');
+  }
+  await client.query(
+    `UPDATE child_account_parents
+        SET status = 'active', parent_user_id = $2, accepted_at = now()
+      WHERE id = $1`,
+    [request.id, request.parentId]
+  );
+  await linkFamilyAccess(
+    client,
+    request.childId,
+    request.parentId,
+    request.endsAt,
+    linksActive(request.childEmailVerified)
+  );
+  // The floor is kept by a trigger from now on; reset one already lowered.
+  await client.query(
+    "UPDATE user_preferences SET calorie_safety_floor_mode = 'standard' WHERE user_id = $1",
+    [request.childId]
+  );
+  // A trusted contact could take the account over, past the parents.
+  await client.query(
+    'DELETE FROM account_recovery_contacts WHERE user_id = $1',
+    [request.childId]
+  );
+  await client.query(
+    `UPDATE account_recovery_requests SET status = 'cancelled', resolved_at = now()
+      WHERE user_id = $1 AND status = 'waiting'`,
+    [request.childId]
+  );
+}
+
 export async function answerParentRequest(
   userId: string,
   requestId: string,
   accept: boolean
-): Promise<void> {
+): Promise<{ needsConfirmation: boolean }> {
   const me = await findIdentityById(userId);
   if (accept) {
     await requireChildAccountsEnabled();
     await requireAdultParent(me, todayInZone(await loadUserTimezone(userId)));
   }
-  const childId = await withSystemTransaction(async (client) => {
+  const result = await withSystemTransaction(async (client) => {
     const { rows } = await client.query<{
       child_user_id: string;
       ends_at: Date;
       email_verified: boolean;
       role: string | null;
+      parent_verified: boolean;
     }>(
-      `SELECT p.child_user_id, c.ends_at, u.email_verified, u.role
+      `SELECT p.child_user_id, c.ends_at, u.email_verified, u.role,
+              me.email_verified AS parent_verified
          FROM child_account_parents p
          JOIN child_accounts c ON c.child_user_id = p.child_user_id AND c.ends_at > now()
          JOIN "user" u ON u.id = p.child_user_id
@@ -398,38 +480,101 @@ export async function answerParentRequest(
     );
     const request = rows[0];
     if (!request) throw httpError(404, 'Request not found.');
+    const childId = request.child_user_id;
     if (!accept) {
       await client.query('DELETE FROM child_account_parents WHERE id = $1', [
         requestId,
       ]);
-      await dropChildWithoutParents(client, request.child_user_id);
-      return request.child_user_id;
+      await dropChildWithoutParents(client, childId);
+      return { childId, needsConfirmation: false };
     }
-    if (request.role === 'admin') {
-      throw httpError(400, 'An admin account cannot be a child account.');
+    // An address nobody verified could have been registered by anyone, so the
+    // family has to confirm who accepted.
+    if (!request.parent_verified) {
+      await client.query(
+        `UPDATE child_account_parents
+            SET status = 'accepted', parent_user_id = $2
+          WHERE id = $1`,
+        [requestId, userId]
+      );
+      return { childId, needsConfirmation: true };
     }
-    await client.query(
-      `UPDATE child_account_parents
-          SET status = 'active', parent_user_id = $2, accepted_at = now()
-        WHERE id = $1`,
-      [requestId, userId]
+    await activateParent(client, {
+      id: requestId,
+      childId,
+      parentId: userId,
+      endsAt: request.ends_at,
+      childEmailVerified: request.email_verified,
+      childRole: request.role,
+    });
+    return { childId, needsConfirmation: false };
+  });
+  await recordAccountEvent(result.childId, userId, 'parent_action', {
+    action: accept ? 'parent_accepted' : 'parent_declined',
+  });
+  return { needsConfirmation: result.needsConfirmation };
+}
+
+/**
+ * Who may settle a waiting parent: an active parent of the child, or the child
+ * while there is none yet.
+ */
+async function maySettleParent(
+  client: PoolClient,
+  childId: string,
+  actorId: string
+): Promise<boolean> {
+  const { rows } = await client.query<{ parent_user_id: string }>(
+    `SELECT parent_user_id FROM child_account_parents
+      WHERE child_user_id = $1 AND status = 'active'`,
+    [childId]
+  );
+  return rows.length
+    ? rows.some((row) => row.parent_user_id === actorId)
+    : childId === actorId;
+}
+
+/** Confirms a parent whose email the server could not verify. */
+export async function confirmParent(
+  actorId: string,
+  requestId: string
+): Promise<void> {
+  await requireChildAccountsEnabled();
+  const childId = await withSystemTransaction(async (client) => {
+    const { rows } = await client.query<{
+      child_user_id: string;
+      parent_user_id: string;
+      ends_at: Date;
+      email_verified: boolean;
+      role: string | null;
+    }>(
+      `SELECT p.child_user_id, p.parent_user_id, c.ends_at, u.email_verified, u.role
+         FROM child_account_parents p
+         JOIN child_accounts c ON c.child_user_id = p.child_user_id AND c.ends_at > now()
+         JOIN "user" u ON u.id = p.child_user_id
+        WHERE p.id = $1 AND p.status = 'accepted'
+        FOR UPDATE OF p, c`,
+      [requestId]
     );
-    await linkFamilyAccess(
-      client,
-      request.child_user_id,
-      userId,
-      request.ends_at,
-      linksActive(request.email_verified)
-    );
-    // The floor is kept by a trigger from now on; reset one already lowered.
-    await client.query(
-      "UPDATE user_preferences SET calorie_safety_floor_mode = 'standard' WHERE user_id = $1",
-      [request.child_user_id]
-    );
+    const request = rows[0];
+    if (
+      !request ||
+      !(await maySettleParent(client, request.child_user_id, actorId))
+    ) {
+      throw httpError(404, 'Request not found.');
+    }
+    await activateParent(client, {
+      id: requestId,
+      childId: request.child_user_id,
+      parentId: request.parent_user_id,
+      endsAt: request.ends_at,
+      childEmailVerified: request.email_verified,
+      childRole: request.role,
+    });
     return request.child_user_id;
   });
-  await recordAccountEvent(childId, userId, 'parent_action', {
-    action: accept ? 'parent_accepted' : 'parent_declined',
+  await recordAccountEvent(childId, actorId, 'parent_action', {
+    action: 'parent_confirmed',
   });
 }
 
@@ -473,32 +618,39 @@ export async function leaveChild(
   });
 }
 
-/** The child withdraws a request nobody has accepted. */
+/** Withdraws or refuses a parent who does not have access yet. */
 export async function cancelParentRequest(
-  childId: string,
+  actorId: string,
   requestId: string
 ): Promise<void> {
   await withSystemTransaction(async (client) => {
-    const { rowCount } = await client.query(
-      `DELETE FROM child_account_parents
-        WHERE id = $1 AND child_user_id = $2 AND status = 'pending'`,
-      [requestId, childId]
+    const { rows } = await client.query<{ child_user_id: string }>(
+      `SELECT child_user_id FROM child_account_parents
+        WHERE id = $1 AND status <> 'active' FOR UPDATE`,
+      [requestId]
     );
-    if (!rowCount) throw httpError(404, 'Request not found.');
+    const childId = rows[0]?.child_user_id;
+    if (!childId || !(await maySettleParent(client, childId, actorId))) {
+      throw httpError(404, 'Request not found.');
+    }
+    await client.query('DELETE FROM child_account_parents WHERE id = $1', [
+      requestId,
+    ]);
     await dropChildWithoutParents(client, childId);
   });
 }
 
 /**
- * Corrects a child's date of birth. Freely for the first week; after that it
- * may only bring the end of the arrangement closer.
+ * Corrects a child's date of birth. For the first week the parent who created
+ * the account may change it freely; otherwise it may only bring the end of the
+ * arrangement closer.
  */
 export async function updateChildDateOfBirth(
   parentId: string,
   childId: string,
   dateOfBirth: string
 ): Promise<void> {
-  const child = await requireActiveParent(childId, parentId);
+  await requireActiveParent(childId, parentId);
   const timezone = await loadUserTimezone(childId);
   const today = todayInZone(timezone);
   if (!isDayString(dateOfBirth) || dateOfBirth > today) {
@@ -506,13 +658,24 @@ export async function updateChildDateOfBirth(
   }
   const adultNow = !isUnderEighteen(dateOfBirth, today);
   const endsAt = adultNow ? new Date() : endOfChildhood(dateOfBirth, timezone);
-  if (endsAt > child.ends_at && new Date() > child.dob_editable_until) {
-    throw httpError(
-      400,
-      'After the first week a change cannot extend parent access.'
-    );
-  }
   await withSystemTransaction(async (client) => {
+    // Read under the lock, so two changes cannot both pass against the old date.
+    const { rows } = await client.query<{
+      ends_at: Date;
+      dob_editable_until: Date;
+      created_by: string | null;
+    }>(
+      `SELECT ends_at, dob_editable_until, created_by FROM child_accounts
+        WHERE child_user_id = $1 FOR UPDATE`,
+      [childId]
+    );
+    const child = rows[0];
+    if (!child) throw httpError(404, 'Child account not found.');
+    const mayExtend =
+      child.created_by === parentId && new Date() <= child.dob_editable_until;
+    if (endsAt > child.ends_at && !mayExtend) {
+      throw httpError(400, 'This change cannot extend parent access.');
+    }
     await client.query(
       'UPDATE profiles SET date_of_birth = $2, updated_at = now() WHERE id = $1',
       [childId, dateOfBirth]
@@ -544,6 +707,7 @@ export async function setChildPassword(
   password: string
 ): Promise<void> {
   await requireActiveParent(childId, parentId);
+  await syncParentLinks(childId);
   const link = await withSystemClient(async (client) => {
     const { rowCount } = await client.query(
       `SELECT 1 FROM family_access
@@ -576,7 +740,7 @@ export async function setChildPassword(
 const PARENTS_SQL = `
   SELECT p.id, p.parent_email AS email, pr.full_name, p.status
     FROM child_account_parents p
-    LEFT JOIN profiles pr ON pr.id = p.parent_user_id AND p.status = 'active'
+    LEFT JOIN profiles pr ON pr.id = p.parent_user_id AND p.status <> 'pending'
    WHERE p.child_user_id = $1
    ORDER BY p.created_at`;
 
@@ -585,8 +749,17 @@ export async function getChildAccounts(
 ): Promise<ChildAccountsResponse> {
   const me = await findIdentityById(userId);
   const enabled = await childAccountsEnabled();
+  const mine = await withSystemClient(async (client) => {
+    const { rows } = await client.query<{ child_user_id: string }>(
+      `SELECT child_user_id FROM child_account_parents
+        WHERE parent_user_id = $1 AND status = 'active'`,
+      [userId]
+    );
+    return rows;
+  });
+  for (const row of mine) await syncParentLinks(row.child_user_id);
   return withSystemClient(async (client) => {
-    const mine = await client.query<ChildParent>(PARENTS_SQL, [userId]);
+    const parentsOfMe = await client.query<ChildParent>(PARENTS_SQL, [userId]);
     const { rows } = await client.query<{
       child_user_id: string;
       full_name: string | null;
@@ -642,7 +815,7 @@ export async function getChildAccounts(
     return {
       enabled,
       isChild: !!me?.is_restricted_child,
-      myParents: mine.rows,
+      myParents: parentsOfMe.rows,
       children,
     };
   });

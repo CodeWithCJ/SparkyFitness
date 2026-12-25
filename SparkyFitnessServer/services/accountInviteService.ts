@@ -6,6 +6,7 @@ import { log } from '../config/logging.js';
 import {
   findIdentityByEmail,
   withSystemClient,
+  withSystemTransaction,
 } from '../models/accountRepository.js';
 import globalSettingsRepository from '../models/globalSettingsRepository.js';
 import { httpError } from '../utils/accountSecurity.js';
@@ -66,7 +67,7 @@ export async function createInvite(adminUserId: string, email: string) {
   }
   const token = crypto.randomBytes(32).toString('base64url');
   const link = frontendUrl(`/invite/${token}`);
-  let row = await withSystemClient(async (client) => {
+  let row = await withSystemTransaction(async (client) => {
     await client.query(
       `UPDATE account_invites SET revoked_at = now() WHERE email = $1 AND ${OPEN}`,
       [email]
@@ -81,22 +82,25 @@ export async function createInvite(adminUserId: string, email: string) {
   });
 
   if (isSmtpConfigured()) {
+    const markSent = (sent: boolean) =>
+      withSystemClient(async (client) => {
+        const { rows } = await client.query<InviteRow>(
+          `UPDATE account_invites SET email_sent = $2 WHERE id = $1 RETURNING ${COLUMNS}`,
+          [row.id, sent]
+        );
+        return rows[0]!;
+      });
+    // Marked before sending, so a link opened at once already counts as emailed.
+    row = await markSent(true);
     try {
       await sendAccountInviteEmail(
         email,
         link,
         await resolveEmailLanguage({ userId: adminUserId })
       );
-      // Only an emailed link proves the address belongs to the person.
-      row = await withSystemClient(async (client) => {
-        const { rows } = await client.query<InviteRow>(
-          `UPDATE account_invites SET email_sent = true WHERE id = $1 RETURNING ${COLUMNS}`,
-          [row.id]
-        );
-        return rows[0]!;
-      });
     } catch (error: unknown) {
       log('error', `Could not email the invite to ${email}:`, error);
+      row = await markSent(false);
     }
   }
   // The admin never sees an emailed link: opening it would verify the address.

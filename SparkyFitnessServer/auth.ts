@@ -874,6 +874,18 @@ const auth = betterAuth({
               path: ctx.path,
             })
           );
+          if (account.providerId !== 'credential') {
+            const servicePath = './services/childAccountService.js';
+            const { isUnverifiedParentCreatedAccount } = await import(
+              servicePath
+            );
+            if (await isUnverifiedParentCreatedAccount(account.userId)) {
+              throw new APIError('FORBIDDEN', {
+                message:
+                  'This account cannot use single sign-on until its email address is verified.',
+              });
+            }
+          }
           return { data: account };
         },
         after: async (account) => {

@@ -9,7 +9,7 @@ export function eighteenthBirthday(dateOfBirth: string): string {
   const year = Number(dateOfBirth.slice(0, 4)) + CHILD_ACCOUNT_ADULT_AGE;
   const rest = dateOfBirth.slice(5, 10);
   const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-  return `${year}-${rest === '02-29' && !isLeap ? '03-01' : rest}`;
+  return `${String(year).padStart(4, '0')}-${rest === '02-29' && !isLeap ? '03-01' : rest}`;
 }
 
 /** True while `today` is before the person's 18th birthday. */

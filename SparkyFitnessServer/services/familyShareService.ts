@@ -144,7 +144,7 @@ async function loadManageableShare(
     throw httpError(403, 'Forbidden: parent access is managed separately.');
   }
   if (share.owner_user_id === actorUserId) {
-    const owner = await findIdentityById(actorUserId);
+    const owner = await findIdentityById(actorUserId, client);
     return {
       share,
       childEnd: null,
@@ -259,7 +259,7 @@ export async function answerShare(
   userId: string,
   shareId: string,
   accept: boolean
-): Promise<void> {
+): Promise<{ needsConfirmation: boolean }> {
   const me = await findIdentityById(userId);
   if (!me) throw httpError(404, 'Request not found.');
   const share = await withSystemClient(async (client) => {
@@ -278,9 +278,8 @@ export async function answerShare(
     // owner has to confirm who accepted.
     const { rows } = await client.query<ShareRow>(
       `UPDATE family_access SET
-          status = CASE WHEN family_user_id IS NULL AND NOT $4::boolean
-                        THEN 'accepted' ELSE 'active' END,
-          is_active = NOT (family_user_id IS NULL AND NOT $4::boolean),
+          status = CASE WHEN $4::boolean THEN 'active' ELSE 'accepted' END,
+          is_active = $4::boolean,
           family_user_id = $2, updated_at = now()
         WHERE ${mine} RETURNING *`,
       [...params, me.email_verified]
@@ -292,6 +291,7 @@ export async function answerShare(
     action: accept ? 'accepted' : 'declined',
     email: me.email,
   });
+  return { needsConfirmation: accept && !share.is_active };
 }
 
 /** The owner confirms someone whose email the server could not verify. */

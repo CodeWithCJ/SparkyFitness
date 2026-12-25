@@ -20,7 +20,7 @@ export async function recordAccountEvent(
   actorUserId: string | null,
   eventType: AccountEventType,
   details: Record<string, unknown> = {}
-): Promise<void> {
+): Promise<boolean> {
   try {
     await withSystemClient((client) =>
       client.query(
@@ -31,8 +31,10 @@ export async function recordAccountEvent(
         [userId, actorUserId, eventType, details]
       )
     );
+    return true;
   } catch (error: unknown) {
     log('error', `Could not record account history for ${userId}:`, error);
+    return false;
   }
 }
 
@@ -55,7 +57,10 @@ export function noteAccountAccess(
   const key = `${userId}|${actorUserId}|${eventType}`;
   if (seenToday.has(key)) return;
   seenToday.add(key);
-  void recordAccountEvent(userId, actorUserId, eventType);
+  void recordAccountEvent(userId, actorUserId, eventType).then((written) => {
+    // A failed write is tried again on the next access.
+    if (!written) seenToday.delete(key);
+  });
 }
 
 export async function listAccountHistory(userId: string) {

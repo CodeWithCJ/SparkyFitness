@@ -1,4 +1,6 @@
 import express, { type Request, type Response } from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { getClientIp } from '../../utils/clientIp.js';
 import {
   accountEmailRequestSchema,
   createChildAccountRequestSchema,
@@ -21,6 +23,15 @@ import * as recovery from '../../services/accountRecoveryService.js';
  * (`authenticatedUserId`), never an account they have switched into.
  */
 const router = express.Router();
+router.use(
+  rateLimit({
+    windowMs: 60_000,
+    limit: 300,
+    standardHeaders: false,
+    legacyHeaders: false,
+    keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+  })
+);
 router.use(authenticate);
 
 const me = (req: Request): string => req.authenticatedUserId;
@@ -62,18 +73,22 @@ router.get('/requests', async (req, res) => {
 });
 
 const answer = z.enum(['accept', 'decline']);
+const requestKind = z.enum(['share', 'parent', 'recovery-contact']);
 router.post('/requests/:kind/:id/:answer', demoGuard, async (req, res) => {
   requireSession(req);
-  const accept = answer.parse(req.params.answer) === 'accept';
-  const kind = z
-    .enum(['share', 'parent', 'recovery-contact'])
-    .parse(req.params.kind);
+  const answered = answer.safeParse(req.params.answer);
+  const kind = requestKind.safeParse(req.params.kind);
+  if (!answered.success || !kind.success) {
+    throw httpError(400, 'Invalid request.');
+  }
+  const accept = answered.data === 'accept';
   const id = uuid(req.params.id);
-  if (kind === 'share') await shares.answerShare(me(req), id, accept);
-  else if (kind === 'parent') {
-    await children.answerParentRequest(me(req), id, accept);
-  } else await recovery.answerContactRequest(me(req), id, accept);
-  done(res);
+  const respond = {
+    share: shares.answerShare,
+    parent: children.answerParentRequest,
+    'recovery-contact': recovery.answerContactRequest,
+  }[kind.data];
+  res.json({ success: true, ...(await respond(me(req), id, accept)) });
 });
 
 router.post('/shares/:id/confirm', demoGuard, async (req, res) => {
@@ -127,10 +142,17 @@ router.put('/children/:childId/password', demoGuard, async (req, res) => {
   done(res);
 });
 
+// Accepting a parent hands over the account, so an open session is not enough.
 router.post('/parents', demoGuard, async (req, res) => {
-  requireSession(req);
   const { email } = body(accountEmailRequestSchema, req);
+  await requireFreshProof(req, req.body?.currentPassword);
   await children.requestParent(me(req), email);
+  done(res);
+});
+
+router.post('/parents/:id/confirm', demoGuard, async (req, res) => {
+  requireSession(req);
+  await children.confirmParent(me(req), uuid(req.params.id));
   done(res);
 });
 
@@ -154,6 +176,12 @@ router.put('/recovery/contact', demoGuard, async (req, res) => {
   const input = body(setRecoveryContactRequestSchema, req);
   await requireFreshProof(req, input.currentPassword);
   await recovery.setRecoveryContact(me(req), input.email, input.wait_days);
+  done(res);
+});
+
+router.post('/recovery/contact/confirm', demoGuard, async (req, res) => {
+  await requireFreshProof(req, req.body?.currentPassword);
+  await recovery.confirmRecoveryContact(me(req));
   done(res);
 });
 

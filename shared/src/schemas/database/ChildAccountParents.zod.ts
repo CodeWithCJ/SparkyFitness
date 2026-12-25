@@ -5,7 +5,7 @@ export const childAccountParentsSchema = z.object({
   child_user_id: z.string(),
   parent_user_id: z.string().nullable(),
   parent_email: z.string(),
-  status: z.enum(['pending', 'active']),
+  status: z.enum(['pending', 'accepted', 'active']),
   created_at: z.date(),
   accepted_at: z.date().nullable(),
 });

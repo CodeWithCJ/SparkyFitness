@@ -5,7 +5,7 @@ export const accountRecoveryContactsSchema = z.object({
   contact_user_id: z.string().nullable(),
   contact_email: z.string(),
   wait_days: z.number(),
-  status: z.enum(['pending', 'active']),
+  status: z.enum(['pending', 'accepted', 'active']),
   created_at: z.date(),
   accepted_at: z.date().nullable(),
 });

@@ -50,16 +50,19 @@ const IDENTITY_SQL = `
     FROM "user" u
     LEFT JOIN profiles p ON p.id = u.id`;
 
+/** A caller already holding a client passes it, so no second one is taken. */
 export async function findIdentityById(
-  userId: string
+  userId: string,
+  held?: PoolClient
 ): Promise<AccountIdentity | null> {
-  return withSystemClient(async (client) => {
+  const read = async (client: PoolClient) => {
     const { rows } = await client.query<AccountIdentity>(
       `${IDENTITY_SQL} WHERE u.id = $1`,
       [userId]
     );
     return rows[0] ?? null;
-  });
+  };
+  return held ? read(held) : withSystemClient(read);
 }
 
 export async function findIdentityByEmail(
