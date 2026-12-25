@@ -15,8 +15,7 @@ export async function lockMealDestination(
   authenticatedUserId: string,
   { targetDate, targetMealTypeId }: MealDestination
 ) {
-  // Serialize copies into this owner's destination slot. The first lookup
-  // must be a separate statement so it sees the preceding copy's commit.
+  // Serialize independent copies into this owner's destination slot.
   await client.query(
     `SELECT pg_advisory_xact_lock(hashtextextended(
          -- Hash the stored calendar day so equivalent inputs like 20261002

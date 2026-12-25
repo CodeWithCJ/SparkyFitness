@@ -1,11 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { StoredMealComponent } from '../models/foodEntry.js';
-import {
-  inMealCopyTransaction,
-  mealCopyTime,
-  writeMealCopy,
-} from './mealCopyService.js';
-import { lockMealDestination } from '../models/mealCopyRepository.js';
 import type { PoolClient } from 'pg';
 import foodRepository from '../models/foodRepository.js';
 import {
@@ -250,8 +244,7 @@ function copyStatusError(message: string, statusCode: number): HttpStatusError {
 //   3. Case-insensitive fallback, deterministic: the system default wins
 //      among same-named types regardless of sort_order, otherwise the first
 //      match is used.
-// This helper is shared with the REST API, web and mobile clients, which
-// still send custom type NAMES as selectors.
+// Family copy requests still support both IDs and meal names.
 async function resolveMealTypeId(
   userId: string,
   mealTypeSelector: string | null | undefined
@@ -1481,73 +1474,6 @@ async function getFoodEntriesByDateRange(
     throw error;
   }
 }
-async function copyFoodEntries(
-  authenticatedUserId: string,
-  actingUserId: string,
-  sourceDate: string,
-  sourceMealType: string,
-  targetDate: string,
-  targetMealType: string,
-  useCurrentTime = false,
-  copyTimezone?: string
-) {
-  log(
-    'info',
-    `copyFoodEntries: Copying from ${sourceDate} (${sourceMealType}) to ${targetDate} (${targetMealType}) for user ${authenticatedUserId}`
-  );
-  // 1. Resolve both source and target to canonical ids: a name selector is
-  // ambiguous when a custom type shares its name with a system default, so
-  // the repository query and duplicate check must use the exact id.
-  const sourceMealTypeId = await resolveMealTypeId(
-    authenticatedUserId,
-    sourceMealType
-  );
-  if (!sourceMealTypeId) {
-    throw copyStatusError('Invalid source meal type.', 400);
-  }
-  const targetMealTypeId = await resolveMealTypeId(
-    authenticatedUserId,
-    targetMealType
-  );
-  if (!targetMealTypeId) {
-    throw copyStatusError('Invalid target meal type.', 400);
-  }
-  // 2. Fetch source entries by canonical id
-  const sourceEntries = await foodRepository.getFoodEntriesByDateAndMealType(
-    authenticatedUserId,
-    sourceDate,
-    sourceMealTypeId
-  );
-  if (sourceEntries.length === 0) {
-    log(
-      'debug',
-      `No food entries found for ${sourceMealType} on ${sourceDate} for user ${authenticatedUserId}. No entries to copy.`
-    );
-    return [];
-  }
-  const copyTime = await mealCopyTime(
-    authenticatedUserId,
-    useCurrentTime,
-    copyTimezone
-  );
-  return inMealCopyTransaction(
-    authenticatedUserId,
-    actingUserId,
-    async (client) => {
-      const destination = { targetDate, targetMealTypeId };
-      await lockMealDestination(client, authenticatedUserId, destination);
-      return writeMealCopy(
-        client,
-        authenticatedUserId,
-        actingUserId,
-        destination,
-        sourceEntries,
-        copyTime,
-        'legacy'
-      );
-    }
-  );
-}
 async function copyFoodEntriesFromUser(
   authenticatedUserId: string,
   actingUserId: string,
@@ -2083,152 +2009,6 @@ async function copyFoodEntriesToUser(
     log(
       'error',
       `Error copying food entries from user ${authenticatedUserId} to user ${targetUserId}:`,
-      error
-    );
-    throw error;
-  }
-}
-async function copyFoodEntriesFromYesterday(
-  authenticatedUserId: string,
-  actingUserId: string,
-  mealType: string,
-  targetDate: string,
-  useCurrentTime = false,
-  copyTimezone?: string
-) {
-  try {
-    const [yearStr, monthStr, dayStr] = targetDate.split('-');
-    const year = parseInt(yearStr, 10);
-    const month = parseInt(monthStr, 10);
-    const day = parseInt(dayStr, 10);
-    if (isNaN(year) || isNaN(month) || isNaN(day)) {
-      throw new Error('Invalid date format provided for targetDate.');
-    }
-    const priorDay = new Date(Date.UTC(year, month - 1, day));
-    priorDay.setUTCDate(priorDay.getUTCDate() - 1);
-    const sourceDate = priorDay.toISOString().split('T')[0];
-    log(
-      'info',
-      `copyFoodEntriesFromYesterday: Calculating sourceDate ${sourceDate} from targetDate ${targetDate}`
-    );
-    // Delegate to consolidated copyFoodEntries function
-    return await copyFoodEntries(
-      authenticatedUserId,
-      actingUserId,
-      sourceDate,
-      mealType,
-      targetDate,
-      mealType,
-      useCurrentTime,
-      copyTimezone
-    );
-  } catch (error) {
-    log(
-      'error',
-      `Error copying food entries from prior day for user ${authenticatedUserId} to ${targetDate} ${mealType}:`,
-      error
-    );
-    throw error;
-  }
-}
-async function copyAllFoodEntries(
-  authenticatedUserId: string,
-  actingUserId: string,
-  sourceDate: string,
-  targetDate: string
-) {
-  try {
-    log(
-      'info',
-      `copyAllFoodEntries: Copying entire day from ${sourceDate} to ${targetDate} for user ${authenticatedUserId}`
-    );
-    // 1. Fetch all entries from the source day to find used meal slots
-    const allSourceEntries = await foodRepository.getFoodEntriesByDate(
-      authenticatedUserId,
-      sourceDate
-    );
-    if (allSourceEntries.length === 0) {
-      log(
-        'debug',
-        `No food entries found on ${sourceDate} for user ${authenticatedUserId}. Nothing to copy.`
-      );
-      return [];
-    }
-    // 2. Identify unique meal type selectors (slots) that have data. Group by
-    // the canonical id when present so two types that share a name (a custom
-    // type colliding with a system default) stay separate; the name is only a
-    // fallback for legacy rows without an id.
-    // The repository returns loosely-typed rows; name the two columns we read.
-    const sourceEntryRows = allSourceEntries as {
-      meal_type_id?: string;
-      meal_type?: string;
-    }[];
-    const usedMealTypeSelectors: (string | undefined)[] = [
-      ...new Set(sourceEntryRows.map((e) => e.meal_type_id ?? e.meal_type)),
-    ];
-    log(
-      'debug',
-      `copyAllFoodEntries: Found ${usedMealTypeSelectors.length} slots with data: ${usedMealTypeSelectors.join(', ')}`
-    );
-    const allCopiedEntries = [];
-    // 3. Loop through each slot and perform a Deep Copy. The selector may be
-    // a canonical id (normal rows) or a legacy name; copyFoodEntries resolves
-    // both to the exact id.
-    for (const mealTypeSelector of usedMealTypeSelectors) {
-      // Skip rows carrying neither an id nor a name: coercing undefined here
-      // would produce the string "undefined", which is truthy and would slip
-      // past the resolver's empty-selector guard.
-      if (!mealTypeSelector) continue;
-      const copiedEntries = await copyFoodEntries(
-        authenticatedUserId,
-        actingUserId,
-        sourceDate,
-        mealTypeSelector,
-        targetDate,
-        mealTypeSelector
-      );
-      allCopiedEntries.push(...copiedEntries);
-    }
-    log(
-      'info',
-      `Successfully copied entire day (${allCopiedEntries.length} entries) from ${sourceDate} to ${targetDate} for user ${authenticatedUserId}.`
-    );
-    return allCopiedEntries;
-  } catch (error) {
-    log(
-      'error',
-      `Error copying all food entries for user ${authenticatedUserId} from ${sourceDate} to ${targetDate}:`,
-      error
-    );
-    throw error;
-  }
-}
-async function copyAllFoodEntriesFromYesterday(
-  authenticatedUserId: string,
-  actingUserId: string,
-  targetDate: string
-) {
-  try {
-    const [yearStr, monthStr, dayStr] = targetDate.split('-');
-    const year = parseInt(yearStr, 10);
-    const month = parseInt(monthStr, 10);
-    const day = parseInt(dayStr, 10);
-    if (isNaN(year) || isNaN(month) || isNaN(day)) {
-      throw new Error('Invalid date format provided for targetDate.');
-    }
-    const priorDay = new Date(Date.UTC(year, month - 1, day));
-    priorDay.setUTCDate(priorDay.getUTCDate() - 1);
-    const sourceDate = priorDay.toISOString().split('T')[0];
-    return await copyAllFoodEntries(
-      authenticatedUserId,
-      actingUserId,
-      sourceDate,
-      targetDate
-    );
-  } catch (error) {
-    log(
-      'error',
-      `Error copying all food entries from prior day for user ${authenticatedUserId} to ${targetDate}:`,
       error
     );
     throw error;
@@ -4669,10 +4449,6 @@ export { deleteFoodEntry };
 export { updateFoodEntry };
 export { getFoodEntriesByDate };
 export { getFoodEntriesByDateRange };
-export { copyFoodEntries };
-export { copyFoodEntriesFromYesterday };
-export { copyAllFoodEntries };
-export { copyAllFoodEntriesFromYesterday };
 export { getDailyNutritionSummary };
 export { createFoodEntryMeal };
 export { moveFoodEntryMealToMealType };
@@ -4700,10 +4476,6 @@ export default {
   updateFoodEntry,
   getFoodEntriesByDate,
   getFoodEntriesByDateRange,
-  copyFoodEntries,
-  copyFoodEntriesFromYesterday,
-  copyAllFoodEntries,
-  copyAllFoodEntriesFromYesterday,
   getDailyNutritionSummary,
   createFoodEntryMeal,
   moveFoodEntryMealToMealType,

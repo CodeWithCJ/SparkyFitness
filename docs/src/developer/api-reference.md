@@ -34,6 +34,47 @@ While a live, interactive OpenAPI documentation (like Swagger UI) might be avail
 
 ## Detailed API Endpoints
 
+### Copy meals within one diary
+
+**Breaking change.** The four older POST routes below have been removed. Update older mobile apps before upgrading the server. Integrations should send `POST /api/v2/meal-copies` with diary write access. Family copies between two diaries have separate routes and are unchanged.
+
+| Removed route under `/api/food-entries` | Replacement |
+| --- | --- |
+| `/copy`, `/copy-yesterday` | Use `kind: "meal"`, meal type UUIDs and one to 31 distinct `targetDates`. |
+| `/copy-all`, `/copy-all-yesterday` | Use `kind: "day"` and one `targetDate`. Omit `mealTypeIds` to copy all populated meals or supply the selected IDs. |
+
+For a yesterday copy, set `sourceDate` to the calendar day before the destination in the diary's time zone. Use the diary owner's UUID for `expectedOwnerId`, even when acting for someone else. Generate a new `client_id` for each intentional copy.
+
+#### Copy one meal
+
+```json
+{
+  "client_id": "cd018430-cd22-4fa1-a810-f8eaef920dd7",
+  "expectedOwnerId": "a75f8943-0c63-4da6-8b3e-753890dbb4d8",
+  "kind": "meal",
+  "sourceDate": "2026-10-01",
+  "sourceMealTypeId": "729469d2-37ee-484f-81a7-459591d32fd5",
+  "targetMealTypeId": "729469d2-37ee-484f-81a7-459591d32fd5",
+  "targetDates": ["2026-10-02"]
+}
+```
+
+To use the current time, set `useCurrentTime` to `true` with a single destination. Optionally provide an IANA time zone in `copyTimezone`.
+
+#### Copy a day
+
+```json
+{
+  "client_id": "733859b5-c10b-44ba-9abc-87d13fbb9fd3",
+  "expectedOwnerId": "a75f8943-0c63-4da6-8b3e-753890dbb4d8",
+  "kind": "day",
+  "sourceDate": "2026-10-01",
+  "targetDate": "2026-10-03"
+}
+```
+
+The server commits the whole selection together. A new copy returns `201` with counts of destination meals, for example `{"copied":1,"skippedEmpty":0,"replayed":false}`. If the response is lost, resend the same request including its original IDs. A committed retry returns `200` with the original counts and `replayed: true`. A changed selection under the same ID or a different active diary returns `409`. Check the diary before starting a new copy.
+
 ### Food Assistant State
 
 These additive routes are authenticated and owner-only, using the signed-in actor rather than a selected family diary. The shared `FoodAssistant.api.zod.ts` and `FoodAssistant.zod.ts` contracts define their bodies and responses.

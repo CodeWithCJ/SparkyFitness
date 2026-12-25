@@ -40,7 +40,6 @@ import exerciseEntryDb from '../models/exerciseEntry.js';
 import { deleteFoodAndDependencies } from '../models/food.js';
 import { getFoodEntriesByDateAndMealType } from '../models/foodEntry.js';
 import {
-  copyFoodEntries,
   copyFoodEntriesFromUser,
   copyFoodEntriesToUser,
   copyReviewedFoodEntriesFromUser,
@@ -646,14 +645,16 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       }
 
       it('copies within the same diary', async () => {
-        await copyFoodEntries(
-          OWNER,
-          OWNER,
+        await createOrReplayMealCopy(OWNER, OWNER, {
+          client_id: randomUUID(),
+          expectedOwnerId: OWNER,
+          kind: 'meal',
           sourceDate,
-          mealTypeId,
-          '2026-10-21',
-          mealTypeId
-        );
+          sourceMealTypeId: mealTypeId,
+          targetMealTypeId: mealTypeId,
+          targetDates: ['2026-10-21'],
+          useCurrentTime: false,
+        });
         await expectCopy(OWNER, mealTypeId, '2026-10-21');
       });
 
