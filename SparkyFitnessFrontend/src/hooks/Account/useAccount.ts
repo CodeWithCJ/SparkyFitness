@@ -98,7 +98,8 @@ export const useCreateChild = () =>
 
 export const useAddParent = (childId: string, successMessage: string) =>
   useAccountAction(
-    (email: string) => accountService.addParent(childId, email),
+    (vars: { email: string; currentPassword: string }) =>
+      accountService.addParent(childId, vars.email, vars.currentPassword),
     successMessage
   );
 
@@ -156,7 +157,9 @@ export const useRequestParent = (successMessage: string) =>
   );
 
 export const useConfirmParent = () =>
-  useAccountAction(accountService.confirmParent);
+  useAccountAction((vars: { id: string; currentPassword: string }) =>
+    accountService.confirmParent(vars.id, vars.currentPassword)
+  );
 
 export const useConfirmRecoveryContact = () =>
   useAccountAction((vars: { id: string; password: string }) =>

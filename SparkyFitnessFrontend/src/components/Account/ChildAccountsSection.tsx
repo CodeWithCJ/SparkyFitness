@@ -193,6 +193,12 @@ function ChildRow({
   const confirmShare = useConfirmShare();
   const confirmParent = useConfirmParent();
   const cancelParent = useCancelParentRequest();
+  const handleConfirmParent = async (id: string) => {
+    const currentPassword = await askPassword();
+    if (currentPassword !== null) {
+      confirmParent.mutate({ id, currentPassword });
+    }
+  };
 
   const lastParent =
     child.parents.filter((parent) => parent.status === 'active').length <= 1;
@@ -245,7 +251,7 @@ function ChildRow({
                 ` · ${parent.email} · ${t('account.child.toConfirm', 'Waiting for you to confirm')}`}
             </span>
             {enabled && parent.status === 'accepted' && (
-              <Button size="sm" onClick={() => confirmParent.mutate(parent.id)}>
+              <Button size="sm" onClick={() => handleConfirmParent(parent.id)}>
                 {t('account.child.confirm', 'Confirm')}
               </Button>
             )}
@@ -271,11 +277,14 @@ function ChildRow({
         {child.parents.length < 2 && enabled && (
           <form
             className="mt-1 flex gap-2"
-            onSubmit={(event) => {
+            onSubmit={async (event) => {
               event.preventDefault();
-              addParent.mutate(parentEmail, {
-                onSuccess: () => setParentEmail(''),
-              });
+              const currentPassword = await askPassword();
+              if (currentPassword === null) return;
+              addParent.mutate(
+                { email: parentEmail, currentPassword },
+                { onSuccess: () => setParentEmail('') }
+              );
             }}
           >
             <Input
@@ -426,6 +435,13 @@ export function ChildAccountsSection() {
   const confirmParent = useConfirmParent();
   const { askPassword, passwordDialog } = usePasswordConfirm();
 
+  const handleConfirmParent = async (id: string) => {
+    const currentPassword = await askPassword();
+    if (currentPassword !== null) {
+      confirmParent.mutate({ id, currentPassword });
+    }
+  };
+
   if (!data) return null;
   const { enabled, isChild, canRequestParent, myParents, children } = data;
   if (!enabled && !children.length && !myParents.length) return null;
@@ -459,7 +475,7 @@ export function ChildAccountsSection() {
                 ` · ${parent.email} · ${t('account.child.toConfirm', 'Waiting for you to confirm')}`}
             </span>
             {enabled && parent.status === 'accepted' && !isChild && (
-              <Button size="sm" onClick={() => confirmParent.mutate(parent.id)}>
+              <Button size="sm" onClick={() => handleConfirmParent(parent.id)}>
                 {t('account.child.confirm', 'Confirm')}
               </Button>
             )}

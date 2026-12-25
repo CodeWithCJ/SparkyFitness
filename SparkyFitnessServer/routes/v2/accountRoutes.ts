@@ -109,9 +109,11 @@ router.post('/children', demoGuard, async (req, res) => {
   res.status(201).json(await children.createChild(me(req), input));
 });
 
+// Another parent can reset the child's password, so the same proof is asked for
+// as for doing that directly. Accepting needs none: every request was made with it.
 router.post('/children/:childId/parents', demoGuard, async (req, res) => {
-  requireSession(req);
   const { email } = body(accountEmailRequestSchema, req);
+  await requireFreshProof(req, req.body?.currentPassword);
   await children.addParent(me(req), uuid(req.params.childId), email);
   done(res);
 });
@@ -153,7 +155,7 @@ router.post('/parents', demoGuard, async (req, res) => {
 });
 
 router.post('/parents/:id/confirm', demoGuard, async (req, res) => {
-  requireSession(req);
+  await requireFreshProof(req, req.body?.currentPassword);
   await children.confirmParent(me(req), uuid(req.params.id));
   done(res);
 });

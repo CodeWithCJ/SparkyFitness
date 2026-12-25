@@ -34,8 +34,10 @@ export const accountService = {
     body: CreateChildAccountRequest
   ): Promise<{ child_user_id: string; verificationRequired: boolean }> =>
     api.post('/v2/account/children', { body }),
-  addParent: (childId: string, email: string) =>
-    api.post(`/v2/account/children/${childId}/parents`, { body: { email } }),
+  addParent: (childId: string, email: string, currentPassword: string) =>
+    api.post(`/v2/account/children/${childId}/parents`, {
+      body: { email, currentPassword },
+    }),
   leaveChild: (childId: string) =>
     api.delete(`/v2/account/children/${childId}`),
   updateChildDateOfBirth: (childId: string, date_of_birth: string) =>
@@ -52,7 +54,10 @@ export const accountService = {
     }),
   requestParent: (email: string, currentPassword: string) =>
     api.post('/v2/account/parents', { body: { email, currentPassword } }),
-  confirmParent: (id: string) => api.post(`/v2/account/parents/${id}/confirm`),
+  confirmParent: (id: string, currentPassword: string) =>
+    api.post(`/v2/account/parents/${id}/confirm`, {
+      body: { currentPassword },
+    }),
   confirmContact: (id: string, currentPassword: string) =>
     api.post(`/v2/account/recovery/contacts/${id}/confirm`, {
       body: { currentPassword },

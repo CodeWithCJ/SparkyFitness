@@ -1,11 +1,7 @@
 import { createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import type { AuthContext } from 'better-auth';
 import { symmetricEncrypt } from 'better-auth/crypto';
-import { log } from '../config/logging.js';
-import {
-  hasUnusedRecoveryCode,
-  spendRecoveryCode,
-} from '../models/recoveryCodeRepository.js';
+import { spendRecoveryCode } from '../models/recoveryCodeRepository.js';
 import { recordAccountEvent } from '../services/accountEventService.js';
 
 const PATH = '/two-factor/verify-backup-code';
@@ -36,6 +32,10 @@ export async function setTwoFactorBackupCodes(
  * Lets a recovery code through the two-factor step: the matching code is handed
  * to Better Auth just before it checks, so its lockout, attempt limit and
  * session handling stay as they are.
+ *
+ * The code is spent first, in one update, so two requests sent at once cannot
+ * both use it. A check that then fails does not give it back: another request
+ * may already have signed in with it.
  */
 export const acceptRecoveryCodeAtSignIn = createAuthMiddleware(async (ctx) => {
   if (ctx.path !== PATH) return;
@@ -55,27 +55,10 @@ export const acceptRecoveryCodeAtSignIn = createAuthMiddleware(async (ctx) => {
     if (!verification || verification.expiresAt.getTime() <= Date.now()) return;
     userId = verification.value;
   }
-  if (await hasUnusedRecoveryCode(userId, code)) {
+  if (await spendRecoveryCode(userId, code)) {
     await setTwoFactorBackupCodes(ctx.context, userId, [code]);
+    await recordAccountEvent(userId, userId, 'recovery', {
+      action: 'code_used',
+    });
   }
 });
-
-/** After a successful check, marks the recovery code as used. */
-export async function spendRecoveryCodeAfterSignIn(
-  path: string,
-  userId: string | undefined,
-  code: unknown,
-  returned: unknown
-): Promise<void> {
-  if (path !== PATH || !userId || returned instanceof Error) return;
-  if (typeof code !== 'string') return;
-  try {
-    if (await spendRecoveryCode(userId, code)) {
-      await recordAccountEvent(userId, userId, 'recovery', {
-        action: 'code_used',
-      });
-    }
-  } catch (error: unknown) {
-    log('error', 'Could not mark a recovery code as used:', error);
-  }
-}

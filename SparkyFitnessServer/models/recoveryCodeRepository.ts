@@ -11,20 +11,6 @@ export const hashRecoveryCode = (code: string): string =>
     .update(code.toUpperCase().replace(/[^A-Z0-9]/g, ''))
     .digest('hex');
 
-export async function hasUnusedRecoveryCode(
-  userId: string,
-  code: string
-): Promise<boolean> {
-  return withSystemClient(async (client) => {
-    const { rowCount } = await client.query(
-      `SELECT 1 FROM account_recovery_codes
-        WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL`,
-      [userId, hashRecoveryCode(code)]
-    );
-    return !!rowCount;
-  });
-}
-
 /** Spends a code and returns its row id; undefined when it is not usable. */
 export async function spendRecoveryCode(
   userId: string,

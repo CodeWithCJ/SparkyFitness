@@ -11,8 +11,6 @@ import { putNewSessionTokenInTotpAnswer } from '../utils/totpSetupSessionToken.j
 const unused = vi.hoisted(() => new Set<string>());
 
 vi.mock('../models/recoveryCodeRepository.js', () => ({
-  hasUnusedRecoveryCode: async (_userId: string, code: string) =>
-    unused.has(code),
   spendRecoveryCode: async (_userId: string, code: string) =>
     unused.delete(code) ? 'row-id' : undefined,
 }));
@@ -124,6 +122,15 @@ describe('recovery codes at the two-factor step', () => {
 
     const again = await verify(auth, 'AAAA-BBBB-CCCC', await challenge(auth));
     expect(again.status).toBe(401);
+  });
+
+  it('opens one session when the same code is sent twice at once', async () => {
+    const { auth } = await enrolled();
+    const cookies = [await challenge(auth), await challenge(auth)];
+    const results = await Promise.all(
+      cookies.map((cookie) => verify(auth, 'AAAA-BBBB-CCCC', cookie))
+    );
+    expect(results.filter((result) => result.status === 200)).toHaveLength(1);
   });
 
   it('refuses a code that is not one of theirs', async () => {
