@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useScreenReaderEnabled } from './useScreenReaderEnabled';
 import { useTabBarVisibilityStore } from '../stores/tabBarVisibilityStore';
 
 /** Long enough for the native bar to grow back before shrinking is allowed again. */
@@ -12,6 +13,7 @@ const EXPAND_MS = 400;
  */
 export function useNativeTabBarMinimize(): 'onScrollDown' | 'never' {
   const [expanding, setExpanding] = useState(false);
+  const screenReader = useScreenReaderEnabled();
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -31,5 +33,5 @@ export function useNativeTabBarMinimize(): 'onScrollDown' | 'never' {
     };
   }, []);
 
-  return expanding ? 'never' : 'onScrollDown';
+  return expanding || screenReader ? 'never' : 'onScrollDown';
 }

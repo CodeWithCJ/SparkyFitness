@@ -188,7 +188,11 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
           />
         </SettingsTarget>
 
-        <SettingsTarget id="restSound" spaced>
+        <SettingsTarget
+          id="restSound"
+          spaced
+          standsInFor={[!restTimerSoundEnabled && 'restSoundSilent']}
+        >
           <SettingsRow
             title={t('workoutSettings.restSound', {
               defaultValue: 'Rest timer sound',

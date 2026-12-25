@@ -697,7 +697,16 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
         </SettingsTarget>
 
         {/* Mode */}
-        <SettingsTarget id="calorieMode" spaced>
+        <SettingsTarget
+          id="calorieMode"
+          spaced
+          standsInFor={[
+            !showActivityLevel && 'activityLevel',
+            normalized.mode === 'tdee' && 'goalCalculation',
+            !showPercentage && 'exerciseCalorieShare',
+            !showNegativeAdjustment && 'allowNegative',
+          ]}
+        >
           <View className="bg-surface rounded-xl p-3 mb-4 shadow-sm">
             <View className="flex-row items-center justify-between">
               <Text className="text-base font-semibold text-text-primary">

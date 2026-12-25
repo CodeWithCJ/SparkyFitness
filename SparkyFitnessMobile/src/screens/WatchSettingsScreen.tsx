@@ -403,7 +403,15 @@ const WatchSettingsScreen: React.FC<WatchSettingsScreenProps> = ({
             />
           </SettingsTarget>
         )}
-        <SettingsTarget id="watchWorkoutView" spaced>
+        <SettingsTarget
+          id="watchWorkoutView"
+          spaced
+          standsInFor={
+            watchNewWorkout
+              ? ['watchSetMetrics', 'watchUpNext']
+              : ['watchTopLine', 'watchCountdown', 'watchHoldCountdown']
+          }
+        >
           <SettingsRow
             title={t('watchSettings.newWorkoutTitle', {
               defaultValue: 'New workout view',

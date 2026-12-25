@@ -116,6 +116,11 @@ interface SettingsTargetProps {
   style?: StyleProp<ViewStyle>;
   /** The child is its own card with a bottom margin the highlight skips. */
   spaced?: boolean;
+  /**
+   * Ids of settings this control is hiding right now: search shows this one
+   * instead, since it is what brings them back. A `false` item is skipped.
+   */
+  standsInFor?: (string | false)[];
 }
 
 export const SettingsTarget: React.FC<SettingsTargetProps> = ({
@@ -123,15 +128,21 @@ export const SettingsTarget: React.FC<SettingsTargetProps> = ({
   children,
   style,
   spaced = false,
+  standsInFor,
 }) => {
   const context = useContext(TargetContext);
-  const isTarget = context?.settingId === id;
+  const requested = context?.settingId;
+  const isTarget =
+    !!requested && (requested === id || !!standsInFor?.includes(requested));
+  const reveal = context?.reveal;
   const ref = useRef<ViewInstance>(null);
   const [opacity] = useState(() => new Animated.Value(1));
-  const [highlighted, setHighlighted] = useState(isTarget);
+  const [faded, setFaded] = useState(false);
 
   useEffect(() => {
     if (!isTarget) return;
+    // A stand-in can become the target after its layout, when settings load.
+    if (ref.current) reveal?.(ref.current);
     const animation = Animated.timing(opacity, {
       toValue: 0,
       delay: HIGHLIGHT_HOLD_MS,
@@ -139,10 +150,10 @@ export const SettingsTarget: React.FC<SettingsTargetProps> = ({
       useNativeDriver: true,
     });
     animation.start(({ finished }) => {
-      if (finished) setHighlighted(false);
+      if (finished) setFaded(true);
     });
     return () => animation.stop();
-  }, [isTarget, opacity]);
+  }, [isTarget, opacity, reveal]);
 
   return (
     <View
@@ -153,13 +164,13 @@ export const SettingsTarget: React.FC<SettingsTargetProps> = ({
       onLayout={
         isTarget
           ? () => {
-              if (ref.current) context?.reveal(ref.current);
+              if (ref.current) reveal?.(ref.current);
             }
           : undefined
       }
     >
       {children}
-      {isTarget && highlighted && (
+      {isTarget && !faded && (
         <Animated.View
           pointerEvents="none"
           testID="setting-highlight"

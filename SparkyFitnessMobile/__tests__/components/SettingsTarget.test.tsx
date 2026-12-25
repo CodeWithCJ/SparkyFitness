@@ -54,4 +54,30 @@ describe('SettingsTarget', () => {
     );
     expect(view.getByText('Rest timer sound')).toBeTruthy();
   });
+
+  it('highlights the control that is hiding the requested setting', () => {
+    const hidden = (off: boolean) => (
+      <NavigationRouteContext.Provider
+        value={{
+          key: 'k',
+          name: 'WorkoutSettings',
+          params: { settingId: 'restSoundSilent' },
+        }}
+      >
+        <SettingsTargetScrollView>
+          <SettingsTarget
+            id="restSound"
+            standsInFor={[off && 'restSoundSilent']}
+          >
+            <Text>Rest timer sound</Text>
+          </SettingsTarget>
+        </SettingsTargetScrollView>
+      </NavigationRouteContext.Provider>
+    );
+    const view = render(hidden(false));
+    expect(view.queryByTestId('setting-highlight')).toBeNull();
+
+    view.rerender(hidden(true));
+    expect(view.getByTestId('setting-highlight')).toBeTruthy();
+  });
 });

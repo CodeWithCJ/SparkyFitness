@@ -717,7 +717,18 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
               defaultValue: 'Hydration',
             })}
           >
-            <SettingsTarget id="waterReminders">
+            <SettingsTarget
+              id="waterReminders"
+              standsInFor={
+                waterReminderEnabled
+                  ? []
+                  : [
+                      'waterReminderInterval',
+                      'waterReminderStart',
+                      'waterReminderEnd',
+                    ]
+              }
+            >
               <SettingsRow
                 title={t('notificationSettings.waterReminders', {
                   defaultValue: 'Water Reminders',

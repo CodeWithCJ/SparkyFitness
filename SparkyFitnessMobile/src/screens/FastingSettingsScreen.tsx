@@ -235,7 +235,12 @@ const FastingSettingsForm: React.FC<FormProps> = ({ preferences }) => {
       keyboardShouldPersistTaps="handled"
     >
       <SettingsRowGroup>
-        <SettingsTarget id="fastingAuto">
+        <SettingsTarget
+          id="fastingAuto"
+          standsInFor={[
+            !(autoCalculate && supportsMealDuration) && 'fastingMealDuration',
+          ]}
+        >
           <SettingsRow
             title={t('fastingSettings.autoCalculate', {
               defaultValue: 'Auto-calculate fasting from meals',

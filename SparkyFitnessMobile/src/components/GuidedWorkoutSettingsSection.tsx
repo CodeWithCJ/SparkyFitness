@@ -86,7 +86,12 @@ export default function GuidedWorkoutSettingsSection() {
         })}
       </Text>
 
-      <SettingsTarget id="guidedMode">
+      <SettingsTarget
+        id="guidedMode"
+        standsInFor={
+          enabled ? [] : ['guidedVoice', 'guidedRate', 'guidedCountdown']
+        }
+      >
         <SettingsRow
           title={t('guidedWorkout.settings.enabled', {
             defaultValue: 'Guided mode',
