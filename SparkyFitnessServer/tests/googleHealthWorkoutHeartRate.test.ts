@@ -1,6 +1,11 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import { createMockDbClient } from './helpers/mockDbClient.js';
-import { getWorkoutEntriesWithoutHeartRate } from '../models/workoutTelemetryRepository.js';
+import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
+import {
+  getExerciseEntryWorkoutIds,
+  getWorkoutEntriesWithoutHeartRate,
+} from '../models/workoutTelemetryRepository.js';
+import { withUserLock } from '../services/importedWorkoutHeartRate.js';
 import exerciseEntryService from '../services/exerciseEntryService.js';
 import { fetchHeartRateSamples } from '../integrations/googlehealth/googleHealthService.js';
 import {
@@ -13,6 +18,26 @@ vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../db/poolManager.js', () => ({ getClient: vi.fn() }));
 vi.mock('../models/workoutTelemetryRepository.js', () => ({
   getWorkoutEntriesWithoutHeartRate: vi.fn(),
+  getExerciseEntryWorkoutIds: vi.fn(async () => new Map<string, string>()),
+}));
+vi.mock('../models/genericHealthRepository.js', () => ({
+  getHealthMetricSamples: vi.fn(async () => []),
+}));
+vi.mock('../services/importedWorkoutHeartRate.js', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../services/importedWorkoutHeartRate.js')
+  >()),
+  withUserLock: vi.fn((_userId: string, pass: () => Promise<number>) => pass()),
+}));
+const { backgroundWork } = vi.hoisted(() => ({
+  backgroundWork: [] as Promise<unknown>[],
+}));
+vi.mock('../utils/shutdownHooks.js', () => ({
+  isShuttingDown: vi.fn(() => false),
+  trackBackgroundWork: vi.fn(<T>(work: Promise<T>) => {
+    backgroundWork.push(work);
+    return work;
+  }),
 }));
 vi.mock('../services/exerciseEntryService.js', () => ({
   default: { attachWatchTelemetryToExerciseEntry: vi.fn() },
@@ -45,9 +70,15 @@ function readings(fromIso: string, toIso: string, bpm = 120) {
 }
 
 /** A strength exercise logged at 12:00 New York time (EST, 17:00 UTC) for 20 minutes. */
-function entry(id: string, entry_time = '12:00:00', duration_minutes = 20) {
+function entry(
+  id: string,
+  entry_time = '12:00:00',
+  duration_minutes = 20,
+  workout_id = 'session-1'
+) {
   return {
     id,
+    workout_id,
     entry_date: '2026-11-02',
     entry_time,
     record_timezone: null,
@@ -345,8 +376,116 @@ describe('attachHeartRateToLoggedWorkouts', () => {
     const calls = vi.mocked(
       exerciseEntryService.attachWatchTelemetryToExerciseEntry
     ).mock.calls;
-    expect(calls[0][11]).toEqual({ onlyIfSessionFinished: true });
-    expect(calls[1][11]).toEqual({ onlyIfSessionFinished: true });
+    const options = {
+      onlyIfSessionFinished: true,
+      requireHeartRateSeries: true,
+    };
+    expect(calls[0][11]).toEqual(options);
+    expect(calls[1][11]).toEqual(options);
+  });
+
+  describe('one reading, one workout', () => {
+    const OTHER = '11111111-1111-4111-8111-111111111111';
+    const run = () =>
+      attachHeartRateToLoggedWorkouts(
+        userId,
+        '2026-11-01',
+        '2026-11-02',
+        'America/New_York',
+        'token',
+        0,
+        NOW
+      );
+    const attachCalls = () =>
+      vi.mocked(exerciseEntryService.attachWatchTelemetryToExerciseEntry).mock
+        .calls;
+    /** Google Health readings from 17:00 to 17:10 UTC tagged with OTHER. */
+    const storeTagged = () =>
+      vi.mocked(getHealthMetricSamples).mockResolvedValueOnce([
+        {
+          metric: 'heart_rate',
+          entry_date: '2026-11-02',
+          source_provider: 'Google Health',
+          samples: parseHeartRateSamples(
+            readings('2026-11-02T17:00:00Z', '2026-11-02T17:10:00Z')
+          ).map((sample) => ({ ...sample, ex: OTHER.toUpperCase() })),
+        },
+      ] as unknown as Awaited<ReturnType<typeof getHealthMetricSamples>>);
+
+    beforeEach(() => {
+      backgroundWork.length = 0;
+      vi.mocked(getWorkoutEntriesWithoutHeartRate).mockResolvedValue([
+        entry('bench'),
+      ]);
+      vi.mocked(fetchHeartRateSamples).mockResolvedValue(
+        readings('2026-11-02T16:55:00Z', '2026-11-02T17:45:00Z')
+      );
+    });
+
+    it('leaves out readings that belong to another workout', async () => {
+      storeTagged();
+      vi.mocked(getExerciseEntryWorkoutIds).mockResolvedValueOnce(
+        new Map([[OTHER, OTHER]])
+      );
+
+      expect(await run()).toBe(1);
+      expect(getExerciseEntryWorkoutIds).toHaveBeenCalledWith(userId, [OTHER]);
+      expect(attachCalls()[0]![3]![0]!.t).toBe('2026-11-02T17:10:00.000Z');
+    });
+
+    it('uses readings whose tagged entry is gone or in the same session', async () => {
+      storeTagged();
+      expect(await run()).toBe(1);
+      storeTagged();
+      vi.mocked(getExerciseEntryWorkoutIds).mockResolvedValueOnce(
+        new Map([[OTHER, 'session-1']])
+      );
+      expect(await run()).toBe(1);
+      for (const call of attachCalls()) {
+        expect(call[3]![0]!.t).toBe('2026-11-02T17:00:00.000Z');
+      }
+    });
+
+    it('does not share readings between overlapping workouts', async () => {
+      vi.mocked(getWorkoutEntriesWithoutHeartRate).mockResolvedValue([
+        entry('bench', '12:00:00', 20, 'session-1'),
+        entry('row', '12:10:00', 20, 'session-2'),
+      ]);
+
+      expect(await run()).toBe(2);
+      expect(attachCalls()[1]![3]![0]!.t).toBe('2026-11-02T17:20:10.000Z');
+    });
+
+    it('lets exercises of one session share a span', async () => {
+      vi.mocked(getWorkoutEntriesWithoutHeartRate).mockResolvedValue([
+        entry('bench'),
+        entry('squat'),
+      ]);
+
+      expect(await run()).toBe(2);
+      expect(attachCalls()[1]![3]).toEqual(attachCalls()[0]![3]);
+    });
+
+    it('attaches in the background while another pass holds the lock', async () => {
+      vi.mocked(withUserLock).mockResolvedValueOnce(null);
+
+      expect(await run()).toBe(0);
+      expect(backgroundWork).toHaveLength(1);
+      await Promise.all(backgroundWork);
+      expect(vi.mocked(withUserLock).mock.calls.map((call) => call[2])).toEqual(
+        [false, true]
+      );
+      expect(attachCalls()).toHaveLength(1);
+    });
+
+    it('skips a workout another pass filled before the lock was free', async () => {
+      vi.mocked(getWorkoutEntriesWithoutHeartRate)
+        .mockResolvedValueOnce([entry('bench')])
+        .mockResolvedValueOnce([]);
+
+      expect(await run()).toBe(0);
+      expect(attachCalls()).toHaveLength(0);
+    });
   });
 });
 

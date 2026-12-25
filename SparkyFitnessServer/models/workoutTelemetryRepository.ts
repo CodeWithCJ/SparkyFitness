@@ -847,9 +847,34 @@ export async function getExistingExerciseEntryIds(
   }
 }
 
+/**
+ * The workout each of these exercise entries belongs to: its session, or the
+ * entry itself when it is in none. Entries that no longer exist are left out.
+ */
+export async function getExerciseEntryWorkoutIds(
+  userId: string,
+  ids: readonly string[]
+): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const client = await getClient(userId);
+  try {
+    const res = (await client.query(
+      `SELECT id, COALESCE(exercise_preset_entry_id, id)::text AS workout_id
+       FROM exercise_entries
+       WHERE user_id = $1 AND id = ANY($2::uuid[])`,
+      [userId, ids]
+    )) as { rows: { id: string; workout_id: string }[] };
+    return new Map(res.rows.map((row) => [row.id, row.workout_id]));
+  } finally {
+    client.release();
+  }
+}
+
 /** A workout logged in SparkyFitness that has no heart rate yet. */
 export interface WorkoutEntryWithoutHeartRate {
   id: string;
+  /** The session the entry is part of, or its own id when it is in none. */
+  workout_id: string;
   entry_date: string;
   entry_time: string;
   record_timezone: string | null;
@@ -871,6 +896,7 @@ export async function getWorkoutEntriesWithoutHeartRate(
   try {
     const res = (await client.query(
       `SELECT ee.id,
+              COALESCE(ee.exercise_preset_entry_id, ee.id)::text AS workout_id,
               to_char(ee.entry_date, 'YYYY-MM-DD') AS entry_date,
               ee.entry_time::text AS entry_time,
               ee.record_timezone,

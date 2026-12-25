@@ -36,7 +36,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Calendar days either side that a workout and its readings can be apart:
  * zones differ by up to 26 hours (UTC+14 against UTC-12).
  */
-const STORAGE_DAY_MARGIN = 2;
+export const STORAGE_DAY_MARGIN = 2;
 
 /**
  * Days before the filled days that a workout may be logged on and still have
@@ -79,6 +79,21 @@ interface SourceReadings {
 /** Identifies one stored reading of a source within a pass. */
 function claimKey(provider: string, ms: number): string {
   return `${provider}|${ms}`;
+}
+
+/** The exercise entry ids that stored readings are tagged with, lowercase. */
+export function taggedEntryIds(
+  buckets: readonly HealthMetricSamples[]
+): string[] {
+  const ids = new Set<string>();
+  for (const bucket of buckets) {
+    if (bucket.metric !== 'heart_rate') continue;
+    for (const sample of bucket.samples) {
+      // Tags are plain ids, not foreign keys; only a uuid can name an entry.
+      if (sample.ex && UUID.test(sample.ex)) ids.add(sample.ex.toLowerCase());
+    }
+  }
+  return [...ids];
 }
 
 /**
@@ -249,13 +264,15 @@ function giveSlot(): void {
 
 /**
  * Runs `pass` while holding the user's session advisory lock, so passes for
- * one user never overlap on any instance. Returns null when the pass does not
+ * one user never overlap on any instance. The Google Health fill for logged
+ * workouts takes it too, so the two never give one reading to two workouts.
+ * Returns null when the pass does not
  * run. With `wait`, it waits for a free slot and for a pass already running,
  * without holding a connection or a slot meanwhile, until LOCK_WAIT_MS or
  * shutdown; without, it tries once. The lock lives on its own connection, so
  * an instance that dies mid-pass frees it with the connection.
  */
-async function withUserLock(
+export async function withUserLock(
   userId: string,
   pass: () => Promise<number>,
   wait: boolean
@@ -523,18 +540,10 @@ async function attachChunk(
     allDays[allDays.length - 1]!
   );
 
-  const taggedIds = new Set<string>();
-  for (const bucket of buckets) {
-    for (const sample of bucket.samples) {
-      // Tags are plain ids, not foreign keys; only a uuid can name an entry.
-      if (sample.ex && UUID.test(sample.ex)) {
-        taggedIds.add(sample.ex.toLowerCase());
-      }
-    }
-  }
-  const liveEntryIds = await getExistingExerciseEntryIds(userId, [
-    ...taggedIds,
-  ]);
+  const liveEntryIds = await getExistingExerciseEntryIds(
+    userId,
+    taggedEntryIds(buckets)
+  );
 
   // Each workout reads only the days around its own, so a chunk costs one
   // pass over its readings rather than one per workout.
@@ -572,7 +581,13 @@ async function attachChunk(
           undefined,
           source.provider,
           undefined,
-          { onlyIfSessionHasNoHeartRate: true }
+          {
+            onlyIfSessionHasNoHeartRate: true,
+            // The tags on the stored series are what say these readings are
+            // taken, so heart rate is not kept without them. A delegate may
+            // have diary access without access to the readings.
+            requireHeartRateSeries: actingUserId === userId,
+          }
         );
       if (!written) continue;
       attached += 1;

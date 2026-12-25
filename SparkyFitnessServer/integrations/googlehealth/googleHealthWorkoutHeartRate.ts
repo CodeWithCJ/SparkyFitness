@@ -1,11 +1,26 @@
 import {
+  addDays,
+  instantToDay,
   workoutClockWindow,
   type HeartRateSampleRequest,
   type WorkoutClockWindow,
 } from '@workspace/shared';
 import { log } from '../../config/logging.js';
-import { getWorkoutEntriesWithoutHeartRate } from '../../models/workoutTelemetryRepository.js';
+import { getHealthMetricSamples } from '../../models/genericHealthRepository.js';
+import {
+  getExerciseEntryWorkoutIds,
+  getWorkoutEntriesWithoutHeartRate,
+} from '../../models/workoutTelemetryRepository.js';
 import exerciseEntryService from '../../services/exerciseEntryService.js';
+import {
+  STORAGE_DAY_MARGIN,
+  taggedEntryIds,
+  withUserLock,
+} from '../../services/importedWorkoutHeartRate.js';
+import {
+  isShuttingDown,
+  trackBackgroundWork,
+} from '../../utils/shutdownHooks.js';
 import { fetchHeartRateSamples } from './googleHealthService.js';
 
 /**
@@ -33,6 +48,10 @@ const MERGE_GAP_MS = 60 * 60_000;
 
 interface TimedWorkout {
   id: string;
+  /** Its session, or its own id: exercises of one session share readings. */
+  workoutId: string;
+  /** The day it is logged on. */
+  day: string;
   window: WorkoutClockWindow;
 }
 
@@ -56,7 +75,7 @@ export function parseHeartRateSamples(data: {
 
 /** Groups workout windows into the fewest spans to request readings for. */
 export function mergeWindows(
-  workouts: readonly TimedWorkout[]
+  workouts: readonly Pick<TimedWorkout, 'id' | 'window'>[]
 ): WorkoutClockWindow[] {
   const sorted = [...workouts]
     .map((workout) => workout.window)
@@ -71,6 +90,158 @@ export function mergeWindows(
     }
   }
   return spans;
+}
+
+/** The workouts that hold each stored Google Health reading, by its instant. */
+async function readingOwners(
+  userId: string,
+  timezone: string,
+  samples: readonly HeartRateSampleRequest[]
+): Promise<Map<number, Set<string>>> {
+  const buckets = (
+    await getHealthMetricSamples(
+      userId,
+      userId,
+      'heart_rate',
+      addDays(instantToDay(samples[0]!.t, timezone), -STORAGE_DAY_MARGIN),
+      addDays(
+        instantToDay(samples[samples.length - 1]!.t, timezone),
+        STORAGE_DAY_MARGIN
+      )
+    )
+  ).filter((bucket) => bucket.source_provider === SOURCE);
+  // A tag whose entry was deleted is not in the map, so it owns nothing.
+  const workoutIds = await getExerciseEntryWorkoutIds(
+    userId,
+    taggedEntryIds(buckets)
+  );
+  const owners = new Map<number, Set<string>>();
+  for (const bucket of buckets) {
+    if (bucket.metric !== 'heart_rate') continue;
+    for (const sample of bucket.samples) {
+      const owner = sample.ex && workoutIds.get(sample.ex.toLowerCase());
+      if (owner) addOwner(owners, Date.parse(sample.t), owner);
+    }
+  }
+  return owners;
+}
+
+function addOwner(
+  owners: Map<number, Set<string>>,
+  ms: number,
+  workoutId: string
+): void {
+  const held = owners.get(ms);
+  if (held) held.add(workoutId);
+  else owners.set(ms, new Set([workoutId]));
+}
+
+/**
+ * Attaches one span's readings to its workouts, leaving out readings that
+ * belong to another workout. Runs under the user's lock, so the owners it
+ * reads cannot change before it stores its own.
+ */
+async function attachSpan(
+  userId: string,
+  timezone: string,
+  workouts: readonly TimedWorkout[],
+  samples: readonly HeartRateSampleRequest[]
+): Promise<number> {
+  // Another pass may have filled some while this one waited for the lock.
+  const days = workouts.map(({ day }) => day).sort();
+  const unfilled = new Set(
+    (
+      await getWorkoutEntriesWithoutHeartRate(
+        userId,
+        days[0]!,
+        days[days.length - 1]!
+      )
+    ).map(({ id }) => id)
+  );
+  const owners = await readingOwners(userId, timezone, samples);
+
+  let attached = 0;
+  for (const { id, workoutId, window } of workouts) {
+    if (!unfilled.has(id)) continue;
+    const during = samples.filter((sample) => {
+      const ms = Date.parse(sample.t);
+      if (ms < window.startMs || ms > window.endMs) return false;
+      return [...(owners.get(ms) ?? [])].every((owner) => owner === workoutId);
+    });
+    // Time in zone comes from the gaps between readings, so one is not enough.
+    if (during.length < 2) continue;
+    try {
+      const written =
+        await exerciseEntryService.attachWatchTelemetryToExerciseEntry(
+          userId,
+          userId,
+          id,
+          during,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          SOURCE,
+          undefined,
+          // The stored series is what marks these readings as taken.
+          { onlyIfSessionFinished: true, requireHeartRateSeries: true }
+        );
+      if (written === false) continue;
+      attached += 1;
+      for (const { t } of during) addOwner(owners, Date.parse(t), workoutId);
+    } catch (error) {
+      log(
+        'warn',
+        `[googleHealthWorkoutHeartRate] Could not attach heart rate to exercise entry ${id}: ${(error as Error).message}`
+      );
+    }
+  }
+  return attached;
+}
+
+/**
+ * Runs attachSpan under the lock the imported workout fill also takes. Tries
+ * once, so a manual sync's request is not held open; when the lock is taken,
+ * the span is attached in the background instead and counts as 0 here.
+ */
+async function attachSpanUnderLock(
+  userId: string,
+  timezone: string,
+  spanWorkouts: readonly TimedWorkout[],
+  samples: readonly HeartRateSampleRequest[]
+): Promise<number> {
+  const last = samples[samples.length - 1];
+  const syncedThroughMs = last ? Date.parse(last.t) : -Infinity;
+  const workouts = spanWorkouts.filter(
+    ({ window }) => window.endMs <= syncedThroughMs
+  );
+  if (workouts.length === 0) return 0;
+
+  const run = async (wait: boolean): Promise<number | null> => {
+    try {
+      return await withUserLock(
+        userId,
+        () => attachSpan(userId, timezone, workouts, samples),
+        wait
+      );
+    } catch (error) {
+      log(
+        'warn',
+        `[googleHealthWorkoutHeartRate] Could not attach heart rate to logged workouts for user ${userId}: ${(error as Error).message}`
+      );
+      return 0;
+    }
+  };
+  const attached = await run(false);
+  if (attached === null && !isShuttingDown()) {
+    log(
+      'info',
+      `[googleHealthWorkoutHeartRate] Attaching heart rate to ${workouts.length} logged workouts for user ${userId} in the background: another pass was running or no slot was free.`
+    );
+    void trackBackgroundWork(run(true));
+  }
+  return attached ?? 0;
 }
 
 /**
@@ -95,7 +266,12 @@ export async function attachHeartRateToLoggedWorkouts(
   for (const entry of entries) {
     const window = workoutClockWindow(entry, timezone);
     if (window && window.endMs > window.startMs && window.endMs <= nowMs) {
-      workouts.push({ id: entry.id, window });
+      workouts.push({
+        id: entry.id,
+        workoutId: entry.workout_id,
+        day: entry.entry_date,
+        window,
+      });
     }
   }
   if (workouts.length === 0) return 0;
@@ -122,43 +298,11 @@ export async function attachHeartRateToLoggedWorkouts(
       );
       continue;
     }
-    const last = samples[samples.length - 1];
-    const syncedThroughMs = last ? Date.parse(last.t) : -Infinity;
-
-    for (const workout of workouts) {
-      const { startMs, endMs } = workout.window;
-      if (startMs < span.startMs || endMs > span.endMs) continue;
-      if (syncedThroughMs < endMs) continue;
-      const during = samples.filter((sample) => {
-        const ms = Date.parse(sample.t);
-        return ms >= startMs && ms <= endMs;
-      });
-      // Time in zone comes from the gaps between readings, so one is not enough.
-      if (during.length < 2) continue;
-      try {
-        const written =
-          await exerciseEntryService.attachWatchTelemetryToExerciseEntry(
-            userId,
-            userId,
-            workout.id,
-            during,
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            SOURCE,
-            undefined,
-            { onlyIfSessionFinished: true }
-          );
-        if (written !== false) attached += 1;
-      } catch (error) {
-        log(
-          'warn',
-          `[googleHealthWorkoutHeartRate] Could not attach heart rate to exercise entry ${workout.id}: ${(error as Error).message}`
-        );
-      }
-    }
+    const inSpan = workouts.filter(
+      ({ window }) =>
+        window.startMs >= span.startMs && window.endMs <= span.endMs
+    );
+    attached += await attachSpanUnderLock(userId, timezone, inSpan, samples);
   }
 
   log(
