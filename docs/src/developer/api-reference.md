@@ -77,7 +77,7 @@ The server commits the whole selection together. A new copy returns `201` with c
 
 ### Goals API migration
 
-The `/api/user-goals` alias has been removed. Requests using that prefix return `404` without a redirect. Switch to `/api/goals` before upgrading the server. This prefix also works on the previous release.
+The `/api/user-goals` alias has been removed. Otherwise authorized requests to the retired prefix return `404` without a redirect. Switch to `/api/goals` before upgrading the server. This prefix also works on the previous release.
 
 | Previous request | Current request |
 | --- | --- |

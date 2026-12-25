@@ -9,7 +9,7 @@ If SparkyFitness has been useful to you & your family, please consider [sponsori
 >
 > **Meal copying has changed.** Update older mobile apps before upgrading the server. Integrations that copy meals within one diary must switch to `POST /api/v2/meal-copies`. The server now returns 404 for `/copy`, `/copy-yesterday`, `/copy-all` and `/copy-all-yesterday` under `/api/food-entries`. See the [migration examples](https://github.com/CodeWithCJ/SparkyFitness/blob/main/docs/src/developer/api-reference.md#copy-meals-within-one-diary). Family sharing is unchanged.
 >
-> **Goals API:** Integrations using `/api/user-goals` must switch to `/api/goals` before upgrading. The old prefix returns 404. Keep the same method, path suffix, query parameters and request body.
+> **Goals API:** Integrations using `/api/user-goals` must switch to `/api/goals` before upgrading. Otherwise authorized requests to the retired prefix return 404 without a redirect. Keep the same method, path suffix, query parameters and request body.
 >
 > 👍 **Community Prioritization:** Want to see a specific feature or fix in the next release? Add a 👍 reaction to open [Issues](https://github.com/CodeWithCJ/SparkyFitness/issues) to help us prioritize what to build next!
 
