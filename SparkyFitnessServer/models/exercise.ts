@@ -1059,14 +1059,6 @@ async function otherExerciseReferences(exerciseId: string, userId: string) {
   const system: PoolClient = await getSystemClient();
   try {
     const {
-      rows: [exercise],
-    } = await system.query<{
-      user_id: string | null;
-      shared_with_public: boolean;
-    }>('SELECT user_id, shared_with_public FROM exercises WHERE id = $1', [
-      exerciseId,
-    ]);
-    const {
       rows: [counts],
     } = await system.query<ExerciseReferences>(
       `SELECT
@@ -1079,7 +1071,7 @@ async function otherExerciseReferences(exerciseId: string, userId: string) {
             WHERE e.exercise_id = $1 AND p.user_id != $2) AS presets`,
       [exerciseId, userId]
     );
-    return { exercise, counts };
+    return counts;
   } finally {
     system.release();
   }
@@ -1089,43 +1081,58 @@ async function getExerciseDeletionImpact(
   exerciseId: string,
   authenticatedUserId: string
 ) {
-  const { exercise, counts: other } = await otherExerciseReferences(
-    exerciseId,
-    authenticatedUserId
+  const { own, isPubliclyShared, familySharedUsers } = await withClient(
+    { targetUserId: authenticatedUserId },
+    async (client) => {
+      const {
+        rows: [exercise],
+      } = await client.query<{
+        user_id: string | null;
+        shared_with_public: boolean;
+      }>('SELECT user_id, shared_with_public FROM exercises WHERE id = $1', [
+        exerciseId,
+      ]);
+      const {
+        rows: [own],
+      } = await client.query<ExerciseReferences>(
+        `SELECT
+           (SELECT count(*) FROM exercise_entries WHERE exercise_id = $1 AND user_id = $2) AS entries,
+           (SELECT count(*) FROM workout_plan_template_assignments a
+              JOIN workout_plan_templates t ON a.template_id = t.id
+              WHERE a.exercise_id = $1 AND t.user_id = $2) AS plans,
+           (SELECT count(*) FROM workout_preset_exercises e
+              JOIN workout_presets p ON e.workout_preset_id = p.id
+              WHERE e.exercise_id = $1 AND p.user_id = $2) AS presets`,
+        [exerciseId, authenticatedUserId]
+      );
+      return {
+        own,
+        isPubliclyShared: exercise?.shared_with_public ?? false,
+        familySharedUsers: await getDeletionImpactFamilyUsers(
+          client,
+          authenticatedUserId,
+          exercise?.user_id
+        ),
+      };
+    }
   );
-  return withClient({ targetUserId: authenticatedUserId }, async (client) => {
-    const {
-      rows: [own],
-    } = await client.query<ExerciseReferences>(
-      `SELECT
-         (SELECT count(*) FROM exercise_entries WHERE exercise_id = $1 AND user_id = $2) AS entries,
-         (SELECT count(*) FROM workout_plan_template_assignments a
-            JOIN workout_plan_templates t ON a.template_id = t.id
-            WHERE a.exercise_id = $1 AND t.user_id = $2) AS plans,
-         (SELECT count(*) FROM workout_preset_exercises e
-            JOIN workout_presets p ON e.workout_preset_id = p.id
-            WHERE e.exercise_id = $1 AND p.user_id = $2) AS presets`,
-      [exerciseId, authenticatedUserId]
-    );
-    const references = (counts: ExerciseReferences) =>
-      Number(counts.entries) + Number(counts.plans) + Number(counts.presets);
-    const currentUserReferences = references(own);
-    const otherUserReferences = references(other);
-    return {
-      exerciseEntriesCount: Number(own.entries) + Number(other.entries),
-      workoutPlansCount: Number(own.plans) + Number(other.plans),
-      workoutPresetsCount: Number(own.presets) + Number(other.presets),
-      totalReferences: currentUserReferences + otherUserReferences,
-      currentUserReferences,
-      otherUserReferences,
-      isPubliclyShared: exercise?.shared_with_public ?? false,
-      familySharedUsers: await getDeletionImpactFamilyUsers(
-        client,
-        authenticatedUserId,
-        exercise?.user_id
-      ),
-    };
-  });
+  // Deletion uses this count to decide whether to hide the item. Read it
+  // last so it includes references committed while waiting for the app pool.
+  const other = await otherExerciseReferences(exerciseId, authenticatedUserId);
+  const references = (counts: ExerciseReferences) =>
+    Number(counts.entries) + Number(counts.plans) + Number(counts.presets);
+  const currentUserReferences = references(own);
+  const otherUserReferences = references(other);
+  return {
+    exerciseEntriesCount: Number(own.entries) + Number(other.entries),
+    workoutPlansCount: Number(own.plans) + Number(other.plans),
+    workoutPresetsCount: Number(own.presets) + Number(other.presets),
+    totalReferences: currentUserReferences + otherUserReferences,
+    currentUserReferences,
+    otherUserReferences,
+    isPubliclyShared,
+    familySharedUsers,
+  };
 }
 /**
  * Deletes only the current user's diary entries for an exercise. Backs the

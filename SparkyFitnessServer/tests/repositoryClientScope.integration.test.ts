@@ -134,16 +134,71 @@ describe.runIf(hasTestDatabase())(
       async (_, impact) => {
         const pid = await identity(owner, other);
         const failure = new Error('database unavailable');
-        vi.spyOn(poolManager, 'getSystemClient').mockRejectedValueOnce(failure);
+        vi.spyOn(poolManager, 'getClient').mockRejectedValueOnce(failure);
         await expect(impact()).rejects.toBe(failure);
         expect(await identity(other, owner)).toBe(pid);
-        vi.spyOn(poolManager, 'getClient').mockImplementationOnce(async () => {
-          const system = poolManager.getRawOwnerPool();
-          expect(system.idleCount).toBe(system.totalCount);
-          throw failure;
-        });
+        vi.spyOn(poolManager, 'getSystemClient').mockImplementationOnce(
+          async () => {
+            expect(poolManager.getPoolStats()).toMatchObject({
+              idleCount: 1,
+              waitingCount: 0,
+            });
+            throw failure;
+          }
+        );
         await expect(impact()).rejects.toBe(failure);
         expect(await identity(owner, other)).toBe(pid);
+      }
+    );
+
+    it.each(['food', 'exercise'] as const)(
+      'counts a new %s reference committed during application checkout',
+      async (kind) => {
+        const id = randomUUID();
+        if (kind === 'food') {
+          await db.query(
+            "INSERT INTO foods (id, user_id, name, shared_with_public) VALUES ($1, $2, 'Apple', true)",
+            [id, owner]
+          );
+        } else {
+          await db.query(
+            "INSERT INTO exercises (id, user_id, name, source, shared_with_public) VALUES ($1, $2, 'Run', 'manual', true)",
+            [id, owner]
+          );
+        }
+
+        // Hold the only slot until another account commits a reference.
+        // A zero here would let the deletion service cascade into that row.
+        const gate = await poolManager.getClient(owner);
+        const addReference = async () => {
+          try {
+            await vi.waitFor(
+              () => expect(poolManager.getPoolStats().waitingCount).toBe(1),
+              { interval: 5, timeout: 500 }
+            );
+            if (kind === 'food') {
+              await db.query(
+                'INSERT INTO food_favorites (user_id, food_id) VALUES ($1, $2)',
+                [other, id]
+              );
+            } else {
+              await db.query(
+                `WITH preset AS (INSERT INTO workout_presets (user_id, name) VALUES ($1, 'Race') RETURNING id)
+                 INSERT INTO workout_preset_exercises (workout_preset_id, exercise_id) SELECT id, $2 FROM preset`,
+                [other, id]
+              );
+            }
+          } finally {
+            gate.release();
+          }
+        };
+        const [impact] = await Promise.all([
+          kind === 'food'
+            ? getFoodDeletionImpact(id, owner)
+            : getExerciseDeletionImpact(id, owner),
+          addReference(),
+        ]);
+        expect(impact.otherUserReferences).toBe(1);
       }
     );
 
@@ -167,12 +222,13 @@ describe.runIf(hasTestDatabase())(
         otherUserReferences: 2,
         totalReferences: 3,
       });
-      expect(
-        (await getFoodDeletionImpact(food, other)).familySharedUsers
-      ).toEqual([]);
-      expect(
-        (await getExerciseDeletionImpact(exercise, other)).familySharedUsers
-      ).toEqual([]);
+      const publicItem = { isPubliclyShared: true, familySharedUsers: [] };
+      expect(await getFoodDeletionImpact(food, other)).toMatchObject(
+        publicItem
+      );
+      expect(await getExerciseDeletionImpact(exercise, other)).toMatchObject(
+        publicItem
+      );
     });
 
     it('keeps the preview limit separate for the caller and other accounts', async () => {

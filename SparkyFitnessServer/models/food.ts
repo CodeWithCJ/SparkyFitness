@@ -1266,12 +1266,6 @@ interface FoodReferences {
 async function otherFoodReferences(foodId: string, userId: string) {
   const system: PoolClient = await getSystemClient();
   try {
-    const {
-      rows: [food],
-    } = await system.query<{
-      user_id: string | null;
-      shared_with_public: boolean;
-    }>('SELECT user_id, shared_with_public FROM foods WHERE id = $1', [foodId]);
     // Retain the 50-entry preview limit. Only counts cross the privilege
     // boundary, never another user's entry IDs, dates or meal types.
     const {
@@ -1302,7 +1296,7 @@ async function otherFoodReferences(foodId: string, userId: string) {
            AS other_links`,
       [foodId, userId]
     );
-    return { food, counts };
+    return counts;
   } finally {
     system.release();
   }
@@ -1312,65 +1306,79 @@ async function getFoodDeletionImpact(
   foodId: string,
   authenticatedUserId: string
 ) {
-  const { food, counts: other } = await otherFoodReferences(
-    foodId,
-    authenticatedUserId
+  const { rows, own, isPubliclyShared, familySharedUsers } = await withClient(
+    { targetUserId: authenticatedUserId },
+    async (client) => {
+      const {
+        rows: [food],
+      } = await client.query<{
+        user_id: string | null;
+        shared_with_public: boolean;
+      }>('SELECT user_id, shared_with_public FROM foods WHERE id = $1', [
+        foodId,
+      ]);
+      const { rows } = await client.query<{
+        id: string;
+        entry_date: string;
+        meal_type_id: string;
+      }>(
+        `SELECT id, entry_date, meal_type_id
+         FROM food_entries
+         WHERE food_id = $1 AND user_id = $2
+         ORDER BY entry_date DESC
+         LIMIT 50`,
+        [foodId, authenticatedUserId]
+      );
+      const {
+        rows: [own],
+      } = await client.query<FoodReferences>(
+        `SELECT
+           (SELECT count(*) FROM meal_foods mf JOIN meals m ON mf.meal_id = m.id
+              WHERE mf.food_id = $1 AND m.user_id = $2) AS meal_foods,
+           (SELECT count(*) FROM meal_plans WHERE food_id = $1 AND user_id = $2) AS plans,
+           (SELECT count(*) FROM meal_plan_template_assignments a
+              JOIN meal_plan_templates t ON a.template_id = t.id
+              WHERE a.food_id = $1 AND t.user_id = $2) AS templates`,
+        [foodId, authenticatedUserId]
+      );
+      return {
+        rows,
+        own,
+        isPubliclyShared: food?.shared_with_public ?? false,
+        familySharedUsers: await getDeletionImpactFamilyUsers(
+          client,
+          authenticatedUserId,
+          food?.user_id
+        ),
+      };
+    }
   );
-  return withClient({ targetUserId: authenticatedUserId }, async (client) => {
-    const { rows } = await client.query<{
-      id: string;
-      entry_date: string;
-      meal_type_id: string;
-    }>(
-      `SELECT id, entry_date, meal_type_id
-       FROM food_entries
-       WHERE food_id = $1 AND user_id = $2
-       ORDER BY entry_date DESC
-       LIMIT 50`,
-      [foodId, authenticatedUserId]
-    );
-    const {
-      rows: [own],
-    } = await client.query<FoodReferences>(
-      `SELECT
-         (SELECT count(*) FROM meal_foods mf JOIN meals m ON mf.meal_id = m.id
-            WHERE mf.food_id = $1 AND m.user_id = $2) AS meal_foods,
-         (SELECT count(*) FROM meal_plans WHERE food_id = $1 AND user_id = $2) AS plans,
-         (SELECT count(*) FROM meal_plan_template_assignments a
-            JOIN meal_plan_templates t ON a.template_id = t.id
-            WHERE a.food_id = $1 AND t.user_id = $2) AS templates`,
-      [foodId, authenticatedUserId]
-    );
-    const references = (counts: FoodReferences) =>
-      Number(counts.meal_foods) +
-      Number(counts.plans) +
-      Number(counts.templates);
-    const currentUserReferences = rows.length + references(own);
-    const otherUserReferences =
-      Number(other.entries) + references(other) + Number(other.other_links);
-    return {
-      foodEntries: rows.map(({ id, entry_date, meal_type_id }) => ({
-        id,
-        entry_date,
-        meal_type_id,
-        isCurrentUser: true,
-      })),
-      foodEntriesCount: rows.length + Number(other.entries),
-      mealFoodsCount: Number(own.meal_foods) + Number(other.meal_foods),
-      mealPlansCount: Number(own.plans) + Number(other.plans),
-      mealPlanTemplateAssignmentsCount:
-        Number(own.templates) + Number(other.templates),
-      totalReferences: currentUserReferences + otherUserReferences,
-      currentUserReferences,
-      otherUserReferences,
-      isPubliclyShared: food?.shared_with_public ?? false,
-      familySharedUsers: await getDeletionImpactFamilyUsers(
-        client,
-        authenticatedUserId,
-        food?.user_id
-      ),
-    };
-  });
+  // Deletion uses this count to decide whether to hide the item. Read it
+  // last so it includes references committed while waiting for the app pool.
+  const other = await otherFoodReferences(foodId, authenticatedUserId);
+  const references = (counts: FoodReferences) =>
+    Number(counts.meal_foods) + Number(counts.plans) + Number(counts.templates);
+  const currentUserReferences = rows.length + references(own);
+  const otherUserReferences =
+    Number(other.entries) + references(other) + Number(other.other_links);
+  return {
+    foodEntries: rows.map(({ id, entry_date, meal_type_id }) => ({
+      id,
+      entry_date,
+      meal_type_id,
+      isCurrentUser: true,
+    })),
+    foodEntriesCount: rows.length + Number(other.entries),
+    mealFoodsCount: Number(own.meal_foods) + Number(other.meal_foods),
+    mealPlansCount: Number(own.plans) + Number(other.plans),
+    mealPlanTemplateAssignmentsCount:
+      Number(own.templates) + Number(other.templates),
+    totalReferences: currentUserReferences + otherUserReferences,
+    currentUserReferences,
+    otherUserReferences,
+    isPubliclyShared,
+    familySharedUsers,
+  };
 }
 /**
  * Deletes only the current user's diary entries for a food. Backs the

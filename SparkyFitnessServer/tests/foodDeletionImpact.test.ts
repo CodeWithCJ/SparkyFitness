@@ -30,28 +30,29 @@ describe('getFoodDeletionImpact', () => {
     );
   });
 
-  function mockOtherReferences() {
-    system.query
+  function mockCallerReferences() {
+    app.query
       .mockResolvedValueOnce({
         rows: [{ user_id: 'someone-else', shared_with_public: false }],
       })
+      .mockResolvedValueOnce({ rows: [entry] })
       .mockResolvedValueOnce({
-        rows: [
-          {
-            entries: '2',
-            meal_foods: '3',
-            plans: '4',
-            templates: '5',
-            other_links: '6',
-          },
-        ],
+        rows: [{ meal_foods: '1', plans: '2', templates: '3' }],
       });
   }
 
-  it('finishes privileged reads before checkout and returns only the caller’s diary rows', async () => {
-    mockOtherReferences();
-    app.query.mockResolvedValueOnce({ rows: [entry] }).mockResolvedValueOnce({
-      rows: [{ meal_foods: '1', plans: '2', templates: '3' }],
+  it('releases the caller connection before counting other accounts and returns only the caller’s diary rows', async () => {
+    mockCallerReferences();
+    system.query.mockResolvedValueOnce({
+      rows: [
+        {
+          entries: '2',
+          meal_foods: '3',
+          plans: '4',
+          templates: '5',
+          other_links: '6',
+        },
+      ],
     });
     expect(await getFoodDeletionImpact('food', 'me')).toEqual({
       foodEntries: [{ ...entry, isCurrentUser: true }],
@@ -65,24 +66,25 @@ describe('getFoodDeletionImpact', () => {
       familySharedUsers: [],
       isPubliclyShared: false,
     });
-    expect(system.release).toHaveBeenCalledBefore(vi.mocked(getClient));
+    expect(app.release).toHaveBeenCalledBefore(vi.mocked(getSystemClient));
+    expect(system.release).toHaveBeenCalledOnce();
     expect(app.release).toHaveBeenCalledOnce();
   });
 
-  it('releases a failed system read without borrowing an application connection', async () => {
+  it('leaves both pools free on system query failure', async () => {
+    mockCallerReferences();
     const failure = new Error('system read failed');
     system.query.mockRejectedValueOnce(failure);
     await expect(getFoodDeletionImpact('food', 'me')).rejects.toBe(failure);
     expect(system.release).toHaveBeenCalledOnce();
-    expect(getClient).not.toHaveBeenCalled();
+    expect(app.release).toHaveBeenCalledOnce();
   });
 
-  it('leaves both pools free on application query failure', async () => {
-    mockOtherReferences();
+  it('releases a failed application read without borrowing a system connection', async () => {
     const failure = new Error('app read failed');
     app.query.mockRejectedValueOnce(failure);
     await expect(getFoodDeletionImpact('food', 'me')).rejects.toBe(failure);
-    expect(system.release).toHaveBeenCalledOnce();
+    expect(getSystemClient).not.toHaveBeenCalled();
     expect(app.release).toHaveBeenCalledOnce();
   });
 });
