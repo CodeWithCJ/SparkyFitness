@@ -10,11 +10,21 @@ export interface TimedLap {
   end_time: string | Date;
 }
 
-export interface RunZone2Share {
-  /** Whole percents of the measured running time; they add up to 100. */
+/** Measured running time against zone 2, in milliseconds. */
+export interface RunZone2Time {
+  inZoneMs: number;
+  aboveMs: number;
+  belowMs: number;
+}
+
+/** Whole percents of the measured running time; they add up to 100. */
+export interface Zone2Percents {
   inZonePercent: number;
   abovePercent: number;
   belowPercent: number;
+}
+
+export interface RunZone2Share extends Zone2Percents {
   lowerBpm: number;
   upperBpm: number;
 }
@@ -59,35 +69,60 @@ const MAX_GAP_MS = 60_000;
 const MIN_COVERAGE = 0.5;
 
 /**
+ * The person's zone 2, or null when percentage or reserve zones rest on the
+ * typical max heart rate, which says nothing about the person.
+ */
+export function ownZone2Range(
+  resolved: ResolvedHeartRateZones
+): { lowerBpm: number; upperBpm: number } | null {
+  if (
+    resolved.maxHrSource === 'fallback' &&
+    resolved.effectiveMethod !== 'custom'
+  ) {
+    return null;
+  }
+  return heartRateZoneRange(resolved, 2);
+}
+
+/** Null when there is no measured time. */
+export function zone2Percents(time: RunZone2Time): Zone2Percents | null {
+  const measured = time.inZoneMs + time.aboveMs + time.belowMs;
+  if (!(measured > 0)) return null;
+  const inZonePercent = Math.round((time.inZoneMs / measured) * 100);
+  const abovePercent = Math.min(
+    100 - inZonePercent,
+    Math.round((time.aboveMs / measured) * 100)
+  );
+  return {
+    inZonePercent,
+    abovePercent,
+    belowPercent: 100 - inZonePercent - abovePercent,
+  };
+}
+
+/**
  * How much of a run's running, its active laps, was spent in heart rate zone 2.
  * The walking of a warm-up, recovery or cool-down is left out, so it cannot
  * make a hard run look easy. Null when a lap has no kind, when heart rate
- * covers less than half of the running, or when percentage or reserve zones rest on
- * the typical max heart rate, which says nothing about the person. A run's own
- * stored zones, when it has them, take the place of the person's current zones,
- * so the line and the zones chart never show two different Zone 2 ranges.
+ * covers less than half of the running, or without zones of the person's own.
+ * A run's own stored zones, when it has them, take the place of the person's
+ * current zones, so the line and the zones chart never show two different
+ * Zone 2 ranges.
  */
-export function zone2ShareOfRun(
+export function zone2TimeOfRun(
   laps: readonly TimedLap[],
   samples: readonly { timestamp: number; bpm: number }[],
   resolved: ResolvedHeartRateZones | null,
   stored: StoredZone2Bounds | null = null
-): RunZone2Share | null {
+): RunZone2Time | null {
   let range: { lowerBpm: number; upperBpm: number } | null;
   let aboveFloor: number | undefined;
   if (stored) {
     range = { lowerBpm: stored.lowerBpm, upperBpm: stored.upperBpm };
     aboveFloor = stored.aboveFloor;
   } else {
-    // Percent and reserve zones both rest on the maximum; custom ones do not.
-    if (
-      !resolved ||
-      (resolved.maxHrSource === 'fallback' &&
-        resolved.effectiveMethod !== 'custom')
-    ) {
-      return null;
-    }
-    range = heartRateZoneRange(resolved, 2);
+    if (!resolved) return null;
+    range = ownZone2Range(resolved);
     aboveFloor = resolved.floors[2];
   }
   if (!range || aboveFloor === undefined) return null;
@@ -127,15 +162,20 @@ export function zone2ShareOfRun(
 
   const measured = below + inZone + above;
   if (measured < runningMs * MIN_COVERAGE) return null;
-  const inZonePercent = Math.round((inZone / measured) * 100);
-  const abovePercent = Math.min(
-    100 - inZonePercent,
-    Math.round((above / measured) * 100)
-  );
-  return {
-    inZonePercent,
-    abovePercent,
-    belowPercent: 100 - inZonePercent - abovePercent,
-    ...range,
-  };
+  return { inZoneMs: inZone, aboveMs: above, belowMs: below };
+}
+
+/** `zone2TimeOfRun` as percents, with the zone 2 range they are against. */
+export function zone2ShareOfRun(
+  laps: readonly TimedLap[],
+  samples: readonly { timestamp: number; bpm: number }[],
+  resolved: ResolvedHeartRateZones | null,
+  stored: StoredZone2Bounds | null = null
+): RunZone2Share | null {
+  const range = stored
+    ? { lowerBpm: stored.lowerBpm, upperBpm: stored.upperBpm }
+    : resolved && ownZone2Range(resolved);
+  const time = zone2TimeOfRun(laps, samples, resolved, stored);
+  const percents = time && zone2Percents(time);
+  return range && percents ? { ...percents, ...range } : null;
 }

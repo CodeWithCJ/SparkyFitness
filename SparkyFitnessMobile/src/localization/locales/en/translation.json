@@ -9329,6 +9329,12 @@
           "cooldown": "Cool-down"
         }
       },
+      "zone2Trend": {
+        "title": "Running in Zone 2, last 12 weeks",
+        "latest": "Week of {{week}}: {{inZone}}% in Zone 2, {{above}}% above, {{below}}% below",
+        "chartA11y": "Share of running in Zone 2 for each of the last 12 weeks",
+        "note": "Running laps only, against your current Zone 2 ({{lower}} to {{upper}} bpm). Runs without labelled laps are left out."
+      },
       "trends": {
         "title": "Running, last 12 weeks",
         "thisWeek": "This week",

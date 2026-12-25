@@ -108,6 +108,9 @@ jest.mock('../../src/hooks/usePowerCurve', () => ({
     isError: false,
   }),
 }));
+jest.mock('../../src/hooks/useZone2Trend', () => ({
+  useZone2Trend: () => ({ data: undefined }),
+}));
 const mockUsePaceZones = jest.fn();
 jest.mock('../../src/hooks/usePaceZones', () => ({
   usePaceZones: (...args: unknown[]) => mockUsePaceZones(...args),

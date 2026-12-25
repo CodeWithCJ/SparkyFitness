@@ -140,6 +140,7 @@ jobs:
               - 'SparkyFitnessServer/middleware/imageUpload.ts'
               - 'SparkyFitnessServer/models/foodMisc.ts'
               - 'SparkyFitnessServer/services/importedWorkoutHeartRate.ts'
+              - 'SparkyFitnessServer/services/zone2TrendService.ts'
               - 'SparkyFitnessServer/models/foodMerge.ts'
               - 'SparkyFitnessServer/models/exerciseMerge.ts'
               - 'SparkyFitnessServer/db/rls_policies.sql'

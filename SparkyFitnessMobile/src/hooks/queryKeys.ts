@@ -752,6 +752,10 @@ export const powerCurveRootQueryKey = ['powerCurve'] as const;
 export const powerCurveQueryKey = (today: string, days: number) =>
   [...powerCurveRootQueryKey, today, days] as const;
 
+export const zone2TrendRootQueryKey = ['zone2Trend'] as const;
+export const zone2TrendQueryKey = (today: string, weekStartsOn: number) =>
+  [...zone2TrendRootQueryKey, today, weekStartsOn] as const;
+
 /** The person's shopping list. */
 export const shoppingListQueryKey = ['shoppingList'] as const;
 
