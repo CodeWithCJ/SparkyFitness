@@ -14,7 +14,7 @@ export async function getDeletionImpactFamilyUsers(
      WHERE owner_user_id = $1
        AND is_active = TRUE
        AND (access_end_date IS NULL OR access_end_date > NOW())
-       AND (access_permissions->>'can_manage_diary')::boolean = TRUE`,
+       AND access_permissions->'can_manage_diary' = 'true'::jsonb`,
     [userId]
   );
   return rows.map((row) => row.family_user_id);

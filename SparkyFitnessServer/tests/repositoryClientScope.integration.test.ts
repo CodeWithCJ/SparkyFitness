@@ -30,6 +30,11 @@ describe.runIf(hasTestDatabase())(
       { id: randomUUID(), permissions: diary, active: false },
       { id: randomUUID(), permissions: diary, expired: true },
       { id: randomUUID(), permissions: { can_view_reports: true } },
+      // Only JSON true should put a delegate in the preview.
+      { id: randomUUID(), permissions: { can_manage_diary: 'invalid' } },
+      { id: randomUUID(), permissions: { can_manage_diary: 'true' } },
+      { id: randomUUID(), permissions: { can_manage_diary: 1 } },
+      { id: randomUUID(), permissions: { can_manage_diary: null } },
       { id: randomUUID(), permissions: { diary: true } },
       {
         id: randomUUID(),
