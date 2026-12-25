@@ -7,7 +7,6 @@ import dexcomIntegrationService, {
   type DexcomEgvRecord,
 } from '../integrations/dexcom/dexcomService.js';
 import dexcomDataProcessor from '../integrations/dexcom/dexcomDataProcessor.js';
-import { parseSystemTime } from '../integrations/dexcom/dexcomDataProcessor.js';
 import { getSystemClient } from '../db/poolManager.js';
 import { loadRawBundle, logRawResponse } from '../utils/diagnosticLogger.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -28,6 +27,13 @@ export interface DexcomSyncResult {
   samplesWritten: number;
   failedRequiredFetches: string[];
   bundle_updated?: string;
+}
+
+/** One span that was read, with the window it was asked for (inclusive). */
+interface CapturedSpan {
+  startMs: number;
+  endMs: number;
+  records: DexcomEgvRecord[];
 }
 
 /** Dexcom dates go to the second, so spans are kept on whole seconds. */
@@ -68,9 +74,10 @@ async function updateLastSyncAt(userId: string) {
  * Without a range (scheduled, or a manual sync with no dates) the window runs
  * from two days before the last successful sync, or 30 days back on the first
  * one, to now. A manual range covers its calendar days in the user's zone, up
- * to now. Either way it is read in spans under Dexcom's 30-day limit, and each
- * span is written on its own, so a failed span leaves its stored readings as
- * they were and holds back `last_sync_at`.
+ * to now; an end sent alone is that one day. Either way it is read in spans
+ * under Dexcom's 30-day limit, and each span is written on its own, so a
+ * failed span leaves its stored readings as they were and holds back
+ * `last_sync_at`.
  *
  * @param customStartDate Optional first day (YYYY-MM-DD) of a manual range.
  * @param customEndDate Optional last day (YYYY-MM-DD); defaults to today.
@@ -98,9 +105,10 @@ async function syncDexcomData(
   const now = Date.now();
   let rangeStart: number;
   let rangeEnd = now;
-  if (customStartDate) {
+  const firstDay = customStartDate || customEndDate;
+  if (firstDay) {
     const { start, end } = dayRangeToUtcRange(
-      customStartDate,
+      firstDay,
       customEndDate || todayInZone(tz),
       tz
     );
@@ -140,7 +148,7 @@ async function syncDexcomData(
   }
 
   const failedRequiredFetches: string[] = [];
-  const pulled: DexcomEgvRecord[] = [];
+  const captured: CapturedSpan[] = [];
   let samplesWritten = 0;
   for (let cursor = rangeStart; cursor < rangeEnd;) {
     throwIfWorkAborted();
@@ -153,13 +161,14 @@ async function syncDexcomData(
         chunkEnd
       );
       session = fetched.session;
-      pulled.push(...fetched.records);
+      // Dexcom's end is exclusive; the writer's window is inclusive.
+      const window = { startMs: cursor, endMs: chunkEnd - 1 };
+      captured.push({ ...window, records: fetched.records });
       const { samples } = await dexcomDataProcessor.processDexcomEgvs(
         userId,
         userId,
         fetched.records,
-        // Dexcom's end is exclusive; the writer's window is inclusive.
-        { startMs: cursor, endMs: chunkEnd - 1 },
+        window,
         tz
       );
       samplesWritten += samples;
@@ -177,9 +186,10 @@ async function syncDexcomData(
     cursor = chunkEnd;
   }
   // logRawResponse stores this under `data`, where replayFromBundle reads it.
-  logRawResponse('dexcom', 'raw_egvs', pulled);
+  // Span by span, so a replay replaces only what this sync read.
+  logRawResponse('dexcom', 'raw_egvs', captured);
 
-  if (customStartDate) {
+  if (firstDay) {
     // A chosen range says nothing about the days since the last sync, so it
     // leaves last_sync_at (and the next scheduled window) alone.
   } else if (failedRequiredFetches.length === 0) {
@@ -208,33 +218,27 @@ async function replayFromBundle(
   tz: string
 ): Promise<DexcomSyncResult> {
   const bundle = loadRawBundle('dexcom');
-  if (!bundle || !bundle.responses) {
+  const captured: unknown = bundle?.responses?.['raw_egvs']?.data;
+  const isSpan = (span: Partial<CapturedSpan> | null) =>
+    Number.isFinite(span?.startMs) &&
+    Number.isFinite(span?.endMs) &&
+    Array.isArray(span?.records);
+  if (!Array.isArray(captured) || !captured.every(isSpan)) {
     throw new Error(
       'Raw diagnostic bundle not found. Run a sync with "Sync and save ' +
         'this sync\'s raw responses" selected first to capture one.'
     );
   }
-  const records: DexcomEgvRecord[] = Array.isArray(
-    bundle.responses['raw_egvs']?.data
-  )
-    ? bundle.responses['raw_egvs'].data
-    : [];
-  const times = records
-    .map((record) => parseSystemTime(record?.systemTime))
-    .filter((ms): ms is number => ms !== null);
   let samplesWritten = 0;
-  if (times.length > 0) {
+  for (const { records, startMs, endMs } of captured as CapturedSpan[]) {
     const { samples } = await dexcomDataProcessor.processDexcomEgvs(
       userId,
       userId,
       records,
-      {
-        startMs: times.reduce((a, b) => Math.min(a, b)),
-        endMs: times.reduce((a, b) => Math.max(a, b)),
-      },
+      { startMs, endMs },
       tz
     );
-    samplesWritten = samples;
+    samplesWritten += samples;
   }
   log(
     'info',

@@ -646,7 +646,8 @@ async function disconnectDexcom(userId: string) {
 /**
  * Reads the estimated glucose values with `systemTime` in [startMs, endMs).
  * The caller keeps the span under `EGV_CHUNK_MS`. A 401 on a token that had
- * not expired yet is answered with one refresh and one retry.
+ * not expired yet is answered with one refresh and one retry. An answer without
+ * a `records` list is an error: it says nothing about the span.
  */
 async function fetchEgvs(
   userId: string,
@@ -697,10 +698,10 @@ async function fetchEgvs(
     }
   }
   const body = response.data as { records?: unknown } | undefined;
-  const records = Array.isArray(body?.records)
-    ? (body.records as DexcomEgvRecord[])
-    : [];
-  return { records, session: current };
+  if (!Array.isArray(body?.records)) {
+    throw new Error('Dexcom answered without a list of readings.');
+  }
+  return { records: body.records as DexcomEgvRecord[], session: current };
 }
 
 export {

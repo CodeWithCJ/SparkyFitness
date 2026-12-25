@@ -262,6 +262,19 @@ describe('Dexcom readings request', () => {
     ).rejects.toThrow('HTTP 401');
     expect(statements(client).slice(-3)).toEqual(['BEGIN', 'SELECT', 'COMMIT']);
   });
+
+  it('refuses an answer without a records list but accepts an empty one', async () => {
+    mockClient();
+    vi.mocked(axios.get).mockResolvedValueOnce({ data: {} });
+    await expect(
+      dexcomService.fetchEgvs('user-1', session, 0, 1000)
+    ).rejects.toThrow(/list of readings/);
+
+    vi.mocked(axios.get).mockResolvedValueOnce({ data: { records: [] } });
+    await expect(
+      dexcomService.fetchEgvs('user-1', session, 0, 1000)
+    ).resolves.toEqual({ records: [], session });
+  });
 });
 
 describe('Dexcom provider edit', () => {
