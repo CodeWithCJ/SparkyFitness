@@ -47,6 +47,19 @@ A number you add from a custom category can carry a short note too, such as whic
 
 The list under the form holds your latest weight, body measurements and custom values, each with the date. Delete a wrong entry with the bin.
 
+## When two sources record the same value
+
+A day holds one value per field. When more than one app or device sends it, the last one to sync is kept. To choose instead, use the **Measurement Sources** card in **Settings → Developer & Integrations → Food & Exercise Data Providers**:
+
+| Control | What it does |
+| --- | --- |
+| **Rank sources** | Turns the ranking on or off. Off keeps the last value to sync |
+| Arrows | Move a source up or down. A lower source no longer replaces a higher one's value for the day |
+
+The card appears once two sources have sent body measurements or daily Active Calories, even if one has since replaced the other's values. With ranking on, a value you enter or change yourself always comes first; with it off, a later sync can replace it. Saving a value without changing it does not make it yours: it keeps the source it had, so a sync from that source or a higher one can still replace it. A synced Active Calories total you edit keeps its source in the same way. Steps keep the day's highest total either way. The ranking applies from then on; values already stored do not change.
+
+In **Reports → Measurements**, hover over a chart to see where a value came from. Values saved before sources were recorded show none.
+
 ## Turned-off features
 
 While cycle tracking is off in **Settings → Features**, the cycle measurements a health app syncs are left out of the form and the charts. The data stays. The GLP-1 answers from the daily check-in leave in the same way while Medications is off.

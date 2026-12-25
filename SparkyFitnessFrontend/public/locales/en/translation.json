@@ -3683,6 +3683,18 @@
       "noDataProvidersConfiguredYet": "No data providers configured yet.",
       "addYourFirstDataProvider": "Add your first data provider to enable search from external sources."
     },
+    "measurementSources": {
+      "title": "Measurement Sources",
+      "description": "With ranking on, when two sources record the same body measurement or daily Active Calories, the higher one is kept, and your own entries always come first. Steps keep the highest total either way.",
+      "rank": "Rank sources",
+      "unranked": "not ranked yet",
+      "off": "Off: the last source to sync is kept.",
+      "moveUp": "Move {{source}} up",
+      "moveDown": "Move {{source}} down",
+      "saved": "Source order saved.",
+      "failedToLoad": "Failed to load measurement sources.",
+      "failedToSave": "Failed to save the source order."
+    },
     "externalProviderSettings": {
       "configuredExternalDataProviders": "Configured External Data Providers",
       "externalDataProviders": "External Data Providers",
