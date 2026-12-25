@@ -24,6 +24,19 @@ describe.runIf(hasTestDatabase())(
   () => {
     const owner = randomUUID();
     const other = randomUUID();
+    const diary = { can_manage_diary: true };
+    const grants = [
+      { id: other, permissions: diary },
+      { id: randomUUID(), permissions: diary, active: false },
+      { id: randomUUID(), permissions: diary, expired: true },
+      { id: randomUUID(), permissions: { can_view_reports: true } },
+      { id: randomUUID(), permissions: { diary: true } },
+      {
+        id: randomUUID(),
+        permissions: { diary: true, can_manage_diary: false },
+      },
+    ];
+    const users = [owner, ...grants.map(({ id }) => id)];
     const food = randomUUID();
     const exercise = randomUUID();
     const activity = randomUUID();
@@ -31,21 +44,36 @@ describe.runIf(hasTestDatabase())(
     const meal = randomUUID();
     const db = useSingleClientPool();
 
+    async function addTag(userId: string, action: Record<string, unknown>) {
+      await db.query(
+        `INSERT INTO action_tags (user_id, tag_code, label, action)
+         VALUES ($1, $2, 'Fixture', $3)`,
+        [userId, randomUUID().replaceAll('-', ''), action]
+      );
+    }
+
     beforeAll(async () => {
       const system = poolManager.getRawOwnerPool();
       system.options.max = 1;
       system.options.connectionTimeoutMillis = 750;
-      for (const id of [owner, other]) {
+      for (const id of users) {
         await db.query(
           'INSERT INTO "user" (id, email, email_verified) VALUES ($1, $2, true)',
           [id, id + '@example.test']
         );
       }
-      await db.query(
-        `INSERT INTO family_access (owner_user_id, family_user_id, family_email, access_permissions, is_active, status)
-         VALUES ($1, $2, $3, '{"diary":true}',true,'active')`,
-        [owner, other, other + '@example.test']
-      );
+      for (const {
+        id,
+        permissions,
+        active = true,
+        expired = false,
+      } of grants) {
+        await db.query(
+          `INSERT INTO family_access (owner_user_id, family_user_id, family_email, access_permissions, is_active, status, access_end_date)
+           VALUES ($1, $2, $3, $4, $5, 'active', CASE WHEN $6 THEN now() - interval '1 day' END)`,
+          [owner, id, id + '@example.test', permissions, active, expired]
+        );
+      }
       await db.query(
         "INSERT INTO foods (id, user_id, name, shared_with_public) VALUES ($1, $2, 'Rice', true)",
         [food, owner]
@@ -73,15 +101,7 @@ describe.runIf(hasTestDatabase())(
          VALUES ($1, $2, 'activity', 'manual', '{"steps":42}')`,
         [activity, owner]
       );
-      await db.query(
-        `INSERT INTO action_tags (user_id, tag_code, label, action)
-         VALUES ($1, $2, 'Fixture', $3)`,
-        [
-          other,
-          randomUUID(),
-          JSON.stringify({ type: 'food', food_id: food.toUpperCase() }),
-        ]
-      );
+      await addTag(other, { type: 'food', food_id: food.toUpperCase() });
       await db.query(
         "INSERT INTO shopping_list_items (user_id, name, food_id) VALUES ($1, 'Rice', $2)",
         [other, food]
@@ -99,9 +119,7 @@ describe.runIf(hasTestDatabase())(
     });
 
     afterAll(async () => {
-      await db.query('DELETE FROM "user" WHERE id = ANY($1::uuid[])', [
-        [owner, other],
-      ]);
+      await db.query('DELETE FROM "user" WHERE id = ANY($1::uuid[])', [users]);
     });
 
     afterEach(() => {
@@ -202,7 +220,7 @@ describe.runIf(hasTestDatabase())(
       }
     );
 
-    it('counts other diaries without exposing their entries and lists family only for the owner', async () => {
+    it('keeps other entries private and shows only active, unexpired diary managers to the owner', async () => {
       const sharing = { isPubliclyShared: true, familySharedUsers: [other] };
       const foodImpact = await getFoodDeletionImpact(food, owner);
       expect(foodImpact).toMatchObject({
@@ -229,6 +247,29 @@ describe.runIf(hasTestDatabase())(
       expect(await getExerciseDeletionImpact(exercise, other)).toMatchObject(
         publicItem
       );
+    });
+
+    it('counts only another account’s food tags for the requested food', async () => {
+      const taggedFood = randomUUID();
+      await db.query(
+        "INSERT INTO foods (id, user_id, name, shared_with_public) VALUES ($1, $2, 'Pear', true)",
+        [taggedFood, owner]
+      );
+      await addTag(owner, { type: 'food', food_id: taggedFood });
+      // A non-food action can still contain a stale food_id in its JSON.
+      await addTag(other, {
+        type: 'water',
+        food_id: taggedFood,
+        container_id: 1,
+        drinks: 1,
+      });
+      // The other account also has a food tag for Rice from beforeAll.
+      const before = await getFoodDeletionImpact(taggedFood, owner);
+      expect(before.otherUserReferences).toBe(0);
+
+      await addTag(other, { type: 'food', food_id: taggedFood.toUpperCase() });
+      const after = await getFoodDeletionImpact(taggedFood, owner);
+      expect(after.otherUserReferences).toBe(1);
     });
 
     it('keeps the preview limit separate for the caller and other accounts', async () => {
