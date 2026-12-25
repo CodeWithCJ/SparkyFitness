@@ -7,7 +7,7 @@ If SparkyFitness has been useful to you & your family, please consider [sponsori
 > [!IMPORTANT]
 > 💾 **Upgrade Notice:** Always remember to back up your database and environment before upgrading to a new version.
 >
-> **Meal copying has changed.** Update older mobile apps before upgrading the server. Integrations that copy meals within one diary must switch to `POST /api/v2/meal-copies`. The server now returns 404 for `/copy`, `/copy-yesterday`, `/copy-all` and `/copy-all-yesterday` under `/api/food-entries`. See the [migration examples](https://github.com/CodeWithCJ/SparkyFitness/blob/main/docs/src/developer/api-reference.md#copy-meals-within-one-diary). Family sharing is unchanged.
+> **Meal copying has changed.** Update older mobile apps before upgrading the server. The new web and mobile clients require server v1.14.0 or later for meal copying. Integrations that copy meals within one diary must switch to `POST /api/v2/meal-copies`. The server now returns 404 for `/copy`, `/copy-yesterday`, `/copy-all` and `/copy-all-yesterday` under `/api/food-entries`. See the [migration examples](https://github.com/CodeWithCJ/SparkyFitness/blob/main/docs/src/developer/api-reference.md#copy-meals-within-one-diary). Family sharing is unchanged.
 >
 > 👍 **Community Prioritization:** Want to see a specific feature or fix in the next release? Add a 👍 reaction to open [Issues](https://github.com/CodeWithCJ/SparkyFitness/issues) to help us prioritize what to build next!
 
