@@ -1,3 +1,6 @@
+import { listPostIdsOfUser } from './socialRepository.js';
+import { removePostPhotos } from '../services/social/photoService.js';
+import { log } from '../config/logging.js';
 import { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import {
@@ -519,6 +522,8 @@ async function getAllUsers(
   }
 }
 async function deleteUser(userId: string) {
+  // Their Social posts cascade with the account; the pictures are files.
+  const socialPostIds = await listPostIdsOfUser(userId);
   const client = await getSystemClient(); // System client for deleting user (admin operation)
   try {
     await client.query('BEGIN'); // Start transaction for atomicity
@@ -530,6 +535,9 @@ async function deleteUser(userId: string) {
       [userId]
     );
     await client.query('COMMIT');
+    await removePostPhotos(socialPostIds).catch((error: unknown) =>
+      log('warn', 'Could not remove Social photos of a deleted account:', error)
+    );
     return result.rowCount > 0;
   } catch (error) {
     await client.query('ROLLBACK');

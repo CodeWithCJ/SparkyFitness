@@ -1,0 +1,438 @@
+/**
+ * Social (`/api/v2/social`). Everything is done by the signed-in person for
+ * themselves: a family delegate or switched account gets 403. Contract in
+ * shared `schemas/api/Social.api.zod.ts`.
+ */
+import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
+// @ts-expect-error TS(7016): No declaration file for module 'multer'.
+import multer from 'multer';
+import {
+  createSocialPostBodySchema,
+  joinSocialBodySchema,
+  resolveSocialReportBodySchema,
+  SOCIAL_MAX_PHOTOS,
+  socialAdminSettingsSchema,
+  socialCommentBodySchema,
+  socialCursorQuerySchema,
+  socialProfileBodySchema,
+  socialReportBodySchema,
+  updateSocialCommentBodySchema,
+  updateSocialPostBodySchema,
+} from '@workspace/shared';
+import { z } from 'zod';
+import { authenticate, isAdmin } from '../../middleware/authMiddleware.js';
+import { createRequireSelfActor } from '../../middleware/requireSelfMiddleware.js';
+import * as socialRepository from '../../models/socialRepository.js';
+import * as interactions from '../../services/social/interactionService.js';
+import * as moderation from '../../services/social/moderationService.js';
+import * as people from '../../services/social/peopleService.js';
+import * as posts from '../../services/social/postService.js';
+import { notFound, SocialError } from '../../services/social/socialError.js';
+import { log } from '../../config/logging.js';
+
+const router = express.Router();
+
+const requireSelf = createRequireSelfActor({
+  action: 'a Social action',
+  message: 'Forbidden: Social is only available for your own account.',
+});
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+    files: SOCIAL_MAX_PHOTOS,
+    fields: 2,
+    fieldSize: 64 * 1024,
+  },
+}).array('photos', SOCIAL_MAX_PHOTOS);
+
+router.use(authenticate);
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+router.param('id', (_req, res, next, id: string) => {
+  if (UUID_RE.test(id)) return next();
+  res.status(404).json({ error: 'Not found', code: 'SOCIAL_NOT_FOUND' });
+});
+
+const me = (req: Request): string => req.userId;
+const id = (req: Request): string => String(req.params.id);
+const cursor = (req: Request) =>
+  socialCursorQuerySchema.parse(req.query).cursor;
+
+/** Runs a handler and sends what it returns; no value answers 204. */
+const handle =
+  (work: (req: Request, res: Response) => Promise<unknown>, status = 200) =>
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const body = await work(req, res);
+      if (res.headersSent) return;
+      if (body === undefined) res.status(204).end();
+      else res.status(status).json(body);
+    } catch (error) {
+      next(error);
+    }
+  };
+
+/**
+ * @swagger
+ * /v2/social/status:
+ *   get:
+ *     summary: Whether Social is on, your profile and your unread counts
+ *     tags: [Social]
+ *     responses:
+ *       200: { description: SocialStatus }
+ */
+router.get(
+  '/status',
+  requireSelf,
+  handle((req) => people.getStatus(me(req)))
+);
+
+router.use(requireSelf);
+
+// Admin routes work while Social is off, so it can be turned back on.
+router.get(
+  '/admin/settings',
+  isAdmin,
+  handle(() => moderation.getAdminSettings())
+);
+router.put(
+  '/admin/settings',
+  isAdmin,
+  handle(async (req) => {
+    await moderation.saveAdminSettings(
+      socialAdminSettingsSchema.parse(req.body)
+    );
+    return moderation.getAdminSettings();
+  })
+);
+router.get(
+  '/admin/reports',
+  isAdmin,
+  handle(async (req) =>
+    moderation.listReports(
+      z
+        .enum(['open', 'resolved', 'dismissed'])
+        .default('open')
+        .parse(req.query.status)
+    )
+  )
+);
+router.post(
+  '/admin/reports/:id',
+  isAdmin,
+  handle(async (req) => {
+    const body = resolveSocialReportBodySchema.parse(req.body);
+    await moderation.resolveReport(
+      me(req),
+      id(req),
+      body.status,
+      body.hide_content
+    );
+  })
+);
+
+/** Leaving deletes your data, so it works even while Social is off. */
+router.delete(
+  '/profile',
+  handle((req) => people.leaveSocial(me(req)))
+);
+
+router.use(async (_req, res, next) => {
+  try {
+    if ((await socialRepository.getSettings()).enable_social) return next();
+    res.status(403).json({
+      error: 'Social is turned off on this server',
+      code: 'SOCIAL_DISABLED',
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /v2/social/profile:
+ *   post:
+ *     summary: Join Social (display name, handle, accepting the rules)
+ *     tags: [Social]
+ *     responses:
+ *       201: { description: Your profile }
+ *       409: { description: The handle is taken }
+ *   put:
+ *     summary: Update your Social profile
+ *     tags: [Social]
+ *     responses:
+ *       200: { description: Your profile }
+ */
+router.post(
+  '/profile',
+  handle(
+    (req) =>
+      people.saveProfile(me(req), joinSocialBodySchema.parse(req.body), {
+        join: true,
+      }),
+    201
+  )
+);
+router.put(
+  '/profile',
+  handle((req) =>
+    people.saveProfile(me(req), socialProfileBodySchema.parse(req.body), {
+      join: false,
+    })
+  )
+);
+router.get(
+  '/profiles/:handle',
+  handle((req) => people.getProfile(me(req), String(req.params.handle)))
+);
+
+router.get(
+  '/people',
+  handle((req) => {
+    const query = z
+      .object({
+        list: z
+          .enum([
+            'search',
+            'followers',
+            'following',
+            'requests',
+            'blocked',
+            'muted',
+          ])
+          .default('search'),
+        q: z.string().max(60).default(''),
+      })
+      .parse(req.query);
+    return people.listPeople(me(req), query.list, query.q);
+  })
+);
+
+router.post(
+  '/follows/:id',
+  handle((req) => people.follow(me(req), id(req)))
+);
+router.delete(
+  '/follows/:id',
+  handle(async (req) => {
+    await people.unfollow(me(req), id(req));
+  })
+);
+router.post(
+  '/followers/:id/accept',
+  handle((req) => people.acceptFollow(me(req), id(req)))
+);
+router.delete(
+  '/followers/:id',
+  handle(async (req) => {
+    await people.removeFollower(me(req), id(req));
+  })
+);
+
+for (const [path, kind] of [
+  ['/blocks/:id', 'block'],
+  ['/mutes/:id', 'mute'],
+] as const) {
+  router.put(
+    path,
+    handle((req) => people.block(me(req), id(req), kind))
+  );
+  router.delete(
+    path,
+    handle((req) => people.unblock(me(req), id(req), kind))
+  );
+}
+
+/**
+ * @swagger
+ * /v2/social/feed:
+ *   get:
+ *     summary: A page of posts, newest first
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: query, name: scope, schema: { type: string, enum: [following, everyone, saved, author] } }
+ *       - { in: query, name: author_id, schema: { type: string, format: uuid } }
+ *       - { in: query, name: cursor, schema: { type: string } }
+ *     responses:
+ *       200: { description: "{ items, next_cursor }" }
+ */
+router.get(
+  '/feed',
+  handle((req) => {
+    const query = z
+      .object({
+        scope: z
+          .enum(['following', 'everyone', 'saved', 'author'])
+          .default('following'),
+        author_id: z.uuid().optional(),
+        cursor: z.string().max(100).optional(),
+      })
+      .refine((q) => q.scope !== 'author' || q.author_id, {
+        message: 'author_id is required',
+      })
+      .parse(req.query);
+    return posts.listFeed(me(req), query.scope, query.cursor, query.author_id);
+  })
+);
+
+/**
+ * @swagger
+ * /v2/social/posts:
+ *   post:
+ *     summary: Publish a post
+ *     description: JSON, or multipart with the JSON in `data` and pictures in `photos`.
+ *     tags: [Social]
+ *     responses:
+ *       201: { description: The new post }
+ *       200: { description: The post already made with this client_id }
+ */
+router.post('/posts', upload, async (req, res, next) => {
+  try {
+    const raw =
+      typeof req.body?.data === 'string'
+        ? (JSON.parse(req.body.data) as unknown)
+        : req.body;
+    const input = createSocialPostBodySchema.parse(raw);
+    const { files = [] } = req as unknown as { files?: { buffer: Buffer }[] };
+    const { post, created } = await posts.createPost(
+      me(req),
+      input,
+      files.map((file) => file.buffer)
+    );
+    res.status(created ? 201 : 200).json(post);
+  } catch (error) {
+    next(error);
+  }
+});
+router.get(
+  '/posts/:id',
+  handle((req) => posts.getPost(me(req), id(req)))
+);
+router.put(
+  '/posts/:id',
+  handle((req) =>
+    posts.updatePost(
+      me(req),
+      id(req),
+      updateSocialPostBodySchema.parse(req.body)
+    )
+  )
+);
+router.delete(
+  '/posts/:id',
+  handle((req) => posts.deletePost(me(req), id(req)))
+);
+
+router.get(
+  '/posts/:id/comments',
+  handle((req) => interactions.listComments(me(req), id(req)))
+);
+router.post(
+  '/posts/:id/comments',
+  handle(
+    (req) =>
+      interactions.addComment(
+        me(req),
+        id(req),
+        socialCommentBodySchema.parse(req.body)
+      ),
+    201
+  )
+);
+router.put(
+  '/comments/:id',
+  handle((req) =>
+    interactions.updateComment(
+      me(req),
+      id(req),
+      updateSocialCommentBodySchema.parse(req.body).body
+    )
+  )
+);
+router.delete(
+  '/comments/:id',
+  handle((req) => interactions.deleteComment(me(req), id(req)))
+);
+
+for (const [path, set] of [
+  ['/posts/:id/like', interactions.setPostLike],
+  ['/comments/:id/like', interactions.setCommentLike],
+  ['/posts/:id/save', interactions.setSaved],
+] as const) {
+  router.put(
+    path,
+    handle((req) => set(me(req), id(req), true))
+  );
+  router.delete(
+    path,
+    handle((req) => set(me(req), id(req), false))
+  );
+}
+
+router.get(
+  '/notifications',
+  handle((req) => people.listNotifications(me(req), cursor(req)))
+);
+router.post(
+  '/notifications/read',
+  handle((req) => people.markNotificationsRead(me(req)))
+);
+
+router.post(
+  '/reports',
+  handle((req) =>
+    people.report(me(req), socialReportBodySchema.parse(req.body))
+  )
+);
+
+router.get('/photos/file/:id', async (req, res, next) => {
+  try {
+    const file = await posts.getPhotoFile(
+      me(req),
+      id(req),
+      req.query.size === 'small'
+    );
+    if (!file) throw notFound('Photo');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.sendFile(file, (error) => {
+      if (!error) return;
+      log('error', 'Failed to stream a Social photo', error);
+      if (!res.headersSent) res.status(404).json({ error: 'Photo not found' });
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.use(
+  (error: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (error instanceof SocialError) {
+      res.status(error.status).json({ error: error.message, code: error.code });
+    } else if (error instanceof z.ZodError) {
+      res.status(400).json({
+        error: 'Invalid request',
+        details: error.issues.map((issue) => ({
+          path: issue.path.join('.'),
+          message: issue.message,
+        })),
+      });
+    } else if (error instanceof multer.MulterError) {
+      res.status(400).json({
+        error: 'Too many pictures, or one is larger than 10 MB',
+        code: 'SOCIAL_INVALID_PHOTO',
+      });
+    } else if (error instanceof SyntaxError) {
+      res.status(400).json({ error: 'Invalid request' });
+    } else {
+      next(error);
+    }
+  }
+);
+
+export default router;
