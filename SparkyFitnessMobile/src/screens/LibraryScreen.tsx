@@ -236,6 +236,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
         style={ownsTopInset ? { paddingTop: insets.top } : undefined}
       >
         <OfflineLibrary
+          pushed={pushed}
           onOpenWorkoutPresets={() =>
             runNavigationAction(() =>
               navigation.navigate('WorkoutPresetsLibrary')
@@ -307,7 +308,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
           : null),
         paddingBottom: insets.bottom + activeWorkoutBarPadding + 16,
       }}
-      onScroll={onTabBarScroll}
+      onScroll={pushed ? undefined : onTabBarScroll}
       scrollEventThrottle={16}
       contentInsetAdjustmentBehavior={nativeChrome ? 'automatic' : 'never'}
       automaticallyAdjustsScrollIndicatorInsets={nativeChrome}

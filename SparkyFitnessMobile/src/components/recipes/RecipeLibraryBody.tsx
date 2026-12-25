@@ -118,7 +118,7 @@ export default function RecipeLibraryBody({
     : isMealsLoading;
   const isError = isSearchActive ? isSearchError : isMealsError;
   useShowTabBarOnChange(
-    `${isLoading}|${isError}|${searchText}|${ownershipFilter}|${filter}`
+    `${isLoading}|${isError}|${searchText}|${ownershipFilter}|${filterKey(filter)}`
   );
 
   const onRefresh = useCallback(async () => {

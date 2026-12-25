@@ -24,6 +24,8 @@ const OfflineLibrary: React.FC<{
   onOpenShoppingList?: () => void;
   onOpenTrainingPrograms: () => void;
   onOpenTrainingCalendar: () => void;
+  /** A pushed screen covers no tab, so its scrolling leaves the tab bar alone. */
+  pushed?: boolean;
 }> = ({
   onOpenWorkoutPresets,
   onOpenExercises,
@@ -32,6 +34,7 @@ const OfflineLibrary: React.FC<{
   onOpenShoppingList,
   onOpenTrainingPrograms,
   onOpenTrainingCalendar,
+  pushed = false,
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -91,7 +94,7 @@ const OfflineLibrary: React.FC<{
   // title and its inset adjust it like the online Library.
   return (
     <ScrollView
-      onScroll={onTabBarScroll}
+      onScroll={pushed ? undefined : onTabBarScroll}
       scrollEventThrottle={16}
       className="flex-1 bg-background"
       style={{ flex: 1 }}
