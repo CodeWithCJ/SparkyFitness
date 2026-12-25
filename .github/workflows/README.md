@@ -6,6 +6,29 @@ This directory contains all GitHub Actions workflows for the SparkyFitness proje
 
 ### CI/CD Workflows
 
+#### `zizmor.yml`
+
+The **Zizmor** check runs on PRs to every branch, including drafts and forks, when opened, updated, reopened or marked ready. It compares the proposed merge with its first parent. A Git diff covers additions, renames and deletions without a workflow path filter. Unrelated changes finish successfully before installing the scanner.
+
+Changes to workflow YAML, anything under `.github/actions/`, any `action.yml` or `action.yaml`, Zizmor configuration or the regression tests trigger a scan. The read-only job verifies the Zizmor archive checksum and scans regular files from Git blobs offline. It runs no checked-out scripts or local actions. Repository configuration and inline ignores cannot suppress the check. Review changes to the check itself as part of the PR.
+
+To reproduce the findings locally, use Zizmor 1.33.1 from the repository root. Run the same command on the base to compare existing reports. The regression tests also need Git, Python 3, Node and the root tooling dependencies.
+
+```sh
+git ls-files -z '.github/workflows/*.yml' '.github/workflows/*.yaml' ':(glob)**/action.yml' ':(glob)**/action.yaml' |
+  xargs -0 zizmor --offline --no-config --no-ignores --strict-collection --persona auditor --
+node --test .github/scripts/zizmor.test.cjs
+```
+
+Follow the annotation to the affected line and the linked rule. The check compares the rule, path, YAML location and reported value, counting duplicates. It fails on new findings, malformed YAML or a scanner error. Removing an existing finding cannot offset a new one. When updating Zizmor, verify the release checksum, update the version and digest together, and run the regression tests.
+
+Two kinds of existing reports deserve special attention during review.
+
+- `dangerous-triggers` flags privileged events even for metadata-only jobs. PR and comment automation must keep policy code on the trusted base and treat PR content as data. Release consumers require a successful release run from this repository. Keep manual rebuilds separate.
+- `superfluous-actions` suggests using `gh pr create`. The pinned PR automation also maintains branches, updates existing PRs and returns the head SHA for guarded merges. Preserve these checks when changing it.
+
+---
+
 #### `ci-tests.yml`
 
 **Purpose**: Run automated tests for Frontend, Backend, Mobile, and Garmin components.
@@ -174,7 +197,7 @@ Before registry login, both Docker workflows verify versioned builds against the
 
 **Purpose**: Create Helm chart releases
 
-**Triggers**: Completion of `Publish Docker Images` for an actual `release` event, and manual workflow dispatch (pushes a `0.0.0-dev` chart). It waits for the images rather than running on `release: published`, so the chart never points at image tags that do not exist yet. Its job runs in the `release` environment, so it waits for a maintainer's approval and a dispatch from a branch other than `main` cannot push a chart.
+**Triggers**: Completion of `Publish Docker Images` for an actual `release` event, and manual workflow dispatch (pushes a `0.0.0-dev` chart). For a release, it checks out the exact commit built by the successful publisher. Its job runs in the `release` environment, so it waits for a maintainer's approval and a dispatch from a branch other than `main` cannot push a chart.
 
 **Requires**: `GHCR_TOKEN` in the `release` environment. See [GHCR publishing](#ghcr-publishing).
 
@@ -260,7 +283,7 @@ The initial App Store submission stays manual (see `umbrel/README.md`): `submiss
 
 **Purpose**: Create release assets for published releases
 
-**Triggers**: Release publication
+**Triggers**: Release publication or a manual upload to an existing release. The manual tag defaults to the selected ref. Check that the selected ref matches the intended release before replacing assets.
 
 ---
 
@@ -348,7 +371,7 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 **Triggers**:
 
 - Every 15 minutes, at :07, :22, :37 and :52. GitHub runs schedules on a best-effort basis and delays or drops them under load, worst at the top of the hour, so a schedule alone can leave a status hours old.
-- When a `CI Tests`, `PR Checks` or `PR Review Activity` run on a pull request finishes (`workflow_run`). This run looks only at the open PRs whose head is that run's commit, found by head SHA because GitHub leaves `workflow_run.pull_requests` empty for fork PRs. `workflow_run` runs from the default branch with this workflow's permissions, so it can write the status on fork PRs too. The head SHA reaches the script through `env` and is checked to be a 40-character SHA.
+- When a `CI Tests`, `PR Checks`, `GitHub Actions security` or `PR Review Activity` run on a pull request finishes (`workflow_run`). This run looks only at the open PRs whose head is that run's commit, found by head SHA because GitHub leaves `workflow_run.pull_requests` empty for fork PRs. `workflow_run` runs from the default branch with this workflow's permissions, so it can write the status on fork PRs too. The head SHA reaches the script through `env` and is checked to be a 40-character SHA.
 - Every push to `main`. A merge can leave other open PRs with merge conflicts, and no run on those PRs would notice, so this starts a sweep of all open PRs (the concurrency group is `pr-followup-all`, so a burst of pushes ends in one pending sweep). It does not depend on the schedule.
 - Manual workflow dispatch. The optional `dry_run` input reports what would happen without posting comments, updating statuses or converting PRs. The optional `pr_number` input checks only that PR.
 - Runs queue per target (`pr-followup-<pr_number | head SHA | all>`), so a pending run for one PR never replaces a pending run for another.

@@ -301,3 +301,28 @@ test("only the newest release tag moves latest, including on rebuild", async () 
     );
   }
 });
+
+test("release consumers only follow successful same-repository release runs", () => {
+  for (const [file, job] of [
+    ["helm-release", "release-chart"],
+    ["helm-chart-version", "update-chart-version"],
+    ["release-published-notifier", "notify-resolved-issues"],
+    ["umbrel-app-update", "update"],
+  ]) {
+    const path = join(__dirname, "../workflows", file + ".yml");
+    const workflow = load(readFileSync(path, "utf8"));
+    assert.deepEqual(workflow.on.workflow_run.workflows, ["Publish Docker Images"]);
+    const condition = workflow.jobs[job].if;
+    assert.match(condition, /workflow_run\.conclusion == 'success'/);
+    assert.match(condition, /workflow_run\.head_repository\.full_name == github\.repository/);
+    assert.match(condition, /workflow_run\.event == 'release'/);
+  }
+
+  const checkout = stepsFor("helm-release", "release-chart").find((step) =>
+    step.uses?.startsWith("actions/checkout@"),
+  );
+  assert.equal(
+    checkout.with.ref,
+    "${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}",
+  );
+});

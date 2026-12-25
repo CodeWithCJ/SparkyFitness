@@ -28,6 +28,11 @@ on:
       - ".github/workflows/pr-commands.yml"
       - ".github/workflows/pr-followup.yml"
       - ".github/workflows/pr-review-activity.yml"
+      - ".github/workflows/zizmor.yml"
+      - ".github/workflows/helm-release.yml"
+      - ".github/workflows/helm-chart-version.yml"
+      - ".github/workflows/release-published-notifier.yml"
+      - ".github/workflows/umbrel-app-update.yml"
       - ".github/workflows/pr-validation-tests.yml"
   push:
     branches: [main]
@@ -55,6 +60,11 @@ on:
       - ".github/workflows/pr-commands.yml"
       - ".github/workflows/pr-followup.yml"
       - ".github/workflows/pr-review-activity.yml"
+      - ".github/workflows/zizmor.yml"
+      - ".github/workflows/helm-release.yml"
+      - ".github/workflows/helm-chart-version.yml"
+      - ".github/workflows/release-published-notifier.yml"
+      - ".github/workflows/umbrel-app-update.yml"
       - ".github/workflows/pr-validation-tests.yml"
 
 permissions:
@@ -66,6 +76,7 @@ concurrency:
 
 jobs:
   test:
+    name: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
