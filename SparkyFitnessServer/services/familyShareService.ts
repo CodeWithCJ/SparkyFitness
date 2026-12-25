@@ -90,6 +90,18 @@ export async function requestShare(
           'Forbidden: you cannot share data for this account.'
         );
       }
+      // A parent's access is the parent link, with its checks and its end; an
+      // ordinary share beside it would skip both.
+      const parent = await client.query(
+        `SELECT 1 FROM child_account_parents p
+           LEFT JOIN "user" u ON u.id = p.parent_user_id
+          WHERE p.child_user_id = $1
+            AND (LOWER(p.parent_email) = $2 OR LOWER(u.email) = $2)`,
+        [ownerUserId, email]
+      );
+      if (parent.rowCount) {
+        throw httpError(400, 'A parent does not need a sharing rule.');
+      }
     }
     const existing = await client.query(
       `SELECT 1 FROM family_access

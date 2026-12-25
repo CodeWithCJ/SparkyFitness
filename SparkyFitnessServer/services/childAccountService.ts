@@ -676,10 +676,13 @@ export async function leaveChild(
       [childId, parentId]
     );
     if (!rowCount) throw httpError(404, 'Child account not found.');
+    // Everything of the child's that this parent could open goes; an ordinary
+    // share of the parent's own data with the child stays.
     await client.query(
-      `DELETE FROM family_access WHERE is_parent_link
-         AND ((owner_user_id = $1 AND family_user_id = $2)
-           OR (owner_user_id = $2 AND family_user_id = $1))`,
+      `DELETE FROM family_access
+        WHERE (owner_user_id = $1 AND (family_user_id = $2 OR LOWER(family_email) =
+                 (SELECT LOWER(email) FROM "user" WHERE id = $2)))
+           OR (is_parent_link AND owner_user_id = $2 AND family_user_id = $1)`,
       [childId, parentId]
     );
     const active = await client.query(
