@@ -261,15 +261,24 @@ function scaleCustomNutrients(customNutrients: unknown, scale: number) {
 
 // An absurd serving_quantity (1e308) is finite, but the amounts scaled by it
 // may not be: Infinity, or null once a custom nutrient is saved as JSON.
+// Numeric text that parses beyond the finite range ("1e999") is a broken
+// amount, not a label like "trace": it fails the candidate too.
 function scalesToFiniteAmounts(row: VariantRow, scale: number): boolean {
+  const entries = customNutrientEntries(row.custom_nutrients) ?? [];
+  const overflowingText = entries.some(([, value]) => {
+    if (typeof value !== 'string' || value.trim() === '') return false;
+    const parsed = Number(value);
+    return !Number.isNaN(parsed) && !Number.isFinite(parsed);
+  });
   const amounts = [
     ...SCALED_FIELDS.map((field) => row[field] ?? null),
-    ...(customNutrientEntries(row.custom_nutrients) ?? []).map(([, value]) =>
-      customAmount(value)
-    ),
+    ...entries.map(([, value]) => customAmount(value)),
   ];
-  return amounts.every(
-    (amount) => amount === null || Number.isFinite(amount * scale)
+  return (
+    !overflowingText &&
+    amounts.every(
+      (amount) => amount === null || Number.isFinite(amount * scale)
+    )
   );
 }
 

@@ -419,6 +419,22 @@ describe('reconcileOffHouseholdVariants', () => {
     }
   );
 
+  it('leaves a variant whose custom nutrient text already overflows', async () => {
+    // "1e999" parses as numeric but is unrepresentable: a broken amount, not
+    // a label like "trace", so the candidate is ambiguous rather than repaired.
+    const overrides = {
+      custom_nutrients: { Magnesium: '1e999', Note: 'label' },
+    };
+    rows = poisonedPair('f1', '111', overrides);
+    await expect(reconcile()).resolves.toEqual({
+      ...NO_COUNTS,
+      candidates: 1,
+      ambiguous: 1,
+    });
+    expect(updates).toEqual([]);
+    expect(rows).toEqual(poisonedPair('f1', '111', overrides));
+  });
+
   it('continues with later candidates after one throws', async () => {
     rows = [...poisonedPair('f1', '111'), ...poisonedPair('f2', '222')];
     mapProduct.mockImplementationOnce(() => {
