@@ -329,7 +329,15 @@ describe.skipIf(!RUN)('Social', () => {
       });
       const photoId = created.photos[0]!.id;
       const file = await posts.getPhotoFile(follower, photoId, false);
+      // The card is all this post has, so it cannot be removed on its own.
+      await expect(
+        posts.updatePost(author, created.id, {
+          remove_attachment_ids: [created.attachments[0]!.id],
+        })
+      ).rejects.toMatchObject({ status: 400 });
+      expect(existsSync(file!)).toBe(true);
       const updated = await posts.updatePost(author, created.id, {
+        body: 'Soup',
         remove_attachment_ids: [created.attachments[0]!.id],
       });
       expect(updated.photos).toHaveLength(0);

@@ -425,6 +425,20 @@ export async function updatePost(
         [postId, input.remove_attachment_ids]
       );
     }
+    // The same rule as a new post: a place alone is not content. Throwing
+    // here rolls the whole edit back.
+    const { rows } = await db.query<{ empty: boolean }>(
+      `SELECT p.body = '' AND NOT p.is_repost
+              AND NOT EXISTS (SELECT 1 FROM public.social_post_attachments a
+                               WHERE a.post_id = p.id)
+              AND NOT EXISTS (SELECT 1 FROM public.social_post_photos f
+                               WHERE f.post_id = p.id) AS empty
+         FROM public.social_posts p WHERE p.id = $1`,
+      [postId]
+    );
+    if (rows[0]?.empty) {
+      throw new SocialError(400, 'SOCIAL_EMPTY_POST', 'The post is empty');
+    }
     return readPost(db, userId, postId);
   });
   await removePhotoFiles(postId, removedFiles);
