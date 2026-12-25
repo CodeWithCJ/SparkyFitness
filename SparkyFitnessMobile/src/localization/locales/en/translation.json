@@ -14884,6 +14884,7 @@
       "handleTaken": "That handle is taken.",
       "blockedWord": "This text uses a word the server does not allow.",
       "rateLimited": "That is a lot in a short time. Try again later.",
+      "photoTimeout": "A picture took too long to process. Try again.",
       "child": "This account can share with family or keep posts private.",
       "generic": "Something went wrong. Try again."
     },

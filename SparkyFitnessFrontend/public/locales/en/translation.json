@@ -14502,6 +14502,7 @@
       "childAudience": "This account can share with family or keep posts private.",
       "childFollow": "Child accounts do not have followers.",
       "cannotRepost": "This post cannot be re-shared.",
+      "photoTimeout": "A picture took too long to process. Try again.",
       "invalidPhoto": "Use up to 10 JPEG, PNG, GIF or WebP pictures of at most 10 MB.",
       "emptyPost": "The post is empty.",
       "notFound": "This isn't available any more.",

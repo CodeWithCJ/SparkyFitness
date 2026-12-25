@@ -62,6 +62,10 @@ export const useSocialErrorToast = () => {
           'social.errors.invalidPhoto',
           'Use up to 10 JPEG, PNG, GIF or WebP pictures of at most 10 MB.'
         ),
+        SOCIAL_PHOTO_TIMEOUT: t(
+          'social.errors.photoTimeout',
+          'A picture took too long to process. Try again.'
+        ),
         SOCIAL_EMPTY_POST: t('social.errors.emptyPost', 'The post is empty.'),
         SOCIAL_NOT_FOUND: t(
           'social.errors.notFound',

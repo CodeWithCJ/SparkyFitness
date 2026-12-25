@@ -349,6 +349,8 @@ router.get(
  */
 router.post('/posts', admitSocialUpload, upload, async (req, res, next) => {
   const release = holdSocialUpload(req, res);
+  // The client left before the upload was read, so there is nobody to answer.
+  if (!release) return;
   try {
     const raw =
       typeof req.body?.data === 'string'

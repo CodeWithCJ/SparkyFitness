@@ -122,14 +122,18 @@ export function useSocialErrorToast() {
           ? t('social.errors.rateLimited', {
               defaultValue: 'That is a lot in a short time. Try again later.',
             })
-          : body.includes('SOCIAL_CHILD')
-            ? t('social.errors.child', {
-                defaultValue:
-                  'This account can share with family or keep posts private.',
+          : body.includes('SOCIAL_PHOTO_TIMEOUT')
+            ? t('social.errors.photoTimeout', {
+                defaultValue: 'A picture took too long to process. Try again.',
               })
-            : t('social.errors.generic', {
-                defaultValue: 'Something went wrong. Try again.',
-              });
+            : body.includes('SOCIAL_CHILD')
+              ? t('social.errors.child', {
+                  defaultValue:
+                    'This account can share with family or keep posts private.',
+                })
+              : t('social.errors.generic', {
+                  defaultValue: 'Something went wrong. Try again.',
+                });
     Toast.show({ type: 'error', text1: message });
   };
 }

@@ -21,6 +21,8 @@ import { SocialError } from './socialError.js';
 const FULL_SIDE = 2048;
 const THUMBNAIL_SIDE = 720;
 const MAX_PIXELS = 50_000_000;
+/** For both sizes of one picture together. */
+const PROCESSING_SECONDS = 30;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface StoredPhoto {
@@ -60,13 +62,17 @@ export async function storePhoto(
   const id = randomUUID();
   const fileName = `${id}.webp`;
   const thumbnailName = `${id}-small.webp`;
+  const deadline = Date.now() + PROCESSING_SECONDS * 1000;
+  // sharp takes whole seconds, and reads 0 as no limit at all.
+  const secondsLeft = () =>
+    Math.max(1, Math.ceil((deadline - Date.now()) / 1000));
   const resize = (side: number) =>
     sharp(source, { limitInputPixels: MAX_PIXELS })
       // Applies the camera's orientation before the tag that says so is dropped.
       .rotate()
       .resize(side, side, { fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 82 })
-      .timeout({ seconds: 30 });
+      .timeout({ seconds: secondsLeft() });
   try {
     const full = await resize(FULL_SIDE).toFile(path.join(dir, fileName));
     await resize(THUMBNAIL_SIDE).toFile(path.join(dir, thumbnailName));
@@ -76,7 +82,14 @@ export async function storePhoto(
       width: full.width,
       height: full.height,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('timeout')) {
+      throw new SocialError(
+        503,
+        'SOCIAL_PHOTO_TIMEOUT',
+        'The picture took too long to process. Try again in a moment.'
+      );
+    }
     throw invalid();
   }
 }

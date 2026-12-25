@@ -1,20 +1,35 @@
 /**
  * Post photos are held in memory and decoded twice, so only a few uploads are
- * read at once, and one per person. Checked before the body is received.
+ * read at once, and one per person. An upload is checked before its body is
+ * received. A JSON post that copies a diary picture is processed the same way
+ * and takes a place too.
  */
 import type { NextFunction, Request, Response } from 'express';
 
 export const MAX_SOCIAL_UPLOADS = 3;
 
 const running = new Set<string>();
-const held = new WeakMap<Request, () => void>();
+const held = new WeakMap<Request, () => boolean>();
+
+function copiesDiaryPicture(body: unknown): boolean {
+  if (typeof body !== 'object' || body === null) return false;
+  const { attachments } = body as { attachments?: unknown };
+  return (
+    Array.isArray(attachments) &&
+    attachments.some(
+      (item) => (item as { show_photo?: unknown } | null)?.show_photo === true
+    )
+  );
+}
 
 export function admitSocialUpload(
   req: Request,
   res: Response,
   next: NextFunction
 ): void {
-  if (!req.is('multipart/form-data')) return next();
+  if (!req.is('multipart/form-data') && !copiesDiaryPicture(req.body)) {
+    return next();
+  }
   const userId = req.userId;
   if (running.size >= MAX_SOCIAL_UPLOADS || running.has(userId)) {
     res.status(429).json({
@@ -32,7 +47,9 @@ export function admitSocialUpload(
     running.delete(userId);
   };
   held.set(req, () => {
+    if (released) return false;
     processing = true;
+    return true;
   });
   // A request that never reaches its handler (a refused body, a dropped
   // connection) gives its place back here.
@@ -44,11 +61,16 @@ export function admitSocialUpload(
 }
 
 /**
- * Keeps the place until `release` is called, even if the client goes away while
- * the pictures are still being processed.
+ * Keeps the place until the returned function is called, even if the client
+ * goes away while the pictures are still being processed. Null means the place
+ * was already given back, so the pictures must not be processed.
  */
-export function holdSocialUpload(req: Request, res: Response): () => void {
-  held.get(req)?.();
+export function holdSocialUpload(
+  req: Request,
+  res: Response
+): (() => void) | null {
+  const hold = held.get(req);
+  if (hold && !hold()) return null;
   const release: unknown = res.locals.releaseSocialUpload;
   return typeof release === 'function' ? () => void release() : () => {};
 }

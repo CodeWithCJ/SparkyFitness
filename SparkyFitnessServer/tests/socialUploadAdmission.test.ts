@@ -7,8 +7,12 @@ import {
   MAX_SOCIAL_UPLOADS,
 } from '../middleware/socialUploadAdmission.js';
 
-function attempt(userId: string) {
-  const req = { userId, is: () => true } as unknown as Request;
+function attempt(userId: string, body?: unknown) {
+  const req = {
+    userId,
+    body,
+    is: () => body === undefined,
+  } as unknown as Request;
   const res = Object.assign(new EventEmitter(), {
     locals: {},
     status: vi.fn().mockReturnThis(),
@@ -37,10 +41,24 @@ describe('admitSocialUpload', () => {
 
   it('keeps the place while processing, though the client has gone', () => {
     const upload = attempt('b');
-    const release = holdSocialUpload(upload.req, upload.res);
+    const release = holdSocialUpload(upload.req, upload.res)!;
     upload.res.emit('close');
     expect(attempt('b').admitted).toBe(false);
     release();
     expect(attempt('b').admitted).toBe(true);
+  });
+
+  it('counts a JSON post that copies a diary picture, and no other', () => {
+    const copy = { attachments: [{ show_photo: true }] };
+    const first = attempt('c', copy);
+    expect(attempt('c', copy).admitted).toBe(false);
+    expect(attempt('c', { attachments: [] }).admitted).toBe(true);
+    first.res.emit('close');
+  });
+
+  it('refuses to process once the place was given back', () => {
+    const upload = attempt('d');
+    upload.res.emit('close');
+    expect(holdSocialUpload(upload.req, upload.res)).toBeNull();
   });
 });
