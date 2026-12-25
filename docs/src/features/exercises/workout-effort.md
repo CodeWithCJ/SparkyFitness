@@ -32,7 +32,7 @@ A strength workout stores the same rating on every exercise in the session, so i
 
 ## Training programs
 
-When a run recorded on the watch completes a training-program workout, its rating also counts as that workout's "How hard was that?" answer. That answer drives the program's suggestions to repeat a hard workout or skip ahead after an easy one, so you no longer need to answer it in the diary afterwards.
+When a run recorded on the watch completes a training-program workout, its rating also counts as that workout's "How hard was that?" answer. That answer drives the program's suggestions to repeat a hard workout or skip ahead after an easy one, so you no longer need to answer it in the diary afterwards. The same goes for a program workout you run and rate on a Garmin watch, once it syncs. An answer you already gave is kept.
 
 ## Good to know
 

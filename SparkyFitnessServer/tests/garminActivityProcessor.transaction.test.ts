@@ -63,9 +63,13 @@ vi.mock('../services/garmin/garminExerciseMapper.js', () => ({
 
 vi.mock('../services/garmin/garminRunProgramCompletion.js', () => ({
   completeRunProgramFromGarmin: vi.fn(),
+  rateRunProgramFromGarmin: vi.fn(),
 }));
 
-import { completeRunProgramFromGarmin } from '../services/garmin/garminRunProgramCompletion.js';
+import {
+  completeRunProgramFromGarmin,
+  rateRunProgramFromGarmin,
+} from '../services/garmin/garminRunProgramCompletion.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import exercisePresetEntryRepository from '../models/exercisePresetEntryRepository.js';
 import activityDetailsRepository from '../models/activityDetailsRepository.js';
@@ -485,6 +489,30 @@ describe('run program completion', () => {
         minutes: 0,
       },
     ]);
+  });
+
+  it('hands over the stored rating, after the completion', async () => {
+    vi.mocked(
+      exerciseEntryRepository._createExerciseEntryWithClient
+    ).mockResolvedValue({
+      entry: { id: 'entry-1', workout_effort: 6 },
+      operation: 'updated',
+    });
+    await processActivitiesAndWorkouts(
+      UID,
+      { activities: [simpleActivity] },
+      '2026-08-01',
+      '2026-08-02',
+      'UTC'
+    );
+    expect(rateRunProgramFromGarmin).toHaveBeenCalledWith(UID, [
+      { entryId: 'entry-1', effort: 6 },
+    ]);
+    expect(
+      vi.mocked(completeRunProgramFromGarmin).mock.invocationCallOrder[0]
+    ).toBeLessThan(
+      vi.mocked(rateRunProgramFromGarmin).mock.invocationCallOrder[0]
+    );
   });
 
   it('does not offer a re-synced activity again', async () => {
