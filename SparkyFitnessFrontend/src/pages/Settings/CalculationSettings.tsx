@@ -1271,7 +1271,7 @@ const CalculationSettings = () => {
       </div>
 
       {/* Calorie Goal Adjustment mode */}
-      <div className="pt-4 border-t">
+      <div id="calorie-goal-adjustment" className="pt-4 border-t">
         <Label className="text-base font-semibold mb-2 block">
           {t(
             'settings.calorieGoalAdjustment.title',

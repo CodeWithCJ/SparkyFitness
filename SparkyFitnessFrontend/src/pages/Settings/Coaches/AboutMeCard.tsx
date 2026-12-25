@@ -72,7 +72,7 @@ export function AboutMeCard({ profile, allergens }: Props) {
   };
 
   return (
-    <section className="space-y-3 rounded-lg border p-4">
+    <section id="coach-about-me" className="space-y-3 rounded-lg border p-4">
       <div>
         <h3 className="text-sm font-semibold">
           {t('coaches.aboutMe.title', 'About me')}

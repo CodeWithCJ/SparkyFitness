@@ -16,6 +16,10 @@ import StatusView from '../StatusView';
 import ServerGate from '../ServerGate';
 import LibrarySearchBar from '../LibrarySearchBar';
 import { useActiveWorkoutBarPadding } from '../ActiveWorkoutBar';
+import {
+  useHideTabBarOnScroll,
+  useShowTabBarOnChange,
+} from '../../hooks/useHideTabBarOnScroll';
 import RecipeLibraryCard from './RecipeLibraryCard';
 import {
   useFavorites,
@@ -69,6 +73,7 @@ export default function RecipeLibraryBody({
   const { t } = useTranslation();
   const showRecipeBook = useMobileFeatures().isEnabled('recipeBook');
   const insets = useSafeAreaInsets();
+  const onTabBarScroll = useHideTabBarOnScroll();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding(
     activeWorkoutBarContext
   );
@@ -117,6 +122,9 @@ export default function RecipeLibraryBody({
     ? isSearching && searchResults.length === 0
     : isMealsLoading;
   const isError = isSearchActive ? isSearchError : isMealsError;
+  useShowTabBarOnChange(
+    `${isLoading}|${isError}|${searchText}|${ownershipFilter}|${filterKey(filter)}`
+  );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -325,6 +333,10 @@ export default function RecipeLibraryBody({
 
     return (
       <FlatList
+        onScroll={
+          activeWorkoutBarContext === 'tabs' ? onTabBarScroll : undefined
+        }
+        scrollEventThrottle={16}
         data={filteredMeals}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (

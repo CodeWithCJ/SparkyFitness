@@ -1,3 +1,4 @@
+import { settingsSectionElementId } from '@/hooks/Settings/useOpenSettingsSections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -106,7 +107,11 @@ export const AccountSecurity = () => {
     });
   };
   return (
-    <AccordionItem value="account-security" className="border rounded-lg mb-4">
+    <AccordionItem
+      value="account-security"
+      id={settingsSectionElementId('account-security')}
+      className="border rounded-lg mb-4 scroll-mt-4"
+    >
       <AccordionTrigger
         className="flex items-center gap-2 p-4 hover:no-underline"
         description={t(
@@ -179,7 +184,7 @@ export const AccountSecurity = () => {
           }}
           className="space-y-4"
         >
-          <h3 className="text-lg font-medium">
+          <h3 id="change-password" className="text-lg font-medium">
             {t('settings.accountSecurity.changePassword', 'Change Password')}
           </h3>
           {/* Hidden username field for password managers */}
@@ -290,7 +295,9 @@ export const AccountSecurity = () => {
           loggingLevel={loggingLevel}
         />
         <Separator />
-        <RecoveryCard />
+        <div id="account-recovery">
+          <RecoveryCard />
+        </div>
       </AccordionContent>
     </AccordionItem>
   );

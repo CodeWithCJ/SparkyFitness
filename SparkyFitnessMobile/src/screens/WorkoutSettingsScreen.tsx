@@ -1,7 +1,11 @@
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import React, { useRef } from 'react';
 import { useVariationSuggestions } from '../hooks/useVariationSuggestions';
 import { useTranslation } from 'react-i18next';
-import { View, ScrollView, Platform } from 'react-native';
+import { View, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -143,7 +147,7 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingBottom: insets.bottom + 80 + activeWorkoutBarPadding,
@@ -152,353 +156,402 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
           usesNativeHeader ? 'automatic' : 'never'
         }
       >
-        <SettingsRow
-          title={t('workoutSettings.defaultRest', {
-            defaultValue: 'Default rest period',
-          })}
-          subtitle={t('workoutSettings.defaultRestSubtitle', {
-            defaultValue: 'Rest between sets for newly added exercises.',
-          })}
-          subtitleNumberOfLines={0}
-          rightAccessory={
-            <PickerTrigger
-              label={formatRestLabel(
-                defaultRestSec,
-                t('restPeriod.off', { defaultValue: 'Off' })
-              )}
-              onPress={() => restSheetRef.current?.present(defaultRestSec)}
-              accessibilityLabel={t(
-                'workoutSettings.defaultRestAccessibility',
-                {
-                  defaultValue: 'Default rest period, {{duration}}',
-                  duration: formatRestLabel(
-                    defaultRestSec,
-                    t('restPeriod.off', { defaultValue: 'Off' })
-                  ),
-                }
-              )}
-              containerStyle={{ width: 110 }}
-            />
-          }
-        />
+        <SettingsTarget id="defaultRest" spaced>
+          <SettingsRow
+            title={t('workoutSettings.defaultRest', {
+              defaultValue: 'Default rest period',
+            })}
+            subtitle={t('workoutSettings.defaultRestSubtitle', {
+              defaultValue: 'Rest between sets for newly added exercises.',
+            })}
+            subtitleNumberOfLines={0}
+            rightAccessory={
+              <PickerTrigger
+                label={formatRestLabel(
+                  defaultRestSec,
+                  t('restPeriod.off', { defaultValue: 'Off' })
+                )}
+                onPress={() => restSheetRef.current?.present(defaultRestSec)}
+                accessibilityLabel={t(
+                  'workoutSettings.defaultRestAccessibility',
+                  {
+                    defaultValue: 'Default rest period, {{duration}}',
+                    duration: formatRestLabel(
+                      defaultRestSec,
+                      t('restPeriod.off', { defaultValue: 'Off' })
+                    ),
+                  }
+                )}
+                containerStyle={{ width: 110 }}
+              />
+            }
+          />
+        </SettingsTarget>
 
-        <SettingsRow
-          title={t('workoutSettings.restSound', {
-            defaultValue: 'Rest timer sound',
-          })}
-          subtitle={t('workoutSettings.restSoundSubtitle', {
-            defaultValue:
-              'Play a sound when the rest timer ends while the app is open.',
-          })}
-          subtitleNumberOfLines={0}
-          rightAccessory={
-            <Switch
-              value={restTimerSoundEnabled}
-              onValueChange={setRestTimerSoundEnabled}
-              accessibilityLabel={t('workoutSettings.restSoundAccessibility', {
-                defaultValue: 'Rest timer sound',
-              })}
-            />
-          }
-        />
+        <SettingsTarget
+          id="restSound"
+          spaced
+          standsInFor={[!restTimerSoundEnabled && 'restSoundSilent']}
+        >
+          <SettingsRow
+            title={t('workoutSettings.restSound', {
+              defaultValue: 'Rest timer sound',
+            })}
+            subtitle={t('workoutSettings.restSoundSubtitle', {
+              defaultValue:
+                'Play a sound when the rest timer ends while the app is open.',
+            })}
+            subtitleNumberOfLines={0}
+            rightAccessory={
+              <Switch
+                value={restTimerSoundEnabled}
+                onValueChange={setRestTimerSoundEnabled}
+                accessibilityLabel={t(
+                  'workoutSettings.restSoundAccessibility',
+                  {
+                    defaultValue: 'Rest timer sound',
+                  }
+                )}
+              />
+            }
+          />
+        </SettingsTarget>
 
         {restTimerSoundEnabled ? (
+          <SettingsTarget id="restSoundSilent">
+            <SettingsRow
+              title={t('workoutSettings.restSoundSilent', {
+                defaultValue: 'Play through silent mode',
+              })}
+              subtitle={
+                Platform.OS === 'ios'
+                  ? t('workoutSettings.restSoundSilentSubtitleIos', {
+                      defaultValue:
+                        'Play the rest chime even when your phone is on silent, including with the app in the background or the screen locked.',
+                    })
+                  : t('workoutSettings.restSoundSilentSubtitle', {
+                      defaultValue:
+                        'Play the rest chime even when your phone is on silent or vibrate.',
+                    })
+              }
+              subtitleNumberOfLines={0}
+              rightAccessory={
+                <Switch
+                  value={restChimeThroughSilent}
+                  onValueChange={setRestChimeThroughSilent}
+                  accessibilityLabel={t(
+                    'workoutSettings.restSoundSilentAccessibility',
+                    {
+                      defaultValue: 'Play rest timer sound through silent mode',
+                    }
+                  )}
+                />
+              }
+            />
+          </SettingsTarget>
+        ) : null}
+
+        <SettingsTarget id="liveEvents" spaced>
           <SettingsRow
-            title={t('workoutSettings.restSoundSilent', {
-              defaultValue: 'Play through silent mode',
+            title={liveEventsTitle}
+            subtitle={t('workoutSettings.liveEventsHint', {
+              defaultValue:
+                'Send workout, set and rest timer events to your server for subscribed webhooks. Requires a connection.',
             })}
-            subtitle={
-              Platform.OS === 'ios'
-                ? t('workoutSettings.restSoundSilentSubtitleIos', {
-                    defaultValue:
-                      'Play the rest chime even when your phone is on silent, including with the app in the background or the screen locked.',
-                  })
-                : t('workoutSettings.restSoundSilentSubtitle', {
-                    defaultValue:
-                      'Play the rest chime even when your phone is on silent or vibrate.',
-                  })
-            }
             subtitleNumberOfLines={0}
             rightAccessory={
               <Switch
-                value={restChimeThroughSilent}
-                onValueChange={setRestChimeThroughSilent}
+                value={liveEvents}
+                onValueChange={setLiveEvents}
+                accessibilityLabel={liveEventsTitle}
+              />
+            }
+          />
+        </SettingsTarget>
+
+        <SettingsTarget id="duckMusic" spaced>
+          <SettingsRow
+            title={t('workoutSettings.duckMusic', {
+              defaultValue: 'Lower music during cues',
+            })}
+            subtitle={t('workoutSettings.duckMusicSubtitle', {
+              defaultValue:
+                'Briefly turn down music from other apps while a workout beep or spoken cue plays.',
+            })}
+            subtitleNumberOfLines={0}
+            rightAccessory={
+              <Switch
+                value={duckMusicDuringCues}
+                onValueChange={setDuckMusicDuringCues}
                 accessibilityLabel={t(
-                  'workoutSettings.restSoundSilentAccessibility',
-                  { defaultValue: 'Play rest timer sound through silent mode' }
+                  'workoutSettings.duckMusicAccessibility',
+                  {
+                    defaultValue: 'Lower music during cues',
+                  }
                 )}
               />
             }
           />
-        ) : null}
-
-        <SettingsRow
-          title={liveEventsTitle}
-          subtitle={t('workoutSettings.liveEventsHint', {
-            defaultValue:
-              'Send workout, set and rest timer events to your server for subscribed webhooks. Requires a connection.',
-          })}
-          subtitleNumberOfLines={0}
-          rightAccessory={
-            <Switch
-              value={liveEvents}
-              onValueChange={setLiveEvents}
-              accessibilityLabel={liveEventsTitle}
-            />
-          }
-        />
-
-        <SettingsRow
-          title={t('workoutSettings.duckMusic', {
-            defaultValue: 'Lower music during cues',
-          })}
-          subtitle={t('workoutSettings.duckMusicSubtitle', {
-            defaultValue:
-              'Briefly turn down music from other apps while a workout beep or spoken cue plays.',
-          })}
-          subtitleNumberOfLines={0}
-          rightAccessory={
-            <Switch
-              value={duckMusicDuringCues}
-              onValueChange={setDuckMusicDuringCues}
-              accessibilityLabel={t('workoutSettings.duckMusicAccessibility', {
-                defaultValue: 'Lower music during cues',
-              })}
-            />
-          }
-        />
+        </SettingsTarget>
 
         {LiveHeartRateModule?.isAvailable() ? (
+          <SettingsTarget id="headphoneHeartRate" spaced>
+            <SettingsRow
+              title={t('workoutSettings.headphoneHeartRate', {
+                defaultValue: 'Headphone heart rate',
+              })}
+              subtitle={t('workoutSettings.headphoneHeartRateSubtitle', {
+                defaultValue:
+                  'Show heart rate from AirPods Pro 3 during a strength workout. Opens a workout session on your iPhone; with an Apple Watch paired it only starts if the watch sends nothing.',
+              })}
+              subtitleNumberOfLines={0}
+              rightAccessory={
+                <Switch
+                  value={phoneHeartRateEnabled}
+                  onValueChange={setPhoneHeartRateEnabled}
+                  accessibilityLabel={t(
+                    'workoutSettings.headphoneHeartRateAccessibility',
+                    { defaultValue: 'Headphone heart rate' }
+                  )}
+                />
+              }
+            />
+          </SettingsTarget>
+        ) : null}
+
+        <SettingsTarget id="keepAwake" spaced>
           <SettingsRow
-            title={t('workoutSettings.headphoneHeartRate', {
-              defaultValue: 'Headphone heart rate',
+            title={t('workoutSettings.keepAwake', {
+              defaultValue: 'Keep screen awake',
             })}
-            subtitle={t('workoutSettings.headphoneHeartRateSubtitle', {
+            subtitle={t('workoutSettings.keepAwakeSubtitle', {
               defaultValue:
-                'Show heart rate from AirPods Pro 3 during a strength workout. Opens a workout session on your iPhone; with an Apple Watch paired it only starts if the watch sends nothing.',
+                'Prevent the screen from sleeping while a workout is active.',
             })}
             subtitleNumberOfLines={0}
             rightAccessory={
               <Switch
-                value={phoneHeartRateEnabled}
-                onValueChange={setPhoneHeartRateEnabled}
+                value={workoutKeepAwakeEnabled}
+                onValueChange={setWorkoutKeepAwakeEnabled}
                 accessibilityLabel={t(
-                  'workoutSettings.headphoneHeartRateAccessibility',
-                  { defaultValue: 'Headphone heart rate' }
+                  'workoutSettings.keepAwakeAccessibility',
+                  {
+                    defaultValue: 'Keep screen awake',
+                  }
                 )}
               />
             }
           />
-        ) : null}
+        </SettingsTarget>
 
-        <SettingsRow
-          title={t('workoutSettings.keepAwake', {
-            defaultValue: 'Keep screen awake',
-          })}
-          subtitle={t('workoutSettings.keepAwakeSubtitle', {
-            defaultValue:
-              'Prevent the screen from sleeping while a workout is active.',
-          })}
-          subtitleNumberOfLines={0}
-          rightAccessory={
-            <Switch
-              value={workoutKeepAwakeEnabled}
-              onValueChange={setWorkoutKeepAwakeEnabled}
-              accessibilityLabel={t('workoutSettings.keepAwakeAccessibility', {
-                defaultValue: 'Keep screen awake',
-              })}
-            />
-          }
-        />
-
-        <SettingsRow
-          title={t('workoutSettings.restEndFocus', {
-            defaultValue: 'Focus the next set when a rest ends',
-          })}
-          subtitle={t('workoutSettings.restEndFocusSubtitle', {
-            defaultValue:
-              "When a rest timer runs out on its own, put the cursor in the next set's first value and open the keyboard.",
-          })}
-          subtitleNumberOfLines={0}
-          rightAccessory={
-            <Switch
-              value={focusNextSetOnRestEnd}
-              onValueChange={setFocusNextSetOnRestEnd}
-              accessibilityLabel={t(
-                'workoutSettings.restEndFocusAccessibility',
-                {
-                  defaultValue: 'Focus the next set when a rest ends',
-                }
-              )}
-            />
-          }
-        />
-
-        <SettingsRow
-          title={t('workoutSettings.plannedPlaceholders', {
-            defaultValue: 'Use planned values as placeholders',
-          })}
-          subtitle={t('workoutSettings.plannedPlaceholdersSubtitle', {
-            defaultValue:
-              "Workouts started from a plan or saved workout suggest its planned weight and reps instead of last session's. Applies from the next workout you start.",
-          })}
-          subtitleNumberOfLines={0}
-          rightAccessory={
-            <Switch
-              value={plannedValuesAsPlaceholders}
-              onValueChange={setPlannedValuesAsPlaceholders}
-              accessibilityLabel={t(
-                'workoutSettings.plannedPlaceholdersAccessibility',
-                { defaultValue: 'Use planned values as placeholders' }
-              )}
-            />
-          }
-        />
-
-        <SettingsRow
-          title={t('workoutSettings.focusMedia', {
-            defaultValue: 'Exercise photo',
-          })}
-          subtitle={t('workoutSettings.focusMediaSubtitle', {
-            defaultValue:
-              'Show the exercise photo large or as a small thumbnail. You can change it during the workout.',
-          })}
-          subtitleNumberOfLines={0}
-          testID="focus-media-picker"
-          rightAccessory={
-            <View style={{ width: 150 }}>
-              <SegmentedControl
-                segments={[
+        <SettingsTarget id="restEndFocus" spaced>
+          <SettingsRow
+            title={t('workoutSettings.restEndFocus', {
+              defaultValue: 'Focus the next set when a rest ends',
+            })}
+            subtitle={t('workoutSettings.restEndFocusSubtitle', {
+              defaultValue:
+                "When a rest timer runs out on its own, put the cursor in the next set's first value and open the keyboard.",
+            })}
+            subtitleNumberOfLines={0}
+            rightAccessory={
+              <Switch
+                value={focusNextSetOnRestEnd}
+                onValueChange={setFocusNextSetOnRestEnd}
+                accessibilityLabel={t(
+                  'workoutSettings.restEndFocusAccessibility',
                   {
-                    key: 'expanded',
-                    label: t('workoutSettings.focusMediaLarge', {
-                      defaultValue: 'Large',
-                    }),
-                  },
-                  {
-                    key: 'minimized',
-                    label: t('workoutSettings.focusMediaSmall', {
-                      defaultValue: 'Small',
-                    }),
-                  },
-                ]}
-                activeKey={focusMedia}
-                onSelect={setFocusMedia}
+                    defaultValue: 'Focus the next set when a rest ends',
+                  }
+                )}
               />
-            </View>
-          }
-        />
+            }
+          />
+        </SettingsTarget>
 
-        <SettingsRow
-          title={t('workoutSettings.exerciseSearchLanguage', {
-            defaultValue: 'Exercise search language',
-          })}
-          subtitle={t('workoutSettings.exerciseSearchLanguageSubtitle', {
-            defaultValue:
-              'Search online exercise databases that support languages, and name the exercises you add from them, in this language. Free Exercise DB keeps its catalog names.',
-          })}
-          subtitleNumberOfLines={0}
-          rightAccessory={
-            <BottomSheetPicker
-              value={exerciseSearchLanguage}
-              options={exerciseSearchLanguageOptions}
-              onSelect={setExerciseSearchLanguage}
-              title={t('workoutSettings.exerciseSearchLanguage', {
-                defaultValue: 'Exercise search language',
-              })}
-              containerStyle={{ flex: 1, maxWidth: 200 }}
-            />
-          }
-        />
+        <SettingsTarget id="plannedPlaceholders" spaced>
+          <SettingsRow
+            title={t('workoutSettings.plannedPlaceholders', {
+              defaultValue: 'Use planned values as placeholders',
+            })}
+            subtitle={t('workoutSettings.plannedPlaceholdersSubtitle', {
+              defaultValue:
+                "Workouts started from a plan or saved workout suggest its planned weight and reps instead of last session's. Applies from the next workout you start.",
+            })}
+            subtitleNumberOfLines={0}
+            rightAccessory={
+              <Switch
+                value={plannedValuesAsPlaceholders}
+                onValueChange={setPlannedValuesAsPlaceholders}
+                accessibilityLabel={t(
+                  'workoutSettings.plannedPlaceholdersAccessibility',
+                  { defaultValue: 'Use planned values as placeholders' }
+                )}
+              />
+            }
+          />
+        </SettingsTarget>
 
-        <SettingsRow
-          title={t('workoutSettings.warmupCalculator', {
-            defaultValue: 'Warm-up calculator',
-          })}
-          subtitle={t('workoutSettings.warmupCalculatorSubtitle', {
-            defaultValue:
-              'The ramp, and the weights it rounds to, for warm-up sets you add to an exercise.',
-          })}
-          subtitleNumberOfLines={0}
-          onPress={() => navigation.navigate('WarmupSettings')}
-        />
+        <SettingsTarget id="exercisePhoto" spaced>
+          <SettingsRow
+            title={t('workoutSettings.focusMedia', {
+              defaultValue: 'Exercise photo',
+            })}
+            subtitle={t('workoutSettings.focusMediaSubtitle', {
+              defaultValue:
+                'Show the exercise photo large or as a small thumbnail. You can change it during the workout.',
+            })}
+            subtitleNumberOfLines={0}
+            testID="focus-media-picker"
+            rightAccessory={
+              <View style={{ width: 150 }}>
+                <SegmentedControl
+                  segments={[
+                    {
+                      key: 'expanded',
+                      label: t('workoutSettings.focusMediaLarge', {
+                        defaultValue: 'Large',
+                      }),
+                    },
+                    {
+                      key: 'minimized',
+                      label: t('workoutSettings.focusMediaSmall', {
+                        defaultValue: 'Small',
+                      }),
+                    },
+                  ]}
+                  activeKey={focusMedia}
+                  onSelect={setFocusMedia}
+                />
+              </View>
+            }
+          />
+        </SettingsTarget>
 
-        <SettingsRow
-          title={t('workoutSettings.treadmillStride', {
-            defaultValue: 'Treadmill & stride',
-          })}
-          subtitle={t('workoutSettings.treadmillStrideSubtitle', {
-            defaultValue:
-              'See and set the stride used to estimate indoor distance, and correct a treadmill that reads long or short.',
-          })}
-          subtitleNumberOfLines={0}
-          onPress={() => navigation.navigate('TreadmillSettings')}
-        />
+        <SettingsTarget id="exerciseSearchLanguage" spaced>
+          <SettingsRow
+            title={t('workoutSettings.exerciseSearchLanguage', {
+              defaultValue: 'Exercise search language',
+            })}
+            subtitle={t('workoutSettings.exerciseSearchLanguageSubtitle', {
+              defaultValue:
+                'Search online exercise databases that support languages, and name the exercises you add from them, in this language. Free Exercise DB keeps its catalog names.',
+            })}
+            subtitleNumberOfLines={0}
+            rightAccessory={
+              <BottomSheetPicker
+                value={exerciseSearchLanguage}
+                options={exerciseSearchLanguageOptions}
+                onSelect={setExerciseSearchLanguage}
+                title={t('workoutSettings.exerciseSearchLanguage', {
+                  defaultValue: 'Exercise search language',
+                })}
+                containerStyle={{ flex: 1, maxWidth: 200 }}
+              />
+            }
+          />
+        </SettingsTarget>
 
-        <SettingsRow
-          title={t('workoutSettings.adaptiveCoaching', {
-            defaultValue: 'Adaptive suggestions',
-          })}
-          subtitle={t('workoutSettings.adaptiveCoachingSubtitle', {
-            defaultValue:
-              'Adapts upcoming sets and exercise suggestions based on your logged session feedback.',
-          })}
-          subtitleNumberOfLines={0}
-          rightAccessory={
-            <Switch
-              value={coachingSettings?.adaptive_suggestions ?? true}
-              disabled={coachingLoading || isUpdatingCoaching}
-              onValueChange={(value) =>
-                updateCoachingSettings({ adaptive_suggestions: value })
-              }
-              accessibilityLabel={t(
-                'workoutSettings.adaptiveCoachingAccessibility',
-                {
-                  defaultValue: 'Adaptive suggestions',
+        <SettingsTarget id="warmup" spaced>
+          <SettingsRow
+            title={t('workoutSettings.warmupCalculator', {
+              defaultValue: 'Warm-up calculator',
+            })}
+            subtitle={t('workoutSettings.warmupCalculatorSubtitle', {
+              defaultValue:
+                'The ramp, and the weights it rounds to, for warm-up sets you add to an exercise.',
+            })}
+            subtitleNumberOfLines={0}
+            onPress={() => navigation.navigate('WarmupSettings')}
+          />
+        </SettingsTarget>
+
+        <SettingsTarget id="treadmill" spaced>
+          <SettingsRow
+            title={t('workoutSettings.treadmillStride', {
+              defaultValue: 'Treadmill & stride',
+            })}
+            subtitle={t('workoutSettings.treadmillStrideSubtitle', {
+              defaultValue:
+                'See and set the stride used to estimate indoor distance, and correct a treadmill that reads long or short.',
+            })}
+            subtitleNumberOfLines={0}
+            onPress={() => navigation.navigate('TreadmillSettings')}
+          />
+        </SettingsTarget>
+
+        <SettingsTarget id="adaptiveCoaching" spaced>
+          <SettingsRow
+            title={t('workoutSettings.adaptiveCoaching', {
+              defaultValue: 'Adaptive suggestions',
+            })}
+            subtitle={t('workoutSettings.adaptiveCoachingSubtitle', {
+              defaultValue:
+                'Adapts upcoming sets and exercise suggestions based on your logged session feedback.',
+            })}
+            subtitleNumberOfLines={0}
+            rightAccessory={
+              <Switch
+                value={coachingSettings?.adaptive_suggestions ?? true}
+                disabled={coachingLoading || isUpdatingCoaching}
+                onValueChange={(value) =>
+                  updateCoachingSettings({ adaptive_suggestions: value })
                 }
-              )}
-            />
-          }
-        />
+                accessibilityLabel={t(
+                  'workoutSettings.adaptiveCoachingAccessibility',
+                  {
+                    defaultValue: 'Adaptive suggestions',
+                  }
+                )}
+              />
+            }
+          />
+        </SettingsTarget>
 
-        <SettingsRow
-          title={t('workoutSettings.variationSuggestions', {
-            defaultValue: 'Variation suggestions',
-          })}
-          subtitle={t('workoutSettings.variationSuggestionsSubtitle', {
-            defaultValue:
-              'Suggests swapping an exercise you have done in most recent workouts.',
-          })}
-          subtitleNumberOfLines={0}
-          rightAccessory={
-            <Switch
-              value={variationSuggestions.enabled}
-              disabled={
-                variationSuggestions.isLoading ||
-                variationSuggestions.isUpdating
-              }
-              onValueChange={variationSuggestions.setEnabled}
-              accessibilityLabel={t(
-                'workoutSettings.variationSuggestionsAccessibility',
-                { defaultValue: 'Variation suggestions' }
-              )}
-            />
-          }
-        />
+        <SettingsTarget id="variations" spaced>
+          <SettingsRow
+            title={t('workoutSettings.variationSuggestions', {
+              defaultValue: 'Variation suggestions',
+            })}
+            subtitle={t('workoutSettings.variationSuggestionsSubtitle', {
+              defaultValue:
+                'Suggests swapping an exercise you have done in most recent workouts.',
+            })}
+            subtitleNumberOfLines={0}
+            rightAccessory={
+              <Switch
+                value={variationSuggestions.enabled}
+                disabled={
+                  variationSuggestions.isLoading ||
+                  variationSuggestions.isUpdating
+                }
+                onValueChange={variationSuggestions.setEnabled}
+                accessibilityLabel={t(
+                  'workoutSettings.variationSuggestionsAccessibility',
+                  { defaultValue: 'Variation suggestions' }
+                )}
+              />
+            }
+          />
+        </SettingsTarget>
 
-        <SettingsRow
-          title={t('settings.rows.heartRateZones', {
-            defaultValue: 'Heart Rate Zones',
-          })}
-          subtitle={t('settings.rows.heartRateZonesSubtitle', {
-            defaultValue: 'Max and resting heart rate, zone method',
-          })}
-          subtitleNumberOfLines={0}
-          onPress={() => navigation.navigate('HeartRateZonesSettings')}
-        />
+        <SettingsTarget id="heartRateZones" spaced>
+          <SettingsRow
+            title={t('settings.rows.heartRateZones', {
+              defaultValue: 'Heart Rate Zones',
+            })}
+            subtitle={t('settings.rows.heartRateZonesSubtitle', {
+              defaultValue: 'Max and resting heart rate, zone method',
+            })}
+            subtitleNumberOfLines={0}
+            onPress={() => navigation.navigate('HeartRateZonesSettings')}
+          />
+        </SettingsTarget>
 
-        <GuidedWorkoutSettingsSection />
-      </ScrollView>
+        <SettingsTarget id="guidedWorkout">
+          <GuidedWorkoutSettingsSection />
+        </SettingsTarget>
+      </SettingsTargetScrollView>
 
       <RestPeriodSheet ref={restSheetRef} onChange={setDefaultRestSec} />
     </View>
