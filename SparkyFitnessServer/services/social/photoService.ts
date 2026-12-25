@@ -65,7 +65,8 @@ export async function storePhoto(
       // Applies the camera's orientation before the tag that says so is dropped.
       .rotate()
       .resize(side, side, { fit: 'inside', withoutEnlargement: true })
-      .webp({ quality: 82 });
+      .webp({ quality: 82 })
+      .timeout({ seconds: 30 });
   try {
     const full = await resize(FULL_SIDE).toFile(path.join(dir, fileName));
     await resize(THUMBNAIL_SIDE).toFile(path.join(dir, thumbnailName));

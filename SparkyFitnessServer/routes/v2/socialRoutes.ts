@@ -24,6 +24,10 @@ import {
   updateSocialPostBodySchema,
 } from '@workspace/shared';
 import { z } from 'zod';
+import {
+  admitSocialUpload,
+  holdSocialUpload,
+} from '../../middleware/socialUploadAdmission.js';
 import { getClientIp } from '../../utils/clientIp.js';
 import { authenticate, isAdmin } from '../../middleware/authMiddleware.js';
 import { createRequireSelfActor } from '../../middleware/requireSelfMiddleware.js';
@@ -343,7 +347,8 @@ router.get(
  *       201: { description: The new post }
  *       200: { description: The post already made with this client_id }
  */
-router.post('/posts', upload, async (req, res, next) => {
+router.post('/posts', admitSocialUpload, upload, async (req, res, next) => {
+  const release = holdSocialUpload(req, res);
   try {
     const raw =
       typeof req.body?.data === 'string'
@@ -359,6 +364,8 @@ router.post('/posts', upload, async (req, res, next) => {
     res.status(created ? 201 : 200).json(post);
   } catch (error) {
     next(error);
+  } finally {
+    release();
   }
 });
 router.get(
