@@ -38,7 +38,7 @@ const candidate = (overrides = {}) => ({
   ...overrides,
 });
 
-const renderSheet = (onLinkChange = jest.fn()) => {
+const renderSheet = (onLinkChange = jest.fn(), onSavingChange = jest.fn()) => {
   const ref = createRef<LinkSyncedWorkoutSheetRef>();
   const view = render(
     <LinkSyncedWorkoutSheet
@@ -46,6 +46,7 @@ const renderSheet = (onLinkChange = jest.fn()) => {
       entryId="entry-1"
       entryDate="2026-10-23"
       onLinkChange={onLinkChange}
+      onSavingChange={onSavingChange}
     />
   );
   act(() => ref.current?.present());
@@ -189,6 +190,58 @@ describe('LinkSyncedWorkoutSheet', () => {
         custom_calories: 350,
       })
     );
+  });
+
+  describe('while saving', () => {
+    const linked = () => {
+      mockSuggestions = {
+        manual_total_calories: 475,
+        link: { synced_entry_id: 'synced-1', resolution: 'synced' },
+        candidates: [candidate()],
+      };
+    };
+
+    it.each([
+      ['Link workouts', () => mockSetLink],
+      ['Unlink', () => mockClearLink],
+    ])('%s reports the end only after the change', async (label, mutation) => {
+      linked();
+      const events: string[] = [];
+      let finish: (value: unknown) => void = () => {};
+      mutation().mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+      );
+      const { view } = renderSheet(
+        jest.fn(() => events.push('changed')),
+        jest.fn((saving: boolean) => events.push(`saving ${saving}`))
+      );
+
+      fireEvent.press(view.getByText(label));
+      expect(events).toEqual(['saving true']);
+
+      await act(async () => finish({ applied: [] }));
+      expect(events).toEqual(['saving true', 'changed', 'saving false']);
+    });
+
+    it.each([
+      ['Link workouts', () => mockSetLink],
+      ['Unlink', () => mockClearLink],
+    ])('%s reports the end when it fails', async (label, mutation) => {
+      linked();
+      mutation().mockRejectedValue(new Error('network'));
+      const onSavingChange = jest.fn();
+      const { view, onLinkChange } = renderSheet(jest.fn(), onSavingChange);
+
+      fireEvent.press(view.getByText(label));
+
+      await waitFor(() =>
+        expect(onSavingChange).toHaveBeenLastCalledWith(false)
+      );
+      expect(onSavingChange).toHaveBeenCalledTimes(2);
+      expect(onLinkChange).not.toHaveBeenCalled();
+    });
   });
 
   it('says so when the day has no synced workouts', () => {

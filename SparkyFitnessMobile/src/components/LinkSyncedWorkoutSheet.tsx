@@ -56,6 +56,11 @@ interface LinkSyncedWorkoutSheetProps {
     resolution: CalorieLinkResolution | null,
     applied: Record<string, number | null>
   ) => void;
+  /**
+   * True while a link is being saved or removed, false once `onLinkChange` has
+   * run or the save failed. The sheet can be swiped away in between.
+   */
+  onSavingChange?: (saving: boolean) => void;
 }
 
 const formatCalories = (value: number, energyUnit: EnergyUnit) =>
@@ -70,7 +75,7 @@ const formatCalories = (value: number, energyUnit: EnergyUnit) =>
 const LinkSyncedWorkoutSheet = forwardRef<
   LinkSyncedWorkoutSheetRef,
   LinkSyncedWorkoutSheetProps
->(({ entryId, entryDate, onLinkChange }, ref) => {
+>(({ entryId, entryDate, onLinkChange, onSavingChange }, ref) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
@@ -140,6 +145,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
 
   const handleLink = useCallback(async () => {
     if (!selected) return;
+    onSavingChange?.(true);
     let result;
     try {
       result = await setLink.mutateAsync({
@@ -154,6 +160,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
           defaultValue: 'Failed to link the workouts.',
         }),
       });
+      onSavingChange?.(false);
       return;
     }
     onLinkChange?.(
@@ -162,10 +169,20 @@ const LinkSyncedWorkoutSheet = forwardRef<
         result.applied.map((row) => [row.entry_id, row.calories_applied])
       )
     );
+    onSavingChange?.(false);
     bottomSheetRef.current?.dismiss();
-  }, [selected, setLink, resolution, customValue, onLinkChange, t]);
+  }, [
+    selected,
+    setLink,
+    resolution,
+    customValue,
+    onLinkChange,
+    onSavingChange,
+    t,
+  ]);
 
   const handleUnlink = useCallback(async () => {
+    onSavingChange?.(true);
     try {
       await clearLink.mutateAsync();
     } catch {
@@ -175,11 +192,13 @@ const LinkSyncedWorkoutSheet = forwardRef<
           defaultValue: 'Failed to unlink the workouts.',
         }),
       });
+      onSavingChange?.(false);
       return;
     }
     onLinkChange?.(null, {});
+    onSavingChange?.(false);
     bottomSheetRef.current?.dismiss();
-  }, [clearLink, onLinkChange, t]);
+  }, [clearLink, onLinkChange, onSavingChange, t]);
 
   const resolutionLabel = (option: CalorieLinkResolution) => {
     switch (option) {

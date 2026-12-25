@@ -52,6 +52,8 @@ function canLinkEntry(entry: LinkableEntry): boolean {
 interface LinkSyncedWorkoutCardProps {
   entry: LinkableEntry;
   onChanged: (patch: CalorieLinkPatch) => void;
+  /** True while a link is being saved or removed, until `onChanged` has run. */
+  onSavingChange?: (saving: boolean) => void;
   className?: string;
 }
 
@@ -62,6 +64,7 @@ interface LinkSyncedWorkoutCardProps {
 const LinkSyncedWorkoutCard: React.FC<LinkSyncedWorkoutCardProps> = ({
   entry,
   onChanged,
+  onSavingChange,
   className = '',
 }) => {
   const { t } = useTranslation();
@@ -103,6 +106,7 @@ const LinkSyncedWorkoutCard: React.FC<LinkSyncedWorkoutCardProps> = ({
         ref={sheetRef}
         entryId={entry.id}
         entryDate={normalizeDate(entry.entry_date ?? '')}
+        onSavingChange={onSavingChange}
         onLinkChange={(resolution, applied) =>
           onChanged({
             calorie_link_resolution: resolution,
@@ -124,7 +128,8 @@ const LinkSyncedWorkoutCard: React.FC<LinkSyncedWorkoutCardProps> = ({
  */
 export const LinkSyncedWorkoutForEntry: React.FC<{
   exerciseEntryId: string;
-}> = ({ exerciseEntryId }) => {
+  onSavingChange?: (saving: boolean) => void;
+}> = ({ exerciseEntryId, onSavingChange }) => {
   const queryClient = useQueryClient();
   const queryKey = cardioSessionDetailQueryKey('entry', exerciseEntryId);
   const { data: entry } = useQuery({
@@ -136,6 +141,7 @@ export const LinkSyncedWorkoutForEntry: React.FC<{
     <LinkSyncedWorkoutCard
       entry={entry}
       className="mb-4"
+      onSavingChange={onSavingChange}
       onChanged={(patch) =>
         queryClient.setQueryData<ExerciseEntryResponse>(queryKey, (old) =>
           old ? { ...old, ...patch } : old

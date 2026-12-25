@@ -160,15 +160,21 @@ jest.mock('../../src/components/WorkoutNotesCard', () => {
   };
 });
 // The link row reads the entry and opens its own sheet; it has its own tests.
+let mockLinkSavingChange: ((saving: boolean) => void) | undefined;
 jest.mock('../../src/components/LinkSyncedWorkoutCard', () => {
   const { Text } = require('react-native');
   return {
     __esModule: true,
     LinkSyncedWorkoutForEntry: ({
       exerciseEntryId,
+      onSavingChange,
     }: {
       exerciseEntryId: string;
-    }) => <Text testID="link-workout-for-entry">{exerciseEntryId}</Text>,
+      onSavingChange?: (saving: boolean) => void;
+    }) => {
+      mockLinkSavingChange = onSavingChange;
+      return <Text testID="link-workout-for-entry">{exerciseEntryId}</Text>;
+    },
   };
 });
 // The chart draws with Skia; its data handling is covered by the hook tests.
@@ -1110,6 +1116,37 @@ describe('CardioSessionScreen', () => {
     expect(replace).toHaveBeenCalledWith('ActivityDetail', {
       session: diaryEntry,
     });
+  });
+
+  it('holds Edit back while a link is being saved or removed', () => {
+    mockDetail.mockReturnValue(detail());
+    const base = props();
+    render(
+      <CardioSessionScreen
+        {...({
+          ...base,
+          route: {
+            ...base.route,
+            params: {
+              ...base.route.params,
+              diaryEntry: { id: 'run-1', source: 'sparky' },
+            },
+          },
+        } as unknown as RootStackScreenProps<'CardioSession'>)}
+      />
+    );
+
+    act(() => mockLinkSavingChange?.(true));
+    expect(mockUseScreenHeader).toHaveBeenLastCalledWith(
+      expect.objectContaining({ right: null })
+    );
+
+    act(() => mockLinkSavingChange?.(false));
+    expect(mockUseScreenHeader).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        right: expect.objectContaining({ label: 'Edit' }),
+      })
+    );
   });
 
   it('shows a brief zone as under a minute, not zero', () => {

@@ -96,6 +96,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const [savingNote, setSavingNote] = React.useState(false);
+  const [savingLink, setSavingLink] = React.useState(false);
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
 
   const header = useScreenHeader({
@@ -105,10 +106,10 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     nativeTitle: session.exerciseName,
     left: { kind: 'back' },
     // A run or walk made in the app opens here from the diary; its editor is
-    // the activity screen, which this hands over to. Hide while a note save
-    // is pending so the editor cannot open with a stale pre-save note.
+    // the activity screen, which this hands over to. Hide while a note or
+    // link save is pending so the editor cannot open with stale values.
     right:
-      diaryEntry && !savingNote
+      diaryEntry && !savingNote && !savingLink
         ? {
             kind: 'text',
             label: t('common.edit', { defaultValue: 'Edit' }),
@@ -397,7 +398,10 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
             defaultValue: 'Share as image',
           })}
         </Button>
-        <LinkSyncedWorkoutForEntry exerciseEntryId={session.id} />
+        <LinkSyncedWorkoutForEntry
+          exerciseEntryId={session.id}
+          onSavingChange={setSavingLink}
+        />
         <ShoePickerCard exerciseEntryId={session.id} />
         <Vo2EstimateForEntry exerciseEntryId={session.id} />
         <ActivityFitnessTestCard
