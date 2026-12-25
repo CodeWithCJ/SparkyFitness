@@ -130,6 +130,23 @@ describe.skipIf(!RUN)('Social', () => {
     expect(await visibleTo(blocked)).toEqual([]);
   });
 
+  it('ignores a family permission that is not true', async () => {
+    await system(
+      `INSERT INTO public.family_access
+         (owner_user_id, family_user_id, family_email, access_permissions, is_active, status)
+       VALUES ($1, $2, $3, '{"can_view_social": "oops"}'::jsonb, true, 'active')`,
+      [stranger, follower, `social-${follower}@example.test`]
+    );
+    const { post: created } = await posts.createPost(
+      stranger,
+      createSocialPostBodySchema.parse({ audience: 'family', body: 'mine' }),
+      []
+    );
+    const page = await posts.listFeed(follower, 'author', undefined, stranger);
+    expect(page.items).toHaveLength(0);
+    await posts.deletePost(stranger, created.id);
+  });
+
   it('gives a family grant no access to anything but those posts', async () => {
     const client = await getClient(family, family);
     try {

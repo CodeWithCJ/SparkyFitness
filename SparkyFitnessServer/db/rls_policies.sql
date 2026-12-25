@@ -1486,7 +1486,9 @@ AS $function$
       AND fa.family_user_id = authenticated_user_id()
       AND fa.is_active = TRUE
       AND (fa.access_end_date IS NULL OR fa.access_end_date > now())
-      AND (fa.access_permissions ->> 'can_view_social')::boolean = TRUE
+      -- Compared as text: the owner writes this JSON, and a cast would let a
+      -- stray value fail other people's queries.
+      AND fa.access_permissions ->> 'can_view_social' = 'true'
   );
 $function$;
 

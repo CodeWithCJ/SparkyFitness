@@ -35,6 +35,9 @@ export function admitSocialUpload(
   if (!req.is('multipart/form-data') && !copiesDiaryPicture(req.body)) {
     return next();
   }
+  // The client can leave while authentication is still running. Its `close`
+  // has then already fired, and a place taken now would never be given back.
+  if (res.closed) return;
   const userId = req.userId;
   if (running.size >= MAX_SOCIAL_UPLOADS || running.has(userId)) {
     res.status(429).json({

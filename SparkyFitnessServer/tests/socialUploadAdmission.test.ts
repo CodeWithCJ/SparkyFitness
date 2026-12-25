@@ -62,4 +62,12 @@ describe('admitSocialUpload', () => {
     upload.res.emit('close');
     expect(holdSocialUpload(upload.req, upload.res)).toBeNull();
   });
+
+  it('takes no place for a client that has already gone', () => {
+    const next = vi.fn();
+    const req = { userId: 'e', is: () => true } as unknown as Request;
+    admitSocialUpload(req, { closed: true } as Response, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(attempt('e').admitted).toBe(true);
+  });
 });
