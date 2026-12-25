@@ -956,7 +956,10 @@
       "a11yWeight": "重量单位：{{unit}}。点两下会在这场运动改用 {{other}}",
       "a11yDistance": "距离单位：{{unit}}。点两下会在这场运动改用 {{other}}",
       "switchedHint": "仅在这场运动以 {{unit}} 显示"
-    }
+    },
+    "saveConflictTitle": "训练已在其他地方更改",
+    "saveConflictMessage": "服务器有另一个训练版本。要保留此手机的组别，还是先保留在此手机以便之后比较？",
+    "savePhonesSets": "保存此手机的组别"
   },
   "healthMetrics": {
     "basalBodyTemperature": "基础体温",
@@ -3111,7 +3114,22 @@
     "unitPickerLabel": "单位，{{unit}}",
     "notes": "备注（可选）",
     "notesPlaceholder": "例如：食谱，或你的做法",
-    "linkedMealLoadFailed": "无法加载这个已关联的餐食。请重试。"
+    "linkedMealLoadFailed": "无法加载这个已关联的餐食。请重试。",
+    "nutrition": {
+      "perServing": "每份",
+      "wholeMeal": "整餐",
+      "total": "总计",
+      "protein": "蛋白质",
+      "carbs": "碳水化合物",
+      "fat": "脂肪",
+      "grams": "{{value}} g",
+      "share": "（{{percent}}）"
+    },
+    "ingredientsTitle": "食材",
+    "noIngredients": "加入构成此餐的食物，营养会按食材计算。",
+    "importRecipe": "从链接、文字或照片导入食谱",
+    "fewerServings": "减少份数",
+    "moreServings": "增加份数"
   },
   "nutrition": {
     "protein": "蛋白质",
@@ -3660,7 +3678,8 @@
     "caffeine": "咖啡因",
     "waterContent": "水分含量",
     "alcohol": "酒精",
-    "addedSugars": "添加糖"
+    "addedSugars": "添加糖",
+    "netCarbs_short": "净碳水"
   },
   "foodNutrition": {
     "hideExtra": "隐藏更多营养素 ▴",
@@ -3798,7 +3817,39 @@
     "nutriScoreCategoryFatOilNut": "脂肪、油和坚果",
     "nutriScoreCategoryCheese": "奶酪",
     "nutriScoreCategoryRedMeat": "红肉",
-    "nutriScoreCategoryUnset": "未设置"
+    "nutriScoreCategoryUnset": "未设置",
+    "sourceSync": "从来源同步",
+    "sourceSyncing": "同步中…",
+    "sourceSyncTitle": "从来源同步？",
+    "sourceSyncNow": "立即同步",
+    "sourceSyncNowDesc": "每份会采用来源营养，并加入来源列出的份数。你的份数、默认份数和名称会保留；此画面未保存的更改会被丢弃。",
+    "sourceSyncWithDiary": "同步并更新过去日记",
+    "sourceSyncWithDiaryDesc": "也会改写你用此食物记录的日记条目。",
+    "sourceSyncUpdated": "已从来源同步",
+    "sourceSyncUnchanged": "已与来源一致",
+    "sourceSyncNotSynced": "未同步",
+    "sourceSyncFailed": "无法从来源同步此食物。",
+    "sourceSyncUnconfirmed": "可能只保存了一部分，请重新打开食物检查。",
+    "sourceSyncServingsUpdated_other": "{{count}} 份已更新",
+    "sourceSyncServingsAdded_other": "{{count}} 项已加入",
+    "sourceSyncDiaryEntries_other": "{{count}} 个日记条目已更新",
+    "sourceSyncWarnings": {
+      "no_unit_conversion": "部分份数在来源找不到对应，保持不变。",
+      "meal_serving_conversion": "部分餐食食材无法转换，保持不变。",
+      "diary_sync_superseded": "部分日记条目未更新，因为同步期间食物有变化。",
+      "meal_update_failed": "使用此食物的餐食无法更新。",
+      "diary_update_failed": "过去的日记条目无法更新。"
+    },
+    "sourceSyncReasons": {
+      "no_active_provider": "此食物来源未设置启用的提供者。",
+      "source_not_found": "来源已没有此食物。",
+      "source_changed": "同步期间食物来源有变化。",
+      "missing_core_nutrition": "来源没有此食物的热量或宏量素。",
+      "no_unit_conversion": "此食物所有份数都与来源不相符。",
+      "missing_variant": "此食物没有可更新的份数。",
+      "provider_error": "无法读取来源。",
+      "food_not_found": "图库中找不到食物。"
+    }
   },
   "exerciseHistory": {
     "noSetData": "无组数据",
@@ -4649,7 +4700,9 @@
     "pickers": {
       "selectServing": "选择份量",
       "selectMeal": "选择餐食",
-      "convertTo": "转换为"
+      "convertTo": "转换为",
+      "loggedServing": "{{serving}} — 已记录",
+      "currentServing": "{{serving}} — 当前"
     },
     "cooked": {
       "switch": "按熟重称量",
@@ -6200,7 +6253,8 @@
     },
     "severalDays": "数天",
     "targetDays": "目标天数（最多 {{max}}）",
-    "copyToDays_other": "复制到 {{count}} 天"
+    "copyToDays_other": "复制到 {{count}} 天",
+    "chooseTargetMeal": "选择目标餐食"
   },
   "ingredientRow": {
     "lastWarning": "这是最后一种食材。保存前请再添加一种，或使用「删除餐食」移除整份餐食。",
@@ -6286,7 +6340,9 @@
     "foodSuccess": "食物已复制",
     "foodFailed": "复制食物失败",
     "successDays_other": "餐食已复制到 {{count}} 天",
-    "failedDaysList": "未复制：{{days}}"
+    "failedDaysList": "未复制：{{days}}",
+    "confirmedDays_other": "已确认 {{count}} 天中的 {{copied}} 天",
+    "checkDays": "重试前请检查日记：{{days}}"
   },
   "foodDelete": {
     "failed": "删除食物失败",
@@ -7894,7 +7950,11 @@
         "paceIn": "配速（{{unit}}）",
         "hr": "心率",
         "lapA11y": "第 {{lap}} 圈，在图表上显示"
-      }
+      },
+      "speed": "速度",
+      "kmh": "{{value}} km/h",
+      "mph": "{{value}} mph",
+      "minimum": "最低 {{value}}"
     },
     "consistency": {
       "title": "训练一致性",
@@ -9314,7 +9374,6 @@
     "daysLogged": "已记录天数",
     "dailyAverages": "每日平均",
     "loadFailed": "无法加载营养数据",
-    "empty": "此期间没有记录食物",
     "grams": "{{value}} g",
     "changeHint": "{{change}}，相比前 {{days}} 天",
     "onTarget": "在目标的 10% 以内",
@@ -10762,6 +10821,10 @@
     "routines": {
       "title": "习惯",
       "description": "预定要勾选的习惯，例如刷牙或护肤，附提醒和连续纪录。关闭期间习惯提醒会停止，重新开启后恢复。"
+    },
+    "recipesTab": {
+      "title": "食谱分页",
+      "description": "用你的食谱取代图库分页；食物、动作等仍可一点即达。"
     }
   },
   "addMenuSettings": {
@@ -11273,6 +11336,14 @@
       "outdoor": "户外",
       "inclineAdjusted": "跑步机，坡度 {{incline}}%，已调整",
       "inclineNotAdjusted": "跑步机，坡度 {{incline}}%，未调整"
+    },
+    "fromActivity": {
+      "title": "用作体能测试",
+      "intro": "此跑步包含一段高强度区间，可用作设定训练配速。以所需长度的最快区间计算，所以短跑可能包含热身或缓和。",
+      "introIndoor": "此室内跑步包含一段高强度区间，可用作设定训练配速。以所需长度的最快区间计算，所以短跑可能包含热身或缓和。没有坡度数据时按跑步计。",
+      "where": "跑步第 {{start}} 至 {{end}} 段 · 阈值 {{threshold}}",
+      "save": "保存为我的体能测试",
+      "saveFailed": "无法保存体能测试，请再试。"
     }
   },
   "heartRateZones": {
@@ -12655,7 +12726,6 @@
         }
       },
       "weekly_review": {
-        "weekly": "你这一周：在 {{days_logged}} 个有记录的日子，大约 {{followed_target_percent}}% 达到目标。",
         "weekly_no_target": "尚未设置每日热量目标，因此无法与你已记录的 {{days_logged}} 天比较。设置后即可查看你的遵循程度。"
       },
       "training": {
@@ -13974,5 +14044,158 @@
     "suggestionNoise": "水分和称重误差：盐、碳水、训练、睡眠和荷尔蒙可能将变化掩盖一两周。",
     "suggestionMaintenance": "维持期：刻意安排一段时间维持热量，也是合理选择。",
     "summary_other": "平滑后的体重趋势在窄幅范围停留了 {{count}} 天（{{weighIns}} 次称重）。"
+  },
+  "recipes": {
+    "title": "食谱",
+    "prepTime": "准备时间（分钟）",
+    "cookTime": "烹调时间（分钟）",
+    "tags": "标签",
+    "sourceUrl": "来源链接",
+    "steps": "步骤",
+    "stepNumber": "步骤 {{number}}",
+    "editor": {
+      "title": "食谱（选填）",
+      "description": "加入步骤、时间和标签，将此餐保存为食谱；营养仍由上面的食材计算。",
+      "tagsPlaceholder": "例如：晚餐、素食、快手",
+      "noSteps": "暂无步骤。",
+      "moveUp": "步骤上移",
+      "moveDown": "步骤下移",
+      "removeStep": "移除步骤",
+      "stepPlaceholder": "此步骤要做什么",
+      "section": "分区",
+      "sectionShortPlaceholder": "分区（选填）",
+      "timer": "计时器（分钟）",
+      "addStep": "添加步骤"
+    },
+    "view": {
+      "prep": "准备 {{minutes}} 分钟",
+      "cook": "烹调 {{minutes}} 分钟",
+      "total": "合计 {{minutes}} 分钟",
+      "timer": "{{minutes}} 分钟 {{seconds}} 秒",
+      "timerMinutes": "{{minutes}} 分钟",
+      "openSource": "打开原始食谱"
+    },
+    "errors": {
+      "title": "检查食谱",
+      "prepMinutes": "准备时间必须是整数分钟，最长一周。",
+      "cookMinutes": "烹调时间必须是整数分钟，最长一周。",
+      "sourceUrl": "来源链接必须以 http:// 或 https:// 开头。",
+      "timer": "步骤计时器必须是分钟数，最长一天。",
+      "steps": "其中一个步骤太长，或步骤数量过多。"
+    },
+    "tab": {
+      "title": "食谱",
+      "newRecipe": "新建食谱",
+      "openLibrary": "打开图库"
+    },
+    "library": {
+      "minutes": "{{minutes}} 分钟",
+      "servings_other": "{{servings}} 份",
+      "protein": "P {{grams}}g",
+      "carbs": "C {{grams}}g",
+      "fat": "F {{grams}}g",
+      "filterAll": "全部",
+      "filterQuick": "快手（20 分钟以内）",
+      "filterHighProtein": "高蛋白",
+      "importTitle": "导入食谱",
+      "noFilterMatch": "没有食谱符合此筛选",
+      "showAll": "显示全部",
+      "importBodySources": "粘贴食谱链接、文字或照片，或从 Mealie 服务器带入，再将食材匹配到你的食物。",
+      "importSource": "链接、文字或照片",
+      "importMealie": "导入 Mealie 食材"
+    },
+    "scaler": {
+      "title": "烹调份量",
+      "fewer": "减少份数",
+      "more": "增加份数",
+      "servings_other": "{{servings}} 份",
+      "note": "仅供烹调时换算；已保存的食谱和每份营养不会改变。"
+    },
+    "import": {
+      "title": "导入食谱",
+      "description": "从网页、文字或照片读取食谱，再于保存前将每项食材匹配到食物。",
+      "tabUrl": "网络链接",
+      "tabText": "粘贴文字",
+      "tabPhoto": "照片",
+      "urlLabel": "食谱网址",
+      "urlHint": "由你的服务器打开页面，所以食谱网站看到的是服务器而非你的浏览器。若已设置 AI 服务，没有食谱数据的页面会交由 AI 读取。",
+      "textLabel": "食谱文字",
+      "textPlaceholder": "粘贴食材和步骤",
+      "aiHint": "由你的 AI 服务读取。",
+      "photoLabel": "食谱照片",
+      "takePhoto": "拍照",
+      "choosePhoto": "选择照片",
+      "cameraDenied": "请在设置中允许相机访问，才能拍照。",
+      "photoTooLarge": "这张照片大于 10 MB。",
+      "photoFailed": "无法读取这张照片。",
+      "submit": "读取食谱",
+      "matchTitle_other": "要匹配的食材（{{count}}）",
+      "matchDescription": "为食谱每一行找出食物。营养来自你选择的食物；跳过的行不会计算。",
+      "findFood": "查找食物",
+      "findFoodFor": "为 {{line}} 查找食物",
+      "skipLine": "跳过 {{line}}",
+      "errors": {
+        "INVALID_URL": "请输入以 http:// 或 https:// 开头的网址。",
+        "URL_BLOCKED": "该网址属于私有网络，无法读取。",
+        "FETCH_FAILED": "无法连接页面，请检查网址后再试。",
+        "NOT_HTML": "该网址不是网页。",
+        "TOO_LARGE": "页面太大，无法读取。",
+        "NO_RECIPE_FOUND": "在该处找不到食谱。",
+        "AI_UNAVAILABLE": "请在设置中设置 AI 服务，才能由文字或照片读取食谱。",
+        "AI_FAILED": "AI 服务无法读取食谱，请再试。",
+        "IMAGE_UNREADABLE": "无法读取这张照片，请尝试较小的 JPEG、PNG 或 WebP。",
+        "generic": "无法读取食谱，请再试。"
+      }
+    },
+    "addIngredient": {
+      "title": "添加食材",
+      "fromRecipe": "来自食谱：{{line}}",
+      "change": "选择另一种食物",
+      "portion": "份量",
+      "amount": "数量（{{unit}}）",
+      "addToMeal": "加入餐食",
+      "searchPlaceholder": "搜索你的食物",
+      "search": "搜索你的食物",
+      "scan": "扫描条码",
+      "matching": "匹配食物",
+      "recent": "最近食物",
+      "addFood": "添加 {{name}}",
+      "noMatches": "你的食物没有相符项目。",
+      "moreSources": "搜索网上来源或创建食物",
+      "protein": "P：{{value}} g",
+      "carbs": "C：{{value}} g",
+      "fat": "F：{{value}} g"
+    }
+  },
+  "mfaRequirement": {
+    "title": "需要两步验证登录",
+    "keyBody": "你的服务器要求两步验证登录，API 密钥无法设置。请在网站设置；完成后此密钥即可再次使用。",
+    "openWebsite": "打开网站"
+  },
+  "mfaSetup": {
+    "title": "设置两步验证登录",
+    "startIntro": "你的服务器要求每个账户都使用两步验证登录。请设置验证器应用以继续。",
+    "passwordPlaceholder": "你的账户密码",
+    "passwordLabel": "账户密码",
+    "setUpAuthenticator": "设置验证器应用",
+    "useEmailCodes": "改用电子邮件验证码",
+    "openWebsite": "改在网站设置",
+    "couldNotOpenWebsite": "无法打开网站。",
+    "recheck": "我已在网站完成设置",
+    "notSetUpYet": "此账户尚未设置两步验证登录。",
+    "authenticatorIntro": "将此账户加入验证器应用，再输入显示的 6 位数字代码。",
+    "openAuthenticator": "打开验证器应用",
+    "noAuthenticatorApp": "找不到验证器应用，请复制密钥并手动添加。",
+    "keyHint": "没有应用打开？复制此密钥并手动添加：",
+    "copyKey": "复制密钥",
+    "keyCopied": "密钥已复制",
+    "codeLabel": "6 位数字代码",
+    "verify": "验证并开启",
+    "doneIntro": "两步验证登录已开启。请保存恢复代码，代码只会显示一次。",
+    "sessionNotSaved": "应用无法保留你的登录状态，之后会要求你用代码重新登录。",
+    "copyCodes": "复制恢复代码",
+    "codesCopied": "恢复代码已复制",
+    "continue": "继续",
+    "failed": "出现问题，请再试。"
   }
 }

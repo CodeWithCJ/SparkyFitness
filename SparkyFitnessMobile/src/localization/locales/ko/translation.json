@@ -3738,9 +3738,6 @@
           "easy": "오늘은 가볍게 쉬어 가세요. 수면이 짧거나 운동량이 많은 한 주라서 회복이 필요해 보여요."
         }
       },
-      "weekly_review": {
-        "weekly": "이번 주: 기록한 {{days_logged}}일 중 약 {{followed_target_percent}}% 동안 목표를 지켰어요."
-      },
       "training": {
         "weekly_plan_review": "운동 계획을 주간으로 점검해 봤어요.",
         "stall": "리프트 {{stalled_lifts}}개가 정체됐어요.",
@@ -11033,7 +11030,6 @@
     "daysLogged": "기록한 날",
     "dailyAverages": "일일 평균",
     "loadFailed": "영양 데이터를 불러오지 못했어요",
-    "empty": "이 기간에 기록된 음식이 없어요",
     "kcalWithUnit": "{{value}} {{unit}}",
     "grams": "{{value}} g",
     "changeHint": "이전 {{days}}일 대비 {{change}}",

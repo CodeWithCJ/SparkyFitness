@@ -999,7 +999,22 @@
       "surplusEstimate": "估算盈餘：{{surplus}} {{energyUnit}}",
       "deficitEstimateNote": "包含靜止消耗。依每公斤 {{kcalPerKg}} kcal 粗略估算，非醫療建議。",
       "deficitEstimateTodayNote": "包含靜止消耗。若今日不再進食，即為全日估算。依每公斤 {{kcalPerKg}} kcal 粗略估算，非醫療建議。",
-      "deficitEstimateInfoLabel": "關於此估算"
+      "deficitEstimateInfoLabel": "關於此估算",
+      "projectionResting": "靜態消耗，全日",
+      "projectionRestingDevice": "來自您的裝置",
+      "projectionRestingBmr": "您的 BMR",
+      "projectionWorkouts": "目前運動消耗",
+      "projectionEveryday": "日常活動",
+      "projectionEverydaySoFar": "至今",
+      "projectionEverydayUsual": "您的日常水平，至今 {{soFar}}",
+      "projectionEverydayLevel": "按您的活動水平預期，至今 {{soFar}}",
+      "projectionDeviceAhead": "您的裝置已計入 {{burned}}，故直接採用。",
+      "maintenanceLeft": "距維持熱量尚餘 {{value}} {{energyUnit}}",
+      "maintenanceUnder": "低於維持熱量 {{value}} {{energyUnit}}",
+      "maintenanceOver": "高於維持熱量 {{value}} {{energyUnit}}",
+      "maintenanceInfoLabel": "關於維持熱量",
+      "maintenanceAboutDay": "維持熱量是您全天的消耗，即 {{maintenance}} {{energyUnit}}：靜態消耗、運動與日常活動。吃這麼多應可保持體重穩定。",
+      "maintenanceAboutAdaptive": "維持熱量是您的自適應 TDEE，即 {{maintenance}} {{energyUnit}}，依體重趨勢與您的記錄計算。吃這麼多應可保持體重穩定。"
     },
     "editExerciseEntryDialog": {
       "setLabel": "組數",
@@ -2460,8 +2475,8 @@
       "percentageGoalDescription": "只回饋運動消耗的一定百分比。例如，50% 會建立安全緩衝，避免因高估的消耗而過量進食.",
       "percentageLabel": "回饋百分比：",
       "tdeeGoal": "裝置預測",
-      "tdeeActivityHint": "活動水準僅用於 BMR + 活動消耗回退（當裝置總計值不可用時）.",
-      "tdeeGoalDescription": "若有裝置總熱量（Health Connect、Garmin 或 Polar）就使用，將目前消耗推估至午夜，並直接將目標模式套用於該 TDEE。沒有裝置總量時，改用 BMR 加上活動熱量作為備援。",
+      "tdeeActivityHint": "活動水平僅用於 BMR 加活動消耗的後備（當裝置總計值不可用時）。",
+      "tdeeGoalDescription": "有裝置總熱量（Health Connect、Garmin 或 Polar）時使用，將目前消耗推算至午夜，再直接將目標模式套用至該 TDEE。沒有裝置總量時，以 BMR 加活動熱量作為後備。",
       "title": "每日熱量目標調整",
       "adaptiveEarnBack": "自適應目標已包含活動量。剩餘熱量等於目標減去已攝取。運動回補僅適用於手動目標。",
       "cardAdaptive": "自適應",
@@ -2473,7 +2488,7 @@
       "cardPercentage": "百分比賺回",
       "cardPercentageSummary": "加回部分運動熱量",
       "cardDevice": "裝置推估",
-      "cardDeviceSummary": "推估您裝置到午夜的總消耗",
+      "cardDeviceSummary": "推算您裝置到午夜的總消耗",
       "cardDynamicAdaptiveSummary": "活動量已包含在您的自適應目標中"
     },
     "dataImport": {
@@ -2649,7 +2664,7 @@
       "dynamicGoalYourCalorieGoal": "<span>動態目標：</span>你的熱量目標會根據每日活動量（例如運動、步數）動態調整。適合活動量大或活動量每日變動的使用者。",
       "fixedGoalYourCalorieGoal": "<span>固定目標：</span>你的熱量目標會保持固定，不受每日活動量影響。適合活動量穩定或偏好固定目標的使用者。",
       "percentageEarnBackOnlyEarn": "<span>百分比回補：</span>只回補你運動熱量的一定百分比。例如 50% 可建立安全緩衝，避免因高估消耗而過度進食。",
-      "deviceProjectionUsesHealthConnect": "<span>裝置推估：</span>若有裝置總熱量（Health Connect、Garmin 或 Polar）就使用，將目前消耗推估至午夜，並直接將目標模式套用於該 TDEE。沒有裝置總量時，改用 BMR 加上活動熱量作為備援。",
+      "deviceProjectionUsesHealthConnect": "<span>裝置推算：</span>有裝置總熱量（Health Connect、Garmin 或 Polar）時使用，將目前消耗推算至午夜，再直接將目標模式套用至該 TDEE。沒有裝置總量時，以 BMR 加活動熱量作為後備。",
       "bodyRecomposition10": "身體重組（-10%）",
       "cut15": "減脂（-15%）",
       "highCut20": "高度減脂（-20%）",
@@ -2712,7 +2727,8 @@
       "verificationCode": "驗證代碼",
       "verify": "驗證並啟用",
       "yourRecoveryCodes": "你的恢復代碼",
-      "passwordSsoHint": "若使用 SSO 登入請留空。"
+      "passwordSsoHint": "若使用 SSO 登入請留空。",
+      "emailUnavailable": "電子郵件驗證碼不可用：此伺服器無法發送電子郵件，管理員需設定郵件主機、使用者名稱與密碼。"
     },
     "passkey": {
       "add": "新增金鑰",
@@ -3113,7 +3129,9 @@
       "neverSynced": "上次同步：從未",
       "garminServiceUnreachable": "無法連線到 Garmin 服務。無法同步。",
       "mcpServerToolCount_other": "對話可使用 {{count}} 個工具",
-      "mcpServerSendsUserId": "會告知伺服器誰在對話"
+      "mcpServerSendsUserId": "會告知伺服器誰在對話",
+      "importingCatalogFoodsUnknownTotal": "正在匯入目錄：已處理 {{processed}} 種食物",
+      "mcpServerTrustsResults": "未經提問即按其結果加入食物"
     },
     "providerSpecificFields": {
       "appURL": "App URL",
@@ -3282,7 +3300,7 @@
       "sendUserIdLabel": "告知伺服器誰在對話",
       "sendUserIdHelp": "在 {{header}} header 送出登入者的 user ID，適用於依人分開儲存資料的伺服器。",
       "details": "詳情",
-      "urlHelp": "變更 URL 會清空已勾選的工具。",
+      "urlHelp": "變更 URL 會清除已勾選的工具並關閉信任。",
       "urlCleared": "因 URL 變更，已勾選的工具已清空。請重新載入工具並再次勾選。",
       "limit": "您已勾選上限（{{max}}）個工具。請取消一個再新增。",
       "noneTicked": "尚未勾選任何工具，因此 Sparky 無法使用此伺服器。",
@@ -3296,7 +3314,9 @@
         "unreachable": "無法連線到伺服器。請檢查 URL。",
         "policy": "網路政策不允許此位址。",
         "other": "伺服器未列出工具（{{reason}}）。"
-      }
+      },
+      "trustResultsLabel": "信任此伺服器的結果",
+      "trustResultsHelp": "聊天可直接按此伺服器傳回的結果加入食物與水分，不會先問；編輯與刪除仍會提問，使用未經信任伺服器的結果後亦會提問。"
     },
     "calorieCycling": {
       "title": "熱量循環",
@@ -3406,6 +3426,9 @@
       },
       "routines": {
         "description": "每日要勾選的個人護理習慣，手機 App 會顯示連續紀錄與提醒。"
+      },
+      "recipesTab": {
+        "label": "食譜分頁"
       }
     },
     "foodProviders": {
@@ -3480,6 +3503,39 @@
       "test": "測試",
       "testSuccess": "Webhook 測試成功。",
       "testFailed": "Webhook 測試失敗。"
+    },
+    "bls": {
+      "dialogTitle": "德國聯邦食品代碼（Bundeslebensmittelschlüssel）批量匯入",
+      "dialogDescription": "於此實例匯入或更新德國聯邦食品代碼（Bundeslebensmittelschlüssel）食物目錄，使其可像其他食物提供者一樣搜尋。",
+      "importingProgress": "正在匯入目錄…",
+      "processed2": "已處理：<processed>{{processed}}</processed> / <total>{{total}}</total>",
+      "processedOnly": "已處理：<processed>{{processed}}</processed>",
+      "importedUpdated": "已匯入：<imported>{{imported}}</imported> ｜ 已更新：<updated>{{updated}}</updated>",
+      "lastImportSuccess": "上次匯入成功（新增 {{imported}} 項，更新 {{updated}} 項）。",
+      "lastImportFailed": "上次匯入失敗：{{error}}",
+      "unknownError": "未知錯誤",
+      "catalogSummary": "版本 {{version}} · {{foodCount}} 種食物",
+      "importedAt": "已於 {{date}} 匯入",
+      "noCatalog": "此實例尚未匯入 BLS 版本。",
+      "sourceLabel": "來源",
+      "officialSource": "從官方來源下載（預設）",
+      "uploadZip": "上傳本機 ZIP 壓縮檔",
+      "customUrl": "從連結下載",
+      "urlLabel": "BLS ZIP 壓縮檔連結",
+      "urlHelp": "指向公開 BLS ZIP 壓縮檔的 https 連結；只會記錄並儲存主機名稱。",
+      "urlInvalid": "請輸入以 https:// 開頭的完整連結。",
+      "urlNotAllowed": "連結不得包含使用者名稱、密碼或 #片段。",
+      "zipFileLabel": "BLS ZIP 壓縮檔",
+      "uploadHelp": "選擇從 blsdb.de 下載的 BLS ZIP 壓縮檔。",
+      "catalogBusy": "目錄正在完成處理，稍後即可再次使用「開始匯入」與「刪除」。",
+      "licenceNotice": "食物資料來自 Max Rubner-Institut（Bundeslebensmittelschlüssel，BLS），採用 <1>創用 CC 姓名標示 4.0（CC BY 4.0）</1> 授權。",
+      "providerCardLicence": "包含 Max Rubner-Institut（Bundeslebensmittelschlüssel，BLS）發布的資訊，採用 <1>創用 CC 姓名標示 4.0（CC BY 4.0）</1> 授權。支援語言：<3>德文（de）</3> 與 <5>英文（en）</5>。<7>Bundeslebensmittelschlüssel（BLS）</7>",
+      "clearCatalog": "刪除 BLS 目錄",
+      "startImport": "開始匯入",
+      "confirmDeleteTitle": "刪除 BLS 目錄？",
+      "confirmDeleteDesc": "會從此實例移除已匯入的 BLS 版本；日記中已記錄的食物會保留為快照。",
+      "importFailedToStart": "無法開始匯入。",
+      "deleteFailed": "無法刪除目錄。"
     }
   },
   "admin": {
@@ -3680,17 +3736,17 @@
       "resetMfaConfirm": "為 {{userName}} 重設 MFA？",
       "emailMFA": "Email MFA",
       "seedSampleData": "重設範例資料",
-      "seedSampleDataConfirm": "重設 {{userName}} 帳戶的範例資料？將刪除該帳戶的食物、水分、運動、睡眠、體重、藥物、週期與斷食紀錄，再寫入一套新的三週資料。帳戶與登入會保留。週期設定與顯示選擇將回復預設。",
+      "seedSampleDataConfirm": "重設 {{userName}} 帳戶的示範資料？會刪除該帳戶的食物、水分、運動、睡眠、體重、藥物、週期、斷食、實驗、免疫接種、症狀、心情、口腔護理、日誌與聊天紀錄，再寫入一套新的 120 天資料。帳戶與登入會保留；週期設定、目標設定與顯示選擇會恢復預設。",
       "seedSampleDataSuccess": "{{userName}} 的範例資料已重設。",
       "removeSampleData": "移除範例資料",
-      "removeSampleDataConfirm": "刪除 {{userName}} 帳戶所有食物、水分、運動、睡眠、體重、藥物、週期與斷食紀錄？刪除後無法復原。帳戶與登入會保留。週期設定與顯示選擇將回復預設。",
+      "removeSampleDataConfirm": "刪除 {{userName}} 帳戶內所有食物、水分、運動、睡眠、體重、藥物、週期、斷食、實驗、免疫接種、症狀、心情、口腔護理、日誌與聊天紀錄？此操作無法復原。帳戶與登入會保留；週期設定、目標設定與顯示選擇會恢復預設。",
       "removeSampleDataSuccess": "已從 {{userName}} 的帳戶移除範例資料。",
       "selectedCount": "已選 {{count}} 個",
       "selectAll": "全選",
       "selectUser": "選擇使用者",
       "clearSelection": "清除",
-      "bulkSeedConfirm": "重設 {{count}} 個帳戶的範例資料？將刪除其食物、水分、運動、睡眠、體重、藥物、週期與斷食紀錄，再寫入一套新的三週資料。帳戶與登入會保留。週期設定與顯示選擇將回復預設。",
-      "bulkRemoveConfirm": "刪除 {{count}} 個帳戶所有日記與健康紀錄？刪除後無法復原。帳戶與登入會保留。週期設定與顯示選擇將回復預設。",
+      "bulkSeedConfirm": "重設 {{count}} 個帳戶的示範資料？會刪除其食物、水分、運動、睡眠、體重、藥物、週期、斷食、實驗、免疫接種、症狀、心情、口腔護理、日誌與聊天紀錄，再寫入一套新的 120 天資料。帳戶與登入會保留；週期設定、目標設定與顯示選擇會恢復預設。",
+      "bulkRemoveConfirm": "刪除 {{count}} 個帳戶的所有日誌與健康紀錄？此操作無法復原。其帳戶與登入會保留；週期設定、目標設定與顯示選擇會恢復預設。",
       "bulkResetPasswordConfirm": "寄送密碼重設電子郵件給 {{count}} 位使用者？",
       "bulkResetMfaConfirm": "重設 {{count}} 位使用者的 MFA？之後每人僅以密碼登入。",
       "bulkDisableConfirm": "停用 {{count}} 位使用者？停用期間無法登入。",
@@ -4213,7 +4269,7 @@
       "intakeWindow": "（{{start}} 至 {{end}} 之間 {{logged}} 個已記錄日子的平均值；低於 200 kcal 的日子會排除，不會算作零）",
       "adaptivePlausibilityBand": "依你活動量（×{{multiplier}}）得出的合理性上限：{{min}}–{{max}} {{unit}}。估算在此範圍內，因此按計算結果採用。",
       "adjustmentMode": "每日熱量目標調整：{{mode}}",
-      "deviceProjectionCaveat": "在此模式下，你的日記目標來自裝置預測至午夜的總熱量，此處無法得知。下方數字為儲存目標的推導過程，會與日記顯示的內容不同。",
+      "deviceProjectionCaveat": "在此模式下，您的日記目標來自裝置推算至午夜的數據，這裡並不知道。下方數字是已儲存目標的推導過程，會與日記顯示的內容不同。",
       "modeAdaptive": "自適應目標",
       "modeDynamic": "動態目標",
       "modeFixed": "固定目標",
@@ -5187,7 +5243,8 @@
     "totalDishAmount2": "菜餚總量（{{servingUnit}}）",
     "quantityConsumed": "食用份量（{{servingUnit}}）",
     "loadingIngredients": "正在載入餐點食材…",
-    "retryLoad": "重試載入餐點"
+    "retryLoad": "重試載入餐點",
+    "macroGrams": "{{value}} g"
   },
   "mealPlanCalendar": {
     "title": "餐期計畫",
@@ -5581,7 +5638,11 @@
         "verticalRatio": "垂直比率",
         "groundContactDrift": "著地時間變化，從頭到尾",
         "note": "垂直比率越低，每一步向上的比例越少、向前越多。長跑途中著地時間逐漸拉長，是體力下滑的跡象。"
-      }
+      },
+      "avgSpeed": "平均速度",
+      "minHrValue": "最低心率 {{bpm}} bpm",
+      "avgHrValue": "平均心率 {{bpm}} bpm",
+      "maxHrValue": "最高心率 {{bpm}} bpm"
     },
     "bodyBattery": "身體電量（Body Battery）",
     "charged": "充足",
@@ -6737,7 +6798,20 @@
       "long": "最多使用 {{max}} 個字元。",
       "duplicate": "此食物已有該單位。",
       "chars": "請勿使用括號。"
-    }
+    },
+    "sourceSyncTitle": "從來源同步？",
+    "sourceSyncDescription": "每份會採用來源營養，並加入來源列出的份數。您的份數、預設份數與名稱會保留。此操作會立即儲存；此表單未儲存的變更會被捨棄。",
+    "sourceSyncConfirm": "立即同步",
+    "sourceSyncUpdated": "已從來源同步",
+    "sourceSyncUnchanged": "已與來源一致",
+    "sourceSyncReloadFailed": "食物已儲存，但此表單無法載入新數值；請先關閉再重新開啟，然後再變更。",
+    "sourceSyncFailedReloaded": "表單現在顯示已儲存的內容。",
+    "sourceSyncReopen": "此表單無法載入同步後的數值；請先關閉再重新開啟，然後再變更。",
+    "sourceSyncFailedReloadFailed": "部分同步可能已儲存，但此表單無法載入；請先關閉再重新開啟，然後再變更。",
+    "sourceSyncSkipped": "未同步",
+    "sourceSyncServingsUpdated_other": "{{count}} 份已更新",
+    "sourceSyncServingsAdded_other": "{{count}} 項已加入",
+    "sourceSyncDiaryEntries_other": "{{count}} 個日記條目已更新"
   },
   "customMeasurements": {
     "title": "自訂量測紀錄 - {{date}}",
@@ -8050,7 +8124,14 @@
     "resendVerificationFailed": "重新寄送驗證郵件失敗。",
     "checkInbox": "帳戶已建立！登入前，請檢查您的電子郵件並點選驗證連結。",
     "continueToApp": "繼續前往 App",
-    "backToLogin": "返回登入"
+    "backToLogin": "返回登入",
+    "mfaSetupRequired": {
+      "title": "設定兩步驗證登入",
+      "description": "您的伺服器要求每個帳戶使用兩步驗證登入。請在下方設定驗證器應用程式或電子郵件驗證碼以繼續。",
+      "signOut": "登出",
+      "continue": "繼續",
+      "done": "兩步驗證登入已開啟。請先儲存下方的復原代碼，然後繼續。"
+    }
   },
   "copied": "已複製！",
   "copyFoodEntryDialog": {
@@ -9141,7 +9222,7 @@
       "sessionsHint": "點擊訓練可查看其路線與心率。",
       "noSessions": "此日期範圍內沒有心肺訓練。",
       "moreSessions": "較早的時段",
-      "noRoute": "未儲存 GPS 路線。室內訓練沒有路線。戶外步行只有在 Apple Health 於同步時分享才會有路線。",
+      "noRoute": "沒有儲存 GPS 路線。室內訓練沒有路線；從其他應用程式同步的訓練，只有該應用程式分享路線時才會有。",
       "avgHeartRate": "平均心率 {{bpm}} bpm。未儲存逐拍樣本。",
       "noHeartRate": "本次訓練沒有心率樣本。",
       "trends": {
@@ -9790,7 +9871,7 @@
       "factor": {
         "short_sleep": "前一晚睡眠少於 6 小時",
         "low_water": "前一天飲水少於 1.5 公升",
-        "alcohol": "食物名稱含酒精",
+        "alcohol": "食物或飲料含酒精",
         "caffeine": "食物名稱含咖啡因",
         "menstrual_phase": "月經期間"
       },
@@ -10413,6 +10494,14 @@
     },
     "useVo2MaxReadings": {
       "failedToLoad": "無法載入 VO2 max 讀數。"
+    },
+    "useBls": {
+      "blsImport": "BLS 匯入",
+      "importStartedSuccessfully": "匯入已成功開始。",
+      "importError": "匯入錯誤",
+      "blsCatalogDeleted": "BLS 目錄已刪除",
+      "catalogRemovedSuccessfully": "BLS 目錄已從此實例移除。",
+      "deletionError": "刪除錯誤"
     }
   },
   "allergenBadges": {
@@ -13881,6 +13970,150 @@
       "summary": "每 {{interval}} 分鐘喝 {{ml}} ml，每小時 {{perHour}} ml。",
       "high": "每小時飲用的流體偏多。飲得比流失更多可能有害。",
       "printLine": "飲水：{{summary}}"
+    }
+  },
+  "recipes": {
+    "prepTime": "準備時間（分鐘）",
+    "cookTime": "烹調時間（分鐘）",
+    "tags": "標籤",
+    "sourceUrl": "來源連結",
+    "steps": "步驟",
+    "stepNumber": "步驟 {{number}}",
+    "editor": {
+      "title": "食譜（選填）",
+      "description": "加入步驟、時間與標籤，將此餐儲存為食譜；營養仍由上面的食材計算。",
+      "tagsPlaceholder": "例如：晚餐、素食、快手",
+      "noSteps": "尚無步驟。",
+      "moveUp": "步驟上移",
+      "moveDown": "步驟下移",
+      "removeStep": "移除步驟",
+      "stepPlaceholder": "此步驟要做什麼",
+      "section": "分區",
+      "timer": "計時器（分鐘）",
+      "addStep": "加入步驟",
+      "sectionPlaceholder": "分區（選填），例如：醬汁",
+      "timerPlaceholder": "計時器分鐘數（選填）"
+    },
+    "view": {
+      "prep": "準備 {{minutes}} 分鐘",
+      "cook": "烹調 {{minutes}} 分鐘",
+      "total": "合計 {{minutes}} 分鐘",
+      "timer": "{{minutes}} 分鐘 {{seconds}} 秒",
+      "timerMinutes": "{{minutes}} 分鐘",
+      "openSource": "開啟原始食譜"
+    },
+    "errors": {
+      "prepMinutes": "準備時間必須是整數分鐘，最長一週。",
+      "cookMinutes": "烹調時間必須是整數分鐘，最長一週。",
+      "sourceUrl": "來源連結必須以 http:// 或 https:// 開頭。",
+      "timer": "步驟計時器必須是分鐘數，最長一天。",
+      "steps": "其中一個步驟太長，或步驟數量過多。"
+    },
+    "scaler": {
+      "title": "烹調份量",
+      "fewer": "減少份數",
+      "more": "增加份數",
+      "servings_other": "{{servings}} 份",
+      "note": "只供烹調時換算；已儲存的食譜與每份營養不會改變。",
+      "reset": "重設"
+    },
+    "import": {
+      "title": "匯入食譜",
+      "description": "從網頁、文字或照片讀取食譜，再於儲存前將每項食材配對到食物。",
+      "tabUrl": "網路連結",
+      "tabText": "貼上文字",
+      "tabPhoto": "照片",
+      "urlLabel": "食譜網址",
+      "urlHint": "由您的伺服器開啟頁面，所以食譜網站看到的是伺服器而非您的瀏覽器。若已設定 AI 服務，沒有食譜資料的頁面會交由 AI 讀取。",
+      "textLabel": "食譜文字",
+      "textPlaceholder": "貼上食材與步驟",
+      "aiHint": "由您的 AI 服務讀取。",
+      "photoLabel": "食譜照片",
+      "photoTooLarge": "這張照片大於 10 MB。",
+      "submit": "讀取食譜",
+      "matchDescription": "為食譜每一行找出食物。營養來自您選擇的食物；跳過的列不會計算。",
+      "findFood": "尋找食物",
+      "skipLine": "跳過 {{line}}",
+      "errors": {
+        "INVALID_URL": "請輸入以 http:// 或 https:// 開頭的網址。",
+        "URL_BLOCKED": "該網址屬於私人網路，無法讀取。",
+        "FETCH_FAILED": "無法連接頁面，請檢查網址後再試。",
+        "NOT_HTML": "該網址不是網頁。",
+        "TOO_LARGE": "頁面太大，無法讀取。",
+        "NO_RECIPE_FOUND": "在該處找不到食譜。",
+        "AI_UNAVAILABLE": "請在設定中設定 AI 服務，才能由文字或照片讀取食譜。",
+        "AI_FAILED": "AI 服務無法讀取食譜，請再試。",
+        "IMAGE_UNREADABLE": "無法讀取這張照片，請試較小的 JPEG、PNG 或 WebP。",
+        "generic": "無法讀取食譜，請再試。"
+      },
+      "button": "匯入食譜",
+      "photoType": "請選擇 JPEG、PNG、WebP 或 HEIC 照片。",
+      "photoFailed": "無法讀取這張照片。",
+      "matchTitle": "要配對的食材（{{count}}）"
+    },
+    "badge": "食譜",
+    "filterAll": "全部",
+    "filterQuick": "快手（20 分鐘以內）",
+    "filterHighProtein": "高蛋白",
+    "filterLabel": "篩選食譜"
+  },
+  "foodSourceSync": {
+    "syncFromSource": "從來源同步",
+    "title": "從來源同步",
+    "description": "由所屬提供者重新整理選定的食物。每份會採用提供者營養，並加入提供者列出而此食物缺少的份數；名稱、品牌、份量與預設份數維持您的設定。食物沒有照片時才會加入照片。",
+    "selectedFoods": "會同步 {{count}} 種選定食物",
+    "tooManySelected": "一次最多可同步 {{max}} 種食物，目前選了 {{selected}} 種。",
+    "noEligibleFoods": "選定食物都沒有連結來源，請選擇由提供者匯入的食物。",
+    "optionsTitle": "同時更新",
+    "updateDiaryEntries": "更新過去日記條目",
+    "updateDiaryEntriesHint": "用重新整理後的名稱、品牌與營養改寫這些食物的日記記錄，預設關閉。",
+    "syncDiaryPhotos": "同時取代日記照片",
+    "syncDiaryPhotosHint": "強制將每種食物的現有照片套用到這些條目，取代日記中設定的照片，預設關閉。",
+    "mealsNote": "使用這些食物的自製餐食一定會顯示重新整理後的營養；餐單、範本、其他人的餐食與日記條目不會改變，除非您在上方選擇啟用。",
+    "startSync": "開始同步",
+    "startFailed": "無法開始同步。",
+    "cancelSync": "取消同步",
+    "cancelling": "取消中…",
+    "cancelFailed": "無法取消同步。",
+    "inProgress": "同步中",
+    "completedTitle": "同步完成",
+    "failedTitle": "同步失敗",
+    "cancelledTitle": "同步已取消",
+    "progressCount": "已處理 {{processed}} / {{total}} 種食物",
+    "itemPending": "等待中",
+    "itemProcessing": "重新整理中…",
+    "updated": "已更新",
+    "unchanged": "無變化",
+    "skipped": "已跳過",
+    "failed": "失敗",
+    "cancelled": "已取消",
+    "updatedCount": "{{count}} 項已更新",
+    "unchangedCount": "{{count}} 項無變化",
+    "skippedCount": "{{count}} 項已跳過",
+    "failedCount": "{{count}} 項失敗",
+    "diaryEntriesUpdated": "{{count}} 個日記條目已更新",
+    "finishedNote": "已為您選擇的食物更新日記條目。",
+    "finishedNoteWithPhotos": "已為您選擇的食物更新日記條目與照片。",
+    "syncAgain": "再次同步",
+    "warnings": {
+      "no_unit_conversion": "部分份數無法轉換，維持不變。",
+      "meal_serving_conversion": "部分餐食食材無法轉換為已儲存份數，維持不變。",
+      "diary_sync_superseded": "部分日記條目未重新整理，因為同步期間食物有變。",
+      "meal_update_failed": "使用此食物的餐食無法更新。",
+      "diary_update_failed": "過去的日記條目無法更新。"
+    },
+    "reasons": {
+      "no_source": "沒有連結來源",
+      "food_not_found": "圖庫中找不到食物",
+      "no_active_provider": "未設定啟用的提供者",
+      "source_not_found": "來源找不到",
+      "source_changed": "同步期間來源連結有變",
+      "missing_core_nutrition": "來源沒有核心營養",
+      "no_unit_conversion": "份數單位無法轉換",
+      "missing_variant": "食物沒有可更新的份數",
+      "provider_error": "無法讀取提供者",
+      "update_failed": "無法儲存重新整理後的食物",
+      "worker_timeout": "處理逾時"
     }
   }
 }
