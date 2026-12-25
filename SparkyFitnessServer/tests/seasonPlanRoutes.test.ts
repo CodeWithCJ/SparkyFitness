@@ -45,6 +45,7 @@ vi.mock('@workspace/shared', async (importOriginal) => ({
 
 import seasonPlanRoutes from '../routes/v2/seasonPlanRoutes.js';
 import { CustomRunProgramLimitError } from '../models/runProgramRepository.js';
+import { planSeasonInput } from '../ai/tools/schemas/seasonPlan.js';
 import { buildSeasonPlanTools } from '../ai/tools/seasonPlanTools.js';
 
 let actingAs = 'owner';
@@ -398,6 +399,26 @@ describe('sparky_plan_season', () => {
         blocks: [{ ...chosen[0], program_id: 'marathon' }, chosen[1]],
       })
     ).toContain('do not fit');
+  });
+  it('takes the race plan from a client that cannot send null', async () => {
+    const [first, race] = chosen;
+    const { program_id: _none, ...left } = race!;
+    for (const block of [
+      left,
+      ...['', 'null', 'race', 'Race plan', 'race_plan'].map((program_id) => ({
+        ...left,
+        program_id,
+      })),
+    ]) {
+      const args = { ...create, blocks: [first, block] };
+      // Both the published schema, which MCP checks first, and the strict one.
+      expect(planSeasonInput.safeParse(args).success).toBe(true);
+      expect(await call(args), JSON.stringify(block)).toContain('- race plan:');
+    }
+    // A program left out anywhere else is still a mistake.
+    expect(
+      await call({ ...create, blocks: [{ ...first, program_id: '' }, race] })
+    ).toContain('The race plan has to be the last block');
   });
   it('says when there is too little time', async () => {
     const text = await call({

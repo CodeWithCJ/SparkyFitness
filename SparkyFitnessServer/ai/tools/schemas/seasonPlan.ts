@@ -8,7 +8,7 @@ import {
   runDayStringSchema,
   seasonBlocksInputSchema,
 } from '@workspace/shared';
-import { withDayNote } from './common.js';
+import { nullFrom, withDayNote } from './common.js';
 import { confirmedSchema, weekdaySchema } from './runProgram.js';
 
 export const SEASON_PLAN_ACTIONS = [
@@ -20,6 +20,25 @@ export const SEASON_PLAN_ACTIONS = [
   'skip_season_block',
 ] as const;
 
+const raceWords = nullFrom('race', 'race plan');
+/** The race plan's block has no program, which a client may say in words. */
+const blocksSchema = z.preprocess(
+  (value) =>
+    Array.isArray(value)
+      ? value.map((block: unknown) =>
+          block && typeof block === 'object'
+            ? {
+                ...block,
+                program_id: raceWords(
+                  'program_id' in block ? block.program_id : undefined
+                ),
+              }
+            : block
+        )
+      : value,
+  seasonBlocksInputSchema
+);
+
 const days = z.array(weekdaySchema).max(7);
 const seasonFields = {
   race_date: runDayStringSchema,
@@ -27,7 +46,7 @@ const seasonFields = {
   level: raceLevelSchema,
   run_days: days.min(1),
   lifting_days: days.optional(),
-  blocks: seasonBlocksInputSchema.optional(),
+  blocks: blocksSchema.optional(),
 };
 
 export const planSeasonSchema = z.discriminatedUnion('action', [
@@ -46,6 +65,7 @@ export const planSeasonSchema = z.discriminatedUnion('action', [
     .object({
       action: z.literal('change_season_blocks'),
       ...changeSeasonBlocksBodySchema.shape,
+      blocks: blocksSchema,
       confirmed: confirmedSchema,
     })
     .strict(),
@@ -99,8 +119,9 @@ export const planSeasonInput = z.object({
         program_id: z
           .string()
           .nullable()
+          .optional()
           .describe(
-            'A built-in program id, e.g. zone2Base; null for the race plan.'
+            'A built-in program id, e.g. zone2Base; "race" for the race plan, the last block.'
           ),
         start_date: z.string().describe('First day, YYYY-MM-DD.'),
         run_days: z
