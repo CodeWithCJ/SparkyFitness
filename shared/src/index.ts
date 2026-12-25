@@ -551,3 +551,6 @@ export * from './nutrients/nutritionAverages.ts';
 export * from './schemas/database/FoodSourceSyncJobs.zod.ts';
 export * from './schemas/database/FoodSourceSyncJobItems.zod.ts';
 export * from './schemas/api/FoodSourceSync.api.zod.ts';
+export * from './utils/season.ts';
+export * from './schemas/api/YearInReview.api.zod.ts';
+export * from './utils/yearInReview.ts';

@@ -18,6 +18,7 @@ import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { useIsMobile } from '@/hooks/use-mobile';
 import ZoomableChart from '@/components/ZoomableChart';
 import ReportsControls from '@/pages/Reports/ReportsControls';
+import { YearInReviewButton } from '@/pages/Reports/YearInReview/YearInReviewButton';
 import WidgetGrid from '@/components/widgets/WidgetGrid';
 import {
   DERIVED_BODY_CHART_WIDGET_KEYS,
@@ -795,6 +796,7 @@ const Reports = () => {
           activeTab={activeTab}
           onTabChange={handleTabChange}
           showDateRange={activeTab !== 'compare'}
+          action={<YearInReviewButton />}
           allTimeStart={
             activeTab === 'measurements' ? firstMeasurementDay : null
           }

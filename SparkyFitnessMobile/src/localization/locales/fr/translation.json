@@ -9413,7 +9413,6 @@
     "daysLogged": "Jours saisis",
     "dailyAverages": "Moyennes quotidiennes",
     "loadFailed": "Échec du chargement des données nutritionnelles",
-    "empty": "Aucun aliment enregistré sur cette période",
     "grams": "{{value}} g",
     "changeHint": "{{change}} vs {{days}} jours précédents",
     "onTarget": "À 10 % de l'objectif",
@@ -13205,7 +13204,6 @@
         }
       },
       "weekly_review": {
-        "weekly": "Votre semaine : vous avez suivi votre objectif environ {{followed_target_percent}} % du temps sur {{days_logged}} jours saisis.",
         "weekly_no_target": "Aucun objectif calorique quotidien n'est défini : il n'y a donc rien à quoi comparer vos {{days_logged}} jours enregistrés. Définissez-en un pour voir dans quelle mesure vous le suivez."
       },
       "training": {

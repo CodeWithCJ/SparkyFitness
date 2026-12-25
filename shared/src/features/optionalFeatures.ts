@@ -112,6 +112,9 @@ export const OPTIONAL_FEATURES = {
     storage: 'choices',
     platforms: ['mobile'],
   },
+  // Snow around Christmas, fireworks around New Year, a greeting, and the Year in
+  // Review card on the home screen around them.
+  seasonal: { group: 'wellbeing', defaultEnabled: true, storage: 'choices' },
   // Regional label, rejected or restricted in several countries: off by default.
   nutriScore: { group: 'nutrition', defaultEnabled: false, storage: 'choices' },
 } as const satisfies Record<string, FeatureDefinition>;

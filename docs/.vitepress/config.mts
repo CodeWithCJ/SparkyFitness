@@ -82,6 +82,10 @@ export default defineConfig({
           { text: 'AI Coaches', link: '/features/ai-coaches' },
           { text: 'Daily Scores', link: '/features/daily-scores' },
           { text: 'Night Details (Garmin)', link: '/features/sleep-night-details' },
+          {
+            text: 'Holidays & Year in Review',
+            link: '/features/holidays-and-year-in-review',
+          },
           { text: 'Family & Friends Sharing', link: '/features/family-friends-sharing' },
           { text: 'MCP Server', link: '/features/mcp-server' },
           { text: 'Home Assistant', link: '/features/home-assistant' },
