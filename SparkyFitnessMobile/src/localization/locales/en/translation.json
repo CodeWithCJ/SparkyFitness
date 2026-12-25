@@ -3589,6 +3589,7 @@
     },
     "recipeBook": {
       "title": "Recipe book",
+      "discardChanges": "Discard recipe changes",
       "paused": "Turn Recipe book back on to continue your draft. Closing this screen discards it.",
       "description": "Show recipe details, filters, cooking instructions and imports from a link, text or photo. Saved meals stay available when this is off."
     },

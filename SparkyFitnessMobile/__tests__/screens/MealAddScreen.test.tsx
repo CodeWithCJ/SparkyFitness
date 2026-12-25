@@ -696,6 +696,56 @@ describe('MealAddScreen', () => {
     expect(screen.getByText(/Chicken/)).toBeTruthy();
   });
 
+  it('pauses manual recipe changes until resumed or explicitly discarded', async () => {
+    const meal = buildMeal({
+      recipe_steps: [{ text: 'Chop', section: null, timer_seconds: null }],
+    });
+    mockUseMeal.mockReturnValue({
+      meal,
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    });
+    const edit: MealRoute = {
+      ...route,
+      params: { mode: 'edit', mealId: meal.id, initialMeal: meal },
+    };
+    const screen = renderScreen(edit);
+    fireEvent.changeText(screen.getByDisplayValue('Lunch Bowl'), 'Soup');
+    fireEvent.changeText(screen.getByDisplayValue('Chop'), 'Chop finely');
+    mockRecipeBook.enabled = false;
+    navigation.setOptions.mockClear();
+    screen.rerender(screenTree(edit));
+    expect(screen.getByTestId('feature-off-view')).toBeTruthy();
+    expect(findHeaderItem(navigation, 'Save')).toBeUndefined();
+    expect(screen.queryByText('Save')).toBeNull();
+
+    mockRecipeBook.enabled = true;
+    screen.rerender(screenTree(edit));
+    expect(screen.getByDisplayValue('Chop finely')).toBeTruthy();
+    mockRecipeBook.enabled = false;
+    screen.rerender(screenTree(edit));
+    fireEvent.press(screen.getByText('Discard recipe changes'));
+    pressAction(screen, navigation, 'Save');
+    await waitFor(() => expect(mockUpdateMealAsync).toHaveBeenCalledTimes(1));
+    const saved = mockUpdateMealAsync.mock.calls[0][0];
+    expect(saved.name).toBe('Soup');
+    expect(saved).not.toHaveProperty('recipe_steps');
+  });
+
+  it('keeps the exact unsubmitted tag text across an import pause', () => {
+    const screen = renderScreen(toastRoute);
+    fireEvent.changeText(screen.getByLabelText('Tags'), 'Quick, snack, ');
+    mockRecipeBook.enabled = false;
+    screen.rerender(screenTree(toastRoute));
+    expect(screen.queryByText('Discard recipe changes')).toBeNull();
+    mockRecipeBook.enabled = true;
+    screen.rerender(screenTree(toastRoute));
+    expect(screen.getByDisplayValue('Quick, snack, ')).toBeTruthy();
+    fireEvent(screen.getByLabelText('Tags'), 'blur');
+    expect(screen.getByDisplayValue('Quick, snack')).toBeTruthy();
+  });
+
   it('omits hidden recipe fields when saving an ordinary meal edit', async () => {
     mockRecipeBook.enabled = false;
     const meal = buildMeal({

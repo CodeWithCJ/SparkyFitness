@@ -163,7 +163,15 @@ const MealManagement: React.FC = () => {
   const [ingredientsDirty, setIngredientsDirty] = useState(false);
   const [ingredientsLoaded, setIngredientsLoaded] = useState(true);
   const [showMealBuilderDialog, setShowMealBuilderDialog] = useState(false);
-  const [showSourceImport, setShowSourceImport] = useState(false);
+  const [sourceImportOwner, setSourceImportOwner] = useState<string | null>(
+    null
+  );
+  if (
+    sourceImportOwner &&
+    (isActingOnBehalf || sourceImportOwner !== activeUserId)
+  ) {
+    setSourceImportOwner(null);
+  }
   const [showShoppingList, setShowShoppingList] = useState(false);
   const [importedRecipe, setImportedRecipe] = useState<ImportedRecipe | null>(
     null
@@ -770,7 +778,7 @@ const MealManagement: React.FC = () => {
             {showRecipeBook && !isActingOnBehalf && activeUserId && (
               <Button
                 variant="outline"
-                onClick={() => setShowSourceImport(true)}
+                onClick={() => setSourceImportOwner(activeUserId)}
               >
                 <Download className="mr-2 h-4 w-4" />
                 {t('recipes.import.button', 'Import a recipe')}
@@ -1028,10 +1036,13 @@ const MealManagement: React.FC = () => {
         onOpenChange={setShowShoppingList}
       />
 
-      {showRecipeBook && !isActingOnBehalf && activeUserId && (
+      {sourceImportOwner && (
         <RecipeSourceImportDialog
-          open={showSourceImport}
-          onOpenChange={setShowSourceImport}
+          open
+          paused={!showRecipeBook}
+          onOpenChange={(open) => {
+            if (!open) setSourceImportOwner(null);
+          }}
           onImported={handleRecipeImported}
         />
       )}

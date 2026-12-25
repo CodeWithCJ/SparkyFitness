@@ -19,7 +19,9 @@ import FormInput from '../components/FormInput';
 import MarkdownNotesField from '../components/MarkdownNotesField';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import RecipeBookOffView from '../components/recipes/RecipeBookOffView';
-import RecipeDetailsFields from '../components/recipes/RecipeDetailsFields';
+import RecipeDetailsFields, {
+  type MobileRecipeDraft,
+} from '../components/recipes/RecipeDetailsFields';
 import {
   emptyRecipeDraft,
   recipeDraftFromMeal,
@@ -186,7 +188,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
     () => importedRecipe?.description ?? ''
   );
   const [notes, setNotes] = useState('');
-  const [recipeDraft, setRecipeDraft] = useState<RecipeDraft>(() =>
+  const [initialRecipe, setInitialRecipe] = useState<RecipeDraft>(() =>
     importedRecipe
       ? recipeDraftFromMeal({
           prep_minutes: importedRecipe.prepMinutes,
@@ -197,6 +199,8 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
         })
       : emptyRecipeDraft()
   );
+  const [recipeDraft, setRecipeDraft] =
+    useState<MobileRecipeDraft>(initialRecipe);
   // The imported lines not yet matched to a food, and the one being matched
   // while food search is open (a ref, so setting it never re-runs the focus
   // effect before the search screen has opened).
@@ -242,7 +246,9 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
     setMealName(editMeal.name);
     setDescription(editMeal.description ?? '');
     setNotes(editMeal.notes ?? '');
-    setRecipeDraft(recipeDraftFromMeal(editMeal));
+    const savedRecipe = recipeDraftFromMeal(editMeal);
+    setInitialRecipe(savedRecipe);
+    setRecipeDraft(savedRecipe);
     const loadedServingSize = editMeal.serving_size ?? 1;
     const loadedTotalServings = editMeal.total_servings ?? 1;
     setServingSizeText(String(loadedServingSize));
@@ -705,14 +711,18 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
 
   // Keep this draft and its focus handler alive while the picker is on top.
   // A selection returning after a preference refresh belongs to this meal.
-  if (importedRecipe && !showRecipeBook) {
+  if (
+    !showRecipeBook &&
+    (importedRecipe ||
+      JSON.stringify(recipeDraft) !== JSON.stringify(initialRecipe))
+  ) {
     return (
       <RecipeBookOffView
         modal
-        description={t('featureSettings.recipeBook.paused', {
-          defaultValue:
-            'Turn Recipe book back on to continue your draft. Closing this screen discards it.',
-        })}
+        paused
+        onDiscardChanges={
+          importedRecipe ? undefined : () => setRecipeDraft(initialRecipe)
+        }
       />
     );
   }

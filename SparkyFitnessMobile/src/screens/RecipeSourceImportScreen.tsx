@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Image, ScrollView, Text, View } from 'react-native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -37,28 +37,46 @@ type SourceKind = 'url' | 'text' | 'image';
 export default function RecipeSourceImportScreen(
   props: RootStackScreenProps<'RecipeSourceImport'>
 ) {
+  const scope = useRecipeImportAccess();
+  return <RecipeSourceDraft key={scope} {...props} scope={scope} />;
+}
+
+function useSourceDraft() {
+  const [kind, setKind] = useState<SourceKind>('url');
+  const [url, setUrl] = useState('');
+  const [text, setText] = useState('');
+  const [photo, setPhoto] = useState<PickedRecipePhoto | null>(null);
+  return { kind, setKind, url, setUrl, text, setText, photo, setPhoto };
+}
+
+type SourceProps = RootStackScreenProps<'RecipeSourceImport'> & {
+  scope: string | null;
+};
+
+// Keep the input for this owner. Unmount the reader on pause so a late
+// result cannot navigate to an editor after a different read has started.
+function RecipeSourceDraft(props: SourceProps) {
+  const draft = useSourceDraft();
   return useMobileFeatures().isEnabled('recipeBook') ? (
-    <RecipeSourceImportContent {...props} />
+    <RecipeSourceImportContent {...props} draft={draft} />
   ) : (
-    <RecipeBookOffView />
+    <RecipeBookOffView paused={!!(draft.url || draft.text || draft.photo)} />
   );
 }
 
 function RecipeSourceImportContent({
   navigation,
-}: RootStackScreenProps<'RecipeSourceImport'>) {
+  scope,
+  draft,
+}: SourceProps & { draft: ReturnType<typeof useSourceDraft> }) {
+  const { kind, setKind, url, setUrl, text, setText, photo, setPhoto } = draft;
   const { t } = useTranslation();
-  const scope = useRecipeImportAccess();
   const insets = useSafeAreaInsets();
   const padding = useActiveWorkoutBarPadding('stack');
   const header = useScreenHeader({
     title: t('recipes.import.title', { defaultValue: 'Import a recipe' }),
     left: { kind: 'back' },
   });
-  const [kind, setKind] = useState<SourceKind>('url');
-  const [url, setUrl] = useState('');
-  const [text, setText] = useState('');
-  const [photo, setPhoto] = useState<PickedRecipePhoto | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   // A screen left while the server reads must not open the editor later.
   const leftScreen = useRef(false);
@@ -68,13 +86,13 @@ function RecipeSourceImportContent({
   const ownerRef = useRef<ReturnType<typeof observeRecipeImportOwner> | null>(
     null
   );
-  useEffect(
-    () => () => {
+  useLayoutEffect(() => {
+    leftScreen.current = false;
+    return () => {
       leftScreen.current = true;
       ownerRef.current?.unsubscribe();
-    },
-    []
-  );
+    };
+  }, []);
 
   const mutation = useMutation({
     mutationFn: (request: RecipeSourceRequest) => readRecipeSource(request),

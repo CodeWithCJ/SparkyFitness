@@ -14,6 +14,14 @@ jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );
 
+jest.mock('@/hooks/Settings/useFeatureChoices', () => ({
+  useSetWebFeatureChoice: () => ({
+    state: 'ready',
+    isPending: false,
+    setFeatureOn: jest.fn(),
+  }),
+}));
+
 // Mock contexts
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ activeUserId: 'test-user-id' }),
@@ -546,6 +554,32 @@ describe('MealBuilder', () => {
     }
   });
 
+  it('pauses a manually edited recipe and restores the edits for saving', async () => {
+    mockGetMealById.mockResolvedValue({
+      id: 'meal1',
+      name: 'Soup',
+      serving_size: 1,
+      serving_unit: 'serving',
+      recipe_steps: [{ text: 'Chop', section: null, timer_seconds: null }],
+      foods: sampleFoods,
+    });
+    mockUpdateMeal.mockResolvedValue({ id: 'meal1' });
+    const { rerender } = renderWithClient(<MealBuilder mealId="meal1" />);
+    fireEvent.change(await screen.findByDisplayValue('Chop'), {
+      target: { value: 'Chop finely' },
+    });
+    rerender(<MealBuilder mealId="meal1" showRecipeBook={false} />);
+    expect(screen.queryByText('Save Meal')).toBeNull();
+    expect(screen.getByText('Turn on')).toBeInTheDocument();
+    rerender(<MealBuilder mealId="meal1" />);
+    expect(screen.getByDisplayValue('Chop finely')).toBeVisible();
+    fireEvent.click(screen.getByText('Save Meal'));
+    await waitFor(() => expect(mockUpdateMeal).toHaveBeenCalled());
+    expect(mockUpdateMeal.mock.calls[0][1].recipe_steps[0].text).toBe(
+      'Chop finely'
+    );
+  });
+
   it.each([false, true])(
     'copies the saved recipe while off (initial recipe visibility: %s)',
     async (initiallyVisible) => {
@@ -583,6 +617,8 @@ describe('MealBuilder', () => {
           <MealBuilder duplicateFromMealId="meal1" showRecipeBook={false} />
         );
         expect(screen.queryByDisplayValue('Unsaved step')).toBeNull();
+        expect(screen.queryByText('Save Meal')).toBeNull();
+        fireEvent.click(screen.getByText('Discard recipe changes'));
       }
       expect(screen.queryByDisplayValue('Simmer')).toBeNull();
       fireEvent.click(screen.getByText('Save Meal'));

@@ -61,7 +61,7 @@ import { MarkdownEditor } from '@/components/ui/MarkdownEditor';
 import { MarkdownView } from '@/components/ui/MarkdownView';
 import { RecipeDetailsEditor } from '@/components/recipes/RecipeDetailsEditor';
 import { ImportedIngredientsPanel } from '@/components/recipes/ImportedIngredientsPanel';
-import { useSetWebFeatureChoice } from '@/hooks/Settings/useFeatureChoices';
+import { PausedRecipeNotice } from '@/components/recipes/PausedRecipeNotice';
 import { MealMacroBars } from '@/components/recipes/MealMacroBars';
 import {
   emptyRecipeDraft,
@@ -166,27 +166,6 @@ const RECIPE_ERROR_DEFAULTS: Record<RecipeDraftError, string> = {
   steps: 'One of the recipe steps is too long, or there are too many steps.',
 };
 
-function PausedRecipeImport() {
-  const { t } = useTranslation();
-  const choice = useSetWebFeatureChoice();
-  return (
-    <div className="space-y-4">
-      <p role="status">
-        {t(
-          'settings.features.recipeBook.paused',
-          'Recipe book is off. Turn it back on to continue your draft.'
-        )}
-      </p>
-      <Button
-        disabled={choice.state !== 'ready' || choice.isPending}
-        onClick={() => choice.setFeatureOn('recipeBook', true)}
-      >
-        {t('settings.features.off.turnOn', 'Turn on')}
-      </Button>
-    </div>
-  );
-}
-
 const MealBuilder: React.FC<MealBuilderProps> = ({
   mealId,
   duplicateFromMealId,
@@ -255,7 +234,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   const [mealNotes, setMealNotes] = useState(initialNotes || '');
   // Steps, times, tags and source: only saved meals carry them, never a
   // logged diary meal.
-  const [recipeDraft, setRecipeDraft] = useState<RecipeDraft>(() =>
+  const [initialRecipe, setInitialRecipe] = useState<RecipeDraft>(() =>
     importedRecipe
       ? recipeDraftFromMeal({
           prep_minutes: importedRecipe.prepMinutes,
@@ -266,6 +245,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         })
       : emptyRecipeDraft()
   );
+  const [recipeDraft, setRecipeDraft] = useState(initialRecipe);
   // The imported recipe's ingredient lines not matched to a food yet, and the
   // one being matched now (its name searches, its amount fills the selector).
   const [ingredientsToMatch, setIngredientsToMatch] = useState<
@@ -405,7 +385,6 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   // A ref (not state) so updating it neither triggers a render nor needs to be
   // an effect dependency.
   const loadedIdRef = useRef<string | null>(null);
-  const duplicateRecipeRef = useRef<RecipeDraft | null>(null);
   // String value (not the `t` function) so it is referentially stable across
   // renders. It only changes when the active language changes, and even then
   // the loadedId guard below prevents a re-seed.
@@ -436,7 +415,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
             setMealDescription(meal.description || '');
             setMealNotes(meal.notes || '');
             const savedRecipe = recipeDraftFromMeal(meal);
-            duplicateRecipeRef.current = isDuplicate ? savedRecipe : null;
+            setInitialRecipe(savedRecipe);
             setRecipeDraft(savedRecipe);
             // A duplicate is always a fresh private meal owned by the current
             // user, even when cloning a Public, Family, or System meal.
@@ -1058,7 +1037,9 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       // copy the original recipe even if the editor has since been hidden.
       const draftToSave = showRecipeBook
         ? recipeDraft
-        : duplicateRecipeRef.current;
+        : duplicateFromMealId
+          ? initialRecipe
+          : null;
       const recipe = draftToSave ? recipeDraftToFields(draftToSave) : null;
       if (recipe && !recipe.ok) {
         toast({
@@ -1510,8 +1491,18 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
 
   // A preference refresh must not close the dialog: its discard confirmation
   // and this component's matched foods and other edits still belong to the user.
-  if (importedRecipe && !showRecipeBook) {
-    return <PausedRecipeImport />;
+  if (
+    !showRecipeBook &&
+    (importedRecipe ||
+      JSON.stringify(recipeDraft) !== JSON.stringify(initialRecipe))
+  ) {
+    return (
+      <PausedRecipeNotice
+        onDiscardChanges={
+          importedRecipe ? undefined : () => setRecipeDraft(initialRecipe)
+        }
+      />
+    );
   }
 
   if (!ingredientsLoaded) {

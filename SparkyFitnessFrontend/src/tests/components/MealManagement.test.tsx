@@ -52,6 +52,7 @@ jest.mock('react-i18next', () => ({
 }));
 
 let mockRecipeBook = true;
+let mockOwner = 'test-user-id';
 const mockSetFeatureOn = jest.fn();
 jest.mock('@/hooks/Settings/useFeatureChoices', () => ({
   useSetWebFeatureChoice: () => ({
@@ -59,39 +60,6 @@ jest.mock('@/hooks/Settings/useFeatureChoices', () => ({
     isPending: false,
     setFeatureOn: mockSetFeatureOn,
   }),
-}));
-jest.mock('@/components/recipes/RecipeSourceImportDialog', () => ({
-  RecipeSourceImportDialog: ({
-    open,
-    onImported,
-    onOpenChange,
-  }: ComponentProps<
-    typeof import('@/components/recipes/RecipeSourceImportDialog').RecipeSourceImportDialog
-  >) =>
-    open ? (
-      <button
-        onClick={() => {
-          onImported({
-            method: 'structured',
-            name: 'Soup',
-            description: null,
-            servings: 2,
-            prepMinutes: null,
-            cookMinutes: null,
-            sourceUrl: null,
-            imageUrl: null,
-            tags: [],
-            steps: [],
-            ingredients: [
-              { text: 'Salt', quantity: null, unit: null, name: 'Salt' },
-            ],
-          });
-          onOpenChange(false);
-        }}
-      >
-        Read recipe
-      </button>
-    ) : null,
 }));
 jest.mock('@/hooks/Settings/useWebFeatures', () => ({
   useWebFeatures: () => ({
@@ -101,7 +69,7 @@ jest.mock('@/hooks/Settings/useWebFeatures', () => ({
 
 // Mock contexts
 jest.mock('@/contexts/ActiveUserContext', () => ({
-  useActiveUser: () => ({ activeUserId: 'test-user-id' }),
+  useActiveUser: () => ({ activeUserId: mockOwner }),
 }));
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
@@ -144,8 +112,10 @@ jest.mock('@/api/Foods/meals', () => ({
 }));
 
 let mockRealBuilder = false;
+const mockReadSource = jest.fn();
 jest.mock('@/api/Foods/recipeImportService', () => ({
   getRecipeSource: jest.fn(),
+  readRecipeSource: (...args: unknown[]) => mockReadSource(...args),
   previewRecipeNutritionSync: jest.fn(),
   syncRecipeNutrition: jest.fn(),
 }));
@@ -211,15 +181,68 @@ describe('MealManagement', () => {
     jest.clearAllMocks();
     mockRecipeBook = true;
     mockRealBuilder = false;
+    mockOwner = 'test-user-id';
   });
+
+  it.each(['close', 'switch owners'])(
+    'keeps source text across a pause until the user chooses to %s',
+    async (action) => {
+      mockGetMeals.mockResolvedValue([]);
+      const { rerender } = renderWithClient(<MealManagement />);
+      fireEvent.click(await screen.findByText('Import a recipe'));
+      fireEvent.mouseDown(screen.getByRole('tab', { name: 'Paste text' }));
+      fireEvent.change(screen.getByLabelText('Recipe text'), {
+        target: { value: 'Stir the soup' },
+      });
+      mockRecipeBook = false;
+      rerender(<MealManagement />);
+      expect(
+        screen.getByRole('button', { name: 'Turn on' })
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Read recipe' })).toBeNull();
+      mockRecipeBook = true;
+      rerender(<MealManagement />);
+      expect(screen.getByDisplayValue('Stir the soup')).toBeVisible();
+      mockRecipeBook = false;
+      rerender(<MealManagement />);
+      if (action === 'close') {
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      } else {
+        mockOwner = 'other-user';
+      }
+      mockRecipeBook = true;
+      rerender(<MealManagement />);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      fireEvent.click(screen.getByText('Import a recipe'));
+      fireEvent.mouseDown(screen.getByRole('tab', { name: 'Paste text' }));
+      expect(screen.getByLabelText('Recipe text')).toHaveValue('');
+      expect(mockReadSource).not.toHaveBeenCalled();
+    }
+  );
 
   it('keeps the imported meal and discard confirmation through a preference refresh', async () => {
     mockRealBuilder = true;
     mockGetMeals.mockResolvedValue([]);
     const { rerender } = renderWithClient(<MealManagement />);
     fireEvent.click(await screen.findByText('Import a recipe'));
+    mockReadSource.mockResolvedValueOnce({
+      method: 'structured',
+      name: 'Soup',
+      description: null,
+      servings: 2,
+      prepMinutes: null,
+      cookMinutes: null,
+      sourceUrl: null,
+      imageUrl: null,
+      tags: [],
+      steps: [],
+      ingredients: [{ text: 'Salt', quantity: null, unit: null, name: 'Salt' }],
+    });
+    fireEvent.change(screen.getByLabelText('Recipe web address'), {
+      target: { value: 'https://example.com/soup' },
+    });
     fireEvent.click(screen.getByText('Read recipe'));
-    fireEvent.change(screen.getByDisplayValue('Soup'), {
+    fireEvent.change(await screen.findByDisplayValue('Soup'), {
       target: { value: 'Lentil soup' },
     });
     fireEvent.click(screen.getByLabelText('Skip Salt'));
