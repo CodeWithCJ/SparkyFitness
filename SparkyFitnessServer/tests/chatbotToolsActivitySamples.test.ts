@@ -452,6 +452,22 @@ describe('sparky_get_activity_samples background heart rate', () => {
     expect(out).toContain('the logged duration is over 24 hours');
   });
 
+  it('says the read was capped when no sample falls inside it', async () => {
+    const long = { ...header(ENTRY_A, 'Running'), duration_minutes: 3000 };
+    const late = background([{ t: at(26 * 3600), bpm: 110 }]);
+    entryById.mockResolvedValue({ ...long, user_id: USER });
+    healthSamples.mockResolvedValue(late);
+
+    const byId = await run({ exercise_entry_id: ENTRY_A });
+    expect(byId).toContain('has no heart rate or speed samples');
+    expect(byId).toContain('the logged duration is over 24 hours');
+
+    headersByDate.mockResolvedValue([long]);
+    const byDate = await run({ date: '2030-01-15' });
+    expect(byDate).toContain('No activity with heart rate or speed samples');
+    expect(byDate).toContain('the logged duration is over 24 hours');
+  });
+
   it('does not read background samples when the trackpoints have heart rate', async () => {
     gpsRow.mockResolvedValue(track([point(0, 120, SPEED)]));
     healthSamples.mockResolvedValue(background(inWindow));

@@ -68,8 +68,9 @@ export interface ActivitySamples {
   /** Where the speed readings came from; null when there are none. */
   speed_source: SampleSource | null;
   /**
-   * True when the heart rate is from background samples and the logged
-   * duration was over the 24 h read cap, so later readings may be missing.
+   * True when the recording has no heart rate and the logged duration was over
+   * the 24 h cap on the background read, so later readings may be missing. It
+   * can be true with no heart rate at all.
    */
   heart_rate_capped: boolean;
   /** Sorted by time; empty when the entry has no heart rate or speed samples. */
@@ -78,7 +79,11 @@ export interface ActivitySamples {
 
 export type ActivitySamplesLookup =
   | { kind: 'found'; activity: ActivitySamples }
-  | { kind: 'not_found' }
+  | {
+      kind: 'not_found';
+      /** True when a workout's background read was cut at the 24 h cap. */
+      heart_rate_capped?: boolean;
+    }
   | {
       kind: 'ambiguous';
       candidates: ExerciseEntryHeader[];
@@ -249,6 +254,11 @@ const MAX_WORKOUT_MINUTES = 24 * 60;
 const exceedsCap = (entry: ExerciseEntryHeader): boolean =>
   Number(entry.duration_minutes) > MAX_WORKOUT_MINUTES;
 
+// The cap only limits a timed entry: without a start time the days read do not
+// depend on the duration.
+const isReadCapped = (entry: ExerciseEntryHeader): boolean =>
+  Boolean(entry.entry_time) && exceedsCap(entry);
+
 const capDuration = (entry: ExerciseEntryHeader): ExerciseEntryHeader =>
   exceedsCap(entry)
     ? { ...entry, duration_minutes: MAX_WORKOUT_MINUTES }
@@ -357,12 +367,8 @@ function combineSources(
     entry,
     heart_rate_source: hr?.source ?? null,
     speed_source: speed?.source ?? null,
-    // The cap only limits a timed entry: without a start time the days read
-    // do not depend on the duration.
     heart_rate_capped:
-      hr?.source === 'health_samples' &&
-      Boolean(entry.entry_time) &&
-      exceedsCap(entry),
+      (!hr || hr.source === 'health_samples') && isReadCapped(entry),
     samples,
   };
 }
@@ -477,6 +483,12 @@ async function getActivitySamples(
         sampled.length === 0 ? activity : { ...activity, samples: [] }
       );
     }
+  }
+  if (sampled.length === 0) {
+    return {
+      kind: 'not_found',
+      heart_rate_capped: candidates.some(isReadCapped),
+    };
   }
   return pick(sampled, true);
 }

@@ -65,6 +65,9 @@ function sourceLine(
   return `- Source: ${source ?? 'unknown'} (${where})`;
 }
 
+const CAPPED_READ_NOTE =
+  'the logged duration is over 24 hours, but background heart rate was only looked for as if it were 24 hours, so later readings may be missing.';
+
 function renderActivity(
   {
     entry,
@@ -96,11 +99,7 @@ function renderActivity(
     `- First sample: ${start} (${tz})`,
     `- Sampled span: ${Math.floor(seconds / 60)} min ${seconds % 60} s, ${stats.sample_count} samples`,
     `- Heart rate: avg ${formatHeartRate(stats.avg_hr)}, max ${formatHeartRate(stats.max_hr)} bpm`,
-    ...(heart_rate_capped
-      ? [
-          '- Note: the logged duration is over 24 hours, but background heart rate was only looked for as if it were 24 hours, so later readings may be missing.',
-        ]
-      : []),
+    ...(heart_rate_capped ? [`- Note: ${CAPPED_READ_NOTE}`] : []),
     speed_source === null && heart_rate_source === 'health_samples'
       ? '- Speed: none (background samples carry heart rate only)'
       : `- Speed: avg ${formatSpeed(stats.avg_speed_mps, unit)}, max ${formatSpeed(stats.max_speed_mps, unit)} ${unit}`,
@@ -166,7 +165,7 @@ Identify the activity by exercise_entry_id (from the exercise diary), or by date
               ? ERRORS.NOT_FOUND('Exercise entry', args.exercise_entry_id)
               : toolError(
                   'NOT_FOUND',
-                  `No activity with heart rate or speed samples on ${args.date}${args.exercise_name ? ` matching "${args.exercise_name}"` : ''}.`,
+                  `No activity with heart rate or speed samples on ${args.date}${args.exercise_name ? ` matching "${args.exercise_name}"` : ''}.${lookup.heart_rate_capped ? ` For at least one activity, ${CAPPED_READ_NOTE}` : ''}`,
                   'Check the exercise diary for that day.'
                 );
           }
@@ -185,7 +184,7 @@ Identify the activity by exercise_entry_id (from the exercise diary), or by date
             const { entry } = activity;
             const untimed =
               !entry.entry_time || typeof entry.duration_minutes !== 'number';
-            return `${entryName(entry.exercise_name, 'This exercise entry')} has no heart rate or speed samples.${untimed ? ' It has no start time or duration, so only background samples tagged with it could be used.' : ''}`;
+            return `${entryName(entry.exercise_name, 'This exercise entry')} has no heart rate or speed samples.${untimed ? ' It has no start time or duration, so only background samples tagged with it could be used.' : ''}${activity.heart_rate_capped ? ` Note: ${CAPPED_READ_NOTE}` : ''}`;
           }
           const prefs = await preferenceService.getUserPreferences(
             actorUserIdFor(userId),
