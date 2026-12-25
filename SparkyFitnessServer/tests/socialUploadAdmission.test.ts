@@ -49,10 +49,11 @@ describe('admitSocialUpload', () => {
   });
 
   it('counts a JSON post that copies a diary picture, and no other', () => {
-    const copy = { attachments: [{ show_photo: true }] };
+    const copy = { attachments: [{ kind: 'food' }] };
     const first = attempt('c', copy);
     expect(attempt('c', copy).admitted).toBe(false);
-    expect(attempt('c', { attachments: [] }).admitted).toBe(true);
+    const without = { attachments: [{ kind: 'meal', show_photo: false }] };
+    expect(attempt('c', without).admitted).toBe(true);
     first.res.emit('close');
   });
 

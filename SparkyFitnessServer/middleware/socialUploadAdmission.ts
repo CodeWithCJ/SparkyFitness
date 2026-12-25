@@ -16,9 +16,14 @@ function copiesDiaryPicture(body: unknown): boolean {
   const { attachments } = body as { attachments?: unknown };
   return (
     Array.isArray(attachments) &&
-    attachments.some(
-      (item) => (item as { show_photo?: unknown } | null)?.show_photo === true
-    )
+    attachments.some((item) => {
+      const card = item as { kind?: unknown; show_photo?: unknown } | null;
+      // Food and meal cards copy the picture unless told not to.
+      return (
+        (card?.kind === 'food' || card?.kind === 'meal') &&
+        card.show_photo !== false
+      );
+    })
   );
 }
 

@@ -352,8 +352,10 @@ router.post('/posts', admitSocialUpload, upload, async (req, res, next) => {
   // The client left before the upload was read, so there is nobody to answer.
   if (!release) return;
   try {
+    // `data` is read only from multipart, so a JSON post is the same object
+    // the upload admission saw.
     const raw =
-      typeof req.body?.data === 'string'
+      req.is('multipart/form-data') && typeof req.body?.data === 'string'
         ? (JSON.parse(req.body.data) as unknown)
         : req.body;
     const input = createSocialPostBodySchema.parse(raw);
