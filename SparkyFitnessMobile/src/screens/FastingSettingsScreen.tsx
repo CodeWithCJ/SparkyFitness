@@ -333,84 +333,90 @@ const FastingSettingsForm: React.FC<FormProps> = ({ preferences }) => {
       </SettingsTarget>
 
       <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
-        <FieldLabel
-          title={t('fastingSettings.calorieThresholdWithUnit', {
-            defaultValue: 'Calorie threshold ({{unit}})',
-            unit: energyLabel,
-          })}
-          hint={t('fastingSettings.calorieThresholdHint', {
-            defaultValue:
-              'Snacks or drinks below this value (black coffee, water, electrolytes) will not break your fast.',
-          })}
-        />
-        <EnergyFormInput
-          kcalValue={calorieThreshold}
-          onChangeKcal={setCalorieThreshold}
-          keyboardType="number-pad"
-          maxLength={String(maxThreshold).length}
-          returnKeyType="done"
-          accessibilityLabel={t('fastingSettings.calorieThresholdWithUnit', {
-            defaultValue: 'Calorie threshold ({{unit}})',
-            unit: energyLabel,
-          })}
-        />
-        {errors.calories &&
-          errorText(
-            t('fastingSettings.calorieThresholdRangeWithUnit', {
-              defaultValue: 'Enter a whole number from 0 to {{max}}.',
-              max: maxThreshold,
-            })
-          )}
-
-        {autoCalculate && supportsMealDuration && (
-          <View className="mt-4">
-            <FieldLabel
-              title={t('fastingSettings.mealDuration', {
-                defaultValue: 'Meal duration',
-              })}
-              hint={t('fastingSettings.mealDurationHint', {
-                defaultValue:
-                  'How long you usually take to eat. The automatic fast starts this long after the last food you log, and the meal keeps its own time.',
-              })}
-            />
-            <BottomSheetPicker
-              value={mealDurationMinutes}
-              options={mealDurationOptions}
-              onSelect={setMealDurationMinutes}
-              title={t('fastingSettings.mealDuration', {
-                defaultValue: 'Meal duration',
-              })}
-            />
-          </View>
-        )}
-
-        <View className="mt-4">
+        <SettingsTarget id="fastingCalorieThreshold">
           <FieldLabel
-            title={t('fastingSettings.preEndAlert', {
-              defaultValue: 'Pre-goal warning (minutes)',
+            title={t('fastingSettings.calorieThresholdWithUnit', {
+              defaultValue: 'Calorie threshold ({{unit}})',
+              unit: energyLabel,
             })}
-            hint={t('fastingSettings.preEndAlertHint', {
+            hint={t('fastingSettings.calorieThresholdHint', {
               defaultValue:
-                'How long before your fasting goal to send a reminder. Use 0 to turn it off.',
+                'Snacks or drinks below this value (black coffee, water, electrolytes) will not break your fast.',
             })}
           />
-          <FormInput
-            value={preEndMinutes}
-            onChangeText={setPreEndMinutes}
+          <EnergyFormInput
+            kcalValue={calorieThreshold}
+            onChangeKcal={setCalorieThreshold}
             keyboardType="number-pad"
-            maxLength={3}
+            maxLength={String(maxThreshold).length}
             returnKeyType="done"
-            accessibilityLabel={t('fastingSettings.preEndAlert', {
-              defaultValue: 'Pre-goal warning (minutes)',
+            accessibilityLabel={t('fastingSettings.calorieThresholdWithUnit', {
+              defaultValue: 'Calorie threshold ({{unit}})',
+              unit: energyLabel,
             })}
           />
-          {errors.preEnd &&
+          {errors.calories &&
             errorText(
-              t('fastingSettings.preEndAlertRange', {
-                defaultValue: 'Enter a whole number from 0 to 180.',
+              t('fastingSettings.calorieThresholdRangeWithUnit', {
+                defaultValue: 'Enter a whole number from 0 to {{max}}.',
+                max: maxThreshold,
               })
             )}
-        </View>
+        </SettingsTarget>
+
+        {autoCalculate && supportsMealDuration && (
+          <SettingsTarget id="fastingMealDuration">
+            <View className="mt-4">
+              <FieldLabel
+                title={t('fastingSettings.mealDuration', {
+                  defaultValue: 'Meal duration',
+                })}
+                hint={t('fastingSettings.mealDurationHint', {
+                  defaultValue:
+                    'How long you usually take to eat. The automatic fast starts this long after the last food you log, and the meal keeps its own time.',
+                })}
+              />
+              <BottomSheetPicker
+                value={mealDurationMinutes}
+                options={mealDurationOptions}
+                onSelect={setMealDurationMinutes}
+                title={t('fastingSettings.mealDuration', {
+                  defaultValue: 'Meal duration',
+                })}
+              />
+            </View>
+          </SettingsTarget>
+        )}
+
+        <SettingsTarget id="fastingPreEnd">
+          <View className="mt-4">
+            <FieldLabel
+              title={t('fastingSettings.preEndAlert', {
+                defaultValue: 'Pre-goal warning (minutes)',
+              })}
+              hint={t('fastingSettings.preEndAlertHint', {
+                defaultValue:
+                  'How long before your fasting goal to send a reminder. Use 0 to turn it off.',
+              })}
+            />
+            <FormInput
+              value={preEndMinutes}
+              onChangeText={setPreEndMinutes}
+              keyboardType="number-pad"
+              maxLength={3}
+              returnKeyType="done"
+              accessibilityLabel={t('fastingSettings.preEndAlert', {
+                defaultValue: 'Pre-goal warning (minutes)',
+              })}
+            />
+            {errors.preEnd &&
+              errorText(
+                t('fastingSettings.preEndAlertRange', {
+                  defaultValue: 'Enter a whole number from 0 to 180.',
+                })
+              )}
+          </View>
+        </SettingsTarget>
       </View>
 
       <SettingsRowGroup>

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   SettingsTarget,
   SettingsTargetScrollView,
+  NotSearchable,
 } from '../components/SettingsTarget';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -487,22 +488,24 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
     }
 
     return (
-      <SettingsRowGroup>
-        {customNutrients.map((cn) => (
-          <SettingsRow
-            key={cn.id}
-            title={cn.name}
-            subtitle={cn.unit}
-            rightAccessory={
-              <Switch
-                accessibilityLabel={cn.name}
-                value={base.includes(cn.name)}
-                onValueChange={(value) => handleToggle(cn.name, value)}
-              />
-            }
-          />
-        ))}
-      </SettingsRowGroup>
+      <NotSearchable reason="your own nutrients">
+        <SettingsRowGroup>
+          {customNutrients.map((cn) => (
+            <SettingsRow
+              key={cn.id}
+              title={cn.name}
+              subtitle={cn.unit}
+              rightAccessory={
+                <Switch
+                  accessibilityLabel={cn.name}
+                  value={base.includes(cn.name)}
+                  onValueChange={(value) => handleToggle(cn.name, value)}
+                />
+              }
+            />
+          ))}
+        </SettingsRowGroup>
+      </NotSearchable>
     );
   };
 
@@ -531,55 +534,59 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
           })}
         </Text>
 
-        <View className="bg-surface rounded-xl overflow-hidden shadow-sm mb-6">
-          {visibleCards.map((cardKey, index) => {
-            // Discreet mode (assumed until the cycle settings load) never
-            // names cycle.
-            const title =
-              cardKey === 'cycle' && discreetMode
-                ? t('dashboardSettings.wellness', { defaultValue: 'Wellness' })
-                : DASHBOARD_CARD_TITLES[cardKey](t);
-            const subtitle = DASHBOARD_CARD_SUBTITLES[cardKey](t);
-            return (
-              <ReorderSwitchRow
-                key={cardKey}
-                testID={`dashboard-card-row-${cardKey}`}
-                dragHandleTestID={`dashboard-card-drag-handle-${cardKey}`}
-                switchTestID={`dashboard-card-switch-${cardKey}`}
-                index={index}
-                lastIndex={visibleCards.length - 1}
-                title={title}
-                subtitle={subtitle}
-                isEnabled={cardVisibilityMap[cardKey]}
-                onToggle={(enabled) => setCardVisibility(cardKey, enabled)}
-                onMove={handleMove}
-                onConfigure={
-                  cardKey === 'healthTrends'
-                    ? () => navigation.navigate('HealthTrendsSettings')
-                    : undefined
-                }
-                configureTestID={`dashboard-card-configure-${cardKey}`}
-                configureA11yLabel={t('dashboardSettings.configureCard', {
-                  defaultValue: 'Configure {{name}}',
-                  name: title,
-                })}
-                rowHeight={DASHBOARD_CARD_ROW_HEIGHT}
-                reorderA11yLabel={t('dashboardSettings.reorder', {
-                  defaultValue: 'Reorder {{name}}',
-                  name: title,
-                })}
-                reorderA11yHint={t('dashboardSettings.reorderHint', {
-                  defaultValue: 'Reorder this card on your Dashboard',
-                })}
-                activeDragIndex={activeDragIndex}
-                panY={panY}
-                committingTranslate={committingTranslate}
-                targetIndex={targetIndex}
-                strides={strides}
-              />
-            );
-          })}
-        </View>
+        <NotSearchable reason="the cards of the dashboard layout">
+          <View className="bg-surface rounded-xl overflow-hidden shadow-sm mb-6">
+            {visibleCards.map((cardKey, index) => {
+              // Discreet mode (assumed until the cycle settings load) never
+              // names cycle.
+              const title =
+                cardKey === 'cycle' && discreetMode
+                  ? t('dashboardSettings.wellness', {
+                      defaultValue: 'Wellness',
+                    })
+                  : DASHBOARD_CARD_TITLES[cardKey](t);
+              const subtitle = DASHBOARD_CARD_SUBTITLES[cardKey](t);
+              return (
+                <ReorderSwitchRow
+                  key={cardKey}
+                  testID={`dashboard-card-row-${cardKey}`}
+                  dragHandleTestID={`dashboard-card-drag-handle-${cardKey}`}
+                  switchTestID={`dashboard-card-switch-${cardKey}`}
+                  index={index}
+                  lastIndex={visibleCards.length - 1}
+                  title={title}
+                  subtitle={subtitle}
+                  isEnabled={cardVisibilityMap[cardKey]}
+                  onToggle={(enabled) => setCardVisibility(cardKey, enabled)}
+                  onMove={handleMove}
+                  onConfigure={
+                    cardKey === 'healthTrends'
+                      ? () => navigation.navigate('HealthTrendsSettings')
+                      : undefined
+                  }
+                  configureTestID={`dashboard-card-configure-${cardKey}`}
+                  configureA11yLabel={t('dashboardSettings.configureCard', {
+                    defaultValue: 'Configure {{name}}',
+                    name: title,
+                  })}
+                  rowHeight={DASHBOARD_CARD_ROW_HEIGHT}
+                  reorderA11yLabel={t('dashboardSettings.reorder', {
+                    defaultValue: 'Reorder {{name}}',
+                    name: title,
+                  })}
+                  reorderA11yHint={t('dashboardSettings.reorderHint', {
+                    defaultValue: 'Reorder this card on your Dashboard',
+                  })}
+                  activeDragIndex={activeDragIndex}
+                  panY={panY}
+                  committingTranslate={committingTranslate}
+                  targetIndex={targetIndex}
+                  strides={strides}
+                />
+              );
+            })}
+          </View>
+        </NotSearchable>
         {visibleCards.length < orderedCards.length && (
           <FeaturesOffNotice
             className="-mt-3 mb-6"

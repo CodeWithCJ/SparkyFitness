@@ -1,6 +1,7 @@
 import {
   SettingsTarget,
   SettingsTargetScrollView,
+  NotSearchable,
 } from '../components/SettingsTarget';
 import React, { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -274,24 +275,26 @@ const WatchSettingsScreen: React.FC<WatchSettingsScreenProps> = ({
                   'How you enter weight and reps on the watch during a workout: type them on a keypad, or tap a value and turn the Digital Crown or drag it, 0.5 at a time for weight.',
               })}
             </Text>
-            <SegmentedControl<WatchSetInputStyle>
-              segments={[
-                {
-                  key: 'keypad',
-                  label: t('watchSettings.setInputKeypad', {
-                    defaultValue: 'Keypad',
-                  }),
-                },
-                {
-                  key: 'crown',
-                  label: t('watchSettings.setInputCrown', {
-                    defaultValue: 'Digital Crown',
-                  }),
-                },
-              ]}
-              activeKey={watchSetInputStyle}
-              onSelect={setWatchSetInputStyle}
-            />
+            <NotSearchable reason="the control of Set input">
+              <SegmentedControl<WatchSetInputStyle>
+                segments={[
+                  {
+                    key: 'keypad',
+                    label: t('watchSettings.setInputKeypad', {
+                      defaultValue: 'Keypad',
+                    }),
+                  },
+                  {
+                    key: 'crown',
+                    label: t('watchSettings.setInputCrown', {
+                      defaultValue: 'Digital Crown',
+                    }),
+                  },
+                ]}
+                activeKey={watchSetInputStyle}
+                onSelect={setWatchSetInputStyle}
+              />
+            </NotSearchable>
           </>
         )}
 
@@ -310,24 +313,26 @@ const WatchSettingsScreen: React.FC<WatchSettingsScreenProps> = ({
                   'How you enter weight and reps on the watch during a workout: type them on a keypad, or pick them on a wheel you turn with the bezel, the crown or a swipe, 0.5 at a time for weight. The wheel has a keypad button for an exact value.',
               })}
             </Text>
-            <SegmentedControl<WearSetInputStyle>
-              segments={[
-                {
-                  key: 'keypad',
-                  label: t('watchSettings.setInputKeypad', {
-                    defaultValue: 'Keypad',
-                  }),
-                },
-                {
-                  key: 'wheel',
-                  label: t('watchSettings.setInputWheel', {
-                    defaultValue: 'Wheel',
-                  }),
-                },
-              ]}
-              activeKey={wearSetInputStyle}
-              onSelect={setWearSetInputStyle}
-            />
+            <NotSearchable reason="the control of Set input">
+              <SegmentedControl<WearSetInputStyle>
+                segments={[
+                  {
+                    key: 'keypad',
+                    label: t('watchSettings.setInputKeypad', {
+                      defaultValue: 'Keypad',
+                    }),
+                  },
+                  {
+                    key: 'wheel',
+                    label: t('watchSettings.setInputWheel', {
+                      defaultValue: 'Wheel',
+                    }),
+                  },
+                ]}
+                activeKey={wearSetInputStyle}
+                onSelect={setWearSetInputStyle}
+              />
+            </NotSearchable>
           </>
         )}
 
@@ -337,60 +342,66 @@ const WatchSettingsScreen: React.FC<WatchSettingsScreenProps> = ({
         {/* The original iOS workout screen's layout choices; the new view has its own. */}
         {!isAndroid && !watchNewWorkout && (
           <>
-            <SettingsRow
-              title={t('watchSettings.setScreenMetricsTitle', {
-                defaultValue: 'Metrics on the set screen',
-              })}
-              subtitle={t('watchSettings.setScreenMetricsSubtitle', {
-                defaultValue:
-                  'Elapsed time, heart rate and calories. Off moves them to their own page above the set screen: swipe down to see them.',
-              })}
-              subtitleNumberOfLines={0}
-              rightAccessory={
-                <Switch
-                  testID="watch-set-screen-metrics-switch"
-                  value={watchSetScreenMetrics}
-                  onValueChange={setWatchSetScreenMetrics}
-                />
-              }
-            />
-            <SettingsRow
-              title={t('watchSettings.upNextTitle', {
-                defaultValue: 'Up Next page',
-              })}
-              subtitle={t('watchSettings.upNextSubtitle', {
-                defaultValue:
-                  'A page one swipe up from the set screen with the next exercise, its target, and a Swap button to do another exercise first.',
-              })}
-              subtitleNumberOfLines={0}
-              rightAccessory={
-                <Switch
-                  testID="watch-up-next-switch"
-                  value={watchUpNextPage}
-                  onValueChange={setWatchUpNextPage}
-                />
-              }
-            />
+            <SettingsTarget id="watchSetMetrics">
+              <SettingsRow
+                title={t('watchSettings.setScreenMetricsTitle', {
+                  defaultValue: 'Metrics on the set screen',
+                })}
+                subtitle={t('watchSettings.setScreenMetricsSubtitle', {
+                  defaultValue:
+                    'Elapsed time, heart rate and calories. Off moves them to their own page above the set screen: swipe down to see them.',
+                })}
+                subtitleNumberOfLines={0}
+                rightAccessory={
+                  <Switch
+                    testID="watch-set-screen-metrics-switch"
+                    value={watchSetScreenMetrics}
+                    onValueChange={setWatchSetScreenMetrics}
+                  />
+                }
+              />
+            </SettingsTarget>
+            <SettingsTarget id="watchUpNext">
+              <SettingsRow
+                title={t('watchSettings.upNextTitle', {
+                  defaultValue: 'Up Next page',
+                })}
+                subtitle={t('watchSettings.upNextSubtitle', {
+                  defaultValue:
+                    'A page one swipe up from the set screen with the next exercise, its target, and a Swap button to do another exercise first.',
+                })}
+                subtitleNumberOfLines={0}
+                rightAccessory={
+                  <Switch
+                    testID="watch-up-next-switch"
+                    value={watchUpNextPage}
+                    onValueChange={setWatchUpNextPage}
+                  />
+                }
+              />
+            </SettingsTarget>
           </>
         )}
         {!isAndroid && (
-          <SettingsRow
-            title={t('watchSettings.largerTextTitle', {
-              defaultValue: 'Larger text on the watch',
-            })}
-            subtitle={t('watchSettings.largerTextSubtitle', {
-              defaultValue:
-                'Larger type and the newer layouts across the watch: Goals, Water, Fasting, Steps and more. Off keeps the original look.',
-            })}
-            subtitleNumberOfLines={0}
-            rightAccessory={
-              <Switch
-                testID="watch-larger-text-switch"
-                value={watchLargerText}
-                onValueChange={setWatchLargerText}
-              />
-            }
-          />
+          <SettingsTarget id="watchLargerText">
+            <SettingsRow
+              title={t('watchSettings.largerTextTitle', {
+                defaultValue: 'Larger text on the watch',
+              })}
+              subtitle={t('watchSettings.largerTextSubtitle', {
+                defaultValue:
+                  'Larger type and the newer layouts across the watch: Goals, Water, Fasting, Steps and more. Off keeps the original look.',
+              })}
+              subtitleNumberOfLines={0}
+              rightAccessory={
+                <Switch
+                  testID="watch-larger-text-switch"
+                  value={watchLargerText}
+                  onValueChange={setWatchLargerText}
+                />
+              }
+            />
+          </SettingsTarget>
         )}
         <SettingsTarget id="watchWorkoutView" spaced>
           <SettingsRow
@@ -431,24 +442,26 @@ const WatchSettingsScreen: React.FC<WatchSettingsScreenProps> = ({
                   'What the top of the watch workout shows first: the elapsed time or live heart rate and calories. Tap it on the watch to switch.',
               })}
             </Text>
-            <SegmentedControl<WatchWorkoutTopLine>
-              segments={[
-                {
-                  key: 'time',
-                  label: t('watchSettings.topLineTime', {
-                    defaultValue: 'Time',
-                  }),
-                },
-                {
-                  key: 'metrics',
-                  label: t('watchSettings.topLineMetrics', {
-                    defaultValue: 'Metrics',
-                  }),
-                },
-              ]}
-              activeKey={watchWorkoutTopLine}
-              onSelect={setWatchWorkoutTopLine}
-            />
+            <SettingsTarget id="watchTopLine">
+              <SegmentedControl<WatchWorkoutTopLine>
+                segments={[
+                  {
+                    key: 'time',
+                    label: t('watchSettings.topLineTime', {
+                      defaultValue: 'Time',
+                    }),
+                  },
+                  {
+                    key: 'metrics',
+                    label: t('watchSettings.topLineMetrics', {
+                      defaultValue: 'Metrics',
+                    }),
+                  },
+                ]}
+                activeKey={watchWorkoutTopLine}
+                onSelect={setWatchWorkoutTopLine}
+              />
+            </SettingsTarget>
             <Text className="text-text-primary text-base font-semibold mt-6 mb-1">
               {t('watchSettings.countdownTitle', {
                 defaultValue: 'Countdown sound & haptic',
@@ -460,41 +473,45 @@ const WatchSettingsScreen: React.FC<WatchSettingsScreenProps> = ({
                   'Sound and tap for each of the last seconds of a rest or a timed hold, and a different one at zero, so you know to get ready without looking. With the watch on silent only the tap plays.',
               })}
             </Text>
-            <SegmentedControl<`${WatchWorkoutCountdown}`>
-              segments={WATCH_WORKOUT_COUNTDOWNS.map((seconds) => ({
-                key: `${seconds}` as const,
-                label:
-                  seconds === 0
-                    ? t('watchSettings.countdownOff', {
-                        defaultValue: 'Off',
-                      })
-                    : t('watchSettings.countdownSeconds', {
-                        defaultValue: '{{seconds}} s',
-                        seconds,
-                      }),
-              }))}
-              activeKey={`${watchWorkoutCountdown}`}
-              onSelect={(key) =>
-                setWatchWorkoutCountdown(Number(key) as WatchWorkoutCountdown)
-              }
-            />
-            <SettingsRow
-              title={t('watchSettings.holdCountdownTitle', {
-                defaultValue: 'Countdown before holds',
-              })}
-              subtitle={t('watchSettings.holdCountdownSubtitle', {
-                defaultValue:
-                  'A 3, 2, 1 Get ready screen before a timed hold starts, so you can get into position. Tap it to skip.',
-              })}
-              subtitleNumberOfLines={0}
-              rightAccessory={
-                <Switch
-                  testID="watch-hold-countdown-switch"
-                  value={watchHoldCountdown}
-                  onValueChange={setWatchHoldCountdown}
-                />
-              }
-            />
+            <SettingsTarget id="watchCountdown">
+              <SegmentedControl<`${WatchWorkoutCountdown}`>
+                segments={WATCH_WORKOUT_COUNTDOWNS.map((seconds) => ({
+                  key: `${seconds}` as const,
+                  label:
+                    seconds === 0
+                      ? t('watchSettings.countdownOff', {
+                          defaultValue: 'Off',
+                        })
+                      : t('watchSettings.countdownSeconds', {
+                          defaultValue: '{{seconds}} s',
+                          seconds,
+                        }),
+                }))}
+                activeKey={`${watchWorkoutCountdown}`}
+                onSelect={(key) =>
+                  setWatchWorkoutCountdown(Number(key) as WatchWorkoutCountdown)
+                }
+              />
+            </SettingsTarget>
+            <SettingsTarget id="watchHoldCountdown">
+              <SettingsRow
+                title={t('watchSettings.holdCountdownTitle', {
+                  defaultValue: 'Countdown before holds',
+                })}
+                subtitle={t('watchSettings.holdCountdownSubtitle', {
+                  defaultValue:
+                    'A 3, 2, 1 Get ready screen before a timed hold starts, so you can get into position. Tap it to skip.',
+                })}
+                subtitleNumberOfLines={0}
+                rightAccessory={
+                  <Switch
+                    testID="watch-hold-countdown-switch"
+                    value={watchHoldCountdown}
+                    onValueChange={setWatchHoldCountdown}
+                  />
+                }
+              />
+            </SettingsTarget>
           </>
         )}
 

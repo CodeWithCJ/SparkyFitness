@@ -1,6 +1,7 @@
 import {
   SettingsTarget,
   SettingsTargetScrollView,
+  NotSearchable,
 } from '../components/SettingsTarget';
 import { formatDateTime } from '../utils/fasting';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -336,227 +337,236 @@ export default function CoachSettingsScreen({
             </View>
           ) : (
             <>
-              <SettingsRowGroup
-                title={t('coaches.checkInNow.title', {
-                  defaultValue: 'Check in now',
-                })}
-                subtitle={
-                  data.last_checkin_at
-                    ? t('coaches.checkInNow.last', {
-                        defaultValue: 'Last check-in: {{when}}.',
-                        when: formatDateTime(new Date(data.last_checkin_at)),
-                      })
-                    : t('coaches.checkInNow.never', {
-                        defaultValue:
-                          'No check-in has run yet. They run at your check-in times.',
-                      })
-                }
-              >
-                <View className="gap-3 p-3">
-                  <Button
-                    variant="secondary"
-                    disabled={checkIn.isPending}
-                    onPress={() => checkIn.mutate()}
-                  >
-                    {t('coaches.checkInNow.button', {
-                      defaultValue: 'Check in now',
-                    })}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    onPress={() => navigation.navigate('Chat')}
-                  >
-                    {t('coaches.checkInNow.openChat', {
-                      defaultValue: 'Open chat',
-                    })}
-                  </Button>
-                  {checkIn.data && (
-                    <Text className="text-text-secondary text-sm">
-                      {checkInResultText(
-                        checkIn.data.sent,
-                        checkIn.data.reason
-                      )}
-                    </Text>
-                  )}
-                </View>
-              </SettingsRowGroup>
+              <SettingsTarget id="coachCheckInNow">
+                <SettingsRowGroup
+                  title={t('coaches.checkInNow.title', {
+                    defaultValue: 'Check in now',
+                  })}
+                  subtitle={
+                    data.last_checkin_at
+                      ? t('coaches.checkInNow.last', {
+                          defaultValue: 'Last check-in: {{when}}.',
+                          when: formatDateTime(new Date(data.last_checkin_at)),
+                        })
+                      : t('coaches.checkInNow.never', {
+                          defaultValue:
+                            'No check-in has run yet. They run at your check-in times.',
+                        })
+                  }
+                >
+                  <View className="gap-3 p-3">
+                    <Button
+                      variant="secondary"
+                      disabled={checkIn.isPending}
+                      onPress={() => checkIn.mutate()}
+                    >
+                      {t('coaches.checkInNow.button', {
+                        defaultValue: 'Check in now',
+                      })}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      onPress={() => navigation.navigate('Chat')}
+                    >
+                      {t('coaches.checkInNow.openChat', {
+                        defaultValue: 'Open chat',
+                      })}
+                    </Button>
+                    {checkIn.data && (
+                      <Text className="text-text-secondary text-sm">
+                        {checkInResultText(
+                          checkIn.data.sent,
+                          checkIn.data.reason
+                        )}
+                      </Text>
+                    )}
+                  </View>
+                </SettingsRowGroup>
+              </SettingsTarget>
 
-              <SettingsRowGroup
-                title={t('coaches.list.title', {
-                  defaultValue: 'Your coaches',
-                })}
-                subtitle={t('coaches.list.cost', {
-                  defaultValue:
-                    'Coaches use your AI provider only when a rule matches. Without one, you get a short fixed message instead.',
-                })}
-              >
-                {data.coaches.map((coach) => {
-                  const name = coachName(t, coach.builtin_key, coach.name);
-                  const wanted =
-                    getBuiltinCoach(coach.builtin_key ?? '')?.settings ?? [];
-                  const weekday =
-                    typeof coach.settings['weekday'] === 'number'
-                      ? coach.settings['weekday']
-                      : 0;
-                  const habitId =
-                    typeof coach.settings['focus_habit_id'] === 'string'
-                      ? coach.settings['focus_habit_id']
-                      : NOT_SET;
-                  const builtinKey = coach.builtin_key;
-                  return (
-                    <View key={coach.id ?? coach.builtin_key}>
-                      <SettingsRow
-                        title={name}
-                        subtitle={
-                          coach.builtin_key
-                            ? coachDescription(t, coach.builtin_key)
-                            : t('coaches.list.customRules', {
-                                defaultValue: '{{count}} rules',
-                                defaultValue_one: '{{count}} rule',
-                                count: coach.rules.rules.length,
-                              })
-                        }
-                        subtitleNumberOfLines={0}
-                        rightAccessory={
-                          <Switch
-                            accessibilityLabel={name}
-                            value={coach.enabled}
-                            disabled={
-                              updateBuiltin.isPending || updateCustom.isPending
-                            }
-                            onValueChange={(on) => switchCoach(coach, on)}
-                          />
-                        }
-                      />
-                      {builtinKey &&
-                        coach.enabled &&
-                        wanted.includes('weekday') && (
-                          <SettingsRow
-                            title={t('coaches.settings.weekday', {
-                              defaultValue: 'Runs on',
-                            })}
-                            rightAccessory={
-                              <BottomSheetPicker
-                                value={String(weekday)}
-                                options={weekdayOptions}
-                                title={t('coaches.settings.weekday', {
-                                  defaultValue: 'Runs on',
-                                })}
-                                containerStyle={{ minWidth: 150 }}
-                                onSelect={(value) =>
-                                  updateBuiltin.mutate({
-                                    key: builtinKey,
-                                    body: {
-                                      settings: { weekday: Number(value) },
-                                    },
-                                  })
-                                }
-                              />
-                            }
-                          />
-                        )}
-                      {builtinKey &&
-                        coach.enabled &&
-                        wanted.includes('focus_habit_id') && (
-                          <SettingsRow
-                            title={t('coaches.settings.focusHabit', {
-                              defaultValue: 'Habit to focus on',
-                            })}
-                            subtitle={
-                              habitId === NOT_SET
-                                ? t('coaches.settings.pickHabit', {
-                                    defaultValue:
-                                      'Pick a habit, or this coach stays quiet. Habits are yes/no custom measurements.',
-                                  })
-                                : undefined
-                            }
-                            subtitleNumberOfLines={0}
-                            rightAccessory={
-                              <BottomSheetPicker
-                                value={habitId}
-                                options={habitOptionsFor(habitId)}
-                                title={t('coaches.settings.focusHabit', {
-                                  defaultValue: 'Habit to focus on',
-                                })}
-                                containerStyle={{ minWidth: 150 }}
-                                onSelect={(value) => {
-                                  // A habit that is no longer offered is
-                                  // shown only, never saved again.
-                                  if (
-                                    !habitOptions.some(
-                                      (option) => option.value === value
-                                    )
-                                  ) {
-                                    return;
-                                  }
-                                  // Picking what is saved changes nothing,
-                                  // unless a save is still on its way: then
-                                  // the last pick must still reach the queue.
-                                  if (
-                                    value === habitId &&
-                                    !updateBuiltin.isPending
-                                  ) {
-                                    return;
-                                  }
-                                  updateBuiltin.mutate({
-                                    key: builtinKey,
-                                    body: {
-                                      settings: {
-                                        focus_habit_id:
-                                          value === NOT_SET ? null : value,
-                                      },
-                                    },
-                                  });
-                                }}
-                              />
-                            }
-                          />
-                        )}
-                      {coach.enabled && coach.write_mode !== undefined && (
-                        <CoachWriteModeRow
-                          value={coach.write_mode}
-                          mainMode={chatWriteMode}
-                          onChange={(writeMode) => {
-                            const body = { write_mode: writeMode };
-                            if (builtinKey) {
-                              updateBuiltin.mutate({ key: builtinKey, body });
-                            } else if (coach.id) {
-                              updateCustom.mutate({ id: coach.id, body });
-                            }
-                          }}
+              <NotSearchable reason="per coach">
+                <SettingsRowGroup
+                  title={t('coaches.list.title', {
+                    defaultValue: 'Your coaches',
+                  })}
+                  subtitle={t('coaches.list.cost', {
+                    defaultValue:
+                      'Coaches use your AI provider only when a rule matches. Without one, you get a short fixed message instead.',
+                  })}
+                >
+                  {data.coaches.map((coach) => {
+                    const name = coachName(t, coach.builtin_key, coach.name);
+                    const wanted =
+                      getBuiltinCoach(coach.builtin_key ?? '')?.settings ?? [];
+                    const weekday =
+                      typeof coach.settings['weekday'] === 'number'
+                        ? coach.settings['weekday']
+                        : 0;
+                    const habitId =
+                      typeof coach.settings['focus_habit_id'] === 'string'
+                        ? coach.settings['focus_habit_id']
+                        : NOT_SET;
+                    const builtinKey = coach.builtin_key;
+                    return (
+                      <View key={coach.id ?? coach.builtin_key}>
+                        <SettingsRow
+                          title={name}
+                          subtitle={
+                            coach.builtin_key
+                              ? coachDescription(t, coach.builtin_key)
+                              : t('coaches.list.customRules', {
+                                  defaultValue: '{{count}} rules',
+                                  defaultValue_one: '{{count}} rule',
+                                  count: coach.rules.rules.length,
+                                })
+                          }
+                          subtitleNumberOfLines={0}
+                          rightAccessory={
+                            <Switch
+                              accessibilityLabel={name}
+                              value={coach.enabled}
+                              disabled={
+                                updateBuiltin.isPending ||
+                                updateCustom.isPending
+                              }
+                              onValueChange={(on) => switchCoach(coach, on)}
+                            />
+                          }
                         />
-                      )}
-                    </View>
-                  );
-                })}
-              </SettingsRowGroup>
+                        {builtinKey &&
+                          coach.enabled &&
+                          wanted.includes('weekday') && (
+                            <SettingsRow
+                              title={t('coaches.settings.weekday', {
+                                defaultValue: 'Runs on',
+                              })}
+                              rightAccessory={
+                                <BottomSheetPicker
+                                  value={String(weekday)}
+                                  options={weekdayOptions}
+                                  title={t('coaches.settings.weekday', {
+                                    defaultValue: 'Runs on',
+                                  })}
+                                  containerStyle={{ minWidth: 150 }}
+                                  onSelect={(value) =>
+                                    updateBuiltin.mutate({
+                                      key: builtinKey,
+                                      body: {
+                                        settings: { weekday: Number(value) },
+                                      },
+                                    })
+                                  }
+                                />
+                              }
+                            />
+                          )}
+                        {builtinKey &&
+                          coach.enabled &&
+                          wanted.includes('focus_habit_id') && (
+                            <SettingsRow
+                              title={t('coaches.settings.focusHabit', {
+                                defaultValue: 'Habit to focus on',
+                              })}
+                              subtitle={
+                                habitId === NOT_SET
+                                  ? t('coaches.settings.pickHabit', {
+                                      defaultValue:
+                                        'Pick a habit, or this coach stays quiet. Habits are yes/no custom measurements.',
+                                    })
+                                  : undefined
+                              }
+                              subtitleNumberOfLines={0}
+                              rightAccessory={
+                                <BottomSheetPicker
+                                  value={habitId}
+                                  options={habitOptionsFor(habitId)}
+                                  title={t('coaches.settings.focusHabit', {
+                                    defaultValue: 'Habit to focus on',
+                                  })}
+                                  containerStyle={{ minWidth: 150 }}
+                                  onSelect={(value) => {
+                                    // A habit that is no longer offered is
+                                    // shown only, never saved again.
+                                    if (
+                                      !habitOptions.some(
+                                        (option) => option.value === value
+                                      )
+                                    ) {
+                                      return;
+                                    }
+                                    // Picking what is saved changes nothing,
+                                    // unless a save is still on its way: then
+                                    // the last pick must still reach the queue.
+                                    if (
+                                      value === habitId &&
+                                      !updateBuiltin.isPending
+                                    ) {
+                                      return;
+                                    }
+                                    updateBuiltin.mutate({
+                                      key: builtinKey,
+                                      body: {
+                                        settings: {
+                                          focus_habit_id:
+                                            value === NOT_SET ? null : value,
+                                        },
+                                      },
+                                    });
+                                  }}
+                                />
+                              }
+                            />
+                          )}
+                        {coach.enabled && coach.write_mode !== undefined && (
+                          <CoachWriteModeRow
+                            value={coach.write_mode}
+                            mainMode={chatWriteMode}
+                            onChange={(writeMode) => {
+                              const body = { write_mode: writeMode };
+                              if (builtinKey) {
+                                updateBuiltin.mutate({ key: builtinKey, body });
+                              } else if (coach.id) {
+                                updateCustom.mutate({ id: coach.id, body });
+                              }
+                            }}
+                          />
+                        )}
+                      </View>
+                    );
+                  })}
+                </SettingsRowGroup>
+              </NotSearchable>
 
-              <SettingsRowGroup
-                title={t('coaches.schedule.title', {
-                  defaultValue: 'When coaches check in',
-                })}
-              >
-                {timeRows.rows}
-              </SettingsRowGroup>
+              <SettingsTarget id="coachSchedule">
+                <SettingsRowGroup
+                  title={t('coaches.schedule.title', {
+                    defaultValue: 'When coaches check in',
+                  })}
+                >
+                  {timeRows.rows}
+                </SettingsRowGroup>
+              </SettingsTarget>
               {timeRows.sheet}
 
-              <SettingsRowGroup
-                title={t('coaches.schedule.maxMessages', {
-                  defaultValue: 'At most this many messages a day',
-                })}
-              >
-                <View className="flex-row items-center justify-between px-4 py-3">
-                  <Text className="text-text-primary text-base">
-                    {t('coaches.schedule.maxMessagesLabel', {
-                      defaultValue: 'Daily limit',
-                    })}
-                  </Text>
-                  <StepperInput
-                    {...maxMessagesStepper}
-                    keyboardType="number-pad"
-                  />
-                </View>
-              </SettingsRowGroup>
+              <SettingsTarget id="coachMaxMessages">
+                <SettingsRowGroup
+                  title={t('coaches.schedule.maxMessages', {
+                    defaultValue: 'At most this many messages a day',
+                  })}
+                >
+                  <View className="flex-row items-center justify-between px-4 py-3">
+                    <Text className="text-text-primary text-base">
+                      {t('coaches.schedule.maxMessagesLabel', {
+                        defaultValue: 'Daily limit',
+                      })}
+                    </Text>
+                    <StepperInput
+                      {...maxMessagesStepper}
+                      keyboardType="number-pad"
+                    />
+                  </View>
+                </SettingsRowGroup>
+              </SettingsTarget>
 
               <SettingsTarget id="coachPause" spaced>
                 <SettingsRowGroup

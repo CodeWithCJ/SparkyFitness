@@ -1,6 +1,7 @@
 import {
   SettingsTarget,
   SettingsTargetScrollView,
+  NotSearchable,
 } from '../components/SettingsTarget';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -324,24 +325,26 @@ const HeartRateZonesSettingsScreen: React.FC<
     onChange: (next: string) => void,
     placeholder?: string
   ) => (
-    <TextInput
-      testID={testID}
-      accessibilityLabel={label}
-      value={value}
-      placeholder={placeholder}
-      onChangeText={(text) => onChange(digitsOnly(text))}
-      keyboardType="number-pad"
-      selectTextOnFocus
-      className="bg-raised rounded-lg text-center font-semibold"
-      style={{
-        width: 80,
-        height: 40,
-        paddingVertical: 0,
-        fontSize: 16,
-        lineHeight: 16,
-        color: textPrimary,
-      }}
-    />
+    <NotSearchable reason="the input of the fields above">
+      <TextInput
+        testID={testID}
+        accessibilityLabel={label}
+        value={value}
+        placeholder={placeholder}
+        onChangeText={(text) => onChange(digitsOnly(text))}
+        keyboardType="number-pad"
+        selectTextOnFocus
+        className="bg-raised rounded-lg text-center font-semibold"
+        style={{
+          width: 80,
+          height: 40,
+          paddingVertical: 0,
+          fontSize: 16,
+          lineHeight: 16,
+          color: textPrimary,
+        }}
+      />
+    </NotSearchable>
   );
 
   const resolved = zones?.resolved;
@@ -496,26 +499,28 @@ const HeartRateZonesSettingsScreen: React.FC<
               </View>
             </SettingsTarget>
 
-            <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
-              <Text className="text-base font-semibold text-text-primary mb-3">
-                {t('heartRateZones.display.title', {
-                  defaultValue: 'Show',
-                })}
-              </Text>
-              <SegmentedControl
-                segments={displaySegments}
-                activeKey={String(draft.displayZones)}
-                onSelect={(key) =>
-                  setDraft({ ...draft, displayZones: key === '4' ? 4 : 5 })
-                }
-              />
-              <Text className="text-sm text-text-secondary mt-3">
-                {t('heartRateZones.display.hint', {
-                  defaultValue:
-                    'Four tiers are Light (zones 1 and 2), Moderate (zone 3), Vigorous (zone 4) and Peak (zone 5). Only what you see changes: zones are still worked out and stored as five.',
-                })}
-              </Text>
-            </View>
+            <SettingsTarget id="displayZones">
+              <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
+                <Text className="text-base font-semibold text-text-primary mb-3">
+                  {t('heartRateZones.display.title', {
+                    defaultValue: 'Show',
+                  })}
+                </Text>
+                <SegmentedControl
+                  segments={displaySegments}
+                  activeKey={String(draft.displayZones)}
+                  onSelect={(key) =>
+                    setDraft({ ...draft, displayZones: key === '4' ? 4 : 5 })
+                  }
+                />
+                <Text className="text-sm text-text-secondary mt-3">
+                  {t('heartRateZones.display.hint', {
+                    defaultValue:
+                      'Four tiers are Light (zones 1 and 2), Moderate (zone 3), Vigorous (zone 4) and Peak (zone 5). Only what you see changes: zones are still worked out and stored as five.',
+                  })}
+                </Text>
+              </View>
+            </SettingsTarget>
 
             <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
               <SettingsTarget id="maxHeartRate">

@@ -1,6 +1,7 @@
 import {
   SettingsTarget,
   SettingsTargetScrollView,
+  NotSearchable,
 } from '../components/SettingsTarget';
 import type { ReactElement } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
@@ -102,36 +103,40 @@ function CycleFeatureRows() {
 
   return (
     <>
-      <SettingsRow
-        icon="wellness"
-        title={title}
-        subtitle={subtitle}
-        subtitleNumberOfLines={0}
-        testID="feature-row-cycle"
-        rightAccessory={
-          <Switch
-            accessibilityLabel={title}
-            value={cycle.on}
-            disabled={cycle.isPending}
-            onValueChange={cycle.setOn}
-            testID="feature-switch-cycle"
-          />
-        }
-      />
+      <NotSearchable reason="the caller wraps each feature">
+        <SettingsRow
+          icon="wellness"
+          title={title}
+          subtitle={subtitle}
+          subtitleNumberOfLines={0}
+          testID="feature-row-cycle"
+          rightAccessory={
+            <Switch
+              accessibilityLabel={title}
+              value={cycle.on}
+              disabled={cycle.isPending}
+              onValueChange={cycle.setOn}
+              testID="feature-switch-cycle"
+            />
+          }
+        />
+      </NotSearchable>
       {cycle.needsSetup && (
         <>
           <View className="h-px bg-border-subtle" />
-          <SettingsRow
-            title={t('featureSettings.cycle.setupAction', {
-              defaultValue: 'Set up',
-            })}
-            subtitle={t('featureSettings.cycle.setupHint', {
-              defaultValue: 'Answer a few questions to finish setting it up.',
-            })}
-            subtitleNumberOfLines={0}
-            onPress={cycle.openSetup}
-            testID="feature-setup-cycle"
-          />
+          <NotSearchable reason="the caller wraps each feature">
+            <SettingsRow
+              title={t('featureSettings.cycle.setupAction', {
+                defaultValue: 'Set up',
+              })}
+              subtitle={t('featureSettings.cycle.setupHint', {
+                defaultValue: 'Answer a few questions to finish setting it up.',
+              })}
+              subtitleNumberOfLines={0}
+              onPress={cycle.openSetup}
+              testID="feature-setup-cycle"
+            />
+          </NotSearchable>
         </>
       )}
     </>
@@ -176,22 +181,24 @@ function ChoiceFeatureRows({
 
   return (
     <>
-      <SettingsRow
-        icon={icon}
-        title={title}
-        subtitle={lines.join('\n')}
-        subtitleNumberOfLines={0}
-        testID={`feature-row-${feature}`}
-        rightAccessory={
-          <Switch
-            accessibilityLabel={title}
-            value={isEnabled(feature)}
-            disabled={choice.state !== 'ready' || choice.isPending}
-            onValueChange={(on) => choice.setFeatureOn(feature, on)}
-            testID={`feature-switch-${feature}`}
-          />
-        }
-      />
+      <NotSearchable reason="the caller wraps each feature">
+        <SettingsRow
+          icon={icon}
+          title={title}
+          subtitle={lines.join('\n')}
+          subtitleNumberOfLines={0}
+          testID={`feature-row-${feature}`}
+          rightAccessory={
+            <Switch
+              accessibilityLabel={title}
+              value={isEnabled(feature)}
+              disabled={choice.state !== 'ready' || choice.isPending}
+              onValueChange={(on) => choice.setFeatureOn(feature, on)}
+              testID={`feature-switch-${feature}`}
+            />
+          }
+        />
+      </NotSearchable>
       {choice.state === 'loadFailed' && (
         <>
           <View className="h-px bg-border-subtle" />

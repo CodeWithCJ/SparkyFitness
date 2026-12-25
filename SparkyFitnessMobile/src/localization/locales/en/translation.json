@@ -317,7 +317,46 @@
         "healthTrends": "graphs charts order",
         "reportsList": "hide order",
         "defaultRange": "days period",
-        "quickActionTiles": "shortcuts plus button"
+        "quickActionTiles": "shortcuts plus button",
+        "fastingCalorieThreshold": "snack drink break fast",
+        "fastingMealDuration": "eating time automatic fast start",
+        "fastingPreEnd": "reminder before goal",
+        "cycleLength": "days override",
+        "periodLength": "days override",
+        "lutealLength": "ovulation",
+        "fertileWindow": "ovulation calendar",
+        "cycleTerminology": "wording labels",
+        "cycleExport": "download json",
+        "cycleReset": "setup again",
+        "watchSetMetrics": "heart rate calories elapsed",
+        "watchUpNext": "swap next exercise",
+        "watchLargerText": "font size",
+        "watchHoldCountdown": "get ready timed",
+        "coachCheckInNow": "run coaches",
+        "coachSchedule": "time schedule",
+        "coachMaxMessages": "daily limit",
+        "activityLevel": "sedentary active",
+        "goalCalculation": "goal mode",
+        "voiceModel": "ai speech",
+        "restSoundSilent": "mute chime",
+        "exerciseCalorieShare": "eat back percentage",
+        "allowNegative": "below goal",
+        "cycleConditions": "pcos endometriosis",
+        "displayZones": "number of zones",
+        "waterReminderInterval": "water drink how often",
+        "waterReminderStart": "water reminder from",
+        "waterReminderEnd": "water reminder until",
+        "treadmillStride": "step length walk run",
+        "treadmillDisplay": "accuracy calibrate distance",
+        "treadmillWatchEstimate": "calibrate distance",
+        "watchTopLine": "elapsed time heart rate",
+        "watchCountdown": "rest timer beep",
+        "aiActiveService": "model provider",
+        "aiVisionService": "vision model",
+        "guidedMode": "voice coach cues",
+        "guidedVoice": "spoken guided speech",
+        "guidedRate": "guided speech speed",
+        "guidedCountdown": "guided count in"
       }
     },
     "rows": {
@@ -4517,8 +4556,8 @@
     "mockup": {
       "customChartsTitle": "Weight and calories",
       "customChartsBadge": "Dashboard",
-      "customChartsSeries": "2 series \u00b7 weekly",
-      "customChartsTrend": "Trend \u22120.3 kg/wk",
+      "customChartsSeries": "2 series · weekly",
+      "customChartsTrend": "Trend −0.3 kg/wk",
       "offlineBadge": "Offline",
       "offlineWaiting": "Waiting to upload",
       "offlineQueueItems": "1 workout, 2 foods, 1 drink",
@@ -9765,7 +9804,8 @@
     "eatingWindowAlertHint": "Alert when your fasting goal is reached and when your eating window opens.",
     "save": "Save fasting settings",
     "saved": "Fasting settings saved",
-    "saveFailed": "Failed to save fasting settings"
+    "saveFailed": "Failed to save fasting settings",
+    "calorieThreshold": "Calorie threshold"
   },
   "fastingReport": {
     "range": {
@@ -12143,7 +12183,8 @@
       "title": "Show",
       "five": "5 zones",
       "four": "4 tiers",
-      "hint": "Four tiers are Light (zones 1 and 2), Moderate (zone 3), Vigorous (zone 4) and Peak (zone 5). Only what you see changes: zones are still worked out and stored as five."
+      "hint": "Four tiers are Light (zones 1 and 2), Moderate (zone 3), Vigorous (zone 4) and Peak (zone 5). Only what you see changes: zones are still worked out and stored as five.",
+      "searchTitle": "Zones shown"
     },
     "fellBack": "Your chosen method needs more information, so zones are shown as % of max heart rate.",
     "maxHr": "Max heart rate (bpm)",

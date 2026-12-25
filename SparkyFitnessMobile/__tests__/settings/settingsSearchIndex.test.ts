@@ -29,8 +29,20 @@ const everything: SettingsAvailability = {
 };
 
 const screensDir = path.join(__dirname, '../../src/screens');
+/** Sections a screen draws from `components/`, which hold targets too. */
+const SECTIONS: Record<string, string[]> = {
+  AiSettings: ['AiServicesSection'],
+  WorkoutSettings: ['GuidedWorkoutSettingsSection'],
+};
 const screenSource = (route: string) =>
-  fs.readFileSync(path.join(screensDir, `${route}Screen.tsx`), 'utf8');
+  [
+    path.join(screensDir, `${route}Screen.tsx`),
+    ...(SECTIONS[route] ?? []).map((name) =>
+      path.join(screensDir, `../components/${name}.tsx`)
+    ),
+  ]
+    .map((file) => fs.readFileSync(file, 'utf8'))
+    .join('\n');
 
 /** The `<SettingsTarget id="…">` ids a screen draws. */
 const targetIds = (source: string) =>

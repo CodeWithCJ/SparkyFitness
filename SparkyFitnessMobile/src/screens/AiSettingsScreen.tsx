@@ -1,6 +1,7 @@
 import {
   SettingsTarget,
   SettingsTargetScrollView,
+  NotSearchable,
 } from '../components/SettingsTarget';
 import Button from '../components/ui/Button';
 import AiServicesSection from '../components/AiServicesSection';
@@ -42,12 +43,14 @@ function ToggleCard({
         <Text className="text-base font-semibold text-text-primary flex-shrink">
           {title}
         </Text>
-        <Switch
-          testID={testID}
-          accessibilityLabel={title}
-          onValueChange={onValueChange}
-          value={value}
-        />
+        <NotSearchable reason="your own MCP servers and switch parts">
+          <Switch
+            testID={testID}
+            accessibilityLabel={title}
+            onValueChange={onValueChange}
+            value={value}
+          />
+        </NotSearchable>
       </View>
       <Text className="text-text-secondary text-sm mt-4">{description}</Text>
     </View>
@@ -160,55 +163,59 @@ const AiSettingsScreen: React.FC<AiSettingsScreenProps> = ({ navigation }) => {
           </View>
         )}
         {servers.length > 0 && (
-          <View testID="chat-mcp-servers-section" className="mb-6">
-            <Text className="text-text-primary text-base font-semibold mb-1">
-              {t('aiSettings.chatMcp.title', {
-                defaultValue: 'Outside tools',
-              })}
-            </Text>
-            <Text className="text-text-secondary text-sm mb-3">
-              {t('aiSettings.chatMcp.description', {
-                defaultValue:
-                  'Your admin added these services from outside SparkyFitness. When one is on, Sparky can send it parts of your chat and read what it sends back. Each is off until you turn it on.',
-              })}
-            </Text>
-            {servers.map((server) => {
-              const label = t('aiSettings.chatMcp.allow', {
-                defaultValue: 'Let Sparky use {{name}}',
-                name: server.name,
-              });
-              return (
-                <View
-                  key={server.id}
-                  className="bg-surface rounded-xl p-3 mb-2 flex-row justify-between items-center"
-                >
-                  <View className="flex-shrink">
-                    <Text className="text-text-primary text-base">{label}</Text>
-                    {server.send_user_id && (
-                      <Text className="text-text-secondary text-sm">
-                        {t('aiSettings.chatMcp.accountId', {
-                          defaultValue: 'Sees your account ID.',
-                        })}
+          <NotSearchable reason="your own MCP servers and switch parts">
+            <View testID="chat-mcp-servers-section" className="mb-6">
+              <Text className="text-text-primary text-base font-semibold mb-1">
+                {t('aiSettings.chatMcp.title', {
+                  defaultValue: 'Outside tools',
+                })}
+              </Text>
+              <Text className="text-text-secondary text-sm mb-3">
+                {t('aiSettings.chatMcp.description', {
+                  defaultValue:
+                    'Your admin added these services from outside SparkyFitness. When one is on, Sparky can send it parts of your chat and read what it sends back. Each is off until you turn it on.',
+                })}
+              </Text>
+              {servers.map((server) => {
+                const label = t('aiSettings.chatMcp.allow', {
+                  defaultValue: 'Let Sparky use {{name}}',
+                  name: server.name,
+                });
+                return (
+                  <View
+                    key={server.id}
+                    className="bg-surface rounded-xl p-3 mb-2 flex-row justify-between items-center"
+                  >
+                    <View className="flex-shrink">
+                      <Text className="text-text-primary text-base">
+                        {label}
                       </Text>
-                    )}
+                      {server.send_user_id && (
+                        <Text className="text-text-secondary text-sm">
+                          {t('aiSettings.chatMcp.accountId', {
+                            defaultValue: 'Sees your account ID.',
+                          })}
+                        </Text>
+                      )}
+                    </View>
+                    <Switch
+                      testID={`chat-mcp-server-switch-${server.id}`}
+                      accessibilityLabel={label}
+                      value={server.enabled}
+                      disabled={savingServerIds.includes(server.id)}
+                      onValueChange={(enabled) =>
+                        save({
+                          server_id: server.id,
+                          enabled,
+                          send_user_id: server.send_user_id,
+                        })
+                      }
+                    />
                   </View>
-                  <Switch
-                    testID={`chat-mcp-server-switch-${server.id}`}
-                    accessibilityLabel={label}
-                    value={server.enabled}
-                    disabled={savingServerIds.includes(server.id)}
-                    onValueChange={(enabled) =>
-                      save({
-                        server_id: server.id,
-                        enabled,
-                        send_user_id: server.send_user_id,
-                      })
-                    }
-                  />
-                </View>
-              );
-            })}
-          </View>
+                );
+              })}
+            </View>
+          </NotSearchable>
         )}
         <Text className="text-text-primary text-base font-semibold mb-1">
           {t('aiSettings.server.inUseTitle', { defaultValue: 'In use now' })}

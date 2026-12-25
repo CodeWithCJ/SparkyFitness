@@ -742,56 +742,65 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
               />
             </SettingsTarget>
             {waterReminderEnabled && (
-              <SettingsRow
-                title={t('notificationSettings.waterReminderInterval', {
-                  defaultValue: 'Remind After',
-                })}
-                subtitle={
-                  <View className="mt-2">
-                    <SegmentedControl
-                      segments={intervalSegments}
-                      activeKey={
-                        String(waterReminderIntervalHours) as IntervalKey
-                      }
-                      onSelect={handleIntervalSelect}
-                    />
-                  </View>
-                }
-              />
+              <SettingsTarget id="waterReminderInterval">
+                <SettingsRow
+                  title={t('notificationSettings.waterReminderInterval', {
+                    defaultValue: 'Remind After',
+                  })}
+                  subtitle={
+                    <View className="mt-2">
+                      <SegmentedControl
+                        segments={intervalSegments}
+                        activeKey={
+                          String(waterReminderIntervalHours) as IntervalKey
+                        }
+                        onSelect={handleIntervalSelect}
+                      />
+                    </View>
+                  }
+                />
+              </SettingsTarget>
             )}
             {waterReminderEnabled && (
-              <SettingsRow
-                title={t('notificationSettings.waterReminderStart', {
-                  defaultValue: 'Start Time',
-                })}
-                onPress={() => startTimeSheetRef.current?.present()}
-                accessibilityLabel={t(
-                  'notificationSettings.waterReminderStartAccessibility',
-                  { defaultValue: 'Start time, {{time}}', time: startTimeLabel }
-                )}
-                rightAccessory={
-                  <Text className="text-sm text-text-secondary">
-                    {startTimeLabel}
-                  </Text>
-                }
-              />
+              <SettingsTarget id="waterReminderStart">
+                <SettingsRow
+                  title={t('notificationSettings.waterReminderStart', {
+                    defaultValue: 'Start Time',
+                  })}
+                  onPress={() => startTimeSheetRef.current?.present()}
+                  accessibilityLabel={t(
+                    'notificationSettings.waterReminderStartAccessibility',
+                    {
+                      defaultValue: 'Start time, {{time}}',
+                      time: startTimeLabel,
+                    }
+                  )}
+                  rightAccessory={
+                    <Text className="text-sm text-text-secondary">
+                      {startTimeLabel}
+                    </Text>
+                  }
+                />
+              </SettingsTarget>
             )}
             {waterReminderEnabled && (
-              <SettingsRow
-                title={t('notificationSettings.waterReminderEnd', {
-                  defaultValue: 'End Time',
-                })}
-                onPress={() => endTimeSheetRef.current?.present()}
-                accessibilityLabel={t(
-                  'notificationSettings.waterReminderEndAccessibility',
-                  { defaultValue: 'End time, {{time}}', time: endTimeLabel }
-                )}
-                rightAccessory={
-                  <Text className="text-sm text-text-secondary">
-                    {endTimeLabel}
-                  </Text>
-                }
-              />
+              <SettingsTarget id="waterReminderEnd">
+                <SettingsRow
+                  title={t('notificationSettings.waterReminderEnd', {
+                    defaultValue: 'End Time',
+                  })}
+                  onPress={() => endTimeSheetRef.current?.present()}
+                  accessibilityLabel={t(
+                    'notificationSettings.waterReminderEndAccessibility',
+                    { defaultValue: 'End time, {{time}}', time: endTimeLabel }
+                  )}
+                  rightAccessory={
+                    <Text className="text-sm text-text-secondary">
+                      {endTimeLabel}
+                    </Text>
+                  }
+                />
+              </SettingsTarget>
             )}
           </SettingsRowGroup>
         )}

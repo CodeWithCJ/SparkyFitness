@@ -40,7 +40,8 @@ export type SettingsSearchRoute =
   | 'AddMenuSettings'
   | 'WarmupSettings'
   | 'HeartRateZonesSettings'
-  | 'HealthTrendsSettings';
+  | 'HealthTrendsSettings'
+  | 'TreadmillSettings';
 
 export interface SettingsSearchEntry extends SettingsSearchable {
   id: string;
@@ -1008,6 +1009,519 @@ export function buildSettingsSearchIndex(
         route: 'FastingSettings',
         settingId: 'fastingProtocol',
       },
+    a.connected &&
+      a.isOn('fasting') && {
+        id: 'fastingCalorieThreshold',
+        title: t('fastingSettings.calorieThreshold', {
+          defaultValue: 'Calorie threshold',
+        }),
+        path: t('settings.rows.fasting', { defaultValue: 'Fasting' }),
+        keywords: t('settings.search.keywords.fastingCalorieThreshold', {
+          defaultValue: 'snack drink break fast',
+        }),
+        route: 'FastingSettings',
+        settingId: 'fastingCalorieThreshold',
+      },
+    a.connected &&
+      a.isOn('fasting') && {
+        id: 'fastingMealDuration',
+        title: t('fastingSettings.mealDuration', {
+          defaultValue: 'Meal duration',
+        }),
+        path: t('settings.rows.fasting', { defaultValue: 'Fasting' }),
+        keywords: t('settings.search.keywords.fastingMealDuration', {
+          defaultValue: 'eating time automatic fast start',
+        }),
+        route: 'FastingSettings',
+        settingId: 'fastingMealDuration',
+      },
+    a.connected &&
+      a.isOn('fasting') && {
+        id: 'fastingPreEnd',
+        title: t('fastingSettings.preEndAlert', {
+          defaultValue: 'Pre-goal warning (minutes)',
+        }),
+        path: t('settings.rows.fasting', { defaultValue: 'Fasting' }),
+        keywords: t('settings.search.keywords.fastingPreEnd', {
+          defaultValue: 'reminder before goal',
+        }),
+        route: 'FastingSettings',
+        settingId: 'fastingPreEnd',
+      },
+    a.connected &&
+      a.isOn('cycle') &&
+      a.cycleReady &&
+      !a.discreet && {
+        id: 'cycleLength',
+        title: t('cycleSettings.fields.averageCycleLength', {
+          defaultValue: 'Average Cycle Length',
+        }),
+        path: cycleName,
+        keywords: t('settings.search.keywords.cycleLength', {
+          defaultValue: 'days override',
+        }),
+        route: 'CycleSettings',
+        settingId: 'cycleLength',
+      },
+    a.connected &&
+      a.isOn('cycle') &&
+      a.cycleReady &&
+      !a.discreet && {
+        id: 'periodLength',
+        title: t('cycleSettings.fields.averagePeriodLength', {
+          defaultValue: 'Average Period Length',
+        }),
+        path: cycleName,
+        keywords: t('settings.search.keywords.periodLength', {
+          defaultValue: 'days override',
+        }),
+        route: 'CycleSettings',
+        settingId: 'periodLength',
+      },
+    a.connected &&
+      a.isOn('cycle') &&
+      a.cycleReady &&
+      !a.discreet && {
+        id: 'lutealLength',
+        title: t('cycleSettings.fields.lutealLength', {
+          defaultValue: 'Luteal Phase Length',
+        }),
+        path: cycleName,
+        keywords: t('settings.search.keywords.lutealLength', {
+          defaultValue: 'ovulation',
+        }),
+        route: 'CycleSettings',
+        settingId: 'lutealLength',
+      },
+    a.connected &&
+      a.isOn('cycle') &&
+      a.cycleReady &&
+      !a.discreet && {
+        id: 'fertileWindow',
+        title: t('cycleSettings.fields.showFertileWindow', {
+          defaultValue: 'Show Fertile Window',
+        }),
+        path: cycleName,
+        keywords: t('settings.search.keywords.fertileWindow', {
+          defaultValue: 'ovulation calendar',
+        }),
+        route: 'CycleSettings',
+        settingId: 'fertileWindow',
+      },
+    a.connected &&
+      a.isOn('cycle') &&
+      a.cycleReady && {
+        id: 'cycleTerminology',
+        title: t('cycleSettings.fields.terminology', {
+          defaultValue: 'Terminology',
+        }),
+        path: cycleName,
+        keywords: t('settings.search.keywords.cycleTerminology', {
+          defaultValue: 'wording labels',
+        }),
+        route: 'CycleSettings',
+        settingId: 'cycleTerminology',
+      },
+    a.connected &&
+      a.isOn('cycle') &&
+      a.cycleReady &&
+      !a.discreet && {
+        id: 'cycleExport',
+        title: t('cycleSettings.fields.export', {
+          defaultValue: 'Export Cycle & Pregnancy Data',
+        }),
+        path: cycleName,
+        keywords: t('settings.search.keywords.cycleExport', {
+          defaultValue: 'download json',
+        }),
+        route: 'CycleSettings',
+        settingId: 'cycleExport',
+      },
+    a.connected &&
+      a.isOn('cycle') &&
+      a.cycleReady && {
+        id: 'cycleReset',
+        title: t('cycleSettings.fields.reset', {
+          defaultValue: 'Reset Onboarding Wizard',
+        }),
+        path: cycleName,
+        keywords: t('settings.search.keywords.cycleReset', {
+          defaultValue: 'setup again',
+        }),
+        route: 'CycleSettings',
+        settingId: 'cycleReset',
+      },
+    a.watch &&
+      a.isIOS && {
+        id: 'watchSetMetrics',
+        title: t('watchSettings.setScreenMetricsTitle', {
+          defaultValue: 'Metrics on the set screen',
+        }),
+        path: watchName,
+        keywords: t('settings.search.keywords.watchSetMetrics', {
+          defaultValue: 'heart rate calories elapsed',
+        }),
+        route: 'WatchSettings',
+        settingId: 'watchSetMetrics',
+      },
+    a.watch &&
+      a.isIOS && {
+        id: 'watchUpNext',
+        title: t('watchSettings.upNextTitle', {
+          defaultValue: 'Up Next page',
+        }),
+        path: watchName,
+        keywords: t('settings.search.keywords.watchUpNext', {
+          defaultValue: 'swap next exercise',
+        }),
+        route: 'WatchSettings',
+        settingId: 'watchUpNext',
+      },
+    a.watch &&
+      a.isIOS && {
+        id: 'watchLargerText',
+        title: t('watchSettings.largerTextTitle', {
+          defaultValue: 'Larger text on the watch',
+        }),
+        path: watchName,
+        keywords: t('settings.search.keywords.watchLargerText', {
+          defaultValue: 'font size',
+        }),
+        route: 'WatchSettings',
+        settingId: 'watchLargerText',
+      },
+    a.watch && {
+      id: 'watchHoldCountdown',
+      title: t('watchSettings.holdCountdownTitle', {
+        defaultValue: 'Countdown before holds',
+      }),
+      path: watchName,
+      keywords: t('settings.search.keywords.watchHoldCountdown', {
+        defaultValue: 'get ready timed',
+      }),
+      route: 'WatchSettings',
+      settingId: 'watchHoldCountdown',
+    },
+    a.connected &&
+      a.coaches && {
+        id: 'coachCheckInNow',
+        title: t('coaches.checkInNow.title', {
+          defaultValue: 'Check in now',
+        }),
+        path: t('coaches.settings.title', { defaultValue: 'Coaches' }),
+        keywords: t('settings.search.keywords.coachCheckInNow', {
+          defaultValue: 'run coaches',
+        }),
+        route: 'CoachSettings',
+        settingId: 'coachCheckInNow',
+      },
+    a.connected &&
+      a.coaches && {
+        id: 'coachSchedule',
+        title: t('coaches.schedule.title', {
+          defaultValue: 'When coaches check in',
+        }),
+        path: t('coaches.settings.title', { defaultValue: 'Coaches' }),
+        keywords: t('settings.search.keywords.coachSchedule', {
+          defaultValue: 'time schedule',
+        }),
+        route: 'CoachSettings',
+        settingId: 'coachSchedule',
+      },
+    a.connected &&
+      a.coaches && {
+        id: 'coachMaxMessages',
+        title: t('coaches.schedule.maxMessages', {
+          defaultValue: 'At most this many messages a day',
+        }),
+        path: t('coaches.settings.title', { defaultValue: 'Coaches' }),
+        keywords: t('settings.search.keywords.coachMaxMessages', {
+          defaultValue: 'daily limit',
+        }),
+        route: 'CoachSettings',
+        settingId: 'coachMaxMessages',
+      },
+    a.connected && {
+      id: 'activityLevel',
+      title: t('calorieSettings.activityLevel', {
+        defaultValue: 'Activity Level',
+      }),
+      path: t('settings.rows.calories', { defaultValue: 'Calories & BMR' }),
+      keywords: t('settings.search.keywords.activityLevel', {
+        defaultValue: 'sedentary active',
+      }),
+      route: 'CalorieSettings',
+      settingId: 'activityLevel',
+    },
+    a.connected && {
+      id: 'goalCalculation',
+      title: t('calorieSettings.goalMode.calculationMethod', {
+        defaultValue: 'Calculation Method',
+      }),
+      path: t('settings.rows.calories', { defaultValue: 'Calories & BMR' }),
+      keywords: t('settings.search.keywords.goalCalculation', {
+        defaultValue: 'goal mode',
+      }),
+      route: 'CalorieSettings',
+      settingId: 'goalCalculation',
+    },
+    a.connected && {
+      id: 'voiceModel',
+      title: t('voiceSettings.model', {
+        defaultValue: 'Voice model',
+      }),
+      path: t('voiceSettings.open', { defaultValue: 'Voice settings' }),
+      keywords: t('settings.search.keywords.voiceModel', {
+        defaultValue: 'ai speech',
+      }),
+      route: 'ChatSettings',
+      settingId: 'voiceModel',
+    },
+    {
+      id: 'restSoundSilent',
+      title: t('workoutSettings.restSoundSilent', {
+        defaultValue: 'Play through silent mode',
+      }),
+      path: t('settings.rows.workout', { defaultValue: 'Workout' }),
+      keywords: t('settings.search.keywords.restSoundSilent', {
+        defaultValue: 'mute chime',
+      }),
+      route: 'WorkoutSettings',
+      settingId: 'restSoundSilent',
+    },
+    a.connected && {
+      id: 'exerciseCalorieShare',
+      title: t('calorieSettings.exerciseCaloriesApplied', {
+        defaultValue: 'Exercise Calories Applied',
+      }),
+      path: t('settings.rows.calories', { defaultValue: 'Calories & BMR' }),
+      keywords: t('settings.search.keywords.exerciseCalorieShare', {
+        defaultValue: 'eat back percentage',
+      }),
+      route: 'CalorieSettings',
+      settingId: 'exerciseCalorieShare',
+    },
+    a.connected && {
+      id: 'allowNegative',
+      title: t('calorieSettings.allowNegative', {
+        defaultValue: 'Allow Lower Fallback Projection',
+      }),
+      path: t('settings.rows.calories', { defaultValue: 'Calories & BMR' }),
+      keywords: t('settings.search.keywords.allowNegative', {
+        defaultValue: 'below goal',
+      }),
+      route: 'CalorieSettings',
+      settingId: 'allowNegative',
+    },
+    a.connected &&
+      a.isOn('cycle') &&
+      a.cycleReady &&
+      !a.discreet && {
+        id: 'cycleConditions',
+        title: t('cycleSettings.groups.conditions', {
+          defaultValue: 'Conditions',
+        }),
+        path: cycleName,
+        keywords: t('settings.search.keywords.cycleConditions', {
+          defaultValue: 'pcos endometriosis',
+        }),
+        route: 'CycleSettings',
+        settingId: 'cycleConditions',
+      },
+    a.connected && {
+      id: 'displayZones',
+      title: t('heartRateZones.display.searchTitle', {
+        defaultValue: 'Zones shown',
+      }),
+      path: t('settings.rows.heartRateZones', {
+        defaultValue: 'Heart Rate Zones',
+      }),
+      keywords: t('settings.search.keywords.displayZones', {
+        defaultValue: 'number of zones',
+      }),
+      route: 'HeartRateZonesSettings',
+      settingId: 'displayZones',
+    },
+    {
+      id: 'waterReminderInterval',
+      title: t('notificationSettings.waterReminderInterval', {
+        defaultValue: 'Remind After',
+      }),
+      path: t('settings.notifications.title', {
+        defaultValue: 'Notifications',
+      }),
+      keywords: t('settings.search.keywords.waterReminderInterval', {
+        defaultValue: 'water drink how often',
+      }),
+      route: 'NotificationSettings',
+      settingId: a.alerts ? 'waterReminderInterval' : 'allowNotifications',
+    },
+    {
+      id: 'waterReminderStart',
+      title: t('notificationSettings.waterReminderStart', {
+        defaultValue: 'Start Time',
+      }),
+      path: t('settings.notifications.title', {
+        defaultValue: 'Notifications',
+      }),
+      keywords: t('settings.search.keywords.waterReminderStart', {
+        defaultValue: 'water reminder from',
+      }),
+      route: 'NotificationSettings',
+      settingId: a.alerts ? 'waterReminderStart' : 'allowNotifications',
+    },
+    {
+      id: 'waterReminderEnd',
+      title: t('notificationSettings.waterReminderEnd', {
+        defaultValue: 'End Time',
+      }),
+      path: t('settings.notifications.title', {
+        defaultValue: 'Notifications',
+      }),
+      keywords: t('settings.search.keywords.waterReminderEnd', {
+        defaultValue: 'water reminder until',
+      }),
+      route: 'NotificationSettings',
+      settingId: a.alerts ? 'waterReminderEnd' : 'allowNotifications',
+    },
+    {
+      id: 'treadmillStride',
+      title: t('treadmillSettings.strideSection', {
+        defaultValue: 'Your stride',
+      }),
+      path: t('workoutSettings.treadmillStride', {
+        defaultValue: 'Treadmill & stride',
+      }),
+      keywords: t('settings.search.keywords.treadmillStride', {
+        defaultValue: 'step length walk run',
+      }),
+      route: 'TreadmillSettings',
+      settingId: 'treadmillStride',
+    },
+    {
+      id: 'treadmillDisplay',
+      title: t('treadmillSettings.treadmillRow', {
+        defaultValue: 'Treadmill display',
+      }),
+      path: t('workoutSettings.treadmillStride', {
+        defaultValue: 'Treadmill & stride',
+      }),
+      keywords: t('settings.search.keywords.treadmillDisplay', {
+        defaultValue: 'accuracy calibrate distance',
+      }),
+      route: 'TreadmillSettings',
+      settingId: 'treadmillDisplay',
+    },
+    {
+      id: 'treadmillWatchEstimate',
+      title: t('treadmillSettings.watchScale', {
+        defaultValue: 'Watch’s own estimate',
+      }),
+      path: t('workoutSettings.treadmillStride', {
+        defaultValue: 'Treadmill & stride',
+      }),
+      keywords: t('settings.search.keywords.treadmillWatchEstimate', {
+        defaultValue: 'calibrate distance',
+      }),
+      route: 'TreadmillSettings',
+      settingId: 'treadmillWatchEstimate',
+    },
+    a.watch && {
+      id: 'watchTopLine',
+      title: t('watchSettings.topLineTitle', {
+        defaultValue: 'Top line',
+      }),
+      path: watchName,
+      keywords: t('settings.search.keywords.watchTopLine', {
+        defaultValue: 'elapsed time heart rate',
+      }),
+      route: 'WatchSettings',
+      settingId: 'watchTopLine',
+    },
+    a.watch && {
+      id: 'watchCountdown',
+      title: t('watchSettings.countdownTitle', {
+        defaultValue: 'Countdown sound & haptic',
+      }),
+      path: watchName,
+      keywords: t('settings.search.keywords.watchCountdown', {
+        defaultValue: 'rest timer beep',
+      }),
+      route: 'WatchSettings',
+      settingId: 'watchCountdown',
+    },
+    a.connected && {
+      id: 'aiActiveService',
+      title: t('aiServices.activeLabel', {
+        defaultValue: 'Used for chat and AI features',
+      }),
+      path: t('settings.rows.ai', { defaultValue: 'AI' }),
+      keywords: t('settings.search.keywords.aiActiveService', {
+        defaultValue: 'model provider',
+      }),
+      route: 'AiSettings',
+      settingId: 'aiActiveService',
+    },
+    a.connected && {
+      id: 'aiVisionService',
+      title: t('aiServices.visionLabel', {
+        defaultValue: 'Used for photos and labels',
+      }),
+      path: t('settings.rows.ai', { defaultValue: 'AI' }),
+      keywords: t('settings.search.keywords.aiVisionService', {
+        defaultValue: 'vision model',
+      }),
+      route: 'AiSettings',
+      settingId: 'aiVisionService',
+    },
+    {
+      id: 'guidedMode',
+      title: t('guidedWorkout.settings.enabled', {
+        defaultValue: 'Guided mode',
+      }),
+      path: t('settings.rows.workout', { defaultValue: 'Workout' }),
+      keywords: t('settings.search.keywords.guidedMode', {
+        defaultValue: 'voice coach cues',
+      }),
+      route: 'WorkoutSettings',
+      settingId: 'guidedMode',
+    },
+    {
+      id: 'guidedVoice',
+      title: t('guidedWorkout.settings.voice', {
+        defaultValue: 'Voice',
+      }),
+      path: t('settings.rows.workout', { defaultValue: 'Workout' }),
+      keywords: t('settings.search.keywords.guidedVoice', {
+        defaultValue: 'spoken guided speech',
+      }),
+      route: 'WorkoutSettings',
+      settingId: 'guidedVoice',
+    },
+    {
+      id: 'guidedRate',
+      title: t('guidedWorkout.settings.rate', {
+        defaultValue: 'Speech rate',
+      }),
+      path: t('settings.rows.workout', { defaultValue: 'Workout' }),
+      keywords: t('settings.search.keywords.guidedRate', {
+        defaultValue: 'guided speech speed',
+      }),
+      route: 'WorkoutSettings',
+      settingId: 'guidedRate',
+    },
+    {
+      id: 'guidedCountdown',
+      title: t('guidedWorkout.settings.countdown', {
+        defaultValue: 'Get-ready countdown',
+      }),
+      path: t('settings.rows.workout', { defaultValue: 'Workout' }),
+      keywords: t('settings.search.keywords.guidedCountdown', {
+        defaultValue: 'guided count in',
+      }),
+      route: 'WorkoutSettings',
+      settingId: 'guidedCountdown',
+    },
     a.connected &&
       a.isOn('fasting') && {
         id: 'eatingWindowAlert',

@@ -1,6 +1,7 @@
 import {
   SettingsTarget,
   SettingsTargetScrollView,
+  NotSearchable,
 } from '../components/SettingsTarget';
 import React, { useCallback } from 'react';
 import { Linking, Platform, View } from 'react-native';
@@ -316,39 +317,47 @@ const AppSettingsScreen: React.FC<AppSettingsScreenProps> = ({
         />
         <SettingsRowGroup>
           {isConnected && (
+            <NotSearchable reason="the page it opens is listed on its own">
+              <SettingsRow
+                icon="dashboard-settings"
+                title={t('settings.rows.dashboard', {
+                  defaultValue: 'Dashboard',
+                })}
+                onPress={() => navigation.navigate('DashboardSettings')}
+                iconColor={catGreen}
+              />
+            </NotSearchable>
+          )}
+          {isConnected && (
+            <NotSearchable reason="the page it opens is listed on its own">
+              <SettingsRow
+                icon="diary-settings"
+                title={t('settings.rows.diary', { defaultValue: 'Diary' })}
+                onPress={() => navigation.navigate('DiarySettings')}
+                iconColor={catTeal}
+              />
+            </NotSearchable>
+          )}
+          {isConnected && (
+            <NotSearchable reason="the page it opens is listed on its own">
+              <SettingsRow
+                icon="chart-bar"
+                title={t('settings.rows.reports', { defaultValue: 'Reports' })}
+                onPress={() => navigation.navigate('ReportsSettings')}
+                iconColor={catBlue}
+              />
+            </NotSearchable>
+          )}
+          <NotSearchable reason="the page it opens is listed on its own">
             <SettingsRow
-              icon="dashboard-settings"
-              title={t('settings.rows.dashboard', {
-                defaultValue: 'Dashboard',
+              icon="add-circle"
+              title={t('settings.rows.addMenu', {
+                defaultValue: 'Quick Actions',
               })}
-              onPress={() => navigation.navigate('DashboardSettings')}
-              iconColor={catGreen}
-            />
-          )}
-          {isConnected && (
-            <SettingsRow
-              icon="diary-settings"
-              title={t('settings.rows.diary', { defaultValue: 'Diary' })}
-              onPress={() => navigation.navigate('DiarySettings')}
-              iconColor={catTeal}
-            />
-          )}
-          {isConnected && (
-            <SettingsRow
-              icon="chart-bar"
-              title={t('settings.rows.reports', { defaultValue: 'Reports' })}
-              onPress={() => navigation.navigate('ReportsSettings')}
+              onPress={() => navigation.navigate('AddMenuSettings')}
               iconColor={catBlue}
             />
-          )}
-          <SettingsRow
-            icon="add-circle"
-            title={t('settings.rows.addMenu', {
-              defaultValue: 'Quick Actions',
-            })}
-            onPress={() => navigation.navigate('AddMenuSettings')}
-            iconColor={catBlue}
-          />
+          </NotSearchable>
         </SettingsRowGroup>
         {isConnected && (
           <SettingsSectionTitle

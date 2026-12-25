@@ -1,6 +1,7 @@
 import {
   SettingsTarget,
   SettingsTargetScrollView,
+  NotSearchable,
 } from '../components/SettingsTarget';
 import { useCallback, useState } from 'react';
 import { View, Text } from 'react-native';
@@ -157,34 +158,36 @@ export default function ChatSettingsScreen(
                     defaultValue: 'Recognition',
                   })}
                 </Text>
-                <View
-                  pointerEvents={mutation.isPending ? 'none' : 'auto'}
-                  accessibilityState={{ disabled: mutation.isPending }}
-                >
-                  <SegmentedControl
-                    segments={[
-                      {
-                        key: 'system',
-                        label: t('voiceSettings.system', {
-                          defaultValue: 'System (default)',
-                        }),
-                      },
-                      {
-                        key: 'ai',
-                        label: t('voiceSettings.ai', {
-                          defaultValue: 'AI transcription',
-                        }),
-                      },
-                    ]}
-                    activeKey={aiMode ? 'ai' : 'system'}
-                    onSelect={(mode) => {
-                      if (mutation.isPending) return;
-                      setChoosingAi(mode === 'ai');
-                      if (mode === 'system')
-                        mutation.mutate({ active_voice_ai_service_id: null });
-                    }}
-                  />
-                </View>
+                <SettingsTarget id="voiceModel">
+                  <View
+                    pointerEvents={mutation.isPending ? 'none' : 'auto'}
+                    accessibilityState={{ disabled: mutation.isPending }}
+                  >
+                    <SegmentedControl
+                      segments={[
+                        {
+                          key: 'system',
+                          label: t('voiceSettings.system', {
+                            defaultValue: 'System (default)',
+                          }),
+                        },
+                        {
+                          key: 'ai',
+                          label: t('voiceSettings.ai', {
+                            defaultValue: 'AI transcription',
+                          }),
+                        },
+                      ]}
+                      activeKey={aiMode ? 'ai' : 'system'}
+                      onSelect={(mode) => {
+                        if (mutation.isPending) return;
+                        setChoosingAi(mode === 'ai');
+                        if (mode === 'system')
+                          mutation.mutate({ active_voice_ai_service_id: null });
+                      }}
+                    />
+                  </View>
+                </SettingsTarget>
                 <Text className="text-sm text-text-secondary">
                   {aiMode
                     ? t('voiceSettings.aiHint', {
@@ -231,22 +234,24 @@ export default function ChatSettingsScreen(
                       <View
                         pointerEvents={mutation.isPending ? 'none' : 'auto'}
                       >
-                        <BottomSheetPicker
-                          value={preferences.active_voice_ai_service_id ?? ''}
-                          options={options}
-                          title={t('voiceSettings.model', {
-                            defaultValue: 'Voice model',
-                          })}
-                          placeholder={t('voiceSettings.chooseModel', {
-                            defaultValue: 'Choose a model',
-                          })}
-                          onSelect={(id) => {
-                            if (!mutation.isPending)
-                              mutation.mutate({
-                                active_voice_ai_service_id: id,
-                              });
-                          }}
-                        />
+                        <NotSearchable reason="x">
+                          <BottomSheetPicker
+                            value={preferences.active_voice_ai_service_id ?? ''}
+                            options={options}
+                            title={t('voiceSettings.model', {
+                              defaultValue: 'Voice model',
+                            })}
+                            placeholder={t('voiceSettings.chooseModel', {
+                              defaultValue: 'Choose a model',
+                            })}
+                            onSelect={(id) => {
+                              if (!mutation.isPending)
+                                mutation.mutate({
+                                  active_voice_ai_service_id: id,
+                                });
+                            }}
+                          />
+                        </NotSearchable>
                       </View>
                     )}
                     {!!preferences.active_voice_ai_service_id &&

@@ -1,6 +1,7 @@
 import {
   SettingsTarget,
   SettingsTargetScrollView,
+  NotSearchable,
 } from '../components/SettingsTarget';
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -405,24 +406,28 @@ const ReportsSettingsScreen: React.FC<ReportsSettingsScreenProps> = ({
     keys: readonly ReportSectionKey[],
     labelFor: (key: ReportSectionKey) => string
   ) => (
-    <View>
-      <Text className="text-text-primary text-base font-semibold mt-6 mb-1">
-        {title}
-      </Text>
-      {keys.map((key) => (
-        <SettingsRow
-          key={key}
-          title={labelFor(key)}
-          rightAccessory={
-            <Switch
-              testID={`${prefix}-${key}`}
-              value={!hiddenReportSections.includes(key)}
-              onValueChange={(enabled) => setReportSectionHidden(key, !enabled)}
-            />
-          }
-        />
-      ))}
-    </View>
+    <NotSearchable reason="the reports of the list above">
+      <View>
+        <Text className="text-text-primary text-base font-semibold mt-6 mb-1">
+          {title}
+        </Text>
+        {keys.map((key) => (
+          <SettingsRow
+            key={key}
+            title={labelFor(key)}
+            rightAccessory={
+              <Switch
+                testID={`${prefix}-${key}`}
+                value={!hiddenReportSections.includes(key)}
+                onValueChange={(enabled) =>
+                  setReportSectionHidden(key, !enabled)
+                }
+              />
+            }
+          />
+        ))}
+      </View>
+    </NotSearchable>
   );
 
   const sectionLabel = (key: ReportSectionKey): string =>
@@ -498,11 +503,13 @@ const ReportsSettingsScreen: React.FC<ReportsSettingsScreenProps> = ({
               'The window a report opens on. You can still switch it while viewing a report.',
           })}
         </Text>
-        <SegmentedControl
-          segments={trendRangeSegments(t)}
-          activeKey={reportDefaultRange}
-          onSelect={setReportDefaultRange}
-        />
+        <NotSearchable reason="the control of Default range">
+          <SegmentedControl
+            segments={trendRangeSegments(t)}
+            activeKey={reportDefaultRange}
+            onSelect={setReportDefaultRange}
+          />
+        </NotSearchable>
 
         {renderSections(
           t('reportsSettings.nutritionSections', {

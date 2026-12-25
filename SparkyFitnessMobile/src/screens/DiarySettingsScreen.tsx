@@ -1,6 +1,7 @@
 import {
   SettingsTarget,
   SettingsTargetScrollView,
+  NotSearchable,
 } from '../components/SettingsTarget';
 import React, { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -179,22 +180,24 @@ const DiarySettingsScreen: React.FC<DiarySettingsScreenProps> = () => {
     }
 
     return (
-      <SettingsRowGroup>
-        {customNutrients.map((cn) => (
-          <SettingsRow
-            key={cn.id}
-            title={cn.name}
-            subtitle={cn.unit}
-            rightAccessory={
-              <Switch
-                accessibilityLabel={cn.name}
-                value={base.includes(cn.name)}
-                onValueChange={(value) => handleToggle(cn.name, value)}
-              />
-            }
-          />
-        ))}
-      </SettingsRowGroup>
+      <NotSearchable reason="your own nutrients">
+        <SettingsRowGroup>
+          {customNutrients.map((cn) => (
+            <SettingsRow
+              key={cn.id}
+              title={cn.name}
+              subtitle={cn.unit}
+              rightAccessory={
+                <Switch
+                  accessibilityLabel={cn.name}
+                  value={base.includes(cn.name)}
+                  onValueChange={(value) => handleToggle(cn.name, value)}
+                />
+              }
+            />
+          ))}
+        </SettingsRowGroup>
+      </NotSearchable>
     );
   };
 

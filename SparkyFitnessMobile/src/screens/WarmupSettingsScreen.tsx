@@ -1,6 +1,7 @@
 import {
   SettingsTarget,
   SettingsTargetScrollView,
+  NotSearchable,
 } from '../components/SettingsTarget';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -62,33 +63,35 @@ const StepField: React.FC<StepFieldProps> = ({
   const textPrimary = useCSSVariable('--color-text-primary') as string;
   return (
     <View className="flex-row items-center">
-      <TextInput
-        testID={testID}
-        accessibilityLabel={label}
-        value={draft ?? String(value)}
-        onChangeText={(text) =>
-          setDraft(text.replace(/[^0-9]/g, '').slice(0, 3))
-        }
-        onBlur={() => {
-          const parsed = parseWhole(draft ?? '');
-          if (parsed != null && parsed >= 1) onCommit(Math.min(parsed, max));
-          setDraft(null);
-        }}
-        keyboardType="number-pad"
-        selectTextOnFocus
-        className="font-semibold text-center bg-raised rounded-lg"
-        // A line height taller than the font pushes the digits down inside a
-        // fixed-height field on iOS; keep it equal and drop the padding so they
-        // sit in the middle.
-        style={{
-          width: 56,
-          height: 40,
-          paddingVertical: 0,
-          fontSize: 16,
-          lineHeight: 16,
-          color: textPrimary,
-        }}
-      />
+      <NotSearchable reason="the caller wraps each step">
+        <TextInput
+          testID={testID}
+          accessibilityLabel={label}
+          value={draft ?? String(value)}
+          onChangeText={(text) =>
+            setDraft(text.replace(/[^0-9]/g, '').slice(0, 3))
+          }
+          onBlur={() => {
+            const parsed = parseWhole(draft ?? '');
+            if (parsed != null && parsed >= 1) onCommit(Math.min(parsed, max));
+            setDraft(null);
+          }}
+          keyboardType="number-pad"
+          selectTextOnFocus
+          className="font-semibold text-center bg-raised rounded-lg"
+          // A line height taller than the font pushes the digits down inside a
+          // fixed-height field on iOS; keep it equal and drop the padding so they
+          // sit in the middle.
+          style={{
+            width: 56,
+            height: 40,
+            paddingVertical: 0,
+            fontSize: 16,
+            lineHeight: 16,
+            color: textPrimary,
+          }}
+        />
+      </NotSearchable>
       {suffix ? (
         <Text className="text-text-secondary text-base ml-1.5">{suffix}</Text>
       ) : null}

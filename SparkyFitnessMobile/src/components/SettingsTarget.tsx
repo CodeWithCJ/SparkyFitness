@@ -178,3 +178,13 @@ export const SettingsTarget: React.FC<SettingsTargetProps> = ({
     </View>
   );
 };
+
+/**
+ * A control on a settings screen that Settings search does not list, and why.
+ * Draws nothing of its own. Every other control sits in a `SettingsTarget`
+ * (`__tests__/settings/settingsSearchCoverage.test.ts` checks it).
+ */
+export const NotSearchable: React.FC<{
+  reason: string;
+  children: React.ReactNode;
+}> = ({ children }) => <>{children}</>;

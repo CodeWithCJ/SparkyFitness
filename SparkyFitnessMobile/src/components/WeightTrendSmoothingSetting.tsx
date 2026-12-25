@@ -1,4 +1,5 @@
 import { ActivityIndicator } from 'react-native';
+import { NotSearchable } from './SettingsTarget';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -59,15 +60,17 @@ export default function WeightTrendSmoothingSetting() {
   });
   if (isError)
     return (
-      <SettingsRow
-        title={title}
-        subtitle={t('settings.weightTrendSmoothing.loadFailed', {
-          defaultValue: 'Could not load preference. Tap to retry.',
-        })}
-        onPress={() => {
-          void refetch();
-        }}
-      />
+      <NotSearchable reason="the caller wraps the setting">
+        <SettingsRow
+          title={title}
+          subtitle={t('settings.weightTrendSmoothing.loadFailed', {
+            defaultValue: 'Could not load preference. Tap to retry.',
+          })}
+          onPress={() => {
+            void refetch();
+          }}
+        />
+      </NotSearchable>
     );
 
   const method: WeightTrendMethod = isWeightTrendMethod(
@@ -90,50 +93,12 @@ export default function WeightTrendSmoothingSetting() {
 
   return (
     <>
-      <SettingsRow
-        title={title}
-        subtitle={t('settings.weightTrendSmoothing.subtitle', {
-          defaultValue:
-            'How the weight trend line and goal date on charts are smoothed. Calorie targets are not affected.',
-        })}
-        subtitleNumberOfLines={0}
-        rightAccessory={
-          busy ? (
-            <ActivityIndicator />
-          ) : (
-            <BottomSheetPicker
-              value={method}
-              options={[
-                {
-                  value: 'sma' as const,
-                  label: t('settings.weightTrendSmoothing.sma', {
-                    defaultValue: '7-day average',
-                  }),
-                },
-                {
-                  value: 'ema' as const,
-                  label: t('settings.weightTrendSmoothing.ema', {
-                    defaultValue: 'Exponential',
-                  }),
-                },
-              ]}
-              title={title}
-              onSelect={(value) =>
-                mutation.mutate({ weight_trend_smoothing: value })
-              }
-              containerStyle={{ flex: 1, maxWidth: 180 }}
-            />
-          )
-        }
-      />
-      {method === 'ema' && (
+      <NotSearchable reason="the caller wraps the setting">
         <SettingsRow
-          title={t('settings.weightTrendSmoothing.strengthTitle', {
-            defaultValue: 'Smoothing strength',
-          })}
-          subtitle={t('settings.weightTrendSmoothing.strengthSubtitle', {
+          title={title}
+          subtitle={t('settings.weightTrendSmoothing.subtitle', {
             defaultValue:
-              'A higher share reacts sooner to a new weigh-in; a lower one hides more day-to-day noise.',
+              'How the weight trend line and goal date on charts are smoothed. Calorie targets are not affected.',
           })}
           subtitleNumberOfLines={0}
           rightAccessory={
@@ -141,25 +106,67 @@ export default function WeightTrendSmoothingSetting() {
               <ActivityIndicator />
             ) : (
               <BottomSheetPicker
-                value={alpha}
-                options={strengths.map((value) => ({
-                  value,
-                  label: percentLabel(value),
-                }))}
-                title={t('settings.weightTrendSmoothing.strengthTitle', {
-                  defaultValue: 'Smoothing strength',
-                })}
+                value={method}
+                options={[
+                  {
+                    value: 'sma' as const,
+                    label: t('settings.weightTrendSmoothing.sma', {
+                      defaultValue: '7-day average',
+                    }),
+                  },
+                  {
+                    value: 'ema' as const,
+                    label: t('settings.weightTrendSmoothing.ema', {
+                      defaultValue: 'Exponential',
+                    }),
+                  },
+                ]}
+                title={title}
                 onSelect={(value) =>
-                  mutation.mutate({
-                    weight_trend_smoothing: 'ema',
-                    weight_trend_ema_alpha: value,
-                  })
+                  mutation.mutate({ weight_trend_smoothing: value })
                 }
-                containerStyle={{ flex: 1, maxWidth: 200 }}
+                containerStyle={{ flex: 1, maxWidth: 180 }}
               />
             )
           }
         />
+      </NotSearchable>
+      {method === 'ema' && (
+        <NotSearchable reason="the caller wraps the setting">
+          <SettingsRow
+            title={t('settings.weightTrendSmoothing.strengthTitle', {
+              defaultValue: 'Smoothing strength',
+            })}
+            subtitle={t('settings.weightTrendSmoothing.strengthSubtitle', {
+              defaultValue:
+                'A higher share reacts sooner to a new weigh-in; a lower one hides more day-to-day noise.',
+            })}
+            subtitleNumberOfLines={0}
+            rightAccessory={
+              busy ? (
+                <ActivityIndicator />
+              ) : (
+                <BottomSheetPicker
+                  value={alpha}
+                  options={strengths.map((value) => ({
+                    value,
+                    label: percentLabel(value),
+                  }))}
+                  title={t('settings.weightTrendSmoothing.strengthTitle', {
+                    defaultValue: 'Smoothing strength',
+                  })}
+                  onSelect={(value) =>
+                    mutation.mutate({
+                      weight_trend_smoothing: 'ema',
+                      weight_trend_ema_alpha: value,
+                    })
+                  }
+                  containerStyle={{ flex: 1, maxWidth: 200 }}
+                />
+              )
+            }
+          />
+        </NotSearchable>
       )}
     </>
   );

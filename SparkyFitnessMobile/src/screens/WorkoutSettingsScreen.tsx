@@ -214,33 +214,37 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
         </SettingsTarget>
 
         {restTimerSoundEnabled ? (
-          <SettingsRow
-            title={t('workoutSettings.restSoundSilent', {
-              defaultValue: 'Play through silent mode',
-            })}
-            subtitle={
-              Platform.OS === 'ios'
-                ? t('workoutSettings.restSoundSilentSubtitleIos', {
-                    defaultValue:
-                      'Play the rest chime even when your phone is on silent, including with the app in the background or the screen locked.',
-                  })
-                : t('workoutSettings.restSoundSilentSubtitle', {
-                    defaultValue:
-                      'Play the rest chime even when your phone is on silent or vibrate.',
-                  })
-            }
-            subtitleNumberOfLines={0}
-            rightAccessory={
-              <Switch
-                value={restChimeThroughSilent}
-                onValueChange={setRestChimeThroughSilent}
-                accessibilityLabel={t(
-                  'workoutSettings.restSoundSilentAccessibility',
-                  { defaultValue: 'Play rest timer sound through silent mode' }
-                )}
-              />
-            }
-          />
+          <SettingsTarget id="restSoundSilent">
+            <SettingsRow
+              title={t('workoutSettings.restSoundSilent', {
+                defaultValue: 'Play through silent mode',
+              })}
+              subtitle={
+                Platform.OS === 'ios'
+                  ? t('workoutSettings.restSoundSilentSubtitleIos', {
+                      defaultValue:
+                        'Play the rest chime even when your phone is on silent, including with the app in the background or the screen locked.',
+                    })
+                  : t('workoutSettings.restSoundSilentSubtitle', {
+                      defaultValue:
+                        'Play the rest chime even when your phone is on silent or vibrate.',
+                    })
+              }
+              subtitleNumberOfLines={0}
+              rightAccessory={
+                <Switch
+                  value={restChimeThroughSilent}
+                  onValueChange={setRestChimeThroughSilent}
+                  accessibilityLabel={t(
+                    'workoutSettings.restSoundSilentAccessibility',
+                    {
+                      defaultValue: 'Play rest timer sound through silent mode',
+                    }
+                  )}
+                />
+              }
+            />
+          </SettingsTarget>
         ) : null}
 
         <SettingsTarget id="liveEvents" spaced>

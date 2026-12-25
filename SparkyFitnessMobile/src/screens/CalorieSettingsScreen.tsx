@@ -1,6 +1,7 @@
 import {
   SettingsTarget,
   SettingsTargetScrollView,
+  NotSearchable,
 } from '../components/SettingsTarget';
 import React, { useState, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -871,18 +872,20 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
                   defaultValue: 'Exercise Calories Applied',
                 })}
               </Text>
-              <FormInput
-                value={percentageText}
-                onChangeText={setPercentageText}
-                onBlur={handlePercentageBlur}
-                keyboardType="number-pad"
-                maxLength={3}
-                returnKeyType="done"
-                accessibilityLabel={t(
-                  'calorieSettings.exerciseCaloriesApplied',
-                  { defaultValue: 'Exercise Calories Applied' }
-                )}
-              />
+              <SettingsTarget id="exerciseCalorieShare">
+                <FormInput
+                  value={percentageText}
+                  onChangeText={setPercentageText}
+                  onBlur={handlePercentageBlur}
+                  keyboardType="number-pad"
+                  maxLength={3}
+                  returnKeyType="done"
+                  accessibilityLabel={t(
+                    'calorieSettings.exerciseCaloriesApplied',
+                    { defaultValue: 'Exercise Calories Applied' }
+                  )}
+                />
+              </SettingsTarget>
               <Text className="text-text-secondary text-sm mt-3">
                 {t('calorieSettings.exerciseCaloriesDescription', {
                   defaultValue:
@@ -896,22 +899,24 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
           {/* Activity Level */}
           {showActivityLevel && (
             <Animated.View layout={optionsLayout}>
-              <View className="flex-row items-center justify-between">
-                <Text className="text-base font-semibold text-text-primary">
-                  {t('calorieSettings.activityLevel', {
-                    defaultValue: 'Activity Level',
-                  })}
-                </Text>
-                <BottomSheetPicker
-                  value={normalized.activityLevel}
-                  options={activityLevelOptions}
-                  onSelect={handleActivityLevelChange}
-                  title={t('calorieSettings.activityLevel', {
-                    defaultValue: 'Activity Level',
-                  })}
-                  containerStyle={{ flex: 1, maxWidth: 200, marginLeft: 16 }}
-                />
-              </View>
+              <SettingsTarget id="activityLevel">
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-base font-semibold text-text-primary">
+                    {t('calorieSettings.activityLevel', {
+                      defaultValue: 'Activity Level',
+                    })}
+                  </Text>
+                  <BottomSheetPicker
+                    value={normalized.activityLevel}
+                    options={activityLevelOptions}
+                    onSelect={handleActivityLevelChange}
+                    title={t('calorieSettings.activityLevel', {
+                      defaultValue: 'Activity Level',
+                    })}
+                    containerStyle={{ flex: 1, maxWidth: 200, marginLeft: 16 }}
+                  />
+                </View>
+              </SettingsTarget>
               <Text className="text-text-secondary text-sm mt-1">
                 {normalized.mode === 'tdee'
                   ? t('calorieSettings.deviceProjectionFallback', {
@@ -954,20 +959,22 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
           {/* Negative Adjustment Toggle */}
           {showNegativeAdjustment && (
             <Animated.View layout={optionsLayout}>
-              <View className="flex-row justify-between items-center">
-                <Text className="text-base font-semibold text-text-primary">
-                  {t('calorieSettings.allowNegative', {
-                    defaultValue: 'Allow Lower Fallback Projection',
-                  })}
-                </Text>
-                <Switch
-                  onValueChange={handleNegativeAdjustmentToggle}
-                  value={normalized.tdeeAllowNegativeAdjustment}
-                  accessibilityLabel={t('calorieSettings.allowNegative', {
-                    defaultValue: 'Allow Lower Fallback Projection',
-                  })}
-                />
-              </View>
+              <SettingsTarget id="allowNegative">
+                <View className="flex-row justify-between items-center">
+                  <Text className="text-base font-semibold text-text-primary">
+                    {t('calorieSettings.allowNegative', {
+                      defaultValue: 'Allow Lower Fallback Projection',
+                    })}
+                  </Text>
+                  <Switch
+                    onValueChange={handleNegativeAdjustmentToggle}
+                    value={normalized.tdeeAllowNegativeAdjustment}
+                    accessibilityLabel={t('calorieSettings.allowNegative', {
+                      defaultValue: 'Allow Lower Fallback Projection',
+                    })}
+                  />
+                </View>
+              </SettingsTarget>
               <Text className="text-text-secondary text-sm mt-3">
                 {t('calorieSettings.negativeDescription', {
                   defaultValue:
@@ -1061,18 +1068,20 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
                   defaultValue: 'Custom percentage',
                 })}
               </Text>
-              <FormInput
-                value={goalModePercentageText}
-                onChangeText={setGoalModePercentageText}
-                onBlur={handleGoalModePercentageBlur}
-                keyboardType="numbers-and-punctuation"
-                maxLength={3}
-                returnKeyType="done"
-                accessibilityLabel={t(
-                  'calorieSettings.goalMode.customPercentage',
-                  { defaultValue: 'Custom percentage' }
-                )}
-              />
+              <NotSearchable reason="the value of Goal Mode">
+                <FormInput
+                  value={goalModePercentageText}
+                  onChangeText={setGoalModePercentageText}
+                  onBlur={handleGoalModePercentageBlur}
+                  keyboardType="numbers-and-punctuation"
+                  maxLength={3}
+                  returnKeyType="done"
+                  accessibilityLabel={t(
+                    'calorieSettings.goalMode.customPercentage',
+                    { defaultValue: 'Custom percentage' }
+                  )}
+                />
+              </NotSearchable>
               <Text className="text-text-secondary text-sm mt-3">
                 {t('calorieSettings.goalMode.customPercentageDescription', {
                   defaultValue:
@@ -1082,22 +1091,24 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
             </View>
           )}
           {normalized.mode !== 'tdee' && (
-            <View className="mt-4 pt-4 border-t border-border flex-row items-center justify-between">
-              <Text className="text-base font-semibold text-text-primary">
-                {t('calorieSettings.goalMode.calculationMethod', {
-                  defaultValue: 'Calculation Method',
-                })}
-              </Text>
-              <BottomSheetPicker
-                value={normalized.goalModeCalculationMethod}
-                options={calculationMethodOptions}
-                onSelect={handleGoalModeCalculationMethodChange}
-                title={t('calorieSettings.goalMode.calculationMethod', {
-                  defaultValue: 'Calculation Method',
-                })}
-                containerStyle={{ flex: 1, maxWidth: 200, marginLeft: 16 }}
-              />
-            </View>
+            <SettingsTarget id="goalCalculation">
+              <View className="mt-4 pt-4 border-t border-border flex-row items-center justify-between">
+                <Text className="text-base font-semibold text-text-primary">
+                  {t('calorieSettings.goalMode.calculationMethod', {
+                    defaultValue: 'Calculation Method',
+                  })}
+                </Text>
+                <BottomSheetPicker
+                  value={normalized.goalModeCalculationMethod}
+                  options={calculationMethodOptions}
+                  onSelect={handleGoalModeCalculationMethodChange}
+                  title={t('calorieSettings.goalMode.calculationMethod', {
+                    defaultValue: 'Calculation Method',
+                  })}
+                  containerStyle={{ flex: 1, maxWidth: 200, marginLeft: 16 }}
+                />
+              </View>
+            </SettingsTarget>
           )}
         </Animated.View>
 
@@ -1131,14 +1142,16 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
                   unit: normalized.energyUnit,
                 })}
               </Text>
-              <FormInput
-                value={safetyFloorText}
-                onChangeText={setSafetyFloorText}
-                onBlur={handleSafetyFloorBlur}
-                keyboardType="number-pad"
-                maxLength={5}
-                returnKeyType="done"
-              />
+              <NotSearchable reason="the value of Safety floor">
+                <FormInput
+                  value={safetyFloorText}
+                  onChangeText={setSafetyFloorText}
+                  onBlur={handleSafetyFloorBlur}
+                  keyboardType="number-pad"
+                  maxLength={5}
+                  returnKeyType="done"
+                />
+              </NotSearchable>
             </View>
           )}
           <Text className="text-text-secondary text-sm mt-3">
