@@ -75,21 +75,27 @@ async function refuseRestrictedChild(
 }
 
 /**
- * A parent may have been linked while the token was being made, after their
- * linking had already removed the ones that existed.
+ * A reset token for an account that is still its own. A parent may be linked
+ * while it is being made, after their linking removed the ones that existed.
  */
-async function dropTokenIfNowChild(
+async function issueResetToken(
   userId: string,
-  token: string
-): Promise<void> {
-  const identity = await findIdentityById(userId);
-  if (!identity?.is_restricted_child) return;
-  await withSystemClient((client) =>
-    client.query('DELETE FROM verification WHERE identifier = $1', [
-      `reset-password:${token}`,
-    ])
-  );
-  throw httpError(403, 'A parent resets the password for this account.');
+  lifetimeMs: number
+): Promise<string> {
+  const token = await createResetToken(userId, lifetimeMs);
+  try {
+    await withSystemTransaction((client) =>
+      refuseRestrictedChild(client, userId)
+    );
+  } catch (error) {
+    await withSystemClient((client) =>
+      client.query('DELETE FROM verification WHERE identifier = $1', [
+        `reset-password:${token}`,
+      ])
+    );
+    throw error;
+  }
+  return token;
 }
 
 export async function generateRecoveryCodes(userId: string) {
@@ -144,7 +150,7 @@ export async function recoverWithCode(email: string, code: string) {
   if (!user || !used) throw httpError(400, INVALID_CODE);
   let token: string;
   try {
-    token = await createResetToken(user.id, CODE_RESET_MINUTES * 60 * 1000);
+    token = await issueResetToken(user.id, CODE_RESET_MINUTES * 60 * 1000);
   } catch (error) {
     // No token was made, so the code can be used again.
     await withSystemClient((client) =>
@@ -155,7 +161,6 @@ export async function recoverWithCode(email: string, code: string) {
     );
     throw error;
   }
-  await dropTokenIfNowChild(user.id, token);
   await recordAccountEvent(user.id, null, 'recovery', { action: 'code_used' });
   return { token };
 }
@@ -467,7 +472,7 @@ export async function claimContactRecovery(
   if (!row) throw httpError(400, 'This reset is not ready or no longer valid.');
   let token: string;
   try {
-    token = await createResetToken(
+    token = await issueResetToken(
       row.user_id,
       CONTACT_RESET_HOURS * 60 * 60 * 1000
     );
@@ -475,14 +480,15 @@ export async function claimContactRecovery(
     // No link was made, so the contact can ask again.
     await withSystemClient((client) =>
       client.query(
-        `UPDATE account_recovery_requests SET status = 'waiting', resolved_at = NULL
-          WHERE id = $1`,
+        `UPDATE account_recovery_requests r
+            SET status = 'waiting', resolved_at = NULL
+          WHERE r.id = $1 AND EXISTS (SELECT 1 FROM account_recovery_contacts c
+                  WHERE c.user_id = r.user_id AND c.status = 'active')`,
         [requestId]
       )
     );
     throw error;
   }
-  await dropTokenIfNowChild(row.user_id, token);
   await recordAccountEvent(row.user_id, contactUserId, 'recovery', {
     action: 'reset_link_issued',
   });

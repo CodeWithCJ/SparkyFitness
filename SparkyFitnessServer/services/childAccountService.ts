@@ -366,6 +366,17 @@ export async function requestParent(
   const target = await findIdentityByEmail(email);
   const endsAt = endOfChildhood(child.date_of_birth, timezone);
   await withSystemTransaction(async (client) => {
+    await lockChild(client, childId);
+    // Once a parent manages the account, only a parent adds another: a child
+    // could otherwise bring in an adult account of their own.
+    const managed = await client.query(
+      `SELECT 1 FROM child_account_parents
+        WHERE child_user_id = $1 AND status = 'active'`,
+      [childId]
+    );
+    if (managed.rowCount) {
+      throw httpError(403, 'Ask your parent to add another parent.');
+    }
     await client.query(
       `INSERT INTO child_accounts (child_user_id, ends_at, dob_editable_until, created_by)
        VALUES ($1, $2, now() + make_interval(days => $3), $1)
@@ -660,7 +671,8 @@ export async function leaveChild(
   await withSystemTransaction(async (client) => {
     await lockChild(client, childId);
     const { rowCount } = await client.query(
-      'DELETE FROM child_account_parents WHERE child_user_id = $1 AND parent_user_id = $2',
+      `DELETE FROM child_account_parents
+        WHERE child_user_id = $1 AND parent_user_id = $2 AND status = 'active'`,
       [childId, parentId]
     );
     if (!rowCount) throw httpError(404, 'Child account not found.');
