@@ -8,9 +8,11 @@ This directory contains all GitHub Actions workflows for the SparkyFitness proje
 
 #### `zizmor.yml`
 
-The **Zizmor** check runs on PRs to every branch, including drafts and forks, when opened, updated, reopened or marked ready. It compares the proposed merge with its first parent. A Git diff covers additions, renames and deletions without a workflow path filter. Unrelated changes finish successfully before installing the scanner.
+GitHub uses `pull_request.paths` to start **Zizmor** only for changes to workflow YAML, files under `.github/actions/`, any `action.yml` or `action.yaml`, Zizmor configuration or `.github/scripts/zizmor.test.cjs`. This covers drafts and forks targeting any branch when opened, updated, reopened or marked ready. Unrelated PRs normally use no runner for this check.
 
-Changes to workflow YAML, anything under `.github/actions/`, any `action.yml` or `action.yaml`, Zizmor configuration or the regression tests trigger a scan. The read-only job verifies the Zizmor archive checksum and scans regular files from Git blobs offline. It runs no checked-out scripts or local actions. Repository configuration and inline ignores cannot suppress the check. Review changes to the check itself as part of the PR.
+Keep this check optional while it uses path filters. [GitHub can leave skipped required checks pending](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#git-diff-comparisons) and only considers the first 3,000 changed files. For larger PRs, run the local audit below.
+
+The read-only job compares the proposed merge with its first parent. It verifies the Zizmor archive checksum and scans regular files from Git blobs offline. It runs no checked-out scripts or local actions. Repository configuration and inline ignores cannot suppress the check. Review changes to the check itself as part of the PR.
 
 To reproduce the findings locally, use Zizmor 1.33.1 from the repository root. Run the same command on the base to compare existing reports. The regression tests also need Git, Python 3, Node and the root tooling dependencies.
 

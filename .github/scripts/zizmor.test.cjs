@@ -17,7 +17,6 @@ const workflow = load(
   readFileSync(join(__dirname, '../workflows/zizmor.yml'), 'utf8'),
 );
 const { steps } = workflow.jobs.audit;
-const detect = steps.find((step) => step.id === 'changes').run;
 const scan = steps.find((step) => step.shell === 'python').run;
 const file = '.github/workflows/example.yml';
 const clean = `name: Example
@@ -36,6 +35,16 @@ test('Zizmor checks all PR bases and drafts without secrets or write access', ()
   assert.deepEqual(workflow.on, {
     pull_request: {
       types: ['opened', 'synchronize', 'reopened', 'ready_for_review'],
+      paths: [
+        '.github/workflows/*.yml',
+        '.github/workflows/*.yaml',
+        '.github/actions/**',
+        '**/action.yml',
+        '**/action.yaml',
+        '**/zizmor.yml',
+        '**/zizmor.yaml',
+        '.github/scripts/zizmor.test.cjs',
+      ],
     },
   });
   assert.deepEqual(workflow.permissions, { contents: 'read' });
@@ -48,11 +57,10 @@ test('Zizmor checks all PR bases and drafts without secrets or write access', ()
   assert.match(steps[0].uses, /^actions\/checkout@[a-f0-9]{40}$/);
   assert.equal(steps[0].with['persist-credentials'], false);
   assert.equal(steps[0].with['fetch-depth'], 2);
-  for (const step of steps.slice(2))
-    assert.equal(step.if, "steps.changes.outputs.scan == 'true'");
+  for (const step of steps) assert.equal(step.if, undefined);
 });
 
-// Run the actual workflow steps against two temporary Git trees. No remote,
+// Run the workflow scanner against two temporary Git trees. No remote,
 // event credentials or commits are required.
 function compare(t, before, after) {
   const root = mkdtempSync(join(tmpdir(), 'zizmor-'));
@@ -81,13 +89,6 @@ function compare(t, before, after) {
   const candidate = tree(after);
   const refs = (code) =>
     code.replaceAll('HEAD^1', base).replaceAll('HEAD', candidate);
-  const output = join(root, 'output');
-  writeFileSync(output, '');
-  execFileSync('bash', ['-eo', 'pipefail', '-c', refs(detect)], {
-    cwd,
-    env: { ...env, GITHUB_OUTPUT: output },
-  });
-  if (!readFileSync(output, 'utf8').includes('scan=true')) return null;
   const result = spawnSync('python3', ['-c', refs(scan)], {
     cwd: root,
     env,
@@ -96,8 +97,7 @@ function compare(t, before, after) {
   return { status: result.status, log: result.stdout + result.stderr };
 }
 
-test('skip unrelated changes, scan edits, policy changes and deletions', (t) => {
-  assert.equal(compare(t, {}, { 'readme.md': 'hello' }), null);
+test('scan clean edits, policy changes and deletions', (t) => {
   for (const change of [
     { [file]: '# moved lines\n' + clean },
     { [file]: clean, '.github/zizmor.yml': 'invalid config' },

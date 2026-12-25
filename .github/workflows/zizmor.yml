@@ -1,9 +1,17 @@
 name: GitHub Actions security
 
-# Always report the check, even when there are no Actions files to audit.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/*.yml"
+      - ".github/workflows/*.yaml"
+      - ".github/actions/**"
+      - "**/action.yml"
+      - "**/action.yaml"
+      - "**/zizmor.yml"
+      - "**/zizmor.yaml"
+      - ".github/scripts/zizmor.test.cjs"
 
 permissions:
   contents: read
@@ -19,32 +27,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Fetch the proposed merge and both parents
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: source
           fetch-depth: 2
           persist-credentials: false
 
-      # Use the merge's first parent so a fork needs no separate fetch and
-      # upstream changes since the PR branched are excluded from the diff.
-      - name: Detect workflow, local action and lint policy changes
-        id: changes
-        working-directory: source
-        run: |
-          if git diff --quiet --no-renames HEAD^1 HEAD -- \
-            '.github/workflows/*.yml' '.github/workflows/*.yaml' '.github/actions/**' \
-            ':(glob)**/action.yml' ':(glob)**/action.yaml' \
-            ':(glob)**/zizmor.yml' ':(glob)**/zizmor.yaml' '.github/scripts/zizmor.test.cjs'
-          then
-            echo 'No Actions changes to scan.'
-          else
-            status=$?
-            if [[ "$status" != 1 ]]; then exit "$status"; fi
-            echo 'scan=true' >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Install Zizmor
-        if: steps.changes.outputs.scan == 'true'
         working-directory: ${{ runner.temp }}
         run: |
           curl --fail --silent --show-error --location --retry 3 \
@@ -54,7 +43,6 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       - name: Reject new findings
-        if: steps.changes.outputs.scan == 'true'
         shell: python
         run: |
           import collections
