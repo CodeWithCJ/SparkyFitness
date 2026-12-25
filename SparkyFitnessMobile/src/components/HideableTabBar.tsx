@@ -1,28 +1,16 @@
-import React, { useEffect, useState } from 'react';
-import { AccessibilityInfo, View } from 'react-native';
+import React, { useState } from 'react';
+import { View } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   withTiming,
 } from 'react-native-reanimated';
 import { useActiveWorkoutBarPadding } from './ActiveWorkoutBar';
+import { useScreenReaderEnabled } from '../hooks/useScreenReaderEnabled';
 import { useTabBarVisibilityStore } from '../stores/tabBarVisibilityStore';
 
 /** The raised Add button sticks out this far above the bar. */
 const ADD_BUTTON_OVERHANG = 20;
-
-function useScreenReaderEnabled(): boolean {
-  const [enabled, setEnabled] = useState(false);
-  useEffect(() => {
-    void AccessibilityInfo.isScreenReaderEnabled().then(setEnabled);
-    const subscription = AccessibilityInfo.addEventListener(
-      'screenReaderChanged',
-      setEnabled
-    );
-    return () => subscription.remove();
-  }, []);
-  return enabled;
-}
 
 /**
  * Slides the bottom bar off the screen and gives its space to the page. It

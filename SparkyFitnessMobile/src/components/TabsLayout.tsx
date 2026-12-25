@@ -25,6 +25,7 @@ import ActiveWorkoutBar, {
 import HideableTabBar from './HideableTabBar';
 import { useTabBarVisibilityStore } from '../stores/tabBarVisibilityStore';
 import CustomTabBar from './CustomTabBar';
+import { useNativeTabBarMinimize } from '../hooks/useNativeTabBarMinimize';
 import { ReadableWidthLayout } from './ReadableWidthLayout';
 import WhatsNewBanner, {
   WhatsNewBannerContent,
@@ -351,6 +352,7 @@ export function NativeTabsLayout({
   // the tab stays, so there is never a moment with no Add control at all.
   const hasSideBar = useConfirmedVerticalBar();
   const recipesTabOn = useRecipesTabOn();
+  const minimizeBehavior = useNativeTabBarMinimize();
 
   return (
     <NativeTabsOverlayContext.Provider value={whatsNewState}>
@@ -359,8 +361,7 @@ export function NativeTabsLayout({
         // which swaps and remounts this navigator — keeps the user on the tab
         // they came from. Defaults to Dashboard on a cold start.
         initialRouteName={getLastActiveTab()}
-        // iOS shrinks the Liquid Glass bar while scrolling down.
-        minimizeBehavior="onScrollDown"
+        minimizeBehavior={minimizeBehavior}
         tabBarActiveTintColor={activeTintColor}
         tabBarInactiveTintColor={inactiveTintColor}
         screenListeners={{

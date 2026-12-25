@@ -48,6 +48,8 @@ import CalendarSheet, {
 } from '../components/CalendarSheet';
 import CheckInPhotosSummary from '../components/CheckInPhotosSummary';
 import DateNavigator from '../components/DateNavigator';
+import HideableHeader from '../components/HideableHeader';
+import { useHideNativeHeaderOnScroll } from '../hooks/useHideNativeHeaderOnScroll';
 import CopyMealSheet, {
   type CopyMealSheetRef,
 } from '../components/CopyMealSheet';
@@ -888,6 +890,11 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     );
   };
 
+  useHideNativeHeaderOnScroll({
+    active: usesNativeTabs && !verticalBar,
+    enabled: !isSelecting,
+    view: `${selectedDate}|${connectionStatus}`,
+  });
   useShowTabBarOnChange(`${selectedDate}|${connectionStatus}`);
 
   const renderContent = () => {
@@ -1126,23 +1133,26 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
           openSetTime={() => timeSheetRef.current?.present()}
         />
       ) : !isConnectionLoading && (isConnected || isOffline) ? (
-        <DateNavigator
-          title={t('diary.title', { defaultValue: 'Diary' })}
-          selectedDate={selectedDate}
-          onPreviousDay={goToPreviousDay}
-          onNextDay={goToNextDay}
-          onToday={goToToday}
-          onDatePress={openCalendar}
-          action={
-            hasFamilyDiaries
-              ? {
-                  icon: 'people',
-                  accessibilityLabel: familyDiariesAccessibilityLabel,
-                  onPress: openFamilyDiaries,
-                }
-              : undefined
-          }
-        />
+        <HideableHeader>
+          <DateNavigator
+            skipTopInset
+            title={t('diary.title', { defaultValue: 'Diary' })}
+            selectedDate={selectedDate}
+            onPreviousDay={goToPreviousDay}
+            onNextDay={goToNextDay}
+            onToday={goToToday}
+            onDatePress={openCalendar}
+            action={
+              hasFamilyDiaries
+                ? {
+                    icon: 'people',
+                    accessibilityLabel: familyDiariesAccessibilityLabel,
+                    onPress: openFamilyDiaries,
+                  }
+                : undefined
+            }
+          />
+        </HideableHeader>
       ) : (
         !isConnectionLoading && (
           <View className="px-4 pb-5" style={{ paddingTop: insets.top + 16 }}>

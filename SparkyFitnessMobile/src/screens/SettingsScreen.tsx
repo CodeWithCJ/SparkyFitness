@@ -35,6 +35,7 @@ import {
   useHideTabBarOnScroll,
   useShowTabBarOnChange,
 } from '../hooks/useHideTabBarOnScroll';
+import { useHideNativeHeaderOnScroll } from '../hooks/useHideNativeHeaderOnScroll';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useNativeIOSTabsActive } from '../services/nativeTabBarPreference';
 import { useVerticalBar } from '../hooks/useVerticalBar';
@@ -208,6 +209,11 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) => {
   };
 
   useShowTabBarOnChange(`${searchQuery}|${isConnected}`);
+  useHideNativeHeaderOnScroll({
+    active: usesNativeTabs && !verticalBar,
+    enabled: true,
+    view: `${searchQuery}|${isConnected}`,
+  });
 
   const openSearchResult = ({ route, settingId }: SettingsSearchEntry) => {
     // Every searchable route takes an optional `settingId` or nothing.

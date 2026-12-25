@@ -73,7 +73,7 @@ Type in **Search settings** at the top to find a single setting. Tapping a setti
 
 The **Library** tab lists its pages under **Food & drink**, **Training**, **Health** and **Progress**.
 
-The bottom bar gets out of the way as you scroll down the Dashboard, Diary, Library or Settings, and returns when you scroll up. It stays while a workout or recording is running and while a screen reader is on. With Liquid Glass tabs on iPhone, the bar shrinks instead.
+The bottom bar and the title row get out of the way as you scroll down the Dashboard, Diary, Library or Settings, and return when you scroll up. Short pages keep them. They stay while a screen reader is on, and the bottom bar also stays while a workout or recording is running. With Liquid Glass on iPhone, iOS hides the header and shrinks the bottom bar.
 
 ## Watch apps
 

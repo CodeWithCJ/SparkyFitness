@@ -46,6 +46,8 @@ import ActionSheet, {
 import CalorieRingCard from '../components/CalorieRingCard';
 import CycleCard from '../components/CycleCard';
 import DateNavigator from '../components/DateNavigator';
+import HideableHeader from '../components/HideableHeader';
+import { useHideNativeHeaderOnScroll } from '../hooks/useHideNativeHeaderOnScroll';
 import FamilyDashboardView from '../components/FamilyDashboardView';
 import ExerciseProgressCard from '../components/ExerciseProgressCard';
 import FastingCard from '../components/FastingCard';
@@ -874,6 +876,11 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   };
 
   // Render content based on state
+  useHideNativeHeaderOnScroll({
+    active: usesNativeTabs && !verticalBar,
+    enabled: true,
+    view: `${selectedDate}|${connectionStatus}`,
+  });
   useShowTabBarOnChange(`${selectedDate}|${connectionStatus}`);
 
   const renderContent = () => {
@@ -1498,23 +1505,26 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     <View className="flex-1 bg-background">
       <HydrationReminderReconciler />
       {!isConnectionLoading && (isConnected || isOffline) ? (
-        <DateNavigator
-          title={t('navigation.dashboard', { defaultValue: 'Dashboard' })}
-          selectedDate={selectedDate}
-          onPreviousDay={goToPreviousDay}
-          onNextDay={goToNextDay}
-          onToday={goToToday}
-          onDatePress={openCalendar}
-          action={
-            hasFamilyUsers
-              ? {
-                  icon: 'people',
-                  accessibilityLabel: familyToggleLabel,
-                  onPress: toggleFamilyDashboard,
-                }
-              : undefined
-          }
-        />
+        <HideableHeader>
+          <DateNavigator
+            skipTopInset
+            title={t('navigation.dashboard', { defaultValue: 'Dashboard' })}
+            selectedDate={selectedDate}
+            onPreviousDay={goToPreviousDay}
+            onNextDay={goToNextDay}
+            onToday={goToToday}
+            onDatePress={openCalendar}
+            action={
+              hasFamilyUsers
+                ? {
+                    icon: 'people',
+                    accessibilityLabel: familyToggleLabel,
+                    onPress: toggleFamilyDashboard,
+                  }
+                : undefined
+            }
+          />
+        </HideableHeader>
       ) : null}
       {renderedContent}
       <ActionSheet

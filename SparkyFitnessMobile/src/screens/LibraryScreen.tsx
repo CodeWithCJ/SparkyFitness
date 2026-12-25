@@ -16,6 +16,7 @@ import {
   useHideTabBarOnScroll,
   useShowTabBarOnChange,
 } from '../hooks/useHideTabBarOnScroll';
+import { useHideNativeHeaderOnScroll } from '../hooks/useHideNativeHeaderOnScroll';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import {
   useNativeIOSHeadersActive,
@@ -227,6 +228,11 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   };
 
   useShowTabBarOnChange(`${connectionStatus}|${isConnected}`);
+  useHideNativeHeaderOnScroll({
+    active: usesNativeTabs && !pushed && !verticalBar,
+    enabled: true,
+    view: `${connectionStatus}|${isConnected}`,
+  });
 
   // A server that is set up but not answering: offer what the phone has saved.
   if (connectionStatus === 'unreachable') {

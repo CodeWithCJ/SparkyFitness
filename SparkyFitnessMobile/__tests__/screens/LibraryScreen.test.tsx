@@ -16,6 +16,11 @@ import { fetchExercisesCount } from '../../src/services/api/exerciseApi';
 import { fetchFoodsPage } from '../../src/services/api/foodsApi';
 import { fetchWorkoutPresetsPage } from '../../src/services/api/workoutPresetsApi';
 
+// Needs a navigator, which these tests render without.
+jest.mock('../../src/hooks/useHideNativeHeaderOnScroll', () => ({
+  useHideNativeHeaderOnScroll: jest.fn(),
+}));
+
 jest.mock('../../src/hooks', () => ({
   useFoods: jest.fn(),
   useMeals: jest.fn(),
