@@ -507,29 +507,40 @@ describe.runIf(configured)('same-account meal copies', () => {
     // after group creation. Without serialization both inserts reach the gate.
     const gate = await pool.connect();
     const running: ReturnType<typeof batch>[] = [];
-    const waitForBlocked = (count: number) =>
+    const waitForWriter = (lock: 'relation' | 'advisory', blocker: number) =>
       vi.waitFor(
         async () => {
-          const result = await pool.query(
-            `
-        SELECT count(*)::int AS n FROM pg_stat_activity
-        WHERE application_name = $1 AND cardinality(pg_blocking_pids(pid)) > 0`,
-            [schema]
+          const { rows } = await pool.query<{ pid: number }>(
+            `SELECT l.pid
+             FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+             WHERE a.application_name = $1 AND NOT l.granted
+               AND l.locktype = $2
+               AND (l.locktype <> 'relation' OR l.relation = 'food_entries'::regclass)
+               AND $3::int = ANY(pg_blocking_pids(l.pid))`,
+            [schema, lock, blocker]
           );
-          expect(result.rows[0].n).toBe(count);
+          expect(rows).toHaveLength(1);
+          return rows[0]!.pid;
         },
         { timeout: 4000 }
       );
+    const startCopy = () => {
+      const pending = batch(meal());
+      running.push(pending);
+      // Report a rejection through the awaited results even if the gate is closed.
+      void pending.catch(() => {});
+    };
     try {
       await gate.query('BEGIN');
       await gate.query('LOCK TABLE food_entries IN SHARE MODE');
-      for (const request of [meal(), meal()]) {
-        const pending = batch(request);
-        running.push(pending);
-        // Report a rejection through the awaited results even if the gate is closed.
-        void pending.catch(() => {});
-        await waitForBlocked(running.length);
-      }
+      const { rows } = await gate.query<{ pid: number }>(
+        'SELECT pg_backend_pid() AS pid'
+      );
+      startCopy();
+      const firstWriter = await waitForWriter('relation', rows[0]!.pid);
+      startCopy();
+      // Without the destination lock both writers wait directly on the gate.
+      await waitForWriter('advisory', firstWriter);
     } finally {
       await gate.query('ROLLBACK');
       gate.release();
