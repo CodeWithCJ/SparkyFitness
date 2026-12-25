@@ -1,0 +1,348 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { FoodVariants } from '@workspace/shared';
+import { getClient } from '../db/poolManager.js';
+import { log } from '../config/logging.js';
+import {
+  mapOpenFoodFactsProduct,
+  METRIC_SERVING_UNITS,
+  searchOpenFoodFactsByBarcodeFields,
+} from '../integrations/openfoodfacts/openFoodFactsService.js';
+
+const RATE_LIMIT_DELAY_MS = 1000;
+const MAX_RETRIES = 3;
+// A scale this close to 1 means the stored values already fit the serving.
+const SCALE_TOLERANCE = 0.005;
+
+// Per-serving amounts, in the order of the UPDATE's parameters.
+const SCALED_FIELDS = [
+  'calories',
+  'protein',
+  'carbs',
+  'fat',
+  'saturated_fat',
+  'polyunsaturated_fat',
+  'monounsaturated_fat',
+  'trans_fat',
+  'cholesterol',
+  'sodium',
+  'potassium',
+  'dietary_fiber',
+  'sugars',
+  'vitamin_a',
+  'vitamin_c',
+  'calcium',
+  'iron',
+  'caffeine_mg',
+  'water_ml',
+  'alcohol_g',
+] as const;
+
+// A percentage and an index: compared, but they do not grow with the portion.
+const COMPARED_FIELDS = [
+  ...SCALED_FIELDS,
+  'abv_percent',
+  'glycemic_index',
+] as const;
+
+type VariantRow = Pick<
+  FoodVariants,
+  | (typeof COMPARED_FIELDS)[number]
+  | 'serving_size'
+  | 'serving_unit'
+  | 'is_default'
+  | 'custom_nutrients'
+> & { id: string; food_id: string; barcode: string };
+
+interface Candidate {
+  household: VariantRow;
+  metric: VariantRow;
+}
+
+interface FoodCandidates {
+  barcode: string;
+  candidates: Candidate[];
+}
+
+export interface ReconcileResult {
+  candidates: number;
+  repaired: number;
+  alreadyConsistent: number;
+  ambiguous: number;
+  fetchFailed: number;
+  updateFailed: number;
+}
+
+export class HouseholdVariantReconcileAlreadyRunningError extends Error {
+  constructor() {
+    super('Household variant reconciliation is already running.');
+    this.name = 'HouseholdVariantReconcileAlreadyRunningError';
+  }
+}
+
+// One run per user at a time; a second request is refused instead of queued.
+const runningReconciles = new Set<string>();
+
+async function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchWithRetry(
+  barcode: string,
+  attempt = 1
+): ReturnType<typeof searchOpenFoodFactsByBarcodeFields> {
+  try {
+    return await searchOpenFoodFactsByBarcodeFields(
+      barcode,
+      undefined,
+      'en',
+      undefined,
+      undefined,
+      'personal',
+      undefined
+    );
+  } catch (err) {
+    if (attempt < MAX_RETRIES) {
+      await sleep(RATE_LIMIT_DELAY_MS * 2 ** (attempt - 1));
+      return fetchWithRetry(barcode, attempt + 1);
+    }
+    throw err;
+  }
+}
+
+async function listOffVariants(userId: string): Promise<VariantRow[]> {
+  const client = await getClient(userId);
+  try {
+    // Metric rows are kept: a household row is only suspect next to a metric
+    // row with the same values. Other spellings of metric units are dropped.
+    const { rows } = (await client.query(`
+      SELECT fv.id, fv.food_id, fv.serving_size, fv.serving_unit, fv.is_default,
+             fv.calories, fv.protein, fv.carbs, fv.fat, fv.saturated_fat,
+             fv.polyunsaturated_fat, fv.monounsaturated_fat, fv.trans_fat,
+             fv.cholesterol, fv.sodium, fv.potassium, fv.dietary_fiber, fv.sugars,
+             fv.vitamin_a, fv.vitamin_c, fv.calcium, fv.iron, fv.caffeine_mg,
+             fv.water_ml, fv.alcohol_g, fv.abv_percent, fv.glycemic_index,
+             fv.custom_nutrients,
+             f.provider_external_id AS barcode
+      FROM food_variants fv
+      JOIN foods f ON fv.food_id = f.id
+      WHERE f.provider_type = 'openfoodfacts'
+        AND f.provider_external_id IS NOT NULL
+        AND fv.serving_unit IS NOT NULL
+        AND (
+          fv.serving_unit IN ('g', 'ml', 'kg', 'l', 'oz')
+          OR LOWER(TRIM(fv.serving_unit)) NOT IN
+            ('g','ml','kg','l','oz','gram','grams','gr','cl','dl','litre','liter',
+             'millilitre','milliliter','millilitres','milliliters','fl oz','floz',
+             'ounce','ounces')
+        )
+    `)) as { rows: VariantRow[] };
+    return rows;
+  } finally {
+    client.release();
+  }
+}
+
+function holdsSameValues(a: VariantRow, b: VariantRow): boolean {
+  return (
+    COMPARED_FIELDS.every(
+      (field) => (a[field] ?? null) === (b[field] ?? null)
+    ) &&
+    isDeepStrictEqual(a.custom_nutrients ?? null, b.custom_nutrients ?? null)
+  );
+}
+
+function findCandidates(rows: VariantRow[]): FoodCandidates[] {
+  const rowsByFood = new Map<string, VariantRow[]>();
+  for (const row of rows) {
+    const variants = rowsByFood.get(row.food_id);
+    if (variants) variants.push(row);
+    else rowsByFood.set(row.food_id, [row]);
+  }
+  const foods: FoodCandidates[] = [];
+  for (const variants of rowsByFood.values()) {
+    const isMetric = (row: VariantRow) =>
+      METRIC_SERVING_UNITS.has(row.serving_unit);
+    const metrics = variants
+      .filter(isMetric)
+      .sort((a, b) => Number(b.is_default) - Number(a.is_default));
+    const candidates = variants
+      .filter((row) => !isMetric(row))
+      .flatMap((household) => {
+        const metric = metrics.find((m) => holdsSameValues(household, m));
+        return metric ? [{ household, metric }] : [];
+      });
+    if (candidates.length > 0) {
+      foods.push({ barcode: variants[0].barcode, candidates });
+    }
+  }
+  return foods;
+}
+
+// How much the stored values must change to fit the serving the current
+// product states, or null when that data cannot prove it.
+function provenScale(
+  { household, metric }: Candidate,
+  mapped: ReturnType<typeof mapOpenFoodFactsProduct>
+): number | null {
+  const stillStated = (mapped.variants ?? []).some(
+    (v) =>
+      v.serving_size === household.serving_size &&
+      v.serving_unit === household.serving_unit
+  );
+  const weight = mapped.default_variant.serving_size;
+  const basis = metric.serving_size;
+  if (
+    !stillStated ||
+    !Number.isFinite(weight) ||
+    weight <= 0 ||
+    !Number.isFinite(basis) ||
+    basis <= 0 ||
+    mapped.default_variant.serving_unit !== metric.serving_unit
+  ) {
+    return null;
+  }
+  return weight / basis;
+}
+
+// Custom nutrients are a flat name -> amount object. An amount may be stored
+// as numeric text and stays text; other text such as "trace" is left alone.
+function scaleCustomNutrients(customNutrients: unknown, scale: number) {
+  if (
+    !customNutrients ||
+    typeof customNutrients !== 'object' ||
+    Array.isArray(customNutrients)
+  ) {
+    return customNutrients ?? null;
+  }
+  return Object.fromEntries(
+    Object.entries(customNutrients).map(([name, value]: [string, unknown]) => {
+      if (typeof value === 'number') return [name, value * scale];
+      if (
+        typeof value === 'string' &&
+        value.trim() !== '' &&
+        Number.isFinite(Number(value))
+      ) {
+        return [name, String(Number(value) * scale)];
+      }
+      return [name, value];
+    })
+  );
+}
+
+async function saveScaledVariant(
+  userId: string,
+  row: VariantRow,
+  scale: number
+): Promise<void> {
+  const amounts = SCALED_FIELDS.map((field) => {
+    const value = row[field] ?? null;
+    return value === null ? null : value * scale;
+  });
+  // RLS-scoped, so an update can only touch the person's own foods
+  const client = await getClient(userId);
+  try {
+    const { rowCount } = await client.query(
+      `UPDATE food_variants SET
+         calories = $1, protein = $2, carbs = $3, fat = $4, saturated_fat = $5,
+         polyunsaturated_fat = $6, monounsaturated_fat = $7, trans_fat = $8,
+         cholesterol = $9, sodium = $10, potassium = $11, dietary_fiber = $12,
+         sugars = $13, vitamin_a = $14, vitamin_c = $15, calcium = $16, iron = $17,
+         caffeine_mg = $18, water_ml = $19, alcohol_g = $20, custom_nutrients = $21,
+         updated_at = now()
+       WHERE id = $22`,
+      [...amounts, scaleCustomNutrients(row.custom_nutrients, scale), row.id]
+    );
+    // Foods shared by someone else can be read but not written: RLS makes
+    // that an update of no rows, not an error.
+    if (rowCount === 0) throw new Error('variant is not writable');
+  } finally {
+    client.release();
+  }
+}
+
+async function reconcileFood(
+  userId: string,
+  { barcode, candidates }: FoodCandidates,
+  result: ReconcileResult
+): Promise<void> {
+  let answer: Awaited<ReturnType<typeof fetchWithRetry>>;
+  try {
+    // No database client is held while waiting on Open Food Facts.
+    answer = await fetchWithRetry(barcode);
+  } catch (err) {
+    log(
+      'warn',
+      `reconcileOffHouseholdVariants: fetch failed for barcode ${barcode}: ${(err as Error).message}`
+    );
+    result.fetchFailed += candidates.length;
+    return;
+  }
+  if (answer.status !== 1 || !answer.product) {
+    result.ambiguous += candidates.length;
+    return;
+  }
+  const mapped = mapOpenFoodFactsProduct(answer.product, {
+    autoScale: true,
+    language: 'en',
+  });
+  for (const candidate of candidates) {
+    const scale = provenScale(candidate, mapped);
+    if (scale === null) {
+      result.ambiguous++;
+    } else if (Math.abs(scale - 1) < SCALE_TOLERANCE) {
+      result.alreadyConsistent++;
+    } else {
+      try {
+        await saveScaledVariant(userId, candidate.household, scale);
+        result.repaired++;
+      } catch (err) {
+        log(
+          'warn',
+          `reconcileOffHouseholdVariants: update failed for variant ${candidate.household.id}: ${(err as Error).message}`
+        );
+        result.updateFailed++;
+      }
+    }
+  }
+}
+
+/**
+ * Rescales Open Food Facts household servings ("2 cookies") that were saved
+ * with the values of the food's metric serving (100 g). Diary entries keep
+ * the nutrients they were logged with.
+ */
+export async function reconcileOffHouseholdVariants(
+  userId: string
+): Promise<ReconcileResult> {
+  if (runningReconciles.has(userId)) {
+    throw new HouseholdVariantReconcileAlreadyRunningError();
+  }
+  runningReconciles.add(userId);
+  try {
+    const foods = findCandidates(await listOffVariants(userId));
+    const result: ReconcileResult = {
+      candidates: foods.reduce((sum, food) => sum + food.candidates.length, 0),
+      repaired: 0,
+      alreadyConsistent: 0,
+      ambiguous: 0,
+      fetchFailed: 0,
+      updateFailed: 0,
+    };
+    log(
+      'info',
+      `reconcileOffHouseholdVariants: checking ${result.candidates} variant(s) of ${foods.length} food(s)`
+    );
+    for (const [index, food] of foods.entries()) {
+      // Respect OFF rate limit (unauthenticated: ~15 req/min)
+      if (index > 0) await sleep(RATE_LIMIT_DELAY_MS);
+      await reconcileFood(userId, food, result);
+    }
+    log(
+      'info',
+      `reconcileOffHouseholdVariants: ${result.candidates} candidate(s), ${result.repaired} repaired, ${result.alreadyConsistent} already consistent, ${result.ambiguous} ambiguous, ${result.fetchFailed} fetch failed, ${result.updateFailed} update failed`
+    );
+    return result;
+  } finally {
+    runningReconciles.delete(userId);
+  }
+}

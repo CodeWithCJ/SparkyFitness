@@ -1,0 +1,368 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import express from 'express';
+// @ts-expect-error no supertest types
+import request from 'supertest';
+
+const { getClient, searchByBarcode, mapProduct } = vi.hoisted(() => ({
+  getClient: vi.fn(),
+  searchByBarcode: vi.fn(),
+  mapProduct: vi.fn(),
+}));
+
+vi.mock('../db/poolManager.js', () => ({ getClient }));
+vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+vi.mock('../integrations/openfoodfacts/openFoodFactsService.js', () => ({
+  searchOpenFoodFactsByBarcodeFields: searchByBarcode,
+  mapOpenFoodFactsProduct: mapProduct,
+  METRIC_SERVING_UNITS: new Set(['g', 'ml', 'kg', 'l', 'oz']),
+}));
+vi.mock('../middleware/authMiddleware.js', () => ({
+  authenticate: (
+    req: express.Request,
+    _res: express.Response,
+    next: express.NextFunction
+  ) => {
+    req.userId = 'user-123';
+    req.authenticatedUserId = 'user-123';
+    next();
+  },
+}));
+vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
+  default: vi.fn(
+    () =>
+      (
+        _req: express.Request,
+        _res: express.Response,
+        next: express.NextFunction
+      ) =>
+        next()
+  ),
+}));
+vi.mock('../services/foodService.js', () => ({ default: {} }));
+
+import foodCrudRoutes from '../routes/foodCrudRoutes.js';
+import {
+  HouseholdVariantReconcileAlreadyRunningError,
+  reconcileOffHouseholdVariants,
+} from '../utils/reconcileOffHouseholdVariants.js';
+
+interface FakeClient {
+  query: ReturnType<typeof vi.fn>;
+  release: ReturnType<typeof vi.fn>;
+}
+
+type Row = Record<string, unknown>;
+
+const NO_COUNTS = {
+  candidates: 0,
+  repaired: 0,
+  alreadyConsistent: 0,
+  ambiguous: 0,
+  fetchFailed: 0,
+  updateFailed: 0,
+};
+
+const PER_100G = {
+  calories: 472,
+  protein: 6.6,
+  carbs: 65,
+  fat: 20,
+  saturated_fat: 9,
+  polyunsaturated_fat: 0,
+  monounsaturated_fat: 0,
+  trans_fat: 0,
+  cholesterol: 0,
+  sodium: 300,
+  potassium: 0,
+  dietary_fiber: 3,
+  sugars: null,
+  vitamin_a: 0,
+  vitamin_c: 0,
+  calcium: 50,
+  iron: 2,
+  caffeine_mg: 0,
+  water_ml: 0,
+  alcohol_g: 0,
+  abv_percent: null,
+  glycemic_index: null,
+  custom_nutrients: {},
+};
+
+function poisonedPair(
+  foodId = 'f1',
+  barcode = '111',
+  overrides: Row = {}
+): Row[] {
+  const shared = { ...PER_100G, food_id: foodId, barcode, ...overrides };
+  return [
+    {
+      ...shared,
+      id: `${foodId}-metric`,
+      serving_size: 100,
+      serving_unit: 'g',
+      is_default: true,
+    },
+    {
+      ...shared,
+      id: `${foodId}-household`,
+      serving_size: 2,
+      serving_unit: 'cookies',
+      is_default: false,
+    },
+  ];
+}
+
+function mappedAt(weight: number, unit = 'g') {
+  const metric = { serving_size: weight, serving_unit: unit };
+  return {
+    default_variant: metric,
+    variants: [metric, { serving_size: 2, serving_unit: 'cookies' }],
+  };
+}
+
+let open = 0;
+let clients: FakeClient[] = [];
+let rows: Row[] = [];
+let updates: Array<{ sql: string; params: unknown[] }> = [];
+let failUpdateFor: string | null = null;
+let updateRowCount = 1;
+
+function makeClient(): FakeClient {
+  open += 1;
+  const client: FakeClient = {
+    query: vi.fn(async (sql: string, params: unknown[] = []) => {
+      if (sql.includes('SELECT')) return { rows };
+      updates.push({ sql, params });
+      if (failUpdateFor && params[21] === failUpdateFor) {
+        throw new Error('update failed');
+      }
+      return { rows: [], rowCount: updateRowCount };
+    }),
+    release: vi.fn(() => {
+      open -= 1;
+    }),
+  };
+  clients.push(client);
+  return client;
+}
+
+async function reconcile(userId = 'u1') {
+  const run = reconcileOffHouseholdVariants(userId);
+  await vi.runAllTimersAsync();
+  return run;
+}
+
+beforeEach(() => {
+  open = 0;
+  clients = [];
+  updates = [];
+  failUpdateFor = null;
+  updateRowCount = 1;
+  rows = poisonedPair();
+  getClient.mockReset();
+  getClient.mockImplementation(async () => makeClient());
+  searchByBarcode.mockReset();
+  searchByBarcode.mockResolvedValue({ status: 1, product: { code: '111' } });
+  mapProduct.mockReset();
+  mapProduct.mockReturnValue(mappedAt(28));
+});
+
+describe('reconcileOffHouseholdVariants', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('repairs a poisoned smaller household serving', async () => {
+    await expect(reconcile()).resolves.toEqual({
+      ...NO_COUNTS,
+      candidates: 1,
+      repaired: 1,
+    });
+    expect(searchByBarcode).toHaveBeenCalledWith(
+      '111',
+      undefined,
+      'en',
+      undefined,
+      undefined,
+      'personal',
+      undefined
+    );
+    expect(mapProduct).toHaveBeenCalledWith(
+      { code: '111' },
+      { autoScale: true, language: 'en' }
+    );
+    expect(updates).toHaveLength(1);
+    const { sql, params } = updates[0];
+    expect(sql).toContain('UPDATE food_variants');
+    expect(sql).not.toContain('food_entries');
+    expect(params).toHaveLength(22);
+    expect(params[0]).toBeCloseTo(132.16, 8);
+    expect(params[1]).toBeCloseTo(1.848, 8);
+    expect(params[2]).toBeCloseTo(18.2, 8);
+    expect(params[3]).toBeCloseTo(5.6, 8);
+    expect(params[9]).toBeCloseTo(84, 8);
+    expect(params[12]).toBeNull();
+    expect(params[16]).toBeCloseTo(0.56, 8);
+    expect(params[21]).toBe('f1-household');
+  });
+
+  it('reads the metric rows it compares household rows with', async () => {
+    await reconcile();
+    const sql = clients[0].query.mock.calls[0][0] as string;
+    expect(sql).toContain("fv.serving_unit IN ('g', 'ml', 'kg', 'l', 'oz')");
+  });
+
+  it('leaves a legitimate 100 g household serving alone', async () => {
+    mapProduct.mockReturnValue(mappedAt(100));
+    await expect(reconcile()).resolves.toEqual({
+      ...NO_COUNTS,
+      candidates: 1,
+      alreadyConsistent: 1,
+    });
+    expect(updates).toEqual([]);
+  });
+
+  it('counts a fetch failure and retries', async () => {
+    searchByBarcode.mockRejectedValue(new Error('off down'));
+    await expect(reconcile()).resolves.toEqual({
+      ...NO_COUNTS,
+      candidates: 1,
+      fetchFailed: 1,
+    });
+    expect(searchByBarcode).toHaveBeenCalledTimes(3);
+    expect(updates).toEqual([]);
+  });
+
+  it('leaves a variant the current data no longer states', async () => {
+    const metric = { serving_size: 28, serving_unit: 'g' };
+    const unproven = { ...NO_COUNTS, candidates: 1, ambiguous: 1 };
+
+    mapProduct.mockReturnValue({
+      default_variant: metric,
+      variants: [metric, { serving_size: 3, serving_unit: 'cookies' }],
+    });
+    await expect(reconcile()).resolves.toEqual(unproven);
+
+    mapProduct.mockReturnValue({ default_variant: metric });
+    await expect(reconcile()).resolves.toEqual(unproven);
+
+    searchByBarcode.mockResolvedValue({ status: 0 });
+    await expect(reconcile()).resolves.toEqual(unproven);
+    expect(updates).toEqual([]);
+  });
+
+  it('leaves a variant whose metric unit differs from the current data', async () => {
+    mapProduct.mockReturnValue(mappedAt(28, 'ml'));
+    await expect(reconcile()).resolves.toEqual({
+      ...NO_COUNTS,
+      candidates: 1,
+      ambiguous: 1,
+    });
+    expect(updates).toEqual([]);
+  });
+
+  it('ignores a household variant that matches no metric twin', async () => {
+    rows[1].calories = 132;
+    await expect(reconcile()).resolves.toEqual(NO_COUNTS);
+    expect(searchByBarcode).not.toHaveBeenCalled();
+  });
+
+  it('refuses a second run for the same user and allows one afterwards', async () => {
+    const first = reconcileOffHouseholdVariants('u1');
+    await expect(reconcileOffHouseholdVariants('u1')).rejects.toBeInstanceOf(
+      HouseholdVariantReconcileAlreadyRunningError
+    );
+    await vi.runAllTimersAsync();
+    await first;
+    await expect(reconcile()).resolves.toMatchObject({ candidates: 1 });
+  });
+
+  it('holds no database client while fetching from Open Food Facts', async () => {
+    rows = [...poisonedPair('f1', '111'), ...poisonedPair('f2', '222')];
+    const openDuringFetch: number[] = [];
+    searchByBarcode.mockImplementation(async () => {
+      openDuringFetch.push(open);
+      return { status: 1, product: {} };
+    });
+    await expect(reconcile()).resolves.toMatchObject({ repaired: 2 });
+    expect(openDuringFetch).toEqual([0, 0]);
+    expect(open).toBe(0);
+  });
+
+  it('survives an update failure and releases every client', async () => {
+    rows = [...poisonedPair('f1', '111'), ...poisonedPair('f2', '222')];
+    failUpdateFor = 'f1-household';
+    await expect(reconcile()).resolves.toEqual({
+      ...NO_COUNTS,
+      candidates: 2,
+      repaired: 1,
+      updateFailed: 1,
+    });
+    expect(open).toBe(0);
+    for (const c of clients) expect(c.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not count a row the person may read but not write as repaired', async () => {
+    updateRowCount = 0;
+    await expect(reconcile()).resolves.toEqual({
+      ...NO_COUNTS,
+      candidates: 1,
+      updateFailed: 1,
+    });
+  });
+
+  it('scales custom_nutrients values', async () => {
+    rows = poisonedPair('f1', '111', {
+      custom_nutrients: { Magnesium: 50, Note: 'label' },
+    });
+    await reconcile();
+    expect(updates[0].params[20]).toEqual({
+      Magnesium: expect.closeTo(14, 8),
+      Note: 'label',
+    });
+  });
+
+  it('does not scale abv_percent or glycemic_index', async () => {
+    rows = poisonedPair('f1', '111', { abv_percent: 5, glycemic_index: 'Low' });
+    await reconcile();
+    expect(updates).toHaveLength(1);
+    expect(updates[0].sql).not.toContain('abv_percent');
+    expect(updates[0].sql).not.toContain('glycemic_index');
+  });
+});
+
+describe('POST /foods/reconcile-off-household-variants', () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/foods', foodCrudRoutes);
+
+  it('returns the reconciliation counts', async () => {
+    rows = [];
+    const res = await request(app)
+      .post('/foods/reconcile-off-household-variants')
+      .expect(200);
+    expect(res.body).toEqual(NO_COUNTS);
+    expect(getClient).toHaveBeenCalledWith('user-123');
+  });
+
+  it('answers 409 while a run is in progress', async () => {
+    let finishSelect = () => {};
+    getClient.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSelect = () => resolve(makeClient());
+        })
+    );
+    rows = [];
+    const running = reconcileOffHouseholdVariants('user-123');
+    await request(app)
+      .post('/foods/reconcile-off-household-variants')
+      .expect(409);
+    finishSelect();
+    await running;
+  });
+});

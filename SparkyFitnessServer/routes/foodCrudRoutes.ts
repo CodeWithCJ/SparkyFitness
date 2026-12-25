@@ -31,6 +31,10 @@ import {
   AllergenSyncAlreadyRunningError,
   backfillOffAllergens,
 } from '../utils/backfillAllergens.js';
+import {
+  HouseholdVariantReconcileAlreadyRunningError,
+  reconcileOffHouseholdVariants,
+} from '../utils/reconcileOffHouseholdVariants.js';
 import { resolveIsAdmin } from '../utils/adminCheck.js';
 import {
   INVALID_BARCODE_MESSAGE,
@@ -1734,5 +1738,21 @@ router.post('/sync-allergens', authenticate, async (req, res, next) => {
     next(error);
   }
 });
+
+router.post(
+  '/reconcile-off-household-variants',
+  authenticate,
+  async (req, res, next) => {
+    try {
+      const result = await reconcileOffHouseholdVariants(req.userId);
+      res.status(200).json(result);
+    } catch (error) {
+      if (error instanceof HouseholdVariantReconcileAlreadyRunningError) {
+        return res.status(409).json({ error: error.message });
+      }
+      next(error);
+    }
+  }
+);
 
 export default router;
