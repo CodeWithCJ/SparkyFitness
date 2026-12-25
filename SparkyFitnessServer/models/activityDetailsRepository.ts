@@ -210,6 +210,20 @@ async function replaceActivityDetail(
     client.release();
   }
 }
+/**
+ * Some rows hold double-stringified JSON: parses `detail_data` until it is no
+ * longer a JSON string. A plain string that does not parse is left as it is.
+ */
+function parseDetailData<T extends { detail_data: unknown }>(row: T): T {
+  while (typeof row.detail_data === 'string') {
+    try {
+      row.detail_data = JSON.parse(row.detail_data);
+    } catch {
+      break;
+    }
+  }
+  return row;
+}
 async function getActivityDetailsByEntryOrPresetId(
   userId: string,
   entryId: string | null = null,
@@ -248,19 +262,7 @@ async function getActivityDetailsByEntryOrPresetId(
       query,
       values
     );
-    return result.rows.map((row) => {
-      // Recursively parse detail_data until it's not a JSON string anymore.
-      // This handles cases where data might be double-stringified.
-      while (typeof row.detail_data === 'string') {
-        try {
-          row.detail_data = JSON.parse(row.detail_data);
-        } catch {
-          // If parsing fails, it's just a plain string, so we break the loop.
-          break;
-        }
-      }
-      return row;
-    });
+    return result.rows.map((row) => parseDetailData(row));
   } catch (error) {
     log(
       'error',
@@ -272,6 +274,35 @@ async function getActivityDetailsByEntryOrPresetId(
     throw new Error(`Failed to get activity details: ${error.message}`, {
       cause: error,
     });
+  } finally {
+    client.release();
+  }
+}
+/**
+ * Read-only: the `detail_data` of one detail type (e.g. `full_activity_data`)
+ * of an exercise entry that `userId` owns, whoever wrote it. A diary
+ * delegate's FIT import records the delegate as `created_by_user_id`, so the
+ * owner's file would not match that filter.
+ */
+async function getActivityDetailsForOwnedEntry(
+  userId: string,
+  entryId: string,
+  detailType: string
+): Promise<Pick<ExerciseEntryActivityDetails, 'detail_data'>[]> {
+  const client: PoolClient = await getClient(userId);
+  try {
+    const result = await client.query<
+      Pick<ExerciseEntryActivityDetails, 'detail_data'>
+    >(
+      `SELECT eead.detail_data
+       FROM exercise_entry_activity_details eead
+       JOIN exercise_entries ee ON ee.id = eead.exercise_entry_id
+       WHERE eead.exercise_entry_id = $1
+         AND ee.user_id = $2
+         AND eead.detail_type = $3`,
+      [entryId, userId, detailType]
+    );
+    return result.rows.map((row) => parseDetailData(row));
   } finally {
     client.release();
   }
@@ -333,13 +364,7 @@ async function getActivityDetailsSummaryForEntriesAndPresets(
     );
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for (const row of result.rows as any[]) {
-      while (typeof row.detail_data === 'string') {
-        try {
-          row.detail_data = JSON.parse(row.detail_data);
-        } catch {
-          break;
-        }
-      }
+      parseDetailData(row);
       if (row.exercise_entry_id) {
         const list = byEntryId.get(row.exercise_entry_id) || [];
         list.push(row);
@@ -515,6 +540,7 @@ export { replaceActivityDetailsForEntry };
 export { replaceActivityDetail };
 export { _createActivityDetailWithClient };
 export { getActivityDetailsByEntryOrPresetId };
+export { getActivityDetailsForOwnedEntry };
 export { getActivityDetailsSummaryForEntriesAndPresets };
 export { updateActivityDetail };
 export { deleteActivityDetail };
@@ -527,6 +553,7 @@ export default {
   replaceActivityDetail,
   _createActivityDetailWithClient,
   getActivityDetailsByEntryOrPresetId,
+  getActivityDetailsForOwnedEntry,
   getActivityDetailsSummaryForEntriesAndPresets,
   updateActivityDetail,
   deleteActivityDetail,
