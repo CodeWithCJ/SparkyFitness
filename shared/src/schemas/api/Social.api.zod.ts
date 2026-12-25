@@ -367,3 +367,8 @@ export interface SocialPage<T> {
   items: T[];
   next_cursor: string | null;
 }
+
+/** Without ids, everything unread is marked; with them, only the rows shown. */
+export const readSocialNotificationsBodySchema = z
+  .object({ ids: z.array(z.uuid()).max(200).optional() })
+  .strict();

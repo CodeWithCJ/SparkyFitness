@@ -10,6 +10,12 @@ import * as socialApi from '../services/api/socialApi';
 import { ApiError } from '../services/api/errors';
 import { useMobileFeatures } from './useMobileFeatures';
 
+/**
+ * Other people change this data, and the app's default never refetches: what
+ * was read a while ago is read again when a screen shows it.
+ */
+const FRESH_MS = 30_000;
+
 export const socialQueryKeys = {
   all: ['social'] as const,
   status: ['social', 'status'] as const,
@@ -55,6 +61,7 @@ export const useSocialFeed = (
       socialApi.fetchSocialFeed(scope, pageParam, authorId),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.next_cursor ?? undefined,
+    staleTime: FRESH_MS,
     enabled,
   });
 
@@ -63,6 +70,7 @@ export const useSocialPost = (id: string, enabled = true) =>
     queryKey: socialQueryKeys.post(id),
     queryFn: () => socialApi.fetchSocialPost(id),
     retry: false,
+    staleTime: FRESH_MS,
     enabled,
   });
 
@@ -70,12 +78,14 @@ export const useSocialComments = (id: string) =>
   useQuery({
     queryKey: socialQueryKeys.comments(id),
     queryFn: () => socialApi.fetchSocialComments(id),
+    staleTime: FRESH_MS,
   });
 
 export const useSocialProfile = (handle: string) =>
   useQuery({
     queryKey: socialQueryKeys.profile(handle),
     queryFn: () => socialApi.fetchSocialProfile(handle),
+    staleTime: FRESH_MS,
     retry: false,
   });
 
@@ -83,12 +93,15 @@ export const useSocialPeople = (list: socialApi.SocialPeopleList, q = '') =>
   useQuery({
     queryKey: socialQueryKeys.people(list, q),
     queryFn: () => socialApi.fetchSocialPeople(list, q || undefined),
+    staleTime: 0,
   });
 
 export const useSocialNotifications = () =>
-  useQuery({
+  useInfiniteQuery({
     queryKey: socialQueryKeys.notifications,
-    queryFn: socialApi.fetchSocialNotifications,
+    queryFn: ({ pageParam }) => socialApi.fetchSocialNotifications(pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
     staleTime: 0,
   });
 

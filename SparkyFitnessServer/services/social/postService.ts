@@ -12,7 +12,7 @@ import {
   type SocialPostContent,
   type UpdateSocialPostBody,
 } from '@workspace/shared';
-import { withTransaction, type DatabaseClient } from '../../db/clientScope.js';
+import type { DatabaseClient } from '../../db/clientScope.js';
 import * as socialRepository from '../../models/socialRepository.js';
 import type { PostRow } from '../../models/socialRepository.js';
 import { isUniqueViolationOn } from '../../utils/uniqueViolation.js';
@@ -20,6 +20,7 @@ import { buildAttachment, type BuiltAttachment } from './attachmentService.js';
 import {
   assertAllowedText,
   asUser,
+  asWriter,
   decodeCursor,
   encodeCursor,
   rateLimit,
@@ -269,81 +270,87 @@ export async function createPost(
       }
     }
 
-    await withTransaction(
-      { targetUserId: userId, actorUserId: userId },
-      async (db) => {
-        await db.query(
-          `INSERT INTO public.social_posts
+    await asWriter(userId, async (db) => {
+      await requireViewer(db, userId);
+      await db.query(
+        `INSERT INTO public.social_posts
              (id, user_id, client_id, audience, body, place_name,
               place_latitude, place_longitude, is_repost, repost_of)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [
+          postId,
+          userId,
+          clientId ?? null,
+          input.audience,
+          input.body,
+          input.place?.name ?? null,
+          input.place?.latitude ?? null,
+          input.place?.longitude ?? null,
+          Boolean(repostOf),
+          repostOf ?? null,
+        ]
+      );
+      for (const [position, attachment] of prepared.attachments.entries()) {
+        await db.query(
+          `INSERT INTO public.social_post_attachments (post_id, position, kind, snapshot)
+             VALUES ($1, $2, $3, $4)`,
           [
             postId,
-            userId,
-            clientId ?? null,
-            input.audience,
-            input.body,
-            input.place?.name ?? null,
-            input.place?.latitude ?? null,
-            input.place?.longitude ?? null,
-            Boolean(repostOf),
-            repostOf ?? null,
+            position,
+            attachment.snapshot.kind,
+            JSON.stringify(attachment.snapshot),
           ]
         );
-        for (const [position, attachment] of prepared.attachments.entries()) {
-          await db.query(
-            `INSERT INTO public.social_post_attachments (post_id, position, kind, snapshot)
-             VALUES ($1, $2, $3, $4)`,
-            [
-              postId,
-              position,
-              attachment.snapshot.kind,
-              JSON.stringify(attachment.snapshot),
-            ]
-          );
-        }
-        for (const [position, photo] of photos.entries()) {
-          await db.query(
-            `INSERT INTO public.social_post_photos
+      }
+      for (const [position, photo] of photos.entries()) {
+        await db.query(
+          `INSERT INTO public.social_post_photos
                (post_id, position, file_name, thumbnail_name, width, height, alt_text)
              VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-            [
-              postId,
-              position,
-              photo.fileName,
-              photo.thumbnailName,
-              photo.width,
-              photo.height,
-              photo.alt,
-            ]
-          );
-        }
-        for (const mentioned of await mentionedMembers(db, input.body)) {
+          [
+            postId,
+            position,
+            photo.fileName,
+            photo.thumbnailName,
+            photo.width,
+            photo.height,
+            photo.alt,
+          ]
+        );
+      }
+      for (const mentioned of await mentionedMembers(db, input.body)) {
+        await socialRepository.notify(db, {
+          userId: mentioned,
+          actorId: userId,
+          type: 'mention',
+          postId,
+        });
+      }
+      if (repostOf) {
+        const { rows } = await db.query<{ user_id: string }>(
+          'SELECT user_id FROM public.social_posts WHERE id = $1',
+          [repostOf]
+        );
+        if (rows[0]) {
           await socialRepository.notify(db, {
-            userId: mentioned,
+            userId: rows[0].user_id,
             actorId: userId,
-            type: 'mention',
+            type: 'repost',
             postId,
           });
         }
-        if (repostOf) {
-          const { rows } = await db.query<{ user_id: string }>(
-            'SELECT user_id FROM public.social_posts WHERE id = $1',
-            [repostOf]
-          );
-          if (rows[0]) {
-            await socialRepository.notify(db, {
-              userId: rows[0].user_id,
-              actorId: userId,
-              type: 'repost',
-              postId,
-            });
-          }
-        }
       }
-    );
+    });
   } catch (error) {
-    await removePostPhotos([postId]);
+    // A lost COMMIT reply can follow a commit that happened, so the files go
+    // only once the post is confirmed absent; the nightly sweep covers the rest.
+    const saved = await asUser(userId, (db) =>
+      db.query('SELECT 1 FROM public.social_posts WHERE id = $1', [postId])
+    ).then(
+      (result) => result.rows.length > 0,
+      () => null
+    );
+    if (saved === false) await removePostPhotos([postId]);
     if (clientId && isUniqueViolationOn(error, 'uq_social_posts_client')) {
       const existing = await asUser(userId, (db) =>
         findByClientId(db, userId, clientId)
@@ -363,7 +370,7 @@ export async function updatePost(
   input: UpdateSocialPostBody
 ): Promise<SocialPost> {
   await assertAllowedText(input.body, input.place?.name);
-  return asUser(userId, async (db) => {
+  return asWriter(userId, async (db) => {
     const viewer = await requireViewer(db, userId);
     if (input.audience) assertChildAudience(viewer, input.audience);
     const values: unknown[] = [postId, userId];

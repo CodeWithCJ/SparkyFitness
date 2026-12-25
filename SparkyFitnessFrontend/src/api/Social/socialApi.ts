@@ -50,6 +50,7 @@ export interface SocialAdminReport {
   comment_id: string | null;
   created_at: string;
   reporter_handle: string | null;
+  photo_ids: string[];
   target_handle: string | null;
   target_name: string | null;
 }
@@ -149,8 +150,8 @@ export const setCommentLike = (id: string, on: boolean) =>
 
 export const getNotifications = (cursor?: string) =>
   get<SocialPage<SocialNotification>>(`/notifications${query({ cursor })}`);
-export const markNotificationsRead = () =>
-  send<void>('POST', '/notifications/read');
+export const markNotificationsRead = (ids: string[]) =>
+  send<void>('POST', '/notifications/read', { ids });
 export const report = (input: SocialReportBody) =>
   send<void>('POST', '/reports', input);
 

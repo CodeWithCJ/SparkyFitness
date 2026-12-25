@@ -55,10 +55,11 @@ export const notificationText = (
 export function relativeTime(
   t: TFunction,
   iso: string,
-  locale: string
+  locale: string,
+  nowMs: number
 ): string {
   const then = new Date(iso);
-  const minutes = Math.floor((Date.now() - then.getTime()) / 60_000);
+  const minutes = Math.floor((nowMs - then.getTime()) / 60_000);
   if (minutes < 1) return t('social.time.now', { defaultValue: 'now' });
   if (minutes < 60) {
     return t('social.time.minutes', {

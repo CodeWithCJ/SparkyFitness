@@ -8,8 +8,11 @@ import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { getImageExtension } from '../../middleware/checkInPhotoUpload.js';
+import { log } from '../../config/logging.js';
+import * as socialRepository from '../../models/socialRepository.js';
 import {
   isSafePathSegment,
+  resolveUploadPath,
   resolveUploadPathWithinRoot,
 } from '../../utils/uploadsPath.js';
 import { SocialError } from './socialError.js';
@@ -17,6 +20,7 @@ import { SocialError } from './socialError.js';
 const FULL_SIDE = 2048;
 const THUMBNAIL_SIDE = 720;
 const MAX_PIXELS = 50_000_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface StoredPhoto {
   fileName: string;
@@ -80,16 +84,47 @@ export async function readDiaryPicture(
   images: unknown
 ): Promise<Buffer | null> {
   const first: unknown = Array.isArray(images) ? images[0] : null;
-  if (typeof first !== 'string' || !/^\/uploads\/(foods|meals)\//.test(first)) {
-    return null;
-  }
-  const absolute = resolveUploadPathWithinRoot(first.slice(1));
-  if (!absolute) return null;
+  if (typeof first !== 'string') return null;
+  const folder = /^\/uploads\/(foods|meals)\//.exec(first)?.[1];
+  if (!folder) return null;
+  // The path must still be inside that folder once `..` segments are applied,
+  // so a stored value cannot reach another person's private uploads.
+  const absolute = resolveUploadPath(first.slice(1));
+  const root = resolveUploadPath(`uploads/${folder}`);
+  if (!absolute.startsWith(root + path.sep)) return null;
   return fsp.readFile(absolute).catch(() => null);
 }
 
+/**
+ * Never throws: the rows are already gone when this runs, so a folder that
+ * could not be removed is left for the nightly sweep (`sweepOrphanPhotos`).
+ */
 export async function removePostPhotos(postIds: string[]): Promise<void> {
   for (const postId of postIds) {
-    await fsp.rm(postDir(postId), { recursive: true, force: true });
+    try {
+      await fsp.rm(postDir(postId), { recursive: true, force: true });
+    } catch (error) {
+      log('warn', 'Could not remove the photos of a Social post:', error);
+    }
   }
+}
+
+/** A folder younger than this may belong to a post still being saved. */
+const ORPHAN_AGE_MS = 60 * 60 * 1000;
+
+/** Removes photo folders whose post no longer exists. */
+export async function sweepOrphanPhotos(now = Date.now()): Promise<number> {
+  const root = resolveUploadPath('uploads/social');
+  const names = await fsp.readdir(root).catch(() => [] as string[]);
+  const old: string[] = [];
+  for (const name of names) {
+    if (!UUID.test(name)) continue;
+    const stat = await fsp.stat(path.join(root, name)).catch(() => null);
+    if (stat && now - stat.mtimeMs > ORPHAN_AGE_MS) old.push(name);
+  }
+  if (old.length === 0) return 0;
+  const existing = await socialRepository.listExistingPostIds(old);
+  const orphans = old.filter((name) => !existing.has(name));
+  await removePostPhotos(orphans);
+  return orphans.length;
 }

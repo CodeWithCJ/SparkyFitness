@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNowMs } from '../hooks/useDeviceClock';
 import {
   ActivityIndicator,
   Alert,
@@ -14,6 +15,7 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useCSSVariable } from 'uniwind';
 import type { SocialComment } from '@workspace/shared';
 import Button from '../components/ui/Button';
+import SocialLoadError from '../components/social/SocialLoadError';
 import PostCard from '../components/social/PostCard';
 import SocialAvatar from '../components/social/SocialAvatar';
 import { relativeTime } from '../components/social/socialText';
@@ -35,6 +37,7 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
   const { postId } = route.params;
   const { t } = useTranslation();
   const locale = useAppLocale();
+  const now = useNowMs();
   const insets = useSafeAreaInsets();
   const [muted] = useCSSVariable(['--color-text-muted']) as [string];
   const { status } = useSocialStatus();
@@ -58,6 +61,18 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
       setClientId(newUuid());
     }
   );
+  // The draft is not changed while it is being sent. A changed comment is a new
+  // one: the old id would return what was sent first.
+  const sending = send.isPending;
+  const changeText = (next: string) => {
+    setText(next);
+    setClientId(newUuid());
+  };
+  const changeReplyTo = (next: SocialComment | null) => {
+    if (sending) return;
+    setReplyTo(next);
+    setClientId(newUuid());
+  };
   const remove = useSocialMutation(socialApi.deleteSocialComment);
   const header = useScreenHeader({
     title: t('social.comments', { defaultValue: 'Comments' }),
@@ -117,6 +132,9 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
               }
               onDeleted={() => navigation.goBack()}
             />
+            {comments.isError ? (
+              <SocialLoadError onRetry={() => void comments.refetch()} />
+            ) : null}
             {ordered.map((comment) => (
               <View
                 key={comment.id}
@@ -134,12 +152,12 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
                   </View>
                   <View className="mt-1 flex-row gap-4 px-1">
                     <Text className="text-xs text-text-muted">
-                      {relativeTime(t, comment.created_at, locale)}
+                      {relativeTime(t, comment.created_at, locale, now)}
                     </Text>
                     {!comment.parent_id ? (
                       <Pressable
                         hitSlop={12}
-                        onPress={() => setReplyTo(comment)}
+                        onPress={() => changeReplyTo(comment)}
                       >
                         <Text className="text-xs font-semibold text-text-secondary">
                           {t('social.reply', { defaultValue: 'Reply' })}
@@ -161,7 +179,7 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
               </View>
             ))}
             {replyTo ? (
-              <Pressable hitSlop={8} onPress={() => setReplyTo(null)}>
+              <Pressable hitSlop={8} onPress={() => changeReplyTo(null)}>
                 <Text className="mb-1 text-xs text-text-muted">
                   ✕ {t('social.reply', { defaultValue: 'Reply' })}:{' '}
                   {replyTo.author.display_name}
@@ -172,7 +190,8 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
               <TextInput
                 className="max-h-28 flex-1 rounded-xl border border-border-subtle bg-surface px-3 py-3 text-base text-text-primary"
                 value={text}
-                onChangeText={setText}
+                onChangeText={changeText}
+                editable={!sending}
                 multiline
                 maxLength={1000}
                 placeholder={t('social.writeComment', {

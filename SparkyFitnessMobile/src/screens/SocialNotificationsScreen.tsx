@@ -1,4 +1,5 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect } from 'react';
+import { useNowMs } from '../hooks/useDeviceClock';
 import {
   ActivityIndicator,
   FlatList,
@@ -10,6 +11,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import SocialAvatar from '../components/social/SocialAvatar';
+import SocialLoadError from '../components/social/SocialLoadError';
 import {
   notificationText,
   relativeTime,
@@ -25,6 +27,7 @@ type Props = RootStackScreenProps<'SocialNotifications'>;
 const SocialNotificationsScreen: React.FC<Props> = ({ navigation }) => {
   const { t } = useTranslation();
   const locale = useAppLocale();
+  const now = useNowMs();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const notifications = useSocialNotifications();
@@ -34,21 +37,23 @@ const SocialNotificationsScreen: React.FC<Props> = ({ navigation }) => {
     right: null,
   });
 
-  // Mark them read once shown; the list keeps its unread marks until reopened.
-  const marked = useRef(false);
-  const loaded = notifications.isSuccess;
+  const items = notifications.data?.pages.flatMap((page) => page.items) ?? [];
+  // Rows shown are marked read; they keep their mark until the next visit.
+  const unread = items
+    .filter((item) => !item.read)
+    .map((item) => item.id)
+    .join(',');
   useEffect(() => {
-    if (!loaded || marked.current) return;
-    marked.current = true;
+    if (!unread) return;
     void socialApi
-      .markSocialNotificationsRead()
+      .markSocialNotificationsRead(unread.split(','))
       .then(() =>
         queryClient.invalidateQueries({ queryKey: socialQueryKeys.status })
       )
       .catch(() => {
         // The badge stays; the next visit tries again.
       });
-  }, [loaded, queryClient]);
+  }, [unread, queryClient]);
 
   return (
     <View className="flex-1 bg-background">
@@ -57,18 +62,34 @@ const SocialNotificationsScreen: React.FC<Props> = ({ navigation }) => {
         <ActivityIndicator className="mt-8" />
       ) : (
         <FlatList
-          data={notifications.data?.items ?? []}
+          data={items}
+          extraData={now}
+          onEndReached={() => {
+            if (
+              notifications.hasNextPage &&
+              !notifications.isFetchingNextPage
+            ) {
+              void notifications.fetchNextPage();
+            }
+          }}
           keyExtractor={(item) => item.id}
           contentContainerStyle={{
             padding: 16,
             paddingBottom: insets.bottom + 24,
           }}
+          ListHeaderComponent={
+            notifications.isError ? (
+              <SocialLoadError onRetry={() => void notifications.refetch()} />
+            ) : undefined
+          }
           ListEmptyComponent={
-            <Text className="py-6 text-center text-sm text-text-muted">
-              {t('social.empty.notifications', {
-                defaultValue: 'Nothing new.',
-              })}
-            </Text>
+            notifications.isError ? undefined : (
+              <Text className="py-6 text-center text-sm text-text-muted">
+                {t('social.empty.notifications', {
+                  defaultValue: 'Nothing new.',
+                })}
+              </Text>
+            )
           }
           renderItem={({ item }) => (
             <Pressable
@@ -95,7 +116,7 @@ const SocialNotificationsScreen: React.FC<Props> = ({ navigation }) => {
                   {notificationText(t, item.type)}
                 </Text>
                 <Text className="text-xs text-text-muted">
-                  {relativeTime(t, item.created_at, locale)}
+                  {relativeTime(t, item.created_at, locale, now)}
                 </Text>
               </View>
               {!item.read ? (

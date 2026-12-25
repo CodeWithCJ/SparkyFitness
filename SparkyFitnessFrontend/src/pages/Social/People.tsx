@@ -1,3 +1,4 @@
+import LoadError from '@/pages/Challenges/LoadError';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -111,7 +112,16 @@ export const PeopleList = ({
   empty?: string;
   search?: string;
 }) => {
+  const { t } = useTranslation();
   const people = useSocialPeople(list, search);
+  if (people.isError && !people.data) {
+    return (
+      <LoadError
+        message={t('social.loadFailed', 'Could not load this.')}
+        onRetry={() => void people.refetch()}
+      />
+    );
+  }
   if (!people.data) return null;
   if (people.data.length === 0 && !empty) return null;
   return (

@@ -112,7 +112,7 @@ export const DiaryPicker = ({
               <span className="truncate">{name}</span>
             </Button>
           ))}
-          {rows.length > 0 && (
+          {diary.data && (
             <Button
               variant="outline"
               className="w-full justify-start gap-3"

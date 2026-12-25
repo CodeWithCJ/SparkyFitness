@@ -8,7 +8,8 @@ import { useAppLocale } from '../../localization';
 import { fetchDailySummary } from '../../services/api/dailySummaryApi';
 import { fetchFoodEntryMealsByDate } from '../../services/api/foodEntryMealsApi';
 import type { SocialShareSource } from '../../types/social';
-import { addDays, formatDateLabel, getTodayDate } from '../../utils/dateUtils';
+import { useToday } from '../../hooks/useDeviceClock';
+import { addDays, formatDateLabel } from '../../utils/dateUtils';
 
 interface Props {
   onPick: (source: SocialShareSource) => void;
@@ -19,7 +20,7 @@ const DiaryPicker: React.FC<Props> = ({ onPick }) => {
   const { t } = useTranslation();
   const locale = useAppLocale();
   const [muted] = useCSSVariable(['--color-text-muted']) as [string];
-  const today = getTodayDate();
+  const today = useToday();
   const [date, setDate] = useState(today);
   const day = useQuery({
     queryKey: ['social', 'diary', date],

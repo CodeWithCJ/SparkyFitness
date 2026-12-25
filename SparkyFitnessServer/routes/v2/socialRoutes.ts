@@ -5,12 +5,14 @@
  */
 import path from 'node:path';
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import type { NextFunction, Request, Response } from 'express';
 // @ts-expect-error TS(7016): No declaration file for module 'multer'.
 import multer from 'multer';
 import {
   createSocialPostBodySchema,
   joinSocialBodySchema,
+  readSocialNotificationsBodySchema,
   resolveSocialReportBodySchema,
   SOCIAL_MAX_PHOTOS,
   socialAdminSettingsSchema,
@@ -22,6 +24,7 @@ import {
   updateSocialPostBodySchema,
 } from '@workspace/shared';
 import { z } from 'zod';
+import { getClientIp } from '../../utils/clientIp.js';
 import { authenticate, isAdmin } from '../../middleware/authMiddleware.js';
 import { createRequireSelfActor } from '../../middleware/requireSelfMiddleware.js';
 import * as socialRepository from '../../models/socialRepository.js';
@@ -50,6 +53,14 @@ const upload = multer({
   },
 }).array('photos', SOCIAL_MAX_PHOTOS);
 
+const socialRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 600,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
+router.use(socialRateLimiter);
 router.use(authenticate);
 
 const UUID_RE =
@@ -77,6 +88,23 @@ const handle =
       next(error);
     }
   };
+
+/** Streams a photo the caller has already been allowed to see. */
+function sendPhoto(res: Response, file: string | null): void {
+  if (!file) throw notFound('Photo');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  // Revalidated on every use, so another account in the same browser is
+  // checked again instead of being served from the cache.
+  res.setHeader('Cache-Control', 'private, no-cache');
+  // Relative to the uploads root: `send` refuses any dot folder it can see,
+  // and the server's own install path may hold one.
+  const relative = path.relative(UPLOADS_BASE_DIR, file);
+  res.sendFile(relative, { root: UPLOADS_BASE_DIR }, (error) => {
+    if (!error) return;
+    log('error', 'Failed to stream a Social photo', error);
+    if (!res.headersSent) res.status(404).json({ error: 'Photo not found' });
+  });
+}
 
 /**
  * @swagger
@@ -135,6 +163,28 @@ router.post(
       body.hide_content
     );
   })
+);
+
+router.get(
+  '/admin/reports/:id/photos/:photoId',
+  isAdmin,
+  async (req, res, next) => {
+    try {
+      const photoId = String(req.params.photoId);
+      sendPhoto(
+        res,
+        UUID_RE.test(photoId)
+          ? await moderation.getReportPhotoFile(
+              id(req),
+              photoId,
+              req.query.size === 'small'
+            )
+          : null
+      );
+    } catch (error) {
+      next(error);
+    }
+  }
 );
 
 /** Leaving deletes your data, so it works even while Social is off. */
@@ -382,7 +432,12 @@ router.get(
 );
 router.post(
   '/notifications/read',
-  handle((req) => people.markNotificationsRead(me(req)))
+  handle((req) =>
+    people.markNotificationsRead(
+      me(req),
+      readSocialNotificationsBodySchema.parse(req.body ?? {}).ids
+    )
+  )
 );
 
 router.post(
@@ -394,22 +449,10 @@ router.post(
 
 router.get('/photos/file/:id', async (req, res, next) => {
   try {
-    const file = await posts.getPhotoFile(
-      me(req),
-      id(req),
-      req.query.size === 'small'
+    sendPhoto(
+      res,
+      await posts.getPhotoFile(me(req), id(req), req.query.size === 'small')
     );
-    if (!file) throw notFound('Photo');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=300');
-    // Relative to the uploads root: `send` refuses any dot folder it can see,
-    // and the server's own install path may hold one.
-    const relative = path.relative(UPLOADS_BASE_DIR, file);
-    res.sendFile(relative, { root: UPLOADS_BASE_DIR }, (error) => {
-      if (!error) return;
-      log('error', 'Failed to stream a Social photo', error);
-      if (!res.headersSent) res.status(404).json({ error: 'Photo not found' });
-    });
   } catch (error) {
     next(error);
   }

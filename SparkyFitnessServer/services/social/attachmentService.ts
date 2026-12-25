@@ -156,14 +156,17 @@ async function workoutRoute(
       ORDER BY e.sort_order, e.created_at`,
     [entryIds, userId]
   );
-  // One route per post: the first recorded track.
-  const points = rows.find((row) => row.points.length > 1)?.points ?? [];
-  return trimRouteEnds(
-    points.filter(
-      (p): p is SharedRoutePoint =>
-        typeof p.lat === 'number' && typeof p.lon === 'number'
+  // One route per post: the first track that has coordinates (an indoor track
+  // holds sensor points only).
+  const track = rows
+    .map((row) =>
+      row.points.filter(
+        (p): p is SharedRoutePoint =>
+          typeof p.lat === 'number' && typeof p.lon === 'number'
+      )
     )
-  );
+    .find((points) => points.length > 1);
+  return trimRouteEnds(track ?? []);
 }
 
 async function workout(

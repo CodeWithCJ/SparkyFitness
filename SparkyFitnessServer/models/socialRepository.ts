@@ -233,14 +233,47 @@ export async function saveSettings(settings: SocialSettings): Promise<void> {
 }
 
 /** The ids of a person's posts, for removing their photo folders. */
-export async function listPostIdsOfUser(userId: string): Promise<string[]> {
+/**
+ * A per-person lock held to the end of the transaction. Writes take it shared;
+ * leaving Social and deleting the account take it exclusive, so nothing new is
+ * written while a person's data is being removed.
+ */
+export async function lockSocialUser(
+  db: Pick<DatabaseClient, 'query'>,
+  userId: string,
+  mode: 'shared' | 'exclusive'
+): Promise<void> {
+  const lock =
+    mode === 'shared'
+      ? 'pg_advisory_xact_lock_shared'
+      : 'pg_advisory_xact_lock';
+  await db.query(`SELECT ${lock}(hashtextextended($1, 0))`, [
+    `social:${userId}`,
+  ]);
+}
+
+export async function listPostIdsOfUser(
+  db: Pick<DatabaseClient, 'query'>,
+  userId: string
+): Promise<string[]> {
+  const { rows } = await db.query<{ id: string }>(
+    'SELECT id FROM public.social_posts WHERE user_id = $1',
+    [userId]
+  );
+  return rows.map((row) => row.id);
+}
+
+/** Which of these posts still exist, whoever owns them. */
+export async function listExistingPostIds(
+  postIds: string[]
+): Promise<Set<string>> {
   const client = await getSystemClient();
   try {
     const { rows } = await client.query(
-      'SELECT id FROM public.social_posts WHERE user_id = $1',
-      [userId]
+      'SELECT id FROM public.social_posts WHERE id = ANY($1::uuid[])',
+      [postIds]
     );
-    return rows.map((row: { id: string }) => row.id);
+    return new Set(rows.map((row: { id: string }) => row.id));
   } finally {
     client.release();
   }
@@ -251,10 +284,13 @@ export async function listPostIdsOfUser(userId: string): Promise<string[]> {
  * comments and likes on posts they can no longer see must go too. Blocks stay,
  * so leaving and rejoining does not undo them.
  */
-export async function deleteSocialData(userId: string): Promise<void> {
+/** Returns the ids of the deleted posts, whose photo folders remain. */
+export async function deleteSocialData(userId: string): Promise<string[]> {
   const client = await getSystemClient();
   try {
     await client.query('BEGIN');
+    await lockSocialUser(client, userId, 'exclusive');
+    const postIds = await listPostIdsOfUser(client, userId);
     for (const sql of [
       'DELETE FROM public.social_posts WHERE user_id = $1',
       'DELETE FROM public.social_comments WHERE user_id = $1',
@@ -267,6 +303,7 @@ export async function deleteSocialData(userId: string): Promise<void> {
       await client.query(sql, [userId]);
     }
     await client.query('COMMIT');
+    return postIds;
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

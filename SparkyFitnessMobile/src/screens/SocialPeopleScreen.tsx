@@ -6,13 +6,15 @@ import { useCSSVariable } from 'uniwind';
 import Button from '../components/ui/Button';
 import SegmentedControl from '../components/SegmentedControl';
 import SocialAvatar from '../components/social/SocialAvatar';
+import SocialLoadError from '../components/social/SocialLoadError';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useSocialMutation, useSocialPeople } from '../hooks/useSocial';
 import * as socialApi from '../services/api/socialApi';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'SocialPeople'>;
-type Tab = 'search' | 'requests' | 'followers' | 'following' | 'blocked';
+type Tab =
+  'search' | 'requests' | 'followers' | 'following' | 'muted' | 'blocked';
 
 const PersonRow: React.FC<{
   person: socialApi.SocialListPerson;
@@ -33,6 +35,9 @@ const PersonRow: React.FC<{
   );
   const unblock = useSocialMutation(() =>
     socialApi.setPersonBlocked(person.user_id, 'block', false)
+  );
+  const unmute = useSocialMutation(() =>
+    socialApi.setPersonBlocked(person.user_id, 'mute', false)
   );
   const small = (
     label: string,
@@ -82,6 +87,11 @@ const PersonRow: React.FC<{
             remove.mutate(undefined)
           )
         : null}
+      {tab === 'muted'
+        ? small(t('social.unmute', { defaultValue: 'Unmute' }), () =>
+            unmute.mutate(undefined)
+          )
+        : null}
       {tab === 'blocked'
         ? small(t('social.unblock', { defaultValue: 'Unblock' }), () =>
             unblock.mutate(undefined)
@@ -125,6 +135,7 @@ const SocialPeopleScreen: React.FC<Props> = ({ navigation }) => {
     following: t('social.empty.followingList', {
       defaultValue: 'You are not following anyone yet.',
     }),
+    muted: t('social.empty.muted', { defaultValue: 'No one is muted.' }),
     blocked: t('social.empty.blocked', { defaultValue: 'No one is blocked.' }),
   }[tab];
 
@@ -164,6 +175,10 @@ const SocialPeopleScreen: React.FC<Props> = ({ navigation }) => {
                   label: t('social.following', { defaultValue: 'Following' }),
                 },
                 {
+                  key: 'muted',
+                  label: t('social.muted', { defaultValue: 'Muted' }),
+                },
+                {
                   key: 'blocked',
                   label: t('social.blocked', { defaultValue: 'Blocked' }),
                 },
@@ -186,6 +201,9 @@ const SocialPeopleScreen: React.FC<Props> = ({ navigation }) => {
             placeholderTextColor={muted}
             testID="social-people-search"
           />
+        ) : null}
+        {people.isError && !people.data ? (
+          <SocialLoadError onRetry={() => void people.refetch()} />
         ) : null}
         {(people.data ?? []).map((person) => (
           <PersonRow

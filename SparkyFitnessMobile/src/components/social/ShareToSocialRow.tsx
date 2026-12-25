@@ -32,8 +32,9 @@ const ShareButton: React.FC<SocialShareSource> = ({ kind, id, label }) => {
 };
 
 const ShareToSocialRow: React.FC<SocialShareSource> = (props) => {
-  const { isAvailable } = useSocialStatus();
-  return isAvailable ? <ShareButton {...props} /> : null;
+  const { isAvailable, status } = useSocialStatus();
+  // Posting needs a profile; someone who has not joined does that on the tab.
+  return isAvailable && status?.profile ? <ShareButton {...props} /> : null;
 };
 
 export default ShareToSocialRow;

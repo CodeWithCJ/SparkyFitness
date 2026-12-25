@@ -74,6 +74,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const activeProgram = programEnabled ? storedProgram : null;
   const { isEnabled: isFeatureOn } = useMobileFeatures();
   const social = useSocialStatus();
+  const refetchSocial = social.refetch;
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding();
   const usesNativeTabs = useNativeIOSTabsActive();
@@ -169,6 +170,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
         refetchExercisesCount(),
         refetchPresetsCount(),
         refetchRecentExercises(),
+        refetchSocial(),
         ...(medicationsOn ? [refetchMedications()] : []),
       ]);
     } finally {
@@ -183,6 +185,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     refetchExercisesCount,
     refetchPresetsCount,
     refetchRecentExercises,
+    refetchSocial,
     medicationsOn,
     refetchMedications,
   ]);
@@ -591,7 +594,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 })}
               </Text>
             </View>
-            <Icon name="chevron-forward" size={20} color="#999" />
+            <Icon name="chevron-forward" size={20} color={mutedColor} />
           </Pressable>
         )}
         <Pressable

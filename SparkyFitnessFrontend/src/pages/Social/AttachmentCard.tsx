@@ -62,10 +62,20 @@ const useFormat = () => {
   };
 };
 
-const duration = (minutes: number) =>
-  minutes >= 60
-    ? `${Math.floor(minutes / 60)} h ${minutes % 60} min`
-    : `${minutes} min`;
+const useDuration = () => {
+  const { t } = useTranslation();
+  return (minutes: number) =>
+    minutes >= 60
+      ? t('social.card.hoursMinutes', {
+          defaultValue: '{{hours}} h {{minutes}} min',
+          hours: Math.floor(minutes / 60),
+          minutes: minutes % 60,
+        })
+      : t('social.card.minutes', {
+          defaultValue: '{{minutes}} min',
+          minutes,
+        });
+};
 
 const Macros = ({
   nutrition,
@@ -128,6 +138,7 @@ const Macros = ({
 const Workout = ({ card }: { card: Of<'workout'> }) => {
   const { t } = useTranslation();
   const format = useFormat();
+  const duration = useDuration();
   const distance = card.distance_km;
   return (
     <div className="space-y-3">
@@ -243,6 +254,7 @@ export const AttachmentCard = ({
   const { t } = useTranslation();
   const { formatDate } = usePreferences();
   const format = useFormat();
+  const duration = useDuration();
   return (
     <div className="rounded-xl border bg-muted/30 p-4">
       {snapshot.kind === 'workout' && <Workout card={snapshot} />}

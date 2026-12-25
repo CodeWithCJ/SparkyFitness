@@ -1,11 +1,13 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type {
   SocialAttachmentSnapshot,
   SocialNutrition,
 } from '@workspace/shared';
 import { useCSSVariable } from 'uniwind';
+import { formatLocalizedNumber } from '../../localization';
 import Icon, { type IconName } from '../Icon';
 import RouteTileMap from '../exerciseStats/RouteTileMap';
 import { useEnergyUnit } from '../../hooks/useEnergyUnit';
@@ -49,10 +51,14 @@ const Header: React.FC<{ icon: IconName; title: string }> = ({
   );
 };
 
-const duration = (minutes: number) =>
+const duration = (t: TFunction, minutes: number) =>
   minutes >= 60
-    ? `${Math.floor(minutes / 60)} h ${minutes % 60} min`
-    : `${minutes} min`;
+    ? t('social.card.hoursMinutes', {
+        defaultValue: '{{hours}} h {{minutes}} min',
+        hours: Math.floor(minutes / 60),
+        minutes: minutes % 60,
+      })
+    : t('social.card.minutes', { defaultValue: '{{minutes}} min', minutes });
 
 const AttachmentCard: React.FC<{
   snapshot: SocialAttachmentSnapshot;
@@ -65,7 +71,7 @@ const AttachmentCard: React.FC<{
   const distanceUnit = preferences?.default_distance_unit ?? 'km';
   const distanceLabel = distanceUnit === 'miles' ? 'mi' : 'km';
   const weight = (kg: number) =>
-    `${Math.round(weightFromKg(kg, weightUnit) * 10) / 10} ${weightUnit}`;
+    `${formatLocalizedNumber(Math.round(weightFromKg(kg, weightUnit) * 10) / 10)} ${weightUnit}`;
   const energy = (kcal: number) => formatEnergy(kcal, energyUnit, t);
 
   const macros = (nutrition: SocialNutrition | Partial<SocialNutrition>) => {
@@ -89,7 +95,7 @@ const AttachmentCard: React.FC<{
           <View className="mt-1 flex-row gap-4">
             {rows.map(([label, grams]) => (
               <Text key={label} className="text-sm text-text-secondary">
-                {label} {Math.round(grams ?? 0)} g
+                {label} {formatLocalizedNumber(Math.round(grams ?? 0))} g
               </Text>
             ))}
           </View>
@@ -111,12 +117,14 @@ const AttachmentCard: React.FC<{
           {km ? (
             <Stat
               label={t('social.card.distance', { defaultValue: 'Distance' })}
-              value={`${units.toFixed(2)} ${distanceLabel}`}
+              value={`${formatLocalizedNumber(units, {
+                maximumFractionDigits: 2,
+              })} ${distanceLabel}`}
             />
           ) : null}
           <Stat
             label={t('social.card.time', { defaultValue: 'Time' })}
-            value={duration(card.duration_minutes)}
+            value={duration(t, card.duration_minutes)}
           />
           {km && paceSeconds > 0 ? (
             <Stat
@@ -187,7 +195,7 @@ const AttachmentCard: React.FC<{
         {card.exercise_minutes !== undefined ? (
           <Line
             left={t('social.card.exercise', { defaultValue: 'Exercise' })}
-            right={duration(card.exercise_minutes)}
+            right={duration(t, card.exercise_minutes)}
           />
         ) : null}
         {card.body_weight_kg ? (
@@ -209,7 +217,7 @@ const AttachmentCard: React.FC<{
               <Line
                 key={`${item.name}-${index}`}
                 left={item.name}
-                right={`${item.quantity} ${item.unit ?? ''}`.trim()}
+                right={`${formatLocalizedNumber(item.quantity ?? 0)} ${item.unit ?? ''}`.trim()}
               />
             ))}
           </View>

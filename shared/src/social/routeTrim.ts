@@ -18,7 +18,8 @@ export const SOCIAL_ROUTE_MAX_POINTS = 200;
 /**
  * The points further than `trimMeters` from both ends, measured both along the
  * route and in a straight line (a loop that passes home again is cut there
- * too). Fewer than two points left means there is no route to show.
+ * too). Only the longest unbroken stretch is kept, so no line is ever drawn
+ * across a removed part. Fewer than two points means there is no route to show.
  */
 export function trimRouteEnds(
   points: readonly SharedRoutePoint[],
@@ -34,20 +35,29 @@ export function trimRouteEnds(
   }
   const total = along[along.length - 1]!;
 
-  const kept = points.filter(
-    (point, i) =>
+  let kept: SharedRoutePoint[] = [];
+  let stretch: SharedRoutePoint[] = [];
+  points.forEach((point, i) => {
+    const far =
       along[i]! > trimMeters &&
       total - along[i]! > trimMeters &&
       haversineMeters(first, point) > trimMeters &&
-      haversineMeters(last, point) > trimMeters
-  );
+      haversineMeters(last, point) > trimMeters;
+    if (!far) {
+      stretch = [];
+      return;
+    }
+    stretch.push(point);
+    if (stretch.length > kept.length) kept = stretch;
+  });
   if (kept.length < 2) return [];
 
-  const step = Math.max(1, Math.ceil(kept.length / SOCIAL_ROUTE_MAX_POINTS));
-  const thinned = kept.filter((_, i) => i % step === 0);
-  if (thinned[thinned.length - 1] !== kept[kept.length - 1]) {
-    thinned.push(kept[kept.length - 1]!);
-  }
+  // Evenly spaced, both ends included.
+  const count = Math.min(kept.length, SOCIAL_ROUTE_MAX_POINTS);
+  const thinned = Array.from(
+    { length: count },
+    (_, i) => kept[Math.round((i * (kept.length - 1)) / (count - 1))]!
+  );
   // Coordinates to about one metre; nothing else about a point is kept.
   return thinned.map((p) => ({
     lat: Math.round(p.lat * 1e5) / 1e5,

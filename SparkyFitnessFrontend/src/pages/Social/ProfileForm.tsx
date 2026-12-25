@@ -22,7 +22,7 @@ export const ProfileForm = ({
   profile?: SocialOwnProfile;
   defaultName?: string;
   reportContact?: string;
-  onSaved?: () => void;
+  onSaved?: (saved: SocialOwnProfile) => void;
 }) => {
   const { t } = useTranslation();
   const [name, setName] = useState(profile?.display_name ?? defaultName);
@@ -53,7 +53,7 @@ export const ProfileForm = ({
         ? socialActions.updateProfile(input)
         : socialActions.join(input);
     },
-    () => onSaved?.()
+    (saved) => onSaved?.(saved)
   );
   const handleValid = SOCIAL_HANDLE_PATTERN.test(handle);
 

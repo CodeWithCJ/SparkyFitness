@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SocialProfile } from '@workspace/shared';
 import Button from '../components/ui/Button';
+import SocialLoadError from '../components/social/SocialLoadError';
 import PostCard from '../components/social/PostCard';
 import SocialAvatar from '../components/social/SocialAvatar';
 import { useScreenHeader } from '../hooks/useScreenHeader';
@@ -197,6 +198,11 @@ const SocialProfileScreen: React.FC<Props> = ({ navigation, route }) => {
               profile={profile.data}
               onLeft={() => navigation.goBack()}
             />
+          }
+          ListEmptyComponent={
+            feed.isError ? (
+              <SocialLoadError onRetry={() => void feed.refetch()} />
+            ) : undefined
           }
           renderItem={({ item }) => (
             <PostCard

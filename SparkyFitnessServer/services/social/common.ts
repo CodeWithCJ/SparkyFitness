@@ -5,7 +5,7 @@ import {
   type SocialPerson,
 } from '@workspace/shared';
 import type { DatabaseClient } from '../../db/clientScope.js';
-import { withClient } from '../../db/clientScope.js';
+import { withClient, withTransaction } from '../../db/clientScope.js';
 import rateLimitWindowRepository from '../../models/rateLimitWindowRepository.js';
 import * as socialRepository from '../../models/socialRepository.js';
 import { SocialError } from './socialError.js';
@@ -14,6 +14,23 @@ export const asUser = <T>(
   userId: string,
   operation: (db: DatabaseClient) => Promise<T>
 ) => withClient({ targetUserId: userId, actorUserId: userId }, operation);
+
+/**
+ * A write: one transaction, so a change and what goes with it (a notification,
+ * a removed card) are saved together, and not while anyone in `alsoLock` or the
+ * writer is leaving Social. Call `requireViewer` inside `operation`.
+ */
+export const asWriter = <T>(
+  userId: string,
+  operation: (db: DatabaseClient) => Promise<T>,
+  alsoLock: string[] = []
+) =>
+  withTransaction({ targetUserId: userId, actorUserId: userId }, async (db) => {
+    for (const id of [...new Set([userId, ...alsoLock])].sort()) {
+      await socialRepository.lockSocialUser(db, id, 'shared');
+    }
+    return operation(db);
+  });
 
 export interface ViewerRow {
   handle: string;
@@ -101,15 +118,24 @@ export const toPerson = (row: {
 export const encodeCursor = (time: string, id: string): string =>
   Buffer.from(`${time}|${id}`).toString('base64url');
 
-const CURSOR = /^(\d{4}-\d{2}-\d{2} [\d:.+-]+)\|([0-9a-f]{8}-[0-9a-f-]{27})$/;
+const CURSOR =
+  /^((\d{4})-(\d{2})-(\d{2}) (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?[+-]\d{2}(?::\d{2}){0,2})\|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
+function isRealDay(year: number, month: number, day: number): boolean {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
 
 export function decodeCursor(
   cursor: string | undefined
 ): { time: string; id: string } | undefined {
   if (!cursor) return undefined;
   const match = CURSOR.exec(Buffer.from(cursor, 'base64url').toString());
-  if (!match) {
+  if (
+    !match ||
+    !isRealDay(Number(match[2]), Number(match[3]), Number(match[4]))
+  ) {
     throw new SocialError(400, 'SOCIAL_INVALID_CURSOR', 'Invalid cursor');
   }
-  return { time: match[1]!, id: match[2]! };
+  return { time: match[1]!, id: match[5]! };
 }

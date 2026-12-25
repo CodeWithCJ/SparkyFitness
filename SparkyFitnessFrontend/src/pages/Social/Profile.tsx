@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import type { SocialOwnProfile } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -28,6 +29,7 @@ export const Profile = ({
   isChild: boolean;
 }) => {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
@@ -166,7 +168,16 @@ export const Profile = ({
               {t('social.profile.edit', 'Edit profile')}
             </DialogDescription>
           </DialogHeader>
-          <ProfileForm profile={own} onSaved={() => setEditing(false)} />
+          <ProfileForm
+            profile={own}
+            onSaved={(saved) => {
+              setEditing(false);
+              // The page's address is the handle.
+              if (saved.handle !== handle) {
+                navigate(`/social/u/${saved.handle}`, { replace: true });
+              }
+            }}
+          />
         </DialogContent>
       </Dialog>
       <ConfirmationDialog

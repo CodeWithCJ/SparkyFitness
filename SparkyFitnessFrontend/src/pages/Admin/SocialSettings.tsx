@@ -98,6 +98,22 @@ const Reports = () => {
               {report.content_excerpt}
             </p>
           )}
+          {report.photo_ids?.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {report.photo_ids.map((photoId) => {
+                const url = `/api/v2/social/admin/reports/${report.id}/photos/${photoId}`;
+                return (
+                  <a key={photoId} href={url} target="_blank" rel="noreferrer">
+                    <img
+                      src={`${url}?size=small`}
+                      alt={t('admin.social.reportedPhoto', 'Reported photo')}
+                      className="h-20 w-20 rounded object-cover"
+                    />
+                  </a>
+                );
+              })}
+            </div>
+          )}
           {report.details && <p className="text-sm">{report.details}</p>}
           <div className="flex flex-wrap gap-2">
             {(report.post_id || report.comment_id) && (

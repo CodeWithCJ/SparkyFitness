@@ -1,4 +1,5 @@
 import React from 'react';
+import { useNowMs } from '../../hooks/useDeviceClock';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
@@ -60,6 +61,7 @@ const PostCard: React.FC<PostCardProps> = ({
 }) => {
   const { t } = useTranslation();
   const locale = useAppLocale();
+  const now = useNowMs();
   const queryClient = useQueryClient();
   const [muted, accent, danger] = useCSSVariable([
     '--color-text-muted',
@@ -154,7 +156,7 @@ const PostCard: React.FC<PostCardProps> = ({
             </Text>
             <View className="flex-row items-center gap-1">
               <Text className="text-xs text-text-muted">
-                {relativeTime(t, post.created_at, locale)}
+                {relativeTime(t, post.created_at, locale, now)}
               </Text>
               <Icon
                 name={AUDIENCE_ICONS[post.audience]}
@@ -261,7 +263,7 @@ const PostCard: React.FC<PostCardProps> = ({
           color={muted}
           onPress={() => onOpen?.()}
         />
-        {post.audience === 'public' || post.is_yours ? (
+        {!post.is_repost && (post.audience === 'public' || post.is_yours) ? (
           <Action
             icon="repeat"
             label={t('social.repost', { defaultValue: 'Re-share' })}

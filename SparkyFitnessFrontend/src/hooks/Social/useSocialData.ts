@@ -1,5 +1,9 @@
 import { useEffect } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { loadDailySummary } from '@/api/Diary/dailySummaryService';
 import { getFoodEntryMealsByDate } from '@/api/Diary/foodEntryService';
 import * as socialApi from '@/api/Social/socialApi';
@@ -65,23 +69,29 @@ export const useSocialComments = (postId: string) =>
     queryFn: () => socialApi.getComments(postId),
   });
 
-/** Opening the list reads it; the rows keep their highlight until next time. */
+/** Rows shown are marked read; they keep their highlight until next time. */
 export const useSocialNotifications = () => {
   const queryClient = useQueryClient();
-  const notifications = useQuery({
+  const notifications = useInfiniteQuery({
     queryKey: socialKeys.notifications(),
-    queryFn: () => socialApi.getNotifications(),
+    queryFn: ({ pageParam }) => socialApi.getNotifications(pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
     staleTime: 0,
   });
-  const loaded = notifications.isSuccess;
+  const unread = (notifications.data?.pages ?? [])
+    .flatMap((page) => page.items)
+    .filter((item) => !item.read)
+    .map((item) => item.id)
+    .join(',');
   useEffect(() => {
-    if (!loaded) return;
+    if (!unread) return;
     void socialApi
-      .markNotificationsRead()
+      .markNotificationsRead(unread.split(','))
       .then(() =>
         queryClient.invalidateQueries({ queryKey: socialKeys.status() })
       );
-  }, [loaded, queryClient]);
+  }, [unread, queryClient]);
   return notifications;
 };
 

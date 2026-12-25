@@ -9,6 +9,7 @@ import * as socialRepository from '../../models/socialRepository.js';
 import {
   assertAllowedText,
   asUser,
+  asWriter,
   rateLimit,
   requireViewer,
   toPerson,
@@ -101,7 +102,7 @@ export async function addComment(
 ): Promise<SocialComment> {
   await assertAllowedText(input.body);
   await rateLimit('comment', userId);
-  return asUser(userId, async (db) => {
+  return asWriter(userId, async (db) => {
     await requireViewer(db, userId);
     const authorId = await postAuthor(db, postId);
     let parent: { id: string; user_id: string } | undefined;
@@ -195,7 +196,7 @@ export function setPostLike(
   postId: string,
   liked: boolean
 ): Promise<void> {
-  return asUser(userId, async (db) => {
+  return asWriter(userId, async (db) => {
     await requireViewer(db, userId);
     if (!liked) {
       await db.query(
@@ -233,7 +234,7 @@ export function setCommentLike(
   commentId: string,
   liked: boolean
 ): Promise<void> {
-  return asUser(userId, async (db) => {
+  return asWriter(userId, async (db) => {
     await requireViewer(db, userId);
     if (!liked) {
       await db.query(
@@ -277,7 +278,7 @@ export function setSaved(
   postId: string,
   saved: boolean
 ): Promise<void> {
-  return asUser(userId, async (db) => {
+  return asWriter(userId, async (db) => {
     await requireViewer(db, userId);
     if (saved) {
       await postAuthor(db, postId);

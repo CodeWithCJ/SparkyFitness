@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useSocialMutation } from '@/hooks/Social/useSocial';
 import { cn } from '@/lib/utils';
+import LoadError from '@/pages/Challenges/LoadError';
 import { socialActions, useSocialComments } from '@/hooks/Social/useSocialData';
 import { SocialAvatar } from './SocialAvatar';
 import { SocialText } from './SocialText';
@@ -48,6 +49,13 @@ export const Comments = ({
       setClientId(crypto.randomUUID());
     }
   );
+  // The draft is not changed while it is being sent.
+  const sending = send.isPending;
+  // A changed comment is a new one: the old id would return what was sent first.
+  const changeDraft = (next: string) => {
+    setText(next);
+    setClientId(crypto.randomUUID());
+  };
   const like = useSocialMutation((comment: SocialComment) =>
     socialActions.setCommentLike(comment.id, !comment.liked)
   );
@@ -89,10 +97,11 @@ export const Comments = ({
           <button
             type="button"
             className="font-medium"
+            disabled={sending}
             onClick={() => {
               setEditing(null);
               setReplyTo(comment);
-              setText(`@${comment.author.handle} `);
+              changeDraft(`@${comment.author.handle} `);
             }}
           >
             {t('social.reply', 'Reply')}
@@ -100,10 +109,11 @@ export const Comments = ({
           {comment.is_yours && (
             <button
               type="button"
+              disabled={sending}
               onClick={() => {
                 setReplyTo(null);
                 setEditing(comment);
-                setText(comment.body);
+                changeDraft(comment.body);
               }}
             >
               {t('common.edit', 'Edit')}
@@ -129,6 +139,12 @@ export const Comments = ({
 
   return (
     <div className="space-y-3">
+      {comments.isError && (
+        <LoadError
+          message={t('social.loadFailed', 'Could not load this.')}
+          onRetry={() => void comments.refetch()}
+        />
+      )}
       {items
         .filter((comment) => !comment.parent_id)
         .map((comment) => (
@@ -143,10 +159,11 @@ export const Comments = ({
         <button
           type="button"
           className="text-xs text-muted-foreground underline"
+          disabled={sending}
           onClick={() => {
             setReplyTo(null);
             setEditing(null);
-            setText('');
+            changeDraft('');
           }}
         >
           {editing
@@ -167,7 +184,8 @@ export const Comments = ({
           className="rounded-full"
           aria-label={t('social.writeComment', 'Write a comment')}
           placeholder={t('social.writeComment', 'Write a comment')}
-          onChange={(event) => setText(event.target.value)}
+          readOnly={sending}
+          onChange={(event) => changeDraft(event.target.value)}
         />
         <Button
           type="submit"

@@ -96,6 +96,11 @@ describe('scheduleBackgroundJobs', () => {
         distributed: true,
       })
     );
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '40 3 * * *',
+      expect.any(Function),
+      expect.objectContaining({ name: 'social-photo-sweep' })
+    );
     // Challenges: score queue every minute, nightly catch-up, hourly finalise.
     expect(mocks.schedule).toHaveBeenCalledWith(
       '* * * * *',
@@ -139,7 +144,7 @@ describe('scheduleBackgroundJobs', () => {
         distributed: true,
       })
     );
-    expect(mocks.schedule).toHaveBeenCalledTimes(11);
+    expect(mocks.schedule).toHaveBeenCalledTimes(12);
   });
 
   it('waits for Open Food Facts setup before starting the remaining jobs', async () => {

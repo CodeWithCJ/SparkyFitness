@@ -16,8 +16,9 @@ import type {
 } from '@workspace/shared';
 import { getActiveServerConfig, proxyHeadersToRecord } from '../storage';
 import { apiFetch } from './apiClient';
-import { getAuthHeaders } from './authService';
+import { getAuthHeaders, notifySessionExpired } from './authService';
 import { ApiError } from './errors';
+import { UPLOAD_TIMEOUT_MS, fetchWithTimeout } from '../../utils/concurrency';
 import { normalizeUrl } from '../../utils/serverUrl';
 
 const SERVICE = 'Social API';
@@ -136,15 +137,22 @@ export const createSocialPost = async (
   const form = new FormData();
   form.append('data', JSON.stringify(input));
   for (const uri of photoUris) form.append('photos', new File(uri));
-  const response = await fetch(`${baseUrl}${BASE}/posts`, {
-    method: 'POST',
-    headers: {
-      ...proxyHeadersToRecord(config.proxyHeaders),
-      ...getAuthHeaders(config),
+  const response = await fetchWithTimeout(
+    `${baseUrl}${BASE}/posts`,
+    {
+      method: 'POST',
+      headers: {
+        ...proxyHeadersToRecord(config.proxyHeaders),
+        ...getAuthHeaders(config),
+      },
+      body: form,
     },
-    body: form,
-  });
+    UPLOAD_TIMEOUT_MS
+  );
   if (!response.ok) {
+    if (response.status === 401 && config.authType === 'session') {
+      notifySessionExpired(config.id);
+    }
     const text = await response.text();
     throw new ApiError(
       `Server error: ${response.status} - ${text}`,
@@ -178,9 +186,12 @@ export const addSocialComment = (postId: string, input: SocialCommentBody) =>
 export const deleteSocialComment = (commentId: string) =>
   send<void>('DELETE', `/comments/${id(commentId)}`, 'delete comment');
 
-export const fetchSocialNotifications = () =>
-  get<SocialPage<SocialNotification>>('/notifications', 'fetch notifications');
-export const markSocialNotificationsRead = () =>
-  send<void>('POST', '/notifications/read', 'mark read');
+export const fetchSocialNotifications = (cursor?: string) =>
+  get<SocialPage<SocialNotification>>(
+    `/notifications${cursor ? `?${new URLSearchParams({ cursor })}` : ''}`,
+    'fetch notifications'
+  );
+export const markSocialNotificationsRead = (ids: string[]) =>
+  send<void>('POST', '/notifications/read', 'mark read', { ids });
 export const reportSocial = (input: SocialReportBody) =>
   send<void>('POST', '/reports', 'report', input);

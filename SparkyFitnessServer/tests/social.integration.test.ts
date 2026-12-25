@@ -34,7 +34,7 @@ async function databaseReachable(): Promise<boolean> {
   });
   try {
     await probe.connect();
-    await probe.query('SELECT 1 FROM public.social_posts LIMIT 1');
+    await probe.query('SELECT 1');
     return true;
   } catch {
     return false;
@@ -318,5 +318,35 @@ describe.skipIf(!RUN)('Social', () => {
     } finally {
       client.release();
     }
+  });
+
+  it('marks only the notifications it is given', async () => {
+    const unread = async () =>
+      (await people.listNotifications(author, undefined)).items.filter(
+        (item) => !item.read
+      );
+    const before = await unread();
+    expect(before.length).toBeGreaterThan(1);
+    await people.markNotificationsRead(author, [before[0]!.id]);
+    expect(await unread()).toHaveLength(before.length - 1);
+  });
+
+  it('removes everything when a person leaves, even while they post', async () => {
+    const id = stranger;
+    const writing = posts.createPost(
+      id,
+      createSocialPostBodySchema.parse({
+        body: 'last words',
+        audience: 'public',
+      }) as CreateSocialPostBody,
+      []
+    );
+    await Promise.allSettled([writing, people.leaveSocial(id)]);
+    await people.leaveSocial(id);
+    const left = await system(
+      'SELECT 1 FROM public.social_posts WHERE user_id = $1',
+      [id]
+    );
+    expect(left.rows).toHaveLength(0);
   });
 });

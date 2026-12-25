@@ -4450,6 +4450,7 @@
       "contact": "Contact for reports",
       "words": "Blocked words, one per line",
       "reports": "Open reports",
+      "reportedPhoto": "Reported photo",
       "noReports": "No open reports.",
       "hide": "Hide content",
       "resolve": "Mark resolved",
@@ -14521,7 +14522,9 @@
       "bodyWeight": "Body weight",
       "route": "Route",
       "records_one": "{{count}} personal record",
-      "records_other": "{{count}} personal records"
+      "records_other": "{{count}} personal records",
+      "hoursMinutes": "{{hours}} h {{minutes}} min",
+      "minutes": "{{minutes}} min"
     },
     "edited": "edited",
     "hidden": "Hidden by the admin",
@@ -14688,6 +14691,7 @@
     "postCount_one": "Post",
     "postCount_other": "Posts",
     "followerCount_one": "Follower",
-    "followerCount_other": "Followers"
+    "followerCount_other": "Followers",
+    "loadFailed": "Could not load this."
   }
 }

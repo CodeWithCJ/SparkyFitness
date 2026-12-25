@@ -14818,7 +14818,9 @@
       "heartRate": "Avg heart rate {{bpm}} bpm",
       "exercise": "Exercise",
       "bodyWeight": "Body weight",
-      "route": "Route"
+      "route": "Route",
+      "hoursMinutes": "{{hours}} h {{minutes}} min",
+      "minutes": "{{minutes}} min"
     },
     "composer": {
       "previousDay": "Previous day",
@@ -14897,7 +14899,8 @@
       "blocked": "No one is blocked.",
       "following": "Nothing here yet. Write a post, or find people to follow.",
       "everyone": "Nobody has posted to Everyone yet.",
-      "saved": "Posts you save appear here."
+      "saved": "Posts you save appear here.",
+      "muted": "No one is muted."
     },
     "accept": "Accept",
     "decline": "Decline",
@@ -14962,6 +14965,10 @@
       "hours_other": "{{count}} h ago",
       "days_one": "{{count}} d ago",
       "days_other": "{{count}} d ago"
-    }
+    },
+    "loadFailed": "Could not load this.",
+    "retry": "Try again",
+    "muted": "Muted",
+    "unmute": "Unmute"
   }
 }

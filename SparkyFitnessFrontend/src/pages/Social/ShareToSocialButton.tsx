@@ -29,7 +29,12 @@ export const ShareToSocialButton = ({
   const { isActingOnBehalf } = useActiveUser();
   const { isEnabled } = useWebFeatures();
   const status = useSocialStatus();
-  if (isActingOnBehalf || !isEnabled('social') || !status.data?.enabled) {
+  if (
+    isActingOnBehalf ||
+    !isEnabled('social') ||
+    !status.data?.enabled ||
+    !status.data.profile
+  ) {
     return null;
   }
   const title = t('social.shareToSocial', 'Share to Social');

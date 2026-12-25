@@ -803,7 +803,8 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
           </View>
         </View>
 
-        {meal ? (
+        {/* The post is built from what is saved, not from unsaved edits. */}
+        {meal && !dirty ? (
           <ShareToSocialRow kind="meal" id={meal.id} label={meal.name} />
         ) : null}
 

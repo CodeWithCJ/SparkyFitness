@@ -16,6 +16,7 @@ import { isUniqueViolationOn } from '../../utils/uniqueViolation.js';
 import {
   assertAllowedText,
   asUser,
+  asWriter,
   decodeCursor,
   encodeCursor,
   findViewer,
@@ -189,9 +190,7 @@ export async function saveProfile(
 }
 
 export async function leaveSocial(userId: string): Promise<void> {
-  const postIds = await socialRepository.listPostIdsOfUser(userId);
-  await socialRepository.deleteSocialData(userId);
-  await removePostPhotos(postIds);
+  await removePostPhotos(await socialRepository.deleteSocialData(userId));
 }
 
 export function getProfile(
@@ -260,38 +259,42 @@ export async function follow(
   targetId: string
 ): Promise<{ following: SocialFollowState }> {
   await rateLimit('follow', userId);
-  return asUser(userId, async (db) => {
-    const viewer = await requireViewer(db, userId);
-    const target = await readProfile(db, userId, { userId: targetId });
-    if (!target || targetId === userId) throw notFound('Person');
-    const child = await db.query<{ child: boolean }>(
-      'SELECT public.social_is_child($1) AS child',
-      [targetId]
-    );
-    if (viewer.is_child || child.rows[0]?.child) {
-      throw new SocialError(
-        403,
-        'SOCIAL_CHILD_FOLLOW',
-        'Child accounts do not have followers'
+  return asWriter(
+    userId,
+    async (db) => {
+      const viewer = await requireViewer(db, userId);
+      const target = await readProfile(db, userId, { userId: targetId });
+      if (!target || targetId === userId) throw notFound('Person');
+      const child = await db.query<{ child: boolean }>(
+        'SELECT public.social_is_child($1) AS child',
+        [targetId]
       );
-    }
-    if (target.following !== 'none') return { following: target.following };
-    const status = target.open_follow ? 'accepted' : 'pending';
-    const inserted = await db.query(
-      `INSERT INTO public.social_follows (follower_id, followee_id, status, accepted_at)
+      if (viewer.is_child || child.rows[0]?.child) {
+        throw new SocialError(
+          403,
+          'SOCIAL_CHILD_FOLLOW',
+          'Child accounts do not have followers'
+        );
+      }
+      if (target.following !== 'none') return { following: target.following };
+      const status = target.open_follow ? 'accepted' : 'pending';
+      const inserted = await db.query(
+        `INSERT INTO public.social_follows (follower_id, followee_id, status, accepted_at)
        VALUES ($1, $2, $3, CASE WHEN $3 = 'accepted' THEN now() END)
        ON CONFLICT DO NOTHING RETURNING status`,
-      [userId, targetId, status]
-    );
-    if (inserted.rows.length > 0) {
-      await socialRepository.notify(db, {
-        userId: targetId,
-        actorId: userId,
-        type: status === 'accepted' ? 'follow' : 'follow_request',
-      });
-    }
-    return { following: status };
-  });
+        [userId, targetId, status]
+      );
+      if (inserted.rows.length > 0) {
+        await socialRepository.notify(db, {
+          userId: targetId,
+          actorId: userId,
+          type: status === 'accepted' ? 'follow' : 'follow_request',
+        });
+      }
+      return { following: status };
+    },
+    [targetId]
+  );
 }
 
 /** Removes a follow in one direction: unfollow, withdraw, decline or remove. */
@@ -322,7 +325,7 @@ export function acceptFollow(
   userId: string,
   followerId: string
 ): Promise<void> {
-  return asUser(userId, async (db) => {
+  return asWriter(userId, async (db) => {
     await requireViewer(db, userId);
     const updated = await db.query(
       `UPDATE public.social_follows SET status = 'accepted', accepted_at = now()
@@ -349,7 +352,7 @@ export function block(
   targetId: string,
   kind: 'block' | 'mute'
 ): Promise<void> {
-  return asUser(userId, async (db) => {
+  return asWriter(userId, async (db) => {
     await requireViewer(db, userId);
     const target = await readProfile(db, userId, { userId: targetId });
     if (!target || targetId === userId) throw notFound('Person');
@@ -435,12 +438,16 @@ export function listNotifications(
   });
 }
 
-export function markNotificationsRead(userId: string): Promise<void> {
+export function markNotificationsRead(
+  userId: string,
+  ids?: string[]
+): Promise<void> {
   return asUser(userId, async (db) => {
     await db.query(
       `UPDATE public.social_notifications SET read_at = now()
-        WHERE user_id = $1 AND read_at IS NULL`,
-      [userId]
+        WHERE user_id = $1 AND read_at IS NULL
+          AND ($2::uuid[] IS NULL OR id = ANY($2::uuid[]))`,
+      [userId, ids ?? null]
     );
   });
 }

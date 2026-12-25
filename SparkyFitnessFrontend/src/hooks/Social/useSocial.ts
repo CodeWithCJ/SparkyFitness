@@ -151,6 +151,11 @@ export const usePostFlag = (flag: 'like' | 'save') => {
     mutationFn: ({ id, on }: { id: string; on: boolean }) =>
       socialApi.setPostFlag(id, flag, on),
     onMutate: ({ id, on }) => set(id, on),
+    // Saving moves a post in or out of the Saved list, which a patch cannot do.
+    onSuccess: () =>
+      flag === 'save'
+        ? queryClient.invalidateQueries({ queryKey: socialKeys.feed('saved') })
+        : undefined,
     onError: (error, { id, on }) => {
       set(id, !on);
       onError(error);
