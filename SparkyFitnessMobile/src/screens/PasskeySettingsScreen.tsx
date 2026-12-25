@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { NotSearchable } from '../components/SettingsTarget';
 import { useTranslation } from 'react-i18next';
 import {
   View,
@@ -435,42 +436,48 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
                 </Text>
               </View>
             ) : (
-              <SettingsRowGroup>
-                {passkeys.map((passkey) => (
-                  <SettingsRow
-                    key={passkey.id}
-                    icon="fingerprint"
-                    iconColor={accentPrimary}
-                    title={
-                      passkey.name ||
-                      t('passkeySettings.unnamed', {
-                        defaultValue: 'Unnamed Passkey',
-                      })
-                    }
-                    subtitle={t('passkeySettings.registeredOn', {
-                      defaultValue: 'Registered {{date}}',
-                      date: new Date(passkey.createdAt).toLocaleDateString(
-                        getAppLocale()
-                      ),
-                    })}
-                    rightAccessory={
-                      <TouchableOpacity
-                        onPress={() =>
-                          handleDeletePasskey(passkey.id, passkey.name)
-                        }
-                        disabled={actionLoading}
-                        accessibilityLabel={t(
-                          'passkeySettings.deleteAccessibility',
-                          { defaultValue: 'Delete passkey' }
-                        )}
-                        className="p-2"
-                      >
-                        <Icon name="remove-circle" size={20} color="#ef4444" />
-                      </TouchableOpacity>
-                    }
-                  />
-                ))}
-              </SettingsRowGroup>
+              <NotSearchable reason="your own passkeys">
+                <SettingsRowGroup>
+                  {passkeys.map((passkey) => (
+                    <SettingsRow
+                      key={passkey.id}
+                      icon="fingerprint"
+                      iconColor={accentPrimary}
+                      title={
+                        passkey.name ||
+                        t('passkeySettings.unnamed', {
+                          defaultValue: 'Unnamed Passkey',
+                        })
+                      }
+                      subtitle={t('passkeySettings.registeredOn', {
+                        defaultValue: 'Registered {{date}}',
+                        date: new Date(passkey.createdAt).toLocaleDateString(
+                          getAppLocale()
+                        ),
+                      })}
+                      rightAccessory={
+                        <TouchableOpacity
+                          onPress={() =>
+                            handleDeletePasskey(passkey.id, passkey.name)
+                          }
+                          disabled={actionLoading}
+                          accessibilityLabel={t(
+                            'passkeySettings.deleteAccessibility',
+                            { defaultValue: 'Delete passkey' }
+                          )}
+                          className="p-2"
+                        >
+                          <Icon
+                            name="remove-circle"
+                            size={20}
+                            color="#ef4444"
+                          />
+                        </TouchableOpacity>
+                      }
+                    />
+                  ))}
+                </SettingsRowGroup>
+              </NotSearchable>
             )}
 
             {passkeyLoginEnabled && (
@@ -545,16 +552,18 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
                 })}
               </Text>
 
-              <FormInput
-                placeholder={t('passkeySettings.namePlaceholder', {
-                  defaultValue: 'e.g. {{example}}',
-                  example: passkeyNameExample,
-                })}
-                value={newPasskeyName}
-                onChangeText={setNewPasskeyName}
-                autoCapitalize="sentences"
-                autoFocus
-              />
+              <NotSearchable reason="your own passkeys">
+                <FormInput
+                  placeholder={t('passkeySettings.namePlaceholder', {
+                    defaultValue: 'e.g. {{example}}',
+                    example: passkeyNameExample,
+                  })}
+                  value={newPasskeyName}
+                  onChangeText={setNewPasskeyName}
+                  autoCapitalize="sentences"
+                  autoFocus
+                />
+              </NotSearchable>
 
               <View className="flex-row gap-3 mt-5">
                 <Button

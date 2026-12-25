@@ -11,6 +11,15 @@ Open **Settings** from the side bar. It starts on **Profile & Account**.
 3. Change your settings, then press the section's own save button.
 4. The tab you picked shows in the address bar, so a bookmark you save opens the same tab.
 
+## Search
+
+| Control | What it does |
+| --- | --- |
+| **Search settings** box | Lists the sections and settings that match what you type, with the tab and section each one is in |
+| A result | Opens that tab and section, scrolls to the setting and highlights it. **Enter** opens the first one |
+| **×** | Clears the search |
+| **No settings found** | Nothing matches. Settings of a feature you turned off are not listed |
+
 ## If it does not work
 
 If a section you expect is missing, the feature behind it is off in **Settings → Profile & Account → Features**.

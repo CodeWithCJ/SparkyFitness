@@ -1,4 +1,5 @@
 import { ActivityIndicator } from 'react-native';
+import { NotSearchable } from './SettingsTarget';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -43,15 +44,17 @@ export default function NutriScoreSetting() {
   });
   if (isError)
     return (
-      <SettingsRow
-        title={regionTitle}
-        subtitle={t('settings.nutriScore.loadFailed', {
-          defaultValue: 'Could not load preference. Tap to retry.',
-        })}
-        onPress={() => {
-          void refetch();
-        }}
-      />
+      <NotSearchable reason="the caller wraps the setting">
+        <SettingsRow
+          title={regionTitle}
+          subtitle={t('settings.nutriScore.loadFailed', {
+            defaultValue: 'Could not load preference. Tap to retry.',
+          })}
+          onPress={() => {
+            void refetch();
+          }}
+        />
+      </NotSearchable>
     );
 
   const regionLabels: Record<FrontOfPackRegion, string> = {
@@ -65,30 +68,33 @@ export default function NutriScoreSetting() {
   const busy = isLoading || mutation.isPending;
 
   return (
-    <SettingsRow
-      title={regionTitle}
-      subtitle={t('settings.nutriScore.regionSubtitle', {
-        defaultValue: 'Warning seals for high sugar, fat, sodium or calories.',
-      })}
-      subtitleNumberOfLines={0}
-      rightAccessory={
-        busy ? (
-          <ActivityIndicator />
-        ) : (
-          <BottomSheetPicker
-            value={preferences?.front_of_pack_region ?? 'none'}
-            options={FRONT_OF_PACK_REGIONS.map((value) => ({
-              value,
-              label: regionLabels[value],
-            }))}
-            title={regionTitle}
-            onSelect={(value) =>
-              mutation.mutate({ front_of_pack_region: value })
-            }
-            containerStyle={{ flex: 1, maxWidth: 160 }}
-          />
-        )
-      }
-    />
+    <NotSearchable reason="the caller wraps the setting">
+      <SettingsRow
+        title={regionTitle}
+        subtitle={t('settings.nutriScore.regionSubtitle', {
+          defaultValue:
+            'Warning seals for high sugar, fat, sodium or calories.',
+        })}
+        subtitleNumberOfLines={0}
+        rightAccessory={
+          busy ? (
+            <ActivityIndicator />
+          ) : (
+            <BottomSheetPicker
+              value={preferences?.front_of_pack_region ?? 'none'}
+              options={FRONT_OF_PACK_REGIONS.map((value) => ({
+                value,
+                label: regionLabels[value],
+              }))}
+              title={regionTitle}
+              onSelect={(value) =>
+                mutation.mutate({ front_of_pack_region: value })
+              }
+              containerStyle={{ flex: 1, maxWidth: 160 }}
+            />
+          )
+        }
+      />
+    </NotSearchable>
   );
 }

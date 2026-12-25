@@ -1,3 +1,4 @@
+import { settingsSectionElementId } from '@/hooks/Settings/useOpenSettingsSections';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { WEBHOOK_EVENT_TYPES, type WebhookEventType } from '@workspace/shared';
@@ -92,7 +93,11 @@ export const WebhooksSettings = () => {
   };
 
   return (
-    <AccordionItem value="webhooks" className="border rounded-lg mb-4">
+    <AccordionItem
+      value="webhooks"
+      id={settingsSectionElementId('webhooks')}
+      className="border rounded-lg mb-4 scroll-mt-4"
+    >
       <AccordionTrigger
         className="flex items-center gap-2 p-4 hover:no-underline"
         description={t(

@@ -16,6 +16,11 @@ import { fetchExercisesCount } from '../../src/services/api/exerciseApi';
 import { fetchFoodsPage } from '../../src/services/api/foodsApi';
 import { fetchWorkoutPresetsPage } from '../../src/services/api/workoutPresetsApi';
 
+// Needs a navigator, which these tests render without.
+jest.mock('../../src/hooks/useHideNativeHeaderOnScroll', () => ({
+  useHideNativeHeaderOnScroll: jest.fn(),
+}));
+
 jest.mock('../../src/hooks', () => ({
   useFoods: jest.fn(),
   useMeals: jest.fn(),
@@ -429,21 +434,27 @@ describe('LibraryScreen', () => {
       expect(mockUseMedications).toHaveBeenLastCalledWith({ enabled: false });
     });
 
-    it('draws no divider under the last row, whichever rows show', () => {
+    it('draws no divider under the last row of a group', () => {
       const on = renderScreen();
-      expect(rowOf(on, 'Water containers').props.className).toContain(
+      expect(rowOf(on, 'Water containers').props.className).not.toContain(
         'border-b'
       );
-      expect(rowOf(on, 'Medications').props.className).not.toContain(
+      expect(rowOf(on, 'Medications').props.className).toContain('border-b');
+      expect(rowOf(on, 'Immunizations').props.className).not.toContain(
         'border-b'
       );
-      on.unmount();
+    });
 
-      mockFeaturesOff = new Set(['medications']);
-      const off = renderScreen();
-      expect(rowOf(off, 'Water containers').props.className).not.toContain(
-        'border-b'
-      );
+    it('drops the Health group when all of its features are off', () => {
+      mockFeaturesOff = new Set([
+        'medications',
+        'bloodPressure',
+        'labResults',
+        'immunizations',
+      ]);
+      const screen = renderScreen();
+      expect(screen.queryByText('Health')).toBeNull();
+      expect(screen.getByText('Training')).toBeTruthy();
     });
 
     it('refetches medications on pull-to-refresh only while it is on', async () => {

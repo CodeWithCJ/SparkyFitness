@@ -22,9 +22,9 @@ export async function offerCheckinReminders(t: TFunction): Promise<void> {
   await markCheckinReminderOfferShown();
   Alert.alert(
     t('mood.reminderOfferTitle', { defaultValue: 'Remind me daily?' }),
-    t('mood.reminderOfferBody', {
+    t('mood.reminderOfferMessage', {
       defaultValue:
-        'Get a reminder each evening to check in. You can change the time or add more in Settings → App Settings → Notifications.',
+        'Get a reminder each evening to check in. You can change the time or add more in Settings → Notifications.',
     }),
     [
       {

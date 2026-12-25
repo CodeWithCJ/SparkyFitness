@@ -1,5 +1,9 @@
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import { useCallback, useState } from 'react';
-import { View, Text, ScrollView } from 'react-native';
+import { View, Text } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -93,7 +97,7 @@ export default function ChatSettingsScreen(
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingBottom: insets.bottom + 80,
@@ -120,146 +124,153 @@ export default function ChatSettingsScreen(
         ) : (
           <>
             <SettingsRowGroup>
-              <SettingsRow
-                title={t('voiceSettings.title', {
-                  defaultValue: 'Voice input',
-                })}
-                subtitleNumberOfLines={0}
-                subtitle={t('voiceSettings.syncHint', {
-                  defaultValue:
-                    'These settings apply to web and mobile. Turning voice input off hides the microphone without changing your model selection.',
-                })}
-                rightAccessory={
-                  <Switch
-                    accessibilityLabel={t('voiceSettings.title', {
-                      defaultValue: 'Voice input',
-                    })}
-                    value={enabled}
-                    disabled={mutation.isPending}
-                    onValueChange={(value) => {
-                      setChoosingAi(false);
-                      mutation.mutate({ voice_input_enabled: value });
-                    }}
-                  />
-                }
-              />
+              <SettingsTarget
+                id="voiceInput"
+                standsInFor={[!enabled && 'voiceModel']}
+              >
+                <SettingsRow
+                  title={t('voiceSettings.title', {
+                    defaultValue: 'Voice input',
+                  })}
+                  subtitleNumberOfLines={0}
+                  subtitle={t('voiceSettings.syncHint', {
+                    defaultValue:
+                      'These settings apply to web and mobile. Turning voice input off hides the microphone without changing your model selection.',
+                  })}
+                  rightAccessory={
+                    <Switch
+                      accessibilityLabel={t('voiceSettings.title', {
+                        defaultValue: 'Voice input',
+                      })}
+                      value={enabled}
+                      disabled={mutation.isPending}
+                      onValueChange={(value) => {
+                        setChoosingAi(false);
+                        mutation.mutate({ voice_input_enabled: value });
+                      }}
+                    />
+                  }
+                />
+              </SettingsTarget>
             </SettingsRowGroup>
             {enabled && (
-              <View className="bg-surface rounded-xl p-4 gap-4">
-                <Text className="text-text-primary font-semibold">
-                  {t('voiceSettings.recognition', {
-                    defaultValue: 'Recognition',
-                  })}
-                </Text>
-                <View
-                  pointerEvents={mutation.isPending ? 'none' : 'auto'}
-                  accessibilityState={{ disabled: mutation.isPending }}
-                >
-                  <SegmentedControl
-                    segments={[
-                      {
-                        key: 'system',
-                        label: t('voiceSettings.system', {
-                          defaultValue: 'System (default)',
-                        }),
-                      },
-                      {
-                        key: 'ai',
-                        label: t('voiceSettings.ai', {
-                          defaultValue: 'AI transcription',
-                        }),
-                      },
-                    ]}
-                    activeKey={aiMode ? 'ai' : 'system'}
-                    onSelect={(mode) => {
-                      if (mutation.isPending) return;
-                      setChoosingAi(mode === 'ai');
-                      if (mode === 'system')
-                        mutation.mutate({ active_voice_ai_service_id: null });
-                    }}
-                  />
-                </View>
-                <Text className="text-sm text-text-secondary">
-                  {aiMode
-                    ? t('voiceSettings.aiHint', {
-                        defaultValue:
-                          'Audio is sent to the selected AI provider through your server. Provider charges may apply. Choose a model to enable AI transcription.',
-                      })
-                    : t('voiceSettings.systemHint', {
-                        defaultValue:
-                          'Uses your device or browser speech recognizer without a Sparky AI transcription charge. Availability and online processing depend on your device or browser.',
-                      })}
-                </Text>
-                {aiMode && (
-                  <>
-                    <Text className="text-text-primary font-semibold">
-                      {t('voiceSettings.model', {
-                        defaultValue: 'Voice model',
-                      })}
-                    </Text>
-                    {services.isLoading ? (
-                      <StatusView inline loading />
-                    ) : services.isError ? (
-                      <View className="gap-3">
-                        <Text className="text-text-secondary">
-                          {t('voiceSettings.modelsFailed', {
-                            defaultValue: 'Could not load voice models.',
-                          })}
-                        </Text>
-                        <Button
-                          onPress={() => {
-                            void services.refetch();
-                          }}
-                        >
-                          {t('common.retry', { defaultValue: 'Retry' })}
-                        </Button>
-                      </View>
-                    ) : options.length === 0 ? (
-                      <Text className="text-text-secondary">
-                        {t('voiceSettings.noModels', {
+              <SettingsTarget id="voiceModel">
+                <View className="bg-surface rounded-xl p-4 gap-4">
+                  <Text className="text-text-primary font-semibold">
+                    {t('voiceSettings.recognition', {
+                      defaultValue: 'Recognition',
+                    })}
+                  </Text>
+                  <View
+                    pointerEvents={mutation.isPending ? 'none' : 'auto'}
+                    accessibilityState={{ disabled: mutation.isPending }}
+                  >
+                    <SegmentedControl
+                      segments={[
+                        {
+                          key: 'system',
+                          label: t('voiceSettings.system', {
+                            defaultValue: 'System (default)',
+                          }),
+                        },
+                        {
+                          key: 'ai',
+                          label: t('voiceSettings.ai', {
+                            defaultValue: 'AI transcription',
+                          }),
+                        },
+                      ]}
+                      activeKey={aiMode ? 'ai' : 'system'}
+                      onSelect={(mode) => {
+                        if (mutation.isPending) return;
+                        setChoosingAi(mode === 'ai');
+                        if (mode === 'system')
+                          mutation.mutate({ active_voice_ai_service_id: null });
+                      }}
+                    />
+                  </View>
+                  <Text className="text-sm text-text-secondary">
+                    {aiMode
+                      ? t('voiceSettings.aiHint', {
                           defaultValue:
-                            'No compatible voice models are enabled. Configure an audio-capable model in AI Service Settings in the web app, then refresh.',
+                            'Audio is sent to the selected AI provider through your server. Provider charges may apply. Choose a model to enable AI transcription.',
+                        })
+                      : t('voiceSettings.systemHint', {
+                          defaultValue:
+                            'Uses your device or browser speech recognizer without a Sparky AI transcription charge. Availability and online processing depend on your device or browser.',
+                        })}
+                  </Text>
+                  {aiMode && (
+                    <>
+                      <Text className="text-text-primary font-semibold">
+                        {t('voiceSettings.model', {
+                          defaultValue: 'Voice model',
                         })}
                       </Text>
-                    ) : (
-                      <View
-                        pointerEvents={mutation.isPending ? 'none' : 'auto'}
-                      >
-                        <BottomSheetPicker
-                          value={preferences.active_voice_ai_service_id ?? ''}
-                          options={options}
-                          title={t('voiceSettings.model', {
-                            defaultValue: 'Voice model',
-                          })}
-                          placeholder={t('voiceSettings.chooseModel', {
-                            defaultValue: 'Choose a model',
-                          })}
-                          onSelect={(id) => {
-                            if (!mutation.isPending)
-                              mutation.mutate({
-                                active_voice_ai_service_id: id,
-                              });
-                          }}
-                        />
-                      </View>
-                    )}
-                    {!!preferences.active_voice_ai_service_id &&
-                      services.isSuccess &&
-                      !options.some(
-                        (option) =>
-                          option.value ===
-                          preferences.active_voice_ai_service_id
-                      ) && (
+                      {services.isLoading ? (
+                        <StatusView inline loading />
+                      ) : services.isError ? (
+                        <View className="gap-3">
+                          <Text className="text-text-secondary">
+                            {t('voiceSettings.modelsFailed', {
+                              defaultValue: 'Could not load voice models.',
+                            })}
+                          </Text>
+                          <Button
+                            onPress={() => {
+                              void services.refetch();
+                            }}
+                          >
+                            {t('common.retry', { defaultValue: 'Retry' })}
+                          </Button>
+                        </View>
+                      ) : options.length === 0 ? (
                         <Text className="text-text-secondary">
-                          {t('voiceSettings.unavailable', {
+                          {t('voiceSettings.noModels', {
                             defaultValue:
-                              'The selected voice model is unavailable. Choose another model or switch to System.',
+                              'No compatible voice models are enabled. Configure an audio-capable model in AI Service Settings in the web app, then refresh.',
                           })}
                         </Text>
+                      ) : (
+                        <View
+                          pointerEvents={mutation.isPending ? 'none' : 'auto'}
+                        >
+                          <BottomSheetPicker
+                            value={preferences.active_voice_ai_service_id ?? ''}
+                            options={options}
+                            title={t('voiceSettings.model', {
+                              defaultValue: 'Voice model',
+                            })}
+                            placeholder={t('voiceSettings.chooseModel', {
+                              defaultValue: 'Choose a model',
+                            })}
+                            onSelect={(id) => {
+                              if (!mutation.isPending)
+                                mutation.mutate({
+                                  active_voice_ai_service_id: id,
+                                });
+                            }}
+                          />
+                        </View>
                       )}
-                  </>
-                )}
-              </View>
+                      {!!preferences.active_voice_ai_service_id &&
+                        services.isSuccess &&
+                        !options.some(
+                          (option) =>
+                            option.value ===
+                            preferences.active_voice_ai_service_id
+                        ) && (
+                          <Text className="text-text-secondary">
+                            {t('voiceSettings.unavailable', {
+                              defaultValue:
+                                'The selected voice model is unavailable. Choose another model or switch to System.',
+                            })}
+                          </Text>
+                        )}
+                    </>
+                  )}
+                </View>
+              </SettingsTarget>
             )}
             <Text className="text-sm text-text-secondary mt-4">
               {t('voiceSettings.manualSend', {
@@ -269,7 +280,7 @@ export default function ChatSettingsScreen(
             </Text>
           </>
         )}
-      </ScrollView>
+      </SettingsTargetScrollView>
     </View>
   );
 }

@@ -22,7 +22,10 @@ import { withErrorBoundary } from './ScreenErrorBoundary';
 import ActiveWorkoutBar, {
   setActiveWorkoutBarTabBarHeight,
 } from './ActiveWorkoutBar';
+import HideableTabBar from './HideableTabBar';
+import { useTabBarVisibilityStore } from '../stores/tabBarVisibilityStore';
 import CustomTabBar from './CustomTabBar';
+import { useNativeTabBarMinimize } from '../hooks/useNativeTabBarMinimize';
 import { ReadableWidthLayout } from './ReadableWidthLayout';
 import WhatsNewBanner, {
   WhatsNewBannerContent,
@@ -345,6 +348,7 @@ export function NativeTabsLayout({
   // the tab stays, so there is never a moment with no Add control at all.
   const hasSideBar = useConfirmedVerticalBar();
   const recipesTabOn = useRecipesTabOn();
+  const minimizeBehavior = useNativeTabBarMinimize();
 
   return (
     <NativeTabsOverlayContext.Provider value={whatsNewState}>
@@ -353,10 +357,12 @@ export function NativeTabsLayout({
         // which swaps and remounts this navigator — keeps the user on the tab
         // they came from. Defaults to Dashboard on a cold start.
         initialRouteName={getLastActiveTab()}
+        minimizeBehavior={minimizeBehavior}
         tabBarActiveTintColor={activeTintColor}
         tabBarInactiveTintColor={inactiveTintColor}
         screenListeners={{
           state: (event) => {
+            useTabBarVisibilityStore.getState().setHidden(false);
             const state = event.data?.state;
             if (!state?.routes) return;
             const route = state.routes[state.index ?? 0];
@@ -451,6 +457,7 @@ export function FallbackTabsLayout({
       initialRouteName={getLastActiveTab()}
       screenListeners={{
         state: (event) => {
+          useTabBarVisibilityStore.getState().setHidden(false);
           const state = event.data?.state;
           if (!state?.routes) return;
           const route = state.routes[state.index ?? 0];
@@ -462,14 +469,14 @@ export function FallbackTabsLayout({
       }}
       screenLayout={renderFallbackTabScreen}
       tabBar={(props) => (
-        <View collapsable={false}>
+        <HideableTabBar>
           <WhatsNewBanner reserveAddButtonClearance />
           <ActiveWorkoutBar variant="embedded" />
           <CustomTabBar
             {...props}
             iconOverrides={recipesTabOn ? RECIPES_TAB_ICONS : undefined}
           />
-        </View>
+        </HideableTabBar>
       )}
     >
       <FallbackTab.Screen
