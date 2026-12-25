@@ -20,6 +20,7 @@ import {
 import { useVerticalBar } from '../hooks/useVerticalBar';
 import { useNavigationActionGuard } from '../hooks/useNavigationActionGuard';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import { useSocialStatus } from '../hooks/useSocial';
 import Button from '../components/ui/Button';
 import CreateTile from '../components/CreateTile';
 import FoodLibraryRow from '../components/FoodLibraryRow';
@@ -72,6 +73,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const { status: storedProgram, enabled: programEnabled } = useRunProgram();
   const activeProgram = programEnabled ? storedProgram : null;
   const { isEnabled: isFeatureOn } = useMobileFeatures();
+  const social = useSocialStatus();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding();
   const usesNativeTabs = useNativeIOSTabsActive();
@@ -572,6 +574,26 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
           </View>
           <Icon name="chevron-forward" size={20} color="#999" />
         </Pressable>
+        {social.isAvailable && (
+          <Pressable
+            className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
+            onPress={() => navigation.navigate('Social')}
+            style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
+            accessibilityRole="button"
+          >
+            <View className="flex-1 mr-3">
+              <Text className="text-base font-semibold text-text-primary">
+                {t('social.title', { defaultValue: 'Social' })}
+              </Text>
+              <Text className="text-sm text-text-secondary mt-0.5">
+                {t('screens.library.socialSubtitle', {
+                  defaultValue: 'Share workouts and meals, and follow others',
+                })}
+              </Text>
+            </View>
+            <Icon name="chevron-forward" size={20} color="#999" />
+          </Pressable>
+        )}
         <Pressable
           className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
           onPress={() => navigation.navigate('Challenges')}

@@ -1,0 +1,139 @@
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import Toast from 'react-native-toast-message';
+import * as socialApi from '../services/api/socialApi';
+import { ApiError } from '../services/api/errors';
+import { useMobileFeatures } from './useMobileFeatures';
+
+export const socialQueryKeys = {
+  all: ['social'] as const,
+  status: ['social', 'status'] as const,
+  feed: (scope: string, authorId?: string) =>
+    ['social', 'feed', scope, authorId ?? null] as const,
+  post: (id: string) => ['social', 'post', id] as const,
+  comments: (id: string) => ['social', 'comments', id] as const,
+  profile: (handle: string) => ['social', 'profile', handle] as const,
+  people: (list: string, q: string) => ['social', 'people', list, q] as const,
+  notifications: ['social', 'notifications'] as const,
+};
+
+/**
+ * Whether Social can be used: the server has it on, and the app's own switch
+ * (Settings → Features) is on. Nothing is read while the switch is off.
+ */
+export function useSocialStatus() {
+  const { isEnabled } = useMobileFeatures();
+  const on = isEnabled('social');
+  const query = useQuery({
+    queryKey: socialQueryKeys.status,
+    queryFn: socialApi.fetchSocialStatus,
+    staleTime: 60_000,
+    enabled: on,
+  });
+  return {
+    status: query.data ?? null,
+    isAvailable: on && query.data?.enabled === true,
+    isLoading: on && query.isLoading,
+    isError: query.isError,
+    refetch: query.refetch,
+  };
+}
+
+export const useSocialFeed = (
+  scope: socialApi.SocialFeedScope,
+  authorId?: string,
+  enabled = true
+) =>
+  useInfiniteQuery({
+    queryKey: socialQueryKeys.feed(scope, authorId),
+    queryFn: ({ pageParam }) =>
+      socialApi.fetchSocialFeed(scope, pageParam, authorId),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+    enabled,
+  });
+
+export const useSocialPost = (id: string, enabled = true) =>
+  useQuery({
+    queryKey: socialQueryKeys.post(id),
+    queryFn: () => socialApi.fetchSocialPost(id),
+    retry: false,
+    enabled,
+  });
+
+export const useSocialComments = (id: string) =>
+  useQuery({
+    queryKey: socialQueryKeys.comments(id),
+    queryFn: () => socialApi.fetchSocialComments(id),
+  });
+
+export const useSocialProfile = (handle: string) =>
+  useQuery({
+    queryKey: socialQueryKeys.profile(handle),
+    queryFn: () => socialApi.fetchSocialProfile(handle),
+    retry: false,
+  });
+
+export const useSocialPeople = (list: socialApi.SocialPeopleList, q = '') =>
+  useQuery({
+    queryKey: socialQueryKeys.people(list, q),
+    queryFn: () => socialApi.fetchSocialPeople(list, q || undefined),
+  });
+
+export const useSocialNotifications = () =>
+  useQuery({
+    queryKey: socialQueryKeys.notifications,
+    queryFn: socialApi.fetchSocialNotifications,
+    staleTime: 0,
+  });
+
+/** Says why something was refused, in the reader's language. */
+export function useSocialErrorToast() {
+  const { t } = useTranslation();
+  return (error: unknown) => {
+    const body = error instanceof ApiError ? (error.body ?? '') : '';
+    const message = body.includes('SOCIAL_HANDLE_TAKEN')
+      ? t('social.errors.handleTaken', {
+          defaultValue: 'That handle is taken.',
+        })
+      : body.includes('SOCIAL_BLOCKED_WORD')
+        ? t('social.errors.blockedWord', {
+            defaultValue: 'This text uses a word the server does not allow.',
+          })
+        : body.includes('SOCIAL_RATE_LIMITED')
+          ? t('social.errors.rateLimited', {
+              defaultValue: 'That is a lot in a short time. Try again later.',
+            })
+          : body.includes('SOCIAL_CHILD')
+            ? t('social.errors.child', {
+                defaultValue:
+                  'This account can share with family or keep posts private.',
+              })
+            : t('social.errors.generic', {
+                defaultValue: 'Something went wrong. Try again.',
+              });
+    Toast.show({ type: 'error', text1: message });
+  };
+}
+
+/** A change that can move counts, lists and pages all at once. */
+export function useSocialMutation<TInput, TResult>(
+  mutationFn: (input: TInput) => Promise<TResult>,
+  onSuccess?: (result: TResult) => void
+) {
+  const queryClient = useQueryClient();
+  const onError = useSocialErrorToast();
+  return useMutation({
+    mutationFn,
+    onSuccess: (result) => {
+      onSuccess?.(result);
+      return queryClient.invalidateQueries({ queryKey: socialQueryKeys.all });
+    },
+    onError,
+  });
+}

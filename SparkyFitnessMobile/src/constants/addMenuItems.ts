@@ -39,6 +39,7 @@ export const ADD_MENU_ITEM_KEYS = [
   'askSparky',
   'syncHealth',
   'journal',
+  'social',
   ...SYNC_ITEM_KEYS,
 ] as const;
 
@@ -75,6 +76,7 @@ export const ADD_MENU_ITEM_FEATURES: Partial<
   Record<AddMenuItemKey, FeatureKey>
 > = {
   wellness: 'cycle',
+  social: 'social',
   symptoms: 'symptoms',
   oralCare: 'oralCare',
   mindfulness: 'mindfulness',
@@ -141,6 +143,7 @@ export const ADD_MENU_ITEM_LABELS: Record<
   progressPhotos: (t) =>
     t('addSheet.progressPhotos', { defaultValue: 'Progress Photos' }),
   journal: (t) => t('addSheet.journal', { defaultValue: 'Journal' }),
+  social: (t) => t('addSheet.social', { defaultValue: 'Social' }),
   wellness: (t) => t('addSheet.wellness', { defaultValue: 'Wellness' }),
   symptoms: (t) =>
     t('addSheet.symptomsHealth', { defaultValue: 'Symptoms & Health' }),
@@ -182,6 +185,7 @@ export const ADD_MENU_ITEM_ICONS: Record<AddMenuItemKey, IconName> = {
   checkIn: 'check-in',
   progressPhotos: 'camera',
   journal: 'journal',
+  social: 'people',
   wellness: 'wellness-filled',
   symptoms: 'symptoms',
   mood: 'mood',
@@ -206,6 +210,7 @@ export const ADD_MENU_ITEM_TINTS: Record<AddMenuItemKey, AddMenuItemTint> = {
   checkIn: 'green',
   progressPhotos: 'violet',
   journal: 'amber',
+  social: 'violet',
   wellness: 'pink',
   symptoms: 'red',
   mood: 'amber',
@@ -244,6 +249,7 @@ export const ADD_MENU_ITEM_ROW_STYLES: Record<AddMenuItemKey, AddMenuRowStyle> =
     checkIn: 'list',
     progressPhotos: 'list',
     journal: 'list',
+    social: 'list',
     wellness: 'list',
     symptoms: 'list',
     mood: 'compact',

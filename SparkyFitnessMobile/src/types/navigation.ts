@@ -1,3 +1,4 @@
+import type { SocialShareSource } from './social';
 import type { RecipeImportPickerTarget } from '../services/recipeImportSelection';
 import type { BarcodeLookupContext } from '../utils/barcodeFoods';
 import type { PickerImage } from '../utils/pickerImages';
@@ -167,6 +168,18 @@ export type RootStackParamList = {
   ImmunizationForm: { immunization?: ImmunizationResponse };
   ImmunizationImport: undefined;
   /** The challenges the user is in, with join by code. */
+  Social: undefined;
+  SocialPost: { postId: string };
+  SocialComposer:
+    | {
+        /** A diary entry to attach, from a Share to Social button. */
+        share?: SocialShareSource;
+        repostOf?: string;
+      }
+    | undefined;
+  SocialProfile: { handle: string };
+  SocialPeople: undefined;
+  SocialNotifications: undefined;
   Challenges: undefined;
   /** One challenge's standings; `name` titles the screen until it loads. */
   ChallengeDetail: { id: string; name?: string };

@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import ShareToSocialRow from '../components/social/ShareToSocialRow';
 import { useTranslation } from 'react-i18next';
 import { getLocalizedMealLabel } from '../constants/meals';
 import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
@@ -801,6 +802,10 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
             </Button>
           </View>
         </View>
+
+        {meal ? (
+          <ShareToSocialRow kind="meal" id={meal.id} label={meal.name} />
+        ) : null}
 
         {/* Delete meal */}
         <Button

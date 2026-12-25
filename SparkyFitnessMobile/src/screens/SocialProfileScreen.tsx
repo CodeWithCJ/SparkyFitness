@@ -1,0 +1,227 @@
+import React from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Pressable,
+  Text,
+  View,
+} from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { SocialProfile } from '@workspace/shared';
+import Button from '../components/ui/Button';
+import PostCard from '../components/social/PostCard';
+import SocialAvatar from '../components/social/SocialAvatar';
+import { useScreenHeader } from '../hooks/useScreenHeader';
+import {
+  useSocialFeed,
+  useSocialMutation,
+  useSocialProfile,
+  useSocialStatus,
+} from '../hooks/useSocial';
+import * as socialApi from '../services/api/socialApi';
+import type { RootStackScreenProps } from '../types/navigation';
+
+type Props = RootStackScreenProps<'SocialProfile'>;
+
+const ProfileHeader: React.FC<{
+  profile: SocialProfile;
+  onLeft: () => void;
+}> = ({ profile, onLeft }) => {
+  const { t } = useTranslation();
+  const follow = useSocialMutation(() =>
+    profile.following === 'none'
+      ? socialApi.followPerson(profile.user_id)
+      : socialApi.unfollowPerson(profile.user_id)
+  );
+  const block = useSocialMutation(
+    () => socialApi.setPersonBlocked(profile.user_id, 'block', true),
+    onLeft
+  );
+  const mute = useSocialMutation(() =>
+    socialApi.setPersonBlocked(profile.user_id, 'mute', true)
+  );
+  const leave = useSocialMutation(socialApi.leaveSocial, onLeft);
+  const cancel = {
+    text: t('common.cancel', { defaultValue: 'Cancel' }),
+    style: 'cancel' as const,
+  };
+
+  const confirmLeave = () =>
+    Alert.alert(
+      t('social.leave.title', { defaultValue: 'Leave Social?' }),
+      t('social.leave.description', {
+        defaultValue:
+          'Your profile, posts, photos, comments and followers are deleted. Your diary is not changed.',
+      }),
+      [
+        cancel,
+        {
+          text: t('social.leave.button', { defaultValue: 'Leave' }),
+          style: 'destructive',
+          onPress: () => leave.mutate(undefined),
+        },
+      ]
+    );
+  const confirmBlock = () =>
+    Alert.alert(
+      t('social.blockAction', { defaultValue: 'Block' }),
+      profile.display_name,
+      [
+        cancel,
+        {
+          text: t('social.blockAction', { defaultValue: 'Block' }),
+          style: 'destructive',
+          onPress: () => block.mutate(undefined),
+        },
+      ]
+    );
+
+  const followLabel = {
+    none: t('social.follow', { defaultValue: 'Follow' }),
+    pending: t('social.requested', { defaultValue: 'Requested' }),
+    accepted: t('social.unfollow', { defaultValue: 'Unfollow' }),
+  }[profile.following];
+  const textButton = (label: string, onPress: () => void) => (
+    <Pressable
+      className="min-h-11 justify-center px-2"
+      accessibilityRole="button"
+      onPress={onPress}
+    >
+      <Text className="text-sm font-medium text-text-secondary">{label}</Text>
+    </Pressable>
+  );
+
+  return (
+    <View className="mb-3 rounded-xl bg-surface p-4">
+      <View className="flex-row items-center gap-3">
+        <SocialAvatar person={profile} large />
+        <View className="flex-1">
+          <Text className="text-lg font-semibold text-text-primary">
+            {profile.display_name}
+          </Text>
+          <Text className="text-sm text-text-muted">@{profile.handle}</Text>
+        </View>
+      </View>
+      {profile.bio ? (
+        <Text className="mt-3 text-sm text-text-primary">{profile.bio}</Text>
+      ) : null}
+      <Text className="mt-3 text-sm text-text-secondary">
+        {[
+          t('social.postCount', {
+            count: profile.post_count,
+            defaultValue: '{{count}} Posts',
+            defaultValue_one: '{{count}} Post',
+            defaultValue_other: '{{count}} Posts',
+          }),
+          t('social.followerCount', {
+            count: profile.follower_count,
+            defaultValue: '{{count}} Followers',
+            defaultValue_one: '{{count}} Follower',
+            defaultValue_other: '{{count}} Followers',
+          }),
+          t('social.followingCount', {
+            count: profile.following_count,
+            defaultValue: '{{count}} Following',
+            defaultValue_one: '{{count}} Following',
+            defaultValue_other: '{{count}} Following',
+          }),
+        ].join(' · ')}
+      </Text>
+      {profile.is_you ? (
+        <View className="mt-2 items-start">
+          {textButton(
+            t('social.leave.title', { defaultValue: 'Leave Social?' }),
+            confirmLeave
+          )}
+        </View>
+      ) : (
+        <View className="mt-3 flex-row items-center gap-2">
+          <Button
+            variant={profile.following === 'none' ? 'primary' : 'secondary'}
+            loading={follow.isPending}
+            onPress={() => follow.mutate(undefined)}
+          >
+            {followLabel}
+          </Button>
+          {textButton(t('social.mute', { defaultValue: 'Mute' }), () =>
+            mute.mutate(undefined)
+          )}
+          {textButton(
+            t('social.blockAction', { defaultValue: 'Block' }),
+            confirmBlock
+          )}
+        </View>
+      )}
+    </View>
+  );
+};
+
+const SocialProfileScreen: React.FC<Props> = ({ navigation, route }) => {
+  const { handle } = route.params;
+  const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
+  const { status } = useSocialStatus();
+  const profile = useSocialProfile(handle);
+  const feed = useSocialFeed(
+    'author',
+    profile.data?.user_id,
+    !!profile.data?.user_id
+  );
+  const header = useScreenHeader({
+    title: `@${handle}`,
+    left: { kind: 'back' },
+    right: null,
+  });
+  const posts = feed.data?.pages.flatMap((page) => page.items) ?? [];
+
+  return (
+    <View className="flex-1 bg-background">
+      {header}
+      {profile.data ? (
+        <FlatList
+          data={posts}
+          keyExtractor={(post) => post.id}
+          contentContainerStyle={{
+            padding: 16,
+            paddingBottom: insets.bottom + 24,
+          }}
+          onEndReached={() => {
+            if (feed.hasNextPage && !feed.isFetchingNextPage) {
+              void feed.fetchNextPage();
+            }
+          }}
+          ListHeaderComponent={
+            <ProfileHeader
+              profile={profile.data}
+              onLeft={() => navigation.goBack()}
+            />
+          }
+          renderItem={({ item }) => (
+            <PostCard
+              post={item}
+              hideNutrition={status?.profile?.hide_nutrition}
+              onOpen={() =>
+                navigation.navigate('SocialPost', { postId: item.id })
+              }
+              onRepost={() =>
+                navigation.navigate('SocialComposer', { repostOf: item.id })
+              }
+            />
+          )}
+        />
+      ) : profile.isError ? (
+        <Text className="p-6 text-center text-sm text-text-muted">
+          {t('social.profileUnavailable', {
+            defaultValue: "This profile isn't available.",
+          })}
+        </Text>
+      ) : (
+        <ActivityIndicator className="mt-8" />
+      )}
+    </View>
+  );
+};
+
+export default SocialProfileScreen;

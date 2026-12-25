@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import ShareToSocialRow from '../components/social/ShareToSocialRow';
 import { useTranslation } from 'react-i18next';
 import { View, Text, TouchableOpacity } from 'react-native';
 import FadeView from '../components/FadeView';
@@ -1102,6 +1103,14 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
               )}
             </View>
           </>
+        )}
+
+        {!isEditing && (
+          <ShareToSocialRow
+            kind="exercise"
+            id={session.id}
+            label={session.name ?? session.exercise_snapshot?.name ?? ''}
+          />
         )}
 
         {/* Delete */}

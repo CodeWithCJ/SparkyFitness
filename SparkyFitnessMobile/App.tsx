@@ -65,6 +65,12 @@ import {
   SafeLabResultAdd,
   SafeLabResultDetail,
   SafeLabResults,
+  SafeSocial,
+  SafeSocialPost,
+  SafeSocialComposer,
+  SafeSocialProfile,
+  SafeSocialPeople,
+  SafeSocialNotifications,
   SafeChallenges,
   SafeChallengeDetail,
   SafeChallengeJoin,
@@ -492,6 +498,7 @@ function AppContent() {
     handleRecordActivity,
     handleAskSparky,
     handleAddJournal,
+    handleOpenSocial,
     handleOpenCycle,
     handleSyncHealthData,
     handleAddSheetDismissWithoutAction,
@@ -914,6 +921,36 @@ function AppContent() {
               headerBackButtonDisplayMode: 'minimal',
               ...(Platform.OS === 'android' ? androidModalAnimation : {}),
             })}
+          />
+          <Stack.Screen
+            name="Social"
+            component={SafeSocial}
+            options={createStackScreenOptions(t('social.title', { defaultValue: 'Social' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="SocialPost"
+            component={SafeSocialPost}
+            options={createStackScreenOptions(t('social.comments', { defaultValue: 'Comments' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="SocialComposer"
+            component={SafeSocialComposer}
+            options={createStackScreenOptions(t('social.composer.title', { defaultValue: 'New post' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="SocialProfile"
+            component={SafeSocialProfile}
+            options={createStackScreenOptions(t('social.yourProfile', { defaultValue: 'Your profile' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="SocialPeople"
+            component={SafeSocialPeople}
+            options={createStackScreenOptions(t('social.people', { defaultValue: 'People' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="SocialNotifications"
+            component={SafeSocialNotifications}
+            options={createStackScreenOptions(t('social.notifications', { defaultValue: 'Notifications' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="Challenges"
@@ -1869,6 +1906,7 @@ function AppContent() {
           onRecordActivity={handleRecordActivity}
           onAskSparky={handleAskSparky}
           onAddJournal={handleAddJournal}
+          onOpenSocial={handleOpenSocial}
           onStartCheckIn={handleStartCheckIn}
           onOpenCycle={handleOpenCycle}
           cycleLabel={cycleSheetLabel}

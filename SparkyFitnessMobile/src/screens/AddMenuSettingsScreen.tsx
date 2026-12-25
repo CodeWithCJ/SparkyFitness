@@ -25,6 +25,8 @@ import {
   type AddMenuItemKey,
   type AddMenuRowStyle,
 } from '../constants/addMenuItems';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import { isShownByFeature } from '@workspace/shared';
 import { useServerConnection } from '../hooks';
 import { useAddMenuItemAvailable } from '../hooks/useAddMenuItemAvailable';
 import { useAddMenuItemLabel } from '../hooks/useAddMenuItemLabel';
@@ -67,6 +69,7 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
   const tintColors = useAddMenuTintColors();
   const labelFor = useAddMenuItemLabel();
   const isAvailable = useAddMenuItemAvailable();
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
   const accentColor = tintColors.accent;
 
   const savedCards = useAppPreferencesStore((s) => s.addMenuCards);
@@ -234,7 +237,7 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
   // Only an item of a feature that is off counts here; a sync item whose
   // service is not connected is just not listed.
   const someFeaturesOff = ADD_MENU_ITEM_KEYS.some(
-    (key) => ADD_MENU_ITEM_FEATURES[key] != null && !isAvailable(key)
+    (key) => !isShownByFeature(ADD_MENU_ITEM_FEATURES[key], isFeatureOn)
   );
   const isDefault =
     hiddenAddMenuItems.length === 0 &&

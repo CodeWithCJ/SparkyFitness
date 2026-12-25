@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import type { SocialAttachmentSnapshot } from '@workspace/shared';
 import { Dumbbell, Flame, Trophy, Utensils, CalendarDays } from 'lucide-react';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { RouteDrawing } from './RouteDrawing';
+import { RouteMap } from './RouteMap';
 
 type Of<K extends SocialAttachmentSnapshot['kind']> = Extract<
   SocialAttachmentSnapshot,
@@ -171,7 +171,7 @@ const Workout = ({ card }: { card: Of<'workout'> }) => {
           </>
         )}
       </div>
-      {card.route && <RouteDrawing route={card.route} />}
+      {card.route && <RouteMap route={card.route} />}
       {card.exercises && !distance && (
         <ul className="divide-y text-sm">
           {card.exercises.slice(0, 6).map((exercise, index) => (

@@ -1,4 +1,5 @@
 import { serverMayBeDown } from '../utils/serverErrors';
+import ShareToSocialRow from '../components/social/ShareToSocialRow';
 import React, {
   useCallback,
   useEffect,
@@ -1516,6 +1517,16 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         )}
 
         {renderActivityDetails()}
+
+        {!isEditing && (
+          <View className="px-4">
+            <ShareToSocialRow
+              kind="session"
+              id={session.id}
+              label={session.name}
+            />
+          </View>
+        )}
 
         {/* Delete button */}
         {isEditing && (
