@@ -14520,7 +14520,8 @@
       "useEmail": "Email me a link instead",
       "haveCode": "I have a recovery code",
       "description": "Recovery codes and a trusted contact",
-      "title": "Account Recovery"
+      "title": "Account Recovery",
+      "childNote": "This is a child account. A parent resets the password."
     },
     "confirm": {
       "title": "Confirm it is you",

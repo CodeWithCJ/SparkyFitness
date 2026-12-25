@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import crypto from 'node:crypto';
 import type { RecoveryStatusResponse } from '@workspace/shared';
 import { auth } from '../auth.js';
@@ -55,6 +56,24 @@ async function createResetToken(
   return token;
 }
 
+/**
+ * A parent resets a child's password, so the child has no way of their own. The
+ * lock makes this wait for a parent being activated, which also takes it.
+ */
+async function refuseRestrictedChild(
+  client: PoolClient,
+  userId: string
+): Promise<void> {
+  await client.query(
+    'SELECT 1 FROM child_account_parents WHERE child_user_id = $1 FOR SHARE',
+    [userId]
+  );
+  const identity = await findIdentityById(userId, client);
+  if (identity?.is_restricted_child) {
+    throw httpError(403, 'A parent resets the password for this account.');
+  }
+}
+
 export async function generateRecoveryCodes(userId: string) {
   const codes = Array.from({ length: CODE_COUNT }, newCode);
   await withSystemTransaction(async (client) => {
@@ -62,6 +81,7 @@ export async function generateRecoveryCodes(userId: string) {
     await client.query('SELECT 1 FROM "user" WHERE id = $1 FOR NO KEY UPDATE', [
       userId,
     ]);
+    await refuseRestrictedChild(client, userId);
     await client.query(
       'DELETE FROM account_recovery_codes WHERE user_id = $1',
       [userId]
@@ -92,7 +112,7 @@ export async function recoverWithCode(email: string, code: string) {
   }
   const user = isDemoEmail(email) ? null : await findIdentityByEmail(email);
   const used =
-    user && !user.banned
+    user && !user.banned && !user.is_restricted_child
       ? await withSystemClient(async (client) => {
           const { rows } = await client.query<{ id: string }>(
             `UPDATE account_recovery_codes SET used_at = now()
@@ -184,14 +204,12 @@ export async function setRecoveryContact(
   await requireEmailPasswordLogin();
   const me = await findIdentityById(userId);
   if (!me) throw httpError(404, 'Account not found.');
-  if (me.is_restricted_child) {
-    throw httpError(403, 'A parent resets the password for this account.');
-  }
   if (me.email.toLowerCase() === email) {
     throw httpError(400, 'Choose someone other than yourself.');
   }
   const target = await findIdentityByEmail(email);
   await withSystemTransaction(async (client) => {
+    await refuseRestrictedChild(client, userId);
     await cancelWaitingRequests(client, userId);
     await client.query(
       `INSERT INTO account_recovery_contacts (user_id, contact_user_id, contact_email, wait_days)
@@ -221,11 +239,13 @@ async function cancelWaitingRequests(
 
 export async function removeRecoveryContact(userId: string): Promise<void> {
   await withSystemTransaction(async (client) => {
-    await cancelWaitingRequests(client, userId);
+    // The delete takes the contact row first, so a reset being started at the
+    // same moment has committed before the cancel looks for it.
     await client.query(
       'DELETE FROM account_recovery_contacts WHERE user_id = $1',
       [userId]
     );
+    await cancelWaitingRequests(client, userId);
   });
   await recordAccountEvent(userId, userId, 'recovery', {
     action: 'contact_removed',

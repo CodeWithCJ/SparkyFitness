@@ -405,6 +405,30 @@ export async function listParentRequests(userId: string) {
   });
 }
 
+/** Ends every way the child had of resetting the password without a parent. */
+async function revokeOwnRecovery(
+  client: PoolClient,
+  childId: string
+): Promise<void> {
+  await client.query('DELETE FROM account_recovery_codes WHERE user_id = $1', [
+    childId,
+  ]);
+  await client.query(
+    'DELETE FROM account_recovery_contacts WHERE user_id = $1',
+    [childId]
+  );
+  await client.query(
+    `UPDATE account_recovery_requests SET status = 'cancelled', resolved_at = now()
+      WHERE user_id = $1 AND status = 'waiting'`,
+    [childId]
+  );
+  await client.query(
+    `DELETE FROM verification
+      WHERE value = $1 AND identifier LIKE 'reset-password:%'`,
+    [childId]
+  );
+}
+
 /** Gives an accepted or confirmed parent their access. */
 async function activateParent(
   client: PoolClient,
@@ -438,16 +462,8 @@ async function activateParent(
     "UPDATE user_preferences SET calorie_safety_floor_mode = 'standard' WHERE user_id = $1",
     [request.childId]
   );
-  // A trusted contact could take the account over, past the parents.
-  await client.query(
-    'DELETE FROM account_recovery_contacts WHERE user_id = $1',
-    [request.childId]
-  );
-  await client.query(
-    `UPDATE account_recovery_requests SET status = 'cancelled', resolved_at = now()
-      WHERE user_id = $1 AND status = 'waiting'`,
-    [request.childId]
-  );
+  // A code or a trusted contact would get the account past the parents.
+  await revokeOwnRecovery(client, request.childId);
 }
 
 export async function answerParentRequest(
@@ -592,10 +608,19 @@ export async function confirmParent(
   });
 }
 
+/** Held while counting parents, so a request made meanwhile waits. */
+async function lockChild(client: PoolClient, childId: string): Promise<void> {
+  await client.query(
+    'SELECT 1 FROM child_accounts WHERE child_user_id = $1 FOR UPDATE',
+    [childId]
+  );
+}
+
 async function dropChildWithoutParents(
   client: PoolClient,
   childId: string
 ): Promise<void> {
+  await lockChild(client, childId);
   const { rowCount } = await client.query(
     'SELECT 1 FROM child_account_parents WHERE child_user_id = $1',
     [childId]
@@ -633,6 +658,7 @@ export async function leaveChild(
   childId: string
 ): Promise<void> {
   await withSystemTransaction(async (client) => {
+    await lockChild(client, childId);
     const { rowCount } = await client.query(
       'DELETE FROM child_account_parents WHERE child_user_id = $1 AND parent_user_id = $2',
       [childId, parentId]
@@ -775,6 +801,7 @@ export async function setChildPassword(
       password: hash,
     });
   }
+  await withSystemTransaction((client) => revokeOwnRecovery(client, childId));
   await context.internalAdapter.deleteUserSessions(childId);
   await recordAccountEvent(childId, parentId, 'parent_action', {
     action: 'password_changed',

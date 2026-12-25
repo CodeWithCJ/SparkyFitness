@@ -18,6 +18,8 @@ Under **Account Recovery**, press **Create new codes**. Ten codes are shown once
 | Cancel the reset | Stops it at any time until the contact takes the link, on the web or in the app             |
 | Get the link     | Shown to the contact after the wait, for 14 days. The link works once, for 24 hours         |
 
+Child accounts have no codes or trusted contact: a parent resets the password.
+
 Recovery codes and trusted contacts need email and password sign-in to be turned on by the admin.
 
 A trusted contact could take over your account, so choose someone you trust completely. A coach is a poor choice. They never see your data this way.
