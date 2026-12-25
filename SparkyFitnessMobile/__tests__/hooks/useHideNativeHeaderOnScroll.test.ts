@@ -34,4 +34,14 @@ describe('useHideNativeHeaderOnScroll', () => {
     await rerender({ enabled: false, view: 'b' });
     expect(setMock.mock.calls).toEqual([[true], [true], [false]]);
   });
+
+  it('turns it off again when the screen stops being active', async () => {
+    const { rerender } = await renderHook(
+      (props: { active: boolean }) =>
+        useHideNativeHeaderOnScroll({ ...props, enabled: true, view: 'a' }),
+      { initialProps: { active: true } }
+    );
+    await rerender({ active: false });
+    expect(setMock.mock.calls).toEqual([[true], [false]]);
+  });
 });
