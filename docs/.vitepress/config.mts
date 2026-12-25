@@ -345,6 +345,7 @@ export default defineConfig({
             { text: 'Google Health Connect', link: '/features/settings/google-health' },
             { text: 'Polar', link: '/features/settings/polar' },
             { text: 'Huawei Health', link: '/features/settings/huawei-health' },
+            { text: 'Dexcom', link: '/features/settings/dexcom' },
             { text: 'COROS', link: '/features/settings/coros' },
             { text: 'Garmin weight', link: '/features/settings/garmin-weight-push' },
             { text: 'Garmin water', link: '/features/settings/garmin-water-push' },

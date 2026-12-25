@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Clipboard } from 'lucide-react';
+import { DexcomRegionField, DEXCOM_DEFAULT_REGION } from './DexcomRegionField';
 import { RoutingProviderFields } from './RoutingProviderFields';
 import { ZeppBridgeFields } from './ZeppBridgeFields';
 import { ProviderSyncFrequencyFields } from './ProviderSyncFrequencyFields';
@@ -96,7 +97,11 @@ export const EditProviderForm = ({
                 app_id: '',
                 app_key: '',
                 base_url:
-                  value === 'coros_mcp' ? 'https://mcpus.coros.com/mcp' : '',
+                  value === 'coros_mcp'
+                    ? 'https://mcpus.coros.com/mcp'
+                    : value === 'dexcom'
+                      ? DEXCOM_DEFAULT_REGION
+                      : '',
                 garmin_connect_status: 'disconnected',
                 garmin_last_status_check: '',
                 garmin_token_expires: '',
@@ -1060,6 +1065,113 @@ export const EditProviderForm = ({
                   try {
                     await navigator.clipboard.writeText(
                       `${window.location.origin}/huawei/callback`
+                    );
+                    toast({
+                      title: t('common.copied', 'Copied!'),
+                      description: t(
+                        'settings.editProviderForm.callbackURLCopiedToClipboard',
+                        'Callback URL copied to clipboard.'
+                      ),
+                    });
+                  } catch {
+                    toast({
+                      title: t(
+                        'settings.editProviderForm.copyFailed',
+                        'Copy Failed'
+                      ),
+                      variant: 'destructive',
+                    });
+                  }
+                }}
+              >
+                <Clipboard className="h-4 w-4" />
+              </Button>
+            </strong>
+          </p>
+        </>
+      )}
+      {editData.provider_type === 'dexcom' && (
+        <>
+          <div>
+            <Label>
+              {t('settings.editProviderForm.clientID', 'Client ID')}
+            </Label>
+            <Input
+              type="text"
+              value={editData.app_id || ''}
+              onChange={(e) =>
+                setEditData((prev) => ({
+                  ...prev,
+                  app_id: e.target.value,
+                }))
+              }
+              placeholder={t(
+                'settings.editProviderForm.enterDexcomClientID',
+                'Enter Dexcom Client ID'
+              )}
+              autoComplete="off"
+            />
+          </div>
+          <div>
+            <Label>
+              {t('settings.editProviderForm.clientSecret', 'Client Secret')}
+            </Label>
+            <Input
+              type="password"
+              value={editData.app_key || ''}
+              onChange={(e) =>
+                setEditData((prev) => ({
+                  ...prev,
+                  app_key: e.target.value,
+                }))
+              }
+              placeholder={t(
+                'settings.editProviderForm.enterDexcomClientSecret',
+                'Enter Dexcom Client Secret'
+              )}
+              autoComplete="off"
+            />
+          </div>
+          <DexcomRegionField
+            idPrefix="edit"
+            region={editData.base_url}
+            onRegionChange={(region) =>
+              setEditData((prev) => ({ ...prev, base_url: region }))
+            }
+          />
+          <p className="text-sm text-muted-foreground col-span-2">
+            <Trans
+              i18nKey="settings.editProviderForm.dexcomIntegrationUsesOAuth2You2"
+              defaults={
+                'Dexcom integration uses OAuth2. You will be redirected to Dexcom to authorize access after adding the provider.<br/>In your <link>Dexcom Developer Portal</link>, you must set your redirect URI to:'
+              }
+              components={{
+                br: <br />,
+                link: (
+                  <a
+                    href="https://developer.dexcom.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-500 underline"
+                  />
+                ),
+              }}
+            />
+            <strong className="flex items-center">
+              {`${window.location.origin}/dexcom/callback`}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="ml-2 h-5 w-5"
+                aria-label={t(
+                  'settings.editProviderForm.copyCallbackUrl',
+                  'Copy callback URL'
+                )}
+                onClick={async (e) => {
+                  e.preventDefault();
+                  try {
+                    await navigator.clipboard.writeText(
+                      `${window.location.origin}/dexcom/callback`
                     );
                     toast({
                       title: t('common.copied', 'Copied!'),

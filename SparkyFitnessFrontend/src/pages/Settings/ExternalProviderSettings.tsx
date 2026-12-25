@@ -61,6 +61,8 @@ export interface ExternalDataProvider {
   oura_token_expires?: string | null;
   huawei_last_sync_at?: string | null;
   huawei_token_expires?: string | null;
+  dexcom_last_sync_at?: string | null;
+  dexcom_token_expires?: string | null;
   polar_last_sync_at?: string | null;
   polar_token_expires?: string | null;
   coros_last_sync_at?: string | null;

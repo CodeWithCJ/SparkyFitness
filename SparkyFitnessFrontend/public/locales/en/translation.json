@@ -2793,6 +2793,7 @@
         "fitbit": "Fitbit Developer Dashboard",
         "oura": "Oura Developer Portal",
         "huawei": "HUAWEI Developers console",
+        "dexcom": "Dexcom Developer Portal",
         "googlehealth": "Google Cloud Console",
         "polar": "Polar AccessLink Admin"
       }
@@ -3626,6 +3627,9 @@
       "enterOuraClientSecret": "Enter Oura Client Secret",
       "enterHuaweiClientID": "Enter Huawei Client ID",
       "enterHuaweiClientSecret": "Enter Huawei Client Secret",
+      "enterDexcomClientID": "Enter Dexcom Client ID",
+      "enterDexcomClientSecret": "Enter Dexcom Client Secret",
+      "dexcomIntegrationUsesOAuth2You2": "Dexcom integration uses OAuth2. You will be redirected to Dexcom to authorize access after adding the provider.<br/>In your <link>Dexcom Developer Portal</link>, you must set your redirect URI to:",
       "enterStravaClientID": "Enter Strava Client ID",
       "enterStravaClientSecret": "Enter Strava Client Secret",
       "domainCopiedToClipboard": "Domain copied to clipboard.",
@@ -3844,6 +3848,14 @@
         "policy": "This address is not allowed by the network policy.",
         "other": "The server did not list its tools ({{reason}})."
       }
+    },
+    "dexcomRegion": {
+      "label": "Region",
+      "us": "United States",
+      "eu": "Europe",
+      "jp": "Japan",
+      "sandbox": "Sandbox (test data)",
+      "help": "Pick the region your Dexcom account belongs to. Dexcom data arrives one hour late in the United States and three hours late elsewhere."
     },
     "providerSpecificFields": {
       "appURL": "App URL",
@@ -9083,6 +9095,8 @@
     "ouraLinkSuccess": "Oura account successfully linked!",
     "huaweiLinkError": "Failed to link Huawei Health account.",
     "huaweiLinkSuccess": "Huawei Health account successfully linked!",
+    "dexcomLinkError": "Failed to link Dexcom account.",
+    "dexcomLinkSuccess": "Dexcom account successfully linked!",
     "polarError": "Failed to link Polar account. Please try again.",
     "polarSuccess": "Your Polar account has been successfully linked.",
     "stravaError": "Failed to link Strava account. Please try again.",
@@ -9099,6 +9113,11 @@
     },
     "googleHealthCallback": {
       "googleHealthOAuthError": "Google Health OAuth Error",
+      "missingAuthorizationCodeInCallback": "Missing authorization code in callback."
+    },
+    "dexcomCallback": {
+      "cancelled": "The Dexcom authorization was cancelled.",
+      "dexcomOAuthError": "Dexcom OAuth Error",
       "missingAuthorizationCodeInCallback": "Missing authorization code in callback."
     },
     "ouraCallback": {
