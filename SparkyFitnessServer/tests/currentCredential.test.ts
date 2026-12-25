@@ -32,6 +32,7 @@ const expiry = new Date('2099-01-01T00:00:00Z');
 const read = 'r'.repeat(64);
 const full = 'f'.repeat(64);
 const legacy = 'l'.repeat(64);
+const proxyBasic = 'Basic ' + Buffer.from('proxy:test').toString('base64');
 
 describe('current credential with the application authentication middleware', () => {
   beforeEach(() => {
@@ -112,6 +113,30 @@ describe('current credential with the application authentication middleware', ()
     }
   );
 
+  it.each([
+    ['X-API-Key', read, 'apiKey', 'read'],
+    ['Cookie', 'sparky.session_token=session', 'session', 'full'],
+  ])(
+    'ignores proxy Basic auth when authenticating via %s',
+    async (header, value, credentialType, scope) => {
+      const result = await request(app)
+        .get(path)
+        .set('Authorization', proxyBasic)
+        .set(header, value)
+        .expect('Cache-Control', 'no-store')
+        .expect(200);
+      expect(result.body).toMatchObject({ credentialType, scope });
+      expect(getSession).toHaveBeenCalledTimes(1);
+      expect(getSession.mock.calls[0][0].headers.has('authorization')).toBe(
+        false
+      );
+    }
+  );
+
+  it('requires a SparkyFitness credential even behind a Basic auth proxy', async () => {
+    await request(app).get(path).set('Authorization', proxyBasic).expect(401);
+  });
+
   it('keeps the actor and key scope when switching to an authorized profile', async () => {
     const result = await request(app)
       .get(path)
@@ -181,6 +206,12 @@ describe('current credential with the application authentication middleware', ()
     { 'X-API-Key': read, Authorization: 'Bearer ' + full },
     { 'X-API-Key': full, Authorization: 'Bearer ' + read },
     { Authorization: ['Bearer ' + read, 'Bearer ' + full] },
+    { Authorization: [proxyBasic, 'Bearer ' + read] },
+    { Authorization: ['Bearer ' + read, proxyBasic] },
+    { Authorization: [proxyBasic, proxyBasic] },
+    { Authorization: proxyBasic + ', Bearer ' + read },
+    { Authorization: 'Basic', 'X-API-Key': read },
+    { Authorization: 'Digest example', 'X-API-Key': read },
     { 'X-API-Key': [read, full] },
     { Authorization: 'Bearer ' + full + ' extra' },
   ])(

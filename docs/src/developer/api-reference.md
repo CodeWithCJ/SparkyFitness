@@ -51,8 +51,37 @@ Task changes require `operation_id` and `expected_version`. Repeating an identic
 
 ### Authentication
 
-*   **API Key**: Used for specific endpoints like `/api/health-data`. The API Key should be sent in the `Authorization` header as `Bearer <API_KEY>` or in the `X-API-Key` header. The API Key must have the necessary permissions (e.g., `health_data_write`).
-*   **JWT Token**: Used for most authenticated endpoints. The JWT token should be sent in the `Authorization` header as `Bearer <JWT_TOKEN>`.
+Send an API key in either `X-API-Key` or `Authorization: Bearer <API_KEY>`. Signed-in clients can use a session cookie or a Bearer session token.
+
+#### Inspect the current credential
+
+Use `GET /api/identity/current-credential` to check which account and scope an integration is using. If your integration previously called `GET /api/identity/user-api-keys` to look up its own scope, switch to this endpoint. Listing, creating and deleting keys require an interactive session. Both read-only and full-access keys receive `403 Forbidden` on those routes.
+
+Send no query parameters, request body or `X-On-Behalf-Of-User-Id` header. If a reverse proxy uses HTTP Basic authentication, send the SparkyFitness key in `X-API-Key` or use a session cookie. This endpoint ignores a single forwarded Basic header.
+
+A successful response returns `200 OK` with `Cache-Control: no-store`. For example, a permanent read-only key returns the following JSON.
+
+```json
+{
+  "authenticatedUserId": "alice",
+  "activeUserId": "alice",
+  "credentialType": "apiKey",
+  "scope": "read",
+  "expiresAt": null
+}
+```
+
+`authenticatedUserId` identifies the signed-in account. `activeUserId` identifies the selected profile, which can differ under family sharing. The credential type is `apiKey` or `session`. Scope is `read` or `full`, with `full` for sessions and legacy keys without an explicit scope. Each operation still checks permissions for the active profile. `expiresAt` is an ISO 8601 timestamp or `null` for a permanent key.
+
+The server revalidates the key on each inspection. Check it when configuring an integration and avoid polling, since verification counts toward the key's usage limits.
+
+| Status | Meaning |
+| --- | --- |
+| `400` | Unexpected parameters, malformed or duplicate credential headers, or a Bearer token combined with `X-API-Key`. |
+| `401` | Missing, invalid, revoked or expired credential. Basic authentication alone is insufficient. |
+| `403` | Disabled key or restricted account. |
+| `429` | Rate or usage limit reached. |
+| `503` | Authentication temporarily unavailable. Retry according to `Retry-After`. |
 
 ### Error Handling
 
@@ -78,7 +107,7 @@ Example Error Response:
 *   **Path**: `/api/health-data`
 *   **Method**: `POST`
 *   **Description**: Submits various health data points (e.g., weight, steps, active calories, custom measurements) to the system. This endpoint is crucial for integrating SparkyFitness with external health tracking services like iOS Shortcuts and Android mobile apps, allowing seamless data submission.
-*   **Authentication**: API Key (sent via `Authorization` header as `Bearer <API_KEY>` or `X-API-Key` header). The API Key must have `health_data_write` permission.
+*   **Authentication**: Session or API key with `full` scope. Writing for another profile also requires `diary` permission.
 *   **Request Body**: An array of health data objects, or a single health data object.
     *   **Structure**:
         ```json
@@ -246,19 +275,13 @@ Example Error Response:
     *   `401 Unauthorized`:
         ```json
         {
-          "error": "Unauthorized: Missing API Key"
-        }
-        ```
-        or
-        ```json
-        {
-          "error": "Unauthorized: Invalid or inactive API Key"
+          "error": "Authentication required."
         }
         ```
     *   `403 Forbidden`:
         ```json
         {
-          "error": "Forbidden: API Key does not have health_data_write permission"
+          "error": "This API key is read-only."
         }
         ```
 

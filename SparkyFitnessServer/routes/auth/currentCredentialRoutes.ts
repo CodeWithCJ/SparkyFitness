@@ -68,18 +68,25 @@ router.get(
     // Node can discard duplicate Authorization fields in req.headers.
     // Check each original occurrence before the Bearer bridge runs.
     const { authorization = [], 'x-api-key': keys = [] } = req.headersDistinct;
+    // A reverse proxy may forward its own Basic credentials. Ignore only a
+    // single Basic header, so duplicates still fail before authentication.
+    const proxyBasic =
+      authorization.length === 1 &&
+      /^Basic +[A-Za-z0-9+/]+={0,2}$/i.test(authorization[0]);
+    const credentials = proxyBasic ? [] : authorization;
     if (
       !noParameters.safeParse(req.query).success ||
       req.body !== undefined ||
       req.headers['x-on-behalf-of-user-id'] !== undefined ||
-      keys.length + authorization.length > 1 ||
+      keys.length + credentials.length > 1 ||
       (keys.length === 1 && !/^[^\s,]+$/.test(keys[0])) ||
-      (authorization.length === 1 && !/^Bearer [^\s,]+$/.test(authorization[0]))
+      (credentials.length === 1 && !/^Bearer [^\s,]+$/.test(credentials[0]))
     ) {
       return res
         .status(400)
         .json({ error: 'Supply only the current credential.' });
     }
+    if (proxyBasic) delete req.headers.authorization;
     return authenticate(req, res, next, { inspectCredential: true });
   },
   demoRestrictionGuard,
