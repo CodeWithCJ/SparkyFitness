@@ -40,7 +40,7 @@ Apple Health and Health Connect merge overlapping energy and distance from diffe
 
 If another app copies workouts out of Apple Health or Health Connect (for example Strava's Apple Health import) and SparkyFitness also syncs from that app, the same workout can come back as a second entry. Turn off that app's import from Apple Health, or link the two entries with the calorie link so it counts once. Two synced workouts can be linked too, such as the same run from Apple Health and Garmin. On the web Diary or in the app: open one, choose **Link to the same workout from another source**, pick the other, and choose which calories count. Both estimates are kept and unlinking restores them. This works for single workouts from different sources, not strength sessions.
 
-Linking only decides which calories count. Heart rate is filled in separately: a Strava activity recorded without a heart rate sensor gets its average, maximum, zones and graph from the readings your tracker stored during it, after the next Strava or Google Health sync covering that day.
+Linking only decides which calories count. Heart rate is filled in separately: a Strava activity recorded without a heart rate sensor gets its average, maximum, zones and graph from the readings your tracker stored during it, after the next Strava or Google Health sync covering that day. Only readings that do not already belong to another workout are used, so if two workouts overlap, the same readings are never given to both.
 
 ## Removing what was written
 
