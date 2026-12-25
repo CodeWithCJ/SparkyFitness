@@ -3,14 +3,15 @@ import express from 'express';
 // @ts-expect-error no supertest types
 import request from 'supertest';
 
-const { getClient, searchByBarcode, mapProduct } = vi.hoisted(() => ({
+const { getClient, log, searchByBarcode, mapProduct } = vi.hoisted(() => ({
+  log: vi.fn(),
   getClient: vi.fn(),
   searchByBarcode: vi.fn(),
   mapProduct: vi.fn(),
 }));
 
 vi.mock('../db/poolManager.js', () => ({ getClient }));
-vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+vi.mock('../config/logging.js', () => ({ log }));
 vi.mock('../integrations/openfoodfacts/openFoodFactsService.js', () => ({
   searchOpenFoodFactsByBarcodeFields: searchByBarcode,
   mapOpenFoodFactsProduct: mapProduct,
@@ -62,6 +63,8 @@ const NO_COUNTS = {
   updateFailed: 0,
 };
 
+const READ_AT = '2026-07-01 10:00:00.123456+00';
+
 const PER_100G = {
   calories: 472,
   protein: 6.6,
@@ -93,7 +96,13 @@ function poisonedPair(
   barcode = '111',
   overrides: Row = {}
 ): Row[] {
-  const shared = { ...PER_100G, food_id: foodId, barcode, ...overrides };
+  const shared = {
+    ...PER_100G,
+    food_id: foodId,
+    barcode,
+    updated_at: READ_AT,
+    ...overrides,
+  };
   return [
     {
       ...shared,
@@ -126,6 +135,8 @@ let rows: Row[] = [];
 let updates: Array<{ sql: string; params: unknown[] }> = [];
 let failUpdateFor: string | null = null;
 let updateRowCount = 1;
+// updated_at values that moved after the SELECT, by variant id.
+let editedAt: Record<string, string> = {};
 
 function makeClient(): FakeClient {
   open += 1;
@@ -136,6 +147,12 @@ function makeClient(): FakeClient {
       if (failUpdateFor && params[21] === failUpdateFor) {
         throw new Error('update failed');
       }
+      const stored = rows.find((row) => row.id === params[21]);
+      const storedAt = editedAt[String(params[21])] ?? stored?.updated_at;
+      if (sql.includes('updated_at = $23') && params[22] !== storedAt) {
+        return { rows: [], rowCount: 0 };
+      }
+      if (stored && updateRowCount > 0) stored.calories = params[0];
       return { rows: [], rowCount: updateRowCount };
     }),
     release: vi.fn(() => {
@@ -158,6 +175,8 @@ beforeEach(() => {
   updates = [];
   failUpdateFor = null;
   updateRowCount = 1;
+  editedAt = {};
+  log.mockReset();
   rows = poisonedPair();
   getClient.mockReset();
   getClient.mockImplementation(async () => makeClient());
@@ -199,7 +218,7 @@ describe('reconcileOffHouseholdVariants', () => {
     const { sql, params } = updates[0];
     expect(sql).toContain('UPDATE food_variants');
     expect(sql).not.toContain('food_entries');
-    expect(params).toHaveLength(22);
+    expect(params).toHaveLength(23);
     expect(params[0]).toBeCloseTo(132.16, 8);
     expect(params[1]).toBeCloseTo(1.848, 8);
     expect(params[2]).toBeCloseTo(18.2, 8);
@@ -208,6 +227,22 @@ describe('reconcileOffHouseholdVariants', () => {
     expect(params[12]).toBeNull();
     expect(params[16]).toBeCloseTo(0.56, 8);
     expect(params[21]).toBe('f1-household');
+    expect(params[22]).toBe(READ_AT);
+  });
+
+  it('never modifies the metric twin', async () => {
+    await reconcile();
+    expect(updates.map(({ params }) => params[21])).toEqual(['f1-household']);
+    expect(rows[0]).toEqual(poisonedPair()[0]);
+    expect(rows[1].calories).toBeCloseTo(132.16, 8);
+  });
+
+  it('ignores a correct pair whose stated weight later drifted', async () => {
+    rows[0].serving_size = 28;
+    mapProduct.mockReturnValue(mappedAt(30));
+    await expect(reconcile()).resolves.toEqual(NO_COUNTS);
+    expect(searchByBarcode).not.toHaveBeenCalled();
+    expect(updates).toEqual([]);
   });
 
   it('reads the metric rows it compares household rows with', async () => {
@@ -278,6 +313,7 @@ describe('reconcileOffHouseholdVariants', () => {
     );
     await vi.runAllTimersAsync();
     await first;
+    rows = poisonedPair();
     await expect(reconcile()).resolves.toMatchObject({ candidates: 1 });
   });
 
@@ -313,6 +349,27 @@ describe('reconcileOffHouseholdVariants', () => {
       candidates: 1,
       updateFailed: 1,
     });
+  });
+
+  it('leaves a row that was edited during the run', async () => {
+    editedAt = { 'f1-household': '2026-07-01 10:00:00.123457+00' };
+    await expect(reconcile()).resolves.toEqual({
+      ...NO_COUNTS,
+      candidates: 1,
+      updateFailed: 1,
+    });
+    expect(updates[0].sql).toContain('WHERE id = $22 AND updated_at = $23');
+    expect(rows).toEqual(poisonedPair());
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('not writable or changed during the run')
+    );
+  });
+
+  it('reads updated_at as text to keep its microseconds', async () => {
+    await reconcile();
+    const sql = clients[0].query.mock.calls[0][0] as string;
+    expect(sql).toContain('fv.updated_at::text AS updated_at');
   });
 
   it('scales custom_nutrients values', async () => {

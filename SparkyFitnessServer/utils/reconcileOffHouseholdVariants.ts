@@ -12,6 +12,8 @@ const RATE_LIMIT_DELAY_MS = 1000;
 const MAX_RETRIES = 3;
 // A scale this close to 1 means the stored values already fit the serving.
 const SCALE_TOLERANCE = 0.005;
+// The old mapper only copied values from a metric serving of 100 g/ml.
+const COPIED_BASIS = 100;
 
 // Per-serving amounts, in the order of the UPDATE's parameters.
 const SCALED_FIELDS = [
@@ -51,7 +53,7 @@ type VariantRow = Pick<
   | 'serving_unit'
   | 'is_default'
   | 'custom_nutrients'
-> & { id: string; food_id: string; barcode: string };
+> & { id: string; food_id: string; barcode: string; updated_at: string };
 
 interface Candidate {
   household: VariantRow;
@@ -114,6 +116,8 @@ async function listOffVariants(userId: string): Promise<VariantRow[]> {
   try {
     // Metric rows are kept: a household row is only suspect next to a metric
     // row with the same values. Other spellings of metric units are dropped.
+    // updated_at is read as text: a JS Date drops its microseconds, and the
+    // UPDATE's comparison would then match no row.
     const { rows } = (await client.query(`
       SELECT fv.id, fv.food_id, fv.serving_size, fv.serving_unit, fv.is_default,
              fv.calories, fv.protein, fv.carbs, fv.fat, fv.saturated_fat,
@@ -121,7 +125,7 @@ async function listOffVariants(userId: string): Promise<VariantRow[]> {
              fv.cholesterol, fv.sodium, fv.potassium, fv.dietary_fiber, fv.sugars,
              fv.vitamin_a, fv.vitamin_c, fv.calcium, fv.iron, fv.caffeine_mg,
              fv.water_ml, fv.alcohol_g, fv.abv_percent, fv.glycemic_index,
-             fv.custom_nutrients,
+             fv.custom_nutrients, fv.updated_at::text AS updated_at,
              f.provider_external_id AS barcode
       FROM food_variants fv
       JOIN foods f ON fv.food_id = f.id
@@ -168,7 +172,10 @@ function findCandidates(rows: VariantRow[]): FoodCandidates[] {
     const candidates = variants
       .filter((row) => !isMetric(row))
       .flatMap((household) => {
-        const metric = metrics.find((m) => holdsSameValues(household, m));
+        const metric = metrics.find(
+          (m) =>
+            m.serving_size === COPIED_BASIS && holdsSameValues(household, m)
+        );
         return metric ? [{ household, metric }] : [];
       });
     if (candidates.length > 0) {
@@ -249,12 +256,20 @@ async function saveScaledVariant(
          sugars = $13, vitamin_a = $14, vitamin_c = $15, calcium = $16, iron = $17,
          caffeine_mg = $18, water_ml = $19, alcohol_g = $20, custom_nutrients = $21,
          updated_at = now()
-       WHERE id = $22`,
-      [...amounts, scaleCustomNutrients(row.custom_nutrients, scale), row.id]
+       WHERE id = $22 AND updated_at = $23`,
+      [
+        ...amounts,
+        scaleCustomNutrients(row.custom_nutrients, scale),
+        row.id,
+        row.updated_at,
+      ]
     );
     // Foods shared by someone else can be read but not written: RLS makes
-    // that an update of no rows, not an error.
-    if (rowCount === 0) throw new Error('variant is not writable');
+    // that an update of no rows, not an error. A row edited since it was read
+    // no longer matches its updated_at and is left as edited.
+    if (rowCount === 0) {
+      throw new Error('variant is not writable or changed during the run');
+    }
   } finally {
     client.release();
   }
