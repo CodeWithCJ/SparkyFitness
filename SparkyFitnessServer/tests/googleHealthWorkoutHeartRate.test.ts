@@ -478,6 +478,30 @@ describe('attachHeartRateToLoggedWorkouts', () => {
       expect(attachCalls()).toHaveLength(1);
     });
 
+    it('uses the times and session a workout has once the lock is held', async () => {
+      storeTagged();
+      vi.mocked(getExerciseEntryWorkoutIds).mockResolvedValueOnce(
+        new Map([[OTHER, 'session-2']])
+      );
+      vi.mocked(getWorkoutEntriesWithoutHeartRate)
+        .mockResolvedValueOnce([entry('bench')])
+        .mockResolvedValueOnce([entry('bench', '12:05:00', 10, 'session-2')]);
+
+      expect(await run()).toBe(1);
+      const during = attachCalls()[0]![3]!;
+      expect(during[0]!.t).toBe('2026-11-02T17:05:00.000Z');
+      expect(during[during.length - 1]!.t).toBe('2026-11-02T17:15:00.000Z');
+    });
+
+    it('leaves a workout moved outside the fetched readings for the next sync', async () => {
+      vi.mocked(getWorkoutEntriesWithoutHeartRate)
+        .mockResolvedValueOnce([entry('bench')])
+        .mockResolvedValueOnce([entry('bench', '11:50:00')]);
+
+      expect(await run()).toBe(0);
+      expect(attachCalls()).toHaveLength(0);
+    });
+
     it('skips a workout another pass filled before the lock was free', async () => {
       vi.mocked(getWorkoutEntriesWithoutHeartRate)
         .mockResolvedValueOnce([entry('bench')])

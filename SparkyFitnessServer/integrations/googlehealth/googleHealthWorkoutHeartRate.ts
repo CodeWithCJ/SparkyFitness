@@ -10,6 +10,7 @@ import { getHealthMetricSamples } from '../../models/genericHealthRepository.js'
 import {
   getExerciseEntryWorkoutIds,
   getWorkoutEntriesWithoutHeartRate,
+  type WorkoutEntryWithoutHeartRate,
 } from '../../models/workoutTelemetryRepository.js';
 import exerciseEntryService from '../../services/exerciseEntryService.js';
 import {
@@ -53,6 +54,25 @@ interface TimedWorkout {
   /** The day it is logged on. */
   day: string;
   window: WorkoutClockWindow;
+}
+
+/** The entries whose start time and duration give a span of time. */
+function timedWorkouts(
+  entries: readonly WorkoutEntryWithoutHeartRate[],
+  timezone: string
+): TimedWorkout[] {
+  return entries.flatMap((entry) => {
+    const window = workoutClockWindow(entry, timezone);
+    if (!window || window.endMs <= window.startMs) return [];
+    return [
+      {
+        id: entry.id,
+        workoutId: entry.workout_id,
+        day: entry.entry_date,
+        window,
+      },
+    ];
+  });
 }
 
 /** `{t, bpm}` samples from Google Health `heart-rate` data points, oldest first. */
@@ -139,30 +159,40 @@ function addOwner(
 /**
  * Attaches one span's readings to its workouts, leaving out readings that
  * belong to another workout. Runs under the user's lock, so the owners it
- * reads cannot change before it stores its own.
+ * reads cannot change before it stores its own. `spanStartMs` is where the
+ * fetched readings begin.
  */
 async function attachSpan(
   userId: string,
   timezone: string,
-  workouts: readonly TimedWorkout[],
+  spanWorkouts: readonly TimedWorkout[],
+  spanStartMs: number,
   samples: readonly HeartRateSampleRequest[]
 ): Promise<number> {
-  // Another pass may have filled some while this one waited for the lock.
-  const days = workouts.map(({ day }) => day).sort();
-  const unfilled = new Set(
-    (
-      await getWorkoutEntriesWithoutHeartRate(
-        userId,
-        days[0]!,
-        days[days.length - 1]!
-      )
-    ).map(({ id }) => id)
+  // Read again under the lock: since the fetch, a workout may have been filled
+  // by another pass or edited. One moved to where the fetched readings do not
+  // cover it is left for the next sync.
+  const ids = new Set(spanWorkouts.map(({ id }) => id));
+  const days = spanWorkouts.map(({ day }) => day).sort();
+  const syncedThroughMs = Date.parse(samples[samples.length - 1]!.t);
+  const workouts = timedWorkouts(
+    await getWorkoutEntriesWithoutHeartRate(
+      userId,
+      days[0]!,
+      days[days.length - 1]!
+    ),
+    timezone
+  ).filter(
+    ({ id, window }) =>
+      ids.has(id) &&
+      window.startMs >= spanStartMs &&
+      window.endMs <= syncedThroughMs
   );
+  if (workouts.length === 0) return 0;
   const owners = await readingOwners(userId, timezone, samples);
 
   let attached = 0;
   for (const { id, workoutId, window } of workouts) {
-    if (!unfilled.has(id)) continue;
     const during = samples.filter((sample) => {
       const ms = Date.parse(sample.t);
       if (ms < window.startMs || ms > window.endMs) return false;
@@ -209,6 +239,7 @@ async function attachSpanUnderLock(
   userId: string,
   timezone: string,
   spanWorkouts: readonly TimedWorkout[],
+  spanStartMs: number,
   samples: readonly HeartRateSampleRequest[]
 ): Promise<number> {
   const last = samples[samples.length - 1];
@@ -222,7 +253,7 @@ async function attachSpanUnderLock(
     try {
       return await withUserLock(
         userId,
-        () => attachSpan(userId, timezone, workouts, samples),
+        () => attachSpan(userId, timezone, workouts, spanStartMs, samples),
         wait
       );
     } catch (error) {
@@ -262,18 +293,9 @@ export async function attachHeartRateToLoggedWorkouts(
     startDate,
     endDate
   );
-  const workouts: TimedWorkout[] = [];
-  for (const entry of entries) {
-    const window = workoutClockWindow(entry, timezone);
-    if (window && window.endMs > window.startMs && window.endMs <= nowMs) {
-      workouts.push({
-        id: entry.id,
-        workoutId: entry.workout_id,
-        day: entry.entry_date,
-        window,
-      });
-    }
-  }
+  const workouts = timedWorkouts(entries, timezone).filter(
+    ({ window }) => window.endMs <= nowMs
+  );
   if (workouts.length === 0) return 0;
 
   let attached = 0;
@@ -302,7 +324,13 @@ export async function attachHeartRateToLoggedWorkouts(
       ({ window }) =>
         window.startMs >= span.startMs && window.endMs <= span.endMs
     );
-    attached += await attachSpanUnderLock(userId, timezone, inSpan, samples);
+    attached += await attachSpanUnderLock(
+      userId,
+      timezone,
+      inSpan,
+      span.startMs,
+      samples
+    );
   }
 
   log(
