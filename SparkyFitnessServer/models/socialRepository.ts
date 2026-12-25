@@ -91,7 +91,8 @@ export async function listPosts(
                     AND f.status = 'accepted')
       OR (p.audience = 'family' AND public.social_has_family_grant(p.user_id)))`);
   } else if (scope === 'everyone') {
-    where.push(`p.audience = 'public'`);
+    const onlyPublic = 'public';
+    where.push(`p.audience = '${onlyPublic}'`);
   } else if (scope === 'saved') {
     where.push(`EXISTS (SELECT 1 FROM public.social_saves s
                   WHERE s.post_id = p.id AND s.user_id = $1)`);
