@@ -3,12 +3,24 @@ import express from 'express';
 // @ts-expect-error no supertest types
 import request from 'supertest';
 
-const { getClient, log, searchByBarcode, mapProduct } = vi.hoisted(() => ({
-  log: vi.fn(),
-  getClient: vi.fn(),
-  searchByBarcode: vi.fn(),
-  mapProduct: vi.fn(),
-}));
+const { getClient, log, searchByBarcode, mapProduct, authenticateMock } =
+  vi.hoisted(() => ({
+    log: vi.fn(),
+    getClient: vi.fn(),
+    searchByBarcode: vi.fn(),
+    mapProduct: vi.fn(),
+    authenticateMock: vi.fn(
+      (
+        req: { userId: string; authenticatedUserId: string },
+        _res: unknown,
+        next: () => void
+      ) => {
+        req.userId = 'user-123';
+        req.authenticatedUserId = 'user-123';
+        next();
+      }
+    ),
+  }));
 
 vi.mock('../db/poolManager.js', () => ({ getClient }));
 vi.mock('../config/logging.js', () => ({ log }));
@@ -18,15 +30,8 @@ vi.mock('../integrations/openfoodfacts/openFoodFactsService.js', () => ({
   METRIC_SERVING_UNITS: new Set(['g', 'ml', 'kg', 'l', 'oz']),
 }));
 vi.mock('../middleware/authMiddleware.js', () => ({
-  authenticate: (
-    req: express.Request,
-    _res: express.Response,
-    next: express.NextFunction
-  ) => {
-    req.userId = 'user-123';
-    req.authenticatedUserId = 'user-123';
-    next();
-  },
+  authenticate: (req: any, res: any, next: any) =>
+    authenticateMock(req, res, next),
 }));
 vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
   default: vi.fn(
@@ -177,6 +182,7 @@ beforeEach(() => {
   updateRowCount = 1;
   editedAt = {};
   log.mockReset();
+  authenticateMock.mockReset();
   rows = poisonedPair();
   getClient.mockReset();
   getClient.mockImplementation(async () => makeClient());
@@ -485,6 +491,26 @@ describe('POST /foods/reconcile-off-household-variants', () => {
       .expect(200);
     expect(res.body).toEqual(NO_COUNTS);
     expect(getClient).toHaveBeenCalledWith('user-123');
+  });
+
+  it('rejects a switched-profile delegate with 403', async () => {
+    authenticateMock.mockImplementationOnce(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (req: any, _res: any, next: any) => {
+        // A delegate switched into the owner's profile: userId is the profile,
+        // authenticatedUserId is the signed-in caller.
+        req.userId = 'owner-456';
+        req.authenticatedUserId = 'user-123';
+        next();
+      }
+    );
+    const res = await request(app)
+      .post('/foods/reconcile-off-household-variants')
+      .expect(403);
+    expect(getClient).not.toHaveBeenCalled();
+    expect(res.body).toEqual({
+      error: "Reconciliation runs on the signed-in user's own foods.",
+    });
   });
 
   it('answers 409 while a run is in progress', async () => {

@@ -1765,6 +1765,15 @@ router.post(
   '/reconcile-off-household-variants',
   authenticate,
   async (req, res, next) => {
+    // Owner-only: the reconciliation rewrites the food library, and a
+    // switched-profile delegate cannot write it (the modify policy is
+    // owner-only), so the run would be fetches and updateFailed noise for
+    // someone else's library.
+    if (!req.authenticatedUserId || req.userId !== req.authenticatedUserId) {
+      return res.status(403).json({
+        error: "Reconciliation runs on the signed-in user's own foods.",
+      });
+    }
     try {
       const result = await reconcileOffHouseholdVariants(req.userId);
       res.status(200).json(result);
