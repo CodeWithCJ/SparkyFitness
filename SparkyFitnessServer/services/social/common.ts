@@ -37,6 +37,8 @@ export interface ViewerRow {
   display_name: string;
   hide_nutrition: boolean;
   is_child: boolean;
+  /** Changes when someone leaves Social and joins again. */
+  joined_at: string;
 }
 
 export async function findViewer(
@@ -44,7 +46,7 @@ export async function findViewer(
   userId: string
 ): Promise<ViewerRow | null> {
   const { rows } = await db.query<ViewerRow>(
-    `SELECT handle, display_name, hide_nutrition,
+    `SELECT handle, display_name, hide_nutrition, created_at::text AS joined_at,
             public.social_is_child(user_id) AS is_child
        FROM public.social_profiles WHERE user_id = $1`,
     [userId]

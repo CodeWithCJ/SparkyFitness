@@ -232,7 +232,7 @@ export async function createPost(
     for (const request of input.attachments) {
       attachments.push(await buildAttachment(db, userId, request));
     }
-    return { attachments };
+    return { attachments, joinedAt: viewer.joined_at };
   });
   if ('existing' in prepared) {
     return { post: await getPost(userId, prepared.existing!), created: false };
@@ -271,7 +271,11 @@ export async function createPost(
     }
 
     await asWriter(userId, async (db) => {
-      await requireViewer(db, userId);
+      // Leaving Social cancels a post prepared under the old membership.
+      const member = await requireViewer(db, userId);
+      if (member.joined_at !== prepared.joinedAt) {
+        throw new SocialError(403, 'SOCIAL_NOT_JOINED', 'Join Social first');
+      }
       await db.query(
         `INSERT INTO public.social_posts
              (id, user_id, client_id, audience, body, place_name,

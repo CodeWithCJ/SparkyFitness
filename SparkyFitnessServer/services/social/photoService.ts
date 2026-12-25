@@ -10,6 +10,7 @@ import sharp from 'sharp';
 import { getImageExtension } from '../../middleware/checkInPhotoUpload.js';
 import { log } from '../../config/logging.js';
 import * as socialRepository from '../../models/socialRepository.js';
+import { restoreInProgress } from '../restoreLock.js';
 import {
   isSafePathSegment,
   resolveUploadPath,
@@ -125,6 +126,8 @@ export async function sweepOrphanPhotos(now = Date.now()): Promise<number> {
   if (old.length === 0) return 0;
   const existing = await socialRepository.listExistingPostIds(old);
   const orphans = old.filter((name) => !existing.has(name));
+  // A restore can bring a post and its folder back after the check above.
+  if (await restoreInProgress()) return 0;
   await removePostPhotos(orphans);
   return orphans.length;
 }
