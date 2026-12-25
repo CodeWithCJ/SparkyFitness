@@ -801,8 +801,12 @@ export async function setChildPassword(
       password: hash,
     });
   }
-  await withSystemTransaction((client) => revokeOwnRecovery(client, childId));
-  await context.internalAdapter.deleteUserSessions(childId);
+  try {
+    await withSystemTransaction((client) => revokeOwnRecovery(client, childId));
+  } finally {
+    // The password has changed, so old sessions end even if the cleanup failed.
+    await context.internalAdapter.deleteUserSessions(childId);
+  }
   await recordAccountEvent(childId, parentId, 'parent_action', {
     action: 'password_changed',
   });

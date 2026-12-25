@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { accountService, type RequestKind } from '@/api/Account/accountService';
 import {
   createFamilyAccess,
@@ -175,8 +180,25 @@ export const useRemoveRecoveryContact = () =>
 export const useStartRecovery = (successMessage: string) =>
   useAccountAction(accountService.startRecoveryFor, successMessage);
 
-export const useClaimRecovery = () =>
-  useAccountAction(accountService.claimRecovery);
+/**
+ * The link is shown only once, so it is kept in the cache: the contact can
+ * leave the page while it is being made. Signing out clears it.
+ */
+export function useClaimRecovery() {
+  const queryClient = useQueryClient();
+  return useAccountAction(async (requestId: string) => {
+    const result = await accountService.claimRecovery(requestId);
+    queryClient.setQueryData(accountKeys.claimedLink(), result.link);
+    return result;
+  });
+}
+
+export const useClaimedLink = () =>
+  useQuery<string>({
+    queryKey: accountKeys.claimedLink(),
+    queryFn: skipToken,
+    gcTime: 24 * 60 * 60 * 1000,
+  });
 
 export const useCreateInvite = () =>
   useAccountAction(accountService.createInvite);

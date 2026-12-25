@@ -74,6 +74,24 @@ async function refuseRestrictedChild(
   }
 }
 
+/**
+ * A parent may have been linked while the token was being made, after their
+ * linking had already removed the ones that existed.
+ */
+async function dropTokenIfNowChild(
+  userId: string,
+  token: string
+): Promise<void> {
+  const identity = await findIdentityById(userId);
+  if (!identity?.is_restricted_child) return;
+  await withSystemClient((client) =>
+    client.query('DELETE FROM verification WHERE identifier = $1', [
+      `reset-password:${token}`,
+    ])
+  );
+  throw httpError(403, 'A parent resets the password for this account.');
+}
+
 export async function generateRecoveryCodes(userId: string) {
   const codes = Array.from({ length: CODE_COUNT }, newCode);
   await withSystemTransaction(async (client) => {
@@ -137,6 +155,7 @@ export async function recoverWithCode(email: string, code: string) {
     );
     throw error;
   }
+  await dropTokenIfNowChild(user.id, token);
   await recordAccountEvent(user.id, null, 'recovery', { action: 'code_used' });
   return { token };
 }
@@ -210,7 +229,6 @@ export async function setRecoveryContact(
   const target = await findIdentityByEmail(email);
   await withSystemTransaction(async (client) => {
     await refuseRestrictedChild(client, userId);
-    await cancelWaitingRequests(client, userId);
     await client.query(
       `INSERT INTO account_recovery_contacts (user_id, contact_user_id, contact_email, wait_days)
        VALUES ($1, $2, $3, $4)
@@ -219,6 +237,9 @@ export async function setRecoveryContact(
          wait_days = EXCLUDED.wait_days, status = 'pending', accepted_at = NULL`,
       [userId, target?.id ?? null, email, waitDays]
     );
+    // After the upsert holds the contact row, so a reset the old contact was
+    // starting has committed and is cancelled too.
+    await cancelWaitingRequests(client, userId);
   });
   await recordAccountEvent(userId, userId, 'recovery', {
     action: 'contact_chosen',
@@ -461,6 +482,7 @@ export async function claimContactRecovery(
     );
     throw error;
   }
+  await dropTokenIfNowChild(row.user_id, token);
   await recordAccountEvent(row.user_id, contactUserId, 'recovery', {
     action: 'reset_link_issued',
   });

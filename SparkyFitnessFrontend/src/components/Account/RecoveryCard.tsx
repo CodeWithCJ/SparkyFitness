@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import {
   useChildAccounts,
+  useClaimedLink,
   useClaimRecovery,
   useConfirmRecoveryContact,
   useGenerateRecoveryCodes,
@@ -29,7 +30,7 @@ export function RecoveryCard() {
   const [codes, setCodes] = useState<string[] | null>(null);
   const [email, setEmail] = useState('');
   const [waitDays, setWaitDays] = useState<number>(DEFAULT_RECOVERY_WAIT_DAYS);
-  const [link, setLink] = useState<string | null>(null);
+  const { data: link } = useClaimedLink();
 
   const generate = useGenerateRecoveryCodes();
   const setContact = useSetRecoveryContact(
@@ -260,12 +261,7 @@ export function RecoveryCard() {
                   new Date(person.request.available_at) <= new Date() && (
                     <Button
                       size="sm"
-                      onClick={async () => {
-                        const result = await claim
-                          .mutateAsync(person.request?.id ?? '')
-                          .catch(() => null);
-                        if (result) setLink(result.link);
-                      }}
+                      onClick={() => claim.mutate(person.request?.id ?? '')}
                     >
                       {t('account.recovery.getLink', 'Get the link')}
                     </Button>
