@@ -246,6 +246,8 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       : emptyRecipeDraft()
   );
   const [recipeDraft, setRecipeDraft] = useState(initialRecipe);
+  // A feature refresh can unmount the editor before the user commits a tag.
+  const [pendingRecipeTag, setPendingRecipeTag] = useState('');
   // The imported recipe's ingredient lines not matched to a food yet, and the
   // one being matched now (its name searches, its amount fills the selector).
   const [ingredientsToMatch, setIngredientsToMatch] = useState<
@@ -417,6 +419,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
             const savedRecipe = recipeDraftFromMeal(meal);
             setInitialRecipe(savedRecipe);
             setRecipeDraft(savedRecipe);
+            setPendingRecipeTag('');
             // A duplicate is always a fresh private meal owned by the current
             // user, even when cloning a Public, Family, or System meal.
             setIsPublic(isDuplicate ? false : meal.is_public || false);
@@ -1494,12 +1497,18 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   if (
     !showRecipeBook &&
     (importedRecipe ||
+      pendingRecipeTag.trim() !== '' ||
       JSON.stringify(recipeDraft) !== JSON.stringify(initialRecipe))
   ) {
     return (
       <PausedRecipeNotice
         onDiscardChanges={
-          importedRecipe ? undefined : () => setRecipeDraft(initialRecipe)
+          importedRecipe
+            ? undefined
+            : () => {
+                setRecipeDraft(initialRecipe);
+                setPendingRecipeTag('');
+              }
         }
       />
     );
@@ -2161,6 +2170,10 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         <RecipeDetailsEditor
           value={recipeDraft}
           onChange={setRecipeDraft}
+          pendingTag={{
+            value: pendingRecipeTag,
+            onChange: setPendingRecipeTag,
+          }}
           tagSuggestions={recipeTagSuggestions}
         />
       ) : null}
