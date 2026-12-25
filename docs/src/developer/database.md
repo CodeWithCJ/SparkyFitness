@@ -196,6 +196,24 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `symptom_entry_photos`       | Photos attached to a symptom entry                                                                                                                                                                                                                                                                                         |
 | `symptom_free_days`          | Explicit "no symptoms today" markers                                                                                                                                                                                                                                                                                       |
 
+### Social (Tier 2: Audience-Checked)
+
+Access rules are in [Database Security Tiers](/developer/database-security-tiers); deleting a profile or account removes its rows.
+
+| Table                     | Purpose                                                        |
+| ------------------------- | -------------------------------------------------------------- |
+| `social_profiles`         | Who joined Social: handle, display name, bio, default audience |
+| `social_follows`          | Follows and pending follow requests                            |
+| `social_blocks`           | Blocked and muted people                                       |
+| `social_posts`            | Posts and re-shares                                            |
+| `social_post_attachments` | Shared meal, food or workout snapshots                         |
+| `social_post_photos`      | Photos of a post                                               |
+| `social_comments`         | Comments and one level of replies                              |
+| `social_likes`            | Likes on posts and comments                                    |
+| `social_saves`            | Saved posts                                                    |
+| `social_notifications`    | The notification list                                          |
+| `social_reports`          | Reported posts, comments and people                            |
+
 ### Challenges (Tier 2: Member-Read, Server-Write)
 
 Written only by the server (owner pool) after `services/challengeService.ts` has checked membership or the host role; members read them through `is_challenge_member(challenge_id)`. Family delegation never applies.
