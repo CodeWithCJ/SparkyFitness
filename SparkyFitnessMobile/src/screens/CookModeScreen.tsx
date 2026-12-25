@@ -57,7 +57,7 @@ export default function CookModeScreen(
   return useMobileFeatures().isEnabled('recipeBook') ? (
     <CookModeContent {...props} />
   ) : (
-    <RecipeBookOffView />
+    <RecipeBookOffView modal />
   );
 }
 

@@ -145,7 +145,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = (props) => {
   const showRecipeBook = useMobileFeatures().isEnabled('recipeBook');
   const params = props.route.params;
   if (!showRecipeBook && params?.mode !== 'edit' && params?.importedRecipe) {
-    return <RecipeBookOffView />;
+    return <RecipeBookOffView modal />;
   }
   return <MealForm {...props} showRecipeBook={showRecipeBook} />;
 };

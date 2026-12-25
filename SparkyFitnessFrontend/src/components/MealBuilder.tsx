@@ -383,6 +383,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   // A ref (not state) so updating it neither triggers a render nor needs to be
   // an effect dependency.
   const loadedIdRef = useRef<string | null>(null);
+  const duplicateRecipeRef = useRef<RecipeDraft | null>(null);
   // String value (not the `t` function) so it is referentially stable across
   // renders. It only changes when the active language changes, and even then
   // the loadedId guard below prevents a re-seed.
@@ -412,7 +413,9 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
             setMealImageItems(toSavedImages(meal.images));
             setMealDescription(meal.description || '');
             setMealNotes(meal.notes || '');
-            setRecipeDraft(recipeDraftFromMeal(meal));
+            const savedRecipe = recipeDraftFromMeal(meal);
+            duplicateRecipeRef.current = isDuplicate ? savedRecipe : null;
+            setRecipeDraft(savedRecipe);
             // A duplicate is always a fresh private meal owned by the current
             // user, even when cloning a Public, Family, or System meal.
             setIsPublic(isDuplicate ? false : meal.is_public || false);
@@ -1029,8 +1032,12 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       const { order: mealImageOrder, files: mealImageFiles } =
         splitPickerImages(mealImageItems);
 
-      // Omitted fields keep the saved recipe intact when editing a meal.
-      const recipe = showRecipeBook ? recipeDraftToFields(recipeDraft) : null;
+      // An edit preserves omitted fields. A duplicate creates a new row, so
+      // copy the original recipe even if the editor has since been hidden.
+      const draftToSave = showRecipeBook
+        ? recipeDraft
+        : duplicateRecipeRef.current;
+      const recipe = draftToSave ? recipeDraftToFields(draftToSave) : null;
       if (recipe && !recipe.ok) {
         toast({
           title: t('mealBuilder.errorTitle', 'Error'),

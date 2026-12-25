@@ -2,7 +2,10 @@ import { mockRecipeBook } from './helpers/recipeBookFeatures';
 import React from 'react';
 import { Alert, Platform } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { pressAction } from './helpers/nativeHeaderTestUtils';
+import {
+  pressAction,
+  pressActionByAccessibilityLabel,
+} from './helpers/nativeHeaderTestUtils';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
@@ -703,6 +706,9 @@ describe('MealAddScreen', () => {
     expect(screen.getByTestId('feature-off-view')).toBeTruthy();
     expect(screen.queryByDisplayValue('Imported soup')).toBeNull();
     expect(mockUseMeal).not.toHaveBeenCalled();
+    pressActionByAccessibilityLabel(screen, navigation, 'Close');
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+    expect(mockRecipeBook.setFeatureOn).not.toHaveBeenCalled();
   });
 
   it('omits the source import action on an untouched meal while off', () => {

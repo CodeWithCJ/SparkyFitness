@@ -546,6 +546,55 @@ describe('MealBuilder', () => {
     }
   });
 
+  it.each([false, true])(
+    'copies the saved recipe while off (initial recipe visibility: %s)',
+    async (initiallyVisible) => {
+      const recipe = {
+        prep_minutes: 10,
+        cook_minutes: 20,
+        source_url: 'https://example.com/soup',
+        tags: ['Dinner'],
+        recipe_steps: [{ text: 'Simmer', section: 'Soup', timer_seconds: 125 }],
+      };
+      mockGetMealById.mockResolvedValue({
+        id: 'meal1',
+        name: 'Soup',
+        is_public: true,
+        serving_size: 1,
+        serving_unit: 'serving',
+        foods: sampleFoods,
+        ...recipe,
+      });
+      mockCreateMeal.mockResolvedValue({ id: 'copy' });
+      const { rerender } = renderWithClient(
+        <MealBuilder
+          duplicateFromMealId="meal1"
+          showRecipeBook={initiallyVisible}
+        />
+      );
+
+      await screen.findByDisplayValue('Soup (copy)');
+      if (initiallyVisible) {
+        // A late preference must not save edits the user can no longer see.
+        fireEvent.change(screen.getByDisplayValue('Simmer'), {
+          target: { value: 'Unsaved step' },
+        });
+        rerender(
+          <MealBuilder duplicateFromMealId="meal1" showRecipeBook={false} />
+        );
+        expect(screen.queryByDisplayValue('Unsaved step')).toBeNull();
+      }
+      expect(screen.queryByDisplayValue('Simmer')).toBeNull();
+      fireEvent.click(screen.getByText('Save Meal'));
+      await waitFor(() => expect(mockCreateMeal).toHaveBeenCalled());
+      expect(mockCreateMeal.mock.calls[0][0]).toMatchObject({
+        ...recipe,
+        is_public: false,
+      });
+      expect(mockUpdateMeal).not.toHaveBeenCalled();
+    }
+  );
+
   it('blocks saving a recipe with an invalid source link', async () => {
     mockGetMealById.mockResolvedValue({
       id: 'meal1',

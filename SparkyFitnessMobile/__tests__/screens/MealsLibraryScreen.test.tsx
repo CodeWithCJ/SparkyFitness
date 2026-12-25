@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import { render, fireEvent } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import MealsLibraryScreen from '../../src/screens/MealsLibraryScreen';
+import type { Meal } from '../../src/types/meals';
 import { useMealSearch, useMeals, useServerConnection } from '../../src/hooks';
 import {
   useAppPreferencesStore,
@@ -50,15 +51,17 @@ jest.mock('@react-navigation/native', () => ({
 const insets = { top: 0, bottom: 0, left: 0, right: 0 };
 const frame = { x: 0, y: 0, width: 390, height: 844 };
 
-function createMeal(id: string, name: string, calories: number) {
+function createMeal(id: string, name: string, calories: number): Meal {
   return {
     id,
     user_id: 'user-1',
     name,
     description: null,
+    notes: null,
     is_public: false,
     serving_size: 1,
     serving_unit: 'serving',
+    total_servings: 1,
     created_at: '2026-04-01T00:00:00.000Z',
     updated_at: '2026-04-01T00:00:00.000Z',
     foods: [
@@ -143,7 +146,7 @@ describe('MealsLibraryScreen', () => {
       isLoading: false,
       isError: false,
       refetch: jest.fn(),
-    } as any);
+    });
     const screen = renderScreen();
 
     fireEvent.press(screen.getByText('Quick (20 min or less)'));
@@ -175,7 +178,7 @@ describe('MealsLibraryScreen', () => {
       isLoading: false,
       isError: false,
       refetch: jest.fn(),
-    } as any);
+    });
     const screen = renderScreen();
     expect(screen.queryByText('Quick (20 min or less)')).toBeNull();
     expect(screen.queryByText(/Summer|15 min/)).toBeNull();

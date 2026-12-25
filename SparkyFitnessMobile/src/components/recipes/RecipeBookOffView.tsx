@@ -8,7 +8,11 @@ import { useSetMobileFeatureChoice } from '../../hooks/useFeatureChoices';
 import type { RootStackParamList } from '../../types/navigation';
 
 /** A restored recipe route must not start a timer or import while off. */
-export default function RecipeBookOffView() {
+export default function RecipeBookOffView({
+  modal = false,
+}: {
+  modal?: boolean;
+}) {
   const { t } = useTranslation();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -16,7 +20,13 @@ export default function RecipeBookOffView() {
   const name = t('featureSettings.recipeBook.title', {
     defaultValue: 'Recipe book',
   });
-  const header = useScreenHeader({ title: name, left: { kind: 'back' } });
+  const header = useScreenHeader({
+    title: name,
+    // A native iOS modal has no previous screen in its own navigation stack.
+    left: modal
+      ? { kind: 'dismiss', onPress: () => navigation.goBack() }
+      : { kind: 'back' },
+  });
   return (
     <View className="flex-1 bg-background">
       {header}
