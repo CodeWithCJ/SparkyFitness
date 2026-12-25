@@ -156,7 +156,7 @@ If a published release has incorrect versions, keep its tag and images intact. R
 
 **Triggers**: Release publication and manual dispatch from a release tag. The job waits for a maintainer's approval in the `release` environment and builds the commit recorded by the event. Branch dispatches fail even when the branch still reports the same version. Only the newest release moves the `latest` tag, so approving an older release's run late, or dispatching an older tag, does not move it back.
 
-Before registry login, both Docker workflows verify versioned builds against the published GitHub release and resolve the Git tag to the checked-out commit. Drafts, missing releases, failed lookups and moved tags stop publication. Only the automatic publisher moves `latest` on refs with these checks.
+Before registry login, both Docker workflows verify versioned builds against the published GitHub release and resolve the Git tag to the checked-out commit. Drafts, missing releases, failed lookups and tags that no longer point to the checked-out event commit stop publication. Only the automatic publisher moves `latest` on refs with these checks.
 
 **Requires**: `DOCKER_USERNAME`, `DOCKER_PASSWORD` and `GHCR_TOKEN` in the `release` environment. See [GHCR publishing](#ghcr-publishing).
 
