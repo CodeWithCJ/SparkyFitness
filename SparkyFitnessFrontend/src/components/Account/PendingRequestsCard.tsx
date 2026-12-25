@@ -11,13 +11,64 @@ interface Item {
   kind: 'share' | 'parent' | 'recovery-contact';
   id: string;
   text: string;
+  details?: string[];
 }
 
 /** Requests other people sent this account. Nothing starts until accepted. */
 export function PendingRequestsCard() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { data } = useAccountRequests();
   const answer = useAnswerRequest();
+
+  const permissionLabels: Record<string, string> = {
+    can_manage_diary: t('settings.familyAccess.managesDiary', 'Manages Diary'),
+    can_manage_checkin: t(
+      'settings.familyAccess.managesCheckin',
+      'Manages Check-in'
+    ),
+    can_manage_medications: t(
+      'settings.familyAccess.managesMedications',
+      'Manages Medications'
+    ),
+    can_manage_symptoms: t(
+      'settings.familyAccess.managesSymptoms',
+      'Manages Symptoms'
+    ),
+    can_view_reports: t('settings.familyAccess.viewsReports', 'Views Reports'),
+    can_view_food_library: t(
+      'settings.familyAccess.foodLibrary',
+      'Food Library'
+    ),
+    can_view_exercise_library: t(
+      'settings.familyAccess.exerciseLibrary',
+      'Exercise Library'
+    ),
+    share_external_providers: t(
+      'settings.familyAccess.sharesExternalProviders',
+      'Shares External Providers'
+    ),
+  };
+
+  const shareDetails = (
+    permissions: Record<string, boolean>,
+    endDate: string | null
+  ) => [
+    t('account.requests.permissions', {
+      list: Object.entries(permissionLabels)
+        .filter(([key]) => permissions[key])
+        .map(([, label]) => label)
+        .join(', '),
+      defaultValue: 'You would get: {{list}}',
+    }),
+    endDate
+      ? t('account.requests.until', {
+          date: new Date(endDate).toLocaleDateString(
+            i18n.resolvedLanguage || i18n.language
+          ),
+          defaultValue: 'Ends on {{date}}',
+        })
+      : t('account.requests.noEnd', 'No end date'),
+  ];
 
   const items: Item[] = [
     ...(data?.shares ?? []).map((share) => ({
@@ -28,6 +79,7 @@ export function PendingRequestsCard() {
         email: share.from_email,
         defaultValue: '{{name}} ({{email}}) wants to share data with you.',
       }),
+      details: shareDetails(share.access_permissions, share.access_end_date),
     })),
     ...(data?.parentRequests ?? []).map((request) => ({
       kind: 'parent' as const,
@@ -83,7 +135,14 @@ export function PendingRequestsCard() {
             key={`${item.kind}-${item.id}`}
             className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
           >
-            <p className="text-sm">{item.text}</p>
+            <div className="text-sm">
+              <p>{item.text}</p>
+              {item.details?.map((line) => (
+                <p key={line} className="text-muted-foreground">
+                  {line}
+                </p>
+              ))}
+            </div>
             <div className="flex gap-2 shrink-0">
               <Button
                 size="sm"

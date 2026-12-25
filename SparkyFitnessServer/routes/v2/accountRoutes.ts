@@ -6,7 +6,8 @@ import {
   createChildAccountRequestSchema,
   generateRecoveryCodesRequestSchema,
   setChildPasswordRequestSchema,
-  setRecoveryContactRequestSchema,
+  addRecoveryContactRequestSchema,
+  updateRecoveryContactRequestSchema,
   updateChildDateOfBirthRequestSchema,
 } from '@workspace/shared';
 import { z } from 'zod';
@@ -173,22 +174,33 @@ router.post('/recovery/codes', demoGuard, async (req, res) => {
   res.status(201).json(await recovery.generateRecoveryCodes(me(req)));
 });
 
-router.put('/recovery/contact', demoGuard, async (req, res) => {
-  const input = body(setRecoveryContactRequestSchema, req);
+router.post('/recovery/contacts', demoGuard, async (req, res) => {
+  const input = body(addRecoveryContactRequestSchema, req);
   await requireFreshProof(req, input.currentPassword);
-  await recovery.setRecoveryContact(me(req), input.email, input.wait_days);
+  await recovery.addRecoveryContact(me(req), input.email, input.wait_days);
   done(res);
 });
 
-router.post('/recovery/contact/confirm', demoGuard, async (req, res) => {
+router.put('/recovery/contacts/:id', demoGuard, async (req, res) => {
+  const input = body(updateRecoveryContactRequestSchema, req);
+  await requireFreshProof(req, input.currentPassword);
+  await recovery.updateRecoveryContact(
+    me(req),
+    uuid(req.params.id),
+    input.wait_days
+  );
+  done(res);
+});
+
+router.post('/recovery/contacts/:id/confirm', demoGuard, async (req, res) => {
   await requireFreshProof(req, req.body?.currentPassword);
-  await recovery.confirmRecoveryContact(me(req));
+  await recovery.confirmRecoveryContact(me(req), uuid(req.params.id));
   done(res);
 });
 
-router.delete('/recovery/contact', demoGuard, async (req, res) => {
+router.delete('/recovery/contacts/:id', demoGuard, async (req, res) => {
   requireSession(req);
-  await recovery.removeRecoveryContact(me(req));
+  await recovery.removeRecoveryContact(me(req), uuid(req.params.id));
   done(res);
 });
 

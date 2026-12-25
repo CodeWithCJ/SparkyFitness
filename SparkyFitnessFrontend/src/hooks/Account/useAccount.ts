@@ -159,7 +159,9 @@ export const useConfirmParent = () =>
   useAccountAction(accountService.confirmParent);
 
 export const useConfirmRecoveryContact = () =>
-  useAccountAction(accountService.confirmContact);
+  useAccountAction((vars: { id: string; password: string }) =>
+    accountService.confirmContact(vars.id, vars.password)
+  );
 
 export const useCancelParentRequest = () =>
   useAccountAction(accountService.cancelParentRequest);
@@ -167,10 +169,17 @@ export const useCancelParentRequest = () =>
 export const useGenerateRecoveryCodes = () =>
   useAccountAction(accountService.generateCodes);
 
-export const useSetRecoveryContact = (successMessage: string) =>
+export const useAddRecoveryContact = (successMessage: string) =>
   useAccountAction(
     (vars: { email: string; waitDays: number; password: string }) =>
-      accountService.setContact(vars.email, vars.waitDays, vars.password),
+      accountService.addContact(vars.email, vars.waitDays, vars.password),
+    successMessage
+  );
+
+export const useUpdateRecoveryContact = (successMessage: string) =>
+  useAccountAction(
+    (vars: { id: string; waitDays: number; password: string }) =>
+      accountService.updateContact(vars.id, vars.waitDays, vars.password),
     successMessage
   );
 

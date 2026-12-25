@@ -158,7 +158,13 @@ function AddChildDialog({
   );
 }
 
-function ChildRow({ child }: { child: ChildAccount }) {
+function ChildRow({
+  child,
+  enabled,
+}: {
+  child: ChildAccount;
+  enabled: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const { askPassword, passwordDialog } = usePasswordConfirm();
   const [parentEmail, setParentEmail] = useState('');
@@ -238,7 +244,7 @@ function ChildRow({ child }: { child: ChildAccount }) {
               {parent.status === 'accepted' &&
                 ` · ${parent.email} · ${t('account.child.toConfirm', 'Waiting for you to confirm')}`}
             </span>
-            {parent.status === 'accepted' && (
+            {enabled && parent.status === 'accepted' && (
               <Button size="sm" onClick={() => confirmParent.mutate(parent.id)}>
                 {t('account.child.confirm', 'Confirm')}
               </Button>
@@ -254,7 +260,15 @@ function ChildRow({ child }: { child: ChildAccount }) {
             )}
           </div>
         ))}
-        {child.parents.length < 2 && (
+        {child.parents.length < 2 && !enabled && (
+          <p className="text-muted-foreground">
+            {t(
+              'account.child.addingOff',
+              'Adding parents is turned off on this server.'
+            )}
+          </p>
+        )}
+        {child.parents.length < 2 && enabled && (
           <form
             className="mt-1 flex gap-2"
             onSubmit={(event) => {
@@ -413,7 +427,7 @@ export function ChildAccountsSection() {
   const { askPassword, passwordDialog } = usePasswordConfirm();
 
   if (!data) return null;
-  const { enabled, isChild, myParents, children } = data;
+  const { enabled, isChild, canRequestParent, myParents, children } = data;
   if (!enabled && !children.length && !myParents.length) return null;
 
   return (
@@ -444,7 +458,7 @@ export function ChildAccountsSection() {
               {parent.status === 'accepted' &&
                 ` · ${parent.email} · ${t('account.child.toConfirm', 'Waiting for you to confirm')}`}
             </span>
-            {parent.status === 'accepted' && !isChild && (
+            {enabled && parent.status === 'accepted' && !isChild && (
               <Button size="sm" onClick={() => confirmParent.mutate(parent.id)}>
                 {t('account.child.confirm', 'Confirm')}
               </Button>
@@ -462,7 +476,7 @@ export function ChildAccountsSection() {
         ))}
 
         {children.map((child) => (
-          <ChildRow key={child.child_user_id} child={child} />
+          <ChildRow key={child.child_user_id} child={child} enabled={enabled} />
         ))}
 
         {enabled && !isChild && (
@@ -471,39 +485,42 @@ export function ChildAccountsSection() {
           </Button>
         )}
 
-        {enabled && !isChild && !children.length && myParents.length < 2 && (
-          <form
-            className="space-y-1 text-sm"
-            onSubmit={async (event) => {
-              event.preventDefault();
-              const currentPassword = await askPassword();
-              if (currentPassword === null) return;
-              requestParent.mutate(
-                { email: parentEmail, currentPassword },
-                { onSuccess: () => setParentEmail('') }
-              );
-            }}
-          >
-            <Label htmlFor="request-parent">
-              {t(
-                'account.child.requestParent',
-                'Under 18? Ask a parent to manage this account'
-              )}
-            </Label>
-            <div className="flex gap-2">
-              <Input
-                id="request-parent"
-                type="email"
-                required
-                value={parentEmail}
-                onChange={(event) => setParentEmail(event.target.value)}
-              />
-              <Button type="submit" size="sm" variant="outline">
-                {t('account.child.ask', 'Ask')}
-              </Button>
-            </div>
-          </form>
-        )}
+        {enabled &&
+          canRequestParent &&
+          !children.length &&
+          myParents.length < 2 && (
+            <form
+              className="space-y-1 text-sm"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                const currentPassword = await askPassword();
+                if (currentPassword === null) return;
+                requestParent.mutate(
+                  { email: parentEmail, currentPassword },
+                  { onSuccess: () => setParentEmail('') }
+                );
+              }}
+            >
+              <Label htmlFor="request-parent">
+                {t(
+                  'account.child.requestParent',
+                  'Is this your own account, and you are under 18? Ask a parent to manage it'
+                )}
+              </Label>
+              <div className="flex gap-2">
+                <Input
+                  id="request-parent"
+                  type="email"
+                  required
+                  value={parentEmail}
+                  onChange={(event) => setParentEmail(event.target.value)}
+                />
+                <Button type="submit" size="sm" variant="outline">
+                  {t('account.child.ask', 'Ask')}
+                </Button>
+              </div>
+            </form>
+          )}
 
         <AddChildDialog open={adding} onClose={() => setAdding(false)} />
       </CardContent>

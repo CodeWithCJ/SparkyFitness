@@ -1,4 +1,7 @@
-import type { AccountRequestsResponse } from '@workspace/shared';
+import type {
+  AccountRequestsResponse,
+  ChildAccountsResponse,
+} from '@workspace/shared';
 import { apiFetch } from './apiClient';
 
 export type AccountRequestKind = 'share' | 'parent' | 'recovery-contact';
@@ -30,5 +33,13 @@ export async function cancelAccountRecovery(id: string): Promise<void> {
     serviceName: 'Account API',
     operation: 'cancel account recovery',
     method: 'POST',
+  });
+}
+
+export function fetchChildAccounts(): Promise<ChildAccountsResponse> {
+  return apiFetch<ChildAccountsResponse>({
+    endpoint: '/api/v2/account/children',
+    serviceName: 'Account API',
+    operation: 'fetch child accounts',
   });
 }

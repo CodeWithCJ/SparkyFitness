@@ -25,6 +25,7 @@ import { updatePreferences } from '../services/api/preferencesApi';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { preferencesQueryKey } from '../hooks/queryKeys';
+import { useIsChildAccount } from '../hooks/useIsChildAccount';
 import type { UserPreferences } from '../types/preferences';
 import type { RootStackScreenProps } from '../types/navigation';
 import {
@@ -96,6 +97,7 @@ const toKcal = (value: number, unit: EnergyUnit) =>
 
 const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
   const { t } = useTranslation();
+  const isChild = useIsChildAccount();
   const safetyFloorOptions = useMemo(
     () => [
       {
@@ -1092,15 +1094,24 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
                 defaultValue: 'Safety Floor',
               })}
             </Text>
-            <BottomSheetPicker
-              value={normalized.calorieSafetyFloorMode}
-              options={safetyFloorOptions}
-              onSelect={handleSafetyFloorModeChange}
-              title={t('calorieSettings.safetyFloor.title', {
-                defaultValue: 'Safety Floor',
-              })}
-              containerStyle={{ flex: 1, maxWidth: 200, marginLeft: 16 }}
-            />
+            {isChild ? (
+              <Text className="flex-1 ml-4 text-sm text-text-secondary text-right">
+                {t('calorieSettings.safetyFloor.child', {
+                  defaultValue:
+                    'Child accounts always keep the standard safety floor.',
+                })}
+              </Text>
+            ) : (
+              <BottomSheetPicker
+                value={normalized.calorieSafetyFloorMode}
+                options={safetyFloorOptions}
+                onSelect={handleSafetyFloorModeChange}
+                title={t('calorieSettings.safetyFloor.title', {
+                  defaultValue: 'Safety Floor',
+                })}
+                containerStyle={{ flex: 1, maxWidth: 200, marginLeft: 16 }}
+              />
+            )}
           </View>
           {normalized.calorieSafetyFloorMode === 'custom' && (
             <View className="mt-4">

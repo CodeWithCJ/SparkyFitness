@@ -258,9 +258,10 @@ export async function listIncomingShares(userId: string) {
       from_name: string | null;
       from_email: string;
       access_permissions: Record<string, boolean>;
+      access_end_date: Date | null;
     }>(
       `SELECT fa.id, p.full_name AS from_name, o.email AS from_email,
-              fa.access_permissions
+              fa.access_permissions, fa.access_end_date
          FROM family_access fa
          JOIN "user" o ON o.id = fa.owner_user_id
          LEFT JOIN profiles p ON p.id = fa.owner_user_id
@@ -273,7 +274,10 @@ export async function listIncomingShares(userId: string) {
         ORDER BY fa.created_at DESC`,
       [userId]
     );
-    return rows;
+    return rows.map((row) => ({
+      ...row,
+      access_end_date: row.access_end_date?.toISOString() ?? null,
+    }));
   });
 }
 

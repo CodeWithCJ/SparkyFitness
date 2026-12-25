@@ -92,6 +92,8 @@ export const childAccountsResponseSchema = z.object({
   enabled: z.boolean(),
   /** The signed-in account is itself a child account. */
   isChild: z.boolean(),
+  /** Whether this account may ask someone to be its parent. */
+  canRequestParent: z.boolean(),
   /** The signed-in account's own parents and pending parent requests. */
   myParents: z.array(childParentSchema),
   children: z.array(childAccountSchema),
@@ -104,6 +106,7 @@ export const accountRequestsResponseSchema = z.object({
       from_name: z.string().nullable(),
       from_email: z.string(),
       access_permissions: z.record(z.string(), z.boolean()),
+      access_end_date: z.string().nullable(),
     })
   ),
   parentRequests: z.array(
@@ -136,21 +139,29 @@ export const generateRecoveryCodesRequestSchema = z.object({
   currentPassword: z.string().optional(),
 });
 
-export const setRecoveryContactRequestSchema = z.object({
+const recoveryWaitDays = z.union([z.literal(3), z.literal(7), z.literal(14)]);
+
+export const addRecoveryContactRequestSchema = z.object({
   email,
-  wait_days: z.union([z.literal(3), z.literal(7), z.literal(14)]),
+  wait_days: recoveryWaitDays,
+  currentPassword: z.string().optional(),
+});
+
+export const updateRecoveryContactRequestSchema = z.object({
+  wait_days: recoveryWaitDays,
   currentPassword: z.string().optional(),
 });
 
 export const recoveryStatusResponseSchema = z.object({
   codesRemaining: z.number(),
-  contact: z
-    .object({
+  contacts: z.array(
+    z.object({
+      id: z.string(),
       email: z.string(),
       wait_days: z.number(),
       status: z.enum(['pending', 'accepted', 'active']),
     })
-    .nullable(),
+  ),
   /** People who chose the signed-in account as their trusted contact. */
   trustedBy: z.array(
     z.object({

@@ -24,10 +24,7 @@ export const ChildAccountsSettings = () => {
       <CardContent className="space-y-4">
         <div className="flex items-center justify-between gap-4">
           <Label htmlFor="enable-child-accounts">
-            {t(
-              'admin.childAccounts.label',
-              'Allow parents to create and manage accounts for their children'
-            )}
+            {t('admin.childAccounts.label', 'Allow new child accounts')}
           </Label>
           <Switch
             id="enable-child-accounts"
@@ -45,7 +42,7 @@ export const ChildAccountsSettings = () => {
         >
           {t(
             'admin.childAccounts.help',
-            "Off by default. Accepting children's accounts can carry legal duties, such as COPPA or GDPR, for whoever runs the server."
+            "Off by default. Turning this off stops new child accounts and new parents. Existing child accounts and their parents keep working. Accepting children's accounts can carry legal duties, such as COPPA or GDPR, for whoever runs the server."
           )}
         </p>
       </CardContent>

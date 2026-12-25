@@ -40,6 +40,7 @@ export const dailySummaryRangeQueryKey = (startDate: string, endDate: string) =>
 
 export const familyUsersQueryKey = ['familyDiaryUsers'] as const;
 export const accountRequestsQueryKey = ['accountRequests'] as const;
+export const childAccountsQueryKey = ['childAccounts'] as const;
 export const familyCopySourceRootQueryKey = ['familyCopySource'] as const;
 export const familyCopySourceQueryKey = (date: string) =>
   [...familyCopySourceRootQueryKey, date] as const;

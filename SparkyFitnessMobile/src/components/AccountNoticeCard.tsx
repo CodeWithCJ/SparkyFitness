@@ -9,6 +9,7 @@ interface Item {
   kind: AccountRequestKind;
   id: string;
   text: string;
+  details?: string;
 }
 
 /** Shows nothing unless something is waiting for the signed-in person. */
@@ -19,6 +20,53 @@ export default function AccountNoticeCard() {
   const apiKeyOnly = useServerConfigs().activeConfig?.authType === 'apiKey';
 
   const resets = data?.recoveryRequests ?? [];
+
+  const permissionLabels: Record<string, string> = {
+    can_manage_diary: t('account.permission.diary', {
+      defaultValue: 'Manages Diary',
+    }),
+    can_manage_checkin: t('account.permission.checkin', {
+      defaultValue: 'Manages Check-in',
+    }),
+    can_manage_medications: t('account.permission.medications', {
+      defaultValue: 'Manages Medications',
+    }),
+    can_manage_symptoms: t('account.permission.symptoms', {
+      defaultValue: 'Manages Symptoms',
+    }),
+    can_view_reports: t('account.permission.reports', {
+      defaultValue: 'Views Reports',
+    }),
+    can_view_food_library: t('account.permission.foodLibrary', {
+      defaultValue: 'Food Library',
+    }),
+    can_view_exercise_library: t('account.permission.exerciseLibrary', {
+      defaultValue: 'Exercise Library',
+    }),
+    share_external_providers: t('account.permission.externalProviders', {
+      defaultValue: 'Shares External Providers',
+    }),
+  };
+
+  const shareDetails = (
+    permissions: Record<string, boolean>,
+    endDate: string | null
+  ) => {
+    const list = Object.entries(permissionLabels)
+      .filter(([key]) => permissions[key])
+      .map(([, label]) => label)
+      .join(', ');
+    const ends = endDate
+      ? t('account.shareUntil', {
+          defaultValue: 'Ends on {{date}}',
+          date: new Date(endDate).toLocaleDateString(i18n.language),
+        })
+      : t('account.shareNoEnd', { defaultValue: 'No end date' });
+    return `${t('account.sharePermissions', {
+      defaultValue: 'You would get: {{list}}',
+      list,
+    })}\n${ends}`;
+  };
   const items: Item[] = [
     ...(data?.shares ?? []).map((share) => ({
       kind: 'share' as const,
@@ -28,6 +76,7 @@ export default function AccountNoticeCard() {
         name: share.from_name ?? share.from_email,
         email: share.from_email,
       }),
+      details: shareDetails(share.access_permissions, share.access_end_date),
     })),
     ...(data?.parentRequests ?? []).map((request) => ({
       kind: 'parent' as const,
@@ -86,6 +135,11 @@ export default function AccountNoticeCard() {
           className="mb-2 rounded-2xl border border-accent-primary bg-accent-primary/10 p-4"
         >
           <Text className="text-sm text-text-primary mb-2">{item.text}</Text>
+          {item.details ? (
+            <Text className="text-sm text-text-secondary mb-2">
+              {item.details}
+            </Text>
+          ) : null}
           {apiKeyOnly ? (
             <Text className="text-sm text-text-secondary">
               {t('account.useWebsite', {

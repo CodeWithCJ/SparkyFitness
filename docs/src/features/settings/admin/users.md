@@ -35,7 +35,7 @@ Every account on the server, with the tools to reset it, disable it or delete it
 
 Inviting, deleting, changing a role and resetting MFA ask for your password again. With single sign-on, sign in again if more than 15 minutes have passed. The person can see these actions in their [account history](/features/account-recovery#account-history).
 
-A **Child account** badge marks an account that parents manage. An admin cannot view or manage its data, and it cannot be made an admin. The **Child accounts** switch on the Admin page turns the feature on; it is off by default.
+A **Child account** badge marks an account that parents manage. An admin cannot view or manage its data, and it cannot be made an admin. The **Allow new child accounts** switch on the Admin page is off by default. Turning it off again stops new child accounts and new parents; existing child accounts and their parents keep working.
 
 The two sample-data buttons show only while the server runs in demo mode (`SPARKY_FITNESS_DEMO_MODE=true`). On any other server the routes refuse the request, because they rewrite a whole account.
 

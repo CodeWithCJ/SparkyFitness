@@ -53,8 +53,8 @@ export const accountService = {
   requestParent: (email: string, currentPassword: string) =>
     api.post('/v2/account/parents', { body: { email, currentPassword } }),
   confirmParent: (id: string) => api.post(`/v2/account/parents/${id}/confirm`),
-  confirmContact: (currentPassword: string) =>
-    api.post('/v2/account/recovery/contact/confirm', {
+  confirmContact: (id: string, currentPassword: string) =>
+    api.post(`/v2/account/recovery/contacts/${id}/confirm`, {
       body: { currentPassword },
     }),
   cancelParentRequest: (id: string) => api.delete(`/v2/account/parents/${id}`),
@@ -63,11 +63,16 @@ export const accountService = {
     api.get('/v2/account/recovery'),
   generateCodes: (currentPassword: string): Promise<{ codes: string[] }> =>
     api.post('/v2/account/recovery/codes', { body: { currentPassword } }),
-  setContact: (email: string, wait_days: number, currentPassword: string) =>
-    api.put('/v2/account/recovery/contact', {
+  addContact: (email: string, wait_days: number, currentPassword: string) =>
+    api.post('/v2/account/recovery/contacts', {
       body: { email, wait_days, currentPassword },
     }),
-  removeContact: () => api.delete('/v2/account/recovery/contact'),
+  updateContact: (id: string, wait_days: number, currentPassword: string) =>
+    api.put(`/v2/account/recovery/contacts/${id}`, {
+      body: { wait_days, currentPassword },
+    }),
+  removeContact: (id: string) =>
+    api.delete(`/v2/account/recovery/contacts/${id}`),
   startRecoveryFor: (userId: string) =>
     api.post(`/v2/account/recovery/for/${userId}`),
   cancelRecovery: (id: string) =>

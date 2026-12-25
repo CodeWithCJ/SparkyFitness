@@ -15,6 +15,7 @@ import {
 import userRepository from './models/userRepository.js';
 import { resolveTwoFactorDisableUserUpdate } from './utils/twoFactorState.js';
 import { putNewSessionTokenInTotpAnswer } from './utils/totpSetupSessionToken.js';
+import { acceptRecoveryCodeAtSignIn } from './utils/recoveryCodeSignIn.js';
 import {
   isSmtpConfigured,
   sendPasswordResetEmail,
@@ -480,6 +481,7 @@ const auth = betterAuth({
     },
   },
   hooks: {
+    before: acceptRecoveryCodeAtSignIn,
     after: putNewSessionTokenInTotpAnswer,
   },
   // Session configuration
@@ -1031,6 +1033,9 @@ const auth = betterAuth({
         process.env.NODE_ENV === 'production'
           ? 'SparkyFitness'
           : 'SparkyFitnessDev',
+      // Recovery codes are one set, made under Account Security (#3006), so
+      // turning two-step sign-in on makes none of its own.
+      backupCodeOptions: { customBackupCodesGenerate: () => [] },
       schema: {
         user: {
           fields: {

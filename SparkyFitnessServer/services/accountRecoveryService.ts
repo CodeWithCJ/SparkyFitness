@@ -11,16 +11,21 @@ import {
   withSystemTransaction,
 } from '../models/accountRepository.js';
 import rateLimitWindowRepository from '../models/rateLimitWindowRepository.js';
+import {
+  hashRecoveryCode,
+  spendRecoveryCode,
+} from '../models/recoveryCodeRepository.js';
 import { httpError } from '../utils/accountSecurity.js';
 import { recordAccountEvent } from './accountEventService.js';
 import {
   frontendUrl,
-  hashToken,
   requireEmailPasswordLogin,
 } from './accountInviteService.js';
 import { isSmtpConfigured, sendRecoveryStartedEmail } from './emailService.js';
 import { resolveEmailLanguage } from './emailTranslations.js';
+import { setTwoFactorBackupCodes } from '../utils/recoveryCodeSignIn.js';
 
+const MAX_RECOVERY_CONTACTS = 3;
 const CODE_COUNT = 10;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_ATTEMPTS = 10;
@@ -29,9 +34,6 @@ const CODE_RESET_MINUTES = 15;
 const CONTACT_RESET_HOURS = 24;
 /** A finished wait that nobody used is dropped after this long. */
 const CLAIM_DAYS = 14;
-
-const normalizeCode = (code: string): string =>
-  code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 function newCode(): string {
   const chars = Array.from(
@@ -105,7 +107,6 @@ export async function generateRecoveryCodes(userId: string) {
     await client.query('SELECT 1 FROM "user" WHERE id = $1 FOR NO KEY UPDATE', [
       userId,
     ]);
-    await refuseRestrictedChild(client, userId);
     await client.query(
       'DELETE FROM account_recovery_codes WHERE user_id = $1',
       [userId]
@@ -113,9 +114,11 @@ export async function generateRecoveryCodes(userId: string) {
     await client.query(
       `INSERT INTO account_recovery_codes (user_id, code_hash)
        SELECT $1, unnest($2::text[])`,
-      [userId, codes.map((code) => hashToken(normalizeCode(code)))]
+      [userId, codes.map(hashRecoveryCode)]
     );
   });
+  // These replace any codes the two-factor step made earlier.
+  await setTwoFactorBackupCodes(await auth.$context, userId, []);
   await recordAccountEvent(userId, userId, 'recovery', {
     action: 'codes_created',
   });
@@ -137,15 +140,7 @@ export async function recoverWithCode(email: string, code: string) {
   const user = isDemoEmail(email) ? null : await findIdentityByEmail(email);
   const used =
     user && !user.banned && !user.is_restricted_child
-      ? await withSystemClient(async (client) => {
-          const { rows } = await client.query<{ id: string }>(
-            `UPDATE account_recovery_codes SET used_at = now()
-              WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL
-              RETURNING id`,
-            [user.id, hashToken(normalizeCode(code))]
-          );
-          return rows[0]?.id;
-        })
+      ? await spendRecoveryCode(user.id, code)
       : undefined;
   if (!user || !used) throw httpError(400, INVALID_CODE);
   let token: string;
@@ -161,6 +156,14 @@ export async function recoverWithCode(email: string, code: string) {
     );
     throw error;
   }
+  // Whoever holds the list must not also get past two-step sign-in with it.
+  await withSystemClient((client) =>
+    client.query(
+      'DELETE FROM account_recovery_codes WHERE user_id = $1 AND used_at IS NULL',
+      [user.id]
+    )
+  );
+  await setTwoFactorBackupCodes(await auth.$context, user.id, []);
   await recordAccountEvent(user.id, null, 'recovery', { action: 'code_used' });
   return { token };
 }
@@ -174,13 +177,15 @@ export async function getRecoveryStatus(
         WHERE user_id = $1 AND used_at IS NULL`,
       [userId]
     );
-    const contact = await client.query<{
+    const contacts = await client.query<{
+      id: string;
       email: string;
       wait_days: number;
       status: 'pending' | 'accepted' | 'active';
     }>(
-      `SELECT contact_email AS email, wait_days, status
-         FROM account_recovery_contacts WHERE user_id = $1`,
+      `SELECT id, contact_email AS email, wait_days, status
+         FROM account_recovery_contacts WHERE user_id = $1
+        ORDER BY created_at`,
       [userId]
     );
     const trustedBy = await client.query<{
@@ -205,7 +210,7 @@ export async function getRecoveryStatus(
     );
     return {
       codesRemaining: codes.rows[0]?.count ?? 0,
-      contact: contact.rows[0] ?? null,
+      contacts: contacts.rows,
       trustedBy: trustedBy.rows.map(
         ({ request_id, available_at, ...person }) => ({
           ...person,
@@ -219,8 +224,8 @@ export async function getRecoveryStatus(
   });
 }
 
-/** Chooses the trusted contact. They still have to accept. */
-export async function setRecoveryContact(
+/** Adds a trusted contact. They still have to accept. */
+export async function addRecoveryContact(
   userId: string,
   email: string,
   waitDays: number
@@ -233,18 +238,30 @@ export async function setRecoveryContact(
   }
   const target = await findIdentityByEmail(email);
   await withSystemTransaction(async (client) => {
+    // Two requests at once would otherwise both see room for one more.
+    await client.query('SELECT 1 FROM "user" WHERE id = $1 FOR NO KEY UPDATE', [
+      userId,
+    ]);
     await refuseRestrictedChild(client, userId);
+    const existing = await client.query<{ matches: boolean }>(
+      `SELECT (LOWER(contact_email) = $2 OR contact_user_id = $3) AS matches
+         FROM account_recovery_contacts WHERE user_id = $1`,
+      [userId, email, target?.id ?? null]
+    );
+    if (existing.rows.some((row) => row.matches)) {
+      throw httpError(409, 'This person is already a trusted contact.');
+    }
+    if (existing.rows.length >= MAX_RECOVERY_CONTACTS) {
+      throw httpError(
+        400,
+        `You can have up to ${MAX_RECOVERY_CONTACTS} trusted contacts.`
+      );
+    }
     await client.query(
       `INSERT INTO account_recovery_contacts (user_id, contact_user_id, contact_email, wait_days)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (user_id) DO UPDATE SET
-         contact_user_id = EXCLUDED.contact_user_id, contact_email = EXCLUDED.contact_email,
-         wait_days = EXCLUDED.wait_days, status = 'pending', accepted_at = NULL`,
+       VALUES ($1, $2, $3, $4)`,
       [userId, target?.id ?? null, email, waitDays]
     );
-    // After the upsert holds the contact row, so a reset the old contact was
-    // starting has committed and is cancelled too.
-    await cancelWaitingRequests(client, userId);
   });
   await recordAccountEvent(userId, userId, 'recovery', {
     action: 'contact_chosen',
@@ -252,26 +269,45 @@ export async function setRecoveryContact(
   });
 }
 
-async function cancelWaitingRequests(
-  client: { query: (sql: string, params: unknown[]) => Promise<unknown> },
-  userId: string
+/** Changes the waiting period. A reset already waiting keeps its date. */
+export async function updateRecoveryContact(
+  userId: string,
+  contactId: string,
+  waitDays: number
 ): Promise<void> {
-  await client.query(
-    `UPDATE account_recovery_requests SET status = 'cancelled', resolved_at = now()
-      WHERE user_id = $1 AND status = 'waiting'`,
-    [userId]
-  );
+  const updated = await withSystemClient(async (client) => {
+    const { rowCount } = await client.query(
+      `UPDATE account_recovery_contacts SET wait_days = $3
+        WHERE id = $2 AND user_id = $1`,
+      [userId, contactId, waitDays]
+    );
+    return !!rowCount;
+  });
+  if (!updated) throw httpError(404, 'Contact not found.');
+  await recordAccountEvent(userId, userId, 'recovery', {
+    action: 'contact_wait_changed',
+  });
 }
 
-export async function removeRecoveryContact(userId: string): Promise<void> {
+export async function removeRecoveryContact(
+  userId: string,
+  contactId: string
+): Promise<void> {
   await withSystemTransaction(async (client) => {
     // The delete takes the contact row first, so a reset being started at the
     // same moment has committed before the cancel looks for it.
-    await client.query(
-      'DELETE FROM account_recovery_contacts WHERE user_id = $1',
-      [userId]
+    const { rows } = await client.query<{ contact_user_id: string | null }>(
+      `DELETE FROM account_recovery_contacts
+        WHERE id = $2 AND user_id = $1
+        RETURNING contact_user_id`,
+      [userId, contactId]
     );
-    await cancelWaitingRequests(client, userId);
+    if (!rows[0]) throw httpError(404, 'Contact not found.');
+    await client.query(
+      `UPDATE account_recovery_requests SET status = 'cancelled', resolved_at = now()
+        WHERE user_id = $1 AND contact_user_id = $2 AND status = 'waiting'`,
+      [userId, rows[0].contact_user_id]
+    );
   });
   await recordAccountEvent(userId, userId, 'recovery', {
     action: 'contact_removed',
@@ -336,7 +372,10 @@ export async function answerContactRequest(
 }
 
 /** The owner confirms a contact whose email the server could not verify. */
-export async function confirmRecoveryContact(userId: string): Promise<void> {
+export async function confirmRecoveryContact(
+  userId: string,
+  contactId: string
+): Promise<void> {
   const me = await findIdentityById(userId);
   if (me?.is_restricted_child) {
     throw httpError(403, 'A parent resets the password for this account.');
@@ -344,8 +383,8 @@ export async function confirmRecoveryContact(userId: string): Promise<void> {
   const confirmed = await withSystemClient(async (client) => {
     const { rowCount } = await client.query(
       `UPDATE account_recovery_contacts SET status = 'active'
-        WHERE user_id = $1 AND status = 'accepted'`,
-      [userId]
+        WHERE user_id = $1 AND id = $2 AND status = 'accepted'`,
+      [userId, contactId]
     );
     return !!rowCount;
   });

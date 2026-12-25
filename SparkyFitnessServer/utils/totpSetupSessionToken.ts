@@ -1,6 +1,7 @@
-import { createAuthMiddleware } from 'better-auth/api';
+import { createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { log } from '../config/logging.js';
 import userRepository from '../models/userRepository.js';
+import { spendRecoveryCodeAfterSignIn } from './recoveryCodeSignIn.js';
 
 /**
  * The first verified authenticator code turns two-step sign-in on, and Better
@@ -41,9 +42,22 @@ export async function confirmTwoFactorFlag(
   }
 }
 
-/** `hooks.after` in the Better Auth options: see `withNewSessionToken`. */
+/**
+ * `hooks.after` in the Better Auth options: spends a recovery code that passed
+ * the two-factor step, and see `withNewSessionToken`.
+ */
 export const putNewSessionTokenInTotpAnswer = createAuthMiddleware(
   async (ctx) => {
+    if (ctx.path === '/two-factor/verify-backup-code') {
+      await spendRecoveryCodeAfterSignIn(
+        ctx.path,
+        ctx.context.newSession?.user.id ??
+          (await getSessionFromCtx(ctx))?.user.id,
+        ctx.body?.code,
+        ctx.context.returned
+      );
+      return;
+    }
     if (ctx.path !== '/two-factor/verify-totp') return;
     await confirmTwoFactorFlag(
       ctx.context.newSession?.user.id,

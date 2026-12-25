@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import {
+  useAddRecoveryContact,
   useChildAccounts,
   useClaimedLink,
   useClaimRecovery,
@@ -17,11 +18,13 @@ import {
   useGenerateRecoveryCodes,
   useRecoveryStatus,
   useRemoveRecoveryContact,
-  useSetRecoveryContact,
   useStartRecovery,
+  useUpdateRecoveryContact,
 } from '@/hooks/Account/useAccount';
 
-/** Ways back in without email or an admin: codes and a trusted contact. */
+const MAX_RECOVERY_CONTACTS = 3;
+
+/** Ways back in without email or an admin: codes and trusted contacts. */
 export function RecoveryCard() {
   const { t, i18n } = useTranslation();
   const { data } = useRecoveryStatus();
@@ -33,8 +36,11 @@ export function RecoveryCard() {
   const { data: link } = useClaimedLink();
 
   const generate = useGenerateRecoveryCodes();
-  const setContact = useSetRecoveryContact(
+  const addContact = useAddRecoveryContact(
     t('account.recovery.requestSent', 'Request sent.')
+  );
+  const updateContact = useUpdateRecoveryContact(
+    t('account.recovery.waitSaved', 'Waiting period saved.')
   );
   const removeContact = useRemoveRecoveryContact();
   const confirmContact = useConfirmRecoveryContact();
@@ -50,126 +56,149 @@ export function RecoveryCard() {
     if (result) setCodes(result.codes);
   };
 
-  const handleSetContact = async (event: React.FormEvent) => {
+  const handleAddContact = async (event: React.FormEvent) => {
     event.preventDefault();
     const password = await askPassword();
     if (password === null) return;
-    setContact.mutate(
+    addContact.mutate(
       { email, waitDays, password },
       { onSuccess: () => setEmail('') }
     );
   };
 
-  const handleConfirmContact = async () => {
+  const handleWaitChange = async (id: string, days: number) => {
     const password = await askPassword();
-    if (password !== null) confirmContact.mutate(password);
+    if (password !== null) {
+      updateContact.mutate({ id, waitDays: days, password });
+    }
+  };
+
+  const handleConfirmContact = async (id: string) => {
+    const password = await askPassword();
+    if (password !== null) confirmContact.mutate({ id, password });
   };
 
   const date = (value: string) =>
     new Date(value).toLocaleString(i18n.resolvedLanguage || i18n.language);
 
+  const waitOptions = RECOVERY_WAIT_DAYS.map((days) => (
+    <option key={days} value={days}>
+      {t('account.recovery.days', {
+        count: days,
+        defaultValue: '{{count}} days',
+      })}
+    </option>
+  ));
+
   return (
     <div className="space-y-4 text-sm">
       {passwordDialog}
 
-      {isChild ? (
+      <div className="space-y-2">
+        <h4 className="font-medium">
+          {t('account.recovery.codesTitle', 'Recovery codes')}
+        </h4>
         <p className="text-muted-foreground">
           {t(
-            'account.recovery.childNote',
-            'This is a child account. A parent resets the password.'
+            'account.recovery.codesHelp',
+            'Each code works once: at the two-factor step, or to reset a forgotten password. Resetting a password with a code cancels the rest. New codes replace the old ones.'
           )}
         </p>
-      ) : (
-        <>
-          <div className="space-y-2">
-            <h4 className="font-medium">
-              {t('account.recovery.codesTitle', 'Recovery codes')}
-            </h4>
-            <p className="text-muted-foreground">
+        <p>
+          {t('account.recovery.remaining', {
+            count: data?.codesRemaining ?? 0,
+            defaultValue: 'Unused codes: {{count}}',
+          })}
+        </p>
+        {codes && (
+          <div className="space-y-2 rounded-md border p-3">
+            <p>
               {t(
-                'account.recovery.codesHelp',
-                'Each code resets a forgotten password once. Keep them somewhere safe. New codes replace the old ones.'
+                'account.recovery.shownOnce',
+                'Copy these now. They are not shown again.'
               )}
             </p>
-            <p>
-              {t('account.recovery.remaining', {
-                count: data?.codesRemaining ?? 0,
-                defaultValue: 'Unused codes: {{count}}',
-              })}
-            </p>
-            {codes && (
-              <div className="space-y-2 rounded-md border p-3">
-                <p>
-                  {t(
-                    'account.recovery.shownOnce',
-                    'Copy these now. They are not shown again.'
-                  )}
-                </p>
-                <pre className="font-mono whitespace-pre-wrap">
-                  {codes.join('\n')}
-                </pre>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    navigator.clipboard?.writeText(codes.join('\n'))
-                  }
-                >
-                  {t('account.recovery.copy', 'Copy')}
-                </Button>
-              </div>
-            )}
+            <pre className="font-mono whitespace-pre-wrap">
+              {codes.join('\n')}
+            </pre>
             <Button
               size="sm"
-              onClick={handleGenerate}
-              disabled={generate.isPending}
+              variant="outline"
+              onClick={() => navigator.clipboard?.writeText(codes.join('\n'))}
             >
-              {t('account.recovery.newCodes', 'Create new codes')}
+              {t('account.recovery.copy', 'Copy')}
             </Button>
           </div>
+        )}
+        <Button
+          size="sm"
+          onClick={handleGenerate}
+          disabled={generate.isPending}
+        >
+          {t('account.recovery.newCodes', 'Create new codes')}
+        </Button>
+      </div>
 
+      {!isChild && (
+        <>
           <Separator />
-
           <div className="space-y-2">
             <h4 className="font-medium">
-              {t('account.recovery.contactTitle', 'Trusted contact')}
+              {t('account.recovery.contactTitle', 'Trusted contacts')}
             </h4>
             <p className="text-muted-foreground">
               {t(
                 'account.recovery.contactHelp',
-                'This person can start a password reset for you. After the waiting period they get a link, unless you cancel. They could take over your account, so choose someone you trust completely; a coach is a poor choice. They never see your data this way.'
+                'Up to three people. Any one of them can start a password reset for you; after their waiting period they get a link, unless you cancel. They could take over your account, so choose people you trust completely; a coach is a poor choice. They never see your data this way.'
               )}
             </p>
-            {data?.contact ? (
-              <div className="flex flex-wrap items-center gap-2">
+            {data?.contacts.map((contact) => (
+              <div
+                key={contact.id}
+                className="flex flex-wrap items-center gap-2"
+              >
                 <span>
-                  {data.contact.email} ·{' '}
-                  {t('account.recovery.wait', {
-                    count: data.contact.wait_days,
-                    defaultValue: 'waits {{count}} days',
-                  })}
-                  {data.contact.status === 'pending' &&
+                  {contact.email}
+                  {contact.status === 'pending' &&
                     ` · ${t('account.recovery.pending', 'Pending')}`}
-                  {data.contact.status === 'accepted' &&
+                  {contact.status === 'accepted' &&
                     ` · ${t('account.child.toConfirm', 'Waiting for you to confirm')}`}
                 </span>
-                {data.contact.status === 'accepted' && (
-                  <Button size="sm" onClick={handleConfirmContact}>
+                <select
+                  aria-label={t('account.recovery.waitFor', {
+                    email: contact.email,
+                    defaultValue: 'Waiting period for {{email}}',
+                  })}
+                  className="h-9 rounded-md border bg-background px-2"
+                  value={contact.wait_days}
+                  disabled={updateContact.isPending}
+                  onChange={(event) =>
+                    handleWaitChange(contact.id, Number(event.target.value))
+                  }
+                >
+                  {waitOptions}
+                </select>
+                {contact.status === 'accepted' && (
+                  <Button
+                    size="sm"
+                    onClick={() => handleConfirmContact(contact.id)}
+                  >
                     {t('account.child.confirm', 'Confirm')}
                   </Button>
                 )}
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => removeContact.mutate()}
+                  onClick={() => removeContact.mutate(contact.id)}
                 >
                   {t('account.recovery.remove', 'Remove')}
                 </Button>
               </div>
-            ) : (
+            ))}
+            {(data?.contacts.length ?? 0) < MAX_RECOVERY_CONTACTS && (
               <form
                 className="flex flex-col gap-2 sm:flex-row sm:items-end"
-                onSubmit={handleSetContact}
+                onSubmit={handleAddContact}
               >
                 <div className="flex-1 space-y-1">
                   <Label htmlFor="recovery-email">
@@ -195,17 +224,10 @@ export function RecoveryCard() {
                       setWaitDays(Number(event.target.value))
                     }
                   >
-                    {RECOVERY_WAIT_DAYS.map((days) => (
-                      <option key={days} value={days}>
-                        {t('account.recovery.days', {
-                          count: days,
-                          defaultValue: '{{count}} days',
-                        })}
-                      </option>
-                    ))}
+                    {waitOptions}
                   </select>
                 </div>
-                <Button type="submit" disabled={setContact.isPending}>
+                <Button type="submit" disabled={addContact.isPending}>
                   {t('account.recovery.ask', 'Ask them')}
                 </Button>
               </form>

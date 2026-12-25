@@ -839,6 +839,17 @@ export async function getChildAccounts(
 ): Promise<ChildAccountsResponse> {
   const me = await findIdentityById(userId);
   const enabled = await childAccountsEnabled();
+  // Admins and adults can only be refused, so they are not offered the request.
+  // With no date of birth it is offered, and the request asks for one.
+  const canRequestParent =
+    !!me &&
+    me.role !== 'admin' &&
+    !me.is_restricted_child &&
+    (!me.date_of_birth ||
+      isUnderEighteen(
+        me.date_of_birth,
+        todayInZone(await loadUserTimezone(userId))
+      ));
   const mine = await withSystemClient(async (client) => {
     const { rows } = await client.query<{ child_user_id: string }>(
       `SELECT child_user_id FROM child_account_parents
@@ -905,6 +916,7 @@ export async function getChildAccounts(
     return {
       enabled,
       isChild: !!me?.is_restricted_child,
+      canRequestParent,
       myParents: parentsOfMe.rows,
       children,
     };

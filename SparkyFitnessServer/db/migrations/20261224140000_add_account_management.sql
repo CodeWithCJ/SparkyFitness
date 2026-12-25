@@ -55,6 +55,17 @@ CREATE TABLE IF NOT EXISTS public.account_recovery_contacts (
     accepted_at timestamptz
 );
 
+-- A person may choose up to three trusted contacts, so the contact has its own id
+-- (the table first held one row per person).
+ALTER TABLE public.account_recovery_contacts
+    ADD COLUMN IF NOT EXISTS id uuid NOT NULL DEFAULT gen_random_uuid();
+ALTER TABLE public.account_recovery_contacts
+    DROP CONSTRAINT IF EXISTS account_recovery_contacts_pkey;
+ALTER TABLE public.account_recovery_contacts
+    ADD CONSTRAINT account_recovery_contacts_pkey PRIMARY KEY (id);
+CREATE UNIQUE INDEX IF NOT EXISTS account_recovery_contacts_email_idx
+    ON public.account_recovery_contacts (user_id, lower(contact_email));
+
 CREATE TABLE IF NOT EXISTS public.account_recovery_requests (
     id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
     user_id uuid NOT NULL REFERENCES public."user"(id) ON DELETE CASCADE,

@@ -368,6 +368,28 @@ describe('FoodUnitSelector', () => {
       });
     });
 
+    it("logs in the food's own unit when someone else owns the food", async () => {
+      mockFetchQuery.mockResolvedValue([]);
+      const onSelect = jest.fn();
+      await renderSelector(
+        { ...food(), user_id: 'someone-else' },
+        { onSelect }
+      );
+      fireEvent.click(screen.getByRole('button', { name: /^tsp$/i }));
+      fireEvent.change(screen.getByLabelText(/^Quantity$/i), {
+        target: { value: '3' },
+      });
+      fireEvent.change(screen.getByLabelText(/1 tsp = \? g/i), {
+        target: { value: '4' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Add to Meal/i }));
+
+      await waitFor(() => expect(onSelect).toHaveBeenCalled());
+      expect(onSelect.mock.calls[0]![1]).toBe(12);
+      expect(onSelect.mock.calls[0]![2]).toBe('g');
+      expect(mockMutateAsync).not.toHaveBeenCalled();
+    });
+
     it('keeps the unit of a typed amount when the serving preference arrives', async () => {
       mockFetchQuery.mockResolvedValue([
         createVariant({
