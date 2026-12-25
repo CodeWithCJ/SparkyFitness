@@ -14919,7 +14919,8 @@
     "leave": {
       "title": "Leave Social?",
       "description": "Your profile, posts, photos, comments and followers are deleted. Your diary is not changed.",
-      "button": "Leave"
+      "button": "Leave",
+      "action": "Leave Social"
     },
     "postCount_one": "{{count}} Post",
     "postCount_other": "{{count}} Posts",
@@ -14952,6 +14953,15 @@
     "disabled": "Social is turned off on this server.",
     "yourProfile": "Your profile",
     "saved": "Saved",
-    "blockAction": "Block"
+    "blockAction": "Block",
+    "time": {
+      "now": "now",
+      "minutes_one": "{{count}} min ago",
+      "minutes_other": "{{count}} min ago",
+      "hours_one": "{{count}} h ago",
+      "hours_other": "{{count}} h ago",
+      "days_one": "{{count}} d ago",
+      "days_other": "{{count}} d ago"
+    }
   }
 }

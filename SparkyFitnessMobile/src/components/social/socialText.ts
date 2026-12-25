@@ -51,24 +51,40 @@ export const notificationText = (
     }),
   })[type];
 
-/** "3 min ago"; a date once it is older than a week. */
-export function relativeTime(iso: string, locale: string): string {
+/** "5 min ago"; a date once it is a week old. Hermes has no relative formatter. */
+export function relativeTime(
+  t: TFunction,
+  iso: string,
+  locale: string
+): string {
   const then = new Date(iso);
-  const seconds = (then.getTime() - Date.now()) / 1000;
-  // Hermes may lack RelativeTimeFormat; a short date is always safe.
-  if (typeof Intl.RelativeTimeFormat === 'function' && seconds > -7 * 86400) {
-    const format = new Intl.RelativeTimeFormat(locale, {
-      numeric: 'auto',
-      style: 'short',
+  const minutes = Math.floor((Date.now() - then.getTime()) / 60_000);
+  if (minutes < 1) return t('social.time.now', { defaultValue: 'now' });
+  if (minutes < 60) {
+    return t('social.time.minutes', {
+      count: minutes,
+      defaultValue: '{{count}} min ago',
+      defaultValue_one: '{{count}} min ago',
+      defaultValue_other: '{{count}} min ago',
     });
-    if (seconds > -60) return format.format(0, 'second');
-    if (seconds > -3600) {
-      return format.format(Math.round(seconds / 60), 'minute');
-    }
-    if (seconds > -86400) {
-      return format.format(Math.round(seconds / 3600), 'hour');
-    }
-    return format.format(Math.round(seconds / 86400), 'day');
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return t('social.time.hours', {
+      count: hours,
+      defaultValue: '{{count}} h ago',
+      defaultValue_one: '{{count}} h ago',
+      defaultValue_other: '{{count}} h ago',
+    });
+  }
+  const days = Math.floor(hours / 24);
+  if (days < 7) {
+    return t('social.time.days', {
+      count: days,
+      defaultValue: '{{count}} d ago',
+      defaultValue_one: '{{count}} d ago',
+      defaultValue_other: '{{count}} d ago',
+    });
   }
   return then.toLocaleDateString(locale, { month: 'short', day: 'numeric' });
 }

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
   Pressable,
   Text,
   TextInput,
@@ -51,6 +52,7 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
         parent_id: replyTo?.id,
       }),
     () => {
+      Keyboard.dismiss();
       setText('');
       setReplyTo(null);
       setClientId(newUuid());
@@ -132,7 +134,7 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
                   </View>
                   <View className="mt-1 flex-row gap-4 px-1">
                     <Text className="text-xs text-text-muted">
-                      {relativeTime(comment.created_at, locale)}
+                      {relativeTime(t, comment.created_at, locale)}
                     </Text>
                     {!comment.parent_id ? (
                       <Pressable

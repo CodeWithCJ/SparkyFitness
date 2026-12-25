@@ -95,7 +95,7 @@ const SocialNotificationsScreen: React.FC<Props> = ({ navigation }) => {
                   {notificationText(t, item.type)}
                 </Text>
                 <Text className="text-xs text-text-muted">
-                  {relativeTime(item.created_at, locale)}
+                  {relativeTime(t, item.created_at, locale)}
                 </Text>
               </View>
               {!item.read ? (

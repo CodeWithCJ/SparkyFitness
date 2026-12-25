@@ -132,7 +132,7 @@ const ProfileHeader: React.FC<{
       {profile.is_you ? (
         <View className="mt-2 items-start">
           {textButton(
-            t('social.leave.title', { defaultValue: 'Leave Social?' }),
+            t('social.leave.action', { defaultValue: 'Leave Social' }),
             confirmLeave
           )}
         </View>

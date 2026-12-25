@@ -154,7 +154,7 @@ const PostCard: React.FC<PostCardProps> = ({
             </Text>
             <View className="flex-row items-center gap-1">
               <Text className="text-xs text-text-muted">
-                {relativeTime(post.created_at, locale)}
+                {relativeTime(t, post.created_at, locale)}
               </Text>
               <Icon
                 name={AUDIENCE_ICONS[post.audience]}
