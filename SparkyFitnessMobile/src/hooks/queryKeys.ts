@@ -711,3 +711,6 @@ export const powerCurveQueryKey = (today: string, days: number) =>
 
 /** The person's shopping list. */
 export const shoppingListQueryKey = ['shoppingList'] as const;
+
+export const yearInReviewQueryKey = (year: number) =>
+  ['yearInReview', year] as const;

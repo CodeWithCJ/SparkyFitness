@@ -831,9 +831,9 @@
       "percentageGoalDescription": "Lass dir nur einen festgelegten Prozentsatz deiner Trainingskalorien gutschreiben. Beispielsweise schafft 50 % einen Sicherheitspuffer, um übermäßiges Essen aufgrund eines überschätzten Kalorienverbrauchs zu vermeiden.",
       "percentageLabel": "Anrechnung in Prozent:",
       "tdeeGoal": "Geräteprojektion",
-      "tdeeGoalDescription": "Verwendet die Gesamtkalorien des Geräts (Health Connect, Garmin oder Polar), sofern verfügbar, rechnet den aktuellen Verbrauch bis Mitternacht hoch und wendet den Zielmodus direkt auf diesen TDEE an. Ist kein Gesamtwert des Geräts verfügbar, werden Grundumsatz plus aktive Kalorien verwendet.",
+      "tdeeGoalDescription": "Verwendet die Gesamtkalorien des Geräts (Health Connect, Garmin oder Polar), sofern verfügbar. Für heute zählen dein Ruheverbrauch für den ganzen Tag, deine bisherigen Trainings und deine Alltagsaktivität (bisheriger oder üblicher Wert, je nachdem, welcher höher ist). Der Zielmodus wird direkt auf diesen TDEE angewendet. Ist kein Geräte-Gesamtwert verfügbar, werden BMR plus aktive Kalorien verwendet.",
       "title": "Tägliche Kalorienzielanpassung",
-      "tdeeActivityHint": "Das Aktivitätsniveau wird nur dann vom Fallback-Mechanismus „BMR + aktive Kalorien“ verwendet, wenn keine Gesamtwerte des Geräts verfügbar sind.",
+      "tdeeActivityHint": "Das Aktivitätsniveau bestimmt die heute erwartete Alltagsaktivität, bis eine Woche mit eigenen Daten vorliegt. Außerdem gilt es für den Ersatz aus BMR + aktiven Kalorien, wenn kein Geräte-Gesamtwert verfügbar ist.",
       "adaptiveEarnBack": "Adaptive Ziele enthalten die Aktivität bereits. Verbleibende Kalorien sind Ziel minus Gegessen. Die Anrechnung von Trainingskalorien gilt nur für manuelle Ziele.",
       "cardAdaptive": "Adaptiv",
       "cardAdaptiveSummary": "Lernt aus deiner Zufuhr und deinem Gewichtstrend",
@@ -3649,7 +3649,7 @@
       "intakeWindow": "(Mittelwert aus {{logged}} erfassten Tagen zwischen {{start}} und {{end}}; Tage unter 200 kcal werden ausgeschlossen, nicht als Null gezählt)",
       "adaptivePlausibilityBand": "Plausibilitätsgrenzen aus deinem Aktivitätsniveau (×{{multiplier}}): {{min}}–{{max}} {{unit}}. Die Schätzung liegt innerhalb dieses Bereichs und wird daher wie berechnet verwendet.",
       "adjustmentMode": "Anpassung des täglichen Kalorienziels: {{mode}}",
-      "deviceProjectionCaveat": "In diesem Modus stammt dein Tagebuchziel aus den auf Mitternacht hochgerechneten Gesamtkalorien deines Geräts, die hier nicht bekannt sind. Die untenstehenden Werte sind die Herleitung des gespeicherten Ziels und weichen von der Anzeige im Tagebuch ab.",
+      "deviceProjectionCaveat": "In diesem Modus stammt dein Tagebuchziel aus den heutigen Werten deines Geräts, die hier nicht bekannt sind. Die untenstehenden Werte sind die Herleitung des gespeicherten Ziels und weichen von der Anzeige im Tagebuch ab.",
       "modeAdaptive": "Adaptives Ziel",
       "modeDynamic": "Dynamisches Ziel",
       "modeFixed": "Festes Ziel",
@@ -8981,7 +8981,7 @@
       "sessionsHint": "Tippe auf ein Training, um Route und Herzfrequenz zu sehen.",
       "noSessions": "Keine Cardio-Trainings in diesem Zeitraum.",
       "moreSessions": "Ältere Einheiten",
-      "noRoute": "Keine GPS-Route gespeichert. Indoor-Trainings haben keine. Ein Spaziergang im Freien hat nur dann eine Route, wenn Apple Health sie bei der Synchronisierung des Trainings geteilt hat.",
+      "noRoute": "Keine GPS-Route gespeichert. Indoor-Trainings haben keine, und ein aus einer anderen App synchronisiertes Training hat nur dann eine Route, wenn diese App sie geteilt hat.",
       "avgHeartRate": "Durchschnittliche Herzfrequenz {{bpm}} bpm. Einzelne Herzschlagwerte wurden nicht gespeichert.",
       "noHeartRate": "Keine Herzfrequenzwerte für dieses Training.",
       "trends": {
@@ -10020,7 +10020,7 @@
       "factor": {
         "short_sleep": "In der Nacht davor weniger als 6 Stunden geschlafen",
         "low_water": "Am Vortag weniger als 1,5 l Wasser",
-        "alcohol": "Alkohol in den Lebensmittelnamen",
+        "alcohol": "Alkohol in Lebensmitteln oder Getränken",
         "caffeine": "Koffein in den Lebensmittelnamen",
         "menstrual_phase": "Während der Menstruationsphase"
       },
@@ -13965,6 +13965,78 @@
       "summary": "Alle {{interval}} min {{ml}} ml, das sind {{perHour}} ml pro Stunde.",
       "high": "Das ist viel Flüssigkeit pro Stunde. Mehr zu trinken, als du verlierst, kann schädlich sein.",
       "printLine": "Trinken: {{summary}}"
+    }
+  },
+  "recipes": {
+    "prepTime": "Vorbereitung (Min.)",
+    "cookTime": "Zubereitung (Min.)",
+    "tags": "Schlagwörter",
+    "sourceUrl": "Quelllink",
+    "steps": "Schritte",
+    "stepNumber": "Schritt {{number}}",
+    "editor": {
+      "title": "Rezept (optional)",
+      "description": "Füge Schritte, Zeiten und Schlagwörter hinzu, um diese Mahlzeit als Rezept zu speichern. Die Nährwerte stammen weiter aus den Zutaten oben.",
+      "tagsPlaceholder": "z. B. Abendessen, vegetarisch, schnell",
+      "noSteps": "Noch keine Schritte.",
+      "moveUp": "Schritt nach oben",
+      "moveDown": "Schritt nach unten",
+      "removeStep": "Schritt entfernen",
+      "stepPlaceholder": "Anleitung für diesen Schritt",
+      "section": "Abschnitt",
+      "timer": "Timer (Min.)",
+      "addStep": "Schritt hinzufügen"
+    },
+    "view": {
+      "prep": "Vorbereitung: {{minutes}} Min.",
+      "cook": "Zubereitung: {{minutes}} Min.",
+      "total": "Gesamt: {{minutes}} Min.",
+      "timer": "{{minutes}} Min. {{seconds}} s",
+      "timerMinutes": "{{minutes}} Min.",
+      "openSource": "Originalrezept öffnen"
+    },
+    "errors": {
+      "prepMinutes": "Die Vorbereitungszeit muss eine ganze Minutenzahl sein (max. eine Woche).",
+      "cookMinutes": "Die Zubereitungszeit muss eine ganze Minutenzahl sein (max. eine Woche).",
+      "sourceUrl": "Der Quelllink muss mit http:// oder https:// beginnen.",
+      "timer": "Ein Schritt-Timer muss eine Minutenzahl sein (max. ein Tag).",
+      "steps": "Ein Rezeptschritt ist zu lang oder es gibt zu viele Schritte."
+    },
+    "scaler": {
+      "title": "Kochen für",
+      "fewer": "Weniger Portionen",
+      "more": "Mehr Portionen",
+      "note": "Mengen nur zum Kochen. Das gespeicherte Rezept und die Nährwerte pro Portion bleiben unverändert."
+    },
+    "import": {
+      "title": "Rezept importieren",
+      "description": "Rezept von einer Webseite, aus Text oder einem Foto importieren. Danach ordnest du jede Zutat vor dem Speichern einem Lebensmittel zu.",
+      "tabUrl": "Weblink",
+      "tabText": "Text einfügen",
+      "tabPhoto": "Foto",
+      "urlLabel": "Webadresse des Rezepts",
+      "urlHint": "Dein Server ruft die Seite auf, sodass die Rezeptseite deinen Server statt deines Browsers sieht. Seiten ohne Rezeptdaten werden – falls eingerichtet – von deinem KI-Dienst gelesen.",
+      "textLabel": "Rezepttext",
+      "textPlaceholder": "Zutaten und Schritte einfügen",
+      "aiHint": "Wird von deinem KI-Dienst gelesen.",
+      "photoLabel": "Foto eines Rezepts",
+      "photoTooLarge": "Dieses Foto ist größer als 10 MB.",
+      "submit": "Rezept einlesen",
+      "matchDescription": "Suche für jede Rezeptzeile das passende Lebensmittel. Die Nährwerte stammen aus deiner Auswahl; übersprungene Zeilen werden nicht gezählt.",
+      "findFood": "Lebensmittel suchen",
+      "skipLine": "{{line}} überspringen",
+      "errors": {
+        "INVALID_URL": "Gib eine Webadresse ein, die mit http:// oder https:// beginnt.",
+        "URL_BLOCKED": "Diese Adresse liegt in einem privaten Netzwerk und kann nicht gelesen werden.",
+        "FETCH_FAILED": "Die Seite war nicht erreichbar. Prüfe die Adresse und versuche es erneut.",
+        "NOT_HTML": "Diese Adresse ist keine Webseite.",
+        "TOO_LARGE": "Diese Seite ist zu groß zum Lesen.",
+        "NO_RECIPE_FOUND": "Dort wurde kein Rezept gefunden.",
+        "AI_UNAVAILABLE": "Richte in den Einstellungen einen KI-Dienst ein, um Rezepte aus Text oder Fotos zu lesen.",
+        "AI_FAILED": "Der KI-Dienst konnte das Rezept nicht lesen. Versuche es erneut.",
+        "IMAGE_UNREADABLE": "Dieses Foto konnte nicht gelesen werden. Versuche ein kleineres JPEG, PNG oder WebP.",
+        "generic": "Das Rezept konnte nicht gelesen werden. Versuche es erneut."
+      }
     }
   }
 }

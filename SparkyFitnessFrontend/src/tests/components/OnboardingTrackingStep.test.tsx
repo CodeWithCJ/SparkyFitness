@@ -65,7 +65,9 @@ describe('Onboarding step: What do you want to track?', () => {
     const offered = FEATURE_KEYS.filter(
       (key) =>
         OPTIONAL_FEATURES[key].storage === 'choices' &&
-        OPTIONAL_FEATURES[key].defaultEnabled
+        OPTIONAL_FEATURES[key].defaultEnabled &&
+        // Decoration, not something a person tracks.
+        key !== 'seasonal'
     );
     const boxes = screen.getAllByRole('checkbox');
     expect(boxes.map((item) => item.id).sort()).toEqual(

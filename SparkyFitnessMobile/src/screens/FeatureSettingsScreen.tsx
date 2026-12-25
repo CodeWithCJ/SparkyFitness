@@ -406,6 +406,23 @@ function RoutinesFeatureRows() {
   );
 }
 
+function SeasonalFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="seasonal"
+      icon="sparkles"
+      title={t('featureSettings.seasonal.title', {
+        defaultValue: 'Seasonal effects',
+      })}
+      description={t('featureSettings.seasonal.description', {
+        defaultValue:
+          'Snow around Christmas, fireworks around New Year, and your Year in Review on the Dashboard around them.',
+      })}
+    />
+  );
+}
+
 function NutriScoreFeatureRows() {
   const { t } = useTranslation();
   return (
@@ -451,6 +468,8 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <AiCoachesFeatureRows />;
     case 'recipesTab':
       return <RecipesTabFeatureRows />;
+    case 'seasonal':
+      return <SeasonalFeatureRows />;
     case 'nutriScore':
       return <NutriScoreFeatureRows />;
   }
