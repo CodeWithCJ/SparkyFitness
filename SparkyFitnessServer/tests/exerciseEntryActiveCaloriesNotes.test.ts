@@ -54,7 +54,7 @@ describe('upsertExerciseEntryData active-calories notes and source', () => {
   };
   const writeCall = () =>
     mockClient.query.mock.calls.find(([sql]: [string]) =>
-      /^\s*(INSERT|UPDATE) /.test(sql)
+      /^\s*(INSERT INTO|UPDATE) exercise_entries/.test(sql)
     );
 
   it('writes inside one transaction under a per-user, per-day lock', async () => {
@@ -76,6 +76,7 @@ describe('upsertExerciseEntryData active-calories notes and source', () => {
       'BEGIN',
       'SELECT',
       'SELECT',
+      'INSERT',
       'INSERT',
       'COMMIT',
     ]);

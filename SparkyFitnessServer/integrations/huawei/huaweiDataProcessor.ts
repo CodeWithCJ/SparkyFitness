@@ -90,7 +90,8 @@ async function processDailyTotals(
         userId,
         createdByUserId,
         daySteps,
-        day
+        day,
+        HUAWEI_SOURCE
       );
     }
     await genericHealthRepository.upsertDailyHealthMetrics(

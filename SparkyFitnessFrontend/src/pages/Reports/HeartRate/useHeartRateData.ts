@@ -1,5 +1,8 @@
 import { useMemo } from 'react';
-import { restingHeartRateTrendDelta } from '@workspace/shared';
+import {
+  isCalorieAggregateEntry,
+  restingHeartRateTrendDelta,
+} from '@workspace/shared';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useSleepEntriesQuery } from '@/hooks/CheckIn/useSleep';
 import { useResolvedHeartRateZones } from '@/hooks/Settings/useHeartRateZones';
@@ -100,10 +103,7 @@ export const useHeartRateData = (
       const inRange =
         (!startDate || d >= startDate) && (!endDate || d <= endDate);
       const name = String(e.exercises?.name || e['exercise_name'] || '');
-      const isCalorieAggregate =
-        name.toLowerCase().includes('active calories') ||
-        name.toLowerCase().includes('resting calories');
-      if (!inRange || isCalorieAggregate) return false;
+      if (!inRange || isCalorieAggregateEntry(name)) return false;
 
       // 1. Direct heart rate on row
       if (

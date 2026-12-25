@@ -184,7 +184,8 @@ describe('measurementRepository.upsertStepData', () => {
       'user-1',
       'acting-1',
       4252,
-      '2026-07-07'
+      '2026-07-07',
+      'Fitbit'
     );
 
     const update = findQuery('UPDATE check_in_measurements');
@@ -205,7 +206,8 @@ describe('measurementRepository.upsertStepData', () => {
       'user-1',
       'acting-1',
       4252,
-      '2026-07-07'
+      '2026-07-07',
+      'Fitbit'
     );
 
     expect(findQuery('UPDATE check_in_measurements')).toBeUndefined();

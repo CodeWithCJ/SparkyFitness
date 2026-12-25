@@ -24,6 +24,7 @@ BEGIN
   FOR table_name IN SELECT unnest(ARRAY[
     'ai_service_settings',
     'check_in_measurements',
+    'check_in_measurement_sources',
     'check_in_photos',
     'custom_categories',
     'custom_measurements',
@@ -41,6 +42,7 @@ BEGIN
     'food_entries',
     'food_entry_meals',
     'meal_copy_operations',
+    'measurement_sources_seen',
     'food_favorites',
     'food_source_sync_jobs',
     'food_source_sync_job_items',
@@ -830,6 +832,14 @@ WITH CHECK (admin_user_id = current_user_id() AND is_admin());
 
 -- Diary access tables
 SELECT create_checkin_policy('check_in_measurements');
+SELECT create_checkin_policy('check_in_measurement_sources');
+-- Sources available to rank: only the owner ranks them, so only the owner reads
+-- them. A synced body measurement (check-in) and a synced Active Calories total
+-- (diary) both add to it, so a delegate who may write either may add a source.
+CREATE POLICY select_policy ON public.measurement_sources_seen FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = user_id);
+CREATE POLICY insert_policy ON public.measurement_sources_seen FOR INSERT TO PUBLIC
+WITH CHECK (has_diary_access(user_id) OR has_family_access(user_id, 'can_manage_checkin'));
 SELECT create_checkin_policy('check_in_photos');
 -- Custom categories/measurements are surfaced through the check-in feature and
 -- every /measurements route is guarded by checkPermissionMiddleware('checkin'),

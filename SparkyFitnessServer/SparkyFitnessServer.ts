@@ -83,6 +83,7 @@ import withingsDataRoutes from './routes/withingsDataRoutes.js';
 import fitbitRoutes from './routes/fitbitRoutes.js';
 import ouraRoutes from './routes/ouraRoutes.js';
 import huaweiRoutes from './routes/huaweiRoutes.js';
+import dexcomRoutes from './routes/dexcomRoutes.js';
 import googleHealthRoutes from './routes/googleHealthRoutes.js';
 import polarRoutes from './routes/polarRoutes.js';
 import corosRoutes from './routes/corosRoutes.js';
@@ -928,6 +929,7 @@ export function createApp(): express.Express {
   app.use('/api/integrations/fitbit', fitbitRoutes);
   app.use('/api/integrations/oura', ouraRoutes);
   app.use('/api/integrations/huawei', huaweiRoutes);
+  app.use('/api/integrations/dexcom', dexcomRoutes);
   app.use('/api/integrations/googlehealth', googleHealthRoutes);
   app.use('/api/integrations/polar', polarRoutes);
   app.use('/api/integrations/coros', corosRoutes);

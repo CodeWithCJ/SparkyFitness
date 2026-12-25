@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Docker image tag"
+        description: "Development tag or matching release version (latest is reserved)"
         required: true
         default: "dev"
       service:
@@ -22,8 +22,8 @@ jobs:
     name: Push Docker image to multiple registries
     runs-on: ubuntu-latest
     # The Docker Hub and GHCR credentials live in this environment, which only
-    # main and v* tags can use and which waits for a maintainer's approval. Run
-    # this from main: a run from another branch cannot reach the credentials.
+    # main and v* tags can use and which waits for a maintainer's approval.
+    # Use main for dev builds and the matching Git tag for versioned images.
     environment: release
     # Pushes to GHCR with GHCR_TOKEN, not GITHUB_TOKEN. The attestations are
     # pushed with the same login.
@@ -34,10 +34,17 @@ jobs:
 
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # Nothing here pushes with git, so no token stays in .git/config.
+          # Build the commit that triggered the job, even after a delayed approval.
+          ref: ${{ github.sha }}
           persist-credentials: false
+
+      - name: Verify versioned image tags before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: node .github/scripts/check-release-version.cjs "$TAG" --manual-image
 
       - name: Log in to Docker Hub
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
@@ -87,7 +94,7 @@ jobs:
 
       - name: Generate artifact attestation Frontend
         if: ${{ inputs.service == 'all' || inputs.service == 'frontend' }}
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-name: ghcr.io/${{ github.repository }}-frontend
           subject-digest: ${{ steps.push-frontend.outputs.digest }}
@@ -122,7 +129,7 @@ jobs:
 
       - name: Generate artifact attestation server
         if: ${{ inputs.service == 'all' || inputs.service == 'server' }}
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-name: ghcr.io/${{ github.repository }}-server
           subject-digest: ${{ steps.push-server.outputs.digest }}
@@ -157,7 +164,7 @@ jobs:
 
       - name: Generate artifact attestation Garmin Microservice
         if: ${{ inputs.service == 'all' || inputs.service == 'garmin' }}
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-name: ghcr.io/${{ github.repository }}-garmin
           subject-digest: ${{ steps.push-garmin.outputs.digest }}

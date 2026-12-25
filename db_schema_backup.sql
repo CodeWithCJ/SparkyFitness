@@ -2300,6 +2300,33 @@ CREATE TABLE public.challenges (
 
 
 --
+-- Name: check_in_measurement_sources; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.check_in_measurement_sources (
+    check_in_measurement_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    field text NOT NULL,
+    source text NOT NULL,
+    recorded_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE check_in_measurement_sources; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.check_in_measurement_sources IS 'The source (manual, Withings, garmin, ...) of each value in check_in_measurements. No row means the source is unknown.';
+
+
+--
+-- Name: COLUMN check_in_measurement_sources.field; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.check_in_measurement_sources.field IS 'The check_in_measurements column the source wrote.';
+
+
+--
 -- Name: check_in_measurements; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4631,6 +4658,23 @@ COMMENT ON COLUMN public.meals.notes IS 'Owner-authored markdown reference note 
 
 
 --
+-- Name: measurement_sources_seen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.measurement_sources_seen (
+    user_id uuid NOT NULL,
+    source text NOT NULL
+);
+
+
+--
+-- Name: TABLE measurement_sources_seen; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.measurement_sources_seen IS 'Synced sources (Withings, garmin, ...) that have sent a body measurement or daily Active Calories, kept or not. Steps alone do not count: they are never ranked.';
+
+
+--
 -- Name: medication_entries; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6617,6 +6661,7 @@ CREATE TABLE public.user_preferences (
     garmin_push_weight boolean DEFAULT false NOT NULL,
     garmin_push_water boolean DEFAULT false NOT NULL,
     chat_write_mode text DEFAULT 'ask_for_edit_delete'::text NOT NULL,
+    measurement_source_priority text[] DEFAULT '{}'::text[] NOT NULL,
     CONSTRAINT check_energy_unit CHECK (((energy_unit)::text = ANY ((ARRAY['kcal'::character varying, 'kJ'::character varying])::text[]))),
     CONSTRAINT chk_user_preferences_glucose_unit CHECK ((default_glucose_unit = ANY (ARRAY['mmol/L'::text, 'mg/dL'::text]))),
     CONSTRAINT chk_user_preferences_oral_care_daily_target CHECK (((oral_care_daily_target >= 1) AND (oral_care_daily_target <= 6))),
@@ -6920,6 +6965,13 @@ COMMENT ON COLUMN public.user_preferences.variation_suggestions_enabled IS 'Show
 --
 
 COMMENT ON COLUMN public.user_preferences.running_critical_power_watts IS 'Runner''s own critical power in watts (50 to 600), the base of the five running power zones. NULL = estimate from the run.';
+
+
+--
+-- Name: COLUMN user_preferences.measurement_source_priority; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.user_preferences.measurement_source_priority IS 'Sources of body measurements and daily Active Calories, highest first. A lower source does not replace a higher one''s value for the day. Empty: the last write wins.';
 
 
 --
@@ -8017,6 +8069,14 @@ ALTER TABLE ONLY public.challenges
 
 
 --
+-- Name: check_in_measurement_sources check_in_measurement_sources_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.check_in_measurement_sources
+    ADD CONSTRAINT check_in_measurement_sources_pkey PRIMARY KEY (check_in_measurement_id, field);
+
+
+--
 -- Name: check_in_measurements check_in_measurements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8686,6 +8746,14 @@ ALTER TABLE ONLY public.meal_types
 
 ALTER TABLE ONLY public.meals
     ADD CONSTRAINT meals_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: measurement_sources_seen measurement_sources_seen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.measurement_sources_seen
+    ADD CONSTRAINT measurement_sources_seen_pkey PRIMARY KEY (user_id, source);
 
 
 --
@@ -9985,6 +10053,13 @@ CREATE UNIQUE INDEX idx_challenges_invite_code_hash ON public.challenges USING b
 --
 
 CREATE INDEX idx_challenges_owner ON public.challenges USING btree (owner_user_id);
+
+
+--
+-- Name: idx_check_in_measurement_sources_user_source; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_check_in_measurement_sources_user_source ON public.check_in_measurement_sources USING btree (user_id, source);
 
 
 --
@@ -11395,6 +11470,13 @@ CREATE UNIQUE INDEX uq_external_data_providers_global_bls ON public.external_dat
 
 
 --
+-- Name: uq_external_data_providers_user_dexcom; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_external_data_providers_user_dexcom ON public.external_data_providers USING btree (user_id) WHERE (provider_type = 'dexcom'::text);
+
+
+--
 -- Name: uq_fitness_tests_exercise_entry; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -12202,6 +12284,22 @@ ALTER TABLE ONLY public.challenge_score_queue
 
 ALTER TABLE ONLY public.challenges
     ADD CONSTRAINT challenges_owner_user_id_fkey FOREIGN KEY (owner_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: check_in_measurement_sources check_in_measurement_sources_check_in_measurement_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.check_in_measurement_sources
+    ADD CONSTRAINT check_in_measurement_sources_check_in_measurement_id_fkey FOREIGN KEY (check_in_measurement_id) REFERENCES public.check_in_measurements(id) ON DELETE CASCADE;
+
+
+--
+-- Name: check_in_measurement_sources check_in_measurement_sources_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.check_in_measurement_sources
+    ADD CONSTRAINT check_in_measurement_sources_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -13258,6 +13356,14 @@ ALTER TABLE ONLY public.meal_types
 
 ALTER TABLE ONLY public.meals
     ADD CONSTRAINT meals_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: measurement_sources_seen measurement_sources_seen_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.measurement_sources_seen
+    ADD CONSTRAINT measurement_sources_seen_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -14699,6 +14805,12 @@ ALTER TABLE public.challenge_score_queue ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.challenges ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: check_in_measurement_sources; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.check_in_measurement_sources ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: check_in_measurements; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -15117,6 +15229,13 @@ CREATE POLICY insert_policy ON public.food_entries FOR INSERT WITH CHECK ((publi
 
 
 --
+-- Name: measurement_sources_seen insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY insert_policy ON public.measurement_sources_seen FOR INSERT WITH CHECK ((public.has_diary_access(user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
+
+
+--
 -- Name: intervals_nutrition_pushes; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -15213,6 +15332,12 @@ ALTER TABLE public.meal_types ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.meals ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: measurement_sources_seen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.measurement_sources_seen ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: medication_entries; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -15260,6 +15385,13 @@ CREATE POLICY modify_policy ON public.bike_components USING (public.has_diary_ac
 --
 
 CREATE POLICY modify_policy ON public.bikes USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
+
+
+--
+-- Name: check_in_measurement_sources modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.check_in_measurement_sources USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
 
 
 --
@@ -16452,6 +16584,13 @@ CREATE POLICY select_policy ON public.challenges FOR SELECT USING (public.is_cha
 
 
 --
+-- Name: check_in_measurement_sources select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.check_in_measurement_sources FOR SELECT USING (public.has_checkin_read_access(user_id));
+
+
+--
 -- Name: check_in_measurements select_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -16734,6 +16873,13 @@ CREATE POLICY select_policy ON public.meal_types FOR SELECT USING (((user_id IS 
 --
 
 CREATE POLICY select_policy ON public.meals FOR SELECT USING (public.has_library_access_with_public(user_id, is_public, ARRAY['can_view_food_library'::text, 'can_manage_diary'::text]));
+
+
+--
+-- Name: measurement_sources_seen select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.measurement_sources_seen FOR SELECT USING ((public.authenticated_user_id() = user_id));
 
 
 --
@@ -17966,6 +18112,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.challenges TO sparky_app;
 
 
 --
+-- Name: TABLE check_in_measurement_sources; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.check_in_measurement_sources TO sparky_app;
+
+
+--
 -- Name: TABLE check_in_measurements; Type: ACL; Schema: public; Owner: -
 --
 
@@ -18432,6 +18585,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.meal_types TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.meals TO sparky_app;
+
+
+--
+-- Name: TABLE measurement_sources_seen; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.measurement_sources_seen TO sparky_app;
 
 
 --

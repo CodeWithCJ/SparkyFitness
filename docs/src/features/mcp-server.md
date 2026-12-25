@@ -55,6 +55,7 @@ Manage your workouts, track strength progress, and use presets.
 | **Rate a Workout**    | `rate_workout`          | "Yesterday's workout felt too hard; my knee hurt."     |
 | **Adaptive Coaching** | `get_workout_coaching`  | "Will my Push Day change next time, and why?"          |
 | **Workout Programs**  | `list_workout_splits`, `recommend_workout_split`, `import_workout_split` | "I train at home with dumbbells three days a week. Which program fits, and add it." |
+| **Activity Samples**  | `sparky_get_activity_samples` | "How did my heart rate change during yesterday's run?" |
 
 ### 📈 Biometrics & Check-ins
 

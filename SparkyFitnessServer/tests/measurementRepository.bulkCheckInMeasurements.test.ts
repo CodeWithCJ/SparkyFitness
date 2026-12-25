@@ -52,8 +52,16 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
       'user-1',
       'acting-1',
       [
-        { entryDate: '2025-02-01', measurements: { steps: 5000 } },
-        { entryDate: '2025-02-01', measurements: { weight: 70.5 } },
+        {
+          entryDate: '2025-02-01',
+          measurements: { steps: 5000 },
+          source: 'HealthKit',
+        },
+        {
+          entryDate: '2025-02-01',
+          measurements: { weight: 70.5 },
+          source: 'HealthKit',
+        },
       ]
     );
 
@@ -88,8 +96,16 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
       'user-1',
       'acting-1',
       [
-        { entryDate: '2025-02-01', measurements: { weight: 70.5 } },
-        { entryDate: '2025-02-01', measurements: { weight: 71 } },
+        {
+          entryDate: '2025-02-01',
+          measurements: { weight: 70.5 },
+          source: 'HealthKit',
+        },
+        {
+          entryDate: '2025-02-01',
+          measurements: { weight: 71 },
+          source: 'HealthKit',
+        },
       ]
     );
 
@@ -124,8 +140,16 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
       'user-1',
       'acting-1',
       [
-        { entryDate: '2025-02-01', measurements: { weight: 70.5 } },
-        { entryDate: '2025-02-02', measurements: { steps: 900 } },
+        {
+          entryDate: '2025-02-01',
+          measurements: { weight: 70.5 },
+          source: 'HealthKit',
+        },
+        {
+          entryDate: '2025-02-02',
+          measurements: { steps: 900 },
+          source: 'HealthKit',
+        },
       ]
     );
 
@@ -163,7 +187,13 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
     await measurementRepository.bulkUpsertCheckInMeasurements(
       'user-1',
       'acting-1',
-      [{ entryDate: '2026-07-07', measurements: { steps: 4252, weight: 70.5 } }]
+      [
+        {
+          entryDate: '2026-07-07',
+          measurements: { steps: 4252, weight: 70.5 },
+          source: 'HealthKit',
+        },
+      ]
     );
 
     const update = findCall('UPDATE check_in_measurements');
@@ -177,7 +207,13 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
     const result = await measurementRepository.bulkUpsertCheckInMeasurements(
       'user-1',
       'acting-1',
-      [{ entryDate: '2025-02-01', measurements: { malicious_column: 1 } }]
+      [
+        {
+          entryDate: '2025-02-01',
+          measurements: { malicious_column: 1 },
+          source: 'HealthKit',
+        },
+      ]
     );
 
     // Nothing writable → no SELECT/UPDATE/INSERT, and the entry maps to null
@@ -185,6 +221,103 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
     expect(findCall('SELECT * FROM check_in_measurements')).toBeUndefined();
     expect(findCall('INSERT INTO check_in_measurements')).toBeUndefined();
     expect(result).toEqual([null]);
+  });
+
+  it('returns null for an entry whose value a higher source replaced', async () => {
+    const insertedRow = { id: 'ci-1', entry_date: '2025-02-01', weight: 77 };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    mockClient.query.mockImplementation(async (text: string) => {
+      if (text.includes('SELECT measurement_source_priority')) {
+        return {
+          rows: [{ measurement_source_priority: ['Withings', 'Fitbit'] }],
+        };
+      }
+      if (text.includes('INSERT INTO check_in_measurements')) {
+        return { rows: [insertedRow] };
+      }
+      return { rows: [] };
+    });
+
+    const result = await measurementRepository.bulkUpsertCheckInMeasurements(
+      'user-1',
+      'acting-1',
+      [
+        {
+          entryDate: '2025-02-01',
+          measurements: { weight: 88 },
+          source: 'Fitbit',
+        },
+        {
+          entryDate: '2025-02-01',
+          measurements: { weight: 89 },
+          source: 'Fitbit',
+        },
+        {
+          entryDate: '2025-02-01',
+          measurements: { weight: 77 },
+          source: 'Withings',
+        },
+      ]
+    );
+
+    expect(findCall('pg_advisory_xact_lock')).toBeDefined();
+    expect(result).toEqual([null, null, insertedRow]);
+  });
+
+  it('converts from the weight the day keeps, read under the lock', async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    mockClient.query.mockImplementation(async (text: string) => {
+      if (text.includes('SELECT measurement_source_priority')) {
+        return {
+          rows: [{ measurement_source_priority: ['Withings', 'Fitbit'] }],
+        };
+      }
+      if (text.includes('AND weight > 0')) {
+        return {
+          rows: [
+            { entry_date: '2025-02-01', weight: '90', source: 'manual' },
+            { entry_date: '2025-02-02', weight: '70', source: 'Fitbit' },
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+    const seen: unknown[] = [];
+    const fromWeight = (weight: number | undefined) => {
+      seen.push(weight);
+      return null;
+    };
+    const weigh = (entryDate: string, weight: number, source: string) => ({
+      entryDate,
+      measurements: { weight },
+      source,
+    });
+
+    await measurementRepository.bulkUpsertCheckInMeasurements(
+      'user-1',
+      'acting-1',
+      [
+        weigh('2025-02-01', 100, 'Withings'),
+        weigh('2025-02-02', 80, 'Withings'),
+        weigh('2025-02-02', 100, 'Fitbit'),
+        ...['2025-02-01', '2025-02-02', '2025-02-03'].map((entryDate) => ({
+          entryDate,
+          measurements: {},
+          source: 'Withings',
+          fromWeight,
+        })),
+      ]
+    );
+
+    expect(seen).toEqual([90, 80, undefined]);
+    const statements = mockClient.query.mock.calls.map(
+      ([text]: [string]) => text
+    );
+    expect(
+      statements.findIndex((text: string) => text.includes('advisory'))
+    ).toBeLessThan(
+      statements.findIndex((text: string) => text.includes('AND weight > 0'))
+    );
   });
 
   it('rolls back the transaction and rethrows when a write fails', async () => {
@@ -200,7 +333,13 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
       measurementRepository.bulkUpsertCheckInMeasurements(
         'user-1',
         'acting-1',
-        [{ entryDate: '2025-02-01', measurements: { weight: 70.5 } }]
+        [
+          {
+            entryDate: '2025-02-01',
+            measurements: { weight: 70.5 },
+            source: 'HealthKit',
+          },
+        ]
       )
     ).rejects.toThrow('insert failed');
 

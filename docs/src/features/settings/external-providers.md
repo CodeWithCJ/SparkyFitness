@@ -18,6 +18,7 @@ SparkyFitness supports integration with the following health and fitness data pr
 - Withings
 - Polar Flow (partially tested)
 - [Huawei Health](/features/settings/huawei-health) (steps, distance, active calories and workouts; not yet tested with a real account)
+- [Dexcom](/features/settings/dexcom)
 - [Hevy](/features/settings/hevy)
 - [Liftosaur](/features/settings/liftosaur)
 - [Intervals.icu](/features/settings/intervals)
