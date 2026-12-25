@@ -37,7 +37,10 @@ import {
 } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
-import { useHideTabBarOnScroll } from '../hooks/useHideTabBarOnScroll';
+import {
+  useHideTabBarOnScroll,
+  useShowTabBarOnChange,
+} from '../hooks/useHideTabBarOnScroll';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { addSheetRef } from '../components/AddSheet';
 import CalendarSheet, {
@@ -825,6 +828,8 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         }}
         contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
         automaticallyAdjustsScrollIndicatorInsets={usesNativeTabs}
+        onScroll={onTabBarScroll}
+        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
             refreshing={false}
@@ -882,6 +887,8 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
       </ScrollView>
     );
   };
+
+  useShowTabBarOnChange(`${selectedDate}|${connectionStatus}`);
 
   const renderContent = () => {
     if (isOffline) return renderOfflineDay();

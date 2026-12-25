@@ -1,3 +1,5 @@
+import { useOnDeviceLabelScanStatus } from '../hooks/useOnDeviceLabelScanStatus';
+import { useCycleSettings } from '../hooks/useCycleSettings';
 import React from 'react';
 import { Platform, Text } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -38,6 +40,8 @@ const SettingsSearchResults: React.FC<SettingsSearchResultsProps> = ({
     (s) => s.medicationRemindersEnabled
   );
   const canRotate = useCanLockScreenOrientation();
+  const { settings: cycleSettings } = useCycleSettings();
+  const { status: onDeviceStatus } = useOnDeviceLabelScanStatus();
 
   const index = buildSettingsSearchIndex(t, {
     ...availability,
@@ -45,6 +49,8 @@ const SettingsSearchResults: React.FC<SettingsSearchResultsProps> = ({
     alerts,
     medicationReminders,
     canRotate,
+    cycleReady: !!cycleSettings?.onboarded_at,
+    onDeviceScan: onDeviceStatus === 'available',
     liquidGlass: canUseLiquidGlass(),
     headphoneHeartRate: LiveHeartRateModule?.isAvailable() === true,
     isIOS: Platform.OS === 'ios',

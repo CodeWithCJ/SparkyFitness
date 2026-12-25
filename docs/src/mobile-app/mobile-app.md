@@ -69,7 +69,7 @@ Overnight HRV and resting heart rate appear on sleep entries when HRV and Restin
 
 **App Settings** holds the look of the app, the **Dashboard**, **Diary**, **Reports** and **Quick Actions** layouts, display units, and sound and haptics.
 
-Type in **Search settings** at the top to find a single setting. Tapping a result opens its screen, scrolls to the setting and highlights it.
+Type in **Search settings** at the top to find a single setting. Tapping a setting opens its screen, scrolls to the setting and highlights it; tapping a screen's name just opens it.
 
 The **Library** tab lists its pages under **Food & drink**, **Training**, **Health** and **Progress**.
 

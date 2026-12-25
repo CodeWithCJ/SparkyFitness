@@ -31,7 +31,10 @@ import {
   shareDiagnosticReport,
   sanitizeQueryKey,
 } from '../services/diagnosticReportService';
-import { useHideTabBarOnScroll } from '../hooks/useHideTabBarOnScroll';
+import {
+  useHideTabBarOnScroll,
+  useShowTabBarOnChange,
+} from '../hooks/useHideTabBarOnScroll';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useNativeIOSTabsActive } from '../services/nativeTabBarPreference';
 import { useVerticalBar } from '../hooks/useVerticalBar';
@@ -203,6 +206,8 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) => {
       setIsSharing(false);
     }
   };
+
+  useShowTabBarOnChange(`${searchQuery}|${isConnected}`);
 
   const openSearchResult = ({ route, settingId }: SettingsSearchEntry) => {
     // Every searchable route takes an optional `settingId` or nothing.

@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { useTabBarVisibilityStore } from '../stores/tabBarVisibilityStore';
 
@@ -37,4 +37,12 @@ export function useHideTabBarOnScroll() {
       setHidden(false);
     }
   }, []);
+}
+
+/** Shows the bar again when `view` changes: the new page may have no handler, or
+ * be too short to scroll the bar back. */
+export function useShowTabBarOnChange(view: string) {
+  useEffect(() => {
+    useTabBarVisibilityStore.getState().setHidden(false);
+  }, [view]);
 }

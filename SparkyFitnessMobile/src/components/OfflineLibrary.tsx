@@ -1,3 +1,4 @@
+import { useHideTabBarOnScroll } from '../hooks/useHideTabBarOnScroll';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
@@ -36,6 +37,7 @@ const OfflineLibrary: React.FC<{
   const insets = useSafeAreaInsets();
   const usesNativeTabs = useNativeIOSTabsActive();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding();
+  const onTabBarScroll = useHideTabBarOnScroll();
 
   const foodRows = [
     {
@@ -89,6 +91,8 @@ const OfflineLibrary: React.FC<{
   // title and its inset adjust it like the online Library.
   return (
     <ScrollView
+      onScroll={onTabBarScroll}
+      scrollEventThrottle={16}
       className="flex-1 bg-background"
       style={{ flex: 1 }}
       contentContainerStyle={{

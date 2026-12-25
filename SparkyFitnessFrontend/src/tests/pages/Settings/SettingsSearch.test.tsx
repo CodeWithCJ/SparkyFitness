@@ -18,6 +18,13 @@ jest.mock('@/hooks/Settings/useWebFeatures', () => ({
   useWebFeatures: () => ({ isShown: () => true }),
 }));
 
+jest.mock('@/hooks/Fasting/useFasting', () => ({
+  useFastingPreferences: () => ({ data: undefined }),
+}));
+jest.mock('@/utils/guidedWorkoutPreferences', () => ({
+  useGuidedWorkoutPreferences: () => ({ enabled: false }),
+}));
+
 const type = (text: string) =>
   fireEvent.change(screen.getByRole('textbox', { name: 'Search settings' }), {
     target: { value: text },

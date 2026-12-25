@@ -1,3 +1,5 @@
+import { useFastingPreferences } from '@/hooks/Fasting/useFasting';
+import { useGuidedWorkoutPreferences } from '@/utils/guidedWorkoutPreferences';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -23,6 +25,8 @@ export function SettingsSearch() {
   const { isActingOnBehalf } = useActiveUser();
   const { data: oauth } = useOAuthAuthorizations();
   const { isShown } = useWebFeatures();
+  const { enabled: guidedMode } = useGuidedWorkoutPreferences();
+  const { data: fastingPreferences } = useFastingPreferences();
   const [query, setQuery] = useState('');
 
   const results = query.trim()
@@ -32,6 +36,8 @@ export function SettingsSearch() {
           oauthClients: oauth?.enabled ?? false,
           cycle: isShown('cycle'),
           fasting: isShown('fasting'),
+          guidedMode,
+          customFasting: fastingPreferences?.default_protocol === 'Custom',
         }),
         query
       )

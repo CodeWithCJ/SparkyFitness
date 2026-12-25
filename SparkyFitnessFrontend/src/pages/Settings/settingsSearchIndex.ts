@@ -17,6 +17,9 @@ export interface SettingsSearchAvailability {
   oauthClients: boolean;
   cycle: boolean;
   fasting: boolean;
+  /** Guided mode and a custom fast decide whether their fields are drawn. */
+  guidedMode: boolean;
+  customFasting: boolean;
 }
 
 type Field = [anchor: string, title: string, keywords?: string];
@@ -44,7 +47,9 @@ export function buildSettingsSearchIndex(
     entries.push({ id: section, section, title, path: tab, keywords });
     for (const [anchor, fieldTitle, fieldKeywords] of fields) {
       entries.push({
-        id: `${section}.${anchor}`,
+        id: entries.some((e) => e.id === `${section}.${anchor}`)
+          ? `${section}.${anchor}.${fieldTitle}`
+          : `${section}.${anchor}`,
         section,
         anchor,
         title: fieldTitle,
@@ -464,7 +469,9 @@ export function buildSettingsSearchIndex(
             t('fasting.settings.protocol', 'Default Fasting Protocol'),
           ],
           [
-            'target-fasting-hours',
+            available.customFasting
+              ? 'target-fasting-hours'
+              : 'default-protocol',
             t('fasting.settings.targetHours', 'Target Fasting Hours'),
           ],
           [
@@ -486,7 +493,7 @@ export function buildSettingsSearchIndex(
     wellnessTab,
     'cycle-settings',
     t('settings.cycle.title', 'Cycle & Pregnancy'),
-    available.cycle
+    available.cycle && !available.isActingOnBehalf
       ? [
           ['cycle-mode', t('settings.cycle.mode', 'Tracker Mode')],
           ['settings-bc-method', t('settings.cycle.bcMethod', 'Birth Control')],
@@ -518,10 +525,20 @@ export function buildSettingsSearchIndex(
         'guided-workout-enabled',
         t('guidedWorkout.settings.enabled', 'Guided mode'),
       ],
-      ['guided-workout-voice', t('guidedWorkout.settings.voice', 'Voice')],
-      ['guided-workout-rate', t('guidedWorkout.settings.rate', 'Speech rate')],
       [
-        'guided-workout-countdown',
+        available.guidedMode
+          ? 'guided-workout-voice'
+          : 'guided-workout-enabled',
+        t('guidedWorkout.settings.voice', 'Voice'),
+      ],
+      [
+        available.guidedMode ? 'guided-workout-rate' : 'guided-workout-enabled',
+        t('guidedWorkout.settings.rate', 'Speech rate'),
+      ],
+      [
+        available.guidedMode
+          ? 'guided-workout-countdown'
+          : 'guided-workout-enabled',
         t('guidedWorkout.settings.countdown', 'Get-ready countdown'),
       ],
       [

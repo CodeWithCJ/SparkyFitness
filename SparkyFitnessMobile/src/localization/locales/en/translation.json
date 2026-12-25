@@ -7298,7 +7298,7 @@
     "journalOptional": "Journal (optional)",
     "journalPlaceholder": "Any thoughts or feelings you'd like to add?",
     "reminderOfferTitle": "Remind me daily?",
-    "reminderOfferBody": "Get a reminder each evening to check in. You can change the time or add more in Settings → Notifications.",
+    "reminderOfferMessage": "Get a reminder each evening to check in. You can change the time or add more in Settings → Notifications.",
     "reminderOfferAccept": "Remind me",
     "ratingsUnsupported": "Your server doesn't save energy and focus yet. Update SparkyFitness to keep them.",
     "loggingForDate": "Logging for {{date}}",

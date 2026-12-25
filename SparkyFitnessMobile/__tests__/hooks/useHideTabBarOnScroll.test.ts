@@ -1,5 +1,8 @@
 import { act, renderHook } from '@testing-library/react-native';
-import { useHideTabBarOnScroll } from '../../src/hooks/useHideTabBarOnScroll';
+import {
+  useHideTabBarOnScroll,
+  useShowTabBarOnChange,
+} from '../../src/hooks/useHideTabBarOnScroll';
 import { useTabBarVisibilityStore } from '../../src/stores/tabBarVisibilityStore';
 
 const scrollEvent = (y: number, contentHeight = 2000) =>
@@ -46,5 +49,17 @@ describe('useHideTabBarOnScroll', () => {
   it('keeps the bar on a short page', async () => {
     const scrollTo = await setup();
     expect(await scrollTo(100, 850)).toBe(false);
+  });
+});
+
+describe('useShowTabBarOnChange', () => {
+  it('brings the bar back when the view changes', async () => {
+    const { rerender } = await renderHook(
+      ({ view }: { view: string }) => useShowTabBarOnChange(view),
+      { initialProps: { view: 'list' } }
+    );
+    await act(async () => useTabBarVisibilityStore.setState({ hidden: true }));
+    await rerender({ view: 'offline' });
+    expect(useTabBarVisibilityStore.getState().hidden).toBe(false);
   });
 });

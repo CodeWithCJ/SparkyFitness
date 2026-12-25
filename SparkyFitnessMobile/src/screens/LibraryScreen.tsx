@@ -12,7 +12,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { useCSSVariable } from 'uniwind';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useHideTabBarOnScroll } from '../hooks/useHideTabBarOnScroll';
+import {
+  useHideTabBarOnScroll,
+  useShowTabBarOnChange,
+} from '../hooks/useHideTabBarOnScroll';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import {
   useNativeIOSHeadersActive,
@@ -222,6 +225,8 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     void refetchRecentMeals();
     void refetchRecentExercises();
   };
+
+  useShowTabBarOnChange(`${connectionStatus}|${isConnected}`);
 
   // A server that is set up but not answering: offer what the phone has saved.
   if (connectionStatus === 'unreachable') {

@@ -436,7 +436,7 @@ export type RootStackParamList = {
         duplicateOf?: Exercise;
       }
     | { mode: 'edit-exercise'; exercise: Exercise; returnKey: string };
-  AiSettings: undefined;
+  AiSettings: SettingsTargetParams;
   /** Add an AI service, or edit one of the person's own with `serviceId`. */
   AiServiceForm: { serviceId?: string } | undefined;
   FoodScan:

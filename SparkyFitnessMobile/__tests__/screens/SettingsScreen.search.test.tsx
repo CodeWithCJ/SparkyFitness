@@ -32,6 +32,10 @@ jest.mock('../../src/hooks', () => ({
   queryClient: { getQueryCache: () => ({ getAll: () => [] }) },
 }));
 
+jest.mock('../../src/hooks/useCycleSettings', () => ({
+  useCycleSettings: () => ({ settings: null }),
+}));
+
 jest.mock('../../src/hooks/useCoaches', () => ({
   useCoachesAvailable: () => false,
 }));

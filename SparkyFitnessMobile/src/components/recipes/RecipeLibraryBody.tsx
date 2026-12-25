@@ -15,7 +15,10 @@ import StatusView from '../StatusView';
 import ServerGate from '../ServerGate';
 import LibrarySearchBar from '../LibrarySearchBar';
 import { useActiveWorkoutBarPadding } from '../ActiveWorkoutBar';
-import { useHideTabBarOnScroll } from '../../hooks/useHideTabBarOnScroll';
+import {
+  useHideTabBarOnScroll,
+  useShowTabBarOnChange,
+} from '../../hooks/useHideTabBarOnScroll';
 import RecipeLibraryCard from './RecipeLibraryCard';
 import {
   useFavorites,
@@ -114,6 +117,9 @@ export default function RecipeLibraryBody({
     ? isSearching && searchResults.length === 0
     : isMealsLoading;
   const isError = isSearchActive ? isSearchError : isMealsError;
+  useShowTabBarOnChange(
+    `${isLoading}|${isError}|${searchText}|${ownershipFilter}|${filter}`
+  );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

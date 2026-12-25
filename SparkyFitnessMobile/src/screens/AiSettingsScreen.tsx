@@ -1,16 +1,14 @@
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import Button from '../components/ui/Button';
 import AiServicesSection from '../components/AiServicesSection';
 import { useChatMcpServers } from '../hooks/useChatMcpServers';
 import ChatWriteModeSettings from '../components/ChatWriteModeSettings';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  ActivityIndicator,
-  Platform,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Platform, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
@@ -127,7 +125,7 @@ const AiSettingsScreen: React.FC<AiSettingsScreenProps> = ({ navigation }) => {
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingBottom: insets.bottom + 80 + activeWorkoutBarPadding,
@@ -237,138 +235,140 @@ const AiSettingsScreen: React.FC<AiSettingsScreenProps> = ({ navigation }) => {
           }
         />
 
-        <Text className="text-text-primary text-base font-semibold mb-1">
-          {isIOS
-            ? t('aiSettings.onDevice.title', {
-                defaultValue: 'On-device (Apple Intelligence)',
-              })
-            : t('aiSettings.onDevice.androidTitle', {
-                defaultValue: 'On-device (Gemini Nano)',
-              })}
-        </Text>
-        {onDeviceStatus === 'available' ? (
-          <>
-            <Text className="text-text-secondary text-sm mb-3">
-              {t('aiSettings.onDevice.description', {
-                defaultValue:
-                  'These run on this phone. Anything the on-device model cannot handle falls back to the server provider.',
-              })}
-            </Text>
-            <ToggleCard
-              testID="ai-label-scan-switch"
-              title={t('aiSettings.onDevice.labelScan.title', {
-                defaultValue: 'Scan Labels On Device',
-              })}
-              description={
-                isIOS
-                  ? t('aiSettings.onDevice.labelScan.description', {
-                      defaultValue:
-                        'Read nutrition labels with Apple Intelligence on this device. If it cannot read a label, the server AI provider is used instead.',
-                    })
-                  : t('aiSettings.onDevice.labelScan.androidDescription', {
-                      defaultValue:
-                        'Read nutrition labels with Gemini Nano on this device. If it cannot read a label, the server AI provider is used instead.',
-                    })
-              }
-              value={onDeviceLabelScanEnabled}
-              onValueChange={setOnDeviceLabelScanEnabled}
-            />
-          </>
-        ) : onDeviceStatus === 'downloadable' ? (
-          <View className="bg-surface rounded-xl p-3 mb-4 shadow-sm">
-            <Text className="text-base font-semibold text-text-primary">
-              {t('aiSettings.onDevice.downloadable.title', {
-                defaultValue: 'Model download required',
-              })}
-            </Text>
-            <Text className="text-text-secondary text-sm mt-2">
-              {t('aiSettings.onDevice.downloadable.description', {
-                defaultValue:
-                  'Download Gemini Nano to read nutrition and supplement labels on this device. Until it is ready, label scans use the server AI provider.',
-              })}
-            </Text>
-            <Button
-              testID="ai-on-device-download-button"
-              className="mt-3"
-              onPress={() => void downloadModel()}
-            >
-              {t('aiSettings.onDevice.downloadable.action', {
-                defaultValue: 'Download model',
-              })}
-            </Button>
-          </View>
-        ) : onDeviceStatus === 'downloading' ? (
-          <View
-            testID="ai-on-device-downloading-card"
-            className="bg-surface rounded-xl p-3 mb-4 shadow-sm"
-          >
-            <View className="flex-row items-center gap-2">
-              <ActivityIndicator size="small" />
-              <Text className="text-base font-semibold text-text-primary flex-shrink">
-                {t('aiSettings.onDevice.downloading.title', {
-                  defaultValue: 'Downloading Gemini Nano…',
+        <SettingsTarget id="onDeviceScan">
+          <Text className="text-text-primary text-base font-semibold mb-1">
+            {isIOS
+              ? t('aiSettings.onDevice.title', {
+                  defaultValue: 'On-device (Apple Intelligence)',
+                })
+              : t('aiSettings.onDevice.androidTitle', {
+                  defaultValue: 'On-device (Gemini Nano)',
+                })}
+          </Text>
+          {onDeviceStatus === 'available' ? (
+            <>
+              <Text className="text-text-secondary text-sm mb-3">
+                {t('aiSettings.onDevice.description', {
+                  defaultValue:
+                    'These run on this phone. Anything the on-device model cannot handle falls back to the server provider.',
                 })}
               </Text>
+              <ToggleCard
+                testID="ai-label-scan-switch"
+                title={t('aiSettings.onDevice.labelScan.title', {
+                  defaultValue: 'Scan Labels On Device',
+                })}
+                description={
+                  isIOS
+                    ? t('aiSettings.onDevice.labelScan.description', {
+                        defaultValue:
+                          'Read nutrition labels with Apple Intelligence on this device. If it cannot read a label, the server AI provider is used instead.',
+                      })
+                    : t('aiSettings.onDevice.labelScan.androidDescription', {
+                        defaultValue:
+                          'Read nutrition labels with Gemini Nano on this device. If it cannot read a label, the server AI provider is used instead.',
+                      })
+                }
+                value={onDeviceLabelScanEnabled}
+                onValueChange={setOnDeviceLabelScanEnabled}
+              />
+            </>
+          ) : onDeviceStatus === 'downloadable' ? (
+            <View className="bg-surface rounded-xl p-3 mb-4 shadow-sm">
+              <Text className="text-base font-semibold text-text-primary">
+                {t('aiSettings.onDevice.downloadable.title', {
+                  defaultValue: 'Model download required',
+                })}
+              </Text>
+              <Text className="text-text-secondary text-sm mt-2">
+                {t('aiSettings.onDevice.downloadable.description', {
+                  defaultValue:
+                    'Download Gemini Nano to read nutrition and supplement labels on this device. Until it is ready, label scans use the server AI provider.',
+                })}
+              </Text>
+              <Button
+                testID="ai-on-device-download-button"
+                className="mt-3"
+                onPress={() => void downloadModel()}
+              >
+                {t('aiSettings.onDevice.downloadable.action', {
+                  defaultValue: 'Download model',
+                })}
+              </Button>
             </View>
-            <Text className="text-text-secondary text-sm mt-2">
-              {hasDownloadTotal && downloadPercent !== null
-                ? t('aiSettings.onDevice.downloading.progress', {
+          ) : onDeviceStatus === 'downloading' ? (
+            <View
+              testID="ai-on-device-downloading-card"
+              className="bg-surface rounded-xl p-3 mb-4 shadow-sm"
+            >
+              <View className="flex-row items-center gap-2">
+                <ActivityIndicator size="small" />
+                <Text className="text-base font-semibold text-text-primary flex-shrink">
+                  {t('aiSettings.onDevice.downloading.title', {
+                    defaultValue: 'Downloading Gemini Nano…',
+                  })}
+                </Text>
+              </View>
+              <Text className="text-text-secondary text-sm mt-2">
+                {hasDownloadTotal && downloadPercent !== null
+                  ? t('aiSettings.onDevice.downloading.progress', {
+                      defaultValue:
+                        '{{percent}}% ({{downloadedMb}} / {{totalMb}} MB)',
+                      percent: formatLocalizedNumber(downloadPercent),
+                      downloadedMb: formatLocalizedNumber(
+                        downloadProgress.bytesDownloaded! / (1024 * 1024),
+                        { maximumFractionDigits: 1 }
+                      ),
+                      totalMb: formatLocalizedNumber(
+                        downloadProgress.totalBytesToDownload! / (1024 * 1024),
+                        { maximumFractionDigits: 1 }
+                      ),
+                    })
+                  : t('aiSettings.onDevice.downloading.indeterminate', {
+                      defaultValue:
+                        'Downloading the on-device model. Label scans will use the server AI provider until this finishes.',
+                    })}
+              </Text>
+              {downloadPercent !== null && (
+                <View className="h-1.5 bg-raised rounded-full overflow-hidden mt-3">
+                  <View
+                    className="h-full bg-accent-primary rounded-full"
+                    style={{ width: `${downloadPercent}%` }}
+                  />
+                </View>
+              )}
+              <Button
+                testID="ai-on-device-download-button"
+                className="mt-3"
+                disabled
+                loading
+              >
+                {t('aiSettings.onDevice.downloading.action', {
+                  defaultValue: 'Downloading…',
+                })}
+              </Button>
+            </View>
+          ) : onDeviceChecking ? (
+            <Text className="text-text-secondary text-sm">
+              {t('aiSettings.onDevice.checking', {
+                defaultValue: 'Checking on-device AI availability…',
+              })}
+            </Text>
+          ) : (
+            <Text className="text-text-secondary text-sm">
+              {isIOS
+                ? t('aiSettings.onDevice.unavailable', {
                     defaultValue:
-                      '{{percent}}% ({{downloadedMb}} / {{totalMb}} MB)',
-                    percent: formatLocalizedNumber(downloadPercent),
-                    downloadedMb: formatLocalizedNumber(
-                      downloadProgress.bytesDownloaded! / (1024 * 1024),
-                      { maximumFractionDigits: 1 }
-                    ),
-                    totalMb: formatLocalizedNumber(
-                      downloadProgress.totalBytesToDownload! / (1024 * 1024),
-                      { maximumFractionDigits: 1 }
-                    ),
+                      'Not available on this device. It needs iOS 27 or later with Apple Intelligence turned on and ready.',
                   })
-                : t('aiSettings.onDevice.downloading.indeterminate', {
+                : t('aiSettings.onDevice.androidUnavailable', {
                     defaultValue:
-                      'Downloading the on-device model. Label scans will use the server AI provider until this finishes.',
+                      'Not available on this device. It needs a supported Android device with Android AICore and Gemini Nano.',
                   })}
             </Text>
-            {downloadPercent !== null && (
-              <View className="h-1.5 bg-raised rounded-full overflow-hidden mt-3">
-                <View
-                  className="h-full bg-accent-primary rounded-full"
-                  style={{ width: `${downloadPercent}%` }}
-                />
-              </View>
-            )}
-            <Button
-              testID="ai-on-device-download-button"
-              className="mt-3"
-              disabled
-              loading
-            >
-              {t('aiSettings.onDevice.downloading.action', {
-                defaultValue: 'Downloading…',
-              })}
-            </Button>
-          </View>
-        ) : onDeviceChecking ? (
-          <Text className="text-text-secondary text-sm">
-            {t('aiSettings.onDevice.checking', {
-              defaultValue: 'Checking on-device AI availability…',
-            })}
-          </Text>
-        ) : (
-          <Text className="text-text-secondary text-sm">
-            {isIOS
-              ? t('aiSettings.onDevice.unavailable', {
-                  defaultValue:
-                    'Not available on this device. It needs iOS 27 or later with Apple Intelligence turned on and ready.',
-                })
-              : t('aiSettings.onDevice.androidUnavailable', {
-                  defaultValue:
-                    'Not available on this device. It needs a supported Android device with Android AICore and Gemini Nano.',
-                })}
-          </Text>
-        )}
-      </ScrollView>
+          )}
+        </SettingsTarget>
+      </SettingsTargetScrollView>
     </View>
   );
 };

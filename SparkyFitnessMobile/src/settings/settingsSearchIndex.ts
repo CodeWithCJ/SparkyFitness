@@ -68,6 +68,9 @@ export interface SettingsAvailability {
   alerts: boolean;
   medicationReminders: boolean;
   discreet: boolean;
+  /** Cycle setup is finished; its details show only then. */
+  cycleReady: boolean;
+  onDeviceScan: boolean;
 }
 
 export function buildSettingsSearchIndex(
@@ -372,6 +375,7 @@ export function buildSettingsSearchIndex(
       title: t('auth.addServer', { defaultValue: 'Add Server' }),
       path: t('settings.rows.server', { defaultValue: 'Server' }),
       route: 'ServerSettings',
+      settingId: 'addServer',
     },
     a.hasServer && {
       id: 'offlineRefresh',
@@ -1277,7 +1281,8 @@ export function buildSettingsSearchIndex(
       settingId: 'maxHeartRate',
     },
     a.connected &&
-      a.isOn('cycle') && {
+      a.isOn('cycle') &&
+      a.cycleReady && {
         id: 'trackingMode',
         title: t('cycleSettings.fields.trackingMode', {
           defaultValue: 'Tracking Mode',
@@ -1288,6 +1293,7 @@ export function buildSettingsSearchIndex(
       },
     a.connected &&
       a.isOn('cycle') &&
+      a.cycleReady &&
       !a.discreet && {
         id: 'birthControl',
         title: t('cycleSettings.fields.birthControl', {
@@ -1301,7 +1307,8 @@ export function buildSettingsSearchIndex(
         settingId: 'birthControl',
       },
     a.connected &&
-      a.isOn('cycle') && {
+      a.isOn('cycle') &&
+      a.cycleReady && {
         id: 'discreetMode',
         title: t('cycleSettings.fields.discreetMode', {
           defaultValue: 'Discreet Mode',
@@ -1313,17 +1320,19 @@ export function buildSettingsSearchIndex(
         route: 'CycleSettings',
         settingId: 'discreetMode',
       },
-    a.connected && {
-      id: 'onDeviceScan',
-      title: t('aiSettings.onDevice.labelScan.title', {
-        defaultValue: 'Scan Labels On Device',
-      }),
-      path: t('settings.rows.ai', { defaultValue: 'AI' }),
-      keywords: t('settings.search.keywords.onDeviceScan', {
-        defaultValue: 'label apple intelligence gemini',
-      }),
-      route: 'AiSettings',
-    },
+    a.connected &&
+      a.onDeviceScan && {
+        id: 'onDeviceScan',
+        title: t('aiSettings.onDevice.labelScan.title', {
+          defaultValue: 'Scan Labels On Device',
+        }),
+        path: t('settings.rows.ai', { defaultValue: 'AI' }),
+        keywords: t('settings.search.keywords.onDeviceScan', {
+          defaultValue: 'label apple intelligence gemini',
+        }),
+        route: 'AiSettings',
+        settingId: 'onDeviceScan',
+      },
     a.connected && {
       id: 'voiceInput',
       title: t('voiceSettings.title', { defaultValue: 'Voice input' }),

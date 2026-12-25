@@ -15,6 +15,8 @@ const everything: SettingsSearchAvailability = {
   oauthClients: true,
   cycle: true,
   fasting: true,
+  guidedMode: true,
+  customFasting: true,
 };
 
 const settingsDir = path.join(__dirname, '../../../pages/Settings');
@@ -61,6 +63,8 @@ describe('web settings search index', () => {
       oauthClients: false,
       cycle: false,
       fasting: false,
+      guidedMode: false,
+      customFasting: false,
     }).map((entry) => entry.id);
     expect(ids).not.toContain('coaches');
     expect(ids).not.toContain('oauth-clients');
@@ -72,5 +76,33 @@ describe('web settings search index', () => {
 
   it('finds a setting by another word for it', () => {
     expect(rankSettings(index, 'kg')[0]?.anchor).toBe('weight_unit');
+  });
+
+  it('points a field that is not drawn at the control that shows it', () => {
+    const entries = buildSettingsSearchIndex(t, {
+      isActingOnBehalf: false,
+      oauthClients: false,
+      cycle: true,
+      fasting: true,
+      guidedMode: false,
+      customFasting: false,
+    });
+    const anchors = entries.map((entry) => entry.anchor);
+    expect(anchors).not.toContain('guided-workout-voice');
+    expect(anchors).not.toContain('target-fasting-hours');
+    expect(new Set(entries.map((entry) => entry.id)).size).toBe(entries.length);
+  });
+
+  it('leaves out cycle fields while acting for someone else', () => {
+    const ids = buildSettingsSearchIndex(t, {
+      isActingOnBehalf: true,
+      oauthClients: false,
+      cycle: true,
+      fasting: true,
+      guidedMode: true,
+      customFasting: true,
+    }).map((entry) => entry.id);
+    expect(ids).toContain('cycle-settings');
+    expect(ids).not.toContain('cycle-settings.cycle-mode');
   });
 });

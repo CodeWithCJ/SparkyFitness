@@ -516,22 +516,24 @@ const ServerSettingsScreen: React.FC<ServerSettingsScreenProps> = ({
           </View>
         )}
 
-        <Button
-          variant="ghost"
-          onPress={handleAddNewConfig}
-          accessibilityLabel={t('auth.addServer', {
-            defaultValue: 'Add Server',
-          })}
-          className="self-center flex-row mt-2 py-1 px-0"
-        >
-          <Icon name="add" size={24} color={textLink} />
-          <Text
-            className="ml-2 text-base font-medium"
-            style={{ color: textLink }}
+        <SettingsTarget id="addServer">
+          <Button
+            variant="ghost"
+            onPress={handleAddNewConfig}
+            accessibilityLabel={t('auth.addServer', {
+              defaultValue: 'Add Server',
+            })}
+            className="self-center flex-row mt-2 py-1 px-0"
           >
-            {t('auth.addServer', { defaultValue: 'Add Server' })}
-          </Text>
-        </Button>
+            <Icon name="add" size={24} color={textLink} />
+            <Text
+              className="ml-2 text-base font-medium"
+              style={{ color: textLink }}
+            >
+              {t('auth.addServer', { defaultValue: 'Add Server' })}
+            </Text>
+          </Button>
+        </SettingsTarget>
       </SettingsTargetScrollView>
 
       <ServerConfigModal

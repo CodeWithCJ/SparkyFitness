@@ -24,6 +24,8 @@ const everything: SettingsAvailability = {
   alerts: true,
   medicationReminders: true,
   discreet: false,
+  cycleReady: true,
+  onDeviceScan: true,
 };
 
 const screensDir = path.join(__dirname, '../../src/screens');

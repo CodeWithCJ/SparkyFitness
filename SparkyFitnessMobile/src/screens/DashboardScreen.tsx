@@ -31,7 +31,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
-import { useHideTabBarOnScroll } from '../hooks/useHideTabBarOnScroll';
+import {
+  useHideTabBarOnScroll,
+  useShowTabBarOnChange,
+} from '../hooks/useHideTabBarOnScroll';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import CalendarSheet, {
   type CalendarSheetRef,
@@ -833,6 +836,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         showsVerticalScrollIndicator={false}
         contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
         automaticallyAdjustsScrollIndicatorInsets={usesNativeTabs}
+        onScroll={onTabBarScroll}
+        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
             refreshing={false}
@@ -869,6 +874,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   };
 
   // Render content based on state
+  useShowTabBarOnChange(`${selectedDate}|${connectionStatus}`);
+
   const renderContent = () => {
     // The server is away but the phone holds the day: show what it can.
     // Without a saved summary there are no totals: only the water card shows.
