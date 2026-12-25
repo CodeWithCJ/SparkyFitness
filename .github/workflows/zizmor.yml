@@ -90,15 +90,28 @@ jobs:
                       raise SystemExit(1)
                   return json.loads(result.stdout)
 
+          def stable_route(route):
+              # Only jobs.<job>.steps[n] and runs.steps[n] can shift when
+              # inserting a step. Keep the job, field and any other indices.
+              if route[:1] == [{"Key": "jobs"}]:
+                  index = 3
+              elif route[:1] == [{"Key": "runs"}]:
+                  index = 2
+              else:
+                  return route
+              if (len(route) > index and route[index - 1] == {"Key": "steps"}
+                      and "Index" in route[index]):
+                  return route[:index] + route[index + 1:]
+              return route
+
           def findings(ref):
               for item in audit(ref):
                   primary = next(loc for loc in item["locations"] if loc["symbolic"]["kind"] == "Primary")
                   symbol, source = primary["symbolic"], primary["concrete"]
                   path = symbol["key"]["Local"]["verbatim_path"].removeprefix("./")
                   rule = item["ident"]
-                  # Match the YAML location and offending value, independent of
-                  # line shifts. A removal cannot pay for an unrelated addition.
-                  key = (rule, path, json.dumps(symbol["route"]), source["feature"])
+                  route = stable_route(symbol["route"]["route"])
+                  key = (rule, path, json.dumps(route), source["feature"])
                   yield key, source["location"]["start_point"]["row"] + 1
 
           baseline = collections.Counter(key for key, _ in findings("HEAD^1"))

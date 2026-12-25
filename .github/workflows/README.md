@@ -22,7 +22,7 @@ git ls-files -z '.github/workflows/*.yml' '.github/workflows/*.yaml' ':(glob)**/
 node --test .github/scripts/zizmor.test.cjs
 ```
 
-Follow the annotation to the affected line and the linked rule. The check compares the rule, path, YAML location and reported value, counting duplicates. It fails on new findings, malformed YAML or a scanner error. Removing an existing finding cannot offset a new one. When updating Zizmor, verify the release checksum, update the version and digest in both `zizmor.yml` and `pr-validation-tests.yml`, and run the regression tests.
+Follow the annotation to the affected line and the linked rule. The check compares the rule, path, YAML location and reported value, counting duplicates. In workflows and composite actions it ignores the step number, so inserting a step above an existing finding does not flag it again. Moving the finding to another job or changing the reported value still counts as new. It fails on new findings, malformed YAML or a scanner error. Removing an existing finding cannot offset a new one. When updating Zizmor, verify the release checksum, update the version and digest in both `zizmor.yml` and `pr-validation-tests.yml`, and run the regression tests.
 
 Two kinds of existing reports deserve special attention during review.
 

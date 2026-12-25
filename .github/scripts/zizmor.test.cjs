@@ -124,6 +124,64 @@ test('a removed warning cannot offset a different unpinned step at the same loca
   assert.equal(unchanged.status, 0, unchanged.log);
 });
 
+// This pinned action triggers superfluous-actions in both kinds of step list.
+const flagged =
+  'uses: peter-evans/create-pull-request@c5a7806660adbe173f04e3e038b0ccdcd758773c';
+const workflowStep = clean.replace('run: echo example', flagged);
+const compositeStep = `name: Example
+description: Test
+runs:
+  using: composite
+  steps:
+    - ${flagged}
+`;
+
+for (const [path, definition, indent] of [
+  [file, workflowStep, '      '],
+  ['nested/action.yml', compositeStep, '    '],
+]) {
+  test(`inserting a step in ${path} preserves existing findings and counts duplicates`, (t) => {
+    const before = { [path]: definition };
+    const shifted = definition.replace(
+      flagged,
+      `shell: bash\n${indent}  run: echo before\n${indent}- ${flagged}`,
+    );
+    const moved = compare(t, before, { [path]: shifted });
+    assert.equal(moved.status, 0, moved.log);
+
+    const duplicate = compare(t, before, {
+      [path]: shifted + `${indent}- ${flagged}\n`,
+    });
+    assert.equal(duplicate.status, 1, duplicate.log);
+    assert.equal(
+      duplicate.log.match(/Zizmor::superfluous-actions /g)?.length,
+      1,
+      duplicate.log,
+    );
+
+    const changed = compare(t, before, {
+      [path]: definition.replace(
+        flagged,
+        'uses: peter-evans/create-pull-request@v7',
+      ),
+    });
+    assert.equal(changed.status, 1, changed.log);
+    assert.match(changed.log, /Zizmor::superfluous-actions /);
+  });
+}
+
+test('moving a finding to a different job still fails', (t) => {
+  const result = compare(
+    t,
+    { [file]: workflowStep },
+    {
+      [file]: workflowStep.replace('  example:', '  another:'),
+    },
+  );
+  assert.equal(result.status, 1, result.log);
+  assert.match(result.log, /Zizmor::superfluous-actions /);
+});
+
 test('renamed workflows and nested composite actions cannot evade the scan', (t) => {
   const bad = clean.replace('run: echo example', 'uses: actions/setup-node@v4');
   const result = compare(
