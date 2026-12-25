@@ -1336,6 +1336,13 @@ const activeCaloriesHandler: HealthTypeHandler = {
       ctx.parsedDate,
       exerciseSource
     );
+    // A write stamps its own source, so another one means the ranking kept it.
+    if (result?.source && result.source !== exerciseSource) {
+      return {
+        status: 'skipped',
+        reason: 'A higher-ranked source already has this for the day.',
+      };
+    }
     return { status: 'success', data: result };
   },
 };

@@ -183,6 +183,17 @@ describe('activeCaloriesHandler', () => {
       vi.mocked(exerciseEntryDb.upsertExerciseEntryData).mock.calls[0]![5]
     ).toBe('HealthKit');
   });
+
+  it('reports a total a higher-ranked source kept out as skipped', async () => {
+    vi.mocked(exerciseEntryDb.upsertExerciseEntryData).mockResolvedValueOnce({
+      id: 'entry-1',
+      source: 'Withings',
+    } as never);
+
+    const outcome = await handler.handle({ value: 640, source: 'Fitbit' }, ctx);
+
+    expect(outcome.status).toBe('skipped');
+  });
 });
 
 describe('totalCaloriesHandler', () => {
