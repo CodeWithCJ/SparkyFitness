@@ -255,6 +255,8 @@ export async function createPost(
   await rateLimit('post', userId);
 
   const postId = randomUUID();
+  // Set once every write has succeeded, so COMMIT is what happens next.
+  let commitSent = false;
   try {
     const photos: (StoredPhoto & {
       alt: string | null;
@@ -354,17 +356,12 @@ export async function createPost(
           });
         }
       }
+      commitSent = true;
     });
   } catch (error) {
-    // A lost COMMIT reply can follow a commit that happened, so the files go
-    // only once the post is confirmed absent; the nightly sweep covers the rest.
-    const saved = await asUser(userId, (db) =>
-      db.query('SELECT 1 FROM public.social_posts WHERE id = $1', [postId])
-    ).then(
-      (result) => result.rows.length > 0,
-      () => null
-    );
-    if (saved === false) await removePostPhotos([postId]);
+    // After COMMIT was sent the post may exist, even if it cannot be seen yet,
+    // so the files are left to the nightly sweep.
+    if (!commitSent) await removePostPhotos([postId]);
     if (clientId && isUniqueViolationOn(error, 'uq_social_posts_client')) {
       const existing = await asUser(userId, (db) =>
         findByClientId(db, userId, clientId)
