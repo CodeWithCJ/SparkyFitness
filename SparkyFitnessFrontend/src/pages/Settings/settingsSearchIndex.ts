@@ -1,5 +1,10 @@
 import type { TFunction } from 'i18next';
-import type { SettingsSearchable } from '@workspace/shared';
+import {
+  FEATURE_KEYS,
+  isFeatureOffered,
+  type SettingsSearchable,
+} from '@workspace/shared';
+import { choiceFeatureLabel } from '@/constants/webTabs';
 
 export interface SettingsSearchEntry extends SettingsSearchable {
   id: string;
@@ -10,6 +15,8 @@ export interface SettingsSearchEntry extends SettingsSearchable {
    * or an element id. Without it the section itself is shown.
    */
   anchor?: string;
+  /** The control that reveals `anchor` when it is not drawn. */
+  fallback?: string;
 }
 
 export interface SettingsSearchAvailability {
@@ -22,16 +29,18 @@ export interface SettingsSearchAvailability {
   customFasting: boolean;
   /** Cycle setup is finished; its details show only then. */
   cycleReady: boolean;
-  /** Automatic fasting draws the meal duration. */
-  autoFasting: boolean;
-  /** The calorie adjustment mode and goal method draw these two fields. */
-  activityLevelShown: boolean;
-  negativeAdjustmentShown: boolean;
   /** A service is turned on, so the two selectors are drawn. */
   aiServices: boolean;
+  /** Coaches are on, so their settings are drawn. */
+  coaches: boolean;
 }
 
-type Field = [anchor: string, title: string, keywords?: string];
+type Field = [
+  anchor: string,
+  title: string,
+  keywords?: string,
+  fallback?: string,
+];
 
 export function buildSettingsSearchIndex(
   t: TFunction,
@@ -54,7 +63,7 @@ export function buildSettingsSearchIndex(
     keywords?: string
   ) => {
     entries.push({ id: section, section, title, path: tab, keywords });
-    for (const [anchor, fieldTitle, fieldKeywords] of fields) {
+    for (const [anchor, fieldTitle, fieldKeywords, fallback] of fields) {
       entries.push({
         id: entries.some((e) => e.id === `${section}.${anchor}`)
           ? `${section}.${anchor}.${fieldTitle}`
@@ -64,6 +73,7 @@ export function buildSettingsSearchIndex(
         title: fieldTitle,
         path: `${tab} › ${title}`,
         keywords: fieldKeywords,
+        fallback,
       });
     }
   };
@@ -82,6 +92,15 @@ export function buildSettingsSearchIndex(
         t('settings.search.keywords.dateOfBirth', 'age, birthday'),
       ],
       ['gender', t('settings.profileInformation.gender', 'Gender')],
+      [
+        'menstruation_status',
+        t(
+          'settings.profileInformation.menstruationStatus',
+          'Menstruation status'
+        ),
+        undefined,
+        'gender',
+      ],
       ['height', t('settings.profileInformation.height', 'Height')],
       ['bio', t('settings.profileInformation.bio', 'Bio')],
     ]
@@ -263,7 +282,16 @@ export function buildSettingsSearchIndex(
     profileTab,
     'features',
     t('settings.features.title', 'Features'),
-    [],
+    available.isActingOnBehalf
+      ? []
+      : FEATURE_KEYS.filter((key) => isFeatureOffered(key, 'web')).map(
+          (key): Field => [
+            `feature-${key}`,
+            key === 'cycle'
+              ? t('settings.cycle.title', 'Cycle & Pregnancy')
+              : choiceFeatureLabel(t, key),
+          ]
+        ),
     t(
       'settings.search.keywords.features',
       'turn off, hide, enable, fasting, medications, cycle, mindfulness, oral care'
@@ -293,6 +321,11 @@ export function buildSettingsSearchIndex(
         'hr_zone_resting',
         t('settings.heartRateZones.restingHr', 'Resting heart rate (bpm)'),
       ],
+      [
+        'hr_zone_display',
+        t('settings.search.zoneDisplay', 'Zone display'),
+        t('settings.search.keywords.zoneDisplay', 'bpm, percentage'),
+      ],
     ]
   );
   add(
@@ -307,7 +340,14 @@ export function buildSettingsSearchIndex(
     'data-management',
     t('settings.dataManagement.sectionTitle', 'Data Management'),
     [
-      ['data-import', t('settings.dataImport.title', 'Data Import')],
+      [
+        'data-import',
+        t('settings.dataImport.title', 'Data Import'),
+        t(
+          'settings.search.keywords.dataImport',
+          'CSV, FIT, Flo, diary, exercise'
+        ),
+      ],
       [
         'data-export',
         t('settings.dataManagement.title', 'Data Export'),
@@ -336,7 +376,10 @@ export function buildSettingsSearchIndex(
       [
         'multi-factor-authentication',
         t('settings.mfa.title', 'Multi-Factor Authentication (MFA)'),
-        t('settings.search.keywords.mfa', '2FA, two-factor, authenticator'),
+        t(
+          'settings.search.keywords.mfa',
+          '2FA, two-factor, authenticator, recovery codes'
+        ),
       ],
       ['passkeys', t('settings.passkey.title', 'Passkeys')],
     ]
@@ -345,7 +388,14 @@ export function buildSettingsSearchIndex(
   add(
     nutritionTab,
     'allergen-preferences',
-    t('settings.allergenPreferences.title', 'Allergen Preferences')
+    t('settings.allergenPreferences.title', 'Allergen Preferences'),
+    [
+      [
+        'customAllergen',
+        t('settings.search.customAllergen', 'Custom allergen'),
+      ],
+    ],
+    t('settings.search.keywords.allergens', 'allergy, Open Food Facts')
   );
   add(
     nutritionTab,
@@ -394,10 +444,10 @@ export function buildSettingsSearchIndex(
         ),
       ],
       [
-        available.activityLevelShown
-          ? 'activity-level'
-          : 'calorie-goal-adjustment',
+        'activity-level',
         t('settings.calorieGoalAdjustment.activityLevel', 'Activity level:'),
+        undefined,
+        'calorie-goal-adjustment',
       ],
       [
         'calorie-goal-adjustment',
@@ -408,14 +458,13 @@ export function buildSettingsSearchIndex(
         t('settings.search.keywords.calorieAdjustment', 'exercise calories'),
       ],
       [
-        available.negativeAdjustmentShown
-          ? 'tdee-allow-negative'
-          : 'calorie-goal-adjustment',
+        'tdee-allow-negative',
         t(
           'settings.calorieGoalAdjustment.allowNegativeAdjustment',
           'Allow the fallback projection to lower the target'
         ),
         t('settings.search.keywords.negativeAdjustment', 'negative, deficit'),
+        'calorie-goal-adjustment',
       ],
       [
         'use-external-bmr',
@@ -439,6 +488,91 @@ export function buildSettingsSearchIndex(
         t(
           'settings.search.keywords.goalMode',
           'cut, bulk, maintain, weight loss'
+        ),
+      ],
+      [
+        'energy-unit',
+        t('settings.search.energyUnit', 'Energy Unit'),
+        t('settings.search.keywords.energyUnit', 'kcal, kJ, calories'),
+      ],
+      [
+        'calculation-method-select',
+        t('settings.goalMode.calculationMethodLabel', 'Calculation Method'),
+        t(
+          'settings.search.keywords.calculationMethod',
+          'adaptive TDEE, formula'
+        ),
+      ],
+      [
+        'goal-mode-custom-percentage',
+        t('settings.search.customPercentage', 'Custom goal percentage'),
+        t('settings.search.keywords.customPercentage', 'deficit, surplus'),
+        'goal-mode-select',
+      ],
+      [
+        'goal-mode-select',
+        t('settings.search.weeklyWeightGoal', 'Weekly weight goal'),
+        t('settings.search.keywords.weeklyWeight', 'lose, gain, per week'),
+      ],
+      [
+        'calorie-cycling',
+        t('settings.search.calorieCycling', 'Calorie cycling'),
+        t('settings.search.keywords.calorieCycling', 'training day, rest day'),
+      ],
+      [
+        'adaptive-activity-separate',
+        t(
+          'settings.search.activitySeparate',
+          'Count activity calories separately'
+        ),
+        undefined,
+        'calorie-goal-adjustment',
+      ],
+      [
+        'exercise-split-goal',
+        t('settings.search.exerciseSplit', 'Exercise calorie macro split'),
+        t('settings.search.keywords.exerciseSplit', 'protein, carbs, fat'),
+        'adjust-macros-with-exercise',
+      ],
+      ...(available.isActingOnBehalf
+        ? []
+        : ([
+            [
+              'breastfeeding-switch',
+              t('settings.search.breastfeeding', 'Breastfeeding calories'),
+              t('settings.search.keywords.breastfeeding', 'nursing, lactation'),
+            ],
+          ] as Field[])),
+      [
+        'fat-breakdown-algorithm',
+        t('settings.nutrientAlgorithms.fatTitle', 'Fat Breakdown Algorithm'),
+      ],
+      [
+        'mineral-calculation-algorithm',
+        t(
+          'settings.nutrientAlgorithms.mineralTitle',
+          'Mineral Calculation Algorithm'
+        ),
+      ],
+      [
+        'vitamin-calculation-algorithm',
+        t(
+          'settings.nutrientAlgorithms.vitaminTitle',
+          'Vitamin Calculation Algorithm'
+        ),
+      ],
+      [
+        'sugar-calculation-algorithm',
+        t(
+          'settings.nutrientAlgorithms.sugarTitle',
+          'Sugar Calculation Algorithm'
+        ),
+      ],
+      [
+        'added-sugar-algorithm',
+        t(
+          'settings.nutrientAlgorithms.addedSugarTitle',
+          'Added Sugar Algorithm'
         ),
       ],
       [
@@ -536,11 +670,10 @@ export function buildSettingsSearchIndex(
             t('settings.search.keywords.preEndAlert', 'reminder, notification'),
           ],
           [
-            available.autoFasting
-              ? 'meal-duration-minutes'
-              : 'auto-calculate-fasting',
+            'meal-duration-minutes',
             t('fasting.settings.mealDuration', 'Meal duration'),
             t('settings.search.keywords.mealDuration', 'eating time'),
+            'auto-calculate-fasting',
           ],
         ]
       : []
@@ -580,6 +713,15 @@ export function buildSettingsSearchIndex(
               'Show Fertile Window Predictions'
             ),
             t('settings.search.keywords.fertileWindow', 'ovulation'),
+          ],
+          [
+            'settings-conditions',
+            t('settings.cycle.conditions', 'Health Conditions'),
+            t('settings.search.keywords.conditions', 'PCOS, endometriosis'),
+          ],
+          [
+            'settings-export',
+            t('settings.cycle.exportData', 'Export your data'),
           ],
           ['discreet-mode', t('settings.cycle.discreetMode', 'Discreet mode')],
         ]
@@ -622,7 +764,66 @@ export function buildSettingsSearchIndex(
     ]
   );
   if (!available.isActingOnBehalf) {
-    add(wellnessTab, 'coaches', t('coaches.settings.title', 'Coaches'));
+    add(
+      wellnessTab,
+      'coaches',
+      t('coaches.settings.title', 'Coaches'),
+      available.coaches
+        ? [
+            ['coach-about-me', t('coaches.aboutMe.title', 'About me')],
+            ['coach-diet', t('coaches.aboutMe.diet', 'Diet')],
+            [
+              'coach-tone',
+              t('coaches.aboutMe.tone', 'Tone'),
+              t('settings.search.keywords.coachTone', 'personality, style'),
+            ],
+            ['coach-avoid', t('coaches.aboutMe.foodsAvoid', 'Foods to avoid')],
+            ['coach-prefer', t('coaches.aboutMe.foodsPrefer', 'Foods I like')],
+            [
+              'coach-notes',
+              t('coaches.aboutMe.notes', 'Anything else coaches should know'),
+            ],
+            [
+              'coach-checkin-times',
+              t('coaches.schedule.title', 'When coaches check in'),
+              t(
+                'settings.search.keywords.checkInTimes',
+                'schedule, time, notification'
+              ),
+            ],
+            [
+              'coach-max-messages',
+              t(
+                'coaches.schedule.maxMessages',
+                'At most this many messages a day'
+              ),
+            ],
+            [
+              'coach-pause',
+              t('coaches.pause.title', 'Pause coaches'),
+              t('settings.search.keywords.pauseCoaches', 'sick, travel, mute'),
+            ],
+            [
+              'coach-check-in-now',
+              t('coaches.checkInNow.title', 'Check in now'),
+            ],
+            [
+              'coach-list',
+              t('coaches.list.title', 'Your coaches'),
+              t(
+                'settings.search.keywords.coachList',
+                'recovery, nutrition, sleep, training, habits'
+              ),
+            ],
+            [
+              'coach-knowledge',
+              t('coaches.knowledge.title', 'What my coaches know'),
+              undefined,
+              'coach-list',
+            ],
+          ]
+        : []
+    );
   }
   add(
     wellnessTab,
@@ -657,6 +858,21 @@ export function buildSettingsSearchIndex(
           'Default Barcode Provider'
         ),
       ],
+      [
+        'barcode-fallback-off',
+        t(
+          'settings.search.barcodeFallback',
+          'Open Food Facts barcode fallback'
+        ),
+        undefined,
+        'barcode-provider',
+      ],
+      [
+        'openfoodfacts-product-language',
+        t('settings.search.offLanguage', 'Open Food Facts product language'),
+        t('settings.search.keywords.offContributions', 'contribute'),
+        'food-provider',
+      ],
     ],
     t(
       'settings.search.keywords.providers',
@@ -667,26 +883,66 @@ export function buildSettingsSearchIndex(
     developerTab,
     'ai-service',
     t('settings.aiService.title', 'AI Service'),
-    available.aiServices
-      ? [
-          [
-            'active-ai-provider-select',
-            t(
-              'settings.aiService.userSettings.activeProvider',
-              'Chat configuration'
-            ),
-            t('settings.search.keywords.chatModel', 'active AI service'),
-          ],
-          [
-            'active-vision-ai-provider-select',
-            t(
-              'settings.aiService.userSettings.activeVisionProvider',
-              'Vision configuration'
-            ),
-            t('settings.search.keywords.visionModel', 'photo, label scan'),
-          ],
-        ]
-      : [],
+    [
+      [
+        'chat-write-mode-title',
+        t('settings.search.chatWriteMode', 'Chat write access'),
+        t('settings.search.keywords.chatWrite', 'confirm changes, permissions'),
+      ],
+      [
+        'voice-input-enabled',
+        t('settings.search.voiceInput', 'Voice input'),
+        t('settings.search.keywords.voiceInput', 'microphone, speech'),
+      ],
+      [
+        'voice-recognition-mode',
+        t('settings.search.voiceRecognition', 'Voice recognition'),
+        t('settings.search.keywords.voiceRecognition', 'transcription'),
+        'voice-input-enabled',
+      ],
+      [
+        'active-voice-ai-provider-select',
+        t('settings.search.voiceModel', 'Voice model'),
+        undefined,
+        'voice-input-enabled',
+      ],
+      [
+        'auto_clear_history',
+        t('settings.search.autoClearHistory', 'Auto clear chat history'),
+        t('settings.search.keywords.clearHistory', 'delete messages'),
+      ],
+      [
+        'ai_assisted_conversions',
+        t('settings.search.aiConversions', 'AI-assisted unit conversions'),
+        undefined,
+        'auto_clear_history',
+      ],
+      [
+        'show_token_stats',
+        t('settings.search.tokenStats', 'Show token usage'),
+        t('settings.search.keywords.tokenStats', 'cost'),
+      ],
+      ...(available.aiServices
+        ? ([
+            [
+              'active-ai-provider-select',
+              t(
+                'settings.aiService.userSettings.activeProvider',
+                'Chat configuration'
+              ),
+              t('settings.search.keywords.chatModel', 'active AI service'),
+            ],
+            [
+              'active-vision-ai-provider-select',
+              t(
+                'settings.aiService.userSettings.activeVisionProvider',
+                'Vision configuration'
+              ),
+              t('settings.search.keywords.visionModel', 'photo, label scan'),
+            ],
+          ] as Field[])
+        : []),
+    ],
     t('settings.search.keywords.aiService', 'OpenAI, Gemini, Claude, model')
   );
   add(

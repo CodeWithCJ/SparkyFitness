@@ -1,4 +1,4 @@
-import { usePreferences } from '@/contexts/PreferencesContext';
+import { useCoachesAvailable } from '@/hooks/Coaches/useCoaches';
 import { useAIServices } from '@/hooks/AI/useAIServiceSettings';
 import { useFastingPreferences } from '@/hooks/Fasting/useFasting';
 import { useCycleSettings } from '@/hooks/useCycle';
@@ -28,6 +28,7 @@ export function SettingsSearch() {
   const { isActingOnBehalf } = useActiveUser();
   const { data: oauth } = useOAuthAuthorizations();
   const { isShown } = useWebFeatures();
+  const coaches = useCoachesAvailable();
   const { enabled: guidedMode } = useGuidedWorkoutPreferences();
   const [query, setQuery] = useState('');
   const searching = query.trim() !== '';
@@ -41,8 +42,6 @@ export function SettingsSearch() {
     enabled: cycle && !isActingOnBehalf,
   });
   const { data: aiServices } = useAIServices({ enabled: searching });
-  const { calorieGoalAdjustmentMode, goalModeCalculationMethod } =
-    usePreferences();
 
   const results = query.trim()
     ? rankSettings(
@@ -53,14 +52,9 @@ export function SettingsSearch() {
           fasting,
           guidedMode,
           customFasting: fastingPreferences?.default_protocol === 'Custom',
-          autoFasting: fastingPreferences?.auto_calculate ?? false,
           cycleReady: !!cycleSettings?.onboarded_at,
-          activityLevelShown:
-            calorieGoalAdjustmentMode === 'tdee' ||
-            calorieGoalAdjustmentMode === 'adaptive' ||
-            goalModeCalculationMethod === 'adaptive',
-          negativeAdjustmentShown: calorieGoalAdjustmentMode === 'tdee',
           aiServices: aiServices?.some((s) => s.is_active) ?? false,
+          coaches,
         }),
         query
       )
@@ -69,7 +63,12 @@ export function SettingsSearch() {
   const open = (entry: SettingsSearchEntry) => {
     setQuery('');
     navigate(`/settings?section=${entry.section}`, {
-      state: { settingsJump: { anchor: entry.anchor ?? null } },
+      state: {
+        settingsJump: {
+          anchor: entry.anchor ?? null,
+          fallback: entry.fallback,
+        },
+      },
     });
   };
 

@@ -24,14 +24,11 @@ jest.mock('@/hooks/Fasting/useFasting', () => ({
 jest.mock('@/hooks/AI/useAIServiceSettings', () => ({
   useAIServices: () => ({ data: [] }),
 }));
+jest.mock('@/hooks/Coaches/useCoaches', () => ({
+  useCoachesAvailable: () => false,
+}));
 jest.mock('@/hooks/useCycle', () => ({
   useCycleSettings: () => ({ data: undefined }),
-}));
-jest.mock('@/contexts/PreferencesContext', () => ({
-  usePreferences: () => ({
-    calorieGoalAdjustmentMode: 'dynamic',
-    goalModeCalculationMethod: 'manual',
-  }),
 }));
 jest.mock('@/utils/guidedWorkoutPreferences', () => ({
   useGuidedWorkoutPreferences: () => ({ enabled: false }),
@@ -52,7 +49,11 @@ describe('SettingsSearch', () => {
 
     expect(mockNavigate).toHaveBeenCalledWith(
       '/settings?section=account-security',
-      { state: { settingsJump: { anchor: 'passkeys' } } }
+      {
+        state: {
+          settingsJump: { anchor: 'passkeys', fallback: undefined },
+        },
+      }
     );
     expect(screen.queryByRole('list')).toBeNull();
   });

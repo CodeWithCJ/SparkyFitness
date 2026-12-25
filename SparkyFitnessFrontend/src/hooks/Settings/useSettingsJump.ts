@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { settingsSectionElementId } from './useOpenSettingsSections';
 
 export interface SettingsJumpState {
-  settingsJump?: { anchor: string | null };
+  settingsJump?: { anchor: string | null; fallback?: string };
 }
 
 const FIRST_LOOK_MS = 250;
@@ -29,14 +29,17 @@ export function useSettingsJump(
   useEffect(() => {
     const jump = state?.settingsJump;
     if (!jump || !section) return;
-    const { anchor } = jump;
+    const { anchor, fallback } = jump;
     let tries = 0;
     let timer: ReturnType<typeof setTimeout>;
     let highlighted: Element | null = null;
 
     const look = () => {
       tries += 1;
-      const target = anchor ? findSetting(anchor) : null;
+      // The fallback is the control that reveals a setting that is not drawn.
+      const target = anchor
+        ? (findSetting(anchor) ?? (fallback ? findSetting(fallback) : null))
+        : null;
       if (target) {
         target.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
         target.classList.add(...HIGHLIGHT_CLASSES);
