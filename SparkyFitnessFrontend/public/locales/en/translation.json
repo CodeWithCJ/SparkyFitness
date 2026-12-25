@@ -4215,7 +4215,8 @@
         "voiceInput": "microphone, speech",
         "voiceRecognition": "transcription",
         "clearHistory": "delete messages",
-        "tokenStats": "cost"
+        "tokenStats": "cost",
+        "sourceRanking": "measurement priority, duplicate, preferred source"
       },
       "placeholder": "Search settings",
       "clear": "Clear search",

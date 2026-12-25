@@ -555,7 +555,15 @@ export default function FeatureSettingsScreen(
           return (
             <SettingsRowGroup key={group} title={groupLabel(t, group)}>
               {keys.map((key) => (
-                <SettingsTarget key={key} id={`feature.${key}`}>
+                <SettingsTarget
+                  key={key}
+                  id={`feature.${key}`}
+                  standsInFor={[
+                    key === 'recipeBook' &&
+                      !showRecipeBook &&
+                      'feature.recipesTab',
+                  ]}
+                >
                   <FeatureRows feature={key} />
                 </SettingsTarget>
               ))}

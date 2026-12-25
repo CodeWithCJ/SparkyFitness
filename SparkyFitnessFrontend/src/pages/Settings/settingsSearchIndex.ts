@@ -818,8 +818,6 @@ export function buildSettingsSearchIndex(
             [
               'coach-knowledge',
               t('coaches.knowledge.title', 'What my coaches know'),
-              undefined,
-              'coach-list',
             ],
           ]
         : []
@@ -859,6 +857,14 @@ export function buildSettingsSearchIndex(
         ),
       ],
       [
+        'measurement-source-ranking',
+        t('settings.measurementSources.rank', 'Rank sources'),
+        t(
+          'settings.search.keywords.sourceRanking',
+          'measurement priority, duplicate, preferred source'
+        ),
+      ],
+      [
         'barcode-fallback-off',
         t(
           'settings.search.barcodeFallback',
@@ -871,7 +877,6 @@ export function buildSettingsSearchIndex(
         'openfoodfacts-product-language',
         t('settings.search.offLanguage', 'Open Food Facts product language'),
         t('settings.search.keywords.offContributions', 'contribute'),
-        'food-provider',
       ],
     ],
     t(
@@ -914,8 +919,6 @@ export function buildSettingsSearchIndex(
       [
         'ai_assisted_conversions',
         t('settings.search.aiConversions', 'AI-assisted unit conversions'),
-        undefined,
-        'auto_clear_history',
       ],
       [
         'show_token_stats',

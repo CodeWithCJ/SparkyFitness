@@ -109,6 +109,9 @@ export function buildSettingsSearchIndex(
     aiCoaches: t('featureSettings.aiCoaches.title', {
       defaultValue: 'Coaches',
     }),
+    recipeBook: t('featureSettings.recipeBook.title', {
+      defaultValue: 'Recipe book',
+    }),
     recipesTab: t('featureSettings.recipesTab.title', {
       defaultValue: 'Recipes tab',
     }),
