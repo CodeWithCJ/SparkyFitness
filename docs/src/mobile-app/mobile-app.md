@@ -16,7 +16,6 @@ Join the Testflight beta program to get early access to new features and updates
 
 [Join Testflight](https://testflight.apple.com/join/9Yz8PzpR)
 
-
 ## Android
 
 ### Install APK
@@ -53,6 +52,28 @@ The Android version is available as a google play store beta. You can join the b
 ### Health Connect sync
 
 Overnight HRV and resting heart rate appear on sleep entries when HRV and Resting Heart Rate sync are enabled.
+
+## Finding your way around
+
+**Settings** is grouped under headings. Some rows show only when they apply to you.
+
+| Group             | What it holds                                         |
+| ----------------- | ----------------------------------------------------- |
+| Connection & sync | Server, Offline, Health Data Sync                     |
+| General           | App Settings, Notifications, Features, Family Diaries |
+| Goals & nutrition | Goals, Calories & BMR, Food, Fasting                  |
+| Training & health | Workout, Custom Measurements, Cycle & Pregnancy       |
+| AI assistant      | AI, Coaches, Voice settings                           |
+| Devices           | Watch, NFC tags                                       |
+| Help & about      | What's New, View Logs, Share Diagnostic Report, About |
+
+**App Settings** holds the look of the app, the **Dashboard**, **Diary**, **Reports** and **Quick Actions** layouts, display units, and sound and haptics.
+
+Type in **Search settings** at the top to find a single setting. Tapping a result opens its screen, scrolls to the setting and highlights it.
+
+The **Library** tab lists its pages under **Food & drink**, **Training**, **Health** and **Progress**.
+
+The bottom bar gets out of the way as you scroll down the Dashboard, Diary, Library or Settings, and returns when you scroll up. It stays while a workout or recording is running and while a screen reader is on. With Liquid Glass tabs on iPhone, the bar shrinks instead.
 
 ## Watch apps
 

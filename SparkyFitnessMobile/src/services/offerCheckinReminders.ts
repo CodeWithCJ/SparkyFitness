@@ -24,7 +24,7 @@ export async function offerCheckinReminders(t: TFunction): Promise<void> {
     t('mood.reminderOfferTitle', { defaultValue: 'Remind me daily?' }),
     t('mood.reminderOfferBody', {
       defaultValue:
-        'Get a reminder each evening to check in. You can change the time or add more in Settings → App Settings → Notifications.',
+        'Get a reminder each evening to check in. You can change the time or add more in Settings → Notifications.',
     }),
     [
       {

@@ -31,6 +31,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
+import { useHideTabBarOnScroll } from '../hooks/useHideTabBarOnScroll';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import CalendarSheet, {
   type CalendarSheetRef,
@@ -574,6 +575,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const [chartPage, setChartPage] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding();
+  const onTabBarScroll = useHideTabBarOnScroll();
   const dashboardCardOrder = useAppPreferencesStore(
     (s) => s.dashboardCardOrder
   );
@@ -979,6 +981,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           paddingBottom: 80 + activeWorkoutBarPadding,
         }}
         showsVerticalScrollIndicator={false}
+        onScroll={onTabBarScroll}
         scrollEventThrottle={16}
         contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
         automaticallyAdjustsScrollIndicatorInsets={usesNativeTabs}

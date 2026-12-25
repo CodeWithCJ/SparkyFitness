@@ -1,6 +1,10 @@
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 
@@ -355,7 +359,7 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingTop: 16,
@@ -375,9 +379,11 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
         </Text>
         <AddMenuPreview cards={cards} groups={previewGroups} />
 
-        <Text className="text-text-primary text-base font-semibold mt-8 mb-1">
-          {t('addMenuSettings.cardsTitle', { defaultValue: 'Tiles' })}
-        </Text>
+        <SettingsTarget id="quickActionTiles">
+          <Text className="text-text-primary text-base font-semibold mt-8 mb-1">
+            {t('addMenuSettings.cardsTitle', { defaultValue: 'Tiles' })}
+          </Text>
+        </SettingsTarget>
         <Text className="text-text-secondary text-sm mb-4">
           {t('addMenuSettings.cardsDescription', {
             defaultValue:
@@ -494,7 +500,7 @@ const AddMenuSettingsScreen: React.FC<AddMenuSettingsScreenProps> = ({
             </Text>
           </Button>
         </View>
-      </ScrollView>
+      </SettingsTargetScrollView>
     </View>
   );
 };

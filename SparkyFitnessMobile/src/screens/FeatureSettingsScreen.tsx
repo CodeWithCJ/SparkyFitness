@@ -1,5 +1,9 @@
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import type { ReactElement } from 'react';
-import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -494,7 +498,7 @@ export default function FeatureSettingsScreen(
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingBottom: insets.bottom + 80 + activeWorkoutBarPadding,
@@ -518,7 +522,9 @@ export default function FeatureSettingsScreen(
           return (
             <SettingsRowGroup key={group} title={groupLabel(t, group)}>
               {keys.map((key) => (
-                <FeatureRows key={key} feature={key} />
+                <SettingsTarget key={key} id={`feature.${key}`}>
+                  <FeatureRows feature={key} />
+                </SettingsTarget>
               ))}
             </SettingsRowGroup>
           );
@@ -529,7 +535,7 @@ export default function FeatureSettingsScreen(
               'Turning a feature off only hides it: nothing is deleted, and syncs and imports keep running.',
           })}
         </Text>
-      </ScrollView>
+      </SettingsTargetScrollView>
     </View>
   );
 }

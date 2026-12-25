@@ -3,12 +3,15 @@ import {
   forgetServerOfflineData,
 } from '../offline/leaveServerGuard';
 import { clearBackgroundWater } from '../services/backgroundWater';
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   View,
   Text,
-  ScrollView,
   TouchableOpacity,
   Pressable,
   Alert,
@@ -353,7 +356,7 @@ const ServerSettingsScreen: React.FC<ServerSettingsScreenProps> = ({
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingBottom: insets.bottom + 80 + activeWorkoutBarPadding,
@@ -438,26 +441,30 @@ const ServerSettingsScreen: React.FC<ServerSettingsScreenProps> = ({
         )}
 
         {isConnected && activeConfig?.authType === 'session' && (
-          <SettingsRow
-            icon="fingerprint"
-            title={t('screens.passkeys', { defaultValue: 'Passkeys' })}
-            onPress={() => navigation.navigate('PasskeySettings')}
-            iconColor={accentPrimary}
-          />
+          <SettingsTarget id="passkeys" spaced>
+            <SettingsRow
+              icon="fingerprint"
+              title={t('screens.passkeys', { defaultValue: 'Passkeys' })}
+              onPress={() => navigation.navigate('PasskeySettings')}
+              iconColor={accentPrimary}
+            />
+          </SettingsTarget>
         )}
 
         {/* Shown whether or not email & password login is enabled: the server
             accepts a password change from a session either way, but refuses
             account-level actions from API keys. */}
         {isConnected && activeConfig?.authType === 'session' && (
-          <SettingsRow
-            icon="lock-closed"
-            title={t('changePassword.title', {
-              defaultValue: 'Change password',
-            })}
-            onPress={() => navigation.navigate('ChangePassword')}
-            iconColor={accentPrimary}
-          />
+          <SettingsTarget id="changePassword" spaced>
+            <SettingsRow
+              icon="lock-closed"
+              title={t('changePassword.title', {
+                defaultValue: 'Change password',
+              })}
+              onPress={() => navigation.navigate('ChangePassword')}
+              iconColor={accentPrimary}
+            />
+          </SettingsTarget>
         )}
 
         {otherConfigs.length > 0 && (
@@ -525,7 +532,7 @@ const ServerSettingsScreen: React.FC<ServerSettingsScreenProps> = ({
             {t('auth.addServer', { defaultValue: 'Add Server' })}
           </Text>
         </Button>
-      </ScrollView>
+      </SettingsTargetScrollView>
 
       <ServerConfigModal
         visible={unifiedModalVisible}

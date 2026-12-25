@@ -1,6 +1,10 @@
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import React, { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, Text, ScrollView } from 'react-native';
+import { View, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
@@ -202,7 +206,7 @@ const DiarySettingsScreen: React.FC<DiarySettingsScreenProps> = () => {
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingTop: 16,
@@ -213,51 +217,57 @@ const DiarySettingsScreen: React.FC<DiarySettingsScreenProps> = () => {
         }
       >
         <SettingsRowGroup>
-          <SettingsRow
-            title={t('diarySettings.summary', {
-              defaultValue: 'Diary Summary',
-            })}
-            subtitle={t('diarySettings.summarySubtitle', {
-              defaultValue: 'Show calories and macronutrients',
-            })}
-            rightAccessory={
-              <Switch
-                accessibilityLabel={t('diarySettings.summary', {
-                  defaultValue: 'Diary Summary',
-                })}
-                value={diarySummaryVisible}
-                onValueChange={setDiarySummaryVisible}
-              />
-            }
-          />
-          <SettingsRow
-            title={t('diarySettings.liveDailyTotals', {
-              defaultValue: 'Live Daily Totals',
-            })}
-            subtitle={t('diarySettings.liveDailyTotalsSubtitle', {
-              defaultValue:
-                'Show live daily calorie and macro totals when adding or editing food',
-            })}
-            rightAccessory={
-              <Switch
-                accessibilityLabel={t('diarySettings.liveDailyTotals', {
-                  defaultValue: 'Live Daily Totals',
-                })}
-                value={liveDailyTotalsEnabled}
-                onValueChange={setLiveDailyTotalsEnabled}
-              />
-            }
-          />
+          <SettingsTarget id="diarySummary">
+            <SettingsRow
+              title={t('diarySettings.summary', {
+                defaultValue: 'Diary Summary',
+              })}
+              subtitle={t('diarySettings.summarySubtitle', {
+                defaultValue: 'Show calories and macronutrients',
+              })}
+              rightAccessory={
+                <Switch
+                  accessibilityLabel={t('diarySettings.summary', {
+                    defaultValue: 'Diary Summary',
+                  })}
+                  value={diarySummaryVisible}
+                  onValueChange={setDiarySummaryVisible}
+                />
+              }
+            />
+          </SettingsTarget>
+          <SettingsTarget id="liveTotals">
+            <SettingsRow
+              title={t('diarySettings.liveDailyTotals', {
+                defaultValue: 'Live Daily Totals',
+              })}
+              subtitle={t('diarySettings.liveDailyTotalsSubtitle', {
+                defaultValue:
+                  'Show live daily calorie and macro totals when adding or editing food',
+              })}
+              rightAccessory={
+                <Switch
+                  accessibilityLabel={t('diarySettings.liveDailyTotals', {
+                    defaultValue: 'Live Daily Totals',
+                  })}
+                  value={liveDailyTotalsEnabled}
+                  onValueChange={setLiveDailyTotalsEnabled}
+                />
+              }
+            />
+          </SettingsTarget>
         </SettingsRowGroup>
 
-        <Text className="text-base font-semibold text-text-primary mb-4">
-          {t('diarySettings.customNutrientDisplay', {
-            defaultValue: 'Custom Nutrient Display',
-          })}
-        </Text>
+        <SettingsTarget id="diaryNutrients" spaced>
+          <Text className="text-base font-semibold text-text-primary mb-4">
+            {t('diarySettings.customNutrientDisplay', {
+              defaultValue: 'Custom Nutrient Display',
+            })}
+          </Text>
+        </SettingsTarget>
 
         {renderContent()}
-      </ScrollView>
+      </SettingsTargetScrollView>
     </View>
   );
 };

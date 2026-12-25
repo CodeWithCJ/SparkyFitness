@@ -4139,6 +4139,39 @@
       },
       "loadError": "Could not load this chat setting.",
       "saveError": "Could not save this chat setting."
+    },
+    "search": {
+      "avatar": "Profile picture",
+      "keywords": {
+        "dateOfBirth": "age, birthday",
+        "language": "translation, locale",
+        "weightUnit": "kg, lbs, pounds, metric",
+        "measurementUnit": "cm, inches, metric",
+        "distanceUnit": "km, miles",
+        "glucoseUnit": "mg/dL, mmol/L, sugar",
+        "temperatureUnit": "celsius, fahrenheit",
+        "energyUnit": "kcal, kJ, calories",
+        "alcohol": "alcohol",
+        "bedtime": "sleep",
+        "features": "turn off, hide, enable, fasting, medications, cycle, mindfulness, oral care",
+        "tabs": "navigation, menu",
+        "familyAccess": "sharing, delegate, permissions",
+        "dataExport": "download, backup, CSV",
+        "email": "change email",
+        "mfa": "2FA, two-factor, authenticator",
+        "customMeals": "meal categories, meal types",
+        "calorieAdjustment": "exercise calories",
+        "goalMode": "cut, bulk, maintain, weight loss",
+        "water": "hydration, drink",
+        "customCategories": "measurements, habits, routines",
+        "providers": "integrations, sync, Garmin, Fitbit, Withings, Oura, Open Food Facts, USDA",
+        "aiService": "OpenAI, Gemini, Claude, model",
+        "apiKeys": "token",
+        "developer": "API documentation, Swagger"
+      },
+      "placeholder": "Search settings",
+      "clear": "Clear search",
+      "noResults": "No settings found"
     }
   },
   "admin": {

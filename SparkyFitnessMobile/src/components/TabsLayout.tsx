@@ -22,6 +22,8 @@ import { withErrorBoundary } from './ScreenErrorBoundary';
 import ActiveWorkoutBar, {
   setActiveWorkoutBarTabBarHeight,
 } from './ActiveWorkoutBar';
+import HideableTabBar from './HideableTabBar';
+import { useTabBarVisibilityStore } from '../stores/tabBarVisibilityStore';
 import CustomTabBar from './CustomTabBar';
 import { ReadableWidthLayout } from './ReadableWidthLayout';
 import WhatsNewBanner, {
@@ -357,10 +359,13 @@ export function NativeTabsLayout({
         // which swaps and remounts this navigator — keeps the user on the tab
         // they came from. Defaults to Dashboard on a cold start.
         initialRouteName={getLastActiveTab()}
+        // iOS shrinks the Liquid Glass bar while scrolling down.
+        minimizeBehavior="onScrollDown"
         tabBarActiveTintColor={activeTintColor}
         tabBarInactiveTintColor={inactiveTintColor}
         screenListeners={{
           state: (event) => {
+            useTabBarVisibilityStore.getState().setHidden(false);
             const state = event.data?.state;
             if (!state?.routes) return;
             const route = state.routes[state.index ?? 0];
@@ -455,6 +460,7 @@ export function FallbackTabsLayout({
       initialRouteName={getLastActiveTab()}
       screenListeners={{
         state: (event) => {
+          useTabBarVisibilityStore.getState().setHidden(false);
           const state = event.data?.state;
           if (!state?.routes) return;
           const route = state.routes[state.index ?? 0];
@@ -466,14 +472,14 @@ export function FallbackTabsLayout({
       }}
       screenLayout={renderFallbackTabScreen}
       tabBar={(props) => (
-        <View collapsable={false}>
+        <HideableTabBar>
           <WhatsNewBanner reserveAddButtonClearance />
           <ActiveWorkoutBar variant="embedded" />
           <CustomTabBar
             {...props}
             iconOverrides={recipesTabOn ? RECIPES_TAB_ICONS : undefined}
           />
-        </View>
+        </HideableTabBar>
       )}
     >
       <FallbackTab.Screen

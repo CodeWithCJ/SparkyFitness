@@ -1,5 +1,9 @@
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import { useCallback, useState } from 'react';
-import { View, Text, ScrollView } from 'react-native';
+import { View, Text } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -93,7 +97,7 @@ export default function ChatSettingsScreen(
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingBottom: insets.bottom + 80,
@@ -120,29 +124,31 @@ export default function ChatSettingsScreen(
         ) : (
           <>
             <SettingsRowGroup>
-              <SettingsRow
-                title={t('voiceSettings.title', {
-                  defaultValue: 'Voice input',
-                })}
-                subtitleNumberOfLines={0}
-                subtitle={t('voiceSettings.syncHint', {
-                  defaultValue:
-                    'These settings apply to web and mobile. Turning voice input off hides the microphone without changing your model selection.',
-                })}
-                rightAccessory={
-                  <Switch
-                    accessibilityLabel={t('voiceSettings.title', {
-                      defaultValue: 'Voice input',
-                    })}
-                    value={enabled}
-                    disabled={mutation.isPending}
-                    onValueChange={(value) => {
-                      setChoosingAi(false);
-                      mutation.mutate({ voice_input_enabled: value });
-                    }}
-                  />
-                }
-              />
+              <SettingsTarget id="voiceInput">
+                <SettingsRow
+                  title={t('voiceSettings.title', {
+                    defaultValue: 'Voice input',
+                  })}
+                  subtitleNumberOfLines={0}
+                  subtitle={t('voiceSettings.syncHint', {
+                    defaultValue:
+                      'These settings apply to web and mobile. Turning voice input off hides the microphone without changing your model selection.',
+                  })}
+                  rightAccessory={
+                    <Switch
+                      accessibilityLabel={t('voiceSettings.title', {
+                        defaultValue: 'Voice input',
+                      })}
+                      value={enabled}
+                      disabled={mutation.isPending}
+                      onValueChange={(value) => {
+                        setChoosingAi(false);
+                        mutation.mutate({ voice_input_enabled: value });
+                      }}
+                    />
+                  }
+                />
+              </SettingsTarget>
             </SettingsRowGroup>
             {enabled && (
               <View className="bg-surface rounded-xl p-4 gap-4">
@@ -269,7 +275,7 @@ export default function ChatSettingsScreen(
             </Text>
           </>
         )}
-      </ScrollView>
+      </SettingsTargetScrollView>
     </View>
   );
 }

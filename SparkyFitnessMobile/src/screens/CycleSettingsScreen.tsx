@@ -1,6 +1,10 @@
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import React, { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, ScrollView, Alert, Text } from 'react-native';
+import { View, Alert, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import * as Sharing from 'expo-sharing';
@@ -326,7 +330,7 @@ const CycleSettingsScreen: React.FC<CycleSettingsScreenProps> = ({
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingTop: 16,
@@ -392,38 +396,42 @@ const CycleSettingsScreen: React.FC<CycleSettingsScreenProps> = ({
                 defaultValue: 'Feature Configuration',
               })}
             >
-              <SettingsRow
-                title={t('cycleSettings.fields.trackingMode', {
-                  defaultValue: 'Tracking Mode',
-                })}
-                rightAccessory={
-                  <BottomSheetPicker
-                    value={settings.mode}
-                    options={modeOptions}
-                    onSelect={handleModeChange}
-                    title={t('cycleSettings.pickers.mode', {
-                      defaultValue: 'Select Mode',
-                    })}
-                    containerStyle={{ flex: 1, maxWidth: 200 }}
-                  />
-                }
-              />
-              <SettingsRow
-                title={t('cycleSettings.fields.birthControl', {
-                  defaultValue: 'Birth Control Method',
-                })}
-                rightAccessory={
-                  <BottomSheetPicker
-                    value={settings.birth_control_method}
-                    options={bcOptions}
-                    onSelect={handleBcChange}
-                    title={t('cycleSettings.pickers.method', {
-                      defaultValue: 'Select Method',
-                    })}
-                    containerStyle={{ flex: 1, maxWidth: 200 }}
-                  />
-                }
-              />
+              <SettingsTarget id="trackingMode">
+                <SettingsRow
+                  title={t('cycleSettings.fields.trackingMode', {
+                    defaultValue: 'Tracking Mode',
+                  })}
+                  rightAccessory={
+                    <BottomSheetPicker
+                      value={settings.mode}
+                      options={modeOptions}
+                      onSelect={handleModeChange}
+                      title={t('cycleSettings.pickers.mode', {
+                        defaultValue: 'Select Mode',
+                      })}
+                      containerStyle={{ flex: 1, maxWidth: 200 }}
+                    />
+                  }
+                />
+              </SettingsTarget>
+              <SettingsTarget id="birthControl">
+                <SettingsRow
+                  title={t('cycleSettings.fields.birthControl', {
+                    defaultValue: 'Birth Control Method',
+                  })}
+                  rightAccessory={
+                    <BottomSheetPicker
+                      value={settings.birth_control_method}
+                      options={bcOptions}
+                      onSelect={handleBcChange}
+                      title={t('cycleSettings.pickers.method', {
+                        defaultValue: 'Select Method',
+                      })}
+                      containerStyle={{ flex: 1, maxWidth: 200 }}
+                    />
+                  }
+                />
+              </SettingsTarget>
             </SettingsRowGroup>
 
             <SettingsRowGroup
@@ -531,20 +539,23 @@ const CycleSettingsScreen: React.FC<CycleSettingsScreenProps> = ({
                   />
                 }
               />
-              <SettingsRow
-                title={t('cycleSettings.fields.discreetMode', {
-                  defaultValue: 'Discreet Mode',
-                })}
-                subtitle={t('cycleSettings.values.discreetSubtitle', {
-                  defaultValue: 'Hides \"Cycle\" or \"Pregnancy\" labels in UI',
-                })}
-                rightAccessory={
-                  <Switch
-                    value={settings.discreet_mode}
-                    onValueChange={handleToggleDiscreetMode}
-                  />
-                }
-              />
+              <SettingsTarget id="discreetMode">
+                <SettingsRow
+                  title={t('cycleSettings.fields.discreetMode', {
+                    defaultValue: 'Discreet Mode',
+                  })}
+                  subtitle={t('cycleSettings.values.discreetSubtitle', {
+                    defaultValue:
+                      'Hides \"Cycle\" or \"Pregnancy\" labels in UI',
+                  })}
+                  rightAccessory={
+                    <Switch
+                      value={settings.discreet_mode}
+                      onValueChange={handleToggleDiscreetMode}
+                    />
+                  }
+                />
+              </SettingsTarget>
               <SettingsRow
                 title={t('cycleSettings.fields.terminology', {
                   defaultValue: 'Terminology',
@@ -589,7 +600,7 @@ const CycleSettingsScreen: React.FC<CycleSettingsScreenProps> = ({
             </SettingsRowGroup>
           </>
         )}
-      </ScrollView>
+      </SettingsTargetScrollView>
     </View>
   );
 };

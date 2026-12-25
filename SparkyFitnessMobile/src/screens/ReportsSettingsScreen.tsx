@@ -1,6 +1,10 @@
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { isShownByFeature } from '@workspace/shared';
@@ -431,7 +435,7 @@ const ReportsSettingsScreen: React.FC<ReportsSettingsScreenProps> = ({
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingBottom: insets.bottom + 80 + activeWorkoutBarPadding,
@@ -440,9 +444,11 @@ const ReportsSettingsScreen: React.FC<ReportsSettingsScreenProps> = ({
           usesNativeHeader ? 'automatic' : 'never'
         }
       >
-        <Text className="text-text-primary text-base font-semibold mb-1">
-          {t('reportsSettings.reportsTitle', { defaultValue: 'Reports' })}
-        </Text>
+        <SettingsTarget id="reportsList">
+          <Text className="text-text-primary text-base font-semibold mb-1">
+            {t('reportsSettings.reportsTitle', { defaultValue: 'Reports' })}
+          </Text>
+        </SettingsTarget>
         <Text className="text-text-secondary text-sm mb-4">
           {t('reportsSettings.reportsDescription', {
             defaultValue:
@@ -481,9 +487,11 @@ const ReportsSettingsScreen: React.FC<ReportsSettingsScreenProps> = ({
           />
         )}
 
-        <Text className="text-text-primary text-base font-semibold mt-6 mb-1">
-          {t('reportsSettings.rangeTitle', { defaultValue: 'Default range' })}
-        </Text>
+        <SettingsTarget id="defaultRange">
+          <Text className="text-text-primary text-base font-semibold mt-6 mb-1">
+            {t('reportsSettings.rangeTitle', { defaultValue: 'Default range' })}
+          </Text>
+        </SettingsTarget>
         <Text className="text-text-secondary text-sm mb-4">
           {t('reportsSettings.rangeDescription', {
             defaultValue:
@@ -504,11 +512,13 @@ const ReportsSettingsScreen: React.FC<ReportsSettingsScreenProps> = ({
           NUTRITION_SECTIONS,
           sectionLabel
         )}
-        <Text className="text-text-primary text-base font-semibold mt-6 mb-1">
-          {t('reportsSettings.nutrientsTitle', {
-            defaultValue: 'Nutrition report nutrients',
-          })}
-        </Text>
+        <SettingsTarget id="reportNutrients">
+          <Text className="text-text-primary text-base font-semibold mt-6 mb-1">
+            {t('reportsSettings.nutrientsTitle', {
+              defaultValue: 'Nutrition report nutrients',
+            })}
+          </Text>
+        </SettingsTarget>
         <Text className="text-text-secondary text-sm mb-4">
           {t('reportsSettings.nutrientsDescription', {
             defaultValue:
@@ -598,7 +608,7 @@ const ReportsSettingsScreen: React.FC<ReportsSettingsScreenProps> = ({
             ORAL_CARE_SECTIONS,
             sectionLabel
           )}
-      </ScrollView>
+      </SettingsTargetScrollView>
     </View>
   );
 };

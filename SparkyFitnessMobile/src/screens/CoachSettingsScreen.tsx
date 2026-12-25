@@ -1,6 +1,10 @@
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import { formatDateTime } from '../utils/fasting';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppLocale } from '../localization';
@@ -286,7 +290,7 @@ export default function CoachSettingsScreen({
     <View className="flex-1 bg-background">
       {header}
       <ServerGate>
-        <ScrollView
+        <SettingsTargetScrollView
           contentContainerStyle={{
             padding: 16,
             paddingBottom: insets.bottom + 80 + activeWorkoutBarPadding,
@@ -554,219 +558,231 @@ export default function CoachSettingsScreen({
                 </View>
               </SettingsRowGroup>
 
-              <SettingsRowGroup
-                title={t('coaches.pause.title', {
-                  defaultValue: 'Pause coaches',
-                })}
-                subtitle={t('coaches.pause.description', {
-                  defaultValue:
-                    'Sick, travelling or injured? Coaches stay quiet until the date you choose.',
-                })}
-              >
-                {profile.paused_until ? (
-                  <SettingsRow
-                    title={t('coaches.pause.until', {
-                      defaultValue: 'Paused until {{date}}.',
-                      date: formatDate(profile.paused_until, appLocale),
-                    })}
-                    onPress={() =>
-                      updateProfile.mutate({
-                        paused_until: null,
-                        pause_reason: null,
-                      })
-                    }
-                    rightAccessory={
-                      <Text className="text-accent-primary text-sm font-semibold">
-                        {t('coaches.pause.resume', {
-                          defaultValue: 'Resume now',
-                        })}
-                      </Text>
-                    }
-                  />
-                ) : (
-                  <View className="gap-3 p-3">
-                    <SegmentedControl
-                      segments={PAUSE_DAYS.map((days) => ({
-                        key: days,
-                        label: t('coaches.pause.days', {
-                          defaultValue: '{{count}} days',
-                          defaultValue_one: '{{count}} day',
-                          count: Number(days),
-                        }),
-                      }))}
-                      activeKey={pauseDays}
-                      onSelect={setPauseDays}
-                    />
-                    <Button
-                      variant="secondary"
+              <SettingsTarget id="coachPause" spaced>
+                <SettingsRowGroup
+                  title={t('coaches.pause.title', {
+                    defaultValue: 'Pause coaches',
+                  })}
+                  subtitle={t('coaches.pause.description', {
+                    defaultValue:
+                      'Sick, travelling or injured? Coaches stay quiet until the date you choose.',
+                  })}
+                >
+                  {profile.paused_until ? (
+                    <SettingsRow
+                      title={t('coaches.pause.until', {
+                        defaultValue: 'Paused until {{date}}.',
+                        date: formatDate(profile.paused_until, appLocale),
+                      })}
                       onPress={() =>
                         updateProfile.mutate({
-                          paused_until: dayFromNow(Number(pauseDays)),
-                          pause_reason: 'other',
+                          paused_until: null,
+                          pause_reason: null,
                         })
                       }
-                    >
-                      {t('coaches.pause.pause', { defaultValue: 'Pause' })}
-                    </Button>
-                  </View>
-                )}
-              </SettingsRowGroup>
+                      rightAccessory={
+                        <Text className="text-accent-primary text-sm font-semibold">
+                          {t('coaches.pause.resume', {
+                            defaultValue: 'Resume now',
+                          })}
+                        </Text>
+                      }
+                    />
+                  ) : (
+                    <View className="gap-3 p-3">
+                      <SegmentedControl
+                        segments={PAUSE_DAYS.map((days) => ({
+                          key: days,
+                          label: t('coaches.pause.days', {
+                            defaultValue: '{{count}} days',
+                            defaultValue_one: '{{count}} day',
+                            count: Number(days),
+                          }),
+                        }))}
+                        activeKey={pauseDays}
+                        onSelect={setPauseDays}
+                      />
+                      <Button
+                        variant="secondary"
+                        onPress={() =>
+                          updateProfile.mutate({
+                            paused_until: dayFromNow(Number(pauseDays)),
+                            pause_reason: 'other',
+                          })
+                        }
+                      >
+                        {t('coaches.pause.pause', { defaultValue: 'Pause' })}
+                      </Button>
+                    </View>
+                  )}
+                </SettingsRowGroup>
+              </SettingsTarget>
 
-              <SettingsRowGroup
-                title={t('coaches.aboutMe.title', { defaultValue: 'About me' })}
-                subtitle={t('coaches.aboutMe.description', {
-                  defaultValue:
-                    'Your coaches and Sparky chat use this. You can change or clear it any time.',
-                })}
-              >
-                <SettingsRow
-                  title={t('coaches.aboutMe.diet', { defaultValue: 'Diet' })}
-                  rightAccessory={
-                    <BottomSheetPicker
-                      value={profile.diet_type ?? NOT_SET}
-                      options={dietOptions}
-                      title={t('coaches.aboutMe.diet', {
-                        defaultValue: 'Diet',
-                      })}
-                      containerStyle={{ minWidth: 150 }}
-                      onSelect={(value) =>
-                        updateProfile.mutate({
-                          diet_type:
-                            value === NOT_SET
-                              ? null
-                              : (value as (typeof COACH_DIET_TYPES)[number]),
-                        })
-                      }
-                    />
-                  }
-                />
-                <SettingsRow
-                  title={t('coaches.aboutMe.tone', { defaultValue: 'Tone' })}
-                  rightAccessory={
-                    <BottomSheetPicker
-                      value={profile.tone ?? NOT_SET}
-                      options={toneOptions}
-                      title={t('coaches.aboutMe.tone', {
-                        defaultValue: 'Tone',
-                      })}
-                      containerStyle={{ minWidth: 150 }}
-                      onSelect={(value) =>
-                        updateProfile.mutate({
-                          tone:
-                            value === NOT_SET
-                              ? null
-                              : (value as (typeof COACH_TONES)[number]),
-                        })
-                      }
-                    />
-                  }
-                />
-                <View className="gap-2 p-3">
-                  <Text className="text-text-secondary text-sm">
-                    {t('coaches.aboutMe.foodsAvoid', {
-                      defaultValue: 'Foods to avoid',
-                    })}
-                  </Text>
-                  <FormInput
-                    value={avoid}
-                    maxLength={500}
-                    editable={!updateProfile.isPending}
-                    onChangeText={setAvoid}
+              <SettingsTarget id="coachAboutMe" spaced>
+                <SettingsRowGroup
+                  title={t('coaches.aboutMe.title', {
+                    defaultValue: 'About me',
+                  })}
+                  subtitle={t('coaches.aboutMe.description', {
+                    defaultValue:
+                      'Your coaches and Sparky chat use this. You can change or clear it any time.',
+                  })}
+                >
+                  <SettingsRow
+                    title={t('coaches.aboutMe.diet', { defaultValue: 'Diet' })}
+                    rightAccessory={
+                      <BottomSheetPicker
+                        value={profile.diet_type ?? NOT_SET}
+                        options={dietOptions}
+                        title={t('coaches.aboutMe.diet', {
+                          defaultValue: 'Diet',
+                        })}
+                        containerStyle={{ minWidth: 150 }}
+                        onSelect={(value) =>
+                          updateProfile.mutate({
+                            diet_type:
+                              value === NOT_SET
+                                ? null
+                                : (value as (typeof COACH_DIET_TYPES)[number]),
+                          })
+                        }
+                      />
+                    }
                   />
-                  <Text className="text-text-secondary text-sm">
-                    {t('coaches.aboutMe.foodsPrefer', {
-                      defaultValue: 'Foods I like',
-                    })}
-                  </Text>
-                  <FormInput
-                    value={prefer}
-                    maxLength={500}
-                    editable={!updateProfile.isPending}
-                    onChangeText={setPrefer}
+                  <SettingsRow
+                    title={t('coaches.aboutMe.tone', { defaultValue: 'Tone' })}
+                    rightAccessory={
+                      <BottomSheetPicker
+                        value={profile.tone ?? NOT_SET}
+                        options={toneOptions}
+                        title={t('coaches.aboutMe.tone', {
+                          defaultValue: 'Tone',
+                        })}
+                        containerStyle={{ minWidth: 150 }}
+                        onSelect={(value) =>
+                          updateProfile.mutate({
+                            tone:
+                              value === NOT_SET
+                                ? null
+                                : (value as (typeof COACH_TONES)[number]),
+                          })
+                        }
+                      />
+                    }
                   />
-                  <Text className="text-text-secondary text-sm">
-                    {t('coaches.aboutMe.notes', {
-                      defaultValue: 'Anything else coaches should know',
-                    })}
-                  </Text>
-                  <FormInput
-                    value={notes}
-                    maxLength={1000}
-                    multiline
-                    editable={!updateProfile.isPending}
-                    onChangeText={setNotes}
-                  />
-                  {data.allergens.length > 0 && (
+                  <View className="gap-2 p-3">
                     <Text className="text-text-secondary text-sm">
-                      {t('coaches.knowledge.allergies', {
-                        defaultValue: 'Allergies: {{list}}',
-                        list: data.allergens.join(', '),
+                      {t('coaches.aboutMe.foodsAvoid', {
+                        defaultValue: 'Foods to avoid',
                       })}
                     </Text>
-                  )}
-                  <Button
-                    variant="secondary"
-                    disabled={updateProfile.isPending}
-                    onPress={saveAboutMe}
-                  >
-                    {t('common.save', { defaultValue: 'Save' })}
-                  </Button>
-                </View>
-              </SettingsRowGroup>
-
-              <SettingsRowGroup
-                title={t('coaches.notifications.title', {
-                  defaultValue: 'Phone notifications',
-                })}
-                subtitle={t('coaches.notifications.description', {
-                  defaultValue:
-                    'A notification shows when a coach writes. On iPhone it can come a little after the check-in time.',
-                })}
-              >
-                <SettingsRow
-                  title={t('coaches.notifications.all', {
-                    defaultValue: 'Notify me about coach messages',
-                  })}
-                  rightAccessory={
-                    <Switch
-                      accessibilityLabel={t('coaches.notifications.all', {
-                        defaultValue: 'Notify me about coach messages',
-                      })}
-                      value={coachNotifications}
-                      onValueChange={setCoachNotifications}
+                    <FormInput
+                      value={avoid}
+                      maxLength={500}
+                      editable={!updateProfile.isPending}
+                      onChangeText={setAvoid}
                     />
-                  }
-                />
-                {coachNotifications &&
-                  data.coaches
-                    .filter((coach) => coach.id && coach.enabled)
-                    .map((coach) => {
-                      const name = coachName(t, coach.builtin_key, coach.name);
-                      const id = coach.id ?? '';
-                      return (
-                        <SettingsRow
-                          key={id}
-                          title={name}
-                          rightAccessory={
-                            <Switch
-                              accessibilityLabel={t(
-                                'coaches.notifications.coach',
-                                {
-                                  defaultValue: 'Notify me about {{name}}',
-                                  name,
-                                }
-                              )}
-                              value={!muted.includes(id)}
-                              onValueChange={(on) => setMuted(id, !on)}
-                            />
-                          }
-                        />
-                      );
+                    <Text className="text-text-secondary text-sm">
+                      {t('coaches.aboutMe.foodsPrefer', {
+                        defaultValue: 'Foods I like',
+                      })}
+                    </Text>
+                    <FormInput
+                      value={prefer}
+                      maxLength={500}
+                      editable={!updateProfile.isPending}
+                      onChangeText={setPrefer}
+                    />
+                    <Text className="text-text-secondary text-sm">
+                      {t('coaches.aboutMe.notes', {
+                        defaultValue: 'Anything else coaches should know',
+                      })}
+                    </Text>
+                    <FormInput
+                      value={notes}
+                      maxLength={1000}
+                      multiline
+                      editable={!updateProfile.isPending}
+                      onChangeText={setNotes}
+                    />
+                    {data.allergens.length > 0 && (
+                      <Text className="text-text-secondary text-sm">
+                        {t('coaches.knowledge.allergies', {
+                          defaultValue: 'Allergies: {{list}}',
+                          list: data.allergens.join(', '),
+                        })}
+                      </Text>
+                    )}
+                    <Button
+                      variant="secondary"
+                      disabled={updateProfile.isPending}
+                      onPress={saveAboutMe}
+                    >
+                      {t('common.save', { defaultValue: 'Save' })}
+                    </Button>
+                  </View>
+                </SettingsRowGroup>
+              </SettingsTarget>
+
+              <SettingsTarget id="coachNotifications" spaced>
+                <SettingsRowGroup
+                  title={t('coaches.notifications.title', {
+                    defaultValue: 'Phone notifications',
+                  })}
+                  subtitle={t('coaches.notifications.description', {
+                    defaultValue:
+                      'A notification shows when a coach writes. On iPhone it can come a little after the check-in time.',
+                  })}
+                >
+                  <SettingsRow
+                    title={t('coaches.notifications.all', {
+                      defaultValue: 'Notify me about coach messages',
                     })}
-              </SettingsRowGroup>
+                    rightAccessory={
+                      <Switch
+                        accessibilityLabel={t('coaches.notifications.all', {
+                          defaultValue: 'Notify me about coach messages',
+                        })}
+                        value={coachNotifications}
+                        onValueChange={setCoachNotifications}
+                      />
+                    }
+                  />
+                  {coachNotifications &&
+                    data.coaches
+                      .filter((coach) => coach.id && coach.enabled)
+                      .map((coach) => {
+                        const name = coachName(
+                          t,
+                          coach.builtin_key,
+                          coach.name
+                        );
+                        const id = coach.id ?? '';
+                        return (
+                          <SettingsRow
+                            key={id}
+                            title={name}
+                            rightAccessory={
+                              <Switch
+                                accessibilityLabel={t(
+                                  'coaches.notifications.coach',
+                                  {
+                                    defaultValue: 'Notify me about {{name}}',
+                                    name,
+                                  }
+                                )}
+                                value={!muted.includes(id)}
+                                onValueChange={(on) => setMuted(id, !on)}
+                              />
+                            }
+                          />
+                        );
+                      })}
+                </SettingsRowGroup>
+              </SettingsTarget>
             </>
           )}
-        </ScrollView>
+        </SettingsTargetScrollView>
       </ServerGate>
     </View>
   );

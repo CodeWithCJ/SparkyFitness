@@ -1,7 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
@@ -510,7 +514,7 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingTop: 16,
@@ -587,14 +591,16 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
           />
         )}
 
-        <Text className="text-base font-semibold text-text-primary mb-4">
-          {t('dashboardSettings.customNutrientDisplay', {
-            defaultValue: 'Custom Nutrient Display',
-          })}
-        </Text>
+        <SettingsTarget id="dashboardNutrients" spaced>
+          <Text className="text-base font-semibold text-text-primary mb-4">
+            {t('dashboardSettings.customNutrientDisplay', {
+              defaultValue: 'Custom Nutrient Display',
+            })}
+          </Text>
+        </SettingsTarget>
 
         {renderContent()}
-      </ScrollView>
+      </SettingsTargetScrollView>
     </View>
   );
 };

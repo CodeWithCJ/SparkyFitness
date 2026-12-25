@@ -272,7 +272,7 @@ const MFASettings = ({
 
   return (
     <div className="space-y-6">
-      <h3 className="text-lg font-medium">
+      <h3 id="multi-factor-authentication" className="text-lg font-medium">
         {t('settings.mfa.title', 'Multi-Factor Authentication (MFA)')}
       </h3>
 

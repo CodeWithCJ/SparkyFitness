@@ -1,3 +1,7 @@
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import React, { useCallback, useState } from 'react';
 import {
   discardRefusedLog,
@@ -24,7 +28,7 @@ import {
 } from '../offline/wellnessQueue';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { Alert, ScrollView, Text, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
@@ -482,7 +486,7 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingBottom: insets.bottom + 80 + activeWorkoutBarPadding,
@@ -596,31 +600,33 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
               size: formatMegabytes(status.cachedBytes),
             })}
           />
-          <SettingsRow
-            testID="offline-refresh"
-            title={
-              refreshing
-                ? t('offline.refreshing', { defaultValue: 'Refreshing…' })
-                : t('offline.refreshRow', { defaultValue: 'Refresh now' })
-            }
-            subtitle={
-              status.lastRefreshedAt == null
-                ? t('offline.neverRefreshed', {
-                    defaultValue:
-                      'Not downloaded yet. Connect to your server once to prepare offline use.',
-                  })
-                : t('offline.lastRefreshed', {
-                    defaultValue: 'Last refreshed {{when}}',
-                    when: new Date(status.lastRefreshedAt).toLocaleString(
-                      getAppLocale(),
-                      { dateStyle: 'medium', timeStyle: 'short' }
-                    ),
-                  })
-            }
-            subtitleNumberOfLines={0}
-            disabled={refreshing}
-            onPress={() => void refreshNow()}
-          />
+          <SettingsTarget id="offlineRefresh">
+            <SettingsRow
+              testID="offline-refresh"
+              title={
+                refreshing
+                  ? t('offline.refreshing', { defaultValue: 'Refreshing…' })
+                  : t('offline.refreshRow', { defaultValue: 'Refresh now' })
+              }
+              subtitle={
+                status.lastRefreshedAt == null
+                  ? t('offline.neverRefreshed', {
+                      defaultValue:
+                        'Not downloaded yet. Connect to your server once to prepare offline use.',
+                    })
+                  : t('offline.lastRefreshed', {
+                      defaultValue: 'Last refreshed {{when}}',
+                      when: new Date(status.lastRefreshedAt).toLocaleString(
+                        getAppLocale(),
+                        { dateStyle: 'medium', timeStyle: 'short' }
+                      ),
+                    })
+              }
+              subtitleNumberOfLines={0}
+              disabled={refreshing}
+              onPress={() => void refreshNow()}
+            />
+          </SettingsTarget>
           <SettingsRow
             testID="offline-pictures"
             title={t('offline.picturesTitle', {
@@ -631,36 +637,40 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
               size: formatMegabytes(status.pictureBytes),
             })}
           />
-          <SettingsRow
-            title={t('offline.picturesOnMobileData', {
-              defaultValue: 'Download pictures on mobile data',
-            })}
-            subtitle={t('offline.picturesOnMobileDataSubtitle', {
-              defaultValue:
-                'Off: pictures download on Wi-Fi only. Up to 300 MB.',
-            })}
-            subtitleNumberOfLines={0}
-            rightAccessory={
-              <Switch
-                testID="offline-pictures-mobile-data"
-                accessibilityLabel={t('offline.picturesOnMobileData', {
-                  defaultValue: 'Download pictures on mobile data',
-                })}
-                value={picturesOnMobileData}
-                onValueChange={setPicturesOnMobileData}
-              />
-            }
-          />
-          <SettingsRow
-            testID="offline-clear"
-            title={t('offline.clearRow', {
-              defaultValue: 'Clear offline data',
-            })}
-            subtitle={t('offline.clearRowSubtitle', {
-              defaultValue: 'Uploads still waiting are kept',
-            })}
-            onPress={confirmClear}
-          />
+          <SettingsTarget id="offlinePictures">
+            <SettingsRow
+              title={t('offline.picturesOnMobileData', {
+                defaultValue: 'Download pictures on mobile data',
+              })}
+              subtitle={t('offline.picturesOnMobileDataSubtitle', {
+                defaultValue:
+                  'Off: pictures download on Wi-Fi only. Up to 300 MB.',
+              })}
+              subtitleNumberOfLines={0}
+              rightAccessory={
+                <Switch
+                  testID="offline-pictures-mobile-data"
+                  accessibilityLabel={t('offline.picturesOnMobileData', {
+                    defaultValue: 'Download pictures on mobile data',
+                  })}
+                  value={picturesOnMobileData}
+                  onValueChange={setPicturesOnMobileData}
+                />
+              }
+            />
+          </SettingsTarget>
+          <SettingsTarget id="offlineClear">
+            <SettingsRow
+              testID="offline-clear"
+              title={t('offline.clearRow', {
+                defaultValue: 'Clear offline data',
+              })}
+              subtitle={t('offline.clearRowSubtitle', {
+                defaultValue: 'Uploads still waiting are kept',
+              })}
+              onPress={confirmClear}
+            />
+          </SettingsTarget>
         </SettingsRowGroup>
 
         <Text className="text-base font-semibold text-text-primary mb-2 mt-6">
@@ -773,7 +783,7 @@ const OfflineSettingsScreen: React.FC<OfflineSettingsScreenProps> = () => {
             ))}
           </SettingsRowGroup>
         )}
-      </ScrollView>
+      </SettingsTargetScrollView>
     </View>
   );
 };
