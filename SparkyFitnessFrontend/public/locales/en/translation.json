@@ -4049,6 +4049,7 @@
       },
       "recipeBook": {
         "label": "Recipe book",
+        "paused": "Recipe book is off. Turn it back on to continue your draft.",
         "description": "Show recipe details, filters, cooking instructions and imports from a link, text or photo. Saved meals stay available when this is off."
       },
       "recipesTab": {

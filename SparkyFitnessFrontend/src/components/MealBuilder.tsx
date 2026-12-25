@@ -61,6 +61,7 @@ import { MarkdownEditor } from '@/components/ui/MarkdownEditor';
 import { MarkdownView } from '@/components/ui/MarkdownView';
 import { RecipeDetailsEditor } from '@/components/recipes/RecipeDetailsEditor';
 import { ImportedIngredientsPanel } from '@/components/recipes/ImportedIngredientsPanel';
+import { useSetWebFeatureChoice } from '@/hooks/Settings/useFeatureChoices';
 import { MealMacroBars } from '@/components/recipes/MealMacroBars';
 import {
   emptyRecipeDraft,
@@ -164,6 +165,27 @@ const RECIPE_ERROR_DEFAULTS: Record<RecipeDraftError, string> = {
   timer: 'A step timer must be a number of minutes, up to a day.',
   steps: 'One of the recipe steps is too long, or there are too many steps.',
 };
+
+function PausedRecipeImport() {
+  const { t } = useTranslation();
+  const choice = useSetWebFeatureChoice();
+  return (
+    <div className="space-y-4">
+      <p role="status">
+        {t(
+          'settings.features.recipeBook.paused',
+          'Recipe book is off. Turn it back on to continue your draft.'
+        )}
+      </p>
+      <Button
+        disabled={choice.state !== 'ready' || choice.isPending}
+        onClick={() => choice.setFeatureOn('recipeBook', true)}
+      >
+        {t('settings.features.off.turnOn', 'Turn on')}
+      </Button>
+    </div>
+  );
+}
 
 const MealBuilder: React.FC<MealBuilderProps> = ({
   mealId,
@@ -1485,6 +1507,12 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       )}
     </div>
   );
+
+  // A preference refresh must not close the dialog: its discard confirmation
+  // and this component's matched foods and other edits still belong to the user.
+  if (importedRecipe && !showRecipeBook) {
+    return <PausedRecipeImport />;
+  }
 
   if (!ingredientsLoaded) {
     return (

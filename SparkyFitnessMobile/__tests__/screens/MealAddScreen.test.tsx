@@ -3,6 +3,8 @@ import React from 'react';
 import { Alert, Platform } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import {
+  expectActionPresent,
+  findHeaderItem,
   pressAction,
   pressActionByAccessibilityLabel,
 } from './helpers/nativeHeaderTestUtils';
@@ -58,7 +60,7 @@ jest.mock('../../src/services/mealBuilderSelection', () => ({
 
 jest.mock('../../src/components/ui/Button', () => {
   const React = require('react');
-  const { Pressable } = require('react-native');
+  const { Pressable, Text } = require('react-native');
   return {
     __esModule: true,
     default: ({ children, onPress, disabled, accessibilityLabel }: any) => (
@@ -66,7 +68,7 @@ jest.mock('../../src/components/ui/Button', () => {
         onPress={disabled ? undefined : onPress}
         accessibilityLabel={accessibilityLabel}
       >
-        {children}
+        {typeof children === 'string' ? <Text>{children}</Text> : children}
       </Pressable>
     ),
   };
@@ -216,14 +218,17 @@ describe('MealAddScreen', () => {
   const mockCreateMealAsync = jest.fn();
   const mockUpdateMealAsync = jest.fn();
 
-  const renderScreen = (routeOverride: any = route) =>
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <SafeAreaProvider initialMetrics={{ insets, frame }}>
-          <MealAddScreen navigation={navigation} route={routeOverride} />
-        </SafeAreaProvider>
-      </QueryClientProvider>
-    );
+  type MealRoute = React.ComponentProps<typeof MealAddScreen>['route'];
+  const screenTree = (routeOverride: MealRoute = route) => (
+    <QueryClientProvider client={new QueryClient()}>
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <MealAddScreen navigation={navigation} route={routeOverride} />
+      </SafeAreaProvider>
+    </QueryClientProvider>
+  );
+
+  const renderScreen = (routeOverride?: MealRoute) =>
+    render(screenTree(routeOverride));
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -308,33 +313,34 @@ describe('MealAddScreen', () => {
     expect(screen.getByText(/^Salmon/)).toBeTruthy();
   });
 
-  it('keeps an imported line when food search closes without a food', () => {
-    const screen = renderScreen({
-      ...route,
-      params: {
-        importedRecipe: {
-          method: 'ai',
-          name: 'Toast',
-          description: null,
-          servings: null,
-          prepMinutes: null,
-          cookMinutes: null,
-          sourceUrl: null,
-          imageUrl: null,
-          tags: [],
-          steps: [],
-          ingredients: [
-            {
-              text: '1 slice bread',
-              quantity: 1,
-              unit: 'slice',
-              name: 'bread',
-            },
-          ],
-        },
+  const toastRoute: MealRoute = {
+    ...route,
+    params: {
+      importedRecipe: {
+        method: 'ai',
+        name: 'Toast',
+        description: null,
+        servings: null,
+        prepMinutes: null,
+        cookMinutes: null,
+        sourceUrl: null,
+        imageUrl: null,
+        tags: [],
+        steps: [],
+        ingredients: [
+          {
+            text: '1 slice bread',
+            quantity: 1,
+            unit: 'slice',
+            name: 'bread',
+          },
+        ],
       },
-    });
+    },
+  };
 
+  it('keeps an imported line when food search closes without a food', () => {
+    const screen = renderScreen(toastRoute);
     fireEvent.press(screen.getByLabelText('Find food for 1 slice bread'));
     act(() => {
       mockSheet.onClose?.();
@@ -344,32 +350,7 @@ describe('MealAddScreen', () => {
   });
 
   it('settles a line matched through full food search', () => {
-    const screen = renderScreen({
-      ...route,
-      params: {
-        importedRecipe: {
-          method: 'ai',
-          name: 'Toast',
-          description: null,
-          servings: null,
-          prepMinutes: null,
-          cookMinutes: null,
-          sourceUrl: null,
-          imageUrl: null,
-          tags: [],
-          steps: [],
-          ingredients: [
-            {
-              text: '1 slice bread',
-              quantity: 1,
-              unit: 'slice',
-              name: 'bread',
-            },
-          ],
-        },
-      },
-    });
-
+    const screen = renderScreen(toastRoute);
     fireEvent.press(screen.getByLabelText('Find food for 1 slice bread'));
     act(() => {
       mockSheet.onMoreSources?.('bread');
@@ -388,6 +369,59 @@ describe('MealAddScreen', () => {
     });
     expect(screen.queryByText('1 slice bread')).toBeNull();
   });
+
+  it.each(['resume', 'close'])(
+    'keeps a returning food with its paused import on %s',
+    (action) => {
+      const selection = jest.requireActual<
+        typeof import('../../src/services/mealBuilderSelection')
+      >('../../src/services/mealBuilderSelection');
+      mockConsumePendingMealIngredientSelection.mockImplementation(
+        selection.consumePendingMealIngredientSelection
+      );
+      const screen = renderScreen(toastRoute);
+      fireEvent.changeText(screen.getByDisplayValue('Toast'), 'My toast');
+      fireEvent.press(screen.getByLabelText('Find food for 1 slice bread'));
+      act(() => mockSheet.onMoreSources?.('bread'));
+
+      // While the picker is on top, another phone turns the recipe book off.
+      mockRecipeBook.enabled = false;
+      focusCallback = undefined;
+      navigation.setOptions.mockClear();
+      screen.rerender(screenTree(toastRoute));
+      expect(screen.getByTestId('feature-off-view')).toBeTruthy();
+      expect(screen.queryByDisplayValue('My toast')).toBeNull();
+      expect(findHeaderItem(navigation, 'Save')).toBeUndefined();
+      expect(screen.queryByText('Save')).toBeNull();
+      selection.setPendingMealIngredientSelection({
+        ingredient: buildIngredient({ food_name: 'Bread' }),
+      });
+      act(() => focusCallback?.());
+      expect(mockCreateMealAsync).not.toHaveBeenCalled();
+
+      if (action === 'resume') {
+        fireEvent.press(screen.getByText('Turn on'));
+        expect(mockRecipeBook.setFeatureOn).toHaveBeenCalledWith(
+          'recipeBook',
+          true
+        );
+        mockRecipeBook.enabled = true;
+        screen.rerender(screenTree(toastRoute));
+        expectActionPresent(screen, navigation, 'Save');
+        expect(screen.getByDisplayValue('My toast')).toBeTruthy();
+        expect(screen.getByText(/^Bread/)).toBeTruthy();
+        expect(screen.queryByText('1 slice bread')).toBeNull();
+      } else {
+        pressActionByAccessibilityLabel(screen, navigation, 'Close');
+        expect(navigation.goBack).toHaveBeenCalledTimes(1);
+        screen.unmount();
+        const next = renderScreen();
+        act(() => focusCallback?.());
+        expect(next.queryByText(/^Bread/)).toBeNull();
+      }
+      expect(selection.consumePendingMealIngredientSelection()).toBeNull();
+    }
+  );
 
   it('opens the add-ingredient sheet from Add Food', () => {
     const screen = renderScreen();
@@ -699,13 +733,10 @@ describe('MealAddScreen', () => {
 
   it('blocks an imported draft restored while the recipe book is off', () => {
     mockRecipeBook.enabled = false;
-    const screen = renderScreen({
-      ...route,
-      params: { importedRecipe: { name: 'Imported soup' } },
-    });
+    const screen = renderScreen(toastRoute);
     expect(screen.getByTestId('feature-off-view')).toBeTruthy();
-    expect(screen.queryByDisplayValue('Imported soup')).toBeNull();
-    expect(mockUseMeal).not.toHaveBeenCalled();
+    expect(screen.queryByDisplayValue('Toast')).toBeNull();
+    expect(mockUseMeal).toHaveBeenCalledWith(undefined, { enabled: false });
     pressActionByAccessibilityLabel(screen, navigation, 'Close');
     expect(navigation.goBack).toHaveBeenCalledTimes(1);
     expect(mockRecipeBook.setFeatureOn).not.toHaveBeenCalled();

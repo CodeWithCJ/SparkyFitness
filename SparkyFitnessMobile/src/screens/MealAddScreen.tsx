@@ -84,7 +84,10 @@ import {
   toFiniteNumber,
 } from '../utils/numericInput';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
-import { useScreenHeader } from '../hooks/useScreenHeader';
+import {
+  useScreenHeader,
+  type ScreenHeaderConfig,
+} from '../hooks/useScreenHeader';
 import { energyUnitLabel } from '../utils/energyUnit';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import type { TranslateFn } from '../localization/translateFn';
@@ -141,20 +144,14 @@ const mealIngredientToPayload = ({
   ...ingredient
 }: MealIngredientDraft): MealFoodPayload => ingredient;
 
-const MealAddScreen: React.FC<MealAddScreenProps> = (props) => {
-  const showRecipeBook = useMobileFeatures().isEnabled('recipeBook');
-  const params = props.route.params;
-  if (!showRecipeBook && params?.mode !== 'edit' && params?.importedRecipe) {
-    return <RecipeBookOffView modal />;
-  }
-  return <MealForm {...props} showRecipeBook={showRecipeBook} />;
-};
+// Mount only the active header so the off notice replaces the native Save
+// action and the editor can restore it when the import resumes.
+function MealFormHeader(config: ScreenHeaderConfig) {
+  return useScreenHeader(config);
+}
 
-const MealForm: React.FC<MealAddScreenProps & { showRecipeBook: boolean }> = ({
-  navigation,
-  route,
-  showRecipeBook,
-}) => {
+const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
+  const showRecipeBook = useMobileFeatures().isEnabled('recipeBook');
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const { preferences } = usePreferences();
@@ -706,28 +703,46 @@ const MealForm: React.FC<MealAddScreenProps & { showRecipeBook: boolean }> = ({
 
   const isSaving = isPending || isUpdatePending;
 
-  const header = useScreenHeader({
-    topInset: 'android-only',
-    title: isEditMode
-      ? t('mealBuilder.editTitle', { defaultValue: 'Edit Meal' })
-      : t('mealBuilder.createTitle', { defaultValue: 'Create Meal' }),
-    left: {
-      kind: 'dismiss',
-      onPress: () => navigation.goBack(),
-      disabled: isSaving,
-      identifier: isEditMode ? 'meal-edit-cancel' : 'meal-create-cancel',
-    },
-    right: {
-      kind: 'primary',
-      label: t('common.save', { defaultValue: 'Save' }),
-      busyLabel: t('common.saving', { defaultValue: 'Saving…' }),
-      busy: isSaving,
-      disabled: isSaving,
-      placement: 'native-only',
-      onPress: () => void handleSaveMeal(),
-      identifier: isEditMode ? 'meal-edit-save' : 'meal-create-save',
-    },
-  });
+  // Keep this draft and its focus handler alive while the picker is on top.
+  // A selection returning after a preference refresh belongs to this meal.
+  if (importedRecipe && !showRecipeBook) {
+    return (
+      <RecipeBookOffView
+        modal
+        description={t('featureSettings.recipeBook.paused', {
+          defaultValue:
+            'Turn Recipe book back on to continue your draft. Closing this screen discards it.',
+        })}
+      />
+    );
+  }
+
+  const header = (
+    <MealFormHeader
+      topInset="android-only"
+      title={
+        isEditMode
+          ? t('mealBuilder.editTitle', { defaultValue: 'Edit Meal' })
+          : t('mealBuilder.createTitle', { defaultValue: 'Create Meal' })
+      }
+      left={{
+        kind: 'dismiss',
+        onPress: () => navigation.goBack(),
+        disabled: isSaving,
+        identifier: isEditMode ? 'meal-edit-cancel' : 'meal-create-cancel',
+      }}
+      right={{
+        kind: 'primary',
+        label: t('common.save', { defaultValue: 'Save' }),
+        busyLabel: t('common.saving', { defaultValue: 'Saving…' }),
+        busy: isSaving,
+        disabled: isSaving,
+        placement: 'native-only',
+        onPress: () => void handleSaveMeal(),
+        identifier: isEditMode ? 'meal-edit-save' : 'meal-create-save',
+      }}
+    />
+  );
 
   if (isEditMode && isEditMealLoading && !editMeal) {
     return (

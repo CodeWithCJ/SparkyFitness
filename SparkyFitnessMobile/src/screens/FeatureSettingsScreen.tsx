@@ -156,14 +156,17 @@ function ChoiceFeatureRows({
   // Choices are read once per session; on an older server, ask again on each
   // visit, so updating the server takes effect without restarting the app.
   useRefetchOnFocus(choice.reload, choice.state === 'serverTooOld');
-  const lines = [description];
-  if (isFeatureOffered(feature, 'web')) {
-    lines.push(
-      t('featureSettings.appOnly', {
-        defaultValue: 'Only this app. The website has its own switch.',
-      })
-    );
-  }
+  const lines = [
+    description,
+    isFeatureOffered(feature, 'web')
+      ? t('featureSettings.appOnly', {
+          defaultValue:
+            'Affects mobile apps only. The website has its own switch.',
+        })
+      : t('featureSettings.mobileOnly', {
+          defaultValue: 'Affects mobile apps only.',
+        }),
+  ];
   if (choice.state === 'serverTooOld') {
     lines.push(
       t('featureSettings.serverTooOld', {

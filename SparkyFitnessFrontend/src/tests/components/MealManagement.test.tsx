@@ -52,6 +52,47 @@ jest.mock('react-i18next', () => ({
 }));
 
 let mockRecipeBook = true;
+const mockSetFeatureOn = jest.fn();
+jest.mock('@/hooks/Settings/useFeatureChoices', () => ({
+  useSetWebFeatureChoice: () => ({
+    state: 'ready',
+    isPending: false,
+    setFeatureOn: mockSetFeatureOn,
+  }),
+}));
+jest.mock('@/components/recipes/RecipeSourceImportDialog', () => ({
+  RecipeSourceImportDialog: ({
+    open,
+    onImported,
+    onOpenChange,
+  }: ComponentProps<
+    typeof import('@/components/recipes/RecipeSourceImportDialog').RecipeSourceImportDialog
+  >) =>
+    open ? (
+      <button
+        onClick={() => {
+          onImported({
+            method: 'structured',
+            name: 'Soup',
+            description: null,
+            servings: 2,
+            prepMinutes: null,
+            cookMinutes: null,
+            sourceUrl: null,
+            imageUrl: null,
+            tags: [],
+            steps: [],
+            ingredients: [
+              { text: 'Salt', quantity: null, unit: null, name: 'Salt' },
+            ],
+          });
+          onOpenChange(false);
+        }}
+      >
+        Read recipe
+      </button>
+    ) : null,
+}));
 jest.mock('@/hooks/Settings/useWebFeatures', () => ({
   useWebFeatures: () => ({
     isShown: (key: string) => key !== 'recipeBook' || mockRecipeBook,
@@ -170,6 +211,34 @@ describe('MealManagement', () => {
     jest.clearAllMocks();
     mockRecipeBook = true;
     mockRealBuilder = false;
+  });
+
+  it('keeps the imported meal and discard confirmation through a preference refresh', async () => {
+    mockRealBuilder = true;
+    mockGetMeals.mockResolvedValue([]);
+    const { rerender } = renderWithClient(<MealManagement />);
+    fireEvent.click(await screen.findByText('Import a recipe'));
+    fireEvent.click(screen.getByText('Read recipe'));
+    fireEvent.change(screen.getByDisplayValue('Soup'), {
+      target: { value: 'Lentil soup' },
+    });
+    fireEvent.click(screen.getByLabelText('Skip Salt'));
+
+    mockRecipeBook = false;
+    rerender(<MealManagement />);
+    expect(screen.queryByDisplayValue('Lentil soup')).toBeNull();
+    expect(screen.queryByText('Save Meal')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByText('Close Window')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.click(screen.getByText('Turn on'));
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('recipeBook', true);
+
+    mockRecipeBook = true;
+    rerender(<MealManagement />);
+    expect(screen.getByDisplayValue('Lentil soup')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Skip Salt')).toBeNull();
+    expect(screen.getByText('Save Meal')).toBeInTheDocument();
   });
 
   it('renders title and empty state when no meals exist', async () => {

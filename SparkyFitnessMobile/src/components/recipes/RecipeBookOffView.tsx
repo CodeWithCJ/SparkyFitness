@@ -10,8 +10,10 @@ import type { RootStackParamList } from '../../types/navigation';
 /** A restored recipe route must not start a timer or import while off. */
 export default function RecipeBookOffView({
   modal = false,
+  description,
 }: {
   modal?: boolean;
+  description?: string;
 }) {
   const { t } = useTranslation();
   const navigation =
@@ -35,6 +37,7 @@ export default function RecipeBookOffView({
           defaultValue: '{{name}} is turned off',
           name,
         })}
+        description={description}
         turnOnDisabled={choice.state !== 'ready' || choice.isPending}
         onTurnOn={() => choice.setFeatureOn('recipeBook', true)}
         onOpenFeatures={() => navigation.navigate('FeatureSettings')}

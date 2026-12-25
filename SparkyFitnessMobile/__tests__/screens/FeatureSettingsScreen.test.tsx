@@ -162,7 +162,7 @@ describe('FeatureSettingsScreen', () => {
     expect(toggle.props.disabled).toBe(false);
     expect(
       featureRow('labResults').getByText(
-        /Only this app\. The website has its own switch\./
+        /Affects mobile apps only\. The website has its own switch\./
       )
     ).toBeTruthy();
     expect(screen.getByLabelText('Blood pressure').props.value).toBe(true);
@@ -202,7 +202,9 @@ describe('FeatureSettingsScreen', () => {
       )
     ).toBeTruthy();
     expect(
-      row.getByText(/Only this app\. The website has its own switch\./)
+      row.getByText(
+        /Affects mobile apps only\. The website has its own switch\./
+      )
     ).toBeTruthy();
   });
 
@@ -245,7 +247,9 @@ describe('FeatureSettingsScreen', () => {
       )
     ).toBeTruthy();
     expect(
-      row.getByText(/Only this app\. The website has its own switch\./)
+      row.getByText(
+        /Affects mobile apps only\. The website has its own switch\./
+      )
     ).toBeTruthy();
     // Its own group, between Health and Wellbeing.
     const text = JSON.stringify(screen.toJSON());
@@ -258,10 +262,19 @@ describe('FeatureSettingsScreen', () => {
   it('distinguishes the recipe book switch from the mobile-only tab choice', () => {
     renderScreen();
     expect(
+      featureRow('recipeBook').getByText(
+        /Affects mobile apps only\. The website has its own switch\./
+      )
+    ).toBeTruthy();
+    expect(
+      featureRow('recipesTab').getByText(/Affects mobile apps only\.$/)
+    ).toBeTruthy();
+    expect(
       featureRow('recipesTab').queryByText(/website has its own switch/)
     ).toBeNull();
     const toggle = screen.getByTestId('feature-switch-recipeBook');
-    expect(toggle.props.value).toBe(true);
+    // React Native exposes the switch state as "on" on Android.
+    expect(toggle.props.value ?? toggle.props.on).toBe(true);
     fireEvent(toggle, 'valueChange', false);
     expect(mockSetFeatureOn).toHaveBeenCalledWith('recipeBook', false);
     expect(mockSetFeatureOn).toHaveBeenCalledTimes(1);
@@ -272,7 +285,7 @@ describe('FeatureSettingsScreen', () => {
     renderScreen();
     expect(screen.queryByTestId('feature-row-recipesTab')).toBeNull();
     const toggle = screen.getByTestId('feature-switch-recipeBook');
-    expect(toggle.props.value).toBe(false);
+    expect(toggle.props.value ?? toggle.props.on).toBe(false);
     fireEvent(toggle, 'valueChange', true);
     expect(mockSetFeatureOn).toHaveBeenCalledWith('recipeBook', true);
     expect(mockSetFeatureOn).toHaveBeenCalledTimes(1);
@@ -388,7 +401,9 @@ describe('FeatureSettingsScreen', () => {
       )
     ).toBeTruthy();
     expect(
-      row.getByText(/Only this app\. The website has its own switch\./)
+      row.getByText(
+        /Affects mobile apps only\. The website has its own switch\./
+      )
     ).toBeTruthy();
   });
 

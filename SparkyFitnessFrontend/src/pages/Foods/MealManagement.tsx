@@ -974,7 +974,7 @@ const MealManagement: React.FC = () => {
         onConfirm={handleBulkDeleteConfirm}
       />
       <Dialog
-        open={showMealBuilderDialog && (!importedRecipe || showRecipeBook)}
+        open={showMealBuilderDialog}
         onOpenChange={setShowMealBuilderDialog}
       >
         <DialogContent
