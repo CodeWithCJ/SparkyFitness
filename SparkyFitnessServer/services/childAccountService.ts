@@ -680,8 +680,8 @@ export async function leaveChild(
     // share of the parent's own data with the child stays.
     await client.query(
       `DELETE FROM family_access
-        WHERE (owner_user_id = $1 AND (family_user_id = $2 OR LOWER(family_email) =
-                 (SELECT LOWER(email) FROM "user" WHERE id = $2)))
+        WHERE (owner_user_id = $1 AND (family_user_id = $2 OR (family_user_id IS NULL
+                 AND LOWER(family_email) = (SELECT LOWER(email) FROM "user" WHERE id = $2))))
            OR (is_parent_link AND owner_user_id = $2 AND family_user_id = $1)`,
       [childId, parentId]
     );

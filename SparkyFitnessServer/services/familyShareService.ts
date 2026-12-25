@@ -92,12 +92,14 @@ export async function requestShare(
       }
       // A parent's access is the parent link, with its checks and its end; an
       // ordinary share beside it would skip both.
+      // The stored address counts only while no account is bound: a parent may
+      // have changed theirs, and someone else taken the old one.
       const parent = await client.query(
-        `SELECT 1 FROM child_account_parents p
-           LEFT JOIN "user" u ON u.id = p.parent_user_id
-          WHERE p.child_user_id = $1
-            AND (LOWER(p.parent_email) = $2 OR LOWER(u.email) = $2)`,
-        [ownerUserId, email]
+        `SELECT 1 FROM child_account_parents
+          WHERE child_user_id = $1
+            AND (parent_user_id = $3
+                 OR (parent_user_id IS NULL AND LOWER(parent_email) = $2))`,
+        [ownerUserId, email, target?.id ?? null]
       );
       if (parent.rowCount) {
         throw httpError(400, 'A parent does not need a sharing rule.');
