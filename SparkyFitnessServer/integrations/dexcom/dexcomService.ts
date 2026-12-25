@@ -1,9 +1,10 @@
-import crypto from 'crypto';
 import axios from 'axios';
-import { getSystemClient } from '../../db/poolManager.js';
+import { getClient, getSystemClient } from '../../db/poolManager.js';
 import { encrypt, decrypt, ENCRYPTION_KEY } from '../../security/encryption.js';
 import { log } from '../../config/logging.js';
-import { withProviderTokenLock } from '../../models/externalProviderRepository.js';
+import externalProviderRepository, {
+  withProviderTokenLock,
+} from '../../models/externalProviderRepository.js';
 import {
   claimOAuthState,
   OAuthStateError,
@@ -21,6 +22,15 @@ const DATA_RANGE_PATH = '/v3/users/self/dataRange';
  * exclusive). 29 days keeps every request clear of that limit.
  */
 export const EGV_CHUNK_MS = 29 * 24 * 60 * 60 * 1000;
+
+/** A refresh holds the provider row lock, so a silent Dexcom must not hang it. */
+const REQUEST_TIMEOUT_MS = 30_000;
+
+/** Every column that belongs to one link; cleared together when it ends. */
+const CLEAR_TOKENS_SQL = `
+  encrypted_access_token = NULL, access_token_iv = NULL, access_token_tag = NULL,
+  encrypted_refresh_token = NULL, refresh_token_iv = NULL, refresh_token_tag = NULL,
+  token_expires_at = NULL, external_user_id = NULL, updated_at = NOW()`;
 
 /** Refresh this long before the stored expiry, so a request never races it. */
 const REFRESH_MARGIN_MS = 5 * 60 * 1000;
@@ -54,6 +64,25 @@ export class DexcomReauthRequiredError extends Error {
     super(message);
     this.name = 'DexcomReauthRequiredError';
   }
+}
+
+/**
+ * The link a callback was finishing is gone: a disconnect, a changed client id
+ * or region, or a newer Connect ended it. Nothing was stored.
+ */
+export class DexcomLinkSupersededError extends Error {
+  constructor() {
+    super(
+      'This Dexcom sign-in is no longer valid because the connection was changed or cancelled meanwhile. Press Connect to sign in again.'
+    );
+    this.name = 'DexcomLinkSupersededError';
+  }
+}
+
+/** An access token with the regional host it was issued by, read together. */
+export interface DexcomSession {
+  accessToken: string;
+  host: string;
 }
 
 /** Dexcom's date parameters: UTC, to the second, without a zone suffix. */
@@ -105,11 +134,14 @@ async function getAuthorizationUrl(userId: string, redirectUri: string) {
  * Exchanges the authorization code for tokens on the provider row that holds
  * the given state.
  *
- * Claiming the state leaves a per-attempt marker in `oauth_state`, in the same
- * committed transaction, and the tokens are stored only while that marker is
- * still there. Disconnect clears it and a newer Connect replaces it, so a
- * callback that finishes after either one stores nothing and fails with
- * OAuthStateError('unknown') (409 from the route).
+ * `oauth_state` says how far this link attempt got: `<state>` once Connect
+ * issued it, `linking:<state>` once a callback claimed it, `linked:<state>`
+ * once its tokens are stored. Disconnect and a changed client id or region
+ * clear it, and a newer Connect replaces it. So the tokens are stored only
+ * while this attempt's `linking:` value is still there, and a callback whose
+ * state is already `linking:` or `linked:` is a repeat (OAuthStateError
+ * 'unknown'), while any other unclaimable state was superseded. The prefixed
+ * values never match the state grammar, so no callback can claim one.
  */
 async function exchangeCodeForTokens(
   state: unknown,
@@ -117,10 +149,11 @@ async function exchangeCodeForTokens(
   redirectUri: string,
   actorUserId: string
 ) {
+  const linking = `linking:${String(state)}`;
+  const linked = `linked:${String(state)}`;
   const client = await getSystemClient();
+  let claimedId: string | null = null;
   try {
-    // Never matches the state grammar, so no callback can claim it.
-    const linkMarker = `linking:${crypto.randomBytes(16).toString('hex')}`;
     // withProviderTokenLock commits even when the claim throws, so an expired
     // state is still burned; the marker is written only after a good claim.
     const {
@@ -140,10 +173,21 @@ async function exchangeCodeForTokens(
       });
       await client.query(
         'UPDATE external_data_providers SET oauth_state = $1 WHERE id = $2',
-        [linkMarker, claimed.id]
+        [linking, claimed.id]
       );
       return claimed;
+    }).catch(async (error: unknown) => {
+      if (!(error instanceof OAuthStateError) || error.reason !== 'unknown') {
+        throw error;
+      }
+      const repeat = await client.query(
+        `SELECT 1 FROM external_data_providers
+          WHERE user_id = $1 AND provider_type = 'dexcom' AND oauth_state IN ($2, $3)`,
+        [actorUserId, linking, linked]
+      );
+      throw repeat.rowCount ? error : new DexcomLinkSupersededError();
     });
+    claimedId = providerId;
     if (!encrypted_app_key || !app_key_iv || !app_key_tag) {
       throw new Error('Dexcom client secret is not configured.');
     }
@@ -172,7 +216,10 @@ async function exchangeCodeForTokens(
     const response = await axios.post<DexcomTokenResponse>(
       `${host}${TOKEN_PATH}`,
       params.toString(),
-      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
+      {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        timeout: REQUEST_TIMEOUT_MS,
+      }
     );
     const { access_token, refresh_token, expires_in, scope } = response.data;
     if (!access_token || !refresh_token) {
@@ -189,7 +236,7 @@ async function exchangeCodeForTokens(
           SET encrypted_access_token = $1, access_token_iv = $2, access_token_tag = $3,
               encrypted_refresh_token = $4, refresh_token_iv = $5, refresh_token_tag = $6,
               scope = $7, token_expires_at = $8, external_user_id = $9,
-              oauth_state = NULL, is_active = TRUE, updated_at = NOW()
+              oauth_state = $12, is_active = TRUE, updated_at = NOW()
         WHERE id = $10 AND oauth_state = $11`,
       [
         encryptedAccessToken.encryptedText,
@@ -202,17 +249,23 @@ async function exchangeCodeForTokens(
         tokenExpiresAt,
         externalUserId,
         providerId,
-        linkMarker,
+        linking,
+        linked,
       ]
     );
-    if (!stored.rowCount) {
-      throw new OAuthStateError(
-        'unknown',
-        'Dexcom was disconnected or connected again while this link was in progress; nothing was stored.'
-      );
-    }
+    if (!stored.rowCount) throw new DexcomLinkSupersededError();
     return { success: true, ownerUserId, externalUserId };
   } catch (error) {
+    if (claimedId) {
+      // This attempt failed, so a reload of the page is not a repeat of a
+      // link still in progress. Best effort: the first error is the one to report.
+      await client
+        .query(
+          'UPDATE external_data_providers SET oauth_state = NULL WHERE id = $1 AND oauth_state = $2',
+          [claimedId, linking]
+        )
+        .catch(() => undefined);
+    }
     log(
       'error',
       `Error exchanging code for Dexcom tokens: ${(error as Error).message}`
@@ -234,6 +287,7 @@ async function fetchUserId(
   try {
     const response = await axios.get(`${host}${DATA_RANGE_PATH}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
+      timeout: REQUEST_TIMEOUT_MS,
     });
     const userId = (response.data as { userId?: unknown } | undefined)?.userId;
     return typeof userId === 'string' && userId.length > 0 ? userId : null;
@@ -262,10 +316,14 @@ function isRejectedRefresh(error: unknown): boolean {
  * `FOR UPDATE` and stores the new pair before commit: a second sync waiting
  * on the lock reads the new tokens, finds them fresh, and spends nothing.
  *
- * `force` refreshes even when the stored access token has not expired yet
- * (after Dexcom answered 401 to it).
+ * `rejectedToken` is an access token Dexcom answered 401 to. It is refreshed
+ * even when it has not expired yet, but only while it is still the stored one:
+ * after a reconnect the newer pair is returned as it is.
  */
-async function refreshAccessToken(userId: string, force = false) {
+async function refreshAccessToken(
+  userId: string,
+  rejectedToken?: string
+): Promise<DexcomSession> {
   const client = await getSystemClient();
   try {
     return await withProviderTokenLock(client, async () => {
@@ -284,19 +342,20 @@ async function refreshAccessToken(userId: string, force = false) {
         throw new Error('Dexcom credentials not found for token refresh.');
       }
       const row = providerResult.rows[0];
+      const host = dexcomHostFor(row.base_url);
       if (
-        !force &&
         row.encrypted_access_token &&
         row.token_expires_at &&
         new Date(row.token_expires_at).getTime() >
           Date.now() + REFRESH_MARGIN_MS
       ) {
-        // Another sync refreshed while this one waited for the lock.
-        return await decryptRequired(
+        const stored = await decryptRequired(
           row.encrypted_access_token,
           row.access_token_iv,
           row.access_token_tag
         );
+        // Refreshed or linked again while this one waited for the lock.
+        if (stored !== rejectedToken) return { accessToken: stored, host };
       }
       if (!row.encrypted_refresh_token) {
         throw new DexcomReauthRequiredError(
@@ -327,9 +386,12 @@ async function refreshAccessToken(userId: string, force = false) {
       let response;
       try {
         response = await axios.post<DexcomTokenResponse>(
-          `${dexcomHostFor(row.base_url)}${TOKEN_PATH}`,
+          `${host}${TOKEN_PATH}`,
           params.toString(),
-          { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
+          {
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            timeout: REQUEST_TIMEOUT_MS,
+          }
         );
       } catch (error) {
         if (isRejectedRefresh(error)) {
@@ -339,11 +401,7 @@ async function refreshAccessToken(userId: string, force = false) {
           );
           // Committed by withProviderTokenLock, so no later sync spends it again.
           await client.query(
-            `UPDATE external_data_providers
-                SET encrypted_access_token = NULL, access_token_iv = NULL, access_token_tag = NULL,
-                    encrypted_refresh_token = NULL, refresh_token_iv = NULL, refresh_token_tag = NULL,
-                    token_expires_at = NULL, external_user_id = NULL, updated_at = NOW()
-              WHERE id = $1`,
+            `UPDATE external_data_providers SET ${CLEAR_TOKENS_SQL} WHERE id = $1`,
             [row.id]
           );
           throw new DexcomReauthRequiredError(
@@ -387,7 +445,7 @@ async function refreshAccessToken(userId: string, force = false) {
           row.id,
         ]
       );
-      return access_token;
+      return { accessToken: access_token, host };
     });
   } catch (error) {
     log(
@@ -401,16 +459,17 @@ async function refreshAccessToken(userId: string, force = false) {
 }
 
 /**
- * The stored access token, refreshed first when it expires within five
+ * The stored access token and its host, refreshed first when it expires within five
  * minutes. Null when the account has no tokens (never linked, disconnected,
  * or cleared after Dexcom rejected the refresh token).
  */
-async function getValidAccessToken(userId: string): Promise<string | null> {
+async function getValidSession(userId: string): Promise<DexcomSession | null> {
   const client = await getSystemClient();
   let row;
   try {
     const result = await client.query(
-      `SELECT encrypted_access_token, access_token_iv, access_token_tag, token_expires_at
+      `SELECT base_url, encrypted_access_token, access_token_iv, access_token_tag,
+              token_expires_at
          FROM external_data_providers
         WHERE user_id = $1 AND provider_type = 'dexcom'`,
       [userId]
@@ -429,26 +488,14 @@ async function getValidAccessToken(userId: string): Promise<string | null> {
   ) {
     return await refreshAccessToken(userId);
   }
-  return await decryptRequired(
-    row.encrypted_access_token,
-    row.access_token_iv,
-    row.access_token_tag
-  );
-}
-
-/** The API host of the user's Dexcom region. */
-async function getApiHost(userId: string): Promise<string> {
-  const client = await getSystemClient();
-  try {
-    const result = await client.query(
-      `SELECT base_url FROM external_data_providers
-        WHERE user_id = $1 AND provider_type = 'dexcom'`,
-      [userId]
-    );
-    return dexcomHostFor(result.rows[0]?.base_url);
-  } finally {
-    client.release();
-  }
+  return {
+    accessToken: await decryptRequired(
+      row.encrypted_access_token,
+      row.access_token_iv,
+      row.access_token_tag
+    ),
+    host: dexcomHostFor(row.base_url),
+  };
 }
 
 /** Connection status, in the same shape as the other OAuth providers. */
@@ -484,18 +531,97 @@ async function getStatus(userId: string) {
   }
 }
 
-/** Forgets the token pair after Dexcom refused it; the link state is kept. */
-async function clearTokens(userId: string) {
+/**
+ * Forgets the token pair `rejectedToken` belongs to. Returns false, and keeps
+ * the stored pair, when another one has replaced it (a reconnect).
+ */
+async function clearRejectedTokens(
+  userId: string,
+  rejectedToken: string
+): Promise<boolean> {
   const client = await getSystemClient();
   try {
-    await client.query(
-      `UPDATE external_data_providers
-          SET encrypted_access_token = NULL, access_token_iv = NULL, access_token_tag = NULL,
-              encrypted_refresh_token = NULL, refresh_token_iv = NULL, refresh_token_tag = NULL,
-              token_expires_at = NULL, external_user_id = NULL, updated_at = NOW()
-        WHERE user_id = $1 AND provider_type = 'dexcom'`,
-      [userId]
-    );
+    return await withProviderTokenLock(client, async () => {
+      const { rows } = await client.query(
+        `SELECT id, encrypted_access_token, access_token_iv, access_token_tag
+           FROM external_data_providers
+          WHERE user_id = $1 AND provider_type = 'dexcom'
+          FOR UPDATE`,
+        [userId]
+      );
+      const row = rows[0];
+      if (!row?.encrypted_access_token) return true;
+      const stored = await decryptRequired(
+        row.encrypted_access_token,
+        row.access_token_iv,
+        row.access_token_tag
+      );
+      if (stored !== rejectedToken) return false;
+      await client.query(
+        `UPDATE external_data_providers SET ${CLEAR_TOKENS_SQL} WHERE id = $1`,
+        [row.id]
+      );
+      return true;
+    });
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Saves an edit of a row that is, or becomes, a Dexcom provider. Tokens and a
+ * pending sign-in belong to one client id in one region, so when either
+ * changes, or the row's type does, the same transaction ends the link; the
+ * next sync then starts over like a first one. The comparison runs under the
+ * row lock, against the values this edit replaces.
+ */
+async function updateDexcomProvider(
+  providerId: string,
+  userId: string,
+  update: Parameters<
+    typeof externalProviderRepository.updateExternalDataProvider
+  >[2]
+) {
+  const client = await getClient(userId);
+  try {
+    return await withProviderTokenLock(client, async () => {
+      const { rows } = await client.query(
+        `SELECT provider_type, base_url, encrypted_app_id, app_id_iv, app_id_tag
+           FROM external_data_providers
+          WHERE id = $1 AND user_id = $2
+          FOR UPDATE`,
+        [providerId, userId]
+      );
+      const row = rows[0];
+      if (!row) return undefined;
+      const storedClientId = row.encrypted_app_id
+        ? await decryptRequired(
+            row.encrypted_app_id,
+            row.app_id_iv,
+            row.app_id_tag
+          )
+        : null;
+      const endsLink =
+        (update.provider_type ?? row.provider_type) !== row.provider_type ||
+        (update.base_url !== undefined &&
+          dexcomHostFor(update.base_url) !== dexcomHostFor(row.base_url)) ||
+        (update.app_id !== undefined && update.app_id !== storedClientId);
+      const updated =
+        await externalProviderRepository.updateExternalDataProvider(
+          providerId,
+          userId,
+          update,
+          client
+        );
+      if (!updated || !endsLink) return updated;
+      await client.query(
+        `UPDATE external_data_providers
+            SET ${CLEAR_TOKENS_SQL}, oauth_state = NULL, last_sync_at = NULL
+          WHERE id = $1`,
+        [providerId]
+      );
+      return { ...updated, token_expires_at: null, external_user_id: null };
+    });
   } finally {
     client.release();
   }
@@ -507,10 +633,7 @@ async function disconnectDexcom(userId: string) {
   try {
     await client.query(
       `UPDATE external_data_providers
-          SET encrypted_access_token = NULL, access_token_iv = NULL, access_token_tag = NULL,
-              encrypted_refresh_token = NULL, refresh_token_iv = NULL, refresh_token_tag = NULL,
-              token_expires_at = NULL, external_user_id = NULL, oauth_state = NULL,
-              is_active = FALSE, updated_at = NOW()
+          SET ${CLEAR_TOKENS_SQL}, oauth_state = NULL, is_active = FALSE
         WHERE user_id = $1 AND provider_type = 'dexcom'`,
       [userId]
     );
@@ -523,40 +646,41 @@ async function disconnectDexcom(userId: string) {
 /**
  * Reads the estimated glucose values with `systemTime` in [startMs, endMs).
  * The caller keeps the span under `EGV_CHUNK_MS`. A 401 on a token that had
- * not expired yet is answered with one forced refresh and one retry.
+ * not expired yet is answered with one refresh and one retry.
  */
 async function fetchEgvs(
   userId: string,
-  host: string,
+  session: DexcomSession,
   startMs: number,
-  endMs: number,
-  accessToken: string
-): Promise<{ records: DexcomEgvRecord[]; accessToken: string }> {
-  const request = (token: string) =>
+  endMs: number
+): Promise<{ records: DexcomEgvRecord[]; session: DexcomSession }> {
+  const request = ({ host, accessToken }: DexcomSession) =>
     axios.get(`${host}${EGVS_PATH}`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${accessToken}` },
+      timeout: REQUEST_TIMEOUT_MS,
       params: {
         startDate: formatDexcomDate(startMs),
         endDate: formatDexcomDate(endMs),
       },
     });
-  let token = accessToken;
+  let current = session;
   let response;
   try {
-    response = await request(token);
+    response = await request(current);
   } catch (error) {
     if (axios.isAxiosError(error) && error.response?.status === 401) {
-      token = await refreshAccessToken(userId, true);
+      current = await refreshAccessToken(userId, current.accessToken);
       try {
-        response = await request(token);
+        response = await request(current);
       } catch (retryError) {
         if (
           axios.isAxiosError(retryError) &&
-          retryError.response?.status === 401
-        ) {
+          retryError.response?.status === 401 &&
           // A fresh token refused too: stop rather than refresh per span, and
-          // forget the pair so the card offers Connect instead of Sync.
-          await clearTokens(userId);
+          // forget the pair so the card offers Connect instead of Sync. After a
+          // reconnect meanwhile only this span fails.
+          (await clearRejectedTokens(userId, current.accessToken))
+        ) {
           throw new DexcomReauthRequiredError(
             'Dexcom refused a freshly issued access token. Click Connect to sign in again.'
           );
@@ -576,15 +700,15 @@ async function fetchEgvs(
   const records = Array.isArray(body?.records)
     ? (body.records as DexcomEgvRecord[])
     : [];
-  return { records, accessToken: token };
+  return { records, session: current };
 }
 
 export {
   getAuthorizationUrl,
   exchangeCodeForTokens,
   refreshAccessToken,
-  getValidAccessToken,
-  getApiHost,
+  getValidSession,
+  updateDexcomProvider,
   getStatus,
   disconnectDexcom,
   fetchEgvs,
@@ -593,8 +717,8 @@ export default {
   getAuthorizationUrl,
   exchangeCodeForTokens,
   refreshAccessToken,
-  getValidAccessToken,
-  getApiHost,
+  getValidSession,
+  updateDexcomProvider,
   getStatus,
   disconnectDexcom,
   fetchEgvs,

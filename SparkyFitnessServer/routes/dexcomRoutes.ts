@@ -17,7 +17,10 @@ import {
 import { publicErrorMessage } from '../utils/errors.js';
 import { validateSyncDateRange } from '../utils/syncDateRange.js';
 import { OAuthStateError } from '../utils/oauthState.js';
-import { DexcomReauthRequiredError } from '../integrations/dexcom/dexcomService.js';
+import {
+  DexcomLinkSupersededError,
+  DexcomReauthRequiredError,
+} from '../integrations/dexcom/dexcomService.js';
 const router = express.Router();
 /**
  * Resolves and validates the canonical Dexcom redirect URI.
@@ -149,14 +152,20 @@ router.post(
         res.status(500).json({ message: 'Failed to connect Dexcom account.' });
       }
     } catch (error) {
+      if (error instanceof DexcomLinkSupersededError) {
+        return res.status(409).json({
+          message: error.message,
+          code: 'DEXCOM_LINK_SUPERSEDED',
+        });
+      }
       if (error instanceof OAuthStateError) {
         log('warn', `Dexcom OAuth state rejected (${error.reason}).`);
-        // A well-formed state that no row holds for this user: almost always a
-        // repeated callback whose state an earlier request already claimed.
-        // Answer 409 so the page can treat it as "already being linked".
+        // A repeated callback whose state an earlier request already claimed.
+        // The code lets the page treat it as "already being linked".
         if (error.reason === 'unknown') {
           return res.status(409).json({
             message: 'This Dexcom authorization has already been used.',
+            code: 'DEXCOM_LINK_REPEATED',
           });
         }
         return res

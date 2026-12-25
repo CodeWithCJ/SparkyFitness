@@ -486,9 +486,11 @@ async function updateExternalDataProvider(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any
+  updateData: any,
+  // A caller already in a transaction passes its own connection.
+  existingClient?: PoolClient
 ) {
-  const client = await getClient(userId); // User-specific operation
+  const client = existingClient ?? (await getClient(userId)); // User-specific operation
   try {
     let encryptedAppId = updateData.encrypted_app_id || null;
     let appIdIv = updateData.app_id_iv || null;
@@ -573,7 +575,7 @@ async function updateExternalDataProvider(
     );
     return result.rows[0];
   } finally {
-    client.release();
+    if (!existingClient) client.release();
   }
 }
 async function getExternalDataProviderById(providerId: string) {

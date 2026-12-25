@@ -132,13 +132,12 @@ async function syncDexcomData(
     `[dexcomService] Starting Dexcom sync (${syncType}) for user ${userId} from ${formatDexcomDate(rangeStart)} to ${formatDexcomDate(rangeEnd)} UTC.`
   );
 
-  let accessToken = await dexcomIntegrationService.getValidAccessToken(userId);
-  if (!accessToken) {
+  let session = await dexcomIntegrationService.getValidSession(userId);
+  if (!session) {
     throw new DexcomReauthRequiredError(
       'No Dexcom access token available. Please connect Dexcom first.'
     );
   }
-  const host = await dexcomIntegrationService.getApiHost(userId);
 
   const failedRequiredFetches: string[] = [];
   const pulled: DexcomEgvRecord[] = [];
@@ -149,12 +148,11 @@ async function syncDexcomData(
     try {
       const fetched = await dexcomIntegrationService.fetchEgvs(
         userId,
-        host,
+        session,
         cursor,
-        chunkEnd,
-        accessToken
+        chunkEnd
       );
-      accessToken = fetched.accessToken;
+      session = fetched.session;
       pulled.push(...fetched.records);
       const { samples } = await dexcomDataProcessor.processDexcomEgvs(
         userId,

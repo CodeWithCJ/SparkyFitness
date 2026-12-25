@@ -60,6 +60,7 @@ vi.mock('../services/providerSyncClaim.js', async (importActual) => ({
 
 import dexcomRoutes from '../routes/dexcomRoutes.js';
 import dexcomIntegrationService, {
+  DexcomLinkSupersededError,
   DexcomReauthRequiredError,
 } from '../integrations/dexcom/dexcomService.js';
 import dexcomService from '../services/dexcomService.js';
@@ -122,6 +123,18 @@ describe('POST /dexcom/callback', () => {
     expect(res.body.message).toBe(
       'This Dexcom authorization has already been used.'
     );
+    expect(res.body.code).toBe('DEXCOM_LINK_REPEATED');
+  });
+
+  it('says so when the link was cancelled meanwhile', async () => {
+    vi.mocked(
+      dexcomIntegrationService.exchangeCodeForTokens
+    ).mockRejectedValueOnce(new DexcomLinkSupersededError());
+    const res = await request(app)
+      .post('/dexcom/callback')
+      .send({ code: 'auth-code-1', state: 'issued-state' });
+    expect(res.statusCode).toBe(409);
+    expect(res.body.code).toBe('DEXCOM_LINK_SUPERSEDED');
   });
 
   it('answers 400 for a malformed state', async () => {

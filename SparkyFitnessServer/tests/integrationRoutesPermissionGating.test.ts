@@ -46,6 +46,7 @@ vi.mock('../integrations/huawei/huaweiService.js', () => ({ default: {} }));
 vi.mock('../services/huaweiService.js', () => ({ default: {} }));
 vi.mock('../integrations/dexcom/dexcomService.js', () => ({
   default: {},
+  DexcomLinkSupersededError: class extends Error {},
   DexcomReauthRequiredError: class extends Error {},
 }));
 vi.mock('../services/dexcomService.js', () => ({ default: {} }));

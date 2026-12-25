@@ -26,6 +26,7 @@ import {
 import { resolveIsAdminByUserId } from '../utils/adminCheck.js';
 import { resolveCorosMcpUrl } from '../integrations/coros/corosConstants.js';
 import { normalizeDexcomRegion } from '../integrations/dexcom/dexcomRegions.js';
+import { updateDexcomProvider } from '../integrations/dexcom/dexcomService.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import {
@@ -627,15 +628,16 @@ async function updateExternalDataProvider(
       delete updateData.app_id;
       delete updateData.app_key;
     }
-    if (
+    const becomesDexcom =
       updateData.provider_type === 'dexcom' &&
-      existingProvider?.provider_type !== 'dexcom'
-    ) {
+      existingProvider?.provider_type !== 'dexcom';
+    if (becomesDexcom) {
       await refuseSecondDexcomProvider(authenticatedUserId, providerId);
     }
     if (
       effectiveProviderType === 'dexcom' &&
-      updateData.base_url !== undefined
+      // The other type's URL is not a region, so entering Dexcom always sets one.
+      (becomesDexcom || updateData.base_url !== undefined)
     ) {
       updateData.base_url = dexcomRegionOrBadRequest(updateData.base_url);
     }
@@ -702,12 +704,16 @@ async function updateExternalDataProvider(
       }
     }
 
-    const updatedProvider =
-      await externalProviderRepository.updateExternalDataProvider(
-        providerId,
-        authenticatedUserId,
-        updateData
-      );
+    const save =
+      effectiveProviderType === 'dexcom' ||
+      existingProvider?.provider_type === 'dexcom'
+        ? updateDexcomProvider
+        : externalProviderRepository.updateExternalDataProvider;
+    const updatedProvider = await save(
+      providerId,
+      authenticatedUserId,
+      updateData
+    );
     if (!updatedProvider) {
       throw new Error(
         'External data provider not found or not authorized to update.'

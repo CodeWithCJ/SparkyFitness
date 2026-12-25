@@ -134,11 +134,11 @@ export const useLinkHuaweiMutation = () => {
 
 /**
  * True when the Dexcom callback was refused because an earlier callback already
- * claimed its state. Pages route on this instead of importing the API error
- * class directly.
+ * claimed its state, not because the link was cancelled meanwhile. Pages route
+ * on this instead of importing the API error class directly.
  */
 export const isDexcomLinkAlreadyClaimedError = (error: unknown): boolean =>
-  error instanceof HttpApiError && error.status === 409;
+  error instanceof HttpApiError && error.code === 'DEXCOM_LINK_REPEATED';
 
 export const useLinkDexcomMutation = () => {
   const { t } = useTranslation();
@@ -148,8 +148,8 @@ export const useLinkDexcomMutation = () => {
     mutationFn: linkDexcomAccount,
     onSuccess: invalidate,
     meta: {
-      // DexcomCallback toasts real failures itself and stays quiet on a 409,
-      // which means an earlier callback already claimed this link.
+      // DexcomCallback toasts real failures itself and stays quiet on a
+      // repeated callback, whose link an earlier one already claimed.
       silentError: true,
       successMessage: t(
         'integrations.dexcomLinkSuccess',

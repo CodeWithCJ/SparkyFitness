@@ -1,8 +1,9 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import axios from 'axios';
-import { getSystemClient } from '../db/poolManager.js';
+import { getClient, getSystemClient } from '../db/poolManager.js';
 import { encrypt, decrypt } from '../security/encryption.js';
 import dexcomService, {
+  DexcomLinkSupersededError,
   DexcomReauthRequiredError,
 } from '../integrations/dexcom/dexcomService.js';
 import { OAuthStateError } from '../utils/oauthState.js';
@@ -16,7 +17,10 @@ vi.mock('axios', () => ({
       !!(error as { isAxiosError?: boolean })?.isAxiosError,
   },
 }));
-vi.mock('../db/poolManager.js', () => ({ getSystemClient: vi.fn() }));
+vi.mock('../db/poolManager.js', () => ({
+  getClient: vi.fn(),
+  getSystemClient: vi.fn(),
+}));
 vi.mock('../security/encryption.js', () => ({
   ENCRYPTION_KEY: 'test-key',
   encrypt: vi.fn(),
@@ -42,9 +46,11 @@ function mockClient(row: Record<string, unknown> = {}) {
     }),
     release: vi.fn(),
   };
-  vi.mocked(getSystemClient).mockResolvedValue(
-    client as unknown as Awaited<ReturnType<typeof getSystemClient>>
-  );
+  const pooled = client as unknown as Awaited<
+    ReturnType<typeof getSystemClient>
+  >;
+  vi.mocked(getSystemClient).mockResolvedValue(pooled);
+  vi.mocked(getClient).mockResolvedValue(pooled);
   return client;
 }
 
@@ -81,9 +87,10 @@ describe('Dexcom token refresh', () => {
       },
     });
 
-    await expect(dexcomService.refreshAccessToken('user-1')).resolves.toBe(
-      'new-access'
-    );
+    await expect(dexcomService.refreshAccessToken('user-1')).resolves.toEqual({
+      accessToken: 'new-access',
+      host: 'https://api.dexcom.eu',
+    });
 
     expect(statements(client)).toEqual(['BEGIN', 'SELECT', 'UPDATE', 'COMMIT']);
     expect(client.query.mock.calls[1][0]).toMatch(/FOR UPDATE/);
@@ -102,9 +109,10 @@ describe('Dexcom token refresh', () => {
       token_expires_at: new Date(Date.now() + 60 * 60 * 1000),
     });
 
-    await expect(dexcomService.refreshAccessToken('user-1')).resolves.toBe(
-      'plain:stored-access'
-    );
+    await expect(dexcomService.refreshAccessToken('user-1')).resolves.toEqual({
+      accessToken: 'plain:stored-access',
+      host: 'https://api.dexcom.eu',
+    });
 
     expect(axios.post).not.toHaveBeenCalled();
     expect(statements(client)).toEqual(['BEGIN', 'SELECT', 'COMMIT']);
@@ -188,12 +196,106 @@ describe('Dexcom link callback', () => {
         'http://localhost:8080/dexcom/callback',
         'user-1'
       )
-    ).rejects.toBeInstanceOf(OAuthStateError);
+    ).rejects.toBeInstanceOf(DexcomLinkSupersededError);
 
     const marker = client.query.mock.calls[2][1]?.[0];
-    expect(marker).toMatch(/^linking:/);
+    expect(marker).toBe(`linking:${issued}`);
     const [tokenWrite, params] = client.query.mock.calls[5];
     expect(tokenWrite).toMatch(/WHERE id = \$10 AND oauth_state = \$11/);
     expect(params?.[10]).toBe(marker);
+  });
+
+  it.each([
+    ['a repeated callback', 1, OAuthStateError],
+    ['a link that ended before the callback', 0, DexcomLinkSupersededError],
+  ])('tells %s apart', async (_name, held, expected) => {
+    const client = mockClient();
+    client.query
+      .mockResolvedValueOnce({ rows: [], rowCount: null }) // BEGIN
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // claim
+      .mockResolvedValueOnce({ rows: [], rowCount: null }) // COMMIT
+      .mockResolvedValueOnce({ rows: [], rowCount: held }); // linking or linked
+
+    await expect(
+      dexcomService.exchangeCodeForTokens(
+        `${'a'.repeat(64)}.${Date.now()}`,
+        'auth-code-1',
+        'http://localhost:8080/dexcom/callback',
+        'user-1'
+      )
+    ).rejects.toBeInstanceOf(expected);
+    // A repeat must leave the first callback's marker alone.
+    expect(statements(client)).toEqual(['BEGIN', 'UPDATE', 'COMMIT', 'SELECT']);
+  });
+});
+
+describe('Dexcom readings request', () => {
+  const session = {
+    accessToken: 'plain:stored-access',
+    host: 'https://api.dexcom.com',
+  };
+
+  it('clears the pair Dexcom refused twice', async () => {
+    const client = mockClient({ encrypted_access_token: 'enc-new' });
+    vi.mocked(axios.get).mockRejectedValue(httpError(401));
+    vi.mocked(axios.post).mockResolvedValue({
+      data: { access_token: 'plain:enc-new', refresh_token: 'new-refresh' },
+    });
+
+    await expect(
+      dexcomService.fetchEgvs('user-1', session, 0, 1000)
+    ).rejects.toBeInstanceOf(DexcomReauthRequiredError);
+    expect(client.query.mock.calls.at(-2)?.[0]).toMatch(
+      /encrypted_refresh_token = NULL/
+    );
+  });
+
+  it('keeps a pair stored by a reconnect while the request ran', async () => {
+    const client = mockClient();
+    vi.mocked(axios.get).mockRejectedValue(httpError(401));
+    vi.mocked(axios.post).mockResolvedValue({
+      data: { access_token: 'refreshed', refresh_token: 'new-refresh' },
+    });
+
+    await expect(
+      dexcomService.fetchEgvs('user-1', session, 0, 1000)
+    ).rejects.toThrow('HTTP 401');
+    expect(statements(client).slice(-3)).toEqual(['BEGIN', 'SELECT', 'COMMIT']);
+  });
+});
+
+describe('Dexcom provider edit', () => {
+  const stored = {
+    provider_type: 'dexcom',
+    base_url: 'us',
+    encrypted_app_id: 'app-1',
+  };
+
+  it.each([
+    ['a new region', { base_url: 'sandbox' }, true],
+    ['a new client id', { app_id: 'app-2' }, true],
+    ['another type', { provider_type: 'oura' }, true],
+    [
+      'only a name and secret',
+      {
+        provider_name: 'CGM',
+        provider_type: 'dexcom',
+        base_url: 'us',
+        app_id: 'plain:app-1',
+        app_key: 'fixed',
+      },
+      false,
+    ],
+  ])('%s: ends the link only when it must', async (_name, update, ends) => {
+    const client = mockClient(stored);
+    await dexcomService.updateDexcomProvider('provider-1', 'user-1', update);
+    expect(statements(client)).toEqual(
+      ends
+        ? ['BEGIN', 'SELECT', 'UPDATE', 'UPDATE', 'COMMIT']
+        : ['BEGIN', 'SELECT', 'UPDATE', 'COMMIT']
+    );
+    if (ends) {
+      expect(client.query.mock.calls[3][0]).toMatch(/oauth_state = NULL/);
+    }
   });
 });
