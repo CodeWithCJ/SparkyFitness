@@ -642,7 +642,8 @@ export async function getHrZonesForExerciseEntry(
 export interface ImportedSessionWithoutHeartRate {
   id: string;
   entry_date: string;
-  entry_time: string;
+  /** Null only for a single entry timed by its raw record alone. */
+  entry_time: string | null;
   record_timezone: string | null;
   /** The session's longest entry with a start time. */
   duration_minutes: number;
@@ -750,6 +751,58 @@ export async function getImportedSessionsWithoutHeartRate(
              AND other.avg_heart_rate IS NOT NULL
          )
        ORDER BY entry_date, entry_time`,
+      [userId, startDate, endDate, [...sources]]
+    )) as { rows: ImportedSessionWithoutHeartRate[] };
+    return res.rows;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * The same for sources that import a workout as one entry outside any session
+ * (Strava), whose tracker may have recorded no heart rate. The timing is the
+ * activity's own `start_date` (an instant) and `elapsed_time` (seconds, pauses
+ * included) from its raw record, so entries saved before the import stored a
+ * start time are found too.
+ */
+export async function getImportedEntriesWithoutHeartRate(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  sources: readonly string[]
+): Promise<ImportedSessionWithoutHeartRate[]> {
+  const client = await getClient(userId);
+  try {
+    const res = (await client.query(
+      `SELECT e.id,
+              to_char(e.entry_date, 'YYYY-MM-DD') AS entry_date,
+              e.entry_time::text AS entry_time,
+              e.record_timezone,
+              COALESCE(e.duration_minutes, 0)::float8 AS duration_minutes,
+              NULL::text AS workout_start_time,
+              NULL::text AS workout_end_time,
+              d.detail_data ->> 'start_date' AS workout_date,
+              d.detail_data ->> 'elapsed_time' AS workout_duration_seconds
+       FROM exercise_entries e
+       LEFT JOIN LATERAL (
+         SELECT detail_data
+         FROM exercise_entry_activity_details
+         WHERE exercise_entry_id = e.id
+           AND provider_name = e.source
+           AND detail_type = 'full_activity_data'
+         ORDER BY (detail_data -> 'start_date' IS NULL),
+                  created_at NULLS LAST, id
+         LIMIT 1
+       ) d ON TRUE
+       WHERE e.user_id = $1
+         AND e.entry_date BETWEEN $2::date AND $3::date
+         AND e.source = ANY($4::text[])
+         AND e.exercise_preset_entry_id IS NULL
+         AND e.avg_heart_rate IS NULL
+         AND (e.entry_time IS NOT NULL
+              OR d.detail_data ->> 'start_date' IS NOT NULL)
+       ORDER BY e.entry_date, e.entry_time, e.id`,
       [userId, startDate, endDate, [...sources]]
     )) as { rows: ImportedSessionWithoutHeartRate[] };
     return res.rows;

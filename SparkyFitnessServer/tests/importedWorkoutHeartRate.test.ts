@@ -3,6 +3,7 @@ import type { HealthMetricSamples } from '@workspace/shared';
 import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
 import {
   getExistingExerciseEntryIds,
+  getImportedEntriesWithoutHeartRate,
   getImportedSessionsWithoutHeartRate,
   type ImportedSessionWithoutHeartRate,
 } from '../models/workoutTelemetryRepository.js';
@@ -23,6 +24,7 @@ import {
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../models/workoutTelemetryRepository.js', () => ({
   getImportedSessionsWithoutHeartRate: vi.fn(),
+  getImportedEntriesWithoutHeartRate: vi.fn(async () => []),
   getExistingExerciseEntryIds: vi.fn(async () => new Set<string>()),
 }));
 vi.mock('../models/genericHealthRepository.js', () => ({
@@ -354,6 +356,45 @@ describe('sessionWindow', () => {
 });
 
 describe('attachHeartRateToImportedWorkouts', () => {
+  it('fills a Strava activity timed only by its raw record', async () => {
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([]);
+    vi.mocked(getImportedEntriesWithoutHeartRate).mockResolvedValueOnce([
+      {
+        ...session('strava-entry', 28),
+        entry_time: null,
+        workout_date: '2026-11-25T12:16:00Z',
+        workout_duration_seconds: '780',
+      },
+    ]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([
+      bucket(
+        'Google Health',
+        perMinute('2026-11-25T12:00:00Z', '2026-11-25T12:40:00Z')
+      ),
+    ]);
+
+    expect(
+      await attachHeartRateToImportedWorkouts(
+        userId,
+        '2026-11-25',
+        '2026-11-25',
+        { nowMs: NOW }
+      )
+    ).toBe(1);
+    expect(getImportedEntriesWithoutHeartRate).toHaveBeenCalledWith(
+      userId,
+      '2026-11-22',
+      '2026-11-27',
+      ['Strava']
+    );
+    const call = vi.mocked(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).mock.lastCall!;
+    expect(call[2]).toBe('strava-entry');
+    expect(call[3]).toHaveLength(14);
+    expect(call[9]).toBe('Google Health');
+  });
+
   it('attaches the readings to the session entry under their own source', async () => {
     vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
       session(),

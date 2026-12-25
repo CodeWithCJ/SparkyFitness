@@ -11,6 +11,7 @@ import { getSystemClient } from '../db/poolManager.js';
 import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
 import {
   getExistingExerciseEntryIds,
+  getImportedEntriesWithoutHeartRate,
   getImportedSessionsWithoutHeartRate,
   type ImportedSessionWithoutHeartRate,
 } from '../models/workoutTelemetryRepository.js';
@@ -19,8 +20,9 @@ import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { isShuttingDown, trackBackgroundWork } from '../utils/shutdownHooks.js';
 
 /**
- * Fills in heart rate for strength workouts imported from apps that record
- * none (#3775). A watch or tracker usually recorded heart rate during them, and
+ * Fills in heart rate for workouts imported without any: strength workouts
+ * from apps that record none (#3775) and Strava activities recorded without a
+ * heart rate sensor. A watch or tracker usually recorded heart rate during them, and
  * Health Connect, Apple Health, Garmin and others already store those readings
  * in health_metric_samples. Each workout gets the average and max heart rate,
  * time in zone and heart rate series other workouts have, through the same
@@ -59,6 +61,12 @@ const MAX_WORKOUT_MS = 24 * 60 * 60_000;
 
 /** Entry sources whose workouts carry no heart rate of their own. */
 export const SOURCES_WITHOUT_HEART_RATE = ['Liftosaur', 'Hevy'] as const;
+
+/**
+ * Entry sources that import a workout as one entry, not a session, and only
+ * sometimes with heart rate. An activity that has its own is left alone.
+ */
+export const SINGLE_ENTRY_SOURCES = ['Strava'] as const;
 
 interface SourceReadings {
   provider: string;
@@ -152,7 +160,7 @@ export function chooseSource(
  * A session's span from the raw record the import keeps beside its entries,
  * or null when it has none or holds something that is not a time (a value
  * stored by hand is not validated). Hevy keeps the start and end; Liftosaur
- * the start and the duration in seconds. These carry seconds, where the
+ * and Strava the start and the duration in seconds. These carry seconds, where the
  * entry's start time is to the minute and its duration rounded.
  */
 export function rawWorkoutWindow(
@@ -300,7 +308,7 @@ async function withUserLock(
 }
 
 /**
- * Attaches stored heart rate to the imported strength workouts between two
+ * Attaches stored heart rate to the imported workouts between two
  * calendar days that have none yet. Returns how many workouts were filled in.
  * Best effort: a failure is logged, never thrown, so it cannot fail the sync
  * or upload that called it.
@@ -311,7 +319,7 @@ async function withUserLock(
  * passes therefore run one after another under an advisory lock, and each
  * reads what the one before it stored.
  *
- * A pass tries the lock once: the Hevy and Liftosaur syncs await it, and
+ * A pass tries the lock once: the provider syncs await it, and
  * their manual sync routes reply only then, so waiting would hold the request
  * open. When another pass holds the lock or the instance's slots are taken,
  * it returns 0 and starts one waiting pass over the same days in the
@@ -418,12 +426,22 @@ async function attachOnce(
     // its logged day, but never more than two before it. So workouts from
     // three days before to two days after are looked at; storageDays below
     // decides which readings each one gets.
-    const sessions = await getImportedSessionsWithoutHeartRate(
-      userId,
-      addDays(startDate, -CANDIDATE_LOOKBACK_DAYS),
-      addDays(endDate, STORAGE_DAY_MARGIN),
-      SOURCES_WITHOUT_HEART_RATE
-    );
+    const from = addDays(startDate, -CANDIDATE_LOOKBACK_DAYS);
+    const to = addDays(endDate, STORAGE_DAY_MARGIN);
+    const sessions = [
+      ...(await getImportedSessionsWithoutHeartRate(
+        userId,
+        from,
+        to,
+        SOURCES_WITHOUT_HEART_RATE
+      )),
+      ...(await getImportedEntriesWithoutHeartRate(
+        userId,
+        from,
+        to,
+        SINGLE_ENTRY_SOURCES
+      )),
+    ];
     if (sessions.length === 0) return 0;
     const timezone = await loadUserTimezone(userId);
 

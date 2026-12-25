@@ -5,12 +5,16 @@ import stravaIntegrationService from '../integrations/strava/stravaService.js';
 import stravaDataProcessor from '../integrations/strava/stravaDataProcessor.js';
 import fitbitIntegrationService from '../integrations/fitbit/fitbitService.js';
 import fitbitDataProcessor from '../integrations/fitbit/fitbitDataProcessor.js';
+import { attachHeartRateToImportedWorkouts } from '../services/importedWorkoutHeartRate.js';
 import { getSystemClient } from '../db/poolManager.js';
 
 vi.mock('../db/poolManager.js');
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
+}));
+vi.mock('../services/importedWorkoutHeartRate.js', () => ({
+  attachHeartRateToImportedWorkouts: vi.fn().mockResolvedValue(0),
 }));
 vi.mock('../integrations/strava/stravaService.js');
 vi.mock('../integrations/strava/stravaDataProcessor.js');
@@ -68,6 +72,18 @@ describe('scheduled sync window', () => {
       expect.anything(),
       YESTERDAY,
       'UTC'
+    );
+    // Heart rate is filled in once the activities are stored.
+    expect(attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
+      'user-1',
+      YESTERDAY,
+      TODAY
+    );
+    expect(
+      vi.mocked(stravaDataProcessor.processStravaActivities).mock
+        .invocationCallOrder[0]!
+    ).toBeLessThan(
+      vi.mocked(attachHeartRateToImportedWorkouts).mock.invocationCallOrder[0]!
     );
   });
 
