@@ -965,3 +965,8 @@ export function numberCustomWorkouts(
     ...(workout.title ? { title: workout.title } : {}),
   }));
 }
+
+/** How the steps of a person's own program are spoken, unless they say. */
+export const customProgramStyle = (
+  activity: RunProgram['activity']
+): IntervalStyle => (activity === 'walk' ? 'briskWalk' : 'runWalk');

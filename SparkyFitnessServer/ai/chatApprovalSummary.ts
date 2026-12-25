@@ -12,7 +12,10 @@ import { getEntryById } from '../models/medicationEntryRepository.js';
 import { getWaterContainerById } from '../models/waterContainerRepository.js';
 import { getCustomSymptomById } from '../models/symptomRepository.js';
 import { listPreferences } from '../models/foodAssistantRepository.js';
-import { getRunProgram } from '../models/runProgramRepository.js';
+import {
+  getRunProgram,
+  listCustomRunPrograms,
+} from '../models/runProgramRepository.js';
 import customNutrientService from '../services/customNutrientService.js';
 import allergenPreferenceService from '../services/allergenPreferenceService.js';
 import favoritesService from '../services/favoritesService.js';
@@ -40,6 +43,7 @@ import {
   type FamilyMember,
 } from './tools/familyMembers.js';
 import {
+  clearsRunningGoals,
   DESTRUCTIVE_ACTIONS,
   isDestructiveToolCall,
   isEntryRewrite,
@@ -297,6 +301,7 @@ async function summarize(
     'update_entry',
     'update_medication',
     'set_run_program_schedule',
+    'set_running_goals',
     // Same order as the executor's VALID_ACTIONS: the later one wins.
     'update_food',
     'update_food_variant',
@@ -326,6 +331,7 @@ async function summarize(
       action === 'set_run_program_schedule' &&
       args.end_date === null
     ) &&
+    !clearsRunningGoals(name, args) &&
     !isEntryRewrite(name, args)
   )
     return undefined;
@@ -521,7 +527,7 @@ async function summarize(
         if (!moves.success || !plan) break;
         kind = 'change';
         // Moves first: a long plan name is what gets cut off.
-        phrase = `Lifting days: ${describeTrainingWeekMoves(moves.data)} in ${describe(plan) || 'your plan'}`;
+        phrase = `${action === 'undo_training_week' ? 'Undo lifting days' : 'Lifting days'}: ${describeTrainingWeekMoves(moves.data)} in ${describe(plan) || 'your plan'}`;
         break;
       }
       case 'sparky_plan_season': {
@@ -542,6 +548,26 @@ async function summarize(
         break;
       }
       case 'sparky_manage_run_program': {
+        if (action === 'set_running_goals') {
+          kind = 'change';
+          phrase =
+            args.race_date === null
+              ? 'Clear the race in your running goals'
+              : 'Clear part of your running goals';
+          break;
+        }
+        if (
+          action === 'update_own_run_program' ||
+          action === 'delete_own_run_program'
+        ) {
+          const own = (await listCustomRunPrograms(userId)).find(
+            (item) => item.id === id('program_id').replace(/^custom:/, '')
+          );
+          if (!own) break;
+          if (action === 'update_own_run_program') kind = 'change';
+          phrase = `Run program: ${own.name}`;
+          break;
+        }
         if (
           ![
             'start_run_program',
