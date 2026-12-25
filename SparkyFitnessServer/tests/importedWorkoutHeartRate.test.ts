@@ -469,6 +469,8 @@ describe('attachHeartRateToImportedWorkouts', () => {
     ).mock.calls[0]!;
     expect(write[0]).toBe(userId);
     expect(write[1]).toBe('delegate-1');
+    // Its readings must be stored as taken too, as in the owner's own pass.
+    expect(write[11]).toMatchObject({ requireHeartRateSeries: true });
     const read = vi.mocked(getHealthMetricSamples).mock.calls[0]!;
     expect(read[0]).toBe(userId);
     expect(read[1]).toBe(userId);

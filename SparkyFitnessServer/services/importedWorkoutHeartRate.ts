@@ -584,9 +584,8 @@ async function attachChunk(
           {
             onlyIfSessionHasNoHeartRate: true,
             // The tags on the stored series are what say these readings are
-            // taken, so heart rate is not kept without them. A delegate may
-            // have diary access without access to the readings.
-            requireHeartRateSeries: actingUserId === userId,
+            // taken, so heart rate is not kept without them.
+            requireHeartRateSeries: true,
           }
         );
       if (!written) continue;
