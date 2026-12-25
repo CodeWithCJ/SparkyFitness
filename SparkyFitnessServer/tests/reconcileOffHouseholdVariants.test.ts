@@ -383,6 +383,61 @@ describe('reconcileOffHouseholdVariants', () => {
     });
   });
 
+  it('leaves a variant whose scaled amounts are not finite', async () => {
+    mapProduct.mockReturnValue(mappedAt(1e308));
+    await expect(reconcile()).resolves.toEqual({
+      ...NO_COUNTS,
+      candidates: 1,
+      ambiguous: 1,
+    });
+    expect(updates).toEqual([]);
+    expect(rows).toEqual(poisonedPair());
+  });
+
+  it.each([500, '500'])(
+    'leaves a variant whose scaled custom nutrient (%j) is not finite',
+    async (amount) => {
+      // Only the custom nutrient overflows; every other amount stays finite.
+      const overrides = {
+        ...Object.fromEntries(
+          Object.entries(PER_100G).map(([field, value]) => [
+            field,
+            typeof value === 'number' ? 0 : value,
+          ])
+        ),
+        custom_nutrients: { Magnesium: amount, Note: 'label' },
+      };
+      rows = poisonedPair('f1', '111', overrides);
+      mapProduct.mockReturnValue(mappedAt(1e308));
+      await expect(reconcile()).resolves.toEqual({
+        ...NO_COUNTS,
+        candidates: 1,
+        ambiguous: 1,
+      });
+      expect(updates).toEqual([]);
+      expect(rows).toEqual(poisonedPair('f1', '111', overrides));
+    }
+  );
+
+  it('continues with later candidates after one throws', async () => {
+    rows = [...poisonedPair('f1', '111'), ...poisonedPair('f2', '222')];
+    mapProduct.mockImplementationOnce(() => {
+      throw new Error('malformed product');
+    });
+    await expect(reconcile()).resolves.toEqual({
+      ...NO_COUNTS,
+      candidates: 2,
+      repaired: 1,
+      ambiguous: 1,
+    });
+    expect(updates.map(({ params }) => params[21])).toEqual(['f2-household']);
+    expect(log).toHaveBeenCalledWith(
+      'warn',
+      expect.stringContaining('f1-household')
+    );
+    expect(open).toBe(0);
+  });
+
   it('does not scale abv_percent or glycemic_index', async () => {
     rows = poisonedPair('f1', '111', { abv_percent: 5, glycemic_index: 'Low' });
     await reconcile();

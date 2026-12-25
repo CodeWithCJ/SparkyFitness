@@ -118,6 +118,9 @@ async function listOffVariants(userId: string): Promise<VariantRow[]> {
     // row with the same values. Other spellings of metric units are dropped.
     // updated_at is read as text: a JS Date drops its microseconds, and the
     // UPDATE's comparison would then match no row.
+    // The unit exclusion list is only a coarse pre-filter: findCandidates
+    // decides again with METRIC_SERVING_UNITS, so a list that drifts costs
+    // extra rows, not correctness.
     const { rows } = (await client.query(`
       SELECT fv.id, fv.food_id, fv.serving_size, fv.serving_unit, fv.is_default,
              fv.calories, fv.protein, fv.carbs, fv.fat, fv.saturated_fat,
@@ -172,6 +175,9 @@ function findCandidates(rows: VariantRow[]): FoodCandidates[] {
     const candidates = variants
       .filter((row) => !isMetric(row))
       .flatMap((household) => {
+        // A number comparison: the pg pool parses NUMERIC columns to JS
+        // numbers (db/poolManager.ts). Were that parser to change, nothing
+        // would match and candidates would drop to 0, which is the safe side.
         const metric = metrics.find(
           (m) =>
             m.serving_size === COPIED_BASIS && holdsSameValues(household, m)
@@ -196,6 +202,11 @@ function provenScale(
       v.serving_size === household.serving_size &&
       v.serving_unit === household.serving_unit
   );
+  // With autoScale on, the mapper only adds a household variant when
+  // metricVariant.serving_size === declaredServingQuantity (the #3433 guard),
+  // and that variant is a spread of metricVariant. So the default variant's
+  // serving_size is the household serving's weight, and the scale is read
+  // from it.
   const weight = mapped.default_variant.serving_size;
   const basis = metric.serving_size;
   if (
@@ -208,31 +219,57 @@ function provenScale(
   ) {
     return null;
   }
-  return weight / basis;
+  const scale = weight / basis;
+  return Number.isFinite(scale) ? scale : null;
 }
 
 // Custom nutrients are a flat name -> amount object. An amount may be stored
-// as numeric text and stays text; other text such as "trace" is left alone.
-function scaleCustomNutrients(customNutrients: unknown, scale: number) {
+// as numeric text; other text such as "trace" is not an amount.
+function customAmount(value: unknown): number | null {
+  if (typeof value === 'number') return value;
+  if (typeof value !== 'string' || value.trim() === '') return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount : null;
+}
+
+function customNutrientEntries(
+  customNutrients: unknown
+): [string, unknown][] | null {
   if (
     !customNutrients ||
     typeof customNutrients !== 'object' ||
     Array.isArray(customNutrients)
   ) {
-    return customNutrients ?? null;
+    return null;
   }
+  return Object.entries(customNutrients);
+}
+
+// Numeric text stays text; values that are not amounts are left alone.
+function scaleCustomNutrients(customNutrients: unknown, scale: number) {
+  const entries = customNutrientEntries(customNutrients);
+  if (!entries) return customNutrients ?? null;
   return Object.fromEntries(
-    Object.entries(customNutrients).map(([name, value]: [string, unknown]) => {
-      if (typeof value === 'number') return [name, value * scale];
-      if (
-        typeof value === 'string' &&
-        value.trim() !== '' &&
-        Number.isFinite(Number(value))
-      ) {
-        return [name, String(Number(value) * scale)];
-      }
-      return [name, value];
+    entries.map(([name, value]) => {
+      const amount = customAmount(value);
+      if (amount === null) return [name, value];
+      const scaled = amount * scale;
+      return [name, typeof value === 'string' ? String(scaled) : scaled];
     })
+  );
+}
+
+// An absurd serving_quantity (1e308) is finite, but the amounts scaled by it
+// may not be: Infinity, or null once a custom nutrient is saved as JSON.
+function scalesToFiniteAmounts(row: VariantRow, scale: number): boolean {
+  const amounts = [
+    ...SCALED_FIELDS.map((field) => row[field] ?? null),
+    ...(customNutrientEntries(row.custom_nutrients) ?? []).map(([, value]) =>
+      customAmount(value)
+    ),
+  ];
+  return amounts.every(
+    (amount) => amount === null || Number.isFinite(amount * scale)
   );
 }
 
@@ -296,27 +333,40 @@ async function reconcileFood(
     result.ambiguous += candidates.length;
     return;
   }
-  const mapped = mapOpenFoodFactsProduct(answer.product, {
-    autoScale: true,
-    language: 'en',
-  });
+  const { product } = answer;
   for (const candidate of candidates) {
-    const scale = provenScale(candidate, mapped);
-    if (scale === null) {
-      result.ambiguous++;
-    } else if (Math.abs(scale - 1) < SCALE_TOLERANCE) {
-      result.alreadyConsistent++;
-    } else {
-      try {
-        await saveScaledVariant(userId, candidate.household, scale);
-        result.repaired++;
-      } catch (err) {
-        log(
-          'warn',
-          `reconcileOffHouseholdVariants: update failed for variant ${candidate.household.id}: ${(err as Error).message}`
-        );
-        result.updateFailed++;
+    const { household } = candidate;
+    // One malformed product or row must not end the run for the others.
+    try {
+      const mapped = mapOpenFoodFactsProduct(product, {
+        autoScale: true,
+        language: 'en',
+      });
+      const scale = provenScale(candidate, mapped);
+      if (scale === null) {
+        result.ambiguous++;
+      } else if (Math.abs(scale - 1) < SCALE_TOLERANCE) {
+        result.alreadyConsistent++;
+      } else if (!scalesToFiniteAmounts(household, scale)) {
+        result.ambiguous++;
+      } else {
+        try {
+          await saveScaledVariant(userId, household, scale);
+          result.repaired++;
+        } catch (err) {
+          log(
+            'warn',
+            `reconcileOffHouseholdVariants: update failed for variant ${household.id}: ${(err as Error).message}`
+          );
+          result.updateFailed++;
+        }
       }
+    } catch (err) {
+      log(
+        'warn',
+        `reconcileOffHouseholdVariants: could not check variant ${household.id}: ${(err as Error).message}`
+      );
+      result.ambiguous++;
     }
   }
 }
