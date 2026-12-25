@@ -1,3 +1,4 @@
+import { mockRecipeBook } from './helpers/recipeBookFeatures';
 import React from 'react';
 import { Alert, Platform } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
@@ -656,6 +657,59 @@ describe('MealAddScreen', () => {
     expect(screen.getByDisplayValue('Tasty')).toBeTruthy();
     expect(screen.getByDisplayValue('2')).toBeTruthy();
     expect(screen.getByText(/Chicken/)).toBeTruthy();
+  });
+
+  it('omits hidden recipe fields when saving an ordinary meal edit', async () => {
+    mockRecipeBook.enabled = false;
+    const meal = buildMeal({
+      source_url: 'legacy link',
+      tags: ['Dinner'],
+      recipe_steps: [{ text: 'Chop', section: null, timer_seconds: null }],
+    });
+    mockUseMeal.mockReturnValue({
+      meal,
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    });
+    const screen = renderScreen({
+      ...route,
+      params: { mode: 'edit', mealId: meal.id, initialMeal: meal },
+    });
+    expect(screen.queryByDisplayValue('Chop')).toBeNull();
+    expect(screen.queryByLabelText('Add step')).toBeNull();
+    fireEvent.changeText(screen.getByDisplayValue('Lunch Bowl'), 'Soup');
+    pressAction(screen, navigation, 'Save');
+    await waitFor(() => expect(mockUpdateMealAsync).toHaveBeenCalledTimes(1));
+    const saved = mockUpdateMealAsync.mock.calls[0][0];
+    expect(saved.name).toBe('Soup');
+    for (const key of [
+      'prep_minutes',
+      'cook_minutes',
+      'tags',
+      'source_url',
+      'recipe_steps',
+    ]) {
+      expect(saved).not.toHaveProperty(key);
+    }
+  });
+
+  it('blocks an imported draft restored while the recipe book is off', () => {
+    mockRecipeBook.enabled = false;
+    const screen = renderScreen({
+      ...route,
+      params: { importedRecipe: { name: 'Imported soup' } },
+    });
+    expect(screen.getByTestId('feature-off-view')).toBeTruthy();
+    expect(screen.queryByDisplayValue('Imported soup')).toBeNull();
+    expect(mockUseMeal).not.toHaveBeenCalled();
+  });
+
+  it('omits the source import action on an untouched meal while off', () => {
+    mockRecipeBook.enabled = false;
+    expect(
+      renderScreen().queryByText('Import a recipe from a link, text or photo')
+    ).toBeNull();
   });
 
   it('loads recipe fields and saves them back with an added step', async () => {

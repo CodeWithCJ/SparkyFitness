@@ -17,6 +17,8 @@ import {
   observeRecipeImportOwner,
   useRecipeImportAccess,
 } from '../hooks/useRecipeImport';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import RecipeBookOffView from '../components/recipes/RecipeBookOffView';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import SegmentedControl from '../components/SegmentedControl';
@@ -32,7 +34,17 @@ type SourceKind = 'url' | 'text' | 'image';
  * Nothing is saved here: the recipe opens the meal editor, where each
  * ingredient line is matched to a food.
  */
-export default function RecipeSourceImportScreen({
+export default function RecipeSourceImportScreen(
+  props: RootStackScreenProps<'RecipeSourceImport'>
+) {
+  return useMobileFeatures().isEnabled('recipeBook') ? (
+    <RecipeSourceImportContent {...props} />
+  ) : (
+    <RecipeBookOffView />
+  );
+}
+
+function RecipeSourceImportContent({
   navigation,
 }: RootStackScreenProps<'RecipeSourceImport'>) {
   const { t } = useTranslation();

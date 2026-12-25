@@ -1,3 +1,4 @@
+import { mockRecipeBook } from './helpers/recipeBookFeatures';
 import '../hooks/queryTestUtils';
 import React from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -11,6 +12,10 @@ import { pickRecipePhoto } from '../../src/utils/pickImage';
 import type { RootStackScreenProps } from '../../src/types/navigation';
 
 let mockScope: string | null = 'server:owner';
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  useNavigation: () => ({ navigate: jest.fn() }),
+}));
 jest.mock('../../src/hooks/useRecipeImport', () => ({
   useRecipeImportAccess: () => mockScope,
   observeRecipeImportOwner: () => ({
@@ -85,6 +90,18 @@ describe('RecipeSourceImportScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockScope = 'server:owner';
+  });
+
+  it('guards a restored import route while the recipe book is off', () => {
+    mockRecipeBook.enabled = false;
+    const screen = renderScreen();
+    expect(screen.getByTestId('feature-off-view')).toBeTruthy();
+    expect(mockRead).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByText('Turn on'));
+    expect(mockRecipeBook.setFeatureOn).toHaveBeenCalledWith(
+      'recipeBook',
+      true
+    );
   });
 
   it('reads a link and opens the meal editor with the recipe', async () => {

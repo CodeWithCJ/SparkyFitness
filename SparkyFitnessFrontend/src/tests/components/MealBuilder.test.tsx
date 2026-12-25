@@ -514,6 +514,38 @@ describe('MealBuilder', () => {
     });
   });
 
+  it('saves meal changes without validating or replacing a hidden recipe', async () => {
+    mockGetMealById.mockResolvedValue({
+      id: 'meal1',
+      name: 'Soup',
+      serving_size: 1,
+      serving_unit: 'serving',
+      source_url: 'legacy link',
+      tags: ['Dinner'],
+      recipe_steps: [{ text: 'Chop', section: null, timer_seconds: null }],
+      foods: sampleFoods,
+    });
+    mockUpdateMeal.mockResolvedValue({ id: 'meal1' });
+    renderWithClient(<MealBuilder mealId="meal1" showRecipeBook={false} />);
+    const name = await screen.findByDisplayValue('Soup');
+    expect(screen.queryByDisplayValue('Chop')).toBeNull();
+    expect(screen.queryByText('Add step')).toBeNull();
+    fireEvent.change(name, { target: { value: 'Hot soup' } });
+    fireEvent.click(screen.getByText('Save Meal'));
+    await waitFor(() => expect(mockUpdateMeal).toHaveBeenCalled());
+    const saved = mockUpdateMeal.mock.calls[0][1];
+    expect(saved.name).toBe('Hot soup');
+    for (const key of [
+      'prep_minutes',
+      'cook_minutes',
+      'tags',
+      'source_url',
+      'recipe_steps',
+    ]) {
+      expect(saved).not.toHaveProperty(key);
+    }
+  });
+
   it('blocks saving a recipe with an invalid source link', async () => {
     mockGetMealById.mockResolvedValue({
       id: 'meal1',

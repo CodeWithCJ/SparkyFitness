@@ -121,6 +121,7 @@ interface MealBuilderProps {
   // `loggedMealId` is the diary meal a new food-diary log created.
   onSave?: (loggedMealId?: string) => void | Promise<void>;
   initialEntryTime?: string | null;
+  showRecipeBook?: boolean;
   /** Tags used on the person's other meals, offered in the recipe editor. */
   recipeTagSuggestions?: readonly string[];
   /** A recipe read from a web page, text or a photo: pre-fills a new meal and
@@ -185,6 +186,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   initialTotalAmount,
   onSave,
   initialEntryTime,
+  showRecipeBook = true,
   recipeTagSuggestions,
   importedRecipe,
 }) => {
@@ -1027,8 +1029,9 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       const { order: mealImageOrder, files: mealImageFiles } =
         splitPickerImages(mealImageItems);
 
-      const recipe = recipeDraftToFields(recipeDraft);
-      if (!recipe.ok) {
+      // Omitted fields keep the saved recipe intact when editing a meal.
+      const recipe = showRecipeBook ? recipeDraftToFields(recipeDraft) : null;
+      if (recipe && !recipe.ok) {
         toast({
           title: t('mealBuilder.errorTitle', 'Error'),
           description: t(`recipes.errors.${recipe.error}`, {
@@ -1050,7 +1053,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         serving_unit: servingUnit,
         total_servings: persistedTotalServings,
         images: mealImageOrder,
-        ...recipe.fields,
+        ...recipe?.fields,
         foods: resolvedFoods.map((mf) => ({
           item_type: mf.item_type || 'food',
           food_id: mf.food_id,
@@ -1986,7 +1989,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         </Button>
       </div>
 
-      {source === 'meal-management' ? (
+      {showRecipeBook && source === 'meal-management' ? (
         <ImportedIngredientsPanel
           ingredients={ingredientsToMatch}
           onMatch={(ingredient) => {
@@ -2128,7 +2131,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         what this screen is for, and a full recipe above them would push them
         off-screen.
       */}
-      {source === 'meal-management' ? (
+      {showRecipeBook && source === 'meal-management' ? (
         <RecipeDetailsEditor
           value={recipeDraft}
           onChange={setRecipeDraft}

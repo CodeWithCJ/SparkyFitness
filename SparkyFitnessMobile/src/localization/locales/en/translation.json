@@ -3586,6 +3586,10 @@
       "title": "Coaches",
       "description": "AI coaches that watch your food, training and sleep and send a short message when something is worth saying."
     },
+    "recipeBook": {
+      "title": "Recipe book",
+      "description": "Show recipe details, filters, cooking instructions and imports from a link, text or photo. Saved meals stay available when this is off."
+    },
     "recipesTab": {
       "title": "Recipes tab",
       "description": "Show your recipes in place of the Library tab. Foods, exercises and the rest of Library stay one tap away."

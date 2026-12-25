@@ -17,6 +17,8 @@ import BottomSheetPicker from '../components/BottomSheetPicker';
 import Button from '../components/ui/Button';
 import FormInput from '../components/FormInput';
 import MarkdownNotesField from '../components/MarkdownNotesField';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import RecipeBookOffView from '../components/recipes/RecipeBookOffView';
 import RecipeDetailsFields from '../components/recipes/RecipeDetailsFields';
 import {
   emptyRecipeDraft,
@@ -139,7 +141,20 @@ const mealIngredientToPayload = ({
   ...ingredient
 }: MealIngredientDraft): MealFoodPayload => ingredient;
 
-const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
+const MealAddScreen: React.FC<MealAddScreenProps> = (props) => {
+  const showRecipeBook = useMobileFeatures().isEnabled('recipeBook');
+  const params = props.route.params;
+  if (!showRecipeBook && params?.mode !== 'edit' && params?.importedRecipe) {
+    return <RecipeBookOffView />;
+  }
+  return <MealForm {...props} showRecipeBook={showRecipeBook} />;
+};
+
+const MealForm: React.FC<MealAddScreenProps & { showRecipeBook: boolean }> = ({
+  navigation,
+  route,
+  showRecipeBook,
+}) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const { preferences } = usePreferences();
@@ -637,8 +652,9 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
           });
       }
     };
-    const recipe = recipeDraftToFields(recipeDraft);
-    if (!recipe.ok) {
+    // Omitted fields keep the saved recipe intact when editing a meal.
+    const recipe = showRecipeBook ? recipeDraftToFields(recipeDraft) : null;
+    if (recipe && !recipe.ok) {
       Toast.show({
         type: 'error',
         text1: t('recipes.errors.title', {
@@ -657,7 +673,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
         serving_size: parsedServingSize,
         serving_unit: servingUnit,
         total_servings: parsedTotalServings,
-        ...recipe.fields,
+        ...recipe?.fields,
         foods: ingredients.map(mealIngredientToPayload),
       };
 
@@ -1132,7 +1148,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
             </Text>
           ) : null}
 
-          {formUntouched ? (
+          {showRecipeBook && formUntouched ? (
             <Button
               variant="secondary"
               onPress={() => navigation.replace('RecipeSourceImport')}
@@ -1154,14 +1170,14 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
           off-screen.
         */}
         <View className="bg-surface rounded-xl p-4 shadow-sm">
-          <View>
+          {showRecipeBook && (
             <RecipeDetailsFields
               value={recipeDraft}
               onChange={setRecipeDraft}
             />
-          </View>
+          )}
 
-          <View className="mt-4">
+          <View className={showRecipeBook ? 'mt-4' : undefined}>
             <MarkdownNotesField
               images={usableFoodImages(editMeal?.images)}
               value={notes}

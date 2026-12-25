@@ -1,3 +1,4 @@
+import { mockRecipeBook } from './helpers/recipeBookFeatures';
 import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import CookModeScreen from '../../src/screens/CookModeScreen';
@@ -9,6 +10,10 @@ import {
 } from '../../src/services/notifications';
 import type { Meal } from '../../src/types/meals';
 
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  useNavigation: () => ({ navigate: jest.fn() }),
+}));
 jest.mock('expo-keep-awake', () => ({ useKeepAwake: jest.fn() }));
 jest.mock('../../src/hooks', () => ({ useMeal: jest.fn() }));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
@@ -89,6 +94,18 @@ describe('CookModeScreen', () => {
   });
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('guards a restored cooking route before reading a meal', () => {
+    mockRecipeBook.enabled = false;
+    const screen = renderScreen();
+    expect(useMeal).not.toHaveBeenCalled();
+    expect(screen.getByTestId('feature-off-view')).toBeTruthy();
+    fireEvent.press(screen.getByText('Turn on'));
+    expect(mockRecipeBook.setFeatureOn).toHaveBeenCalledWith(
+      'recipeBook',
+      true
+    );
   });
 
   it('steps through the recipe and finishes on the last step', () => {

@@ -221,6 +221,7 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-routines',
       'feature-row-symptoms',
       'feature-row-fasting',
+      'feature-row-recipeBook',
       'feature-row-recipesTab',
       'feature-row-nutriScore',
       'feature-row-mindfulness',
@@ -252,6 +253,29 @@ describe('FeatureSettingsScreen', () => {
     expect(nutrition).toBeGreaterThan(text.indexOf('"Health"'));
     expect(nutrition).toBeLessThan(text.indexOf('"Fasting"'));
     expect(text.indexOf('"Fasting"')).toBeLessThan(text.indexOf('"Wellbeing"'));
+  });
+
+  it('distinguishes the recipe book switch from the mobile-only tab choice', () => {
+    renderScreen();
+    expect(
+      featureRow('recipesTab').queryByText(/website has its own switch/)
+    ).toBeNull();
+    const toggle = screen.getByTestId('feature-switch-recipeBook');
+    expect(toggle.props.value).toBe(true);
+    fireEvent(toggle, 'valueChange', false);
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('recipeBook', false);
+    expect(mockSetFeatureOn).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the Recipes tab setting while the recipe book is off', () => {
+    mockFeaturesOff = new Set<FeatureKey>(['recipeBook']);
+    renderScreen();
+    expect(screen.queryByTestId('feature-row-recipesTab')).toBeNull();
+    const toggle = screen.getByTestId('feature-switch-recipeBook');
+    expect(toggle.props.value).toBe(false);
+    fireEvent(toggle, 'valueChange', true);
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('recipeBook', true);
+    expect(mockSetFeatureOn).toHaveBeenCalledTimes(1);
   });
 
   it('turns fasting off in this app, and back on', () => {

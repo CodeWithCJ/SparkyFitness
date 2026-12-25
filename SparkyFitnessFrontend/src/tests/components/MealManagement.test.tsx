@@ -51,6 +51,13 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 
+let mockRecipeBook = true;
+jest.mock('@/hooks/Settings/useWebFeatures', () => ({
+  useWebFeatures: () => ({
+    isShown: (key: string) => key !== 'recipeBook' || mockRecipeBook,
+  }),
+}));
+
 // Mock contexts
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ activeUserId: 'test-user-id' }),
@@ -161,6 +168,7 @@ jest.mock('@/api/Foods/favoritesService', () => ({
 describe('MealManagement', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockRecipeBook = true;
     mockRealBuilder = false;
   });
 
@@ -233,7 +241,7 @@ describe('MealManagement', () => {
       },
     ]);
 
-    renderWithClient(<MealManagement />);
+    const { rerender } = renderWithClient(<MealManagement />);
     await waitFor(() => {
       expect(screen.getAllByText('Slow Stew').length).toBeGreaterThan(0);
     });
@@ -251,6 +259,21 @@ describe('MealManagement', () => {
     fireEvent.click(screen.getByRole('button', { name: 'dinner' }));
     expect(screen.getAllByText('Slow Stew').length).toBeGreaterThan(0);
     expect(screen.queryByText('Protein Shake')).toBeNull();
+
+    // A late preference read must also remove the active filter.
+    mockRecipeBook = false;
+    rerender(<MealManagement />);
+    expect(screen.queryByRole('group', { name: 'Filter recipes' })).toBeNull();
+    expect(screen.queryByText('Recipe')).toBeNull();
+    expect(screen.queryByText('Import a recipe')).toBeNull();
+    expect(screen.getByText('Import Mealie ingredients')).toBeInTheDocument();
+    expect(screen.getAllByText('Protein Shake').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Slow Stew').length).toBeGreaterThan(0);
+
+    mockRecipeBook = true;
+    rerender(<MealManagement />);
+    expect(screen.getByText('Import a recipe')).toBeInTheDocument();
+    expect(screen.getAllByText('Recipe').length).toBeGreaterThan(0);
   });
 
   it('shows a favorite indicator only on favorited meal rows', async () => {

@@ -1,3 +1,4 @@
+import { mockRecipeBook } from './helpers/recipeBookFeatures';
 import React from 'react';
 import { Platform } from 'react-native';
 import { render, fireEvent } from '@testing-library/react-native';
@@ -160,6 +161,31 @@ describe('MealsLibraryScreen', () => {
     fireEvent.press(screen.getByText('All'));
     expect(screen.getByText('Quick Salad')).toBeTruthy();
     expect(screen.getByText('Slow Stew')).toBeTruthy();
+  });
+
+  it('keeps saved meals and Mealie available without the recipe controls or metadata', () => {
+    mockRecipeBook.enabled = false;
+    const meal = {
+      ...createMeal('meal-1', 'Salad', 200),
+      tags: ['Summer'],
+      prep_minutes: 15,
+    };
+    mockUseMeals.mockReturnValue({
+      meals: [meal],
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    } as any);
+    const screen = renderScreen();
+    expect(screen.queryByText('Quick (20 min or less)')).toBeNull();
+    expect(screen.queryByText(/Summer|15 min/)).toBeNull();
+    expect(screen.queryByText('Link, text or photo')).toBeNull();
+    expect(screen.getByText('Import Mealie ingredients')).toBeTruthy();
+    fireEvent.press(screen.getByText('Salad'));
+    expect(navigation.navigate).toHaveBeenCalledWith('MealDetail', {
+      mealId: meal.id,
+      initialMeal: meal,
+    });
   });
 
   it('opens the visible recipe ingredient import entry', () => {
