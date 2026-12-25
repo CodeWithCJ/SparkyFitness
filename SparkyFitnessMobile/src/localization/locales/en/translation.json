@@ -3536,7 +3536,8 @@
     "loading": "Loading",
     "loadError": "Could not load this setting.",
     "saveFailed": "Could not save this setting. Please try again.",
-    "appOnly": "Only this app. The website has its own switch.",
+    "appOnly": "Affects mobile apps only. The website has its own switch.",
+    "mobileOnly": "Affects mobile apps only.",
     "someOff": "Some features are turned off",
     "manage": "Manage",
     "off": {
@@ -3587,6 +3588,12 @@
     "aiCoaches": {
       "title": "Coaches",
       "description": "AI coaches that watch your food, training and sleep and send a short message when something is worth saying."
+    },
+    "recipeBook": {
+      "title": "Recipe book",
+      "discardChanges": "Discard recipe changes",
+      "paused": "Turn Recipe book back on to continue your draft. Closing this screen discards it.",
+      "description": "Show recipe details, filters, cooking instructions and imports from a link, text or photo. Saved meals stay available when this is off."
     },
     "recipesTab": {
       "title": "Recipes tab",

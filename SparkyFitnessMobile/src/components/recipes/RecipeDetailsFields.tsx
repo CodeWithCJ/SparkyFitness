@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
@@ -13,9 +12,15 @@ import FormInput from '../FormInput';
 import Icon from '../Icon';
 import Button from '../ui/Button';
 
+// The meal owns the raw input too, so hiding the fields cannot lose a
+// partially typed tag. Only the normalized tags go into the save payload.
+export interface MobileRecipeDraft extends RecipeDraft {
+  tagInput?: string;
+}
+
 interface RecipeDetailsFieldsProps {
-  value: RecipeDraft;
-  onChange: (next: RecipeDraft) => void;
+  value: MobileRecipeDraft;
+  onChange: (next: MobileRecipeDraft) => void;
 }
 
 /** Tags as one comma-separated line, the way a phone keyboard types them. */
@@ -36,10 +41,6 @@ export default function RecipeDetailsFields({
     '--color-text-muted',
     '--color-accent-primary',
   ]) as [string, string];
-  // Typed text is kept until the field loses focus, so a trailing comma or
-  // space is not removed while the person is still typing.
-  const [tagDraft, setTagDraft] = useState<string | null>(null);
-
   const updateStep = (index: number, patch: Partial<RecipeStepDraft>) => {
     onChange({
       ...value,
@@ -72,12 +73,8 @@ export default function RecipeDetailsFields({
   };
 
   const commitTags = () => {
-    if (tagDraft === null) return;
-    onChange({
-      ...value,
-      tags: normalizeRecipeTags(tagDraft.split(',')),
-    });
-    setTagDraft(null);
+    if (value.tagInput !== undefined)
+      onChange({ ...value, tagInput: undefined });
   };
 
   return (
@@ -128,8 +125,14 @@ export default function RecipeDetailsFields({
           {t('recipes.tags', { defaultValue: 'Tags' })}
         </Text>
         <FormInput
-          value={tagDraft ?? tagsText(value.tags)}
-          onChangeText={setTagDraft}
+          value={value.tagInput ?? tagsText(value.tags)}
+          onChangeText={(tagInput) =>
+            onChange({
+              ...value,
+              tagInput,
+              tags: normalizeRecipeTags(tagInput.split(',')),
+            })
+          }
           onBlur={commitTags}
           onSubmitEditing={commitTags}
           autoCapitalize="none"

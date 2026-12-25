@@ -1,7 +1,8 @@
+import { mockRecipeBook } from './helpers/recipeBookFeatures';
 import '../hooks/queryTestUtils';
 import React from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ImportedRecipe } from '@workspace/shared';
 import RecipeSourceImportScreen from '../../src/screens/RecipeSourceImportScreen';
@@ -11,6 +12,10 @@ import { pickRecipePhoto } from '../../src/utils/pickImage';
 import type { RootStackScreenProps } from '../../src/types/navigation';
 
 let mockScope: string | null = 'server:owner';
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  useNavigation: () => ({ navigate: jest.fn() }),
+}));
 jest.mock('../../src/hooks/useRecipeImport', () => ({
   useRecipeImportAccess: () => mockScope,
   observeRecipeImportOwner: () => ({
@@ -57,7 +62,7 @@ function renderScreen() {
     // No garbage-collection timer, so Jest can exit when the suite ends.
     defaultOptions: { mutations: { retry: false, gcTime: Infinity } },
   });
-  const screen = render(
+  const tree = () => (
     <QueryClientProvider client={client}>
       <SafeAreaProvider
         initialMetrics={{
@@ -78,13 +83,77 @@ function renderScreen() {
       </SafeAreaProvider>
     </QueryClientProvider>
   );
-  return { navigation, ...screen };
+  const screen = render(tree());
+  const refresh = (enabled: boolean) => {
+    mockRecipeBook.enabled = enabled;
+    screen.rerender(tree());
+  };
+  return { navigation, refresh, ...screen };
 }
 
 describe('RecipeSourceImportScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockScope = 'server:owner';
+  });
+
+  it('guards a restored import route while the recipe book is off', () => {
+    mockRecipeBook.enabled = false;
+    const screen = renderScreen();
+    expect(screen.getByTestId('feature-off-view')).toBeTruthy();
+    expect(mockRead).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByText('Turn on'));
+    expect(mockRecipeBook.setFeatureOn).toHaveBeenCalledWith(
+      'recipeBook',
+      true
+    );
+  });
+
+  it('keeps the selected source and its input across a pause only for the same owner', () => {
+    const screen = renderScreen();
+    fireEvent.changeText(
+      screen.getByLabelText('Recipe web address'),
+      'https://example.com/soup'
+    );
+    fireEvent.press(screen.getByText('Paste text'));
+    fireEvent.changeText(
+      screen.getByLabelText('Recipe text'),
+      'Chop two carrots'
+    );
+    screen.refresh(false);
+    expect(screen.getByTestId('feature-off-view')).toBeTruthy();
+    screen.refresh(true);
+    expect(screen.getByDisplayValue('Chop two carrots')).toBeTruthy();
+    fireEvent.press(screen.getByText('Web link'));
+    expect(screen.getByDisplayValue('https://example.com/soup')).toBeTruthy();
+    screen.refresh(false);
+    mockScope = 'server:other';
+    screen.refresh(true);
+    expect(screen.queryByDisplayValue('https://example.com/soup')).toBeNull();
+    expect(mockRead).not.toHaveBeenCalled();
+  });
+
+  it('ignores a read started before pausing even after resuming', async () => {
+    let finish!: (value: ImportedRecipe) => void;
+    const pending = new Promise<ImportedRecipe>((resolve) => {
+      finish = resolve;
+    });
+    mockRead.mockReturnValueOnce(pending);
+    const screen = renderScreen();
+    fireEvent.changeText(
+      screen.getByLabelText('Recipe web address'),
+      'https://example.com/soup'
+    );
+    fireEvent.press(screen.getByText('Read recipe'));
+    await waitFor(() => expect(mockRead).toHaveBeenCalledTimes(1));
+    screen.refresh(false);
+    screen.refresh(true);
+    await act(async () => {
+      finish(recipe);
+      await pending;
+    });
+    expect(screen.navigation.replace).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue('https://example.com/soup')).toBeTruthy();
   });
 
   it('reads a link and opens the meal editor with the recipe', async () => {
@@ -135,11 +204,14 @@ describe('RecipeSourceImportScreen', () => {
       status: 'ok',
       image: { uri: 'file:///photo.jpg', base64: 'abc123' },
     });
-    const { navigation, getByText } = renderScreen();
+    const { navigation, getByText, findByLabelText, refresh } = renderScreen();
 
     fireEvent.press(getByText('Photo'));
     fireEvent.press(getByText('Choose photo'));
-    await waitFor(() => expect(mockPick).toHaveBeenCalledWith('library'));
+    await findByLabelText('Photo of a recipe');
+    refresh(false);
+    refresh(true);
+    await findByLabelText('Photo of a recipe');
     await waitFor(() => fireEvent.press(getByText('Read recipe')));
 
     await waitFor(() =>

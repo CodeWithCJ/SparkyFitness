@@ -1731,6 +1731,7 @@ function mapOpenFoodFactsProduct(
 export { searchOpenFoodFacts, isPublicOpenFoodFactsHost };
 export { searchOpenFoodFactsByBarcodeFields };
 export { mapOpenFoodFactsProduct };
+export { METRIC_SERVING_UNITS };
 export { hasUsableOffCoreNutrition, hasCompleteOffCoreNutrition };
 export default {
   searchOpenFoodFacts,

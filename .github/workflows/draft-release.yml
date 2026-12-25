@@ -33,12 +33,18 @@ on:
         default: main
         type: string
 
+permissions: {}
+
+concurrency:
+  group: draft-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
 jobs:
   draft:
     name: Create draft release
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: write # Create the draft release.
 
     steps:
       - name: Checkout repository

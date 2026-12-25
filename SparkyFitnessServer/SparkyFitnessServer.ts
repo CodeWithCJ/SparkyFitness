@@ -163,6 +163,7 @@ import freeExerciseDBService from './integrations/freeexercisedb/FreeExerciseDBS
 import { downloadImage } from './utils/imageDownloader.js';
 import authRoutes from './routes/authRoutes.js';
 import mcpRoutes from './routes/mcpRoutes.js';
+import currentCredentialRoutes from './routes/auth/currentCredentialRoutes.js';
 import identityRoutes from './routes/identityRoutes.js';
 import oidcSettingsRoutes from './routes/oidcSettingsRoutes.js';
 import adminAuthRoutes from './routes/adminAuthRoutes.js';
@@ -843,7 +844,11 @@ export function createApp(): express.Express {
     '/api/v2/account-public',
   ];
 
-  // Apply authentication middleware to all protected routes
+  // Inspect the original headers and authenticate once before the general
+  // Bearer bridge runs. This route includes its own demo guard.
+  app.use('/api/identity', currentCredentialRoutes);
+
+  // Apply authentication middleware to all remaining protected routes
   app.use(async (req, res, next) => {
     if (req.path === '/api/api-docs' || req.path.startsWith('/api/api-docs/')) {
       const isPublicDocs =

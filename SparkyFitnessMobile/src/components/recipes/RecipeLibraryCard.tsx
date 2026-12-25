@@ -17,6 +17,7 @@ import ShareStatusBadge from '../ShareStatusBadge';
 import Icon from '../Icon';
 
 interface RecipeLibraryCardProps {
+  showRecipeBook: boolean;
   meal: Meal;
   onPress: () => void;
   isFavorite?: boolean;
@@ -42,6 +43,7 @@ function MacroChip({ label, color }: { label: string; color: string }) {
 export default function RecipeLibraryCard({
   meal,
   onPress,
+  showRecipeBook,
   isFavorite = false,
 }: RecipeLibraryCardProps) {
   const { t } = useTranslation();
@@ -58,7 +60,7 @@ export default function RecipeLibraryCard({
     ]) as [string, string, string, string, string];
   const perServing = useMemo(() => mealToFoodInfo(meal), [meal]);
   const status = deriveShareStatus(meal.user_id, meal.is_public, profile?.id);
-  const totalMinutes = recipeTotalMinutes(meal);
+  const totalMinutes = showRecipeBook ? recipeTotalMinutes(meal) : null;
   const servings = meal.total_servings || 1;
 
   const details = [
@@ -68,7 +70,8 @@ export default function RecipeLibraryCard({
           minutes: totalMinutes,
         })
       : null,
-    meal.description || (meal.tags?.length ? meal.tags.join(', ') : null),
+    meal.description ||
+      (showRecipeBook && meal.tags?.length ? meal.tags.join(', ') : null),
   ].filter((part): part is string => !!part);
 
   return (

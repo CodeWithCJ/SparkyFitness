@@ -12,7 +12,7 @@ import DiaryScreen from '../screens/DiaryScreen';
 import LibraryScreen from '../screens/LibraryScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import RecipesTabScreen from '../screens/RecipesTabScreen';
-import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import { useRecipesTabOn } from '../hooks/useMobileFeatures';
 import type { TabParamList } from '../types/navigation';
 import {
   useBottomTabBarHeight,
@@ -83,10 +83,6 @@ const SafeRecipesTab = withErrorBoundary(RecipesTabScreen, 'RecipesTab');
  * Features). The route stays `Library`, so links and the last-tab memory are
  * unchanged; only its root screen, label and icon follow the switch. */
 const RECIPES_TAB_ICONS = { Library: 'food' } as const;
-
-function useRecipesTabOn(): boolean {
-  return useMobileFeatures().isEnabled('recipesTab');
-}
 
 /** The Library tab's root: the recipe library while the Recipes tab is on. */
 function LibraryTabRoot(props: React.ComponentProps<typeof SafeLibrary>) {

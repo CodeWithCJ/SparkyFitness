@@ -3683,6 +3683,18 @@
       "noDataProvidersConfiguredYet": "No data providers configured yet.",
       "addYourFirstDataProvider": "Add your first data provider to enable search from external sources."
     },
+    "measurementSources": {
+      "title": "Measurement Sources",
+      "description": "With ranking on, when two sources record the same body measurement or daily Active Calories, the higher one is kept, and your own entries always come first. Steps keep the highest total either way.",
+      "rank": "Rank sources",
+      "unranked": "not ranked yet",
+      "off": "Off: the last source to sync is kept.",
+      "moveUp": "Move {{source}} up",
+      "moveDown": "Move {{source}} down",
+      "saved": "Source order saved.",
+      "failedToLoad": "Failed to load measurement sources.",
+      "failedToSave": "Failed to save the source order."
+    },
     "externalProviderSettings": {
       "configuredExternalDataProviders": "Configured External Data Providers",
       "externalDataProviders": "External Data Providers",
@@ -4057,6 +4069,12 @@
       },
       "aiCoaches": {
         "description": "AI coaches that watch your food, training and sleep and send a short message when something is worth saying. Set them up in Settings → Wellness → Coaches."
+      },
+      "recipeBook": {
+        "label": "Recipe book",
+        "discardChanges": "Discard recipe changes",
+        "paused": "Recipe book is off. Turn it back on to continue your draft.",
+        "description": "Show recipe details, filters, cooking instructions and imports from a link, text or photo. Saved meals stay available when this is off."
       },
       "recipesTab": {
         "label": "Recipes tab"
@@ -7879,6 +7897,7 @@
       "routines": "Personal care to tick off each day",
       "symptoms": "How you feel, and what sets it off",
       "fasting": "A fasting timer and history",
+      "recipeBook": "Recipes and cooking steps",
       "mindfulness": "Breathing and meditation",
       "offInMobileApp": "Currently off in the mobile app",
       "offOnWebsite": "Currently off on the website",
