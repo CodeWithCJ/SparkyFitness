@@ -604,12 +604,14 @@ async function updateDexcomProvider(
       );
       const row = rows[0];
       if (!row) return undefined;
+      // One that can't be decrypted is unknown, so it never matches a new one
+      // and never stops the owner from replacing it.
       const storedClientId = row.encrypted_app_id
         ? await decryptRequired(
             row.encrypted_app_id,
             row.app_id_iv,
             row.app_id_tag
-          )
+          ).catch(() => undefined)
         : null;
       const endsLink =
         (update.provider_type ?? row.provider_type) !== row.provider_type ||
@@ -637,13 +639,17 @@ async function updateDexcomProvider(
   }
 }
 
-/** Forgets the tokens; the client id, secret and region stay for a reconnect. */
+/**
+ * Forgets the tokens; the client id, secret and region stay for a reconnect.
+ * That may be another Dexcom account, so its first sync starts over too.
+ */
 async function disconnectDexcom(userId: string) {
   const client = await getSystemClient();
   try {
     await client.query(
       `UPDATE external_data_providers
-          SET ${CLEAR_TOKENS_SQL}, oauth_state = NULL, is_active = FALSE
+          SET ${CLEAR_TOKENS_SQL}, oauth_state = NULL, last_sync_at = NULL,
+              is_active = FALSE
         WHERE user_id = $1 AND provider_type = 'dexcom'`,
       [userId]
     );
