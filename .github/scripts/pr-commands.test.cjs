@@ -91,7 +91,7 @@ test('the command workflow listens to open PR comments from people only', () => 
   assert.equal(job.concurrency['cancel-in-progress'], false);
   assert.deepEqual(workflow.permissions, {});
   assert.equal(job.permissions.contents, 'read');
-  assert.equal(job.permissions['pull-requests'], undefined);
+  assert.equal(job.permissions['pull-requests'], 'write');
   assert.equal(job.permissions.issues, 'write');
   assert.equal(job.environment, 'pr-bot');
   const scriptStep = job.steps.find((s) =>

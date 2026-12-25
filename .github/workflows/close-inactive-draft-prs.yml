@@ -19,6 +19,7 @@ jobs:
     name: Notify on Draft PR
     permissions:
       issues: write # Post the inactivity notice.
+      pull-requests: write # Read and post comments on draft PRs.
     if: github.event_name == 'pull_request_target' && github.event.pull_request.draft == true
     runs-on: ubuntu-latest
     steps:

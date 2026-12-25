@@ -22,7 +22,7 @@ git ls-files -z '.github/workflows/*.yml' '.github/workflows/*.yaml' ':(glob)**/
 node --test .github/scripts/zizmor.test.cjs
 ```
 
-Follow the annotation to the affected line and the linked rule. The check compares the rule, path, YAML location and reported value, counting duplicates. It fails on new findings, malformed YAML or a scanner error. Removing an existing finding cannot offset a new one. When updating Zizmor, verify the release checksum, update the version and digest together, and run the regression tests.
+Follow the annotation to the affected line and the linked rule. The check compares the rule, path, YAML location and reported value, counting duplicates. It fails on new findings, malformed YAML or a scanner error. Removing an existing finding cannot offset a new one. When updating Zizmor, verify the release checksum, update the version and digest in both `zizmor.yml` and `pr-validation-tests.yml`, and run the regression tests.
 
 Two kinds of existing reports deserve special attention during review.
 
@@ -449,7 +449,7 @@ Each point below was tried, broke, or was ruled out. Change one only with a new 
 
 ### Testing Workflows Locally
 
-Install Mike Farah’s `yq` v4 for the release checks. Run the PR workflow regression tests with `pnpm install --filter . --frozen-lockfile --ignore-scripts` and `node --test .github/scripts/check-release-version.test.cjs .github/scripts/pr-validation.test.cjs .github/scripts/pr-commands.test.cjs .github/scripts/pr-followup.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs`. They run in `pr-validation-tests.yml`.
+Install Mike Farah’s `yq` v4 for the release checks and the Zizmor version pinned in [zizmor.yml](zizmor.yml) for the security checks. Run the PR workflow regression tests with `pnpm install --filter . --frozen-lockfile --ignore-scripts` and `node --test .github/scripts/check-release-version.test.cjs .github/scripts/pr-validation.test.cjs .github/scripts/pr-commands.test.cjs .github/scripts/pr-followup.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs .github/scripts/zizmor.test.cjs`. They run in `pr-validation-tests.yml`.
 
 You can test GitHub Actions locally using [act](https://github.com/nektos/act):
 

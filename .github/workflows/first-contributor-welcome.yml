@@ -17,6 +17,7 @@ jobs:
     name: Welcome First-Time Contributor
     permissions:
       issues: write # Read issue history and post a welcome comment.
+      pull-requests: write # Read PR history and welcome first-time PR authors.
     runs-on: ubuntu-latest
 
     steps:

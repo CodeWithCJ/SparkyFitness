@@ -14,6 +14,7 @@ jobs:
     permissions:
       contents: read
       issues: write # Post commands and react to the requesting comment.
+      pull-requests: write # Post replies on PRs with the built-in token.
     # Job-level concurrency: a skipped non-maintainer job never joins the queue,
     # so it cannot replace a pending maintainer run.
     concurrency:
