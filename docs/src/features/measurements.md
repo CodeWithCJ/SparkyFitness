@@ -56,7 +56,7 @@ A day holds one value per field. When more than one app or device sends it, the 
 | **Rank sources** | Turns the ranking on or off. Off keeps the last value to sync |
 | Arrows | Move a source up or down. A lower source no longer replaces a higher one's value for the day |
 
-The card appears once two sources have sent body measurements or daily Active Calories, even if one has since replaced the other's values. With ranking on, a value you enter or change yourself always comes first; with it off, a later sync can replace it. Saving a value without changing it does not make it yours: it keeps the source it had, so a sync from that source or a higher one can still replace it. Steps keep the day's highest total either way. The ranking applies from then on; values already stored do not change.
+The card appears once two sources have sent body measurements or daily Active Calories, even if one has since replaced the other's values. With ranking on, a value you enter or change yourself always comes first; with it off, a later sync can replace it. Saving a value without changing it does not make it yours: it keeps the source it had, so a sync from that source or a higher one can still replace it. A synced Active Calories total you edit keeps its source in the same way. Steps keep the day's highest total either way. The ranking applies from then on; values already stored do not change.
 
 In **Reports → Measurements**, hover over a chart to see where a value came from. Values saved before sources were recorded show none.
 
