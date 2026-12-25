@@ -1739,6 +1739,28 @@ router.post('/sync-allergens', authenticate, async (req, res, next) => {
   }
 });
 
+/**
+ * @swagger
+ * /foods/reconcile-off-household-variants:
+ *   post:
+ *     summary: Repair legacy Open Food Facts household servings
+ *     tags: [Nutrition & Meals]
+ *     description: >
+ *       Finds household-serving variants of Open Food Facts foods whose stored
+ *       per-serving values are an exact copy of the food's 100 g basis (the
+ *       pre-#3433 mapper bug), re-fetches each product by barcode, and rescales
+ *       only variants the current data still maps at a different serving
+ *       weight, using the values the user saved. Variants it cannot prove
+ *       affected are left untouched and counted; diary entries are never
+ *       modified.
+ *     responses:
+ *       200:
+ *         description: >
+ *           Counts for this run: candidates, repaired, alreadyConsistent,
+ *           ambiguous, fetchFailed, updateFailed.
+ *       409:
+ *         description: A reconciliation is already running for this user.
+ */
 router.post(
   '/reconcile-off-household-variants',
   authenticate,

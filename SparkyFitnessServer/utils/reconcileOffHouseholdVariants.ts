@@ -121,7 +121,8 @@ async function listOffVariants(userId: string): Promise<VariantRow[]> {
     // The unit exclusion list is only a coarse pre-filter: findCandidates
     // decides again with METRIC_SERVING_UNITS, so a list that drifts costs
     // extra rows, not correctness.
-    const { rows } = (await client.query(`
+    const { rows } = (await client.query(
+      `
       SELECT fv.id, fv.food_id, fv.serving_size, fv.serving_unit, fv.is_default,
              fv.calories, fv.protein, fv.carbs, fv.fat, fv.saturated_fat,
              fv.polyunsaturated_fat, fv.monounsaturated_fat, fv.trans_fat,
@@ -133,6 +134,7 @@ async function listOffVariants(userId: string): Promise<VariantRow[]> {
       FROM food_variants fv
       JOIN foods f ON fv.food_id = f.id
       WHERE f.provider_type = 'openfoodfacts'
+        AND f.user_id = $1
         AND f.provider_external_id IS NOT NULL
         AND fv.serving_unit IS NOT NULL
         AND (
@@ -142,7 +144,9 @@ async function listOffVariants(userId: string): Promise<VariantRow[]> {
              'millilitre','milliliter','millilitres','milliliters','fl oz','floz',
              'ounce','ounces')
         )
-    `)) as { rows: VariantRow[] };
+    `,
+      [userId]
+    )) as { rows: VariantRow[] };
     return rows;
   } finally {
     client.release();

@@ -195,6 +195,16 @@ describe('reconcileOffHouseholdVariants', () => {
     vi.useRealTimers();
   });
 
+  it('scopes the candidate scan to foods the requesting user owns', async () => {
+    await reconcile('user-123');
+    const selectCall = clients[0].query.mock.calls.find(([sql]) =>
+      String(sql).includes('FROM food_variants')
+    );
+    if (!selectCall) throw new Error('candidate SELECT not found');
+    expect(String(selectCall[0])).toContain('f.user_id = $1');
+    expect(selectCall[1]).toEqual(['user-123']);
+  });
+
   it('repairs a poisoned smaller household serving', async () => {
     await expect(reconcile()).resolves.toEqual({
       ...NO_COUNTS,
