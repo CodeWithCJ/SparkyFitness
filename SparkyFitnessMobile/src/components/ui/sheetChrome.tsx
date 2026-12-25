@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo } from 'react';
 import {
   BackHandler,
   Platform,
+  useWindowDimensions,
   View,
   type StyleProp,
   type ViewStyle,
@@ -112,7 +113,7 @@ export function SheetTapGuard({ children }: { children: React.ReactElement }) {
 /**
  * The body of a sheet sized to its content. It scrolls, because a phone in
  * landscape is shorter than most sheets and a plain `BottomSheetView` leaves
- * the rest out of reach (#3912).
+ * the rest out of reach (#3912). It measures again when the phone is rotated.
  */
 export function SheetScrollBody({
   className,
@@ -123,8 +124,18 @@ export function SheetScrollBody({
   style?: StyleProp<ViewStyle>;
   children: React.ReactNode;
 }) {
+  // A sheet sized to its content measures that content once. After a rotation
+  // the stale height is kept, so a sheet opened in portrait is left a short
+  // strip in landscape (#4438). Keying the scroll view on the orientation
+  // remounts it and makes the sheet measure its content again. The key is the
+  // orientation and not the size, so a keyboard shrinking the window does not
+  // remount the sheet and drop what was typed in it.
+  const { width, height } = useWindowDimensions();
   return (
-    <BottomSheetScrollView keyboardShouldPersistTaps="handled">
+    <BottomSheetScrollView
+      key={width > height ? 'landscape' : 'portrait'}
+      keyboardShouldPersistTaps="handled"
+    >
       <SheetTapGuard>
         <View className={className} style={style}>
           {children}

@@ -12,6 +12,7 @@ import {
   LayoutAnimation,
   ActivityIndicator,
   StyleSheet,
+  useWindowDimensions,
 } from 'react-native';
 import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -135,6 +136,14 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     // The camera cutout and status icons sit in the safe area on the Duo's
     // folded and unfolded-portrait poses; keep the sheet clear of them.
     const sheetInsets = useSafeAreaInsets();
+    // Follows the window, so a rotation with the sheet open gives it the new
+    // height instead of the one it was measured at (#4438).
+    const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+    const maxSheetHeight = Math.max(
+      windowHeight - sheetInsets.top - sheetInsets.bottom - 24,
+      0
+    );
+    const isLandscape = windowWidth > windowHeight;
     const side = useSideInsets();
     // Without a vertical bar the side insets are a notch: keep the content
     // clear of it as before. Beside a bar the sheet itself moves instead.
@@ -150,6 +159,22 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     const pendingInitialMenuRef = useRef<'exercise' | null>(null);
     const presentFrameRef = useRef<number | null>(null);
     const [showExerciseMenu, setShowExerciseMenu] = useState(false);
+    // A rotation with the sheet open can leave it at the height and position
+    // it had in the other orientation (cut off below the screen after going
+    // back to portrait). Opening the sheet measures it from scratch in either
+    // orientation, so close it and open it again, on the same menu. The close
+    // is a present that waits for the dismiss, as when a caller presents it
+    // while it is closing.
+    const wasLandscapeRef = useRef(isLandscape);
+    useEffect(() => {
+      if (wasLandscapeRef.current === isLandscape) return;
+      wasLandscapeRef.current = isLandscape;
+      if (!isOpenRef.current || isDismissingRef.current) return;
+      pendingPresentRef.current = true;
+      pendingInitialMenuRef.current = showExerciseMenu ? 'exercise' : null;
+      isDismissingRef.current = true;
+      bottomSheetRef.current?.dismiss();
+    }, [isLandscape, showExerciseMenu]);
     const addMenuCards = useAppPreferencesStore((st) => st.addMenuCards);
     const addMenuOrder = useAppPreferencesStore((st) => st.addMenuOrder);
     const addMenuRowStyles = useAppPreferencesStore(
@@ -824,6 +849,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       <BottomSheetModal
         ref={bottomSheetRef}
         enableDynamicSizing
+        maxDynamicContentSize={maxSheetHeight}
         topInset={sheetInsets.top}
         style={{
           marginLeft: side.left,
