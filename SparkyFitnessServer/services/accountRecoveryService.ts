@@ -483,7 +483,8 @@ export async function claimContactRecovery(
         `UPDATE account_recovery_requests r
             SET status = 'waiting', resolved_at = NULL
           WHERE r.id = $1 AND EXISTS (SELECT 1 FROM account_recovery_contacts c
-                  WHERE c.user_id = r.user_id AND c.status = 'active')`,
+                  WHERE c.user_id = r.user_id AND c.status = 'active'
+                    AND c.contact_user_id = r.contact_user_id)`,
         [requestId]
       )
     );
