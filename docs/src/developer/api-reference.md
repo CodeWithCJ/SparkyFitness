@@ -75,6 +75,18 @@ To use the current time, set `useCurrentTime` to `true` with a single destinatio
 
 The server commits the whole selection together. A new copy returns `201` with counts of destination meals, for example `{"copied":1,"skippedEmpty":0,"replayed":false}`. If the response is lost, resend the same request including its original IDs. A committed retry returns `200` with the original counts and `replayed: true`. A changed selection under the same ID or a different active diary returns `409`. Check the diary before starting a new copy.
 
+### Goals API migration
+
+The `/api/user-goals` alias has been removed. Requests using that prefix return `404` without a redirect. Switch to `/api/goals` before upgrading the server. This prefix also works on the previous release.
+
+| Previous request | Current request |
+| --- | --- |
+| `GET /api/user-goals/by-date/{date}` | `GET /api/goals/by-date/{date}` |
+| `GET /api/user-goals/for-date?date={date}` | `GET /api/goals/for-date?date={date}` |
+| `POST /api/user-goals/manage-timeline` | `POST /api/goals/manage-timeline` |
+
+Keep the same credentials, query parameters (including `end_date` and `adjust`) and JSON body. Response formats are unchanged.
+
 ### Food Assistant State
 
 These additive routes are authenticated and owner-only, using the signed-in actor rather than a selected family diary. The shared `FoodAssistant.api.zod.ts` and `FoodAssistant.zod.ts` contracts define their bodies and responses.
