@@ -101,6 +101,7 @@ describe('foodRepository snapshot functions', () => {
           : mockClient.query(sql, params);
       },
       release: mockClient.release,
+      getTransactionStatus: () => 'I',
     } as never);
   });
   afterEach(() => {

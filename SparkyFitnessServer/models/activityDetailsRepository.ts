@@ -1,3 +1,4 @@
+import { withClient } from '../db/clientScope.js';
 import { getClient } from '../db/poolManager.js';
 import type { ExerciseEntryActivityDetails } from '@workspace/shared';
 import { log } from '../config/logging.js';
@@ -215,7 +216,6 @@ async function getActivityDetailsByEntryOrPresetId(
   entryId: string | null = null,
   presetEntryId: string | null = null
 ) {
-  const client: PoolClient = await getClient(userId);
   let query: string;
   let values: string[];
   if (entryId && presetEntryId) {
@@ -243,38 +243,33 @@ async function getActivityDetailsByEntryOrPresetId(
   } else {
     throw new Error('Either entryId or presetEntryId must be provided.');
   }
-  try {
-    const result = await client.query<ExerciseEntryActivityDetails>(
-      query,
-      values
-    );
-    return result.rows.map((row) => {
-      // Recursively parse detail_data until it's not a JSON string anymore.
-      // This handles cases where data might be double-stringified.
-      while (typeof row.detail_data === 'string') {
-        try {
-          row.detail_data = JSON.parse(row.detail_data);
-        } catch {
-          // If parsing fails, it's just a plain string, so we break the loop.
-          break;
+  return withClient({ targetUserId: userId }, async (client) => {
+    try {
+      const result = await client.query<ExerciseEntryActivityDetails>(
+        query,
+        values
+      );
+      return result.rows.map((row) => {
+        // Recursively parse detail_data until it's not a JSON string anymore.
+        // This handles cases where data might be double-stringified.
+        while (typeof row.detail_data === 'string') {
+          try {
+            row.detail_data = JSON.parse(row.detail_data);
+          } catch {
+            // If parsing fails, it's just a plain string, so we break the loop.
+            break;
+          }
         }
-      }
-      return row;
-    });
-  } catch (error) {
-    log(
-      'error',
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      `Failed to get activity details for entryId ${entryId} or presetEntryId ${presetEntryId}: ${error.message}`,
-      { error }
-    );
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    throw new Error(`Failed to get activity details: ${error.message}`, {
-      cause: error,
-    });
-  } finally {
-    client.release();
-  }
+        return row;
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      log('error', 'Failed to get activity details', { error });
+      throw new Error(`Failed to get activity details: ${message}`, {
+        cause: error,
+      });
+    }
+  });
 }
 /**
  * The activity-details row whose `detail_data` the shared `classifyActivitySport`
