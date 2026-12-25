@@ -5,6 +5,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { mkdir, rm } from 'node:fs/promises';
+import path from 'node:path';
 import pg from 'pg';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -16,6 +18,7 @@ import { endPool, getClient, getSystemClient } from '../db/poolManager.js';
 import * as interactions from '../services/social/interactionService.js';
 import * as people from '../services/social/peopleService.js';
 import * as posts from '../services/social/postService.js';
+import { UPLOADS_BASE_DIR } from '../utils/uploadsPath.js';
 
 async function databaseReachable(): Promise<boolean> {
   if (
@@ -299,6 +302,43 @@ describe.skipIf(!RUN)('Social', () => {
     expect(await posts.getPhotoFile(stranger, photo.id, false)).toBeNull();
     await posts.deletePost(author, created.id);
     expect(existsSync(file!)).toBe(false);
+  });
+
+  it("removes a diary card's copied picture with the card", async () => {
+    const folder = `foods/social-test-${randomUUID()}`;
+    const directory = path.join(UPLOADS_BASE_DIR, folder);
+    await mkdir(directory, { recursive: true });
+    try {
+      await sharp({
+        create: { width: 20, height: 20, channels: 3, background: '#993333' },
+      })
+        .png()
+        .toFile(path.join(directory, 'a.png'));
+      const entry = await system(
+        `INSERT INTO public.food_entries
+           (user_id, meal_type_id, food_name, quantity, unit, serving_size, entry_date, images)
+         VALUES ($1, (SELECT id FROM public.meal_types WHERE user_id IS NULL LIMIT 1),
+                 'Soup', 1, 'g', 1, '2026-12-20', $2::jsonb) RETURNING id`,
+        [author, JSON.stringify([`/uploads/${folder}/a.png`])]
+      );
+      const { post: created } = await post({
+        audience: 'public',
+        attachments: [
+          { kind: 'food', food_entry_id: entry.rows[0].id, show_photo: true },
+        ],
+      });
+      const photoId = created.photos[0]!.id;
+      const file = await posts.getPhotoFile(follower, photoId, false);
+      const updated = await posts.updatePost(author, created.id, {
+        remove_attachment_ids: [created.attachments[0]!.id],
+      });
+      expect(updated.photos).toHaveLength(0);
+      expect(await posts.getPhotoFile(follower, photoId, false)).toBeNull();
+      expect(existsSync(file!)).toBe(false);
+      await posts.deletePost(author, created.id);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('lets only moderation hide a post, and keeps it hidden', async () => {

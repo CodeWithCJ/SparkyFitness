@@ -124,6 +124,21 @@ export async function removePostPhotos(postIds: string[]): Promise<void> {
   }
 }
 
+/** Single files of a post that stays. Never throws, as above. */
+export async function removePhotoFiles(
+  postId: string,
+  fileNames: string[]
+): Promise<void> {
+  for (const fileName of fileNames) {
+    try {
+      const file = photoPath(postId, fileName);
+      if (file) await fsp.rm(file, { force: true });
+    } catch (error) {
+      log('warn', 'Could not remove a photo of a Social post:', error);
+    }
+  }
+}
+
 /** A folder younger than this may belong to a post still being saved. */
 const ORPHAN_AGE_MS = 60 * 60 * 1000;
 

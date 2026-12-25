@@ -106,6 +106,8 @@ CREATE TABLE IF NOT EXISTS public.social_post_photos (
     width integer NOT NULL,
     height integer NOT NULL,
     alt_text text,
+    -- Set on the copy of a diary picture, which goes when its card does.
+    attachment_id uuid REFERENCES public.social_post_attachments(id) ON DELETE CASCADE,
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT social_post_photos_alt_check
         CHECK (alt_text IS NULL OR char_length(alt_text) <= 300)

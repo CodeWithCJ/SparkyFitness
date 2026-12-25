@@ -115,6 +115,8 @@ export const createPost = (
   input: SocialPostInput,
   photos: File[]
 ): Promise<SocialPost> => {
+  // Without photos it is sent as JSON, which waits for no upload place.
+  if (photos.length === 0) return send<SocialPost>('POST', '/posts', input);
   const form = new FormData();
   form.append('data', JSON.stringify(input));
   for (const photo of photos) form.append('photos', photo);

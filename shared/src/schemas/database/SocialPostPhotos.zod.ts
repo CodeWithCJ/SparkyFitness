@@ -10,6 +10,7 @@ export const socialPostPhotosSchema = z.object({
   width: z.number(),
   height: z.number(),
   alt_text: z.string().nullable(),
+  attachment_id: z.string().nullable(),
   created_at: z.coerce.date(),
 });
 
@@ -22,6 +23,7 @@ export const socialPostPhotosInitializerSchema = z.object({
   width: z.number(),
   height: z.number(),
   alt_text: z.string().optional().nullable(),
+  attachment_id: z.string().optional().nullable(),
   created_at: z.coerce.date().optional(),
 });
 

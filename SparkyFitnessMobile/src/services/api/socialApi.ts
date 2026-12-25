@@ -128,6 +128,19 @@ export const createSocialPost = async (
   input: SocialPostInput,
   photoUris: string[]
 ): Promise<SocialPost> => {
+  // Without photos it is sent as JSON, which waits for no upload place. A diary
+  // picture is still processed, so it gets as long as an upload.
+  if (photoUris.length === 0) {
+    return apiFetch<SocialPost>({
+      endpoint: `${BASE}/posts`,
+      serviceName: SERVICE,
+      operation: 'create post',
+      method: 'POST',
+      body: input,
+      timeoutMs: UPLOAD_TIMEOUT_MS,
+      logResponseBody: false,
+    });
+  }
   const config = await getActiveServerConfig();
   if (!config) throw new Error('Server configuration not found.');
   const baseUrl = normalizeUrl(config.url);

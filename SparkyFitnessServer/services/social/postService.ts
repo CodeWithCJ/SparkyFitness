@@ -30,6 +30,7 @@ import {
 } from './common.js';
 import {
   photoPath,
+  removePhotoFiles,
   readDiaryPicture,
   removePostPhotos,
   storePhoto,
@@ -255,7 +256,11 @@ export async function createPost(
 
   const postId = randomUUID();
   try {
-    const photos: (StoredPhoto & { alt: string | null })[] = [];
+    const photos: (StoredPhoto & {
+      alt: string | null;
+      /** The position of the card a diary picture was copied for. */
+      card?: number;
+    })[] = [];
     for (const [index, upload] of uploads.entries()) {
       photos.push({
         ...(await storePhoto(postId, upload)),
@@ -263,10 +268,11 @@ export async function createPost(
       });
     }
     // The diary's own picture travels with the card, as a copy of its own.
-    for (const attachment of prepared.attachments) {
+    for (const [card, attachment] of prepared.attachments.entries()) {
       const picture = await readDiaryPicture(attachment.images);
       if (picture) {
-        photos.push({ ...(await storePhoto(postId, picture)), alt: null });
+        const stored = await storePhoto(postId, picture);
+        photos.push({ ...stored, alt: null, card });
       }
     }
 
@@ -294,10 +300,11 @@ export async function createPost(
           repostOf ?? null,
         ]
       );
+      const attachmentIds: string[] = [];
       for (const [position, attachment] of prepared.attachments.entries()) {
-        await db.query(
+        const { rows } = await db.query<{ id: string }>(
           `INSERT INTO public.social_post_attachments (post_id, position, kind, snapshot)
-             VALUES ($1, $2, $3, $4)`,
+             VALUES ($1, $2, $3, $4) RETURNING id`,
           [
             postId,
             position,
@@ -305,12 +312,14 @@ export async function createPost(
             JSON.stringify(attachment.snapshot),
           ]
         );
+        attachmentIds.push(rows[0]!.id);
       }
       for (const [position, photo] of photos.entries()) {
         await db.query(
           `INSERT INTO public.social_post_photos
-               (post_id, position, file_name, thumbnail_name, width, height, alt_text)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+               (post_id, position, file_name, thumbnail_name, width, height,
+                alt_text, attachment_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
           [
             postId,
             position,
@@ -319,6 +328,7 @@ export async function createPost(
             photo.width,
             photo.height,
             photo.alt,
+            photo.card === undefined ? null : attachmentIds[photo.card],
           ]
         );
       }
@@ -374,7 +384,8 @@ export async function updatePost(
   input: UpdateSocialPostBody
 ): Promise<SocialPost> {
   await assertAllowedText(input.body, input.place?.name);
-  return asWriter(userId, async (db) => {
+  const removedFiles: string[] = [];
+  const post = await asWriter(userId, async (db) => {
     const viewer = await requireViewer(db, userId);
     if (input.audience) assertChildAudience(viewer, input.audience);
     const values: unknown[] = [postId, userId];
@@ -395,6 +406,19 @@ export async function updatePost(
     );
     if (updated.rows.length === 0) throw notFound('Post');
     if (input.remove_attachment_ids?.length) {
+      // The copied diary picture's row goes with its card; its files follow
+      // once that is committed.
+      const { rows } = await db.query<{
+        file_name: string;
+        thumbnail_name: string;
+      }>(
+        `SELECT file_name, thumbnail_name FROM public.social_post_photos
+          WHERE post_id = $1 AND attachment_id = ANY($2::uuid[])`,
+        [postId, input.remove_attachment_ids]
+      );
+      for (const row of rows) {
+        removedFiles.push(row.file_name, row.thumbnail_name);
+      }
       await db.query(
         `DELETE FROM public.social_post_attachments
           WHERE post_id = $1 AND id = ANY($2::uuid[])`,
@@ -403,6 +427,8 @@ export async function updatePost(
     }
     return readPost(db, userId, postId);
   });
+  await removePhotoFiles(postId, removedFiles);
+  return post;
 }
 
 export async function deletePost(
