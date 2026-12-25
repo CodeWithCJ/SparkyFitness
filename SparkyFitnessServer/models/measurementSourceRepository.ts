@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import {
-  USER_ORIGINATED_SOURCES,
+  isUserOriginatedSource,
+  MAX_MEASUREMENT_SOURCE_LENGTH,
   measurementSourceKey,
   type MeasurementSourcePriorityResponse,
 } from '@workspace/shared';
@@ -126,6 +127,36 @@ export async function recordCheckInSourcesWithClient(
   }
 }
 
+/**
+ * Remembers the synced sources that sent a rankable value, whether or not it
+ * was kept, so each stays available to rank after another source replaces its
+ * values. A tag too long to be ranked is not offered.
+ */
+export async function recordSeenSourcesWithClient(
+  client: PoolClient,
+  userId: string,
+  sources: Iterable<string>
+): Promise<void> {
+  const seen = new Set<string>();
+  for (const source of sources) {
+    const tag = source.trim();
+    if (
+      tag !== '' &&
+      tag.length <= MAX_MEASUREMENT_SOURCE_LENGTH &&
+      !isUserOriginatedSource(tag)
+    ) {
+      seen.add(tag);
+    }
+  }
+  if (seen.size === 0) return;
+  await client.query(
+    `INSERT INTO measurement_sources_seen (user_id, source)
+     SELECT $1, unnest($2::text[])
+     ON CONFLICT DO NOTHING`,
+    [userId, [...seen].sort()]
+  );
+}
+
 /** The stored ranking and the synced sources there are to rank. */
 async function getMeasurementSourcePriority(
   userId: string
@@ -134,17 +165,10 @@ async function getMeasurementSourcePriority(
   try {
     const priority = await getSourcePriorityWithClient(client, userId);
     const available = await client.query<{ source: string }>(
-      `SELECT source FROM (
-         -- Steps keep the highest total and are never ranked.
-         SELECT source FROM check_in_measurement_sources
-         WHERE user_id = $1 AND field <> 'steps'
-         UNION
-         SELECT source FROM exercise_entries
-         WHERE user_id = $1 AND exercise_name = 'Active Calories'
-       ) written
-       WHERE source IS NOT NULL AND lower(trim(source)) <> ALL($2::text[])
+      `SELECT source FROM measurement_sources_seen
+       WHERE user_id = $1
        ORDER BY lower(source), source`,
-      [userId, [...USER_ORIGINATED_SOURCES]]
+      [userId]
     );
     // One label per source, however its tag is spelled, since the ranking
     // takes each source once.

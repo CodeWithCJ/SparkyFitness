@@ -20,7 +20,10 @@ import type { PoolClient } from 'pg';
 import format from 'pg-format';
 import { log } from '../config/logging.js';
 import exerciseRepository from './exercise.js';
-import { getSourcePriorityWithClient } from './measurementSourceRepository.js';
+import {
+  getSourcePriorityWithClient,
+  recordSeenSourcesWithClient,
+} from './measurementSourceRepository.js';
 import activityDetailsRepository from './activityDetailsRepository.js';
 import * as workoutTelemetryRepository from './workoutTelemetryRepository.js';
 import {
@@ -133,6 +136,7 @@ async function upsertExerciseEntryData(
         { cause: error }
       );
     }
+    await recordSeenSourcesWithClient(client, userId, [sourceValue]);
     if (
       existingEntry &&
       !canReplaceMeasurement(

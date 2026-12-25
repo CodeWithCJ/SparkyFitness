@@ -13,6 +13,7 @@ import pg from 'pg';
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { endPool } from '../db/poolManager.js';
 import measurementRepository from '../models/measurementRepository.js';
+import measurementSourceRepository from '../models/measurementSourceRepository.js';
 
 function ownerClient() {
   return new pg.Client({
@@ -212,6 +213,113 @@ describe.runIf(RUN)('overlapping check-in writes for one day', () => {
       [userId]
     );
     expect(stored.rows).toEqual([{ weight: 75, source: 'manual' }]);
+  });
+
+  it('converts body water with a weight typed in just before the write', async () => {
+    const day = '2026-09-24';
+    await measurementRepository.upsertCheckInMeasurements(
+      userId,
+      userId,
+      day,
+      { weight: 80 },
+      'Fitbit'
+    );
+    await db.query(
+      `INSERT INTO public.user_preferences (user_id, measurement_source_priority)
+       VALUES ($1, '{"Health Connect",Fitbit}')
+       ON CONFLICT (user_id) DO UPDATE
+       SET measurement_source_priority = EXCLUDED.measurement_source_priority`,
+      [userId]
+    );
+    await gate.query('BEGIN');
+    await gate.query(
+      "SELECT pg_advisory_xact_lock(hashtext('check-in-sources:' || $1))",
+      [userId]
+    );
+    const sync = measurementRepository.bulkUpsertCheckInMeasurements(
+      userId,
+      userId,
+      [
+        {
+          entryDate: day,
+          measurements: { weight: 100 },
+          source: 'Health Connect',
+        },
+        {
+          entryDate: day,
+          measurements: {},
+          source: 'Health Connect',
+          fromWeight: (weight) =>
+            weight ? { body_water_percentage: (45 / weight) * 100 } : null,
+        },
+      ]
+    );
+    try {
+      await vi.waitFor(
+        async () => {
+          const waiting = await db.query(
+            `SELECT count(*)::int AS n FROM pg_locks
+             WHERE locktype = 'advisory' AND NOT granted`
+          );
+          expect(waiting.rows[0].n).toBe(1);
+        },
+        { timeout: 10000, interval: 50 }
+      );
+      // What a manual edit holding the lock would write.
+      await gate.query(
+        `WITH edited AS (
+           UPDATE public.check_in_measurements SET weight = 90
+           WHERE user_id = $1 AND entry_date = $2 RETURNING id
+         )
+         UPDATE public.check_in_measurement_sources s SET source = 'manual'
+         FROM edited
+         WHERE s.check_in_measurement_id = edited.id AND s.field = 'weight'`,
+        [userId, day]
+      );
+    } finally {
+      await gate.query('COMMIT');
+    }
+    await sync;
+    await db.query(
+      `UPDATE public.user_preferences SET measurement_source_priority = '{}'
+       WHERE user_id = $1`,
+      [userId]
+    );
+
+    const stored = await db.query(
+      `SELECT weight::float, body_water_percentage::float
+       FROM public.check_in_measurements
+       WHERE user_id = $1 AND entry_date = $2`,
+      [userId, day]
+    );
+    expect(stored.rows).toEqual([{ weight: 90, body_water_percentage: 50 }]);
+  });
+
+  it('still offers a source whose values another one replaced', async () => {
+    for (const source of ['Polar', 'Withings', 'withings']) {
+      await measurementRepository.upsertCheckInMeasurements(
+        userId,
+        userId,
+        '2026-09-25',
+        { weight: 80 },
+        source
+      );
+    }
+    await measurementRepository.upsertStepData(
+      userId,
+      userId,
+      5000,
+      '2026-09-25',
+      'Oura'
+    );
+
+    const { available_sources: sources } =
+      await measurementSourceRepository.getMeasurementSourcePriority(userId);
+    expect(sources).toContain('Polar');
+    expect(
+      sources.filter((source) => source.toLowerCase() === 'withings')
+    ).toHaveLength(1);
+    expect(sources).not.toContain('Oura');
   });
 
   it('merges two overlapping batches', async () => {

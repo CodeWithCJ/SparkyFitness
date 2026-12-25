@@ -1321,6 +1321,9 @@ const activeCaloriesHandler: HealthTypeHandler = {
       };
     }
     const exerciseSource = source || 'Health Data';
+    if (typeof exerciseSource !== 'string') {
+      return { status: 'error', error: 'Invalid source: must be a string.' };
+    }
     const exerciseId = await exerciseDb.getOrCreateActiveCaloriesExercise(
       ctx.userId,
       exerciseSource

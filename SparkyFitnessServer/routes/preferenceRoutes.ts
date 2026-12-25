@@ -247,8 +247,8 @@ const requireOwnSourcePriority = createRequireSelfActor({
  *     description: >-
  *       The person's ranking of the sources that write body measurements and
  *       the daily Active Calories, highest first, and the synced sources that
- *       have written any. An empty ranking means the last write wins. Owner
- *       only.
+ *       have sent any, even if another source has replaced their values. An
+ *       empty ranking means the last write wins. Owner only.
  *     tags: [Goals & Personalization]
  *     security:
  *       - cookieAuth: []

@@ -19,6 +19,7 @@ import {
   getSourcePriorityWithClient,
   lockCheckInSourcesWithClient,
   recordCheckInSourcesWithClient,
+  recordSeenSourcesWithClient,
   WEIGHT_SOURCE_SQL,
   type CheckInSourceWrite,
 } from './measurementSourceRepository.js';
@@ -454,6 +455,9 @@ async function upsertCheckInMeasurements(
     // source, so it must still be current when the write lands.
     await lockCheckInSourcesWithClient(client, userId);
     const priority = await getSourcePriorityWithClient(client, userId);
+    if (allowedKeys.some((key) => key !== 'steps')) {
+      await recordSeenSourcesWithClient(client, userId, [source]);
+    }
     const existingRecord = await client.query(
       'SELECT * FROM check_in_measurements WHERE user_id = $1 AND entry_date = $2',
       [userId, entryDate]
@@ -654,6 +658,7 @@ async function bulkUpsertCheckInMeasurements(
     const sourcesByDate = new Map<string, Record<string, string>>();
     // The fields each entry brought that no higher source has won (so far).
     const standingFields = entries.map(() => new Set<string>());
+    const seenSources = new Set<string>();
     for (const [index, entry] of entries.entries()) {
       const { entryDate, measurements, source, fromWeight } = entry;
       const filteredMeasurements = {
@@ -670,6 +675,7 @@ async function bulkUpsertCheckInMeasurements(
           );
           continue;
         }
+        if (key !== 'steps') seenSources.add(source);
         if (
           key !== 'steps' &&
           key in merged &&
@@ -699,6 +705,7 @@ async function bulkUpsertCheckInMeasurements(
       mergedByDate.set(entryDate, merged);
       sourcesByDate.set(entryDate, sources);
     }
+    await recordSeenSourcesWithClient(client, userId, seenSources);
     const hasMeasurements = (date: string) =>
       Object.keys(mergedByDate.get(date)!).length > 0;
     let writableDates = [...mergedByDate.keys()].filter(hasMeasurements);
