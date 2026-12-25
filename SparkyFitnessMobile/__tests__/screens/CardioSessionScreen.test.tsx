@@ -159,6 +159,18 @@ jest.mock('../../src/components/WorkoutNotesCard', () => {
     }) => <Text testID="workout-notes-for-entry">{exerciseEntryId}</Text>,
   };
 });
+// The link row reads the entry and opens its own sheet; it has its own tests.
+jest.mock('../../src/components/LinkSyncedWorkoutCard', () => {
+  const { Text } = require('react-native');
+  return {
+    __esModule: true,
+    LinkSyncedWorkoutForEntry: ({
+      exerciseEntryId,
+    }: {
+      exerciseEntryId: string;
+    }) => <Text testID="link-workout-for-entry">{exerciseEntryId}</Text>,
+  };
+});
 // The chart draws with Skia; its data handling is covered by the hook tests.
 jest.mock('../../src/components/exerciseStats/HeartRateChart', () => {
   const { View } = require('react-native');
@@ -477,6 +489,14 @@ describe('CardioSessionScreen', () => {
     mockDetail.mockReturnValue(detail());
     const screen = render(<CardioSessionScreen {...props(SESSION)} />);
     expect(screen.getByTestId('workout-notes-for-entry').props.children).toBe(
+      SESSION.id
+    );
+  });
+
+  it('offers the workout link without an Edit button, as for a synced workout', () => {
+    mockDetail.mockReturnValue(detail());
+    const screen = render(<CardioSessionScreen {...props(SESSION)} />);
+    expect(screen.getByTestId('link-workout-for-entry').props.children).toBe(
       SESSION.id
     );
   });
@@ -1490,11 +1510,14 @@ describe('CardioSessionScreen', () => {
     expect(screen.queryByTestId('export-gpx')).toBeNull();
   });
 
-  it('passes the latest cached note when Edit is pressed', () => {
+  it('passes the latest cached note and link when Edit is pressed', () => {
     mockDetail.mockReturnValue(detail());
     mockGetQueryData.mockReturnValue({
       id: 'run-1',
       notes: 'Updated after saving',
+      calorie_link_resolution: 'synced',
+      calorie_link_role: null,
+      calories_applied: 0,
     });
     const replace = jest.fn();
     const diaryEntry = {
@@ -1523,7 +1546,13 @@ describe('CardioSessionScreen', () => {
     };
     headerConfig.right?.onPress();
     expect(replace).toHaveBeenCalledWith('ActivityDetail', {
-      session: { id: 'run-1', notes: 'Updated after saving' },
+      session: {
+        id: 'run-1',
+        notes: 'Updated after saving',
+        calorie_link_resolution: 'synced',
+        calorie_link_role: null,
+        calories_applied: 0,
+      },
     });
   });
 });

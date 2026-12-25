@@ -60,6 +60,7 @@ import RunningDynamicsCard from '../components/exerciseStats/RunningDynamicsCard
 import ProgramWorkoutBadge from '../components/recording/ProgramWorkoutBadge';
 import FitnessTestBadge from '../components/recording/FitnessTestBadge';
 import ActivityFitnessTestCard from '../components/recording/ActivityFitnessTestCard';
+import { LinkSyncedWorkoutForEntry } from '../components/LinkSyncedWorkoutCard';
 import ShoePickerCard from '../components/ShoePickerCard';
 import Vo2EstimateForEntry from '../components/Vo2EstimateForEntry';
 import { WorkoutNotesForEntry } from '../components/WorkoutNotesCard';
@@ -118,7 +119,14 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
               );
               navigation.replace('ActivityDetail', {
                 session: cached
-                  ? { ...diaryEntry, notes: cached.notes }
+                  ? {
+                      ...diaryEntry,
+                      notes: cached.notes,
+                      // A link made on this screen since the diary was read.
+                      calorie_link_resolution: cached.calorie_link_resolution,
+                      calorie_link_role: cached.calorie_link_role,
+                      calories_applied: cached.calories_applied,
+                    }
                   : diaryEntry,
               });
             },
@@ -389,6 +397,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
             defaultValue: 'Share as image',
           })}
         </Button>
+        <LinkSyncedWorkoutForEntry exerciseEntryId={session.id} />
         <ShoePickerCard exerciseEntryId={session.id} />
         <Vo2EstimateForEntry exerciseEntryId={session.id} />
         <ActivityFitnessTestCard
