@@ -84,10 +84,10 @@ export const formatShortDate = (dateString: string, locale: string): string => {
 export const formatDateLabel = (
   dateString: string,
   t: TFunction,
-  locale: string
+  locale: string,
+  today: string = getTodayDate()
 ): string => {
   const normalized = normalizeDate(dateString);
-  const today = getTodayDate();
   if (normalized === today) return t('date.today', { defaultValue: 'Today' });
   if (normalized === addDays(today, -1))
     return t('date.yesterday', { defaultValue: 'Yesterday' });

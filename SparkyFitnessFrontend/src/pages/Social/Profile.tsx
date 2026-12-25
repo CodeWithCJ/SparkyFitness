@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import type { SocialOwnProfile } from '@workspace/shared';
@@ -33,6 +33,14 @@ export const Profile = ({
   const [editing, setEditing] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
+  // The handle of the profile on screen, or null once it has been left.
+  const shownHandle = useRef<string | null>(handle);
+  useEffect(() => {
+    shownHandle.current = handle;
+    return () => {
+      shownHandle.current = null;
+    };
+  }, [handle]);
   const profile = useSocialProfile(handle);
   const act = useSocialMutation((work: () => Promise<unknown>) => work());
 
@@ -173,7 +181,8 @@ export const Profile = ({
             onSaved={(saved) => {
               setEditing(false);
               // The page's address is the handle.
-              if (saved.handle !== handle) {
+              // A late answer must not pull the reader back from another page.
+              if (saved.handle !== handle && shownHandle.current === handle) {
                 navigate(`/social/u/${saved.handle}`, { replace: true });
               }
             }}

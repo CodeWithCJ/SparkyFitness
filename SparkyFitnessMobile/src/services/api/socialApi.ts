@@ -191,7 +191,13 @@ export const fetchSocialNotifications = (cursor?: string) =>
     `/notifications${cursor ? `?${new URLSearchParams({ cursor })}` : ''}`,
     'fetch notifications'
   );
-export const markSocialNotificationsRead = (ids: string[]) =>
-  send<void>('POST', '/notifications/read', 'mark read', { ids });
+/** The server takes at most 200 ids a request. */
+export const markSocialNotificationsRead = async (ids: string[]) => {
+  for (let i = 0; i < ids.length; i += 200) {
+    await send<void>('POST', '/notifications/read', 'mark read', {
+      ids: ids.slice(i, i + 200),
+    });
+  }
+};
 export const reportSocial = (input: SocialReportBody) =>
   send<void>('POST', '/reports', 'report', input);

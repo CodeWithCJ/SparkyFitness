@@ -24,6 +24,8 @@ const DiaryPicker: React.FC<Props> = ({ onPick }) => {
   const [date, setDate] = useState(today);
   const day = useQuery({
     queryKey: ['social', 'diary', date],
+    // Diary edits do not invalidate this list, so it is read on every opening.
+    staleTime: 0,
     queryFn: async () => {
       const [summary, meals] = await Promise.all([
         fetchDailySummary(date),
@@ -85,7 +87,7 @@ const DiaryPicker: React.FC<Props> = ({ onPick }) => {
           t('social.composer.previousDay', { defaultValue: 'Previous day' })
         )}
         <Text className="text-sm font-semibold text-text-primary">
-          {formatDateLabel(date, t, locale)}
+          {formatDateLabel(date, t, locale, today)}
         </Text>
         {arrow(1, t('social.composer.nextDay', { defaultValue: 'Next day' }))}
       </View>

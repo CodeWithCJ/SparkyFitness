@@ -409,7 +409,8 @@ export const Composer = ({
                 <div key={url} className="space-y-1">
                   <div className="relative">
                     <img
-                      src={url}
+                      // A blob: URL, which encoding leaves as it is.
+                      src={encodeURI(url)}
                       alt=""
                       className="aspect-square w-full rounded-lg object-cover"
                     />

@@ -325,6 +325,13 @@ describe.skipIf(!RUN)('Social', () => {
       (await people.listNotifications(author, undefined)).items.filter(
         (item) => !item.read
       );
+    // Two of its own, so it does not rely on the tests before it.
+    const { post: target } = await post({
+      body: 'for notifications',
+      audience: 'public',
+    });
+    await interactions.setPostLike(follower, target.id, true);
+    await interactions.addComment(follower, target.id, { body: 'nice' });
     const before = await unread();
     expect(before.length).toBeGreaterThan(1);
     await people.markNotificationsRead(author, [before[0]!.id]);
@@ -341,12 +348,15 @@ describe.skipIf(!RUN)('Social', () => {
       }) as CreateSocialPostBody,
       []
     );
-    await Promise.allSettled([writing, people.leaveSocial(id)]);
-    await people.leaveSocial(id);
-    const left = await system(
+    const [, left] = await Promise.allSettled([
+      writing,
+      people.leaveSocial(id),
+    ]);
+    expect(left.status).toBe('fulfilled');
+    const remaining = await system(
       'SELECT 1 FROM public.social_posts WHERE user_id = $1',
       [id]
     );
-    expect(left.rows).toHaveLength(0);
+    expect(remaining.rows).toHaveLength(0);
   });
 });

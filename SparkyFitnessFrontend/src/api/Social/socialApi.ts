@@ -150,8 +150,14 @@ export const setCommentLike = (id: string, on: boolean) =>
 
 export const getNotifications = (cursor?: string) =>
   get<SocialPage<SocialNotification>>(`/notifications${query({ cursor })}`);
-export const markNotificationsRead = (ids: string[]) =>
-  send<void>('POST', '/notifications/read', { ids });
+/** The server takes at most 200 ids a request. */
+export const markNotificationsRead = async (ids: string[]) => {
+  for (let i = 0; i < ids.length; i += 200) {
+    await send<void>('POST', '/notifications/read', {
+      ids: ids.slice(i, i + 200),
+    });
+  }
+};
 export const report = (input: SocialReportBody) =>
   send<void>('POST', '/reports', input);
 

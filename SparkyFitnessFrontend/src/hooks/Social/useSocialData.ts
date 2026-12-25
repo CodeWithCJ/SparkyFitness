@@ -90,7 +90,10 @@ export const useSocialNotifications = () => {
       .markNotificationsRead(unread.split(','))
       .then(() =>
         queryClient.invalidateQueries({ queryKey: socialKeys.status() })
-      );
+      )
+      .catch(() => {
+        // The badge stays; the next visit tries again.
+      });
   }, [unread, queryClient]);
   return notifications;
 };
