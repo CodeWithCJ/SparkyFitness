@@ -159,12 +159,12 @@ export const PROVIDER_SYNC_CONFIGS: readonly ProviderSyncConfig[] = [
   },
   {
     // Each run re-reads from two days before the last successful sync (30 days
-    // on the first one), so readings Dexcom delivers late are picked up.
+    // on the first one), so readings Dexcom delivers late are picked up. The
+    // service moves last_sync_at itself, only while the link it read is current.
     name: 'Dexcom',
     types: ['dexcom'],
     sync: async (p) => {
-      const result = await dexcomService.syncDexcomData(p.user_id, 'scheduled');
-      await updateLastSyncIfComplete('Dexcom', p, result.failedRequiredFetches);
+      await dexcomService.syncDexcomData(p.user_id, 'scheduled');
     },
   },
   {

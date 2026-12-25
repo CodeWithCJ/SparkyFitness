@@ -56,18 +56,6 @@ async function getLastSyncAt(userId: string): Promise<Date | null> {
   }
 }
 
-async function updateLastSyncAt(userId: string) {
-  const client = await getSystemClient();
-  try {
-    await client.query(
-      "UPDATE external_data_providers SET last_sync_at = NOW() WHERE user_id = $1 AND provider_type = 'dexcom'",
-      [userId]
-    );
-  } finally {
-    client.release();
-  }
-}
-
 /**
  * Pulls Dexcom readings and stores them as `blood_glucose` samples.
  *
@@ -193,7 +181,7 @@ async function syncDexcomData(
     // A chosen range says nothing about the days since the last sync, so it
     // leaves last_sync_at (and the next scheduled window) alone.
   } else if (failedRequiredFetches.length === 0) {
-    await updateLastSyncAt(userId);
+    await dexcomIntegrationService.markSynced(userId, session);
   } else {
     log(
       'warn',

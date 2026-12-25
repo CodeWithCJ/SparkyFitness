@@ -532,13 +532,15 @@ async function getStatus(userId: string) {
 }
 
 /**
- * Forgets the token pair `rejectedToken` belongs to. Returns false, and keeps
- * the stored pair, when another one has replaced it (a reconnect).
+ * Runs `SET setSql` on the Dexcom row while `accessToken` is still its stored
+ * token, compared under the row lock. Answers 'replaced' when a reconnect
+ * stored another pair and 'gone' when the link ended; the row is then untouched.
  */
-async function clearRejectedTokens(
+async function updateWhileLinked(
   userId: string,
-  rejectedToken: string
-): Promise<boolean> {
+  accessToken: string,
+  setSql: string
+): Promise<'updated' | 'replaced' | 'gone'> {
   const client = await getSystemClient();
   try {
     return await withProviderTokenLock(client, async () => {
@@ -550,22 +552,30 @@ async function clearRejectedTokens(
         [userId]
       );
       const row = rows[0];
-      if (!row?.encrypted_access_token) return true;
+      if (!row?.encrypted_access_token) return 'gone';
       const stored = await decryptRequired(
         row.encrypted_access_token,
         row.access_token_iv,
         row.access_token_tag
       );
-      if (stored !== rejectedToken) return false;
+      if (stored !== accessToken) return 'replaced';
       await client.query(
-        `UPDATE external_data_providers SET ${CLEAR_TOKENS_SQL} WHERE id = $1`,
+        `UPDATE external_data_providers SET ${setSql} WHERE id = $1`,
         [row.id]
       );
-      return true;
+      return 'updated';
     });
   } finally {
     client.release();
   }
+}
+
+/**
+ * Moves `last_sync_at` after a complete sync. A sync that outlived its link
+ * says nothing about the next one, which has to start with a full first read.
+ */
+async function markSynced(userId: string, session: DexcomSession) {
+  return updateWhileLinked(userId, session.accessToken, 'last_sync_at = NOW()');
 }
 
 /**
@@ -680,7 +690,11 @@ async function fetchEgvs(
           // A fresh token refused too: stop rather than refresh per span, and
           // forget the pair so the card offers Connect instead of Sync. After a
           // reconnect meanwhile only this span fails.
-          (await clearRejectedTokens(userId, current.accessToken))
+          (await updateWhileLinked(
+            userId,
+            current.accessToken,
+            CLEAR_TOKENS_SQL
+          )) !== 'replaced'
         ) {
           throw new DexcomReauthRequiredError(
             'Dexcom refused a freshly issued access token. Click Connect to sign in again.'
@@ -709,6 +723,7 @@ export {
   exchangeCodeForTokens,
   refreshAccessToken,
   getValidSession,
+  markSynced,
   updateDexcomProvider,
   getStatus,
   disconnectDexcom,
@@ -719,6 +734,7 @@ export default {
   exchangeCodeForTokens,
   refreshAccessToken,
   getValidSession,
+  markSynced,
   updateDexcomProvider,
   getStatus,
   disconnectDexcom,
