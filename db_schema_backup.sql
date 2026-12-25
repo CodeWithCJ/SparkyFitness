@@ -11395,6 +11395,13 @@ CREATE UNIQUE INDEX uq_external_data_providers_global_bls ON public.external_dat
 
 
 --
+-- Name: uq_external_data_providers_user_dexcom; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_external_data_providers_user_dexcom ON public.external_data_providers USING btree (user_id) WHERE (provider_type = 'dexcom'::text);
+
+
+--
 -- Name: uq_fitness_tests_exercise_entry; Type: INDEX; Schema: public; Owner: -
 --
 
