@@ -42,19 +42,41 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # Only needed to read .github/release-preamble.md. Every API call below
-          # authenticates through GH_TOKEN, so there is no reason to leave a
-          # credential behind in .git/config.
           persist-credentials: false
+
+      # Keep the validator on the dispatch ref. The target can be a different
+      # branch, and it can advance between this check and publication.
+      - name: Check out release target
+        id: target
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.target }}
+          path: release-target
+          persist-credentials: false
+
+      - name: Verify release version before drafting
+        working-directory: release-target
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          node ../.github/scripts/check-release-version.cjs "$TAG"
+          # GitHub ignores --target when the tag already exists.
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
+          if grep -Fxq "refs/tags/$TAG" <<< "$refs"; then
+            echo "::error::Tag $TAG already exists. Choose a new version."
+            exit 1
+          fi
 
       - name: Build release body
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
           PREVIOUS_TAG: ${{ inputs.previous_tag }}
-          TARGET: ${{ inputs.target }}
+          TARGET: ${{ steps.target.outputs.commit }}
         run: |
           set -euo pipefail
 
@@ -83,7 +105,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
-          TARGET: ${{ inputs.target }}
+          TARGET: ${{ steps.target.outputs.commit }}
         run: |
           set -euo pipefail
           gh release create "${TAG}" \

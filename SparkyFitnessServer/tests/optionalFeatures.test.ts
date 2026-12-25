@@ -44,6 +44,7 @@ describe('optional features registry', () => {
       'mindfulness',
       'aiCoaches',
       'recipesTab',
+      'seasonal',
       'nutriScore',
     ]);
     expect(featureStorage('nutriScore')).toBe('choices');

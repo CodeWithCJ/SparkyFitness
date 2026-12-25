@@ -177,6 +177,21 @@ const ReportsScreen: React.FC<ReportsScreenProps> = ({ navigation }) => {
           }
         />
       )}
+      {/* Not one of the reorderable reports: it is there all year. */}
+      <Pressable
+        testID="year-in-review-link"
+        className="bg-surface rounded-xl px-4 py-4 mb-3 flex-row items-center shadow-sm"
+        onPress={() => navigation.navigate('YearInReview')}
+        style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
+      >
+        <View className="mr-3">
+          <Icon name="sparkles" size={22} color="#999" />
+        </View>
+        <Text className="flex-1 mr-3 text-base font-semibold text-text-primary">
+          {t('yearInReview.open', { defaultValue: 'Year in Review' })}
+        </Text>
+        <Icon name="chevron-forward" size={20} color="#999" />
+      </Pressable>
       <View className="bg-surface rounded-xl overflow-hidden shadow-sm">
         {visibleLinks.map((link, index) => (
           <Pressable
