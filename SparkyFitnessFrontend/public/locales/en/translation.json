@@ -14516,11 +14516,12 @@
       "volume": "Volume",
       "exercises": "Exercises",
       "record": "Personal record",
-      "records": "{{count}} personal records",
       "heartRate": "Avg heart rate {{bpm}} bpm",
       "exercise": "Exercise",
       "bodyWeight": "Body weight",
-      "route": "Route"
+      "route": "Route",
+      "records_one": "{{count}} personal record",
+      "records_other": "{{count}} personal records"
     },
     "edited": "edited",
     "hidden": "Hidden by the admin",
@@ -14628,7 +14629,6 @@
     "blockDescription": "Neither of you will see the other in Social.",
     "deleteDescription": "Its comments, likes and photos go with it.",
     "blockConfirm": "Block",
-    "posts": "Posts",
     "profile": {
       "edit": "Edit profile",
       "name": "Display name",
@@ -14684,6 +14684,10 @@
       "reply": "replied to your comment",
       "mention": "mentioned you",
       "repost": "re-shared your post"
-    }
+    },
+    "postCount_one": "Post",
+    "postCount_other": "Posts",
+    "followerCount_one": "Follower",
+    "followerCount_other": "Followers"
   }
 }

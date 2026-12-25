@@ -46,8 +46,22 @@ export const Profile = ({
     );
   }
   const counts = [
-    [person.post_count, t('social.posts', 'Posts')],
-    [person.follower_count, t('social.followers', 'Followers')],
+    [
+      person.post_count,
+      t('social.postCount', {
+        count: person.post_count,
+        defaultValue_one: 'Post',
+        defaultValue_other: 'Posts',
+      }),
+    ],
+    [
+      person.follower_count,
+      t('social.followerCount', {
+        count: person.follower_count,
+        defaultValue_one: 'Follower',
+        defaultValue_other: 'Followers',
+      }),
+    ],
     [person.following_count, t('social.following', 'Following')],
   ] as const;
 

@@ -3,6 +3,7 @@
  * themselves: a family delegate or switched account gets 403. Contract in
  * shared `schemas/api/Social.api.zod.ts`.
  */
+import path from 'node:path';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 // @ts-expect-error TS(7016): No declaration file for module 'multer'.
@@ -30,6 +31,7 @@ import * as people from '../../services/social/peopleService.js';
 import * as posts from '../../services/social/postService.js';
 import { notFound, SocialError } from '../../services/social/socialError.js';
 import { log } from '../../config/logging.js';
+import { UPLOADS_BASE_DIR } from '../../utils/uploadsPath.js';
 
 const router = express.Router();
 
@@ -400,7 +402,10 @@ router.get('/photos/file/:id', async (req, res, next) => {
     if (!file) throw notFound('Photo');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, max-age=300');
-    res.sendFile(file, (error) => {
+    // Relative to the uploads root: `send` refuses any dot folder it can see,
+    // and the server's own install path may hold one.
+    const relative = path.relative(UPLOADS_BASE_DIR, file);
+    res.sendFile(relative, { root: UPLOADS_BASE_DIR }, (error) => {
       if (!error) return;
       log('error', 'Failed to stream a Social photo', error);
       if (!res.headersSent) res.status(404).json({ error: 'Photo not found' });

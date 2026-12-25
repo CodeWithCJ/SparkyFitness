@@ -207,8 +207,10 @@ const Workout = ({ card }: { card: Of<'workout'> }) => {
         {card.record_count > 0 && (
           <span className="flex items-center gap-1.5">
             <Trophy className="h-4 w-4 text-amber-500" />
-            {t('social.card.records', '{{count}} personal records', {
+            {t('social.card.records', {
               count: card.record_count,
+              defaultValue_one: '{{count}} personal record',
+              defaultValue_other: '{{count}} personal records',
             })}
           </span>
         )}
