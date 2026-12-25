@@ -1,4 +1,5 @@
 import React, { createRef } from 'react';
+import { BackHandler, Platform } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import type { CalorieLinkSuggestionsResponse } from '@workspace/shared';
 import LinkSyncedWorkoutSheet, {
@@ -11,12 +12,41 @@ const mockSetLink = jest.fn();
 const mockClearLink = jest.fn();
 let mockSuggestions: CalorieLinkSuggestionsResponse | undefined;
 
+const mockDismiss = jest.fn();
+let mockSheetEvents: {
+  onAnimate: (fromIndex: number, toIndex: number) => void;
+  onChange: (index: number) => void;
+  onDismiss: () => void;
+};
+jest.mock('@gorhom/bottom-sheet', () => {
+  const ReactModule = require('react');
+  const { ScrollView, TextInput, View } = require('react-native');
+  return {
+    BottomSheetTextInput: TextInput,
+    BottomSheetScrollView: ScrollView,
+    BottomSheetBackdrop: () => null,
+    BottomSheetModal: ReactModule.forwardRef(
+      (
+        props: typeof mockSheetEvents & { children: React.ReactNode },
+        ref: React.Ref<unknown>
+      ) => {
+        mockSheetEvents = props;
+        ReactModule.useImperativeHandle(ref, () => ({
+          present: jest.fn(),
+          dismiss: mockDismiss,
+        }));
+        return <View>{props.children}</View>;
+      }
+    ),
+  };
+});
+
+const mockSuggestionsEnabled = jest.fn();
 jest.mock('../../src/hooks/useCalorieLink', () => ({
-  useCalorieLinkSuggestions: () => ({
-    data: mockSuggestions,
-    isLoading: false,
-    isError: false,
-  }),
+  useCalorieLinkSuggestions: (_entryId: string, enabled: boolean) => {
+    mockSuggestionsEnabled(enabled);
+    return { data: mockSuggestions, isLoading: false, isError: false };
+  },
   useSetCalorieLink: () => ({
     mutateAsync: mockSetLink,
     isPending: false,
@@ -241,6 +271,51 @@ describe('LinkSyncedWorkoutSheet', () => {
       );
       expect(onSavingChange).toHaveBeenCalledTimes(2);
       expect(onLinkChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('on Android', () => {
+    const originalOS = Platform.OS;
+    let addListener: jest.SpyInstance;
+    const remove = jest.fn();
+
+    beforeEach(() => {
+      Object.defineProperty(Platform, 'OS', {
+        configurable: true,
+        value: 'android',
+      });
+      addListener = jest
+        .spyOn(BackHandler, 'addEventListener')
+        .mockReturnValue({ remove } as never);
+    });
+
+    afterEach(() => {
+      addListener.mockRestore();
+      Object.defineProperty(Platform, 'OS', {
+        configurable: true,
+        value: originalOS,
+      });
+    });
+
+    it.each([
+      ['onAnimate', () => mockSheetEvents.onAnimate(-1, 0)],
+      ['onChange', () => mockSheetEvents.onChange(0)],
+    ])('Back closes the sheet once %s says it is open', (_name, open) => {
+      renderSheet();
+      expect(addListener).not.toHaveBeenCalled();
+
+      act(open);
+      expect(mockSuggestionsEnabled).toHaveBeenLastCalledWith(true);
+      const onBack = addListener.mock.calls[0][1] as () => boolean;
+      // Handled here, so the screen underneath stays.
+      expect(onBack()).toBe(true);
+      expect(mockDismiss).toHaveBeenCalledTimes(1);
+
+      // Still the sheet's while it closes, given back once it is gone.
+      act(() => mockSheetEvents.onAnimate(0, -1));
+      expect(remove).not.toHaveBeenCalled();
+      act(() => mockSheetEvents.onDismiss());
+      expect(remove).toHaveBeenCalledTimes(1);
     });
   });
 

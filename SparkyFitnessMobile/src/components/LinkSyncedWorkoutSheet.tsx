@@ -27,6 +27,7 @@ import {
   sheetContainer,
   useSheetBackdrop,
   useSheetEdgeInsets,
+  useSheetHardwareBack,
 } from './ui/sheetChrome';
 import { parseDecimalInput } from '../utils/numericInput';
 import {
@@ -98,10 +99,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
   const customInput = useEnergyInputText(customText, setCustomText);
 
   useImperativeHandle(ref, () => ({
-    present: () => {
-      setOpen(true);
-      bottomSheetRef.current?.present();
-    },
+    present: () => bottomSheetRef.current?.present(),
     dismiss: () => bottomSheetRef.current?.dismiss(),
   }));
 
@@ -297,6 +295,18 @@ const LinkSyncedWorkoutSheet = forwardRef<
     );
   };
 
+  // Open is set from both onAnimate and onChange (the library drops onAnimate
+  // when the open finishes before it reaches JS) and cleared only in
+  // onDismiss, so Android's hardware Back closes the sheet, not the screen.
+  const handleAnimate = useCallback((_fromIndex: number, toIndex: number) => {
+    if (toIndex >= 0) setOpen(true);
+  }, []);
+  const handleChange = useCallback((index: number) => {
+    if (index >= 0) setOpen(true);
+  }, []);
+  const handleBack = useCallback(() => bottomSheetRef.current?.dismiss(), []);
+  useSheetHardwareBack(open, handleBack);
+
   const renderBackdrop = useSheetBackdrop();
 
   return (
@@ -312,6 +322,8 @@ const LinkSyncedWorkoutSheet = forwardRef<
       backdropComponent={renderBackdrop}
       backgroundStyle={{ backgroundColor: surfaceBg }}
       handleIndicatorStyle={{ backgroundColor: textMuted }}
+      onAnimate={handleAnimate}
+      onChange={handleChange}
       onDismiss={() => setOpen(false)}
     >
       <BottomSheetScrollView contentContainerClassName="px-6 pb-safe-or-8">
