@@ -15,8 +15,10 @@ Under **Account Recovery**, press **Create new codes**. Ten codes are shown once
 | Waiting period   | 3, 7 or 14 days before they get a reset link                                                |
 | Remove           | Ends the arrangement                                                                        |
 | Start a reset    | Shown to the contact. You see a banner, and get an email if the server has email            |
-| Cancel the reset | Stops it during the waiting period, on the web or in the app                                |
+| Cancel the reset | Stops it at any time until the contact takes the link, on the web or in the app             |
 | Get the link     | Shown to the contact after the wait, for 14 days. The link works once, for 24 hours         |
+
+Recovery codes and trusted contacts need email and password sign-in to be turned on by the admin.
 
 A trusted contact could take over your account, so choose someone you trust completely. A coach is a poor choice. They never see your data this way.
 

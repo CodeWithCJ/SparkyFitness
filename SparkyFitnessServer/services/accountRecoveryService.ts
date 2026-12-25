@@ -104,11 +104,9 @@ export async function recoverWithCode(email: string, code: string) {
         })
       : undefined;
   if (!user || !used) throw httpError(400, INVALID_CODE);
-  await recordAccountEvent(user.id, null, 'recovery', { action: 'code_used' });
+  let token: string;
   try {
-    return {
-      token: await createResetToken(user.id, CODE_RESET_MINUTES * 60 * 1000),
-    };
+    token = await createResetToken(user.id, CODE_RESET_MINUTES * 60 * 1000);
   } catch (error) {
     // No token was made, so the code can be used again.
     await withSystemClient((client) =>
@@ -119,6 +117,8 @@ export async function recoverWithCode(email: string, code: string) {
     );
     throw error;
   }
+  await recordAccountEvent(user.id, null, 'recovery', { action: 'code_used' });
+  return { token };
 }
 
 export async function getRecoveryStatus(
@@ -424,9 +424,6 @@ export async function claimContactRecovery(
     return rows[0];
   });
   if (!row) throw httpError(400, 'This reset is not ready or no longer valid.');
-  await recordAccountEvent(row.user_id, contactUserId, 'recovery', {
-    action: 'reset_link_issued',
-  });
   let token: string;
   try {
     token = await createResetToken(
@@ -444,5 +441,8 @@ export async function claimContactRecovery(
     );
     throw error;
   }
+  await recordAccountEvent(row.user_id, contactUserId, 'recovery', {
+    action: 'reset_link_issued',
+  });
   return { link: frontendUrl(`/reset-password?token=${token}`) };
 }

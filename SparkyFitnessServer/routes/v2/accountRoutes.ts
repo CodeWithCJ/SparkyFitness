@@ -83,11 +83,12 @@ router.post('/requests/:kind/:id/:answer', demoGuard, async (req, res) => {
   }
   const accept = answered.data === 'accept';
   const id = uuid(req.params.id);
-  const respond = {
-    share: shares.answerShare,
-    parent: children.answerParentRequest,
-    'recovery-contact': recovery.answerContactRequest,
-  }[kind.data];
+  const respond =
+    kind.data === 'share'
+      ? shares.answerShare
+      : kind.data === 'parent'
+        ? children.answerParentRequest
+        : recovery.answerContactRequest;
   res.json({ success: true, ...(await respond(me(req), id, accept)) });
 });
 

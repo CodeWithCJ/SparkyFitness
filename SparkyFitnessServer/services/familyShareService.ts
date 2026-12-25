@@ -46,10 +46,18 @@ export async function childEndForParent(
   return rows[0]?.ends_at ?? null;
 }
 
+/**
+ * The requested end date, no later than the limit. A value JavaScript cannot
+ * read is refused: PostgreSQL accepts some, such as `infinity`.
+ */
 function earliest(requested: string | null, limit: Date | null): string | null {
+  if (!requested) return limit?.toISOString() ?? null;
+  const date = new Date(requested);
+  if (Number.isNaN(date.getTime())) {
+    throw httpError(400, 'Enter a valid end date.');
+  }
   if (!limit) return requested;
-  if (!requested || new Date(requested) > limit) return limit.toISOString();
-  return requested;
+  return (date > limit ? limit : date).toISOString();
 }
 
 /**

@@ -67,31 +67,24 @@ export async function createInvite(adminUserId: string, email: string) {
   }
   const token = crypto.randomBytes(32).toString('base64url');
   const link = frontendUrl(`/invite/${token}`);
+  // Recorded as emailed before sending, so a link opened at once counts as such.
+  const emailed = isSmtpConfigured();
   let row = await withSystemTransaction(async (client) => {
     await client.query(
       `UPDATE account_invites SET revoked_at = now() WHERE email = $1 AND ${OPEN}`,
       [email]
     );
     const { rows } = await client.query<InviteRow>(
-      `INSERT INTO account_invites (email, token_hash, created_by, expires_at)
-       VALUES ($1, $2, $3, now() + make_interval(days => $4))
+      `INSERT INTO account_invites
+         (email, token_hash, created_by, expires_at, email_sent)
+       VALUES ($1, $2, $3, now() + make_interval(days => $4), $5)
        RETURNING ${COLUMNS}`,
-      [email, hashToken(token), adminUserId, ACCOUNT_INVITE_DAYS]
+      [email, hashToken(token), adminUserId, ACCOUNT_INVITE_DAYS, emailed]
     );
     return rows[0]!;
   });
 
-  if (isSmtpConfigured()) {
-    const markSent = (sent: boolean) =>
-      withSystemClient(async (client) => {
-        const { rows } = await client.query<InviteRow>(
-          `UPDATE account_invites SET email_sent = $2 WHERE id = $1 RETURNING ${COLUMNS}`,
-          [row.id, sent]
-        );
-        return rows[0]!;
-      });
-    // Marked before sending, so a link opened at once already counts as emailed.
-    row = await markSent(true);
+  if (emailed) {
     try {
       await sendAccountInviteEmail(
         email,
@@ -100,7 +93,14 @@ export async function createInvite(adminUserId: string, email: string) {
       );
     } catch (error: unknown) {
       log('error', `Could not email the invite to ${email}:`, error);
-      row = await markSent(false);
+      row = await withSystemClient(async (client) => {
+        const { rows } = await client.query<InviteRow>(
+          `UPDATE account_invites SET email_sent = false WHERE id = $1
+           RETURNING ${COLUMNS}`,
+          [row.id]
+        );
+        return rows[0]!;
+      });
     }
   }
   // The admin never sees an emailed link: opening it would verify the address.

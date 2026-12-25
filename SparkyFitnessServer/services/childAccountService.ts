@@ -540,6 +540,16 @@ export async function confirmParent(
   requestId: string
 ): Promise<void> {
   await requireChildAccountsEnabled();
+  // The parent may have stopped being an adult account since they accepted.
+  const parentId = await withSystemClient(async (client) => {
+    const { rows } = await client.query<{ parent_user_id: string | null }>(
+      'SELECT parent_user_id FROM child_account_parents WHERE id = $1',
+      [requestId]
+    );
+    return rows[0]?.parent_user_id;
+  });
+  if (!parentId) throw httpError(404, 'Request not found.');
+  const today = todayInZone(await loadUserTimezone(parentId));
   const childId = await withSystemTransaction(async (client) => {
     const { rows } = await client.query<{
       child_user_id: string;
@@ -563,6 +573,10 @@ export async function confirmParent(
     ) {
       throw httpError(404, 'Request not found.');
     }
+    await requireAdultParent(
+      await findIdentityById(request.parent_user_id, client),
+      today
+    );
     await activateParent(client, {
       id: requestId,
       childId: request.child_user_id,
@@ -582,9 +596,33 @@ async function dropChildWithoutParents(
   client: PoolClient,
   childId: string
 ): Promise<void> {
+  const { rowCount } = await client.query(
+    'SELECT 1 FROM child_account_parents WHERE child_user_id = $1',
+    [childId]
+  );
+  if (!rowCount) await endArrangement(client, childId);
+}
+
+/**
+ * Lifts the child restrictions. A login a parent set the password of keeps an
+ * ended row until its address is verified, because the single sign-on guard
+ * reads it.
+ */
+async function endArrangement(
+  client: PoolClient,
+  childId: string
+): Promise<void> {
   await client.query(
-    `DELETE FROM child_accounts c WHERE c.child_user_id = $1
-       AND NOT EXISTS (SELECT 1 FROM child_account_parents p WHERE p.child_user_id = c.child_user_id)`,
+    `UPDATE child_accounts c SET ends_at = now() FROM "user" u
+      WHERE c.child_user_id = $1 AND u.id = c.child_user_id
+        AND c.created_by IS DISTINCT FROM c.child_user_id
+        AND NOT u.email_verified`,
+    [childId]
+  );
+  await client.query(
+    `DELETE FROM child_accounts c USING "user" u
+      WHERE c.child_user_id = $1 AND u.id = c.child_user_id
+        AND (c.created_by = c.child_user_id OR u.email_verified)`,
     [childId]
   );
 }
@@ -606,12 +644,18 @@ export async function leaveChild(
            OR (owner_user_id = $2 AND family_user_id = $1))`,
       [childId, parentId]
     );
-    await client.query(
-      `DELETE FROM child_accounts c WHERE c.child_user_id = $1
-         AND NOT EXISTS (SELECT 1 FROM child_account_parents p
-                          WHERE p.child_user_id = c.child_user_id AND p.status = 'active')`,
+    const active = await client.query(
+      `SELECT 1 FROM child_account_parents
+        WHERE child_user_id = $1 AND status = 'active'`,
       [childId]
     );
+    if (!active.rowCount) {
+      await client.query(
+        'DELETE FROM child_account_parents WHERE child_user_id = $1',
+        [childId]
+      );
+      await endArrangement(client, childId);
+    }
   });
   await recordAccountEvent(childId, parentId, 'parent_action', {
     action: 'parent_left',
