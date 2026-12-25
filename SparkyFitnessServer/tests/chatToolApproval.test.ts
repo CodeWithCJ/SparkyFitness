@@ -324,6 +324,10 @@ it.each([
     'sparky_manage_run_program',
     { set_running_goals: { weekly_distance_km: null } },
   ],
+  [
+    'sparky_manage_run_program',
+    { action: 'set_running_goals', race_date: 'none' },
+  ],
   ['sparky_plan_training_week', { action: 'undo_training_week' }],
   ['sparky_plan_training_week', { action: 'apply_training_week' }],
   ['sparky_plan_season', { action: 'create_season_plan' }],

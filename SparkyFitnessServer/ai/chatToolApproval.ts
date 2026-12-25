@@ -1,3 +1,4 @@
+import { asksToClear } from './tools/schemas/common.js';
 import type { ToolApprovalConfiguration, ToolSet } from 'ai';
 import type { ChatWriteMode } from '@workspace/shared';
 import { ERRORS } from './tools/errors.js';
@@ -92,7 +93,7 @@ export function clearsRunningGoals(
       args.race_date,
       args.race_name,
       args.race_distance_km,
-    ].includes(null)
+    ].some(asksToClear)
   );
 }
 

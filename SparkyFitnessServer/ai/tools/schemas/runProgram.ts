@@ -11,7 +11,7 @@ import {
   runProgramPaceSchema,
   STEP_EFFORTS,
 } from '@workspace/shared';
-import { withDayNote } from './common.js';
+import { clearedAsNull, nullFrom, withDayNote } from './common.js';
 
 export const RUN_PROGRAM_ACTIONS = [
   'get_run_program',
@@ -73,9 +73,10 @@ const daySchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date as YYYY-MM-DD.');
 
-const positiveOrNull = z
-  .union([z.null(), z.coerce.number().positive().max(1000)])
-  .optional();
+const positiveOrNull = z.preprocess(
+  clearedAsNull,
+  z.union([z.null(), z.coerce.number().positive().max(1000)]).optional()
+);
 
 /** "5:30-6:00" (per km, fast edge first) as the stored band. */
 const paceSchema = z
@@ -278,8 +279,14 @@ export const manageRunProgramSchema = z.discriminatedUnion('action', [
     .object({
       action: z.literal('set_running_goals'),
       weekly_distance_km: positiveOrNull,
-      race_name: z.string().trim().min(1).max(100).nullable().optional(),
-      race_date: runDayStringSchema.nullable().optional(),
+      race_name: z.preprocess(
+        clearedAsNull,
+        z.string().trim().min(1).max(100).nullable().optional()
+      ),
+      race_date: z.preprocess(
+        clearedAsNull,
+        runDayStringSchema.nullable().optional()
+      ),
       race_distance_km: positiveOrNull,
       confirmed: confirmedSchema,
     })
@@ -327,7 +334,10 @@ export const manageRunProgramSchema = z.discriminatedUnion('action', [
           z
             .object({
               number: z.coerce.number().int().min(1),
-              workout: ownProgramWorkoutSchema.nullable(),
+              workout: z.preprocess(
+                nullFrom(),
+                ownProgramWorkoutSchema.nullable()
+              ),
             })
             .strict()
         )
@@ -436,11 +446,14 @@ export const manageRunProgramInput = z.object({
     .describe('All workouts of an own program, in the order they are done.'),
   edits: z
     .array(
-      z.object({ number: z.number(), workout: publishedWorkout.nullable() })
+      z.object({
+        number: z.number(),
+        workout: publishedWorkout.nullable().optional(),
+      })
     )
     .optional()
     .describe(
-      'Single workouts by the number get_own_run_program showed: a whole new workout, or null to remove it. The next number after the last adds one.'
+      'Single workouts by the number get_own_run_program showed: a whole new workout, or null (or no workout) to remove it. The next number after the last adds one.'
     ),
   confirmed: z.boolean().optional(),
 });

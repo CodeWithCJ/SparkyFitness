@@ -170,7 +170,8 @@ describe("the person's own run programs", () => {
       program_id: `custom:${ID}`,
       program_version: VERSION,
       edits: [
-        { number: 1, workout: null },
+        // No workout removes it, for a client that cannot send null.
+        { number: 1 },
         {
           number: 2,
           workout: { title: 'New', steps: [{ kind: 'work', minutes: 25 }] },
@@ -303,6 +304,18 @@ describe('running goals', () => {
       { race_date: null, race_name: null, race_distance_km: null },
       'user-1'
     );
+  });
+
+  it('takes "none" for null and leaves a blank alone', async () => {
+    const set = { action: 'set_running_goals', confirmed: true };
+    await run({ ...set, race_date: 'none', weekly_distance_km: '' });
+    expect(mocks.upsertRunGoals.mock.calls[0]?.[1]).toEqual({
+      race_date: null,
+      race_name: null,
+      race_distance_km: null,
+    });
+    expect(await run({ ...set, race_date: '' })).toContain('Error [');
+    expect(mocks.upsertRunGoals).toHaveBeenCalledTimes(1);
   });
 
   it('says when a race has no day', async () => {

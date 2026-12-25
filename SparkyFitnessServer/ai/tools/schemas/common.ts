@@ -258,3 +258,14 @@ export const nullFrom =
       ))
       ? null
       : value;
+
+/**
+ * Whether a value asks to clear a field: null, or the word for it. A blank is
+ * left alone, since a client may send one for a field it did not fill in.
+ */
+export const asksToClear = (value: unknown): boolean =>
+  value === null ||
+  (typeof value === 'string' &&
+    ['null', 'none'].includes(value.trim().toLowerCase()));
+export const clearedAsNull = (value: unknown): unknown =>
+  asksToClear(value) ? null : blankAsUndefined(value);
