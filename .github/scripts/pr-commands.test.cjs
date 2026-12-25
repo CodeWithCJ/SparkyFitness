@@ -89,9 +89,10 @@ test('the command workflow listens to open PR comments from people only', () => 
   assert.equal(workflow.concurrency, undefined);
   assert.equal(job.concurrency.group, 'pr-commands-${{ github.event.issue.number }}');
   assert.equal(job.concurrency['cancel-in-progress'], false);
-  assert.equal(workflow.permissions.contents, 'read');
-  assert.equal(workflow.permissions['pull-requests'], 'write');
-  assert.equal(workflow.permissions.issues, 'write');
+  assert.deepEqual(workflow.permissions, {});
+  assert.equal(job.permissions.contents, 'read');
+  assert.equal(job.permissions['pull-requests'], 'write');
+  assert.equal(job.permissions.issues, 'write');
   assert.equal(job.environment, 'pr-bot');
   const scriptStep = job.steps.find((s) =>
     s.uses?.startsWith('actions/github-script@'),

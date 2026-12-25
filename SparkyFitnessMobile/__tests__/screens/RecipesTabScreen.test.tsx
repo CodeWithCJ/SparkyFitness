@@ -1,3 +1,4 @@
+import './helpers/recipeBookFeatures';
 import { fireEvent, render } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import RecipesTabScreen from '../../src/screens/RecipesTabScreen';

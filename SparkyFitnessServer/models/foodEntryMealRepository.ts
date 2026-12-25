@@ -93,8 +93,7 @@ async function resolveMealTypeIdWithClient(
 async function createFoodEntryMealWithClient(
   client: PoolClient,
   foodEntryMealData: FoodEntryMealInput,
-  createdByUserId: string,
-  previousOccurrenceId: string | null = null
+  createdByUserId: string
 ) {
   const mealTypeId = await resolveMealTypeIdWithClient(
     client,
@@ -105,7 +104,7 @@ async function createFoodEntryMealWithClient(
     client,
     { ...foodEntryMealData, meal_type_id: mealTypeId },
     createdByUserId,
-    previousOccurrenceId
+    null
   );
 }
 
@@ -132,8 +131,8 @@ async function insertResolvedMealWithClient(
       foodEntryMealData.meal_template_id
     );
   }
-  // A reused group may have committed after BEGIN. Append strictly after it,
-  // keeping PostgreSQL's microsecond precision even for groups in this copy.
+  // CURRENT_TIMESTAMP is fixed at BEGIN. Keep groups in source order by
+  // advancing each subsequent group by a microsecond within the same copy.
   const result = await client.query(
     `WITH stamp AS (
        SELECT GREATEST(CURRENT_TIMESTAMP, (

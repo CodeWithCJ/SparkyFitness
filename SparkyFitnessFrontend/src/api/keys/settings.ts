@@ -42,6 +42,9 @@ export const preferencesKeys = {
   nutrientGoalDirection: () =>
     [...preferencesKeys.all, 'nutrient-goal-direction'] as const,
   heartRateZones: () => [...preferencesKeys.all, 'heart-rate-zones'] as const,
+  // Keyed by account, so a save that ends after a switch lands on its own.
+  measurementSourcePriority: (userId: string) =>
+    [...preferencesKeys.all, 'measurement-source-priority', userId] as const,
 };
 
 export const featureChoicesKeys = {

@@ -104,6 +104,7 @@ export const OPTIONAL_FEATURES = {
     storage: 'choices',
     platforms: ['web', 'mobile'],
   },
+  recipeBook: { group: 'nutrition', defaultEnabled: true, storage: 'choices' },
   // The app's Library tab becomes the recipe library (the rest of Library is
   // one tap away from it). Off by default; the app only for now.
   recipesTab: {

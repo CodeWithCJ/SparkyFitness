@@ -127,7 +127,7 @@ jobs:
     runs-on: ubuntu-latest
     # Editing the draft release body.
     permissions:
-      contents: write
+      contents: write # Update the draft release notes.
 
     steps:
       - name: Checkout repository

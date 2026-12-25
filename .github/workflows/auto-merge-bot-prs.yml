@@ -40,6 +40,7 @@ jobs:
           github.event.pull_request.head.repo.full_name == github.repository &&
           startsWith(github.event.pull_request.head.ref, 'i18n/')) ||
         (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+          github.event.workflow_run.head_repository.full_name == github.repository &&
           startsWith(github.event.workflow_run.head_branch, 'i18n/')) ||
         (github.event_name == 'check_suite' &&
           startsWith(github.event.check_suite.head_branch, 'i18n/'))
@@ -51,7 +52,7 @@ jobs:
     # GITHUB_TOKEN only checks out the allowlist and reads workflow runs, for
     # the CI Tests check below. The app token does the rest.
     permissions:
-      actions: read
+      actions: read # Check workflow runs before merging.
       contents: read
 
     steps:

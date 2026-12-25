@@ -242,6 +242,18 @@ describe('FeatureSettings', () => {
     ).toBeInTheDocument();
   });
 
+  it('offers the recipe book under Nutrition without the mobile tab setting', () => {
+    renderSettings();
+    const toggle = screen.getByRole('switch', { name: 'Recipe book' });
+    expect(screen.getByText('Nutrition').closest('section')).toContainElement(
+      toggle
+    );
+    expect(toggle).toBeChecked();
+    expect(screen.queryByText('Recipes tab')).toBeNull();
+    fireEvent.click(toggle);
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('recipeBook', false);
+  });
+
   it('turns fasting off on this website, and back on', () => {
     const { unmount } = renderSettings();
     fireEvent.click(screen.getByRole('switch', { name: 'Fasting' }));

@@ -74,7 +74,7 @@ Cheap ways to learn things:
 
 ## Same-diary meal copies
 
-`POST /api/v2/meal-copies` saves a selection and its retry receipt together. See `shared/src/schemas/api/MealCopy.api.zod.ts` and `SparkyFitnessServer/services/mealCopyService.ts`. Chat and MCP use the same transactional service for `copy_from_yesterday`. Only the legacy food-entry copy routes retain their original matching rules.
+`POST /api/v2/meal-copies` saves a selection and its retry receipt together. See `shared/src/schemas/api/MealCopy.api.zod.ts` and `SparkyFitnessServer/services/mealCopyService.ts`. Chat and MCP use the same transactional service for `copy_from_yesterday`. The four same-diary copy routes under `/api/food-entries` have been removed. Web and mobile ask for confirmation before using those routes on older servers. Copies between family diaries still use their own routes.
 
 ## Recipe Book
 
