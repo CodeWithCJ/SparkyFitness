@@ -36,6 +36,7 @@ import MfaRequirementGate from '@/components/MfaRequirementGate';
 import { useInviteAcrossSignIn } from '@/hooks/Challenges/useInviteAcrossSignIn';
 import OidcCallback from '@/components/OidcCallback';
 import { FeatureRoute } from '@/components/FeatureRoute';
+import { SeasonalLayer } from '@/components/seasonal/SeasonalLayer';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import {
   useCurrentVersionQuery,
@@ -241,6 +242,7 @@ const Root = () => {
               <ActiveUserProvider>
                 <WaterContainerProvider>
                   <LanguageHandler />
+                  <SeasonalLayer />
                   <AppSetup
                     setLatestRelease={setLatestRelease}
                     setShowNewReleaseDialog={setShowNewReleaseDialog}

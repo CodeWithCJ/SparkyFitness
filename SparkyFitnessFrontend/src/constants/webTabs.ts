@@ -138,6 +138,8 @@ export function choiceFeatureLabel(
       return t('settings.features.nutriScore.title', 'Nutri-Score');
     case 'routines':
       return t('routines.title', 'Routines');
+    case 'seasonal':
+      return t('settings.features.seasonal.title', 'Seasonal effects');
   }
 }
 
