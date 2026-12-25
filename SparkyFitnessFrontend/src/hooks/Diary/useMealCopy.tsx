@@ -150,7 +150,7 @@ export function useMealCopy<T>(
             title: t('mealCopy.updateTitle', 'Server update required'),
             description: t(
               'mealCopy.updateServer',
-              'Update your server to v1.14.0 or later to copy meals.'
+              'Update your server to v1.14.1 or later to copy meals.'
             ),
           });
         } else {

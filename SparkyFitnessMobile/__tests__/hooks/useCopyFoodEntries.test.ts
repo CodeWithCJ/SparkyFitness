@@ -96,7 +96,7 @@ describe('useCopyFoodEntries', () => {
     await waitFor(() => expect(onSettled).toHaveBeenCalled());
     expect(alert).toHaveBeenCalledWith(
       'Server update required',
-      expect.stringContaining('v1.14.0')
+      expect.stringContaining('v1.14.1')
     );
     expect(submitMealCopy).not.toHaveBeenCalled();
     expect(onSuccess).not.toHaveBeenCalled();

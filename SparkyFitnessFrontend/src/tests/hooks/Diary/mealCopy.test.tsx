@@ -233,7 +233,7 @@ it('requires an update on a confirmed old server and can copy after upgrade', as
     expect(toast).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Server update required',
-        description: expect.stringContaining('v1.14.0'),
+        description: expect.stringContaining('v1.14.1'),
       })
     )
   );
