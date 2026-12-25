@@ -22,6 +22,7 @@ export const WEB_HIDEABLE_TAB_IDS = [
   'exercises',
   'goals',
   'challenges',
+  'social',
 ] as const;
 
 export type WebHideableTabId = (typeof WEB_HIDEABLE_TAB_IDS)[number];

@@ -8,6 +8,7 @@ import { Switch } from '@/components/ui/switch';
 import { useCycleSettings } from '@/hooks/useCycle';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { useChallengesAvailable } from '@/hooks/Challenges/useChallenges';
+import { useSocialStatus } from '@/hooks/Social/useSocial';
 import {
   useHiddenWebTabs,
   useSetWebTabHidden,
@@ -44,8 +45,12 @@ export const WebTabsSettings = ({ onManageFeatures }: WebTabsSettingsProps) => {
   const { isEnabled: isFeatureOn, isShown } = useWebFeatures();
   // Challenges is offered only while the admin switch is on.
   const { available: challengesAvailable } = useChallengesAvailable();
+  // Social likewise, and never while acting for someone else.
+  const socialAvailable = useSocialStatus().data?.enabled === true;
   const tabIds = WEB_HIDEABLE_TAB_IDS.filter(
-    (id) => id !== 'challenges' || challengesAvailable
+    (id) =>
+      (id !== 'challenges' || challengesAvailable) &&
+      (id !== 'social' || socialAvailable)
   );
   const shownTabIds = tabIds.filter((id) =>
     isShownByFeature(webTabFeature(id), isShown)

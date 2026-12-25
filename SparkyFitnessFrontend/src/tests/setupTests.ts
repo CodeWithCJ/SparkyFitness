@@ -105,3 +105,9 @@ jest.mock('react-leaflet', () => ({
 jest.mock('leaflet', () => ({
   divIcon: jest.fn(() => ({})),
 }));
+
+// The diary's "Share to Social" button asks the server whether Social is on,
+// which diary component tests do not provide for.
+jest.mock('@/pages/Social/ShareToSocialButton', () => ({
+  ShareToSocialButton: () => null,
+}));

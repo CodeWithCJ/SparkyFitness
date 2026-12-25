@@ -12,6 +12,7 @@ import {
   Target,
   Trophy,
   Utensils,
+  UsersRound,
 } from 'lucide-react';
 import {
   WEB_HIDEABLE_TAB_IDS,
@@ -58,6 +59,7 @@ const MODULE_TABS: readonly ModuleTabDefinition[] = [
   { id: 'exercises', path: '/exercises', inPlusMenu: true },
   { id: 'goals', path: '/goals', inPlusMenu: true },
   { id: 'challenges', path: '/challenges', inPlusMenu: true },
+  { id: 'social', path: '/social', inPlusMenu: true, feature: 'social' },
 ];
 
 const TAB_ICONS: Record<WebHideableTabId, LucideIcon> = {
@@ -71,6 +73,7 @@ const TAB_ICONS: Record<WebHideableTabId, LucideIcon> = {
   exercises: Dumbbell,
   goals: Target,
   challenges: Trophy,
+  social: UsersRound,
 };
 
 type CycleTabSettings = Pick<SharedCycleSettings, 'mode' | 'discreet_mode'>;
@@ -97,6 +100,8 @@ export function webTabLabel(t: TFunction, id: WebHideableTabId): string {
       return t('nav.goals', 'Goals');
     case 'challenges':
       return t('nav.challenges', 'Challenges');
+    case 'social':
+      return t('nav.social', 'Social');
   }
 }
 
@@ -138,6 +143,8 @@ export function choiceFeatureLabel(
       return t('settings.features.nutriScore.title', 'Nutri-Score');
     case 'routines':
       return t('routines.title', 'Routines');
+    case 'social':
+      return webTabLabel(t, 'social');
     case 'seasonal':
       return t('settings.features.seasonal.title', 'Seasonal effects');
   }
@@ -182,11 +189,13 @@ export function visibleModuleTabs(
   hidden: ReadonlySet<WebHideableTabId>,
   isFeatureOn: (key: FeatureKey) => boolean,
   cycleSettings: CycleTabSettings | null | undefined,
-  challengesAvailable = false
+  challengesAvailable = false,
+  socialAvailable = false
 ): VisibleModuleTab[] {
   return filterByFeature(MODULE_TABS, isFeatureOn).flatMap(
     (tab): VisibleModuleTab[] => {
       if (tab.id === 'challenges' && !challengesAvailable) return [];
+      if (tab.id === 'social' && !socialAvailable) return [];
       if (tab.id === 'cycle') {
         return [
           {

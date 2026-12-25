@@ -55,6 +55,7 @@ const FamilyAccessManager = () => {
     can_view_reports: false,
     can_manage_medications: false,
     can_manage_symptoms: false,
+    can_view_social: false,
     share_external_providers: false,
     access_end_date: '',
   });
@@ -87,6 +88,7 @@ const FamilyAccessManager = () => {
       can_view_reports: false,
       can_manage_medications: false,
       can_manage_symptoms: false,
+      can_view_social: false,
       share_external_providers: false,
       access_end_date: '',
     });
@@ -111,6 +113,7 @@ const FamilyAccessManager = () => {
         access.access_permissions.can_manage_medications || false,
       can_manage_symptoms:
         access.access_permissions.can_manage_symptoms || false,
+      can_view_social: access.access_permissions.can_view_social || false,
       share_external_providers:
         access.access_permissions.share_external_providers,
       access_end_date: access.access_end_date
@@ -133,6 +136,7 @@ const FamilyAccessManager = () => {
       !formData.can_view_reports &&
       !formData.can_manage_medications &&
       !formData.can_manage_symptoms &&
+      !formData.can_view_social &&
       !formData.share_external_providers
     ) {
       toast({
@@ -200,6 +204,7 @@ const FamilyAccessManager = () => {
           can_view_reports: formData.can_view_reports,
           can_manage_medications: formData.can_manage_medications,
           can_manage_symptoms: formData.can_manage_symptoms,
+          can_view_social: formData.can_view_social ?? false,
           share_external_providers: formData.share_external_providers,
         },
         access_end_date: formData.access_end_date || null,
@@ -584,6 +589,25 @@ const FamilyAccessManager = () => {
                     </Tooltip>
                   </div>
 
+                  <div className="flex items-center space-x-2">
+                    <Checkbox
+                      id="can_view_social"
+                      checked={formData.can_view_social}
+                      onCheckedChange={(checked) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          can_view_social: !!checked,
+                        }))
+                      }
+                    />
+                    <Label htmlFor="can_view_social" className="cursor-pointer">
+                      {t(
+                        'settings.familyAccess.canViewSocial',
+                        'Can see my Social posts marked Family'
+                      )}
+                    </Label>
+                  </div>
+
                   <div className="flex items-center justify-between">
                     <div className="flex items-center space-x-2">
                       <Checkbox
@@ -772,6 +796,14 @@ const FamilyAccessManager = () => {
                             {permissionLabels.viewsReports}
                           </span>
                         )}
+                        {access.access_permissions.can_view_social && (
+                          <span className="bg-sky-100 text-sky-800 text-xs px-2 py-1 rounded">
+                            {t(
+                              'settings.familyAccess.seesSocial',
+                              'Sees family posts'
+                            )}
+                          </span>
+                        )}
                         {access.access_permissions.share_external_providers && (
                           <span className="bg-red-100 text-red-800 text-xs px-2 py-1 rounded">
                             {permissionLabels.sharesExternalProviders}
@@ -897,6 +929,14 @@ const FamilyAccessManager = () => {
                         {access.access_permissions.can_view_reports && (
                           <span className="bg-orange-100 text-orange-800 text-xs px-2 py-1 rounded">
                             {permissionLabels.viewsReports}
+                          </span>
+                        )}
+                        {access.access_permissions.can_view_social && (
+                          <span className="bg-sky-100 text-sky-800 text-xs px-2 py-1 rounded">
+                            {t(
+                              'settings.familyAccess.seesSocial',
+                              'Sees family posts'
+                            )}
                           </span>
                         )}
                         {access.access_permissions.share_external_providers && (

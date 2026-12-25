@@ -1247,7 +1247,8 @@
     "labs": "Lab results",
     "immunizations": "Immunizations",
     "challenges": "Challenges",
-    "journal": "Journal"
+    "journal": "Journal",
+    "social": "Social"
   },
   "nutrition": {
     "calories": "Calories",
@@ -2578,7 +2579,9 @@
       "deleteRule": "Delete access rule",
       "canManageSymptoms": "Can Manage Symptoms",
       "canManageSymptomsHelp": "Allows delegate to log and edit symptoms, episodes, triggers, treatments, and photos on your behalf. Menstrual cycle and pregnancy symptoms are never shared. Diary logs are blocked.",
-      "managesSymptoms": "Manages Symptoms"
+      "managesSymptoms": "Manages Symptoms",
+      "canViewSocial": "Can see my Social posts marked Family",
+      "seesSocial": "Sees family posts"
     },
     "customCategories": {
       "title": "Custom Categories",
@@ -4072,6 +4075,9 @@
       "seasonal": {
         "title": "Seasonal effects",
         "description": "Snow around Christmas, fireworks around New Year, and your Year in Review on the Diary around them."
+      },
+      "social": {
+        "description": "A feed where you share posts, meals and workouts with followers, family or everyone on this server. Turning it off hides it; your posts stay."
       }
     },
     "foodLogging": {
@@ -4438,6 +4444,17 @@
       "title": "Challenges",
       "label": "Allow challenges and group leaderboards on this server",
       "help": "People can start challenges, invite others with a code and see each other's scores, never their diaries. Turned off, challenges are hidden and scoring stops; nothing is deleted."
+    },
+    "social": {
+      "enable": "Allow Social on this server",
+      "contact": "Contact for reports",
+      "words": "Blocked words, one per line",
+      "reports": "Open reports",
+      "noReports": "No open reports.",
+      "hide": "Hide content",
+      "resolve": "Mark resolved",
+      "dismiss": "Dismiss",
+      "title": "Social"
     }
   },
   "goals": {
@@ -7872,7 +7889,8 @@
       "mindfulness": "Breathing and meditation",
       "offInMobileApp": "Currently off in the mobile app",
       "offOnWebsite": "Currently off on the website",
-      "skip": "Skip this step"
+      "skip": "Skip this step",
+      "social": "Share meals and workouts with people on this server"
     },
     "foodSources": {
       "title": "Connect food databases",
@@ -14474,5 +14492,198 @@
     "stepsLabel_other": "steps",
     "hoursMinutes": "{{hours}}h {{minutes}}m",
     "sleepLabel": "average sleep"
+  },
+  "social": {
+    "errors": {
+      "handleTaken": "That handle is taken.",
+      "blockedWord": "This text uses a word the server does not allow.",
+      "rateLimited": "That is a lot in a short time. Try again later.",
+      "childAudience": "This account can share with family or keep posts private.",
+      "childFollow": "Child accounts do not have followers.",
+      "cannotRepost": "This post cannot be re-shared.",
+      "invalidPhoto": "Use up to 10 JPEG, PNG, GIF or WebP pictures of at most 10 MB.",
+      "emptyPost": "The post is empty.",
+      "notFound": "This isn't available any more.",
+      "generic": "Something went wrong. Try again."
+    },
+    "card": {
+      "protein": "Protein",
+      "carbs": "Carbs",
+      "fat": "Fat",
+      "distance": "Distance",
+      "time": "Time",
+      "pace": "Pace",
+      "volume": "Volume",
+      "exercises": "Exercises",
+      "record": "Personal record",
+      "records": "{{count}} personal records",
+      "heartRate": "Avg heart rate {{bpm}} bpm",
+      "exercise": "Exercise",
+      "bodyWeight": "Body weight",
+      "route": "Route"
+    },
+    "edited": "edited",
+    "hidden": "Hidden by the admin",
+    "like": "Like",
+    "reply": "Reply",
+    "report": {
+      "title": "Report",
+      "spam": "Spam",
+      "harassment": "Harassment or bullying",
+      "hate": "Hate",
+      "violence": "Violence or threats",
+      "sexual": "Sexual content",
+      "selfHarm": "Self-harm or disordered eating",
+      "other": "Something else",
+      "sent": "Report sent to the admin.",
+      "description": "Your server's admin reviews reports. The person is not told who reported.",
+      "details": "Details (optional)",
+      "send": "Send report"
+    },
+    "cancelEdit": "Cancel editing",
+    "cancelReply": "Cancel reply",
+    "writeComment": "Write a comment",
+    "send": "Send",
+    "share": {
+      "nutrition": "Calories and macros",
+      "photo": "Photo",
+      "items": "What was in it",
+      "sets": "Exercises and top sets",
+      "route": "Route (ends trimmed)",
+      "calories": "Calories",
+      "heartRate": "Heart rate",
+      "notes": "Workout notes",
+      "macros": "Macros",
+      "exercise": "Exercise time",
+      "bodyWeight": "Body weight",
+      "title": "What people see"
+    },
+    "composer": {
+      "strikethrough": "Strikethrough",
+      "list": "List",
+      "editTitle": "Edit post",
+      "repostTitle": "Re-share",
+      "title": "New post",
+      "description": "Write a post and choose who sees it.",
+      "audience": "Who can see this",
+      "text": "Post text",
+      "placeholder": "How did it go? Use @handle to mention someone.",
+      "place": "Place",
+      "placeHint": "Where were you?",
+      "removePlace": "Remove place",
+      "removePhoto": "Remove photo",
+      "altText": "Photo description",
+      "removeCard": "Remove",
+      "emoji": "Emoji",
+      "photo": "Photo",
+      "diary": "From diary",
+      "checkIn": "Check in",
+      "post": "Post"
+    },
+    "picker": {
+      "title": "Add from your diary",
+      "description": "The post keeps a copy. Later diary edits do not change it.",
+      "date": "Day",
+      "failed": "Could not load your diary.",
+      "empty": "Nothing logged on this day.",
+      "day": "My day",
+      "shareDay": "Share a summary of the day"
+    },
+    "empty": {
+      "following": "Nothing here yet. Write a post, or find people to follow.",
+      "everyone": "Nobody has posted to Everyone yet.",
+      "saved": "Posts you save appear here.",
+      "author": "No posts to show."
+    },
+    "feedFailed": "Could not load posts.",
+    "loadMore": "Show more",
+    "noNotifications": "Nothing new.",
+    "accept": "Accept",
+    "decline": "Decline",
+    "remove": "Remove",
+    "follow": "Follow",
+    "requested": "Requested",
+    "unfollow": "Unfollow",
+    "unblock": "Unblock",
+    "unmute": "Unmute",
+    "search": "Search people by name or handle",
+    "noPeople": "Nobody found.",
+    "requests": "Follow requests",
+    "following": "Following",
+    "followers": "Followers",
+    "muted": "Muted",
+    "blocked": "Blocked",
+    "openPhoto": "Open photo",
+    "photo": "Photo",
+    "seeLess": "See less",
+    "seeMore": "See more",
+    "postMenu": "Post options",
+    "mute": "Mute {{name}}",
+    "block": "Block {{name}}",
+    "unavailable": "This post isn't available.",
+    "comments": "Comments",
+    "repost": "Re-share",
+    "save": "Save post",
+    "deleteTitle": "Delete this post?",
+    "blockDescription": "Neither of you will see the other in Social.",
+    "deleteDescription": "Its comments, likes and photos go with it.",
+    "blockConfirm": "Block",
+    "posts": "Posts",
+    "profile": {
+      "edit": "Edit profile",
+      "name": "Display name",
+      "handle": "Handle",
+      "handleHint": "3 to 30 letters, numbers or underscores.",
+      "bio": "Bio",
+      "openFollow": "Let people follow me without asking first",
+      "hideNutrition": "Hide calories and macros in other people's posts"
+    },
+    "leave": "Leave Social",
+    "leaveTitle": "Leave Social?",
+    "leaveDescription": "Your profile, posts, photos, comments and likes are deleted. This cannot be undone.",
+    "rules": {
+      "title": "Community rules",
+      "respect": "Be kind. No harassment or hate.",
+      "content": "No sexual, violent or illegal content, and no spam.",
+      "health": "Do not promote unsafe dieting or self-harm.",
+      "privacy": "Only post pictures of people who agreed to it.",
+      "contact": "Contact for reports: {{contact}}",
+      "accept": "I accept these rules"
+    },
+    "join": {
+      "button": "Join Social",
+      "title": "Join Social",
+      "description": "Share workouts and meals with people on this server. Nobody can find you until you join, and your diary stays private."
+    },
+    "shareToSocial": "Share to Social",
+    "ownOnly": "Social is only available for your own account.",
+    "disabled": "Social is turned off on this server.",
+    "people": "People",
+    "notifications": "Notifications",
+    "yourProfile": "Your profile",
+    "prompt": "Share a workout, a meal or a thought",
+    "audience": {
+      "public": "Everyone",
+      "followers": "Followers",
+      "family": "Family",
+      "private": "Only me",
+      "publicHint": "Anyone on this server",
+      "followersHint": "People you accepted",
+      "familyHint": "People you gave family access to your posts",
+      "privateHint": "Nobody else"
+    },
+    "saved": "Saved",
+    "findPeople": "Find people",
+    "notification": {
+      "followRequest": "asked to follow you",
+      "follow": "started following you",
+      "followAccepted": "accepted your follow request",
+      "postLike": "liked your post",
+      "commentLike": "liked your comment",
+      "comment": "commented on your post",
+      "reply": "replied to your comment",
+      "mention": "mentioned you",
+      "repost": "re-shared your post"
+    }
   }
 }

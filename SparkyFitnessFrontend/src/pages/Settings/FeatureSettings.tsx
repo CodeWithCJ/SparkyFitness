@@ -7,6 +7,7 @@ import {
   HeartPulse,
   ListChecks,
   Snowflake,
+  UsersRound,
   Sparkles,
   Timer,
   ToggleRight,
@@ -355,6 +356,21 @@ function SeasonalFeatureRow() {
   );
 }
 
+function SocialFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="social"
+      icon={UsersRound}
+      label={choiceFeatureLabel(t, 'social')}
+      description={t(
+        'settings.features.social.description',
+        'A feed where you share posts, meals and workouts with followers, family or everyone on this server. Turning it off hides it; your posts stay.'
+      )}
+    />
+  );
+}
+
 function NutriScoreFeatureRow() {
   const { t } = useTranslation();
   return (
@@ -403,6 +419,8 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <NutriScoreFeatureRow />;
     case 'seasonal':
       return <SeasonalFeatureRow />;
+    case 'social':
+      return <SocialFeatureRow />;
   }
 }
 

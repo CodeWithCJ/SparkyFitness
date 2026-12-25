@@ -1,0 +1,160 @@
+import { useCallback } from 'react';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+  type QueryClient,
+} from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import type { SocialPage, SocialPost } from '@workspace/shared';
+import { HttpApiError } from '@/api/api';
+import * as socialApi from '@/api/Social/socialApi';
+import { socialKeys } from '@/api/keys/social';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
+import { toast } from '@/hooks/use-toast';
+
+/** Social is the owner's own: nothing is read while acting for someone else. */
+export const useSocialStatus = () => {
+  const { isActingOnBehalf } = useActiveUser();
+  return useQuery({
+    queryKey: socialKeys.status(),
+    queryFn: socialApi.getStatus,
+    staleTime: 60 * 1000,
+    refetchInterval: 2 * 60 * 1000,
+    enabled: !isActingOnBehalf,
+  });
+};
+
+/** Says why something was refused, in the reader's language. */
+export const useSocialErrorToast = () => {
+  const { t } = useTranslation();
+  return useCallback(
+    (error: unknown) => {
+      const code = error instanceof HttpApiError ? error.code : undefined;
+      const messages: Record<string, string> = {
+        SOCIAL_HANDLE_TAKEN: t(
+          'social.errors.handleTaken',
+          'That handle is taken.'
+        ),
+        SOCIAL_BLOCKED_WORD: t(
+          'social.errors.blockedWord',
+          'This text uses a word the server does not allow.'
+        ),
+        SOCIAL_RATE_LIMITED: t(
+          'social.errors.rateLimited',
+          'That is a lot in a short time. Try again later.'
+        ),
+        SOCIAL_CHILD_AUDIENCE: t(
+          'social.errors.childAudience',
+          'This account can share with family or keep posts private.'
+        ),
+        SOCIAL_CHILD_FOLLOW: t(
+          'social.errors.childFollow',
+          'Child accounts do not have followers.'
+        ),
+        SOCIAL_CANNOT_REPOST: t(
+          'social.errors.cannotRepost',
+          'This post cannot be re-shared.'
+        ),
+        SOCIAL_INVALID_PHOTO: t(
+          'social.errors.invalidPhoto',
+          'Use up to 10 JPEG, PNG, GIF or WebP pictures of at most 10 MB.'
+        ),
+        SOCIAL_EMPTY_POST: t('social.errors.emptyPost', 'The post is empty.'),
+        SOCIAL_NOT_FOUND: t(
+          'social.errors.notFound',
+          "This isn't available any more."
+        ),
+      };
+      toast({
+        title: t('common.error', 'Error'),
+        description:
+          (code && messages[code]) ??
+          t('social.errors.generic', 'Something went wrong. Try again.'),
+        variant: 'destructive',
+      });
+    },
+    [t]
+  );
+};
+
+/** A change that can move counts, lists and pages all at once. */
+export const useSocialMutation = <TInput, TResult>(
+  mutationFn: (input: TInput) => Promise<TResult>,
+  onSuccess?: (result: TResult) => void
+) => {
+  const queryClient = useQueryClient();
+  const onError = useSocialErrorToast();
+  return useMutation({
+    mutationFn,
+    onSuccess: (result) => {
+      onSuccess?.(result);
+      return queryClient.invalidateQueries({ queryKey: socialKeys.all });
+    },
+    onError,
+    meta: { silentError: true },
+  });
+};
+
+export const useSocialFeed = (
+  scope: socialApi.SocialFeedScope,
+  authorId?: string
+) =>
+  useInfiniteQuery({
+    queryKey: socialKeys.feed(scope, authorId),
+    queryFn: ({ pageParam }) => socialApi.getFeed(scope, pageParam, authorId),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+  });
+
+/** Applies a change to every cached copy of one post. */
+function patchPost(
+  queryClient: QueryClient,
+  id: string,
+  patch: (post: SocialPost) => SocialPost
+) {
+  const apply = (post: SocialPost) => (post.id === id ? patch(post) : post);
+  queryClient.setQueriesData<InfiniteData<SocialPage<SocialPost>>>(
+    { queryKey: socialKeys.feeds() },
+    (data) =>
+      data && {
+        ...data,
+        pages: data.pages.map((page) => ({
+          ...page,
+          items: page.items.map(apply),
+        })),
+      }
+  );
+  queryClient.setQueryData<SocialPost>(
+    socialKeys.post(id),
+    (post) => post && apply(post)
+  );
+}
+
+/** Like and save answer the click at once, and undo if the server refuses. */
+export const usePostFlag = (flag: 'like' | 'save') => {
+  const queryClient = useQueryClient();
+  const onError = useSocialErrorToast();
+  const set = (id: string, on: boolean) =>
+    patchPost(queryClient, id, (post) =>
+      flag === 'save'
+        ? { ...post, saved: on }
+        : {
+            ...post,
+            liked: on,
+            like_count: post.like_count + (on === post.liked ? 0 : on ? 1 : -1),
+          }
+    );
+  return useMutation({
+    mutationFn: ({ id, on }: { id: string; on: boolean }) =>
+      socialApi.setPostFlag(id, flag, on),
+    onMutate: ({ id, on }) => set(id, on),
+    onError: (error, { id, on }) => {
+      set(id, !on);
+      onError(error);
+    },
+    meta: { silentError: true },
+  });
+};

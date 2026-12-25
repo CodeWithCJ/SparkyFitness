@@ -72,6 +72,7 @@ export interface FamilyAccess {
     can_view_reports: boolean; // Added can_view_reports
     can_manage_medications: boolean; // Added can_manage_medications
     can_manage_symptoms: boolean;
+    can_view_social?: boolean;
     share_external_providers: boolean;
   };
   access_end_date: string | null;
