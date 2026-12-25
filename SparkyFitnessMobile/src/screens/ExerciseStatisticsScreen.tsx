@@ -46,6 +46,7 @@ import RunEstimatesCard from '../components/exerciseStats/RunEstimatesCard';
 import FitnessFatigueCard from '../components/exerciseStats/FitnessFatigueCard';
 import SportLoadCard from '../components/exerciseStats/SportLoadCard';
 import PowerCurveCard from '../components/exerciseStats/PowerCurveCard';
+import Zone2TrendCard from '../components/exerciseStats/Zone2TrendCard';
 import TrainingStatusCard from '../components/exerciseStats/TrainingStatusCard';
 import WatchTrainingCard from '../components/exerciseStats/WatchTrainingCard';
 import { useTrainingCalendar } from '../hooks/useTrainingCalendar';
@@ -53,6 +54,7 @@ import { sportLoadRange } from '../utils/trainingCalendar';
 import { useTrainingLoad } from '../hooks/useTrainingLoad';
 import { useRunEstimates } from '../hooks/useRunEstimates';
 import { usePowerCurve } from '../hooks/usePowerCurve';
+import { useZone2Trend } from '../hooks/useZone2Trend';
 import { useVo2MaxRange } from '../hooks/useVo2MaxRange';
 import { useWatchTraining } from '../hooks/useWatchTraining';
 import { useFitnessFatigue } from '../hooks/useFitnessFatigue';
@@ -193,6 +195,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
   const paceByZone = usePaceByZone(view === 'cardio');
   const paceZones = usePaceZones(view === 'cardio');
   const powerCurve = usePowerCurve(view === 'cardio');
+  const zone2Trend = useZone2Trend(view === 'cardio');
   const formTrend = useMemo(
     () => runFormTrend(cardio.sessions),
     [cardio.sessions]
@@ -356,6 +359,7 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
             distanceUnit={cardio.distanceUnit}
           />
         ) : null}
+        <Zone2TrendCard trend={zone2Trend.data} />
         {bestEfforts.efforts.length > 0 ? (
           <BestEffortsCard
             efforts={bestEfforts.efforts}

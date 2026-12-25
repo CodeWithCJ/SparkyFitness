@@ -1,0 +1,207 @@
+import {
+  addDays,
+  buildWorkoutHeartRateSeries,
+  classifyActivitySport,
+  ownZone2Range,
+  startOfWeek,
+  todayInZone,
+  zone2Percents,
+  zone2TimeOfRun,
+  type GpsTrackPoint,
+  type HealthMetricSamples,
+  type RunZone2Time,
+  type TimedLap,
+  type WeekStart,
+  type Zone2TrendResponse,
+} from '@workspace/shared';
+import type { PoolClient } from 'pg';
+import { getClient } from '../db/poolManager.js';
+import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import heartRateZoneService from './heartRateZoneService.js';
+
+interface RunRow {
+  id: string;
+  exercise_name: string | null;
+  category: string | null;
+  notes: string | null;
+  /** YYYY-MM-DD. */
+  entry_day: string;
+  entry_time: string | null;
+  record_timezone: string | null;
+  duration_minutes: string | number | null;
+  provider_name: string | null;
+  detail_data: unknown;
+  laps: TimedLap[];
+}
+
+/** Runs whose track or samples are loaded per query. */
+const BATCH_SIZE = 25;
+
+/**
+ * How much of each week's running was in, above and below heart rate zone 2,
+ * over the running laps of runs with labelled laps. Heart rate comes from the
+ * run's track, else from the day's stored samples, as on the run itself.
+ */
+async function getZone2Trend(
+  targetUserId: string,
+  weeks: number,
+  weekStartsOn: WeekStart
+): Promise<Zone2TrendResponse> {
+  const [timezone, resolved] = await Promise.all([
+    loadUserTimezone(targetUserId),
+    heartRateZoneService.resolveZonesForUser(targetUserId),
+  ]);
+  const today = todayInZone(timezone);
+  const firstWeek = addDays(startOfWeek(today, weekStartsOn), -7 * (weeks - 1));
+  const totals = new Map<string, RunZone2Time & { runs: number }>();
+  for (let i = 0; i < weeks; i++) {
+    totals.set(addDays(firstWeek, 7 * i), {
+      inZoneMs: 0,
+      aboveMs: 0,
+      belowMs: 0,
+      runs: 0,
+    });
+  }
+
+  const range = ownZone2Range(resolved);
+  if (range) {
+    const client: PoolClient = await getClient(targetUserId);
+    try {
+      const result = await client.query<RunRow>(
+        `SELECT ee.id, ee.exercise_name, ee.category, ee.notes,
+                to_char(ee.entry_date, 'YYYY-MM-DD') AS entry_day,
+                ee.entry_time::text AS entry_time, ee.record_timezone,
+                ee.duration_minutes, d.provider_name, d.detail_data, l.laps
+         FROM public.exercise_entries ee
+         JOIN LATERAL (
+           SELECT jsonb_agg(jsonb_build_object(
+                    'lap_type', lap_type,
+                    'start_time', start_time,
+                    'end_time', end_time)) AS laps
+           FROM public.exercise_entry_laps
+           WHERE exercise_entry_id = ee.id
+           HAVING COUNT(*) = COUNT(lap_type)
+              AND COUNT(*) FILTER (WHERE lap_type = 'active') > 0
+         ) l ON TRUE
+         LEFT JOIN LATERAL (
+           SELECT provider_name, detail_data
+           FROM public.exercise_entry_activity_details
+           WHERE exercise_entry_id = ee.id
+           ORDER BY CASE WHEN detail_type LIKE '%activity_data%' THEN 0 ELSE 1 END
+           LIMIT 1
+         ) d ON TRUE
+         WHERE ee.user_id = $1
+           AND ee.entry_date >= $2::date AND ee.entry_date <= $3::date`,
+        [targetUserId, firstWeek, today]
+      );
+      const runs = result.rows.filter(
+        (row) =>
+          classifyActivitySport({
+            exerciseName: row.exercise_name,
+            category: row.category,
+            notes: row.notes,
+            providerName: row.provider_name,
+            detailData: row.detail_data,
+          }).sport === 'running'
+      );
+
+      for (let i = 0; i < runs.length; i += BATCH_SIZE) {
+        const batch = runs.slice(i, i + BATCH_SIZE);
+        const tracks = await client.query<{
+          exercise_entry_id: string;
+          points: GpsTrackPoint[] | null;
+        }>(
+          `SELECT exercise_entry_id, points
+           FROM public.exercise_entry_gps_points
+           WHERE exercise_entry_id = ANY($1::uuid[])`,
+          [batch.map((run) => run.id)]
+        );
+        const seriesById = new Map(
+          tracks.rows.map((track) => [
+            track.exercise_entry_id,
+            (track.points ?? []).flatMap((point) =>
+              point.hr
+                ? [{ timestamp: Date.parse(point.t), bpm: point.hr }]
+                : []
+            ),
+          ])
+        );
+        const withoutTrack = batch.filter(
+          (run) => !seriesById.get(run.id)?.length
+        );
+        // The following day as well: a run near midnight, or a zone far from
+        // the one the samples were filed under.
+        const days = [
+          ...new Set(
+            withoutTrack.flatMap((run) => [
+              run.entry_day,
+              addDays(run.entry_day, 1),
+            ])
+          ),
+        ];
+        const samples =
+          days.length > 0
+            ? await client.query<HealthMetricSamples & { sample_day: string }>(
+                `SELECT metric, samples,
+                        to_char(entry_date, 'YYYY-MM-DD') AS sample_day
+                 FROM public.health_metric_samples
+                 WHERE user_id = $1 AND metric = 'heart_rate'
+                   AND entry_date = ANY($2::date[])`,
+                [targetUserId, days]
+              )
+            : { rows: [] };
+        for (const run of withoutTrack) {
+          const nextDay = addDays(run.entry_day, 1);
+          seriesById.set(
+            run.id,
+            buildWorkoutHeartRateSeries(
+              samples.rows.filter(
+                (row) =>
+                  row.sample_day === run.entry_day || row.sample_day === nextDay
+              ),
+              run.id,
+              {
+                entry_date: run.entry_day,
+                entry_time: run.entry_time,
+                record_timezone: run.record_timezone,
+                duration_minutes: Number(run.duration_minutes ?? 0),
+              },
+              timezone
+            )
+          );
+        }
+        for (const run of batch) {
+          const time = zone2TimeOfRun(
+            run.laps,
+            seriesById.get(run.id) ?? [],
+            resolved
+          );
+          const week = totals.get(startOfWeek(run.entry_day, weekStartsOn));
+          if (!time || !week) continue;
+          week.inZoneMs += time.inZoneMs;
+          week.aboveMs += time.aboveMs;
+          week.belowMs += time.belowMs;
+          week.runs++;
+        }
+      }
+    } finally {
+      client.release();
+    }
+  }
+
+  return {
+    range,
+    weeks: [...totals].map(([weekStart, total]) => {
+      const percents = zone2Percents(total);
+      return {
+        weekStart,
+        runs: total.runs,
+        inZonePercent: percents?.inZonePercent ?? null,
+        abovePercent: percents?.abovePercent ?? null,
+        belowPercent: percents?.belowPercent ?? null,
+      };
+    }),
+  };
+}
+
+export default { getZone2Trend };
