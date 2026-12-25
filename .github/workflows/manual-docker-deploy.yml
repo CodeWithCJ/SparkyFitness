@@ -17,6 +17,13 @@ on:
           - server
           - garmin
 
+permissions: {}
+
+concurrency:
+  group: manual-docker-${{ inputs.tag }}
+  # Keep pending service builds, including requests that publish all services.
+  queue: max
+
 jobs:
   push_to_registries:
     name: Push Docker image to multiple registries
@@ -29,8 +36,8 @@ jobs:
     # pushed with the same login.
     permissions:
       contents: read
-      attestations: write
-      id-token: write
+      attestations: write # Record image provenance.
+      id-token: write # Sign the provenance attestation.
 
     steps:
       - name: Check out the repo

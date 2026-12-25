@@ -4,8 +4,7 @@ on:
   issues:
     types: [opened, edited]
 
-permissions:
-  issues: write
+permissions: {}
 
 concurrency:
   group: issue-auto-label-${{ github.event.issue.number }}
@@ -14,10 +13,12 @@ concurrency:
 jobs:
   label:
     name: Auto-label Issue
+    permissions:
+      issues: write # Apply labels to new issues.
     runs-on: ubuntu-latest
     steps:
       - name: Apply labels based on issue content
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const issue = context.payload.issue;
