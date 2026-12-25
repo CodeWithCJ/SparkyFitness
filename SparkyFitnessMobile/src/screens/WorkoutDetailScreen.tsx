@@ -124,7 +124,9 @@ import {
 } from '@workspace/shared';
 import { buildExerciseReplaceContext } from '../utils/exerciseReplace';
 import WorkoutFeedbackCard from '../components/WorkoutFeedbackCard';
+import HeartRateSummaryChart from '../components/exerciseStats/HeartRateSummaryChart';
 import HeartRateZones from '../components/exerciseStats/HeartRateZones';
+import { useWorkoutHeartRateSeries } from '../hooks/useWorkoutHeartRateSeries';
 import { useWorkoutHeartRateZones } from '../hooks/useWorkoutHeartRateZones';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { formatEnergy, formatEnergyNumber } from '../utils/energyUnit';
@@ -254,6 +256,10 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   };
   const entryDate = session.entry_date ?? '';
   const normalizedDate = normalizeDate(entryDate);
+  const heartRateSeries = useWorkoutHeartRateSeries(
+    session.exercises,
+    normalizedDate
+  );
 
   const { name } = getWorkoutSummary(session, t);
 
@@ -1383,6 +1389,17 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 
         {/* Summary card */}
         {renderSummaryCard()}
+
+        {heartRateSeries.length > 1 && !isEditing ? (
+          <View className="bg-surface rounded-xl p-4 mt-4">
+            <Text className="text-base font-semibold text-text-primary mb-3">
+              {t('exerciseStatistics.cardio.heartRate', {
+                defaultValue: 'Heart Rate',
+              })}
+            </Text>
+            <HeartRateSummaryChart data={heartRateSeries} />
+          </View>
+        ) : null}
 
         {heartRateZones && !isEditing ? (
           <View className="bg-surface rounded-xl p-4 mt-4">

@@ -47,7 +47,7 @@ import Button from '../components/ui/Button';
 import { shareRouteAsGpx } from '../services/gpxExport';
 import { saveActivityAsRoute } from '../services/routeService';
 import RouteMap from '../components/exerciseStats/RouteMap';
-import HeartRateChart from '../components/exerciseStats/HeartRateChart';
+import HeartRateSummaryChart from '../components/exerciseStats/HeartRateSummaryChart';
 import PaceChart from '../components/exerciseStats/PaceChart';
 import ActivityTelemetryCharts from '../components/exerciseStats/ActivityTelemetryCharts';
 import SplitsTable from '../components/recording/SplitsTable';
@@ -307,19 +307,6 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     lat: number;
     lon: number;
   } | null>(null);
-  const validHeartRate = detail.heartRate.filter(
-    (p) => Number.isFinite(p.bpm) && p.bpm > 0
-  );
-  const minHeartRate =
-    validHeartRate.length > 0
-      ? validHeartRate.reduce((min, p) => Math.min(min, p.bpm), Infinity)
-      : 0;
-  const peak = detail.heartRate.reduce((max, p) => Math.max(max, p.bpm), 0);
-  const average =
-    detail.heartRate.length > 0
-      ? detail.heartRate.reduce((sum, p) => sum + p.bpm, 0) /
-        detail.heartRate.length
-      : 0;
 
   // Stored exercise_entry_hr_zones win whenever present; when empty (e.g.
   // workouts whose HR came only from all-day samples), derive a fallback
@@ -564,36 +551,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
             {detail.isHeartRateLoading ? (
               <ActivityIndicator />
             ) : detail.heartRate.length > 0 ? (
-              <>
-                <View className="flex-row flex-wrap mb-2">
-                  {minHeartRate > 0 ? (
-                    <Text className="text-text-secondary text-sm mr-4">
-                      {t('exerciseStatistics.cardio.minimum', {
-                        defaultValue: 'Min {{value}}',
-                        value: bpmText(t, minHeartRate),
-                      })}
-                    </Text>
-                  ) : null}
-                  <Text className="text-text-secondary text-sm mr-4">
-                    {t('exerciseStatistics.cardio.average', {
-                      defaultValue: 'Avg {{value}}',
-                      value: bpmText(t, average),
-                    })}
-                  </Text>
-                  <Text className="text-text-secondary text-sm">
-                    {t('exerciseStatistics.cardio.peak', {
-                      defaultValue: 'Max {{value}}',
-                      value: bpmText(t, peak),
-                    })}
-                  </Text>
-                </View>
-                <HeartRateChart
-                  data={detail.heartRate}
-                  xAxisCaption={t('exerciseStatistics.cardio.minutesAxis', {
-                    defaultValue: 'Minutes from start',
-                  })}
-                />
-              </>
+              <HeartRateSummaryChart data={detail.heartRate} />
             ) : session.avgHeartRate != null && session.avgHeartRate > 0 ? (
               <Text className="text-text-secondary text-sm">
                 {t('exerciseStatistics.cardio.onlyAverage', {

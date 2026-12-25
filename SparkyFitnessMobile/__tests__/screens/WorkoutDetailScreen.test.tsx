@@ -34,6 +34,19 @@ const mockGetActiveServerConfig = storage.getActiveServerConfig as jest.Mock;
 const mockFetchWorkoutHrZones = jest.fn(
   async (_entryId: string): Promise<unknown[]> => []
 );
+const mockFetchHeartRateSamples = jest.fn(
+  async (_start: string, _end: string): Promise<unknown[]> => []
+);
+// The chart draws with Skia; its data handling is covered by the hook tests.
+jest.mock('../../src/components/exerciseStats/HeartRateChart', () => {
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ data }: { data: unknown[] }) => (
+      <View testID="heart-rate-chart" accessibilityHint={String(data.length)} />
+    ),
+  };
+});
 jest.mock('../../src/services/api/exerciseApi', () => ({
   ...jest.requireActual('../../src/services/api/exerciseApi'),
   updateWorkout: jest.fn(),
@@ -43,6 +56,8 @@ jest.mock('../../src/services/api/exerciseApi', () => ({
 jest.mock('../../src/services/api/exerciseStatsApi', () => ({
   ...jest.requireActual('../../src/services/api/exerciseStatsApi'),
   fetchWorkoutHrZones: (entryId: string) => mockFetchWorkoutHrZones(entryId),
+  fetchHeartRateSamples: (start: string, end: string) =>
+    mockFetchHeartRateSamples(start, end),
 }));
 
 let mockOnLinkChange:
@@ -325,6 +340,40 @@ describe('WorkoutDetailScreen', () => {
     await act(async () => mockOnLinkChange?.(null, {}));
     expect(getWorkout).toHaveBeenCalledTimes(1);
     expect(screen.getByText('131')).toBeTruthy();
+  });
+
+  it('draws the heart rate of a workout that has readings', async () => {
+    mockFetchHeartRateSamples.mockResolvedValueOnce([
+      {
+        metric: 'heart_rate',
+        samples: [
+          { t: '2026-07-01T10:00:00Z', bpm: 100, ex: 'entry-1' },
+          { t: '2026-07-01T10:01:00Z', bpm: 140, ex: 'entry-1' },
+          { t: '2026-07-01T10:02:00Z', bpm: 150, ex: 'entry-1' },
+        ],
+      },
+    ]);
+    const screen = renderScreen(
+      buildSession({ exercises: [buildExercise({ avg_heart_rate: 130 })] })
+    );
+
+    const chart = await screen.findByTestId('heart-rate-chart');
+    expect(chart.props.accessibilityHint).toBe('3');
+    expect(screen.getByText('Min 100 bpm')).toBeTruthy();
+    expect(screen.getByText('Avg 130 bpm')).toBeTruthy();
+    expect(screen.getByText('Max 150 bpm')).toBeTruthy();
+    expect(mockFetchHeartRateSamples).toHaveBeenCalledWith(
+      '2026-07-01',
+      '2026-07-02'
+    );
+  });
+
+  it('draws no heart rate graph for a workout without heart rate', async () => {
+    const screen = renderScreen(buildSession());
+
+    await waitFor(() => expect(screen.getByText('Bench Press')).toBeTruthy());
+    expect(screen.queryByTestId('heart-rate-chart')).toBeNull();
+    expect(mockFetchHeartRateSamples).not.toHaveBeenCalled();
   });
 
   it('renders collapsed exercise rows and expands into the card set table', () => {
