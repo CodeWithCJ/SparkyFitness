@@ -17,6 +17,11 @@ const everything: SettingsSearchAvailability = {
   fasting: true,
   guidedMode: true,
   customFasting: true,
+  cycleReady: true,
+  autoFasting: true,
+  activityLevelShown: true,
+  negativeAdjustmentShown: true,
+  aiServices: true,
 };
 
 const settingsDir = path.join(__dirname, '../../../pages/Settings');
@@ -59,6 +64,7 @@ describe('web settings search index', () => {
 
   it('leaves out what is turned off or not available', () => {
     const ids = buildSettingsSearchIndex(t, {
+      ...everything,
       isActingOnBehalf: true,
       oauthClients: false,
       cycle: false,
@@ -75,11 +81,12 @@ describe('web settings search index', () => {
   });
 
   it('finds a setting by another word for it', () => {
-    expect(rankSettings(index, 'kg')[0]?.anchor).toBe('weight_unit');
+    expect(rankSettings(index, 'pounds')[0]?.anchor).toBe('weight_unit');
   });
 
   it('points a field that is not drawn at the control that shows it', () => {
     const entries = buildSettingsSearchIndex(t, {
+      ...everything,
       isActingOnBehalf: false,
       oauthClients: false,
       cycle: true,
@@ -95,6 +102,7 @@ describe('web settings search index', () => {
 
   it('leaves out cycle fields while acting for someone else', () => {
     const ids = buildSettingsSearchIndex(t, {
+      ...everything,
       isActingOnBehalf: true,
       oauthClients: false,
       cycle: true,
@@ -104,5 +112,69 @@ describe('web settings search index', () => {
     }).map((entry) => entry.id);
     expect(ids).toContain('cycle-settings');
     expect(ids).not.toContain('cycle-settings.cycle-mode');
+  });
+
+  const anchorOf = (
+    id: string,
+    override: Partial<SettingsSearchAvailability> = {}
+  ) =>
+    buildSettingsSearchIndex(t, { ...everything, ...override }).find(
+      (entry) => entry.id === id
+    )?.anchor;
+
+  it('always opens the calorie adjustment block for the adjustment', () => {
+    const titles = buildSettingsSearchIndex(t, everything)
+      .filter((entry) => entry.anchor === 'calorie-goal-adjustment')
+      .map((entry) => entry.title);
+    expect(titles).toEqual(['Daily Calorie Goal Adjustment']);
+  });
+
+  it('lands on the control that decides whether a field is drawn', () => {
+    const hidden = buildSettingsSearchIndex(t, {
+      ...everything,
+      activityLevelShown: false,
+      negativeAdjustmentShown: false,
+      autoFasting: false,
+    });
+    const find = (title: string) =>
+      hidden.find((entry) => entry.title === title)?.anchor;
+    expect(find('Activity level:')).toBe('calorie-goal-adjustment');
+    expect(find('Allow the fallback projection to lower the target')).toBe(
+      'calorie-goal-adjustment'
+    );
+    expect(find('Meal duration')).toBe('auto-calculate-fasting');
+  });
+
+  it('leaves out cycle details until setup is finished', () => {
+    const entries = buildSettingsSearchIndex(t, {
+      ...everything,
+      cycleReady: false,
+    }).filter((entry) => entry.section === 'cycle-settings');
+    expect(entries.map((entry) => entry.id)).toEqual(['cycle-settings']);
+  });
+
+  it('offers the AI selectors only when a service is turned on', () => {
+    const id = 'ai-service.active-ai-provider-select';
+    expect(anchorOf(id)).toBe('active-ai-provider-select');
+    expect(anchorOf(id, { aiServices: false })).toBeUndefined();
+  });
+
+  it('lists the settings added for these controls', () => {
+    const anchors = index.map((entry) => entry.anchor);
+    for (const anchor of [
+      'use-external-bmr',
+      'auto-update-macros-with-weigh-in',
+      'tdee-allow-negative',
+      'variation-suggestions-enabled',
+      'show-fertile-window',
+      'settings-luteal',
+      'calorie-threshold',
+      'pre-end-alert-minutes',
+      'meal-duration-minutes',
+      'active-ai-provider-select',
+      'active-vision-ai-provider-select',
+    ]) {
+      expect(anchors).toContain(anchor);
+    }
   });
 });

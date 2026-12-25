@@ -21,6 +21,18 @@ jest.mock('@/hooks/Settings/useWebFeatures', () => ({
 jest.mock('@/hooks/Fasting/useFasting', () => ({
   useFastingPreferences: () => ({ data: undefined }),
 }));
+jest.mock('@/hooks/AI/useAIServiceSettings', () => ({
+  useAIServices: () => ({ data: [] }),
+}));
+jest.mock('@/hooks/useCycle', () => ({
+  useCycleSettings: () => ({ data: undefined }),
+}));
+jest.mock('@/contexts/PreferencesContext', () => ({
+  usePreferences: () => ({
+    calorieGoalAdjustmentMode: 'dynamic',
+    goalModeCalculationMethod: 'manual',
+  }),
+}));
 jest.mock('@/utils/guidedWorkoutPreferences', () => ({
   useGuidedWorkoutPreferences: () => ({ enabled: false }),
 }));

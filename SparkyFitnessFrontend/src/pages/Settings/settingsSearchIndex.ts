@@ -20,6 +20,15 @@ export interface SettingsSearchAvailability {
   /** Guided mode and a custom fast decide whether their fields are drawn. */
   guidedMode: boolean;
   customFasting: boolean;
+  /** Cycle setup is finished; its details show only then. */
+  cycleReady: boolean;
+  /** Automatic fasting draws the meal duration. */
+  autoFasting: boolean;
+  /** The calorie adjustment mode and goal method draw these two fields. */
+  activityLevelShown: boolean;
+  negativeAdjustmentShown: boolean;
+  /** A service is turned on, so the two selectors are drawn. */
+  aiServices: boolean;
 }
 
 type Field = [anchor: string, title: string, keywords?: string];
@@ -385,16 +394,44 @@ export function buildSettingsSearchIndex(
         ),
       ],
       [
-        'activity-level',
+        available.activityLevelShown
+          ? 'activity-level'
+          : 'calorie-goal-adjustment',
         t('settings.calorieGoalAdjustment.activityLevel', 'Activity level:'),
       ],
       [
-        'exercise-calorie-percentage',
+        'calorie-goal-adjustment',
         t(
           'settings.calorieGoalAdjustment.title',
           'Daily Calorie Goal Adjustment'
         ),
         t('settings.search.keywords.calorieAdjustment', 'exercise calories'),
+      ],
+      [
+        available.negativeAdjustmentShown
+          ? 'tdee-allow-negative'
+          : 'calorie-goal-adjustment',
+        t(
+          'settings.calorieGoalAdjustment.allowNegativeAdjustment',
+          'Allow the fallback projection to lower the target'
+        ),
+        t('settings.search.keywords.negativeAdjustment', 'negative, deficit'),
+      ],
+      [
+        'use-external-bmr',
+        t(
+          'calculationSettings.useExternalBmr',
+          'Use measured BMR from check-ins and synced devices'
+        ),
+        t('settings.search.keywords.externalBmr', 'smart scale, device BMR'),
+      ],
+      [
+        'auto-update-macros-with-weigh-in',
+        t(
+          'calculationSettings.autoUpdateMacrosWithWeighIn',
+          'Auto-update g/kg macro goals after weigh-ins'
+        ),
+        t('settings.search.keywords.weighInMacros', 'protein per kg, weight'),
       ],
       [
         'goal-mode-select',
@@ -485,6 +522,26 @@ export function buildSettingsSearchIndex(
             'eating-window-alert',
             t('fasting.settings.notifications', 'Fasting Alerts'),
           ],
+          [
+            'calorie-threshold',
+            t('settings.search.calorieThreshold', 'Calorie Threshold'),
+            t(
+              'settings.search.keywords.calorieThreshold',
+              'break fast, coffee, snack'
+            ),
+          ],
+          [
+            'pre-end-alert-minutes',
+            t('fasting.settings.preEndAlert', 'Pre-Goal Warning (minutes)'),
+            t('settings.search.keywords.preEndAlert', 'reminder, notification'),
+          ],
+          [
+            available.autoFasting
+              ? 'meal-duration-minutes'
+              : 'auto-calculate-fasting',
+            t('fasting.settings.mealDuration', 'Meal duration'),
+            t('settings.search.keywords.mealDuration', 'eating time'),
+          ],
         ]
       : []
   );
@@ -493,7 +550,7 @@ export function buildSettingsSearchIndex(
     wellnessTab,
     'cycle-settings',
     t('settings.cycle.title', 'Cycle & Pregnancy'),
-    available.cycle && !available.isActingOnBehalf
+    available.cycle && !available.isActingOnBehalf && available.cycleReady
       ? [
           ['cycle-mode', t('settings.cycle.mode', 'Tracker Mode')],
           ['settings-bc-method', t('settings.cycle.bcMethod', 'Birth Control')],
@@ -511,6 +568,18 @@ export function buildSettingsSearchIndex(
               'settings.cycle.avgPeriodOverride',
               'Average Period Length (days)'
             ),
+          ],
+          [
+            'settings-luteal',
+            t('settings.cycle.lutealLength', 'Luteal Phase Length (days)'),
+          ],
+          [
+            'show-fertile-window',
+            t(
+              'settings.cycle.showFertileWindow',
+              'Show Fertile Window Predictions'
+            ),
+            t('settings.search.keywords.fertileWindow', 'ovulation'),
           ],
           ['discreet-mode', t('settings.cycle.discreetMode', 'Discreet mode')],
         ]
@@ -544,6 +613,11 @@ export function buildSettingsSearchIndex(
       [
         'adaptive-coaching-enabled',
         t('workoutCoaching.settingsTitle', 'Adaptive workout suggestions'),
+      ],
+      [
+        'variation-suggestions-enabled',
+        t('workoutCoaching.variationTitle', 'Variation suggestions'),
+        t('settings.search.keywords.variation', 'swap exercise'),
       ],
     ]
   );
@@ -593,7 +667,26 @@ export function buildSettingsSearchIndex(
     developerTab,
     'ai-service',
     t('settings.aiService.title', 'AI Service'),
-    [],
+    available.aiServices
+      ? [
+          [
+            'active-ai-provider-select',
+            t(
+              'settings.aiService.userSettings.activeProvider',
+              'Chat configuration'
+            ),
+            t('settings.search.keywords.chatModel', 'active AI service'),
+          ],
+          [
+            'active-vision-ai-provider-select',
+            t(
+              'settings.aiService.userSettings.activeVisionProvider',
+              'Vision configuration'
+            ),
+            t('settings.search.keywords.visionModel', 'photo, label scan'),
+          ],
+        ]
+      : [],
     t('settings.search.keywords.aiService', 'OpenAI, Gemini, Claude, model')
   );
   add(

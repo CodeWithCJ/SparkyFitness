@@ -4167,11 +4167,22 @@
         "providers": "integrations, sync, Garmin, Fitbit, Withings, Oura, Open Food Facts, USDA",
         "aiService": "OpenAI, Gemini, Claude, model",
         "apiKeys": "token",
-        "developer": "API documentation, Swagger"
+        "developer": "API documentation, Swagger",
+        "negativeAdjustment": "negative, deficit",
+        "externalBmr": "smart scale, device BMR",
+        "weighInMacros": "protein per kg, weight",
+        "calorieThreshold": "break fast, coffee, snack",
+        "preEndAlert": "reminder, notification",
+        "mealDuration": "eating time",
+        "fertileWindow": "ovulation",
+        "variation": "swap exercise",
+        "chatModel": "active AI service",
+        "visionModel": "photo, label scan"
       },
       "placeholder": "Search settings",
       "clear": "Clear search",
-      "noResults": "No settings found"
+      "noResults": "No settings found",
+      "calorieThreshold": "Calorie Threshold"
     }
   },
   "admin": {

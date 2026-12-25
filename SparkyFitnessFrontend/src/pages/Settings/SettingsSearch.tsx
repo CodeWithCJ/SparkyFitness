@@ -1,4 +1,7 @@
+import { usePreferences } from '@/contexts/PreferencesContext';
+import { useAIServices } from '@/hooks/AI/useAIServiceSettings';
 import { useFastingPreferences } from '@/hooks/Fasting/useFasting';
+import { useCycleSettings } from '@/hooks/useCycle';
 import { useGuidedWorkoutPreferences } from '@/utils/guidedWorkoutPreferences';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -26,18 +29,38 @@ export function SettingsSearch() {
   const { data: oauth } = useOAuthAuthorizations();
   const { isShown } = useWebFeatures();
   const { enabled: guidedMode } = useGuidedWorkoutPreferences();
-  const { data: fastingPreferences } = useFastingPreferences();
   const [query, setQuery] = useState('');
+  const searching = query.trim() !== '';
+  const fasting = isShown('fasting');
+  const cycle = isShown('cycle');
+  // Fasting preferences are not read while the feature is off.
+  const { data: fastingPreferences } = useFastingPreferences({
+    enabled: fasting,
+  });
+  const { data: cycleSettings } = useCycleSettings({
+    enabled: cycle && !isActingOnBehalf,
+  });
+  const { data: aiServices } = useAIServices({ enabled: searching });
+  const { calorieGoalAdjustmentMode, goalModeCalculationMethod } =
+    usePreferences();
 
   const results = query.trim()
     ? rankSettings(
         buildSettingsSearchIndex(t, {
           isActingOnBehalf,
           oauthClients: oauth?.enabled ?? false,
-          cycle: isShown('cycle'),
-          fasting: isShown('fasting'),
+          cycle,
+          fasting,
           guidedMode,
           customFasting: fastingPreferences?.default_protocol === 'Custom',
+          autoFasting: fastingPreferences?.auto_calculate ?? false,
+          cycleReady: !!cycleSettings?.onboarded_at,
+          activityLevelShown:
+            calorieGoalAdjustmentMode === 'tdee' ||
+            calorieGoalAdjustmentMode === 'adaptive' ||
+            goalModeCalculationMethod === 'adaptive',
+          negativeAdjustmentShown: calorieGoalAdjustmentMode === 'tdee',
+          aiServices: aiServices?.some((s) => s.is_active) ?? false,
         }),
         query
       )
