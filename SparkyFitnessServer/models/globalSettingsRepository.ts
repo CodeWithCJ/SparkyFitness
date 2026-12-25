@@ -28,6 +28,7 @@ interface GlobalSettingsUpdate {
   mcp_oauth_allowed_redirect_uris?: string[];
   enable_version_check?: boolean;
   enable_challenges?: boolean;
+  enable_child_accounts?: boolean;
 }
 
 async function getGlobalSettings() {
@@ -136,6 +137,7 @@ async function getGlobalSettings() {
     settings.enable_version_check = !!settings.enable_version_check;
     // NOT NULL DEFAULT TRUE as well; read the same way.
     settings.enable_challenges = !!settings.enable_challenges;
+    settings.enable_child_accounts = !!settings.enable_child_accounts;
 
     log(
       'info',
@@ -184,7 +186,8 @@ async function saveGlobalSettings(settings: GlobalSettingsUpdate) {
                  enable_version_check = COALESCE($15, enable_version_check, true),
                  mcp_oauth_allowed_redirect_uris = COALESCE($16, mcp_oauth_allowed_redirect_uris),
                  enable_magic_link_login = COALESCE($17, enable_magic_link_login, true),
-                 enable_challenges = COALESCE($18, enable_challenges, true)
+                 enable_challenges = COALESCE($18, enable_challenges, true),
+                 enable_child_accounts = COALESCE($19, enable_child_accounts, false)
              WHERE id = 1
              RETURNING *`,
       [
@@ -208,6 +211,7 @@ async function saveGlobalSettings(settings: GlobalSettingsUpdate) {
         settings.mcp_oauth_allowed_redirect_uris ?? null,
         magicLinkEnvForced ? null : (settings.enable_magic_link_login ?? null),
         settings.enable_challenges ?? null,
+        settings.enable_child_accounts ?? null,
       ]
     );
     clearMfaMandatoryCache();

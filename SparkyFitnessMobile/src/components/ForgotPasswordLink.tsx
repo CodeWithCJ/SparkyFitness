@@ -211,6 +211,12 @@ const ForgotPasswordLink: React.FC<ForgotPasswordLinkProps> = ({
                       defaultValue: 'Send reset link',
                     })}
                   </Button>
+                  <Text className="text-sm text-text-secondary mt-4">
+                    {t('auth.forgotPasswordScreen.recoveryCode', {
+                      defaultValue:
+                        'Have a recovery code? Use "Forgot password" on your server\'s website.',
+                    })}
+                  </Text>
                 </>
               )}
             </ScrollView>

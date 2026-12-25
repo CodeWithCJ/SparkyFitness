@@ -15,7 +15,12 @@ import {
   User,
   Database,
   Heart,
+  History,
+  KeyRound,
 } from 'lucide-react';
+import { AccountHistoryCard } from '@/components/Account/AccountHistoryCard';
+import { PendingRequestsCard } from '@/components/Account/PendingRequestsCard';
+import { RecoveryCard } from '@/components/Account/RecoveryCard';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import FamilyAccessManager from './FamilyAccessManager';
 import AIServiceSettings from './AIServiceSettings';
@@ -134,6 +139,8 @@ const Settings = () => {
   return (
     <div className="space-y-6 w-full">
       <Tabs value={activeTab} className="w-full">
+        <PendingRequestsCard />
+
         {/* Navigation Pills */}
         <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 mb-6">
           {[
@@ -235,6 +242,42 @@ const Settings = () => {
               </AccordionTrigger>
               <AccordionContent className="p-4 pt-0">
                 <FamilyAccessManager />
+              </AccordionContent>
+            </AccordionItem>
+            <AccordionItem
+              value="account-recovery"
+              className="border rounded-lg mb-4"
+            >
+              <AccordionTrigger
+                className="flex items-center gap-2 p-4 hover:no-underline"
+                description={t(
+                  'account.recovery.description',
+                  'Recovery codes and a trusted contact'
+                )}
+              >
+                <KeyRound className="h-5 w-5" />
+                {t('account.recovery.title', 'Account Recovery')}
+              </AccordionTrigger>
+              <AccordionContent className="p-4 pt-0">
+                <RecoveryCard />
+              </AccordionContent>
+            </AccordionItem>
+            <AccordionItem
+              value="account-history"
+              className="border rounded-lg mb-4"
+            >
+              <AccordionTrigger
+                className="flex items-center gap-2 p-4 hover:no-underline"
+                description={t(
+                  'account.history.description',
+                  'Who did what to your account'
+                )}
+              >
+                <History className="h-5 w-5" />
+                {t('account.history.title', 'Account History')}
+              </AccordionTrigger>
+              <AccordionContent className="p-4 pt-0">
+                <AccountHistoryCard />
               </AccordionContent>
             </AccordionItem>
             <AccordionItem

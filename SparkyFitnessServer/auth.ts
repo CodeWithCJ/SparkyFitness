@@ -1,4 +1,5 @@
 import { betterAuth } from 'better-auth';
+import { isSignupAllowed } from './utils/signupBypass.js';
 import { APIError } from 'better-auth/api';
 import pg from 'pg';
 import { log } from './config/logging.js';
@@ -607,6 +608,12 @@ const auth = betterAuth({
     sendOnSignUp: isSmtpConfigured(),
     sendOnSignIn: isSmtpConfigured(),
     autoSignInAfterVerification: true,
+    // Parent access to a child account starts once its address is verified.
+    afterEmailVerification: async (user) => {
+      const servicePath = './services/childAccountService.js';
+      const { activateParentLinks } = await import(servicePath);
+      await activateParentLinks(user.id);
+    },
     expiresIn: 900, // 15 minutes, matching magicLink.expiresIn
     sendVerificationEmail: async ({ user, url }) => {
       const lang = await resolveEmailLanguage({
@@ -738,7 +745,10 @@ const auth = betterAuth({
             `[AUTH] user.create.before hook triggered. Path: ${ctx.path}`
           );
           // 1. MASTER TOGGLE: Global signup blockade
-          if (process.env.SPARKY_FITNESS_DISABLE_SIGNUP === 'true') {
+          if (
+            process.env.SPARKY_FITNESS_DISABLE_SIGNUP === 'true' &&
+            !isSignupAllowed()
+          ) {
             log(
               'info',
               '[AUTH] Blocking signup: SPARKY_FITNESS_DISABLE_SIGNUP is true'

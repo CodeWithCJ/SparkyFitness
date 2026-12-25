@@ -27,17 +27,18 @@ import {
   TooltipTrigger,
   TooltipContent,
 } from '@/components/ui/tooltip';
+import { formatDateToYYYYMMDD } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
+import { ChildAccountsSection } from '@/components/Account/ChildAccountsSection';
+import { useChildAccounts, useConfirmShare } from '@/hooks/Account/useAccount';
 import { toast } from '@/hooks/use-toast';
 import {
-  findUserByEmailOptions,
   useCreateFamilyAccessMutation,
   useDeleteFamilyAccessMutation,
   useFamilyAccess,
   useToggleFamilyAccessMutation,
   useUpdateFamilyAccessMutation,
 } from '@/hooks/Settings/useFamilyAccess';
-import { useQueryClient } from '@tanstack/react-query';
 import { FamilyAccess } from '@/types/settings';
 import { useTranslation } from 'react-i18next';
 
@@ -59,7 +60,6 @@ const FamilyAccessManager = () => {
     access_end_date: '',
   });
 
-  const queryClient = useQueryClient();
   const { data: familyAccess = [] } = useFamilyAccess(user?.activeUserId);
   const { mutateAsync: createFamilyAccess } = useCreateFamilyAccessMutation();
   const { mutateAsync: updateFamilyAccess } = useUpdateFamilyAccessMutation();
@@ -68,7 +68,10 @@ const FamilyAccessManager = () => {
     useToggleFamilyAccessMutation();
 
   const rulesICreated = familyAccess.filter(
-    (access) => user && access.owner_user_id === user.activeUserId
+    (access) =>
+      user &&
+      !access.is_parent_link &&
+      access.owner_user_id === user.activeUserId
   );
   const rulesGivenToMe = familyAccess.filter(
     (access) =>
@@ -76,6 +79,28 @@ const FamilyAccessManager = () => {
       access.family_user_id === user.activeUserId &&
       access.owner_user_id !== user.activeUserId
   );
+
+  const confirmShare = useConfirmShare();
+  // Only a parent can add sharing for a child account.
+  const isChild = useChildAccounts().data?.isChild === true;
+
+  // Reports only, for three months: what a coach needs, and it ends by itself.
+  const applyCoachPreset = () => {
+    const end = new Date();
+    end.setMonth(end.getMonth() + 3);
+    setFormData((prev) => ({
+      ...prev,
+      can_manage_diary: false,
+      can_view_food_library: false,
+      can_view_exercise_library: false,
+      can_manage_checkin: false,
+      can_view_reports: true,
+      can_manage_medications: false,
+      can_manage_symptoms: false,
+      share_external_providers: false,
+      access_end_date: formatDateToYYYYMMDD(end),
+    }));
+  };
 
   const resetForm = () => {
     setFormData({
@@ -160,37 +185,29 @@ const FamilyAccessManager = () => {
     }
 
     try {
-      const foundUserId = await queryClient.fetchQuery(
-        findUserByEmailOptions(formData.family_email)
-      );
-      if (!editingAccess && foundUserId) {
-        const existingAccess = familyAccess.find(
+      if (
+        !editingAccess &&
+        rulesICreated.some(
           (access) =>
-            access.owner_user_id === user.activeUserId &&
-            access.family_user_id === foundUserId
-        );
-        if (existingAccess) {
-          toast({
-            title: t('common.error', 'Error'),
-            description: t(
-              'settings.familyAccess.alreadyGrantedError',
-              'Access already granted to this family member'
-            ),
-            variant: 'destructive',
-          });
-          return;
-        }
+            access.family_email.toLowerCase() ===
+            formData.family_email.toLowerCase()
+        )
+      ) {
+        toast({
+          title: t('common.error', 'Error'),
+          description: t(
+            'settings.familyAccess.alreadyGrantedError',
+            'Access already granted to this family member'
+          ),
+          variant: 'destructive',
+        });
+        return;
       }
 
-      // For new access grants, we'll use a placeholder UUID if user not found
-      // This allows the access to be created and activated later when the user signs up
-      const familyUserId =
-        foundUserId || '00000000-0000-0000-0000-000000000000';
-      const status = foundUserId ? 'active' : 'pending';
-
+      // The server finds the person. It answers the same whether or not the
+      // email has an account.
       const accessData = {
         owner_user_id: user.activeUserId,
-        family_user_id: familyUserId,
         family_email: formData.family_email,
         access_permissions: {
           can_manage_diary: formData.can_manage_diary,
@@ -203,7 +220,6 @@ const FamilyAccessManager = () => {
           share_external_providers: formData.share_external_providers,
         },
         access_end_date: formData.access_end_date || null,
-        status: status,
       };
 
       if (editingAccess) {
@@ -240,7 +256,15 @@ const FamilyAccessManager = () => {
   };
 
   const getStatusBadge = (status: string, isActive: boolean) => {
-    if (!isActive) {
+    // A request nobody has finished accepting is not "switched off".
+    if (status === 'accepted') {
+      return (
+        <span className="bg-yellow-100 text-yellow-800 text-xs px-2 py-1 rounded">
+          {t('settings.familyAccess.statusAccepted', 'Waiting for you')}
+        </span>
+      );
+    }
+    if (!isActive && status !== 'pending') {
       return (
         <span className="bg-gray-100 text-gray-800 text-xs px-2 py-1 rounded">
           {t('settings.familyAccess.statusInactive', 'Inactive')}
@@ -298,14 +322,20 @@ const FamilyAccessManager = () => {
 
   return (
     <div className="space-y-6">
+      <ChildAccountsSection />
       <div className="flex justify-between items-center">
-        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogTrigger asChild>
-            <Button onClick={openAddDialog}>
-              <Plus className="h-4 w-4 mr-2" />
-              {t('settings.familyAccess.addFamilyMember', 'Add Family Member')}
-            </Button>
-          </DialogTrigger>
+        <Dialog open={isDialogOpen && !isChild} onOpenChange={setIsDialogOpen}>
+          {!isChild && (
+            <DialogTrigger asChild>
+              <Button onClick={openAddDialog}>
+                <Plus className="h-4 w-4 mr-2" />
+                {t(
+                  'settings.familyAccess.addFamilyMember',
+                  'Add Family Member'
+                )}
+              </Button>
+            </DialogTrigger>
+          )}
           <DialogContent>
             <DialogHeader>
               <DialogTitle>
@@ -346,11 +376,23 @@ const FamilyAccessManager = () => {
                 />
                 <p className="text-xs text-muted-foreground mt-1">
                   {t(
-                    'settings.familyAccess.accountHint',
-                    "They'll get access once they create a SparkyFitness account (if they don't have one already)"
+                    'settings.familyAccess.acceptHint',
+                    'Access starts only after they accept. They see the request when they sign in.'
                   )}
                 </p>
               </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={applyCoachPreset}
+              >
+                {t(
+                  'settings.familyAccess.coachPreset',
+                  'Coach preset: reports only, 3 months'
+                )}
+              </Button>
 
               <Separator />
 
@@ -791,8 +833,24 @@ const FamilyAccessManager = () => {
                         <Switch
                           checked={access.is_active}
                           onCheckedChange={() => handleToggleActive(access)}
+                          disabled={
+                            access.status === 'pending' ||
+                            access.status === 'accepted'
+                          }
                         />
                         {getStatusBadge(access.status, access.is_active)}
+                        {access.status === 'accepted' && (
+                          <Button
+                            size="sm"
+                            onClick={() => confirmShare.mutate(access.id)}
+                          >
+                            {t(
+                              'settings.familyAccess.confirm',
+                              'Confirm {{email}}',
+                              { email: access.family_email }
+                            )}
+                          </Button>
+                        )}
                       </div>
                     </TableCell>
                     <TableCell>

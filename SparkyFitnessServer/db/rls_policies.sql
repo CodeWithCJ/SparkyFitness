@@ -90,6 +90,13 @@ BEGIN
     'user_coaches',
     'coach_nudges',
     'admin_activity_logs',
+    'account_invites',
+    'child_accounts',
+    'child_account_parents',
+    'account_recovery_codes',
+    'account_recovery_contacts',
+    'account_recovery_requests',
+    'account_security_events',
     'api_key',
     'jwks',
     'oauth_client',
@@ -1167,11 +1174,40 @@ USING (
 
 CREATE POLICY select_policy ON public.family_access FOR SELECT TO PUBLIC
 USING (authenticated_user_id() = owner_user_id OR authenticated_user_id() = family_user_id);
+-- Parent links are written only by the server. A child under 18 cannot start or
+-- widen a share; they can switch one off or delete it.
 CREATE POLICY insert_policy ON public.family_access FOR INSERT TO PUBLIC
-WITH CHECK (authenticated_user_id() = owner_user_id);
-CREATE POLICY modify_policy ON public.family_access FOR ALL TO PUBLIC
-USING (authenticated_user_id() = owner_user_id)
-WITH CHECK (authenticated_user_id() = owner_user_id);
+WITH CHECK (
+  authenticated_user_id() = owner_user_id
+  AND NOT is_parent_link
+  AND NOT is_restricted_child(owner_user_id)
+);
+CREATE POLICY update_policy ON public.family_access FOR UPDATE TO PUBLIC
+USING (authenticated_user_id() = owner_user_id AND NOT is_parent_link)
+WITH CHECK (
+  authenticated_user_id() = owner_user_id
+  AND NOT is_parent_link
+  AND (NOT is_active OR NOT is_restricted_child(owner_user_id))
+);
+CREATE POLICY delete_policy ON public.family_access FOR DELETE TO PUBLIC
+USING (authenticated_user_id() = owner_user_id AND NOT is_parent_link);
+
+-- Account management (#3006): read your own rows. Every write goes through the
+-- server after its own checks, so there is no write policy.
+CREATE POLICY admin_only_select ON public.account_invites FOR SELECT TO PUBLIC
+USING (is_admin());
+CREATE POLICY select_policy ON public.child_accounts FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = child_user_id);
+CREATE POLICY select_policy ON public.child_account_parents FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = child_user_id OR authenticated_user_id() = parent_user_id);
+CREATE POLICY select_policy ON public.account_recovery_codes FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = user_id);
+CREATE POLICY select_policy ON public.account_recovery_contacts FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = user_id OR authenticated_user_id() = contact_user_id);
+CREATE POLICY select_policy ON public.account_recovery_requests FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = user_id OR authenticated_user_id() = contact_user_id);
+CREATE POLICY select_policy ON public.account_security_events FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = user_id);
 
 CREATE POLICY select_policy ON public.food_entries FOR SELECT TO PUBLIC
 USING (has_diary_read_access(user_id));
