@@ -19,6 +19,7 @@ import {
   plannedEntryEditedSql,
   plannedSessionJsonSql,
 } from '../utils/plannedEntrySql.js';
+import { CHECK_IN_SOURCES_SQL } from './measurementSourceRepository.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
 import { SPORT_DETAIL_LATERAL_SQL } from './activityDetailsRepository.js';
 import {
@@ -397,7 +398,7 @@ async function getMeasurementData(
   const client = await getClient(userId); // User-specific operation
   try {
     const result = await client.query(
-      "SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS entry_date, weight, neck, waist, hips, steps, height, body_fat_percentage, muscle_mass_kg, bone_mass_kg, body_water_percentage, bmr, resting_heart_rate FROM check_in_measurements WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3 ORDER BY entry_date",
+      `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS entry_date, weight, neck, waist, hips, steps, height, body_fat_percentage, muscle_mass_kg, bone_mass_kg, body_water_percentage, bmr, resting_heart_rate, ${CHECK_IN_SOURCES_SQL} FROM check_in_measurements WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3 ORDER BY entry_date`,
       [userId, startDate, endDate]
     );
     return result.rows;

@@ -393,7 +393,8 @@ describe('processPolarActivity daily metrics (issue #2471)', () => {
       UID,
       CID,
       8154,
-      '2026-09-13'
+      '2026-09-13',
+      'Polar'
     );
     // The old "Steps" custom category must no longer be created or written.
     expect(measurementRepository.createCustomCategory).not.toHaveBeenCalledWith(
@@ -474,7 +475,8 @@ describe('processPolarActivity daily metrics (issue #2471)', () => {
       UID,
       CID,
       0,
-      '2026-09-13'
+      '2026-09-13',
+      'Polar'
     );
   });
 
