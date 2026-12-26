@@ -993,7 +993,7 @@ private fun ActiveWorkoutView(
             Text(stringResource(
               when {
                 counted -> R.string.workout_about_reps_label
-                countingSetId == step.setId -> R.string.workout_counting_label
+                workoutStore.isCountingReps(countingSetId, step.setId) -> R.string.workout_counting_label
                 else -> R.string.workout_reps_label
               }
             ), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

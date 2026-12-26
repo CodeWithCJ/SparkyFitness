@@ -10,7 +10,7 @@ Apple Watch and Wear OS count while a strength set is open. While it listens, th
 
 The phone shows the same number on the current set as **Watch: about … reps** while the watch is in reach. In guided mode with voice on, it says once that your watch will suggest your reps.
 
-Get into position, stand still for about 5 seconds, then start: movement before that pause is not counted. Each set is counted on its own.
+Get into position, stand still for about 5 seconds, then start: movement before that pause is not counted once your reps are picked up. Pausing for more than about 4 seconds in the middle of a set starts the count again, so check the number. Each set is counted on its own.
 
 Slow, gentle, sideways or held movements, as in many physiotherapy exercises, may be miscounted or not counted at all. The watch has mainly been tried on squats.
 

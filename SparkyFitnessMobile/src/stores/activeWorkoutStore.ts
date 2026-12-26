@@ -3655,7 +3655,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const state = get();
         const session = state.session;
         if (!session) return;
-        if (!session.exercises.some((e) => e.id === entryId)) return;
+        const outgoing = session.exercises.find((e) => e.id === entryId);
+        if (!outgoing) return;
+        // The watch counted the old movement, not the new one.
+        useLiveRepsStore
+          .getState()
+          .drop(outgoing.sets.map((s) => String(s.id)));
 
         const snapshot: ExerciseSnapshotResponse = {
           id: exercise.id,

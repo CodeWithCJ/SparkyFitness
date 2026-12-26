@@ -13,9 +13,15 @@ export interface LiveReps {
 export const useLiveRepsStore = create<{
   reading: LiveReps | null;
   record: (reading: LiveReps) => void;
+  /** Forgets the count of any of these sets. */
+  drop: (setIds: readonly string[]) => void;
 }>((set) => ({
   reading: null,
   record: (reading) => set({ reading }),
+  drop: (setIds) =>
+    set((s) =>
+      s.reading && setIds.includes(s.reading.setId) ? { reading: null } : s
+    ),
 }));
 
 /**

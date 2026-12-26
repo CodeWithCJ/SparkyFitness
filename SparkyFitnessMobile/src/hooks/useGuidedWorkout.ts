@@ -291,15 +291,17 @@ export function useGuidedWorkout(onCompleteSet: (setId: string) => void): {
       memo.completingSetId = null;
       memo.halfwaySetId = null;
       memo.finishedSetId = null;
-      speak(buildGuidedSetStartCues(set), true);
+      const cues = buildGuidedSetStartCues(set);
+      // One batch: a second call made while the voices load would be dropped.
       if (
         !memo.saidWatchCounts &&
         set.target.kind === 'reps' &&
         watchWillCount(set.exerciseName)
       ) {
         memo.saidWatchCounts = true;
-        speak([{ type: 'watchCounts' }], false);
+        cues.push({ type: 'watchCounts' });
       }
+      speak(cues, true);
       if (set.target.kind === 'time' || set.stopwatch) {
         useActiveWorkoutStore.getState().startSetTimer(set.setId);
       }

@@ -1042,7 +1042,7 @@ private fun NewWorkoutSetScreen(
                 label = stringResource(
                   when {
                     workoutStore.isRepsSuggested(currentStep.setId) -> R.string.workout_new_field_about_reps
-                    countingSetId == currentStep.setId -> R.string.workout_new_field_counting
+                    workoutStore.isCountingReps(countingSetId, currentStep.setId) -> R.string.workout_new_field_counting
                     else -> R.string.workout_new_field_reps
                   }
                 ),

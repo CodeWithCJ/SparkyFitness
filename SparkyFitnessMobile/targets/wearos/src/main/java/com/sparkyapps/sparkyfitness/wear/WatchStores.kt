@@ -6286,6 +6286,10 @@ class WorkoutSessionStore(private val context: Context) {
     _draftReps.value = reps
   }
 
+  /** True while the wrist is listening for this set and no number is typed. */
+  fun isCountingReps(countingSetId: String?, setId: String): Boolean =
+    countingSetId == setId && _setValues.value[setId]?.reps == null && setId !in phoneRepsSetIds
+
   fun isRepsSuggested(setId: String): Boolean =
     _setValues.value[setId]?.reps == null && _suggestedReps.value.containsKey(setId)
 
