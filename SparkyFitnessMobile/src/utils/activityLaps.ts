@@ -1,4 +1,8 @@
-import type { ExerciseEntryLaps } from '@workspace/shared';
+import {
+  lapTypeFromProvider,
+  type ExerciseEntryLaps,
+  type LapType,
+} from '@workspace/shared';
 
 /** One stored lap, ready to show. */
 export interface LapRow {
@@ -9,6 +13,8 @@ export interface LapRow {
   durationSeconds: number;
   distanceMeters: number | null;
   avgHeartRate: number | null;
+  /** What the lap was for, when the watch said. */
+  lapType: LapType | null;
 }
 
 /** A lap's stretch along a chart's x axis (minutes or distance). */
@@ -22,6 +28,8 @@ type StoredLap = Pick<
   ExerciseEntryLaps,
   'lap_index' | 'duration_seconds' | 'distance_meters' | 'avg_heart_rate'
 > & {
+  /** Missing on laps stored before the kind was kept. */
+  lap_type?: string | null;
   // Dates arrive as ISO strings over JSON, whatever the schema type says.
   start_time: Date | string;
   end_time: Date | string;
@@ -53,6 +61,7 @@ export function lapRows(laps: readonly StoredLap[]): LapRow[] {
           Math.max(0, (endMs - startMs) / 1000),
         distanceMeters: positive(lap.distance_meters),
         avgHeartRate: positive(lap.avg_heart_rate),
+        lapType: lapTypeFromProvider(lap.lap_type),
       };
     })
     .filter(

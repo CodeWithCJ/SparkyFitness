@@ -7,6 +7,7 @@ import {
   formatPace,
   paceSecondsPerUnit,
 } from '../../utils/gpsRecording';
+import type { LapType } from '@workspace/shared';
 import type { LapRow } from '../../utils/activityLaps';
 
 const TABULAR = { fontVariant: ['tabular-nums' as const] };
@@ -40,11 +41,36 @@ const LapsTable: React.FC<LapsTableProps> = ({
   const { t } = useTranslation();
   const showDistance = laps.some((lap) => lap.distanceMeters != null);
   const showHeartRate = laps.some((lap) => lap.avgHeartRate != null);
+  // Every lap of a plain run is an active one, which says nothing.
+  const showLapType = laps.some(
+    (lap) => lap.lapType != null && lap.lapType !== 'active'
+  );
+  const lapTypeLabels: Record<LapType, string> = {
+    warmup: t('exerciseStatistics.cardio.lapsTable.type.warmup', {
+      defaultValue: 'Warm-up',
+    }),
+    active: t('exerciseStatistics.cardio.lapsTable.type.active', {
+      defaultValue: 'Active',
+    }),
+    recovery: t('exerciseStatistics.cardio.lapsTable.type.recovery', {
+      defaultValue: 'Recovery',
+    }),
+    rest: t('exerciseStatistics.cardio.lapsTable.type.rest', {
+      defaultValue: 'Rest',
+    }),
+    cooldown: t('exerciseStatistics.cardio.lapsTable.type.cooldown', {
+      defaultValue: 'Cool-down',
+    }),
+  };
 
   return (
     <View testID="laps-table">
       <View className="flex-row items-center pb-2 border-b border-border-subtle">
-        <Text className="w-10 text-text-muted text-xs">
+        <Text
+          className={`text-text-muted text-xs ${
+            showLapType ? 'w-24' : 'w-10'
+          }`}
+        >
           {t('exerciseStatistics.cardio.lapsTable.lap', {
             defaultValue: 'Lap',
           })}
@@ -106,16 +132,26 @@ const LapsTable: React.FC<LapsTableProps> = ({
               selected ? 'bg-raised' : ''
             }`}
           >
-            <Text
-              className={`w-10 text-sm ${
-                selected
-                  ? 'text-accent-primary font-semibold'
-                  : 'text-text-primary'
-              }`}
-              style={TABULAR}
-            >
-              {String(lap.index)}
-            </Text>
+            <View className={showLapType ? 'w-24' : 'w-10'}>
+              <Text
+                className={`text-sm ${
+                  selected
+                    ? 'text-accent-primary font-semibold'
+                    : 'text-text-primary'
+                }`}
+                style={TABULAR}
+              >
+                {String(lap.index)}
+              </Text>
+              {showLapType && lap.lapType ? (
+                <Text
+                  testID={`lap-type-${lap.index}`}
+                  className="text-text-muted text-xs"
+                >
+                  {lapTypeLabels[lap.lapType]}
+                </Text>
+              ) : null}
+            </View>
             {showDistance ? (
               <Text
                 className="flex-1 text-right text-text-primary text-sm"
