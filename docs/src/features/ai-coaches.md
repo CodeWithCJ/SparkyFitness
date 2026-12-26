@@ -52,7 +52,7 @@ Once a week this coach puts seven fixed questions to [Compare](/features/reports
 
 It tells you about one link at most, and only a clear one. Because it asks several questions, it is stricter than Compare: the more questions are switched on, the clearer an answer has to be. Links that weekends may explain, or that are stronger the other way round, are left out. The same link is not repeated for 90 days, unless it has turned round. A link is not proof that one thing causes the other.
 
-Most weeks it has nothing to say. You can switch single questions off on the website, under **When it speaks up**. The meditation question is left out while Mindfulness is off.
+Most weeks it has nothing to say. **Would it speak right now?** does not ask Compare, so for this coach it always says no. You can switch single questions off on the website, under **When it speaks up**. The meditation question is left out while Mindfulness is off.
 
 ### Your own coaches
 
