@@ -96,6 +96,7 @@ export * from './schemas/database/ApiKey.zod.ts';
 export * from './schemas/database/BackupSettings.zod.ts';
 export * from './schemas/database/CheckInMeasurements.zod.ts';
 export * from './schemas/database/CheckInMeasurementSources.zod.ts';
+export * from './schemas/database/RecoveryV4MorningSnapshots.zod.ts';
 export * from './schemas/database/MeasurementSourcesSeen.zod.ts';
 export * from './schemas/database/CustomCategories.zod.ts';
 export * from './schemas/database/CustomMeasurements.zod.ts';
@@ -568,3 +569,10 @@ export * from './schemas/database/AccountRecoveryCodes.zod.ts';
 export * from './schemas/database/AccountRecoveryContacts.zod.ts';
 export * from './schemas/database/AccountRecoveryRequests.zod.ts';
 export * from './schemas/database/AccountSecurityEvents.zod.ts';
+
+export { recoveryV4Score } from './utils/recoveryV4Score.ts';
+export {
+  calculateNativeRecoveryV4,
+  type NativeRecoveryNight,
+  type NativeRecoveryPoint,
+} from './utils/recoveryV4Native.ts';

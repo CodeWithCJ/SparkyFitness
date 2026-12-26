@@ -64,6 +64,9 @@ export interface SleepEntryUpsertOptions {
   // rescores once itself afterwards (processSleepEntry, through its aggregate
   // update) turns this off to avoid scoring the same night twice.
   rescore?: boolean;
+  // The sync processor recomputes these fields from merged, persistent stages
+  // immediately afterwards. A partial payload must not temporarily replace them.
+  deferStageAggregates?: boolean;
   // When true, the write is always a new session of its night and source,
   // never matched to a stored one. For a source that clears a night before
   // storing it again and knows a record is separate, such as a Garmin nap,
@@ -244,35 +247,62 @@ async function upsertSleepEntryUnscored(
       );
       const ifSent = (column: string, value: string) =>
         `CASE WHEN '${column}' = ANY($28::text[]) THEN ${value} ELSE sleep_entries.${column} END`;
+      const stageAggregates = {
+        bedtime: '$4',
+        wake_time: '$5',
+        duration_in_seconds: '$6',
+        time_asleep_in_seconds: '$7',
+        deep_sleep_seconds: '$10',
+        light_sleep_seconds: '$11',
+        rem_sleep_seconds: '$12',
+        awake_sleep_seconds: '$13',
+      };
+      const updates = {
+        entry_date: '$3',
+        ...Object.fromEntries(
+          Object.entries(stageAggregates).map(([field, value]) => [
+            field,
+            options.deferStageAggregates
+              ? `COALESCE(sleep_entries.${field}, ${value})`
+              : value,
+          ])
+        ),
+        sleep_score: 'COALESCE($8, sleep_entries.sleep_score)',
+        source: '$9::varchar',
+        average_spo2_value: ifSent('average_spo2_value', '$14'),
+        lowest_spo2_value: ifSent('lowest_spo2_value', '$15'),
+        highest_spo2_value: ifSent('highest_spo2_value', '$16'),
+        average_respiration_value: ifSent('average_respiration_value', '$17'),
+        lowest_respiration_value: ifSent('lowest_respiration_value', '$18'),
+        highest_respiration_value: ifSent('highest_respiration_value', '$19'),
+        awake_count: ifSent('awake_count', '$20'),
+        avg_sleep_stress: ifSent('avg_sleep_stress', '$21'),
+        restless_moments_count: ifSent('restless_moments_count', '$22'),
+        avg_overnight_hrv: ifSent(
+          'avg_overnight_hrv',
+          keepBiometrics
+            ? 'COALESCE($23, sleep_entries.avg_overnight_hrv)'
+            : '$23'
+        ),
+        body_battery_change: ifSent('body_battery_change', '$24'),
+        resting_heart_rate: ifSent(
+          'resting_heart_rate',
+          keepBiometrics
+            ? 'COALESCE($25, sleep_entries.resting_heart_rate)'
+            : '$25'
+        ),
+        record_timezone: 'COALESCE($26, record_timezone)',
+        record_utc_offset_minutes: 'COALESCE($27, record_utc_offset_minutes)',
+      };
+      const assignments = Object.entries(updates);
       const updateQuery = `
                 UPDATE sleep_entries
                 SET
-                    entry_date = $3,
-                    bedtime = $4,
-                    wake_time = $5,
-                    duration_in_seconds = $6,
-                    time_asleep_in_seconds = $7,
-                    sleep_score = COALESCE($8, sleep_entries.sleep_score),
-                    source = $9,
-                    deep_sleep_seconds = $10,
-                    light_sleep_seconds = $11,
-                    rem_sleep_seconds = $12,
-                    awake_sleep_seconds = $13,
-                    average_spo2_value = ${ifSent('average_spo2_value', '$14')},
-                    lowest_spo2_value = ${ifSent('lowest_spo2_value', '$15')},
-                    highest_spo2_value = ${ifSent('highest_spo2_value', '$16')},
-                    average_respiration_value = ${ifSent('average_respiration_value', '$17')},
-                    lowest_respiration_value = ${ifSent('lowest_respiration_value', '$18')},
-                    highest_respiration_value = ${ifSent('highest_respiration_value', '$19')},
-                    awake_count = ${ifSent('awake_count', '$20')},
-                    avg_sleep_stress = ${ifSent('avg_sleep_stress', '$21')},
-                    restless_moments_count = ${ifSent('restless_moments_count', '$22')},
-                    avg_overnight_hrv = ${ifSent('avg_overnight_hrv', keepBiometrics ? 'COALESCE($23, sleep_entries.avg_overnight_hrv)' : '$23')},
-                    body_battery_change = ${ifSent('body_battery_change', '$24')},
-                    resting_heart_rate = ${ifSent('resting_heart_rate', keepBiometrics ? 'COALESCE($25, sleep_entries.resting_heart_rate)' : '$25')},
-                    record_timezone = COALESCE($26, record_timezone),
-                    record_utc_offset_minutes = COALESCE($27, record_utc_offset_minutes),
-                    updated_at = CURRENT_TIMESTAMP
+                    ${assignments.map(([field, value]) => `${field} = ${value}`).join(',\n                    ')},
+                    updated_at = CASE WHEN
+                      ROW(${Object.keys(updates).join(', ')}) IS DISTINCT FROM
+                      ROW(${Object.values(updates).join(', ')})
+                    THEN CURRENT_TIMESTAMP ELSE updated_at END
                 WHERE id = $1 AND user_id = $2
                 RETURNING id;
             `;
@@ -415,7 +445,10 @@ async function upsertSleepStageEventWithClient(
       stage_type = EXCLUDED.stage_type,
       duration_in_seconds = EXCLUDED.duration_in_seconds,
       updated_by_user_id = EXCLUDED.updated_by_user_id,
-      updated_at = CURRENT_TIMESTAMP
+      updated_at = CASE WHEN
+        ROW(sleep_entry_stages.stage_type, sleep_entry_stages.duration_in_seconds)
+          IS DISTINCT FROM ROW(EXCLUDED.stage_type, EXCLUDED.duration_in_seconds)
+        THEN CURRENT_TIMESTAMP ELSE sleep_entry_stages.updated_at END
     RETURNING id;
   `;
   if (id && isUUID) {
@@ -426,7 +459,10 @@ async function upsertSleepStageEventWithClient(
           end_time = $6,
           duration_in_seconds = $7,
           updated_by_user_id = $8,
-          updated_at = CURRENT_TIMESTAMP
+          updated_at = CASE WHEN
+            ROW(stage_type, start_time, end_time, duration_in_seconds)
+              IS DISTINCT FROM ROW($4::varchar, $5, $6, $7)
+            THEN CURRENT_TIMESTAMP ELSE updated_at END
       WHERE id = $1 AND entry_id = $2 AND user_id = $3
       RETURNING id;
     `;
@@ -558,6 +594,7 @@ async function deleteSupersededSleepStagesWithClient(
        AND end_time > $3`,
     [entryId, userId, windowStart, windowEnd]
   );
+  let trimmedStage = false;
   for (const row of crossing.rows) {
     const rowStart =
       row.start_time instanceof Date
@@ -583,6 +620,7 @@ async function deleteSupersededSleepStagesWithClient(
        WHERE id = $1 AND entry_id = $2 AND user_id = $3`,
       [row.id, entryId, userId]
     );
+    trimmedStage = true;
     for (const remainder of remainders) {
       await client.query(
         `INSERT INTO sleep_entry_stages
@@ -617,6 +655,14 @@ async function deleteSupersededSleepStagesWithClient(
     log(
       'info',
       `Deleted ${result.rows.length} superseded sleep stage events for entry ${entryId} (re-sync refined boundaries).`
+    );
+  }
+  if (trimmedStage || result.rows.length > 0) {
+    // A deleted stage no longer contributes to the latest stage timestamp.
+    // Record the change even when it leaves the aggregate sleep totals intact.
+    await client.query(
+      'UPDATE sleep_entries SET updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND user_id = $2',
+      [entryId, userId]
     );
   }
   return { deleted: result.rows.length };
@@ -771,7 +817,11 @@ async function updateSleepEntryAggregatesUnscored(
            rem_sleep_seconds = $9,
            awake_sleep_seconds = $10,
            updated_by_user_id = $11,
-           updated_at = CURRENT_TIMESTAMP
+           updated_at = CASE WHEN
+             ROW(bedtime, wake_time, duration_in_seconds, time_asleep_in_seconds,
+                 deep_sleep_seconds, light_sleep_seconds, rem_sleep_seconds, awake_sleep_seconds)
+               IS DISTINCT FROM ROW($3, $4, $5, $6, $7, $8, $9, $10)
+             THEN CURRENT_TIMESTAMP ELSE updated_at END
        WHERE id = $1 AND user_id = $2
        RETURNING id`,
       [

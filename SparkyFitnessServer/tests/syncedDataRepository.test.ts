@@ -47,6 +47,13 @@ describe('syncedDataRepository', () => {
       );
     });
 
+    it('includes fixed mornings in provider cleanup and source discovery', () => {
+      expect(SYNCED_TABLE_COLUMNS).toContainEqual([
+        'recovery_v4_morning_snapshots',
+        "(snapshot ->> 'source')",
+      ]);
+    });
+
     it('does not include exercise_entry_gps_points/laps/hr_zones, which cascade from exercise_entries and carry no provenance column', () => {
       const allTables = SYNCED_TABLE_COLUMNS.map(([table]) => table);
       expect(allTables).not.toContain('exercise_entry_gps_points');

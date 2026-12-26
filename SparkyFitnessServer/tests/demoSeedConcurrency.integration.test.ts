@@ -444,8 +444,21 @@ describe.runIf(RUN)('demo account across server instances', () => {
       ).rowCount
     ).toBe(1);
 
+    await db.query(
+      `INSERT INTO recovery_v4_morning_snapshots (user_id, wake_date, snapshot)
+       VALUES ($1, '2000-01-01', '{"date":"2000-01-01","score":50,"status":"ok"}')`,
+      [demoId]
+    );
     await a.demo.removeSampleDataForUser(demoId);
 
+    expect(
+      (
+        await db.query(
+          'SELECT 1 FROM recovery_v4_morning_snapshots WHERE user_id = $1',
+          [demoId]
+        )
+      ).rowCount
+    ).toBe(0);
     const afterRemove = await sampleData(demoId);
     expect(afterRemove.challenges).toBe(1);
     expect(afterRemove.family_access).toBe(1);

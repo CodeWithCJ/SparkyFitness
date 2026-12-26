@@ -130,6 +130,7 @@ BEGIN
     'workout_preset_exercises',
     'workout_presets',
     'sleep_entries',
+    'recovery_v4_morning_snapshots',
     'sleep_entry_stages',
     'fasting_logs',
     'user_custom_nutrients',
@@ -761,6 +762,15 @@ SELECT create_owner_policy('food_assistant_operations');
 SELECT create_owner_policy('coach_profile');
 SELECT create_owner_policy('user_coaches');
 SELECT create_owner_policy('coach_nudges');
+
+-- Fixed mornings are private and cannot be updated. The owner can purge
+-- imported data by source. Account deletion cascades through the foreign key.
+CREATE POLICY owner_select_policy ON public.recovery_v4_morning_snapshots FOR SELECT TO PUBLIC
+USING (user_id = authenticated_user_id() AND user_id = current_user_id());
+CREATE POLICY owner_insert_policy ON public.recovery_v4_morning_snapshots FOR INSERT TO PUBLIC
+WITH CHECK (user_id = authenticated_user_id() AND user_id = current_user_id());
+CREATE POLICY owner_delete_policy ON public.recovery_v4_morning_snapshots FOR DELETE TO PUBLIC
+USING (user_id = authenticated_user_id() AND user_id = current_user_id());
 
 -- Profiles: delegates can read (with any meaningful permission) but only owner can write.
 -- Delegates do not need to modify another user's profile to manage their diary.

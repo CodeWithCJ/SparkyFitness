@@ -205,6 +205,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     api_key: 'owner',
     sparky_chat_history: 'owner',
     user_ignored_updates: 'owner',
+    recovery_v4_morning_snapshots: 'owner',
     user_oidc_links: 'owner',
     cycle_daily_entries: 'owner',
     cycle_settings: 'owner',
@@ -832,8 +833,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       }
     );
 
-    // Owner-only tables: the single ALL policy keys off the authenticated user
-    // and must NOT delegate (no family_access / has_* helper).
+    // Owner-only policies key off the authenticated user and must NOT delegate
+    // (no family_access / has_* helper). Some tables only permit read and insert.
     it.each(tablesIn('owner'))(
       'owner-only table "%s" has no delegation',
       async (table) => {
@@ -848,6 +849,83 @@ describe.runIf(RUN)('RLS permission matrix', () => {
         );
       }
     );
+
+    it('keeps a finalized Recovery V4 morning private and immutable', async () => {
+      const wakeDate = '2026-10-12';
+      const snapshot = JSON.stringify({
+        date: wakeDate,
+        score: 0,
+        status: 'ok',
+        core: 5,
+        sleepLoss: 5,
+        vitalLoss: 0,
+        feelingDelta: 0,
+        referenceNights: 38,
+        source: 'Test',
+        missing: [],
+        nightInputs: {
+          wakeAt: '2026-10-12T06:00:00Z',
+          hrv: 48,
+          rhr: 49,
+          sleepMinutes: 375,
+          wrist: null,
+          resp: null,
+          spo2: null,
+        },
+      });
+      const insert = `
+        INSERT INTO public.recovery_v4_morning_snapshots (user_id, wake_date, snapshot)
+        VALUES ($1, $2, $3::jsonb)
+        ON CONFLICT (user_id, wake_date) DO NOTHING`;
+      const read = `
+        SELECT snapshot FROM public.recovery_v4_morning_snapshots
+        WHERE user_id = $1 AND wake_date = $2`;
+      const own = await getClient(OWNER, OWNER);
+      try {
+        expect(
+          (await own.query(insert, [OWNER, wakeDate, snapshot])).rowCount
+        ).toBe(1);
+        expect(
+          (
+            await own.query(insert, [
+              OWNER,
+              wakeDate,
+              JSON.stringify({ ...JSON.parse(snapshot), score: 42 }),
+            ])
+          ).rowCount
+        ).toBe(0);
+        const updated = await own.query(
+          'UPDATE public.recovery_v4_morning_snapshots SET snapshot = $3::jsonb WHERE user_id = $1 AND wake_date = $2',
+          [OWNER, wakeDate, snapshot]
+        );
+        expect(updated.rowCount).toBe(0);
+        expect((await own.query(read, [OWNER, wakeDate])).rows).toEqual([
+          { snapshot: JSON.parse(snapshot) },
+        ]);
+      } finally {
+        own.release();
+      }
+
+      const delegated = await getClient(OWNER, D.reports);
+      try {
+        expect((await delegated.query(read, [OWNER, wakeDate])).rows).toEqual(
+          []
+        );
+        expect(
+          (
+            await delegated.query(
+              'DELETE FROM public.recovery_v4_morning_snapshots WHERE user_id = $1 AND wake_date = $2',
+              [OWNER, wakeDate]
+            )
+          ).rowCount
+        ).toBe(0);
+        await expect(
+          delegated.query(insert, [OWNER, wakeDate, snapshot])
+        ).rejects.toMatchObject({ code: '42501' });
+      } finally {
+        delegated.release();
+      }
+    });
 
     // Custom tables: at minimum, every one must actually have a policy (no
     // RLS-enabled-but-unprotected table).

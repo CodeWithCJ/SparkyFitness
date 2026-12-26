@@ -37,6 +37,10 @@ describe('mergeSleepStageEvents remainder keys', () => {
         if (text === 'BEGIN' || text === 'COMMIT' || text === 'ROLLBACK') {
           return { rows: [] };
         }
+        if (text.startsWith('UPDATE sleep_entries SET updated_at')) {
+          expect(values).toEqual([entryId, userId]);
+          return { rows: [] };
+        }
         if (
           text.includes('start_time < $4') &&
           text.includes('end_time > $3')

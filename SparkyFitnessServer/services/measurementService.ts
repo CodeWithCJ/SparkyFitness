@@ -2171,7 +2171,7 @@ async function processSleepEntry(
         entryToUpsert,
         // storeSleepAggregatesFromStages below rescores once, from the totals
         // the stages settle on.
-        { ...options, rescore: false }
+        { ...options, rescore: false, deferStageAggregates: true }
       );
     if (originalHadStages && stage_events && stage_events.length > 0) {
       // Stages merge by natural key (entry_id, start_time, end_time) inside one

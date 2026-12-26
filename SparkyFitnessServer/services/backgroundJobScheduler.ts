@@ -12,6 +12,7 @@ import { scheduleDemoMidnightReset } from './demoSeedService.js';
 import { log } from '../config/logging.js';
 import { scheduledJobsDisabled } from '../utils/scheduledJobs.js';
 import { backfillSleepScores } from '../models/sleepScoreRepository.js';
+import { runRecoveryV4MorningJob } from './recoveryV4MorningJob.js';
 import { isShuttingDown } from '../utils/shutdownHooks.js';
 import { runNightlyWeightPush } from '../integrations/garminconnect/garminWeightPush.js';
 import { runScheduledWaterPush } from '../integrations/garminconnect/garminWaterPush.js';
@@ -151,6 +152,18 @@ export async function scheduleBackgroundJobs(): Promise<void> {
   scheduleDemoMidnightReset();
   scheduleChallengeJobs();
   scheduleSleepScoreBackfill();
+  scheduleJob(
+    'recovery-v4-morning',
+    '*/5 * * * *',
+    async () => {
+      try {
+        await runRecoveryV4MorningJob();
+      } catch {
+        log('error', '[CRON] Recovery V4 morning candidate scan failed.');
+      }
+    },
+    { noOverlap: true }
+  );
   // AI coaches (#2013): each person's check-in times are checked every
   // minute; a slot is claimed once, so it runs on one instance.
   scheduleJob(

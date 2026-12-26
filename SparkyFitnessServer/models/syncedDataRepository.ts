@@ -4,6 +4,7 @@ import {
 } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
+import { lockRecoveryV4Snapshots } from './recoveryV4MorningRepository.js';
 
 // User-scoped, provider-stamped entry tables that carry a `source` column.
 // Every table here has ON DELETE CASCADE children (e.g. exercise_entry_sets,
@@ -41,19 +42,24 @@ const SYNCED_PROVIDER_TABLES = [
 
 type SyncedSourceTable =
   | (typeof SYNCED_SOURCE_TABLES)[number]
-  | (typeof SYNCED_PROVIDER_TABLES)[number];
+  | (typeof SYNCED_PROVIDER_TABLES)[number]
+  | 'recovery_v4_morning_snapshots';
 
-// Every synced table paired with the column holding its provider name. Both the
-// table and column identifiers are interpolated into SQL below, so this must
+// Each table paired with a fixed SQL expression for its provider name. These
+// expressions and table names are interpolated into SQL below, so this must
 // stay a hardcoded whitelist — never widen it with caller-provided input.
 //
 // Order is significant: exercise_preset_entries must precede exercise_entries so
 // preset sessions and their cascade-linked child entries are removed first.
 const SYNCED_TABLE_COLUMNS: ReadonlyArray<
-  readonly [SyncedSourceTable, 'source' | 'source_provider']
+  readonly [
+    SyncedSourceTable,
+    'source' | 'source_provider' | "(snapshot ->> 'source')",
+  ]
 > = [
   ...SYNCED_SOURCE_TABLES.map((t) => [t, 'source'] as const),
   ...SYNCED_PROVIDER_TABLES.map((t) => [t, 'source_provider'] as const),
+  ['recovery_v4_morning_snapshots', "(snapshot ->> 'source')"],
 ];
 
 // Source values that represent data the USER created themselves (not synced or
@@ -99,9 +105,12 @@ async function getSyncedSourceSummary(
   try {
     const summary = new Map<string, SyncedSourceSummary>();
     for (const [table, column] of SYNCED_TABLE_COLUMNS) {
-      const writtenAtSql = TABLES_WITHOUT_UPDATED_AT.has(table)
-        ? 'created_at'
-        : 'COALESCE(updated_at, created_at)';
+      const writtenAtSql =
+        table === 'recovery_v4_morning_snapshots'
+          ? 'finalized_at'
+          : TABLES_WITHOUT_UPDATED_AT.has(table)
+            ? 'created_at'
+            : 'COALESCE(updated_at, created_at)';
       const result = await client.query(
         `SELECT ${column} AS source, COUNT(*)::int AS count,
                 MAX(${writtenAtSql}) AS last_written_at
@@ -161,6 +170,7 @@ async function deleteSyncedDataBySource(
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
+    await lockRecoveryV4Snapshots(client, userId);
     const byTable: Record<string, number> = {};
     let totalDeleted = 0;
     for (const [table, column] of SYNCED_TABLE_COLUMNS) {

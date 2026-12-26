@@ -176,7 +176,11 @@ describe('processHealthData Health Connect sleep stages', () => {
         record_timezone: 'America/New_York',
         record_utc_offset_minutes: -300,
       }),
-      { keepExistingBiometrics: true, rescore: false }
+      {
+        keepExistingBiometrics: true,
+        rescore: false,
+        deferStageAggregates: true,
+      }
     );
     expect(
       // @ts-expect-error TS(2339): Property 'mock' does not exist on type '(userId: a... Remove this comment to see the full error message
@@ -280,7 +284,11 @@ describe('processHealthData Health Connect sleep stages', () => {
         source: 'HealthConnect',
         time_asleep_in_seconds: 3600,
       }),
-      { keepExistingBiometrics: true, rescore: false }
+      {
+        keepExistingBiometrics: true,
+        rescore: false,
+        deferStageAggregates: true,
+      }
     );
     expect(sleepRepository.mergeSleepStageEvents).toHaveBeenCalledTimes(1);
     expect(
@@ -322,7 +330,11 @@ describe('processHealthData Health Connect sleep stages', () => {
           avg_overnight_hrv: 41.5,
           resting_heart_rate: 57,
         }),
-        { keepExistingBiometrics: true, rescore: false }
+        {
+          keepExistingBiometrics: true,
+          rescore: false,
+          deferStageAggregates: true,
+        }
       );
     });
     it('drops non-positive or non-numeric overnight values', async () => {
@@ -336,6 +348,7 @@ describe('processHealthData Health Connect sleep stages', () => {
       expect(upsertCall()[3]).toEqual({
         keepExistingBiometrics: true,
         rescore: false,
+        deferStageAggregates: true,
       });
     });
     it('leaves the fields absent when the session carries none', async () => {
@@ -349,6 +362,7 @@ describe('processHealthData Health Connect sleep stages', () => {
       expect(upsertCall()[3]).toEqual({
         keepExistingBiometrics: true,
         rescore: false,
+        deferStageAggregates: true,
       });
     });
   });

@@ -1,0 +1,512 @@
+import {
+  addDays,
+  keepMostDetailedSleep,
+  sleepEntryDetail,
+  type NativeRecoveryNight,
+} from '@workspace/shared';
+import { withClient } from '../db/clientScope.js';
+
+interface SleepRow {
+  date: string;
+  source: string;
+  bedtime: Date;
+  wake_time: Date;
+  changed_at?: Date | null;
+  hrv: number | null;
+  rhr: number | null;
+  sleep_seconds: number;
+  resp: number | null;
+  spo2: number | null;
+  deep_sleep_seconds?: number | null;
+  light_sleep_seconds?: number | null;
+  rem_sleep_seconds?: number | null;
+  awake_sleep_seconds?: number | null;
+  sleep_score?: number | null;
+  avg_sleep_stress?: number | null;
+  body_battery_change?: number | null;
+  stages?: ReadonlyArray<{
+    kind: string;
+    start: string;
+    end: string;
+  }>;
+}
+
+export interface RecoveryV4NightObservation extends NativeRecoveryNight {
+  wakeAt: Date;
+  sleepChangedAt: Date | null;
+  daily?: HealthKitDailyVitals;
+}
+
+type MorningCheckIn = Pick<
+  RecoveryV4NightObservation,
+  'mood' | 'energy' | 'focus'
+>;
+
+type DailyVital = 'resp' | 'spo2';
+type HealthKitDailyVitals = { date: string } & Partial<
+  Record<DailyVital, number>
+>;
+
+interface DailyVitalRow {
+  date: string;
+  name: 'respiratory_rate_avg' | 'blood_oxygen_saturation_avg';
+  value: string;
+}
+
+function dailyVitalsByDay(
+  rows: DailyVitalRow[]
+): Map<string, HealthKitDailyVitals> {
+  const result = new Map<string, HealthKitDailyVitals>();
+  const counts = new Map<string, number>();
+  for (const { date, name } of rows) {
+    const key = `${date}:${name}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  for (const { date, name, value } of rows) {
+    if (counts.get(`${date}:${name}`) !== 1) continue;
+    const text = value.trim();
+    if (!/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) continue;
+    const number = Number(text);
+    const field = name === 'respiratory_rate_avg' ? 'resp' : 'spo2';
+    const [min, max] = field === 'resp' ? [1, 120] : [2, 100];
+    if (!Number.isFinite(number) || number < min || number > max) continue;
+    const entry = result.get(date) ?? { date };
+    entry[field] = number;
+    result.set(date, entry);
+  }
+  return result;
+}
+
+type Interval = [start: number, end: number];
+const twoHours = 2 * 60 * 60 * 1000;
+const oneDay = 24 * 60 * 60 * 1000;
+const allowedStage = new Set([
+  'deep',
+  'light',
+  'rem',
+  'asleep',
+  'core',
+  'unspecified',
+]);
+
+function span(row: SleepRow): Interval {
+  return [row.bedtime.getTime(), row.wake_time.getTime()];
+}
+
+function merge(intervals: Interval[]): Interval[] {
+  const merged: Interval[] = [];
+  for (const [start, end] of intervals.sort((a, b) => a[0] - b[0])) {
+    if (!(start < end)) continue;
+    const tail = merged.at(-1);
+    if (tail && start <= tail[1]) tail[1] = Math.max(end, tail[1]);
+    else merged.push([start, end]);
+  }
+  return merged;
+}
+
+function measuredStages(row: SleepRow) {
+  const [bed, wake] = span(row);
+  const asleep: Interval[] = [];
+  const awake: Interval[] = [];
+  for (const { kind, start, end } of row.stages ?? []) {
+    const interval: Interval = [
+      Math.max(bed, Date.parse(start)),
+      Math.min(wake, Date.parse(end)),
+    ];
+    if (!(interval[0] < interval[1])) continue;
+    if (kind === 'awake') awake.push(interval);
+    else if (allowedStage.has(kind)) asleep.push(interval);
+  }
+  if (
+    !asleep.length &&
+    !awake.length &&
+    Math.abs(row.sleep_seconds * 1000 - (wake - bed)) <= 2000
+  ) {
+    asleep.push([bed, wake]);
+  }
+  return { asleep, awake };
+}
+
+function subtractAwake(asleep: Interval[], awake: Interval[]): Interval[] {
+  let intervals = merge(asleep);
+  for (const [start, end] of merge(awake)) {
+    intervals = intervals.flatMap(([a, b]) => {
+      const remaining: Interval[] = [];
+      if (a < Math.min(start, b)) remaining.push([a, Math.min(start, b)]);
+      if (Math.max(end, a) < b) remaining.push([Math.max(end, a), b]);
+      return remaining;
+    });
+  }
+  return intervals;
+}
+
+interface SleepBlock {
+  row: SleepRow;
+  bounds: Interval;
+  asleep: Interval[];
+  awake: Interval[];
+  sleepSeconds: number;
+}
+
+function sleepBlocks(row: SleepRow): SleepBlock[] {
+  const { asleep, awake } = measuredStages(row);
+  const groups: Interval[][] = [];
+  for (const interval of subtractAwake(asleep, awake)) {
+    const group = groups.at(-1);
+    if (group && interval[0] <= group.at(-1)![1] + twoHours) {
+      group.push(interval);
+    } else {
+      groups.push([interval]);
+    }
+  }
+  if (groups.length <= 1) {
+    return [
+      {
+        row,
+        bounds: span(row),
+        asleep,
+        awake,
+        sleepSeconds: row.sleep_seconds,
+      },
+    ];
+  }
+  // A single provider session can contain a night and a later nap. Use the
+  // timed blocks for clustering while retaining their aggregate's provenance.
+  return groups.map((group) => ({
+    row,
+    bounds: [group[0]![0], group.at(-1)![1]],
+    asleep: group,
+    awake,
+    sleepSeconds: group.reduce(
+      (seconds, [a, b]) => seconds + (b - a) / 1000,
+      0
+    ),
+  }));
+}
+
+function preferLongerSleep(a: SleepBlock, b: SleepBlock) {
+  return b.sleepSeconds > a.sleepSeconds ||
+    (b.sleepSeconds === a.sleepSeconds && b.bounds[0] < a.bounds[0])
+    ? b
+    : a;
+}
+
+/**
+ * The longest reported sleep block anchors the cardiac measurements. Follow
+ * adjacent blocks with at most two hours between them. Do not join across
+ * stored wake dates: imported entries need not use the same local timezone,
+ * and joining them here could move a valid observation off its original day.
+ */
+function mainNight(rows: SleepRow[]) {
+  const blocks = rows.flatMap(sleepBlocks);
+  const anchor = blocks.reduce(preferLongerSleep);
+  const sorted = [...blocks].sort((a, b) => a.bounds[0] - b.bounds[0]);
+  let cluster: SleepBlock[] = [];
+  let boundary = -Infinity;
+  for (const block of sorted) {
+    const [bed, wake] = block.bounds;
+    if (bed > boundary + twoHours) {
+      if (cluster.includes(anchor)) break;
+      cluster = [];
+      boundary = -Infinity;
+    }
+    cluster.push(block);
+    boundary = Math.max(boundary, wake);
+  }
+  const timed = cluster.filter(({ asleep }) => asleep.length);
+  const intervals = subtractAwake(
+    timed.flatMap(({ asleep }) => asleep),
+    timed.flatMap(({ awake }) => awake)
+  );
+  let duration = intervals.reduce((sum, [a, b]) => sum + b - a, 0);
+  let used = duration ? timed : [];
+  // A duration summary with no timestamped sleep can only add to disjoint
+  // periods. Prefer it instead if it alone exceeds the known sleep lower bound.
+  for (const block of cluster
+    .filter(({ asleep }) => !asleep.length)
+    .sort((a, b) => b.sleepSeconds - a.sleepSeconds)) {
+    const [bed, wake] = block.bounds;
+    const summarized = Math.min(block.sleepSeconds * 1000, wake - bed);
+    if (
+      !used.some((other) => {
+        const [a, b] = other.bounds;
+        return bed < b && wake > a;
+      })
+    ) {
+      used.push(block);
+      duration += summarized;
+    } else if (summarized > duration) {
+      used = [block];
+      duration = summarized;
+    }
+  }
+
+  const changedAt = cluster.reduce<Date | null>((latest, { row }) => {
+    const changed = row.changed_at;
+    return changed && (!latest || changed > latest) ? changed : latest;
+  }, null);
+  const first = cluster[0] ?? anchor;
+  const last = cluster.reduce(
+    (a, b) => (a.bounds[1] > b.bounds[1] ? a : b),
+    anchor
+  );
+  // Provider averages have no stage-level provenance. Use only a row whose
+  // measured blocks belong to the selected night, never a night-plus-nap mean.
+  const excludedRows = new Set(
+    blocks.filter((block) => !cluster.includes(block)).map(({ row }) => row)
+  );
+  for (const { row } of cluster) {
+    // The importer can save a primary cluster's bounds while keeping stages
+    // from a disjoint nap on the same row. Those stages are clipped for
+    // duration, but still rule out using the row's combined averages.
+    if (
+      row.stages?.some(({ kind, start, end }) => {
+        if (!allowedStage.has(kind)) return false;
+        const startAt = Date.parse(start);
+        const endAt = Date.parse(end);
+        return (
+          startAt < endAt &&
+          (startAt > last.bounds[1] + twoHours ||
+            endAt < first.bounds[0] - twoHours)
+        );
+      })
+    ) {
+      excludedRows.add(row);
+    }
+  }
+  const vitalAnchor = excludedRows.has(anchor.row)
+    ? cluster
+        .filter(({ row }) => !excludedRows.has(row))
+        .sort(
+          (a, b) => b.sleepSeconds - a.sleepSeconds || a.bounds[0] - b.bounds[0]
+        )[0]?.row
+    : anchor.row;
+  const wake = last.bounds[1];
+  return {
+    ...anchor.row,
+    bedtime: new Date(first.bounds[0]),
+    wake_time: new Date(wake),
+    changed_at: changedAt,
+    sleepMinutes:
+      duration > 0 && duration <= oneDay ? Math.round(duration / 60000) : null,
+    hrv: vitalAnchor?.hrv ?? null,
+    rhr: vitalAnchor?.rhr ?? null,
+    resp: vitalAnchor?.resp ?? null,
+    spo2: vitalAnchor?.spo2 ?? null,
+  };
+}
+
+function healthKitWristTemperature(samples: unknown, row: SleepRow) {
+  if (row.source.toLowerCase() !== 'healthkit' || !Array.isArray(samples)) {
+    return null;
+  }
+  const values = new Set<number>();
+  const datedWrist = new Set<number>();
+  for (const sample of samples) {
+    if (
+      !sample ||
+      sample.site !== 'wrist' ||
+      typeof sample.t !== 'string' ||
+      typeof sample.celsius !== 'number'
+    ) {
+      continue;
+    }
+    const instant = Date.parse(sample.t);
+    if (
+      !Number.isFinite(instant) ||
+      instant > Date.now() ||
+      !(sample.celsius >= 20 && sample.celsius <= 45)
+    )
+      continue;
+
+    const wake = row.wake_time.getTime();
+    if (instant > wake && instant <= wake + twoHours) {
+      datedWrist.add(sample.celsius);
+    }
+    if (
+      instant >= row.bedtime.getTime() &&
+      instant <= row.wake_time.getTime()
+    ) {
+      values.add(sample.celsius);
+    }
+  }
+  // HealthKit's sleeping-wrist quantity is an overnight reading filed by its
+  // end on the wake date. Its timestamp can be after the imported sleep end.
+  // Allow the same two-hour tolerance as split sleep. A stale/misdated reading
+  // outside that window cannot replace a night observation.
+  const selected = values.size ? values : datedWrist;
+  return selected.size === 1 ? ([...selected][0] ?? null) : null;
+}
+
+export function prepareRecoveryV4Nights(
+  rows: SleepRow[],
+  temperatures: { date: string; samples: unknown }[],
+  dailyVitals: DailyVitalRow[] = []
+): RecoveryV4NightObservation[] {
+  const wristByDay = new Map(
+    temperatures.map(({ date, samples }) => [date, samples])
+  );
+  const sessions = new Map<string, SleepRow[]>();
+  const dailyByDay = dailyVitalsByDay(dailyVitals);
+  for (const row of rows) {
+    const key = JSON.stringify([row.date, row.source]);
+    const group = sessions.get(key);
+    if (group) group.push(row);
+    else sessions.set(key, [row]);
+  }
+  const nights = [...sessions.values()].map(mainNight);
+  // Keep the other providers for their individual baselines. Only the best
+  // complete record of an overlapping sleep can be selected for that day.
+  const candidates = new Set(
+    keepMostDetailedSleep(nights, (night) => {
+      const start = night.bedtime.getTime();
+      const end = night.wake_time.getTime();
+      return {
+        day: night.date,
+        start,
+        end,
+        detail: sleepEntryDetail({
+          ...night,
+          entry_date: night.date,
+          duration_in_seconds: (night.sleepMinutes ?? 0) * 60,
+          avg_overnight_hrv: night.hrv,
+          resting_heart_rate: night.rhr,
+          average_respiration_value: night.resp,
+          average_spo2_value: night.spo2,
+          stage_events: night.stages
+            ?.filter(
+              (stage) =>
+                Date.parse(stage.start) < end && Date.parse(stage.end) > start
+            )
+            .map(({ kind }) => ({
+              stage_type: kind === 'core' ? 'light' : kind,
+            })),
+        }),
+      };
+    })
+  );
+  return nights.map((row) => {
+    const daily =
+      dailyByDay.size > 0 && row.source.toLowerCase() === 'healthkit'
+        ? dailyByDay.get(addDays(row.date, -1))
+        : undefined;
+    return {
+      date: row.date,
+      source: row.source,
+      hrv: row.hrv,
+      rhr: row.rhr,
+      sleepMinutes: row.sleepMinutes,
+      mainNightCandidate: candidates.has(row),
+      wakeAt: row.wake_time,
+      sleepChangedAt: row.changed_at ?? null,
+      wrist: healthKitWristTemperature(wristByDay.get(row.date), row),
+      resp: row.resp,
+      spo2: row.spo2,
+      mood: null,
+      energy: null,
+      focus: null,
+      ...(daily && { daily }),
+    };
+  });
+}
+
+/**
+ * Read the main night per day and provider using the regular request RLS
+ * context. Night-specific respiratory rate and oxygen come from its anchor
+ * sleep entry. Previous-day HealthKit averages stay separate from the night.
+ */
+export async function getRecoveryV4Nights(
+  userId: string,
+  start: string,
+  end: string
+): Promise<RecoveryV4NightObservation[]> {
+  return withClient({ targetUserId: userId }, async (client) => {
+    const { rows } = await client.query<SleepRow>(
+      `SELECT n.entry_date AS date, n.source, n.bedtime, n.wake_time,
+              n.avg_overnight_hrv AS hrv, n.resting_heart_rate AS rhr,
+              n.average_respiration_value AS resp, n.average_spo2_value AS spo2,
+              n.deep_sleep_seconds, n.light_sleep_seconds, n.rem_sleep_seconds,
+              n.awake_sleep_seconds, n.sleep_score, n.avg_sleep_stress,
+              n.body_battery_change,
+              COALESCE(n.time_asleep_in_seconds, n.duration_in_seconds) AS sleep_seconds,
+              GREATEST(n.created_at, n.updated_at, stage.changed_at) AS changed_at,
+              stage.stages
+       FROM sleep_entries n
+       LEFT JOIN LATERAL (
+         SELECT JSONB_AGG(JSONB_BUILD_OBJECT(
+           'kind', stage_type, 'start', start_time, 'end', end_time
+         )) AS stages, MAX(GREATEST(created_at, updated_at)) AS changed_at
+         FROM sleep_entry_stages
+         WHERE user_id = $1 AND entry_id = n.id
+       ) stage ON TRUE
+       WHERE n.user_id = $1 AND n.entry_date BETWEEN $2::date AND $3::date
+         AND n.wake_time > n.bedtime AND n.wake_time <= CURRENT_TIMESTAMP
+         AND EXTRACT(EPOCH FROM (n.wake_time - n.bedtime)) <= 86400
+         AND COALESCE(n.time_asleep_in_seconds, n.duration_in_seconds) BETWEEN 1 AND 86400
+       ORDER BY n.entry_date, n.source, sleep_seconds DESC, n.bedtime, n.id`,
+      [userId, start, end]
+    );
+    if (!rows.length) return [];
+
+    const temperatures = await client.query<{ date: string; samples: unknown }>(
+      `SELECT entry_date AS date, samples
+       FROM health_metric_samples
+       WHERE user_id = $1 AND entry_date BETWEEN $2::date AND $3::date
+         AND metric = 'skin_temperature' AND source_provider = 'healthkit'`,
+      [userId, start, end]
+    );
+    const dailyVitals = rows.some(
+      (row) => row.source.toLowerCase() === 'healthkit'
+    )
+      ? (
+          await client.query<DailyVitalRow>(
+            `SELECT cm.entry_date::text AS date, cc.name, cm.value
+       FROM custom_measurements cm
+       JOIN custom_categories cc ON cc.id = cm.category_id AND cc.user_id = cm.user_id
+       WHERE cm.user_id = $1
+         AND cm.entry_date BETWEEN $2::date - 1 AND $3::date - 1
+         AND LOWER(cm.source) = 'healthkit'
+         AND (cm.entry_hour IS NULL OR cm.entry_hour = 0)
+         AND cc.frequency = 'Daily' AND cc.data_type = 'numeric'
+         AND (
+           (cc.name = 'respiratory_rate_avg' AND cc.measurement_type = 'breaths/min')
+           OR (cc.name = 'blood_oxygen_saturation_avg' AND cc.measurement_type = 'percent')
+         )`,
+            [userId, start, end]
+          )
+        ).rows
+      : [];
+    const nights = prepareRecoveryV4Nights(
+      rows,
+      temperatures.rows,
+      dailyVitals
+    );
+    // Match manual check-ins against the selected wake, after separating naps.
+    const { rows: checkIns } = await client.query<MorningCheckIn>(
+      `SELECT mood.mood, mood.energy, mood.focus
+       FROM UNNEST($2::date[], $3::timestamptz[])
+         WITH ORDINALITY AS night(entry_date, wake_time, position)
+       CROSS JOIN LATERAL (
+         SELECT
+           (ARRAY_AGG(mood_value ORDER BY entry_timestamp DESC, id DESC)
+              FILTER (WHERE mood_value IS NOT NULL))[1] AS mood,
+           (ARRAY_AGG(energy_value ORDER BY entry_timestamp DESC, id DESC)
+              FILTER (WHERE energy_value IS NOT NULL))[1] AS energy,
+           (ARRAY_AGG(focus_value ORDER BY entry_timestamp DESC, id DESC)
+              FILTER (WHERE focus_value IS NOT NULL))[1] AS focus
+         FROM mood_entries
+         WHERE user_id = $1 AND entry_date = night.entry_date AND source = 'manual'
+           AND entry_timestamp BETWEEN night.wake_time AND LEAST(
+             CURRENT_TIMESTAMP, night.wake_time + INTERVAL '90 minutes'
+           )
+       ) mood
+       ORDER BY night.position`,
+      [
+        userId,
+        nights.map(({ date }) => date),
+        nights.map(({ wakeAt }) => wakeAt),
+      ]
+    );
+    return nights.map((night, index) => ({ ...night, ...checkIns[index] }));
+  });
+}

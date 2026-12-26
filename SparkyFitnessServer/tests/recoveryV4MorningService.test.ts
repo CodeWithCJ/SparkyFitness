@@ -1,0 +1,231 @@
+import { addDays } from '@workspace/shared';
+import { recoveryV4MorningSnapshotPointSchema } from '../../shared/src/schemas/database/RecoveryV4MorningSnapshots.zod.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RecoveryV4NightObservation } from '../models/recoveryV4Repository.js';
+import type { FixedRecoveryV4Point } from '../models/recoveryV4MorningRepository.js';
+
+const {
+  getRecoveryV4Nights,
+  getRecoveryV4Mornings,
+  getRecoveryV4SleepRevision,
+  saveRecoveryV4Morning,
+} = vi.hoisted(() => ({
+  getRecoveryV4Nights: vi.fn(),
+  getRecoveryV4Mornings: vi.fn(),
+  getRecoveryV4SleepRevision: vi.fn(),
+  saveRecoveryV4Morning: vi.fn(),
+}));
+vi.mock('../models/recoveryV4Repository.js', () => ({ getRecoveryV4Nights }));
+vi.mock('../models/recoveryV4MorningRepository.js', () => ({
+  getRecoveryV4Mornings,
+  getRecoveryV4SleepRevision,
+  saveRecoveryV4Morning,
+}));
+vi.mock('../utils/timezoneLoader.js', () => ({
+  loadUserTimezone: async () => 'Europe/Berlin',
+  loadUserTimezoneWithClient: vi.fn(),
+}));
+vi.mock('../db/clientScope.js', () => ({
+  withClient: async (_context: unknown, run: (client: unknown) => unknown) =>
+    run({}),
+}));
+import { loadUserTimezoneWithClient } from '../utils/timezoneLoader.js';
+
+import {
+  finalizeNativeRecoveryV4,
+  getNativeRecoveryV4,
+} from '../services/recoveryV4Service.js';
+
+const owner = 'aaaabbbb-cccc-4ddd-8eee-ffff00001111';
+const today = '2024-02-29';
+const wakeAt = new Date(`${today}T06:00:00Z`);
+const finalizedAt = new Date(`${today}T09:00:00Z`);
+const readOptions = { ownerView: true, mayFinalize: true };
+let mockNights: RecoveryV4NightObservation[];
+let savedPoint: FixedRecoveryV4Point | undefined;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(finalizedAt);
+  vi.resetAllMocks();
+  vi.mocked(loadUserTimezoneWithClient).mockResolvedValue('Europe/Berlin');
+  savedPoint = undefined;
+  mockNights = Array.from({ length: 68 }, (_, i) => ({
+    date: addDays(today, -i),
+    source: 'HealthKit',
+    hrv: i ? 60 : 15,
+    rhr: i ? 48 : 65,
+    sleepMinutes: 420,
+    wakeAt,
+    sleepChangedAt: wakeAt,
+  }));
+  getRecoveryV4Nights.mockImplementation(async () => mockNights);
+  getRecoveryV4SleepRevision.mockResolvedValue('revision-before-calculation');
+  getRecoveryV4Mornings.mockImplementation(async () =>
+    savedPoint
+      ? [{ wake_date: today, snapshot: savedPoint, finalized_at: finalizedAt }]
+      : []
+  );
+  saveRecoveryV4Morning.mockImplementation(async (_id, point) => {
+    if (savedPoint) return false;
+    savedPoint = point;
+    return true;
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('Recovery V4 morning results', () => {
+  it('does not save a morning when reading the account timezone fails', async () => {
+    vi.mocked(loadUserTimezoneWithClient).mockRejectedValueOnce(
+      new Error('Database unavailable')
+    );
+    await expect(finalizeNativeRecoveryV4(owner, today)).rejects.toThrow(
+      'Database unavailable'
+    );
+    expect(saveRecoveryV4Morning).not.toHaveBeenCalled();
+  });
+
+  it('keeps GET read-only and waits for both wake and synchronization windows', async () => {
+    vi.setSystemTime(new Date(`${today}T07:40:00Z`));
+    mockNights[0]!.sleepChangedAt = new Date(`${today}T07:35:00Z`);
+    mockNights[0]!.spo2 = 0.97;
+    mockNights[0]!.resp = 999;
+    const value = await getNativeRecoveryV4(owner, 7, today, readOptions);
+    expect(value?.canFinalize).toBe(true);
+    expect(value?.rows.at(-1)?.morning).toEqual({
+      state: 'provisional',
+      score: 0,
+      fixedAt: null,
+      readyAt: `${today}T08:05:00.000Z`,
+    });
+    expect(value?.rows.at(-2)?.morning.state).toBe('historical');
+    expect(value?.rows.at(-1)?.nightInputs).toMatchObject({
+      wakeAt: wakeAt.toISOString(),
+      hrv: 15,
+      rhr: 65,
+      sleepMinutes: 420,
+      resp: null,
+      spo2: 97,
+    });
+    expect(saveRecoveryV4Morning).not.toHaveBeenCalled();
+
+    expect(await finalizeNativeRecoveryV4(owner, today)).toEqual({
+      state: 'provisional',
+      readyAt: `${today}T08:05:00.000Z`,
+    });
+    expect(saveRecoveryV4Morning).not.toHaveBeenCalled();
+  });
+
+  it('waits 90 minutes from the full split-night wake time', async () => {
+    vi.setSystemTime(new Date(`${today}T08:00:00Z`));
+    mockNights[0]!.wakeAt = new Date(`${today}T07:30:00Z`);
+    expect(await finalizeNativeRecoveryV4(owner, today)).toEqual({
+      state: 'provisional',
+      readyAt: `${today}T09:00:00.000Z`,
+    });
+  });
+
+  it('preserves a real zero and its inputs after a new sync changes the report', async () => {
+    expect(await finalizeNativeRecoveryV4(owner, today)).toEqual({
+      state: 'fixed',
+      readyAt: null,
+    });
+    expect(savedPoint?.score).toBe(0);
+    expect(savedPoint?.nightInputs).toMatchObject({
+      hrv: 15,
+      rhr: 65,
+      wakeAt: wakeAt.toISOString(),
+      sleepMinutes: 420,
+      sleepGoalMinutes: 420,
+    });
+    expect(savedPoint).not.toHaveProperty('appleHealthNight');
+
+    mockNights[0]!.hrv = 60;
+    mockNights[0]!.rhr = 48;
+    await finalizeNativeRecoveryV4(owner, today);
+    expect(saveRecoveryV4Morning).toHaveBeenCalledTimes(1);
+
+    const row = (
+      await getNativeRecoveryV4(owner, 7, today, readOptions)
+    )?.rows.at(-1);
+    expect(row?.score).toBe(50);
+    expect(row?.nightInputs).toMatchObject({ hrv: 60, rhr: 48 });
+    expect(row?.morning).toMatchObject({
+      state: 'fixed',
+      score: 0,
+      fixedAt: finalizedAt.toISOString(),
+      point: { nightInputs: { hrv: 15, rhr: 65 } },
+    });
+  });
+
+  it('does not expose saved mornings or allow fixing from another view', async () => {
+    await finalizeNativeRecoveryV4(owner, today);
+    getRecoveryV4Mornings.mockClear();
+    const ownView = await getNativeRecoveryV4(owner, 7, today, readOptions);
+    expect(ownView?.rows.at(-1)?.appleHealthNight).toBeDefined();
+    getRecoveryV4Mornings.mockClear();
+    const otherView = await getNativeRecoveryV4(owner, 7, today);
+    expect(otherView?.canFinalize).toBe(false);
+    expect(otherView?.rows.at(-1)?.morning.state).toBe('provisional');
+    expect(otherView?.rows.at(-1)?.nightInputs).toBeUndefined();
+    expect(otherView?.rows.at(-1)?.appleHealthNight).toBeUndefined();
+    expect(getRecoveryV4Mornings).not.toHaveBeenCalled();
+  });
+
+  it('preserves the fallback source and range as part of the stored morning input', async () => {
+    for (const [index, night] of mockNights.entries()) {
+      night.daily = { date: addDays(night.date, -1), resp: index ? 15 : 19 };
+    }
+    await finalizeNativeRecoveryV4(owner, today);
+    const snapshot = recoveryV4MorningSnapshotPointSchema.parse(savedPoint);
+    expect(snapshot.nightInputs).toMatchObject({
+      resp: 19,
+      dailyFallback: { resp: { date: addDays(today, -1) } },
+      ranges: { resp: { low: 14.1, high: 15.9 } },
+    });
+    mockNights[0]!.resp = 14;
+    const point = (
+      await getNativeRecoveryV4(owner, 7, today, readOptions)
+    )?.rows.at(-1);
+    expect(point?.nightInputs).toMatchObject({ resp: 14, dailyFallback: {} });
+    expect(point?.morning).toMatchObject({ state: 'fixed', point: snapshot });
+  });
+
+  it('does not fix missing values or an old day in the local timezone', async () => {
+    mockNights[0]!.hrv = null;
+    expect(await finalizeNativeRecoveryV4(owner, today)).toEqual({
+      state: 'provisional',
+      readyAt: null,
+    });
+    vi.setSystemTime(new Date(`${today}T23:01:00Z`));
+    expect(await finalizeNativeRecoveryV4(owner, today)).toBeNull();
+    expect(saveRecoveryV4Morning).not.toHaveBeenCalled();
+  });
+
+  it('lets a competing DB winner stand and treats a changed night as pending', async () => {
+    saveRecoveryV4Morning.mockImplementationOnce(
+      async (_id, _point, revision) => {
+        expect(revision).toBe('revision-before-calculation');
+        expect(
+          getRecoveryV4SleepRevision.mock.invocationCallOrder[0]
+        ).toBeLessThan(getRecoveryV4Nights.mock.invocationCallOrder[0]!);
+        return false;
+      }
+    );
+    expect(await finalizeNativeRecoveryV4(owner, today)).toEqual({
+      state: 'provisional',
+      readyAt: null,
+    });
+    saveRecoveryV4Morning.mockImplementationOnce(async (_id, point) => {
+      savedPoint = point;
+      return false;
+    });
+    expect(await finalizeNativeRecoveryV4(owner, today)).toEqual({
+      state: 'fixed',
+      readyAt: null,
+    });
+  });
+});

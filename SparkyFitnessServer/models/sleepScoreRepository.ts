@@ -160,7 +160,8 @@ async function scoreEntryOn(
   const result = await computeEntryScore(client, userId, entryId, zone);
   if (!result) return null;
   await client.query(
-    'UPDATE sleep_entries SET sparky_sleep_score = $3 WHERE id = $1 AND user_id = $2',
+    `UPDATE sleep_entries SET sparky_sleep_score = $3
+     WHERE id = $1 AND user_id = $2 AND sparky_sleep_score IS DISTINCT FROM $3`,
     [entryId, userId, result.score]
   );
   return result.score;

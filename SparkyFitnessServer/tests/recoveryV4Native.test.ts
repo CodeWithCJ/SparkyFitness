@@ -1,0 +1,206 @@
+import { describe, expect, it } from 'vitest';
+import {
+  calculateNativeRecoveryV4,
+  type NativeRecoveryNight,
+} from '../../shared/src/utils/recoveryV4Native.ts';
+import { addDays } from '../../shared/src/utils/timezone.ts';
+
+const last = '2000-04-04';
+
+function night(
+  offset: number,
+  patch: Partial<NativeRecoveryNight> = {}
+): NativeRecoveryNight {
+  return {
+    date: addDays(last, -offset),
+    source: 'Example Watch',
+    hrv: 55,
+    rhr: 48,
+    sleepMinutes: 480,
+    wrist: 34,
+    resp: 15,
+    spo2: 97,
+    ...patch,
+  };
+}
+
+function history() {
+  return Array.from({ length: 68 }, (_, offset) => night(offset));
+}
+
+function lastScore(nights: NativeRecoveryNight[]) {
+  return calculateNativeRecoveryV4(last, 1, nights)[0]!;
+}
+
+describe('native Recovery V4', () => {
+  it('uses the acute night and excludes the latest week from the reference', () => {
+    const nights = history();
+    nights[0] = night(0, {
+      hrv: 55 * Math.exp(-0.2),
+      rhr: 51,
+      sleepMinutes: 390,
+    });
+    const result = lastScore(nights);
+    expect(result).toMatchObject({
+      date: last,
+      status: 'ok',
+      score: 0,
+      core: 0,
+      sleepLoss: 6,
+      referenceNights: 60,
+    });
+    const previous = calculateNativeRecoveryV4(last, 2, nights)[0];
+    const comparison = calculateNativeRecoveryV4(
+      addDays(last, -1),
+      1,
+      nights
+    )[0];
+    expect(previous).toEqual(comparison);
+  });
+
+  it('requires both adequate older pairs and four recent source-consistent nights', () => {
+    const nights = history().filter((_, offset) => offset < 4 || offset >= 8);
+    expect(lastScore(nights)).toMatchObject({
+      score: null,
+      status: 'learning',
+      missing: ['recentNights'],
+    });
+    const replaced = [
+      ...history().slice(1),
+      night(0, { source: 'Different Watch' }),
+    ];
+    expect(lastScore(replaced)).toMatchObject({
+      score: null,
+      status: 'learning',
+      referenceNights: 0,
+      missing: ['reference', 'recentNights'],
+    });
+  });
+
+  it('selects one main session per day and does not backfill a missing cardiac metric from a nap', () => {
+    const nights = history();
+    nights[0] = night(0, { rhr: null });
+    nights.push(night(0, { sleepMinutes: 30 }));
+    expect(lastScore(nights)).toMatchObject({
+      score: null,
+      status: 'noData',
+      referenceNights: 60,
+      missing: ['rhr'],
+    });
+    expect(lastScore([])).toMatchObject({
+      date: last,
+      score: null,
+      status: 'noData',
+    });
+  });
+
+  it('does not debit an isolated low SpO₂ or substitute unavailable night observations', () => {
+    const nights = history();
+    nights[0] = night(0, { spo2: 91, resp: null, wrist: null });
+    expect(lastScore(nights)).toMatchObject({
+      score: 50,
+      vitalLoss: 0,
+      missing: ['wrist', 'resp', 'checkIn'],
+    });
+    nights[1] = night(1, { spo2: 91 });
+    expect(lastScore(nights)).toMatchObject({ score: 48, vitalLoss: 2 });
+  });
+
+  it('uses the preceding closed Apple Health day with its own reference and a limited deduction', () => {
+    const nights = history().map((entry) => ({
+      ...entry,
+      source: 'HealthKit',
+      daily: { date: addDays(entry.date, -1), resp: 18, spo2: 96 },
+    }));
+    nights[0] = {
+      ...nights[0]!,
+      resp: null,
+      spo2: null,
+      daily: { date: addDays(last, -1), resp: 21, spo2: 92 },
+    };
+    const estimate = lastScore(nights);
+    expect(estimate.vitalLoss).toBe(1.5);
+    expect(estimate.measurements).toMatchObject({
+      resp: 21,
+      spo2: 92,
+      dailyFallback: {
+        resp: { date: addDays(last, -1) },
+        spo2: { date: addDays(last, -1) },
+      },
+    });
+    expect(estimate.measurements?.ranges.resp).toEqual({
+      low: 17.1,
+      high: 18.9,
+    });
+    expect(estimate.measurements?.ranges.spo2).toEqual({ low: 94, high: 98 });
+    expect(estimate.measurements?.ranges.hrv?.low).toBeLessThan(55);
+    expect(estimate.measurements?.ranges.hrv?.high).toBeGreaterThan(55);
+
+    nights[0] = { ...nights[0]!, resp: 15, spo2: 97 };
+    expect(lastScore(nights)).toMatchObject({
+      vitalLoss: 0,
+      measurements: { resp: 15, spo2: 97, dailyFallback: {} },
+    });
+  });
+
+  it('rejects same-day aggregates and never applies night reference ranges to a daily substitute', () => {
+    const nights = history().map((entry) => ({
+      ...entry,
+      source: 'HealthKit',
+    }));
+    nights[0] = night(0, {
+      source: 'HealthKit',
+      resp: null,
+      spo2: null,
+      daily: { date: last, resp: 20, spo2: 92 },
+    });
+    expect(lastScore(nights).measurements).toMatchObject({
+      resp: null,
+      spo2: null,
+      dailyFallback: {},
+    });
+    nights[0]!.daily!.date = addDays(last, -1);
+    const noDailyReference = lastScore(nights);
+    expect(noDailyReference.vitalLoss).toBe(0);
+    expect(noDailyReference.measurements?.resp).toBe(20);
+    expect(noDailyReference.measurements?.ranges.resp).toBeUndefined();
+    expect(noDailyReference.missing).toContain('resp');
+  });
+
+  it('uses a bounded check-in contribution and blocks good feeling during short sleep', () => {
+    const nights = history();
+    nights[0] = night(0, { mood: 70, energy: 5, focus: 5 });
+    expect(lastScore(nights)).toMatchObject({ score: 53, feelingDelta: 3 });
+    nights[0] = night(0, { mood: 70, energy: 5, focus: 5, sleepMinutes: 300 });
+    expect(lastScore(nights)).toMatchObject({
+      score: 38,
+      sleepLoss: 12,
+      feelingDelta: 0,
+    });
+    nights[0] = night(0, { mood: 70, energy: 1, focus: 5 });
+    expect(lastScore(nights)).toMatchObject({ score: 48, feelingDelta: -1.8 });
+  });
+
+  it('constrains the displayed oxygen reference to the percentage scale', () => {
+    const nights = history().map((entry) => ({ ...entry, spo2: 99 }));
+    expect(lastScore(nights).measurements?.ranges.spo2).toEqual({
+      low: 97,
+      high: 100,
+    });
+  });
+});
+
+it('retains the independent Apple Health observation when Garmin supplies the score', () => {
+  const end = '2024-02-29';
+  const [point] = calculateNativeRecoveryV4(end, 1, [
+    { date: end, source: 'HealthKit', hrv: 64, rhr: 49, sleepMinutes: 420 },
+    { date: end, source: 'Garmin', hrv: 55, rhr: 54, sleepMinutes: 430 },
+  ]);
+  expect(point?.source).toBe('Garmin');
+  expect(point?.appleHealthNight).toEqual({
+    hrv: 64,
+    rhr: 49,
+    sleepMinutes: 420,
+    wrist: null,
+  });
+});

@@ -17,6 +17,9 @@ vi.mock('../middleware/authMiddleware.js', () => ({
   authenticate: (req: any, _res: any, next: any) => {
     req.userId = 'test-user-id';
     req.authenticatedUserId = 'test-user-id';
+    req.isImpersonatedSession = req.get('x-test-actor') === 'impersonated';
+    if (req.get('x-test-actor') === 'delegated')
+      req.originalUserId = 'delegate-id';
     next();
   },
 }));
@@ -37,6 +40,22 @@ describe('Synced Data Routes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
+
+  it.each(['impersonated', 'delegated'])(
+    'keeps snapshot source listing and deletion out of %s contexts',
+    async (actor) => {
+      const summary = await request(app)
+        .get('/api/synced-data/sources')
+        .set('x-test-actor', actor);
+      const deleted = await request(app)
+        .delete('/api/synced-data/sources/healthkit')
+        .set('x-test-actor', actor);
+      expect(summary.statusCode).toBe(403);
+      expect(deleted.statusCode).toBe(403);
+      expect(syncedDataService.getSyncedSources).not.toHaveBeenCalled();
+      expect(syncedDataService.deleteSyncedSource).not.toHaveBeenCalled();
+    }
+  );
 
   describe('GET /api/synced-data/sources', () => {
     it('returns the synced source summary for the user', async () => {

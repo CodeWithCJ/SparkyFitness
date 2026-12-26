@@ -5,6 +5,10 @@ import express, {
 } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
+import {
+  finalizeNativeRecoveryV4,
+  getNativeRecoveryV4,
+} from '../services/recoveryV4Service.js';
 import reportService from '../services/reportService.js';
 import dailyScoresService from '../services/dailyScoresService.js';
 import trainingCalendarService from '../services/trainingCalendarService.js';
@@ -50,6 +54,7 @@ async function ensureReportsPermission(
 const dailyScoresRateLimiter = createUserRateLimiter(60, 60_000);
 // A range scores up to a month of days, so it gets a smaller budget.
 const dailyScoresRangeRateLimiter = createUserRateLimiter(20, 60_000);
+const recoveryV4RateLimiter = createUserRateLimiter(20, 60_000);
 /**
  * @swagger
  * /reports:
@@ -451,6 +456,148 @@ router.get(
   authenticate,
   ownReportHandler(reportService.getFitnessFatigue)
 );
+/**
+ * @swagger
+ * /reports/recovery-v4:
+ *   get:
+ *     summary: Calculate Recovery V4 from stored sleep and morning measurements
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: end
+ *         schema: { type: 'string', format: 'date' }
+ *       - in: query
+ *         name: days
+ *         schema: { type: 'string', enum: ['7', '30', '90'], default: '7' }
+ *       - in: query
+ *         name: userId
+ *         schema: { type: 'string', format: 'uuid' }
+ *     responses:
+ *       200:
+ *         description: Recovery V4 points ordered by wake day.
+ *       400:
+ *         description: Invalid date or range.
+ *       403:
+ *         description: Reports permission is required for another profile.
+ */
+// codeql[js/missing-rate-limiting] recoveryV4RateLimiter is this repo's user-scoped limiter.
+router.get('/recovery-v4', authenticate, async (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  const actorId = req.authenticatedUserId ?? req.userId;
+  if (!actorId)
+    return res.status(401).json({ error: 'Authentication required.' });
+
+  const retryAfter = recoveryV4RateLimiter.hit(actorId);
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    return res
+      .status(429)
+      .json({ error: 'Too many requests. Please try again later.' });
+  }
+
+  const query = z
+    .object({
+      end: z.string().refine(isDayString).optional(),
+      days: z
+        .enum(['7', '30', '90'])
+        .default('7')
+        .transform((days): 7 | 30 | 90 =>
+          days === '7' ? 7 : days === '30' ? 30 : 90
+        ),
+      userId: z.uuid().optional(),
+    })
+    .safeParse(req.query);
+  if (!query.success) {
+    return res.status(400).json({ error: 'Invalid V4 report date or range.' });
+  }
+  const { end, days, userId } = query.data;
+  const targetUserId = userId ?? req.userId;
+  if (!targetUserId) {
+    return res.status(400).json({ error: 'Target User ID is required.' });
+  }
+  try {
+    if (!(await ensureReportsPermission(req, res, targetUserId))) return;
+    const ownerView =
+      req.authenticatedUserId === req.userId &&
+      targetUserId === req.authenticatedUserId &&
+      !req.isImpersonatedSession;
+    const result = await getNativeRecoveryV4(targetUserId, days, end, {
+      ownerView,
+      mayFinalize: ownerView && !req.apiKeyReadOnly,
+    });
+    if (!result) {
+      return res
+        .status(400)
+        .json({ error: 'End date cannot be in the future.' });
+    }
+    return res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+/**
+ * @swagger
+ * /reports/recovery-v4/finalize:
+ *   post:
+ *     summary: Save the current owner's ready Recovery V4 morning result once
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [date]
+ *             properties:
+ *               date: { type: 'string', format: 'date' }
+ *     responses:
+ *       200:
+ *         description: Fixed or provisional status and optional readiness time.
+ *       400:
+ *         description: The requested wake day must be the current local day.
+ *       403:
+ *         description: Only the authenticating diary owner may finalize.
+ */
+// codeql[js/missing-rate-limiting] recoveryV4RateLimiter is the user-scoped limiter.
+router.post('/recovery-v4/finalize', authenticate, async (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  const actorId = req.authenticatedUserId;
+  if (!actorId)
+    return res.status(401).json({ error: 'Authentication required.' });
+  if (req.userId !== actorId || req.isImpersonatedSession || req.apiKeyReadOnly)
+    return res
+      .status(403)
+      .json({ error: 'Only the diary owner may finalize Recovery V4.' });
+
+  const retryAfter = recoveryV4RateLimiter.hit(actorId);
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    return res
+      .status(429)
+      .json({ error: 'Too many requests. Please try again later.' });
+  }
+  const input = z
+    .strictObject({ date: z.string().refine(isDayString) })
+    .safeParse(req.body);
+  if (!input.success || Object.keys(req.query).length)
+    return res
+      .status(400)
+      .json({ error: 'A valid local wake date is required.' });
+  try {
+    const result = await finalizeNativeRecoveryV4(actorId, input.data.date);
+    if (!result)
+      return res
+        .status(400)
+        .json({ error: 'Only the current local day can be finalized.' });
+    return res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
 /**
  * @swagger
  * /reports/daily-scores/range:
