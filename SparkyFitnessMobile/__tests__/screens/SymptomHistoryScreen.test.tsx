@@ -73,6 +73,7 @@ const entry = (fields: Partial<SymptomEntryResponse>) =>
 // month: the migraine ran from the 12th to the 14th, the nausea is still going.
 const migraine = entry({
   id: 'migraine',
+  symptom_id: 'migraine-definition',
   symptom_name_snapshot: 'Migraine',
   entry_date: '2026-10-12',
   started_at: '2026-10-12T21:00:00.000Z',
@@ -145,6 +146,35 @@ describe('SymptomHistoryScreen day list', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('sorts filter chips by display name and filters renamed symptoms by their ID', () => {
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [
+        {
+          id: 'nausea-definition',
+          name: 'nausea',
+          display_name: 'Vertigo',
+          is_pinned: false,
+        },
+        {
+          id: 'migraine-definition',
+          name: 'migraine',
+          display_name: 'aura',
+          is_pinned: false,
+        },
+      ],
+    });
+    const screen = renderScreen();
+
+    expect(
+      screen
+        .getAllByText(/^(All|aura|Vertigo)$/)
+        .map((chip) => chip.props.children)
+    ).toEqual(['All', 'aura', 'Vertigo']);
+    fireEvent.press(screen.getByText('aura'));
+    expect(screen.getByText('Migraine')).toBeTruthy();
+    expect(screen.queryByText('Nausea')).toBeNull();
   });
 
   it('lists an episode on a later day it covers, from the month the calendar shows', () => {
