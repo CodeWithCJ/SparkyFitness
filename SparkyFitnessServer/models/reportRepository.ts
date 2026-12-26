@@ -869,6 +869,13 @@ async function getDailyNutritionTotalsRange(
     // lets a caller tell them from days with food logged.
     // Standalone synced caffeine is in the sums above but is not food logged.
     rangeSelects += `,\n              COUNT(fe.id) FILTER (WHERE NOT ${standaloneCaffeineSql('fe')})::int AS food_entry_count`;
+    // A day here only for that caffeine: neither food nor a supplement logged.
+    rangeSelects += `,\n              (COUNT(fe.id) FILTER (WHERE NOT ${standaloneCaffeineSql('fe')}) = 0
+                AND NOT EXISTS (
+                  SELECT 1 FROM medication_entries me
+                   WHERE me.user_id = $1 AND me.entry_date = d.entry_date
+                     AND ${supplementCountable('me')}
+                )) AS is_standalone_caffeine_only`;
     const result = await client.query(
       `SELECT d.entry_date,
               ${rangeSelects}

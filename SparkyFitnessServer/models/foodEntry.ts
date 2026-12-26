@@ -831,7 +831,16 @@ async function updateFoodEntryTime(
   return result.rows[0] || null;
 }
 
-async function getFoodEntriesByDate(userId: string, selectedDate: string) {
+/**
+ * The day's diary rows. Standalone synced caffeine is left out, or returned
+ * flagged with `is_standalone_caffeine` for a caller that needs both parts of
+ * the day from one read.
+ */
+async function getFoodEntriesByDate(
+  userId: string,
+  selectedDate: string,
+  { includeStandaloneCaffeine = false } = {}
+) {
   const client = await getClient(userId); // User-specific operation
   try {
     const result = await client.query(
@@ -884,14 +893,19 @@ async function getFoodEntriesByDate(userId: string, selectedDate: string) {
         -- Per-entry override photo, plus the parent food's own images so the
         -- diary can fall back when the entry has no override of its own.
         fe.images,
-        f.images AS food_images
+        f.images AS food_images${
+          includeStandaloneCaffeine
+            ? `,
+        ${standaloneCaffeineSql('fe')} AS is_standalone_caffeine`
+            : ''
+        }
        FROM food_entries fe
        LEFT JOIN meal_types mt ON fe.meal_type_id = mt.id
        LEFT JOIN food_entry_meals fem ON fe.food_entry_meal_id = fem.id
        LEFT JOIN food_variants fv ON fe.variant_id = fv.id
        LEFT JOIN foods f ON fe.food_id = f.id
        WHERE fe.user_id = $1 AND fe.entry_date = $2
-         AND NOT ${standaloneCaffeineSql('fe')}
+         ${includeStandaloneCaffeine ? '' : `AND NOT ${standaloneCaffeineSql('fe')}`}
        ORDER BY mt.sort_order ASC, fe.entry_time ASC NULLS LAST, fe.created_at`,
       [userId, selectedDate]
     );

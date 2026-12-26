@@ -12,16 +12,14 @@ import pg from 'pg';
 import { copyFingerprintFor } from '@workspace/shared';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { buildCoachTools } from '../ai/tools/coachTools.js';
+import { dayString } from '../ai/tools/formatting.js';
 import { endPool } from '../db/poolManager.js';
 import coachRepository from '../models/coachRepository.js';
 import compareRepository from '../models/compareRepository.js';
 import dailyCompletenessRepository from '../models/dailyCompletenessRepository.js';
 import engagementRepository from '../models/engagementRepository.js';
 import foodEntryRepository from '../models/foodEntry.js';
-import {
-  getNutrientDosesForWindow,
-  getStandaloneCaffeineMg,
-} from '../models/foodMisc.js';
+import { getNutrientDosesForWindow } from '../models/foodMisc.js';
 import reportRepository from '../models/reportRepository.js';
 import symptomContextRepository from '../models/symptomContextRepository.js';
 import yearInReviewRepository from '../models/yearInReviewRepository.js';
@@ -148,8 +146,6 @@ describe.runIf(RUN)('standalone synced caffeine', () => {
       [userId]
     );
     expect(rows.map((row) => row.mg)).toEqual([100, 166, 166]);
-    await expect(getStandaloneCaffeineMg(userId, DAY)).resolves.toBe(332);
-    await expect(getStandaloneCaffeineMg(randomUUID(), DAY)).resolves.toBe(0);
   });
 
   it.each([
@@ -276,9 +272,25 @@ describe.runIf(RUN)('standalone synced caffeine', () => {
     const month = await coachRepository.get30DayFoodAggregates(userId, DAY);
     expect(Number(month.days_logged)).toBe(1);
     expect(Number(month.avg_daily_calories)).toBe(60);
-    await expect(
-      coachRepository.getDailyCorrelationRows(userId, 2, DAY)
-    ).resolves.toBeDefined();
+    const correlation = await coachRepository.getDailyCorrelationRows(
+      userId,
+      2,
+      DAY
+    );
+    expect(
+      correlation.map((row: Record<string, unknown>) => [
+        dayString(row.entry_date),
+        Number(row.calories),
+      ])
+    ).toEqual([[DAY, 60]]);
+    // The caffeine-only day must not halve the daily averages.
+    const summary = await buildCoachTools(userId, 'UTC')
+      .sparky_get_health_summary.execute!(
+      { start_date: PREVIOUS_DAY, end_date: DAY },
+      toolOpts
+    );
+    expect(String(summary)).toMatch(/"days_logged":\s*1\b/);
+    expect(String(summary)).toMatch(/"avg_daily_calories":\s*60\b/);
   });
 
   it('copies a reviewed meal without them', async () => {

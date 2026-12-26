@@ -68,7 +68,10 @@ async function getHealthSummary(
     startDate,
     end
   );
-  const daysLogged = nutritionDays.length;
+  // Synced caffeine on its own is not a logged day, and would lower the averages.
+  const daysLogged = nutritionDays.filter(
+    (day: Record<string, unknown>) => !day.is_standalone_caffeine_only
+  ).length;
   const sumOf = (key: string) =>
     nutritionDays.reduce(
       (sum: number, day: Record<string, unknown>) =>

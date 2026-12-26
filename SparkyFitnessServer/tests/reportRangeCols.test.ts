@@ -90,6 +90,7 @@ describe('getDailyNutritionTotalsRange select list', () => {
       ),
       'legacy_ambiguous_entry_count',
       'food_entry_count',
+      'is_standalone_caffeine_only',
     ];
     expect(aliases).toEqual(expected);
     expect(new Set(aliases).size).toBe(aliases.length);
@@ -120,9 +121,9 @@ describe('getDailyNutritionTotalsRange select list', () => {
   // start summing a "water dose" from medication_entries) with nothing else
   // to catch it.
   it('does NOT select water_ml -- it is a sibling column, not a shared nutrient field', async () => {
-    // The food count's standalone-caffeine filter names water_ml without
+    // The standalone-caffeine filters name water_ml without
     // selecting it.
-    const sql = (await sqlOf()).replace(standaloneCaffeineSql('fe'), '');
+    const sql = (await sqlOf()).replaceAll(standaloneCaffeineSql('fe'), '');
     expect(FOOD_VARIANT_NUTRIENT_FIELDS).not.toContain('water_ml');
     expect(sql).not.toMatch(/\bas water_ml,?$/im);
     expect(sql).not.toContain('fe.water_ml');

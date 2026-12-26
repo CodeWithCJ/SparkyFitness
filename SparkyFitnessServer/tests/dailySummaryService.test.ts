@@ -65,7 +65,6 @@ vi.mock('../models/preferenceRepository.js', () => ({
 vi.mock('../models/foodMisc.js', () => ({
   default: {
     getDailySupplementTotals: vi.fn(),
-    getStandaloneCaffeineMg: vi.fn(async () => 0),
   },
 }));
 
@@ -1052,7 +1051,19 @@ describe('dailySummaryService standalone synced caffeine', () => {
     vi.clearAllMocks();
     vi.mocked(goalService.getUserGoals).mockResolvedValue({ calories: 2000 });
     vi.mocked(foodEntryService.getFoodEntriesByDate).mockResolvedValue([
-      { calories: 500, quantity: 100, serving_size: 100 },
+      {
+        calories: 500,
+        quantity: 100,
+        serving_size: 100,
+        is_standalone_caffeine: false,
+      },
+      {
+        calories: null,
+        caffeine_mg: '166',
+        quantity: '2',
+        serving_size: '1',
+        is_standalone_caffeine: true,
+      },
     ]);
     vi.mocked(getExerciseEntriesByDateV2).mockResolvedValue([]);
     vi.mocked(measurementRepository.getStepCaloriesForDate).mockResolvedValue(
@@ -1062,7 +1073,6 @@ describe('dailySummaryService standalone synced caffeine', () => {
     vi.mocked(foodRepository.getDailySupplementTotals).mockResolvedValue(
       supplements
     );
-    vi.mocked(foodRepository.getStandaloneCaffeineMg).mockResolvedValue(332);
   });
 
   const run = () =>
@@ -1082,20 +1092,17 @@ describe('dailySummaryService standalone synced caffeine', () => {
     });
     expect(summary.calorieBalance.eaten).toBe(500);
     expect(supplements.caffeine_mg).toBe(50);
-    expect(foodRepository.getStandaloneCaffeineMg).toHaveBeenCalledWith(
-      targetUserId,
-      date
-    );
+    expect(summary.foodEntries).toEqual([
+      { calories: 500, quantity: 100, serving_size: 100 },
+    ]);
+    expect(foodEntryService.getFoodEntriesByDate).toHaveBeenCalledTimes(1);
   });
 
-  test('keeps the supplement caffeine when the query fails', async () => {
-    vi.mocked(foodRepository.getStandaloneCaffeineMg).mockRejectedValue(
+  test('fails with the diary read instead of reporting no caffeine', async () => {
+    vi.mocked(foodEntryService.getFoodEntriesByDate).mockRejectedValue(
       new Error('unavailable')
     );
 
-    const summary = await run();
-
-    expect(summary.supplementTotals.caffeine_mg).toBe(50);
-    expect(summary.calorieBalance.eaten).toBe(500);
+    await expect(run()).rejects.toThrow('unavailable');
   });
 });

@@ -71,7 +71,7 @@ export async function getDailySummary({
   const [
     goals,
     adjustedGoals,
-    foodEntries,
+    diaryRows,
     exerciseSessions,
     waterResult,
     userProfile,
@@ -80,14 +80,15 @@ export async function getDailySummary({
     measurements,
     loggedSupplementTotals,
     deviceTotalRows,
-    standaloneCaffeineMg,
   ] = await Promise.all([
     goalService.getUserGoals(targetUserId, date, undefined, false),
     goalService.getUserGoals(targetUserId, date, undefined, true, {
       actorUserId,
       includeCheckin,
     }),
-    foodEntryService.getFoodEntriesByDate(actorUserId, targetUserId, date),
+    foodEntryService.getFoodEntriesByDate(actorUserId, targetUserId, date, {
+      includeStandaloneCaffeine: true,
+    }),
     getExerciseEntriesByDateV2(targetUserId, date),
     includeCheckin
       ? hydrationTotalsService
@@ -161,20 +162,23 @@ export async function getDailySummary({
             return [];
           })
       : [],
-    foodRepository
-      .getStandaloneCaffeineMg(targetUserId, date)
-      .catch((error: unknown) => {
-        log(
-          'warn',
-          `Standalone caffeine fetch failed for user ${targetUserId} on ${date}, defaulting to 0:`,
-          error
-        );
-        return 0;
-      }),
   ]);
 
-  // Standalone synced caffeine is not in `foodEntries`, and clients work out the
-  // day's total as those rows plus `supplementTotals`, so it travels here.
+  // Standalone synced caffeine is intake, not food. Clients work out the day's
+  // total as `foodEntries` plus `supplementTotals`, so it travels in the latter.
+  // Both parts come from one read: two would let a sync in between count a row
+  // twice or not at all.
+  const foodEntries = [];
+  let standaloneCaffeineMg = 0;
+  for (const { is_standalone_caffeine, ...entry } of diaryRows) {
+    if (is_standalone_caffeine) {
+      standaloneCaffeineMg +=
+        (Number(entry.caffeine_mg) * Number(entry.quantity)) /
+          Number(entry.serving_size) || 0;
+    } else {
+      foodEntries.push(entry);
+    }
+  }
   const supplementTotals =
     standaloneCaffeineMg > 0
       ? {
