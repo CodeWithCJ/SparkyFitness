@@ -20,6 +20,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: helm-chart-version-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
 jobs:
   update-chart-version:
     name: Sync Chart.yaml with the release
@@ -27,6 +31,7 @@ jobs:
     # which are not a new release.
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.event == 'release'
     # The app secrets live in this environment, which only main can use.
     environment: sync-app
@@ -34,7 +39,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           # create-pull-request authenticates through its token input.

@@ -224,3 +224,13 @@ ALTER TABLE public.global_settings
     ADD COLUMN IF NOT EXISTS enable_social BOOLEAN NOT NULL DEFAULT TRUE,
     ADD COLUMN IF NOT EXISTS social_blocked_words TEXT,
     ADD COLUMN IF NOT EXISTS social_report_contact TEXT;
+
+-- A child can post to family but cannot share by themselves, so their parents
+-- see those posts. New parent links get this from PARENT_PERMISSIONS.
+UPDATE public.family_access f
+   SET access_permissions = f.access_permissions || '{"can_view_social": true}'::jsonb
+  FROM public.child_account_parents p
+ WHERE f.is_parent_link
+   AND p.child_user_id = f.owner_user_id
+   AND p.parent_user_id = f.family_user_id
+   AND NOT f.access_permissions ? 'can_view_social';

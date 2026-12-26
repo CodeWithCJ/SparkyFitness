@@ -112,7 +112,7 @@ Each screen shows **Step N of 3**. **Save & continue** saves the step and opens 
 
 The check-in keeps to logging the day, so the photos step leaves out **Compare**, **Time-lapse** and the **Log weight** shortcuts (weight has its own step). Open Progress Photos from the Add menu for those.
 
-Like any other item in the **+** menu, you can move or hide **Daily Check-In** in **Settings → Quick Actions**.
+Like any other item in the **+** menu, you can move or hide **Daily Check-In** in **Settings → App Settings → Quick Actions**.
 
 If a tab is missing, check **Settings → Profile & Account → Features**.
 

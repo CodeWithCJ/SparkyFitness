@@ -34,6 +34,7 @@ concurrency:
 
 jobs:
   sync:
+    name: Sync translations
     # main only: English from another branch would remove newer keys from
     # Weblate, and its cleanup add-on would then delete their translations.
     # Scheduled runs only here, because forks have no app secrets.
@@ -52,7 +53,7 @@ jobs:
     steps:
       # 1. Checkout the main repository (SparkyFitness)
       - name: Checkout SparkyFitness
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: main-repo
           persist-credentials: false
@@ -63,7 +64,7 @@ jobs:
       # on disk while the steps below run.
       - name: Checkout SparkyFitnessTranslations
         id: translations
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: CodeWithCJ/SparkyFitnessTranslations
           path: translation-repo
@@ -444,7 +445,7 @@ jobs:
       - name: Merge the English pull request
         id: english_merge
         if: steps.english_gate.outcome == 'success'
-        uses: ./main-repo/.github/actions/merge-automation-pr
+        uses: $/.github/actions/merge-automation-pr
         with:
           token: ${{ steps.app_token.outputs.token }}
           repository: CodeWithCJ/SparkyFitnessTranslations

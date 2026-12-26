@@ -204,12 +204,24 @@ it('does not refresh another profile after a switch', async () => {
   expect(mockInvalidate).not.toHaveBeenCalled();
   expect(toast).not.toHaveBeenCalled();
 });
-it('never retries a failed probe through a legacy write and asks before using a confirmed old server', async () => {
+it.each([new Error('offline'), new HttpApiError('Proxy error', 404)])(
+  'does not suggest an upgrade or write on a failed probe (%s)',
+  async (error) => {
+    show();
+    api.mockRejectedValueOnce(error);
+    await click('Meal');
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Failed to copy entries.' })
+      )
+    );
+    expect(api).toHaveBeenCalledTimes(1);
+    expect(mockInvalidate).not.toHaveBeenCalled();
+  }
+);
+
+it('requires an update on a confirmed old server and can copy after upgrade', async () => {
   show();
-  api.mockRejectedValueOnce(new Error('offline'));
-  await click('Meal');
-  await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
-  expect(api).toHaveBeenCalledTimes(1);
   api.mockRejectedValueOnce(
     new HttpApiError(
       '<pre>Cannot GET /api/v2/meal-copies/capabilities</pre>',
@@ -217,11 +229,24 @@ it('never retries a failed probe through a legacy write and asks before using a 
     )
   );
   await click('Day');
-  await click('Continue');
   await waitFor(() =>
-    expect(api).toHaveBeenCalledWith(
-      '/food-entries/copy-all',
-      expect.objectContaining({ body: dates })
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Server update required',
+        description: expect.stringContaining('v1.14.1'),
+      })
     )
   );
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(api.mock.calls[0]?.[0]).toBe('/v2/meal-copies/capabilities');
+  expect(mockInvalidate).not.toHaveBeenCalled();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByText('Day')).toBeEnabled());
+  await click('Day');
+  await waitFor(() => expect(mockInvalidate).toHaveBeenCalledTimes(1));
+  expect(api.mock.calls.map(([url]) => url)).toEqual([
+    '/v2/meal-copies/capabilities',
+    '/v2/meal-copies/capabilities',
+    '/v2/meal-copies',
+  ]);
 });

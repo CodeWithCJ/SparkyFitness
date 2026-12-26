@@ -86,6 +86,7 @@ import {
   toStoredTotalCarbs,
   buildFoodUnitVariant,
   canAddFoodUnit,
+  quantityInExistingUnit,
   checkFoodUnitName,
   foodPortionReference,
   getFoodPortionUnit,
@@ -2610,6 +2611,36 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   // A unit picked under "Convert to" does not exist on the food yet: save it
   // first, then log the entry against it, so the unit is there next time.
   const addConvertedUnitEntry = async (unit: FoodUnitVariant) => {
+    // Saving a unit edits the food, which only its owner may do; anyone else
+    // logs the same amount in the serving they converted from.
+    const factor = shownUnitVariant
+      ? convertQuantityToUnit(
+          1,
+          unit.serving_unit,
+          shownUnitVariant.serving_unit
+        )
+      : undefined;
+    if (
+      shownUnitVariant?.id &&
+      factor !== undefined &&
+      !canAddFoodUnit({
+        saved: true,
+        ownerId: activeItem.userId,
+        viewerId: profile?.id,
+      })
+    ) {
+      const payload = buildFoodEntryPayload();
+      addEntry({
+        createEntryPayload: {
+          ...payload,
+          quantity: quantityInExistingUnit(payload.quantity, factor),
+          variant_id: shownUnitVariant.id,
+          unit: shownUnitVariant.serving_unit,
+        },
+        ...entryPhotoInput(),
+      });
+      return;
+    }
     let created: FoodVariantDetail;
     try {
       created = await createVariant(

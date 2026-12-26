@@ -1,7 +1,13 @@
+import './helpers/recipeBookFeatures';
 import { fireEvent, render } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import RecipesTabScreen from '../../src/screens/RecipesTabScreen';
 import { useMealSearch, useMeals, useServerConnection } from '../../src/hooks';
+
+// Needs a navigator, which these tests render without.
+jest.mock('../../src/hooks/useHideNativeHeaderOnScroll', () => ({
+  useHideNativeHeaderOnScroll: jest.fn(),
+}));
 
 jest.mock('../../src/hooks', () => ({
   useMeals: jest.fn(),

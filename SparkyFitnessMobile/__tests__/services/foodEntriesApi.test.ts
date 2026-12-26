@@ -1,10 +1,8 @@
-import { getDeviceTimezone } from '../../src/utils/dateUtils';
 import {
   createFoodEntry,
   updateFoodEntry,
   deleteFoodEntry,
-  copyFoodEntries,
-  copyFoodEntriesFromYesterday,
+  canCopyMealsAtomically,
   copyReviewedFoodEntriesFromUser,
   copySelectedFoodEntriesFromUser,
   copyReviewedFoodEntriesToUser,
@@ -538,92 +536,36 @@ describe('foodEntriesApi', () => {
     });
   });
 
-  describe('copyFoodEntries', () => {
+  describe('canCopyMealsAtomically', () => {
     const testConfig: ServerConfig = {
       id: 'test-id',
       url: 'https://example.com',
       apiKey: 'test-api-key-12345',
     };
 
-    const payload = {
-      sourceDate: '2024-06-15',
-      sourceMealType: 'breakfast',
-      targetDate: '2024-06-16',
-      targetMealType: 'lunch',
-    };
-
-    test('sends the device timezone for both current-time copy actions', async () => {
-      mockGetActiveServerConfig.mockResolvedValue(testConfig);
-      mockFetch.mockResolvedValue({ ok: true, json: async () => [] });
-      const yesterday = { mealType: 'lunch', targetDate: payload.targetDate };
-      await copyFoodEntries({ ...payload, useCurrentTime: true });
-      await copyFoodEntriesFromYesterday({
-        ...yesterday,
-        useCurrentTime: true,
-      });
-      for (const body of [payload, yesterday]) {
-        expect(mockFetch).toHaveBeenCalledWith(
-          expect.any(String),
-          expect.objectContaining({
-            body: JSON.stringify({
-              ...body,
-              useCurrentTime: true,
-              copyTimezone: getDeviceTimezone(),
-            }),
-          })
-        );
-      }
-    });
-
-    test('sends POST to /api/food-entries/copy with JSON body', async () => {
-      mockGetActiveServerConfig.mockResolvedValue(testConfig);
-      mockFetch.mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve([]),
-      });
-
-      await copyFoodEntries(payload);
-
-      expect(mockFetch).toHaveBeenCalledWith(
-        'https://example.com/api/food-entries/copy',
-        expect.objectContaining({
-          method: 'POST',
-          headers: expect.objectContaining({
-            'Content-Type': 'application/json',
-          }),
-          body: JSON.stringify(payload),
-        })
-      );
-    });
-
-    test('resolves on success (returns void)', async () => {
-      mockGetActiveServerConfig.mockResolvedValue(testConfig);
-      mockFetch.mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve([{ id: 'copied-1' }]),
-      });
-
-      await expect(copyFoodEntries(payload)).resolves.toBeUndefined();
-    });
-
-    test('throws on non-OK response', async () => {
-      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+    test('recognizes the missing capability route without attempting a write', async () => {
       mockFetch.mockResolvedValue({
         ok: false,
-        status: 403,
-        text: () => Promise.resolve('Forbidden'),
+        status: 404,
+        text: async () =>
+          '<pre>Cannot GET /api/v2/meal-copies/capabilities</pre>',
       });
-
-      await expect(copyFoodEntries(payload)).rejects.toThrow(
-        'Server error: 403 - Forbidden'
+      await expect(canCopyMealsAtomically(testConfig)).resolves.toBe(false);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://example.com/api/v2/meal-copies/capabilities',
+        expect.objectContaining({ method: 'GET' })
       );
     });
 
-    test('throws when no server config', async () => {
-      mockGetActiveServerConfig.mockResolvedValue(null);
-
-      await expect(copyFoodEntries(payload)).rejects.toThrow(
-        'Server configuration not found.'
+    test('propagates a proxy 404 instead of recommending a server update', async () => {
+      mockFetch.mockResolvedValue({
+        ok: false,
+        status: 404,
+        text: async () => 'missing upstream',
+      });
+      await expect(canCopyMealsAtomically(testConfig)).rejects.toThrow(
+        'missing upstream'
       );
     });
   });

@@ -19,7 +19,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { rotateAllChatConversationIds } from '@/utils/chatConversationId';
 
 // Query hooks for fetching data
-export const useAIServices = () => {
+export const useAIServices = (options?: { enabled?: boolean }) => {
   const { t } = useTranslation();
   const { user } = useAuth();
 
@@ -29,7 +29,7 @@ export const useAIServices = () => {
     // Wait until the identity lookup has actually told us which account this
     // is. Firing on "not yet known" means every page load spends one doomed
     // 403 against an endpoint the demo sandbox can never use.
-    enabled: user?.isDemo === false,
+    enabled: (options?.enabled ?? true) && user?.isDemo === false,
     staleTime: 0,
     meta: {
       errorMessage: t(

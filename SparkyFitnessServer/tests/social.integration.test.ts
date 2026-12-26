@@ -18,6 +18,7 @@ import {
 } from '@workspace/shared';
 import { endPool, getClient, getSystemClient } from '../db/poolManager.js';
 import rateLimitWindowRepository from '../models/rateLimitWindowRepository.js';
+import { PARENT_PERMISSIONS } from '../services/childAccountService.js';
 import * as interactions from '../services/social/interactionService.js';
 import * as people from '../services/social/peopleService.js';
 import * as posts from '../services/social/postService.js';
@@ -539,6 +540,49 @@ describe.skipIf(!RUN)('Social', () => {
       )
     ).rejects.toMatchObject({ status: 429 });
     await interactions.deleteComment(pending, comment.id);
+  });
+
+  it('keeps a child account to family, and shows that to a parent', async () => {
+    const child = stranger;
+    const parent = pending;
+    await system(
+      `INSERT INTO public.child_accounts (child_user_id, ends_at, dob_editable_until)
+       VALUES ($1, now() + interval '1 year', now())`,
+      [child]
+    );
+    await system(
+      `INSERT INTO public.child_account_parents
+         (child_user_id, parent_user_id, parent_email, status)
+       VALUES ($1, $2, $3, 'active')`,
+      [child, parent, `social-${parent}@example.test`]
+    );
+    await system(
+      `INSERT INTO public.family_access
+         (owner_user_id, family_user_id, family_email, access_permissions,
+          is_active, status, is_parent_link)
+       VALUES ($1, $2, $3, $4, true, 'active', true)`,
+      [child, parent, `social-${parent}@example.test`, PARENT_PERMISSIONS]
+    );
+    const write = (audience: string) =>
+      posts.createPost(
+        child,
+        createSocialPostBodySchema.parse({
+          audience,
+          body: audience,
+        }) as CreateSocialPostBody,
+        []
+      );
+    await expect(write('public')).rejects.toMatchObject({ status: 403 });
+    await write('family');
+    const seen = async (viewer: string) =>
+      (await posts.listFeed(viewer, 'author', undefined, child)).items.map(
+        (item) => item.body
+      );
+    expect(await seen(parent)).toEqual(['family']);
+    expect(await seen(follower)).toEqual([]);
+    await system('DELETE FROM public.child_accounts WHERE child_user_id = $1', [
+      child,
+    ]);
   });
 
   it('lets only moderation hide a post, and keeps it hidden', async () => {

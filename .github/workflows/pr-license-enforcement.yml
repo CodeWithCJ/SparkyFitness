@@ -12,10 +12,7 @@ on:
     - cron: '0 * * * *' # hourly
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pull-requests: write
-  issues: write
+permissions: {}
 
 concurrency:
   group: pr-license-enforcement
@@ -24,17 +21,21 @@ concurrency:
 jobs:
   enforce:
     name: Close PRs without a license agreement
+    permissions:
+      contents: read
+      pull-requests: write # Read the license policy, comment and close unsigned PRs.
+      issues: write # Manage comments and labels.
     runs-on: ubuntu-latest
 
     steps:
       # Scheduled runs always check out the default branch, so this is repo-owned code.
       - name: Check out policy rules
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Sweep open PRs
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const policy = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/pr-policy.cjs`);

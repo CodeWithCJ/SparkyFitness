@@ -11,6 +11,9 @@ Grants live in `family_access.access_permissions` (JSONB booleans: `can_manage_d
 - **Inheritance:** a `reports`/`can_view_reports` (or `calorie`) grant adds *read* on `mood`, `goals`, `exercise`, `fasting`, `sleep`, `water`; write types are not inherited. `symptoms_read` lists `can_view_reports` explicitly.
 - **Owner-only:** cycle/pregnancy are **not** delegatable (no `checkPermissionMiddleware`; RLS restricts to owner — `routes/v2/cycleRoutes.ts`). There is no `cycle` permission. Cycle-hub symptoms are stored in `symptom_entries` with `source = 'cycle'`; that table's policy hides those rows from every delegate.
 
+- **Accept first (#3006):** a new share is inactive until the other person accepts (`services/familyShareService.ts`); never create an active `family_access` row from a client value. `is_parent_link` rows are written only by `services/childAccountService.ts`.
+- **Account actions** (`/api/v2/account`) always use `authenticatedUserId`, never the switched account. Sensitive ones call `requireFreshProof`.
+
 Test: `tests/permissionUtils.test.ts`.
 
 ## Domain → Permission Mapping

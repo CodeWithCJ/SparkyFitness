@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { SettingsTarget } from './SettingsTarget';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import {
@@ -85,85 +86,98 @@ export default function GuidedWorkoutSettingsSection() {
         })}
       </Text>
 
-      <SettingsRow
-        title={t('guidedWorkout.settings.enabled', {
-          defaultValue: 'Guided mode',
-        })}
-        subtitle={t('guidedWorkout.settings.enabledSubtitle', {
-          defaultValue:
-            'Speaks each exercise and its target, counts you in, runs timed sets on their own, and moves to the next set. Cues play with the phone on silent, and the screen stays on during the workout.',
-        })}
-        subtitleNumberOfLines={0}
-        rightAccessory={
-          <Switch
-            value={enabled}
-            onValueChange={setEnabled}
-            accessibilityLabel={t('guidedWorkout.settings.enabled', {
-              defaultValue: 'Guided mode',
-            })}
-          />
+      <SettingsTarget
+        id="guidedMode"
+        standsInFor={
+          enabled ? [] : ['guidedVoice', 'guidedRate', 'guidedCountdown']
         }
-      />
+      >
+        <SettingsRow
+          title={t('guidedWorkout.settings.enabled', {
+            defaultValue: 'Guided mode',
+          })}
+          subtitle={t('guidedWorkout.settings.enabledSubtitle', {
+            defaultValue:
+              'Speaks each exercise and its target, counts you in, runs timed sets on their own, and moves to the next set. Cues play with the phone on silent, and the screen stays on during the workout.',
+          })}
+          subtitleNumberOfLines={0}
+          rightAccessory={
+            <Switch
+              value={enabled}
+              onValueChange={setEnabled}
+              accessibilityLabel={t('guidedWorkout.settings.enabled', {
+                defaultValue: 'Guided mode',
+              })}
+            />
+          }
+        />
+      </SettingsTarget>
 
       {enabled && (
         <>
-          <SettingsRow
-            title={t('guidedWorkout.settings.voice', {
-              defaultValue: 'Voice',
-            })}
-            rightAccessory={
-              <BottomSheetPicker
-                value={voice.value}
-                options={voice.options}
-                onSelect={voice.onSelect}
-                title={t('guidedWorkout.settings.voice', {
-                  defaultValue: 'Voice',
-                })}
-                containerStyle={PICKER_WIDTH}
-              />
-            }
-            subtitle={voice.hint ?? undefined}
-            subtitleNumberOfLines={0}
-          />
+          <SettingsTarget id="guidedVoice">
+            <SettingsRow
+              title={t('guidedWorkout.settings.voice', {
+                defaultValue: 'Voice',
+              })}
+              rightAccessory={
+                <BottomSheetPicker
+                  value={voice.value}
+                  options={voice.options}
+                  onSelect={voice.onSelect}
+                  title={t('guidedWorkout.settings.voice', {
+                    defaultValue: 'Voice',
+                  })}
+                  containerStyle={PICKER_WIDTH}
+                />
+              }
+              subtitle={voice.hint ?? undefined}
+              subtitleNumberOfLines={0}
+            />
+          </SettingsTarget>
 
-          <SettingsRow
-            title={t('guidedWorkout.settings.rate', {
-              defaultValue: 'Speech rate',
-            })}
-            rightAccessory={
-              <BottomSheetPicker
-                value={rate}
-                options={rateOptions}
-                onSelect={setRate}
-                title={t('guidedWorkout.settings.rate', {
-                  defaultValue: 'Speech rate',
-                })}
-                containerStyle={PICKER_WIDTH}
-              />
-            }
-          />
+          <SettingsTarget id="guidedRate">
+            <SettingsRow
+              title={t('guidedWorkout.settings.rate', {
+                defaultValue: 'Speech rate',
+              })}
+              rightAccessory={
+                <BottomSheetPicker
+                  value={rate}
+                  options={rateOptions}
+                  onSelect={setRate}
+                  title={t('guidedWorkout.settings.rate', {
+                    defaultValue: 'Speech rate',
+                  })}
+                  containerStyle={PICKER_WIDTH}
+                />
+              }
+            />
+          </SettingsTarget>
 
-          <SettingsRow
-            title={t('guidedWorkout.settings.countdown', {
-              defaultValue: 'Get-ready countdown',
-            })}
-            subtitle={t('guidedWorkout.settings.countdownSubtitle', {
-              defaultValue:
-                'Before the first exercise and before each timed set.',
-            })}
-            subtitleNumberOfLines={0}
-            rightAccessory={
-              <BottomSheetPicker
-                value={countdownSec}
-                options={countdownOptions}
-                onSelect={setCountdownSec}
-                title={t('guidedWorkout.settings.countdown', {
-                  defaultValue: 'Get-ready countdown',
-                })}
-                containerStyle={PICKER_WIDTH}
-              />
-            }
-          />
+          <SettingsTarget id="guidedCountdown">
+            <SettingsRow
+              title={t('guidedWorkout.settings.countdown', {
+                defaultValue: 'Get-ready countdown',
+              })}
+              subtitle={t('guidedWorkout.settings.countdownSubtitle', {
+                defaultValue:
+                  'Before the first exercise and before each timed set.',
+              })}
+              subtitleNumberOfLines={0}
+              rightAccessory={
+                <BottomSheetPicker
+                  value={countdownSec}
+                  options={countdownOptions}
+                  onSelect={setCountdownSec}
+                  title={t('guidedWorkout.settings.countdown', {
+                    defaultValue: 'Get-ready countdown',
+                  })}
+                  containerStyle={PICKER_WIDTH}
+                />
+              }
+            />
+          </SettingsTarget>
 
           <Button
             variant="ghost"

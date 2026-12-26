@@ -40,7 +40,6 @@ import exerciseEntryDb from '../models/exerciseEntry.js';
 import { deleteFoodAndDependencies } from '../models/food.js';
 import { getFoodEntriesByDateAndMealType } from '../models/foodEntry.js';
 import {
-  copyFoodEntries,
   copyFoodEntriesFromUser,
   copyFoodEntriesToUser,
   copyReviewedFoodEntriesFromUser,
@@ -317,6 +316,13 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     workout_presets: 'library',
     // bespoke / custom policies
     admin_activity_logs: 'custom',
+    account_invites: 'custom',
+    child_accounts: 'custom',
+    child_account_parents: 'custom',
+    account_recovery_codes: 'owner',
+    account_recovery_contacts: 'custom',
+    account_recovery_requests: 'custom',
+    account_security_events: 'owner',
     custom_food_source_config: 'custom',
     ai_service_settings: 'custom',
     exercise_entry_activity_details: 'custom',
@@ -662,14 +668,16 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       }
 
       it('copies within the same diary', async () => {
-        await copyFoodEntries(
-          OWNER,
-          OWNER,
+        await createOrReplayMealCopy(OWNER, OWNER, {
+          client_id: randomUUID(),
+          expectedOwnerId: OWNER,
+          kind: 'meal',
           sourceDate,
-          mealTypeId,
-          '2026-10-21',
-          mealTypeId
-        );
+          sourceMealTypeId: mealTypeId,
+          targetMealTypeId: mealTypeId,
+          targetDates: ['2026-10-21'],
+          useCurrentTime: false,
+        });
         await expectCopy(OWNER, mealTypeId, '2026-10-21');
       });
 

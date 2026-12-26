@@ -8,10 +8,7 @@ on:
     workflows: ["Publish Docker Images"]
     types: [completed]
 
-permissions:
-  contents: read
-  issues: write
-  pull-requests: read
+permissions: {}
 
 concurrency:
   group: release-published-notification-${{ github.event.workflow_run.head_branch }}
@@ -20,16 +17,21 @@ concurrency:
 jobs:
   notify-resolved-issues:
     name: Notify Resolved Issues
+    permissions:
+      contents: read
+      issues: write # Find merged PRs and notify linked issues.
+      pull-requests: read # Find the PRs linked to issues.
     runs-on: ubuntu-latest
     # workflow_run fires on failure too, and for manual rebuilds of the images,
     # which are not a new release.
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.event == 'release'
 
     steps:
       - name: Comment on resolved issues
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const owner = context.repo.owner;

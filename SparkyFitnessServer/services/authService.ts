@@ -6,6 +6,8 @@ import familyAccessRepository from '../models/familyAccessRepository.js';
 import { log } from '../config/logging.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import { canActForUser } from '../utils/actForUser.js';
+import { recordAccountEvent } from './accountEventService.js';
+import { redactForOwner } from './familyShareService.js';
 import adminActivityLogRepository from '../models/adminActivityLogRepository.js';
 import type { MenstruationStatus } from '@workspace/shared';
 /**
@@ -26,19 +28,6 @@ async function getUser(authenticatedUserId: any) {
       `Error fetching user ${authenticatedUserId} in authService:`,
       error
     );
-    throw error;
-  }
-}
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function findUserIdByEmail(email: any) {
-  try {
-    const user = await userRepository.findUserIdByEmail(email);
-    if (!user) {
-      throw new Error('User not found.');
-    }
-    return user.id;
-  } catch (error) {
-    log('error', `Error finding user by email ${email} in authService:`, error);
     throw error;
   }
 }
@@ -292,72 +281,21 @@ async function getFamilyAccessEntries(authenticatedUserId: any) {
       await familyAccessRepository.getFamilyAccessEntriesByUserId(
         authenticatedUserId
       );
-    return entries;
+    // A waiting request shows only to its owner here, and without saying
+    // whether the email has an account. The invitee answers it separately.
+    return entries
+      .filter(
+        (entry: { status: string | null; owner_user_id: string }) =>
+          entry.status !== 'pending' ||
+          entry.owner_user_id === authenticatedUserId
+      )
+      .map(redactForOwner);
   } catch (error) {
     log('error', 'Error fetching family access entries in authService:', error);
     throw error;
   }
 }
 
-async function createFamilyAccessEntry(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entryData: any
-) {
-  try {
-    return await familyAccessRepository.createFamilyAccessEntry(
-      authenticatedUserId,
-      entryData.family_user_id,
-      entryData.family_email,
-      entryData.access_permissions,
-      entryData.access_end_date,
-      entryData.status
-    );
-  } catch (error) {
-    log('error', 'Error creating family access entry in authService:', error);
-    throw error;
-  }
-}
-
-async function updateFamilyAccessEntry(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  id: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any
-) {
-  try {
-    const updatedEntry = await familyAccessRepository.updateFamilyAccessEntry(
-      id,
-      authenticatedUserId,
-      updateData.access_permissions,
-      updateData.access_end_date,
-      updateData.is_active,
-      updateData.status
-    );
-    if (!updatedEntry) throw new Error('Family access entry not found.');
-    return updatedEntry;
-  } catch (error) {
-    log('error', 'Error updating family access entry in authService:', error);
-    throw error;
-  }
-}
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteFamilyAccessEntry(authenticatedUserId: any, id: any) {
-  try {
-    const success = await familyAccessRepository.deleteFamilyAccessEntry(
-      id,
-      authenticatedUserId
-    );
-    if (!success) throw new Error('Family access entry not found.');
-    return true;
-  } catch (error) {
-    log('error', 'Error deleting family access entry in authService:', error);
-    throw error;
-  }
-}
 async function updateUserMfaSettings(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
@@ -431,13 +369,18 @@ async function logAdminAction(
       actionType,
       actionDetails
     );
+    // The person it was done to sees it in their account history.
+    if (targetUserId && targetUserId !== adminUserId) {
+      await recordAccountEvent(targetUserId, adminUserId, 'admin_action', {
+        action: actionType,
+      });
+    }
   } catch (error) {
     log('error', 'Error logging admin action:', error);
     // Silent fail for logging to prevent breaking main admin actions
   }
 }
 export { getUser };
-export { findUserIdByEmail };
 export { generateUserApiKey };
 export { deleteUserApiKey };
 export { getAccessibleUsers };
@@ -450,15 +393,11 @@ export { updateUserEmail };
 export { canAccessUserData };
 export { checkFamilyAccess };
 export { getFamilyAccessEntries };
-export { createFamilyAccessEntry };
-export { updateFamilyAccessEntry };
-export { deleteFamilyAccessEntry };
 export { updateUserMfaSettings };
 export { resetUserMfa };
 export { logAdminAction };
 export default {
   getUser,
-  findUserIdByEmail,
   generateUserApiKey,
   deleteUserApiKey,
   getAccessibleUsers,
@@ -471,9 +410,6 @@ export default {
   canAccessUserData,
   checkFamilyAccess,
   getFamilyAccessEntries,
-  createFamilyAccessEntry,
-  updateFamilyAccessEntry,
-  deleteFamilyAccessEntry,
   updateUserMfaSettings,
   resetUserMfa,
   logAdminAction,

@@ -40,6 +40,7 @@ jobs:
           github.event.pull_request.head.repo.full_name == github.repository &&
           startsWith(github.event.pull_request.head.ref, 'i18n/')) ||
         (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+          github.event.workflow_run.head_repository.full_name == github.repository &&
           startsWith(github.event.workflow_run.head_branch, 'i18n/')) ||
         (github.event_name == 'check_suite' &&
           startsWith(github.event.check_suite.head_branch, 'i18n/'))
@@ -51,14 +52,14 @@ jobs:
     # GITHUB_TOKEN only checks out the allowlist and reads workflow runs, for
     # the CI Tests check below. The app token does the rest.
     permissions:
-      actions: read
+      actions: read # Check workflow runs before merging.
       contents: read
 
     steps:
       # The default branch's copy of the allowlist, never the PR's: on every
       # trigger here the checkout is main, and no PR code is checked out.
       - name: Checkout the allowlist
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/scripts
           persist-credentials: false

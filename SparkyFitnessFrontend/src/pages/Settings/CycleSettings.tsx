@@ -443,7 +443,7 @@ export default function CycleSettings() {
             <Separator />
 
             {/* Conditions Multi-select */}
-            <div className="space-y-2">
+            <div id="settings-conditions" className="space-y-2">
               <Label className="text-sm font-semibold">
                 {t('settings.cycle.conditions', 'Health Conditions')}
               </Label>
@@ -498,7 +498,10 @@ export default function CycleSettings() {
             <Separator />
 
             {/* Data Export */}
-            <div className="flex items-center justify-between py-2">
+            <div
+              id="settings-export"
+              className="flex items-center justify-between py-2"
+            >
               <div className="space-y-0.5">
                 <Label className="text-sm font-semibold">
                   {t('settings.cycle.exportData', 'Export your data')}

@@ -1,3 +1,4 @@
+import { settingsSectionElementId } from '@/hooks/Settings/useOpenSettingsSections';
 import {
   AccordionItem,
   AccordionTrigger,
@@ -12,7 +13,8 @@ export const DeveloperResources = () => {
   return (
     <AccordionItem
       value="developer-resources"
-      className="border rounded-lg mb-4"
+      id={settingsSectionElementId('developer-resources')}
+      className="border rounded-lg mb-4 scroll-mt-4"
     >
       <AccordionTrigger
         className="flex items-center gap-2 p-4 hover:no-underline"

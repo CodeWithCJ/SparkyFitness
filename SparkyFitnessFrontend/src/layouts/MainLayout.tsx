@@ -48,6 +48,7 @@ import { visibleModuleTabs } from '@/constants/webTabs';
 import { useChallengesAvailable } from '@/hooks/Challenges/useChallenges';
 import { useSocialStatus } from '@/hooks/Social/useSocial';
 import { cn } from '@/lib/utils';
+import { AccountNoticeBanner } from '@/components/Account/AccountNoticeBanner';
 import { getGridClassNormal } from '@/utils/layout';
 
 const SHOW_SPONSOR_BUTTON = true;
@@ -616,6 +617,8 @@ const MainLayout: React.FC<MainLayoutProps> = ({
             ))}
           </div>
         </nav>
+
+        <AccountNoticeBanner showRequests={!isActingOnBehalf} />
 
         <div className="pb-16 sm:pb-0">
           {/* Don't mount a disallowed page while the redirect effect runs, or it
