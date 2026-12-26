@@ -1064,6 +1064,13 @@ describe('dailySummaryService standalone synced caffeine', () => {
         serving_size: '1',
         is_standalone_caffeine: true,
       },
+      {
+        calories: null,
+        caffeine_mg: '80',
+        quantity: '1',
+        serving_size: null,
+        is_standalone_caffeine: true,
+      },
     ]);
     vi.mocked(getExerciseEntriesByDateV2).mockResolvedValue([]);
     vi.mocked(measurementRepository.getStepCaloriesForDate).mockResolvedValue(
@@ -1096,6 +1103,12 @@ describe('dailySummaryService standalone synced caffeine', () => {
       { calories: 500, quantity: 100, serving_size: 100 },
     ]);
     expect(foodEntryService.getFoodEntriesByDate).toHaveBeenCalledTimes(1);
+    expect(foodEntryService.getFoodEntriesByDate).toHaveBeenCalledWith(
+      actorUserId,
+      targetUserId,
+      date,
+      { includeStandaloneCaffeine: true }
+    );
   });
 
   test('fails with the diary read instead of reporting no caffeine', async () => {

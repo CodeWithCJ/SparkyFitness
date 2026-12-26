@@ -172,9 +172,12 @@ export async function getDailySummary({
   let standaloneCaffeineMg = 0;
   for (const { is_standalone_caffeine, ...entry } of diaryRows) {
     if (is_standalone_caffeine) {
-      standaloneCaffeineMg +=
-        (Number(entry.caffeine_mg) * Number(entry.quantity)) /
-          Number(entry.serving_size) || 0;
+      // serving_size can be NULL; like the SQL totals, such a row adds nothing.
+      const servingSize = Number(entry.serving_size);
+      if (servingSize > 0) {
+        standaloneCaffeineMg +=
+          (Number(entry.caffeine_mg) * Number(entry.quantity)) / servingSize;
+      }
     } else {
       foodEntries.push(entry);
     }
