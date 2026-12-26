@@ -128,11 +128,19 @@ export async function findCoachCompareLink(
     );
   if (questionIds.length === 0) return null;
 
-  const told = await aiCoachRepository.getLastSignsByRule(
-    userId,
-    coachId,
-    addDays(today, -COACH_COMPARE_REPEAT_DAYS)
-  );
+  let told: Map<string, string>;
+  try {
+    told = await aiCoachRepository.getLastSignsByRule(
+      userId,
+      coachId,
+      addDays(today, -COACH_COMPARE_REPEAT_DAYS)
+    );
+  } catch (error) {
+    // Without the history a link could be repeated, and an error here would
+    // cost the other coaches their messages too.
+    log('warn', 'Coach patterns: message history lookup failed', error);
+    return null;
+  }
   let clearest: CoachCompareLink | null = null;
   for (const questionId of questionIds) {
     const result = await askCompare(userId, questionId, today);

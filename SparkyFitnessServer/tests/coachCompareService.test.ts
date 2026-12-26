@@ -208,6 +208,13 @@ describe('findCoachCompareLink', () => {
     expect((await find())?.questionId).toBe('steps_sleep');
   });
 
+  it('stays quiet when its message history cannot be read', async () => {
+    answer({ 'steps>timeAsleep': linked() });
+    mocks.getLastSignsByRule.mockRejectedValue(new Error('boom'));
+    expect(await find()).toBeNull();
+    expect(mocks.getCompare).not.toHaveBeenCalled();
+  });
+
   it('asks nothing when no question is left', async () => {
     expect(await find([])).toBeNull();
     expect(mocks.getLastSignsByRule).not.toHaveBeenCalled();

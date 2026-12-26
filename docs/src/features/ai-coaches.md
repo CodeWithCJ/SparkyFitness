@@ -76,7 +76,7 @@ Each coach has **Changes to your data**, which covers what Sparky may change whe
 
 A coach's messages arrive in Sparky chat, in a thread of their own. On the website the chat button shows a red dot with the number of unread messages; in the app the Ask Sparky card does. Opening it takes you to the newest one. Use the picker at the top of the chat to switch between Sparky and your coaches. Each message shows the coach's name and a small **Because** line with the numbers behind it. Reply in a coach's thread and you talk to Sparky with that coach's focus and data access.
 
-On every message you can say **This helped** or **This did not help**. Three "did not help" on the same topic within 30 days and the coach stops bringing it up, and tells you so; **What my coaches know** (website) lists those topics so you can turn them back on.
+On every message you can say **This helped** or **This did not help**. Three "did not help" on the same topic within 30 days and the coach stops bringing it up, and tells you so (for **Patterns** one is enough, because it rarely repeats itself); **What my coaches know** (website) lists those topics so you can turn them back on.
 
 ### Suggestions
 

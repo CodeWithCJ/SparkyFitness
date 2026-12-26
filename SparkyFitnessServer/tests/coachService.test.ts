@@ -317,6 +317,27 @@ describe('reactToNudge', () => {
     });
   });
 
+  it('mutes a question of the patterns coach on the first thumbs-down', async () => {
+    mocks.repo.getNudge.mockResolvedValue({
+      ...nudge,
+      rule_key: 'steps_sleep',
+    });
+    mocks.repo.getCoachById.mockResolvedValue({
+      id: 'c1',
+      builtin_key: 'patterns',
+      rules: { version: 1, rules: [] },
+    });
+    mocks.repo.countRecentDownvotes.mockResolvedValue(1);
+    expect((await coachService.reactToNudge('u1', 'n1', -1)).muted_rule).toBe(
+      'steps_sleep'
+    );
+    const [, builtinKey, , patch] = mocks.repo.upsertBuiltinCoach.mock.calls[0];
+    expect(builtinKey).toBe('patterns');
+    expect(patch.rules.rules).toEqual([
+      { id: 'steps_sleep', enabled: false, muted: 'feedback' },
+    ]);
+  });
+
   it('switches off the matching rule of a custom coach', async () => {
     mocks.repo.getNudge.mockResolvedValue({ ...nudge, rule_key: 'water' });
     mocks.repo.countRecentDownvotes.mockResolvedValue(3);

@@ -54,6 +54,9 @@ const DEFAULT_PROFILE: CoachProfileRow = {
 };
 
 const MUTE_AFTER_DOWNVOTES = 3;
+/** The patterns coach leaves 90 days between two messages on the same link, so
+ * it would hardly ever get three inside 30 days. */
+const PATTERNS_MUTE_AFTER_DOWNVOTES = 1;
 const EMPTY_RULES: CoachRules = { version: 1, rules: [] };
 
 export class CoachNotFoundError extends Error {
@@ -464,7 +467,8 @@ export async function markThreadRead(userId: string, coachId: string) {
 }
 
 /** The person's thumb on a message. The third thumbs-down on one rule inside
- * 30 days switches that rule off, and says which. */
+ * 30 days switches that rule off, and says which. For the patterns coach one is
+ * enough. */
 export async function reactToNudge(
   userId: string,
   nudgeId: string,
@@ -481,10 +485,14 @@ export async function reactToNudge(
     nudge.coach_id,
     nudge.rule_key
   );
-  if (downvotes < MUTE_AFTER_DOWNVOTES) return { reaction, muted_rule: null };
-
   const coach = await aiCoachRepository.getCoachById(userId, nudge.coach_id);
   if (!coach) return { reaction, muted_rule: null };
+  const muteAfter =
+    coach.builtin_key === 'patterns'
+      ? PATTERNS_MUTE_AFTER_DOWNVOTES
+      : MUTE_AFTER_DOWNVOTES;
+  if (downvotes < muteAfter) return { reaction, muted_rule: null };
+
   if (coach.builtin_key) {
     const catalog = getBuiltinCoach(coach.builtin_key);
     const stored = coachRuleOverridesSchema.safeParse(coach.rules);
