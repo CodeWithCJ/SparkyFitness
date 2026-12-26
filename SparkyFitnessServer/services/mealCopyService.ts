@@ -11,6 +11,7 @@ import {
   finishMealCopy,
   lockMealDestination,
   readMealCopySource,
+  readSelectedMealCopySource,
 } from '../models/mealCopyRepository.js';
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
@@ -257,26 +258,20 @@ export async function createOrReplayMealCopy(
           statusCode: 400,
         });
       }
-      // Match the complete selection in one owner/day snapshot. A component
-      // can only travel with its logged meal, never as a standalone food.
-      const foods = new Set(request.foodEntryIds);
-      const groups = new Set(request.loggedMealIds);
-      const copied = foods.size + groups.size;
-      const rows = await readMealCopySource(
-        client,
-        owner,
-        request.sourceDate,
-        undefined
-      );
-      const foundGroups = new Set<string>();
-      const entries = rows.filter((row) => {
-        if (!row.food_entry_meal_id) return foods.delete(row.id);
-        if (!groups.has(row.food_entry_meal_id) || !row.source_meal)
-          return false;
-        foundGroups.add(row.food_entry_meal_id);
-        return true;
-      });
-      if (foods.size || foundGroups.size !== groups.size) {
+      const entries = await readSelectedMealCopySource(client, owner, request);
+      const missingFoods = new Set(request.foodEntryIds);
+      const missingGroups = new Set(request.loggedMealIds);
+      const copied = missingFoods.size + missingGroups.size;
+      for (const row of entries) {
+        if (row.food_entry_meal_id)
+          missingGroups.delete(row.food_entry_meal_id);
+        else missingFoods.delete(row.id);
+      }
+      if (
+        missingFoods.size ||
+        missingGroups.size ||
+        entries.some((row) => !row.on_source_day)
+      ) {
         throw Object.assign(new Error('The selected diary entries changed.'), {
           statusCode: 409,
         });

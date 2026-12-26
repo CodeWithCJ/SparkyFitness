@@ -649,6 +649,71 @@ describe.runIf(configured)('same-account meal copies', () => {
       }
     });
 
+    it.each([
+      ['2026-10-01', '2026-10-03'],
+      ['2026-10-03', '2026-10-03'],
+      ['2026-10-03', '2026-10-01'],
+    ])(
+      'rejects a logged meal from %s when its parent is on October 1 and its second ingredient is on %s',
+      async (sourceDate, secondDate) => {
+        const {
+          rows: [parent],
+        } = await pool.query<{ id: string }>(
+          'SELECT id FROM food_entry_meals LIMIT 1'
+        );
+        await pool.query(
+          `UPDATE food_entries
+              SET food_entry_meal_id = $1,
+                  entry_date = CASE WHEN food_id = $2 THEN $3::date ELSE $4::date END`,
+          [parent.id, foods[1], secondDate, sourceDate]
+        );
+        const {
+          rows: [standalone],
+        } = await pool.query<{ id: string }>(
+          `INSERT INTO food_entries (user_id, meal_type_id, entry_date, food_id, unit, quantity)
+           VALUES ($1, $2, $3, $4, 'g', 10) RETURNING id`,
+          [owner, type, sourceDate, foods[0]]
+        );
+        const selection = {
+          kind: 'entries' as const,
+          client_id: randomUUID(),
+          expectedOwnerId: owner,
+          sourceDate,
+          targetDate: '2026-10-02',
+          targetMealTypeId: type,
+          useCurrentTime: false,
+          foodEntryIds: [standalone.id],
+          loggedMealIds: [parent.id],
+        };
+        const before = await destination();
+        await expect(batch(selection)).rejects.toMatchObject({
+          statusCode: 409,
+        });
+        expect(await destination()).toEqual(before);
+
+        // Repair the source and retry the same key. The failed batch must not
+        // have committed either the standalone food or a success receipt.
+        await pool.query(
+          'UPDATE food_entry_meals SET entry_date = $1 WHERE id = $2',
+          [sourceDate, parent.id]
+        );
+        await pool.query(
+          'UPDATE food_entries SET entry_date = $1 WHERE food_entry_meal_id = $2',
+          [sourceDate, parent.id]
+        );
+        expect(await batch(selection)).toEqual({
+          copied: 2,
+          skippedEmpty: 0,
+          replayed: false,
+        });
+        expect((await batch(selection)).replayed).toBe(true);
+        const result = await pool.query(`
+        SELECT count(*)::int AS foods, count(food_entry_meal_id)::int AS ingredients
+        FROM food_entries WHERE entry_date = '2026-10-02'`);
+        expect(result.rows).toEqual([{ foods: 3, ingredients: 2 }]);
+      }
+    );
+
     it('requires complete logged meals and rolls back a missing or mismatched selection', async () => {
       const {
         rows: [group],
