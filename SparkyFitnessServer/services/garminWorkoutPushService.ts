@@ -62,7 +62,8 @@ function usesZone2Fallback(step: ProgramStep): boolean {
 
 /**
  * The person's Zone 2 range when a workout has a step that falls back to it,
- * otherwise null without reading their zones.
+ * otherwise null without reading their zones. A failed zone read also gives
+ * null, so the workout is still sent without the band.
  */
 async function loadZone2Band(
   userId: string,
@@ -72,9 +73,14 @@ async function loadZone2Band(
     workout.plan.steps.some(usesZone2Fallback)
   );
   if (!needed) return null;
-  return zone2TargetBand(
-    await heartRateZoneService.resolveZonesForUser(userId)
-  );
+  try {
+    return zone2TargetBand(
+      await heartRateZoneService.resolveZonesForUser(userId)
+    );
+  } catch {
+    // The band is a bonus target; the workout still goes up as time only.
+    return null;
+  }
 }
 
 /**

@@ -222,6 +222,13 @@ describe('garmin workout push', () => {
       expect((await sentSteps())[1]).toEqual({ kind: 'work', seconds: 1800 });
     });
 
+    it('still sends the workout when their zones cannot be read', async () => {
+      vi.mocked(heartRateZoneService.resolveZonesForUser).mockRejectedValue(
+        new Error('settings unavailable')
+      );
+      expect((await sentSteps())[1]).toEqual({ kind: 'work', seconds: 1800 });
+    });
+
     it('leaves warm-up and cool-down steps without a target', () => {
       const band = { minBpm: 120, maxBpm: 139 };
       const steps = (['warmup', 'cooldown'] as const).map((kind) => ({
