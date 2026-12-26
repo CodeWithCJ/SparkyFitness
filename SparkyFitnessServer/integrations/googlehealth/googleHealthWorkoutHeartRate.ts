@@ -54,6 +54,8 @@ interface TimedWorkout {
   /** The day it is logged on. */
   day: string;
   window: WorkoutClockWindow;
+  /** The row the window was worked out from. */
+  entry: WorkoutEntryWithoutHeartRate;
 }
 
 /** The entries whose start time and duration give a span of time. */
@@ -70,6 +72,7 @@ function timedWorkouts(
         workoutId: entry.workout_id,
         day: entry.entry_date,
         window,
+        entry,
       },
     ];
   });
@@ -192,7 +195,7 @@ async function attachSpan(
   const owners = await readingOwners(userId, timezone, samples);
 
   let attached = 0;
-  for (const { id, workoutId, window } of workouts) {
+  for (const { id, workoutId, window, entry } of workouts) {
     const during = samples.filter((sample) => {
       const ms = Date.parse(sample.t);
       if (ms < window.startMs || ms > window.endMs) return false;
@@ -214,8 +217,13 @@ async function attachSpan(
           undefined,
           SOURCE,
           undefined,
-          // The stored series is what marks these readings as taken.
-          { onlyIfSessionFinished: true, requireHeartRateSeries: true }
+          {
+            onlyIfSessionFinished: true,
+            // An edit since the read above does not take this pass's lock.
+            onlyIfUnchanged: entry,
+            // The stored series is what marks these readings as taken.
+            requireHeartRateSeries: true,
+          }
         );
       if (written === false) continue;
       attached += 1;

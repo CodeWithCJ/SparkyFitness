@@ -380,8 +380,14 @@ describe('attachHeartRateToLoggedWorkouts', () => {
       onlyIfSessionFinished: true,
       requireHeartRateSeries: true,
     };
-    expect(calls[0][11]).toEqual(options);
-    expect(calls[1][11]).toEqual(options);
+    expect(calls[0][11]).toEqual({
+      ...options,
+      onlyIfUnchanged: entry('unfinished', '12:00:00', 20),
+    });
+    expect(calls[1][11]).toEqual({
+      ...options,
+      onlyIfUnchanged: entry('finished', '12:20:00', 15),
+    });
   });
 
   describe('one reading, one workout', () => {
@@ -653,5 +659,62 @@ describe('applyWatchTelemetryAtomically (onlyIfSessionFinished)', () => {
       true
     );
     expect(client.release).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('applyWatchTelemetryAtomically (onlyIfUnchanged)', () => {
+  /** Runs the write; `unchanged` is what the comparison under lock finds. */
+  async function write(unchanged: boolean) {
+    const client = createMockDbClient();
+    client.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT * FROM exercise_entries')) {
+        return { rows: [{ id: 'entry-1', entry_date: '2026-11-02' }] };
+      }
+      if (sql.includes('entry_time = $4::time')) {
+        return { rows: unchanged ? [{ '?column?': 1 }] : [] };
+      }
+      return { rows: [] };
+    });
+    const { getClient } = await import('../db/poolManager.js');
+    vi.mocked(getClient).mockResolvedValue(
+      client as unknown as Awaited<ReturnType<typeof getClient>>
+    );
+    const actual = await vi.importActual<
+      typeof import('../models/exerciseEntry.js')
+    >('../models/exerciseEntry.js');
+    const onHrAccepted = vi.fn().mockResolvedValue(undefined);
+    const written = await actual.default.applyWatchTelemetryAtomically(
+      'entry-1',
+      userId,
+      userId,
+      { avg_heart_rate: 132, max_heart_rate: 158 },
+      null,
+      onHrAccepted,
+      false,
+      false,
+      true,
+      entry('entry-1')
+    );
+    const sqls = client.query.mock.calls.map((call) => String(call[0]));
+    return { written, onHrAccepted, sqls };
+  }
+
+  it('writes nothing when the workout was edited before the lock', async () => {
+    const { written, onHrAccepted, sqls } = await write(false);
+    expect(written).toBe(false);
+    expect(onHrAccepted).not.toHaveBeenCalled();
+    expect(sqls).toContain('ROLLBACK');
+    expect(sqls).not.toContain('COMMIT');
+    // Compared only once the row is locked.
+    expect(sqls.findIndex((sql) => sql.includes('FOR UPDATE'))).toBeLessThan(
+      sqls.findIndex((sql) => sql.includes('entry_time = $4::time'))
+    );
+  });
+
+  it('writes when the workout is as it was read', async () => {
+    const { written, onHrAccepted, sqls } = await write(true);
+    expect(written).toBe(true);
+    expect(onHrAccepted).toHaveBeenCalledTimes(1);
+    expect(sqls).toContain('COMMIT');
   });
 });

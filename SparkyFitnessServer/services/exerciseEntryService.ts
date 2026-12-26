@@ -32,6 +32,7 @@ import { describeError } from '../utils/errors.js';
 import { attachWeatherToExerciseEntry } from './weatherService.js';
 import { upsertSamplesByDay } from './healthMetricSampleWriter.js';
 import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
+import type { WorkoutEntryWithoutHeartRate } from '../models/workoutTelemetryRepository.js';
 import {
   deriveLaps,
   deriveWorkoutTelemetry,
@@ -384,8 +385,10 @@ async function importExerciseEntriesFromCsvUnlocked(
  * `options.onlyIfSessionHasNoHeartRate` writes nothing when the workout's
  * session has heart rate by the time the entry's row is locked.
  * `options.onlyIfSessionFinished` writes nothing when the entry belongs to an
- * unfinished workout session by the time the entry's row is locked. Returns
- * whether heart rate was written.
+ * unfinished workout session by the time the entry's row is locked.
+ * `options.onlyIfUnchanged` writes nothing when the entry's day, time, duration
+ * or session was edited since the caller read it. Returns whether heart rate
+ * was written.
  */
 async function attachWatchTelemetryToExerciseEntry(
   userId: string,
@@ -402,6 +405,7 @@ async function attachWatchTelemetryToExerciseEntry(
   options: {
     onlyIfSessionHasNoHeartRate?: boolean;
     onlyIfSessionFinished?: boolean;
+    onlyIfUnchanged?: WorkoutEntryWithoutHeartRate;
     /** Fail the whole write when the series cannot be stored. */
     requireHeartRateSeries?: boolean;
   } = {}
@@ -509,6 +513,10 @@ async function attachWatchTelemetryToExerciseEntry(
             options.requireHeartRateSeries === true
           )
       : undefined;
+  const lockedChecks: [boolean?, WorkoutEntryWithoutHeartRate?] =
+    options.onlyIfSessionFinished === true || options.onlyIfUnchanged
+      ? [options.onlyIfSessionFinished === true, options.onlyIfUnchanged]
+      : [];
   return exerciseEntryRepository.applyWatchTelemetryAtomically(
     exerciseEntryId,
     userId,
@@ -518,7 +526,7 @@ async function attachWatchTelemetryToExerciseEntry(
     onHrAccepted,
     sessionZones,
     onlyIfSessionHasNoHeartRate,
-    ...(options.onlyIfSessionFinished === true ? ([true] as const) : [])
+    ...lockedChecks
   );
 }
 
