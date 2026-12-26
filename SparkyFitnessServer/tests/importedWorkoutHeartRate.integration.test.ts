@@ -16,7 +16,10 @@ import { endPool } from '../db/poolManager.js';
 import exerciseEntryService from '../services/exerciseEntryService.js';
 import { upsertSamplesByDay } from '../services/healthMetricSampleWriter.js';
 import { attachHeartRateToImportedWorkouts } from '../services/importedWorkoutHeartRate.js';
-import { getImportedSessionsWithoutHeartRate } from '../models/workoutTelemetryRepository.js';
+import {
+  getImportedEntriesWithoutHeartRate,
+  getImportedSessionsWithoutHeartRate,
+} from '../models/workoutTelemetryRepository.js';
 
 function ownerClient() {
   return new pg.Client({
@@ -233,6 +236,52 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
     );
     const session = sessions.find((candidate) => candidate.id === timed);
     expect(session).toMatchObject({
+      workout_date: '2026-11-25T12:16:00Z',
+      workout_duration_seconds: '780',
+    });
+  });
+
+  it('finds single Strava entries without heart rate, timed by their raw record', async () => {
+    const insert = async (avg: number | null) =>
+      (
+        await db.query(
+          `INSERT INTO public.exercise_entries
+             (user_id, entry_date, exercise_name, duration_minutes,
+              calories_burned, source, source_id, avg_heart_rate)
+           VALUES ($1, '2026-11-25', 'Row', 13, 100, 'Strava', $2, $3)
+           RETURNING id`,
+          [userId, randomUUID(), avg]
+        )
+      ).rows[0].id as string;
+    const without = await insert(null);
+    const measured = await insert(140);
+    for (const id of [without, measured]) {
+      await db.query(
+        `INSERT INTO public.exercise_entry_activity_details
+           (exercise_entry_id, provider_name, detail_type, detail_data,
+            created_by_user_id, updated_by_user_id)
+         VALUES ($1, 'Strava', 'full_activity_data', $2::jsonb, $3, $3)`,
+        [
+          id,
+          JSON.stringify({
+            start_date: '2026-11-25T12:16:00Z',
+            elapsed_time: 780,
+          }),
+          userId,
+        ]
+      );
+    }
+
+    const found = await getImportedEntriesWithoutHeartRate(
+      userId,
+      '2026-11-25',
+      '2026-11-25',
+      ['Strava']
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({
+      id: without,
+      entry_time: null,
       workout_date: '2026-11-25T12:16:00Z',
       workout_duration_seconds: '780',
     });

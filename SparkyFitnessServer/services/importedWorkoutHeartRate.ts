@@ -7,10 +7,15 @@ import {
   type WorkoutClockWindow,
 } from '@workspace/shared';
 import { log } from '../config/logging.js';
+import {
+  SINGLE_ENTRY_SOURCES,
+  SOURCES_WITHOUT_HEART_RATE,
+} from '../constants/heartRateFillSources.js';
 import { getSystemClient } from '../db/poolManager.js';
 import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
 import {
   getExistingExerciseEntryIds,
+  getImportedEntriesWithoutHeartRate,
   getImportedSessionsWithoutHeartRate,
   type ImportedSessionWithoutHeartRate,
 } from '../models/workoutTelemetryRepository.js';
@@ -19,8 +24,9 @@ import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { isShuttingDown, trackBackgroundWork } from '../utils/shutdownHooks.js';
 
 /**
- * Fills in heart rate for strength workouts imported from apps that record
- * none (#3775). A watch or tracker usually recorded heart rate during them, and
+ * Fills in heart rate for workouts imported without any: strength workouts
+ * from apps that record none (#3775) and Strava activities recorded without a
+ * heart rate sensor. A watch or tracker usually recorded heart rate during them, and
  * Health Connect, Apple Health, Garmin and others already store those readings
  * in health_metric_samples. Each workout gets the average and max heart rate,
  * time in zone and heart rate series other workouts have, through the same
@@ -34,7 +40,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Calendar days either side that a workout and its readings can be apart:
  * zones differ by up to 26 hours (UTC+14 against UTC-12).
  */
-const STORAGE_DAY_MARGIN = 2;
+export const STORAGE_DAY_MARGIN = 2;
 
 /**
  * Days before the filled days that a workout may be logged on and still have
@@ -57,9 +63,6 @@ export const READ_CHUNK_DAYS = 31;
  */
 const MAX_WORKOUT_MS = 24 * 60 * 60_000;
 
-/** Entry sources whose workouts carry no heart rate of their own. */
-export const SOURCES_WITHOUT_HEART_RATE = ['Liftosaur', 'Hevy'] as const;
-
 interface SourceReadings {
   provider: string;
   /** Untagged readings inside the workout, oldest first. */
@@ -73,19 +76,38 @@ function claimKey(provider: string, ms: number): string {
   return `${provider}|${ms}`;
 }
 
+/** The exercise entry ids that stored readings are tagged with, lowercase. */
+export function taggedEntryIds(
+  buckets: readonly HealthMetricSamples[]
+): string[] {
+  const ids = new Set<string>();
+  for (const bucket of buckets) {
+    if (bucket.metric !== 'heart_rate') continue;
+    for (const sample of bucket.samples) {
+      // Tags are plain ids, not foreign keys; only a uuid can name an entry.
+      if (sample.ex && UUID.test(sample.ex)) ids.add(sample.ex.toLowerCase());
+    }
+  }
+  return [...ids];
+}
+
 /**
  * The readings each source stored during a workout. Readings tagged with a
  * workout that still exists belong to it (one recorded on the watch, say), so
  * they are left out. Deleting an entry leaves its tag on the readings, as when
  * a re-sync replaces an imported entry, so a tag whose entry is gone counts as
  * none. `claimed` holds the readings (`claimKey`) an earlier workout of the
- * same pass already took, which the snapshot still shows untagged.
+ * same pass already took, which the snapshot still shows untagged. Readings
+ * tagged with `ownEntryId`, the workout being filled, do count: a write that
+ * stored them but not the average, or a provider that tags by the clock
+ * (Garmin), leaves them so, and the workout could never be filled otherwise.
  */
 export function readingsBySource(
   buckets: readonly HealthMetricSamples[],
   window: WorkoutClockWindow,
   liveEntryIds: ReadonlySet<string> = new Set(),
-  claimed: ReadonlySet<string> = new Set()
+  claimed: ReadonlySet<string> = new Set(),
+  ownEntryId?: string
 ): SourceReadings[] {
   const bySource = new Map<string, SourceReadings>();
   for (const bucket of buckets) {
@@ -101,7 +123,14 @@ export function readingsBySource(
       if (!Number.isFinite(ms)) continue;
       if (ms > readings.lastMs) readings.lastMs = ms;
       // Tags keep the case they were sent in; entry ids come back lowercase.
-      if (sample.ex && liveEntryIds.has(sample.ex.toLowerCase())) continue;
+      const taggedId = sample.ex?.toLowerCase();
+      if (
+        taggedId &&
+        taggedId !== ownEntryId?.toLowerCase() &&
+        liveEntryIds.has(taggedId)
+      ) {
+        continue;
+      }
       if (claimed.has(claimKey(bucket.source_provider, ms))) continue;
       if (ms >= window.startMs && ms <= window.endMs) {
         readings.during.push({
@@ -114,6 +143,10 @@ export function readingsBySource(
   }
   for (const readings of bySource.values()) {
     readings.during.sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+    // A reading can be stored both tagged and untagged; it counts once.
+    readings.during = readings.during.filter(
+      (reading, i, all) => i === 0 || reading.t !== all[i - 1]!.t
+    );
   }
   return [...bySource.values()];
 }
@@ -152,7 +185,7 @@ export function chooseSource(
  * A session's span from the raw record the import keeps beside its entries,
  * or null when it has none or holds something that is not a time (a value
  * stored by hand is not validated). Hevy keeps the start and end; Liftosaur
- * the start and the duration in seconds. These carry seconds, where the
+ * and Strava the start and the duration in seconds. These carry seconds, where the
  * entry's start time is to the minute and its duration rounded.
  */
 export function rawWorkoutWindow(
@@ -241,13 +274,15 @@ function giveSlot(): void {
 
 /**
  * Runs `pass` while holding the user's session advisory lock, so passes for
- * one user never overlap on any instance. Returns null when the pass does not
+ * one user never overlap on any instance. The Google Health fill for logged
+ * workouts takes it too, so the two never give one reading to two workouts.
+ * Returns null when the pass does not
  * run. With `wait`, it waits for a free slot and for a pass already running,
  * without holding a connection or a slot meanwhile, until LOCK_WAIT_MS or
  * shutdown; without, it tries once. The lock lives on its own connection, so
  * an instance that dies mid-pass frees it with the connection.
  */
-async function withUserLock(
+export async function withUserLock(
   userId: string,
   pass: () => Promise<number>,
   wait: boolean
@@ -300,7 +335,7 @@ async function withUserLock(
 }
 
 /**
- * Attaches stored heart rate to the imported strength workouts between two
+ * Attaches stored heart rate to the imported workouts between two
  * calendar days that have none yet. Returns how many workouts were filled in.
  * Best effort: a failure is logged, never thrown, so it cannot fail the sync
  * or upload that called it.
@@ -311,7 +346,7 @@ async function withUserLock(
  * passes therefore run one after another under an advisory lock, and each
  * reads what the one before it stored.
  *
- * A pass tries the lock once: the Hevy and Liftosaur syncs await it, and
+ * A pass tries the lock once: the provider syncs await it, and
  * their manual sync routes reply only then, so waiting would hold the request
  * open. When another pass holds the lock or the instance's slots are taken,
  * it returns 0 and starts one waiting pass over the same days in the
@@ -418,12 +453,22 @@ async function attachOnce(
     // its logged day, but never more than two before it. So workouts from
     // three days before to two days after are looked at; storageDays below
     // decides which readings each one gets.
-    const sessions = await getImportedSessionsWithoutHeartRate(
-      userId,
-      addDays(startDate, -CANDIDATE_LOOKBACK_DAYS),
-      addDays(endDate, STORAGE_DAY_MARGIN),
-      SOURCES_WITHOUT_HEART_RATE
-    );
+    const from = addDays(startDate, -CANDIDATE_LOOKBACK_DAYS);
+    const to = addDays(endDate, STORAGE_DAY_MARGIN);
+    const sessions = [
+      ...(await getImportedSessionsWithoutHeartRate(
+        userId,
+        from,
+        to,
+        SOURCES_WITHOUT_HEART_RATE
+      )),
+      ...(await getImportedEntriesWithoutHeartRate(
+        userId,
+        from,
+        to,
+        SINGLE_ENTRY_SOURCES
+      )),
+    ];
     if (sessions.length === 0) return 0;
     const timezone = await loadUserTimezone(userId);
 
@@ -505,18 +550,10 @@ async function attachChunk(
     allDays[allDays.length - 1]!
   );
 
-  const taggedIds = new Set<string>();
-  for (const bucket of buckets) {
-    for (const sample of bucket.samples) {
-      // Tags are plain ids, not foreign keys; only a uuid can name an entry.
-      if (sample.ex && UUID.test(sample.ex)) {
-        taggedIds.add(sample.ex.toLowerCase());
-      }
-    }
-  }
-  const liveEntryIds = await getExistingExerciseEntryIds(userId, [
-    ...taggedIds,
-  ]);
+  const liveEntryIds = await getExistingExerciseEntryIds(
+    userId,
+    taggedEntryIds(buckets)
+  );
 
   // Each workout reads only the days around its own, so a chunk costs one
   // pass over its readings rather than one per workout.
@@ -532,7 +569,7 @@ async function attachChunk(
   for (const { session, window, days } of chunk) {
     const around = days.flatMap((day) => bucketsByDay.get(day) ?? []);
     const source = chooseSource(
-      readingsBySource(around, window, liveEntryIds, claimed),
+      readingsBySource(around, window, liveEntryIds, claimed, session.id),
       window
     );
     if (!source) continue;
@@ -554,7 +591,12 @@ async function attachChunk(
           undefined,
           source.provider,
           undefined,
-          { onlyIfSessionHasNoHeartRate: true }
+          {
+            onlyIfSessionHasNoHeartRate: true,
+            // The tags on the stored series are what say these readings are
+            // taken, so heart rate is not kept without them.
+            requireHeartRateSeries: true,
+          }
         );
       if (!written) continue;
       attached += 1;

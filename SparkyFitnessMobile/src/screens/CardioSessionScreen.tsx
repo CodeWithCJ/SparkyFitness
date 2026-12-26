@@ -60,6 +60,7 @@ import RunningDynamicsCard from '../components/exerciseStats/RunningDynamicsCard
 import ProgramWorkoutBadge from '../components/recording/ProgramWorkoutBadge';
 import FitnessTestBadge from '../components/recording/FitnessTestBadge';
 import ActivityFitnessTestCard from '../components/recording/ActivityFitnessTestCard';
+import { LinkSyncedWorkoutForEntry } from '../components/LinkSyncedWorkoutCard';
 import ShoePickerCard from '../components/ShoePickerCard';
 import Vo2EstimateForEntry from '../components/Vo2EstimateForEntry';
 import { WorkoutNotesForEntry } from '../components/WorkoutNotesCard';
@@ -95,6 +96,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const [savingNote, setSavingNote] = React.useState(false);
+  const [savingLink, setSavingLink] = React.useState(false);
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
 
   const header = useScreenHeader({
@@ -104,10 +106,10 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     nativeTitle: session.exerciseName,
     left: { kind: 'back' },
     // A run or walk made in the app opens here from the diary; its editor is
-    // the activity screen, which this hands over to. Hide while a note save
-    // is pending so the editor cannot open with a stale pre-save note.
+    // the activity screen, which this hands over to. Hide while a note or
+    // link save is pending so the editor cannot open with stale values.
     right:
-      diaryEntry && !savingNote
+      diaryEntry && !savingNote && !savingLink
         ? {
             kind: 'text',
             label: t('common.edit', { defaultValue: 'Edit' }),
@@ -118,7 +120,14 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
               );
               navigation.replace('ActivityDetail', {
                 session: cached
-                  ? { ...diaryEntry, notes: cached.notes }
+                  ? {
+                      ...diaryEntry,
+                      notes: cached.notes,
+                      // A link made on this screen since the diary was read.
+                      calorie_link_resolution: cached.calorie_link_resolution,
+                      calorie_link_role: cached.calorie_link_role,
+                      calories_applied: cached.calories_applied,
+                    }
                   : diaryEntry,
               });
             },
@@ -389,6 +398,10 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
             defaultValue: 'Share as image',
           })}
         </Button>
+        <LinkSyncedWorkoutForEntry
+          exerciseEntryId={session.id}
+          onSavingChange={setSavingLink}
+        />
         <ShoePickerCard exerciseEntryId={session.id} />
         <Vo2EstimateForEntry exerciseEntryId={session.id} />
         <ActivityFitnessTestCard

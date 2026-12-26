@@ -4,9 +4,7 @@ import { View, Text, TouchableOpacity } from 'react-native';
 import FadeView from '../components/FadeView';
 import Vo2EstimateCard from '../components/Vo2EstimateCard';
 import EditableSetList from '../components/EditableSetList';
-import LinkSyncedWorkoutSheet, {
-  type LinkSyncedWorkoutSheetRef,
-} from '../components/LinkSyncedWorkoutSheet';
+import LinkSyncedWorkoutCard from '../components/LinkSyncedWorkoutCard';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { cardioSessionDetailQueryKey } from '../hooks/queryKeys';
@@ -67,8 +65,6 @@ import type { ExerciseEntrySetResponse } from '@workspace/shared';
 import {
   canEditGroupedWorkout,
   exerciseEntrySport,
-  isCalorieLinkWorkoutSource,
-  isSyncedLinkableSource,
   energyFromKcal,
 } from '@workspace/shared';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
@@ -107,13 +103,11 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const weightUnit = normalizeWeightUnit(preferences?.default_weight_unit);
 
   const calendarSheetRef = useRef<CalendarSheetRef>(null);
-  const linkSheetRef = useRef<LinkSyncedWorkoutSheetRef>(null);
 
-  const [accentPrimary, borderSubtle, textMuted] = useCSSVariable([
+  const [accentPrimary, borderSubtle] = useCSSVariable([
     '--color-accent-primary',
     '--color-border-subtle',
-    '--color-text-muted',
-  ]) as [string, string, string];
+  ]) as [string, string];
 
   const { getImageSource } = useExerciseImageSource();
 
@@ -122,14 +116,6 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const entryDate = session.entry_date ?? '';
   const normalizedDate = normalizeDate(entryDate);
   const { name, duration, calories } = getWorkoutSummary(session, t);
-
-  // App-logged workouts and stable Hevy imports can link to a synced session,
-  // and a synced workout to the same one from another source.
-  const canLinkSynced =
-    (isCalorieLinkWorkoutSource(session.source) ||
-      isSyncedLinkableSource(session.source)) &&
-    session.exercise_snapshot?.name !== 'Active Calories';
-  const linkToOtherSource = !isCalorieLinkWorkoutSource(session.source);
 
   // Only a run feeds the estimated VO2 max, so only a run offers the switch.
   const isRun = exerciseEntrySport(session) === 'running';
@@ -848,31 +834,14 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         {/* Stats grid */}
         {renderStatsGrid()}
 
-        {!isEditing && canLinkSynced && (
-          <TouchableOpacity
-            className="bg-surface rounded-xl px-4 py-3 mt-4 shadow-sm flex-row items-center"
-            onPress={() => linkSheetRef.current?.present()}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            testID="link-synced-workout"
-          >
-            <Icon name="link" size={16} color={accentPrimary} />
-            <Text className="flex-1 ml-2 text-base text-text-primary">
-              {session.calorie_link_resolution
-                ? t('calorieLink.linked', {
-                    defaultValue: 'Linked to a synced workout',
-                  })
-                : linkToOtherSource
-                  ? t('calorieLink.actionSynced', {
-                      defaultValue:
-                        'Link to the same workout from another source',
-                    })
-                  : t('calorieLink.action', {
-                      defaultValue: 'Link a synced workout',
-                    })}
-            </Text>
-            <Icon name="chevron-forward" size={16} color={textMuted} />
-          </TouchableOpacity>
+        {!isEditing && (
+          <LinkSyncedWorkoutCard
+            entry={session}
+            className="mt-4"
+            onChanged={(patch) =>
+              setSession((current) => ({ ...current, ...patch }))
+            }
+          />
         )}
 
         {!isEditing &&
@@ -1128,21 +1097,6 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         selectedDate={isEditing ? formState.entryDate : normalizedDate}
         onSelectDate={setDate}
       />
-
-      {canLinkSynced && (
-        <LinkSyncedWorkoutSheet
-          ref={linkSheetRef}
-          entryId={session.id}
-          entryDate={normalizedDate}
-          onLinkChange={(resolution, applied) =>
-            setSession((current) => ({
-              ...current,
-              calorie_link_resolution: resolution,
-              calories_applied: applied[current.id] ?? null,
-            }))
-          }
-        />
-      )}
     </View>
   );
 };

@@ -70,6 +70,46 @@ describe('processStravaActivities', () => {
     );
   });
 
+  it('stores the local start time and zone, and leaves missing heart rate unset', async () => {
+    const activity = {
+      id: 987,
+      name: 'Row',
+      start_date: '2026-12-21T15:30:05Z',
+      start_date_local: '2026-12-21T07:30:05Z',
+      timezone: '(GMT-08:00) America/Los_Angeles',
+      moving_time: 1680,
+    } as StravaActivity;
+    await processStravaActivities(UID, CID, [activity], { 987: activity });
+
+    const entry = vi.mocked(exerciseEntryRepository.createExerciseEntry).mock
+      .calls[0]![1];
+    expect(entry).toMatchObject({
+      entry_time: '07:30:05',
+      record_timezone: 'America/Los_Angeles',
+    });
+    // null would erase heart rate filled in from a tracker on every re-sync.
+    expect(entry.avg_heart_rate).toBeUndefined();
+    const telemetry = vi.mocked(
+      exerciseEntryRepository.updateExerciseEntryTelemetryOnly
+    ).mock.calls[0]![2];
+    expect(telemetry.max_heart_rate).toBeUndefined();
+  });
+
+  it('ignores a time zone it does not know', async () => {
+    await processStravaActivities(UID, CID, [
+      {
+        id: 987,
+        name: 'Row',
+        start_date_local: '2026-12-21T07:30:05Z',
+        timezone: '(GMT-08:00) Not/AZone',
+      } as StravaActivity,
+    ]);
+    expect(
+      vi.mocked(exerciseEntryRepository.createExerciseEntry).mock.calls[0]![1]
+        .record_timezone
+    ).toBeUndefined();
+  });
+
   it('gives an activity without an id a source_id from its start time', async () => {
     await processStravaActivities(UID, CID, [
       {

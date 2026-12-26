@@ -26,6 +26,7 @@ import {
 } from './measurementSourceRepository.js';
 import activityDetailsRepository from './activityDetailsRepository.js';
 import * as workoutTelemetryRepository from './workoutTelemetryRepository.js';
+import type { WorkoutEntryWithoutHeartRate } from './workoutTelemetryRepository.js';
 import {
   bodyWeightJoinSql,
   countedSessionsSql,
@@ -745,7 +746,14 @@ async function applyWatchTelemetryAtomically(
    * Write nothing when the entry belongs to an unfinished workout session,
    * checked under the row lock.
    */
-  onlyIfSessionFinished = false
+  onlyIfSessionFinished = false,
+  /**
+   * Write nothing when the entry's day, time, duration or session is no longer
+   * what the caller read, or it has an average heart rate by now, checked
+   * under the row lock: the readings were picked for that span, and an average
+   * entered since must not be overwritten.
+   */
+  onlyIfUnchanged?: WorkoutEntryWithoutHeartRate
 ): Promise<boolean> {
   const client = await getClient(userId, actingUserId);
   try {
@@ -799,6 +807,33 @@ async function applyWatchTelemetryAtomically(
           [entry.exercise_preset_entry_id, userId]
         );
         if (rows.length > 0) {
+          await client.query('ROLLBACK');
+          return false;
+        }
+      }
+      if (onlyIfUnchanged) {
+        // Compared in the forms getWorkoutEntriesWithoutHeartRate reads.
+        const { rows } = await client.query(
+          `SELECT 1 FROM exercise_entries
+           WHERE id = $1
+             AND user_id = $2
+             AND entry_date = $3::date
+             AND entry_time = $4::time
+             AND record_timezone IS NOT DISTINCT FROM $5
+             AND duration_minutes::float8 = $6::float8
+             AND COALESCE(exercise_preset_entry_id, id) = $7::uuid
+             AND avg_heart_rate IS NULL`,
+          [
+            id,
+            userId,
+            onlyIfUnchanged.entry_date,
+            onlyIfUnchanged.entry_time,
+            onlyIfUnchanged.record_timezone,
+            onlyIfUnchanged.duration_minutes,
+            onlyIfUnchanged.workout_id,
+          ]
+        );
+        if (rows.length === 0) {
           await client.query('ROLLBACK');
           return false;
         }

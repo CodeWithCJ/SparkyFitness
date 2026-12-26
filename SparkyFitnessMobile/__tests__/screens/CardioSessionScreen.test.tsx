@@ -159,6 +159,24 @@ jest.mock('../../src/components/WorkoutNotesCard', () => {
     }) => <Text testID="workout-notes-for-entry">{exerciseEntryId}</Text>,
   };
 });
+// The link row reads the entry and opens its own sheet; it has its own tests.
+let mockLinkSavingChange: ((saving: boolean) => void) | undefined;
+jest.mock('../../src/components/LinkSyncedWorkoutCard', () => {
+  const { Text } = require('react-native');
+  return {
+    __esModule: true,
+    LinkSyncedWorkoutForEntry: ({
+      exerciseEntryId,
+      onSavingChange,
+    }: {
+      exerciseEntryId: string;
+      onSavingChange?: (saving: boolean) => void;
+    }) => {
+      mockLinkSavingChange = onSavingChange;
+      return <Text testID="link-workout-for-entry">{exerciseEntryId}</Text>;
+    },
+  };
+});
 // The chart draws with Skia; its data handling is covered by the hook tests.
 jest.mock('../../src/components/exerciseStats/HeartRateChart', () => {
   const { View } = require('react-native');
@@ -477,6 +495,14 @@ describe('CardioSessionScreen', () => {
     mockDetail.mockReturnValue(detail());
     const screen = render(<CardioSessionScreen {...props(SESSION)} />);
     expect(screen.getByTestId('workout-notes-for-entry').props.children).toBe(
+      SESSION.id
+    );
+  });
+
+  it('offers the workout link without an Edit button, as for a synced workout', () => {
+    mockDetail.mockReturnValue(detail());
+    const screen = render(<CardioSessionScreen {...props(SESSION)} />);
+    expect(screen.getByTestId('link-workout-for-entry').props.children).toBe(
       SESSION.id
     );
   });
@@ -1092,6 +1118,37 @@ describe('CardioSessionScreen', () => {
     });
   });
 
+  it('holds Edit back while a link is being saved or removed', () => {
+    mockDetail.mockReturnValue(detail());
+    const base = props();
+    render(
+      <CardioSessionScreen
+        {...({
+          ...base,
+          route: {
+            ...base.route,
+            params: {
+              ...base.route.params,
+              diaryEntry: { id: 'run-1', source: 'sparky' },
+            },
+          },
+        } as unknown as RootStackScreenProps<'CardioSession'>)}
+      />
+    );
+
+    act(() => mockLinkSavingChange?.(true));
+    expect(mockUseScreenHeader).toHaveBeenLastCalledWith(
+      expect.objectContaining({ right: null })
+    );
+
+    act(() => mockLinkSavingChange?.(false));
+    expect(mockUseScreenHeader).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        right: expect.objectContaining({ label: 'Edit' }),
+      })
+    );
+  });
+
   it('shows a brief zone as under a minute, not zero', () => {
     mockDetail.mockReturnValue(
       detail({
@@ -1490,11 +1547,14 @@ describe('CardioSessionScreen', () => {
     expect(screen.queryByTestId('export-gpx')).toBeNull();
   });
 
-  it('passes the latest cached note when Edit is pressed', () => {
+  it('passes the latest cached note and link when Edit is pressed', () => {
     mockDetail.mockReturnValue(detail());
     mockGetQueryData.mockReturnValue({
       id: 'run-1',
       notes: 'Updated after saving',
+      calorie_link_resolution: 'synced',
+      calorie_link_role: null,
+      calories_applied: 0,
     });
     const replace = jest.fn();
     const diaryEntry = {
@@ -1523,7 +1583,13 @@ describe('CardioSessionScreen', () => {
     };
     headerConfig.right?.onPress();
     expect(replace).toHaveBeenCalledWith('ActivityDetail', {
-      session: { id: 'run-1', notes: 'Updated after saving' },
+      session: {
+        id: 'run-1',
+        notes: 'Updated after saving',
+        calorie_link_resolution: 'synced',
+        calorie_link_role: null,
+        calories_applied: 0,
+      },
     });
   });
 });

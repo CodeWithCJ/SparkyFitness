@@ -642,7 +642,8 @@ export async function getHrZonesForExerciseEntry(
 export interface ImportedSessionWithoutHeartRate {
   id: string;
   entry_date: string;
-  entry_time: string;
+  /** Null only for a single entry timed by its raw record alone. */
+  entry_time: string | null;
   record_timezone: string | null;
   /** The session's longest entry with a start time. */
   duration_minutes: number;
@@ -759,6 +760,58 @@ export async function getImportedSessionsWithoutHeartRate(
 }
 
 /**
+ * The same for sources that import a workout as one entry outside any session
+ * (Strava), whose tracker may have recorded no heart rate. The timing is the
+ * activity's own `start_date` (an instant) and `elapsed_time` (seconds, pauses
+ * included) from its raw record, so entries saved before the import stored a
+ * start time are found too.
+ */
+export async function getImportedEntriesWithoutHeartRate(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  sources: readonly string[]
+): Promise<ImportedSessionWithoutHeartRate[]> {
+  const client = await getClient(userId);
+  try {
+    const res = (await client.query(
+      `SELECT e.id,
+              to_char(e.entry_date, 'YYYY-MM-DD') AS entry_date,
+              e.entry_time::text AS entry_time,
+              e.record_timezone,
+              COALESCE(e.duration_minutes, 0)::float8 AS duration_minutes,
+              NULL::text AS workout_start_time,
+              NULL::text AS workout_end_time,
+              d.detail_data ->> 'start_date' AS workout_date,
+              d.detail_data ->> 'elapsed_time' AS workout_duration_seconds
+       FROM exercise_entries e
+       LEFT JOIN LATERAL (
+         SELECT detail_data
+         FROM exercise_entry_activity_details
+         WHERE exercise_entry_id = e.id
+           AND provider_name = e.source
+           AND detail_type = 'full_activity_data'
+         ORDER BY (detail_data -> 'start_date' IS NULL),
+                  created_at NULLS LAST, id
+         LIMIT 1
+       ) d ON TRUE
+       WHERE e.user_id = $1
+         AND e.entry_date BETWEEN $2::date AND $3::date
+         AND e.source = ANY($4::text[])
+         AND e.exercise_preset_entry_id IS NULL
+         AND e.avg_heart_rate IS NULL
+         AND (e.entry_time IS NOT NULL
+              OR d.detail_data ->> 'start_date' IS NOT NULL)
+       ORDER BY e.entry_date, e.entry_time, e.id`,
+      [userId, startDate, endDate, [...sources]]
+    )) as { rows: ImportedSessionWithoutHeartRate[] };
+    return res.rows;
+  } finally {
+    client.release();
+  }
+}
+
+/**
  * Which of these exercise entry ids still exist for the user, in lowercase,
  * read through the caller's client (and so its RLS).
  */
@@ -772,6 +825,22 @@ export async function getExistingExerciseEntryIdsWithClient(
     `SELECT id FROM exercise_entries
      WHERE user_id = $1 AND id = ANY($2::uuid[])`,
     [userId, [...new Set(ids.map((id) => id.toLowerCase()))]]
+  )) as { rows: { id: string }[] };
+  return new Set(res.rows.map((row) => row.id.toLowerCase()));
+}
+
+/** Which of these exercise entries came from these sources, in lowercase. */
+export async function getEntryIdsFromSourcesWithClient(
+  client: TelemetryDbClient,
+  userId: string,
+  ids: readonly string[],
+  sources: readonly string[]
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const res = (await client.query(
+    `SELECT id FROM exercise_entries
+     WHERE user_id = $1 AND id = ANY($2::uuid[]) AND source = ANY($3::text[])`,
+    [userId, ids, [...sources]]
   )) as { rows: { id: string }[] };
   return new Set(res.rows.map((row) => row.id.toLowerCase()));
 }
@@ -794,9 +863,34 @@ export async function getExistingExerciseEntryIds(
   }
 }
 
+/**
+ * The workout each of these exercise entries belongs to: its session, or the
+ * entry itself when it is in none. Entries that no longer exist are left out.
+ */
+export async function getExerciseEntryWorkoutIds(
+  userId: string,
+  ids: readonly string[]
+): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const client = await getClient(userId);
+  try {
+    const res = (await client.query(
+      `SELECT id, COALESCE(exercise_preset_entry_id, id)::text AS workout_id
+       FROM exercise_entries
+       WHERE user_id = $1 AND id = ANY($2::uuid[])`,
+      [userId, ids]
+    )) as { rows: { id: string; workout_id: string }[] };
+    return new Map(res.rows.map((row) => [row.id, row.workout_id]));
+  } finally {
+    client.release();
+  }
+}
+
 /** A workout logged in SparkyFitness that has no heart rate yet. */
 export interface WorkoutEntryWithoutHeartRate {
   id: string;
+  /** The session the entry is part of, or its own id when it is in none. */
+  workout_id: string;
   entry_date: string;
   entry_time: string;
   record_timezone: string | null;
@@ -818,6 +912,7 @@ export async function getWorkoutEntriesWithoutHeartRate(
   try {
     const res = (await client.query(
       `SELECT ee.id,
+              COALESCE(ee.exercise_preset_entry_id, ee.id)::text AS workout_id,
               to_char(ee.entry_date, 'YYYY-MM-DD') AS entry_date,
               ee.entry_time::text AS entry_time,
               ee.record_timezone,

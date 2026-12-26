@@ -3,7 +3,7 @@ import exerciseRepository from '../../models/exercise.js';
 import exerciseEntryRepository from '../../models/exerciseEntry.js';
 import measurementRepository from '../../models/measurementRepository.js';
 import * as workoutTelemetryRepo from '../../models/workoutTelemetryRepository.js';
-import { todayInZone, instantToDay } from '@workspace/shared';
+import { todayInZone, instantToDay, isValidTimeZone } from '@workspace/shared';
 import {
   extractStravaTelemetryFields,
   extractStravaLaps,
@@ -16,6 +16,8 @@ interface StravaActivity {
   type?: string;
   start_date_local?: string;
   start_date?: string;
+  /** Strava's own format, e.g. "(GMT-08:00) America/Los_Angeles". */
+  timezone?: string;
   distance?: number;
   moving_time?: number;
   total_elevation_gain?: number;
@@ -78,6 +80,20 @@ function mapSportTypeToCategory(sportType: string) {
   };
   return categoryMap[sportType] || 'Other';
 }
+/** The IANA zone in Strava's "(GMT-08:00) America/Los_Angeles", if valid. */
+function stravaTimezone(value: string | undefined): string | undefined {
+  const zone = value?.replace(/^\(.*?\)\s*/, '').trim();
+  return zone && isValidTimeZone(zone) ? zone : undefined;
+}
+
+/**
+ * Wall-clock start ("07:30:00") from start_date_local, which Strava writes as
+ * local time with a misleading "Z". Undefined keeps whatever is stored.
+ */
+function stravaStartTime(startDateLocal: string | undefined) {
+  return startDateLocal?.match(/T(\d{2}:\d{2}:\d{2})/)?.[1];
+}
+
 /**
  * Process Strava activities and create exercise entries
  * @param {number} userId - User ID
@@ -165,6 +181,10 @@ async function processStravaActivities(
       const entryData = {
         exercise_id: exercise.id,
         entry_date: entryDate,
+        // The start time places the workout on the clock, so it can be matched
+        // with heart rate a tracker recorded and with other synced workouts.
+        entry_time: stravaStartTime(activity.start_date_local),
+        record_timezone: stravaTimezone(activity.timezone),
         duration_minutes: durationMinutes,
         calories_burned: caloriesAuto,
         distance: distanceKm,
@@ -175,7 +195,9 @@ async function processStravaActivities(
           activity.average_heartrate !== null &&
           activity.average_heartrate !== undefined
             ? Math.round(activity.average_heartrate)
-            : null,
+            : // Not null: a re-sync must keep heart rate filled in from a
+              // tracker (services/importedWorkoutHeartRate.ts).
+              undefined,
         notes: `Synced from Strava. Type: ${sportType}${activity.moving_time ? `. Moving time: ${Math.round(activity.moving_time / 60)}min` : ''}${activity.total_elevation_gain ? `. Elevation: ${activity.total_elevation_gain}m` : ''}`,
         entry_source: 'Strava',
         source_id: sourceId,
