@@ -348,7 +348,7 @@ async function importExerciseEntriesFromCsvUnlocked(
             distance: distanceInKm,
             avg_heart_rate: entryGroup.avg_heart_rate,
             exercise_preset_entry_id: workoutPresetId, // Link to preset if created/found
-            ...(needsBodyweightModalityUpdate
+            ...(hasNegativeWeight && exercise.modality === 'bodyweight_reps'
               ? { modality: 'bodyweight_reps' }
               : {}),
             ...(boundedSourceId ? { source_id: boundedSourceId } : {}),
@@ -362,7 +362,13 @@ async function importExerciseEntriesFromCsvUnlocked(
             .updateExercise(exercise.id, authenticatedUserId, {
               modality: previousModality,
             })
-            .catch(() => undefined);
+            .catch((restoreError) =>
+              log(
+                'error',
+                `Failed to restore modality for exercise ${exercise.id} after a failed CSV import entry.`,
+                restoreError
+              )
+            );
         }
         throw entryError;
       }

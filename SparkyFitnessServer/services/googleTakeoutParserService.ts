@@ -1119,11 +1119,39 @@ export function parseGoogleTakeoutFiles(
 
   // Deduplicate workouts that represent the same session across Activities/*.tcx and All sessions/*.json
   const dedupedRecords: NormalizedTakeoutHealthRecord[] = [];
-  const seenWorkouts = new Map<
-    string,
-    Array<{ ts: number; origin?: string; sourceId?: string }>
-  >();
-  const dedupWindowMs = 5 * 60 * 1000;
+  type SeenWorkout = {
+    ts: number;
+    dur: number;
+    origin?: string;
+    sourceId?: string;
+  };
+  const seenWorkouts = new Map<string, SeenWorkout[]>();
+  const dedupStartWindowMs = 2 * 60 * 1000;
+  const isDuplicateWorkout = (
+    rec: NormalizedTakeoutHealthRecord,
+    seenList: SeenWorkout[],
+    ts: number,
+    dur: number,
+    sourceId: string | undefined
+  ): boolean =>
+    seenList.some((w) => {
+      if (sourceId && w.sourceId === sourceId) return true;
+      if (
+        !rec.origin ||
+        !w.origin ||
+        rec.origin === w.origin ||
+        !Number.isFinite(ts) ||
+        !Number.isFinite(w.ts) ||
+        Math.abs(ts - w.ts) > dedupStartWindowMs
+      ) {
+        return false;
+      }
+      // Require overlapping/matching duration so distinct nearby sessions stay separate
+      const maxDur = Math.max(dur, w.dur);
+      const durTol = Math.max(60, Math.round(maxDur * 0.1));
+      return Math.abs(dur - w.dur) <= durTol;
+    });
+
   let truncatedForCap = false;
   for (const rec of records) {
     if (filter?.categories && !filter.categories.has(rec.category)) {
@@ -1135,58 +1163,32 @@ export function parseGoogleTakeoutFiles(
     if (filter?.endDate && rec.date > filter.endDate) {
       continue;
     }
-    if (dedupedRecords.length >= MAX_TOTAL_RECORDS) {
-      if (rec.category === 'workouts') {
-        const activity = String(rec.payload.activityType ?? '').toLowerCase();
-        const ts = Date.parse(String(rec.payload.timestamp ?? ''));
-        const sourceId =
-          typeof rec.payload.source_id === 'string'
-            ? rec.payload.source_id
-            : undefined;
-        const bucketKey = `${rec.date}\0${activity}`;
-        const seenList = seenWorkouts.get(bucketKey) ?? [];
-        const isDup = seenList.some(
-          (w) =>
-            (sourceId && w.sourceId === sourceId) ||
-            (rec.origin &&
-              w.origin &&
-              rec.origin !== w.origin &&
-              Number.isFinite(ts) &&
-              Number.isFinite(w.ts) &&
-              Math.abs(ts - w.ts) <= dedupWindowMs)
-        );
-        if (isDup) continue;
-      }
-      truncatedForCap = true;
-      break;
-    }
     if (rec.category !== 'workouts') {
+      if (dedupedRecords.length >= MAX_TOTAL_RECORDS) {
+        truncatedForCap = true;
+        break;
+      }
       dedupedRecords.push(rec);
       continue;
     }
     const activity = String(rec.payload.activityType ?? '').toLowerCase();
     const ts = Date.parse(String(rec.payload.timestamp ?? ''));
+    const dur = Number(rec.payload.duration ?? 0);
     const sourceId =
       typeof rec.payload.source_id === 'string'
         ? rec.payload.source_id
         : undefined;
     const bucketKey = `${rec.date}\0${activity}`;
     const seenList = seenWorkouts.get(bucketKey) ?? [];
-    const duplicate = seenList.some(
-      (w) =>
-        (sourceId && w.sourceId === sourceId) ||
-        (rec.origin &&
-          w.origin &&
-          rec.origin !== w.origin &&
-          Number.isFinite(ts) &&
-          Number.isFinite(w.ts) &&
-          Math.abs(ts - w.ts) <= dedupWindowMs)
-    );
-    if (!duplicate) {
-      seenList.push({ ts, origin: rec.origin, sourceId });
-      seenWorkouts.set(bucketKey, seenList);
-      dedupedRecords.push(rec);
+    const duplicate = isDuplicateWorkout(rec, seenList, ts, dur, sourceId);
+    if (duplicate) continue;
+    if (dedupedRecords.length >= MAX_TOTAL_RECORDS) {
+      truncatedForCap = true;
+      break;
     }
+    seenList.push({ ts, dur, origin: rec.origin, sourceId });
+    seenWorkouts.set(bucketKey, seenList);
+    dedupedRecords.push(rec);
   }
   if (truncatedForCap) {
     warnings.push(
