@@ -174,7 +174,9 @@ const isLinked = (sample: Record<string, unknown>): boolean =>
  * the timestamp here) is what keeps a workout or sleep session that crosses
  * midnight landing on the correct calendar days.
  *
- * The whole batch runs in one transaction. In `merge` mode (and in `replace`
+ * The whole batch runs in the caller's transaction on `client`, which must
+ * already be open: the advisory locks taken here last until it ends, and the
+ * caller commits or rolls back. In `merge` mode (and in `replace`
  * with `keepLinked`) each bucket's existing row is read with
  * `SELECT ... FOR UPDATE` before being merged and written back, so a
  * concurrent writer targeting the same (user, metric, day,
@@ -183,7 +185,8 @@ const isLinked = (sample: Record<string, unknown>): boolean =>
  *
  * Returns the number of day rows written.
  */
-export async function upsertSamplesByDay(
+export async function upsertSamplesByDayWithClient(
+  client: PoolClient,
   userId: string,
   actingUserId: string,
   metric: HealthMetric,
@@ -223,163 +226,185 @@ export async function upsertSamplesByDay(
   }
   let written = 0;
 
-  const client = await getClient(userId, actingUserId);
-  try {
-    await client.query('BEGIN');
+  // Chronological order, not Map insertion order: two concurrent merge
+  // requests covering the same set of days in opposite orders would
+  // otherwise each hold one day's advisory lock while waiting on the
+  // other's, and Postgres aborts one transaction outright (no retry here)
+  // rather than resolving the deadlock.
+  const buckets = [...byDate.values()].sort((a, b) =>
+    a.entry_date.localeCompare(b.entry_date)
+  );
 
-    // Chronological order, not Map insertion order: two concurrent merge
-    // requests covering the same set of days in opposite orders would
-    // otherwise each hold one day's advisory lock while waiting on the
-    // other's, and Postgres aborts one transaction outright (no retry here)
-    // rather than resolving the deadlock.
-    const buckets = [...byDate.values()].sort((a, b) =>
-      a.entry_date.localeCompare(b.entry_date)
-    );
-
-    for (const bucket of buckets) {
-      // Replace only reads the stored row when linked samples must survive it.
-      if (mode === 'merge' || options.keepLinked || options.keepTagsOfSources) {
-        // Advisory lock first: FOR UPDATE alone can't serialize a first write
-        // (no row exists yet to lock), so a second concurrent "first write" for
-        // the same key must block here, not just at the row-lock below.
-        await genericHealthRepo.acquireHealthMetricSampleLockWithClient(
+  for (const bucket of buckets) {
+    // Replace only reads the stored row when linked samples must survive it.
+    if (mode === 'merge' || options.keepLinked || options.keepTagsOfSources) {
+      // Advisory lock first: FOR UPDATE alone can't serialize a first write
+      // (no row exists yet to lock), so a second concurrent "first write" for
+      // the same key must block here, not just at the row-lock below.
+      await genericHealthRepo.acquireHealthMetricSampleLockWithClient(
+        client,
+        userId,
+        metric,
+        bucket.entry_date,
+        sourceProvider
+      );
+      // Locks the row (if any) for the rest of this transaction — a second
+      // concurrent merge for the same key blocks here until this COMMIT,
+      // then sees this write's result rather than the pre-merge snapshot.
+      const existingRow =
+        await genericHealthRepo.getHealthMetricSampleRowForUpdateWithClient(
           client,
           userId,
           metric,
           bucket.entry_date,
           sourceProvider
         );
-        // Locks the row (if any) for the rest of this transaction — a second
-        // concurrent merge for the same key blocks here until this COMMIT,
-        // then sees this write's result rather than the pre-merge snapshot.
-        const existingRow =
-          await genericHealthRepo.getHealthMetricSampleRowForUpdateWithClient(
-            client,
-            userId,
-            metric,
-            bucket.entry_date,
-            sourceProvider
-          );
-        if (!existingRow && daysWithoutIncoming.has(bucket.entry_date)) {
-          continue;
-        }
-        const existing = Array.isArray(existingRow?.samples)
-          ? (existingRow.samples as Record<string, unknown>[])
-          : [];
+      if (!existingRow && daysWithoutIncoming.has(bucket.entry_date)) {
+        continue;
+      }
+      const existing = Array.isArray(existingRow?.samples)
+        ? (existingRow.samples as Record<string, unknown>[])
+        : [];
 
-        // Without a window there is nothing to scope the replacement to, so keep
-        // every prior sample and treat the write as purely additive.
-        const window = options.window;
-        const orphaned =
-          mode === 'merge' && options.ex && window
-            ? await orphanedEntryIds(
-                client,
-                userId,
-                actingUserId,
-                existing,
-                window,
-                options.ex
-              )
-            : new Set<string>();
-        const keepingTags = options.keepTagsOfSources
-          ? await entriesKeepingTags(
+      // Without a window there is nothing to scope the replacement to, so keep
+      // every prior sample and treat the write as purely additive.
+      const window = options.window;
+      const orphaned =
+        mode === 'merge' && options.ex && window
+          ? await orphanedEntryIds(
               client,
               userId,
+              actingUserId,
               existing,
-              options.keepTagsOfSources
+              window,
+              options.ex
             )
           : new Set<string>();
-        const keepsTag = (sample: Record<string, unknown>) =>
+      const keepingTags = options.keepTagsOfSources
+        ? await entriesKeepingTags(
+            client,
+            userId,
+            existing,
+            options.keepTagsOfSources
+          )
+        : new Set<string>();
+      const keepsTag = (sample: Record<string, unknown>) =>
+        typeof sample.ex === 'string' &&
+        keepingTags.has(sample.ex.toLowerCase());
+      const incomingTimes = new Set(
+        bucket.samples.map((sample) => Date.parse(String(sample.t)))
+      );
+      const retained = existing.filter((sample) => {
+        if (keepsTag(sample)) return true;
+        if (options.keepLinked && isLinked(sample)) return true;
+        if (mode === 'replace') return false;
+        if (!window) return true;
+        const ms = Date.parse(String(sample.t));
+        if (!Number.isFinite(ms)) return true;
+        if (ms < window.startMs || ms > window.endMs) return true;
+        // Inside the window. A sample tagged with another site stays.
+        if (typeof sample.site === 'string' && sample.site !== options.site) {
+          return true;
+        }
+        // Without an entry id, the whole span is replaced. With one, another
+        // entry's samples in that span stay, unless that entry is gone.
+        const ex = options.ex;
+        if (ex !== undefined && sample.checkin_only === true) {
+          return !incomingTimes.has(ms);
+        }
+        return (
+          ex !== undefined &&
           typeof sample.ex === 'string' &&
-          keepingTags.has(sample.ex.toLowerCase());
-        const incomingTimes = new Set(
-          bucket.samples.map((sample) => Date.parse(String(sample.t)))
+          sample.ex.length > 0 &&
+          sample.ex.toLowerCase() !== ex.toLowerCase() &&
+          !orphaned.has(sample.ex)
         );
-        const retained = existing.filter((sample) => {
-          if (keepsTag(sample)) return true;
-          if (options.keepLinked && isLinked(sample)) return true;
-          if (mode === 'replace') return false;
-          if (!window) return true;
-          const ms = Date.parse(String(sample.t));
-          if (!Number.isFinite(ms)) return true;
-          if (ms < window.startMs || ms > window.endMs) return true;
-          // Inside the window. A sample tagged with another site stays.
-          if (typeof sample.site === 'string' && sample.site !== options.site) {
-            return true;
-          }
-          // Without an entry id, the whole span is replaced. With one, another
-          // entry's samples in that span stay, unless that entry is gone.
-          const ex = options.ex;
-          if (ex !== undefined && sample.checkin_only === true) {
-            return !incomingTimes.has(ms);
-          }
-          return (
-            ex !== undefined &&
-            typeof sample.ex === 'string' &&
-            sample.ex.length > 0 &&
-            sample.ex.toLowerCase() !== ex.toLowerCase() &&
-            !orphaned.has(sample.ex)
-          );
-        });
-
-        let incoming = bucket.samples;
-        if (options.keepLinked && options.skipLinkedDuplicates) {
-          const linkedTimes = new Set(
-            retained
-              .filter(isLinked)
-              .map((sample) => Date.parse(String(sample.t)))
-          );
-          incoming = incoming.filter(
-            (sample) => !linkedTimes.has(Date.parse(String(sample.t)))
-          );
-        }
-        if (keepingTags.size > 0) {
-          const keptTimes = new Set(
-            retained
-              .filter(keepsTag)
-              .map((sample) => Date.parse(String(sample.t)))
-          );
-          incoming = incoming.filter(
-            (sample) => !keptTimes.has(Date.parse(String(sample.t)))
-          );
-        }
-        bucket.samples = retained.concat(incoming);
-      }
-
-      // Date.parse, not localeCompare: lexicographic order only agrees with
-      // chronological order when every sample uses the same UTC offset, and this
-      // merges freshly-written samples with whatever was already stored.
-      bucket.samples.sort(
-        (a, b) => Date.parse(String(a.t)) - Date.parse(String(b.t))
-      );
-
-      // Validates AND narrows to the metric's specific sample shape (the
-      // discriminated union's whole purpose) instead of an `any`/type-assertion
-      // cast — also catches malformed upstream data at ingest with a clear error
-      // rather than a silent bad write.
-      const row = healthMetricSamplesInitializerSchema.parse({
-        user_id: userId,
-        metric,
-        entry_date: bucket.entry_date,
-        source_provider: sourceProvider,
-        device_name: bucket.device_name,
-        samples: bucket.samples,
       });
-      await genericHealthRepo.upsertHealthMetricSamplesWithClient(
-        client,
-        userId,
-        row
-      );
-      written++;
+
+      let incoming = bucket.samples;
+      if (options.keepLinked && options.skipLinkedDuplicates) {
+        const linkedTimes = new Set(
+          retained
+            .filter(isLinked)
+            .map((sample) => Date.parse(String(sample.t)))
+        );
+        incoming = incoming.filter(
+          (sample) => !linkedTimes.has(Date.parse(String(sample.t)))
+        );
+      }
+      if (keepingTags.size > 0) {
+        const keptTimes = new Set(
+          retained
+            .filter(keepsTag)
+            .map((sample) => Date.parse(String(sample.t)))
+        );
+        incoming = incoming.filter(
+          (sample) => !keptTimes.has(Date.parse(String(sample.t)))
+        );
+      }
+      bucket.samples = retained.concat(incoming);
     }
 
+    // Date.parse, not localeCompare: lexicographic order only agrees with
+    // chronological order when every sample uses the same UTC offset, and this
+    // merges freshly-written samples with whatever was already stored.
+    bucket.samples.sort(
+      (a, b) => Date.parse(String(a.t)) - Date.parse(String(b.t))
+    );
+
+    // Validates AND narrows to the metric's specific sample shape (the
+    // discriminated union's whole purpose) instead of an `any`/type-assertion
+    // cast — also catches malformed upstream data at ingest with a clear error
+    // rather than a silent bad write.
+    const row = healthMetricSamplesInitializerSchema.parse({
+      user_id: userId,
+      metric,
+      entry_date: bucket.entry_date,
+      source_provider: sourceProvider,
+      device_name: bucket.device_name,
+      samples: bucket.samples,
+    });
+    await genericHealthRepo.upsertHealthMetricSamplesWithClient(
+      client,
+      userId,
+      row
+    );
+    written++;
+  }
+
+  return written;
+}
+
+/** upsertSamplesByDayWithClient in a transaction of its own. */
+export async function upsertSamplesByDay(
+  userId: string,
+  actingUserId: string,
+  metric: HealthMetric,
+  sourceProvider: string,
+  flatSamples: FlatHealthSample[],
+  options: SampleWriteOptions = {}
+): Promise<number> {
+  const clearsDays = options.mode === 'merge' && !!options.days?.length;
+  if (flatSamples.length === 0 && !clearsDays) return 0;
+
+  const client = await getClient(userId, actingUserId);
+  try {
+    await client.query('BEGIN');
+    const written = await upsertSamplesByDayWithClient(
+      client,
+      userId,
+      actingUserId,
+      metric,
+      sourceProvider,
+      flatSamples,
+      options
+    );
     await client.query('COMMIT');
+    return written;
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
   } finally {
     client.release();
   }
-
-  return written;
 }

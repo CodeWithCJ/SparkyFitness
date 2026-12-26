@@ -701,9 +701,11 @@ async function applyWatchTelemetryAtomically(
    * Runs before COMMIT, while this entry's row lock is still held, and only
    * when the heart-rate snapshot was accepted. The series write belongs here:
    * doing it after COMMIT let an older flush store samples the lock had
-   * already rejected, or land them after a newer flush.
+   * already rejected, or land them after a newer flush. It gets this
+   * transaction's client, so its writes commit or roll back with the entry
+   * and it never waits for a second connection.
    */
-  onHrAccepted?: () => Promise<void>,
+  onHrAccepted?: (client: PoolClient) => Promise<void>,
   /**
    * The zones are Apple's total for the whole workout, not this exercise.
    * Drop the other exercises of the same session so a combined chart does
@@ -858,7 +860,7 @@ async function applyWatchTelemetryAtomically(
         );
       }
       if (!skipHr && onHrAccepted) {
-        await onHrAccepted();
+        await onHrAccepted(client);
       }
       // Measured calories replace the estimate. A linked workout has to
       // recount both sides from that new estimate before this transaction ends.
