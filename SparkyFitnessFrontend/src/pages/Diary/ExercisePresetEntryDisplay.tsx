@@ -297,10 +297,13 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
   // workout (synced workouts carry no source). Both are named if a workout
   // used the watch for some exercises and headphones for others.
   const hrSourceLabel = (() => {
-    const sources = new Set(
-      (presetEntry.exercises ?? [])
-        .filter((ex) => ex.avg_heart_rate && ex.hr_source)
-        .map((ex) => ex.hr_source)
+    // A linked workout names what measured the heart rate it shows.
+    const sources = new Set<string | null | undefined>(
+      linkedStats
+        ? linkedStats.hr_sources
+        : (presetEntry.exercises ?? [])
+            .filter((ex) => ex.avg_heart_rate && ex.hr_source)
+            .map((ex) => ex.hr_source)
     );
     const labels = [
       sources.has('watch')

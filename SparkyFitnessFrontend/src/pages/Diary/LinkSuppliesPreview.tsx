@@ -73,12 +73,14 @@ const LinkSuppliesPreview: React.FC<LinkSuppliesPreviewProps> = ({
   });
   const mineHas = has(mine);
   const otherHas = has(other);
+  // A saved choice can point at the copy without the group: keep it visible.
+  const onlyHolderChosen = (group: LinkSupplyGroup) =>
+    mineHas[group] !== otherHas[group] &&
+    supplies[group] === (mineHas[group] ? 'this' : 'other');
   const asked = LINK_SUPPLY_GROUPS.filter(
-    (group) => mineHas[group] && otherHas[group]
+    (group) => (mineHas[group] || otherHas[group]) && !onlyHolderChosen(group)
   );
-  const added = LINK_SUPPLY_GROUPS.filter(
-    (group) => mineHas[group] !== otherHas[group]
-  );
+  const added = LINK_SUPPLY_GROUPS.filter(onlyHolderChosen);
   const thisLabel = t('exercise.linkedWorkout.thisWorkout', 'This workout');
   const otherLabel = sourceDisplayName(otherName);
 

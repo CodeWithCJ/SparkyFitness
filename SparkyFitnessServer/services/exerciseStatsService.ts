@@ -328,10 +328,26 @@ function activityCategoryPredicate(
 // Totals over `exercise_entries e` that count a linked pair as one workout:
 // distance and time from the side that supplies them, the calories the link
 // counts, and both sides as one workout.
-const LINKED_DISTANCE_SQL = `CASE WHEN ${coveredByLinkedSyncSql('e', 'distance')}
-  THEN 0 ELSE COALESCE(e.distance, 0) END`;
-const LINKED_DURATION_SQL = `CASE WHEN ${coveredByLinkedSyncSql('e', 'duration_minutes')}
-  THEN 0 ELSE e.duration_minutes END`;
+/**
+ * `e.<column>`, or null where the other side of the link already supplies it.
+ * `partnerSql` is the filter the totals apply, so a supplier the filter leaves
+ * out does not take the value with it.
+ */
+function linkedValueSql(
+  column:
+    | 'distance'
+    | 'duration_minutes'
+    | 'elevation_gain_meters'
+    | 'avg_heart_rate',
+  partnerSql?: string
+): string {
+  const covered = coveredByLinkedSyncSql(
+    'e',
+    column,
+    partnerSql ? () => partnerSql : undefined
+  );
+  return `CASE WHEN ${covered} THEN NULL ELSE e.${column} END`;
+}
 const LINKED_CALORIES_SQL = `CASE WHEN e.calorie_link_id IS NOT NULL
   THEN COALESCE(e.calories_applied, e.calories_burned)
   ELSE e.calories_burned END`;
@@ -381,15 +397,25 @@ async function getExerciseStatsSummary(
       'e'
     );
     const categorySql = categoryPredicate ? `AND ${categoryPredicate}` : '';
+    // The same filter for a link's other side; it binds the same parameter.
+    const partnerSql = activityCategoryPredicate(
+      query,
+      totalParams.slice(0, 3),
+      'linked'
+    );
+    const distanceSql = linkedValueSql('distance', partnerSql);
+    const durationSql = linkedValueSql('duration_minutes', partnerSql);
+    const heartRateSql = linkedValueSql('avg_heart_rate', partnerSql);
+    const elevationSql = linkedValueSql('elevation_gain_meters', partnerSql);
 
     const totalSql = `
       SELECT 
-        COALESCE(SUM(${LINKED_DISTANCE_SQL}), 0) as total_distance_km,
-        COALESCE(SUM(${LINKED_DURATION_SQL}), 0) as total_duration_minutes,
+        COALESCE(SUM(${distanceSql}), 0) as total_distance_km,
+        COALESCE(SUM(${durationSql}), 0) as total_duration_minutes,
         COALESCE(SUM(${LINKED_CALORIES_SQL}), 0) as total_calories_burned,
         COUNT(DISTINCT ${LINKED_WORKOUT_KEY_SQL}) as workout_count,
-        AVG(avg_heart_rate) as avg_heart_rate,
-        COALESCE(SUM(elevation_gain_meters), 0) as total_elevation_gain_meters
+        AVG(${heartRateSql}) as avg_heart_rate,
+        COALESCE(SUM(${elevationSql}), 0) as total_elevation_gain_meters
       FROM public.exercise_entries e
       WHERE user_id = $1 
         AND entry_date >= $2 
@@ -472,12 +498,12 @@ async function getExerciseStatsSummary(
     const breakdownSql = `
       SELECT 
         DATE_TRUNC('${truncUnit}', entry_date) as period_start,
-        COALESCE(SUM(${LINKED_DISTANCE_SQL}), 0) as distance_km,
-        COALESCE(SUM(${LINKED_DURATION_SQL}), 0) as duration_minutes,
+        COALESCE(SUM(${distanceSql}), 0) as distance_km,
+        COALESCE(SUM(${durationSql}), 0) as duration_minutes,
         COALESCE(SUM(${LINKED_CALORIES_SQL}), 0) as calories_burned,
         COUNT(DISTINCT ${LINKED_WORKOUT_KEY_SQL}) as workout_count,
-        AVG(avg_heart_rate) as avg_heart_rate,
-        COALESCE(SUM(elevation_gain_meters), 0) as elevation_gain_meters
+        AVG(${heartRateSql}) as avg_heart_rate,
+        COALESCE(SUM(${elevationSql}), 0) as elevation_gain_meters
       FROM public.exercise_entries e
       WHERE user_id = $1
         AND entry_date >= $2
@@ -571,8 +597,8 @@ async function getExerciseStatsSummary(
 
     const prevSql = `
       SELECT 
-        COALESCE(SUM(${LINKED_DISTANCE_SQL}), 0) as total_distance_km,
-        COALESCE(SUM(${LINKED_DURATION_SQL}), 0) as total_duration_minutes,
+        COALESCE(SUM(${distanceSql}), 0) as total_distance_km,
+        COALESCE(SUM(${durationSql}), 0) as total_duration_minutes,
         COALESCE(SUM(${LINKED_CALORIES_SQL}), 0) as total_calories_burned,
         COUNT(DISTINCT ${LINKED_WORKOUT_KEY_SQL}) as workout_count
       FROM public.exercise_entries e
@@ -618,6 +644,11 @@ async function getExerciseStatsSummary(
         AND e.entry_date >= $2
         AND e.entry_date <= $3
         AND e.exercise_name != 'Active Calories'
+        AND NOT ${coveredByLinkedSyncSql(
+          'e',
+          'avg_heart_rate',
+          partnerSql ? () => partnerSql : undefined
+        )}
         ${categorySql}
       GROUP BY z.zone_index
     `;

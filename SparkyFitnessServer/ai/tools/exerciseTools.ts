@@ -35,7 +35,6 @@ import {
   type WorkoutSessionFeedbackResponse,
   type ExerciseModality,
   type WodScoreDetailData,
-  createLoggedWorkoutRequestSchema,
 } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import { createLoggedWorkoutForEntry } from '../../services/loggedWorkoutForEntryService.js';
@@ -2841,11 +2840,14 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                         userId,
                         actorUserIdFor(userId),
                         args.synced_entry_id,
-                        createLoggedWorkoutRequestSchema.parse({
+                        // Passed as built, not re-parsed: an omitted duration
+                        // must stay omitted so the sets supply it.
+                        {
                           name: args.name,
                           notes: sessionData.notes,
+                          location: sessionData.location,
                           exercises: sessionData.exercises,
-                        })
+                        }
                       )
                     ).session
                   : await exerciseService.createGroupedWorkoutSession(

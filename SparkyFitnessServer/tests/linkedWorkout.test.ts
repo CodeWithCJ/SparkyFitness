@@ -116,8 +116,36 @@ describe('mergeLinkedSessions', () => {
     expect(workout!.session).toMatchObject({
       duration_minutes: 30,
       avg_heart_rate: 140,
-      distance: null,
+      // Only the watch has a distance, so it is still shown.
+      distance: 1.2,
     });
+  });
+
+  it('times a logged entry from its sets when it has no duration', () => {
+    const [workout] = mergeLinkedSessions([
+      {
+        ...logged,
+        duration_minutes: 0,
+        sets: [{ duration: 600, rest_time: 60 }],
+        link_supplies: ['exercises', 'route'],
+      },
+      { ...watch, link_supplies: ['heart_rate'] },
+    ] as unknown as ExerciseSessionResponse[]);
+
+    expect(workout!.session).toMatchObject({ duration_minutes: 11 });
+  });
+
+  it('takes heart rate and its source from the side that has them', () => {
+    const [workout] = mergeLinkedSessions([
+      { ...logged, link_supplies: ['exercises', 'heart_rate'] },
+      { ...watch, hr_source: 'watch', link_supplies: ['route'] },
+    ] as unknown as ExerciseSessionResponse[]);
+
+    expect(workout!.session).toMatchObject({
+      avg_heart_rate: 140,
+      hr_source: 'watch',
+    });
+    expect(workout!.linked?.stats.hr_sources).toEqual(['watch']);
   });
 
   it('leaves a copy whose partner is not in the list as it is', () => {

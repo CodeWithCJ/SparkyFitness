@@ -1,5 +1,6 @@
 import type React from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { setsDurationMinutes } from '@workspace/shared';
 import { useTranslation } from 'react-i18next';
 import { DndContext, closestCenter } from '@dnd-kit/core';
 import { SortableContext } from '@dnd-kit/sortable';
@@ -44,8 +45,9 @@ const AddExercisesDialog: React.FC<AddExercisesDialogProps> = ({
   const { weightUnit } = usePreferences();
   const { data: presetData } = useWorkoutPresets(user?.id, 1, 100);
   const addWorkout = useAddLoggedWorkoutMutation();
-  // One id for this dialog, so pressing save again cannot add a second copy.
-  const [sessionId] = useState(generateClientId);
+  // One id per content, so a retry replays and an edited retry is not taken
+  // for the workout already saved.
+  const request = useRef<{ content: string; id: string }>(null);
   const [preset, setPreset] = useState<WorkoutPreset | null>(null);
   const form = useWorkoutPresetForm({ onSave: () => {} });
 
@@ -67,29 +69,37 @@ const AddExercisesDialog: React.FC<AddExercisesDialogProps> = ({
   };
 
   const save = async () => {
+    const body = {
+      name: preset?.name ?? null,
+      workout_preset_id: preset ? Number(preset.id) : null,
+      exercises: form.exercises.map((exercise, index) => ({
+        exercise_id: String(exercise.exercise_id),
+        sort_order: index,
+        // Timed sets are the exercise's time; rest alone is not.
+        duration_minutes: exercise.sets.some((set) => (set.duration ?? 0) > 0)
+          ? setsDurationMinutes(exercise.sets)
+          : 0,
+        superset_group: exercise.superset_group ?? null,
+        sets: exercise.sets.map((set, setIndex) => ({
+          set_number: setIndex + 1,
+          set_type: set.set_type ?? null,
+          reps: set.reps ?? null,
+          weight: set.weight ?? null,
+          duration: set.duration ?? null,
+          distance: set.distance ?? null,
+          rest_time: set.rest_time ?? null,
+          notes: set.notes ?? null,
+          rpe: set.rpe ?? null,
+        })),
+      })),
+    };
+    const content = JSON.stringify(body);
+    if (request.current?.content !== content) {
+      request.current = { content, id: generateClientId() };
+    }
     await addWorkout.mutateAsync({
       entryId,
-      body: {
-        id: sessionId,
-        name: preset?.name ?? null,
-        workout_preset_id: preset ? Number(preset.id) : null,
-        exercises: form.exercises.map((exercise, index) => ({
-          exercise_id: String(exercise.exercise_id),
-          sort_order: index,
-          duration_minutes: 0,
-          superset_group: exercise.superset_group ?? null,
-          sets: exercise.sets.map((set, setIndex) => ({
-            set_number: setIndex + 1,
-            set_type: set.set_type ?? null,
-            reps: set.reps ?? null,
-            weight: set.weight ?? null,
-            duration: set.duration ?? null,
-            distance: set.distance ?? null,
-            rest_time: set.rest_time ?? null,
-            notes: set.notes ?? null,
-          })),
-        })),
-      },
+      body: { id: request.current.id, ...body },
     });
     onClose();
   };

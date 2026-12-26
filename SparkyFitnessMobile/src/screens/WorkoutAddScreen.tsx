@@ -127,7 +127,10 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
     initialDate,
   });
   // One id for this screen, so a retried save is not logged twice.
-  const [loggedWorkoutId] = useState(newUuid);
+  // One id per content, so a retry replays and an edited retry is not taken
+  // for the workout already saved.
+  const loggedWorkoutRequest = useRef<{ content: string; id: string }>(null);
+  const [templateId, setTemplateId] = useState<number | null>(null);
   // Logging always targets the Dashboard/Diary date; changing it here should
   // carry back so the other views stay on the same day, not just inherit it.
   const setDate = useCallback(
@@ -286,6 +289,7 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
         distanceUnit,
         initialDate
       );
+      setTemplateId(Number(template.id));
       if (syncedName) setName(syncedName);
       setEligibleIds((prev) => new Set([...prev, ...populatedIds]));
     },
@@ -376,13 +380,18 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
         onPress: async () => {
           try {
             if (addToSynced) {
+              const body = {
+                name: submission.name,
+                workout_preset_id: templateId,
+                exercises: submission.payloadExercises,
+              };
+              const content = JSON.stringify(body);
+              if (loggedWorkoutRequest.current?.content !== content) {
+                loggedWorkoutRequest.current = { content, id: newUuid() };
+              }
               await addLogged({
                 entryId: addToSynced.entryId,
-                payload: {
-                  id: loggedWorkoutId,
-                  name: submission.name,
-                  exercises: submission.payloadExercises,
-                },
+                payload: { id: loggedWorkoutRequest.current.id, ...body },
               });
               invalidateCreateCache(submission.entryDate);
               // Back past the synced workout's screen, which is now stale.
@@ -474,7 +483,7 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
     session,
     addToSynced,
     addLogged,
-    loggedWorkoutId,
+    templateId,
     showSavedOnPhone,
     exercisesModifiedRef,
     createSession,

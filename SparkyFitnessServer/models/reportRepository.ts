@@ -971,6 +971,7 @@ interface LinkableLoadSession extends TrainingLoadSessionRow {
   calorieLinkId: string | null;
   /** `calorie_link_role`, stored when the source alone cannot tell the sides apart. */
   calorieLinkRole?: string | null;
+  linkSupplies?: string[] | null;
 }
 
 /**
@@ -1022,25 +1023,32 @@ function mergeLinkedWatchSessions(
         )
     )
     .map((s) => {
-      // The kept side takes the dropped side's heart rate when it has none.
+      // The kept side takes the dropped side's time and heart rate when the
+      // link says that side supplies them, or heart rate when it has none.
       const primary =
         s.calorieLinkRole === 'secondary' && s.calorieLinkId !== null
           ? primaryByKey.get(`${s.calorieLinkId}|${s.day}`)
           : undefined;
+      if (primary === undefined) return s;
       const usableHeartRate = (x: LinkableLoadSession) =>
         (x.zoneSeconds?.length ?? 0) > 0 ||
         (x.avgHeartRate !== null && x.avgHeartRate > 0);
-      if (
-        primary === undefined ||
-        usableHeartRate(s) ||
-        !usableHeartRate(primary)
-      ) {
-        return s;
-      }
+      const supplies = (group: string) =>
+        primary.linkSupplies?.includes(group) === true;
+      const takesHeartRate =
+        usableHeartRate(primary) &&
+        (supplies('heart_rate') || !usableHeartRate(s));
       return {
         ...s,
-        zoneSeconds: primary.zoneSeconds,
-        avgHeartRate: primary.avgHeartRate,
+        ...(supplies('route')
+          ? { durationMinutes: primary.durationMinutes }
+          : {}),
+        ...(takesHeartRate
+          ? {
+              zoneSeconds: primary.zoneSeconds,
+              avgHeartRate: primary.avgHeartRate,
+            }
+          : {}),
       };
     });
   const groupKey = (s: LinkableLoadSession) =>
@@ -1202,12 +1210,13 @@ async function getTrainingLoadSessions(
       // A workout logged without a duration still has its sets: their timing
       // (seconds, per set) stands in for the length before the positive filter.
       `SELECT day, duration_minutes, avg_heart_rate, zone_seconds, sets, category,
-              source, calorie_link_id, calorie_link_role
+              source, calorie_link_id, calorie_link_role, link_supplies
        FROM (
          SELECT ee.entry_date,
                 ee.source,
                 ee.calorie_link_id,
                 ee.calorie_link_role,
+                ee.link_supplies,
                 TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS day,
                 ${ENTRY_DURATION_SQL} AS duration_minutes,
                 ee.avg_heart_rate,
@@ -1241,6 +1250,7 @@ async function getTrainingLoadSessions(
         source?: string | null;
         calorie_link_id?: string | null;
         calorie_link_role?: string | null;
+        link_supplies?: string[] | null;
       }): LinkableLoadSession => {
         const durationMinutes = Number(row.duration_minutes);
         const muscular =
@@ -1258,6 +1268,7 @@ async function getTrainingLoadSessions(
           source: row.source ?? null,
           calorieLinkId: row.calorie_link_id ?? null,
           calorieLinkRole: row.calorie_link_role ?? null,
+          linkSupplies: row.link_supplies ?? null,
         };
       }
     );

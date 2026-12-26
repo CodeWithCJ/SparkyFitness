@@ -268,14 +268,17 @@ function earliestWindow(
 
 const MATCH_RANK = { sets_within: 0, overlap: 1 } as const;
 
-/** Which side supplies each group of a stored link, seen from the anchor. */
-function suppliesSeenFrom(
-  anchor: readonly LinkEntryRow[],
-  other: readonly LinkEntryRow[]
-): LinkSupplies {
-  const defaults = defaultSuppliesOf(anchor, other);
-  const stored = anchor.find((row) => row.link_supplies)?.link_supplies;
-  if (!stored) return defaults;
+/**
+ * Which side supplies each group of a stored link, seen from the anchor. A link
+ * made before choices were stored reads as the merged workout does: exercises
+ * from the logged side, the rest from the synced one.
+ */
+function suppliesSeenFrom(anchor: readonly LinkEntryRow[]): LinkSupplies {
+  const stored: readonly string[] =
+    anchor.find((row) => row.link_supplies)?.link_supplies ??
+    (calorieLinkSideOf(anchor[0]!) === 'manual'
+      ? ['exercises']
+      : ['route', 'heart_rate']);
   return Object.fromEntries(
     LINK_SUPPLY_GROUPS.map((group) => [
       group,
@@ -445,9 +448,7 @@ async function getCalorieLinkSuggestions(
               workout.find((row) => row.calorie_link_id)!.calorie_link_role
             ),
             synced_entry_id: linkedSynced?.id ?? null,
-            ...(linkedGroups[0]
-              ? { supplies: suppliesSeenFrom(workout, linkedGroups[0]) }
-              : {}),
+            ...(linkedGroups[0] ? { supplies: suppliesSeenFrom(workout) } : {}),
             ...(workout.some((row) => row.calorie_link_resolution === 'custom')
               ? {
                   custom_calories: customCalories,
@@ -862,6 +863,8 @@ export async function restoreRememberedCalorieLinks(
   userId: string
 ): Promise<void> {
   try {
+    // Read before taking a connection: it takes one of its own.
+    const tz = await loadUserTimezone(userId);
     const client = await getClient(userId);
     try {
       const pending: { rows: LinkMemoryRow[] } = await client.query(
@@ -882,11 +885,29 @@ export async function restoreRememberedCalorieLinks(
         [userId]
       );
       if (!pending?.rows.length) return;
-      const tz = await loadUserTimezone(userId);
       for (const memory of pending.rows) {
         const supplies = memory.surviving_supplies;
         try {
           await client.query('BEGIN');
+          await lockCalorieLinkParticipantsWithClient(client, userId, [
+            memory.surviving_entry_id,
+            memory.returned_entry_id,
+          ]);
+          // The person may have linked either one while this waited.
+          const stillWanted = await client.query(
+            `SELECT 1 FROM workout_link_memories m
+             JOIN exercise_entries s
+               ON s.id = m.surviving_entry_id AND s.calorie_link_id IS NULL
+             JOIN exercise_entries n
+               ON n.id = $3 AND n.user_id = m.user_id
+              AND n.calorie_link_id IS NULL
+             WHERE m.user_id = $1 AND m.surviving_entry_id = $2`,
+            [userId, memory.surviving_entry_id, memory.returned_entry_id]
+          );
+          if (stillWanted.rows.length === 0) {
+            await client.query('ROLLBACK');
+            continue;
+          }
           await setCalorieLinkWithClient(
             client,
             userId,
@@ -1162,6 +1183,31 @@ export async function getUnlinkedSyncedWorkout(
   }
 }
 
+/** Whether the synced entry is linked to one of these entries. */
+export async function isSyncedEntryLinkedTo(
+  userId: string,
+  actingUserId: string,
+  syncedEntryId: string,
+  entryIds: readonly string[]
+): Promise<boolean> {
+  const client = await getClient(userId, actingUserId);
+  try {
+    const result = await client.query(
+      `SELECT 1 FROM exercise_entries synced
+       JOIN exercise_entries logged
+         ON logged.calorie_link_id = synced.calorie_link_id
+        AND logged.user_id = synced.user_id
+       WHERE synced.user_id = $1 AND synced.id = $2
+         AND logged.id = ANY($3::uuid[])
+       LIMIT 1`,
+      [userId, syncedEntryId, entryIds]
+    );
+    return result.rows.length > 0;
+  } finally {
+    client.release();
+  }
+}
+
 /** `setCalorieLink` inside the caller's transaction, with their timezone. */
 export async function setCalorieLinkWithClient(
   client: PoolClient,
@@ -1266,7 +1312,7 @@ export async function setCalorieLinkWithClient(
     syncedRows.some((row) => row.calorie_link_id === existingLinkId);
   const chosen: LinkSupplies = {
     ...(keepsPartner
-      ? suppliesSeenFrom(workout, syncedRows)
+      ? suppliesSeenFrom(workout)
       : defaultSuppliesOf(workout, syncedRows)),
     ...body.supplies,
   };

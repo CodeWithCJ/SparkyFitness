@@ -155,7 +155,11 @@ async function getCardioMinuteDays(userId: string, from: string, to: string) {
   const rows = await query<{ day: string; minutes: Numeric }>(
     userId,
     `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day,
-            SUM(CASE WHEN ${coveredByLinkedSyncSql('exercise_entries', 'duration_minutes')}
+            SUM(CASE WHEN ${coveredByLinkedSyncSql(
+              'exercise_entries',
+              'duration_minutes',
+              (partner) => cardioPredicateSql(partner)
+            )}
                   THEN 0 ELSE duration_minutes END) AS minutes
        FROM exercise_entries
       WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3

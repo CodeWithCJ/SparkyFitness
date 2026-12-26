@@ -10,6 +10,7 @@ import {
   isCalorieLinkWorkoutSource,
   isSyncedLinkableSource,
 } from './exerciseCalorieLink.ts';
+import { setsDurationMinutes } from './calorieCalculations.ts';
 import type {
   ExerciseEntryResponse,
   ExerciseSessionResponse,
@@ -151,6 +152,8 @@ export interface LinkedWorkoutStats {
   steps: number | null;
   avg_heart_rate: number | null;
   max_heart_rate: number | null;
+  /** What measured the heart rate shown, when the app recorded it. */
+  hr_sources: string[];
 }
 
 export interface LinkedWorkout {
@@ -221,33 +224,57 @@ function suppliedGroups(session: ExerciseSessionResponse): readonly string[] {
   return isLoggedSession(session) ? ['exercises'] : ['route', 'heart_rate'];
 }
 
+/**
+ * Time, distance and heart rate from the sides that supply them. A value the
+ * supplier does not have comes from the other side, so linking never hides one.
+ */
 function statsOf(
   route: ExerciseSessionResponse,
-  heartRate: ExerciseSessionResponse
+  heartRate: ExerciseSessionResponse,
+  other: (side: ExerciseSessionResponse) => ExerciseSessionResponse
 ): LinkedWorkoutStats {
-  const routeEntries = sessionEntries(route);
-  const sum = (values: (number | null | undefined)[]) => {
-    const known = values.filter(
-      (value): value is number => typeof value === 'number'
-    );
-    return known.length
-      ? known.reduce((total, value) => total + value, 0)
-      : null;
+  const total = (
+    session: ExerciseSessionResponse,
+    value: (entry: ExerciseEntryResponse) => number | null | undefined
+  ) => {
+    const known = sessionEntries(session)
+      .map(value)
+      .filter((item): item is number => typeof item === 'number' && item > 0);
+    return known.length ? known.reduce((sum, item) => sum + item, 0) : null;
   };
+  const either = (
+    value: (entry: ExerciseEntryResponse) => number | null | undefined
+  ) => total(route, value) ?? total(other(route), value);
   const known = (values: (number | null | undefined)[]) =>
     values.filter((value): value is number => (value ?? 0) > 0);
-  const hrEntries = sessionEntries(heartRate);
-  const averages = known(hrEntries.map((entry) => entry.avg_heart_rate));
-  const maxima = known(hrEntries.map((entry) => entry.max_heart_rate));
+  const averagesOf = (session: ExerciseSessionResponse) =>
+    known(sessionEntries(session).map((entry) => entry.avg_heart_rate));
+  const measured = averagesOf(heartRate).length ? heartRate : other(heartRate);
+  const averages = averagesOf(measured);
+  const maxima = known(
+    sessionEntries(measured).map((entry) => entry.max_heart_rate)
+  );
   return {
+    // A logged entry without a recorded duration has the time of its sets.
     duration_minutes:
-      sum(routeEntries.map((entry) => entry.duration_minutes)) ?? 0,
-    distance: sum(routeEntries.map((entry) => entry.distance)),
-    steps: sum(routeEntries.map((entry) => entry.steps)),
+      either((entry) =>
+        Number(entry.duration_minutes) > 0
+          ? Number(entry.duration_minutes)
+          : setsDurationMinutes(entry.sets)
+      ) ?? 0,
+    distance: either((entry) => entry.distance),
+    steps: either((entry) => entry.steps),
     avg_heart_rate: averages.length
       ? Math.round(averages.reduce((a, b) => a + b, 0) / averages.length)
       : null,
     max_heart_rate: maxima.length ? Math.max(...maxima) : null,
+    hr_sources: [
+      ...new Set(
+        sessionEntries(measured).flatMap((entry) =>
+          entry.avg_heart_rate && entry.hr_source ? [entry.hr_source] : []
+        )
+      ),
+    ],
   };
 }
 
@@ -274,7 +301,9 @@ function mergePair(
     route: supplier('route'),
     heart_rate: supplier('heart_rate'),
   };
-  const stats = statsOf(suppliedBy.route, suppliedBy.heart_rate);
+  const stats = statsOf(suppliedBy.route, suppliedBy.heart_rate, (side) =>
+    side === logged ? synced : logged
+  );
   const countedCalories = [logged, synced]
     .flatMap(sessionEntries)
     // A row the duplicate-calorie rule left out (#2613) adds nothing.
@@ -303,12 +332,19 @@ function mergePair(
     };
     take(suppliedBy.route, ROUTE_FIELDS);
     take(suppliedBy.heart_rate, HEART_RATE_FIELDS);
-    for (const field of PERSONAL_FIELDS) {
+    // What only one copy has is kept, whichever side the group comes from.
+    for (const field of [
+      ...PERSONAL_FIELDS,
+      ...ROUTE_FIELDS,
+      ...HEART_RATE_FIELDS,
+    ]) {
       if (merged[field] === null || merged[field] === undefined) {
         merged[field] = firstValue(other, field) ?? merged[field];
       }
     }
-    Object.assign(merged, stats, {
+    const { hr_sources: hrSources, ...measurements } = stats;
+    merged['hr_source'] = hrSources[0] ?? null;
+    Object.assign(merged, measurements, {
       calories_applied: countedCalories,
       calorie_counted: true,
     });

@@ -27,6 +27,7 @@ import { getStrengthVolumeDays } from '../models/compareRepository.js';
 import { createShoe, getShoes } from '../models/shoeRepository.js';
 import { createBike, getBikes } from '../models/bikeRepository.js';
 import { getEntriesWithDistance } from '../models/runGoalRepository.js';
+import exerciseStatsService from '../services/exerciseStatsService.js';
 import { getExerciseMetricDays } from '../models/customReportMetricsRepository.js';
 import { createLoggedWorkoutForEntry } from '../services/loggedWorkoutForEntryService.js';
 
@@ -547,6 +548,25 @@ describe.runIf(RUN)('adding exercises to a synced workout', () => {
     expect(watch.link_supplies).toEqual(['route', 'heart_rate']);
   });
 
+  it('refuses an id that belongs to an unrelated workout', async () => {
+    const request = body();
+    await createLoggedWorkoutForEntry(userId, userId, watchId, request);
+    const other = (
+      await db.query(
+        `INSERT INTO public.exercise_entries
+           (user_id, entry_date, entry_time, exercise_name, duration_minutes,
+            calories_burned, source, source_id)
+         VALUES ($1, $2, '09:00', 'Run', 20, 100, 'garmin', 'other-1')
+         RETURNING id`,
+        [userId, DAY]
+      )
+    ).rows[0].id;
+
+    await expect(
+      createLoggedWorkoutForEntry(userId, userId, other, request)
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
   it('saves nothing when the synced workout is already linked', async () => {
     await createLoggedWorkoutForEntry(userId, userId, watchId, body());
 
@@ -748,5 +768,52 @@ describe.runIf(RUN)('distance totals of a linked run', () => {
       const days = await getExerciseMetricDays(userId, metric, DAY, DAY);
       expect(days[DAY]).toBe(value);
     }
+  });
+
+  it('keeps what only one copy has and averages heart rate once', async () => {
+    await db.query('DELETE FROM public.exercise_entries WHERE user_id = $1', [
+      userId,
+    ]);
+    const watch = await insertRun('healthkit');
+    const app = await insertRun('garmin');
+    // The watch supplies route and heart rate; only the app's copy is named a
+    // run, and only it has a distance.
+    await db.query(
+      `UPDATE public.exercise_entries
+       SET distance = NULL, exercise_name = 'Workout', avg_heart_rate = 140,
+           elevation_gain_meters = 40
+       WHERE id = $1`,
+      [watch]
+    );
+    await db.query(
+      'UPDATE public.exercise_entries SET avg_heart_rate = 100 WHERE id = $1',
+      [app]
+    );
+    await setCalorieLink(userId, userId, app, {
+      synced_entry_id: watch,
+      resolution: 'synced',
+    });
+    await db.query(
+      `UPDATE public.exercise_entries
+       SET link_supplies = CASE WHEN id = $2
+         THEN ARRAY['route','heart_rate'] ELSE ARRAY['exercises'] END
+       WHERE user_id = $1`,
+      [userId, watch]
+    );
+
+    const stats = await exerciseStatsService.getExerciseStatsSummary(userId, {
+      interval: 'month',
+      startDate: DAY,
+      endDate: DAY,
+      unitSystem: 'metric',
+    });
+    expect(stats.totals).toMatchObject({
+      totalDistanceMeters: 5000,
+      avgHeartRate: 140,
+      totalElevationGainMeters: 40,
+      workoutCount: 1,
+    });
+    const goalRuns = await getEntriesWithDistance(userId, DAY, DAY);
+    expect(goalRuns).toMatchObject([{ distanceKm: 5 }]);
   });
 });

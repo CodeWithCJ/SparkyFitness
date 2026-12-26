@@ -256,26 +256,33 @@ function linkSuppliesSql(entryAlias: string): string {
 
 /**
  * True for a linked entry whose `column` (distance, duration or steps) is
- * already counted by the side of its link that supplies route, distance and
- * time (its own link or its session's, `effectiveLinkSql`), so sums that add
+ * already counted by the side of its link that supplies that group (heart rate,
+ * or route, distance and
+ * time) (its own link or its session's, `effectiveLinkSql`), so sums that add
  * both sides would count it twice. Only a supplying side with a positive value
  * for that column replaces it. `partnerSql` narrows which supplying entry
  * counts, e.g. to one on the same shoe.
  */
 export function coveredByLinkedSyncSql(
   entryAlias: string,
-  column: 'distance' | 'duration_minutes' | 'steps' | 'elevation_gain_meters',
+  column:
+    | 'distance'
+    | 'duration_minutes'
+    | 'steps'
+    | 'elevation_gain_meters'
+    | 'avg_heart_rate',
   partnerSql?: (partnerAlias: string) => string
 ): string {
   const e = entryAlias;
-  return `(NOT ('route' = ANY(${linkSuppliesSql(e)})) AND EXISTS (
+  const group = column === 'avg_heart_rate' ? 'heart_rate' : 'route';
+  return `(NOT ('${group}' = ANY(${linkSuppliesSql(e)})) AND EXISTS (
             SELECT 1 FROM public.exercise_entries linked
             WHERE linked.user_id = ${e}.user_id
               AND linked.calorie_link_id = ${effectiveLinkSql(e)}
               AND linked.entry_date = ${e}.entry_date
               AND linked.${column} > 0
               ${partnerSql ? `AND ${partnerSql('linked')}` : ''}
-              AND 'route' = ANY(${linkSuppliesSql('linked')})))`;
+              AND '${group}' = ANY(${linkSuppliesSql('linked')})))`;
 }
 
 /**

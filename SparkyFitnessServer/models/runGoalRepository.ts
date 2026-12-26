@@ -1,10 +1,14 @@
+import { classifyActivitySport } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 import type {
   RunGoalEntry,
   RunGoals,
   UpsertRunGoalsBody,
 } from '@workspace/shared';
-import { coveredByLinkedSyncSql } from '../utils/exerciseLoadSql.js';
+import {
+  coveredByLinkedSyncSql,
+  effectiveLinkSql,
+} from '../utils/exerciseLoadSql.js';
 
 /** The dates as YYYY-MM-DD text: the driver would turn a DATE into a JS Date. */
 const COLUMNS = `weekly_distance_km, race_name, race_distance_km, updated_at,
@@ -98,6 +102,49 @@ export async function upsertRunGoals(
   }
 }
 
+interface DistanceRow {
+  day: string;
+  exercise_name: string | null;
+  category: string | null;
+  notes: string | null;
+  distance: string | number;
+  link_id: string | null;
+  covered: boolean | null;
+}
+
+const isRun = (row: DistanceRow) =>
+  classifyActivitySport({
+    exerciseName: row.exercise_name,
+    category: row.category,
+    notes: row.notes,
+  }).sport === 'running';
+
+/**
+ * One run linked from two sources counts once: the supplying copy's distance,
+ * and the pair is a run if either copy is named as one.
+ */
+function countLinkedRunsOnce(rows: DistanceRow[]): DistanceRow[] {
+  const keyOf = (row: DistanceRow) => `${row.link_id}|${row.day}`;
+  const runNames = new Map(
+    rows
+      .filter((row) => row.link_id && isRun(row))
+      .map((row) => [keyOf(row), row])
+  );
+  return rows
+    .filter((row) => !row.covered)
+    .map((row) => {
+      const run = row.link_id ? runNames.get(keyOf(row)) : undefined;
+      return run
+        ? {
+            ...row,
+            exercise_name: run.exercise_name,
+            category: run.category,
+            notes: run.notes,
+          }
+        : row;
+    });
+}
+
 /**
  * Logged entries with a distance between two days, newest first. Sport is not
  * stored on an entry, so the caller classifies each one from its name.
@@ -112,32 +159,24 @@ export async function getEntriesWithDistance(
   try {
     const result = await client.query(
       `SELECT to_char(entry_date, 'YYYY-MM-DD') AS day, exercise_name,
-              category, notes, distance
+              category, notes, distance,
+              ${effectiveLinkSql('exercise_entries')} AS link_id,
+              ${coveredByLinkedSyncSql('exercise_entries', 'distance')} AS covered
          FROM exercise_entries
         WHERE user_id = $1
           AND entry_date BETWEEN $2 AND $3
           AND distance > 0
           AND exercise_name IS DISTINCT FROM 'Active Calories'
-          -- One run linked from two sources counts once.
-          AND NOT ${coveredByLinkedSyncSql('exercise_entries', 'distance')}
         ORDER BY entry_date DESC`,
       [userId, startDay, endDay]
     );
-    return result.rows.map(
-      (row: {
-        day: string;
-        exercise_name: string | null;
-        category: string | null;
-        notes: string | null;
-        distance: string | number;
-      }) => ({
-        day: row.day,
-        exerciseName: row.exercise_name,
-        category: row.category,
-        notes: row.notes,
-        distanceKm: Number(row.distance),
-      })
-    );
+    return countLinkedRunsOnce(result.rows as DistanceRow[]).map((row) => ({
+      day: row.day,
+      exerciseName: row.exercise_name,
+      category: row.category,
+      notes: row.notes,
+      distanceKm: Number(row.distance),
+    }));
   } finally {
     client.release();
   }

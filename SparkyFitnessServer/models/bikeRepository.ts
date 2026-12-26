@@ -25,12 +25,22 @@ import { coveredByLinkedSyncSql } from '../utils/exerciseLoadSql.js';
 const RIDE_SECONDS =
   'COALESCE(ee.moving_time_seconds, ee.duration_minutes * 60)';
 
-/** A ride linked from two sources counts once on the bike they share. */
-const LINKED_COPY = coveredByLinkedSyncSql(
-  'ee',
-  'distance',
-  (partner) => `${partner}.bike_id = ee.bike_id`
-);
+/**
+ * A ride linked from two sources counts once on the bike they share. Distance
+ * and time are covered separately, so a value only one copy has still counts.
+ */
+const coveredOnSameBike = (column: 'distance' | 'duration_minutes') =>
+  coveredByLinkedSyncSql(
+    'ee',
+    column,
+    (partner) => `${partner}.bike_id = ee.bike_id`
+  );
+const LINKED_DISTANCE = `CASE WHEN ${coveredOnSameBike('distance')}
+  THEN 0 ELSE ee.distance END`;
+const LINKED_SECONDS = `CASE WHEN ${coveredOnSameBike('duration_minutes')}
+  THEN 0 ELSE ${RIDE_SECONDS} END`;
+const COUNTED_RIDE = `NOT (${coveredOnSameBike('distance')}
+  OR ${coveredOnSameBike('duration_minutes')})`;
 
 const BIKE_SELECT = `
   SELECT
@@ -38,13 +48,12 @@ const BIKE_SELECT = `
     to_char(b.purchase_date, 'YYYY-MM-DD') AS purchase_date,
     b.purchase_price, b.starting_distance_km, b.starting_moving_time_seconds,
     b.status, b.is_default, b.retired_at, b.created_at, b.updated_at,
-    COALESCE(SUM(ee.distance), 0) AS logged_distance_km,
-    COALESCE(SUM(${RIDE_SECONDS}), 0) AS logged_moving_time_seconds,
-    COUNT(ee.id) AS ride_count,
+    COALESCE(SUM(${LINKED_DISTANCE}), 0) AS logged_distance_km,
+    COALESCE(SUM(${LINKED_SECONDS}), 0) AS logged_moving_time_seconds,
+    COUNT(ee.id) FILTER (WHERE ${COUNTED_RIDE}) AS ride_count,
     to_char(MAX(ee.entry_date), 'YYYY-MM-DD') AS last_used_date
   FROM bikes b
-  LEFT JOIN exercise_entries ee ON ee.bike_id = b.id
-    AND NOT ${LINKED_COPY}`;
+  LEFT JOIN exercise_entries ee ON ee.bike_id = b.id`;
 
 const BIKE_GROUP_BY = 'GROUP BY b.id';
 
@@ -58,15 +67,14 @@ const COMPONENT_SELECT = `
     c.expected_life_km, c.expected_life_hours, c.status,
     to_char(c.retired_on, 'YYYY-MM-DD') AS retired_on,
     c.notes, c.created_at, c.updated_at,
-    COALESCE(SUM(ee.distance), 0) AS distance_km,
-    COALESCE(SUM(${RIDE_SECONDS}), 0) / 3600.0 AS hours,
-    COUNT(ee.id) AS ride_count
+    COALESCE(SUM(${LINKED_DISTANCE}), 0) AS distance_km,
+    COALESCE(SUM(${LINKED_SECONDS}), 0) / 3600.0 AS hours,
+    COUNT(ee.id) FILTER (WHERE ${COUNTED_RIDE}) AS ride_count
   FROM bike_components c
   LEFT JOIN exercise_entries ee
     ON ee.bike_id = c.bike_id
    AND ee.entry_date >= c.installed_on
-   AND (c.retired_on IS NULL OR ee.entry_date < c.retired_on)
-   AND NOT ${LINKED_COPY}`;
+   AND (c.retired_on IS NULL OR ee.entry_date < c.retired_on)`;
 
 const COMPONENT_GROUP_BY = 'GROUP BY c.id';
 

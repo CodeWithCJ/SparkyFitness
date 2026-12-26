@@ -427,11 +427,12 @@ describe('getCalorieLinkSuggestions', () => {
 
     const result = await getCalorieLinkSuggestions('u1', 'u1', 'g1');
 
-    // The other entry counts, which from this side is the synced one.
+    // The other entry counts, which from this side is the synced one. With no
+    // stored choice it reads as the Diary merges it.
     expect(result.link).toEqual({
       resolution: 'synced',
       synced_entry_id: 'hk',
-      supplies: { exercises: 'this', route: 'other', heart_rate: 'other' },
+      supplies: { exercises: 'other', route: 'this', heart_rate: 'this' },
     });
   });
 

@@ -326,7 +326,14 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
             <Fragment key={session.id || index}>
               {/* A linked workout is drawn merged but opens as stored, so
                   editing never copies the other side's values onto it. */}
-              {renderRow(session, linked?.suppliedBy.exercises ?? session)}
+              {renderRow(
+                // A single entry's row reads calories_burned: show what the
+                // link counts. The stored copy is what opens.
+                linked && session.type === 'individual'
+                  ? { ...session, calories_burned: linked.countedCalories }
+                  : session,
+                linked?.suppliedBy.exercises ?? session
+              )}
               {linked && (
                 <LinkedWorkoutBar
                   linked={linked}

@@ -52,7 +52,7 @@ The same session often arrives twice: the sets from you or a lifting app, the he
 
 | Control | What it does |
 | --- | --- |
-| **Link a synced workout** / **Link to the same workout from another source** | Lists the other workouts of that day. You pick the copy; nothing is linked automatically |
+| **Link a synced workout** / **Link to the same workout from another source** | Lists that day's synced workouts that can be linked. A workout you logged or imported from Hevy is linked from its own button. Nothing is linked automatically |
 | **Take from** | Chooses which copy supplies the sets, the time, distance and route, and the heart rate, when both have them. What only one has is added without asking |
 | Calories choice | Which figure counts. A new link starts on the watch's |
 | **2 linked** | Opens both copies as stored |
@@ -60,7 +60,7 @@ The same session often arrives twice: the sets from you or a lifting app, the he
 | **Unlink** | Shows two workouts again, each with its own calories |
 | **Add exercises** | Saves your sets as a workout of your own, linked to the synced one, so a later sync does not overwrite them. A template can start it |
 
-If a sync removes a linked copy and later brings it back under the same ID, the link is made again. A copy that returns with a new ID has to be linked by hand. Lifetime stats and lifting volume count a linked workout once. The app's run screen for a synced workout does not offer linking yet; link it on the web Diary.
+If a sync removes a linked copy and later brings it back under the same ID, the link is made again. A copy that returns with a new ID, or a Hevy workout that a sync removes, has to be linked by hand. Lifetime stats and lifting volume count a linked workout once. The app's run screen for a synced workout does not offer linking yet; link it on the web Diary.
 
 ## Try it first
 
