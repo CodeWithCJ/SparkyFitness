@@ -1803,6 +1803,7 @@ function dropLinkedLoggedRuns(
   // (the consumers keep only runs), then the synced side. It takes the other
   // row's VO2 exclusion and, when it has none, its heart rate and running
   // part.
+  const isRun = (c: LinkedRunCandidate) => sportOf(c) === 'running';
   const roleGroups = new Map<string, LinkedRunCandidate[]>();
   for (const c of candidates) {
     if (c.roleBased && c.linkKey !== null) {
@@ -1813,7 +1814,6 @@ function dropLinkedLoggedRuns(
   const roleKeeper = new Map<LinkedRunCandidate, LinkedRunCandidate[]>();
   for (const rows of roleGroups.values()) {
     if (rows.length < 2) continue;
-    const isRun = (c: LinkedRunCandidate) => sportOf(c) === 'running';
     const keeper = [...rows].sort(
       (a, b) =>
         Number(isRun(b)) - Number(isRun(a)) ||
@@ -1847,6 +1847,10 @@ function dropLinkedLoggedRuns(
     if (roleDropped.has(candidate)) continue;
     const roleOthers = roleKeeper.get(candidate);
     if (roleOthers !== undefined) {
+      // Only a run lends its running part: a linked walk's laps are not it.
+      const partnerRun = roleOthers.find(
+        (p) => p.runningPart !== null && isRun(p)
+      );
       out.push({
         ...row,
         excludeFromVo2:
@@ -1854,10 +1858,7 @@ function dropLinkedLoggedRuns(
         avgHeartRate: hasHeartRate(row)
           ? row.avgHeartRate
           : (roleOthers.find(hasHeartRate)?.avgHeartRate ?? row.avgHeartRate),
-        runningPart:
-          row.runningPart ??
-          roleOthers.find((p) => p.runningPart !== null)?.runningPart ??
-          null,
+        runningPart: row.runningPart ?? partnerRun?.runningPart ?? null,
       });
       continue;
     }
