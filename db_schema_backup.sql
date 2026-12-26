@@ -1094,6 +1094,73 @@ $$;
 
 
 --
+-- Name: is_restricted_child(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.is_restricted_child(p_user_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.child_accounts c
+    JOIN public.child_account_parents p ON p.child_user_id = c.child_user_id
+    WHERE c.child_user_id = p_user_id AND c.ends_at > now() AND p.status = 'active'
+  );
+$$;
+
+
+--
+-- Name: keep_child_calorie_floor(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.keep_child_calorie_floor() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF public.is_restricted_child(NEW.user_id) THEN
+    NEW.calorie_safety_floor_mode := 'standard';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: keep_child_date_of_birth(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.keep_child_date_of_birth() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NEW.date_of_birth IS DISTINCT FROM OLD.date_of_birth
+     AND public.authenticated_user_id() = NEW.id
+     AND public.is_restricted_child(NEW.id) THEN
+    NEW.date_of_birth := OLD.date_of_birth;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: keep_child_non_admin(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.keep_child_non_admin() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NEW.role = 'admin' AND OLD.role IS DISTINCT FROM 'admin'
+     AND public.is_restricted_child(NEW.id) THEN
+    NEW.role := OLD.role;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: manage_goal_timeline(uuid, date, numeric, numeric, numeric, numeric, integer, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1924,6 +1991,85 @@ COMMENT ON TABLE public.account IS 'Better Auth account table - stores credentia
 
 
 --
+-- Name: account_invites; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.account_invites (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    email text NOT NULL,
+    token_hash text NOT NULL,
+    email_sent boolean DEFAULT false NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    accepted_at timestamp with time zone,
+    revoked_at timestamp with time zone
+);
+
+
+--
+-- Name: account_recovery_codes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.account_recovery_codes (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    code_hash text NOT NULL,
+    used_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: account_recovery_contacts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.account_recovery_contacts (
+    user_id uuid NOT NULL,
+    contact_user_id uuid,
+    contact_email text NOT NULL,
+    wait_days integer DEFAULT 7 NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    accepted_at timestamp with time zone,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    CONSTRAINT account_recovery_contacts_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text, 'active'::text]))),
+    CONSTRAINT account_recovery_contacts_wait_days_check CHECK ((wait_days = ANY (ARRAY[3, 7, 14])))
+);
+
+
+--
+-- Name: account_recovery_requests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.account_recovery_requests (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    contact_user_id uuid NOT NULL,
+    status text DEFAULT 'waiting'::text NOT NULL,
+    available_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    resolved_at timestamp with time zone,
+    CONSTRAINT account_recovery_requests_status_check CHECK ((status = ANY (ARRAY['waiting'::text, 'cancelled'::text, 'completed'::text])))
+);
+
+
+--
+-- Name: account_security_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.account_security_events (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    actor_user_id uuid,
+    event_type text NOT NULL,
+    details jsonb DEFAULT '{}'::jsonb NOT NULL,
+    event_day date DEFAULT ((now() AT TIME ZONE 'UTC'::text))::date NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: action_tags; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2376,6 +2522,35 @@ CREATE TABLE public.check_in_photos (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT check_in_photos_type_check CHECK (((photo_type)::text = ANY ((ARRAY['front'::character varying, 'back'::character varying, 'side'::character varying])::text[])))
+);
+
+
+--
+-- Name: child_account_parents; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.child_account_parents (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    child_user_id uuid NOT NULL,
+    parent_user_id uuid,
+    parent_email text NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    accepted_at timestamp with time zone,
+    CONSTRAINT child_account_parents_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text, 'active'::text])))
+);
+
+
+--
+-- Name: child_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.child_accounts (
+    child_user_id uuid NOT NULL,
+    ends_at timestamp with time zone NOT NULL,
+    dob_editable_until timestamp with time zone NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 
@@ -3325,7 +3500,7 @@ CREATE TABLE public.external_provider_types (
 CREATE TABLE public.family_access (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     owner_user_id uuid NOT NULL,
-    family_user_id uuid NOT NULL,
+    family_user_id uuid,
     family_email text NOT NULL,
     access_permissions jsonb DEFAULT '{"can_manage_diary": false, "can_view_food_library": false, "can_view_exercise_library": false}'::jsonb NOT NULL,
     access_start_date timestamp with time zone DEFAULT now() NOT NULL,
@@ -3334,7 +3509,8 @@ CREATE TABLE public.family_access (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     status text DEFAULT 'pending'::text,
-    CONSTRAINT family_access_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'active'::text, 'inactive'::text])))
+    is_parent_link boolean DEFAULT false NOT NULL,
+    CONSTRAINT family_access_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text, 'active'::text, 'inactive'::text])))
 );
 
 
@@ -3991,6 +4167,7 @@ CREATE TABLE public.global_settings (
     enable_version_check boolean DEFAULT true NOT NULL,
     enable_magic_link_login boolean DEFAULT true NOT NULL,
     enable_challenges boolean DEFAULT true NOT NULL,
+    enable_child_accounts boolean DEFAULT false NOT NULL,
     CONSTRAINT single_row_check CHECK ((id = 1))
 );
 
@@ -7933,11 +8110,59 @@ ALTER TABLE ONLY auth.users
 
 
 --
+-- Name: account_invites account_invites_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_invites
+    ADD CONSTRAINT account_invites_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: account_invites account_invites_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_invites
+    ADD CONSTRAINT account_invites_token_hash_key UNIQUE (token_hash);
+
+
+--
 -- Name: account account_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.account
     ADD CONSTRAINT account_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: account_recovery_codes account_recovery_codes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_recovery_codes
+    ADD CONSTRAINT account_recovery_codes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: account_recovery_contacts account_recovery_contacts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_recovery_contacts
+    ADD CONSTRAINT account_recovery_contacts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: account_recovery_requests account_recovery_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_recovery_requests
+    ADD CONSTRAINT account_recovery_requests_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: account_security_events account_security_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_security_events
+    ADD CONSTRAINT account_security_events_pkey PRIMARY KEY (id);
 
 
 --
@@ -8098,6 +8323,22 @@ ALTER TABLE ONLY public.check_in_photos
 
 ALTER TABLE ONLY public.check_in_photos
     ADD CONSTRAINT check_in_photos_user_date_type_unique UNIQUE (user_id, entry_date, photo_type);
+
+
+--
+-- Name: child_account_parents child_account_parents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.child_account_parents
+    ADD CONSTRAINT child_account_parents_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: child_accounts child_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.child_accounts
+    ADD CONSTRAINT child_accounts_pkey PRIMARY KEY (child_user_id);
 
 
 --
@@ -9860,10 +10101,59 @@ CREATE INDEX idx_magic_link_token ON auth.users USING btree (magic_link_token);
 
 
 --
+-- Name: account_recovery_codes_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX account_recovery_codes_user_idx ON public.account_recovery_codes USING btree (user_id);
+
+
+--
+-- Name: account_recovery_contacts_email_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX account_recovery_contacts_email_idx ON public.account_recovery_contacts USING btree (user_id, lower(contact_email));
+
+
+--
+-- Name: account_recovery_requests_waiting_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX account_recovery_requests_waiting_idx ON public.account_recovery_requests USING btree (user_id) WHERE (status = 'waiting'::text);
+
+
+--
+-- Name: account_security_events_daily_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX account_security_events_daily_idx ON public.account_security_events USING btree (user_id, actor_user_id, event_type, event_day) WHERE (event_type = ANY (ARRAY['account_opened'::text, 'admin_signed_in'::text]));
+
+
+--
+-- Name: account_security_events_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX account_security_events_user_idx ON public.account_security_events USING btree (user_id, created_at DESC);
+
+
+--
 -- Name: check_in_measurements_user_date_unique; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE UNIQUE INDEX check_in_measurements_user_date_unique ON public.check_in_measurements USING btree (user_id, entry_date);
+
+
+--
+-- Name: child_account_parents_email_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX child_account_parents_email_idx ON public.child_account_parents USING btree (child_user_id, lower(parent_email));
+
+
+--
+-- Name: child_account_parents_parent_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX child_account_parents_parent_idx ON public.child_account_parents USING btree (parent_user_id);
 
 
 --
@@ -11554,6 +11844,27 @@ CREATE TRIGGER ensure_first_user_is_admin BEFORE INSERT ON public."user" FOR EAC
 
 
 --
+-- Name: user_preferences keep_child_calorie_floor; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER keep_child_calorie_floor BEFORE INSERT OR UPDATE ON public.user_preferences FOR EACH ROW EXECUTE FUNCTION public.keep_child_calorie_floor();
+
+
+--
+-- Name: profiles keep_child_date_of_birth; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER keep_child_date_of_birth BEFORE UPDATE OF date_of_birth ON public.profiles FOR EACH ROW EXECUTE FUNCTION public.keep_child_date_of_birth();
+
+
+--
+-- Name: user keep_child_non_admin; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER keep_child_non_admin BEFORE UPDATE OF role ON public."user" FOR EACH ROW EXECUTE FUNCTION public.keep_child_non_admin();
+
+
+--
 -- Name: profiles on_profile_created; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -12079,6 +12390,70 @@ CREATE TRIGGER update_workout_presets_timestamp BEFORE UPDATE ON public.workout_
 
 
 --
+-- Name: account_invites account_invites_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_invites
+    ADD CONSTRAINT account_invites_created_by_fkey FOREIGN KEY (created_by) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: account_recovery_codes account_recovery_codes_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_recovery_codes
+    ADD CONSTRAINT account_recovery_codes_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: account_recovery_contacts account_recovery_contacts_contact_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_recovery_contacts
+    ADD CONSTRAINT account_recovery_contacts_contact_user_id_fkey FOREIGN KEY (contact_user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: account_recovery_contacts account_recovery_contacts_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_recovery_contacts
+    ADD CONSTRAINT account_recovery_contacts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: account_recovery_requests account_recovery_requests_contact_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_recovery_requests
+    ADD CONSTRAINT account_recovery_requests_contact_user_id_fkey FOREIGN KEY (contact_user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: account_recovery_requests account_recovery_requests_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_recovery_requests
+    ADD CONSTRAINT account_recovery_requests_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: account_security_events account_security_events_actor_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_security_events
+    ADD CONSTRAINT account_security_events_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: account_security_events account_security_events_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_security_events
+    ADD CONSTRAINT account_security_events_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: account account_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12340,6 +12715,38 @@ ALTER TABLE ONLY public.check_in_photos
 
 ALTER TABLE ONLY public.check_in_photos
     ADD CONSTRAINT check_in_photos_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: child_account_parents child_account_parents_child_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.child_account_parents
+    ADD CONSTRAINT child_account_parents_child_user_id_fkey FOREIGN KEY (child_user_id) REFERENCES public.child_accounts(child_user_id) ON DELETE CASCADE;
+
+
+--
+-- Name: child_account_parents child_account_parents_parent_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.child_account_parents
+    ADD CONSTRAINT child_account_parents_parent_user_id_fkey FOREIGN KEY (parent_user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: child_accounts child_accounts_child_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.child_accounts
+    ADD CONSTRAINT child_accounts_child_user_id_fkey FOREIGN KEY (child_user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: child_accounts child_accounts_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.child_accounts
+    ADD CONSTRAINT child_accounts_created_by_fkey FOREIGN KEY (created_by) REFERENCES public."user"(id) ON DELETE SET NULL;
 
 
 --
@@ -14671,6 +15078,36 @@ ALTER TABLE ONLY system.food_catalog_items
 
 
 --
+-- Name: account_invites; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.account_invites ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: account_recovery_codes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.account_recovery_codes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: account_recovery_contacts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.account_recovery_contacts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: account_recovery_requests; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.account_recovery_requests ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: account_security_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.account_security_events ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: action_tags; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -14694,6 +15131,13 @@ CREATE POLICY admin_only_insert ON public.admin_activity_logs FOR INSERT WITH CH
 --
 
 CREATE POLICY admin_only_modify ON public.custom_food_source_config USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+
+--
+-- Name: account_invites admin_only_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY admin_only_select ON public.account_invites FOR SELECT USING (public.is_admin());
 
 
 --
@@ -14823,6 +15267,18 @@ ALTER TABLE public.check_in_measurements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.check_in_photos ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: child_account_parents; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.child_account_parents ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: child_accounts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.child_accounts ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: coach_nudges; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -14917,6 +15373,13 @@ ALTER TABLE public.day_classification_cache ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY delete_policy ON public.external_data_providers FOR DELETE USING ((((is_public = false) AND (user_id = public.authenticated_user_id())) OR ((is_public = true) AND public.is_admin())));
+
+
+--
+-- Name: family_access delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY delete_policy ON public.family_access FOR DELETE USING (((public.authenticated_user_id() = owner_user_id) AND (NOT is_parent_link)));
 
 
 --
@@ -15214,7 +15677,7 @@ CREATE POLICY insert_policy ON public.external_data_providers FOR INSERT WITH CH
 -- Name: family_access insert_policy; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY insert_policy ON public.family_access FOR INSERT WITH CHECK ((public.authenticated_user_id() = owner_user_id));
+CREATE POLICY insert_policy ON public.family_access FOR INSERT WITH CHECK (((public.authenticated_user_id() = owner_user_id) AND (NOT is_parent_link) AND (NOT public.is_restricted_child(owner_user_id))));
 
 
 --
@@ -15523,13 +15986,6 @@ CREATE POLICY modify_policy ON public.exercise_preset_entries USING (public.has_
 --
 
 CREATE POLICY modify_policy ON public.exercises USING ((public.authenticated_user_id() = user_id)) WITH CHECK ((public.authenticated_user_id() = user_id));
-
-
---
--- Name: family_access modify_policy; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY modify_policy ON public.family_access USING ((public.authenticated_user_id() = owner_user_id)) WITH CHECK ((public.authenticated_user_id() = owner_user_id));
 
 
 --
@@ -16528,6 +16984,34 @@ CREATE POLICY select_exercise_preset_entry_linked_policy ON public.exercise_entr
 
 
 --
+-- Name: account_recovery_codes select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.account_recovery_codes FOR SELECT USING ((public.authenticated_user_id() = user_id));
+
+
+--
+-- Name: account_recovery_contacts select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.account_recovery_contacts FOR SELECT USING (((public.authenticated_user_id() = user_id) OR (public.authenticated_user_id() = contact_user_id)));
+
+
+--
+-- Name: account_recovery_requests select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.account_recovery_requests FOR SELECT USING (((public.authenticated_user_id() = user_id) OR (public.authenticated_user_id() = contact_user_id)));
+
+
+--
+-- Name: account_security_events select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.account_security_events FOR SELECT USING ((public.authenticated_user_id() = user_id));
+
+
+--
 -- Name: bike_components select_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -16602,6 +17086,20 @@ CREATE POLICY select_policy ON public.check_in_measurements FOR SELECT USING (pu
 --
 
 CREATE POLICY select_policy ON public.check_in_photos FOR SELECT USING (public.has_checkin_read_access(user_id));
+
+
+--
+-- Name: child_account_parents select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.child_account_parents FOR SELECT USING (((public.authenticated_user_id() = child_user_id) OR (public.authenticated_user_id() = parent_user_id)));
+
+
+--
+-- Name: child_accounts select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.child_accounts FOR SELECT USING ((public.authenticated_user_id() = child_user_id));
 
 
 --
@@ -17248,6 +17746,13 @@ CREATE POLICY update_policy ON public.external_data_providers FOR UPDATE USING (
 
 
 --
+-- Name: family_access update_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY update_policy ON public.family_access FOR UPDATE USING (((public.authenticated_user_id() = owner_user_id) AND (NOT is_parent_link))) WITH CHECK (((public.authenticated_user_id() = owner_user_id) AND (NOT is_parent_link) AND ((NOT is_active) OR (NOT public.is_restricted_child(owner_user_id)))));
+
+
+--
 -- Name: food_entries update_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -17783,6 +18288,34 @@ GRANT ALL ON FUNCTION public.is_owner_only_custom_category(category_uuid uuid) T
 
 
 --
+-- Name: FUNCTION is_restricted_child(p_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.is_restricted_child(p_user_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION keep_child_calorie_floor(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.keep_child_calorie_floor() TO sparky_app;
+
+
+--
+-- Name: FUNCTION keep_child_date_of_birth(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.keep_child_date_of_birth() TO sparky_app;
+
+
+--
+-- Name: FUNCTION keep_child_non_admin(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.keep_child_non_admin() TO sparky_app;
+
+
+--
 -- Name: FUNCTION manage_goal_timeline(p_user_id uuid, p_start_date date, p_calories numeric, p_protein numeric, p_carbs numeric, p_fat numeric, p_water_goal integer, p_saturated_fat numeric, p_polyunsaturated_fat numeric, p_monounsaturated_fat numeric, p_trans_fat numeric, p_cholesterol numeric, p_sodium numeric, p_potassium numeric, p_dietary_fiber numeric, p_sugars numeric, p_vitamin_a numeric, p_vitamin_c numeric, p_calcium numeric, p_iron numeric); Type: ACL; Schema: public; Owner: -
 --
 
@@ -18000,6 +18533,41 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.account TO sparky_app;
 
 
 --
+-- Name: TABLE account_invites; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.account_invites TO sparky_app;
+
+
+--
+-- Name: TABLE account_recovery_codes; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.account_recovery_codes TO sparky_app;
+
+
+--
+-- Name: TABLE account_recovery_contacts; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.account_recovery_contacts TO sparky_app;
+
+
+--
+-- Name: TABLE account_recovery_requests; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.account_recovery_requests TO sparky_app;
+
+
+--
+-- Name: TABLE account_security_events; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.account_security_events TO sparky_app;
+
+
+--
 -- Name: TABLE action_tags; Type: ACL; Schema: public; Owner: -
 --
 
@@ -18130,6 +18698,20 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.check_in_measurements TO spark
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.check_in_photos TO sparky_app;
+
+
+--
+-- Name: TABLE child_account_parents; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.child_account_parents TO sparky_app;
+
+
+--
+-- Name: TABLE child_accounts; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.child_accounts TO sparky_app;
 
 
 --
