@@ -32,7 +32,6 @@ import {
   type DashboardCardInstance,
 } from '../../utils/dashboardLayout';
 import { useDiscreetMode } from '../../hooks/useDiscreetMode';
-import DashboardDemoCard from './DashboardDemoCard';
 import DashboardCardPreview from './DashboardCardPreview';
 
 function cardPlacementActions(
@@ -412,8 +411,11 @@ export default function DashboardCanvas({
                       onCancel={cancel}
                       onPress={() => onSelect(card.id, true)}
                     >
-                      {card.cardKey === 'layoutDemo' ? (
-                        <DashboardDemoCard settings={card.settings} />
+                      {definition.Preview ? (
+                        <DashboardCardPreview
+                          cardKey={card.cardKey}
+                          settings={card.settings}
+                        />
                       ) : (
                         <View className="flex-row items-center gap-3">
                           <View className="h-12 w-12">

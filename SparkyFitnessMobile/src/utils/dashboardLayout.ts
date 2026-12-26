@@ -30,14 +30,6 @@ export const dashboardIconSchema = z.discriminatedUnion('type', [
 export type DashboardPageIcon = z.infer<typeof dashboardIconSchema>;
 export const HOME_ICON = { type: 'symbol', name: 'home' } as const;
 
-const dashboardSettingsSchema = z
-  .object({
-    display: z.enum(['bars', 'line']),
-    values: z.boolean(),
-    labels: z.boolean(),
-  })
-  .strict();
-
 export const dashboardPositionSchema = z.object({
   column: z
     .number()
@@ -52,7 +44,7 @@ type Position = z.infer<typeof dashboardPositionSchema>;
 export type DashboardCardInstance = Position & {
   id: string;
   cardKey: DashboardInstanceKey;
-  settings?: z.infer<typeof dashboardSettingsSchema>;
+  settings?: unknown;
 };
 export type DashboardPage = {
   id: string;
@@ -67,6 +59,32 @@ export type DashboardLayout = {
   lastUsedPageId: string | null;
   isCustomized: boolean;
 };
+
+export function dashboardCardContext(
+  card: DashboardCardInstance,
+  date: string,
+  isConnected: boolean
+) {
+  return {
+    instanceId: card.id,
+    date,
+    size: { columnSpan: card.columnSpan, rowSpan: card.rowSpan },
+    isConnected,
+  };
+}
+
+export function canAddDashboardCard(
+  key: DashboardInstanceKey,
+  page: DashboardPage,
+  otherPages: readonly DashboardPage[]
+) {
+  const hasCard = ({ cards }: DashboardPage) =>
+    cards.some(({ cardKey }) => cardKey === key);
+  return (
+    !hasCard(page) &&
+    (!dashboardCardDefinition(key).singlePage || !otherPages.some(hasCard))
+  );
+}
 
 export function overlaps(a: Position, b: Position): boolean {
   return (
@@ -158,9 +176,19 @@ export function newDashboardCard(
 }
 
 export function defaultDashboardLayout(): DashboardLayout {
-  const cards = DASHBOARD_CARD_KEYS.filter(
-    (key) => dashboardCardDefinition(key).defaultVisible
-  );
+  const cards: DashboardCardInstance[] = [];
+  for (const cardKey of DASHBOARD_CARD_KEYS) {
+    const definition = dashboardCardDefinition(cardKey);
+    if (!definition.defaultVisible) continue;
+    const card = {
+      id: 'home-' + cardKey,
+      cardKey,
+      row: gridEnd(cards),
+      column: 0,
+      ...definition.defaultSize,
+    };
+    if (canPlace(card, cards)) cards.push(card);
+  }
   return {
     version: DASHBOARD_LAYOUT_VERSION,
     pages: [
@@ -168,13 +196,7 @@ export function defaultDashboardLayout(): DashboardLayout {
         id: 'home',
         name: '',
         icon: HOME_ICON,
-        cards: cards.map((cardKey, row) => ({
-          id: 'home-' + cardKey,
-          cardKey,
-          row,
-          column: 0,
-          ...dashboardCardDefinition(cardKey).defaultSize,
-        })),
+        cards,
       },
     ],
     openingMode: 'first',
@@ -281,6 +303,7 @@ export function reconcileDashboardLayout(value: unknown): DashboardLayout {
   if (!result.success) return defaultDashboardLayout();
   const { openingMode, lastUsedPageId, isCustomized } = result.data;
   const ids = new Set<string>();
+  const singlePageKeys = new Set<DashboardInstanceKey>();
   const pages = result.data.pages.flatMap((item) => {
     const page = storedPage.safeParse(item);
     if (!page.success || ids.has(page.data.id)) return [];
@@ -292,18 +315,22 @@ export function reconcileDashboardLayout(value: unknown): DashboardLayout {
       const card = storedCard.safeParse(entry);
       if (!card.success) continue;
       const key = card.data.cardKey as DashboardInstanceKey;
-      if (!DASHBOARD_INSTANCE_KEYS.includes(key) || used.has(key)) continue;
+      if (
+        !DASHBOARD_INSTANCE_KEYS.includes(key) ||
+        used.has(key) ||
+        singlePageKeys.has(key)
+      )
+        continue;
       used.add(key);
       const { id, settings, ...position } = card.data;
       const definition = dashboardCardDefinition(key);
-      const parsed = definition.presentation
-        ? dashboardSettingsSchema.safeParse(settings)
-        : undefined;
+      if (definition.singlePage) singlePageKeys.add(key);
+      const parsed = definition.parseSettings?.(settings);
       const instance = {
         ...position,
         id: ids.has(id) ? newUuid() : id,
         cardKey: key,
-        ...(parsed?.success ? { settings: parsed.data } : {}),
+        ...(parsed !== undefined ? { settings: parsed } : {}),
       };
       ids.add(instance.id);
       if (canPlace(instance, cards)) cards.push(instance);
@@ -320,8 +347,7 @@ export function reconcileDashboardLayout(value: unknown): DashboardLayout {
   if (!isCustomized) {
     const home = pages[0];
     for (const card of defaults.pages[0].cards) {
-      if (home.cards.some((existing) => existing.cardKey === card.cardKey))
-        continue;
+      if (!canAddDashboardCard(card.cardKey, home, pages.slice(1))) continue;
       const appended = { ...card, row: gridEnd(home.cards) };
       if (canPlace(appended, home.cards)) home.cards.push(appended);
     }
@@ -352,7 +378,7 @@ export function moveDashboardCard(
 ): [DashboardPage, DashboardPage] | undefined {
   if (
     source.cards.length < 2 ||
-    destination.cards.some((item) => item.cardKey === card.cardKey)
+    !canAddDashboardCard(card.cardKey, destination, [])
   )
     return undefined;
   const placement = firstFree(card, destination.cards);

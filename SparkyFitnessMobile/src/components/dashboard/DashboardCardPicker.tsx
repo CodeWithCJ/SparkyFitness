@@ -10,7 +10,10 @@ import {
 } from '../../constants/dashboardCards';
 import { useMobileFeatures } from '../../hooks/useMobileFeatures';
 import { useDiscreetMode } from '../../hooks/useDiscreetMode';
-import type { DashboardPage } from '../../utils/dashboardLayout';
+import {
+  canAddDashboardCard,
+  type DashboardPage,
+} from '../../utils/dashboardLayout';
 import Icon from '../Icon';
 import FeaturesOffNotice from '../FeaturesOffNotice';
 import DashboardSheet from './DashboardSheet';
@@ -18,11 +21,13 @@ import DashboardCardPreview from './DashboardCardPreview';
 
 export default function DashboardCardPicker({
   page,
+  otherPages = [],
   onClose,
   onAdd,
   onManage,
 }: {
   page: DashboardPage;
+  otherPages?: DashboardPage[];
   onClose: () => void;
   onAdd: (key: DashboardInstanceKey) => void;
   onManage?: () => void;
@@ -106,7 +111,7 @@ export default function DashboardCardPicker({
               {label}
             </Text>
             {items.map(({ key, definition, title, description }) => {
-              const added = page.cards.some((card) => card.cardKey === key);
+              const added = !canAddDashboardCard(key, page, otherPages);
               return (
                 <Pressable
                   key={key}

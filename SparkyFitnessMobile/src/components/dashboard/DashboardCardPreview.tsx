@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import {
@@ -5,16 +6,23 @@ import {
   type DashboardInstanceKey,
 } from '../../constants/dashboardCards';
 import Icon from '../Icon';
-import DashboardDemoCard from './DashboardDemoCard';
 
 export default function DashboardCardPreview({
   cardKey,
+  settings,
 }: {
   cardKey: DashboardInstanceKey;
+  settings?: unknown;
 }) {
   const accent = useCSSVariable('--color-accent-primary') as string;
-  const { preview } = dashboardCardDefinition(cardKey);
-  if (preview === 'demo') return <DashboardDemoCard />;
+  const { preview, Preview, resolveSettings } =
+    dashboardCardDefinition(cardKey);
+  if (Preview)
+    return (
+      <Suspense fallback={null}>
+        <Preview settings={resolveSettings?.(settings)} />
+      </Suspense>
+    );
   if (preview === 'ring') {
     return (
       <View

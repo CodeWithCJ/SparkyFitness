@@ -1,10 +1,7 @@
+import { Suspense } from 'react';
 import { Alert, Text, View } from 'react-native';
-import Switch from '../ui/Switch';
 import { useTranslation } from 'react-i18next';
-import {
-  dashboardCardDefinition,
-  DEFAULT_DEMO_PRESENTATION,
-} from '../../constants/dashboardCards';
+import { dashboardCardDefinition } from '../../constants/dashboardCards';
 import { useDiscreetMode } from '../../hooks/useDiscreetMode';
 import type {
   DashboardCardInstance,
@@ -12,7 +9,6 @@ import type {
 } from '../../utils/dashboardLayout';
 import SettingsRow, { SettingsRowGroup } from '../SettingsRow';
 import Button from '../ui/Button';
-import DashboardDemoCard from './DashboardDemoCard';
 import DashboardCardPreview from './DashboardCardPreview';
 import DashboardSheet from './DashboardSheet';
 
@@ -42,70 +38,24 @@ export default function DashboardCardSettings({
     card.cardKey === 'cycle' && discreetMode
       ? t('dashboardSettings.wellness', { defaultValue: 'Wellness' })
       : definition.title(t);
-  const settings = card.settings ?? DEFAULT_DEMO_PRESENTATION;
+  const { Editor, resolveSettings, parseSettings } = definition;
   const allowRemove = page.cards.length > 1;
   return (
     <DashboardSheet title={title} onClose={onClose}>
       <View className="h-28">
-        {definition.presentation ? (
-          <DashboardDemoCard settings={settings} />
-        ) : (
-          <DashboardCardPreview cardKey={card.cardKey} />
-        )}
+        <DashboardCardPreview cardKey={card.cardKey} settings={card.settings} />
       </View>
       <Text className="text-text-secondary">{definition.description(t)}</Text>
-      {definition.presentation && (
-        <SettingsRowGroup
-          title={t('dashboardPages.presentation', {
-            defaultValue: 'Chart display',
-          })}
-        >
-          <SettingsRow
-            title={t('dashboardPages.line', { defaultValue: 'Line chart' })}
-            rightAccessory={
-              <Switch
-                accessibilityLabel={t('dashboardPages.line', {
-                  defaultValue: 'Line chart',
-                })}
-                value={settings.display === 'line'}
-                onValueChange={(line) =>
-                  onChange({
-                    ...card,
-                    settings: { ...settings, display: line ? 'line' : 'bars' },
-                  })
-                }
-              />
-            }
+      {Editor && (
+        <Suspense fallback={null}>
+          <Editor
+            settings={resolveSettings?.(card.settings)}
+            onChange={(next) => {
+              const settings = parseSettings?.(next);
+              if (settings !== undefined) onChange({ ...card, settings });
+            }}
           />
-          <SettingsRow
-            title={t('dashboardPages.values', { defaultValue: 'Show values' })}
-            rightAccessory={
-              <Switch
-                accessibilityLabel={t('dashboardPages.values', {
-                  defaultValue: 'Show values',
-                })}
-                value={settings.values}
-                onValueChange={(values) =>
-                  onChange({ ...card, settings: { ...settings, values } })
-                }
-              />
-            }
-          />
-          <SettingsRow
-            title={t('dashboardPages.labels', { defaultValue: 'Show labels' })}
-            rightAccessory={
-              <Switch
-                accessibilityLabel={t('dashboardPages.labels', {
-                  defaultValue: 'Show labels',
-                })}
-                value={settings.labels}
-                onValueChange={(labels) =>
-                  onChange({ ...card, settings: { ...settings, labels } })
-                }
-              />
-            }
-          />
-        </SettingsRowGroup>
+        </Suspense>
       )}
       {card.cardKey === 'healthTrends' && (
         <Button

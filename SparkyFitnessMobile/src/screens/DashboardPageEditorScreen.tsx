@@ -32,6 +32,7 @@ import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import type { RootStackScreenProps } from '../types/navigation';
 import {
   canPlace,
+  canAddDashboardCard,
   firstFree,
   HOME_ICON,
   moveDashboardCard,
@@ -163,6 +164,20 @@ export default function DashboardPageEditorScreen({
         }
         const pages = layout.pages.map((item) => changes.get(item.id) ?? item);
         if (!pageId) pages.push(savedPage);
+        for (const changed of changes.values()) {
+          const others = pages.filter(({ id }) => id !== changed.id);
+          for (const card of changed.cards) {
+            if (
+              !canAddDashboardCard(
+                card.cardKey,
+                { ...changed, cards: [] },
+                others
+              )
+            ) {
+              throw new Error('Dashboard card already exists on another page');
+            }
+          }
+        }
         return { ...layout, pages, isCustomized: true };
       });
       cleanDashboardImages(
@@ -205,7 +220,7 @@ export default function DashboardPageEditorScreen({
     );
   };
   const addCard = (key: DashboardInstanceKey) => {
-    if (page.cards.some(({ cardKey }) => cardKey === key)) return;
+    if (!canAddDashboardCard(key, page, destinations)) return;
     const placement = firstFree(newDashboardCard(key), page.cards);
     if (!placement) return;
     setPage({ ...page, cards: [...page.cards, placement] });
@@ -296,6 +311,7 @@ export default function DashboardPageEditorScreen({
       {sheet === 'picker' && (
         <DashboardCardPicker
           page={page}
+          otherPages={destinations}
           onClose={close}
           onAdd={addCard}
           onManage={isConnected ? manage : undefined}

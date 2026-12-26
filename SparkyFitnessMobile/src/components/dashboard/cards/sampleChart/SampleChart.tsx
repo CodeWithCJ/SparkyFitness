@@ -3,18 +3,15 @@ import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Svg, { Polyline, Rect, Text as SvgText } from 'react-native-svg';
 import { useCSSVariable } from 'uniwind';
-import {
-  DEFAULT_DEMO_PRESENTATION,
-  type DashboardPresentation,
-} from '../../constants/dashboardCards';
-import { formatLocalizedNumber } from '../../localization';
+import type { SampleChartSettings } from './index';
+import { formatLocalizedNumber } from '../../../../localization';
 
 const samples = [32, 54, 43, 76, 67, 87];
 
-export default function DashboardDemoCard({
-  settings = DEFAULT_DEMO_PRESENTATION,
+export default function SampleChart({
+  settings,
 }: {
-  settings?: DashboardPresentation;
+  settings: SampleChartSettings;
 }) {
   const { t } = useTranslation();
   const [ink, accent] = useCSSVariable([

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   DASHBOARD_CARD_KEYS,
+  dashboardCardDefinition,
   type DashboardCardKey,
 } from '../constants/dashboardCards';
 import {
@@ -119,6 +120,7 @@ export function parseDashboardBackup(json: string): DashboardImport {
   let skippedCards = 0;
   let skippedPages = 0;
   const accepted: DashboardPage[] = [];
+  const singlePageKeys = new Set<DashboardCardKey>();
   for (const page of pages) {
     if (pageIds.has(page.id)) throw new DashboardBackupError('invalid');
     pageIds.add(page.id);
@@ -140,14 +142,22 @@ export function parseDashboardBackup(json: string): DashboardImport {
         continue;
       }
       const { cardKey, settings, ...position } = card;
+      const key = cardKey as DashboardCardKey;
+      const definition = dashboardCardDefinition(key);
+      const validated = definition.parseSettings?.(settings);
       const instance = {
         ...position,
         id: page.id + '-' + index,
-        cardKey: cardKey as DashboardCardKey,
+        cardKey: key,
+        ...(validated !== undefined ? { settings: validated } : {}),
       };
-      // The production cards in version 1 have no instance settings.
-      if (settings !== undefined || !canPlace(instance, cards))
+      if (
+        (settings !== undefined && validated === undefined) ||
+        singlePageKeys.has(key) ||
+        !canPlace(instance, cards)
+      )
         throw new DashboardBackupError('invalid');
+      if (definition.singlePage) singlePageKeys.add(key);
       cards.push(instance);
     }
     if (!cards.length) {
@@ -183,14 +193,21 @@ export async function serializeDashboardBackup(
   for (const page of layout.pages) {
     // Enumerate each field so future local state does not become portable by accident.
     const cards = page.cards
-      .filter(({ cardKey }) => cardKey !== 'layoutDemo')
-      .map(({ cardKey, column, row, columnSpan, rowSpan }) => ({
-        cardKey,
-        column,
-        row,
-        columnSpan,
-        rowSpan,
-      }));
+      .filter(
+        ({ cardKey }) => !dashboardCardDefinition(cardKey).developmentOnly
+      )
+      .map(({ cardKey, column, row, columnSpan, rowSpan, settings }) => {
+        const validated =
+          dashboardCardDefinition(cardKey).parseSettings?.(settings);
+        return {
+          cardKey,
+          column,
+          row,
+          columnSpan,
+          rowSpan,
+          ...(validated !== undefined ? { settings: validated } : {}),
+        };
+      });
     if (!cards.length) continue;
     let icon = dashboardIconSchema.parse(page.icon);
     if (icon.type === 'image') {
@@ -254,12 +271,25 @@ export function applyDashboardImport(
       cards: page.cards.map((card) => ({ ...card, id: newUuid() })),
     };
   });
-  if (mode === 'append')
+  if (mode === 'append') {
+    const existing = new Set(
+      layout.pages.flatMap((page) => page.cards.map(({ cardKey }) => cardKey))
+    );
+    if (
+      pages.some((page) =>
+        page.cards.some(
+          ({ cardKey }) =>
+            existing.has(cardKey) && dashboardCardDefinition(cardKey).singlePage
+        )
+      )
+    )
+      throw new DashboardBackupError('invalid');
     return {
       ...layout,
       pages: [...layout.pages, ...pages],
       isCustomized: true,
     };
+  }
   return {
     version: DASHBOARD_LAYOUT_VERSION,
     pages,

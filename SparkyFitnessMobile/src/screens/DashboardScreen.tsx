@@ -168,7 +168,8 @@ import {
 import { openingDashboardPage } from '../utils/dashboardLayout';
 import DashboardPageBar from '../components/dashboard/DashboardPageBar';
 import DashboardGrid from '../components/dashboard/DashboardGrid';
-import DashboardDemoCard from '../components/dashboard/DashboardDemoCard';
+import DashboardCardHost from '../components/dashboard/DashboardCardHost';
+import { refreshDashboardCards } from '../utils/refreshDashboardCards';
 import { useToday } from '../hooks/useDeviceClock';
 import Button from '../components/ui/Button';
 import { cleanDashboardImages } from '../services/dashboardImages';
@@ -764,6 +765,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     try {
       await Promise.all([
         refetchRequiredQueries(),
+        refreshDashboardCards(activeCards, selectedDate, queryClient),
         invalidate(
           familyUsersQueryKey,
           accountRequestsQueryKey,
@@ -892,6 +894,17 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           wide={twoColumnCards}
           renderCard={(card) => {
             if (!hasCard(card.cardKey)) return null;
+            const definition = dashboardCardDefinition(card.cardKey);
+            if (definition.View) {
+              return definition.offline ? (
+                <DashboardCardHost
+                  card={card}
+                  date={selectedDate}
+                  isConnected={false}
+                  navigation={navigation}
+                />
+              ) : null;
+            }
             switch (card.cardKey) {
               case 'calorieRing':
                 return daySummary &&
@@ -920,8 +933,6 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                 );
               case 'mood':
                 return <MoodCard navigation={navigation} date={selectedDate} />;
-              case 'layoutDemo':
-                return <DashboardDemoCard settings={card.settings} />;
               default:
                 return null;
             }
@@ -1080,6 +1091,16 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           cards={activePage.cards}
           renderCard={(card) => {
             if (!hasCard(card.cardKey)) return null;
+            if (dashboardCardDefinition(card.cardKey).View) {
+              return (
+                <DashboardCardHost
+                  card={card}
+                  date={selectedDate}
+                  isConnected={isConnected}
+                  navigation={navigation}
+                />
+              );
+            }
             switch (card.cardKey) {
               case 'calorieRing': {
                 if (!summary) return null;
@@ -1522,8 +1543,6 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                     }
                   />
                 );
-              case 'layoutDemo':
-                return <DashboardDemoCard settings={card.settings} />;
             }
           }}
         />
