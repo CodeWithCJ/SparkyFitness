@@ -10,6 +10,7 @@ import {
   type ShoeStatus,
   type UpdateShoeBody,
 } from '@workspace/shared';
+import { coveredByLinkedSyncSql } from '../utils/exerciseLoadSql.js';
 
 // Distance on exercise_entries is stored in kilometres. Dates are formatted in
 // SQL so they stay calendar-day strings instead of passing through a JS Date.
@@ -23,7 +24,13 @@ const SHOE_SELECT = `
     COUNT(ee.id) AS run_count,
     to_char(MAX(ee.entry_date), 'YYYY-MM-DD') AS last_used_date
   FROM shoes s
-  LEFT JOIN exercise_entries ee ON ee.shoe_id = s.id`;
+  LEFT JOIN exercise_entries ee ON ee.shoe_id = s.id
+    -- One run linked from two sources counts once on the pair they share.
+    AND NOT ${coveredByLinkedSyncSql(
+      'ee',
+      'distance',
+      (partner) => `${partner}.shoe_id = ee.shoe_id`
+    )}`;
 
 const SHOE_GROUP_BY = 'GROUP BY s.id';
 

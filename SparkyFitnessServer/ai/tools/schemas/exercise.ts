@@ -845,6 +845,7 @@ const logWorkoutSchema = z
       .describe('Name of the session; defaults to "Workout"'),
     notes: z.string().max(2000).optional().describe('Note for the session'),
     location: workoutLocationSchema,
+    synced_entry_id: uuidSchema.optional(),
     create_if_missing: flagSchema
       .optional()
       .default(false)
@@ -1592,6 +1593,11 @@ export const manageExerciseInput = z.object({
     .max(WORKOUT_LOCATION_MAX_LENGTH)
     .optional()
     .describe('Gym / location name — for log_workout_preset / log_workout'),
+  synced_entry_id: uuidSchema
+    .optional()
+    .describe(
+      'For log_workout: entry_id of a synced (watch or app) workout these exercises belong to; they are saved on its day and linked to it'
+    ),
   create_if_missing: flagSchema
     .optional()
     .describe(

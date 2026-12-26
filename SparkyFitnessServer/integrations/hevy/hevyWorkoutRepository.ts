@@ -1,12 +1,12 @@
 import type { PoolClient } from 'pg';
-import type { CalorieLinkResolution } from '@workspace/shared';
+import type { CalorieLinkResolution, CalorieLinkRole } from '@workspace/shared';
 import { getClient } from '../../db/poolManager.js';
 import exerciseEntryRepository, {
   acquireExerciseEntrySyncLockWithClient,
 } from '../../models/exerciseEntry.js';
 import activityDetailsRepository from '../../models/activityDetailsRepository.js';
 import {
-  clearCalorieLinkOfEntryWithClient,
+  clearCalorieLinksOfEntriesWithClient,
   clearCalorieLinksForPresetEntryWithClient,
   lockCalorieLinkParticipantsWithClient,
   reapplyCalorieLinkWithClient,
@@ -58,6 +58,8 @@ interface ExistingEntry extends StoredHevyExerciseIdentity {
   manual_fields: string[];
   calorie_link_id: string | null;
   calorie_link_resolution: CalorieLinkResolution | null;
+  calorie_link_role: CalorieLinkRole | null;
+  link_supplies: string[] | null;
   calories_applied: number | null;
 }
 
@@ -196,6 +198,8 @@ export async function syncHevyWorkout(
     // Re-read after the allocation lock: a concurrent link may have committed.
     const linked = await client.query<ExistingEntry>(
       `SELECT e.id, e.exercise_id, e.source_id, e.calorie_link_id,
+              e.calorie_link_role,
+              e.link_supplies,
               e.calorie_link_resolution, e.calories_applied::float8 AS calories_applied,
               e.duration_minutes::float8 AS duration_minutes, e.manual_fields,
               d.detail_data -> 'exercise' AS provider_exercise,
@@ -221,7 +225,11 @@ export async function syncHevyWorkout(
       0
     );
     if (entries.length === 0 && link) {
-      await clearCalorieLinkOfEntryWithClient(client, userId, link.id);
+      await clearCalorieLinksOfEntriesWithClient(
+        client,
+        userId,
+        linked.rows.map((row) => row.id)
+      );
     }
 
     const retained: string[] = [];
@@ -322,7 +330,8 @@ export async function syncHevyWorkout(
       retained.push(id);
       await client.query(
         `UPDATE exercise_entries SET exercise_preset_entry_id = $3,
-           calorie_link_id = $4::uuid, calorie_link_resolution = $5
+           calorie_link_id = $4::uuid, calorie_link_resolution = $5,
+           calorie_link_role = $6, link_supplies = $7
          WHERE id = $1 AND user_id = $2`,
         [
           id,
@@ -330,6 +339,8 @@ export async function syncHevyWorkout(
           sessionId,
           link?.calorie_link_id ?? null,
           link?.calorie_link_resolution ?? null,
+          link?.calorie_link_role ?? null,
+          link?.link_supplies ?? null,
         ]
       );
       await activityDetailsRepository._deleteActivityDetailsByEntryIdAndProviderWithClient(

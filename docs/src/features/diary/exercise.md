@@ -25,25 +25,42 @@ The workouts you did on the day, and the calories they burned.
 
 **A planned workout** sits above the entries. The badge reads **Plan Up Next** for a sequence or **Scheduled Today** for a weekly plan. When the plan has several sessions, the session name opens **Switch / Pick Session**, which marks the next one **Suggested**. **Start Workout** plays the session.
 
-**Each entry** shows the name, the time, the sets, the weight and the reps, or the distance and time for cardio. A badge names the source: **Wger**, **Free DB**, **Nutritionix** or **Custom**. Muscles, equipment and notes sit under the numbers, and a workout read from a watch can carry a **Linked** badge.
+**Each entry** shows the name, the time, the sets, the weight and the reps, or the distance and time for cardio. A badge names the source: **Wger**, **Free DB**, **Nutritionix** or **Custom**. Muscles, equipment and notes sit under the numbers, and a workout that arrived twice can be [linked into one](#one-workout-from-two-sources).
 
 **The row buttons** show on hover:
 
 | Button | What it does |
 | --- | --- |
 | <img src="/icons/play.svg" width="18" height="18" alt="Play"> | Plays the exercise's instructions |
-| <img src="/icons/link.svg" width="18" height="18" alt="Link"> | Links this row to a synced workout |
+| <img src="/icons/link.svg" width="18" height="18" alt="Link"> | Links this workout to its other copy |
+| **Add exercises** | Adds sets to a workout a watch or app synced |
 | <img src="/icons/pencil.svg" width="18" height="18" alt="Pencil"> | Edits the entry |
 | <img src="/icons/settings-2.svg" width="18" height="18" alt="Gear"> | Edits the exercise in your library |
 | <img src="/icons/trash-2.svg" width="18" height="18" alt="Bin"> | Deletes the entry |
 
-The row buttons appear only when they apply: Play needs instructions, Gear needs an exercise of your own, Link needs a workout from a device. The picture on a row opens a larger view.
+The row buttons appear only when they apply: Play needs instructions, Gear needs an exercise of your own, Link needs a copy that could match, and **Add exercises** shows on a synced workout that is not linked. The picture on a row opens a larger view.
 
 **The total row** adds the sets, the time, the average heart rate and the calories. When a device also reports its own active calories, the total takes the larger figure, because the device already counted the logged workouts.
 
 **No entries** shows **No exercise entries for this day.**
 
 Calories feed the energy goal and the adaptive target; see [Calculation Settings](/features/settings/calculation-settings). Interval and circuit formats have their own guide: [Interval & WOD Workouts](/features/exercises/interval-wod-workouts).
+
+## One workout from two sources
+
+The same session often arrives twice: the sets from you or a lifting app, the heart rate and route from a watch. Linking them shows one workout with both. Nothing is deleted, and both copies are kept as they were.
+
+| Control | What it does |
+| --- | --- |
+| **Link a synced workout** / **Link to the same workout from another source** | Lists the other workouts of that day. You pick the copy; nothing is linked automatically |
+| **Take from** | Chooses which copy supplies the sets, the time, distance and route, and the heart rate, when both have them. What only one has is added without asking |
+| Calories choice | Which figure counts. A new link starts on the watch's |
+| **2 linked** | Opens both copies as stored |
+| **Edit link** | Changes the choices |
+| **Unlink** | Shows two workouts again, each with its own calories |
+| **Add exercises** | Saves your sets as a workout of your own, linked to the synced one, so a later sync does not overwrite them. A template can start it |
+
+If a sync removes a linked copy and later brings it back under the same ID, the link is made again. A copy that returns with a new ID has to be linked by hand. Lifetime stats and lifting volume count a linked workout once. The app's run screen for a synced workout does not offer linking yet; link it on the web Diary.
 
 ## Try it first
 

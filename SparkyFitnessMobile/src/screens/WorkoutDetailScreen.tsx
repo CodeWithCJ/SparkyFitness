@@ -117,7 +117,8 @@ import {
   canEditGroupedWorkout,
   entryCaloriesCounted,
   formatWorkoutAsText,
-  isCalorieLinkWorkoutSource,
+  canOpenWorkoutLink,
+  isLoggedWorkoutSource,
   isBodyweightModality,
   resolveExerciseModality,
   setVolumeKg,
@@ -223,8 +224,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const canEdit = canEditGroupedWorkout(session.source);
   // Linking works on the whole session, including stable Hevy imports.
   const linkEntryId =
-    session.exercises.length > 0 &&
-    isCalorieLinkWorkoutSource(session.exercises[0].source)
+    session.exercises.length > 0 && canOpenWorkoutLink(session.exercises[0])
       ? session.exercises[0].id
       : null;
   const isLinked = session.exercises.some((ex) => !!ex.calorie_link_resolution);
@@ -1387,6 +1387,32 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
               : t('workout.startWorkout', { defaultValue: 'Start Workout' })}
           </Button>
         )}
+
+        {!isEditing &&
+          linkEntryId &&
+          !isLinked &&
+          !isLoggedWorkoutSource(session.exercises[0].source) && (
+            <TouchableOpacity
+              className="bg-surface rounded-xl px-4 py-3 mt-4 shadow-sm flex-row items-center"
+              onPress={() =>
+                navigation.navigate('WorkoutAdd', {
+                  date: normalizedDate,
+                  addToSynced: { entryId: linkEntryId, name: session.name },
+                })
+              }
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              testID="add-exercises-to-synced"
+            >
+              <Icon name="add" size={16} color={accentPrimary} />
+              <Text className="flex-1 ml-2 text-base text-text-primary">
+                {t('calorieLink.addExercises', {
+                  defaultValue: 'Add exercises',
+                })}
+              </Text>
+              <Icon name="chevron-forward" size={16} color={textMuted} />
+            </TouchableOpacity>
+          )}
 
         {!isEditing && linkEntryId && (
           <TouchableOpacity

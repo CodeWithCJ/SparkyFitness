@@ -17,12 +17,20 @@ import {
   type UpdateBikeBody,
   type UpdateBikeComponentBody,
 } from '@workspace/shared';
+import { coveredByLinkedSyncSql } from '../utils/exerciseLoadSql.js';
 
 // Distance on exercise_entries is stored in kilometres. A ride's time is its
 // moving time, falling back to the logged duration. Dates are formatted in SQL
 // so they stay calendar-day strings instead of passing through a JS Date.
 const RIDE_SECONDS =
   'COALESCE(ee.moving_time_seconds, ee.duration_minutes * 60)';
+
+/** A ride linked from two sources counts once on the bike they share. */
+const LINKED_COPY = coveredByLinkedSyncSql(
+  'ee',
+  'distance',
+  (partner) => `${partner}.bike_id = ee.bike_id`
+);
 
 const BIKE_SELECT = `
   SELECT
@@ -35,7 +43,8 @@ const BIKE_SELECT = `
     COUNT(ee.id) AS ride_count,
     to_char(MAX(ee.entry_date), 'YYYY-MM-DD') AS last_used_date
   FROM bikes b
-  LEFT JOIN exercise_entries ee ON ee.bike_id = b.id`;
+  LEFT JOIN exercise_entries ee ON ee.bike_id = b.id
+    AND NOT ${LINKED_COPY}`;
 
 const BIKE_GROUP_BY = 'GROUP BY b.id';
 
@@ -56,7 +65,8 @@ const COMPONENT_SELECT = `
   LEFT JOIN exercise_entries ee
     ON ee.bike_id = c.bike_id
    AND ee.entry_date >= c.installed_on
-   AND (c.retired_on IS NULL OR ee.entry_date < c.retired_on)`;
+   AND (c.retired_on IS NULL OR ee.entry_date < c.retired_on)
+   AND NOT ${LINKED_COPY}`;
 
 const COMPONENT_GROUP_BY = 'GROUP BY c.id';
 

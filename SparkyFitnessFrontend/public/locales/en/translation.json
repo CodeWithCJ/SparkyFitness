@@ -1968,6 +1968,33 @@
       "empty": "No alternatives found",
       "retry": "Retry",
       "catalogUnavailable": "Free Exercise DB is unavailable, so only your library is shown."
+    },
+    "linkedWorkout": {
+      "exercisesFrom": "Exercises: {{source}}",
+      "routeFrom": "Time and distance: {{source}}",
+      "heartRateFrom": "Heart rate: {{source}}",
+      "bpm": "{{value}} bpm",
+      "badge": "2 linked",
+      "editLink": "Edit link",
+      "originals": "The two copies as stored. Deleting one keeps the other.",
+      "groupExercises": "Exercises and sets",
+      "groupRoute": "Time, distance and route",
+      "groupHeartRate": "Heart rate",
+      "sets": "{{count}} sets",
+      "hasRoute": "route",
+      "thisWorkout": "This workout",
+      "noOverlap": "These two do not overlap in time. Check they are the same workout.",
+      "takeFrom": "Take from",
+      "added": "Added automatically"
+    },
+    "addToSynced": {
+      "title": "Add exercises",
+      "description": "Saved as your own workout and linked to the synced one. Calories stay as the watch measured them.",
+      "template": "Start from a template",
+      "noTemplate": "No template",
+      "save": "Add to workout",
+      "success": "Exercises added.",
+      "error": "Failed to add the exercises."
     }
   },
   "workoutPresetsManager": {

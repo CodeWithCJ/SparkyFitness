@@ -497,6 +497,8 @@ export type RootStackParamList = {
         selectedExercise?: Exercise;
         selectionNonce?: number;
         skipDraftLoad?: boolean;
+        /** Adds exercises to a synced workout as a linked logged one. */
+        addToSynced?: { entryId: string; name: string };
       }
     | undefined;
   ActivityAdd:

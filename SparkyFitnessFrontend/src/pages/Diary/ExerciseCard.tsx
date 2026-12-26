@@ -28,6 +28,13 @@ import { useAuth } from '@/hooks/useAuth';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import EditExerciseEntryDialog from './EditExerciseEntryDialog';
 import LinkSyncedWorkoutDialog from './LinkSyncedWorkoutDialog';
+import LinkedWorkoutBar from './LinkedWorkoutBar';
+import AddExercisesDialog from './AddExercisesDialog';
+import {
+  mergeLinkedSessions,
+  sessionEntries,
+  type LinkedWorkoutStats,
+} from '@workspace/shared';
 import ExercisePlaybackModal from '@/pages/Diary/ExercisePlaybackModal';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { debug, info, error } from '@/utils/logging';
@@ -117,6 +124,7 @@ const ExerciseCard = ({
     'log'
   );
   const [linkEntryId, setLinkEntryId] = useState<string | null>(null);
+  const [addToEntryId, setAddToEntryId] = useState<string | null>(null);
   const [editingEntry, setEditingEntry] = useState<ExerciseEntry | null>(null); // Use ExerciseEntry from service
   const [isPlaybackModalOpen, setIsPlaybackModalOpen] = useState(false); // State for playback modal
   const [exerciseToPlay, setExerciseToPlay] = useState<Exercise | null>(null); // State for exercise to play
@@ -474,7 +482,12 @@ const ExerciseCard = ({
   const handleEdit = (entry: ExerciseEntry) => {
     // Changed type to ExerciseEntry
     debug(loggingLevel, 'Handling edit exercise entry:', entry.id);
-    setEditingEntry(entry);
+    // A linked workout is drawn merged; the editor gets the row as stored, or
+    // saving would copy the other side's values onto it.
+    const stored = (exerciseEntries ?? [])
+      .flatMap(sessionEntries)
+      .find((row) => row.id === entry.id);
+    setEditingEntry((stored as ExerciseEntry | undefined) ?? entry);
   };
 
   const handleEditComplete = () => {
@@ -547,42 +560,54 @@ const ExerciseCard = ({
       };
     }
 
-    exerciseEntries.forEach((groupedEntry: GroupedExerciseEntry) => {
-      // If it's a preset, we want to iterate over its exercises for the stats
-      // If it's an individual entry, we just use it directly
-      const items: ExerciseEntry[] =
-        groupedEntry.type === 'preset'
-          ? groupedEntry.exercises
-          : [groupedEntry];
-
-      items.forEach((entry: ExerciseEntry) => {
-        // Calories — keep the device-wide "Active Calories" summary separate
-        // from logged workouts so the total can be deduped, not summed (the
-        // summary already includes the workouts it overlaps with).
-        // A suppressed overlapping workout adds nothing to the daily total (#2613).
-        const cal =
-          entry.calorie_counted === false ? 0 : entryCaloriesCounted(entry);
-        if (cal && !isNaN(cal)) {
-          if (entry.exercise_snapshot?.name === 'Active Calories') {
-            activeCalories += cal;
-          } else {
-            otherCalories += cal;
+    // A linked pair counts once: its time and heart rate from one side each.
+    mergeLinkedSessions(exerciseEntries).forEach(
+      ({ session: groupedEntry, linked }) => {
+        // A linked pair's time and heart rate are its supplier's, wherever the
+        // sets came from.
+        if (linked) {
+          duration += linked.stats.duration_minutes;
+          if (linked.stats.avg_heart_rate) {
+            hrSum += linked.stats.avg_heart_rate;
+            hrCount++;
           }
         }
+        // If it's a preset, we want to iterate over its exercises for the stats
+        // If it's an individual entry, we just use it directly
+        const items: ExerciseEntry[] =
+          groupedEntry.type === 'preset'
+            ? groupedEntry.exercises
+            : [groupedEntry];
 
-        // Duration & Sets
-        if (entry.sets && entry.sets.length > 0) {
-          setsCount += entry.sets.length;
-        }
-        duration += entryDurationMinutes(entry);
+        items.forEach((entry: ExerciseEntry) => {
+          // Calories — keep the device-wide "Active Calories" summary separate
+          // from logged workouts so the total can be deduped, not summed (the
+          // summary already includes the workouts it overlaps with).
+          // A suppressed overlapping workout adds nothing to the daily total (#2613).
+          const cal =
+            entry.calorie_counted === false ? 0 : entryCaloriesCounted(entry);
+          if (cal && !isNaN(cal)) {
+            if (entry.exercise_snapshot?.name === 'Active Calories') {
+              activeCalories += cal;
+            } else {
+              otherCalories += cal;
+            }
+          }
 
-        // Heart Rate
-        if (entry.avg_heart_rate) {
-          hrSum += entry.avg_heart_rate;
-          hrCount++;
-        }
-      });
-    });
+          // Duration & Sets
+          if (entry.sets && entry.sets.length > 0) {
+            setsCount += entry.sets.length;
+          }
+          if (!linked) duration += entryDurationMinutes(entry);
+
+          // Heart Rate
+          if (!linked && entry.avg_heart_rate) {
+            hrSum += entry.avg_heart_rate;
+            hrCount++;
+          }
+        });
+      }
+    );
 
     // "Active Calories" is a device-wide summary that already includes logged
     // workouts, so take the larger of the two instead of adding both. Steps are
@@ -689,6 +714,52 @@ const ExerciseCard = ({
       }
     }
     return Array.from(map.values());
+  };
+
+  const renderSession = (
+    entry: GroupedExerciseEntry,
+    linkedStats?: LinkedWorkoutStats
+  ) => {
+    if (entry.type === 'preset') {
+      return (
+        <ExercisePresetEntryDisplay
+          key={entry.id}
+          presetEntry={entry}
+          linkedStats={linkedStats}
+          currentUserId={currentUserId}
+          handleDelete={handleDeleteExercisePresetEntry} // Pass the new handler for presets
+          handleDeleteExerciseEntry={handleDeleteExerciseEntry} // Pass the individual exercise entry delete handler
+          handleEdit={handleEdit}
+          handleEditExerciseDatabase={handleEditExerciseDatabase}
+          onLink={canLinkWorkouts ? setLinkEntryId : undefined}
+          onAddExercises={canLinkWorkouts ? setAddToEntryId : undefined}
+          setExerciseToPlay={setExerciseToPlay}
+          setIsPlaybackModalOpen={setIsPlaybackModalOpen}
+          energyUnit={energyUnit}
+          convertEnergy={convertEnergy}
+          getEnergyUnitString={getEnergyUnitString}
+        />
+      );
+    } else {
+      // Render individual exercise entry
+      return (
+        <ExerciseEntryDisplay
+          key={entry.id}
+          exerciseEntry={entry} // Removed cast
+          currentUserId={currentUserId}
+          handleEdit={handleEdit}
+          handleDelete={handleDeleteExerciseEntry} // Pass the handler for individual entries
+          handleEditExerciseDatabase={handleEditExerciseDatabase}
+          onLink={canLinkWorkouts ? setLinkEntryId : undefined}
+          onAddExercises={canLinkWorkouts ? setAddToEntryId : undefined}
+          setExerciseToPlay={setExerciseToPlay}
+          setIsPlaybackModalOpen={setIsPlaybackModalOpen}
+          energyUnit={energyUnit}
+          convertEnergy={convertEnergy}
+          getEnergyUnitString={getEnergyUnitString}
+        />
+      );
+    }
   };
 
   if (loading) {
@@ -900,45 +971,21 @@ const ExerciseCard = ({
           </p>
         ) : (
           <div className="space-y-4">
-            {exerciseEntries?.map((entry: GroupedExerciseEntry) => {
-              if (entry.type === 'preset') {
-                return (
-                  <ExercisePresetEntryDisplay
-                    key={entry.id}
-                    presetEntry={entry}
-                    currentUserId={currentUserId}
-                    handleDelete={handleDeleteExercisePresetEntry} // Pass the new handler for presets
-                    handleDeleteExerciseEntry={handleDeleteExerciseEntry} // Pass the individual exercise entry delete handler
-                    handleEdit={handleEdit}
-                    handleEditExerciseDatabase={handleEditExerciseDatabase}
-                    onLink={canLinkWorkouts ? setLinkEntryId : undefined}
-                    setExerciseToPlay={setExerciseToPlay}
-                    setIsPlaybackModalOpen={setIsPlaybackModalOpen}
-                    energyUnit={energyUnit}
-                    convertEnergy={convertEnergy}
-                    getEnergyUnitString={getEnergyUnitString}
-                  />
-                );
-              } else {
-                // Render individual exercise entry
-                return (
-                  <ExerciseEntryDisplay
-                    key={entry.id}
-                    exerciseEntry={entry} // Removed cast
-                    currentUserId={currentUserId}
-                    handleEdit={handleEdit}
-                    handleDelete={handleDeleteExerciseEntry} // Pass the handler for individual entries
-                    handleEditExerciseDatabase={handleEditExerciseDatabase}
-                    onLink={canLinkWorkouts ? setLinkEntryId : undefined}
-                    setExerciseToPlay={setExerciseToPlay}
-                    setIsPlaybackModalOpen={setIsPlaybackModalOpen}
-                    energyUnit={energyUnit}
-                    convertEnergy={convertEnergy}
-                    getEnergyUnitString={getEnergyUnitString}
-                  />
-                );
-              }
-            })}
+            {mergeLinkedSessions(exerciseEntries ?? []).map(
+              ({ session, linked }) =>
+                linked ? (
+                  <div key={linked.linkId}>
+                    {renderSession(session, linked.stats)}
+                    <LinkedWorkoutBar
+                      linked={linked}
+                      onEditLink={canLinkWorkouts ? setLinkEntryId : undefined}
+                      renderSource={(source) => renderSession(source)}
+                    />
+                  </div>
+                ) : (
+                  renderSession(session)
+                )
+            )}
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center pt-2 gap-4">
               <span className="font-semibold">
                 {t('exerciseCard.exerciseTotal2', 'Exercise Total:')}
@@ -983,6 +1030,14 @@ const ExerciseCard = ({
               </div>
             </div>
           </div>
+        )}
+
+        {addToEntryId && (
+          <AddExercisesDialog
+            key={addToEntryId}
+            entryId={addToEntryId}
+            onClose={() => setAddToEntryId(null)}
+          />
         )}
 
         {linkEntryId && (

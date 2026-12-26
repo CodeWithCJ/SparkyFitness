@@ -242,24 +242,58 @@ export function countedSessionHavingSql(entryAlias: string): string {
 }
 
 /**
- * True for an entry on the logged side of a link (`linkRoleLoggedSql`) whose
- * `column` (distance, duration or steps) is already counted by the synced
- * side it is linked to that day (its own link or its session's,
- * `effectiveLinkSql`), so sums that add both sides would count it twice. Only
- * a synced side with a positive value for that column replaces it.
+ * The groups of details an entry supplies to its linked workout
+ * (`link_supplies`, shared `linkedWorkout.ts`). An entry with none stored takes
+ * the default for its side: exercises from the logged side, the rest from the
+ * synced one.
+ */
+function linkSuppliesSql(entryAlias: string): string {
+  return `COALESCE(${entryAlias}.link_supplies,
+            CASE WHEN ${linkRoleLoggedSql(entryAlias)}
+              THEN ARRAY['exercises']::text[]
+              ELSE ARRAY['route', 'heart_rate']::text[] END)`;
+}
+
+/**
+ * True for a linked entry whose `column` (distance, duration or steps) is
+ * already counted by the side of its link that supplies route, distance and
+ * time (its own link or its session's, `effectiveLinkSql`), so sums that add
+ * both sides would count it twice. Only a supplying side with a positive value
+ * for that column replaces it. `partnerSql` narrows which supplying entry
+ * counts, e.g. to one on the same shoe.
  */
 export function coveredByLinkedSyncSql(
   entryAlias: string,
-  column: 'distance' | 'duration_minutes' | 'steps'
+  column: 'distance' | 'duration_minutes' | 'steps' | 'elevation_gain_meters',
+  partnerSql?: (partnerAlias: string) => string
 ): string {
   const e = entryAlias;
-  return `(${linkRoleLoggedSql(e)} AND EXISTS (
+  return `(NOT ('route' = ANY(${linkSuppliesSql(e)})) AND EXISTS (
             SELECT 1 FROM public.exercise_entries linked
             WHERE linked.user_id = ${e}.user_id
               AND linked.calorie_link_id = ${effectiveLinkSql(e)}
               AND linked.entry_date = ${e}.entry_date
               AND linked.${column} > 0
-              AND NOT ${linkSideLoggedSql('linked')}))`;
+              ${partnerSql ? `AND ${partnerSql('linked')}` : ''}
+              AND 'route' = ANY(${linkSuppliesSql('linked')})))`;
+}
+
+/**
+ * True for a linked entry whose sets must not be counted: the other side
+ * supplies the exercises and has sets, so counting both would double them.
+ */
+export function supersededSetsSql(entryAlias: string): string {
+  const e = entryAlias;
+  return `(NOT ('exercises' = ANY(${linkSuppliesSql(e)})) AND EXISTS (
+            SELECT 1 FROM public.exercise_entries linked
+            JOIN public.exercise_entry_sets linked_set
+              ON linked_set.exercise_entry_id = linked.id
+            WHERE linked.user_id = ${e}.user_id
+              AND linked.calorie_link_id = ${effectiveLinkSql(e)}
+              AND linked.entry_date = ${e}.entry_date
+              AND 'exercises' = ANY(${linkSuppliesSql('linked')})
+              AND (linked_set.reps > 0 OR linked_set.weight > 0
+                OR linked_set.duration > 0)))`;
 }
 
 /**

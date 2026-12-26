@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { supersededSetsSql } from '../utils/exerciseLoadSql.js';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import {
   plannedEntryEditedSql,
@@ -1192,7 +1193,8 @@ async function getMemberEntries(
               (SELECT json_agg(json_build_object(
                         'weight', s.weight, 'reps', s.reps, 'set_type', s.set_type,
                         'completed_at', s.completed_at, 'started_at', s.started_at))
-                 FROM exercise_entry_sets s WHERE s.exercise_entry_id = e.id) AS sets,
+                 FROM exercise_entry_sets s WHERE s.exercise_entry_id = e.id
+                   AND NOT ${supersededSetsSql('e')}) AS sets,
               sessions.session
          FROM exercise_entries e
          LEFT JOIN sessions ON sessions.id = e.exercise_preset_entry_id

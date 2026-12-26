@@ -6,7 +6,10 @@ import {
   type PlannedEntryRowInput,
 } from '@workspace/shared';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
-import { workoutEntryPredicateSql } from '../utils/exerciseLoadSql.js';
+import {
+  coveredByLinkedSyncSql,
+  workoutEntryPredicateSql,
+} from '../utils/exerciseLoadSql.js';
 import {
   plannedEntryEditedSql,
   plannedSessionJsonSql,
@@ -528,6 +531,18 @@ export async function getExerciseMetricDays(
 ): Promise<DaySeries> {
   const workoutFilter =
     metric === 'workoutCount' ? `AND ${workoutEntryPredicateSql('e')}` : '';
+  // What a linked workout's other copy already provides adds nothing here.
+  const coveredColumn =
+    metric === 'exerciseDistance'
+      ? 'distance'
+      : metric === 'elevationGain'
+        ? 'elevation_gain_meters'
+        : metric === 'workoutCount'
+          ? 'duration_minutes'
+          : null;
+  const linkedFilter = coveredColumn
+    ? `AND NOT ${coveredByLinkedSyncSql('e', coveredColumn)}`
+    : '';
   const rows = await query<{
     day: string;
     value: Numeric | null;
@@ -569,6 +584,7 @@ export async function getExerciseMetricDays(
          ON epe.id = e.exercise_preset_entry_id AND epe.user_id = e.user_id
       WHERE e.user_id = $1 AND e.entry_date BETWEEN $2 AND $3
         ${workoutFilter}
+        ${linkedFilter}
       ORDER BY e.entry_date ASC`,
     [userId, from, to]
   );

@@ -14,14 +14,22 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { Edit, Trash2, Settings, Play, Link2, Info } from 'lucide-react';
+import {
+  Edit,
+  Trash2,
+  Settings,
+  Play,
+  Link2,
+  ListPlus,
+  Info,
+} from 'lucide-react';
 import { formatWeight } from '@/utils/numberFormatting';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import {
   carryDistanceFromKm,
   carryDistanceUnitLabel,
-  isCalorieLinkWorkoutSource,
-  isSyncedLinkableSource,
+  isLoggedWorkoutSource,
+  canOpenWorkoutLink,
 } from '@workspace/shared';
 import { formatMinutesToHHMM } from '@/utils/timeFormatters';
 import { ExerciseEntry, Exercise } from '@/types/exercises';
@@ -53,6 +61,8 @@ interface ExerciseEntryDisplayProps {
   handleEditExerciseDatabase: (exerciseId: string) => void;
   /** Opens the dialog that links this workout to a synced one; omitted when the diary is read-only. */
   onLink?: (entryId: string) => void;
+  /** Adds exercises to a synced workout that is not linked yet (#3262). */
+  onAddExercises?: (entryId: string) => void;
   setExerciseToPlay: (exercise: Exercise | null) => void;
   setIsPlaybackModalOpen: (isOpen: boolean) => void;
   energyUnit: 'kcal' | 'kJ';
@@ -94,6 +104,7 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
   handleDelete,
   handleEditExerciseDatabase,
   onLink,
+  onAddExercises,
   setExerciseToPlay,
   setIsPlaybackModalOpen,
   energyUnit,
@@ -457,15 +468,25 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
             colorClass="hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50"
           />
         )}
+        {onAddExercises &&
+          !isLoggedWorkoutSource(exerciseEntry.source) &&
+          !exerciseEntry.calorie_link_id &&
+          canOpenWorkoutLink(exerciseEntry) &&
+          !exerciseEntry.exercise_preset_entry_id && (
+            <ActionButton
+              icon={<ListPlus className="w-3.5 h-3.5" />}
+              label={t('exercise.addToSynced.title', 'Add exercises')}
+              colorClass="text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
+              onClick={() => onAddExercises(exerciseEntry.id)}
+            />
+          )}
         {onLink &&
-          (isCalorieLinkWorkoutSource(exerciseEntry.source) ||
-            isSyncedLinkableSource(exerciseEntry.source)) &&
-          !exerciseEntry.exercise_preset_entry_id &&
-          !isActiveCalories && (
+          canOpenWorkoutLink(exerciseEntry) &&
+          !exerciseEntry.exercise_preset_entry_id && (
             <ActionButton
               icon={<Link2 className="w-3.5 h-3.5" />}
               label={
-                isCalorieLinkWorkoutSource(exerciseEntry.source)
+                isLoggedWorkoutSource(exerciseEntry.source)
                   ? t('exercise.calorieLink.action', 'Link a synced workout')
                   : t(
                       'exercise.calorieLink.actionSynced',

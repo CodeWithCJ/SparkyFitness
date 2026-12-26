@@ -67,8 +67,8 @@ import type { ExerciseEntrySetResponse } from '@workspace/shared';
 import {
   canEditGroupedWorkout,
   exerciseEntrySport,
-  isCalorieLinkWorkoutSource,
-  isSyncedLinkableSource,
+  canOpenWorkoutLink,
+  isLoggedWorkoutSource,
   energyFromKcal,
 } from '@workspace/shared';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
@@ -125,11 +125,8 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 
   // App-logged workouts and stable Hevy imports can link to a synced session,
   // and a synced workout to the same one from another source.
-  const canLinkSynced =
-    (isCalorieLinkWorkoutSource(session.source) ||
-      isSyncedLinkableSource(session.source)) &&
-    session.exercise_snapshot?.name !== 'Active Calories';
-  const linkToOtherSource = !isCalorieLinkWorkoutSource(session.source);
+  const canLinkSynced = canOpenWorkoutLink(session);
+  const linkToOtherSource = !isLoggedWorkoutSource(session.source);
 
   // Only a run feeds the estimated VO2 max, so only a run offers the switch.
   const isRun = exerciseEntrySport(session) === 'running';
@@ -847,6 +844,32 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 
         {/* Stats grid */}
         {renderStatsGrid()}
+
+        {!isEditing &&
+          canLinkSynced &&
+          linkToOtherSource &&
+          !session.calorie_link_resolution && (
+            <TouchableOpacity
+              className="bg-surface rounded-xl px-4 py-3 mt-4 shadow-sm flex-row items-center"
+              onPress={() =>
+                navigation.navigate('WorkoutAdd', {
+                  date: normalizedDate,
+                  addToSynced: { entryId: session.id, name },
+                })
+              }
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              testID="add-exercises-to-synced"
+            >
+              <Icon name="add" size={16} color={accentPrimary} />
+              <Text className="flex-1 ml-2 text-base text-text-primary">
+                {t('calorieLink.addExercises', {
+                  defaultValue: 'Add exercises',
+                })}
+              </Text>
+              <Icon name="chevron-forward" size={16} color={textMuted} />
+            </TouchableOpacity>
+          )}
 
         {!isEditing && canLinkSynced && (
           <TouchableOpacity

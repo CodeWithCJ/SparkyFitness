@@ -3,7 +3,7 @@ import {
   addDays,
   baselineStats,
   classifyActivitySport,
-  isCalorieLinkWorkoutSource,
+  calorieLinkSideOf,
   muscularLoad,
   skinTemperatureReadings,
 } from '@workspace/shared';
@@ -24,6 +24,7 @@ import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
 import { SPORT_DETAIL_LATERAL_SQL } from './activityDetailsRepository.js';
 import {
   effectiveLinkSql,
+  supersededSetsSql,
   isLinkLoggedEntry,
 } from '../utils/exerciseLoadSql.js';
 import {
@@ -656,6 +657,8 @@ async function getExerciseEntries(
               SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.distance, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at
               FROM exercise_entry_sets ees
               WHERE ees.exercise_entry_id = ee.id
+                -- Sets the other side of a calorie link already provides.
+                AND NOT ${supersededSetsSql('ee')}
             ) AS set_data
            ), '[]'::json
          ) AS sets,
@@ -966,7 +969,7 @@ interface TrainingLoadSessionRow {
 interface LinkableLoadSession extends TrainingLoadSessionRow {
   source: string | null;
   calorieLinkId: string | null;
-  /** `calorie_link_role` of a link between two synced workouts. */
+  /** `calorie_link_role`, stored when the source alone cannot tell the sides apart. */
   calorieLinkRole?: string | null;
 }
 
@@ -980,8 +983,8 @@ interface LinkableLoadSession extends TrainingLoadSessionRow {
  * summed, average heart rate weighted by minutes, sets summed. The muscular
  * part is the larger of that synced set total and the logged lifts' total,
  * never both added. The two sides are told apart the way calorie linking does
- * (`isCalorieLinkWorkoutSource`: app-logged and Hevy entries are the logged
- * side). Only logged entries that survived the query's own filters (a
+ * (shared `calorieLinkSideOf`: the stored role, else app-logged and Hevy
+ * entries are the logged side). Only logged entries that survived the query's own filters (a
  * positive length) and carry lifting sets are folded in; without one, the
  * synced entries count on their own as before. Lifts merge only with synced
  * entries of their own day, so a day's load never depends on the range asked
@@ -990,8 +993,11 @@ interface LinkableLoadSession extends TrainingLoadSessionRow {
 function mergeLinkedWatchSessions(
   allSessions: LinkableLoadSession[]
 ): TrainingLoadSessionRow[] {
-  // Two synced workouts linked to each other (the same run from two sources)
-  // are one session: the primary side is dropped when its secondary is there.
+  // Two copies of one workout from two sources are one session: the primary
+  // side is dropped when its secondary is there, unless it carries the lifts,
+  // which are folded into the secondary below.
+  const carriesLifts = (s: LinkableLoadSession) =>
+    typeof s.muscularLoad === 'number' && s.muscularLoad > 0;
   const secondaryKeys = new Set(
     allSessions
       .filter(
@@ -1010,6 +1016,7 @@ function mergeLinkedWatchSessions(
       (s) =>
         !(
           s.calorieLinkRole === 'primary' &&
+          !carriesLifts(s) &&
           s.calorieLinkId !== null &&
           secondaryKeys.has(`${s.calorieLinkId}|${s.day}`)
         )
@@ -1039,9 +1046,11 @@ function mergeLinkedWatchSessions(
   const groupKey = (s: LinkableLoadSession) =>
     s.calorieLinkId === null ? null : `${s.calorieLinkId}|${s.day}`;
   const isLoggedSide = (s: LinkableLoadSession) =>
-    isCalorieLinkWorkoutSource(s.source);
-  const isLift = (s: LinkableLoadSession) =>
-    isLoggedSide(s) && typeof s.muscularLoad === 'number' && s.muscularLoad > 0;
+    calorieLinkSideOf({
+      source: s.source,
+      calorie_link_role: s.calorieLinkRole,
+    }) === 'manual';
+  const isLift = (s: LinkableLoadSession) => isLoggedSide(s) && carriesLifts(s);
 
   const groups = new Map<
     string,
@@ -1813,7 +1822,11 @@ function dropLinkedLoggedRuns(
         Number(isRun(b)) - Number(isRun(a)) ||
         Number(a.logged) - Number(b.logged)
     )[0]!;
-    const others = rows.filter((c) => c !== keeper);
+    // Only the other side repeats it; a session's own entries all stay.
+    const bothSides = rows.some((c) => c.logged !== keeper.logged);
+    const others = rows.filter(
+      (c) => c !== keeper && (!bothSides || c.logged !== keeper.logged)
+    );
     for (const c of others) roleDropped.add(c);
     roleKeeper.set(keeper, others);
   }

@@ -3,6 +3,7 @@ import {
   bodyWeightJoinSql,
   coveredByLinkedSyncSql,
   setVolumeSql,
+  supersededSetsSql,
   workoutSessionKeySql,
 } from '../utils/exerciseLoadSql.js';
 
@@ -74,7 +75,8 @@ async function getYearInReviewRows(
          JOIN exercise_entries e ON s.exercise_entry_id = e.id
          ${bodyWeightJoinSql('e')}
         WHERE e.user_id = $1 AND e.entry_date BETWEEN $2 AND $3
-          AND e.exercise_name IS DISTINCT FROM 'Active Calories'`,
+          AND e.exercise_name IS DISTINCT FROM 'Active Calories'
+          AND NOT ${supersededSetsSql('e')}`,
       params
     );
     // A carried weight's distance is not distance travelled, and a logged

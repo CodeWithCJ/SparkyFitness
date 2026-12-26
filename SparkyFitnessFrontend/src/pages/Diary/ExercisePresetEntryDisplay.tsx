@@ -13,6 +13,7 @@ import {
 import {
   Trash2,
   Link2,
+  ListPlus,
   ChevronDown,
   Flame,
   Clock,
@@ -35,8 +36,10 @@ import {
   earliestEntryTime,
   entryCaloriesCounted,
   formatWorkoutAsText,
-  isCalorieLinkWorkoutSource,
+  canOpenWorkoutLink,
+  isLoggedWorkoutSource,
   workoutWeightUnit,
+  type LinkedWorkoutStats,
 } from '@workspace/shared';
 import { entryDurationMinutes } from '@/utils/exerciseDuration';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
@@ -76,6 +79,8 @@ const SESSION_STATUS_FALLBACK_LABELS: Record<string, string> = {
 
 interface ExercisePresetEntryDisplayProps {
   presetEntry: PresetSessionEntry;
+  /** For a merged workout: time and heart rate from the copies that supply them. */
+  linkedStats?: LinkedWorkoutStats;
   currentUserId: string | undefined;
   handleDelete: (presetEntryId: string) => void;
   handleDeleteExerciseEntry: (entryId: string) => void;
@@ -83,6 +88,8 @@ interface ExercisePresetEntryDisplayProps {
   handleEditExerciseDatabase: (exerciseId: string) => void;
   /** Opens the dialog that links this session to a synced workout; omitted when the diary is read-only. */
   onLink?: (entryId: string) => void;
+  /** Adds exercises to a synced workout that is not linked yet (#3262). */
+  onAddExercises?: (entryId: string) => void;
   setExerciseToPlay: (exercise: Exercise | null) => void;
   setIsPlaybackModalOpen: (isOpen: boolean) => void;
   energyUnit: 'kcal' | 'kJ';
@@ -96,12 +103,14 @@ interface ExercisePresetEntryDisplayProps {
 
 const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
   presetEntry,
+  linkedStats,
   currentUserId,
   handleDelete,
   handleDeleteExerciseEntry,
   handleEdit,
   handleEditExerciseDatabase,
   onLink,
+  onAddExercises,
   setExerciseToPlay,
   setIsPlaybackModalOpen,
   energyUnit,
@@ -243,8 +252,15 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
   // Linking works on the whole session, so any of its exercises will do.
   const linkableEntry = presetEntry.exercises?.[0];
   const linkableEntryId =
-    linkableEntry && isCalorieLinkWorkoutSource(linkableEntry.source)
+    linkableEntry && canOpenWorkoutLink(linkableEntry)
       ? linkableEntry.id
+      : null;
+  // Only a synced session on its own can have exercises added to it.
+  const addableEntryId =
+    linkableEntry &&
+    !isLoggedWorkoutSource(linkableEntry.source) &&
+    !linkableEntry.calorie_link_id
+      ? linkableEntryId
       : null;
 
   const toggleExpansion = useCallback(() => {
@@ -258,12 +274,15 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
     ) ?? 0;
 
   const totalMinutes =
+    linkedStats?.duration_minutes ??
     presetEntry.exercises?.reduce(
       (sum, ex) => sum + entryDurationMinutes(ex),
       0
-    ) ?? 0;
+    ) ??
+    0;
 
   const avgHR = (() => {
+    if (linkedStats) return linkedStats.avg_heart_rate ?? 0;
     const withHR =
       presetEntry.exercises?.filter((ex) => ex.avg_heart_rate) ?? [];
     return withHR.length > 0
@@ -475,6 +494,18 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
+            )}
+            {onAddExercises && addableEntryId && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={t('exercise.addToSynced.title', 'Add exercises')}
+                title={t('exercise.addToSynced.title', 'Add exercises')}
+                onClick={() => onAddExercises(addableEntryId)}
+                className="flex-shrink-0 h-8 w-8 text-gray-400 hover:text-emerald-600"
+              >
+                <ListPlus className="w-3.5 h-3.5" />
+              </Button>
             )}
             {onLink && linkableEntryId && (
               <TooltipProvider>

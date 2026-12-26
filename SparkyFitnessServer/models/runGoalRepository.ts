@@ -4,6 +4,7 @@ import type {
   RunGoals,
   UpsertRunGoalsBody,
 } from '@workspace/shared';
+import { coveredByLinkedSyncSql } from '../utils/exerciseLoadSql.js';
 
 /** The dates as YYYY-MM-DD text: the driver would turn a DATE into a JS Date. */
 const COLUMNS = `weekly_distance_km, race_name, race_distance_km, updated_at,
@@ -117,6 +118,8 @@ export async function getEntriesWithDistance(
           AND entry_date BETWEEN $2 AND $3
           AND distance > 0
           AND exercise_name IS DISTINCT FROM 'Active Calories'
+          -- One run linked from two sources counts once.
+          AND NOT ${coveredByLinkedSyncSql('exercise_entries', 'distance')}
         ORDER BY entry_date DESC`,
       [userId, startDay, endDay]
     );

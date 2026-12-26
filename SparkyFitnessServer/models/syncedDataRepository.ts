@@ -4,6 +4,10 @@ import {
 } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
+import {
+  clearCalorieLinksOfEntriesWithClient,
+  lockCalorieLinkParticipantsWithClient,
+} from '../services/exerciseCalorieLinkService.js';
 
 // User-scoped, provider-stamped entry tables that carry a `source` column.
 // Every table here has ON DELETE CASCADE children (e.g. exercise_entry_sets,
@@ -161,6 +165,24 @@ async function deleteSyncedDataBySource(
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
+    // A linked workout among them must hand its calories back to the other
+    // side first. Session children are included: they go by cascade.
+    const linked = await client.query(
+      `SELECT id FROM exercise_entries
+       WHERE user_id = $1 AND calorie_link_id IS NOT NULL
+         AND (LOWER(source) = LOWER($2)
+           OR exercise_preset_entry_id IN (
+             SELECT id FROM exercise_preset_entries
+             WHERE user_id = $1 AND LOWER(source) = LOWER($2)))`,
+      [userId, source]
+    );
+    if (linked.rows.length > 0) {
+      const linkedIds = linked.rows.map((row: { id: string }) => row.id);
+      await lockCalorieLinkParticipantsWithClient(client, userId, linkedIds);
+      await clearCalorieLinksOfEntriesWithClient(client, userId, linkedIds, {
+        rememberForResync: true,
+      });
+    }
     const byTable: Record<string, number> = {};
     let totalDeleted = 0;
     for (const [table, column] of SYNCED_TABLE_COLUMNS) {

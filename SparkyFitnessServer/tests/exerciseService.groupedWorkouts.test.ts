@@ -26,6 +26,14 @@ vi.mock('../db/poolManager', () => ({
   getClient: vi.fn(),
   getSystemClient: vi.fn(),
 }));
+vi.mock(
+  '../services/exerciseCalorieLinkService.js',
+  async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    captureSessionCalorieLinkWithClient: vi.fn().mockResolvedValue(null),
+    restoreSessionCalorieLinkWithClient: vi.fn(),
+  })
+);
 vi.mock('../models/exerciseRepository', () => ({}));
 vi.mock('../models/exercise', () => ({
   default: {
