@@ -130,6 +130,41 @@ $$;
 
 
 --
+-- Name: can_repost_social_post(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.can_repost_social_post(p_post_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.social_posts p
+    WHERE p.id = p_post_id
+      AND p.is_repost = FALSE
+      AND (p.user_id = authenticated_user_id()
+        OR (p.audience = 'public'
+          AND public.social_post_row_visible(p.user_id, p.audience, p.hidden_at)))
+  );
+$$;
+
+
+--
+-- Name: can_view_social_post(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.can_view_social_post(p_post_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.social_posts p
+    WHERE p.id = p_post_id
+      AND public.social_post_row_visible(p.user_id, p.audience, p.hidden_at)
+  );
+$$;
+
+
+--
 -- Name: check_family_access(uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1872,6 +1907,202 @@ $$;
 --
 
 COMMENT ON FUNCTION public.sf_volume_unit_to_ml(unit text) IS 'Food serving unit -> millilitres, NULL for non-volume units. Returns NULL for ''oz'' by design: in the food vocabulary oz is a weight ounce. The water-container vocabulary is separate and treats oz as fluid.';
+
+
+--
+-- Name: social_allows_open_follow(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_allows_open_follow(p_user_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.social_profiles
+    WHERE user_id = p_user_id AND open_follow
+  );
+$$;
+
+
+--
+-- Name: social_avatar_url(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_avatar_url(p_user_id uuid) RETURNS text
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT pr.avatar_url FROM public.profiles pr
+  WHERE pr.id = p_user_id
+    AND public.social_is_member(p_user_id)
+    AND NOT public.social_is_blocked(p_user_id);
+$$;
+
+
+--
+-- Name: social_comment_total(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_comment_total(p_post_id uuid) RETURNS integer
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT COUNT(*)::int FROM public.social_comments c
+  WHERE c.post_id = p_post_id AND public.can_view_social_post(p_post_id);
+$$;
+
+
+--
+-- Name: social_follow_counts(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_follow_counts(p_user_id uuid) RETURNS TABLE(follower_count integer, following_count integer)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT
+    (SELECT COUNT(*)::int FROM public.social_follows
+      WHERE followee_id = p_user_id AND status = 'accepted'),
+    (SELECT COUNT(*)::int FROM public.social_follows
+      WHERE follower_id = p_user_id AND status = 'accepted')
+  WHERE p_user_id = authenticated_user_id()
+     OR (public.social_is_member(authenticated_user_id())
+         AND public.social_is_member(p_user_id)
+         AND NOT public.social_is_blocked(p_user_id));
+$$;
+
+
+--
+-- Name: social_guard_moderation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_guard_moderation() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF NULLIF(current_setting('app.authenticated_user_id', true), '') IS NOT NULL
+     AND ((TG_OP = 'INSERT' AND NEW.hidden_at IS NOT NULL)
+          OR (TG_OP = 'UPDATE' AND NEW.hidden_at IS DISTINCT FROM OLD.hidden_at)) THEN
+    RAISE EXCEPTION 'hidden_at is set by moderation only' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: social_has_family_grant(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_has_family_grant(p_owner uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.family_access fa
+    WHERE fa.owner_user_id = p_owner
+      AND fa.family_user_id = authenticated_user_id()
+      AND fa.is_active = TRUE
+      AND (fa.access_end_date IS NULL OR fa.access_end_date > now())
+      -- Compared as text: the owner writes this JSON, and a cast would let a
+      -- stray value fail other people's queries.
+      -- The child's link to a parent always includes it, also one made by a
+      -- server older than Social, which wrote no key. The link the other way
+      -- (parent as owner) does not: it is not the parent sharing their posts.
+      AND ((fa.is_parent_link AND public.social_is_child(fa.owner_user_id))
+           OR fa.access_permissions ->> 'can_view_social' = 'true')
+  );
+$$;
+
+
+--
+-- Name: social_is_blocked(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_is_blocked(p_other uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.social_blocks b
+    WHERE b.kind = 'block'
+      AND ((b.user_id = authenticated_user_id() AND b.target_id = p_other)
+        OR (b.user_id = p_other AND b.target_id = authenticated_user_id()))
+  );
+$$;
+
+
+--
+-- Name: social_is_child(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_is_child(p_user_id uuid) RETURNS boolean
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $_$
+DECLARE
+  result boolean := FALSE;
+BEGIN
+  IF to_regprocedure('public.is_restricted_child(uuid)') IS NOT NULL THEN
+    EXECUTE 'SELECT public.is_restricted_child($1)' INTO result USING p_user_id;
+  END IF;
+  RETURN COALESCE(result, FALSE);
+END;
+$_$;
+
+
+--
+-- Name: social_is_member(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_is_member(p_user_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (SELECT 1 FROM public.social_profiles WHERE user_id = p_user_id);
+$$;
+
+
+--
+-- Name: social_owns_post(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_owns_post(p_post_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.social_posts p
+    WHERE p.id = p_post_id AND p.user_id = authenticated_user_id()
+  );
+$$;
+
+
+--
+-- Name: social_post_row_visible(uuid, text, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_post_row_visible(p_author uuid, p_audience text, p_hidden_at timestamp with time zone) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT CASE
+    WHEN p_author = authenticated_user_id() THEN TRUE
+    WHEN p_hidden_at IS NOT NULL THEN FALSE
+    WHEN NOT public.social_is_member(authenticated_user_id()) THEN FALSE
+    WHEN public.social_is_blocked(p_author) THEN FALSE
+    WHEN p_audience = 'family' THEN public.social_has_family_grant(p_author)
+    WHEN p_audience IN ('public', 'followers') THEN
+      NOT public.social_is_child(p_author)
+      AND (p_audience = 'public' OR EXISTS (
+        SELECT 1 FROM public.social_follows f
+        WHERE f.follower_id = authenticated_user_id()
+          AND f.followee_id = p_author
+          AND f.status = 'accepted'))
+    ELSE FALSE
+  END;
+$$;
 
 
 --
@@ -4168,6 +4399,9 @@ CREATE TABLE public.global_settings (
     enable_magic_link_login boolean DEFAULT true NOT NULL,
     enable_challenges boolean DEFAULT true NOT NULL,
     enable_child_accounts boolean DEFAULT false NOT NULL,
+    enable_social boolean DEFAULT true NOT NULL,
+    social_blocked_words text,
+    social_report_contact text,
     CONSTRAINT single_row_check CHECK ((id = 1))
 );
 
@@ -6064,6 +6298,198 @@ CREATE TABLE public.sleep_need_calculations (
 --
 
 COMMENT ON TABLE public.sleep_need_calculations IS 'History of sleep need calculations with MCTQ parameters';
+
+
+--
+-- Name: social_blocks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_blocks (
+    user_id uuid NOT NULL,
+    target_id uuid NOT NULL,
+    kind text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT social_blocks_kind_check CHECK ((kind = ANY (ARRAY['block'::text, 'mute'::text]))),
+    CONSTRAINT social_blocks_self_check CHECK ((user_id <> target_id))
+);
+
+
+--
+-- Name: social_comments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_comments (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    post_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    parent_id uuid,
+    client_id uuid,
+    body text NOT NULL,
+    edited_at timestamp with time zone,
+    hidden_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT social_comments_body_check CHECK (((char_length(body) >= 1) AND (char_length(body) <= 1000)))
+);
+
+
+--
+-- Name: social_follows; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_follows (
+    follower_id uuid NOT NULL,
+    followee_id uuid NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    accepted_at timestamp with time zone,
+    CONSTRAINT social_follows_self_check CHECK ((follower_id <> followee_id)),
+    CONSTRAINT social_follows_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text])))
+);
+
+
+--
+-- Name: social_likes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_likes (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    post_id uuid NOT NULL,
+    comment_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: social_notifications; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_notifications (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    actor_id uuid NOT NULL,
+    type text NOT NULL,
+    post_id uuid,
+    comment_id uuid,
+    read_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT social_notifications_type_check CHECK ((type = ANY (ARRAY['follow_request'::text, 'follow'::text, 'follow_accepted'::text, 'post_like'::text, 'comment_like'::text, 'comment'::text, 'reply'::text, 'mention'::text, 'repost'::text])))
+);
+
+
+--
+-- Name: social_post_attachments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_post_attachments (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    post_id uuid NOT NULL,
+    "position" smallint DEFAULT 0 NOT NULL,
+    kind text NOT NULL,
+    snapshot jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT social_post_attachments_kind_check CHECK ((kind = ANY (ARRAY['food'::text, 'meal'::text, 'workout'::text, 'day'::text])))
+);
+
+
+--
+-- Name: social_post_photos; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_post_photos (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    post_id uuid NOT NULL,
+    "position" smallint DEFAULT 0 NOT NULL,
+    file_name text NOT NULL,
+    thumbnail_name text NOT NULL,
+    width integer NOT NULL,
+    height integer NOT NULL,
+    alt_text text,
+    attachment_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT social_post_photos_alt_check CHECK (((alt_text IS NULL) OR (char_length(alt_text) <= 300)))
+);
+
+
+--
+-- Name: social_posts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_posts (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    client_id uuid,
+    audience text NOT NULL,
+    body text DEFAULT ''::text NOT NULL,
+    place_name text,
+    place_latitude double precision,
+    place_longitude double precision,
+    is_repost boolean DEFAULT false NOT NULL,
+    repost_of uuid,
+    edited_at timestamp with time zone,
+    hidden_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT social_posts_audience_check CHECK ((audience = ANY (ARRAY['public'::text, 'followers'::text, 'family'::text, 'private'::text]))),
+    CONSTRAINT social_posts_body_check CHECK ((char_length(body) <= 5000)),
+    CONSTRAINT social_posts_place_name_check CHECK (((place_name IS NULL) OR (char_length(place_name) <= 120))),
+    CONSTRAINT social_posts_place_point_check CHECK ((((place_latitude IS NULL) AND (place_longitude IS NULL)) OR ((place_name IS NOT NULL) AND ((place_latitude >= ('-90'::integer)::double precision) AND (place_latitude <= (90)::double precision)) AND ((place_longitude >= ('-180'::integer)::double precision) AND (place_longitude <= (180)::double precision)))))
+);
+
+
+--
+-- Name: social_profiles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_profiles (
+    user_id uuid NOT NULL,
+    handle text NOT NULL,
+    display_name text NOT NULL,
+    bio text,
+    default_audience text DEFAULT 'followers'::text NOT NULL,
+    open_follow boolean DEFAULT false NOT NULL,
+    hide_nutrition boolean DEFAULT false NOT NULL,
+    accepted_rules_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT social_profiles_audience_check CHECK ((default_audience = ANY (ARRAY['public'::text, 'followers'::text, 'family'::text, 'private'::text]))),
+    CONSTRAINT social_profiles_bio_check CHECK (((bio IS NULL) OR (char_length(bio) <= 300))),
+    CONSTRAINT social_profiles_display_name_check CHECK (((char_length(display_name) >= 1) AND (char_length(display_name) <= 60))),
+    CONSTRAINT social_profiles_handle_check CHECK ((handle ~ '^[a-z0-9_]{3,30}$'::text))
+);
+
+
+--
+-- Name: social_reports; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_reports (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    reporter_id uuid NOT NULL,
+    target_user_id uuid NOT NULL,
+    post_id uuid,
+    comment_id uuid,
+    reason text NOT NULL,
+    details text,
+    content_excerpt text,
+    status text DEFAULT 'open'::text NOT NULL,
+    resolved_by uuid,
+    resolved_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT social_reports_details_check CHECK (((details IS NULL) OR (char_length(details) <= 1000))),
+    CONSTRAINT social_reports_reason_check CHECK ((reason = ANY (ARRAY['spam'::text, 'harassment'::text, 'hate'::text, 'violence'::text, 'sexual'::text, 'self_harm'::text, 'other'::text]))),
+    CONSTRAINT social_reports_status_check CHECK ((status = ANY (ARRAY['open'::text, 'resolved'::text, 'dismissed'::text])))
+);
+
+
+--
+-- Name: social_saves; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_saves (
+    user_id uuid NOT NULL,
+    post_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
 
 
 --
@@ -9454,6 +9880,94 @@ ALTER TABLE ONLY public.sleep_need_calculations
 
 
 --
+-- Name: social_blocks social_blocks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_blocks
+    ADD CONSTRAINT social_blocks_pkey PRIMARY KEY (user_id, target_id, kind);
+
+
+--
+-- Name: social_comments social_comments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_comments
+    ADD CONSTRAINT social_comments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: social_follows social_follows_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_follows
+    ADD CONSTRAINT social_follows_pkey PRIMARY KEY (follower_id, followee_id);
+
+
+--
+-- Name: social_likes social_likes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_likes
+    ADD CONSTRAINT social_likes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: social_notifications social_notifications_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_notifications
+    ADD CONSTRAINT social_notifications_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: social_post_attachments social_post_attachments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_post_attachments
+    ADD CONSTRAINT social_post_attachments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: social_post_photos social_post_photos_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_post_photos
+    ADD CONSTRAINT social_post_photos_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: social_posts social_posts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_posts
+    ADD CONSTRAINT social_posts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: social_profiles social_profiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_profiles
+    ADD CONSTRAINT social_profiles_pkey PRIMARY KEY (user_id);
+
+
+--
+-- Name: social_reports social_reports_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_reports
+    ADD CONSTRAINT social_reports_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: social_saves social_saves_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_saves
+    ADD CONSTRAINT social_saves_pkey PRIMARY KEY (user_id, post_id);
+
+
+--
 -- Name: sso_provider sso_provider_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11417,6 +11931,83 @@ CREATE INDEX idx_sleep_need_calc_user ON public.sleep_need_calculations USING bt
 
 
 --
+-- Name: idx_social_blocks_target; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_blocks_target ON public.social_blocks USING btree (target_id, kind);
+
+
+--
+-- Name: idx_social_comments_post; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_comments_post ON public.social_comments USING btree (post_id, created_at, id);
+
+
+--
+-- Name: idx_social_follows_followee; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_follows_followee ON public.social_follows USING btree (followee_id, status);
+
+
+--
+-- Name: idx_social_notifications_actor; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_notifications_actor ON public.social_notifications USING btree (actor_id, user_id, type);
+
+
+--
+-- Name: idx_social_notifications_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_notifications_user ON public.social_notifications USING btree (user_id, created_at DESC, id DESC);
+
+
+--
+-- Name: idx_social_post_attachments_post; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_post_attachments_post ON public.social_post_attachments USING btree (post_id, "position");
+
+
+--
+-- Name: idx_social_post_photos_post; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_post_photos_post ON public.social_post_photos USING btree (post_id, "position");
+
+
+--
+-- Name: idx_social_posts_author; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_posts_author ON public.social_posts USING btree (user_id, created_at DESC, id DESC);
+
+
+--
+-- Name: idx_social_posts_recent; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_posts_recent ON public.social_posts USING btree (created_at DESC, id DESC);
+
+
+--
+-- Name: idx_social_posts_repost; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_posts_repost ON public.social_posts USING btree (repost_of) WHERE (repost_of IS NOT NULL);
+
+
+--
+-- Name: idx_social_reports_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_reports_status ON public.social_reports USING btree (status, created_at DESC);
+
+
+--
 -- Name: idx_sparky_chat_history_created_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -11771,6 +12362,41 @@ CREATE UNIQUE INDEX uq_external_data_providers_user_dexcom ON public.external_da
 --
 
 CREATE UNIQUE INDEX uq_fitness_tests_exercise_entry ON public.fitness_tests USING btree (exercise_entry_id) WHERE (exercise_entry_id IS NOT NULL);
+
+
+--
+-- Name: uq_social_comments_client; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_social_comments_client ON public.social_comments USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
+
+
+--
+-- Name: uq_social_likes_comment; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_social_likes_comment ON public.social_likes USING btree (comment_id, user_id) WHERE (comment_id IS NOT NULL);
+
+
+--
+-- Name: uq_social_likes_post; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_social_likes_post ON public.social_likes USING btree (post_id, user_id) WHERE (comment_id IS NULL);
+
+
+--
+-- Name: uq_social_posts_client; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_social_posts_client ON public.social_posts USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
+
+
+--
+-- Name: uq_social_profiles_handle; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_social_profiles_handle ON public.social_profiles USING btree (handle);
 
 
 --
@@ -12191,6 +12817,20 @@ CREATE TRIGGER set_timestamp BEFORE UPDATE ON public.user_symptom_options FOR EA
 --
 
 CREATE TRIGGER set_user_nutrient_display_preferences_updated_at BEFORE UPDATE ON public.user_nutrient_display_preferences FOR EACH ROW EXECUTE FUNCTION public.set_updated_at_timestamp();
+
+
+--
+-- Name: social_comments social_guard_moderation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER social_guard_moderation BEFORE INSERT OR UPDATE ON public.social_comments FOR EACH ROW EXECUTE FUNCTION public.social_guard_moderation();
+
+
+--
+-- Name: social_posts social_guard_moderation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER social_guard_moderation BEFORE INSERT OR UPDATE ON public.social_posts FOR EACH ROW EXECUTE FUNCTION public.social_guard_moderation();
 
 
 --
@@ -14462,6 +15102,222 @@ ALTER TABLE ONLY public.sleep_need_calculations
 
 
 --
+-- Name: social_blocks social_blocks_target_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_blocks
+    ADD CONSTRAINT social_blocks_target_id_fkey FOREIGN KEY (target_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_blocks social_blocks_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_blocks
+    ADD CONSTRAINT social_blocks_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_comments social_comments_parent_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_comments
+    ADD CONSTRAINT social_comments_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES public.social_comments(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_comments social_comments_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_comments
+    ADD CONSTRAINT social_comments_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.social_posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_comments social_comments_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_comments
+    ADD CONSTRAINT social_comments_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_follows social_follows_followee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_follows
+    ADD CONSTRAINT social_follows_followee_id_fkey FOREIGN KEY (followee_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_follows social_follows_follower_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_follows
+    ADD CONSTRAINT social_follows_follower_id_fkey FOREIGN KEY (follower_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_likes social_likes_comment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_likes
+    ADD CONSTRAINT social_likes_comment_id_fkey FOREIGN KEY (comment_id) REFERENCES public.social_comments(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_likes social_likes_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_likes
+    ADD CONSTRAINT social_likes_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.social_posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_likes social_likes_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_likes
+    ADD CONSTRAINT social_likes_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_notifications social_notifications_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_notifications
+    ADD CONSTRAINT social_notifications_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_notifications social_notifications_comment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_notifications
+    ADD CONSTRAINT social_notifications_comment_id_fkey FOREIGN KEY (comment_id) REFERENCES public.social_comments(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_notifications social_notifications_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_notifications
+    ADD CONSTRAINT social_notifications_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.social_posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_notifications social_notifications_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_notifications
+    ADD CONSTRAINT social_notifications_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_post_attachments social_post_attachments_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_post_attachments
+    ADD CONSTRAINT social_post_attachments_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.social_posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_post_photos social_post_photos_attachment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_post_photos
+    ADD CONSTRAINT social_post_photos_attachment_id_fkey FOREIGN KEY (attachment_id) REFERENCES public.social_post_attachments(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_post_photos social_post_photos_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_post_photos
+    ADD CONSTRAINT social_post_photos_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.social_posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_posts social_posts_repost_of_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_posts
+    ADD CONSTRAINT social_posts_repost_of_fkey FOREIGN KEY (repost_of) REFERENCES public.social_posts(id) ON DELETE SET NULL;
+
+
+--
+-- Name: social_posts social_posts_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_posts
+    ADD CONSTRAINT social_posts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_profiles social_profiles_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_profiles
+    ADD CONSTRAINT social_profiles_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_reports social_reports_comment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_reports
+    ADD CONSTRAINT social_reports_comment_id_fkey FOREIGN KEY (comment_id) REFERENCES public.social_comments(id) ON DELETE SET NULL;
+
+
+--
+-- Name: social_reports social_reports_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_reports
+    ADD CONSTRAINT social_reports_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.social_posts(id) ON DELETE SET NULL;
+
+
+--
+-- Name: social_reports social_reports_reporter_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_reports
+    ADD CONSTRAINT social_reports_reporter_id_fkey FOREIGN KEY (reporter_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_reports social_reports_resolved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_reports
+    ADD CONSTRAINT social_reports_resolved_by_fkey FOREIGN KEY (resolved_by) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: social_reports social_reports_target_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_reports
+    ADD CONSTRAINT social_reports_target_user_id_fkey FOREIGN KEY (target_user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_saves social_saves_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_saves
+    ADD CONSTRAINT social_saves_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.social_posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_saves social_saves_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_saves
+    ADD CONSTRAINT social_saves_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: sparky_chat_history sparky_chat_history_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -15390,6 +16246,48 @@ CREATE POLICY delete_policy ON public.food_entries FOR DELETE USING (public.has_
 
 
 --
+-- Name: social_comments delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY delete_policy ON public.social_comments FOR DELETE USING (((user_id = public.authenticated_user_id()) OR public.social_owns_post(post_id)));
+
+
+--
+-- Name: social_follows delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY delete_policy ON public.social_follows FOR DELETE USING (((public.authenticated_user_id() = follower_id) OR (public.authenticated_user_id() = followee_id)));
+
+
+--
+-- Name: social_likes delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY delete_policy ON public.social_likes FOR DELETE USING ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: social_notifications delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY delete_policy ON public.social_notifications FOR DELETE USING (((public.authenticated_user_id() = user_id) OR (public.authenticated_user_id() = actor_id)));
+
+
+--
+-- Name: social_posts delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY delete_policy ON public.social_posts FOR DELETE USING ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: social_profiles delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY delete_policy ON public.social_profiles FOR DELETE USING ((user_id = public.authenticated_user_id()));
+
+
+--
 -- Name: challenge_score_queue deny_all_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -15696,6 +16594,55 @@ CREATE POLICY insert_policy ON public.food_entries FOR INSERT WITH CHECK ((publi
 --
 
 CREATE POLICY insert_policy ON public.measurement_sources_seen FOR INSERT WITH CHECK ((public.has_diary_access(user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
+
+
+--
+-- Name: social_comments insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY insert_policy ON public.social_comments FOR INSERT WITH CHECK (((user_id = public.authenticated_user_id()) AND public.social_is_member(user_id) AND public.can_view_social_post(post_id)));
+
+
+--
+-- Name: social_follows insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY insert_policy ON public.social_follows FOR INSERT WITH CHECK (((follower_id = public.authenticated_user_id()) AND public.social_is_member(follower_id) AND public.social_is_member(followee_id) AND (NOT public.social_is_blocked(followee_id)) AND (NOT public.social_is_child(follower_id)) AND (NOT public.social_is_child(followee_id)) AND ((status = 'pending'::text) OR public.social_allows_open_follow(followee_id))));
+
+
+--
+-- Name: social_likes insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY insert_policy ON public.social_likes FOR INSERT WITH CHECK (((user_id = public.authenticated_user_id()) AND public.social_is_member(user_id) AND public.can_view_social_post(post_id)));
+
+
+--
+-- Name: social_notifications insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY insert_policy ON public.social_notifications FOR INSERT WITH CHECK (((actor_id = public.authenticated_user_id()) AND (user_id <> actor_id) AND (NOT public.social_is_blocked(user_id))));
+
+
+--
+-- Name: social_posts insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY insert_policy ON public.social_posts FOR INSERT WITH CHECK (((user_id = public.authenticated_user_id()) AND public.social_is_member(user_id) AND ((audience = ANY (ARRAY['family'::text, 'private'::text])) OR (NOT public.social_is_child(user_id))) AND ((repost_of IS NULL) OR public.can_repost_social_post(repost_of))));
+
+
+--
+-- Name: social_profiles insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY insert_policy ON public.social_profiles FOR INSERT WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: social_reports insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY insert_policy ON public.social_reports FOR INSERT WITH CHECK (((reporter_id = public.authenticated_user_id()) AND (status = 'open'::text)));
 
 
 --
@@ -16236,6 +17183,20 @@ CREATE POLICY modify_policy ON public.sleep_entry_stages USING (((public.authent
 --
 
 CREATE POLICY modify_policy ON public.sleep_need_calculations USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
+
+
+--
+-- Name: social_post_attachments modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.social_post_attachments USING (public.social_owns_post(post_id)) WITH CHECK (public.social_owns_post(post_id));
+
+
+--
+-- Name: social_post_photos modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.social_post_photos USING (public.social_owns_post(post_id)) WITH CHECK (public.social_owns_post(post_id));
 
 
 --
@@ -16803,6 +17764,20 @@ CREATE POLICY owner_policy ON public.run_programs USING ((user_id = public.authe
 --
 
 CREATE POLICY owner_policy ON public.shopping_list_items USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: social_blocks owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.social_blocks USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: social_saves owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.social_saves USING ((user_id = public.authenticated_user_id())) WITH CHECK (((user_id = public.authenticated_user_id()) AND public.can_view_social_post(post_id)));
 
 
 --
@@ -17486,6 +18461,71 @@ CREATE POLICY select_policy ON public.sleep_need_calculations FOR SELECT USING (
 
 
 --
+-- Name: social_comments select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_comments FOR SELECT USING ((public.can_view_social_post(post_id) AND ((user_id = public.authenticated_user_id()) OR ((hidden_at IS NULL) AND (NOT public.social_is_blocked(user_id))))));
+
+
+--
+-- Name: social_follows select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_follows FOR SELECT USING (((public.authenticated_user_id() = follower_id) OR (public.authenticated_user_id() = followee_id)));
+
+
+--
+-- Name: social_likes select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_likes FOR SELECT USING ((public.can_view_social_post(post_id) AND (NOT public.social_is_blocked(user_id))));
+
+
+--
+-- Name: social_notifications select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_notifications FOR SELECT USING (((public.authenticated_user_id() = user_id) OR (public.authenticated_user_id() = actor_id)));
+
+
+--
+-- Name: social_post_attachments select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_post_attachments FOR SELECT USING (public.can_view_social_post(post_id));
+
+
+--
+-- Name: social_post_photos select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_post_photos FOR SELECT USING (public.can_view_social_post(post_id));
+
+
+--
+-- Name: social_posts select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_posts FOR SELECT USING (public.social_post_row_visible(user_id, audience, hidden_at));
+
+
+--
+-- Name: social_profiles select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_profiles FOR SELECT USING (((user_id = public.authenticated_user_id()) OR (EXISTS ( SELECT 1
+   FROM public.social_blocks b
+  WHERE ((b.user_id = public.authenticated_user_id()) AND (b.target_id = social_profiles.user_id) AND ((b.kind = 'block'::text) OR (NOT public.social_is_blocked(b.target_id)))))) OR (public.social_is_member(public.authenticated_user_id()) AND (NOT public.social_is_blocked(user_id)) AND ((NOT public.social_is_child(user_id)) OR public.social_has_family_grant(user_id)))));
+
+
+--
+-- Name: social_reports select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_reports FOR SELECT USING ((reporter_id = public.authenticated_user_id()));
+
+
+--
 -- Name: symptom_entries select_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -17709,6 +18749,72 @@ ALTER TABLE public.sleep_entry_stages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sleep_need_calculations ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: social_blocks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_blocks ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_comments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_comments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_follows; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_follows ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_likes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_likes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_notifications; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_notifications ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_post_attachments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_post_attachments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_post_photos; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_post_photos ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_posts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_posts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_profiles; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_profiles ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_reports; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_reports ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_saves; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_saves ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: sparky_chat_history; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -17757,6 +18863,41 @@ CREATE POLICY update_policy ON public.family_access FOR UPDATE USING (((public.a
 --
 
 CREATE POLICY update_policy ON public.food_entries FOR UPDATE USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
+
+
+--
+-- Name: social_comments update_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY update_policy ON public.social_comments FOR UPDATE USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: social_follows update_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY update_policy ON public.social_follows FOR UPDATE USING ((followee_id = public.authenticated_user_id())) WITH CHECK ((followee_id = public.authenticated_user_id()));
+
+
+--
+-- Name: social_notifications update_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY update_policy ON public.social_notifications FOR UPDATE USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: social_posts update_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY update_policy ON public.social_posts FOR UPDATE USING ((user_id = public.authenticated_user_id())) WITH CHECK (((user_id = public.authenticated_user_id()) AND ((audience = ANY (ARRAY['family'::text, 'private'::text])) OR (NOT public.social_is_child(user_id)))));
+
+
+--
+-- Name: social_profiles update_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY update_policy ON public.social_profiles FOR UPDATE USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -17991,6 +19132,20 @@ GRANT ALL ON FUNCTION public.calculate_mid_sleep(sleep_start_ts bigint, sleep_en
 --
 
 GRANT ALL ON FUNCTION public.can_access_user_data(target_user_id uuid, permission_type text, auth_user_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION can_repost_social_post(p_post_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.can_repost_social_post(p_post_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION can_view_social_post(p_post_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.can_view_social_post(p_post_id uuid) TO sparky_app;
 
 
 --
@@ -18460,6 +19615,83 @@ GRANT ALL ON FUNCTION public.sf_try_numeric(txt text) TO sparky_app;
 --
 
 GRANT ALL ON FUNCTION public.sf_volume_unit_to_ml(unit text) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_allows_open_follow(p_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_allows_open_follow(p_user_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_avatar_url(p_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_avatar_url(p_user_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_comment_total(p_post_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_comment_total(p_post_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_follow_counts(p_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_follow_counts(p_user_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_guard_moderation(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_guard_moderation() TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_has_family_grant(p_owner uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_has_family_grant(p_owner uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_is_blocked(p_other uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_is_blocked(p_other uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_is_child(p_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_is_child(p_user_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_is_member(p_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_is_member(p_user_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_owns_post(p_post_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_owns_post(p_post_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_post_row_visible(p_author uuid, p_audience text, p_hidden_at timestamp with time zone); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_post_row_visible(p_author uuid, p_audience text, p_hidden_at timestamp with time zone) TO sparky_app;
 
 
 --
@@ -19503,6 +20735,83 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.sleep_entry_stages TO sparky_a
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.sleep_need_calculations TO sparky_app;
+
+
+--
+-- Name: TABLE social_blocks; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_blocks TO sparky_app;
+
+
+--
+-- Name: TABLE social_comments; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_comments TO sparky_app;
+
+
+--
+-- Name: TABLE social_follows; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_follows TO sparky_app;
+
+
+--
+-- Name: TABLE social_likes; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_likes TO sparky_app;
+
+
+--
+-- Name: TABLE social_notifications; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_notifications TO sparky_app;
+
+
+--
+-- Name: TABLE social_post_attachments; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_post_attachments TO sparky_app;
+
+
+--
+-- Name: TABLE social_post_photos; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_post_photos TO sparky_app;
+
+
+--
+-- Name: TABLE social_posts; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_posts TO sparky_app;
+
+
+--
+-- Name: TABLE social_profiles; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_profiles TO sparky_app;
+
+
+--
+-- Name: TABLE social_reports; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_reports TO sparky_app;
+
+
+--
+-- Name: TABLE social_saves; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_saves TO sparky_app;
 
 
 --
