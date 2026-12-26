@@ -10,6 +10,12 @@ on:
         required: false
         type: string
 
+permissions: {}
+
+concurrency:
+  group: release-assets-${{ inputs.tag_name || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   attach_assets:
     name: Attach Docker Compose, Env and Tarball
@@ -19,15 +25,18 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
+          package-manager-cache: false
           node-version: 26
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - name: Install workspace deps
         run: pnpm install --frozen-lockfile
@@ -50,19 +59,18 @@ jobs:
           mkdir -p release/frontend
           mkdir -p release/backend
 
-          cp -r SparkyFitnessFrontend/dist/* release/frontend/
-          cp -r deploy/* release/backend/
+          cp -R SparkyFitnessFrontend/dist/* release/frontend/
+          cp -R deploy/* release/backend/
 
       # ---------- COMPRESS ----------
       - name: Compress release
         run: tar -czvf SparkyFitness.tar.gz release/
 
       - name: Upload Release Assets
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
-          files: |
-            docker/docker-compose.prod.yml
-            docker/.env.example
-            docker/.env.simple.example
-            SparkyFitness.tar.gz
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag_name || github.ref_name }}
+        run: |
+          gh release upload --clobber -- "$TAG" docker/docker-compose.prod.yml \
+            docker/.env.example docker/.env.simple.example SparkyFitness.tar.gz

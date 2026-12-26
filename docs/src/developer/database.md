@@ -74,6 +74,13 @@ Quick reference of all tables by domain and purpose. For detailed security tier,
 | `passkey`      | Passwordless login credentials              |
 | `two_factor`   | 2FA recovery codes and secrets              |
 | `verification` | Email verification tokens                   |
+| `account_invites` | Admin invites (token hash, expiry) |
+| `account_recovery_codes` | Hashed one-time recovery codes |
+| `account_recovery_contacts` | Trusted contact per user |
+| `account_recovery_requests` | Contact-started resets and their wait |
+| `account_security_events` | Account history |
+| `child_accounts` | Child accounts and the day parent access ends |
+| `child_account_parents` | Parents of a child account |
 | `account`      | Auth credentials and email accounts         |
 
 ### MCP OAuth (System-Only)

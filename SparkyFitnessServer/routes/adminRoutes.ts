@@ -3,6 +3,7 @@ import {
   AI_REQUEST_TIMEOUT_MAX_SECONDS,
   AI_REQUEST_TIMEOUT_MIN_SECONDS,
   aiServiceSettingsMutatorSchema,
+  createAccountInviteRequestSchema,
   MCP_SERVER_PROVIDER_TYPE,
   mcpServerToolsRequestSchema,
 } from '@workspace/shared';
@@ -16,6 +17,14 @@ import {
   UpdateGlobalExternalDataProviderBodySchema,
 } from '../schemas/externalProviderSchemas.js';
 import { log } from '../config/logging.js';
+import { findIdentityById } from '../models/accountRepository.js';
+import {
+  createInvite,
+  listOpenInvites,
+  revokeInvite,
+} from '../services/accountInviteService.js';
+import { isSmtpConfigured } from '../services/emailService.js';
+import { requireFreshProof } from '../utils/accountSecurity.js';
 import { logAdminAction } from '../services/authService.js';
 import {
   removeSampleDataForUser,
@@ -179,6 +188,7 @@ router.delete('/users/:userId', async (req, res, next) => {
         .status(403)
         .json({ error: 'Cannot delete the primary admin user.' });
     }
+    await requireFreshProof(req, req.body?.currentPassword);
     const success = await userRepository.deleteUser(userId);
     if (success) {
       // target_user_id is deliberately null: the row it would point at no
@@ -322,6 +332,7 @@ router.put('/users/:userId/status', async (req, res, next) => {
  *           schema:
  *             type: object
  *             properties:
+ *               currentPassword: { type: string, description: The admin's own password. }
  *               role:
  *                 type: string
  *                 enum: [user, admin]
@@ -368,6 +379,15 @@ router.put('/users/:userId/role', async (req, res, next) => {
       return res.status(403).json({
         error: 'Cannot change role of the primary admin user from admin.',
       });
+    }
+    await requireFreshProof(req, req.body?.currentPassword);
+    if (
+      role === 'admin' &&
+      (await findIdentityById(userId))?.is_restricted_child
+    ) {
+      return res
+        .status(400)
+        .json({ error: 'A child account cannot be an admin.' });
     }
     const success = await userRepository.updateUserRole(userId, role);
     if (success) {
@@ -518,6 +538,12 @@ router.post('/users/:userId/reset-password', async (req, res, next) => {
     if (!user) {
       return res.status(404).json({ error: 'User not found.' });
     }
+    if (!isSmtpConfigured()) {
+      return res.status(400).json({
+        error:
+          'Email is not set up on this server, so no reset email can be sent.',
+      });
+    }
     await auth.api.requestPasswordReset({
       body: {
         email: user.email,
@@ -562,6 +588,13 @@ router.post('/users/:userId/reset-password', async (req, res, next) => {
  *           format: uuid
  *         required: true
  *         description: The ID of the user to reset MFA for.
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               currentPassword: { type: string, description: The admin's own password. }
  *     responses:
  *       200:
  *         description: MFA reset successfully.
@@ -576,6 +609,7 @@ router.post('/users/:userId/mfa/reset', async (req, res, next) => {
       return res.status(404).json({ error: 'User not found.' });
     }
 
+    await requireFreshProof(req, req.body?.currentPassword);
     await authService.resetUserMfa(req.authenticatedUserId, userId);
     res.status(200).json({ message: 'MFA reset successfully.' });
   } catch (error) {
@@ -587,6 +621,79 @@ router.post('/users/:userId/mfa/reset', async (req, res, next) => {
     next(error);
   }
 });
+// Invites (#3006): the person chooses their own password, and the admin gets a
+// link only when the server cannot email it.
+//
+// Changing a role, deleting a user, resetting MFA and creating an invite all
+// need `currentPassword` in the body. An admin without a password (single
+// sign-on) needs a sign-in from the last 15 minutes instead.
+/**
+ * @swagger
+ * /admin/invites:
+ *   get:
+ *     summary: List open account invites
+ *     tags: [Admin]
+ *     responses:
+ *       200:
+ *         description: Open invites.
+ *   post:
+ *     summary: Invite someone by email
+ *     tags: [Admin]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [email]
+ *             properties:
+ *               email: { type: string, format: email }
+ *               currentPassword:
+ *                 type: string
+ *                 description: The admin's own password. Leave out for an account without one.
+ *     responses:
+ *       201:
+ *         description: The invite, with its link when the server cannot email it.
+ *       403:
+ *         description: Password wrong, or the sign-in is too old.
+ * /admin/invites/{inviteId}:
+ *   delete:
+ *     summary: Revoke an open invite
+ *     tags: [Admin]
+ *     parameters:
+ *       - { in: path, name: inviteId, required: true, schema: { type: string } }
+ *     responses:
+ *       200:
+ *         description: Revoked.
+ *       404:
+ *         description: No open invite with that id.
+ */
+router.get('/invites', async (req, res) => {
+  res.json({ invites: await listOpenInvites() });
+});
+
+router.post('/invites', async (req, res) => {
+  const input = createAccountInviteRequestSchema.safeParse(req.body);
+  if (!input.success) {
+    return res.status(400).json({ error: 'A valid email is required.' });
+  }
+  await requireFreshProof(req, input.data.currentPassword);
+  const created = await createInvite(req.authenticatedUserId, input.data.email);
+  await logAdminAction(req.authenticatedUserId, null, 'USER_INVITED', {
+    email: input.data.email,
+  });
+  res.status(201).json(created);
+});
+
+router.delete('/invites/:inviteId', async (req, res) => {
+  const inviteId = String(req.params.inviteId);
+  await revokeInvite(inviteId);
+  await logAdminAction(req.authenticatedUserId, null, 'USER_INVITE_REVOKED', {
+    inviteId,
+  });
+  res.status(200).json({ message: 'Invite revoked.' });
+});
+
 /**
  * @swagger
  * /admin/ai-service-settings/global:

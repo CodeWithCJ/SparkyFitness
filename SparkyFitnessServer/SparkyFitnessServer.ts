@@ -141,6 +141,8 @@ import routeRoutesV2 from './routes/v2/routeRoutes.js';
 import challengeRoutesV2 from './routes/v2/challengeRoutes.js';
 import dailyCompletenessRoutesV2 from './routes/v2/dailyCompletenessRoutes.js';
 import journalRoutesV2 from './routes/v2/journalRoutes.js';
+import accountRoutesV2 from './routes/v2/accountRoutes.js';
+import accountPublicRoutesV2 from './routes/v2/accountPublicRoutes.js';
 import backupRoutes from './routes/backupRoutes.js';
 import errorHandler from './middleware/errorHandler.js';
 import reviewRoutes from './routes/reviewRoutes.js';
@@ -840,6 +842,7 @@ export function createApp(): express.Express {
     '/api/uploads',
     '/uploads',
     '/api/ping',
+    '/api/v2/account-public',
   ];
 
   // Inspect the original headers and authenticate once before the general
@@ -879,6 +882,8 @@ export function createApp(): express.Express {
     res.json({ status: 'ok', time: new Date().toISOString() })
   );
   // Mounting all API routes
+  app.use('/api/v2/account-public', accountPublicRoutesV2);
+  app.use('/api/v2/account', accountRoutesV2);
   app.use('/api/chat', chatRoutes);
   app.use('/api/v2/food-assistant', foodAssistantRoutes);
   app.use('/api/ai', aiUnitConversionRoutes);
@@ -903,7 +908,6 @@ export function createApp(): express.Express {
   app.use('/api/measurements', measurementRoutes);
   app.use('/api/measurements/check-in-photos', checkInPhotoRoutes);
   app.use('/api/goals', goalRoutes);
-  app.use('/api/user-goals', goalRoutes);
   app.use('/api/goal-presets', goalPresetRoutes);
   app.use('/api/v2/goal-presets', goalPresetRoutesV2);
   app.use('/api/weekly-goal-plans', weeklyGoalPlanRoutes);

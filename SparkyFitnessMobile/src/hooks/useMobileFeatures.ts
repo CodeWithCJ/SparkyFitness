@@ -56,6 +56,12 @@ export function useMobileFeatures() {
   return { isEnabled, isExplicitlyOff, hiddenCustomCategories };
 }
 
+/** Restore the saved tab choice when the recipe book is turned back on. */
+export function useRecipesTabOn(): boolean {
+  const { isEnabled } = useMobileFeatures();
+  return isEnabled('recipeBook') && isEnabled('recipesTab');
+}
+
 /**
  * Whether the cycle switch can be used: only once the settings have loaded
  * (a guess would overwrite them). A later refetch that fails keeps what

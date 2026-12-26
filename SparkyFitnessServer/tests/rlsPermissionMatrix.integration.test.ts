@@ -317,6 +317,13 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     workout_presets: 'library',
     // bespoke / custom policies
     admin_activity_logs: 'custom',
+    account_invites: 'custom',
+    child_accounts: 'custom',
+    child_account_parents: 'custom',
+    account_recovery_codes: 'owner',
+    account_recovery_contacts: 'custom',
+    account_recovery_requests: 'custom',
+    account_security_events: 'owner',
     custom_food_source_config: 'custom',
     ai_service_settings: 'custom',
     exercise_entry_activity_details: 'custom',

@@ -37,6 +37,10 @@ import {
 } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
+import {
+  useHideTabBarOnScroll,
+  useShowTabBarOnChange,
+} from '../hooks/useHideTabBarOnScroll';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { addSheetRef } from '../components/AddSheet';
 import CalendarSheet, {
@@ -44,6 +48,8 @@ import CalendarSheet, {
 } from '../components/CalendarSheet';
 import CheckInPhotosSummary from '../components/CheckInPhotosSummary';
 import DateNavigator from '../components/DateNavigator';
+import HideableHeader from '../components/HideableHeader';
+import { useHideNativeHeaderOnScroll } from '../hooks/useHideNativeHeaderOnScroll';
 import CopyMealSheet, {
   type CopyMealSheetRef,
 } from '../components/CopyMealSheet';
@@ -639,6 +645,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
 
   const [refreshing, setRefreshing] = useState(false);
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding();
+  const onTabBarScroll = useHideTabBarOnScroll();
   const onRefresh = useCallback(async () => {
     if (!isConnected) return;
     setRefreshing(true);
@@ -823,6 +830,8 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         }}
         contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
         automaticallyAdjustsScrollIndicatorInsets={usesNativeTabs}
+        onScroll={onTabBarScroll}
+        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
             refreshing={false}
@@ -881,6 +890,13 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     );
   };
 
+  useHideNativeHeaderOnScroll({
+    active: usesNativeTabs && !verticalBar,
+    enabled: !isSelecting,
+    view: `${selectedDate}|${connectionStatus}`,
+  });
+  useShowTabBarOnChange(`${selectedDate}|${connectionStatus}`);
+
   const renderContent = () => {
     if (isOffline) return renderOfflineDay();
     if (!isConnectionLoading && !isConnected) {
@@ -937,6 +953,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
           paddingBottom: 80 + activeWorkoutBarPadding,
         }}
         showsVerticalScrollIndicator={false}
+        onScroll={onTabBarScroll}
         scrollEventThrottle={16}
         contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
         automaticallyAdjustsScrollIndicatorInsets={usesNativeTabs}
@@ -1116,23 +1133,26 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
           openSetTime={() => timeSheetRef.current?.present()}
         />
       ) : !isConnectionLoading && (isConnected || isOffline) ? (
-        <DateNavigator
-          title={t('diary.title', { defaultValue: 'Diary' })}
-          selectedDate={selectedDate}
-          onPreviousDay={goToPreviousDay}
-          onNextDay={goToNextDay}
-          onToday={goToToday}
-          onDatePress={openCalendar}
-          action={
-            hasFamilyDiaries
-              ? {
-                  icon: 'people',
-                  accessibilityLabel: familyDiariesAccessibilityLabel,
-                  onPress: openFamilyDiaries,
-                }
-              : undefined
-          }
-        />
+        <HideableHeader>
+          <DateNavigator
+            skipTopInset
+            title={t('diary.title', { defaultValue: 'Diary' })}
+            selectedDate={selectedDate}
+            onPreviousDay={goToPreviousDay}
+            onNextDay={goToNextDay}
+            onToday={goToToday}
+            onDatePress={openCalendar}
+            action={
+              hasFamilyDiaries
+                ? {
+                    icon: 'people',
+                    accessibilityLabel: familyDiariesAccessibilityLabel,
+                    onPress: openFamilyDiaries,
+                  }
+                : undefined
+            }
+          />
+        </HideableHeader>
       ) : (
         !isConnectionLoading && (
           <View className="px-4 pb-5" style={{ paddingTop: insets.top + 16 }}>

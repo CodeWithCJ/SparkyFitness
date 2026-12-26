@@ -1,3 +1,4 @@
+import { settingsSectionElementId } from '@/hooks/Settings/useOpenSettingsSections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -116,7 +117,8 @@ export const ApiSettings = () => {
   return (
     <AccordionItem
       value="api-key-management"
-      className="border rounded-lg mb-4"
+      id={settingsSectionElementId('api-key-management')}
+      className="border rounded-lg mb-4 scroll-mt-4"
     >
       <AccordionTrigger
         className="flex items-center gap-2 p-4 hover:no-underline"

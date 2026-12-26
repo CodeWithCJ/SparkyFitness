@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, TextInput, ActivityIndicator } from 'react-native';
+import { View, TextInput, ActivityIndicator, Pressable } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import Icon from './Icon';
 
@@ -8,6 +8,8 @@ interface LibrarySearchBarProps {
   onChangeText: (text: string) => void;
   placeholder: string;
   isSearching?: boolean;
+  /** When given, a button that empties the field shows while it has text. */
+  clearLabel?: string;
 }
 
 const LibrarySearchBar: React.FC<LibrarySearchBarProps> = ({
@@ -15,6 +17,7 @@ const LibrarySearchBar: React.FC<LibrarySearchBarProps> = ({
   onChangeText,
   placeholder,
   isSearching = false,
+  clearLabel,
 }) => {
   const [accentColor, textMuted] = useCSSVariable([
     '--color-accent-primary',
@@ -49,6 +52,16 @@ const LibrarySearchBar: React.FC<LibrarySearchBarProps> = ({
         </View>
         {isSearching ? (
           <ActivityIndicator size="small" color={accentColor} />
+        ) : null}
+        {clearLabel && value ? (
+          <Pressable
+            onPress={() => onChangeText('')}
+            accessibilityRole="button"
+            accessibilityLabel={clearLabel}
+            hitSlop={12}
+          >
+            <Icon name="close" size={18} color={textMuted} />
+          </Pressable>
         ) : null}
       </View>
     </View>

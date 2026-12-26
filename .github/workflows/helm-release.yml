@@ -9,6 +9,12 @@ on:
     types: [completed]
   workflow_dispatch:
 
+permissions: {}
+
+concurrency:
+  group: helm-release-${{ github.event.workflow_run.head_branch || github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release-chart:
     name: Package and push Helm chart
@@ -18,6 +24,8 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.head_sha != '' &&
        github.event.workflow_run.event == 'release')
     # GHCR_TOKEN lives in this environment, which only main and v* tags can use
     # and which waits for a maintainer's approval, so a dispatch from another
@@ -59,17 +67,16 @@ jobs:
           echo "chart_version=$CHART_VERSION" >> "$GITHUB_OUTPUT"
           echo "app_version=$TAG" >> "$GITHUB_OUTPUT"
 
-      # The release's tag, checked out by name once it has been validated. Only
-      # the app and admins can create v* tags (the Release tags ruleset), and
-      # the images were built from it.
+      # Use the immutable commit built by the successful publisher, even
+      # if the tag moves while this job is awaiting approval.
       - name: Checkout code
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_run' && format('refs/tags/{0}', steps.release_tag.outputs.app_version) || github.sha }}
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
       - name: Install Helm
-        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
 
       - name: Log in to GitHub Container Registry
         env:

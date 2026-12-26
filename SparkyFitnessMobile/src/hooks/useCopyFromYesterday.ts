@@ -1,8 +1,4 @@
 import { yesterdaySelection } from '@workspace/shared';
-import {
-  copyFoodEntriesFromYesterday,
-  copyAllFoodEntriesFromYesterday,
-} from '../services/api/foodEntriesApi';
 import { useMealCopy } from './useMealCopy';
 
 export type CopyFromYesterdayPayload =
@@ -29,25 +25,7 @@ export function useCopyFromYesterday(changePreference?: () => void) {
             payload.mealIds,
             payload.useCurrentTime
           );
-    copy(
-      selection,
-      async (config) => {
-        if (payload.kind === 'all')
-          return copyAllFoodEntriesFromYesterday({ targetDate }, config);
-        for (const mealType of payload.mealIds) {
-          await copyFoodEntriesFromYesterday(
-            {
-              targetDate,
-              mealType,
-              ...(payload.mealIds.length === 1 &&
-                payload.useCurrentTime && { useCurrentTime: true }),
-            },
-            config
-          );
-        }
-      },
-      options
-    );
+    copy(selection, options);
   };
   return { copyFromYesterday, isPending };
 }

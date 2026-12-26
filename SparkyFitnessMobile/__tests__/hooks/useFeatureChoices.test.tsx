@@ -5,7 +5,10 @@ import {
   useFeatureChoicesQuery,
   useSetMobileFeatureChoice,
 } from '../../src/hooks/useFeatureChoices';
-import { useMobileFeatures } from '../../src/hooks/useMobileFeatures';
+import {
+  useMobileFeatures,
+  useRecipesTabOn,
+} from '../../src/hooks/useMobileFeatures';
 import {
   featureChoicesQueryKey,
   serverConfigsQueryKey,
@@ -139,6 +142,32 @@ describe('lab results in the app', () => {
 });
 
 describe('useSetMobileFeatureChoice', () => {
+  it('restores the saved Recipes tab without changing the website or tab choice', async () => {
+    const prior = { web: { recipeBook: false }, mobile: { recipesTab: true } };
+    getMock.mockResolvedValue(choices(prior));
+    const { result } = renderHook(
+      () => ({ tab: useRecipesTabOn(), write: useSetMobileFeatureChoice() }),
+      { wrapper: createQueryWrapper(queryClient) }
+    );
+    expect(result.current.tab).toBe(false);
+    await waitFor(() => expect(result.current.tab).toBe(true));
+    for (const on of [false, true]) {
+      const saved = choices({
+        ...prior,
+        mobile: { recipesTab: true, recipeBook: on },
+      });
+      updateMock.mockResolvedValueOnce(saved);
+      act(() => result.current.write.setFeatureOn('recipeBook', on));
+      await waitFor(() => expect(result.current.tab).toBe(on));
+      expect(updateMock).toHaveBeenLastCalledWith(
+        { mobile: { recipeBook: on } },
+        testServer
+      );
+      expect(cached()).toEqual(saved);
+    }
+    expect(updateMock).toHaveBeenCalledTimes(2);
+  });
+
   it('saves an app choice and shows the saved choices', async () => {
     getMock.mockResolvedValue(choices({ web: { labResults: false } }));
     updateMock.mockResolvedValue(

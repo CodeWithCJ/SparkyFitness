@@ -87,6 +87,8 @@ export default defineConfig({
             link: '/features/holidays-and-year-in-review',
           },
           { text: 'Family & Friends Sharing', link: '/features/family-friends-sharing' },
+          { text: 'Account Recovery and History', link: '/features/account-recovery' },
+          { text: 'Child Accounts', link: '/features/child-accounts' },
           { text: 'MCP Server', link: '/features/mcp-server' },
           { text: 'Home Assistant', link: '/features/home-assistant' },
           { text: 'Settings', link: '/features/user-settings' },
@@ -298,6 +300,8 @@ export default defineConfig({
           collapsed: true,
           items: [
             { text: 'Family & Friends Sharing', link: '/features/family-friends-sharing' },
+            { text: 'Account Recovery and History', link: '/features/account-recovery' },
+            { text: 'Child Accounts', link: '/features/child-accounts' },
             { text: 'Sharing', link: '/features/sharing' },
             { text: 'Importing your data', link: '/features/data-import' },
             { text: 'Searching', link: '/features/searching' },

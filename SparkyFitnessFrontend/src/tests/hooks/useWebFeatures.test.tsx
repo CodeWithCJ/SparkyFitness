@@ -297,7 +297,12 @@ describe('useWebFeatures', () => {
     getMock.mockResolvedValue(cycleRow({ enabled: false }));
     getChoicesMock.mockResolvedValue({
       feature_choices: {
-        web: { medications: false, labResults: false, symptoms: false },
+        web: {
+          medications: false,
+          labResults: false,
+          symptoms: false,
+          recipeBook: false,
+        },
       },
     });
     const { result, client } = setup();
@@ -310,6 +315,8 @@ describe('useWebFeatures', () => {
     // The owner's own switch is unchanged; what the delegate sees is not.
     expect(isEnabled('medications')).toBe(false);
     expect(isShown('medications')).toBe(true);
+    expect(isEnabled('recipeBook')).toBe(false);
+    expect(isShown('recipeBook')).toBe(true);
     expect(isShown('labResults')).toBe(true);
     expect(hiddenCustomCategories.size).toBe(0);
     // Nothing is off on purpose for the delegate, so the owner's symptoms

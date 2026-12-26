@@ -1,3 +1,4 @@
+import { mockRecipeBook } from './helpers/recipeBookFeatures';
 import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -319,6 +320,22 @@ describe('MealDetailScreen', () => {
       }
     }
   );
+
+  it('keeps the meal and hides the recipe and cooking action', () => {
+    mockRecipeBook.enabled = false;
+    mockUseMeal.mockReturnValue({
+      meal: buildMeal({
+        recipe_steps: [{ text: 'Chop', section: null, timer_seconds: null }],
+      }),
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    });
+    const screen = renderScreen();
+    expect(screen.getByText('Lunch Bowl')).toBeTruthy();
+    expect(screen.queryByText('Start cooking')).toBeNull();
+    expect(screen.queryByText('Chop')).toBeNull();
+  });
 
   it('shows the meal from the phone while the server cannot be reached, without delete', () => {
     mockUseServerConnection.mockReturnValue({

@@ -74,7 +74,7 @@ const PasskeySettings = () => {
     <div className="space-y-6">
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
+          <CardTitle id="passkeys" className="flex items-center gap-2">
             <Fingerprint className="h-5 w-5 text-primary" />
             {t('settings.passkey.title', 'Passkeys')}
           </CardTitle>

@@ -1,10 +1,11 @@
 # AGENTS.md
 
-*Last updated: 2026-12-25*
+_Last updated: 2026-12-25_
 
 This is the repo-root monorepo guide for SparkyFitness. Use it to choose the right package, understand shared repo-level rules, and find the next guide to read.
 
 **For AI Tools & Developers:** Start with `agent-docs/README.md` (in this repo) for quick navigation to:
+
 - `file-and-domain-reference.md` — Find any code by feature in seconds
 - `testing-patterns.md` — Concrete test examples for each layer
 - `architecture-permissions.md` — Permission types and RLS patterns
@@ -74,7 +75,11 @@ Cheap ways to learn things:
 
 ## Same-diary meal copies
 
-`POST /api/v2/meal-copies` saves a selection and its retry receipt together. See `shared/src/schemas/api/MealCopy.api.zod.ts` and `SparkyFitnessServer/services/mealCopyService.ts`. Chat and MCP use the same transactional service for `copy_from_yesterday`. The four same-diary copy routes under `/api/food-entries` have been removed. Web and mobile ask for confirmation before using those routes on older servers. Copies between family diaries still use their own routes.
+`POST /api/v2/meal-copies` saves a selection and its retry receipt together. See `shared/src/schemas/api/MealCopy.api.zod.ts` and `SparkyFitnessServer/services/mealCopyService.ts`. Chat and MCP use the same transactional service for `copy_from_yesterday`. The four same-diary copy routes under `/api/food-entries` have been removed. Web and mobile check the atomic copy capability and ask users of unsupported servers to update before copying. Copies between family diaries still use their own routes.
+
+## Account management (#3006)
+
+Sharing is consent-based: a new share waits until the other person accepts, the owner gets the same answer whether or not the email has an account, and no admin route reads or changes sharing or health data. Child accounts (off until `global_settings.enable_child_accounts`) are ordinary accounts with up to two parents, reusing `family_access` rows marked `is_parent_link` that end at the 18th birthday (`shared/src/utils/childAccount.ts`). Also here: admin invites, recovery codes, a trusted contact with a waiting period, and account history. Routes: `/api/v2/account`, `/api/v2/account-public` (no session: invite accept, recovery code), `/api/admin/invites`; contract `shared/src/schemas/api/Account.api.zod.ts`. Better Auth's own `/api/auth/admin/*` routes are unchanged, so do not document that an admin cannot take over an account.
 
 ## Recipe Book
 
@@ -126,7 +131,7 @@ Mealie ingredient meals use `shared/src/schemas/api/RecipeImport.api.zod.ts` and
 - Auth or API contract changes usually need a quick check in both web and mobile because they share the same backend.
 - Frontend local dev proxies `/api`, `/health-data`, and `/uploads` to the server on `3010`. The `/health-data` proxy is rewritten to `/api/health-data`, while server APIs remain rooted at `/api`.
 - Server runtime secrets are usually sourced from repo-root `.env`, commonly created from `docker/.env.example`. The server can also load secret files via `SparkyFitnessServer/utils/secretLoader.ts`.
-- Extract shared logic on the **second** duplication ("rule of two"), not the third - duplicated logic drifts as different sessions edit each copy. Extract *behavior*, not coincidental shape. See `agent-docs/anti-patterns.md`.
+- Extract shared logic on the **second** duplication ("rule of two"), not the third - duplicated logic drifts as different sessions edit each copy. Extract _behavior_, not coincidental shape. See `agent-docs/anti-patterns.md`.
 - Applied to the web and the mobile app: a calculation both need (a suggestion, a target, a score, a rounding) lives in `shared/` and both call it; where they still differ, move it to `shared/` before changing it in one of them. Example: `shared/src/utils/setTargets.ts` (#4172).
 - **Strict TypeScript Typing:** Never use `any` or `// eslint-disable-next-line @typescript-eslint/no-explicit-any` when creating new functions or editing existing code. When modifying existing files, proactively update legacy `any` declarations in the touched code to reflect their proper TypeScript data types, interfaces, or schemas from `@workspace/shared`. Do NOT copy legacy `any` parameter signatures forward when refactoring or extending service/repository files.
 - **Library Deletes vs Diary Snapshots:** `exercise_entries` and `food_entries` are self-contained snapshots, not pointers (`exercise_id` and `food_id` are `ON DELETE SET NULL`). Deleting an exercise or food from the library (`mode: 'delete'`) preserves past and current diary history, cascades from presets and plan templates, cleans up future scheduled workout plan entries (`entry_date >= today`), and cleans up empty parent preset entries. Only explicit `delete_with_history` (force delete) purges diary logs for that user. If an item is referenced by other users (`otherUserReferences > 0`), the backend falls back to hiding (`is_quick_exercise` / `is_quick_food`).
@@ -137,7 +142,6 @@ Mealie ingredient meals use `shared/src/schemas/api/RecipeImport.api.zod.ts` and
   3. `docs/src/install/environment-variables.md` (the comprehensive documentation reference).
   4. `docs/components/EnvGenerator.vue` (the interactive web `.env` generator component).
   5. `helm/chart/templates/` and `helm/chart/values.yaml` (if passed through Helm charts).
-
 
 ## Commit & PR Conventions
 

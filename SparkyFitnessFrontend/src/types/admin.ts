@@ -16,6 +16,7 @@ export interface GlobalSettings {
   mock_data_enabled?: boolean;
   enable_version_check?: boolean;
   enable_challenges?: boolean;
+  enable_child_accounts?: boolean;
   is_email_login_env_configured?: boolean;
   enable_passkey_login?: boolean;
   is_passkey_login_env_configured?: boolean;

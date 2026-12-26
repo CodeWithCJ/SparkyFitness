@@ -1,4 +1,5 @@
 import express from 'express';
+import { requireFreshProof } from '../utils/accountSecurity.js';
 import { authenticate, isAdmin } from '../middleware/authMiddleware.js';
 import authService from '../services/authService.js';
 import globalSettingsRepository from '../models/globalSettingsRepository.js';
@@ -176,6 +177,7 @@ router.post('/users/:userId/mfa/reset', async (req, res, next) => {
       return res.status(404).json({ error: 'User not found.' });
     }
 
+    await requireFreshProof(req, req.body?.currentPassword);
     await authService.resetUserMfa(req.authenticatedUserId, userId);
     res.status(200).json({ message: `MFA for user ${userId} has been reset.` });
   } catch (error) {

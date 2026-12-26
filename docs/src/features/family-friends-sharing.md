@@ -6,9 +6,30 @@ Family & Friends Sharing lets you give a family member, friend, trainer or coach
 
 1. Open **Settings → Profile & Account → Family Access**.
 2. Press **Add Family Member** and enter the person's email.
-3. Tick the permissions the person needs, such as **View Reports** or **Manage Diary**.
+3. Tick the permissions the person needs, such as **View Reports** or **Manage Diary**. For a coach, press **Coach preset** to choose reports only, ending in three months.
 4. Set an end date if the access should stop by itself, then press **Grant Access**.
-5. The person accepts the invitation, and then appears in **Rules I Created** with **Active** beside it.
+5. The person signs in and presses **Accept**. Nothing is shared before that. The rule then shows **Active** in **Rules I Created**.
+
+The request shows **Pending** whether or not the email has an account. If the person joins later with that email, they see the request then. If the server could not check their email address, the rule shows **Waiting for you** and you press **Confirm** to start it.
+
+## Answer a request
+
+The person finds **Waiting for your answer** at the top of **Settings**, with what they would get and when it ends. Other pages show a **Review** notice.
+
+![A sharing request with Accept and Decline](/screenshots/settings/cards/share-request.png)
+
+| Button | What it does |
+| --- | --- |
+| **Accept** | Starts the sharing, or sends it back to the owner to confirm |
+| **Decline** | Refuses it. Nothing is shared |
+
+## Confirm who accepted
+
+On a server without email, or when the address is not verified, anyone could have registered it. Check with the person, then press **Confirm**. This applies to sharing, a second parent and a trusted contact.
+
+![A rule waiting for the owner to confirm](/screenshots/settings/cards/share-confirm.png)
+
+For an account that parents manage, see [Child Accounts](/features/child-accounts).
 
 If it does not work, the invitation stays **Pending**, which means the person has not accepted it yet. If the person says the app shows none of your data, check the switch beside their row in **Rules I Created**, and the permissions they hold.
 

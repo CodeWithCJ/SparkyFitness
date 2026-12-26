@@ -55,13 +55,19 @@ export const useDeleteUser = () => {
   const queryClient = useQueryClient();
   const { t } = useTranslation();
   return useMutation({
-    mutationFn: (userId: string) => userManagementService.deleteUser(userId),
+    mutationFn: ({
+      userId,
+      currentPassword,
+    }: {
+      userId: string;
+      currentPassword: string;
+    }) => userManagementService.deleteUser(userId, currentPassword),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: userKeys.all }),
     meta: {
       errorMessage: t('error', 'Error'),
       successMessage: (_data: unknown, variables: unknown) =>
         t('admin.userManagement.deleteSuccess', {
-          userId: variables as string,
+          userId: (variables as { userId: string }).userId,
           defaultValue: 'User with ID {{userId}} deleted successfully.',
         }),
     },
@@ -128,10 +134,12 @@ export const useUpdateUserRole = () => {
     mutationFn: ({
       userId,
       role,
+      currentPassword,
     }: {
       userId: string;
       role: 'user' | 'admin';
-    }) => userManagementService.updateUserRole(userId, role),
+      currentPassword: string;
+    }) => userManagementService.updateUserRole(userId, role, currentPassword),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: userKeys.all }),
   });
 };
@@ -191,8 +199,14 @@ export const useResetUserMfa = () => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ userId }: { userId: string; userName: string }) =>
-      userManagementService.resetUserMfa(userId),
+    mutationFn: ({
+      userId,
+      currentPassword,
+    }: {
+      userId: string;
+      userName: string;
+      currentPassword: string;
+    }) => userManagementService.resetUserMfa(userId, currentPassword),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: userKeys.all }),
     meta: {
       errorMessage: t('error', 'Error'),
