@@ -119,6 +119,7 @@ import {
   formatWorkoutAsText,
   isCalorieLinkWorkoutSource,
   isBodyweightModality,
+  measuredRestSeconds,
   resolveExerciseModality,
   setVolumeKg,
 } from '@workspace/shared';
@@ -856,6 +857,10 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 
   // --- Read-only render helpers ---
 
+  // Rests are measured across the whole workout: the set after an exercise's
+  // last one belongs to the next exercise.
+  const workoutSets = session.exercises.flatMap((exercise) => exercise.sets);
+
   const renderViewExercises = () => (
     <View className="mt-4">
       {session.exercises.map((exercise) => {
@@ -875,6 +880,9 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             getImageSource={getImageSource}
             excludePresetEntryId={session.id}
             showRestChip={canEdit}
+            measuredRests={exercise.sets.flatMap(
+              (set) => measuredRestSeconds(set, workoutSets) ?? []
+            )}
             onPressThumb={handleViewExercise}
             onToggleExpanded={toggleSection}
             onPressMetricHeader={handlePressMetricHeader}

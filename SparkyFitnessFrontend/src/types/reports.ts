@@ -1,6 +1,6 @@
 import { Exercise } from './exercises';
 import { Food, FoodVariant } from './food';
-import type { ExerciseDashboardSummary } from '@workspace/shared';
+import type { ExerciseDashboardSummary, TimedSet } from '@workspace/shared';
 
 interface PersonalRecord {
   date: string;
@@ -102,7 +102,11 @@ export interface DailyExerciseEntry {
     duration?: number; // seconds
     rest_time?: number; // seconds
     notes?: string;
+    completed_at?: string | null;
+    started_at?: string | null;
   }[];
+  /** The workout this entry belongs to, with the times of all its sets. */
+  session?: { sets?: TimedSet[] | null } | null;
   [key: string]: string | number | boolean | object | null | undefined;
 }
 

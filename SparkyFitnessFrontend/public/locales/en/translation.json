@@ -7226,6 +7226,7 @@
     "tonnage": "Tonnage",
     "durationSec": "Duration (s)",
     "restS": "Rest (s)",
+    "actualRestS": "Actual rest (s)",
     "notes": "Notes",
     "caloriesBurned": "Calories Burned",
     "bodyMeasurementsTable": "Body Measurements Table",
