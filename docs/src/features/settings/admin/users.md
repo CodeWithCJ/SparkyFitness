@@ -33,6 +33,20 @@ Every account on the server, with the tools to reset it, disable it or delete it
 | Invite someone by email | The person sets their own name and password. The link lasts 7 days and works once. Without email set up, copy the link and send it yourself. It works even when sign-up is turned off |
 | Revoke | Cancels an invite that has not been used |
 
+## Invite someone
+
+Invites need email and password sign-in to be on, both when you send one and when the person accepts it.
+
+1. Type their address in **Invite someone by email** and press **Invite**, then enter your password. With single sign-on or a passkey and no password, leave it empty; you need to have signed in within the last 15 minutes.
+2. Without email set up, press **Copy** and send the link yourself.
+3. They open it, type their **Name** and a **Password**, and press **Create account**.
+
+![The page an invite link opens](/screenshots/settings/invite-accept.png)
+
+A used, revoked or expired link says it is not valid any more.
+
+## Passwords and history
+
 Inviting, deleting, changing a role and resetting MFA ask for your password again. With single sign-on, sign in again if more than 15 minutes have passed. The person can see these actions in their [account history](/features/account-recovery#account-history).
 
 A **Child account** badge marks an account that parents manage. An admin cannot view or manage its data, and it cannot be made an admin. The **Allow new child accounts** switch on the Admin page is off by default. Turning it off again stops new child accounts and new parents; existing child accounts and their parents keep working.
