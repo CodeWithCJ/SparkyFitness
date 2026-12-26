@@ -1,3 +1,4 @@
+import type { SocialShareSource } from './social';
 import type { RecipeImportPickerTarget } from '../services/recipeImportSelection';
 import type { BarcodeLookupContext } from '../utils/barcodeFoods';
 import type { PickerImage } from '../utils/pickerImages';
@@ -25,6 +26,7 @@ import type {
   TrainerOptions,
   WorkoutFormat,
   WorkoutProgramFile,
+  SocialPost,
 } from '@workspace/shared';
 import type { FoodFormData } from '../components/FoodForm';
 import type { NutritionLabelScan } from '../utils/labelScanFood';
@@ -170,6 +172,20 @@ export type RootStackParamList = {
   ImmunizationForm: { immunization?: ImmunizationResponse };
   ImmunizationImport: undefined;
   /** The challenges the user is in, with join by code. */
+  Social: undefined;
+  SocialPost: { postId: string };
+  SocialComposer:
+    | {
+        /** A diary entry to attach, from a Share to Social button. */
+        share?: SocialShareSource;
+        repostOf?: string;
+        /** The post to change, as it was when Edit was pressed. */
+        editing?: SocialPost;
+      }
+    | undefined;
+  SocialProfile: { handle: string };
+  SocialPeople: undefined;
+  SocialNotifications: undefined;
   Challenges: undefined;
   /** One challenge's standings; `name` titles the screen until it loads. */
   ChallengeDetail: { id: string; name?: string };

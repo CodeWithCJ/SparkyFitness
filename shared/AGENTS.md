@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-24_
+_Last updated: 2026-12-25_
 
 `@workspace/shared` is a source-first TypeScript workspace library package for schemas, constants, and timezone/day helpers consumed by SparkyFitnessServer, SparkyFitnessFrontend, and SparkyFitnessMobile.
 
@@ -21,6 +21,10 @@ _Last updated: 2026-12-24_
 ## Food Assistant State
 
 `schemas/api/FoodAssistant.api.zod.ts` and `schemas/database/FoodAssistant.zod.ts` define lasting preferences, versioned tasks, unresolved ingredients and idempotent operation records. All state is owner-only; these additive contracts do not change existing chat clients.
+
+## Social
+
+`schemas/api/Social.api.zod.ts` (contract and attachment snapshots), `social/text.ts` (handles, mentions, blocked words), `social/routeTrim.ts` (route ends are cut on the server).
 
 ## Structure
 

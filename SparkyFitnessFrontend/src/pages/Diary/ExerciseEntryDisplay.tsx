@@ -45,6 +45,7 @@ import { exerciseDisplayLabel } from '@/utils/exerciseDisplayLabels';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 
 import i18n from 'i18next';
+import { ShareToSocialButton } from '@/pages/Social/ShareToSocialButton';
 interface ExerciseEntryDisplayProps {
   exerciseEntry: ExerciseEntry;
   currentUserId: string | undefined;
@@ -498,6 +499,13 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
               colorClass="hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700"
             />
           )}
+        <ShareToSocialButton
+          kind="workout"
+          id={exerciseEntry.id}
+          label={snapshot?.name ?? ''}
+          className="h-7 w-7"
+          iconClassName="w-3.5 h-3.5"
+        />
         <ActionButton
           icon={<Trash2 className="w-3.5 h-3.5" />}
           label={t('exerciseCard.deleteEntry', 'Delete Entry')}

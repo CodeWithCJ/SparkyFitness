@@ -25,6 +25,7 @@ import {
 import { useVerticalBar } from '../hooks/useVerticalBar';
 import { useNavigationActionGuard } from '../hooks/useNavigationActionGuard';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import { useSocialStatus } from '../hooks/useSocial';
 import Button from '../components/ui/Button';
 import CreateTile from '../components/CreateTile';
 import FoodLibraryRow from '../components/FoodLibraryRow';
@@ -77,6 +78,8 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const { status: storedProgram, enabled: programEnabled } = useRunProgram();
   const activeProgram = programEnabled ? storedProgram : null;
   const { isEnabled: isFeatureOn } = useMobileFeatures();
+  const social = useSocialStatus();
+  const refetchSocial = social.refetch;
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding();
   const onTabBarScroll = useHideTabBarOnScroll();
@@ -172,6 +175,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
         refetchExercisesCount(),
         refetchPresetsCount(),
         refetchRecentExercises(),
+        refetchSocial(),
         ...(medicationsOn ? [refetchMedications()] : []),
       ]);
     } finally {
@@ -186,6 +190,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     refetchExercisesCount,
     refetchPresetsCount,
     refetchRecentExercises,
+    refetchSocial,
     medicationsOn,
     refetchMedications,
   ]);
@@ -623,6 +628,18 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
             }),
             onPress: () => navigation.navigate('PersonalRecords'),
           },
+          ...(social.isAvailable
+            ? [
+                {
+                  key: 'social',
+                  title: t('social.title', { defaultValue: 'Social' }),
+                  subtitle: t('screens.library.socialSubtitle', {
+                    defaultValue: 'Share workouts and meals, and follow others',
+                  }),
+                  onPress: () => navigation.navigate('Social'),
+                },
+              ]
+            : []),
           {
             key: 'challenges',
             title: t('screens.library.challenges', {

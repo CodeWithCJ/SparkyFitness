@@ -37,6 +37,9 @@ export default function AccountNoticeCard() {
     can_view_reports: t('account.permission.reports', {
       defaultValue: 'Views Reports',
     }),
+    can_view_social: t('account.permission.social', {
+      defaultValue: 'Sees family posts',
+    }),
     can_view_food_library: t('account.permission.foodLibrary', {
       defaultValue: 'Food Library',
     }),

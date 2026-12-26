@@ -5,6 +5,7 @@ import React, {
   useEffect,
   useCallback,
 } from 'react';
+import ShareToSocialRow from '../components/social/ShareToSocialRow';
 import { useTranslation } from 'react-i18next';
 import { formatLocalizedNumber } from '../localization';
 import {
@@ -1873,6 +1874,14 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
             </>
           ) : null}
         </Animated.View>
+
+        {canEdit && !isEditing && !entry.food_entry_meal_id ? (
+          <ShareToSocialRow
+            kind="food"
+            id={entry.id}
+            label={entry.food_name ?? ''}
+          />
+        ) : null}
 
         {canEdit && !isEditing ? (
           <Button

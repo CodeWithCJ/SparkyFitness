@@ -378,6 +378,10 @@ export function useAddSheetActions({
     navigateFromSheet('Chat');
   }, [navigateFromSheet]);
 
+  const handleOpenSocial = useCallback(() => {
+    navigateFromSheet('Social');
+  }, [navigateFromSheet]);
+
   const handleAddJournal = useCallback(() => {
     navigateFromSheet('Journal');
   }, [navigateFromSheet]);
@@ -473,6 +477,7 @@ export function useAddSheetActions({
     handleRecordActivity,
     handleAskSparky,
     handleAddJournal,
+    handleOpenSocial,
     handleOpenCycle,
     handleSyncHealthData,
     handleAddSheetDismissWithoutAction,

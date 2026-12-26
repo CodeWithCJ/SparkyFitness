@@ -21,6 +21,7 @@ import {
   nightlyCatchUp,
   processScoreQueue,
 } from './challengeService.js';
+import { sweepOrphanPhotos } from './social/photoService.js';
 
 // Backup scheduling is handled by services/backupScheduler.ts
 // Session cleanup scheduling
@@ -42,6 +43,14 @@ const scheduleSessionCleanup = async () => {
       }
     } catch (error) {
       log('error', '[CRON] Passkey ticket cleanup failed:', error);
+    }
+  });
+  // Photo folders left behind when removing a deleted post's files failed.
+  scheduleJob('social-photo-sweep', '40 3 * * *', async () => {
+    try {
+      await sweepOrphanPhotos();
+    } catch (error) {
+      log('error', '[CRON] Social photo sweep failed:', error);
     }
   });
   // Lab report scan results are medical data held only briefly after they are

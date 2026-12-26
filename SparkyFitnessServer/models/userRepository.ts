@@ -1,3 +1,5 @@
+import { listPostIdsOfUser, lockSocialUser } from './socialRepository.js';
+import { removePostPhotos } from '../services/social/photoService.js';
 import { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import {
@@ -523,6 +525,10 @@ async function deleteUser(userId: string) {
   const client = await getSystemClient(); // System client for deleting user (admin operation)
   try {
     await client.query('BEGIN'); // Start transaction for atomicity
+    // Their Social posts cascade with the account; the pictures are files. The
+    // lock keeps a post from being added between this read and the delete.
+    await lockSocialUser(client, userId, 'exclusive');
+    const socialPostIds = await listPostIdsOfUser(client, userId);
     // Everything the user owns goes with them. Diary entries belonging to other
     // users survive because the library foreign keys null their pointer instead
     // of cascading; the entry carries its own snapshot of name and nutrition.
@@ -531,6 +537,7 @@ async function deleteUser(userId: string) {
       [userId]
     );
     await client.query('COMMIT');
+    await removePostPhotos(socialPostIds);
     return result.rowCount > 0;
   } catch (error) {
     await client.query('ROLLBACK');

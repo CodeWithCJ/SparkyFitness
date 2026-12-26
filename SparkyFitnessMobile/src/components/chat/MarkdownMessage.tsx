@@ -45,6 +45,7 @@ export default function MarkdownMessage({
   fontSize,
   streaming = true,
   styleOverrides,
+  onLink,
 }: {
   text: string;
   /** Body text color. Defaults to the theme's primary text color. */
@@ -55,6 +56,8 @@ export default function MarkdownMessage({
   streaming?: boolean;
   /** Per-element style overrides merged over the themed defaults. */
   styleOverrides?: MarkdownStyle;
+  /** Handles a link inside the app; answer false to open it as usual. */
+  onLink?: (url: string) => boolean;
 }) {
   const [textPrimary, muted, accent, raised, background, border] =
     useCSSVariable([
@@ -118,7 +121,9 @@ export default function MarkdownMessage({
       // gone null. Chat copies via the message action bar's Copy button, so we
       // don't need drag-to-select here.
       selectable={false}
-      onLinkPress={openLink}
+      onLinkPress={(event) => {
+        if (!onLink?.(event.url)) openLink(event);
+      }}
     />
   );
 }

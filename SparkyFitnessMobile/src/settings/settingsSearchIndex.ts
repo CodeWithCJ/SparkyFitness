@@ -121,6 +121,7 @@ export function buildSettingsSearchIndex(
     bloodPressure: t('featureSettings.bloodPressure.title', {
       defaultValue: 'Blood pressure',
     }),
+    social: t('featureSettings.social.title', { defaultValue: 'Social' }),
     immunizations: t('featureSettings.immunizations.title', {
       defaultValue: 'Immunizations',
     }),
