@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { calendarDaySchema } from './calendarDay.zod.ts';
 
 export const GOOGLE_TAKEOUT_SOURCE = 'google_fit_takeout' as const;
 
@@ -62,19 +63,22 @@ export type GoogleTakeoutPreviewResponse = z.infer<
   typeof googleTakeoutPreviewResponseSchema
 >;
 
-export const googleTakeoutImportRequestSchema = z.object({
-  files: z.array(googleTakeoutFilePayloadSchema).min(1).max(500),
-  categories: z.array(googleTakeoutCategorySchema).min(1),
-  conflictPolicy: googleTakeoutConflictPolicySchema.default('skip_existing'),
-  startDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
-  endDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
-});
+export const googleTakeoutImportRequestSchema = z
+  .object({
+    files: z.array(googleTakeoutFilePayloadSchema).min(1).max(500),
+    categories: z.array(googleTakeoutCategorySchema).min(1),
+    conflictPolicy: googleTakeoutConflictPolicySchema.default('skip_existing'),
+    startDate: calendarDaySchema.optional(),
+    endDate: calendarDaySchema.optional(),
+  })
+  .refine(
+    (value) =>
+      !value.startDate || !value.endDate || value.startDate <= value.endDate,
+    {
+      message: 'endDate must be on or after startDate',
+      path: ['endDate'],
+    }
+  );
 export type GoogleTakeoutImportRequest = z.infer<
   typeof googleTakeoutImportRequestSchema
 >;

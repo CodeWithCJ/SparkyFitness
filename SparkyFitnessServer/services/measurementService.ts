@@ -355,7 +355,9 @@ async function processHealthData(
   await preCleanEntriesBySourceAndDate(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     healthDataArray.filter(
-      (d: any) => d.type === 'ExerciseSession' || d.type === 'Workout'
+      (d: any) =>
+        (d.type === 'ExerciseSession' || d.type === 'Workout') &&
+        d.source !== 'google_fit_takeout'
     ),
     tz,
     userId,

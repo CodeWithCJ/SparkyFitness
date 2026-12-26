@@ -48,7 +48,8 @@ async function inflateRawBytes(bytes: Uint8Array): Promise<Uint8Array> {
 export async function extractMatchingTextFilesFromZip(
   file: File,
   shouldInclude: (path: string) => boolean,
-  onProgress?: (processed: number, total: number) => void
+  onProgress?: (processed: number, total: number) => void,
+  onOversized?: (fileName: string, sizeBytes: number) => void
 ): Promise<ExtractedZipTextFile[]> {
   const buffer = await file.arrayBuffer();
   const view = new DataView(buffer);
@@ -102,9 +103,12 @@ export async function extractMatchingTextFilesFromZip(
     if (
       fileName.endsWith('/') ||
       uncompressedSize === 0 ||
-      uncompressedSize > MAX_ENTRY_BYTES ||
       !shouldInclude(fileName)
     ) {
+      continue;
+    }
+    if (uncompressedSize > MAX_ENTRY_BYTES) {
+      onOversized?.(fileName, uncompressedSize);
       continue;
     }
 

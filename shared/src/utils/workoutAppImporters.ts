@@ -1,5 +1,9 @@
 import Papa from 'papaparse';
-import type { CsvDelimiterChoice, DecimalFormatChoice } from './csvFormat.ts';
+import type {
+  CsvDelimiterChoice,
+  CsvQuoteChar,
+  DecimalFormatChoice,
+} from './csvFormat.ts';
 import { readNumberCell, type DecimalFormat } from './csvValue.ts';
 
 export type WorkoutAppId =
@@ -22,6 +26,7 @@ export interface WorkoutAppParsedSet {
 }
 
 export interface WorkoutAppParsedEntry {
+  sessionKey?: string;
   entry_date: string;
   exercise_name: string;
   preset_name?: string;
@@ -42,6 +47,7 @@ export interface WorkoutAppImportOptions {
   delimiter?: CsvDelimiterChoice;
   decimal?: DecimalFormatChoice;
   dateFormat?: string;
+  quoteChar?: CsvQuoteChar;
 }
 
 export interface WorkoutAppImportParseResult {
@@ -71,10 +77,6 @@ const parseNum = (
   if (raw == null) return undefined;
   const trimmed = String(raw).trim();
   if (!trimmed) return undefined;
-  if (trimmed.includes(',') && !trimmed.includes('.') && decimal === 'us') {
-    const n = Number(trimmed.replace(',', '.'));
-    return Number.isFinite(n) ? n : undefined;
-  }
   const cell = readNumberCell(trimmed, decimal);
   return cell.ok ? cell.value : undefined;
 };
@@ -189,8 +191,21 @@ const parseCalendarDay = (
     const p2 = Number(slashOrDash[2]);
     const y = slashOrDash[3] ?? '';
     const preferDmy = dateFormatHint?.toLowerCase().startsWith('dd') ?? p1 > 12;
-    const day = preferDmy ? p1 : p2 > 12 ? p2 : p1;
-    const mon = preferDmy ? p2 : p2 > 12 ? p1 : p2;
+    let day: number;
+    let mon: number;
+    if (p1 > 12 && p2 <= 12) {
+      day = p1;
+      mon = p2;
+    } else if (p2 > 12 && p1 <= 12) {
+      mon = p1;
+      day = p2;
+    } else if (preferDmy) {
+      day = p1;
+      mon = p2;
+    } else {
+      mon = p1;
+      day = p2;
+    }
     if (mon >= 1 && mon <= 12 && day >= 1 && day <= 31) {
       return `${y}-${String(mon).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     }
@@ -309,7 +324,8 @@ function normalizeSetType(raw: string | undefined | null): string | undefined {
 
 function buildCsvMatrix(
   csvText: string,
-  delimiterChoice: CsvDelimiterChoice = 'auto'
+  delimiterChoice: CsvDelimiterChoice = 'auto',
+  quoteChar: CsvQuoteChar = '"'
 ): string[][] {
   const clean = csvText.replace(/^\uFEFF/, '');
   let delimiter: string;
@@ -323,6 +339,7 @@ function buildCsvMatrix(
   }
   const parsed = Papa.parse<string[]>(clean, {
     delimiter,
+    quoteChar,
     skipEmptyLines: true,
   });
   return parsed.data;
@@ -347,6 +364,7 @@ function groupRowsIntoEntries(
     let group = groups.get(key);
     if (!group) {
       group = {
+        sessionKey: item.sessionKey,
         entry_date: item.entry_date,
         exercise_name: item.exercise_name,
         ...(item.preset_name ? { preset_name: item.preset_name } : {}),
@@ -382,7 +400,11 @@ export function parseWorkoutAppCsv(
   csvText: string,
   options: WorkoutAppImportOptions
 ): WorkoutAppImportParseResult {
-  const matrix = buildCsvMatrix(csvText, options.delimiter ?? 'auto');
+  const matrix = buildCsvMatrix(
+    csvText,
+    options.delimiter ?? 'auto',
+    options.quoteChar ?? '"'
+  );
   const decimal: DecimalFormat = options.decimal === 'eu' ? 'eu' : 'us';
   const num = (raw: string | undefined | null) => parseNum(raw, decimal);
   const calDay = (raw: string | undefined | null) =>

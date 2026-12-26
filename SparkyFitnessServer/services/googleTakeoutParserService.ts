@@ -2,6 +2,7 @@ import Papa from 'papaparse';
 import {
   GOOGLE_TAKEOUT_SOURCE,
   instantToDay,
+  isGoogleFitSleepActivityType,
   resolveGoogleFitActivity,
   type GoogleTakeoutCategory,
   type GoogleTakeoutCategoryCounts,
@@ -24,6 +25,56 @@ export interface NormalizedTakeoutHealthRecord {
   category: GoogleTakeoutCategory;
   date: string;
   payload: Record<string, unknown>;
+  origin?: 'json' | 'tcx' | 'csv';
+}
+
+const MAX_SESSIONS_PER_FILE = 10_000;
+const MAX_TOTAL_RECORDS = 25_000;
+
+function stripNullBytes(value: string): string {
+  return value.replace(/\0/g, '');
+}
+
+function makeWorkoutSourceId(
+  day: string,
+  activityType: string,
+  timestamp: string
+): string {
+  return `takeout:${day}:${activityType}:${timestamp}`.slice(0, 255);
+}
+
+interface CanonicalSleepStageEvent {
+  stage_type: 'awake' | 'light' | 'deep' | 'rem';
+  start_time: string;
+  end_time: string;
+  duration_in_seconds: number;
+}
+
+function toCanonicalSleepStage(
+  stageCode: number,
+  startIso: string,
+  endIso: string
+): CanonicalSleepStageEvent {
+  const startMs = Date.parse(startIso);
+  const endMs = Date.parse(endIso);
+  const durationSec =
+    Number.isFinite(startMs) && Number.isFinite(endMs)
+      ? Math.max(0, Math.round((endMs - startMs) / 1000))
+      : 0;
+  const stage_type: CanonicalSleepStageEvent['stage_type'] =
+    stageCode === 1
+      ? 'awake'
+      : stageCode === 5
+        ? 'deep'
+        : stageCode === 6
+          ? 'rem'
+          : 'light';
+  return {
+    stage_type,
+    start_time: startIso,
+    end_time: endIso,
+    duration_in_seconds: durationSec,
+  };
 }
 
 export interface ParsedGoogleTakeoutPackage {
@@ -226,10 +277,7 @@ export function parseGoogleTakeoutFiles(
 
   // Google Health sleep join tables
   const ghSleepRows: Record<string, string>[] = [];
-  const ghSleepStagesBySleepId = new Map<
-    string,
-    Array<{ startTime: string; endTime: string; stage: number }>
-  >();
+  const ghSleepStagesBySleepId = new Map<string, CanonicalSleepStageEvent[]>();
   const ghSleepScoreBySleepId = new Map<string, number>();
 
   const xmlBudget: XmlElementBudget = { remaining: 2_000_000 };
@@ -255,12 +303,23 @@ export function parseGoogleTakeoutFiles(
         continue;
       }
 
+      if (
+        !parsedJson ||
+        typeof parsedJson !== 'object' ||
+        Array.isArray(parsedJson)
+      ) {
+        filesIgnored++;
+        warnings.push(`Skipped unsupported JSON shape: ${baseName}`);
+        continue;
+      }
+
       if (Array.isArray(parsedJson['Data Points'])) {
         sawFit = true;
         filesRecognized++;
         const isDerivedFile = lowerBase.startsWith('derived_');
 
         for (const pt of parsedJson['Data Points']) {
+          if (!pt || typeof pt !== 'object') continue;
           const startIso = nanosToIso(pt.startTimeNanos);
           const endIso = nanosToIso(pt.endTimeNanos) ?? startIso;
           if (!startIso || !endIso) continue;
@@ -417,7 +476,14 @@ export function parseGoogleTakeoutFiles(
       if (Array.isArray(parsedJson.sessions)) {
         sawFit = true;
         filesRecognized++;
+        if (parsedJson.sessions.length > MAX_SESSIONS_PER_FILE) {
+          warnings.push(
+            `Skipped workouts in ${baseName}: ${parsedJson.sessions.length} sessions exceeds the per-file limit`
+          );
+          continue;
+        }
         for (const sess of parsedJson.sessions) {
+          if (!sess || typeof sess !== 'object') continue;
           const startIso = millisToIso(sess.startTimeMillis);
           const endIso = millisToIso(sess.endTimeMillis);
           if (!startIso || !endIso) continue;
@@ -426,21 +492,27 @@ export function parseGoogleTakeoutFiles(
             Math.round((Date.parse(endIso) - Date.parse(startIso)) / 1000)
           );
           if (durationSec <= 0) continue;
-          if (sess.activityType === 78) continue; // Sleeping handled by sleep.segment
+          if (isGoogleFitSleepActivityType(sess.activityType)) continue; // Sleeping handled by sleep.segment
 
           const spec = resolveGoogleFitActivity(sess.activityType, sess.name);
           const day = instantToDay(startIso, userTimezone);
+          const cleanActivity = stripNullBytes(sess.name?.trim() || spec.name);
+          const cleanNotes = sess.description?.trim()
+            ? stripNullBytes(sess.description.trim())
+            : undefined;
           records.push({
             category: 'workouts',
             date: day,
+            origin: 'json',
             payload: {
               type: 'Workout',
-              activityType: sess.name?.trim() || spec.name,
+              activityType: cleanActivity,
               duration: durationSec,
               date: day,
               timestamp: startIso,
               source: GOOGLE_TAKEOUT_SOURCE,
-              notes: sess.description?.trim() || undefined,
+              source_id: makeWorkoutSourceId(day, cleanActivity, startIso),
+              ...(cleanNotes ? { notes: cleanNotes } : {}),
             },
           });
         }
@@ -465,7 +537,7 @@ export function parseGoogleTakeoutFiles(
           const m = parsedJson.duration.match(/^(\d+(?:\.\d+)?)s$/i);
           if (m) durationSec = Math.round(Number(m[1]));
         }
-        const act = parsedJson.fitnessActivity.trim();
+        const act = stripNullBytes(parsedJson.fitnessActivity.trim());
         if (
           durationSec > 0 &&
           act.toLowerCase() !== 'sleep' &&
@@ -493,6 +565,7 @@ export function parseGoogleTakeoutFiles(
           records.push({
             category: 'workouts',
             date: day,
+            origin: 'json',
             payload: {
               type: 'Workout',
               activityType: prettyName,
@@ -502,67 +575,11 @@ export function parseGoogleTakeoutFiles(
               date: day,
               timestamp: parsedJson.startTime,
               source: GOOGLE_TAKEOUT_SOURCE,
-            },
-          });
-        }
-        continue;
-      }
-
-      // Single-session JSON format in Takeout/Fit/All sessions/*.json
-      if (
-        typeof parsedJson.fitnessActivity === 'string' &&
-        typeof parsedJson.startTime === 'string' &&
-        typeof parsedJson.endTime === 'string'
-      ) {
-        sawFit = true;
-        filesRecognized++;
-        const startMs = Date.parse(parsedJson.startTime);
-        const endMs = Date.parse(parsedJson.endTime);
-        let durationSec =
-          Number.isFinite(startMs) && Number.isFinite(endMs)
-            ? Math.max(0, Math.round((endMs - startMs) / 1000))
-            : 0;
-        if (durationSec <= 0 && typeof parsedJson.duration === 'string') {
-          const m = parsedJson.duration.match(/^(\d+(?:\.\d+)?)s$/i);
-          if (m) durationSec = Math.round(Number(m[1]));
-        }
-        const act = parsedJson.fitnessActivity.trim();
-        if (
-          durationSec > 0 &&
-          act.toLowerCase() !== 'sleep' &&
-          act.toLowerCase() !== 'sleeping'
-        ) {
-          const day = instantToDay(parsedJson.startTime, userTimezone);
-          let caloriesBurned: number | undefined;
-          let distanceKm: number | undefined;
-          for (const agg of parsedJson.aggregate ?? []) {
-            if (
-              agg.metricName === 'com.google.calories.expended' &&
-              typeof agg.floatValue === 'number'
-            ) {
-              caloriesBurned = Math.round(agg.floatValue);
-            }
-            if (
-              agg.metricName === 'com.google.distance.delta' &&
-              typeof agg.floatValue === 'number'
-            ) {
-              distanceKm = Math.round((agg.floatValue / 1000) * 1000) / 1000;
-            }
-          }
-          const prettyName =
-            act.charAt(0).toUpperCase() + act.slice(1).replace(/_/g, ' ');
-          records.push({
-            category: 'workouts',
-            date: day,
-            payload: {
-              type: 'Workout',
-              activityType: prettyName,
-              duration: durationSec,
-              ...(caloriesBurned ? { caloriesBurned } : {}),
-              ...(distanceKm ? { distance: distanceKm } : {}),
-              date: day,
-              timestamp: parsedJson.startTime,
-              source: GOOGLE_TAKEOUT_SOURCE,
+              source_id: makeWorkoutSourceId(
+                day,
+                prettyName,
+                parsedJson.startTime
+              ),
             },
           });
         }
@@ -624,12 +641,14 @@ export function parseGoogleTakeoutFiles(
 
         if (firstTime && totalSeconds > 0) {
           const day = instantToDay(firstTime, userTimezone);
+          const cleanSport = stripNullBytes(sport);
           records.push({
             category: 'workouts',
             date: day,
+            origin: 'tcx',
             payload: {
               type: 'Workout',
-              activityType: sport,
+              activityType: cleanSport,
               duration: Math.round(totalSeconds),
               ...(totalMeters > 0
                 ? { distance: Math.round((totalMeters / 1000) * 1000) / 1000 }
@@ -643,6 +662,7 @@ export function parseGoogleTakeoutFiles(
               date: day,
               timestamp: firstTime,
               source: GOOGLE_TAKEOUT_SOURCE,
+              source_id: makeWorkoutSourceId(day, cleanSport, firstTime),
             },
           });
         }
@@ -687,7 +707,7 @@ export function parseGoogleTakeoutFiles(
                     : 2;
           if (sid && st && et) {
             const list = ghSleepStagesBySleepId.get(sid) ?? [];
-            list.push({ startTime: st, endTime: et, stage: stageCode });
+            list.push(toCanonicalSleepStage(stageCode, st, et));
             ghSleepStagesBySleepId.set(sid, list);
           }
         }
@@ -724,12 +744,14 @@ export function parseGoogleTakeoutFiles(
           const distMm = Number(
             r.tracker_total_distance_mm || r.manually_logged_total_distance_mm
           );
+          const cleanAct = stripNullBytes(r.activity_name?.trim() || 'Workout');
           records.push({
             category: 'workouts',
             date: day,
+            origin: 'csv',
             payload: {
               type: 'Workout',
-              activityType: r.activity_name?.trim() || 'Workout',
+              activityType: cleanAct,
               duration: durSec,
               ...(Number.isFinite(cal) && cal > 0
                 ? { caloriesBurned: Math.round(cal) }
@@ -740,6 +762,7 @@ export function parseGoogleTakeoutFiles(
               date: day,
               timestamp: st,
               source: GOOGLE_TAKEOUT_SOURCE,
+              source_id: makeWorkoutSourceId(day, cleanAct, st),
             },
           });
         }
@@ -848,7 +871,7 @@ export function parseGoogleTakeoutFiles(
     }
   }
 
-  // Materialize active calories
+  // Materialize total daily calories (Google Fit expended / Daily Activity Metrics include BMR)
   const allCalDays = new Set([
     ...rawActiveCaloriesByDay.keys(),
     ...derivedActiveCaloriesByDay.keys(),
@@ -865,7 +888,7 @@ export function parseGoogleTakeoutFiles(
         category: 'calories',
         date: day,
         payload: {
-          type: 'active_calories',
+          type: 'total_calories',
           value: Math.round(kcal),
           unit: 'kcal',
           date: day,
@@ -989,11 +1012,7 @@ export function parseGoogleTakeoutFiles(
       let rem = 0;
       let awake = 0;
       let asleep = 0;
-      const stageEvents: Array<{
-        startTime: string;
-        endTime: string;
-        stage: number;
-      }> = [];
+      const stageEvents: CanonicalSleepStageEvent[] = [];
       for (const s of current) {
         const dur = Math.max(0, Math.round((s.endMs - s.startMs) / 1000));
         if (s.stage === 1) awake += dur;
@@ -1003,16 +1022,18 @@ export function parseGoogleTakeoutFiles(
           else if (s.stage === 5) deep += dur;
           else if (s.stage === 6) rem += dur;
         }
-        stageEvents.push({
-          startTime: new Date(s.startMs).toISOString(),
-          endTime: new Date(s.endMs).toISOString(),
-          stage: s.stage,
-        });
+        stageEvents.push(
+          toCanonicalSleepStage(
+            s.stage,
+            new Date(s.startMs).toISOString(),
+            new Date(s.endMs).toISOString()
+          )
+        );
       }
       if (asleep > 0 || totalSec >= 1800) {
         const bedtime = new Date(startMs).toISOString();
         const wakeTime = new Date(endMs).toISOString();
-        const day = instantToDay(bedtime, userTimezone);
+        const day = instantToDay(wakeTime, userTimezone);
         records.push({
           category: 'sleep',
           date: day,
@@ -1064,7 +1085,7 @@ export function parseGoogleTakeoutFiles(
       : durationSec;
     const stages = sid ? (ghSleepStagesBySleepId.get(sid) ?? []) : [];
     const score = sid ? ghSleepScoreBySleepId.get(sid) : undefined;
-    const day = instantToDay(st, userTimezone);
+    const day = instantToDay(et, userTimezone);
     records.push({
       category: 'sleep',
       date: day,
@@ -1085,27 +1106,49 @@ export function parseGoogleTakeoutFiles(
 
   // Deduplicate workouts that represent the same session across Activities/*.tcx and All sessions/*.json
   const dedupedRecords: NormalizedTakeoutHealthRecord[] = [];
-  const seenWorkouts: Array<{ date: string; activity: string; ts: number }> =
-    [];
+  const seenWorkouts = new Map<
+    string,
+    Array<{ ts: number; origin?: string; sourceId?: string }>
+  >();
+  const dedupWindowMs = 5 * 60 * 1000;
+  let truncatedForCap = false;
   for (const rec of records) {
+    if (dedupedRecords.length >= MAX_TOTAL_RECORDS) {
+      truncatedForCap = true;
+      break;
+    }
     if (rec.category !== 'workouts') {
       dedupedRecords.push(rec);
       continue;
     }
     const activity = String(rec.payload.activityType ?? '').toLowerCase();
     const ts = Date.parse(String(rec.payload.timestamp ?? ''));
-    const duplicate = seenWorkouts.some(
+    const sourceId =
+      typeof rec.payload.source_id === 'string'
+        ? rec.payload.source_id
+        : undefined;
+    const bucketKey = `${rec.date}\0${activity}`;
+    const seenList = seenWorkouts.get(bucketKey) ?? [];
+    const duplicate = seenList.some(
       (w) =>
-        w.date === rec.date &&
-        w.activity === activity &&
-        Number.isFinite(ts) &&
-        Number.isFinite(w.ts) &&
-        Math.abs(ts - w.ts) <= 30 * 60 * 1000
+        (sourceId && w.sourceId === sourceId) ||
+        (rec.origin &&
+          w.origin &&
+          rec.origin !== w.origin &&
+          Number.isFinite(ts) &&
+          Number.isFinite(w.ts) &&
+          Math.abs(ts - w.ts) <= dedupWindowMs)
     );
     if (!duplicate) {
-      seenWorkouts.push({ date: rec.date, activity, ts });
+      seenList.push({ ts, origin: rec.origin, sourceId });
+      seenWorkouts.set(bucketKey, seenList);
       dedupedRecords.push(rec);
     }
+  }
+  if (truncatedForCap) {
+    warnings.push(
+      `Import truncated to ${MAX_TOTAL_RECORDS} normalized records per request.`
+    );
   }
 
   const counts = emptyCounts();

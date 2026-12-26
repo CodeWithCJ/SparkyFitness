@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { HttpApiError } from '@/api/api';
 import {
   previewGoogleTakeout,
   importGoogleTakeout,
@@ -12,13 +13,42 @@ export function useGoogleTakeoutImport() {
   const queryClient = useQueryClient();
 
   const previewMutation = useMutation({
-    mutationFn: (files: GoogleTakeoutFilePayload[]) =>
-      previewGoogleTakeout(files),
+    mutationFn: ({
+      files,
+      ownerUserId,
+    }: {
+      files: GoogleTakeoutFilePayload[];
+      ownerUserId?: string;
+    }) => previewGoogleTakeout(files, ownerUserId),
   });
 
   const importMutation = useMutation({
-    mutationFn: (payload: GoogleTakeoutImportRequest) =>
-      importGoogleTakeout(payload),
+    mutationFn: async ({
+      payload,
+      ownerUserId,
+    }: {
+      payload: GoogleTakeoutImportRequest;
+      ownerUserId?: string;
+    }) => {
+      let attempt = 0;
+      for (;;) {
+        try {
+          return await importGoogleTakeout(payload, ownerUserId);
+        } catch (err: unknown) {
+          if (
+            err instanceof HttpApiError &&
+            err.status === 429 &&
+            attempt < 3
+          ) {
+            attempt += 1;
+            const retryAfterMs = Math.max(1, err.retryAfter ?? 5) * 1000;
+            await new Promise((resolve) => setTimeout(resolve, retryAfterMs));
+            continue;
+          }
+          throw err;
+        }
+      }
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries();
     },

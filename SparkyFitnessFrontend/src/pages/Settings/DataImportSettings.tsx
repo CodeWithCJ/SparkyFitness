@@ -360,7 +360,7 @@ export const DataImportSettings = () => {
               <p className="text-xs text-muted-foreground">
                 {t(
                   'settings.dataImport.googleTakeout.launcherDescription',
-                  'Import all past steps, weight, body composition, sleep, workouts, TCX routes, heart rate, and hydration from a Google Takeout .zip archive.'
+                  'Import all past steps, weight, body composition, sleep, workouts, TCX activity summaries, heart rate, and hydration from a Google Takeout .zip archive.'
                 )}
               </p>
             </div>

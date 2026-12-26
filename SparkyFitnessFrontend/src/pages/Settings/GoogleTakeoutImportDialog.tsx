@@ -16,6 +16,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Input } from '@/components/ui/input';
 import { Loader2, Upload, CheckCircle2, AlertCircle } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { extractMatchingTextFilesFromZip } from '@/utils/zipReader';
 import { useGoogleTakeoutImport } from '@/hooks/Settings/useGoogleTakeoutImport';
 import type {
@@ -41,6 +42,45 @@ const ALL_CATEGORIES: GoogleTakeoutCategory[] = [
   'calories',
 ];
 
+const MAX_REQUEST_BYTES = 7.5 * 1024 * 1024;
+const MAX_FILES_PER_REQUEST = 500;
+
+function chunkFilesByBudget(
+  files: GoogleTakeoutFilePayload[],
+  maxCount: number,
+  maxBytes: number
+): {
+  chunks: GoogleTakeoutFilePayload[][];
+  oversized: string[];
+} {
+  const chunks: GoogleTakeoutFilePayload[][] = [];
+  const oversized: string[] = [];
+  let current: GoogleTakeoutFilePayload[] = [];
+  let currentBytes = 256; // JSON envelope overhead
+
+  for (const file of files) {
+    const entryBytes = file.path.length + file.content.length + 64;
+    if (entryBytes > maxBytes) {
+      oversized.push(file.path);
+      continue;
+    }
+    if (
+      current.length > 0 &&
+      (current.length >= maxCount || currentBytes + entryBytes > maxBytes)
+    ) {
+      chunks.push(current);
+      current = [];
+      currentBytes = 256;
+    }
+    current.push(file);
+    currentBytes += entryBytes;
+  }
+  if (current.length > 0) {
+    chunks.push(current);
+  }
+  return { chunks, oversized };
+}
+
 const isRelevantTakeoutPath = (path: string): boolean => {
   const lower = path.toLowerCase();
   return (
@@ -56,12 +96,16 @@ export function GoogleTakeoutImportDialog({
   onOpenChange,
 }: GoogleTakeoutImportDialogProps) {
   const { t } = useTranslation();
+  const { activeUserId } = useActiveUser();
   const { previewTakeout, importTakeout } = useGoogleTakeoutImport();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [extracting, setExtracting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [files, setFiles] = useState<GoogleTakeoutFilePayload[]>([]);
+  const [targetOwnerUserId, setTargetOwnerUserId] = useState<
+    string | undefined
+  >(undefined);
   const [preview, setPreview] = useState<GoogleTakeoutPreviewResponse | null>(
     null
   );
@@ -98,13 +142,27 @@ export function GoogleTakeoutImportDialog({
     setExtracting(true);
     setPreview(null);
     setResult(null);
+    const ownerAtStart = activeUserId ?? undefined;
+    setTargetOwnerUserId(ownerAtStart);
     try {
       const collected: GoogleTakeoutFilePayload[] = [];
+      const extractionWarnings: string[] = [];
       for (const f of picked) {
         if (f.name.toLowerCase().endsWith('.zip')) {
           const extracted = await extractMatchingTextFilesFromZip(
             f,
-            isRelevantTakeoutPath
+            isRelevantTakeoutPath,
+            undefined,
+            (fileName, sizeBytes) => {
+              const mb = (sizeBytes / (1024 * 1024)).toFixed(1);
+              extractionWarnings.push(
+                t(
+                  'settings.dataImport.googleTakeout.oversizedZipEntry',
+                  'Skipped {{file}} ({{size}} MB exceeds the 15 MB per-file limit).',
+                  { file: fileName, size: mb }
+                )
+              );
+            }
           );
           collected.push(...extracted);
         } else if (isRelevantTakeoutPath(f.name)) {
@@ -118,17 +176,32 @@ export function GoogleTakeoutImportDialog({
             'settings.dataImport.googleTakeout.noFilesTitle',
             'No supported files found'
           ),
-          description: t(
-            'settings.dataImport.googleTakeout.noFilesDescription',
-            'Please choose a Google Takeout .zip archive or extracted .json, .csv, or .tcx files.'
-          ),
+          description:
+            extractionWarnings[0] ??
+            t(
+              'settings.dataImport.googleTakeout.noFilesDescription',
+              'Please choose a Google Takeout .zip archive or extracted .json, .csv, or .tcx files.'
+            ),
           variant: 'destructive',
         });
         return;
       }
 
-      // Preview in batches of up to 500 files
-      // Preview all files in chunks of 500 and merge counts
+      const { chunks, oversized } = chunkFilesByBudget(
+        collected,
+        MAX_FILES_PER_REQUEST,
+        MAX_REQUEST_BYTES
+      );
+      for (const path of oversized) {
+        extractionWarnings.push(
+          t(
+            'settings.dataImport.googleTakeout.oversizedRequestEntry',
+            'Skipped {{file}} because it exceeds the 7.5 MB upload batch limit.',
+            { file: path }
+          )
+        );
+      }
+
       const merged: GoogleTakeoutPreviewResponse = {
         detectedFormat: 'unknown',
         filesRecognized: 0,
@@ -144,11 +217,16 @@ export function GoogleTakeoutImportDialog({
           hydration: 0,
           calories: 0,
         },
-        warnings: [],
+        warnings: [...extractionWarnings],
       };
       const formatsSeen = new Set<string>();
-      for (let i = 0; i < collected.length; i += 500) {
-        const res = await previewTakeout(collected.slice(i, i + 500));
+      const validFiles: GoogleTakeoutFilePayload[] = [];
+      for (const chunk of chunks) {
+        const res = await previewTakeout({
+          files: chunk,
+          ownerUserId: ownerAtStart,
+        });
+        validFiles.push(...chunk);
         if (res.detectedFormat !== 'unknown') {
           formatsSeen.add(res.detectedFormat);
         }
@@ -173,7 +251,7 @@ export function GoogleTakeoutImportDialog({
             : formatsSeen.has('google_health')
               ? 'google_health'
               : 'unknown';
-      setFiles(collected);
+      setFiles(validFiles);
       setPreview(merged);
       if (merged.minDate) setStartDate(merged.minDate);
       if (merged.maxDate) setEndDate(merged.maxDate);
@@ -203,64 +281,118 @@ export function GoogleTakeoutImportDialog({
   const handleImport = async () => {
     if (files.length === 0 || selectedCategories.size === 0) return;
     setImporting(true);
-    try {
-      const categories = Array.from(selectedCategories);
-      const combined: GoogleTakeoutImportResponse = {
-        imported: {
-          steps: 0,
-          measurements: 0,
-          sleep: 0,
-          workouts: 0,
-          heart_rate: 0,
-          hydration: 0,
-          calories: 0,
-        },
-        skipped: {
-          steps: 0,
-          measurements: 0,
-          sleep: 0,
-          workouts: 0,
-          heart_rate: 0,
-          hydration: 0,
-          calories: 0,
-        },
-        errors: [],
-      };
+    setResult(null);
+    const importOwnerUserId = targetOwnerUserId ?? activeUserId ?? undefined;
+    const categories = Array.from(selectedCategories);
+    const combined: GoogleTakeoutImportResponse = {
+      imported: {
+        steps: 0,
+        measurements: 0,
+        sleep: 0,
+        workouts: 0,
+        heart_rate: 0,
+        hydration: 0,
+        calories: 0,
+      },
+      skipped: {
+        steps: 0,
+        measurements: 0,
+        sleep: 0,
+        workouts: 0,
+        heart_rate: 0,
+        hydration: 0,
+        calories: 0,
+      },
+      errors: [],
+    };
+    const { chunks, oversized } = chunkFilesByBudget(
+      files,
+      MAX_FILES_PER_REQUEST,
+      MAX_REQUEST_BYTES
+    );
+    for (const path of oversized) {
+      combined.errors.push(
+        t(
+          'settings.dataImport.googleTakeout.oversizedRequestEntry',
+          'Skipped {{file}} because it exceeds the 7.5 MB upload batch limit.',
+          { file: path }
+        )
+      );
+    }
 
-      const CHUNK = 150;
-      for (let i = 0; i < files.length; i += CHUNK) {
+    let currentChunkIndex = 0;
+    try {
+      for (let i = 0; i < chunks.length; i++) {
+        currentChunkIndex = i;
+        const chunk = chunks[i];
+        if (!chunk || chunk.length === 0) continue;
         const res = await importTakeout({
-          files: files.slice(i, i + CHUNK),
-          categories,
-          conflictPolicy,
-          ...(startDate ? { startDate } : {}),
-          ...(endDate ? { endDate } : {}),
+          payload: {
+            files: chunk,
+            categories,
+            conflictPolicy,
+            ...(startDate ? { startDate } : {}),
+            ...(endDate ? { endDate } : {}),
+          },
+          ownerUserId: importOwnerUserId,
         });
         for (const cat of ALL_CATEGORIES) {
           combined.imported[cat] += res.imported[cat];
           combined.skipped[cat] += res.skipped[cat];
         }
         combined.errors.push(...res.errors);
+        setResult({
+          imported: { ...combined.imported },
+          skipped: { ...combined.skipped },
+          errors: [...combined.errors],
+        });
       }
 
-      setResult(combined);
-      toast({
-        title: t(
-          'settings.dataImport.googleTakeout.importSuccessTitle',
-          'Google Takeout import complete'
-        ),
-        description: t(
-          'settings.dataImport.googleTakeout.importSuccessDescription',
-          'Your historical Google Fit / Google Health data has been imported.'
-        ),
-      });
+      if (combined.errors.length === 0) {
+        toast({
+          title: t(
+            'settings.dataImport.googleTakeout.importSuccessTitle',
+            'Google Takeout import complete'
+          ),
+          description: t(
+            'settings.dataImport.googleTakeout.importSuccessDescription',
+            'Your historical Google Fit / Google Health data has been imported.'
+          ),
+        });
+      } else {
+        toast({
+          title: t(
+            'settings.dataImport.googleTakeout.importPartialTitle',
+            'Google Takeout import completed with errors'
+          ),
+          description: combined.errors[0],
+          variant: 'destructive',
+        });
+      }
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      combined.errors.push(
+        t(
+          'settings.dataImport.googleTakeout.chunkFailedError',
+          'Batch {{current}} of {{total}} failed: {{message}}',
+          {
+            current: currentChunkIndex + 1,
+            total: chunks.length,
+            message: msg,
+          }
+        )
+      );
+      setResult({
+        imported: { ...combined.imported },
+        skipped: { ...combined.skipped },
+        errors: [...combined.errors],
+      });
       toast({
         title: t(
           'settings.dataImport.googleTakeout.importErrorTitle',
           'Import failed'
         ),
-        description: err instanceof Error ? err.message : String(err),
+        description: msg,
         variant: 'destructive',
       });
     } finally {
@@ -456,8 +588,15 @@ export function GoogleTakeoutImportDialog({
               <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
                 {ALL_CATEGORIES.map((cat) => (
                   <div key={cat} className="text-xs text-muted-foreground">
-                    {categoryLabels[cat]}: {result.imported[cat]} imported,{' '}
-                    {result.skipped[cat]} skipped
+                    {categoryLabels[cat]}:{' '}
+                    {t(
+                      'settings.dataImport.googleTakeout.categoryResultCounts',
+                      '{{imported}} imported, {{skipped}} skipped',
+                      {
+                        imported: result.imported[cat],
+                        skipped: result.skipped[cat],
+                      }
+                    )}
                   </div>
                 ))}
               </div>

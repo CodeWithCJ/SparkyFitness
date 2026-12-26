@@ -453,6 +453,7 @@ export function useExerciseHistoryImport(
       delimiter: csvFormat.delimiter,
       decimal: csvFormat.decimal,
       dateFormat: dateFormatToUse,
+      quoteChar: csvFormat.quoteChar,
     });
     if (!appRes.detectedApp) {
       setDetectedWorkoutApp(null);
@@ -460,6 +461,9 @@ export function useExerciseHistoryImport(
     }
     const grouped: HistoryGroupedExerciseEntry[] = appRes.entries.map((e) => ({
       id: uuidv4(),
+      source_id: e.sessionKey
+        ? `${e.sessionKey}::${e.exercise_name.toLowerCase()}`
+        : undefined,
       entry_date: parse(e.entry_date, 'yyyy-MM-dd', new Date()),
       exercise_name: e.exercise_name,
       preset_name: e.preset_name,
@@ -479,11 +483,24 @@ export function useExerciseHistoryImport(
     }));
     setDetectedWorkoutApp(appRes.detectedApp);
     setGroupedEntries(grouped);
+    const warnings =
+      appRes.skippedRows > 0
+        ? [
+            {
+              code: 'skipped_rows',
+              message: t(
+                'exercise.importHistoryCSV.rowsSkippedWarning',
+                '{{count}} row(s) could not be parsed and were skipped.',
+                { count: appRes.skippedRows }
+              ),
+            },
+          ]
+        : [];
     setResult({
       processed: grouped,
       skipped: [],
       errors: [],
-      parseWarnings: [],
+      parseWarnings: warnings,
     });
     return true;
   };

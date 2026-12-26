@@ -223,19 +223,12 @@ async function importExerciseEntriesFromCsvUnlocked(
           newExerciseData
         );
         exercise = await exerciseRepository.createExercise(newExerciseData);
-      } else if (
+      }
+      const needsBodyweightModalityUpdate =
         hasNegativeWeight &&
         exercise.modality !== 'bodyweight_reps' &&
         exercise.is_custom &&
-        exercise.source === 'CSV_Import'
-      ) {
-        await exerciseRepository.updateExercise(
-          exercise.id,
-          authenticatedUserId,
-          { modality: 'bodyweight_reps' }
-        );
-        exercise.modality = 'bodyweight_reps';
-      }
+        exercise.source === 'CSV_Import';
       // 3. Lookup or Create Workout Preset (if preset_name is provided)
       // 3. Convert Distance and Weight based on user preferences and process sets
       const preferences =
@@ -332,10 +325,22 @@ async function importExerciseEntriesFromCsvUnlocked(
           distance: distanceInKm,
           avg_heart_rate: entryGroup.avg_heart_rate,
           exercise_preset_entry_id: workoutPresetId, // Link to preset if created/found
+          ...(typeof entryGroup.source_id === 'string' &&
+          entryGroup.source_id.trim()
+            ? { source_id: entryGroup.source_id.trim().slice(0, 255) }
+            : {}),
         },
         actingUserId,
         'CSV_Import'
       ); // Add source and actingUserId
+      if (needsBodyweightModalityUpdate) {
+        await exerciseRepository.updateExercise(
+          exercise.id,
+          authenticatedUserId,
+          { modality: 'bodyweight_reps' }
+        );
+        exercise.modality = 'bodyweight_reps';
+      }
       // 6. Create Activity Details
       if (
         Array.isArray(entryGroup.activity_details) &&
