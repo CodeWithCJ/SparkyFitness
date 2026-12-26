@@ -387,6 +387,41 @@ describe('upsertSamplesByDay', () => {
     expect(writtenSamples()).toEqual([{ t: at('09:00:00'), bpm: 105 }]);
   });
 
+  it("keeps an imported workout's samples when a replace refreshes the day", async () => {
+    const imported = '6f1c2b3a-0000-4000-8000-00000000000a';
+    const other = '6f1c2b3a-0000-4000-8000-00000000000b';
+    liveEntries = [imported];
+    stored = [
+      { t: at('08:00:00'), bpm: 60 },
+      { t: at('09:00:00'), bpm: 120, ex: imported.toUpperCase() },
+      { t: at('10:00:00'), bpm: 90, ex: other },
+    ];
+
+    await upsertSamplesByDay(
+      'user-1',
+      'user-1',
+      'heart_rate',
+      'garmin',
+      [
+        incoming('08:00:00', 61),
+        { ...incoming('09:00:00', 120), ex: other },
+        incoming('10:00:00', 91),
+      ],
+      { keepTagsOfSources: ['Strava'] }
+    );
+
+    expect(entryLookups()[0]![1]).toEqual([
+      'user-1',
+      [imported, other],
+      ['Strava'],
+    ]);
+    expect(writtenSamples()).toEqual([
+      { t: at('08:00:00'), bpm: 61 },
+      { t: at('09:00:00'), bpm: 120, ex: imported.toUpperCase() },
+      { t: at('10:00:00'), bpm: 91 },
+    ]);
+  });
+
   describe('keepLinked', () => {
     it('keeps workout and sleep samples inside the window in merge mode', async () => {
       stored = [

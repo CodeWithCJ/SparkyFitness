@@ -10,6 +10,7 @@
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import {
+  getEntryIdsFromSourcesWithClient,
   getExistingExerciseEntryIdsWithClient,
   type TelemetryDbClient,
 } from '../models/workoutTelemetryRepository.js';
@@ -88,6 +89,14 @@ export interface SampleWriteOptions {
    * does not store each workout reading twice.
    */
   skipLinkedDuplicates?: boolean;
+  /**
+   * Keeps stored samples tagged with an exercise entry from one of these
+   * sources, in place of incoming ones at the same instants. For a `replace`
+   * writer that tags samples itself (Garmin): the heart rate fill gave those
+   * workouts their readings and worked their average out from them, so a
+   * refresh must not take them back.
+   */
+  keepTagsOfSources?: readonly string[];
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -130,6 +139,25 @@ async function orphanedEntryIds(
     [...candidates]
   );
   return new Set([...candidates].filter((id) => !live.has(id.toLowerCase())));
+}
+
+/** The entries behind `keepTagsOfSources` that tag samples stored on a day. */
+async function entriesKeepingTags(
+  client: PoolClient,
+  userId: string,
+  existing: readonly Record<string, unknown>[],
+  sources: readonly string[]
+): Promise<Set<string>> {
+  const ids = new Set<string>();
+  for (const { ex } of existing) {
+    if (typeof ex === 'string' && UUID.test(ex)) ids.add(ex.toLowerCase());
+  }
+  return getEntryIdsFromSourcesWithClient(
+    client as unknown as TelemetryDbClient,
+    userId,
+    [...ids],
+    sources
+  );
 }
 
 const isLinked = (sample: Record<string, unknown>): boolean =>
@@ -208,7 +236,7 @@ export async function upsertSamplesByDay(
 
     for (const bucket of buckets) {
       // Replace only reads the stored row when linked samples must survive it.
-      if (mode === 'merge' || options.keepLinked) {
+      if (mode === 'merge' || options.keepLinked || options.keepTagsOfSources) {
         // Advisory lock first: FOR UPDATE alone can't serialize a first write
         // (no row exists yet to lock), so a second concurrent "first write" for
         // the same key must block here, not just at the row-lock below.
@@ -251,7 +279,19 @@ export async function upsertSamplesByDay(
                 options.ex
               )
             : new Set<string>();
+        const keepingTags = options.keepTagsOfSources
+          ? await entriesKeepingTags(
+              client,
+              userId,
+              existing,
+              options.keepTagsOfSources
+            )
+          : new Set<string>();
+        const keepsTag = (sample: Record<string, unknown>) =>
+          typeof sample.ex === 'string' &&
+          keepingTags.has(sample.ex.toLowerCase());
         const retained = existing.filter((sample) => {
+          if (keepsTag(sample)) return true;
           if (options.keepLinked && isLinked(sample)) return true;
           if (mode === 'replace') return false;
           if (!window) return true;
@@ -283,6 +323,16 @@ export async function upsertSamplesByDay(
           );
           incoming = incoming.filter(
             (sample) => !linkedTimes.has(Date.parse(String(sample.t)))
+          );
+        }
+        if (keepingTags.size > 0) {
+          const keptTimes = new Set(
+            retained
+              .filter(keepsTag)
+              .map((sample) => Date.parse(String(sample.t)))
+          );
+          incoming = incoming.filter(
+            (sample) => !keptTimes.has(Date.parse(String(sample.t)))
           );
         }
         bucket.samples = retained.concat(incoming);

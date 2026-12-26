@@ -9,6 +9,7 @@ import {
 } from '../models/workoutTelemetryRepository.js';
 import exerciseEntryService from '../services/exerciseEntryService.js';
 import { log } from '../config/logging.js';
+import { SOURCES_WITHOUT_HEART_RATE } from '../constants/heartRateFillSources.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { isShuttingDown } from '../utils/shutdownHooks.js';
 import { getSystemClient } from '../db/poolManager.js';
@@ -18,7 +19,6 @@ import {
   rawWorkoutWindow,
   readingsBySource,
   sessionWindow,
-  SOURCES_WITHOUT_HEART_RATE,
 } from '../services/importedWorkoutHeartRate.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
@@ -508,6 +508,42 @@ describe('attachHeartRateToImportedWorkouts', () => {
     expect(readings.some((r) => r.t === '2026-11-25T12:20:30.000Z')).toBe(
       false
     );
+  });
+
+  it('fills a workout whose own readings are already tagged with it', async () => {
+    // An earlier write stored the readings but not the average.
+    const own = '6f1c2b3a-0000-4000-8000-000000000002';
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
+      session(own),
+    ]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([
+      bucket('garmin', [
+        ...perMinute(
+          '2026-11-25T12:16:00Z',
+          '2026-11-25T12:29:00Z',
+          115,
+          own.toUpperCase()
+        ),
+        // The same instant stored untagged too: counted once.
+        { t: '2026-11-25T12:20:00.000Z', bpm: 115 },
+      ]),
+    ]);
+    vi.mocked(getExistingExerciseEntryIds).mockResolvedValueOnce(
+      new Set([own])
+    );
+
+    expect(
+      await attachHeartRateToImportedWorkouts(
+        userId,
+        '2026-11-25',
+        '2026-11-25',
+        { nowMs: NOW }
+      )
+    ).toBe(1);
+    expect(
+      vi.mocked(exerciseEntryService.attachWatchTelemetryToExerciseEntry).mock
+        .calls[0]![3]
+    ).toHaveLength(14);
   });
 
   it('reads the storage days from the workout instants, not the logged day', async () => {

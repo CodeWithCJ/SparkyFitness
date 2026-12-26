@@ -829,6 +829,22 @@ export async function getExistingExerciseEntryIdsWithClient(
   return new Set(res.rows.map((row) => row.id.toLowerCase()));
 }
 
+/** Which of these exercise entries came from these sources, in lowercase. */
+export async function getEntryIdsFromSourcesWithClient(
+  client: TelemetryDbClient,
+  userId: string,
+  ids: readonly string[],
+  sources: readonly string[]
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const res = (await client.query(
+    `SELECT id FROM exercise_entries
+     WHERE user_id = $1 AND id = ANY($2::uuid[]) AND source = ANY($3::text[])`,
+    [userId, ids, [...sources]]
+  )) as { rows: { id: string }[] };
+  return new Set(res.rows.map((row) => row.id.toLowerCase()));
+}
+
 /** Which of these exercise entry ids still exist for the user. */
 export async function getExistingExerciseEntryIds(
   userId: string,

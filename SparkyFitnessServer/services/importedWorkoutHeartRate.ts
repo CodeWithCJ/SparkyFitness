@@ -7,6 +7,10 @@ import {
   type WorkoutClockWindow,
 } from '@workspace/shared';
 import { log } from '../config/logging.js';
+import {
+  SINGLE_ENTRY_SOURCES,
+  SOURCES_WITHOUT_HEART_RATE,
+} from '../constants/heartRateFillSources.js';
 import { getSystemClient } from '../db/poolManager.js';
 import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
 import {
@@ -59,15 +63,6 @@ export const READ_CHUNK_DAYS = 31;
  */
 const MAX_WORKOUT_MS = 24 * 60 * 60_000;
 
-/** Entry sources whose workouts carry no heart rate of their own. */
-export const SOURCES_WITHOUT_HEART_RATE = ['Liftosaur', 'Hevy'] as const;
-
-/**
- * Entry sources that import a workout as one entry, not a session, and only
- * sometimes with heart rate. An activity that has its own is left alone.
- */
-export const SINGLE_ENTRY_SOURCES = ['Strava'] as const;
-
 interface SourceReadings {
   provider: string;
   /** Untagged readings inside the workout, oldest first. */
@@ -102,13 +97,17 @@ export function taggedEntryIds(
  * they are left out. Deleting an entry leaves its tag on the readings, as when
  * a re-sync replaces an imported entry, so a tag whose entry is gone counts as
  * none. `claimed` holds the readings (`claimKey`) an earlier workout of the
- * same pass already took, which the snapshot still shows untagged.
+ * same pass already took, which the snapshot still shows untagged. Readings
+ * tagged with `ownEntryId`, the workout being filled, do count: a write that
+ * stored them but not the average, or a provider that tags by the clock
+ * (Garmin), leaves them so, and the workout could never be filled otherwise.
  */
 export function readingsBySource(
   buckets: readonly HealthMetricSamples[],
   window: WorkoutClockWindow,
   liveEntryIds: ReadonlySet<string> = new Set(),
-  claimed: ReadonlySet<string> = new Set()
+  claimed: ReadonlySet<string> = new Set(),
+  ownEntryId?: string
 ): SourceReadings[] {
   const bySource = new Map<string, SourceReadings>();
   for (const bucket of buckets) {
@@ -124,7 +123,14 @@ export function readingsBySource(
       if (!Number.isFinite(ms)) continue;
       if (ms > readings.lastMs) readings.lastMs = ms;
       // Tags keep the case they were sent in; entry ids come back lowercase.
-      if (sample.ex && liveEntryIds.has(sample.ex.toLowerCase())) continue;
+      const taggedId = sample.ex?.toLowerCase();
+      if (
+        taggedId &&
+        taggedId !== ownEntryId?.toLowerCase() &&
+        liveEntryIds.has(taggedId)
+      ) {
+        continue;
+      }
       if (claimed.has(claimKey(bucket.source_provider, ms))) continue;
       if (ms >= window.startMs && ms <= window.endMs) {
         readings.during.push({
@@ -137,6 +143,10 @@ export function readingsBySource(
   }
   for (const readings of bySource.values()) {
     readings.during.sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+    // A reading can be stored both tagged and untagged; it counts once.
+    readings.during = readings.during.filter(
+      (reading, i, all) => i === 0 || reading.t !== all[i - 1]!.t
+    );
   }
   return [...bySource.values()];
 }
@@ -559,7 +569,7 @@ async function attachChunk(
   for (const { session, window, days } of chunk) {
     const around = days.flatMap((day) => bucketsByDay.get(day) ?? []);
     const source = chooseSource(
-      readingsBySource(around, window, liveEntryIds, claimed),
+      readingsBySource(around, window, liveEntryIds, claimed, session.id),
       window
     );
     if (!source) continue;
