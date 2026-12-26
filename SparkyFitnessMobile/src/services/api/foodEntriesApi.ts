@@ -255,7 +255,10 @@ export async function moveDiaryEntries(
   });
 }
 
-export const canCopyMealsAtomically = (serverConfig: ServerConfig) =>
+export const canCopyMealsAtomically = (
+  serverConfig: ServerConfig,
+  requireEntries = false
+) =>
   supportsMealCopies(
     () =>
       apiFetch<unknown>({
@@ -268,7 +271,8 @@ export const canCopyMealsAtomically = (serverConfig: ServerConfig) =>
     (error) =>
       error instanceof ApiError && error.statusCode === 404
         ? error.body
-        : undefined
+        : undefined,
+    requireEntries
   );
 export const submitMealCopy = (
   body: MealCopyRequest,

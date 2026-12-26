@@ -278,12 +278,14 @@ describe('CopyMealSheet', () => {
 
   it('requires a visible destination when moving entries from a hidden meal', () => {
     const move = {
+      kind: 'move' as const,
+      count: 1,
       onConfirm: jest.fn(),
       onDismiss: jest.fn(),
       isDestinationDisabled: () => false,
     };
     const ref = createRef<CopyMealSheetRef>();
-    const view = render(<CopyMealSheet ref={ref} move={move} />);
+    const view = render(<CopyMealSheet ref={ref} entries={move} />);
     act(() => ref.current?.present(getTodayDate(), 'hidden-id', 'Old meal'));
     expect(view.getByLabelText('Move')).toBeDisabled();
     fireEvent.press(view.getByLabelText('Move'));
@@ -291,7 +293,64 @@ describe('CopyMealSheet', () => {
 
     fireEvent.press(view.getByLabelText('Brunch'));
     fireEvent.press(view.getByLabelText('Move'));
-    expect(move.onConfirm).toHaveBeenCalledWith(getTodayDate(), 'brunch-id');
+    expect(move.onConfirm).toHaveBeenCalledWith(
+      getTodayDate(),
+      'brunch-id',
+      false
+    );
+  });
+
+  it('copies a mixed selection to Now without changing the saved preference or the next copy', () => {
+    const entries = {
+      kind: 'copy' as const,
+      count: 2,
+      onConfirm: jest.fn(),
+      onDismiss: jest.fn(),
+      isDestinationDisabled: () => false,
+    };
+    useMealTypesMock.mockReturnValue({
+      mealTypes: defaultMealTypes,
+      defaultMealTypeId: 'brunch-id',
+    });
+    const ref = createRef<CopyMealSheetRef>();
+    const view = render(<CopyMealSheet ref={ref} entries={entries} />);
+    const today = getTodayDate();
+    const yesterday = addDays(today, -1);
+    act(() => ref.current?.present(yesterday, null, 'Unknown'));
+    expect(view.getByText('Copy 2 entries')).toBeTruthy();
+    expect(view.queryByText('Several days')).toBeNull();
+    expect(view.getByLabelText('Copy')).toBeDisabled();
+    fireEvent.press(view.getByLabelText('Now'));
+    const toggle = view.getByLabelText(
+      'Set eaten time to the current time of day'
+    );
+    expect(toggle.props.on ?? toggle.props.value).toBe(true);
+    fireEvent.press(view.getByLabelText('Copy'));
+    expect(entries.onConfirm).toHaveBeenCalledWith(today, 'brunch-id', true);
+    expect(mockDateChoice.change).not.toHaveBeenCalled();
+
+    act(() => ref.current?.present(yesterday, 'breakfast-id', 'Breakfast'));
+    fireEvent.press(view.getByLabelText('Today'));
+    fireEvent.press(view.getByLabelText('Copy'));
+    expect(entries.onConfirm).toHaveBeenLastCalledWith(
+      today,
+      'breakfast-id',
+      false
+    );
+
+    fireEvent.press(view.getByLabelText('Now'));
+    fireEvent(
+      view.getByLabelText('Set eaten time to the current time of day'),
+      'valueChange',
+      false
+    );
+    expect(mockDateChoice.change).toHaveBeenCalledWith(false);
+    fireEvent.press(view.getByLabelText('Copy'));
+    expect(entries.onConfirm).toHaveBeenLastCalledWith(
+      today,
+      'brunch-id',
+      false
+    );
   });
 
   it('waits for the saved choice before copying a meal', () => {
@@ -347,7 +406,7 @@ describe('CopyMealSheet', () => {
     );
   });
 
-  it('offers Now only for a single food, not a whole meal', () => {
+  it('omits Now for whole meals', () => {
     const ref = createRef<CopyMealSheetRef>();
     const view = render(<CopyMealSheet ref={ref} onCopy={jest.fn()} />);
     act(() =>

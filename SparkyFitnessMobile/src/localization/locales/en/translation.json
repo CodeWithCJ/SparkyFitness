@@ -8,6 +8,10 @@
     "updateTitle": "Server update required",
     "updateServer": "Update your server to v1.14.1 or later to copy meals.",
     "all": "All meals",
+    "selected": "Selected entries",
+    "entriesCopied_one": "Copied {{count}} entry",
+    "entriesCopied_other": "Copied {{count}} entries",
+    "updateForEntries": "Update your server to copy selected diary entries.",
     "retry": "Retry original copy",
     "new": "Start new copy",
     "replayed": "Already saved. No additional entries were added.",
@@ -7115,6 +7119,8 @@
     "durationMinutesSeconds": "{{minutes}}m {{seconds}}s"
   },
   "diarySelection": {
+    "copyTitle_one": "Copy {{count}} entry",
+    "copyTitle_other": "Copy {{count}} entries",
     "count_one": "{{count}} selected",
     "count_other": "{{count}} selected",
     "deleteConfirm_one": "Delete {{count}} selected entry?",

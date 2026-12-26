@@ -583,6 +583,26 @@ describe('foodEntriesApi', () => {
       );
     });
 
+    test('requires explicit selected-entry support only for selected copies', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ atomic: true }),
+      });
+      await expect(canCopyMealsAtomically(testConfig)).resolves.toBe(true);
+      await expect(canCopyMealsAtomically(testConfig, true)).resolves.toBe(
+        false
+      );
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ atomic: true, entries: true }),
+      });
+      await expect(canCopyMealsAtomically(testConfig, true)).resolves.toBe(
+        true
+      );
+    });
+
     test('propagates a proxy 404 instead of recommending a server update', async () => {
       mockFetch.mockResolvedValue({
         ok: false,

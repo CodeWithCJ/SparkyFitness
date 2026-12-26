@@ -37,7 +37,7 @@ jest.mock('react-native-toast-message', () => ({
 type DiaryScreenProps = React.ComponentProps<typeof DiaryScreen>;
 type DateNavigatorProps = React.ComponentProps<typeof DateNavigatorComponent>;
 
-const mockPresentDiaryMove = jest.fn();
+const mockPresentDiaryDestination = jest.fn();
 
 const mockNavigation = {
   setOptions: jest.fn(),
@@ -133,6 +133,10 @@ jest.mock('../../src/hooks/useCheckInPhotos', () => ({
     mockUseCheckInPhotoDates(enabled as never),
   useCheckInPhotosByDate: () => ({ photos: [], isLoading: false }),
 }));
+jest.mock('../../src/hooks/useMealCopy', () => ({
+  useMealCopy: () => ({ copy: jest.fn(), isPending: false }),
+}));
+
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: jest.fn(() => ({
     preferences: {
@@ -301,7 +305,7 @@ jest.mock('../../src/components/CopyMealSheet', () => {
     __esModule: true,
     default: ReactModule.forwardRef<CopyMealSheetRef>((_props, ref) => {
       ReactModule.useImperativeHandle(ref, () => ({
-        present: mockPresentDiaryMove,
+        present: mockPresentDiaryDestination,
         dismiss: jest.fn(),
       }));
       return <View testID="move-meal-sheet" />;
@@ -556,6 +560,11 @@ describe('DiaryScreen selection on iOS', () => {
     expect(right).toEqual([
       expect.objectContaining({
         type: 'button',
+        accessibilityLabel: 'copyMeal.copy',
+        disabled: false,
+      }),
+      expect.objectContaining({
+        type: 'button',
         accessibilityLabel: 'diarySelection.setTime',
         disabled: false,
       }),
@@ -570,10 +579,10 @@ describe('DiaryScreen selection on iOS', () => {
         disabled: false,
       }),
     ]);
-    const move = right?.[1];
+    const move = right?.[2];
     if (move?.type !== 'button') throw new Error('Expected Move button');
     act(() => move.onPress());
-    expect(mockPresentDiaryMove).toHaveBeenCalledWith(
+    expect(mockPresentDiaryDestination).toHaveBeenCalledWith(
       baseSummary.date,
       null,
       'breakfast'
@@ -598,6 +607,12 @@ describe('DiaryScreen selection on iOS', () => {
     fireEvent(view.getByTestId('food-select-oats'), 'longPress');
     expect(view.getByText('1 selected')).toBeTruthy();
     expect(view.queryByTestId('date-navigator')).toBeNull();
+    fireEvent.press(view.getByLabelText('copyMeal.copy'));
+    expect(mockPresentDiaryDestination).toHaveBeenCalledWith(
+      baseSummary.date,
+      null,
+      'breakfast'
+    );
     fireEvent.press(view.getByLabelText('common.cancel'));
     expect(view.getByTestId('date-navigator')).toBeTruthy();
   });
