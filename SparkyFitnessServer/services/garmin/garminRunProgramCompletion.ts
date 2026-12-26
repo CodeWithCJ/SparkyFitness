@@ -70,6 +70,7 @@ export async function completeRunProgramFromGarmin(
         day: run.day,
         entryId: run.entryId,
         revision: program.updated_at,
+        requireEntry: true,
       });
       // Null: marked done or changed elsewhere since it was read.
       if (moved) completed++;

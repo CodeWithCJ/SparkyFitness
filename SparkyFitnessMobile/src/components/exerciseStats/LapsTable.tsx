@@ -121,13 +121,18 @@ const LapsTable: React.FC<LapsTableProps> = ({
             onPress={() => onSelectLap(selected ? null : lap.index)}
             accessibilityRole="button"
             accessibilityState={{ selected }}
-            accessibilityLabel={t(
-              'exerciseStatistics.cardio.lapsTable.lapA11y',
-              {
-                defaultValue: 'Lap {{lap}}, show it on the charts',
-                lap: lap.index,
-              }
-            )}
+            accessibilityLabel={
+              showLapType && lap.lapType
+                ? t('exerciseStatistics.cardio.lapsTable.lapKindA11y', {
+                    defaultValue: 'Lap {{lap}}, {{kind}}, show it on the charts',
+                    lap: lap.index,
+                    kind: lapTypeLabels[lap.lapType],
+                  })
+                : t('exerciseStatistics.cardio.lapsTable.lapA11y', {
+                    defaultValue: 'Lap {{lap}}, show it on the charts',
+                    lap: lap.index,
+                  })
+            }
             className={`flex-row items-center py-1.5 -mx-2 px-2 rounded-md ${
               selected ? 'bg-raised' : ''
             }`}

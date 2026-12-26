@@ -99,6 +99,7 @@ describe('completeRunProgramFromGarmin', () => {
         day: '2027-01-04',
         entryId: 'entry-Springfield - Sparky zone2Base W1D1',
         revision: '2027-01-04T10:00:00.000Z',
+        requireEntry: true,
       }
     );
   });

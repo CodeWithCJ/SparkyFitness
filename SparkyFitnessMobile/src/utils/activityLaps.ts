@@ -87,13 +87,18 @@ type UnnumberedLap = Omit<LapRow, 'index'> & { lapIndex: number };
 /**
  * Folds each lap of a few seconds into the one before it: a lap button
  * pressed by accident, or the moment between the last lap and stopping the
- * watch. The first lap has nothing before it, so it stays.
+ * watch. The first lap has nothing before it, so it stays, and so does a lap
+ * of another kind: it is a workout step of its own.
  */
 function foldStrayLaps(rows: readonly UnnumberedLap[]): UnnumberedLap[] {
   const out: UnnumberedLap[] = [];
   for (const lap of rows) {
     const previous = out[out.length - 1];
-    if (!previous || lap.durationSeconds >= STRAY_LAP_SECONDS) {
+    if (
+      !previous ||
+      lap.durationSeconds >= STRAY_LAP_SECONDS ||
+      lap.lapType !== previous.lapType
+    ) {
       out.push({ ...lap });
       continue;
     }

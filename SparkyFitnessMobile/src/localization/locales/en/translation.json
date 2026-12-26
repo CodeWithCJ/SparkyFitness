@@ -9147,6 +9147,7 @@
         "paceIn": "Pace ({{unit}})",
         "hr": "HR",
         "lapA11y": "Lap {{lap}}, show it on the charts",
+        "lapKindA11y": "Lap {{lap}}, {{kind}}, show it on the charts",
         "type": {
           "warmup": "Warm-up",
           "active": "Active",

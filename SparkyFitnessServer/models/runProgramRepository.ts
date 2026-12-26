@@ -275,7 +275,8 @@ async function upsertRunProgramWith(
  * records which diary entry the workout was done as. With `revision` (the
  * program's `updated_at` as it was read), it also fails when the program was
  * edited, switched or disabled since. Returns null when there is no program or
- * the index was not the due one or the diary entry is gone.
+ * the index was not the due one. With `requireEntry`, it also fails when the
+ * `entryId` diary entry was removed meanwhile.
  */
 export async function completeRunProgramWorkout(
   userId: string,
@@ -286,6 +287,7 @@ export async function completeRunProgramWorkout(
     day?: string;
     entryId?: string;
     revision?: string;
+    requireEntry?: boolean;
   } = {}
 ): Promise<RunProgramResponse | null> {
   const client = await getClient(userId, authenticatedUserId);
@@ -308,7 +310,7 @@ export async function completeRunProgramWorkout(
        WHERE user_id = $1 AND next_index = $2
          AND next_index < jsonb_array_length(workouts)
          AND ($3::text IS NULL OR program_id = $3)
-         AND ($5::text IS NULL OR EXISTS (
+         AND (NOT $9::boolean OR EXISTS (
            SELECT 1 FROM exercise_entries
            WHERE id::text = $5::text AND user_id = $1))
          AND ($8::timestamptz IS NULL
@@ -323,6 +325,7 @@ export async function completeRunProgramWorkout(
         new Date().toISOString(),
         MAX_COMPLETION_ENTRIES,
         options.revision ?? null,
+        options.requireEntry ?? false,
       ]
     );
     return result.rows[0] ? mapRow(result.rows[0]) : null;
