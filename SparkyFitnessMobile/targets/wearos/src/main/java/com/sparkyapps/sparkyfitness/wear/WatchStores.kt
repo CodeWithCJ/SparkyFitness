@@ -6259,11 +6259,13 @@ class WorkoutSessionStore(private val context: Context) {
     return if (exercise?.countReps == true) step.setId else null
   }
 
-  fun repCountingSetIds(): Flow<String?> =
+  /** The set to record and its movement: a swapped exercise is a new one. */
+  fun repCountingSetIds(): Flow<Pair<String, String>?> =
     combine(
       combine(_phase, _steps, _stepIndex, _completedSetIds, _setValues) { _, _, _, _, _ -> },
       _plan
-    ) { _, _ -> repRecordingSetId() }.distinctUntilChanged()
+    ) { _, _ -> repRecordingSetId()?.let { it to currentStep?.exerciseName.orEmpty() } }
+      .distinctUntilChanged()
 
   /**
    * The set to record now. Unlike counting, this includes the rest before it,
@@ -6461,6 +6463,11 @@ class WorkoutSessionStore(private val context: Context) {
       targetOverrides = emptyMap()
     }
     val builtSteps = applyTargetOverrides(flattenSteps(normalizedIncoming))
+    // A swapped exercise keeps its set ids; a count of the old movement must
+    // not follow them.
+    val names = builtSteps.associate { it.setId to it.exerciseName }
+    val swapped = _steps.value.filter { names[it.setId] != it.exerciseName }.map { it.setId }
+    _suggestedReps.value = _suggestedReps.value - swapped.toSet()
     _steps.value = builtSteps
     demoStore?.prune(activeDemoKeys())
 

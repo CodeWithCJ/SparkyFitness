@@ -27,17 +27,18 @@ class MotionRepRecorder(
   private var thread: HandlerThread? = null
   private var listener: SensorEventListener? = null
   /** Readings of sets not logged yet, so looking away does not lose them. */
-  private val listeners = mutableMapOf<String, SetListener>()
+  private val listeners = mutableMapOf<Pair<String, String>, SetListener>()
   private var workout: String? = null
 
   fun start() {
     scope.launch { store.repCountingSetIds().collect { record(it) } }
   }
 
-  private fun record(setId: String?) {
+  private fun record(next: Pair<String, String>?) {
     stop()
     store.setCountingSetId(null)
-    if (setId == null) return
+    if (next == null) return
+    val setId = next.first
     // A new workout reuses nothing, even when its set ids repeat.
     val current = store.plan.value?.let { "${it.sessionId}|${store.workoutStartedAtMs.value}" }
     if (current != workout) {
@@ -45,13 +46,13 @@ class MotionRepRecorder(
       listeners.clear()
     }
     // A logged set starts over if it is undone.
-    listeners.keys.removeAll { it in store.completedSetIdsFlow.value }
+    listeners.keys.removeAll { it.first in store.completedSetIdsFlow.value }
     val manager = sensorManager ?: return
     val acceleration = manager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) ?: return
     val gyroscope = manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
     val sensorThread = HandlerThread("rep-counting").also { it.start() }
     val handler = Handler(sensorThread.looper)
-    val setListener = listeners.getOrPut(setId) { SetListener(setId) }
+    val setListener = listeners.getOrPut(next) { SetListener(setId) }
     manager.registerListener(setListener, acceleration, SAMPLE_PERIOD_US, handler)
     gyroscope?.let { manager.registerListener(setListener, it, SAMPLE_PERIOD_US, handler) }
     store.setCountingSetId(setId)

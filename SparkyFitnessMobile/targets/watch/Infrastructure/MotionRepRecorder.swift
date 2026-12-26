@@ -23,6 +23,8 @@ final class MotionRepRecorder {
     }()
     private var watching: AnyCancellable?
     private var setId: String?
+    /// The set and its movement, so a swapped exercise starts a new buffer.
+    private var key: String?
     private var buffer: SampleBuffer?
     /// Readings of sets not logged yet, so looking away does not lose them.
     private var buffers: [String: SampleBuffer] = [:]
@@ -48,19 +50,22 @@ final class MotionRepRecorder {
             workout = current
             buffers = [:]
             setId = nil
+            key = nil
             motion.stopDeviceMotionUpdates()
         }
         // A logged set starts over if it is undone.
-        for id in buffers.keys where store.completedSetIds.contains(id) {
+        for id in buffers.keys where store.completedSetIds.contains(where: { id.hasPrefix("\($0)|") }) {
             buffers[id] = nil
         }
-        guard next != setId else { return }
+        let nextKey = next.map { "\($0)|\(store.currentStep?.exerciseName ?? "")" }
+        guard nextKey != key else { return }
         motion.stopDeviceMotionUpdates()
         setId = next
+        key = nextKey
         store.countingSetId = nil
-        guard let next else { return }
-        let buffer = buffers[next] ?? SampleBuffer(limit: Self.maxSamples)
-        buffers[next] = buffer
+        guard let next, let nextKey else { return }
+        let buffer = buffers[nextKey] ?? SampleBuffer(limit: Self.maxSamples)
+        buffers[nextKey] = buffer
         buffer.paused = store.plan?.pausedAt != nil
         self.buffer = buffer
         store.countingSetId = next

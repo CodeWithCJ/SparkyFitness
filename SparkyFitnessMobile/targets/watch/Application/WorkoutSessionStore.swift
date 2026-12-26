@@ -749,7 +749,15 @@ final class WorkoutSessionStore: ObservableObject {
             intervalRevision: current.intervalRevision,
             fromPreset: current.fromPreset
         )
+        let movements = steps.map { ($0.plannedSet.setId, $0.exerciseName) }
         steps = Self.steps(for: newPlan)
+        // A swapped exercise keeps its set ids; a count of the old movement
+        // must not follow them.
+        let names = Dictionary(steps.map { ($0.plannedSet.setId, $0.exerciseName) },
+                               uniquingKeysWith: { first, _ in first })
+        for (setId, name) in movements where names[setId] != name {
+            suggestedReps[setId] = nil
+        }
         let adopted = pendingUnknownCompletions.filter { id in
             steps.contains { $0.plannedSet.setId == id }
         }
