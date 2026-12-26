@@ -16,6 +16,7 @@ import SocialLoadError from '../components/social/SocialLoadError';
 import PostCard from '../components/social/PostCard';
 import EditProfileForm from '../components/social/EditProfileForm';
 import SocialAvatar from '../components/social/SocialAvatar';
+import ReportSheet from '../components/social/ReportSheet';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import {
   useSocialFeed,
@@ -47,6 +48,7 @@ const ProfileHeader: React.FC<{
     socialApi.setPersonBlocked(profile.user_id, 'mute', true)
   );
   const leave = useSocialMutation(socialApi.leaveSocial, onLeft);
+  const [reporting, setReporting] = useState(false);
   const cancel = {
     text: t('common.cancel', { defaultValue: 'Cancel' }),
     style: 'cancel' as const,
@@ -145,7 +147,7 @@ const ProfileHeader: React.FC<{
           )}
         </View>
       ) : (
-        <View className="mt-3 flex-row items-center gap-2">
+        <View className="mt-3 flex-row flex-wrap items-center gap-2">
           <Button
             variant={profile.following === 'none' ? 'primary' : 'secondary'}
             loading={follow.isPending}
@@ -160,8 +162,18 @@ const ProfileHeader: React.FC<{
             t('social.blockAction', { defaultValue: 'Block' }),
             confirmBlock
           )}
+          {textButton(
+            t('social.report.title', { defaultValue: 'Report' }),
+            () => setReporting(true)
+          )}
         </View>
       )}
+      {reporting ? (
+        <ReportSheet
+          target={{ user_id: profile.user_id }}
+          onClose={() => setReporting(false)}
+        />
+      ) : null}
     </View>
   );
 };

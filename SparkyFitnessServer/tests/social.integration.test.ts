@@ -587,9 +587,90 @@ describe.skipIf(!RUN)('Social', () => {
       );
     expect(await seen(parent)).toEqual(['family']);
     expect(await seen(follower)).toEqual([]);
+
+    // The link the other way is for the food and exercise libraries, not the
+    // parent's posts.
+    await system(
+      `INSERT INTO public.family_access
+         (owner_user_id, family_user_id, family_email, access_permissions,
+          is_active, status, is_parent_link)
+       VALUES ($1, $2, $3, '{}'::jsonb, true, 'active', true)`,
+      [parent, child, `social-${child}@example.test`]
+    );
+    const { post: parents } = await posts.createPost(
+      parent,
+      createSocialPostBodySchema.parse({
+        audience: 'family',
+        body: 'parent only',
+      }) as CreateSocialPostBody,
+      []
+    );
+    expect(
+      (await posts.listFeed(child, 'author', undefined, parent)).items
+    ).toEqual([]);
+    await posts.deletePost(parent, parents.id);
+
+    // The author cannot open the child's profile, so the like is not counted
+    // as unread: the list leaves it out and nothing could mark it read.
+    const unread = async () =>
+      (await people.getStatus(author)).unread_notifications;
+    const before = await unread();
+    await interactions.setPostLike(child, ids.public!, true);
+    expect(await unread()).toBe(before);
+    await interactions.setPostLike(child, ids.public!, false);
+
     await system('DELETE FROM public.child_accounts WHERE child_user_id = $1', [
       child,
     ]);
+  });
+
+  it('does not let a mute get past a block', async () => {
+    await people.block(family, follower, 'mute');
+    expect(await people.getProfile(family, handle(follower))).toBeTruthy();
+    await people.block(follower, family, 'block');
+    await expect(
+      people.getProfile(family, handle(follower))
+    ).rejects.toMatchObject({ status: 404 });
+    await people.unblock(follower, family, 'block');
+    await people.unblock(family, follower, 'mute');
+  });
+
+  it('keeps everything written on a reported post', async () => {
+    const tail = 'the last words';
+    const { post: reported } = await post({
+      audience: 'public',
+      body: `${'a '.repeat(400)}${tail}`,
+      place: { name: 'A named place' },
+    });
+    await system(
+      `INSERT INTO public.social_post_attachments (post_id, kind, snapshot)
+       VALUES ($1, 'workout', $2)`,
+      [
+        reported.id,
+        {
+          version: 1,
+          kind: 'workout',
+          name: 'Morning run',
+          notes: 'words in the notes',
+          exercises: [{ name: 'Running' }],
+        },
+      ]
+    );
+    await people.report(follower, { post_id: reported.id, reason: 'other' });
+    const { rows } = await system(
+      'SELECT content_excerpt FROM public.social_reports WHERE post_id = $1',
+      [reported.id]
+    );
+    for (const words of [
+      tail,
+      'A named place',
+      'Morning run',
+      'Running',
+      'words in the notes',
+    ]) {
+      expect(rows[0].content_excerpt).toContain(words);
+    }
+    await posts.deletePost(author, reported.id);
   });
 
   it('lets only moderation hide a post, and keeps it hidden', async () => {

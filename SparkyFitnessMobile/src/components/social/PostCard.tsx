@@ -1,8 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNowMs } from '../../hooks/useDeviceClock';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { useQueryClient } from '@tanstack/react-query';
 import { useCSSVariable } from 'uniwind';
 import { formatLocalizedNumber } from '../../localization/i18n';
 import type { SocialPost } from '@workspace/shared';
@@ -11,8 +10,9 @@ import SafeImage from '../SafeImage';
 import AttachmentCard from './AttachmentCard';
 import SocialAvatar from './SocialAvatar';
 import SocialMarkdown from './SocialMarkdown';
+import ReportSheet from './ReportSheet';
 import { AUDIENCE_ICONS, relativeTime } from './socialText';
-import { useSocialMutation, socialQueryKeys } from '../../hooks/useSocial';
+import { useSocialMutation } from '../../hooks/useSocial';
 import { useAuthedImageSource } from '../../hooks/useAuthedImageSource';
 import { useAppLocale } from '../../localization';
 import * as socialApi from '../../services/api/socialApi';
@@ -68,7 +68,7 @@ const PostCard: React.FC<PostCardProps> = ({
   const { t } = useTranslation();
   const locale = useAppLocale();
   const now = useNowMs();
-  const queryClient = useQueryClient();
+  const [reporting, setReporting] = useState(false);
   const [muted, accent, danger] = useCSSVariable([
     '--color-text-muted',
     '--color-accent-primary',
@@ -89,17 +89,6 @@ const PostCard: React.FC<PostCardProps> = ({
       : post.liked
     : post.liked;
   const content = post.is_repost ? post.original : post;
-
-  const report = () =>
-    act.mutate(async () => {
-      await socialApi.reportSocial({ post_id: post.id, reason: 'other' });
-      await queryClient.invalidateQueries({ queryKey: socialQueryKeys.all });
-      Alert.alert(
-        t('social.report.sent', {
-          defaultValue: 'Report sent to the admin.',
-        })
-      );
-    });
 
   const cancel = {
     text: t('common.cancel', { defaultValue: 'Cancel' }),
@@ -147,7 +136,7 @@ const PostCard: React.FC<PostCardProps> = ({
     Alert.alert(post.author.display_name, undefined, [
       {
         text: t('social.report.title', { defaultValue: 'Report' }),
-        onPress: report,
+        onPress: () => setReporting(true),
       },
       {
         text: t('social.block', {
@@ -300,6 +289,12 @@ const PostCard: React.FC<PostCardProps> = ({
           onPress={() => flag.mutate({ kind: 'save', on: !post.saved })}
         />
       </View>
+      {reporting ? (
+        <ReportSheet
+          target={{ post_id: post.id }}
+          onClose={() => setReporting(false)}
+        />
+      ) : null}
     </View>
   );
 };

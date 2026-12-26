@@ -21,6 +21,7 @@ import PostCard from '../components/social/PostCard';
 import SocialAvatar from '../components/social/SocialAvatar';
 import SocialMarkdown from '../components/social/SocialMarkdown';
 import SocialTextField from '../components/social/SocialTextField';
+import ReportSheet from '../components/social/ReportSheet';
 import { relativeTime } from '../components/social/socialText';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import {
@@ -76,6 +77,7 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
     setClientId(newUuid());
   };
   const remove = useSocialMutation(socialApi.deleteSocialComment);
+  const [reportedId, setReportedId] = useState<string | null>(null);
   const header = useScreenHeader({
     title: t('social.comments', { defaultValue: 'Comments' }),
     left: { kind: 'back' },
@@ -184,6 +186,17 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
                         </Text>
                       </Pressable>
                     ) : null}
+                    {!comment.is_yours ? (
+                      <Pressable
+                        hitSlop={12}
+                        accessibilityRole="button"
+                        onPress={() => setReportedId(comment.id)}
+                      >
+                        <Text className="text-xs font-semibold text-text-secondary">
+                          {t('social.report.title', { defaultValue: 'Report' })}
+                        </Text>
+                      </Pressable>
+                    ) : null}
                   </View>
                 </View>
               </View>
@@ -219,6 +232,12 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
           </>
         ) : null}
       </KeyboardAwareScrollView>
+      {reportedId ? (
+        <ReportSheet
+          target={{ comment_id: reportedId }}
+          onClose={() => setReportedId(null)}
+        />
+      ) : null}
     </View>
   );
 };

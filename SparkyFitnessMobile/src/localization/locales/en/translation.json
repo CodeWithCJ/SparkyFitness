@@ -15059,7 +15059,14 @@
     },
     "report": {
       "sent": "Report sent to the admin.",
-      "title": "Report"
+      "title": "Report",
+      "spam": "Spam",
+      "harassment": "Harassment or bullying",
+      "hate": "Hate",
+      "violence": "Violence or threats",
+      "sexual": "Sexual content",
+      "selfHarm": "Self-harm or disordered eating",
+      "other": "Something else"
     },
     "deleteTitle": "Delete this post?",
     "deleteDescription": "Its comments, likes and photos go with it.",

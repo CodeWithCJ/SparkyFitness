@@ -1,5 +1,6 @@
 /** Joining, profiles, follows, blocks, notifications and reports. */
 import type {
+  SocialAttachmentSnapshot,
   SocialFollowState,
   SocialNotification,
   SocialOwnProfile,
@@ -89,7 +90,10 @@ const ownProfile = (row: ProfileRow): SocialOwnProfile => ({
 });
 
 /** A notification counts only while its post is still visible to the reader. */
+// The actor's profile can be hidden from the reader (a child who is not family):
+// the list leaves such a row out, so the unread count must too.
 const VISIBLE_NOTIFICATION = `(n.post_id IS NULL OR public.can_view_social_post(n.post_id))
+  AND EXISTS (SELECT 1 FROM public.social_profiles a WHERE a.user_id = n.actor_id)
   AND NOT public.social_is_blocked(n.actor_id)
   AND NOT EXISTS (SELECT 1 FROM public.social_blocks b
     WHERE b.user_id = $1 AND b.target_id = n.actor_id AND b.kind = 'mute')`;
@@ -452,6 +456,62 @@ export function markNotificationsRead(
   });
 }
 
+interface EvidenceRow {
+  author: string;
+  excerpt: string;
+}
+
+/**
+ * Everything written on a post, kept with the report: the admin may not be
+ * among the people who can open it, and it can be edited or deleted later.
+ */
+async function readPostEvidence(db: DatabaseClient, postId: string) {
+  const post = await db.query<EvidenceRow & { place_name: string | null }>(
+    `SELECT user_id AS author, body AS excerpt, place_name
+       FROM public.social_posts WHERE id = $1`,
+    [postId]
+  );
+  const row = post.rows[0];
+  if (!row) return { rows: [] };
+  const attachments = await db.query<{ snapshot: SocialAttachmentSnapshot }>(
+    `SELECT snapshot FROM public.social_post_attachments
+      WHERE post_id = $1 ORDER BY position`,
+    [postId]
+  );
+  const photos = await db.query<{ alt_text: string | null }>(
+    `SELECT alt_text FROM public.social_post_photos
+      WHERE post_id = $1 ORDER BY position`,
+    [postId]
+  );
+  const excerpt = [
+    row.excerpt,
+    row.place_name,
+    ...attachments.rows.flatMap((a) => snapshotText(a.snapshot)),
+    ...photos.rows.map((p) => p.alt_text),
+  ]
+    .filter(Boolean)
+    .join('\n');
+  return { rows: [{ author: row.author, excerpt }] };
+}
+
+/** The words a person typed that a diary card shows. */
+function snapshotText(snapshot: SocialAttachmentSnapshot): string[] {
+  switch (snapshot.kind) {
+    case 'food':
+      return [snapshot.name, snapshot.brand ?? ''];
+    case 'meal':
+      return [snapshot.name, ...(snapshot.items ?? []).map((i) => i.name)];
+    case 'workout':
+      return [
+        snapshot.name,
+        ...(snapshot.exercises ?? []).map((e) => e.name),
+        snapshot.notes ?? '',
+      ];
+    case 'day':
+      return [];
+  }
+}
+
 export async function report(
   userId: string,
   input: SocialReportBody
@@ -461,19 +521,16 @@ export async function report(
     if (!(await findViewer(db, userId))) await requireViewer(db, userId);
     // Only what the reporter can see can be reported.
     const source = input.post_id
-      ? await db.query<{ author: string; excerpt: string }>(
-          `SELECT user_id AS author, left(body, 500) AS excerpt
-             FROM public.social_posts WHERE id = $1`,
-          [input.post_id]
-        )
+      ? await readPostEvidence(db, input.post_id)
       : input.comment_id
-        ? await db.query<{ author: string; excerpt: string }>(
-            `SELECT user_id AS author, left(body, 500) AS excerpt
+        ? await db.query<EvidenceRow>(
+            `SELECT user_id AS author, body AS excerpt
                FROM public.social_comments WHERE id = $1`,
             [input.comment_id]
           )
-        : await db.query<{ author: string; excerpt: string }>(
-            `SELECT user_id AS author, display_name || ' @' || handle AS excerpt
+        : await db.query<EvidenceRow>(
+            `SELECT user_id AS author,
+                    concat_ws(E'\n', display_name || ' @' || handle, bio) AS excerpt
                FROM public.social_profiles WHERE user_id = $1`,
             [input.user_id]
           );

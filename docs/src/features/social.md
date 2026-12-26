@@ -22,7 +22,7 @@ Open **Social** from the tabs on the web, or from **Library** or the **+** menu 
 | Notifications                 | Follow requests, likes, comments, replies, mentions and re-shares, with an unread count. Older ones load as you scroll                                                                                                                                                   |
 | Like, comment, re-share, save | The buttons under each post. Only **Everyone** posts, or your own, can be re-shared                                                                                                                                                                                      |
 | Post menu (⋯)                 | Edit your own post (text, audience, place, pictures and diary cards) or delete it; report a post, or mute or block its author                                                                                                                                            |
-| Comments                      | Like, reply to, edit or delete your own, delete any comment on your post, or report one                                                                                                                                                                                  |
+| Comments                      | Reply, delete your own or any comment on your post, or report one. On the web you can also like a comment and edit your own                                                                                                                                              |
 | Share to Social               | On a logged food, meal or workout, opens a new post with that entry attached                                                                                                                                                                                             |
 | Edit profile                  | Name, handle, bio, whether follow requests need your approval, and whether to hide nutrition numbers on other people's posts                                                                                                                                             |
 | Leave Social                  | On your profile. Deletes your profile, posts, photos, comments and followers. Your diary is not changed                                                                                                                                                                  |
@@ -35,8 +35,8 @@ Open **Social** from the tabs on the web, or from **Library** or the **+** menu 
 - A food or meal photo is copied into the post, also when it comes from a food database such as Open Food Facts. If it cannot be copied, the post is published without it and you are told.
 - Location data is removed from every photo.
 - If you or a family member block the other, neither sees the other's posts, whatever the sharing says.
-- A report gives the admin the reported text and the pictures still on the post, also from a post shared with **Family** or **Followers**.
-- Leaving Social deletes your posts, but a report made about one keeps its excerpt of the text for the admin.
+- A report gives the admin everything written on the reported post (text, place, diary card names and notes, photo descriptions) and the pictures still on it, also from a post shared with **Family** or **Followers**. A person can be reported from their profile.
+- Leaving Social deletes your posts, but a report made about one keeps its copy of the text for the admin.
 - To hide Social for yourself, turn it off in **Settings → Features**. Your posts are kept.
 
 ## For administrators

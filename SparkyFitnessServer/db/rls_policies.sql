@@ -1524,9 +1524,10 @@ AS $function$
       AND (fa.access_end_date IS NULL OR fa.access_end_date > now())
       -- Compared as text: the owner writes this JSON, and a cast would let a
       -- stray value fail other people's queries.
-      -- A parent link always includes it, also one made by a server older
-      -- than Social, which wrote no key.
-      AND (fa.is_parent_link
+      -- The child's link to a parent always includes it, also one made by a
+      -- server older than Social, which wrote no key. The link the other way
+      -- (parent as owner) does not: it is not the parent sharing their posts.
+      AND ((fa.is_parent_link AND public.social_is_child(fa.owner_user_id))
            OR fa.access_permissions ->> 'can_view_social' = 'true')
   );
 $function$;
@@ -1641,10 +1642,13 @@ $function$;
 
 CREATE POLICY select_policy ON public.social_profiles FOR SELECT USING (
   user_id = authenticated_user_id()
-  -- So the person who blocked someone can see who that is and undo it.
+  -- So the person who blocked or muted someone can see who that is and undo
+  -- it. A mute does not get past the other person's block.
   OR EXISTS (SELECT 1 FROM public.social_blocks b
               WHERE b.user_id = authenticated_user_id()
-                AND b.target_id = social_profiles.user_id)
+                AND b.target_id = social_profiles.user_id
+                AND (b.kind = 'block'
+                     OR NOT public.social_is_blocked(b.target_id)))
   OR (public.social_is_member(authenticated_user_id())
       AND NOT public.social_is_blocked(user_id)
       AND (NOT public.social_is_child(user_id)

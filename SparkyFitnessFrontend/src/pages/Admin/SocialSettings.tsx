@@ -121,7 +121,7 @@ const Reports = () => {
               report.reason}
           </p>
           {report.content_excerpt && (
-            <p className="whitespace-pre-wrap rounded bg-muted p-2 text-sm">
+            <p className="max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded bg-muted p-2 text-sm">
               {report.content_excerpt}
             </p>
           )}
