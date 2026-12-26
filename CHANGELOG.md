@@ -1,5 +1,48 @@
 # Changelog
 
+## [2.0.0](https://github.com/CodeWithCJ/SparkyFitness/compare/v1.14.1...v2.0.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** replace /api/user-goals with /api/goals for date queries and timeline updates. The former prefix now returns 404.
+* **diary:** same-diary meal copying on web and mobile requires server v1.14.0 or later.
+* **diary:** clients copying within a diary must use POST /api/v2/meal-copies. Keep family copies and client compatibility with older servers intact.
+
+### Features
+
+* add API credential introspection and restrict account-wide key listing ([#4472](https://github.com/CodeWithCJ/SparkyFitness/issues/4472)) ([73694eb](https://github.com/CodeWithCJ/SparkyFitness/commit/73694ebe6e27c43e9d4a04269f5553236d20f31d))
+* **ai:** read activity heart rate and speed from chat and MCP ([#4110](https://github.com/CodeWithCJ/SparkyFitness/issues/4110)) ([49eeb95](https://github.com/CodeWithCJ/SparkyFitness/commit/49eeb959c2738c58c91bec74023241d7f7fe0d0a))
+* consent-based sharing, child accounts and account recovery ([#4487](https://github.com/CodeWithCJ/SparkyFitness/issues/4487)) ([08e101a](https://github.com/CodeWithCJ/SparkyFitness/commit/08e101adaef08a0b57c5c0fdb2b4b1bbbcb5c17d))
+* group Settings and Library, add settings search, hide the tab bar on scroll ([#4486](https://github.com/CodeWithCJ/SparkyFitness/issues/4486)) ([39e8e99](https://github.com/CodeWithCJ/SparkyFitness/commit/39e8e99e94338e540016816dde3bb0ab3692d540))
+* **integrations:** add a Dexcom provider for CGM readings ([#4373](https://github.com/CodeWithCJ/SparkyFitness/issues/4373)) ([315fff9](https://github.com/CodeWithCJ/SparkyFitness/commit/315fff91d5366a5f1c9ac61df255f27202afb084))
+* **meals:** make the recipe book optional on web and mobile ([#4491](https://github.com/CodeWithCJ/SparkyFitness/issues/4491)) ([e524115](https://github.com/CodeWithCJ/SparkyFitness/commit/e52411585004b45af0403a412cfaf710c51a2472))
+* **measurements:** record and rank the source of check-in values ([#4374](https://github.com/CodeWithCJ/SparkyFitness/issues/4374)) ([6879c33](https://github.com/CodeWithCJ/SparkyFitness/commit/6879c33fbdbcd585f40b0fa954141db2547c73ea))
+* **web:** rank measurement sources and name them on the charts ([#4375](https://github.com/CodeWithCJ/SparkyFitness/issues/4375)) ([accf3e1](https://github.com/CodeWithCJ/SparkyFitness/commit/accf3e1fb741a75075c7e8427a1971258cec8aa9))
+
+
+### Bug Fixes
+
+* **db:** prevent connection leaks in deletion previews, food edits and activity lookups ([#4494](https://github.com/CodeWithCJ/SparkyFitness/issues/4494)) ([cc4deb9](https://github.com/CodeWithCJ/SparkyFitness/commit/cc4deb9b729d7c58cf79413dbd34b516d104501c))
+* **foods:** rescale legacy Open Food Facts household variants saved with 100 g values ([#4500](https://github.com/CodeWithCJ/SparkyFitness/issues/4500)) ([81401be](https://github.com/CodeWithCJ/SparkyFitness/commit/81401be7f1771b80f4a94051bd3c046d5a0f4ec6))
+
+
+### Security
+
+* **ci:** harden GitHub Actions and check PRs for new Zizmor findings ([#4479](https://github.com/CodeWithCJ/SparkyFitness/issues/4479)) ([c668d03](https://github.com/CodeWithCJ/SparkyFitness/commit/c668d0368f326536306ba6db8f59dc03360e96da))
+
+
+### Documentation
+
+* document account management and fix two account screen texts ([#4511](https://github.com/CodeWithCJ/SparkyFitness/issues/4511)) ([b8b2088](https://github.com/CodeWithCJ/SparkyFitness/commit/b8b208867b65f8b16fde30a0d25fff96e6843c29))
+
+
+### Code Refactoring
+
+* **api:** retire the duplicate /api/user-goals prefix ([#4503](https://github.com/CodeWithCJ/SparkyFitness/issues/4503)) ([31c2826](https://github.com/CodeWithCJ/SparkyFitness/commit/31c28267d04bca0dc0bd502c70907cae8ae82de8))
+* **diary:** require atomic meal copies on web and mobile ([#4502](https://github.com/CodeWithCJ/SparkyFitness/issues/4502)) ([8bd6609](https://github.com/CodeWithCJ/SparkyFitness/commit/8bd66091d4184253547ac93dd39016646a4c87be))
+* **diary:** retire the four legacy same-diary copy endpoints ([#4493](https://github.com/CodeWithCJ/SparkyFitness/issues/4493)) ([31b4ed1](https://github.com/CodeWithCJ/SparkyFitness/commit/31b4ed180794dbc2ddf083375cfd9f4234afefe5))
+
 ## [1.14.1](https://github.com/CodeWithCJ/SparkyFitness/compare/v1.13.2...v1.14.1) (2026-12-25)
 
 
