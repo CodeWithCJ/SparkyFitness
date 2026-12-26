@@ -12,6 +12,8 @@
  * The coach signals for steps, mood and symptoms read only the person's own
  * manual entries up to today.
  *
+ * Two "did not help" on different questions that overlap both mute theirs.
+ *
  * Skipped unless a test database is reachable.
  */
 
@@ -25,6 +27,8 @@ import coachSignalRepository from '../models/coachSignalRepository.js';
 import compareRepository from '../models/compareRepository.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
 import reportRepository from '../models/reportRepository.js';
+import { reactToNudge } from '../services/coachService.js';
+import { raceWrites } from './helpers/raceGate.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 
 function ownerClient() {
@@ -500,5 +504,70 @@ describe.runIf(RUN)('coach signals for steps, mood and symptoms', () => {
     expect(
       await coachSignalRepository.countSymptomDays(userId, '2026-06-04', today)
     ).toBe(3);
+  });
+});
+
+describe.runIf(RUN)('overlapping feedback on two coach questions', () => {
+  let db: pg.Client;
+  let gate: pg.Client;
+  const userId = randomUUID();
+
+  beforeAll(async () => {
+    db = ownerClient();
+    await db.connect();
+    gate = ownerClient();
+    await gate.connect();
+    await db.query(
+      'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
+      [userId, `coach-mute-${userId}@example.test`]
+    );
+  });
+
+  afterAll(async () => {
+    try {
+      await db.query('DELETE FROM public."user" WHERE id = $1', [userId]);
+    } finally {
+      await db.end();
+      await gate.end();
+      await endPool();
+    }
+  });
+
+  it('keeps both mutes', async () => {
+    const coachId = (
+      await db.query(
+        `INSERT INTO public.user_coaches (user_id, builtin_key, enabled)
+         VALUES ($1, 'patterns', true) RETURNING id`,
+        [userId]
+      )
+    ).rows[0].id as string;
+    const addNudge = async (ruleKey: string) =>
+      (
+        await db.query(
+          `INSERT INTO public.coach_nudges
+             (user_id, coach_id, local_day, checkin_slot, rule_key, source,
+              chat_message_id)
+           VALUES ($1, $2, CURRENT_DATE, '08:00', $3, 'template', $4)
+           RETURNING id`,
+          [userId, coachId, ruleKey, randomUUID()]
+        )
+      ).rows[0].id as string;
+    const first = await addNudge('steps_sleep');
+    const second = await addNudge('steps_mood');
+
+    await raceWrites(gate, db, 'user_coaches', [
+      () => reactToNudge(userId, first, -1),
+      () => reactToNudge(userId, second, -1),
+    ]);
+
+    const { rules } = (
+      await db.query('SELECT rules FROM public.user_coaches WHERE id = $1', [
+        coachId,
+      ])
+    ).rows[0] as { rules: { rules: { id: string; enabled: boolean }[] } };
+    expect(rules.rules.map((rule) => [rule.id, rule.enabled]).sort()).toEqual([
+      ['steps_mood', false],
+      ['steps_sleep', false],
+    ]);
   });
 });

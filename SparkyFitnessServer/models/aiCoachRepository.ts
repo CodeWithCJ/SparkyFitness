@@ -652,6 +652,42 @@ async function updateCustomCoach(
   }
 }
 
+/** Changes only a coach's rules, from the rules stored right now: the row stays
+ * locked between reading and writing, so changes that overlap all survive.
+ * `change` returns null to leave the rules alone. False when nothing was
+ * written. */
+async function changeCoachRules(
+  userId: string,
+  coachId: string,
+  change: (coach: UserCoachRow) => CoachRules | CoachRuleOverrides | null
+): Promise<boolean> {
+  const client = await getClient(userId);
+  try {
+    await client.query('BEGIN');
+    const locked = await client.query(
+      `SELECT ${COACH_COLUMNS} FROM user_coaches
+       WHERE user_id = $1 AND id = $2 FOR UPDATE`,
+      [userId, coachId]
+    );
+    const coach = locked.rows[0] as UserCoachRow | undefined;
+    const rules = coach ? change(coach) : null;
+    if (rules) {
+      await client.query(
+        `UPDATE user_coaches SET rules = $3::jsonb, updated_at = now()
+         WHERE user_id = $1 AND id = $2`,
+        [userId, coachId, JSON.stringify(rules)]
+      );
+    }
+    await client.query('COMMIT');
+    return rules !== null;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function deleteCustomCoach(userId: string, id: string): Promise<boolean> {
   const client = await getClient(userId);
   try {
@@ -1033,5 +1069,6 @@ export default {
   countCustomCoaches,
   createCustomCoach,
   updateCustomCoach,
+  changeCoachRules,
   deleteCustomCoach,
 };
