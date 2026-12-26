@@ -4,6 +4,7 @@ import type { FoodEntryInput } from '../types/nutrition.js';
 
 export type MealDestination = { targetDate: string; targetMealTypeId: string };
 export type MealCopySource = FoodEntryInput & {
+  id: string;
   food_id: string | null;
   variant_id: string | null;
   meal_type_id: string;

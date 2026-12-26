@@ -187,12 +187,23 @@ function fingerprint(request: MealCopyRequest) {
           request.useCurrentTime,
           request.useCurrentTime ? request.copyTimezone : null,
         ]
-      : [
-          request.kind,
-          request.sourceDate,
-          request.targetDate,
-          request.mealTypeIds ? [...request.mealTypeIds].sort() : null,
-        ];
+      : request.kind === 'entries'
+        ? [
+            request.kind,
+            request.sourceDate,
+            request.targetDate,
+            request.targetMealTypeId,
+            [...request.foodEntryIds].sort(),
+            [...request.loggedMealIds].sort(),
+            request.useCurrentTime,
+            request.useCurrentTime ? request.copyTimezone : null,
+          ]
+        : [
+            request.kind,
+            request.sourceDate,
+            request.targetDate,
+            request.mealTypeIds ? [...request.mealTypeIds].sort() : null,
+          ];
   return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
 }
 
@@ -215,7 +226,7 @@ export async function createOrReplayMealCopy(
   assertMealCopyOwner(owner, request);
   const hash = fingerprint(request);
   const copyTime =
-    request.kind === 'meal'
+    request.kind !== 'day'
       ? await mealCopyTime(owner, request.useCurrentTime, request.copyTimezone)
       : undefined;
   return inMealCopyTransaction(owner, actor, async (client) => {
@@ -240,6 +251,41 @@ export async function createOrReplayMealCopy(
       client
     );
     const valid = new Set(types.map((t) => t.id));
+    if (request.kind === 'entries') {
+      if (!valid.has(request.targetMealTypeId)) {
+        throw Object.assign(new Error('Invalid meal type.'), {
+          statusCode: 400,
+        });
+      }
+      // Match the complete selection in one owner/day snapshot. A component
+      // can only travel with its logged meal, never as a standalone food.
+      const foods = new Set(request.foodEntryIds);
+      const groups = new Set(request.loggedMealIds);
+      const copied = foods.size + groups.size;
+      const rows = await readMealCopySource(
+        client,
+        owner,
+        request.sourceDate,
+        undefined
+      );
+      const foundGroups = new Set<string>();
+      const entries = rows.filter((row) => {
+        if (!row.food_entry_meal_id) return foods.delete(row.id);
+        if (!groups.has(row.food_entry_meal_id) || !row.source_meal)
+          return false;
+        foundGroups.add(row.food_entry_meal_id);
+        return true;
+      });
+      if (foods.size || foundGroups.size !== groups.size) {
+        throw Object.assign(new Error('The selected diary entries changed.'), {
+          statusCode: 409,
+        });
+      }
+      await lockMealDestination(client, owner, request);
+      await writeMealCopy(client, owner, actor, request, entries, copyTime);
+      await finishMealCopy(client, owner, request.client_id, copied, 0);
+      return { copied, skippedEmpty: 0, replayed: false };
+    }
     const selected =
       request.kind === 'meal'
         ? [request.sourceMealTypeId]
