@@ -386,9 +386,12 @@ export async function buildAttachment(
 export function snapshotText(snapshot: SocialAttachmentSnapshot): string[] {
   switch (snapshot.kind) {
     case 'food':
-      return [snapshot.name, snapshot.brand ?? ''];
+      return [snapshot.name, snapshot.brand ?? '', snapshot.unit ?? ''];
     case 'meal':
-      return [snapshot.name, ...(snapshot.items ?? []).map((i) => i.name)];
+      return [
+        snapshot.name,
+        ...(snapshot.items ?? []).flatMap((i) => [i.name, i.unit ?? '']),
+      ];
     case 'workout':
       return [
         snapshot.name,

@@ -696,6 +696,20 @@ describe.skipIf(!RUN)('Social', () => {
         },
       ]
     );
+    await system(
+      `INSERT INTO public.social_post_attachments (post_id, position, kind, snapshot)
+       VALUES ($1, 1, 'meal', $2)`,
+      [
+        reported.id,
+        {
+          version: 1,
+          kind: 'meal',
+          date: '2026-12-20',
+          name: 'Lunch',
+          items: [{ name: 'Rice', quantity: 1, unit: 'heaped ladle' }],
+        },
+      ]
+    );
     await people.report(follower, { post_id: reported.id, reason: 'other' });
     const { rows } = await system(
       'SELECT content_excerpt FROM public.social_reports WHERE post_id = $1',
@@ -707,6 +721,7 @@ describe.skipIf(!RUN)('Social', () => {
       'Morning run',
       'Running',
       'words in the notes',
+      'heaped ladle',
     ]) {
       expect(rows[0].content_excerpt).toContain(words);
     }

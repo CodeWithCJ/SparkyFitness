@@ -24,19 +24,12 @@ interface ReportSheetProps {
 const ReportSheet: React.FC<ReportSheetProps> = ({ target, onClose }) => {
   const { t } = useTranslation();
   const sheet = useRef<ActionSheetRef>(null);
-  // The sheet closes before the answer arrives, and the report must still send.
-  const chosen = useRef(false);
+  // The report finishes after the sheet has closed and this has unmounted.
   const send = useSocialMutation(async (reason: SocialReportBody['reason']) => {
-    try {
-      await socialApi.reportSocial({ ...target, reason });
-      Alert.alert(
-        t('social.report.sent', {
-          defaultValue: 'Report sent to the admin.',
-        })
-      );
-    } finally {
-      onClose();
-    }
+    await socialApi.reportSocial({ ...target, reason });
+    Alert.alert(
+      t('social.report.sent', { defaultValue: 'Report sent to the admin.' })
+    );
   });
   useEffect(() => sheet.current?.present(), []);
 
@@ -63,14 +56,10 @@ const ReportSheet: React.FC<ReportSheetProps> = ({ target, onClose }) => {
       items={SOCIAL_REPORT_REASONS.map((reason) => ({
         key: reason,
         label: labels[reason],
-        onPress: () => {
-          chosen.current = true;
-          send.mutate(reason);
-        },
+        onPress: () => send.mutate(reason),
       }))}
-      onDismiss={() => {
-        if (!chosen.current) onClose();
-      }}
+      // Closed as soon as the sheet is, so the next report opens a new one.
+      onDismiss={onClose}
     />
   );
 };
