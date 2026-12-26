@@ -116,8 +116,8 @@ function stravaTiming(activity: StravaActivity): Record<string, unknown> {
 
 /**
  * Process Strava activities and create exercise entries
- * @param {number} userId - User ID
- * @param {number} createdByUserId - Acting user ID
+ * @param {string} userId - User ID
+ * @param {string} createdByUserId - Acting user ID
  * @param {Array} activities - List of SummaryActivity objects from Strava
  * @param {Array} detailedActivities - Map of activityId -> DetailedActivity (with laps, GPS, etc.)
  * @param {string} startDate - Start date of sync range (YYYY-MM-DD) for filtering
@@ -126,8 +126,8 @@ function stravaTiming(activity: StravaActivity): Record<string, unknown> {
  * activity still counts as processed. One outside the sync range counts as neither.
  */
 async function processStravaActivities(
-  userId: number,
-  createdByUserId: number,
+  userId: string,
+  createdByUserId: string,
   activities: StravaActivity[] = [],
   detailedActivities: Record<string | number, unknown> = {},
   startDate: string | null = null,
@@ -266,8 +266,9 @@ async function processStravaActivities(
         // the fuller telemetry summary; a bare SummaryActivity has neither.
         if (detailedActivity) {
           try {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const detailedRecord = detailedActivity as any;
+            const detailedRecord: Record<string, unknown> = {
+              ...detailedActivity,
+            };
             await exerciseEntryRepository.updateExerciseEntryTelemetryOnly(
               newEntry.id,
               String(userId),

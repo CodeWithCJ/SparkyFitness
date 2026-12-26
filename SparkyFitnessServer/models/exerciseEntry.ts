@@ -1798,12 +1798,9 @@ interface ExerciseEntryActivityDetailPatch {
   fields: Record<string, unknown>;
 }
 async function createExerciseEntry(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entryData: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  createdByUserId: any,
+  userId: string,
+  entryData: ExerciseEntryCreateInput,
+  createdByUserId: string,
   entrySource = 'Manual',
   exercisePresetEntryId: string | null = null,
   options: {

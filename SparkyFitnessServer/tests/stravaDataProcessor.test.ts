@@ -29,8 +29,8 @@ vi.mock('../models/activityDetailsRepository.js', () => ({
 }));
 vi.mock('../models/workoutTelemetryRepository.js');
 
-const UID = 1;
-const CID = 1;
+const UID = '1';
+const CID = '1';
 
 describe('processStravaActivities', () => {
   beforeEach(() => {
