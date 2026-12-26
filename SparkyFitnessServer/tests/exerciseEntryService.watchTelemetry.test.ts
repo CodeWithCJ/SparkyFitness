@@ -600,9 +600,12 @@ describe('attachWatchTelemetryToExerciseEntry heart rate series', () => {
     vi.mocked(upsertSamplesByDayWithClient).mockReset();
     txClient.query.mockClear();
     vi.mocked(loadUserTimezone).mockClear();
-    vi.mocked(
-      exerciseEntryRepository.applyWatchTelemetryAtomically
-    ).mockClear();
+    vi.mocked(exerciseEntryRepository.applyWatchTelemetryAtomically)
+      .mockReset()
+      .mockImplementation(async (...args) => {
+        await args[5]?.(txClient as unknown as PoolClient);
+        return true;
+      });
   });
 
   it('stores the series tagged with the entry, replacing only its own span', async () => {

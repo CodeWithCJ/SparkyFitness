@@ -250,6 +250,8 @@ async function processStravaActivities(
           // But its timing must follow the summary the entry was just updated
           // from: the heart rate fill picks readings by the dump's timing
           // (services/importedWorkoutHeartRate.ts), and a fill is never redone.
+          // With no dump stored yet the timing is kept alone: the entry itself
+          // holds only the moving time, which leaves out pauses.
           activityDetailPatch: detailedActivity
             ? undefined
             : {

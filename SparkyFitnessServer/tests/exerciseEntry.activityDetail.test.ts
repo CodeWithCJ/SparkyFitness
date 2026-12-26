@@ -197,16 +197,47 @@ describe('createExerciseEntry with a provider activity detail', () => {
         'full_activity_data',
         JSON.stringify(activityDetailPatch.fields),
       ]);
+      expect(
+        indexOfStatement(/INSERT INTO exercise_entry_activity_details/i)
+      ).toBe(-1);
       // The rest of the complete dump stays.
       expect(
         indexOfStatement(/DELETE FROM exercise_entry_activity_details/i)
       ).toBe(-1);
     });
 
-    it('has nothing to patch on a new entry', async () => {
+    const INSERT = /INSERT INTO exercise_entry_activity_details/i;
+
+    it('stores the fields alone on a new entry', async () => {
       arrange();
       await save();
       expect(indexOfStatement(PATCH)).toBe(-1);
+      const insertAt = indexOfStatement(INSERT);
+      expect(insertAt).toBeLessThan(indexOfStatement(/^\s*COMMIT/i));
+      expect(mockClient.query.mock.calls[insertAt]![1]).toEqual([
+        ENTRY_ID,
+        undefined,
+        'Strava',
+        'full_activity_data',
+        activityDetailPatch.fields,
+        'user-1',
+        'user-1',
+      ]);
+    });
+
+    it('stores the fields alone on an existing entry with no detail', async () => {
+      mockClient.query.mockImplementation((sql: string) => {
+        if (PATCH.test(sql)) return { rows: [], rowCount: 0 };
+        if (/FROM exercises WHERE id/i.test(sql)) {
+          return { rows: [{ name: 'Row', modality: 'cardio' }] };
+        }
+        return {
+          rows: [{ id: ENTRY_ID, user_id: 'user-1', ...entryData }],
+          rowCount: 1,
+        };
+      });
+      await save();
+      expect(indexOfStatement(INSERT)).toBeGreaterThan(indexOfStatement(PATCH));
     });
   });
 

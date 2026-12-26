@@ -1766,7 +1766,7 @@ interface ExerciseEntryActivityDetail {
   created_by_user_id: string;
   updated_by_user_id: string;
 }
-/** Newer values for some fields of the raw record an entry already has. */
+/** Some fields of a raw record, for a sync that did not get all of it. */
 interface ExerciseEntryActivityDetailPatch {
   provider_name: string;
   detail_type: string;
@@ -1784,7 +1784,10 @@ async function createExerciseEntry(
   options: {
     skipDuplicateCheck?: boolean;
     activityDetail?: ExerciseEntryActivityDetail | null;
-    /** Used only without `activityDetail`, on an entry that already existed. */
+    /**
+     * Used only without `activityDetail`: updates these fields of the stored
+     * record and keeps the rest, or stores them alone when there is none.
+     */
     activityDetailPatch?: ExerciseEntryActivityDetailPatch;
     preserveExistingTelemetryColumns?: readonly string[];
   } = {}
@@ -1815,14 +1818,31 @@ async function createExerciseEntry(
         ...options.activityDetail,
         exercise_entry_id: entry.id,
       });
-    } else if (options.activityDetailPatch && operation === 'updated') {
-      await activityDetailsRepository._patchActivityDetailWithClient(
-        client,
-        entry.id,
-        options.activityDetailPatch.provider_name,
-        options.activityDetailPatch.detail_type,
-        options.activityDetailPatch.fields
-      );
+    } else if (options.activityDetailPatch) {
+      const { provider_name, detail_type, fields } =
+        options.activityDetailPatch;
+      const patched =
+        operation === 'updated' &&
+        (await activityDetailsRepository._patchActivityDetailWithClient(
+          client,
+          entry.id,
+          provider_name,
+          detail_type,
+          fields
+        ));
+      if (!patched && Object.keys(fields).length > 0) {
+        await activityDetailsRepository._createActivityDetailWithClient(
+          client,
+          {
+            exercise_entry_id: entry.id,
+            provider_name,
+            detail_type,
+            detail_data: fields,
+            created_by_user_id: createdByUserId,
+            updated_by_user_id: createdByUserId,
+          }
+        );
+      }
     }
     await client.query('COMMIT');
     return entry;

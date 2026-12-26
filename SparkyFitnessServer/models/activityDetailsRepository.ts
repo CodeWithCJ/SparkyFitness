@@ -512,7 +512,7 @@ async function deleteActivityDetailsByEntryIdAndProvider(
 /**
  * Overwrites only the given top-level fields of an entry's stored raw record,
  * for a sync that has newer values for some of it but not a complete record to
- * replace it with. Does nothing when the entry has none stored.
+ * replace it with. Returns false when the entry has none stored.
  */
 async function _patchActivityDetailWithClient(
   client: PoolClient,
@@ -520,8 +520,8 @@ async function _patchActivityDetailWithClient(
   providerName: string,
   detailType: string,
   fields: Record<string, unknown>
-): Promise<void> {
-  await client.query(
+): Promise<boolean> {
+  const result = await client.query(
     `UPDATE exercise_entry_activity_details
      SET detail_data = detail_data || $4::jsonb,
          updated_at = NOW()
@@ -531,6 +531,7 @@ async function _patchActivityDetailWithClient(
        AND jsonb_typeof(detail_data) = 'object'`,
     [entryId, providerName, detailType, JSON.stringify(fields)]
   );
+  return (result.rowCount ?? 0) > 0;
 }
 export { createActivityDetail };
 export { createActivityDetails };
