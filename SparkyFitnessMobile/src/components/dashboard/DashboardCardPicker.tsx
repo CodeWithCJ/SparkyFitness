@@ -127,17 +127,19 @@ export default function DashboardCardPicker({
                       {description}
                     </Text>
                     <View className="flex-row flex-wrap gap-2">
-                      <Text className="text-xs text-text-secondary">
-                        {definition.heightMode === 'intrinsic'
-                          ? t('dashboardPages.fullWidth', {
-                              defaultValue: 'Full width',
-                            })
-                          : t('dashboardPages.size', {
-                              defaultValue: '{{columns}} × {{rows}}',
-                              columns: definition.defaultSize.columnSpan,
-                              rows: definition.defaultSize.rowSpan,
-                            })}
-                      </Text>
+                      <View className="rounded-full bg-control px-2 py-0.5">
+                        <Text className="text-xs text-text-secondary">
+                          {definition.heightMode === 'intrinsic'
+                            ? t('dashboardPages.fullWidth', {
+                                defaultValue: 'Full width',
+                              })
+                            : t('dashboardPages.size', {
+                                defaultValue: '{{columns}} × {{rows}}',
+                                columns: definition.defaultSize.columnSpan,
+                                rows: definition.defaultSize.rowSpan,
+                              })}
+                        </Text>
+                      </View>
                       {definition.isNew && (
                         <Text className="rounded-full bg-accent-primary/15 px-2 text-xs text-text-link">
                           {t('dashboardPages.newCard', { defaultValue: 'New' })}
@@ -146,9 +148,12 @@ export default function DashboardCardPicker({
                     </View>
                   </View>
                   {added ? (
-                    <Text className="text-xs text-text-secondary">
-                      {t('dashboardPages.added', { defaultValue: 'Added' })}
-                    </Text>
+                    <View className="flex-row items-center gap-1 rounded-full bg-accent-primary/15 px-2 py-0.5">
+                      <Icon name="checkmark-circle" size={12} color={tone} />
+                      <Text className="text-xs text-text-link">
+                        {t('dashboardPages.added', { defaultValue: 'Added' })}
+                      </Text>
+                    </View>
                   ) : (
                     <Icon name="add-circle" size={22} color={tone} />
                   )}

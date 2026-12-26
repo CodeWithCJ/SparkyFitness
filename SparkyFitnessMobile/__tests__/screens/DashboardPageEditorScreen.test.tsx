@@ -142,6 +142,43 @@ describe('Dashboard page editing', () => {
     expect(prefs().dashboardLayout).toBe(before);
   });
 
+  it('moves cards through editor accessibility actions and keeps placement out of settings', async () => {
+    prefs().updateDashboardLayout((layout) => ({
+      ...layout,
+      pages: [
+        {
+          ...layout.pages[0],
+          cards: [newDashboardCard('hydration'), newDashboardCard('macros', 1)],
+        },
+      ],
+    }));
+    editor('home');
+    fireEvent(screen.getByTestId('dashboard-editor-grid'), 'layout', {
+      nativeEvent: { layout: { width: 360 } },
+    });
+
+    const card = screen.getByRole('button', { name: 'Hydration' });
+    expect(card.props.accessibilityActions).toEqual([
+      { name: 'down', label: 'Move down' },
+    ]);
+    fireEvent(card, 'accessibilityAction', {
+      nativeEvent: { actionName: 'down' },
+    });
+    expect(prefs().dashboardLayout.pages[0].cards[0].row).toBe(0);
+    fireEvent.press(card);
+    expect(screen.queryByText('Move down')).toBeNull();
+    expect(screen.queryByLabelText('Row')).toBeNull();
+    fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    await act(async () => {
+      fireEvent.press(screen.getByRole('button', { name: 'Save test draft' }));
+    });
+    expect(prefs().dashboardLayout.pages[0].cards).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ cardKey: 'hydration', row: 2 }),
+      ])
+    );
+  });
+
   it('confirms deletion and keeps at least one page', () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     prefs().updateDashboardLayout((layout) => ({
