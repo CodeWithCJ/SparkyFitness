@@ -80,7 +80,12 @@ export async function withWaitingGuides(
       waiting,
     ];
   }
-  return { guides };
+  // Newest first, as the server sends them; screens take the first match.
+  return {
+    guides: [...guides].sort((a, b) =>
+      b.updated_at.localeCompare(a.updated_at)
+    ),
+  };
 }
 
 /** Also drops a waiting save, so a removed guide cannot upload again. */

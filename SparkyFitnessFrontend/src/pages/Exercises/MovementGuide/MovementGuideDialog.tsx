@@ -251,7 +251,9 @@ export default function MovementGuideDialog({
       kind: 'camera',
       exercise_name: exerciseName.slice(0, 200),
       exercise,
-      confirmed_reps: count,
+      // Unknown rather than a number the file format would refuse.
+      confirmed_reps:
+        Number.isInteger(count) && count >= 0 && count <= 1000 ? count : null,
       device_model: 'web browser',
       app_version: 'web',
       frames: result.frames.slice(0, RECORDING_MAX_FRAMES).map((f) => ({
@@ -324,7 +326,12 @@ export default function MovementGuideDialog({
             type="file"
             accept="video/*"
             className="mt-1"
-            onChange={(e) => void choose(e.target.files?.[0])}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              // So the same file can be picked again after a failure.
+              e.target.value = '';
+              void choose(file);
+            }}
           />
         </label>
         {progress !== null && (

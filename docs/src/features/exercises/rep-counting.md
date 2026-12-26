@@ -14,22 +14,22 @@ It needs at least 3 steady reps, and it cannot count movements where your wrist 
 
 In an active workout, open the exercise menu and choose **Count reps with camera**. Prop the phone up so the moving joint is in view.
 
-| Control              | What it does                                                                                   |
-| -------------------- | ---------------------------------------------------------------------------------------------- |
-| Position check       | Says what to fix: more light, step back, turn slightly, only one person                        |
-| **Start anyway**     | Starts counting although the check has not passed; check the number yourself                   |
-| Switch camera        | Front or back camera                                                                           |
-| Big number           | Reps so far. It pauses, and keeps the count, while you are out of the picture                  |
-| **Continue with me** | Shown when someone else crossed the picture; carries on counting you                           |
-| Short reps           | Half movements, shown separately and not counted                                               |
-| **Finish set**       | Ends counting and shows the number to confirm, with depth and speed notes if you saved a guide |
-| **−** / **+**        | Correct the number                                                                             |
-| **Review movement**  | A 3D figure repeating what you did                                                             |
-| **Save set**         | Logs the set                                                                                   |
+| Control              | What it does                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------------- |
+| Position check       | Says what to fix: more light, step back, turn slightly, only one person                           |
+| **Start anyway**     | Starts counting although the check has not passed; check the number yourself                      |
+| Switch camera        | Front or back camera                                                                              |
+| Big number           | Reps so far. It pauses, and keeps the count, while you are out of the picture                     |
+| **Continue with me** | Shown when someone else crossed the picture. It follows whoever is in view, so step back in first |
+| Short reps           | Half movements, shown separately and not counted                                                  |
+| **Finish set**       | Ends counting and shows the number to confirm, with depth and speed notes if you saved a guide    |
+| **−** / **+**        | Correct the number                                                                                |
+| **Review movement**  | A 3D figure repeating what you did                                                                |
+| **Save set**         | Logs the set                                                                                      |
 
 ## Movement guide: teach your own movement
 
-A guide tells the camera how **you** do an exercise. Open an exercise and choose **Movement guide**: on the phone record or pick a video, on the website upload one (up to 2 minutes and 500 MB). About 10 reps works best.
+A guide tells the camera how **you** do an exercise. Open an exercise and choose **Movement guide**: on the phone pick a video to watch it back beside the figure, or record with the camera (body points only, no video), on the website upload one (up to 2 minutes and 500 MB). About 10 reps works best.
 
 | Control                        | What it does                                                                                                |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------- |

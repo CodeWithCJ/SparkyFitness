@@ -1,5 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
-import { useFocusEffect } from '@react-navigation/native';
+import { useEffect, useState, useSyncExternalStore, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Alert,
@@ -28,6 +27,8 @@ import {
 } from '../hooks/useMovementGuides';
 import {
   heldRecording,
+  subscribeRecording,
+  deleteVideoCopy,
   holdRecording,
   releaseHeldVideo,
 } from '../services/repRecordingHolder';
@@ -46,9 +47,7 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
   const { guides } = useMovementGuides(exerciseId);
   const { remove } = useMovementGuideMutations();
   const [progress, setProgress] = useState<number | null>(null);
-  // The holder is outside React, so it is read each time the screen shows.
-  const [recording, setRecording] = useState(heldRecording);
-  useFocusEffect(useCallback(() => setRecording(heldRecording()), []));
+  const recording = useSyncExternalStore(subscribeRecording, heldRecording);
   const left = useRef(false);
   const hasRecording = recording?.exerciseId === exerciseId;
 
@@ -73,6 +72,8 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
     const uri = picked.canceled ? null : picked.assets[0]?.uri;
     if (!uri || !poseTracking) return;
     setProgress(0);
+    // The picker's copy is ours to delete unless the holder takes it.
+    let kept = false;
     try {
       const result = await poseTracking.analyzeVideo(uri, VIDEO_FPS);
       if (left.current) return;
@@ -94,6 +95,7 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
         confirmedReps: null,
         videoUri: uri,
       });
+      kept = true;
       navigation.navigate('MovementReview', { exerciseId, exerciseName });
     } catch (error) {
       const message = String(error);
@@ -109,6 +111,7 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
             })
       );
     } finally {
+      if (!kept) deleteVideoCopy(uri);
       setProgress(null);
     }
   };

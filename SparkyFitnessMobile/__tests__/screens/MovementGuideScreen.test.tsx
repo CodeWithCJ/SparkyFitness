@@ -12,7 +12,7 @@ const mockRemove = jest.fn();
 jest.mock('../../src/components/repCounting/BodyFigure3D', () => () => null);
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
-  useFocusEffect: () => undefined,
+  useIsFocused: () => true,
 }));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,

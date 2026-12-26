@@ -17,9 +17,16 @@ export interface HeldRecording {
 }
 
 let held: HeldRecording | null = null;
+const listeners = new Set<() => void>();
+
+/** For `useSyncExternalStore`, so a screen never keeps a cleared recording. */
+export const subscribeRecording = (listener: () => void): (() => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
 
 /** Deletes the temporary copy; the person's own video is never touched. */
-const deleteVideoCopy = (uri: string | undefined): void => {
+export const deleteVideoCopy = (uri: string | undefined): void => {
   if (!uri?.startsWith(Paths.cache.uri)) return;
   try {
     new File(uri).delete();
@@ -31,6 +38,7 @@ const deleteVideoCopy = (uri: string | undefined): void => {
 export const holdRecording = (recording: HeldRecording | null): void => {
   if (held?.videoUri !== recording?.videoUri) deleteVideoCopy(held?.videoUri);
   held = recording;
+  listeners.forEach((listener) => listener());
 };
 
 export const releaseHeldVideo = (): void => {

@@ -23,6 +23,7 @@ final class MotionRepRecorder {
     private var watching: AnyCancellable?
     private var setId: String?
     private var buffer: SampleBuffer?
+    private var recorded: Set<String> = []
 
     /// Follows the workout from launch: records only while a set that can be
     /// counted is on screen and no rest is running.
@@ -42,6 +43,11 @@ final class MotionRepRecorder {
         motion.stopDeviceMotionUpdates()
         setId = next
         guard let next else { return }
+        // Coming back to a set would count only what follows, so offer none.
+        guard recorded.insert(next).inserted else {
+            store.clearSuggestedReps(for: next)
+            return
+        }
         let buffer = SampleBuffer(limit: Self.maxSamples)
         buffer.paused = store.plan?.pausedAt != nil
         self.buffer = buffer

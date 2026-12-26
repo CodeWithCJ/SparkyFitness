@@ -1,5 +1,6 @@
 import { apiFetch } from './apiClient';
-import type { ServerConfig } from '../storage';
+import { getActiveServerConfigId, type ServerConfig } from '../storage';
+import { getOfflineDb } from '../../offline/db';
 import { getCacheRow, putCacheRows } from '../../offline/cacheStore';
 import {
   CACHE_COLLECTIONS,
@@ -50,10 +51,34 @@ export const saveMovementGuide = (
     operation: 'save movement guide',
   });
 
-export const deleteMovementGuide = (id: string): Promise<void> =>
-  apiFetch<void>({
+/** So a lost connection right after a delete cannot bring the guide back. */
+async function dropCachedGuide(id: string): Promise<void> {
+  const serverConfigId = await getActiveServerConfigId();
+  if (!serverConfigId) return;
+  const db = await getOfflineDb();
+  const row = await getCacheRow(
+    db,
+    serverConfigId,
+    CACHE_COLLECTIONS.movementGuides,
+    SINGLE_DOCUMENT_KEY
+  );
+  if (!row) return;
+  const { guides } = row.payload as MovementGuideListResponse;
+  await putCacheRows(db, serverConfigId, CACHE_COLLECTIONS.movementGuides, [
+    {
+      key: SINGLE_DOCUMENT_KEY,
+      payload: { guides: guides.filter((guide) => guide.id !== id) },
+    },
+  ]);
+}
+
+export const deleteMovementGuide = async (id: string): Promise<void> => {
+  await apiFetch<void>({
     endpoint: `/api/v2/exercise-movement-guides/${id}`,
     method: 'DELETE',
     serviceName: SERVICE,
     operation: 'delete movement guide',
   });
+  // The server has deleted it; a failed tidy-up is not a failed delete.
+  await dropCachedGuide(id).catch(() => undefined);
+};

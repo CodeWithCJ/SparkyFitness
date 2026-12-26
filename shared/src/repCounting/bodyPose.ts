@@ -216,7 +216,10 @@ export function buildBodyPose(
   const points = onFloor(
     buildPoints(
       (from, to, fallback) => {
-        const seen = frame.landmarks[to]!.visibility >= MIN_LANDMARK_VISIBILITY;
+        // A limb is only as good as both its ends.
+        const seen = [from, to].every(
+          (i) => frame.landmarks[i]!.visibility >= MIN_LANDMARK_VISIBILITY
+        );
         const part = LANDMARK_PART[to];
         if (!seen && part) unclear.add(part);
         const startPart = LANDMARK_PART[from] ?? ROOT_PART[from];

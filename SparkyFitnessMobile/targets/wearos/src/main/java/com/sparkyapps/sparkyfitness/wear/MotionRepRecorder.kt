@@ -21,6 +21,7 @@ class MotionRepRecorder(context: Context, private val store: WorkoutSessionStore
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var thread: HandlerThread? = null
   private var listener: SensorEventListener? = null
+  private val recorded = mutableSetOf<String>()
 
   fun start() {
     scope.launch { store.repCountingSetIds().collect { record(it) } }
@@ -29,6 +30,11 @@ class MotionRepRecorder(context: Context, private val store: WorkoutSessionStore
   private fun record(setId: String?) {
     stop()
     if (setId == null) return
+    // Coming back to a set would count only what follows, so offer none.
+    if (!recorded.add(setId)) {
+      store.clearSuggestedReps(setId)
+      return
+    }
     val manager = sensorManager ?: return
     val acceleration = manager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) ?: return
     val gyroscope = manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)

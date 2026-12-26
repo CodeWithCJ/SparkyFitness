@@ -98,6 +98,8 @@ def analyze(model, video, dots_path, overlay_path):
                     fps / step,
                     size,
                 )
+                if not writer.isOpened():
+                    raise RuntimeError(f"Cannot write the overlay {overlay_path}")
             writer.write(image)
     detector.close()
     capture.release()

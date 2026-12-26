@@ -229,6 +229,8 @@ jest.mock('../../src/components/CalorieRingCard', () => {
     default: () => <View testID="calorie-ring-card" />,
   };
 });
+// Shown only from Dec 26 to Jan 15; it has its own tests.
+jest.mock('../../src/components/YearInReviewCard', () => () => null);
 jest.mock('../../src/components/HydrationGauge', () => {
   const { View } = require('react-native');
   return {

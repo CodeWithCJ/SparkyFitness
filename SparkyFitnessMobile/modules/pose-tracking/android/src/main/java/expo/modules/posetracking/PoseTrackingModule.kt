@@ -3,6 +3,7 @@ package expo.modules.posetracking
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import expo.modules.kotlin.Promise
@@ -58,9 +59,7 @@ class PoseTrackingModule : Module() {
           if (latestRun.get() != run) throw IllegalStateException("cancelled")
           val timeMs = (index * step).toLong() + 1
           // Scaled frames arrive already rotated upright.
-          val frame = retriever.getScaledFrameAtTime(
-            timeMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST, 640, 640,
-          ) ?: continue
+          val frame = scaledFrame(retriever, timeMs * 1000) ?: continue
           val bitmap = if (frame.config == Bitmap.Config.ARGB_8888) frame
             else frame.copy(Bitmap.Config.ARGB_8888, false)
           val result = landmarker.detectForVideo(BitmapImageBuilder(bitmap).build(), timeMs)
@@ -77,5 +76,20 @@ class PoseTrackingModule : Module() {
     } finally {
       retriever.release()
     }
+  }
+
+  /** `getScaledFrameAtTime` arrived in Android 8.1; 8.0 scales it here. */
+  private fun scaledFrame(retriever: MediaMetadataRetriever, timeUs: Long): Bitmap? {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      return retriever.getScaledFrameAtTime(
+        timeUs, MediaMetadataRetriever.OPTION_CLOSEST, 640, 640,
+      )
+    }
+    val full = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST)
+      ?: return null
+    val scale = minOf(1f, 640f / maxOf(full.width, full.height))
+    return Bitmap.createScaledBitmap(
+      full, (full.width * scale).toInt(), (full.height * scale).toInt(), true,
+    )
   }
 }

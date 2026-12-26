@@ -1,5 +1,5 @@
 import { formatLocalizedNumber } from '../localization/i18n';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -27,7 +27,11 @@ import SegmentedControl from '../components/SegmentedControl';
 import Button from '../components/ui/Button';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useMovementGuideMutations } from '../hooks/useMovementGuides';
-import { heldRecording, holdRecording } from '../services/repRecordingHolder';
+import {
+  heldRecording,
+  holdRecording,
+  subscribeRecording,
+} from '../services/repRecordingHolder';
 import { addLog } from '../services/LogService';
 import type { RootStackScreenProps } from '../types/navigation';
 
@@ -50,7 +54,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { exerciseId } = route.params;
-  const [recording] = useState(heldRecording);
+  const recording = useSyncExternalStore(subscribeRecording, heldRecording);
   const defaults = REP_EXERCISE_DEFAULTS[recording?.exercise ?? 'squat'];
   const [accent, warning, text] = useCSSVariable([
     '--color-accent-primary',

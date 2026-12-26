@@ -6234,8 +6234,8 @@ class WorkoutSessionStore(private val context: Context) {
   fun clearSuggestedReps(setId: String) {
     if (!_suggestedReps.value.containsKey(setId)) return
     _suggestedReps.value = _suggestedReps.value - setId
-    val planned = currentStep?.takeIf { it.setId == setId }?.targetReps
-    if (planned != null) _draftReps.value = planned.toInt()
+    val step = currentStep?.takeIf { it.setId == setId } ?: return
+    _draftReps.value = (step.targetReps ?: 10.0).roundToInt()
   }
 
   /**

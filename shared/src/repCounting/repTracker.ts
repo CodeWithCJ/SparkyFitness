@@ -128,6 +128,8 @@ export function createRepTracker(options: RepTrackerOptions) {
       if (size < options.minSwing) return null;
 
       if (straightStart === null) {
+        // Nothing has moved yet, so neither end came first.
+        if (runMax - runMin < size * NEAR_START) return null;
         // The side the person was on before the first movement.
         straightStart = runMaxMs < runMinMs;
       }

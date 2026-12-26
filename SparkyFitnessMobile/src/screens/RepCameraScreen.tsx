@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCameraPermissions } from 'expo-camera';
+import { useFocusEffect } from '@react-navigation/native';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as Speech from 'expo-speech';
 import { Accelerometer } from 'expo-sensors';
@@ -39,8 +40,11 @@ import Button from '../components/ui/Button';
 import PoseOverlay from '../components/repCounting/PoseOverlay';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useMovementGuides } from '../hooks/useMovementGuides';
-import { holdRecording } from '../services/repRecordingHolder';
-import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
+import { heldRecording, holdRecording } from '../services/repRecordingHolder';
+import {
+  resolveLiveSetId,
+  useActiveWorkoutStore,
+} from '../stores/activeWorkoutStore';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'RepCamera'>;
@@ -203,6 +207,14 @@ export default function RepCameraScreen({ navigation, route }: Props) {
     setPhase('confirm');
   };
 
+  // A count corrected in the movement review comes back here.
+  useFocusEffect(
+    useCallback(() => {
+      const corrected = heldRecording()?.confirmedReps;
+      if (corrected != null) setReps(corrected);
+    }, [])
+  );
+
   const holdConfirmed = () =>
     holdRecording({
       exerciseId,
@@ -216,7 +228,9 @@ export default function RepCameraScreen({ navigation, route }: Props) {
   const saveSet = () => {
     holdConfirmed();
     const store = useActiveWorkoutStore.getState();
-    const setId = targetSet.current;
+    // A temporary id may have been swapped for the server's since counting.
+    const setId =
+      targetSet.current && resolveLiveSetId(store, targetSet.current);
     if (setId && reps > 0) {
       store.updateSetField(setId, { reps });
       if (store.completedSetIds[setId] == null) store.completeSet(setId);

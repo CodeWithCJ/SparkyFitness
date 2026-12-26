@@ -6,14 +6,27 @@ public class PoseTrackingModule: Module, @unchecked Sendable {
   private let videoQueue = DispatchQueue(label: "sparky.pose.video", qos: .userInitiated)
   // Each analysis has its own number; cancelling or starting moves it on.
   private var latestRun = 0
+  private let runLock = NSLock()
+
+  private func nextRun() -> Int {
+    runLock.lock()
+    defer { runLock.unlock() }
+    latestRun += 1
+    return latestRun
+  }
+
+  private func isCurrent(_ run: Int) -> Bool {
+    runLock.lock()
+    defer { runLock.unlock() }
+    return latestRun == run
+  }
 
   public func definition() -> ModuleDefinition {
     Name("PoseTracking")
     Events("onProgress")
 
     AsyncFunction("analyzeVideo") { (uri: String, fps: Double, promise: Promise) in
-      self.latestRun += 1
-      let run = self.latestRun
+      let run = self.nextRun()
       guard let url = URL(string: uri) else {
         promise.reject("ERR_POSE_VIDEO", "That video cannot be opened.")
         return
@@ -41,7 +54,7 @@ public class PoseTrackingModule: Module, @unchecked Sendable {
       }
     }
 
-    Function("cancelAnalysis") { self.latestRun += 1 }
+    Function("cancelAnalysis") { _ = self.nextRun() }
 
     View(PoseCameraView.self) {
       Events("onPose", "onCameraError")
@@ -68,7 +81,7 @@ public class PoseTrackingModule: Module, @unchecked Sendable {
     var frames: [[String: Any]] = []
     let total = Int(Double(durationMs) / step)
     for index in 0..<total {
-      if latestRun != run { throw failure("cancelled") }
+      if !isCurrent(run) { throw failure("cancelled") }
       let timeMs = Int(Double(index) * step) + 1
       try autoreleasepool {
         let time = CMTime(value: CMTimeValue(timeMs), timescale: 1000)
@@ -85,7 +98,7 @@ public class PoseTrackingModule: Module, @unchecked Sendable {
         sendEvent("onProgress", ["done": index, "total": total])
       }
     }
-    if latestRun != run { throw failure("cancelled") }
+    if !isCurrent(run) { throw failure("cancelled") }
     return ["frames": frames, "durationMs": durationMs]
   }
 }
