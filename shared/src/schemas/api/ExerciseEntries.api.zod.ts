@@ -390,6 +390,7 @@ export const createLoggedWorkoutRequestSchema = z
     id: z.string().uuid().optional(),
     name: z.string().nullable().optional(),
     notes: z.string().nullable().optional(),
+    location: workoutLocationRequestSchema,
     /** The template the exercises came from, for its history. */
     workout_preset_id: z.number().int().nullable().optional(),
     exercises: z

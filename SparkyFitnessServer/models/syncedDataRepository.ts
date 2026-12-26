@@ -167,21 +167,40 @@ async function deleteSyncedDataBySource(
     await client.query('BEGIN');
     // A linked workout among them must hand its calories back to the other
     // side first. Session children are included: they go by cascade.
-    const linked = await client.query(
-      `SELECT id FROM exercise_entries
-       WHERE user_id = $1 AND calorie_link_id IS NOT NULL
-         AND (LOWER(source) = LOWER($2)
-           OR exercise_preset_entry_id IN (
+    const removed = `e.user_id = $1
+         AND (LOWER(e.source) = LOWER($2)
+           OR e.exercise_preset_entry_id IN (
              SELECT id FROM exercise_preset_entries
-             WHERE user_id = $1 AND LOWER(source) = LOWER($2)))`,
+             WHERE user_id = $1 AND LOWER(source) = LOWER($2)))`;
+    // Entries a remembered link could join while this runs are locked too, so
+    // a restore cannot link one between the read below and the delete.
+    const participants: { rows: { id: string }[] } = await client.query(
+      `SELECT e.id FROM exercise_entries e
+       WHERE ${removed}
+         AND (e.calorie_link_id IS NOT NULL OR EXISTS (
+           SELECT 1 FROM workout_link_memories m
+           WHERE m.user_id = e.user_id
+             AND (m.surviving_entry_id = e.id
+               OR (m.source = e.source AND e.source_id = ANY(m.source_ids)))))`,
       [userId, source]
     );
-    if (linked.rows.length > 0) {
-      const linkedIds = linked.rows.map((row: { id: string }) => row.id);
-      await lockCalorieLinkParticipantsWithClient(client, userId, linkedIds);
-      await clearCalorieLinksOfEntriesWithClient(client, userId, linkedIds, {
-        rememberForResync: true,
-      });
+    if (participants.rows.length > 0) {
+      await lockCalorieLinkParticipantsWithClient(
+        client,
+        userId,
+        participants.rows.map((row) => row.id)
+      );
+      const linked: { rows: { id: string }[] } = await client.query(
+        `SELECT e.id FROM exercise_entries e
+         WHERE ${removed} AND e.calorie_link_id IS NOT NULL`,
+        [userId, source]
+      );
+      await clearCalorieLinksOfEntriesWithClient(
+        client,
+        userId,
+        linked.rows.map((row) => row.id),
+        { rememberForResync: true }
+      );
     }
     const byTable: Record<string, number> = {};
     let totalDeleted = 0;

@@ -25,22 +25,27 @@ import {
 // Distance on exercise_entries is stored in kilometres. A ride's time is its
 // moving time, falling back to the logged duration. Dates are formatted in SQL
 // so they stay calendar-day strings instead of passing through a JS Date.
-const RIDE_SECONDS =
-  'COALESCE(ee.moving_time_seconds, ee.duration_minutes * 60)';
+const rideSecondsSql = (alias: string) =>
+  `COALESCE(${alias}.moving_time_seconds, ${alias}.duration_minutes * 60)`;
+const RIDE_SECONDS = rideSecondsSql('ee');
 
 /**
  * A ride linked from two sources counts once on the bike they share. Distance
  * and time are covered separately, so a value only one copy has still counts.
  */
-const coveredOnSameBike = (column: 'distance' | 'duration_minutes') =>
+const coveredOnSameBike = (
+  column: 'distance' | 'duration_minutes',
+  partnerValueSql?: (partnerAlias: string) => string
+) =>
   coveredByLinkedSyncSql(
     'ee',
     column,
-    (partner) => `${partner}.bike_id = ee.bike_id`
+    (partner) => `${partner}.bike_id = ee.bike_id`,
+    partnerValueSql
   );
 const LINKED_DISTANCE = `CASE WHEN ${coveredOnSameBike('distance')}
   THEN 0 ELSE ee.distance END`;
-const LINKED_SECONDS = `CASE WHEN ${coveredOnSameBike('duration_minutes')}
+const LINKED_SECONDS = `CASE WHEN ${coveredOnSameBike('duration_minutes', rideSecondsSql)}
   THEN 0 ELSE ${RIDE_SECONDS} END`;
 // A linked pair is one ride, whatever either copy measured.
 const RIDE_KEY = `COALESCE(

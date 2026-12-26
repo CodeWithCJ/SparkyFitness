@@ -25,7 +25,13 @@ import exerciseEntryRepository, {
 import { getTrainingLoadSessions } from '../models/reportRepository.js';
 import { getStrengthVolumeDays } from '../models/compareRepository.js';
 import { createShoe, getShoes } from '../models/shoeRepository.js';
-import { createBike, getBikes } from '../models/bikeRepository.js';
+import { deleteSyncedDataBySource } from '../models/syncedDataRepository.js';
+import {
+  createBike,
+  createBikeComponent,
+  getBikeById,
+  getBikes,
+} from '../models/bikeRepository.js';
 import { getEntriesWithDistance } from '../models/runGoalRepository.js';
 import yearInReviewRepository from '../models/yearInReviewRepository.js';
 import exerciseStatsService from '../services/exerciseStatsService.js';
@@ -665,6 +671,31 @@ describe.runIf(RUN)('making a link again after a re-sync', () => {
     expect(await memories()).toHaveLength(0);
   });
 
+  it('hands the calories back when the provider data is deleted', async () => {
+    await deleteSyncedDataBySource(userId, 'garmin');
+
+    const manual = await linkOf(manualId);
+    expect(manual.calorie_link_id).toBeNull();
+    expect(await memories()).toHaveLength(1);
+
+    const newId = await sync('42');
+    expect((await linkOf(newId)).calorie_link_id).toBe(
+      (await linkOf(manualId)).calorie_link_id
+    );
+  });
+
+  it('does not link a workout that was moved to another day', async () => {
+    await db.query(
+      `UPDATE public.exercise_entries SET entry_date = entry_date + 1
+       WHERE id = $1`,
+      [manualId]
+    );
+    const newId = await sync('42');
+
+    expect((await linkOf(newId)).calorie_link_id).toBeNull();
+    expect((await linkOf(manualId)).calorie_link_id).toBeNull();
+  });
+
   it('leaves a workout with another provider id alone', async () => {
     const newId = await sync('43');
 
@@ -871,6 +902,28 @@ describe.runIf(RUN)('distance totals of a linked run', () => {
     });
     expect(zoned.heartRateZoneDistribution.zone2EnduranceSeconds).toBe(600);
 
+    // A supplier with zones and no average still replaces the other copy's.
+    await db.query(
+      'UPDATE public.exercise_entries SET avg_heart_rate = NULL WHERE id = $1',
+      [watch]
+    );
+    await db.query(
+      `INSERT INTO public.exercise_entry_hr_zones
+         (user_id, exercise_entry_id, entry_date, zone_index, seconds_in_zone)
+       VALUES ($1, $2, $3, 2, 300)`,
+      [userId, watch, DAY]
+    );
+    const supplied = await exerciseStatsService.getExerciseStatsSummary(
+      userId,
+      {
+        interval: 'month',
+        startDate: DAY,
+        endDate: DAY,
+        unitSystem: 'metric',
+      }
+    );
+    expect(supplied.heartRateZoneDistribution.zone2EnduranceSeconds).toBe(300);
+
     // Neither value on the supplier: still one ride.
     const bike = await createBike(userId, { name: 'Second bike' });
     await db.query(
@@ -884,5 +937,23 @@ describe.runIf(RUN)('distance totals of a linked run', () => {
       ride_count: 1,
       total_distance_km: 5,
     });
+
+    // A supplier with a moving time and no duration still counts the ride once.
+    const component = await createBikeComponent(userId, bike.id, {
+      component_type: 'chain',
+      name: 'Chain',
+      installed_on: DAY,
+    });
+    await db.query(
+      `UPDATE public.exercise_entries SET
+         moving_time_seconds = CASE WHEN id = $2 THEN 1800 ELSE NULL END
+       WHERE user_id = $1`,
+      [userId, watch]
+    );
+    const timed = await getBikeById(userId, bike.id);
+    expect(timed!.total_moving_time_seconds).toBe(1800);
+    expect(
+      timed!.components.find((row) => row.id === component!.id)?.hours
+    ).toBe(0.5);
   });
 });

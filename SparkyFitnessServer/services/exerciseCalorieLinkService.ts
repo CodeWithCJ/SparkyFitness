@@ -873,6 +873,7 @@ export async function restoreRememberedCalorieLinks(
          FROM workout_link_memories m
          JOIN exercise_entries s
            ON s.id = m.surviving_entry_id AND s.calorie_link_id IS NULL
+          AND s.entry_date = m.entry_date
          JOIN LATERAL (
            SELECT e.id FROM exercise_entries e
            WHERE e.user_id = m.user_id AND e.source = m.source
@@ -900,6 +901,7 @@ export async function restoreRememberedCalorieLinks(
              FROM workout_link_memories m
              JOIN exercise_entries s
                ON s.id = m.surviving_entry_id AND s.calorie_link_id IS NULL
+              AND s.entry_date = m.entry_date
              JOIN exercise_entries n
                ON n.id = $3 AND n.user_id = m.user_id
               AND n.source = m.source AND n.source_id = ANY(m.source_ids)

@@ -135,6 +135,33 @@ describe('mergeLinkedSessions', () => {
     expect(workout!.session).toMatchObject({ duration_minutes: 11 });
   });
 
+  it('keeps a duration and steps only the other copy recorded', () => {
+    const app = session({
+      id: 'logged',
+      source: 'manual',
+      name: 'Walk',
+      duration_minutes: 25,
+      steps: 3000,
+      calorie_link_id: 'link',
+      link_supplies: ['exercises'],
+    });
+    const tracker = session({
+      id: 'watch',
+      source: 'garmin',
+      name: 'Walk',
+      duration_minutes: 0,
+      avg_heart_rate: 120,
+      calorie_link_id: 'link',
+      link_supplies: ['route', 'heart_rate'],
+    });
+
+    expect(mergeLinkedSessions([app, tracker])[0]!.session).toMatchObject({
+      duration_minutes: 25,
+      steps: 3000,
+      avg_heart_rate: 120,
+    });
+  });
+
   it('takes heart rate and its source from the side that has them', () => {
     const [workout] = mergeLinkedSessions([
       { ...logged, link_supplies: ['exercises', 'heart_rate'] },
