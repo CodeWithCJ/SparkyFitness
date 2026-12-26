@@ -8929,7 +8929,7 @@
       "description": "Your server requires two-step sign-in for every account. Set up an authenticator app or email codes below to continue.",
       "signOut": "Sign out",
       "continue": "Continue",
-      "done": "Two-step sign-in is on. Save your recovery codes below, then continue."
+      "doneCreateCodes": "Two-step sign-in is on. Press Continue, then create recovery codes in Settings under Account Security."
     }
   },
   "copied": "Copied!",
@@ -14690,6 +14690,11 @@
       "name": "Changed your name",
       "passwordEmail": "Sent you a password reset email",
       "mfa": "Reset your two-step sign-in",
+      "sampleDataAdded": "Replaced your data with sample data",
+      "sampleDataRemoved": "Removed your data",
+      "parentConfirmed": "Confirmed a parent",
+      "contactConfirmed": "Confirmed a trusted contact",
+      "contactWaitChanged": "Changed a waiting period",
       "shareRequested": "Asked to share data",
       "shareUpdated": "Changed a sharing rule",
       "shareRemoved": "Removed a sharing rule",

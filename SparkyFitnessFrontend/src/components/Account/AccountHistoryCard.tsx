@@ -23,6 +23,14 @@ export function AccountHistoryCard() {
       'Sent you a password reset email'
     ),
     USER_MFA_RESET: t('account.history.mfa', 'Reset your two-step sign-in'),
+    USER_SAMPLE_DATA_SEEDED: t(
+      'account.history.sampleDataAdded',
+      'Replaced your data with sample data'
+    ),
+    USER_SAMPLE_DATA_REMOVED: t(
+      'account.history.sampleDataRemoved',
+      'Removed your data'
+    ),
     requested: t('account.history.shareRequested', 'Asked to share data'),
     updated: t('account.history.shareUpdated', 'Changed a sharing rule'),
     removed: t('account.history.shareRemoved', 'Removed a sharing rule'),
@@ -36,6 +44,10 @@ export function AccountHistoryCard() {
       'account.history.parentDeclined',
       'Declined to be your parent'
     ),
+    parent_confirmed: t(
+      'account.history.parentConfirmed',
+      'Confirmed a parent'
+    ),
     parent_left: t('account.history.parentLeft', 'Stopped being your parent'),
     date_of_birth_changed: t(
       'account.history.dob',
@@ -45,6 +57,14 @@ export function AccountHistoryCard() {
     codes_created: t('account.history.codes', 'Created recovery codes'),
     code_used: t('account.history.codeUsed', 'A recovery code was used'),
     contact_chosen: t('account.history.contactChosen', 'Chose a contact'),
+    contact_confirmed: t(
+      'account.history.contactConfirmed',
+      'Confirmed a trusted contact'
+    ),
+    contact_wait_changed: t(
+      'account.history.contactWaitChanged',
+      'Changed a waiting period'
+    ),
     contact_removed: t('account.history.contactRemoved', 'Removed the contact'),
     contact_accepted: t(
       'account.history.contactAccepted',
