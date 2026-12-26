@@ -125,10 +125,11 @@ describe.runIf(hasTestDatabase())(
       expect(await identity(owner, owner)).toBe(pid);
     });
 
-    it('rolls back a generated meal if the component insert fails, then generates it for a diary delegate', async () => {
+    it('rolls back failed generation and preserves breakfast order when a delegate retries', async () => {
       const food = randomUUID();
       const variant = randomUUID();
-      const meal = randomUUID();
+      const breakfasts = ['Bowl', 'Porridge', 'Pudding'];
+      const mealIds = breakfasts.map(() => randomUUID());
       const plan = randomUUID();
       const day = '2026-06-01';
       await db.query(
@@ -140,32 +141,35 @@ describe.runIf(hasTestDatabase())(
         [variant, food]
       );
       await db.query(
-        "INSERT INTO meals (id, user_id, name) VALUES ($1,$2,'Bowl')",
-        [meal, owner]
-      );
-      await db.query(
-        `INSERT INTO meal_foods (meal_id, food_id, variant_id, quantity, unit, item_type)
-       VALUES ($1,$2,$3,100,'g','food')`,
-        [meal, food, variant]
-      );
-      await db.query(
         `INSERT INTO meal_plan_templates (id, user_id, plan_name, start_date, end_date)
        VALUES ($1,$2,'Plan',$3,$3)`,
         [plan, owner, day]
       );
-      await db.query(
-        `INSERT INTO meal_plan_template_assignments (template_id, day_of_week, meal_type_id, item_type, meal_id, quantity, unit)
-       SELECT $1, 1, id, 'meal', $2, 1, 'serving' FROM meal_types WHERE user_id IS NULL AND name='breakfast'`,
-        [plan, meal]
-      );
+      for (const [index, meal] of mealIds.entries()) {
+        await db.query(
+          'INSERT INTO meals (id, user_id, name) VALUES ($1,$2,$3)',
+          [meal, owner, breakfasts[index]]
+        );
+        await db.query(
+          `INSERT INTO meal_foods (meal_id, food_id, variant_id, quantity, unit, item_type)
+           VALUES ($1,$2,$3,100,'g','food')`,
+          [meal, food, variant]
+        );
+        await db.query(
+          `INSERT INTO meal_plan_template_assignments (template_id, day_of_week, meal_type_id, item_type, meal_id, quantity, unit)
+           SELECT $1, 1, id, 'meal', $2, 1, 'serving' FROM meal_types WHERE user_id IS NULL AND name='breakfast'`,
+          [plan, meal]
+        );
+      }
       const generate = () => createFoodEntriesFromTemplate(plan, owner, day);
       const meals = async () =>
         (
           await db.query(
             `SELECT m.name, f.food_id, f.quantity::int AS quantity
        FROM food_entry_meals m FULL JOIN food_entries f ON f.food_entry_meal_id = m.id
-       WHERE m.meal_template_id=$1 OR f.meal_plan_template_id=$2`,
-            [meal, plan]
+       WHERE m.meal_template_id = ANY($1::uuid[]) OR f.meal_plan_template_id=$2
+       ORDER BY m.name`,
+            [mealIds, plan]
           )
         ).rows;
       await expect(withFixedActor(reader, generate)).rejects.toThrow(
@@ -177,9 +181,16 @@ describe.runIf(hasTestDatabase())(
       expect(await meals()).toEqual([]);
       await withFixedActor(delegate, generate);
       expect(await identity(reader, reader)).toBe(pid);
-      expect(await meals()).toEqual([
-        { name: 'Bowl', food_id: food, quantity: 100 },
-      ]);
+      expect(await meals()).toEqual(
+        breakfasts.map((name) => ({ name, food_id: food, quantity: 100 }))
+      );
+      // Compare in PostgreSQL because JS Dates lose microseconds.
+      const { rows } = await db.query(
+        `SELECT count(DISTINCT created_at)::int AS stamps FROM food_entry_meals
+         WHERE meal_template_id = ANY($1::uuid[])`,
+        [mealIds]
+      );
+      expect(rows[0].stamps).toBe(breakfasts.length);
     });
 
     it('keeps display and goal preferences with the definition on a late error or a forbidden display change', async () => {

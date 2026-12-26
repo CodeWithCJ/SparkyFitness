@@ -94,7 +94,8 @@ async function resolveMealTypeIdWithClient(
 async function createFoodEntryMealWithClient(
   client: TransactionClient,
   foodEntryMealData: FoodEntryMealInput,
-  createdByUserId: string
+  createdByUserId: string,
+  previousOccurrenceId: string | null = null
 ) {
   const mealTypeId = await resolveMealTypeIdWithClient(
     client,
@@ -105,7 +106,7 @@ async function createFoodEntryMealWithClient(
     client,
     { ...foodEntryMealData, meal_type_id: mealTypeId },
     createdByUserId,
-    null
+    previousOccurrenceId
   );
 }
 
@@ -135,8 +136,8 @@ async function insertResolvedMealWithClient(
       foodEntryMealData.meal_template_id
     );
   }
-  // CURRENT_TIMESTAMP is fixed at BEGIN. Keep groups in source order by
-  // advancing each subsequent group by a microsecond within the same copy.
+  // CURRENT_TIMESTAMP is fixed at BEGIN. Keep groups in insertion order by
+  // advancing each subsequent group by a microsecond within the same batch.
   const result = await client.query(
     `WITH stamp AS (
        SELECT GREATEST(CURRENT_TIMESTAMP, (

@@ -273,6 +273,12 @@ async function createFoodEntriesFromTemplate(
       const assignmentsForDay = assignments.filter(
         (a) => a.day_of_week === dow
       );
+      // The diary breaks ties on created_at, but CURRENT_TIMESTAMP is fixed
+      // for the transaction. Pass the previous meal to preserve generation
+      // order for this run. Template assignments have no guaranteed order.
+      // Saving and reading them by sort_order would let drag-and-drop edits
+      // survive saving the plan and regenerating the diary.
+      let previousMealId: string | null = null;
       for (const assignment of assignmentsForDay) {
         if (rowCapReached()) break;
         if (assignment.item_type === 'meal') {
@@ -318,8 +324,10 @@ async function createFoodEntriesFromTemplate(
             await foodEntryMealRepository.createFoodEntryMealWithClient(
               client,
               foodEntryMealData,
-              userId
+              userId,
+              previousMealId
             );
+          previousMealId = newFoodEntryMeal.id;
           log(
             'info',
             `Created food_entry_meal ${newFoodEntryMeal.id} for meal ${meal.name}`

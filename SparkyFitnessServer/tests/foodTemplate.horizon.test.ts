@@ -158,6 +158,34 @@ describe('createFoodEntriesFromTemplate bounds', () => {
     expect(format).not.toHaveBeenCalled();
   });
 
+  it('passes the preceding generated meal ID only within the same day', async () => {
+    const meals = ['Bowl', 'Porridge'].map((name) => ({ id: name, name }));
+    const assignments = meals.flatMap(({ id }) =>
+      everyDayAssignments(1, { ...MEAL_ITEM, meal_id: id })
+    );
+    stubQueries('2026-12-18', assignments, [
+      meals.map(({ id }) => ({ ...FOOD_ITEM, meal_id: id })),
+      meals,
+      [VARIANT_ROW],
+    ]);
+    const create = vi.mocked(
+      foodEntryMealRepository.createFoodEntryMealWithClient
+    );
+    create
+      .mockResolvedValueOnce({ id: 'first' })
+      .mockResolvedValueOnce({ id: 'second' })
+      .mockResolvedValueOnce({ id: 'third' });
+
+    await createFoodEntriesFromTemplate(TEMPLATE_ID, USER_ID, TODAY);
+
+    expect(create.mock.calls.map((call) => call[3])).toEqual([
+      null,
+      'first',
+      null,
+      'third',
+    ]);
+  });
+
   it('skips the meal that would pass the row cap without creating its parent', async () => {
     const components = 7;
     stubQueries('2027-12-31', everyDayAssignments(20, MEAL_ITEM), [
