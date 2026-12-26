@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   runMealCopy,
   supportsMealCopies,
+  MealCopyUpgradeRequired,
   UnconfirmedMealCopy,
   yesterdaySelection,
   type MealCopySelection,
@@ -36,8 +37,6 @@ function fixture() {
     newId: randomUUID,
     isCurrent: () => true,
     supportsAtomic: vi.fn(async () => true),
-    confirmLegacy: vi.fn(async () => true),
-    legacy: vi.fn(async () => {}),
     choose,
     submit,
     status: (e: unknown) => Number(e),
@@ -74,12 +73,11 @@ describe('atomic copy retries', () => {
     }
     submit.mockResolvedValueOnce({ ...summary, replayed: true });
     const result = await run(subset);
-    expect(result?.summary?.replayed).toBe(true);
+    expect(result?.summary.replayed).toBe(true);
     expect(result?.request).toBe(first);
     expect(first).toMatchObject({ ...meal, expectedOwnerId: ownerId });
     expect(action.refresh).toHaveBeenLastCalledWith(first);
     expect(action.supportsAtomic).toHaveBeenCalledTimes(1);
-    expect(action.legacy).not.toHaveBeenCalled();
     await run(subset);
     expect(submit.mock.calls.at(-1)![0].client_id).not.toBe(first.client_id);
     expect(choose).toHaveBeenCalledTimes(4);
@@ -165,7 +163,7 @@ describe('atomic copy retries', () => {
     });
     expect(choose).toHaveBeenCalledOnce();
   });
-  it('only uses legacy writes after confirming the missing capability and getting consent', async () => {
+  it('only recommends an upgrade for a confirmed missing route and sends no write', async () => {
     const { run, action, submit } = fixture();
     for (const bad of [null, {}, 'login']) {
       await expect(
@@ -185,12 +183,12 @@ describe('atomic copy retries', () => {
       },
       () => '<pre>Cannot GET /api/v2/meal-copies/capabilities</pre>'
     );
-    action.supportsAtomic.mockResolvedValue(unsupported);
-    action.confirmLegacy.mockResolvedValueOnce(false);
-    await run();
-    expect(action.legacy).not.toHaveBeenCalled();
-    expect(await run()).toMatchObject({ summary: null });
-    expect(action.legacy).toHaveBeenCalledOnce();
+    action.supportsAtomic.mockResolvedValueOnce(unsupported);
+    await expect(run()).rejects.toThrow(MealCopyUpgradeRequired);
     expect(submit).not.toHaveBeenCalled();
+    expect(action.refresh).not.toHaveBeenCalled();
+    await expect(run()).resolves.toMatchObject({ summary });
+    expect(action.choose).not.toHaveBeenCalled();
+    expect(submit).toHaveBeenCalledOnce();
   });
 });

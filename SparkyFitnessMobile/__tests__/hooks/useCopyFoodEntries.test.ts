@@ -2,7 +2,7 @@ import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
 import { newUuid } from '../../src/utils/ids';
 import { getActiveServerConfig } from '../../src/services/storage';
 import { useCopyFromYesterday } from '../../src/hooks/useCopyFromYesterday';
-import { ApiError } from '../../src/services/api/errors';
+import { getDeviceTimezone } from '../../src/utils/dateUtils';
 import { Alert } from 'react-native';
 import {
   profileQueryKey,
@@ -12,7 +12,6 @@ import { showServerOnScreen, testServer } from './queryTestUtils';
 import {
   canCopyMealsAtomically,
   submitMealCopy,
-  copyFoodEntries,
 } from '../../src/services/api/foodEntriesApi';
 jest.mock('../../src/hooks/useProfile', () => ({
   useProfile: () => ({
@@ -32,7 +31,6 @@ import {
 } from './queryTestUtils';
 
 jest.mock('../../src/services/api/foodEntriesApi', () => ({
-  copyFoodEntries: jest.fn(),
   canCopyMealsAtomically: jest.fn(),
   submitMealCopy: jest.fn(),
 }));
@@ -45,10 +43,6 @@ jest.mock('react-native-toast-message', () => ({
   show: jest.fn(),
   hide: jest.fn(),
 }));
-
-const mockCopyFoodEntries = copyFoodEntries as jest.MockedFunction<
-  typeof copyFoodEntries
->;
 
 const payload = {
   sourceDate: '2026-05-15',
@@ -84,14 +78,47 @@ describe('useCopyFoodEntries', () => {
     queryClient.clear();
   });
 
-  const confirmLegacyCopy = () => {
+  test('requires an update without writing, invalidating or reporting success on an older server', async () => {
     jest.mocked(canCopyMealsAtomically).mockResolvedValueOnce(false);
-    jest
-      .spyOn(Alert, 'alert')
-      .mockImplementation((_title, _body, buttons) =>
-        buttons?.[1]?.onPress?.()
-      );
-  };
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    const onSuccess = jest.fn();
+    const onSettled = jest.fn();
+    const { result } = renderHook(() => useCopyFromYesterday(), {
+      wrapper: createQueryWrapper(queryClient),
+    });
+    act(() =>
+      result.current.copyFromYesterday(
+        { kind: 'all', targetDate: payload.targetDate },
+        { onSuccess, onSettled }
+      )
+    );
+    await waitFor(() => expect(onSettled).toHaveBeenCalled());
+    expect(alert).toHaveBeenCalledWith(
+      'Server update required',
+      expect.stringContaining('v1.14.1')
+    );
+    expect(submitMealCopy).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(Toast.show).not.toHaveBeenCalled();
+  });
+
+  test('sends the device timezone for a current-time copy', async () => {
+    const { result } = renderHook(() => useCopyFoodEntries(), {
+      wrapper: createQueryWrapper(queryClient),
+    });
+    act(() => result.current.copyMeal({ ...payload, useCurrentTime: true }));
+    await waitFor(() =>
+      expect(submitMealCopy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          useCurrentTime: true,
+          copyTimezone: getDeviceTimezone(),
+        }),
+        testServer
+      )
+    );
+  });
 
   test('offers the original retry only on the matching server after switching away and back', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -169,7 +196,6 @@ describe('useCopyFoodEntries', () => {
 
   test('invalidates the target day summary and caffeine kinetics after a successful copy', async () => {
     const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
-    mockCopyFoodEntries.mockResolvedValue(undefined);
 
     const { result } = renderHook(() => useCopyFoodEntries(), {
       wrapper: createQueryWrapper(queryClient),
@@ -194,7 +220,6 @@ describe('useCopyFoodEntries', () => {
   });
 
   test('calls onSuccess with the payload after a successful copy', async () => {
-    mockCopyFoodEntries.mockResolvedValue(undefined);
     const onSuccess = jest.fn();
 
     const { result } = renderHook(() => useCopyFoodEntries({ onSuccess }), {
@@ -236,11 +261,10 @@ describe('useCopyFoodEntries', () => {
     ['multi-day', 'success'],
     ['multi-day', 'failure'],
   ] as const)(
-    'ignores a late legacy %s %s after an account change',
+    'ignores a late atomic %s %s after an account change',
     async (mode, outcome) => {
-      confirmLegacyCopy();
-      const reply = Promise.withResolvers<void>();
-      mockCopyFoodEntries.mockReturnValueOnce(reply.promise);
+      const reply = Promise.withResolvers<unknown>();
+      jest.mocked(submitMealCopy).mockReturnValueOnce(reply.promise);
       const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
       const dismiss = jest.fn();
       const { result } = renderHook(
@@ -258,7 +282,7 @@ describe('useCopyFoodEntries', () => {
           ]);
       });
       await waitFor(() => {
-        expect(mockCopyFoodEntries).toHaveBeenCalledTimes(1);
+        expect(submitMealCopy).toHaveBeenCalledTimes(1);
         expect(result.current.isPending).toBe(true);
       });
 
@@ -267,16 +291,14 @@ describe('useCopyFoodEntries', () => {
       act(() => {
         queryClient.clear();
         bumpAccountGeneration();
-        if (outcome === 'success') reply.resolve();
+        if (outcome === 'success')
+          reply.resolve({ copied: 1, skippedEmpty: 0, replayed: false });
         else reply.reject(new Error('Lost reply'));
       });
 
       await waitFor(() => expect(result.current.isPending).toBe(false));
-      expect(mockCopyFoodEntries).toHaveBeenCalledTimes(
-        mode === 'single-day' ? 1 : 2
-      );
-      for (const [, config] of mockCopyFoodEntries.mock.calls)
-        expect(config).toEqual(testServer);
+      expect(submitMealCopy).toHaveBeenCalledTimes(1);
+      expect(jest.mocked(submitMealCopy).mock.calls[0][1]).toEqual(testServer);
       expect(invalidate).not.toHaveBeenCalled();
       expect(dismiss).not.toHaveBeenCalled();
       expect(Toast.show).not.toHaveBeenCalled();
@@ -336,7 +358,6 @@ describe('useCopyFoodEntries', () => {
       act(() => alert.mock.calls[1][2]?.[1]?.onPress?.());
       await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
       expect(api.mock.calls[1]).toEqual(api.mock.calls[0]);
-      expect(mockCopyFoodEntries).not.toHaveBeenCalled();
     });
 
     test('does not invalidate or dismiss another account after a switch', async () => {
@@ -377,109 +398,6 @@ describe('useCopyFoodEntries', () => {
       expect(Toast.show).not.toHaveBeenCalled();
     });
 
-    test.each([
-      [['2026-05-16'], 'Confirmed 0 of 1 day'],
-      [['2026-05-16', '2026-05-17'], 'Confirmed 1 of 2 days'],
-    ] as const)(
-      'pluralizes by the total selected dates %j',
-      async (dates, message) => {
-        confirmLegacyCopy();
-        mockCopyFoodEntries.mockRejectedValueOnce(new Error('Lost reply'));
-        if (dates.length === 2)
-          mockCopyFoodEntries.mockResolvedValueOnce(undefined);
-        const { result } = renderHook(() => useCopyFoodEntries(), {
-          wrapper: createQueryWrapper(queryClient),
-        });
-
-        act(() => result.current.copyMealToDays(dates.map(toDay)));
-        await waitFor(() =>
-          expect(Toast.show).toHaveBeenCalledWith(
-            expect.objectContaining({ text1: message })
-          )
-        );
-      }
-    );
-
-    test('keeps legacy partial results after the user confirms the warning', async () => {
-      confirmLegacyCopy();
-      mockCopyFoodEntries
-        .mockResolvedValueOnce(undefined)
-        .mockRejectedValueOnce(new Error('boom'))
-        .mockResolvedValueOnce(undefined);
-      const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
-      const onManySuccess = jest.fn();
-      const { result } = renderHook(
-        () => useCopyFoodEntries({ onManySuccess }),
-        { wrapper: createQueryWrapper(queryClient) }
-      );
-
-      await act(async () => {
-        await result.current.copyMealToDays([
-          toDay('2026-05-16'),
-          toDay('2026-05-17'),
-          toDay('2026-05-18'),
-        ]);
-      });
-
-      await waitFor(() => expect(mockCopyFoodEntries).toHaveBeenCalledTimes(3));
-      expect(
-        mockCopyFoodEntries.mock.calls.map(([sent]) => sent.targetDate)
-      ).toEqual(['2026-05-16', '2026-05-17', '2026-05-18']);
-      // Every day goes to the account the copy started for.
-      expect(
-        mockCopyFoodEntries.mock.calls.map(([, config]) => config)
-      ).toEqual([testServer, testServer, testServer]);
-      expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: ['dailySummary', '2026-05-18'],
-        refetchType: 'all',
-      });
-      // A lost legacy reply may also have committed. Refresh that date too.
-      expect(invalidateSpy).toHaveBeenCalledWith({
-        queryKey: ['dailySummary', '2026-05-17'],
-        refetchType: 'all',
-      });
-      expect(onManySuccess).toHaveBeenCalledWith(['2026-05-16', '2026-05-18']);
-      expect(Toast.show).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          type: 'error',
-          text1: 'Confirmed 2 of 3 days',
-          text2: 'Check your diary before retrying: 2026-05-17',
-        })
-      );
-      expect(result.current.isPending).toBe(false);
-      invalidateSpy.mockRestore();
-    });
-
-    test('separates legacy rejections from uncertain days when no save is confirmed', async () => {
-      confirmLegacyCopy();
-      mockCopyFoodEntries
-        .mockRejectedValueOnce(new ApiError('Forbidden', 403))
-        .mockRejectedValueOnce(new ApiError('Bad Gateway', 502));
-      const onManySuccess = jest.fn();
-      const { result } = renderHook(
-        () => useCopyFoodEntries({ onManySuccess }),
-        { wrapper: createQueryWrapper(queryClient) }
-      );
-      act(() =>
-        result.current.copyMealToDays([
-          toDay('2026-05-16'),
-          toDay('2026-05-17'),
-        ])
-      );
-      await waitFor(() =>
-        expect(Toast.show).toHaveBeenCalledWith(
-          expect.objectContaining({
-            text1: 'Confirmed 0 of 2 days',
-            text2:
-              'Not copied: 2026-05-16\nCheck your diary before retrying: 2026-05-17',
-          })
-        )
-      );
-      expect(onManySuccess).not.toHaveBeenCalled();
-      expect(mockCopyFoodEntries).toHaveBeenCalledTimes(2);
-      expect(submitMealCopy).not.toHaveBeenCalled();
-    });
-
     test('tells the person when the account cannot be read, and sends nothing', async () => {
       jest
         .mocked(getActiveServerConfig)
@@ -493,7 +411,7 @@ describe('useCopyFoodEntries', () => {
       });
 
       await waitFor(() => expect(Toast.show).toHaveBeenCalled());
-      expect(mockCopyFoodEntries).not.toHaveBeenCalled();
+      expect(submitMealCopy).not.toHaveBeenCalled();
       expect(Toast.show).toHaveBeenLastCalledWith(
         expect.objectContaining({ type: 'error' })
       );
@@ -501,7 +419,6 @@ describe('useCopyFoodEntries', () => {
     });
 
     test('reports success when every day was copied', async () => {
-      mockCopyFoodEntries.mockResolvedValue(undefined);
       const { result } = renderHook(() => useCopyFoodEntries(), {
         wrapper: createQueryWrapper(queryClient),
       });
