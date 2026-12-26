@@ -442,9 +442,7 @@
     "swissFoodApi": "API Cơ sở dữ liệu thành phần thực phẩm Thụy Sĩ",
     "usdaApi": "API Cơ sở dữ liệu thực phẩm USDA",
     "canadianNutrientFileApi": "Cơ sở dữ liệu dinh dưỡng Canada (Bộ Y tế Canada)",
-    "applicationVersion2": "Phiên bản ứng dụng: <strong>{{version}}</strong>",
-    "joinOurCommunityOnDiscord": "Tham gia cộng đồng của chúng tôi trên Discord: <link>discord.gg/vcnMT5cPEA</link>",
-    "forMoreInformationVisitThe": "Để biết thêm thông tin, hãy truy cập <link>kho mã nguồn GitHub</link>."
+    "applicationVersion2": "Phiên bản ứng dụng: <strong>{{version}}</strong>"
   },
   "exercise": {
     "calorieLink": {
@@ -6022,8 +6020,7 @@
     "donTShowAgainFor": "Không hiện lại cho phiên bản này",
     "published2": "Ngày phát hành: {{value}}",
     "iAcknowledgeThatThisRelease2": "Tôi xác nhận bản phát hành này có <span>THAY ĐỔI KHÔNG TƯƠNG THÍCH NGƯỢC</span> và tôi đã đọc các thay đổi.",
-    "toConfirmYouUnderstandPlease2": "Để xác nhận đã hiểu, vui lòng nhập <strong>BREAKING</strong> bên dưới:",
-    "viewOnGitHub2": "Xem trên GitHub: <link>{{htmlUrl}}</link>"
+    "toConfirmYouUnderstandPlease2": "Để xác nhận đã hiểu, vui lòng nhập <strong>BREAKING</strong> bên dưới:"
   },
   "ui": {
     "confirmationDialog": {

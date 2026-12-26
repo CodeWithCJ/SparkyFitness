@@ -101,7 +101,10 @@
       "dutch": "Nederlands",
       "brazilianPortuguese": "Português (Brasil)",
       "russian": "Русский",
-      "turkish": "Turecki"
+      "turkish": "Turecki",
+      "korean": "한국어",
+      "czech": "Čeština",
+      "bulgarian": "Български"
     },
     "lastSynced": "Ostatnia synchronizacja: {{time}}",
     "addServer": "Dotknij, aby dodać serwer",
@@ -1097,7 +1100,8 @@
     "dailyScoresForDay": "Dzienne wyniki · {{day}}",
     "customReports": "Własne wykresy",
     "aiServiceForm": "Usługa AI",
-    "fuelingPlan": "Plan paliwa"
+    "fuelingPlan": "Plan paliwa",
+    "yearInReview": "Podsumowanie roku"
   },
   "healthMetrics": {
     "steps": "Kroki",
@@ -1902,7 +1906,10 @@
     "headphoneHeartRateSubtitle": "Pokazuj tętno z AirPods Pro 3 podczas treningu siłowego. Otwiera sesję treningową na iPhonie; gdy sparowany jest Apple Watch, uruchamia się tylko wtedy, gdy zegarek nic nie przesyła.",
     "headphoneHeartRateAccessibility": "Tętno ze słuchawek",
     "liveEvents": "Webhooki treningu na żywo",
-    "liveEventsHint": "Wysyłaj zdarzenia treningu, serii i minutnika przerwy na swój serwer dla subskrybowanych webhooków. Wymaga połączenia."
+    "liveEventsHint": "Wysyłaj zdarzenia treningu, serii i minutnika przerwy na swój serwer dla subskrybowanych webhooków. Wymaga połączenia.",
+    "exerciseSearchLanguage": "Język wyszukiwania ćwiczeń",
+    "exerciseSearchLanguageSubtitle": "Wyszukuj w internetowych bazach ćwiczeń obsługujących języki i nazywaj dodawane z nich ćwiczenia w tym języku. Free Exercise DB zachowuje nazwy ze swojego katalogu.",
+    "exerciseSearchLanguageApp": "Ten sam co aplikacja"
   },
   "restPeriod": {
     "title": "Czas przerwy",
@@ -2511,6 +2518,29 @@
       "stop": "Zatrzymaj śledzenie",
       "added": "Dodana ilość ({{unit}})",
       "saveFailed": "Nie udało się zaktualizować zapasu"
+    },
+    "timeGroups": {
+      "title": "Przyjmij naraz",
+      "description": "Oznacz wszystkie oczekujące dawki na daną godzinę jednym dotknięciem.",
+      "pendingCount_one": "{{count}} oczekująca dawka",
+      "pendingCount_other": "{{count}} doses pending",
+      "pendingCount_few": "{{count}} oczekujące dawki",
+      "pendingCount_many": "{{count}} oczekujących dawek",
+      "markAllA11y_one": "Oznacz {{count}} dawkę na godzinę {{time}} jako przyjętą",
+      "markAllA11y_other": "Mark all {{count}} doses at {{time}} as taken",
+      "markAllA11y_few": "Oznacz {{count}} dawki na godzinę {{time}} jako przyjęte",
+      "markAllA11y_many": "Oznacz {{count}} dawek na godzinę {{time}} jako przyjęte",
+      "markAll": "Oznacz wszystkie jako przyjęte",
+      "takenFailed": "Nie udało się oznaczyć części dawek jako przyjętych",
+      "skippedFailed": "Nie udało się oznaczyć części dawek jako pominiętych",
+      "takenToast_one": "Oznaczono {{count}} dawkę jako przyjętą",
+      "takenToast_other": "Marked {{count}} doses as taken",
+      "takenToast_few": "Oznaczono {{count}} dawki jako przyjęte",
+      "takenToast_many": "Oznaczono {{count}} dawek jako przyjętych",
+      "skippedToast_one": "Oznaczono {{count}} dawkę jako pominiętą",
+      "skippedToast_other": "Marked {{count}} doses as skipped",
+      "skippedToast_few": "Oznaczono {{count}} dawki jako pominięte",
+      "skippedToast_many": "Oznaczono {{count}} dawek jako pominiętych"
     }
   },
   "scheduleSummary": {
@@ -2641,6 +2671,13 @@
       "reachable": "Aplikacja zegarka teraz osiągalna",
       "notReachable": "Aplikacja zegarka nie jest na pierwszym planie",
       "wearOsTitle": "Wear OS"
+    },
+    "season": {
+      "title": "Efekty świąteczne",
+      "description": "Podgląd ekranu powitalnego i cząsteczek. Trwa do naciśnięcia Stop lub ponownego uruchomienia.",
+      "christmas": "Boże Narodzenie",
+      "newYear": "Nowy Rok",
+      "stop": "Stop"
     }
   },
   "workout": {
@@ -3576,7 +3613,11 @@
       "logManually": "Zapisz ręcznie",
       "arScaleDetecting": "Wykrywanie stołu...",
       "arScaleReady": "Skala stołu gotowa",
-      "arScaleOff": "Skala AR wyłączona"
+      "arScaleOff": "Skala AR wyłączona",
+      "arHintFindTable": "Przesuwaj telefon powoli na boki nad stołem",
+      "arHintTiltDown": "Przechyl telefon tak, aby patrzył w dół",
+      "arHintMoveHigher": "Przesuń nieco wyżej",
+      "arScaleFrame": "{{width}} × {{height}} {{unit}} · {{distance}} {{unit}} stąd"
     },
     "barcode": {
       "typeInstead": "Wpisz kod kreskowy",
@@ -4140,7 +4181,9 @@
     "providerNotAllowedTitle": "Dostawca AI jest niedozwolony",
     "providerNotAllowedMessage": "Ten dostawca AI wskazuje prywatny adres sieciowy. Poproś administratora o skonfigurowanie go globalnie.",
     "providerUnreachableTitle": "Nie udało się połączyć z dostawcą AI",
-    "providerUnreachableMessage": "Spróbuj ponownie lub dodaj produkt ręcznie."
+    "providerUnreachableMessage": "Spróbuj ponownie lub dodaj produkt ręcznie.",
+    "arScaleSent": "Do AI wysłano też: zdjęcie obejmuje {{width}} × {{height}} {{unit}} stołu.",
+    "arScaleSentDistance": "Odległość kamery: {{distance}} {{unit}}."
   },
   "serverSettingsUi": {
     "activeServerChanged": "Zmieniono aktywny serwer",
@@ -5368,7 +5411,20 @@
       "sodium": "Wysoka zawartość sodu"
     },
     "nutriScoreProvider": "Nutri-Score {{grade}} (z Open Food Facts)",
-    "nutriScoreComputed": "Nutri-Score {{grade}} (obliczony ze składników odżywczych)"
+    "nutriScoreComputed": "Nutri-Score {{grade}} (obliczony ze składników odżywczych)",
+    "offPhoto": {
+      "title": "Ten produkt nie ma zdjęcia",
+      "find": "Znajdź zdjęcie w Open Food Facts",
+      "finding": "Szukanie...",
+      "use": "Użyj tego zdjęcia",
+      "skip": "Nie, dziękuję",
+      "added": "Dodano zdjęcie",
+      "failed": "Nie udało się wyszukać zdjęcia",
+      "saveFailed": "Nie udało się zapisać zdjęcia",
+      "notFound": "Open Food Facts nie ma zdjęcia tego produktu.",
+      "hasPhoto": "Ten produkt ma już zdjęcie. Otwórz go ponownie, aby zobaczyć zdjęcie.",
+      "unavailable": "Nie udało się zapytać Open Food Facts. Sprawdź, czy jest włączone w Twoich dostawcach produktów."
+    }
   },
   "foodEntryView": {
     "saveChanges": "Zapisz zmiany wpisu",
@@ -6539,7 +6595,11 @@
     "confirmedDays_other": "Confirmed {{copied}} of {{count}} days",
     "confirmedDays_few": "Potwierdzono {{copied}} z {{count}} dni",
     "confirmedDays_many": "Potwierdzono {{copied}} z {{count}} dni",
-    "checkDays": "Sprawdź dziennik przed ponowną próbą: {{days}}"
+    "checkDays": "Sprawdź dziennik przed ponowną próbą: {{days}}",
+    "jumpTitle": "Przejść do {{day}}?",
+    "jumpMessage": "Otwórz dzień, na który skopiowano, lub zostań tutaj, aby skopiować coś innego.",
+    "jumpStay": "Zostań",
+    "jumpGo": "Przejdź do dnia"
   },
   "foodDelete": {
     "failed": "Nie udało się usunąć produktu",
@@ -7331,7 +7391,12 @@
     "logManually": "Dodaj ręcznie",
     "weightHelp": "Całkowita masa posiłku ułatwia określenie porcji, kalorii i makroskładników.",
     "descriptionHelp": "Wspomnij o sosach, olejach, dodatkach, nazwie restauracji lub innych ukrytych składnikach.",
-    "reviewHelp": "Oszacowanie ze zdjęcia to punkt wyjścia. Przed zapisaniem możesz wszystko edytować."
+    "reviewHelp": "Oszacowanie ze zdjęcia to punkt wyjścia. Przed zapisaniem możesz wszystko edytować.",
+    "tableScale": "Skala stołu",
+    "tableScaleFlat": "Trzymaj płasko, 25–35 cm nad stołem",
+    "tableScaleSteep": "Zbyt strome",
+    "tableScaleTilted": "Pochylone: mniej dokładne",
+    "tableScaleHelp": "Włącz ją przyciskiem na górze kamery. Skieruj telefon w dół na jedzenie na stole z około 25–35 cm i przesuwaj powoli na boki, aż skala będzie gotowa. Zmierzony rozmiar pomaga ocenić porcje. Jest przybliżony i nie waży jedzenia."
   },
   "barcode": {
     "title": "Kod kreskowy",
@@ -12029,7 +12094,10 @@
     "unreachableTitle": "Nie można połączyć się z serwerem",
     "unreachableSubtitle": "Sprawdź połączenie lub spróbuj ponownie.",
     "tryAgain": "Spróbuj ponownie",
-    "offlineWorkouts": "Rozpocznij zapisany trening offline"
+    "offlineWorkouts": "Rozpocznij zapisany trening offline",
+    "updateApp": "Zalecana aktualizacja aplikacji",
+    "updateServer": "Zalecana aktualizacja serwera",
+    "versionMismatch": "Aplikacja {{appVersion}} i serwer {{serverVersion}} różnią się wersją. Niektóre funkcje mogą nie działać zgodnie z oczekiwaniami."
   },
   "waterLog": {
     "title": "Napoje",
@@ -12726,6 +12794,10 @@
     "recipesTab": {
       "title": "Karta Przepisy",
       "description": "Pokazuj przepisy zamiast karty Biblioteka. Produkty, ćwiczenia i reszta Biblioteki pozostają oddalone o jedno dotknięcie."
+    },
+    "seasonal": {
+      "title": "Efekty sezonowe",
+      "description": "Śnieg w okresie Bożego Narodzenia, fajerwerki w okolicach Nowego Roku i Twoje Podsumowanie roku na Pulpicie."
     }
   },
   "offline": {
@@ -15043,5 +15115,70 @@
   "fastingLiveTimer": {
     "title": "Post",
     "goalAt": "Cel o {{time}}"
+  },
+  "seasonal": {
+    "posterLabel": "Wesołych Świąt i szczęśliwego Nowego Roku od SparkyFitness"
+  },
+  "yearInReview": {
+    "summarySleep": "Średni sen",
+    "volume": "Podniesiono {{amount}}",
+    "distance": "Pokonano {{amount}}",
+    "bestMonth": "Najlepszy miesiąc: {{month}}",
+    "favouriteWeekday": "Ulubiony dzień: {{day}}",
+    "topFoods": "Najczęściej zapisywane",
+    "summary": "Twój rok w liczbach",
+    "summaryVolume": "Podniesiony ciężar",
+    "summaryDistance": "Dystans",
+    "summaryStreak": "Najdłuższa seria",
+    "summaryFoodDays": "Dni z zapisanym jedzeniem",
+    "summarySteps": "Kroki",
+    "previousYear": "Poprzedni rok",
+    "nextYear": "Następny rok",
+    "open": "Podsumowanie roku",
+    "title": "Twój rok {{year}}",
+    "titleSoFar": "Twój rok {{year}} do tej pory",
+    "description": "Twoje treningi, serie, jedzenie, kroki i sen w tym roku",
+    "loadError": "Nie udało się wczytać Twojego roku.",
+    "empty": "Za mało zapisanych danych w tym roku.",
+    "previous": "Poprzedni slajd",
+    "next": "Następny slajd",
+    "cardTitle": "Twój rok {{year}} w podsumowaniu",
+    "dismiss": "Zamknij",
+    "workouts": "Treningi",
+    "workoutsLabel_one": "zapisany trening",
+    "workoutsLabel_other": "workouts logged",
+    "workoutsLabel_few": "zapisane treningi",
+    "workoutsLabel_many": "zapisanych treningów",
+    "activeHours_one": "{{hours}} aktywna godzina",
+    "activeHours_other": "{{hours}} active hours",
+    "activeHours_few": "{{hours}} aktywne godziny",
+    "activeHours_many": "{{hours}} aktywnych godzin",
+    "consistency": "Regularność",
+    "streakLabel_one": "dzień z rzędu, Twoja najdłuższa seria",
+    "streakLabel_other": "days in a row, your longest streak",
+    "streakLabel_few": "dni z rzędu, Twoja najdłuższa seria",
+    "streakLabel_many": "dni z rzędu, Twoja najdłuższa seria",
+    "trainedDays_one": "Trenowałeś przez {{count}} dzień",
+    "trainedDays_other": "You trained on {{count}} days",
+    "trainedDays_few": "Trenowałeś przez {{count}} dni",
+    "trainedDays_many": "Trenowałeś przez {{count}} dni",
+    "favourites": "Ulubione ćwiczenia",
+    "onDays_one": "w {{count}} dzień",
+    "onDays_other": "on {{count}} days",
+    "onDays_few": "w {{count}} dni",
+    "onDays_many": "w {{count}} dni",
+    "food": "Dziennik posiłków",
+    "foodLabel_one": "dzień z zapisanym jedzeniem",
+    "foodLabel_other": "days with food logged",
+    "foodLabel_few": "dni z zapisanym jedzeniem",
+    "foodLabel_many": "dni z zapisanym jedzeniem",
+    "stepsAndSleep": "Kroki i sen",
+    "stepsLabel_one": "krok",
+    "stepsLabel_other": "steps",
+    "stepsLabel_few": "kroki",
+    "stepsLabel_many": "kroków",
+    "hoursMinutes": "{{hours}} godz. {{minutes}} min",
+    "sleepLabel": "średni sen",
+    "cardHint": "Dotknij, aby wyświetlić"
   }
 }
