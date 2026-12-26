@@ -133,7 +133,10 @@ describe('SymptomHistoryScreen day list', () => {
       episodes: [],
       isLoading: false,
     });
-    (useSymptomDefinitions as jest.Mock).mockReturnValue({ definitions: [] });
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [],
+      isLoaded: true,
+    });
     (useSymptomFreeDays as jest.Mock).mockReturnValue({
       freeDays: [],
       isLoading: false,
@@ -164,6 +167,7 @@ describe('SymptomHistoryScreen day list', () => {
           is_pinned: false,
         },
       ],
+      isLoaded: true,
     });
     const legacyDisplay = entry({
       id: 'ep-legacy-display',
@@ -199,6 +203,79 @@ describe('SymptomHistoryScreen day list', () => {
     expect(screen.getAllByText('aura').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('migraine')).toBeTruthy();
     expect(screen.queryByText('Nausea')).toBeNull();
+  });
+
+  it('clears the selected filter when a loaded definitions refresh removes it', () => {
+    const initialDefinitions = [
+      {
+        id: 'nausea-definition',
+        name: 'nausea',
+        display_name: 'Nausea',
+        is_pinned: false,
+      },
+      {
+        id: 'migraine-definition',
+        name: 'migraine',
+        display_name: 'Migraine',
+        is_pinned: false,
+      },
+    ];
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: initialDefinitions,
+      isLoaded: true,
+    });
+    const screen = renderScreen();
+    const renderTree = () => (
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <SymptomHistoryScreen
+          navigation={mockNavigation}
+          route={{
+            key: 'SymptomHistory',
+            name: 'SymptomHistory',
+            params: undefined,
+          }}
+        />
+      </SafeAreaProvider>
+    );
+
+    fireEvent.press(screen.getAllByText('Migraine')[0]);
+    expect(screen.getAllByText('Migraine').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Nausea')).toHaveLength(1);
+
+    // A failed/unloaded read should not discard the active filter.
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [],
+      isLoaded: false,
+    });
+    screen.rerender(renderTree());
+    expect(screen.queryByText('Nausea')).toBeNull();
+
+    // Recovering the same loaded definitions keeps the selection intact.
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: initialDefinitions,
+      isLoaded: true,
+    });
+    screen.rerender(renderTree());
+    expect(screen.getAllByText('Migraine').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Nausea')).toHaveLength(1);
+
+    // Once definitions load without the selected ID, reset back to All.
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [initialDefinitions[0]],
+      isLoaded: true,
+    });
+    screen.rerender(renderTree());
+    expect(screen.getByText('Migraine')).toBeTruthy();
+    expect(screen.getAllByText('Nausea').length).toBeGreaterThanOrEqual(2);
+
+    // Stay cleared even if a later read fails or the list changes again.
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [],
+      isLoaded: false,
+    });
+    screen.rerender(renderTree());
+    expect(screen.getByText('Migraine')).toBeTruthy();
+    expect(screen.getByText('Nausea')).toBeTruthy();
   });
 
   it('lists an episode on a later day it covers, from the month the calendar shows', () => {

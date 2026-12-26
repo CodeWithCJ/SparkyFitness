@@ -64,7 +64,7 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
     string | null
   >(null);
 
-  const { definitions } = useSymptomDefinitions();
+  const { definitions, isLoaded: definitionsLoaded } = useSymptomDefinitions();
   const builtInLabels = getBuiltInSymptomLabels(t);
   const labelFor = (d: SymptomDefinitionResponse) =>
     getSymptomNameLabel(builtInLabels, d.name, d.display_name || d.name);
@@ -185,6 +185,10 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
   const selectedDefinition = selectedSymptomFilter
     ? definitions.find((d) => d.id === selectedSymptomFilter)
     : undefined;
+  if (definitionsLoaded && selectedSymptomFilter && !selectedDefinition) {
+    setSelectedSymptomFilter(null);
+  }
+
   const filteredEntries = selectedSymptomFilter
     ? selectedDefinition
       ? dayEntries.filter((e) =>
