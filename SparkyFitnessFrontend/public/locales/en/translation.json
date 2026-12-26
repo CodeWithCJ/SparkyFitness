@@ -1,5 +1,21 @@
 {
+  "diarySelection": {
+    "select": "Select",
+    "selectEntry": "Select {{name}}",
+    "count": "{{count}} selected",
+    "copyTitle": "Copy selected entries",
+    "move": "Move",
+    "moveTitle": "Move selected entries",
+    "moveDescription": "Choose a date and meal. Eaten times will stay the same.",
+    "moveTo": "Move to",
+    "moved": "Entries moved",
+    "deleteTitle": "Delete selected entries?",
+    "deleteDescription": "{{count}} selected. This cannot be undone."
+  },
   "mealCopy": {
+    "selectedEntries": "Selected entries",
+    "entriesResult": "Entries copied: {{copied}}",
+    "updateEntries": "Update your server to copy selected diary entries.",
     "toDate": "Copy meal to date",
     "retryTitle": "Retry original copy?",
     "now": "Use current time",

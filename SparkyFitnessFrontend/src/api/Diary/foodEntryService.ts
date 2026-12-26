@@ -6,7 +6,11 @@ import type {
   LastCookedFoodEntryResponse,
 } from '@workspace/shared';
 import { batchFoodDiaryImportRows } from '@workspace/shared';
-import { type MealCopyRequest, supportsMealCopies } from '@workspace/shared';
+import {
+  type MealCopyRequest,
+  type MoveDiaryEntriesBody,
+  supportsMealCopies,
+} from '@workspace/shared';
 import { apiCall, HttpApiError } from '../api';
 import { buildImageFormData } from '../imageRequest';
 import type { MealFood } from '@/types/meal';
@@ -210,7 +214,10 @@ export const loadDiaryGoals = async (
   return response;
 };
 
-export const canCopyMealsAtomically = () =>
+export const moveDiaryEntries = (body: MoveDiaryEntriesBody) =>
+  apiCall<void>('/food-entries/move', { method: 'POST', body });
+
+export const canCopyMealsAtomically = (requireEntries = false) =>
   supportsMealCopies(
     () =>
       apiCall('/v2/meal-copies/capabilities', {
@@ -220,7 +227,8 @@ export const canCopyMealsAtomically = () =>
     (error) =>
       error instanceof HttpApiError && error.status === 404
         ? error.message
-        : undefined
+        : undefined,
+    requireEntries
   );
 
 export const submitMealCopy = (body: MealCopyRequest) =>
