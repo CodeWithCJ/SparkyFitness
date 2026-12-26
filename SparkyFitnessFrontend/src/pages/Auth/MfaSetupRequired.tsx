@@ -12,7 +12,7 @@ import MFASettings from '@/pages/Settings/MFASettings';
 
 interface MfaSetupRequiredProps {
   emailCodesAvailable: boolean;
-  /** Two-step sign-in is on now; the page waits for Continue so the recovery codes can be saved. */
+  /** Two-step sign-in is on now; the page waits for Continue so the person reads where to create recovery codes. */
   done: boolean;
   onContinue: () => void;
   onSignOut: () => void;
@@ -52,8 +52,8 @@ const MfaSetupRequired = ({
               className="rounded-md border p-3 text-sm text-success"
             >
               {t(
-                'auth.mfaSetupRequired.done',
-                'Two-step sign-in is on. Save your recovery codes below, then continue.'
+                'auth.mfaSetupRequired.doneCreateCodes',
+                'Two-step sign-in is on. Press Continue, then create recovery codes in Settings under Account Security.'
               )}
             </p>
           )}

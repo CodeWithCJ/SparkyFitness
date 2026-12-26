@@ -13,8 +13,9 @@ Each section is on its own page, because each one carries a warning that is easy
 | Global AI Service Settings | One AI service for every account, paid by the server | [Global AI Service](/features/settings/admin/global-ai) |
 | Global Data Providers | Food and exercise libraries that everyone can search | [Global Data Providers](/features/settings/admin/data-providers) |
 | Challenges | Group challenges and leaderboards, on or off for the server | [Challenges](/features/settings/admin/challenges) |
+| Child accounts | Allow new child accounts, off by default | [Child Accounts](/features/child-accounts) |
 | Backup Settings | Scheduled and manual copies of the data, and restore | [Backups](/features/settings/admin/backups) |
-| User Management | Every account, with reset, disable and delete | [User Management](/features/settings/admin/users) |
+| User Management | Every account, with invite, reset, disable and delete | [User Management](/features/settings/admin/users) |
 
 ## How a change saves
 
