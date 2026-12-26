@@ -362,10 +362,12 @@ describe('loadMetricDays: food, mood and body', () => {
       USER,
       ...range
     );
-    expect(compareRepository.getFoodLoggedDays).toHaveBeenCalledWith(
-      USER,
-      ...range
-    );
+    // Caffeine synced on its own makes a day count for caffeine only.
+    expect(vi.mocked(compareRepository.getFoodLoggedDays).mock.calls).toEqual([
+      [USER, ...range, false],
+      [USER, ...range, true],
+      [USER, ...range, false],
+    ]);
   });
 
   it('a day with only supplements logged is missing for every food metric', async () => {

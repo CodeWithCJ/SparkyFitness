@@ -479,7 +479,8 @@ async function loadFood(
 
 /**
  * One nutrient's total per day, on days with food logged (a day with only a supplement
- * is not a food day, so it reads as missing, not as a near-zero intake).
+ * is not a food day, so it reads as missing, not as a near-zero intake). Caffeine synced on
+ * its own is a real caffeine reading, so its day counts for caffeine only.
  */
 export async function loadFoodNutrientDays(
   userId: string,
@@ -489,7 +490,12 @@ export async function loadFoodNutrientDays(
 ): Promise<DaySeries> {
   const [rows, foodDays]: [NutritionTotalsRow[], string[]] = await Promise.all([
     reportRepository.getDailyNutritionTotalsRange(userId, from, to),
-    compareRepository.getFoodLoggedDays(userId, from, to),
+    compareRepository.getFoodLoggedDays(
+      userId,
+      from,
+      to,
+      column === 'caffeine_mg'
+    ),
   ]);
   const logged = new Set(foodDays);
   const out: DaySeries = {};

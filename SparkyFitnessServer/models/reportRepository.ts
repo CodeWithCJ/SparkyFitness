@@ -31,6 +31,7 @@ import {
   supplementCountable,
   supplementFixedSubquery,
 } from './supplementSql.js';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 async function getNutritionData(
   userId: string,
   startDate: string,
@@ -226,7 +227,8 @@ async function getTabularFoodData(
           (fe.added_sugars * fe.quantity / fe.serving_size) AS added_sugars,
           fe.serving_size,
           fe.serving_unit,
-          fe.food_entry_meal_id${
+          fe.food_entry_meal_id,
+          ${standaloneCaffeineSql('fe')} AS is_standalone_caffeine${
             customNutrientsSelectCTE
               ? ',\n          ' + customNutrientsSelectCTE
               : ''
@@ -271,7 +273,8 @@ async function getTabularFoodData(
         cfe.added_sugars AS known_added_sugars,
         cfe.serving_size,
         cfe.serving_unit,
-        cfe.food_entry_meal_id${
+        cfe.food_entry_meal_id,
+        cfe.is_standalone_caffeine${
           customNutrientsSelectOuter
             ? ',\n        ' + customNutrientsSelectOuter
             : ''
@@ -364,7 +367,8 @@ async function getTabularFoodData(
         SUM(cfe_meal.added_sugars) AS known_added_sugars,
         1 AS serving_size, -- Treat meal as single serving unit for calculations
         'serving' AS serving_unit,
-        fem.id AS food_entry_meal_id${
+        fem.id AS food_entry_meal_id,
+        FALSE AS is_standalone_caffeine${
           customNutrientsSelectMealAgg
             ? ',\n        ' + customNutrientsSelectMealAgg
             : ''
@@ -863,7 +867,8 @@ async function getDailyNutritionTotalsRange(
     rangeSelects += `,\n              ${legacyAmbiguousEntryCount}`;
     // Days with only supplements come back too (see the UNION below); this
     // lets a caller tell them from days with food logged.
-    rangeSelects += ',\n              COUNT(fe.id)::int AS food_entry_count';
+    // Standalone synced caffeine is in the sums above but is not food logged.
+    rangeSelects += `,\n              COUNT(fe.id) FILTER (WHERE NOT ${standaloneCaffeineSql('fe')})::int AS food_entry_count`;
     const result = await client.query(
       `SELECT d.entry_date,
               ${rangeSelects}
@@ -915,6 +920,7 @@ async function getMealNutritionTotals(userId: string, date: string) {
        FROM food_entries fe
        LEFT JOIN meal_types mt ON mt.id = fe.meal_type_id
        WHERE fe.user_id = $1 AND fe.entry_date = $2
+         AND NOT ${standaloneCaffeineSql('fe')}
        GROUP BY mt.id, mt.name, mt.sort_order
        ORDER BY mt.sort_order NULLS LAST, mt.name NULLS LAST, mt.id`,
       [userId, date]

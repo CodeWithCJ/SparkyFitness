@@ -5,6 +5,7 @@ import {
   setVolumeSql,
 } from '../utils/exerciseLoadSql.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 
 // Raw per-day values the compare report pairs up. Every query is user-scoped
 // (RLS via getClient) and dates stay calendar-day strings.
@@ -215,17 +216,22 @@ async function getCheckInDays(userId: string, from: string, to: string) {
   }));
 }
 
-/** Days with at least one food entry. Supplements alone do not make a food day: a vitamin-only day would read as a near-zero intake. */
+/**
+ * Days with at least one food entry. Supplements alone do not make a food day: a vitamin-only day would read as a near-zero intake.
+ * Caffeine synced on its own does not either, unless `includeStandaloneCaffeine` asks for the days that have a caffeine reading.
+ */
 async function getFoodLoggedDays(
   userId: string,
   from: string,
-  to: string
+  to: string,
+  includeStandaloneCaffeine = false
 ): Promise<string[]> {
   const rows = await query<{ day: string }>(
     userId,
     `SELECT DISTINCT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day
        FROM food_entries
       WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
+        ${includeStandaloneCaffeine ? '' : `AND NOT ${standaloneCaffeineSql('food_entries')}`}
       ORDER BY day ASC`,
     [userId, from, to]
   );

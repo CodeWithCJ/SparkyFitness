@@ -27,6 +27,7 @@ import { CustomCategoriesResponse } from '@workspace/shared';
 import { formatHeight, formatWeight } from './unitConversions';
 import type { DailyCalorieBalanceRow } from '@workspace/shared';
 import { toCsvLine } from './csvLine';
+import { isListedFood } from './standaloneCaffeine';
 
 /**
  * The day's real calorie budget from a server-computed balance row.
@@ -456,7 +457,7 @@ export const exportFoodDiary = async ({
           return;
         }
         // Add individual entries
-        entries.forEach((entry) => {
+        entries.filter(isListedFood).forEach((entry) => {
           const foodName =
             (entry.food_name as string) || (entry.foods?.name as string) || '';
           const brandName =
