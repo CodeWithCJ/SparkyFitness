@@ -18,6 +18,7 @@ import {
   getImportedEntriesWithoutHeartRate,
   getImportedSessionsWithoutHeartRate,
   type ImportedSessionWithoutHeartRate,
+  type WorkoutEntryWithoutHeartRate,
 } from '../models/workoutTelemetryRepository.js';
 import exerciseEntryService from './exerciseEntryService.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -227,6 +228,28 @@ export function sessionWindow(
       ?.startMs ??
     null;
   return rawWorkoutWindow(session, entryStartMs) ?? fromEntry;
+}
+
+/**
+ * The entry as it was read, when `sessionWindow` took any of the workout's
+ * timing from it, so the write can check under the entry's lock that it still
+ * has that timing. Undefined when the raw record alone gave the span: an edit
+ * of the entry does not move that, and must not hold up the fill.
+ */
+export function entryBehindWindow(
+  session: ImportedSessionWithoutHeartRate
+): WorkoutEntryWithoutHeartRate | undefined {
+  if (session.own_entry_time === null || rawWorkoutWindow(session, null)) {
+    return undefined;
+  }
+  return {
+    id: session.id,
+    workout_id: session.workout_id,
+    entry_date: session.entry_date,
+    entry_time: session.own_entry_time,
+    record_timezone: session.record_timezone,
+    duration_minutes: session.duration_minutes,
+  };
 }
 
 /** How often a pass waiting for another one of the same user tries again. */
@@ -597,6 +620,9 @@ async function attachChunk(
           undefined,
           {
             onlyIfSessionHasNoHeartRate: true,
+            // Moved since the read: its readings are of the old time, and a
+            // filled workout is never filled again. The next sync retries.
+            onlyIfUnchanged: entryBehindWindow(session),
             // The tags on the stored series are what say these readings are
             // taken, so heart rate is not kept without them.
             requireHeartRateSeries: true,

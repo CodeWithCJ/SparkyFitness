@@ -641,6 +641,13 @@ export async function getHrZonesForExerciseEntry(
  */
 export interface ImportedSessionWithoutHeartRate {
   id: string;
+  /** The session, or the entry's own id when it is in none. */
+  workout_id: string;
+  /**
+   * This entry's own start time. `entry_time` is the session's earliest, which
+   * another of its entries can hold.
+   */
+  own_entry_time: string | null;
   entry_date: string;
   /** Null only for a single entry timed by its raw record alone. */
   entry_time: string | null;
@@ -677,13 +684,15 @@ export async function getImportedSessionsWithoutHeartRate(
   const client = await getClient(userId);
   try {
     const res = (await client.query(
-      `SELECT id, entry_date, entry_time, record_timezone, duration_minutes,
+      `SELECT id, session_id::text AS workout_id, own_entry_time,
+              entry_date, entry_time, record_timezone, duration_minutes,
               workout_start_time, workout_end_time, workout_date,
               workout_duration_seconds
        FROM (
          SELECT DISTINCT ON (exercise_preset_entry_id)
                 id,
                 exercise_preset_entry_id AS session_id,
+                exercise_entries.entry_time::text AS own_entry_time,
                 to_char(entry_date, 'YYYY-MM-DD') AS entry_date,
                 (MIN(entry_time) OVER session)::text AS entry_time,
                 record_timezone,
@@ -776,6 +785,8 @@ export async function getImportedEntriesWithoutHeartRate(
   try {
     const res = (await client.query(
       `SELECT e.id,
+              e.id::text AS workout_id,
+              e.entry_time::text AS own_entry_time,
               to_char(e.entry_date, 'YYYY-MM-DD') AS entry_date,
               e.entry_time::text AS entry_time,
               e.record_timezone,

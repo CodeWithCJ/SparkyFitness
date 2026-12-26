@@ -16,6 +16,7 @@ import { getSystemClient } from '../db/poolManager.js';
 import {
   attachHeartRateToImportedWorkouts,
   chooseSource,
+  entryBehindWindow,
   rawWorkoutWindow,
   readingsBySource,
   sessionWindow,
@@ -96,6 +97,8 @@ function session(
 ): ImportedSessionWithoutHeartRate {
   return {
     id,
+    workout_id: 'session-1',
+    own_entry_time: '13:16:00',
     entry_date: '2026-11-25',
     entry_time: '13:16:00',
     record_timezone: null,
@@ -221,6 +224,38 @@ describe('readingsBySource', () => {
     );
 
     expect(source!.during).toHaveLength(14);
+  });
+});
+
+describe('entryBehindWindow', () => {
+  it('is the entry as read when the window comes from it', () => {
+    // Its own start, not the session's earliest: the check locks this entry.
+    expect(entryBehindWindow({ ...session(), entry_time: '13:10:00' })).toEqual(
+      {
+        id: 'entry-owner',
+        workout_id: 'session-1',
+        entry_date: '2026-11-25',
+        entry_time: '13:16:00',
+        record_timezone: null,
+        duration_minutes: 13,
+      }
+    );
+  });
+
+  it('is the entry when the raw record has a length but no start', () => {
+    expect(
+      entryBehindWindow({ ...session(), workout_duration_seconds: '780' })
+    ).toBeDefined();
+  });
+
+  it('is nothing when the raw record alone gives the window', () => {
+    expect(
+      entryBehindWindow({
+        ...session(),
+        workout_date: '2026-11-25T12:16:00Z',
+        workout_duration_seconds: '780',
+      })
+    ).toBeUndefined();
   });
 });
 
@@ -703,6 +738,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
     ).mock.calls;
     expect(calls[0]![11]).toEqual({
       onlyIfSessionHasNoHeartRate: true,
+      onlyIfUnchanged: entryBehindWindow(session('entry-a')),
       requireHeartRateSeries: true,
     });
     // The overlap the first one would have taken stays with the second.

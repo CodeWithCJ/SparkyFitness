@@ -16,10 +16,14 @@ import { endPool } from '../db/poolManager.js';
 import exerciseEntryService from '../services/exerciseEntryService.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import { upsertSamplesByDay } from '../services/healthMetricSampleWriter.js';
-import { attachHeartRateToImportedWorkouts } from '../services/importedWorkoutHeartRate.js';
+import {
+  attachHeartRateToImportedWorkouts,
+  entryBehindWindow,
+} from '../services/importedWorkoutHeartRate.js';
 import {
   getImportedEntriesWithoutHeartRate,
   getImportedSessionsWithoutHeartRate,
+  type WorkoutEntryWithoutHeartRate,
 } from '../models/workoutTelemetryRepository.js';
 
 function ownerClient() {
@@ -102,7 +106,10 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
       )
     ).rows[0] as { avg: number | null; max: number | null; zones: number };
 
-  const fill = (entryId: string) =>
+  const fill = (
+    entryId: string,
+    options: { onlyIfUnchanged?: WorkoutEntryWithoutHeartRate } = {}
+  ) =>
     exerciseEntryService.attachWatchTelemetryToExerciseEntry(
       userId,
       userId,
@@ -115,7 +122,7 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
       undefined,
       'Fitbit',
       undefined,
-      { onlyIfSessionHasNoHeartRate: true }
+      { onlyIfSessionHasNoHeartRate: true, ...options }
     );
 
   beforeAll(async () => {
@@ -287,6 +294,33 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
       workout_date: '2026-11-25T12:16:00Z',
       workout_duration_seconds: '780',
     });
+  });
+
+  it('writes nothing when the entry it was timed by has moved since', async () => {
+    const [timed] = await insertSession();
+    const candidate = (
+      await getImportedSessionsWithoutHeartRate(
+        userId,
+        '2026-11-25',
+        '2026-11-25',
+        ['Liftosaur']
+      )
+    ).find(({ id }) => id === timed)!;
+    const onlyIfUnchanged = entryBehindWindow(candidate);
+    expect(onlyIfUnchanged).toBeDefined();
+    const moveTo = (time: string) =>
+      db.query(
+        'UPDATE public.exercise_entries SET entry_time = $2 WHERE id = $1',
+        [timed, time]
+      );
+
+    await moveTo('18:00:00');
+    expect(await fill(timed, { onlyIfUnchanged })).toBe(false);
+    expect((await heartRate(timed)).avg).toBeNull();
+
+    await moveTo('12:16:00');
+    expect(await fill(timed, { onlyIfUnchanged })).toBe(true);
+    expect((await heartRate(timed)).avg).toBe(117);
   });
 
   it('times a Strava entry by the newest summary when its detail fetch failed', async () => {
