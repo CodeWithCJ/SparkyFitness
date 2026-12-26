@@ -1,12 +1,20 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import {
+  fireEvent,
+  render,
+  renderAsync,
+  screen,
+} from '@testing-library/react-native';
 import type { DailyScoresResponse } from '@workspace/shared';
 import DailyScoresDashboardCard, {
   DailyScoresView,
-} from '../../src/components/DailyScoresDashboardCard';
+} from '../../src/components/dashboard/cards/dailyScores/DailyScoresDashboardCard';
 import { useDailyScores } from '../../src/hooks/useDailyScores';
 import { initializeI18n } from '../../src/localization/i18n';
-import { useDiaryDateStore } from '../../src/stores/diaryDateStore';
+import DashboardCardHost from '../../src/components/dashboard/DashboardCardHost';
+import { newDashboardCard } from '../../src/utils/dashboardLayout';
+import { refreshDashboardCards } from '../../src/utils/refreshDashboardCards';
+import { QueryClient } from '@tanstack/react-query';
 
 jest.mock('../../src/components/ProgressRing', () => {
   const { View } = require('react-native');
@@ -144,13 +152,21 @@ describe('DailyScoresView', () => {
 });
 
 describe('DailyScoresDashboardCard', () => {
+  const card = newDashboardCard('dailyScores');
+  const props = {
+    instanceId: card.id,
+    size: { columnSpan: card.columnSpan, rowSpan: card.rowSpan },
+    date: '2026-11-02',
+    isConnected: true,
+    settings: undefined,
+  };
   it('draws nothing while there is no answer and no error', () => {
     jest.mocked(useDailyScores).mockReturnValue({
       scores: undefined,
       isLoading: true,
       isError: false,
     });
-    render(<DailyScoresDashboardCard />);
+    render(<DailyScoresDashboardCard {...props} />);
     expect(screen.queryByTestId('daily-scores-dashboard-card')).toBeNull();
   });
 
@@ -160,19 +176,27 @@ describe('DailyScoresDashboardCard', () => {
       isLoading: false,
       isError: true,
     });
-    render(<DailyScoresDashboardCard />);
+    render(<DailyScoresDashboardCard {...props} />);
     expect(screen.getByText('Could not load your daily scores.')).toBeTruthy();
   });
 
-  it("shows the Dashboard's day and opens the details on it", () => {
+  it("shows the Dashboard's day and opens the details on it", async () => {
     jest.mocked(useDailyScores).mockReturnValue({
       scores: scores(),
       isLoading: false,
       isError: false,
     });
-    useDiaryDateStore.getState().setSelectedDate('2026-11-02');
     const navigate = jest.fn();
-    render(<DailyScoresDashboardCard navigation={{ navigate } as never} />);
+    const host = (date: string) => (
+      <DashboardCardHost
+        card={card}
+        date={date}
+        isConnected
+        navigation={{ navigate } as never}
+      />
+    );
+    const view = await renderAsync(host('2026-11-01'));
+    await view.rerenderAsync(host('2026-11-02'));
     expect(jest.mocked(useDailyScores)).toHaveBeenCalledWith(
       '2026-11-02',
       expect.any(Boolean)
@@ -180,6 +204,23 @@ describe('DailyScoresDashboardCard', () => {
     fireEvent.press(screen.getByTestId('daily-scores-dashboard-card'));
     expect(navigate).toHaveBeenCalledWith('DailyScoresDetail', {
       date: '2026-11-02',
+    });
+  });
+
+  it('refreshes active Daily Scores queries only when the card is eligible', async () => {
+    const client = new QueryClient();
+    const invalidate = jest.spyOn(client, 'invalidateQueries');
+    await refreshDashboardCards(
+      [newDashboardCard('hydration')],
+      props.date,
+      client
+    );
+    expect(invalidate).not.toHaveBeenCalled();
+    await refreshDashboardCards([card, card], props.date, client);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ['dailyScores'],
+      type: 'active',
     });
   });
 });

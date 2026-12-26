@@ -2,31 +2,22 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import type { CompositeNavigationProp } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { DailyScoresResponse } from '@workspace/shared';
 
-import Icon from './Icon';
-import ProgressRing from './ProgressRing';
-import { formatLocalizedNumber } from '../localization';
-import { useDailyScores } from '../hooks/useDailyScores';
-import { useDiaryDateStore } from '../stores/diaryDateStore';
+import Icon from '../../../Icon';
+import ProgressRing from '../../../ProgressRing';
+import { formatLocalizedNumber } from '../../../../localization';
+import { useDailyScores } from '../../../../hooks/useDailyScores';
 import {
   DAILY_SCORE_COLOR_VARS,
   recoverySubLabel,
   sleepSubLabel,
   strainSubLabel,
-} from '../utils/dailyScoreCopy';
-import type { RootStackParamList, TabParamList } from '../types/navigation';
+} from '../../../../utils/dailyScoreCopy';
+import type { DashboardCardProps } from '../defineDashboardCard';
 
 const RING_SIZE = 84;
 const RING_STROKE = 9;
-
-export type DailyScoresDashboardCardNavigation = CompositeNavigationProp<
-  BottomTabNavigationProp<TabParamList, 'Dashboard'>,
-  NativeStackNavigationProp<RootStackParamList>
->;
 
 interface DailyScoresViewProps {
   scores: DailyScoresResponse;
@@ -147,20 +138,16 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
   );
 };
 
-interface DailyScoresDashboardCardProps {
-  navigation?: DailyScoresDashboardCardNavigation;
-}
-
 /**
  * The Dashboard's Recovery, Strain and Sleep rings for the day the Dashboard
  * shows, so going back a day there shows that day's scores. A failed first
  * request says so; while it loads nothing is drawn, so the card does not flash.
  */
-const DailyScoresDashboardCard: React.FC<DailyScoresDashboardCardProps> = ({
-  navigation,
+const DailyScoresDashboardCard: React.FC<DashboardCardProps> = ({
+  date,
+  onPress,
 }) => {
   const { t } = useTranslation();
-  const date = useDiaryDateStore((s) => s.selectedDate);
   const { scores, isError } = useDailyScores(date, true);
 
   if (!scores && isError) {
@@ -181,16 +168,7 @@ const DailyScoresDashboardCard: React.FC<DailyScoresDashboardCardProps> = ({
     );
   }
   if (!scores) return null;
-  return (
-    <DailyScoresView
-      scores={scores}
-      onPressDetails={
-        navigation
-          ? () => navigation.navigate('DailyScoresDetail', { date })
-          : undefined
-      }
-    />
-  );
+  return <DailyScoresView scores={scores} onPressDetails={onPress} />;
 };
 
 export default DailyScoresDashboardCard;

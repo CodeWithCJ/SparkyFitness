@@ -88,7 +88,6 @@ import ChallengesCard from '../components/challenges/ChallengesCard';
 import { challengesQueryKeyRoot } from '../hooks/useChallenges';
 import ProgressPhotosCard from '../components/ProgressPhotosCard';
 import TrainingLoadDashboardCard from '../components/TrainingLoadDashboardCard';
-import DailyScoresDashboardCard from '../components/DailyScoresDashboardCard';
 import { DASHBOARD_TWO_COLUMN_MIN_WIDTH } from '../components/ReadableWidthLayout';
 import SegmentedControl, { type Segment } from '../components/SegmentedControl';
 import StatusView from '../components/StatusView';
@@ -126,7 +125,6 @@ import {
   pregnancyCurrentQueryKey,
   pregnancyOverviewQueryKey,
   trainingLoadRootQueryKey,
-  dailyScoresRootQueryKey,
   waterContainersQueryKey,
   customReportsQueryKey,
   customReportDataQueryKeyRoot,
@@ -804,7 +802,6 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         hasCard('challenges') && invalidate(challengesQueryKeyRoot),
         hasCard('trainingLoad') &&
           invalidate(trainingLoadRootQueryKey, fitnessFatigueRootQueryKey),
-        hasCard('dailyScores') && invalidate(dailyScoresRootQueryKey),
         hasCard('progressPhotos') && invalidate(checkInPhotosRootQueryKey),
         hasCard('askSparky') && invalidate(coachUnreadQueryKey),
       ]);
@@ -1495,13 +1492,6 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                 return (
                   <TrainingLoadDashboardCard
                     key="trainingLoad"
-                    navigation={navigation}
-                  />
-                );
-              case 'dailyScores':
-                return (
-                  <DailyScoresDashboardCard
-                    key="dailyScores"
                     navigation={navigation}
                   />
                 );

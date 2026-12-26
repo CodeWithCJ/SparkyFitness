@@ -1,3 +1,4 @@
+import dailyScores from '../components/dashboard/cards/dailyScores';
 import sampleChart from '../components/dashboard/cards/sampleChart';
 import type {
   DashboardCardMetadata,
@@ -25,19 +26,7 @@ const catalog = [
     defaultVisible: true,
     dependencies: ['summary'],
   },
-  {
-    key: 'dailyScores',
-    title: (t) =>
-      t('dashboardSettings.dailyScores', { defaultValue: 'Daily Scores' }),
-    description: (t) =>
-      t('dashboardSettings.dailyScoresSubtitle', {
-        defaultValue:
-          'Show Recovery, Strain and Sleep scores against your own history',
-      }),
-    category: 'activity',
-    preview: 'progress',
-    defaultVisible: true,
-  },
+  dailyScores,
   {
     key: 'askSparky',
     title: (t) =>
