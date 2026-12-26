@@ -4,7 +4,7 @@
  * "what did I eat" read and stay in the caffeine estimate, the day's totals and
  * the export.
  *
- * Skipped unless a test database is reachable.
+ * Skipped unless a test database is reachable; REQUIRE_TEST_DB=1 makes that a failure.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -26,6 +26,7 @@ import reportRepository from '../models/reportRepository.js';
 import symptomContextRepository from '../models/symptomContextRepository.js';
 import yearInReviewRepository from '../models/yearInReviewRepository.js';
 import { getActiveCaffeineKinetics } from '../services/caffeineKineticsService.js';
+import { loadFoodNutrientDays } from '../services/compareService.js';
 import { getDailySummary } from '../services/dailySummaryService.js';
 import { createOrReplayMealCopy } from '../services/mealCopyService.js';
 import { processHealthData } from '../services/measurementService.js';
@@ -44,16 +45,28 @@ function ownerClient() {
 }
 
 async function isDbReachable(): Promise<boolean> {
-  if (process.env.SKIP_RLS_MATRIX === '1') return false;
-  if (!process.env.SPARKY_FITNESS_DB_HOST) return false;
-  if (!/(^|[_-])test([_-]|$)/i.test(process.env.SPARKY_FITNESS_DB_NAME ?? ''))
+  // CI provisions the database for this file: a missing or unsafe setting,
+  // or a failed probe, is a failure there, not a reason to skip.
+  const required = process.env.REQUIRE_TEST_DB === '1';
+  if (process.env.SKIP_RLS_MATRIX === '1' && !required) return false;
+  const configured =
+    !!process.env.SPARKY_FITNESS_DB_HOST &&
+    /(^|[_-])test([_-]|$)/i.test(process.env.SPARKY_FITNESS_DB_NAME ?? '');
+  if (!configured) {
+    if (required) {
+      throw new Error(
+        'REQUIRE_TEST_DB=1 needs SPARKY_FITNESS_DB_HOST and a SPARKY_FITNESS_DB_NAME containing "test".'
+      );
+    }
     return false;
+  }
   const probe = ownerClient();
   try {
     await probe.connect();
     await probe.query('SELECT 1');
     return true;
-  } catch {
+  } catch (error) {
+    if (required) throw error;
     return false;
   } finally {
     await probe.end().catch(() => {});
@@ -197,6 +210,23 @@ describe.runIf(RUN)('standalone synced caffeine', () => {
       'Cappuccino',
     ]);
     expect(latest.totalCount).toBe(1);
+  });
+
+  it('keeps a caffeine-only day in the caffeine series only', async () => {
+    const caffeine = await loadFoodNutrientDays(
+      userId,
+      'caffeine_mg',
+      PREVIOUS_DAY,
+      DAY
+    );
+    expect(caffeine).toEqual({ [PREVIOUS_DAY]: 100, [DAY]: 412 });
+    const calories = await loadFoodNutrientDays(
+      userId,
+      'calories',
+      PREVIOUS_DAY,
+      DAY
+    );
+    expect(Object.keys(calories)).toEqual([DAY]);
   });
 
   it('leaves them out of the food log signals', async () => {
