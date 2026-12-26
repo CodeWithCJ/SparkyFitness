@@ -182,16 +182,18 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
     [listEntries, selectedDate, zoneToday, timezone]
   );
 
-  const selectedDefinition = definitions.find(
-    (d) => d.name === selectedSymptomFilter
-  );
+  const selectedDefinition = selectedSymptomFilter
+    ? definitions.find((d) => d.id === selectedSymptomFilter)
+    : undefined;
   const filteredEntries = selectedSymptomFilter
-    ? dayEntries.filter((e) =>
-        e.symptom_id && selectedDefinition
-          ? e.symptom_id === selectedDefinition.id
-          : e.symptom_name_snapshot === selectedSymptomFilter ||
-            e.symptom_name_snapshot === selectedDefinition?.display_name
-      )
+    ? selectedDefinition
+      ? dayEntries.filter((e) =>
+          e.symptom_id
+            ? e.symptom_id === selectedDefinition.id
+            : e.symptom_name_snapshot === selectedDefinition.name ||
+              e.symptom_name_snapshot === selectedDefinition.display_name
+        )
+      : []
     : dayEntries;
 
   const formatDuration = (start: string | null, end: string | null) => {
@@ -250,12 +252,12 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
           </TouchableOpacity>
 
           {filterChoices.map((d) => {
-            const isSelected = selectedSymptomFilter === d.name;
+            const isSelected = selectedSymptomFilter === d.id;
             return (
               <TouchableOpacity
                 key={d.id}
                 onPress={() =>
-                  setSelectedSymptomFilter(isSelected ? null : d.name)
+                  setSelectedSymptomFilter(isSelected ? null : d.id)
                 }
                 className={`px-3 py-1.5 rounded-full border ${
                   isSelected

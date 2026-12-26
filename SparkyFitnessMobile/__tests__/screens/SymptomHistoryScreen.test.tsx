@@ -148,7 +148,7 @@ describe('SymptomHistoryScreen day list', () => {
     jest.useRealTimers();
   });
 
-  it('sorts filter chips by display name and filters renamed symptoms by their ID', () => {
+  it('sorts filter chips by display name and filters renamed and unlinked symptoms', () => {
     (useSymptomDefinitions as jest.Mock).mockReturnValue({
       definitions: [
         {
@@ -165,15 +165,39 @@ describe('SymptomHistoryScreen day list', () => {
         },
       ],
     });
+    const legacyDisplay = entry({
+      id: 'ep-legacy-display',
+      symptom_id: null,
+      symptom_name_snapshot: 'aura',
+      entry_date: '2026-10-14',
+      started_at: '2026-10-14T08:00:00.000Z',
+      ended_at: '2026-10-14T09:00:00.000Z',
+    });
+    const legacyName = entry({
+      id: 'ep-legacy-name',
+      symptom_id: null,
+      symptom_name_snapshot: 'migraine',
+      entry_date: '2026-10-15',
+      started_at: '2026-10-15T08:00:00.000Z',
+      ended_at: '2026-10-15T09:00:00.000Z',
+    });
+    mockEntriesDetailed.mockReturnValue({
+      entries: [migraine, nausea, legacyDisplay, legacyName],
+      isLoading: false,
+      refetch: jest.fn(),
+    } as unknown as ReturnType<typeof useSymptomEntriesDetailed>);
     const screen = renderScreen();
 
     expect(
       screen
         .getAllByText(/^(All|aura|Vertigo)$/)
+        .slice(0, 3)
         .map((chip) => chip.props.children)
     ).toEqual(['All', 'aura', 'Vertigo']);
-    fireEvent.press(screen.getByText('aura'));
+    fireEvent.press(screen.getAllByText('aura')[0]);
     expect(screen.getByText('Migraine')).toBeTruthy();
+    expect(screen.getAllByText('aura').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('migraine')).toBeTruthy();
     expect(screen.queryByText('Nausea')).toBeNull();
   });
 
