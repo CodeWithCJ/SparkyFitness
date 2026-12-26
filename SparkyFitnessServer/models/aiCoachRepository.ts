@@ -314,6 +314,34 @@ async function getLastDayWithSignal(
   }
 }
 
+/** The direction each of a coach's rules last reported after `afterDay`, for
+ * messages about a link between two things (`template_params.sign`). */
+async function getLastSignsByRule(
+  userId: string,
+  coachId: string,
+  afterDay: string
+): Promise<Map<string, string>> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT DISTINCT ON (rule_key) rule_key, template_params->>'sign' AS sign
+       FROM coach_nudges
+       WHERE user_id = $1 AND coach_id = $2 AND local_day > $3
+         AND template_params->>'sign' IS NOT NULL
+       ORDER BY rule_key, local_day DESC, created_at DESC`,
+      [userId, coachId, afterDay]
+    );
+    return new Map(
+      result.rows.map((row: { rule_key: string; sign: string }) => [
+        row.rule_key,
+        row.sign,
+      ])
+    );
+  } finally {
+    client.release();
+  }
+}
+
 /** Rules that already spoke on this local day, as `coachId:ruleKey`. */
 async function getNudgeKeysForDay(
   userId: string,
@@ -979,6 +1007,7 @@ export default {
   countNudgesForDay,
   clearNudgesForDay,
   getNudgeKeysForDay,
+  getLastSignsByRule,
   getLastDayWithSignal,
   findNudgedExerciseEntryIds,
   getNudge,

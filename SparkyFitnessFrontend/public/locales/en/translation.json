@@ -13582,7 +13582,8 @@
       "daily_outlook": "Daily outlook",
       "weekly_review": "Weekly review",
       "training": "Training",
-      "habits": "Habits"
+      "habits": "Habits",
+      "patterns": "Patterns"
     },
     "descriptions": {
       "recovery": "Watches training and food together, so you eat enough protein and carbs after hard sessions.",
@@ -13592,7 +13593,8 @@
       "daily_outlook": "Each morning: push, normal or take it easy today, from your sleep and recent training.",
       "weekly_review": "Once a week: how the week went and, if your weight trend says so, a new calorie target to apply.",
       "training": "Looks at your lifts, and offers plan changes when weights could step up or ease off.",
-      "habits": "Helps with one small habit at a time, with a gentle evening check."
+      "habits": "Helps with one small habit at a time, with a gentle evening check.",
+      "patterns": "Once a week: checks a few questions, such as steps and sleep, against your last 90 days, and speaks up only when the answer is clear."
     },
     "when": {
       "morning": "Morning",
@@ -13698,6 +13700,15 @@
       "habits": {
         "not_done_evening": "Habit not done yet today",
         "streak_win": "Habit streak"
+      },
+      "patterns": {
+        "sleep_energy": "Sleep and your energy",
+        "sleep_mood": "Sleep and your mood",
+        "meditation_mood": "Meditation and your mood",
+        "caffeine_sleep": "Caffeine and that night's sleep",
+        "steps_sleep": "Steps and that night's sleep",
+        "training_hrv": "Training load and overnight HRV",
+        "training_calories": "Workout time and calories eaten"
       }
     },
     "templates": {
@@ -13742,7 +13753,37 @@
       "habits": {
         "streak_win": "{{focus_habit_streak_days}} days in a row on your focus habit. Keep it going."
       },
-      "custom": {}
+      "custom": {},
+      "patterns": {
+        "sleep_energy": {
+          "positive": "After nights you slept longer than usual, your energy tended to be higher. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "After nights you slept longer than usual, your energy tended to be lower. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "sleep_mood": {
+          "positive": "After nights you slept longer than usual, your mood tended to be better. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "After nights you slept longer than usual, your mood tended to be lower. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "meditation_mood": {
+          "positive": "On days you meditated, your mood tended to be better. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "On days you meditated, your mood tended to be lower. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "caffeine_sleep": {
+          "positive": "On days with more caffeine than usual, you tended to sleep longer that night. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "On days with more caffeine than usual, you tended to sleep less that night. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "steps_sleep": {
+          "positive": "On days with more steps than usual, you tended to sleep longer that night. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "On days with more steps than usual, you tended to sleep less that night. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "training_hrv": {
+          "positive": "After days with a higher training load than usual, your overnight HRV tended to be higher. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "After days with a higher training load than usual, your overnight HRV tended to be lower. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "training_calories": {
+          "positive": "On days you trained longer than usual, you tended to eat more. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "On days you trained longer than usual, you tended to eat less. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        }
+      }
     },
     "answerFailed": "Could not save your answer.",
     "kind": {

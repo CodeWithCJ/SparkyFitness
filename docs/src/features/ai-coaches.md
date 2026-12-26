@@ -42,8 +42,17 @@ On the website, **Clear today's messages** removes today's coach messages from t
 | **Weekly review** | The week's weight trend and how closely you followed your target | A new calorie target to apply, if your trend says so. |
 | **Training** | Your lifts and your workout plan | Two lifts have stopped progressing; plan changes you can apply. |
 | **Habits** | One habit you pick | A gentle evening "did you do it?", and your streaks. |
+| **Patterns** | Two things in your own data that tend to go together | On days with more steps than usual, you tended to sleep longer that night. |
 
-Open a coach's **When it speaks up** section to switch single rules off or change their numbers. **Would it speak right now?** checks today's data against the rules. It uses no AI and sends nothing. The weekly review and the training coach run on the weekday you choose, at the first check-in that runs that day; if the server missed your first check-in time, the next one takes its place.
+Open a coach's **When it speaks up** section to switch single rules off or change their numbers. **Would it speak right now?** checks today's data against the rules. It uses no AI and sends nothing. The weekly review, the training coach and the patterns coach run on the weekday you choose, at the first check-in that runs that day; if the server missed your first check-in time, the next one takes its place.
+
+### Patterns
+
+Once a week this coach puts seven fixed questions to [Compare](/features/reports#compare), over your last 90 days: sleep and your energy, sleep and your mood, meditation and your mood, caffeine and that night's sleep, steps and that night's sleep, training load and overnight HRV, and workout time and calories eaten.
+
+It tells you about one link at most, and only a clear one. Because it asks several questions, it is stricter than Compare: the more questions are switched on, the clearer an answer has to be. Links that weekends may explain, or that are stronger the other way round, are left out. The same link is not repeated for 90 days, unless it has turned round. A link is not proof that one thing causes the other.
+
+Most weeks it has nothing to say. You can switch single questions off on the website, under **When it speaks up**. The meditation question is left out while Mindfulness is off.
 
 ### Your own coaches
 

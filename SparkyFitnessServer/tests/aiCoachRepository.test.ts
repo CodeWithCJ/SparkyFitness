@@ -107,3 +107,23 @@ describe('listOpenQuestions', () => {
     expect(params).toEqual(['u1', '2026-11-25']);
   });
 });
+
+describe('getLastSignsByRule', () => {
+  it('maps each rule to the direction it last reported', async () => {
+    mocks.client.query.mockResolvedValue({
+      rows: [{ rule_key: 'steps_sleep', sign: 'positive' }],
+    });
+    const signs = await aiCoachRepository.getLastSignsByRule(
+      'u1',
+      'c1',
+      '2026-09-27'
+    );
+    expect(signs).toEqual(new Map([['steps_sleep', 'positive']]));
+    expect(mocks.client.query.mock.calls[0]?.[1]).toEqual([
+      'u1',
+      'c1',
+      '2026-09-27',
+    ]);
+    expect(mocks.client.release).toHaveBeenCalledOnce();
+  });
+});
