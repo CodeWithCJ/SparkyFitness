@@ -255,6 +255,11 @@ jest.mock('../../src/components/SymptomsCard', () => {
     default: () => <View testID="symptoms-card" />,
   };
 });
+// Offered from Dec 26 to Jan 15 only, so without this the suite depends on the date.
+jest.mock('../../src/components/YearInReviewCard', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 jest.mock('../../src/hooks/useWaitingWaterSummary', () => ({
   useWaitingWaterSummary: jest.fn(() => undefined),
 }));
