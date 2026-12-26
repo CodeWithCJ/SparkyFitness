@@ -230,6 +230,13 @@ const MedicationsCard: React.FC<MedicationsCardProps> = ({ navigation }) => {
         );
       })}
 
+      {/* As-needed medications have no time: without their own header they read
+          as pending doses of the last time group that its batch left out. */}
+      {prnMeds.length > 0 && (
+        <Text className="text-base font-medium text-text-primary pt-2 pb-1">
+          {t('medications.today.asNeeded', { defaultValue: 'As needed' })}
+        </Text>
+      )}
       {prnMeds.map((med) => {
         const prnCount =
           entries?.filter(
