@@ -28,7 +28,7 @@ import {
   getMealTypeLabels,
   entryMealTypeId,
 } from '../utils/mealNutrition';
-import { formatDateLabel } from '../utils/dateUtils';
+import { formatDateLabel, getTodayDate } from '../utils/dateUtils';
 import { useCalendarPresentation } from '../utils/calendarLocalization';
 import {
   MEAL_COPY_MAX_DAYS as MAX_COPY_DAYS,
@@ -225,7 +225,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
 
     const applyQuickTarget = useCallback(
       (target: QuickTarget) => {
-        const today = localDateToDay(new Date());
+        const today = getTodayDate();
         setTargetDate(target === 'tomorrow' ? addDays(today, 1) : today);
         // "Now" also picks the meal for the current time of day; Today and
         // Tomorrow keep the meal already chosen.
@@ -286,9 +286,12 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
 
     const handleCopy = useCallback(() => {
       if (actionDisabled) return;
+      // Now follows the device clock through midnight. Choosing a calendar
+      // date clears the shortcut, even if the current-time switch stays on.
+      const copyDate = quickTarget === 'now' ? getTodayDate() : targetDate;
       if (entries) {
         entries.onConfirm(
-          targetDate,
+          copyDate,
           targetType.id,
           copyEntries && useCurrentTime
         );
@@ -302,7 +305,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
           {
             sourceDate: source.date,
             sourceMealType: source.mealTypeName,
-            targetDate,
+            targetDate: copyDate,
             targetMealType: targetType.name,
           },
           { targetMealTypeId: targetType.id, quickTarget }

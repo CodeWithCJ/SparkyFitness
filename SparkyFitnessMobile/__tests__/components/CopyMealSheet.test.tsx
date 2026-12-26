@@ -300,7 +300,7 @@ describe('CopyMealSheet', () => {
     );
   });
 
-  it('copies a mixed selection to Now without changing the saved preference or the next copy', () => {
+  function renderEntryCopy() {
     const entries = {
       kind: 'copy' as const,
       count: 2,
@@ -314,6 +314,86 @@ describe('CopyMealSheet', () => {
     });
     const ref = createRef<CopyMealSheetRef>();
     const view = render(<CopyMealSheet ref={ref} entries={entries} />);
+    return { entries, ref, view };
+  }
+
+  describe('when midnight passes before confirmation', () => {
+    beforeEach(() => {
+      jest.useFakeTimers().setSystemTime(new Date(2026, 11, 31, 23, 59));
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('copies selected entries to the new day with Now and keeps the chosen meal', () => {
+      const { entries, ref, view } = renderEntryCopy();
+      act(() => ref.current?.present('2026-12-30', null, 'Unknown'));
+      fireEvent.press(view.getByLabelText('Now'));
+      fireEvent.press(view.getByLabelText('Breakfast'));
+      jest.setSystemTime(new Date(2027, 0, 1, 0, 1));
+      fireEvent.press(view.getByLabelText('Copy'));
+      expect(entries.onConfirm).toHaveBeenCalledWith(
+        '2027-01-01',
+        'breakfast-id',
+        true
+      );
+    });
+
+    it('copies a single food to the new day with Now and keeps the chosen meal', () => {
+      useMealTypesMock.mockReturnValue({
+        mealTypes: defaultMealTypes,
+        defaultMealTypeId: 'breakfast-id',
+      });
+      const onCopy = jest.fn();
+      const ref = createRef<CopyMealSheetRef>();
+      const view = render(<CopyMealSheet ref={ref} onCopy={onCopy} />);
+      const sourceDate = addDays(getTodayDate(), -1);
+      act(() =>
+        ref.current?.present(sourceDate, 'breakfast-id', 'Breakfast', {
+          foodName: 'Pepsi Max',
+        })
+      );
+
+      fireEvent.press(view.getByTestId('copy-meal-quick-now'));
+      fireEvent.press(view.getByText('Brunch'));
+      expect(
+        view.getByTestId('copy-meal-quick-now').props.accessibilityState
+      ).toEqual({ selected: true });
+      jest.setSystemTime(new Date(2027, 0, 1, 0, 1));
+      fireEvent.press(view.getByLabelText('Copy'));
+
+      expect(onCopy).toHaveBeenCalledWith(
+        {
+          sourceDate,
+          sourceMealType: 'Breakfast',
+          targetDate: '2027-01-01',
+          targetMealType: 'Brunch',
+        },
+        { targetMealTypeId: 'brunch-id', quickTarget: 'now' }
+      );
+    });
+
+    it('keeps a calendar date picked after Now even with current time enabled', () => {
+      mockDateChoice.enabled = true;
+      const { entries, ref, view } = renderEntryCopy();
+      act(() => ref.current?.present('2026-12-30', null, 'Unknown'));
+      fireEvent.press(view.getByLabelText('Now'));
+      fireEvent(view.getByTestId('date-picker'), 'change', {
+        date: '2026-12-29',
+      });
+      jest.setSystemTime(new Date(2027, 0, 1, 0, 1));
+      fireEvent.press(view.getByLabelText('Copy'));
+      expect(entries.onConfirm).toHaveBeenCalledWith(
+        '2026-12-29',
+        'brunch-id',
+        true
+      );
+    });
+  });
+
+  it('copies a mixed selection to Now without changing the saved preference or the next copy', () => {
+    const { entries, ref, view } = renderEntryCopy();
     const today = getTodayDate();
     const yesterday = addDays(today, -1);
     act(() => ref.current?.present(yesterday, null, 'Unknown'));
@@ -430,39 +510,6 @@ describe('CopyMealSheet', () => {
     expect(
       view.getByTestId('copy-meal-quick-today').props.accessibilityState
     ).toEqual({ selected: true });
-  });
-
-  it('copies a food to now in a meal picked after Now', () => {
-    useMealTypesMock.mockReturnValue({
-      mealTypes: defaultMealTypes,
-      defaultMealTypeId: 'breakfast-id',
-    });
-    const onCopy = jest.fn();
-    const ref = createRef<CopyMealSheetRef>();
-    const view = render(<CopyMealSheet ref={ref} onCopy={onCopy} />);
-    const sourceDate = addDays(getTodayDate(), -1);
-    act(() =>
-      ref.current?.present(sourceDate, 'breakfast-id', 'Breakfast', {
-        foodName: 'Pepsi Max',
-      })
-    );
-
-    fireEvent.press(view.getByTestId('copy-meal-quick-now'));
-    fireEvent.press(view.getByText('Brunch'));
-    expect(
-      view.getByTestId('copy-meal-quick-now').props.accessibilityState
-    ).toEqual({ selected: true });
-    fireEvent.press(view.getByLabelText('Copy'));
-
-    expect(onCopy).toHaveBeenCalledWith(
-      {
-        sourceDate,
-        sourceMealType: 'Breakfast',
-        targetDate: getTodayDate(),
-        targetMealType: 'Brunch',
-      },
-      { targetMealTypeId: 'brunch-id', quickTarget: 'now' }
-    );
   });
 
   it('copies a single food, allowing the same day and meal', () => {
