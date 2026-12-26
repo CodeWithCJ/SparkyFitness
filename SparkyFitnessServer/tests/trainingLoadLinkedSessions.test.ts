@@ -245,13 +245,40 @@ describe('mergeLinkedWatchSessions', () => {
     });
   });
 
-  it('keeps the watch when no linked lift with sets survived', () => {
-    // A zero-length logged entry never reaches here, and a linked entry
-    // without lifting sets is not a replacement.
-    const noSets = { ...lift, muscularLoad: null };
-    const out = mergeLinkedWatchSessions([watch, noSets]);
-    expect(out).toHaveLength(2);
-    expect(out[0]).toMatchObject({ avgHeartRate: 165, muscularLoad: null });
+  it('counts a hand-logged run and its watch copy once', () => {
+    // A 30 minute run logged by hand and the watch's copy of it.
+    const run = {
+      ...lift,
+      durationMinutes: 30,
+      muscularLoad: null,
+      effortAssumed: false,
+      source: 'manual',
+    };
+    const watchRun = { ...watch, durationMinutes: 30 };
+    for (const order of [
+      [watchRun, run],
+      [run, watchRun],
+    ]) {
+      const out = mergeLinkedWatchSessions(order);
+      expect(out).toHaveLength(1);
+      expect(out[0]).toMatchObject({ durationMinutes: 30, avgHeartRate: 165 });
+    }
+  });
+
+  it('counts a logged run inside a linked session once with its lifts', () => {
+    const run = {
+      ...lift,
+      durationMinutes: 10,
+      muscularLoad: null,
+      source: 'manual',
+    };
+    const [session, ...rest] = mergeLinkedWatchSessions([watch, run, lift]);
+    expect(rest).toHaveLength(0);
+    expect(session).toMatchObject({ durationMinutes: 40, muscularLoad: 120 });
+  });
+
+  it('keeps the watch alone when no linked logged entry survived', () => {
+    // A zero-length logged entry never reaches here.
     expect(mergeLinkedWatchSessions([watch])).toHaveLength(1);
   });
 

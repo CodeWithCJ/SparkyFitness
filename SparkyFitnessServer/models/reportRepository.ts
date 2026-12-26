@@ -975,21 +975,21 @@ interface LinkableLoadSession extends TrainingLoadSessionRow {
 }
 
 /**
- * A watch's whole-workout summary and the lifting exercises the user logged
- * inside it (same calorie_link_id, same day) are one session. They become one
- * entry: the synced side's minutes and heart rate, counted once, plus a
- * muscular part, so the load picks whichever says more. A synced session can
- * be several entries (Garmin stores a strength workout as one per exercise,
- * all linked), so the synced side is added up first: minutes and time in zone
- * summed, average heart rate weighted by minutes, sets summed. The muscular
- * part is the larger of that synced set total and the logged lifts' total,
- * never both added. The two sides are told apart the way calorie linking does
- * (shared `calorieLinkSideOf`: the stored role, else app-logged and Hevy
- * entries are the logged side). Only logged entries that survived the query's own filters (a
- * positive length) and carry lifting sets are folded in; without one, the
- * synced entries count on their own as before. Lifts merge only with synced
- * entries of their own day, so a day's load never depends on the range asked
- * for, and the result does not depend on the order of the rows.
+ * A watch's whole-workout summary and what the user logged of the same
+ * workout (same calorie_link_id, same day) are one session, with or without
+ * sets. They become one entry: the synced side's minutes and heart rate,
+ * counted once, plus a muscular part, so the load picks whichever says more.
+ * A synced session can be several entries (Garmin stores a strength workout
+ * as one per exercise, all linked), so the synced side is added up first:
+ * minutes and time in zone summed, average heart rate weighted by minutes,
+ * sets summed. The muscular part is the larger of that synced set total and
+ * the logged lifts' total, never both added. The two sides are told apart the
+ * way calorie linking does (shared `calorieLinkSideOf`: the stored role, else
+ * app-logged and Hevy entries are the logged side). Only logged entries that
+ * survived the query's own filters (a positive length) are folded in; without
+ * one, the synced entries count on their own. Logged entries merge only with
+ * synced entries of their own day, so a day's load never depends on the range
+ * asked for, and the result does not depend on the order of the rows.
  */
 function mergeLinkedWatchSessions(
   allSessions: LinkableLoadSession[]
@@ -1072,23 +1072,22 @@ function mergeLinkedWatchSessions(
       source: s.source,
       calorie_link_role: s.calorieLinkRole,
     }) === 'manual';
-  const isLift = (s: LinkableLoadSession) => isLoggedSide(s) && carriesLifts(s);
 
   const groups = new Map<
     string,
-    { lifts: LinkableLoadSession[]; synced: LinkableLoadSession[] }
+    { logged: LinkableLoadSession[]; synced: LinkableLoadSession[] }
   >();
   for (const s of sessions) {
     const key = groupKey(s);
     if (key === null) continue;
-    const group = groups.get(key) ?? { lifts: [], synced: [] };
-    if (isLift(s)) group.lifts.push(s);
-    else if (!isLoggedSide(s)) group.synced.push(s);
+    const group = groups.get(key) ?? { logged: [], synced: [] };
+    if (isLoggedSide(s)) group.logged.push(s);
+    else group.synced.push(s);
     groups.set(key, group);
   }
   const mergedKeys = new Set(
     [...groups]
-      .filter(([, g]) => g.lifts.length > 0 && g.synced.length > 0)
+      .filter(([, g]) => g.logged.length > 0 && g.synced.length > 0)
       .map(([key]) => key)
   );
 
@@ -1097,18 +1096,13 @@ function mergeLinkedWatchSessions(
   for (const s of sessions) {
     const key = groupKey(s);
     const group = key === null ? undefined : groups.get(key);
-    const merges =
-      key !== null &&
-      group !== undefined &&
-      mergedKeys.has(key) &&
-      (group.lifts.includes(s) || group.synced.includes(s));
-    if (!merges || group === undefined || key === null) {
+    if (key === null || group === undefined || !mergedKeys.has(key)) {
       out.push(toLoadSessionRow(s));
       continue;
     }
     if (emitted.has(key)) continue;
     emitted.add(key);
-    out.push(combineLinkedSession(group.synced, group.lifts));
+    out.push(combineLinkedSession(group.synced, group.logged));
   }
   return out;
 }
@@ -1201,14 +1195,14 @@ function combinedHeartRate(
   return { zoneSeconds, avgHeartRate, uncoveredHeartRate };
 }
 
-/** One session from a link's synced entries and the lifts logged inside it. */
+/** One session from a link's synced entries and the entries logged in the app. */
 function combineLinkedSession(
   synced: LinkableLoadSession[],
-  lifts: LinkableLoadSession[]
+  logged: LinkableLoadSession[]
 ): TrainingLoadSessionRow {
-  // Links without stored roles keep their choice on the lifts themselves. A
+  // Links without stored roles keep their choice on the logged entries. A
   // link with roles was already settled before this, side against side.
-  const chosen = lifts.filter((s) => !s.calorieLinkRole);
+  const chosen = logged.filter((s) => !s.calorieLinkRole);
   const durationMinutes = totalMinutes(
     suppliesGroup(chosen, 'route') ? chosen : synced
   );
@@ -1217,15 +1211,15 @@ function combineLinkedSession(
   // without a strap), the other's is used. One side only, so it counts once.
   const loggedSupplies = suppliesGroup(chosen, 'heart_rate');
   const preferred = combinedHeartRate(
-    loggedSupplies ? lifts : synced,
+    loggedSupplies ? logged : synced,
     durationMinutes
   );
   const { zoneSeconds, avgHeartRate, uncoveredHeartRate } =
     preferred.zoneSeconds !== null || preferred.avgHeartRate !== null
       ? preferred
-      : combinedHeartRate(loggedSupplies ? synced : lifts, durationMinutes);
+      : combinedHeartRate(loggedSupplies ? synced : logged, durationMinutes);
   const syncedSets = synced.reduce((sum, s) => sum + (s.muscularLoad ?? 0), 0);
-  const loggedSets = lifts.reduce((sum, s) => sum + (s.muscularLoad ?? 0), 0);
+  const loggedSets = logged.reduce((sum, s) => sum + (s.muscularLoad ?? 0), 0);
   const loggedWins = loggedSets > syncedSets;
   return {
     day: synced[0]!.day,
@@ -1235,7 +1229,7 @@ function combineLinkedSession(
     ...(uncoveredHeartRate ? { uncoveredHeartRate } : {}),
     muscularLoad: loggedWins ? loggedSets : syncedSets > 0 ? syncedSets : null,
     effortAssumed: loggedWins
-      ? lifts.some((s) => s.effortAssumed)
+      ? logged.some((s) => s.effortAssumed)
       : synced.some((s) => s.effortAssumed),
   };
 }
