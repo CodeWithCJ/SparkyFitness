@@ -1874,10 +1874,13 @@ function dropLinkedLoggedRuns(
         Number(isRun(b)) - Number(isRun(a)) ||
         Number(a.logged) - Number(b.logged)
     )[0]!;
-    // Only the other side repeats it; a session's own entries all stay.
+    // Only the other side repeats it; a logged session's own entries all stay,
+    // while synced copies on one side collapse into one.
     const bothSides = rows.some((c) => c.logged !== keeper.logged);
     const others = rows.filter(
-      (c) => c !== keeper && (!bothSides || c.logged !== keeper.logged)
+      (c) =>
+        c !== keeper &&
+        (bothSides ? c.logged !== keeper.logged : !keeper.logged)
     );
     for (const c of others) roleDropped.add(c);
     roleKeeper.set(keeper, others);

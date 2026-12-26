@@ -27,5 +27,8 @@ CREATE TABLE IF NOT EXISTS public.workout_link_memories (
   CONSTRAINT workout_link_memories_survivor_key UNIQUE (surviving_entry_id)
 );
 
+-- Closed until db/rls_policies.sql installs the diary policies.
+ALTER TABLE public.workout_link_memories ENABLE ROW LEVEL SECURITY;
+
 CREATE INDEX IF NOT EXISTS idx_workout_link_memories_user
   ON public.workout_link_memories (user_id);
