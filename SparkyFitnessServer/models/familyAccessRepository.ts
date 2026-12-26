@@ -1,4 +1,25 @@
 import { getClient } from '../db/poolManager.js';
+import type { DatabaseClient } from '../db/clientScope.js';
+
+// Only the library item's owner sees the family list in a deletion preview.
+// Read it through the same RLS-scoped client as the owner's other references.
+export async function getDeletionImpactFamilyUsers(
+  client: DatabaseClient,
+  userId: string,
+  ownerId: string | null | undefined
+): Promise<string[]> {
+  if (ownerId !== userId) return [];
+  const { rows } = await client.query<{ family_user_id: string }>(
+    `SELECT family_user_id FROM family_access
+     WHERE owner_user_id = $1
+       AND is_active = TRUE
+       AND (access_end_date IS NULL OR access_end_date > NOW())
+       AND access_permissions->'can_manage_diary' = 'true'::jsonb`,
+    [userId]
+  );
+  return rows.map((row) => row.family_user_id);
+}
+
 async function checkFamilyAccessPermission(
   familyUserId: string,
   ownerUserId: string,

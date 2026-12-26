@@ -4,16 +4,17 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getSystemClient, endPool } from '../db/poolManager.js';
 import { deleteFood } from '../services/foodCoreService.js';
+import { hasTestDatabase } from './helpers/singleClientPool.js';
 
 // Explicit app-role DB environment only. Never falls back to a local default DB.
 async function databaseAvailable(): Promise<boolean> {
-  if (
-    !process.env.SPARKY_FITNESS_DB_HOST ||
-    !process.env.SPARKY_FITNESS_DB_NAME ||
-    !process.env.SPARKY_FITNESS_APP_DB_USER ||
-    process.env.SKIP_RLS_MATRIX === '1'
-  )
+  if (!hasTestDatabase()) return false;
+  const required = process.env.REQUIRE_TEST_DB === '1';
+  if (!process.env.SPARKY_FITNESS_APP_DB_USER) {
+    if (required)
+      throw new Error('The test database requires an application role');
     return false;
+  }
   const probe = new pg.Client({
     host: process.env.SPARKY_FITNESS_DB_HOST,
     port: Number(process.env.SPARKY_FITNESS_DB_PORT) || 5432,
@@ -26,7 +27,8 @@ async function databaseAvailable(): Promise<boolean> {
     await probe.connect();
     await probe.query('SELECT 1');
     return true;
-  } catch {
+  } catch (error) {
+    if (required) throw error;
     return false;
   } finally {
     await probe.end().catch(() => {});

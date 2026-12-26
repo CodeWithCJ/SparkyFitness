@@ -13,6 +13,7 @@ vi.mock('../db/poolManager', () => ({
  * with a day, and leaves it out of the provider re-sync.
  */
 interface MockClient {
+  getTransactionStatus: () => 'I';
   query: ReturnType<typeof vi.fn>;
   release: ReturnType<typeof vi.fn>;
 }
@@ -29,7 +30,11 @@ describe('food_entries.cooked_quantity in the repository', () => {
   };
 
   beforeEach(() => {
-    mockClient = { query: vi.fn(), release: vi.fn() };
+    mockClient = {
+      query: vi.fn(),
+      release: vi.fn(),
+      getTransactionStatus: () => 'I',
+    };
     mockClient.query.mockResolvedValue({ rows: [{ id: 'entry-1' }] });
     vi.mocked(getClient).mockResolvedValue(
       mockClient as unknown as Awaited<ReturnType<typeof getClient>>

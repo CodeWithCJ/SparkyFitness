@@ -1,4 +1,8 @@
-import type { DatabaseClient } from '../db/clientScope.js';
+import {
+  withClient,
+  withTransaction,
+  type DatabaseClient,
+} from '../db/clientScope.js';
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import {
@@ -645,24 +649,24 @@ async function updateFoodEntry(
   snapshot: FoodEntrySnapshot | undefined,
   syncParentMeal?: { mealTypeId?: string; entryTime?: string }
 ) {
-  const client = await getClient(userId, actingUserId); // User-specific operation
   const snapshotData = snapshot ?? {};
   const shouldSyncParent =
     Boolean(syncParentMeal) &&
     (syncParentMeal?.mealTypeId !== undefined ||
       syncParentMeal?.entryTime !== undefined);
-  let mealTypeId = entryData.meal_type_id;
-  if (!mealTypeId && entryData.meal_type) {
-    // If we are updating the meal type and only have the name
-    const typeRes = await client.query(
-      'SELECT id FROM meal_types WHERE LOWER(name) = LOWER($1)',
-      [entryData.meal_type]
-    );
-    if (typeRes.rows.length > 0) mealTypeId = typeRes.rows[0].id;
-  }
-  try {
+  const scope = shouldSyncParent ? withTransaction : withClient;
+  const context = { targetUserId: userId, actorUserId: actingUserId };
+  return scope(context, async (client) => {
+    let mealTypeId = entryData.meal_type_id;
+    if (!mealTypeId && entryData.meal_type) {
+      // If we are updating the meal type and only have the name
+      const typeRes = await client.query(
+        'SELECT id FROM meal_types WHERE LOWER(name) = LOWER($1)',
+        [entryData.meal_type]
+      );
+      if (typeRes.rows.length > 0) mealTypeId = typeRes.rows[0].id;
+    }
     if (shouldSyncParent) {
-      await client.query('BEGIN');
       // Lock the parent meal before any component row to match the
       // parent-to-component lock order in foodEntryMealRepository.
       await client.query(
@@ -810,18 +814,8 @@ async function updateFoodEntry(
         parentSyncValues
       );
     }
-    if (shouldSyncParent) {
-      await client.query('COMMIT');
-    }
     return updatedRow;
-  } catch (error) {
-    if (shouldSyncParent) {
-      await client.query('ROLLBACK');
-    }
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }
 async function updateFoodEntryTime(
   entryId: string,
