@@ -378,12 +378,14 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     unit: string;
     total_servings: number;
     legacy_serving_unit_math: boolean;
+    has_server_scaling: boolean;
   }>({
     id: null,
     size: 1,
     unit: 'serving',
     total_servings: 1,
     legacy_serving_unit_math: false,
+    has_server_scaling: false,
   });
   const [batchWeightSource, setBatchWeightSource] = useState<
     'template' | 'ingredients' | 'custom' | 'entry'
@@ -408,7 +410,10 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     unit: string;
     total: number | null;
   } | null>(null);
-  const customBatchWeightGramsRef = useRef<number | null>(null);
+  const retainedBatchWeightRef = useRef<{
+    grams: number;
+    source: 'template' | 'ingredients' | 'custom' | 'entry';
+  } | null>(null);
   // String value (not the `t` function) so it is referentially stable across
   // renders. It only changes when the active language changes, and even then
   // the loadedId guard below prevents a re-seed.
@@ -516,6 +521,10 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
               total_servings: immediateTotal ?? quantity,
               legacy_serving_unit_math:
                 loggedMeal.legacy_serving_unit_math === true,
+              has_server_scaling: Boolean(
+                loggedMeal.meal_template_id ||
+                (snapshotTotal !== null && snapshotTotal > 0)
+              ),
             });
             setBatchWeightSource('entry');
             setServingSize('1');
@@ -606,6 +615,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
               unit: meal.serving_unit || 'serving',
               total_servings: meal.total_servings || 1,
               legacy_serving_unit_math: false,
+              has_server_scaling: true,
             });
             setBatchWeightSource('template');
           }
@@ -631,6 +641,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
           unit: initialUnit,
           total_servings: 1,
           legacy_serving_unit_math: false,
+          has_server_scaling: false,
         });
         // Also ensure state logic respects props if re-mounted or updated, but initial state handles first render.
         // If we want to support prop updates:
@@ -651,7 +662,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       loadedIdRef.current = currentId;
       portionEditedRef.current = false;
       entrySnapshotRef.current = null;
-      customBatchWeightGramsRef.current = null;
+      retainedBatchWeightRef.current = null;
       fetchMealData();
     }
   }, [
@@ -1408,10 +1419,13 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     { calories: 0, protein: 0, carbs: 0, fat: 0 }
   );
 
+  const usesLegacyServingMath =
+    templateInfo.legacy_serving_unit_math && templateInfo.has_server_scaling;
+
   let displayScale = 1;
   if (nutritionView === 'logged') {
     const qty = positiveOr(consumedQuantity, 1);
-    if (templateInfo.legacy_serving_unit_math && servingUnit === 'serving') {
+    if (usesLegacyServingMath && servingUnit === 'serving') {
       displayScale = qty;
     } else {
       const denominator = dishServingSize * dishYield;
@@ -1507,9 +1521,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         ? positiveOr(totalServings, 1)
         : positiveOr(totalAmountText, 1);
     const fromTotalAmount =
-      templateInfo.legacy_serving_unit_math && previousUnit === 'serving'
-        ? 1
-        : rawFromTotal;
+      usesLegacyServingMath && previousUnit === 'serving' ? 1 : rawFromTotal;
     const currentQty = positiveOr(consumedQuantity, 1);
 
     if (isMealWeightUnit(value)) {
@@ -1529,21 +1541,19 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         );
         nextSource =
           batchWeightSource === 'entry' ? 'custom' : batchWeightSource;
-      } else if (customBatchWeightGramsRef.current !== null) {
-        nextBatchWeight = convertMealWeight(
-          customBatchWeightGramsRef.current,
-          'g',
-          value
-        );
-        nextSource = 'custom';
-      } else if (
-        entrySnapshotRef.current &&
-        entrySnapshotRef.current.unit === value &&
-        entrySnapshotRef.current.total !== null &&
-        entrySnapshotRef.current.total > 0
-      ) {
-        nextBatchWeight = entrySnapshotRef.current.total;
-        nextSource = 'entry';
+      } else if (retainedBatchWeightRef.current !== null) {
+        const retained = retainedBatchWeightRef.current;
+        if (retained.source === 'ingredients' && ingredientsWeightGrams > 0) {
+          nextBatchWeight = convertMealWeight(
+            ingredientsWeightGrams,
+            'g',
+            value
+          );
+          nextSource = 'ingredients';
+        } else {
+          nextBatchWeight = convertMealWeight(retained.grams, 'g', value);
+          nextSource = retained.source;
+        }
       } else {
         const resolved = resolveMealBatchWeight({
           targetUnit: value,
@@ -1572,6 +1582,18 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         convertedQty !== null ? formatMealWeightInput(convertedQty) : ''
       );
     } else {
+      const parsedCurrentBatch = parseFloat(totalAmountText);
+      if (
+        isMealWeightUnit(previousUnit) &&
+        Number.isFinite(parsedCurrentBatch) &&
+        parsedCurrentBatch > 0
+      ) {
+        retainedBatchWeightRef.current = {
+          grams: convertMealWeight(parsedCurrentBatch, previousUnit, 'g'),
+          source: batchWeightSource,
+        };
+      }
+
       const targetTotal =
         entrySnapshotRef.current &&
         entrySnapshotRef.current.unit === value &&
@@ -1582,9 +1604,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
             ? templateTotalAmount
             : 1;
       const conversionToTotal =
-        templateInfo.legacy_serving_unit_math && value === 'serving'
-          ? 1
-          : targetTotal;
+        usesLegacyServingMath && value === 'serving' ? 1 : targetTotal;
       setServingSize('1');
       if (value === 'serving') {
         setTotalServings(formatMealWeightInput(targetTotal));
@@ -2063,9 +2083,16 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                         setBatchWeightSource('custom');
                         if (isMealWeightUnit(servingUnit)) {
                           const parsed = parseFloat(nextText);
-                          customBatchWeightGramsRef.current =
+                          retainedBatchWeightRef.current =
                             Number.isFinite(parsed) && parsed > 0
-                              ? convertMealWeight(parsed, servingUnit, 'g')
+                              ? {
+                                  grams: convertMealWeight(
+                                    parsed,
+                                    servingUnit,
+                                    'g'
+                                  ),
+                                  source: 'custom',
+                                }
                               : null;
                         }
                       }}
@@ -2125,7 +2152,14 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                         className="h-7 px-2 text-xs"
                         onClick={() => {
                           portionEditedRef.current = true;
-                          customBatchWeightGramsRef.current = null;
+                          retainedBatchWeightRef.current = {
+                            grams: convertMealWeight(
+                              activeWeightBatch.templateWeightInUnit!,
+                              servingUnit,
+                              'g'
+                            ),
+                            source: 'template',
+                          };
                           setTotalAmountText(
                             formatMealWeightInput(
                               activeWeightBatch.templateWeightInUnit!
@@ -2157,7 +2191,14 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                         className="h-7 px-2 text-xs"
                         onClick={() => {
                           portionEditedRef.current = true;
-                          customBatchWeightGramsRef.current = null;
+                          retainedBatchWeightRef.current = {
+                            grams: convertMealWeight(
+                              activeWeightBatch.ingredientsWeightInUnit!,
+                              servingUnit,
+                              'g'
+                            ),
+                            source: 'ingredients',
+                          };
                           setTotalAmountText(
                             formatMealWeightInput(
                               activeWeightBatch.ingredientsWeightInUnit!

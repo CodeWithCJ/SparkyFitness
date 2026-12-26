@@ -922,4 +922,110 @@ describe('EditLoggedMealScreen', () => {
       expect.anything()
     );
   });
+
+  it('preserves legacy_serving_unit_math when reopening a legacy entry saved in grams and switching back to servings', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'g',
+      quantity: 500,
+      entry_total_servings: 500,
+      legacy_serving_unit_math: true,
+      calories: 1000,
+      foods: [
+        {
+          ...chicken,
+          quantity: 500,
+          unit: 'g',
+          serving_size: 100,
+          calories: 200,
+        },
+      ],
+    });
+
+    const screen = renderScreen();
+    expect(screen.getByText('1000 calories')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('mealtype-serving'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('1');
+    expect(screen.getByText('1000 calories')).toBeTruthy();
+
+    pressAction(screen, navigation, 'Save');
+    expect(mockUpdateMeal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        unit: 'serving',
+        quantity: 1,
+      }),
+      expect.anything()
+    );
+  });
+
+  it('does not apply legacy denominator-one scaling to template-less entries with null entry_total_servings', () => {
+    mockUseTemplateMeal.mockReturnValue({ meal: undefined });
+    mockMeal({
+      ...baseMeal,
+      meal_template_id: null,
+      unit: 'serving',
+      quantity: 2,
+      entry_total_servings: null,
+      legacy_serving_unit_math: true,
+      calories: 1000,
+      foods: [
+        {
+          ...chicken,
+          quantity: 500,
+          unit: 'g',
+          serving_size: 100,
+          calories: 200,
+        },
+      ],
+    });
+
+    const screen = renderScreen();
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+
+    expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
+      '500'
+    );
+    expect(screen.getByTestId('quantity-input').props.value).toBe('500');
+  });
+
+  it('retains an explicit ingredient-sum reset across g -> serving -> g round trips', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'g',
+      quantity: 350,
+      entry_total_servings: 700,
+      foods: [{ ...chicken, quantity: 500, unit: 'g' }],
+    });
+
+    const screen = renderScreen();
+    fireEvent.press(screen.getByText('Use ingredient sum (500 g)'));
+    expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
+      '500'
+    );
+
+    fireEvent.press(screen.getByTestId('mealtype-serving'));
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+
+    expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
+      '500'
+    );
+    expect(screen.getByTestId('quantity-input').props.value).toBe('350');
+  });
 });
