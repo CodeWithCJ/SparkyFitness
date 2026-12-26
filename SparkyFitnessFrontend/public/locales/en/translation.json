@@ -3194,7 +3194,7 @@
         "title": "Exercise Database (CSV)"
       },
       "exerciseHistory": {
-        "description": "Import past workouts, sets, reps, and weights.",
+        "description": "Import past workouts, sets, reps, and weights (supports SparkyFitness CSV, Hevy, FitNotes, Strong, StrongLifts 5×5, Fitbod, JEFIT, and Liftosaur).",
         "title": "Workout History (CSV)"
       },
       "food": {
@@ -3204,6 +3204,52 @@
       "garminFit": {
         "description": "Import workouts and activity data from binary .fit files.",
         "title": "Workout Activities (FIT)"
+      },
+      "googleTakeout": {
+        "categories": {
+          "calories": "Active Calories",
+          "heartRate": "Heart Rate, Blood Pressure & Temperature",
+          "hydration": "Hydration / Water",
+          "measurements": "Body Measurements (Weight, Body Fat, Height, BMR)",
+          "sleep": "Sleep Sessions & Stages",
+          "steps": "Daily Steps",
+          "workouts": "Workouts & TCX Activities"
+        },
+        "conflictLabel": "If a day already has data",
+        "dialogDescription": "Upload your Google Takeout .zip archive or extracted Fit / Google Health files. Your archive is extracted locally in your browser before uploading.",
+        "dialogTitle": "Import Google Takeout (Google Fit / Health)",
+        "endDate": "To date",
+        "filesSummary": "{{recognized}} recognized files ({{minDate}} – {{maxDate}})",
+        "importErrorTitle": "Import failed",
+        "importSuccessDescription": "Your historical Google Fit / Google Health data has been imported.",
+        "importSuccessTitle": "Google Takeout import complete",
+        "launcherDescription": "Import all past steps, weight, body composition, sleep, workouts, TCX routes, heart rate, and hydration from a Google Takeout .zip archive.",
+        "launcherTitle": "Google Takeout (Google Fit / Health)",
+        "noFilesDescription": "Please choose a Google Takeout .zip archive or extracted .json, .csv, or .tcx files.",
+        "noFilesTitle": "No supported files found",
+        "overwriteTakeout": "Update previous Google Takeout imports",
+        "parseErrorTitle": "Could not read Takeout archive",
+        "readingArchive": "Reading archive...",
+        "resultsTitle": "Import Results",
+        "skipExisting": "Skip existing days (keeps your manual and synced records safe)",
+        "startDate": "From date",
+        "startImport": "Import Data"
+      },
+      "workoutApps": {
+        "description": "Upload a CSV export from Hevy, FitNotes (Android or iOS), Strong, StrongLifts 5×5, Fitbod, JEFIT, or Liftosaur. The app format is detected automatically.",
+        "done": "Successfully imported {{count}} entries.",
+        "importButton": "Import {{count}} Entries",
+        "importErrorTitle": "Import failed",
+        "importSuccessDescription": "Imported {{count}} exercise entries from {{app}}.",
+        "importSuccessTitle": "Workout history imported",
+        "launcherDescription": "Auto-detect and import workout history CSV exports from Hevy, FitNotes, Strong, StrongLifts 5×5, Fitbod, JEFIT, or Liftosaur.",
+        "sourceDistanceUnit": "Source file distance unit",
+        "sourceExercise": "Source Exercise",
+        "sourceWeightUnit": "Source file weight unit",
+        "summary": "{{entries}} exercise entries, {{sets}} sets, {{exercises}} unique exercises",
+        "targetExercise": "SparkyFitness Exercise Name (editable)",
+        "title": "Workout Apps (Hevy, FitNotes, Strong, Liftosaur...)",
+        "unrecognized": "Could not recognize a supported workout app CSV format. Try the generic Workout History (CSV) importer for custom columns."
       },
       "clinical": {
         "launcherTitle": "C-CDA Health Records",

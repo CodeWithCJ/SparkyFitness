@@ -168,6 +168,14 @@ async function importExerciseEntriesFromCsvUnlocked(
         entryGroup.exercise_name,
         authenticatedUserId
       );
+      const hasNegativeWeight =
+        Array.isArray(entryGroup.sets) &&
+        entryGroup.sets.some(
+          (s: { weight?: number | string | null }) =>
+            s?.weight !== undefined &&
+            s?.weight !== null &&
+            Number(s.weight) < 0
+        );
       if (!exercise) {
         log(
           'debug',
@@ -181,6 +189,7 @@ async function importExerciseEntriesFromCsvUnlocked(
           shared_with_public: false,
           source: entryGroup.exercise_source || 'CSV_Import', // Use provided source or default
           category: entryGroup.exercise_category,
+          ...(hasNegativeWeight ? { modality: 'bodyweight_reps' } : {}),
           calories_per_hour: entryGroup.calories_per_hour
             ? parseFloat(entryGroup.calories_per_hour)
             : undefined,
@@ -214,6 +223,18 @@ async function importExerciseEntriesFromCsvUnlocked(
           newExerciseData
         );
         exercise = await exerciseRepository.createExercise(newExerciseData);
+      } else if (
+        hasNegativeWeight &&
+        exercise.modality !== 'bodyweight_reps' &&
+        exercise.is_custom &&
+        exercise.source === 'CSV_Import'
+      ) {
+        await exerciseRepository.updateExercise(
+          exercise.id,
+          authenticatedUserId,
+          { modality: 'bodyweight_reps' }
+        );
+        exercise.modality = 'bodyweight_reps';
       }
       // 3. Lookup or Create Workout Preset (if preset_name is provided)
       // 3. Convert Distance and Weight based on user preferences and process sets

@@ -558,3 +558,6 @@ export * from './schemas/api/FoodSourceSync.api.zod.ts';
 export * from './utils/season.ts';
 export * from './schemas/api/YearInReview.api.zod.ts';
 export * from './utils/yearInReview.ts';
+export * from './utils/workoutAppImporters.ts';
+export * from './schemas/api/GoogleTakeoutImport.api.zod.ts';
+export * from './utils/googleTakeoutTypes.ts';
