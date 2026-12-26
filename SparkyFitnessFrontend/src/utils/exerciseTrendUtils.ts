@@ -309,7 +309,7 @@ const hasLoggedDetails = (entry: ExerciseProgressResponse): boolean =>
  * synced workout, with or without a recording. A grouped session is one
  * workout, and so are the two copies of a linked one. The entry that stands
  * for a workout is the one with a recording (`has_telemetry`, whatever the
- * source), else one with sets, else the first. Plan rows nobody started and
+ * source; the linked copy whose route is shown when both have one), else one with sets, else the first. Plan rows nobody started and
  * the daily Active Calories total are not workouts. `matches` keeps a workout
  * when any of its entries passes.
  */
@@ -347,6 +347,9 @@ export const extractWorkoutActivityEntries = (
     .filter((entries) => entries.some(matches))
     .flatMap(
       (entries) =>
+        entries.find(
+          (entry) => entry.has_telemetry === true && entry.supplies_route
+        ) ??
         entries.find((entry) => entry.has_telemetry === true) ??
         entries.find((entry) => entry.sets.length > 0) ??
         entries[0] ??

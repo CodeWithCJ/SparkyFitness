@@ -54,11 +54,14 @@ interface LinkSyncedWorkoutSheetProps {
   /**
    * Called after a link is saved (its resolution, and what each entry of the
    * workout now counts by entry id) or removed (null and no entries, so every
-   * entry counts its own estimate again).
+   * entry counts its own estimate again). `role` is the one stored on this
+   * workout when two synced workouts are linked, which keeps the link
+   * editable from here; null otherwise.
    */
   onLinkChange?: (
     resolution: CalorieLinkResolution | null,
-    applied: Record<string, number | null>
+    applied: Record<string, number | null>,
+    role: 'primary' | null
   ) => void;
 }
 
@@ -203,7 +206,10 @@ const LinkSyncedWorkoutSheet = forwardRef<
       mirrored,
       Object.fromEntries(
         result.applied.map((row) => [row.entry_id, row.calories_applied])
-      )
+      ),
+      data?.anchor_synced && !isLoggedWorkoutSource(selected.source)
+        ? 'primary'
+        : null
     );
     bottomSheetRef.current?.dismiss();
   }, [
@@ -229,7 +235,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
       });
       return;
     }
-    onLinkChange?.(null, {});
+    onLinkChange?.(null, {}, null);
     bottomSheetRef.current?.dismiss();
   }, [clearLink, onLinkChange, t]);
 
@@ -474,7 +480,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
 
             {replacesLink && (
               <Text
-                className="text-sm text-text-danger mt-3"
+                className="text-sm text-icon-danger mt-3"
                 accessibilityRole="alert"
               >
                 {t('calorieLink.replaceWarning', {

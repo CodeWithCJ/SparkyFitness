@@ -2444,23 +2444,10 @@ async function getExerciseProgressData(
          -- Body weight that day, for a bodyweight exercise's load
          -- (effectiveLoadKg in @workspace/shared).
          bw.weight::float8 AS body_weight_kg,
-         (
-           ${hasCardDataSql('ee')}
-           -- One card per linked workout: the copy that supplies the route
-           -- has it, so the other one does not draw a second.
-           AND NOT (
-             ee.calorie_link_id IS NOT NULL
-             AND NOT COALESCE('route' = ANY(ee.link_supplies), FALSE)
-             AND EXISTS (
-               SELECT 1 FROM exercise_entries partner
-                WHERE partner.user_id = ee.user_id
-                  AND partner.calorie_link_id = ee.calorie_link_id
-                  AND 'route' = ANY(partner.link_supplies)
-                  AND ${hasCardDataSql('partner')}
-             )
-           )
-         ) AS has_telemetry,
+         ${hasCardDataSql('ee')} AS has_telemetry,
          ee.calorie_link_id,
+         -- A list shows a linked pair once, as this copy when both recorded.
+         COALESCE('route' = ANY(ee.link_supplies), FALSE) AS supplies_route,
          COALESCE(
            (SELECT json_agg(set_data ORDER BY set_data.set_number)
             FROM (
@@ -2651,6 +2638,7 @@ async function getRecentSessionsForExercise(
                    WHERE ees.exercise_entry_id = ee.id
                      AND (ees.weight IS NOT NULL OR ees.reps IS NOT NULL OR ees.duration IS NOT NULL OR ees.distance IS NOT NULL)
                 )
+                AND NOT ${supersededSetsSql('ee')}
            ) THEN $5::integer
            ELSE NULL
          END AS preset_id

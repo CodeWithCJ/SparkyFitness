@@ -59,11 +59,20 @@ const AddExercisesDialog: React.FC<AddExercisesDialogProps> = ({
     // what was added by hand.
     if (!chosen) return;
     const byHand = preset ? [] : form.exercises;
+    // The template's supersets must not join ones already in the list.
+    const groupOffset = Math.max(
+      0,
+      ...byHand.map((exercise) => exercise.superset_group ?? 0)
+    );
     form.setExercises([
       ...byHand,
       ...chosen.exercises.map((exercise) => ({
         ...exercise,
         id: generateClientId(),
+        superset_group:
+          exercise.superset_group != null
+            ? exercise.superset_group + groupOffset
+            : exercise.superset_group,
         sets: exercise.sets.map((set) => ({
           ...set,
           id: generateClientId(),

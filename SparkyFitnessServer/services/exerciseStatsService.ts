@@ -772,8 +772,11 @@ async function queryExerciseActivities(
 
     let whereSql = whereClauses.join(' AND ');
 
-    // A linked run is listed once: the copy that supplies the distance.
-    whereSql += ` AND NOT (COALESCE(distance, 0) > 0 AND ${coveredByLinkedSyncSql('exercise_entries', 'distance')})`;
+    // A linked run is listed once: the copy that supplies the distance, unless
+    // the filters leave that copy out.
+    const partnerListed = (partner: string) =>
+      `${partner}.id IN (SELECT id FROM public.exercise_entries WHERE ${whereClauses.join(' AND ')})`;
+    whereSql += ` AND NOT (COALESCE(distance, 0) > 0 AND ${coveredByLinkedSyncSql('exercise_entries', 'distance', partnerListed)})`;
     const countSql = `SELECT COUNT(*) FROM public.exercise_entries WHERE ${whereSql}`;
     const countResult = await client.query(countSql, params);
     const totalCount = parseInt(String(countResult.rows[0]?.count || '0'), 10);
@@ -1337,6 +1340,14 @@ async function getMatchedCourses(
   unitSystem: 'metric' | 'imperial' = 'metric'
 ): Promise<MatchedCoursesResponse> {
   const client = await getClient(targetUserId);
+  // What counts as a course activity, and so which linked copy can stand for
+  // the other: one without a duration must not hide the one that has it.
+  const eligibleSql = (alias: string) =>
+    `${alias}.distance > 0.5 AND ${alias}.duration_minutes > 0
+        AND ${alias}.exercise_name != 'Active Calories'
+        AND NOT ${mobilityPredicateSql(alias)}`;
+  const courseActivitySql = `${eligibleSql('exercise_entries')}
+        AND NOT ${coveredByLinkedSyncSql('exercise_entries', 'distance', eligibleSql)}`;
   try {
     const coursesSql = `
       SELECT 
@@ -1346,12 +1357,8 @@ async function getMatchedCourses(
         COUNT(id) as activity_count,
         AVG(distance) as avg_distance_km
       FROM public.exercise_entries
-      WHERE user_id = $1 
-        AND distance > 0.5 
-        AND duration_minutes > 0
-        AND exercise_name != 'Active Calories'
-        AND NOT ${mobilityPredicateSql()}
-        AND NOT ${coveredByLinkedSyncSql('exercise_entries', 'distance')}
+      WHERE user_id = $1
+        AND ${courseActivitySql}
       GROUP BY LOWER(exercise_name), exercise_name, category
       HAVING COUNT(id) >= 2
       ORDER BY activity_count DESC
@@ -1372,8 +1379,7 @@ async function getMatchedCourses(
         SELECT id, exercise_name, entry_date, duration_minutes, distance, avg_heart_rate
         FROM public.exercise_entries
         WHERE user_id = $1 AND LOWER(exercise_name) = $2
-          AND NOT ${mobilityPredicateSql()}
-          AND NOT ${coveredByLinkedSyncSql('exercise_entries', 'distance')}
+          AND ${courseActivitySql}
         ORDER BY entry_date DESC
         LIMIT ${COURSE_MAX_ACTIVITIES}
       `;

@@ -65,4 +65,30 @@ describe('ExerciseSummary with a linked workout', () => {
     expect(onPressWorkout).toHaveBeenLastCalledWith(synced);
     expect(view.getByTestId('linked-workout-more')).toBeTruthy();
   });
+
+  it('opens the recording with the heart rate of the copy chosen for it', () => {
+    const logged = entry('logged', 'manual', {
+      avg_heart_rate: 140,
+      link_supplies: ['exercises', 'heart_rate'],
+    });
+    const synced = entry('synced', 'Garmin', {
+      avg_heart_rate: 160,
+      distance: 5,
+      link_supplies: ['route'],
+    });
+    const onPressWorkout = jest.fn();
+    const view = render(
+      <ExerciseSummary
+        exerciseEntries={[logged, synced]}
+        entryDate="2026-10-23"
+        onPressWorkout={onPressWorkout}
+      />
+    );
+
+    fireEvent.press(view.getByTestId('row-logged'));
+    expect(onPressWorkout).toHaveBeenCalledWith(
+      logged,
+      expect.objectContaining({ id: 'synced', avg_heart_rate: 140 })
+    );
+  });
 });

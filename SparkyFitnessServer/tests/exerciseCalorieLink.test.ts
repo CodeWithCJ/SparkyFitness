@@ -1139,31 +1139,45 @@ describe('restoreSessionCalorieLinkWithClient', () => {
 });
 
 describe('setCalorieLinkWithClient from a synced workout', () => {
-  it('stores a picked logged workout as the logged side', async () => {
-    const row = (id: string, source: string, calories: number) => ({
-      id,
-      source,
-      source_id: source === 'manual' ? null : `${id}-source`,
-      entry_date: '2026-10-23',
-      entry_time: '10:00:00',
-      record_timezone: 'UTC',
-      duration_minutes: 30,
-      calories_burned: calories,
-      calories_applied: null,
-      calorie_link_id: null,
-      link_supplies: null,
-      exercise_preset_entry_id: null,
-      exercise_name: 'Walking',
-      set_count: 0,
-    });
-    const rows = [row('watch', 'Garmin', 300), row('mine', 'manual', 280)];
-    const query = vi.fn(async (sql: string, params?: unknown[]) => ({
+  const row = (
+    id: string,
+    source: string,
+    calories: number,
+    linkId: string | null = null
+  ) => ({
+    id,
+    source,
+    source_id: source === 'manual' ? null : `${id}-source`,
+    entry_date: '2026-10-23',
+    entry_time: '10:00:00',
+    record_timezone: 'UTC',
+    duration_minutes: 30,
+    calories_burned: calories,
+    calories_applied: null,
+    calorie_link_id: linkId,
+    link_supplies: null,
+    exercise_preset_entry_id: null,
+    exercise_name: 'Walking',
+    set_count: 0,
+  });
+  const queryOver = (rows: ReturnType<typeof row>[]) =>
+    vi.fn(async (sql: string, params?: unknown[]) => ({
       rows:
         String(sql).includes('FROM exercise_entries') &&
         String(sql).includes('exercise_name')
           ? rows.filter((item) => item.id === params?.[0])
           : [],
     }));
+  const writes = (query: ReturnType<typeof queryOver>) =>
+    query.mock.calls
+      .filter(([sql]) => String(sql).includes('calorie_link_id = $4::uuid'))
+      .map(([, params]) => [params?.[0], params?.[2], params?.[4]]);
+
+  it('stores a picked logged workout as the logged side', async () => {
+    const query = queryOver([
+      row('watch', 'Garmin', 300),
+      row('mine', 'manual', 280),
+    ]);
 
     // "this" is the watch the link screen was opened from.
     await setCalorieLinkWithClient({ query } as never, 'u1', 'UTC', 'watch', {
@@ -1171,12 +1185,43 @@ describe('setCalorieLinkWithClient from a synced workout', () => {
       resolution: 'sparkyfitness',
     });
 
-    const written = query.mock.calls
-      .filter(([sql]) => String(sql).includes('calorie_link_id = $4::uuid'))
-      .map(([, params]) => [params?.[0], params?.[2], params?.[4]]);
-    expect(written).toEqual([
+    expect(writes(query)).toEqual([
       ['mine', 0, 'synced'],
       ['watch', null, 'synced'],
     ]);
   });
+
+  it('refuses a logged workout that was linked elsewhere meanwhile', async () => {
+    const query = queryOver([
+      row('watch', 'Garmin', 300),
+      row('mine', 'manual', 280, 'other-link'),
+    ]);
+    await expect(
+      setCalorieLinkWithClient({ query } as never, 'u1', 'UTC', 'watch', {
+        synced_entry_id: 'mine',
+        resolution: 'synced',
+      })
+    ).rejects.toMatchObject({ status: 409 });
+    expect(writes(query)).toEqual([]);
+  });
+
+  it.each([
+    [300, 'synced', 0, null],
+    [0, 'sparkyfitness', null, 0],
+  ])(
+    'without a choice, a synced copy of %i kcal counts %s',
+    async (calories, resolution, mine, watch) => {
+      const query = queryOver([
+        row('watch', 'Garmin', calories),
+        row('mine', 'manual', 280),
+      ]);
+      await setCalorieLinkWithClient({ query } as never, 'u1', 'UTC', 'mine', {
+        synced_entry_id: 'watch',
+      });
+      expect(writes(query)).toEqual([
+        ['mine', mine, resolution],
+        ['watch', watch, resolution],
+      ]);
+    }
+  );
 });

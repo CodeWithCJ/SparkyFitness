@@ -1584,12 +1584,13 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           ref={linkSheetRef}
           entryId={linkEntryId}
           entryDate={normalizedDate}
-          onLinkChange={(resolution, applied) =>
+          onLinkChange={(resolution, applied, role) =>
             setSession((current) => ({
               ...current,
               exercises: current.exercises.map((exercise) => ({
                 ...exercise,
                 calorie_link_resolution: resolution,
+                calorie_link_role: role,
                 calories_applied: applied[exercise.id] ?? null,
               })),
             }))

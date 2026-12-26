@@ -5,6 +5,7 @@ import { useCSSVariable } from 'uniwind';
 import {
   mergeLinkedSessions,
   type ExerciseSessionResponse,
+  type LinkedWorkout,
 } from '@workspace/shared';
 import Icon from './Icon';
 import SwipeableExerciseRow from './SwipeableExerciseRow';
@@ -300,6 +301,22 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
     );
   }
 
+  // The copy whose route is shown, with the heart rate of the copy chosen for
+  // it when that is the other one.
+  const recordingOf = (
+    merged: ExerciseSessionResponse,
+    { suppliedBy }: LinkedWorkout
+  ): ExerciseSessionResponse =>
+    suppliedBy.heart_rate !== suppliedBy.route &&
+    suppliedBy.route.type === 'individual' &&
+    merged.type === 'individual'
+      ? {
+          ...suppliedBy.route,
+          avg_heart_rate: merged.avg_heart_rate,
+          hr_source: merged.hr_source,
+        }
+      : suppliedBy.route;
+
   const renderRow = (
     shown: ExerciseSessionResponse,
     stored: ExerciseSessionResponse,
@@ -338,7 +355,7 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
                 : session,
               linked?.suppliedBy.exercises ?? session,
               linked && linked.suppliedBy.route !== linked.suppliedBy.exercises
-                ? linked.suppliedBy.route
+                ? recordingOf(session, linked)
                 : undefined
             );
             return (

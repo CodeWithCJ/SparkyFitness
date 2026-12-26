@@ -346,7 +346,7 @@ async function getCalorieLinkSuggestions(
          AND entry_date = $2::date
          -- From a synced workout a hand-logged one can be picked too.
          AND ($5::boolean
-           AND lower(trim(COALESCE(source, ''))) IN ('', 'manual', 'sparky', 'hevy')
+           AND lower(trim(COALESCE(source, ''))) IN ('', 'manual', 'sparky', 'hevy', 'workout preset', 'workout plan')
            OR source IS NOT NULL AND lower(trim(source)) NOT IN ('manual', 'sparky')
              AND lower(trim(source)) NOT IN ('', 'hevy', 'workout preset', 'workout plan')
              AND source_id IS NOT NULL)
@@ -1163,7 +1163,6 @@ export async function getUnlinkedSyncedWorkout(
   entry_date: string;
   entry_time: string | null;
   name: string | null;
-  calories_burned: number;
 }> {
   const client = await getClient(userId, actingUserId);
   try {
@@ -1193,7 +1192,6 @@ export async function getUnlinkedSyncedWorkout(
       entry_time:
         rows.find((row) => row.entry_time)?.entry_time?.slice(0, 5) ?? null,
       name: preset?.rows[0]?.name ?? first.exercise_name,
-      calories_burned: rows.reduce((sum, row) => sum + row.calories_burned, 0),
     };
   } finally {
     client.release();
@@ -1225,13 +1223,19 @@ export async function isSyncedEntryLinkedTo(
   }
 }
 
-/** `setCalorieLink` inside the caller's transaction, with their timezone. */
+/**
+ * `setCalorieLink` inside the caller's transaction, with their timezone.
+ * Without a `resolution` the synced calories count, or the logged ones when
+ * the synced copy has none; read under the row locks, so a sync landing just
+ * before cannot leave the choice out of step.
+ */
 export async function setCalorieLinkWithClient(
   client: PoolClient,
   userId: string,
   tz: string,
   entryId: string,
-  body: SetCalorieLinkRequest
+  body: Omit<SetCalorieLinkRequest, 'resolution'> &
+    Partial<Pick<SetCalorieLinkRequest, 'resolution'>>
 ): Promise<SetCalorieLinkResponse> {
   await lockCalorieLinkParticipantsWithClient(client, userId, [
     entryId,
@@ -1272,6 +1276,17 @@ export async function setCalorieLinkWithClient(
     if (picked.entry_date !== workout[0]!.entry_date) {
       throw new CalorieLinkError('Both workouts must be on the same day.', 400);
     }
+    // It may have been linked elsewhere since it was offered.
+    if (
+      syncedRows.some(
+        (row) => row.calorie_link_id && row.calorie_link_id !== existingLinkId
+      )
+    ) {
+      throw new CalorieLinkError(
+        'That workout is already linked to another workout.',
+        409
+      );
+    }
     if (existingLinkId) {
       await clearCalorieLinkWithClient(client, userId, existingLinkId);
     }
@@ -1279,7 +1294,8 @@ export async function setCalorieLinkWithClient(
       side && (side === 'this' ? 'other' : 'this');
     await setCalorieLinkWithClient(client, userId, tz, picked.id, {
       synced_entry_id: entryId,
-      resolution: mirrorResolution(body.resolution, 'secondary'),
+      resolution:
+        body.resolution && mirrorResolution(body.resolution, 'secondary'),
       custom_calories: body.custom_calories,
       ...(body.supplies
         ? {
@@ -1387,10 +1403,16 @@ export async function setCalorieLinkWithClient(
   ]);
 
   const estimates = workout.map((row) => row.calories_burned);
+  const syncedTotal = syncedRows.reduce(
+    (sum, row) => sum + row.calories_burned,
+    0
+  );
+  const resolution =
+    body.resolution ?? (syncedTotal > 0 ? 'synced' : 'sparkyfitness');
   const resolved = resolveLinkedCalories({
     manualTotal: estimates.reduce((sum, value) => sum + value, 0),
-    syncedTotal: syncedRows.reduce((sum, row) => sum + row.calories_burned, 0),
-    resolution: body.resolution,
+    syncedTotal,
+    resolution,
     customCalories: body.custom_calories,
   });
   const applied =
@@ -1411,7 +1433,7 @@ export async function setCalorieLinkWithClient(
         userId,
         applied[index],
         linkId,
-        body.resolution,
+        resolution,
         storesRole ? 'primary' : null,
         supplied('this'),
       ]
@@ -1429,7 +1451,7 @@ export async function setCalorieLinkWithClient(
         userId,
         resolved.syncedCounted,
         linkId,
-        body.resolution,
+        resolution,
         storesRole ? 'secondary' : null,
         supplied('other'),
       ]

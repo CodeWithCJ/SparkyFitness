@@ -797,6 +797,8 @@ export const exerciseProgressResponseSchema = z.object({
   has_telemetry: z.boolean().nullable().optional(),
   /** Shared by the two copies of a linked workout, so a list shows them once. */
   calorie_link_id: z.string().nullable().optional(),
+  /** The copy of a linked workout whose route and time are shown. */
+  supplies_route: z.boolean().optional(),
   category: z.string().nullable().optional(),
   /** The entry's modality; `bodyweight_reps` sets add body weight to load. */
   modality: exerciseModalitySchema.nullable().optional(),

@@ -82,9 +82,30 @@ describe('LinkSyncedWorkoutSheet', () => {
       resolution: 'synced',
     });
     await waitFor(() =>
-      expect(onLinkChange).toHaveBeenCalledWith('synced', {
-        'entry-1': null,
-      })
+      expect(onLinkChange).toHaveBeenCalledWith(
+        'synced',
+        { 'entry-1': null },
+        null
+      )
+    );
+  });
+
+  it('reports the role stored when two synced workouts are linked', async () => {
+    mockSuggestions = {
+      manual_total_calories: 475,
+      anchor_synced: true,
+      link: null,
+      candidates: [candidate()],
+    };
+    const { view, onLinkChange } = renderSheet();
+
+    fireEvent.press(view.getByText('Link workouts'));
+    await waitFor(() =>
+      expect(onLinkChange).toHaveBeenCalledWith(
+        expect.anything(),
+        { 'entry-1': null },
+        'primary'
+      )
     );
   });
 
@@ -135,7 +156,9 @@ describe('LinkSyncedWorkoutSheet', () => {
 
     fireEvent.press(view.getByText('Unlink'));
     await waitFor(() => expect(mockClearLink).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(onLinkChange).toHaveBeenCalledWith(null, {}));
+    await waitFor(() =>
+      expect(onLinkChange).toHaveBeenCalledWith(null, {}, null)
+    );
   });
 
   it.each([350, 0])(
@@ -244,6 +267,8 @@ describe('LinkSyncedWorkoutSheet', () => {
 
     fireEvent.press(view.getByText('Unlink'));
     await waitFor(() => expect(mockClearLink).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(onLinkChange).toHaveBeenCalledWith(null, {}));
+    await waitFor(() =>
+      expect(onLinkChange).toHaveBeenCalledWith(null, {}, null)
+    );
   });
 });

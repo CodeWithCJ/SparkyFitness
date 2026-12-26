@@ -359,6 +359,26 @@ describe('extractWorkoutActivityEntries', () => {
     );
   });
 
+  it('prefers the linked copy whose route is shown when both recorded', () => {
+    const copy = { calorie_link_id: 'link-1', has_telemetry: true };
+    const data = {
+      Run: [makeEntry({ exercise_entry_id: 'phone', ...copy })],
+      Running: [
+        makeEntry({
+          exercise_entry_id: 'watch',
+          supplies_route: true,
+          ...copy,
+        }),
+      ],
+    };
+    expect(ids(extractWorkoutActivityEntries(data, 'All', parseISO))).toEqual([
+      'watch',
+    ]);
+    expect(ids(extractWorkoutActivityEntries(data, 'Run', parseISO))).toEqual([
+      'phone',
+    ]);
+  });
+
   it('shows a linked pair without a recording as the copy with sets', () => {
     const data = {
       Walking: [

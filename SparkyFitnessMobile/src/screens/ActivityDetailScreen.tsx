@@ -1166,10 +1166,11 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           ref={linkSheetRef}
           entryId={session.id}
           entryDate={normalizedDate}
-          onLinkChange={(resolution, applied) =>
+          onLinkChange={(resolution, applied, role) =>
             setSession((current) => ({
               ...current,
               calorie_link_resolution: resolution,
+              calorie_link_role: role,
               calories_applied: applied[current.id] ?? null,
             }))
           }
