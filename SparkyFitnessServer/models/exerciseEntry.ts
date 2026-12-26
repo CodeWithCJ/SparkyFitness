@@ -724,8 +724,9 @@ async function applyWatchTelemetryAtomically(
   onlyIfSessionFinished = false,
   /**
    * Write nothing when the entry's day, time, duration or session is no longer
-   * what the caller read, checked under the row lock: the readings were picked
-   * for that span.
+   * what the caller read, or it has an average heart rate by now, checked
+   * under the row lock: the readings were picked for that span, and an average
+   * entered since must not be overwritten.
    */
   onlyIfUnchanged?: WorkoutEntryWithoutHeartRate
 ): Promise<boolean> {
@@ -795,7 +796,8 @@ async function applyWatchTelemetryAtomically(
              AND entry_time = $4::time
              AND record_timezone IS NOT DISTINCT FROM $5
              AND duration_minutes::float8 = $6::float8
-             AND COALESCE(exercise_preset_entry_id, id) = $7::uuid`,
+             AND COALESCE(exercise_preset_entry_id, id) = $7::uuid
+             AND avg_heart_rate IS NULL`,
           [
             id,
             userId,

@@ -705,6 +705,10 @@ describe('applyWatchTelemetryAtomically (onlyIfUnchanged)', () => {
     expect(onHrAccepted).not.toHaveBeenCalled();
     expect(sqls).toContain('ROLLBACK');
     expect(sqls).not.toContain('COMMIT');
+    // An average entered since the read also counts as a change.
+    expect(sqls.find((sql) => sql.includes('entry_time = $4::time'))).toContain(
+      'AND avg_heart_rate IS NULL'
+    );
     // Compared only once the row is locked.
     expect(sqls.findIndex((sql) => sql.includes('FOR UPDATE'))).toBeLessThan(
       sqls.findIndex((sql) => sql.includes('entry_time = $4::time'))

@@ -387,8 +387,8 @@ async function importExerciseEntriesFromCsvUnlocked(
  * `options.onlyIfSessionFinished` writes nothing when the entry belongs to an
  * unfinished workout session by the time the entry's row is locked.
  * `options.onlyIfUnchanged` writes nothing when the entry's day, time, duration
- * or session was edited since the caller read it. Returns whether heart rate
- * was written.
+ * or session was edited, or its average heart rate filled in, since the caller
+ * read it. Returns whether heart rate was written.
  */
 async function attachWatchTelemetryToExerciseEntry(
   userId: string,
