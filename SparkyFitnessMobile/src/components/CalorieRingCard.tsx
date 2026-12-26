@@ -3,24 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { View, Text } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import ProgressRing from './ProgressRing';
-import { formatLocalizedNumber } from '../localization';
-import { energyFromKcal } from '@workspace/shared';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
-import { energyUnitLabel, formatEnergyNumber } from '../utils/energyUnit';
-
-interface SideStatProps {
-  label: string;
-  value: number;
-}
-
-const SideStat: React.FC<SideStatProps> = ({ label, value }) => (
-  <View className="items-center justify-center flex-1">
-    <Text className="text-xl font-bold text-text-primary">
-      {formatLocalizedNumber(Math.round(value))}
-    </Text>
-    <Text className="text-text-secondary text-xs mt-1">{label}</Text>
-  </View>
-);
+import { formatLocalizedNumber } from '../localization';
+import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 
 interface CalorieRingCardProps {
   caloriesConsumed: number;
@@ -47,51 +32,66 @@ const CalorieRingCard: React.FC<CalorieRingCardProps> = ({
     '--color-calories',
   ]) as [string, string];
 
-  const displayRemaining =
-    Math.round(energyFromKcal(remainingCalories, energyUnit)) || 0;
-
+  const unit = energyUnitLabel(energyUnit, t);
+  const energy = (value: number) =>
+    formatLocalizedNumber(roundedEnergy(value, energyUnit) || 0);
   return (
-    <View className="bg-surface rounded-xl p-4 mb-3 shadow-sm">
-      <View className="flex-row items-center justify-center">
-        <SideStat
-          label={t('dashboard.consumed', { defaultValue: 'Consumed' })}
-          value={energyFromKcal(caloriesConsumed, energyUnit)}
-        />
-
-        <View className="relative items-center justify-center mx-2">
-          <View>
-            <ProgressRing
-              progress={progressPercent}
-              size={160}
-              strokeWidth={12}
-              color={progressFillColor}
-              backgroundColor={progressTrackColor}
-            />
-          </View>
-          <View className="absolute items-center justify-center">
-            <Text className="text-2xl font-bold text-text-primary">
-              {formatLocalizedNumber(displayRemaining)}
-            </Text>
-            <Text className="text-text-secondary text-xs">
-              {t('dashboard.remaining', { defaultValue: 'remaining' })}
-            </Text>
-            <Text className="text-text-muted text-xs mt-0.5">
-              {t('dashboard.ofCaloriesWithUnit', {
-                defaultValue: 'of {{value}} {{unit}}',
-                value: formatEnergyNumber(calorieGoal, energyUnit),
-                unit: energyUnitLabel(energyUnit, t),
-              })}
-            </Text>
-          </View>
+    <View className="mb-3 gap-3 rounded-2xl border border-border-subtle bg-surface px-3 py-3">
+      <View className="flex-row items-center gap-3">
+        <View
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+        >
+          <ProgressRing
+            progress={progressPercent}
+            size={58}
+            strokeWidth={5}
+            color={progressFillColor}
+            backgroundColor={progressTrackColor}
+          />
         </View>
-
-        <SideStat
-          label={t('dashboard.burned', { defaultValue: 'Burned' })}
-          value={energyFromKcal(caloriesBurned, energyUnit)}
-        />
+        <View className="min-w-0 flex-1 gap-0.5">
+          <View className="flex-row flex-wrap items-baseline gap-x-1.5">
+            <Text className="text-xl font-semibold tabular-nums text-text-primary">
+              {energy(remainingCalories)}
+            </Text>
+            <Text className="text-sm text-text-secondary">
+              {unit} {t('dashboard.remaining', { defaultValue: 'remaining' })}
+            </Text>
+          </View>
+          <Text className="text-xs leading-snug text-text-secondary">
+            {t('dashboard.ofCaloriesWithUnit', {
+              defaultValue: 'of {{value}} {{unit}}',
+              value: energy(calorieGoal),
+              unit,
+            })}
+          </Text>
+        </View>
+      </View>
+      <View className="flex-row flex-wrap justify-between gap-x-4 gap-y-1.5">
+        {(
+          [
+            [
+              t('dashboard.consumed', { defaultValue: 'Consumed' }),
+              caloriesConsumed,
+            ],
+            [t('dashboard.burned', { defaultValue: 'Burned' }), caloriesBurned],
+          ] as const
+        ).map(([label, amount]) => (
+          <View
+            key={label}
+            className="flex-row flex-wrap items-baseline gap-x-1.5"
+          >
+            <Text className="text-xs text-text-secondary">{label}</Text>
+            <Text className="text-sm font-semibold tabular-nums text-text-primary">
+              {energy(amount)} {unit}
+            </Text>
+          </View>
+        ))}
       </View>
       {note ? (
-        <Text className="text-text-muted text-xs text-center mt-2">{note}</Text>
+        <Text className="text-xs leading-snug text-text-secondary">{note}</Text>
       ) : null}
     </View>
   );

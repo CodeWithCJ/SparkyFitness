@@ -1,5 +1,7 @@
+import { z } from 'zod';
 import {
   adaptiveTdeeRangeResponseSchema,
+  recoveryNightInputsSchema,
   type AdaptiveTdeeRangeResponse,
   type DailyScoresRangeResponse,
   type DailyScoresResponse,
@@ -13,6 +15,7 @@ import {
   type TrainingLoad,
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
+import { ApiError } from './errors';
 import { getCacheRow, putCacheRows } from '../../offline/cacheStore';
 import { CACHE_COLLECTIONS } from '../../offline/collections';
 import { withOfflineFallback } from '../../offline/withOfflineFallback';
@@ -111,6 +114,54 @@ export const fetchDailyScoresRange = (
     serviceName: 'Reports API',
     operation: 'fetch daily scores range',
   });
+
+// The app only needs the snapshot state and the score used for history.
+const recoveryScore = z.number().min(0).max(100).nullable();
+const recoveryPointMeasurements = z.object({
+  source: z.string().nullable().optional(),
+  nightInputs: recoveryNightInputsSchema.optional(),
+});
+const morningRecoveryResponseSchema = z.object({
+  rows: z
+    .array(
+      recoveryPointMeasurements.extend({
+        date: z.iso.date(),
+        score: recoveryScore,
+        morning: z.object({
+          state: z.enum(['fixed', 'provisional', 'historical']),
+          score: recoveryScore,
+          fixedAt: z.iso.datetime({ offset: true }).nullable(),
+          point: recoveryPointMeasurements.optional(),
+        }),
+      })
+    )
+    .max(30),
+});
+
+export type MorningRecoveryDay = z.infer<
+  typeof morningRecoveryResponseSchema
+>['rows'][number];
+
+export async function fetchMorningRecovery(
+  end: string,
+  days: 7 | 30,
+  signal?: AbortSignal
+): Promise<MorningRecoveryDay[] | null> {
+  const params = new URLSearchParams({ end, days: String(days) });
+  try {
+    const response = await apiFetch<unknown>({
+      endpoint: `/api/reports/recovery-v4?${params}`,
+      serviceName: 'Reports API',
+      operation: 'fetch morning recovery',
+      logResponseBody: false,
+      signal,
+    });
+    return morningRecoveryResponseSchema.parse(response).rows;
+  } catch (error) {
+    if (error instanceof ApiError && error.statusCode === 404) return null;
+    throw error;
+  }
+}
 
 export const fetchFitnessFatigue = (): Promise<FitnessFatigueResponse> =>
   apiFetch<FitnessFatigueResponse>({

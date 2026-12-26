@@ -1,28 +1,38 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, TouchableOpacity, View } from 'react-native';
+import {
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import type { CompositeNavigationProp } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { DailyScoresResponse } from '@workspace/shared';
+import { dailyScoreStage, type DailyScoresResponse } from '@workspace/shared';
 
 import Icon from './Icon';
-import ProgressRing from './ProgressRing';
+import DailyScoreSummary from './DailyScoreSummary';
+import { RecoveryScoreMetrics } from './DailyScoreMetrics';
 import { formatLocalizedNumber } from '../localization';
 import { useDailyScores } from '../hooks/useDailyScores';
+import { useMorningRecovery } from '../hooks/useMorningRecovery';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import {
   DAILY_SCORE_COLOR_VARS,
+  DAILY_SCORE_HIGHLIGHTS,
+  morningRecoveryAssessment,
+  morningRecoveryScore,
+  morningRecoverySubLabel,
   recoverySubLabel,
-  sleepSubLabel,
+  recoveryTitle,
+  sleepAssessment,
   strainSubLabel,
+  type DailyScoreTone,
 } from '../utils/dailyScoreCopy';
 import type { RootStackParamList, TabParamList } from '../types/navigation';
-
-const RING_SIZE = 84;
-const RING_STROKE = 9;
 
 export type DailyScoresDashboardCardNavigation = CompositeNavigationProp<
   BottomTabNavigationProp<TabParamList, 'Dashboard'>,
@@ -31,16 +41,17 @@ export type DailyScoresDashboardCardNavigation = CompositeNavigationProp<
 
 interface DailyScoresViewProps {
   scores: DailyScoresResponse;
-  onPressDetails?: () => void;
+  morning: ReturnType<typeof useMorningRecovery>;
+  onPressDetails?: (tone?: DailyScoreTone) => void;
 }
 
 /** Draws a response; split from the card so it can be tested without the query. */
 export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
   scores,
+  morning,
   onPressDetails,
 }) => {
   const { t } = useTranslation();
-  const ringTrack = useCSSVariable('--color-progress-track') as string;
   const accentPrimary = useCSSVariable('--color-accent-primary') as string;
   const recoveryColor = useCSSVariable(
     DAILY_SCORE_COLOR_VARS.recovery
@@ -48,20 +59,35 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
   const strainColor = useCSSVariable(DAILY_SCORE_COLOR_VARS.strain) as string;
   const sleepColor = useCSSVariable(DAILY_SCORE_COLOR_VARS.sleep) as string;
   const { recovery, strain, sleep } = scores;
+  const morningDay = morning.rows?.find((row) => row.date === scores.date);
 
-  const rings = [
+  const { width, fontScale } = useWindowDimensions();
+  const [contentWidth, setContentWidth] = useState(0);
+  const availableWidth = contentWidth || Math.min(width - 48, 380);
+  const inline = availableWidth / fontScale >= 252;
+  const cards = [
     {
       key: 'recovery',
-      label: t('dailyScores.recovery', { defaultValue: 'Recovery' }),
-      value: recovery.score,
+      label: recoveryTitle(t, morning.isUnsupported),
+      value: morning.isUnsupported
+        ? recovery.score
+        : morningRecoveryScore(morningDay),
       color: recoveryColor,
-      sub: recoverySubLabel(t, recovery),
+      surface:
+        'border-emerald-200/60 bg-emerald-50 dark:border-emerald-900/70 dark:bg-emerald-950/40',
+      sub: morning.isUnsupported
+        ? recovery.score === null
+          ? recoverySubLabel(t, recovery)
+          : morningRecoveryAssessment(t, recovery.score)
+        : morningRecoverySubLabel(t, morningDay, morning),
     },
     {
       key: 'strain',
       label: t('dailyScores.strain', { defaultValue: 'Strain' }),
       value: strain.score,
       color: strainColor,
+      surface:
+        'border-orange-200/60 bg-orange-50 dark:border-orange-900/70 dark:bg-orange-950/40',
       sub: strainSubLabel(t, strain),
     },
     {
@@ -69,82 +95,128 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
       label: t('dailyScores.sleep', { defaultValue: 'Sleep' }),
       value: sleep.score,
       color: sleepColor,
-      sub: sleepSubLabel(t, sleep),
+      surface:
+        'border-indigo-200/60 bg-indigo-50 dark:border-indigo-900/70 dark:bg-indigo-950/40',
+      sub: sleepAssessment(t, sleep.score),
     },
-  ];
+  ] as const;
 
   return (
-    <TouchableOpacity
+    <View
       testID="daily-scores-dashboard-card"
-      onPress={onPressDetails}
-      disabled={!onPressDetails}
-      activeOpacity={0.7}
-      accessibilityRole="button"
-      accessibilityLabel={t('dailyScores.openA11y', {
-        defaultValue: 'Open daily scores',
-      })}
-      className="bg-surface rounded-xl p-4 mb-3 shadow-sm"
+      onLayout={(event) =>
+        setContentWidth(Math.max(0, event.nativeEvent.layout.width - 26))
+      }
+      className="mb-3 rounded-2xl border border-border-subtle bg-surface px-3 py-2"
     >
-      <View className="flex-row items-center justify-between mb-3">
-        <Text className="font-bold text-text-secondary">
+      <View className="flex-row items-center justify-between gap-2">
+        <Text
+          className="min-w-0 flex-1 text-base font-semibold text-text-primary"
+          accessibilityRole="header"
+        >
           {t('dailyScores.title', { defaultValue: 'Daily Scores' })}
         </Text>
-        <View className="flex-row items-center">
-          <Text className="text-accent-primary font-medium">
+        <TouchableOpacity
+          testID="daily-scores-open-details"
+          onPress={onPressDetails ? () => onPressDetails() : undefined}
+          disabled={!onPressDetails}
+          accessibilityRole="button"
+          accessibilityLabel={t('dailyScores.openA11y', {
+            defaultValue: 'Open daily scores',
+          })}
+          className="min-h-11 flex-row items-center gap-1 px-2"
+        >
+          <Text className="font-medium text-accent-primary">
             {t('trainingLoadCard.details', { defaultValue: 'Details' })}
           </Text>
-          <Icon
-            name="chevron-forward"
-            size={14}
-            color={accentPrimary}
-            style={{ marginLeft: 2 }}
-          />
-        </View>
+          <Icon name="chevron-forward" size={14} color={accentPrimary} />
+        </TouchableOpacity>
       </View>
 
-      <View className="flex-row justify-between">
-        {rings.map((ring) => (
-          <View key={ring.key} className="items-center flex-1">
-            <View
-              accessible
-              accessibilityLabel={`${ring.label}: ${
-                ring.value === null ? ring.sub : Math.round(ring.value)
-              }`}
-              style={{ width: RING_SIZE, height: RING_SIZE }}
-              className="items-center justify-center"
+      <View className={inline ? 'flex-row gap-1' : 'gap-1'}>
+        {cards.map((card) => {
+          const stage = dailyScoreStage(card.value, card.key);
+          const stageText =
+            stage === null
+              ? ''
+              : `${formatLocalizedNumber(stage)}/${formatLocalizedNumber(5)}`;
+          const stageDescription =
+            stage === null
+              ? ''
+              : t('dailyScores.stageOutOfFive', {
+                  defaultValue: 'Level {{stage}} of 5',
+                  stage: formatLocalizedNumber(stage),
+                });
+          return (
+            <TouchableOpacity
+              key={card.key}
+              testID={`daily-score-card-${card.key}`}
+              onPress={
+                onPressDetails ? () => onPressDetails(card.key) : undefined
+              }
+              disabled={!onPressDetails}
+              accessibilityRole={onPressDetails ? 'button' : undefined}
+              accessibilityLabel={t('dailyScores.openScore', {
+                defaultValue: 'Open {{title}} details',
+                title: card.label,
+              })}
+              accessibilityValue={{
+                text:
+                  card.value === null
+                    ? card.sub
+                    : `${t('dailyScores.scoreOutOf100', {
+                        defaultValue: '{{score}} out of 100',
+                        score: formatLocalizedNumber(Math.round(card.value)),
+                      })}, ${card.sub}, ${stageDescription}`,
+              }}
+              className={`min-h-11 min-w-0 rounded-xl border px-1.5 py-2.5 ${card.surface} ${inline ? 'flex-1' : ''}`}
             >
-              <ProgressRing
-                progress={ring.value === null ? 0 : ring.value / 100}
-                size={RING_SIZE}
-                strokeWidth={RING_STROKE}
-                color={ring.color}
-                backgroundColor={ringTrack}
+              <DailyScoreSummary
+                title={
+                  inline && card.key === 'recovery' && !morning.isUnsupported
+                    ? t('dailyScores.recovery', { defaultValue: 'Recovery' })
+                    : card.label
+                }
+                value={card.value}
+                status={card.sub}
+                color={card.color}
+                highlight={DAILY_SCORE_HIGHLIGHTS[card.key]}
+                vertical={inline}
+                navigable={!inline && Boolean(onPressDetails)}
               />
-              <View className="absolute">
-                <Text className="text-text-primary text-2xl font-bold">
-                  {ring.value === null
-                    ? '–'
-                    : formatLocalizedNumber(Math.round(ring.value))}
-                </Text>
-              </View>
-            </View>
-            <Text className="text-text-primary text-sm font-medium mt-1">
-              {ring.label}
-            </Text>
-            <Text className="text-text-secondary text-xs text-center">
-              {ring.sub}
-            </Text>
-          </View>
-        ))}
-      </View>
-
-      <Text className="text-text-muted text-xs mt-3">
-        {t('dailyScores.disclaimer', {
-          defaultValue:
-            'Each score is measured against your own history. A guide, not a medical measurement.',
+              {stage !== null && (
+                <View
+                  importantForAccessibility="no-hide-descendants"
+                  accessibilityElementsHidden
+                  className="mt-auto flex-row flex-wrap items-center justify-center gap-1 pt-1.5"
+                >
+                  <View className="flex-row gap-0.5">
+                    {[1, 2, 3, 4, 5].map((segment) => (
+                      <View
+                        key={segment}
+                        className="h-1 w-2 rounded-full"
+                        style={{
+                          backgroundColor: card.color,
+                          opacity: segment <= stage ? 1 : 0.2,
+                        }}
+                      />
+                    ))}
+                  </View>
+                  <Text className="text-xs tabular-nums text-text-secondary">
+                    {stageText}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          );
         })}
-      </Text>
-    </TouchableOpacity>
+      </View>
+      <RecoveryScoreMetrics
+        day={morningDay}
+        availableWidth={availableWidth}
+        onOpen={onPressDetails ? () => onPressDetails('recovery') : undefined}
+      />
+    </View>
   );
 };
 
@@ -164,6 +236,7 @@ const DailyScoresDashboardCard: React.FC<DailyScoresDashboardCardProps> = ({
   const visible = useAppPreferencesStore((s) => s.dailyScoresCardVisible);
   const date = useDiaryDateStore((s) => s.selectedDate);
   const { scores, isError } = useDailyScores(date, visible);
+  const morning = useMorningRecovery(date, 7, visible);
 
   if (!scores && isError) {
     return (
@@ -186,9 +259,14 @@ const DailyScoresDashboardCard: React.FC<DailyScoresDashboardCardProps> = ({
   return (
     <DailyScoresView
       scores={scores}
+      morning={morning}
       onPressDetails={
         navigation
-          ? () => navigation.navigate('DailyScoresDetail', { date })
+          ? (initialTab) =>
+              navigation.navigate(
+                'DailyScoresDetail',
+                initialTab ? { date, initialTab } : { date }
+              )
           : undefined
       }
     />

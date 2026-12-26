@@ -8,6 +8,7 @@ const LanguageHandler = (): null => {
 
   useEffect(() => {
     if (language) {
+      document.documentElement.lang = language;
       i18n.changeLanguage(language);
     }
   }, [language, i18n]);

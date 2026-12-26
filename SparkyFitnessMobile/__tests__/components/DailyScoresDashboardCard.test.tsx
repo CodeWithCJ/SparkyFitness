@@ -1,10 +1,17 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import {
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react-native';
 import type { DailyScoresResponse } from '@workspace/shared';
 import DailyScoresDashboardCard, {
   DailyScoresView,
 } from '../../src/components/DailyScoresDashboardCard';
 import { useDailyScores } from '../../src/hooks/useDailyScores';
+import { useMorningRecovery } from '../../src/hooks/useMorningRecovery';
+import { RecoveryScoreMetrics } from '../../src/components/DailyScoreMetrics';
 import { initializeI18n } from '../../src/localization/i18n';
 import { useDiaryDateStore } from '../../src/stores/diaryDateStore';
 
@@ -13,9 +20,28 @@ jest.mock('../../src/components/ProgressRing', () => {
   return { __esModule: true, default: () => <View testID="progress-ring" /> };
 });
 
+jest.mock('../../src/components/Icon', () => {
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ name }: { name: string }) => <View testID={`icon-${name}`} />,
+  };
+});
+
 jest.mock('../../src/hooks/useDailyScores', () => ({
   useDailyScores: jest.fn(),
 }));
+
+jest.mock('../../src/hooks/useMorningRecovery', () => ({
+  useMorningRecovery: jest.fn(),
+}));
+
+const legacyMorning = {
+  rows: undefined,
+  isLoading: false,
+  isError: false,
+  isUnsupported: true,
+};
 
 const scores = (
   overrides: Partial<DailyScoresResponse> = {}
@@ -61,31 +87,69 @@ beforeAll(async () => {
 });
 
 describe('DailyScoresView', () => {
-  it('shows the three scores with their words, Details link and the caveat', () => {
-    render(<DailyScoresView scores={scores()} />);
+  it('does not pass off unsaved readings as the inputs of a legacy morning score', () => {
+    const { toJSON } = render(
+      <RecoveryScoreMetrics
+        detailed
+        day={{
+          date: '2026-11-02',
+          source: 'healthkit',
+          score: 53,
+          nightInputs: {
+            wakeAt: '2026-11-02T06:00:00Z',
+            sleepMinutes: 459,
+            sleepGoalMinutes: 480,
+            hrv: 55,
+            rhr: 60,
+            wrist: null,
+            resp: null,
+            spo2: null,
+            dailyFallback: {},
+          },
+          morning: {
+            state: 'fixed',
+            score: 45,
+            fixedAt: null,
+            point: { source: 'healthkit' },
+          },
+        }}
+      />
+    );
+    expect(toJSON()).toBeNull();
+  });
+
+  it('shows the three scores and leaves contributions in the breakdown', () => {
+    render(<DailyScoresView scores={scores()} morning={legacyMorning} />);
     expect(screen.getByText('72')).toBeTruthy();
     expect(screen.getByText('55')).toBeTruthy();
     expect(screen.getByText('84')).toBeTruthy();
-    expect(screen.getByText('Recovery')).toBeTruthy();
+    expect(screen.getByText('7-night recovery')).toBeTruthy();
     expect(screen.getByText('Strain')).toBeTruthy();
-    expect(screen.getByText('Sleep')).toBeTruthy();
-    expect(screen.getByText('Oura')).toBeTruthy();
+    expect(screen.getByTestId('daily-score-card-sleep')).toBeTruthy();
+    expect(screen.getByText('Restorative')).toBeTruthy();
+    expect(screen.queryByText('Oura')).toBeNull();
     expect(screen.getByText('Details')).toBeTruthy();
-    expect(screen.getByText(/not a medical measurement/)).toBeTruthy();
+    expect(screen.queryByText('Cardio')).toBeNull();
+    expect(screen.queryByText('40 pts')).toBeNull();
   });
 
   it('opens the detail screen when tapped', () => {
     const onPressDetails = jest.fn();
     render(
-      <DailyScoresView scores={scores()} onPressDetails={onPressDetails} />
+      <DailyScoresView
+        scores={scores()}
+        morning={legacyMorning}
+        onPressDetails={onPressDetails}
+      />
     );
-    fireEvent.press(screen.getByTestId('daily-scores-dashboard-card'));
+    fireEvent.press(screen.getByTestId('daily-scores-open-details'));
     expect(onPressDetails).toHaveBeenCalledTimes(1);
   });
 
   it('says what is missing instead of drawing zeros', () => {
     render(
       <DailyScoresView
+        morning={legacyMorning}
         scores={scores({
           recovery: {
             score: null,
@@ -122,9 +186,235 @@ describe('DailyScoresView', () => {
     expect(screen.getAllByText('–')).toHaveLength(3);
   });
 
-  it("labels Sparky's own score when the source gave none", () => {
+  it('uses the fixed morning value rather than the latest recalculation or weekly score', () => {
     render(
       <DailyScoresView
+        scores={scores()}
+        onPressDetails={jest.fn()}
+        morning={{
+          ...legacyMorning,
+          isUnsupported: false,
+          rows: [
+            {
+              date: '2026-11-02',
+              score: 53,
+              morning: {
+                state: 'fixed',
+                score: 0,
+                fixedAt: '2026-11-02T08:30:00Z',
+              },
+            },
+          ],
+        }}
+      />
+    );
+    expect(screen.getByText('Morning recovery')).toBeTruthy();
+    expect(screen.getByText('Rest up')).toBeTruthy();
+    expect(screen.queryByText('Fixed')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Open Morning recovery details' })
+        .props.accessibilityValue
+    ).toEqual({ text: '0 out of 100, Rest up, Level 1 of 5' });
+    expect(screen.getByText('0')).toBeTruthy();
+    expect(screen.queryByText('53')).toBeNull();
+    expect(screen.queryByText('72')).toBeNull();
+  });
+
+  it('shows only range indicators for saved vitals and keeps late readings in details', () => {
+    const inputs = {
+      wakeAt: '2026-11-02T06:00:00Z',
+      hrv: 55,
+      rhr: 60,
+      wrist: 34.2,
+      resp: 14.8,
+      spo2: null,
+      sleepMinutes: 459,
+      sleepGoalMinutes: 480,
+      ranges: { hrv: { low: 48, high: 63 }, rhr: { low: 52, high: 58 } },
+    };
+    render(
+      <DailyScoresView
+        scores={scores()}
+        morning={{
+          ...legacyMorning,
+          isUnsupported: false,
+          rows: [
+            {
+              date: '2026-11-02',
+              source: 'healthkit',
+              score: 53,
+              nightInputs: {
+                ...inputs,
+                hrv: 88,
+                spo2: 96,
+                dailyFallback: { spo2: { date: '2026-11-01' } },
+              },
+              morning: {
+                state: 'fixed',
+                score: 45,
+                fixedAt: '2026-11-02T08:30:00Z',
+                point: { source: 'healthkit', nightInputs: inputs },
+              },
+            },
+          ],
+        }}
+      />
+    );
+    expect(screen.getByTestId('recovery-status-overview')).toBeTruthy();
+    expect(screen.queryByText('55 ms')).toBeNull();
+    expect(screen.queryByText('88 ms')).toBeNull();
+    expect(screen.queryByText('60 bpm')).toBeNull();
+    expect(
+      screen.getByLabelText('HRV, 55 ms, In usual range, Level 3 of 5')
+    ).toBeTruthy();
+    expect(
+      screen.getByLabelText(
+        'Resting pulse, 60 bpm, Above usual range, Level 2 of 5'
+      )
+    ).toBeTruthy();
+    expect(
+      screen.getByLabelText(
+        'Wrist temperature, 34.2 °C, Usual range unavailable'
+      )
+    ).toBeTruthy();
+    expect(
+      screen.getByLabelText(
+        'Breathing rate, 14.8 / min, Usual range unavailable'
+      )
+    ).toBeTruthy();
+    expect(screen.getByLabelText('Blood oxygen, not recorded')).toBeTruthy();
+    expect(
+      screen.getByLabelText(/^Time asleep, .*Below sleep goal, Level 3 of 5$/)
+    ).toBeTruthy();
+    expect(screen.queryByText(/^96% day average/)).toBeNull();
+  });
+
+  it('opens the details and maps all five vital levels to compact status badges', () => {
+    const onOpen = jest.fn();
+    render(
+      <RecoveryScoreMetrics
+        onOpen={onOpen}
+        day={{
+          date: '2026-11-02',
+          score: 55,
+          morning: { state: 'provisional', score: 55, fixedAt: null },
+          nightInputs: {
+            wakeAt: '2026-11-02T06:00:00Z',
+            hrv: 64,
+            rhr: 53,
+            wrist: 34.2,
+            resp: 14.8,
+            spo2: 96,
+            sleepMinutes: 480,
+            sleepGoalMinutes: 480,
+            ranges: {
+              hrv: { low: 48, high: 63 },
+              rhr: { low: 52, high: 58 },
+              wrist: { low: 33.2, high: 33.8 },
+              resp: { low: 12, high: 14 },
+              spo2: { low: 94, high: 98 },
+            },
+          },
+        }}
+      />
+    );
+
+    for (const [label, status, icon] of [
+      ['HRV', 'hrv-5', 'chevron-double-up'],
+      ['RHR', 'rhr-4', 'chevron-up'],
+      ['Resp.', 'resp-2', 'chevron-down'],
+      ['SpO₂', 'spo2-3', 'checkmark'],
+      ['Temp.', 'wrist-1', 'chevron-double-down'],
+      ['Sleep', 'sleep-4', 'chevron-up'],
+    ]) {
+      expect(screen.getByText(label)).toBeTruthy();
+      const badge = screen.getByTestId(`vital-status-${status}`);
+      expect(within(badge).getByTestId(`icon-${icon}`)).toBeTruthy();
+    }
+    fireEvent.press(
+      screen.getByRole('button', { name: 'Open vital measurements' })
+    );
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('announces missing duration without implying the sleep goal was missed', () => {
+    render(
+      <RecoveryScoreMetrics
+        day={{
+          date: '2026-11-02',
+          score: null,
+          morning: { state: 'provisional', score: null, fixedAt: null },
+          nightInputs: {
+            wakeAt: '2026-11-02T06:00:00Z',
+            hrv: 55,
+            rhr: null,
+            wrist: null,
+            resp: null,
+            spo2: null,
+            sleepMinutes: null,
+          },
+        }}
+      />
+    );
+    expect(screen.getByLabelText('Time asleep, not recorded')).toBeTruthy();
+    expect(screen.queryByLabelText(/Below sleep goal/)).toBeNull();
+  });
+
+  it('opens the score selected on the dashboard', () => {
+    const onPressDetails = jest.fn();
+    render(
+      <DailyScoresView
+        scores={scores()}
+        morning={legacyMorning}
+        onPressDetails={onPressDetails}
+      />
+    );
+    fireEvent.press(screen.getByRole('button', { name: 'Open Sleep details' }));
+    fireEvent.press(
+      screen.getByRole('button', { name: 'Open Strain details' })
+    );
+    expect(onPressDetails.mock.calls).toEqual([['sleep'], ['strain']]);
+  });
+
+  it('keeps recovery open when the morning endpoint has no score', () => {
+    render(
+      <DailyScoresView
+        scores={scores()}
+        morning={{
+          ...legacyMorning,
+          isUnsupported: false,
+          rows: [
+            {
+              date: '2026-11-02',
+              score: null,
+              morning: { state: 'provisional', score: null, fixedAt: null },
+            },
+          ],
+        }}
+      />
+    );
+    expect(screen.getByText('Awaiting data')).toBeTruthy();
+    expect(screen.queryByText('Morning inputs')).toBeNull();
+    expect(screen.queryByText('72')).toBeNull();
+    expect(screen.getByText('55')).toBeTruthy();
+    expect(screen.getByText('84')).toBeTruthy();
+  });
+
+  it('reports a morning request failure without substituting the weekly score', () => {
+    render(
+      <DailyScoresView
+        scores={scores()}
+        morning={{ ...legacyMorning, isUnsupported: false, isError: true }}
+      />
+    );
+    expect(screen.getByText('Morning recovery unavailable')).toBeTruthy();
+    expect(screen.queryByText('72')).toBeNull();
+  });
+
+  it('shows the sleep assessment when Sparky supplies the score', () => {
+    render(
+      <DailyScoresView
+        morning={legacyMorning}
         scores={scores({
           sleep: {
             score: 78,
@@ -139,11 +429,16 @@ describe('DailyScoresView', () => {
         })}
       />
     );
-    expect(screen.getByText('Sparky score')).toBeTruthy();
+    expect(screen.getByText('Solid night')).toBeTruthy();
+    expect(screen.queryByText('Sparky score')).toBeNull();
   });
 });
 
 describe('DailyScoresDashboardCard', () => {
+  beforeEach(() => {
+    jest.mocked(useMorningRecovery).mockReturnValue(legacyMorning);
+  });
+
   it('draws nothing while there is no answer and no error', () => {
     jest.mocked(useDailyScores).mockReturnValue({
       scores: undefined,
@@ -177,7 +472,7 @@ describe('DailyScoresDashboardCard', () => {
       '2026-11-02',
       expect.any(Boolean)
     );
-    fireEvent.press(screen.getByTestId('daily-scores-dashboard-card'));
+    fireEvent.press(screen.getByTestId('daily-scores-open-details'));
     expect(navigate).toHaveBeenCalledWith('DailyScoresDetail', {
       date: '2026-11-02',
     });

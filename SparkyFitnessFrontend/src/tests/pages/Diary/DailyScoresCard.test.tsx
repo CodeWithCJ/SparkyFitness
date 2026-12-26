@@ -1,7 +1,41 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import '@testing-library/jest-dom';
 import type { DailyScoresResponse } from '@workspace/shared';
 import { DailyScoresView } from '@/pages/Diary/DailyScoresCard';
+
+jest.mock('@/hooks/Reports/useRecoveryV4', () => ({
+  useRecoveryV4: () => ({
+    data: {
+      rows: [
+        {
+          date: '2026-11-02',
+          score: 83,
+          status: 'ok',
+          core: 83,
+          sleepLoss: 0,
+          vitalLoss: 0,
+          feelingDelta: 0,
+          missing: [],
+          morning: {
+            state: 'fixed',
+            score: 81,
+            fixedAt: '2026-11-02T10:00:00Z',
+          },
+        },
+      ],
+    },
+  }),
+}));
+jest.mock('@/contexts/PreferencesContext', () => ({
+  usePreferences: () => ({ formatDate: String, formatTime: String }),
+}));
+jest.mock('recharts', () => ({ ResponsiveContainer: () => null }));
 
 jest.mock('@/pages/Diary/DailyScoresTrend', () => ({
   __esModule: true,
@@ -94,31 +128,74 @@ const emptyData = (): DailyScoresResponse =>
   });
 
 describe('DailyScoresView', () => {
-  it('draws one card with three columns: scores, words and contributor chips', () => {
+  it('shows the labelled contributions and their units without opening details', () => {
     render(<DailyScoresView data={data()} />);
     const recovery = within(screen.getByTestId('score-card-recovery'));
     expect(recovery.getByText('72')).toBeInTheDocument();
-    expect(recovery.getByText('Ready to go')).toBeInTheDocument();
-    expect(
-      recovery.getByRole('button', { name: 'Heart rate variability: 90/100' })
-    ).toHaveTextContent('90');
+    expect(recovery.getByText('Well recovered')).toBeInTheDocument();
+    expect(recovery.getByText('Heart rate variability')).toBeInTheDocument();
+    expect(recovery.getByText('90 / 100')).toBeInTheDocument();
     const strain = within(screen.getByTestId('score-card-strain'));
     expect(strain.getByText('55')).toBeInTheDocument();
     expect(strain.getByText('Moderate effort')).toBeInTheDocument();
+    expect(strain.getByText('Lifting')).toBeInTheDocument();
+    expect(strain.getByText('80 load points')).toBeInTheDocument();
+    expect(strain.getByText('80 pts')).toBeVisible();
     expect(
-      strain.getByRole('button', { name: 'Lifting: 80 load points' })
-    ).toHaveTextContent('80');
+      strain.getByRole('button', { name: 'View Strain breakdown' })
+    ).toHaveAccessibleDescription(
+      '55 out of 100. Moderate effort · Level 3 of 5'
+    );
     const sleep = within(screen.getByTestId('score-card-sleep'));
     expect(sleep.getByText('84')).toBeInTheDocument();
-    // The chip names whose number it is, with a friendly name, not the raw tag.
-    expect(sleep.getByText('Garmin')).toBeInTheDocument();
-    expect(sleep.getByText('Well rested')).toBeInTheDocument();
-    expect(
-      sleep.getByRole('button', { name: 'Regular schedule: –' })
-    ).toHaveTextContent('–');
-    // One card: the three scores share a single frame and no tinted panels.
+    expect(sleep.getByText('Restorative')).toBeInTheDocument();
+    expect(sleep.getByText('5/5')).toBeVisible();
+    expect(sleep.queryByText('Garmin')).not.toBeInTheDocument();
+    const sleepBreakdown = within(
+      sleep.getByRole('region', { name: 'Sparky sleep breakdown' })
+    );
+    expect(sleepBreakdown.getByText('Regular schedule')).toBeInTheDocument();
+    expect(sleepBreakdown.getByText('No data')).toBeInTheDocument();
+    expect(sleepBreakdown.getByText('90 / 100')).toBeInTheDocument();
     expect(screen.getAllByText('Daily scores')).toHaveLength(1);
   });
+
+  it('keeps a zero activity contribution visible', () => {
+    const { strain } = data();
+    render(
+      <DailyScoresView
+        data={data({
+          strain: {
+            ...strain,
+            components: { ...strain.components, muscular: 0 },
+          },
+        })}
+      />
+    );
+    const section = within(screen.getByTestId('score-card-strain'));
+    expect(section.getByText('0 load points')).toBeInTheDocument();
+  });
+
+  it.each([
+    [0, 'Very poor'],
+    [19.5, 'Poor'],
+    [39.5, 'Fair'],
+    [59.5, 'Solid night'],
+    [79.5, 'Restorative'],
+  ] as const)(
+    'uses the displayed integer to assess sleep score %s',
+    (score, label) => {
+      const dailyScores = data();
+      render(
+        <DailyScoresView
+          data={{ ...dailyScores, sleep: { ...dailyScores.sleep, score } }}
+        />
+      );
+      const sleep = within(screen.getByTestId('score-card-sleep'));
+      expect(sleep.getByText(String(Math.round(score)))).toBeInTheDocument();
+      expect(sleep.getByText(label)).toBeInTheDocument();
+    }
+  );
 
   it('opens the breakdown on the score that was clicked', () => {
     render(<DailyScoresView data={data()} />);
@@ -126,6 +203,7 @@ describe('DailyScoresView', () => {
       screen.getByRole('button', { name: 'View Strain breakdown' })
     );
     expect(screen.getByText('What moved your scores')).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: 'Strain' })).toBeVisible();
     expect(screen.getByText(/counted as hard \(RPE 8\)/)).toBeInTheDocument();
     expect(screen.getByText(/about 250 load points/)).toBeInTheDocument();
     expect(
@@ -152,13 +230,26 @@ describe('DailyScoresView', () => {
 
   it('opens Recovery from the card-level link', () => {
     render(<DailyScoresView data={data()} />);
-    fireEvent.click(screen.getByRole('button', { name: /View breakdown/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect(
       screen.getByRole('tab', { name: /Recovery/, selected: true })
     ).toBeInTheDocument();
     const trend = screen.getByTestId('daily-scores-trend');
     expect(trend).toHaveAttribute('data-tone', 'recovery');
     expect(trend).toHaveAttribute('data-end', '2026-11-02');
+  });
+
+  it('returns keyboard focus to the score that opened the breakdown', async () => {
+    render(<DailyScoresView data={data()} />);
+    const trigger = screen.getByRole('button', {
+      name: 'View Sleep breakdown',
+    });
+    trigger.focus();
+    fireEvent.click(trigger);
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' })
+    );
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 
   it('says whose score a night has when the source gave none', () => {
@@ -178,9 +269,6 @@ describe('DailyScoresView', () => {
         })}
       />
     );
-    expect(
-      within(screen.getByTestId('score-card-sleep')).getByText('Sparky')
-    ).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole('button', { name: 'View Sleep breakdown' })
     );
@@ -235,4 +323,147 @@ describe('DailyScoresView', () => {
       expect.stringContaining('/features/daily-scores')
     );
   });
+});
+
+it('uses one morning headline and reveals the seven-night number only on request', () => {
+  render(
+    <DailyScoresView
+      data={data()}
+      morningRecovery={{ score: 81, state: 'fixed', loading: false }}
+    />
+  );
+  const recovery = within(screen.getByTestId('score-card-recovery'));
+  expect(recovery.getByText('81')).toBeInTheDocument();
+  expect(recovery.getByText('Ready to go')).toBeInTheDocument();
+  expect(recovery.queryByText('Fixed for the day')).not.toBeInTheDocument();
+  expect(recovery.queryByText('72')).not.toBeInTheDocument();
+
+  fireEvent.click(
+    screen.getByRole('button', { name: 'View Morning recovery breakdown' })
+  );
+  expect(
+    within(screen.getByRole('dialog')).getByText('81')
+  ).toBeInTheDocument();
+  expect(screen.queryByText('72')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Recovery V4/i)).not.toBeInTheDocument();
+
+  const weekly = screen
+    .getByText('Recovery over the last 7 nights')
+    .closest('details')!;
+  weekly.open = true;
+  fireEvent(weekly, new Event('toggle'));
+  expect(within(weekly).getByText('72')).toBeInTheDocument();
+  expect(
+    within(weekly).getByText('Seven-night score · out of 100')
+  ).toBeInTheDocument();
+});
+
+it.each([
+  [0, 'Rest up'],
+  [20, 'Take it easy'],
+  [40, 'Steady'],
+  [60, 'Well recovered'],
+  [80, 'Ready to go'],
+] as const)(
+  'describes morning recovery %i as %s while it syncs',
+  (score, label) => {
+    render(
+      <DailyScoresView
+        data={data()}
+        morningRecovery={{ score, state: 'provisional', loading: false }}
+      />
+    );
+    const recovery = within(screen.getByTestId('score-card-recovery'));
+    expect(recovery.getByText(label)).toBeInTheDocument();
+    expect(
+      recovery.getByText(`${Math.min(5, Math.floor(score / 20) + 1)}/5`)
+    ).toBeVisible();
+    expect(recovery.queryByText('Provisional')).not.toBeInTheDocument();
+  }
+);
+
+it('does not use weekly recovery as a placeholder for a pending morning', () => {
+  render(
+    <DailyScoresView
+      data={data()}
+      morningRecovery={{ score: null, state: 'provisional', loading: false }}
+    />
+  );
+  const recovery = within(screen.getByTestId('score-card-recovery'));
+  expect(recovery.getByText('Morning score pending')).toBeInTheDocument();
+  expect(recovery.queryByTestId('score-card-footer')).not.toBeInTheDocument();
+  expect(recovery.queryByText('72')).not.toBeInTheDocument();
+});
+
+it('distinguishes a failed morning request from a pending sleep sync', () => {
+  render(
+    <DailyScoresView
+      data={data()}
+      morningRecovery={{ score: null, loading: false, failed: true }}
+    />
+  );
+  const recovery = within(screen.getByTestId('score-card-recovery'));
+  expect(
+    recovery.getByText('Could not load morning recovery')
+  ).toBeInTheDocument();
+  expect(recovery.queryByText('Morning score pending')).not.toBeInTheDocument();
+  expect(recovery.queryByTestId('score-card-footer')).not.toBeInTheDocument();
+  expect(recovery.queryByText('72')).not.toBeInTheDocument();
+});
+
+it('keeps the recovery tile in the same position while a previous day has no score', () => {
+  const missingMorning = emptyData();
+  render(
+    <DailyScoresView
+      data={data({ recovery: missingMorning.recovery })}
+      morningRecovery={{ score: null, state: 'historical', loading: false }}
+    />
+  );
+  const recovery = within(screen.getByTestId('score-card-recovery'));
+  expect(recovery.getByText('No data')).toBeInTheDocument();
+  expect(recovery.queryByText('Morning score pending')).not.toBeInTheDocument();
+});
+
+it('shows a compact row of scores, reported vitals, and desktop contributions', () => {
+  render(
+    <DailyScoresView
+      data={data()}
+      morningRecovery={{
+        score: 81,
+        state: 'fixed',
+        loading: false,
+        inputs: {
+          wakeAt: '2026-11-02T08:30:00Z',
+          hrv: 46,
+          rhr: 62,
+          sleepMinutes: 404,
+          wrist: null,
+          resp: 14.5,
+          spo2: 96,
+          ranges: {
+            hrv: { low: 44, high: 59 },
+            rhr: { low: 54, high: 60 },
+            spo2: { low: 97, high: 100 },
+          },
+          dailyFallback: { resp: { date: '2026-11-01' } },
+        },
+      }}
+    />
+  );
+  const vitals = within(screen.getByRole('region', { name: 'Vitals' }));
+  for (const tone of ['recovery', 'strain', 'sleep']) {
+    const column = screen.getByTestId(`score-card-${tone}`);
+    const footer = within(column).getByTestId('score-card-footer');
+    expect(column.parentElement).toHaveClass('grid-cols-3');
+    expect(footer).toHaveClass('hidden', '@min-[48rem]/scores:block');
+  }
+  expect(vitals.getAllByRole('term')).toHaveLength(4);
+  for (const label of ['46 ms', '62 bpm', '14.5 / min', '96%', 'Day avg.']) {
+    expect(vitals.getByText(label)).toBeInTheDocument();
+  }
+  expect(vitals.getByText('In range')).toHaveClass('sr-only');
+  fireEvent.click(vitals.getByRole('button', { name: 'Vitals' }));
+  expect(
+    screen.getByRole('tab', { name: 'Recovery', selected: true })
+  ).toBeInTheDocument();
 });

@@ -675,6 +675,8 @@ jest.mock('@shopify/react-native-skia', () => {
     Path: () => null,
     Line: () => null,
     DashPathEffect: () => null,
+    LinearGradient: () => null,
+    vec: (x, y) => ({ x, y }),
     Group: ({ children }) => children,
     Skia: {
       Path: {

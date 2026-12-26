@@ -12,6 +12,8 @@ const ICON_MAP = {
   // Navigation
   'chevron-down': { sf: 'chevron.down', ion: 'chevron-down' },
   'chevron-up': { sf: 'chevron.up', ion: 'chevron-up' },
+  'chevron-double-down': { mci: 'chevron-double-down' },
+  'chevron-double-up': { mci: 'chevron-double-up' },
   'chevron-forward': { sf: 'chevron.right', ion: 'chevron-forward' },
   'chevron-back': { sf: 'chevron.left', ion: 'chevron-back' },
   'chevron-expand': { sf: 'chevron.up.chevron.down', ion: 'chevron-expand' },
@@ -225,6 +227,7 @@ const ICON_MAP = {
   'sleep-score': { sf: 'star.fill', ion: 'star' },
   spo2: { sf: 'lungs.fill', ion: 'pulse' },
   'heart-rate': { sf: 'heart.fill', ion: 'heart' },
+  'heart-variability': { sf: 'waveform.path.ecg', ion: 'pulse-outline' },
   'skin-temperature': { sf: 'thermometer.medium', ion: 'thermometer-outline' },
 } as const;
 

@@ -37,6 +37,7 @@ import ReportsTables, {
 import ExerciseReportsDashboard from '@/pages/Reports/ExerciseReportsDashboard';
 import SleepReport from '@/pages/Reports/SleepReport';
 import BodyBatteryCard from '@/pages/Reports/BodyBatteryCard';
+import AppleHealthNightCard from '@/pages/Reports/AppleHealthNightCard';
 import { WeightPlateauCard } from '@/pages/Reports/WeightPlateauCard';
 import RespirationCard from '@/pages/Reports/RespirationCard';
 import HeartRateAnalyticsCard from '@/pages/Reports/HeartRateAnalyticsCard';
@@ -551,6 +552,13 @@ const Reports = () => {
               <BodyBatteryCard
                 categories={customCategories}
                 measurementsData={customMeasurementsData}
+              />
+            </ChartErrorBoundary>
+            <ChartErrorBoundary>
+              <AppleHealthNightCard
+                start={startDate}
+                end={endDate}
+                userId={activeUserId}
               />
             </ChartErrorBoundary>
             <ChartErrorBoundary>

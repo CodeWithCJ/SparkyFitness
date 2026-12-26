@@ -44,7 +44,9 @@ test('shows the score, its verdict, the factors and the last four weeks of form'
     <FitnessFatigueCard data={response()} isLoading={false} isError={false} />
   );
   expect(screen.getByText('82')).toBeTruthy();
-  expect(screen.getByText(/Ready for a hard session/)).toBeTruthy();
+  expect(screen.getByText('7-night recovery and form')).toBeTruthy();
+  expect(screen.getByText('High 7-night score')).toBeTruthy();
+  expect(screen.queryByText(/Ready for a hard session/)).toBeNull();
   expect(screen.getByText('HRV')).toBeTruthy();
   expect(screen.getByText('Sleep')).toBeTruthy();
   expect(screen.getByText(/not a medical measurement/)).toBeTruthy();
@@ -52,7 +54,7 @@ test('shows the score, its verdict, the factors and the last four weeks of form'
   expect(screen.getByText(/Fresh:/)).toBeTruthy();
 });
 
-test('points to an easy day when readiness is low', () => {
+test('describes a low seven-night score without a daily training recommendation', () => {
   render(
     <FitnessFatigueCard
       data={response(
@@ -63,7 +65,8 @@ test('points to an easy day when readiness is low', () => {
       isError={false}
     />
   );
-  expect(screen.getByText(/easy day or rest/)).toBeTruthy();
+  expect(screen.getByText('Low 7-night score')).toBeTruthy();
+  expect(screen.queryByText(/easy day or rest/)).toBeNull();
   expect(screen.getByText(/Tired:/)).toBeTruthy();
 });
 

@@ -1,11 +1,21 @@
-import { useState, type ReactNode } from 'react';
+import {
+  useId,
+  useRef,
+  useState,
+  type MouseEventHandler,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
-import { sourceDisplayName, type DailyScoresResponse } from '@workspace/shared';
+import {
+  sourceDisplayName,
+  todayInZone,
+  dailyScoreStage,
+  type DailyScoresResponse,
+} from '@workspace/shared';
 import {
   Activity,
   ArrowRight,
   CalendarDays,
-  Check,
   Clock,
   Dumbbell,
   Footprints,
@@ -19,114 +29,90 @@ import {
 } from 'lucide-react';
 import { ScoreRing } from '@/components/ui/score-ring';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { useDailyScores } from '@/hooks/Reports/useReports';
+import { usePreferences } from '@/contexts/PreferencesContext';
+import {
+  useRecoveryV4,
+  type RecoveryMeasurements,
+} from '@/hooks/Reports/useRecoveryV4';
 import {
   SCORE_TONES,
   recoveryWords,
-  sleepWords,
+  morningRecoveryAssessment,
+  sleepAssessment,
   strainWords,
   type ScoreTone,
 } from './dailyScoreCopy';
 import DailyScoresDialog from './DailyScoresDialog';
-import { visibleScores } from './dailyScoresVisibility';
+import { DailyScoreMetric, DailyScoreMetricList } from './DailyScoreMetrics';
+import RecoveryVitals from './RecoveryMeasurements';
+import { hasRecoveryReadings, visibleScores } from './dailyScoresVisibility';
+
+interface MorningRecovery {
+  score: number | null;
+  state?: 'provisional' | 'fixed' | 'historical';
+  loading: boolean;
+  failed?: boolean;
+  future?: boolean;
+  inputs?: RecoveryMeasurements;
+  latest?: RecoveryMeasurements;
+}
 
 interface DailyScoresCardProps {
   date: string;
   userId?: string | null;
 }
 
-/** One contributor to a score: an icon with its number, and the words in a tooltip. */
-interface Chip {
+interface ScoreMetric {
   icon: LucideIcon;
   label: string;
-  /** What is shown beside the icon. */
-  short: string;
-  /** What the tooltip says under the label, e.g. "100 / 100" or "110 load points". */
-  detail: string;
+  shortLabel?: string;
+  shortValue?: string;
+  value: string;
+  missing: boolean;
 }
-
-const ContributorChip = ({ chip, tone }: { chip: Chip; tone: ScoreTone }) => {
-  const [open, setOpen] = useState(false);
-  const Icon = chip.icon;
-  return (
-    <Tooltip open={open} onOpenChange={setOpen}>
-      <TooltipTrigger asChild>
-        {/* Click toggles it too, since a phone has no hover. */}
-        <button
-          type="button"
-          aria-label={`${chip.label}: ${chip.detail}`}
-          onClick={() => setOpen((o) => !o)}
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <Icon className={cn('h-3.5 w-3.5', SCORE_TONES[tone].accent)} />
-          {chip.short}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent
-        side="top"
-        className="bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900"
-      >
-        <p className="text-[11px] opacity-80">{chip.label}</p>
-        <p className="text-xs font-semibold">{chip.detail}</p>
-      </TooltipContent>
-    </Tooltip>
-  );
-};
 
 interface ScoreCardProps {
   tone: ScoreTone;
   icon: LucideIcon;
   title: string;
-  chip: string;
   value: number | null;
   label: string;
-  tagline: string;
+  shortLabel?: string;
   heading: string;
-  chips: Chip[];
-  onOpen: () => void;
+  metrics: ScoreMetric[];
+  shortTitle?: string;
+  onOpen: MouseEventHandler<HTMLButtonElement>;
 }
 
 const ScoreColumn = ({
   tone,
   icon: Icon,
   title,
-  chip,
   value,
   label,
-  tagline,
+  shortLabel,
   heading,
-  chips,
+  metrics,
+  shortTitle,
   onOpen,
 }: ScoreCardProps) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const colors = SCORE_TONES[tone];
+  const stage = dailyScoreStage(value, tone);
+  const formatStage = new Intl.NumberFormat(i18n?.language);
+  const stageText =
+    stage === null
+      ? null
+      : `${formatStage.format(stage)}/${formatStage.format(5)}`;
+  const scoreDescriptionId = useId();
+  const metricsHeadingId = useId();
   return (
     <section
       data-testid={`score-card-${tone}`}
-      className="flex min-w-0 flex-col px-4 py-3"
+      className="min-w-0 @min-[40rem]/scores:row-span-2 @min-[40rem]/scores:grid @min-[40rem]/scores:grid-rows-subgrid"
     >
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-sm font-semibold">
-          <Icon className={cn('h-4 w-4', colors.accent)} />
-          {title}
-        </h3>
-        <span
-          className={cn(
-            'rounded border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider',
-            colors.chip
-          )}
-        >
-          {chip}
-        </span>
-      </div>
-      {/* The ring and its words open this score's breakdown. */}
       <button
         type="button"
         onClick={onOpen}
@@ -134,116 +120,218 @@ const ScoreColumn = ({
           defaultValue: 'View {{title}} breakdown',
           title,
         })}
-        className="mt-1 flex flex-col items-center rounded-lg py-1 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-describedby={scoreDescriptionId}
+        className={cn(
+          'group relative flex h-full min-h-11 w-full min-w-0 flex-col items-center justify-start gap-1 rounded-xl border px-1.5 py-3 text-center transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring @min-[40rem]/scores:gap-1.5 @min-[40rem]/scores:px-4',
+          colors.hero
+        )}
       >
         <ScoreRing
           value={value}
           color={colors.ring}
-          size={132}
+          highlight={colors.highlight}
+          size={96}
           strokeWidth={8}
-          ticks
-          caption={t('dailyScores.outOf100', 'Out of 100')}
-          ariaLabel={`${title}: ${value === null ? label : Math.round(value)}`}
+          className="size-[clamp(2rem,100%,4.5rem)] @min-[40rem]/scores:size-[5.5rem]"
+          center={
+            value === null
+              ? undefined
+              : new Intl.NumberFormat(i18n?.language).format(Math.round(value))
+          }
         />
-        <p
+        <span className="flex min-w-0 items-center justify-center gap-1.5 text-sm font-semibold wrap-anywhere">
+          <Icon
+            aria-hidden="true"
+            className={cn(
+              'hidden size-4 shrink-0 @min-[40rem]/scores:block',
+              colors.accent
+            )}
+          />
+          {shortTitle ? (
+            <>
+              <span className="@min-[40rem]/scores:hidden">{shortTitle}</span>
+              <span className="hidden @min-[40rem]/scores:inline">{title}</span>
+            </>
+          ) : (
+            title
+          )}
+        </span>
+        {value !== null && (
+          <span id={scoreDescriptionId} className="sr-only">
+            {t('dailyScores.accessibleScore', {
+              defaultValue: '{{score}} out of 100. {{status}}',
+              score: Math.round(value),
+              status: label,
+            })}
+            {stage !== null && (
+              <span>
+                {' · '}
+                {t('dailyScores.stageOutOfFive', {
+                  defaultValue: 'Level {{stage}} of 5',
+                  stage: formatStage.format(stage),
+                })}
+              </span>
+            )}
+          </span>
+        )}
+        <span
+          id={value === null ? scoreDescriptionId : undefined}
           className={cn(
-            'mt-1 flex items-center justify-center gap-1.5 text-xs font-semibold',
+            'max-w-full text-xs font-medium wrap-anywhere',
             colors.accent
           )}
         >
-          {value !== null && tone === 'recovery' && (
-            <Check className="h-3.5 w-3.5" />
+          {shortLabel && value !== null ? (
+            <>
+              <span className="@min-[40rem]/scores:hidden">{shortLabel}</span>
+              <span className="hidden @min-[40rem]/scores:inline">{label}</span>
+            </>
+          ) : (
+            label
           )}
-          {label}
-        </p>
-        <p className="mt-0.5 text-center text-xs text-muted-foreground">
-          {tagline}
-        </p>
+        </span>
+        {stage !== null && (
+          <span
+            aria-hidden="true"
+            className={cn(
+              'mt-auto flex flex-wrap items-center justify-center gap-1 pt-1.5',
+              colors.accent
+            )}
+          >
+            <span className="flex gap-0.5">
+              {[1, 2, 3, 4, 5].map((segment) => (
+                <span
+                  key={segment}
+                  className={cn(
+                    'h-1 w-2 rounded-full bg-current',
+                    segment > stage && 'opacity-20'
+                  )}
+                />
+              ))}
+            </span>
+            <span className="text-xs tabular-nums">{stageText}</span>
+          </span>
+        )}
+        <ArrowRight
+          aria-hidden="true"
+          className="absolute end-3 top-3 hidden size-4 text-muted-foreground group-hover:text-foreground @min-[40rem]/scores:block"
+        />
       </button>
-      <div
-        role="group"
-        aria-label={heading}
-        className="mt-3 flex items-center divide-x border-t pt-2"
-      >
-        {chips.map((chip) => (
-          <ContributorChip key={chip.label} chip={chip} tone={tone} />
-        ))}
-      </div>
+      {metrics.length > 0 && (
+        <div
+          data-testid="score-card-footer"
+          className="hidden px-1 py-2 @min-[48rem]/scores:block"
+        >
+          <section aria-labelledby={metricsHeadingId} className="space-y-2">
+            <h4
+              id={metricsHeadingId}
+              className="text-xs font-medium text-muted-foreground"
+            >
+              {heading}
+            </h4>
+            <DailyScoreMetricList
+              compact
+              className={metrics.length === 1 ? 'grid-cols-1' : undefined}
+            >
+              {metrics.map((metric) => (
+                <DailyScoreMetric key={metric.label} compact {...metric} />
+              ))}
+            </DailyScoreMetricList>
+          </section>
+        </div>
+      )}
     </section>
   );
 };
-
-const COLUMNS: Record<number, string> = {
-  1: 'md:grid-cols-1',
-  2: 'md:grid-cols-2',
-  3: 'md:grid-cols-3',
-};
-
-const outOf100 = (value: number | undefined) =>
-  value === undefined ? '–' : `${Math.round(value)}/100`;
 
 /** The part of the card that draws a response; split out so it can be tested without the query. */
 export const DailyScoresView = ({
   data,
   userId,
+  morningRecovery,
 }: {
   data: DailyScoresResponse;
+  morningRecovery?: MorningRecovery;
   /** Whose scores these are, for the history chart in the breakdown. */
   userId?: string | null;
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [tab, setTab] = useState<ScoreTone | null>(null);
+  const breakdownTrigger = useRef<HTMLButtonElement>(null);
   const { recovery, strain, sleep } = data;
   const sourceName = sleep.source ? sourceDisplayName(sleep.source) : null;
 
-  const score = (
-    value: number | undefined
-  ): { short: string; detail: string } => ({
-    short: value === undefined ? '–' : String(Math.round(value)),
-    detail: outOf100(value),
-  });
-  const load = (value: number): { short: string; detail: string } => ({
-    short: strain.score === null ? '–' : String(value),
-    detail:
-      strain.score === null
-        ? '–'
-        : t('dailyScores.loadPoints', {
+  const number = new Intl.NumberFormat(i18n?.language);
+  const empty = {
+    value: t('dailyScores.noData', 'No data'),
+    shortValue: '—',
+    missing: true,
+  };
+  const score = (value: number | null | undefined) =>
+    value == null
+      ? empty
+      : {
+          value: t('dailyScores.componentScore', {
+            defaultValue: '{{score}} / 100',
+            score: number.format(Math.round(value)),
+          }),
+          missing: false,
+        };
+  const load = (value: number) =>
+    strain.score === null
+      ? empty
+      : {
+          value: t('dailyScores.loadPoints', {
             count: value,
             defaultValue: '{{count}} load points',
           }),
-  });
+          shortValue: t('dailyScores.summaryPoints', {
+            defaultValue: '{{value}} pts',
+            value: number.format(value),
+          }),
+          missing: false,
+        };
 
-  const recoveryChips: Chip[] = [
+  const recoveryMetrics: ScoreMetric[] = [
     {
       icon: Waves,
       label: t('dailyScores.hrv', 'Heart rate variability'),
+      shortLabel: 'HRV',
       ...score(recovery.readiness.factors.hrv),
     },
     {
       icon: HeartPulse,
       label: t('dailyScores.restingHeartRate', 'Resting heart rate'),
+      shortLabel: t(
+        'dailyScores.morningRecovery.restingPulseShort',
+        'Resting HR'
+      ),
       ...score(recovery.readiness.factors.restingHeartRate),
     },
     {
       icon: Moon,
       label: t('dailyScores.sleepContribution', 'Sleep contribution'),
+      shortLabel: t('dailyScores.sleep', 'Sleep'),
       ...score(recovery.readiness.factors.sleep),
     },
   ];
-  const strainChips: Chip[] = [
+  const strainMetrics: ScoreMetric[] = [
     {
       icon: Activity,
       label: t('dailyScores.strainCardio', 'Cardio workouts'),
+      shortLabel: t('dailyScores.summaryCardio', 'Cardio'),
       ...load(strain.components.cardio),
     },
     {
       icon: Dumbbell,
       label: t('dailyScores.strainLifting', 'Lifting'),
+      shortLabel: t('dailyScores.summaryStrength', 'Strength'),
       ...load(strain.components.muscular),
     },
     {
       icon: Footprints,
       label: t('dailyScores.strainOutside', 'Outside workouts'),
+      shortLabel: t('dailyScores.summaryDaily', 'Daily activity'),
       ...load(strain.components.allDay),
     },
   ];
@@ -257,118 +345,205 @@ export const DailyScoresView = ({
     regularity: CalendarDays,
     interruptions: TimerReset,
   } as const;
-  const sleepChips: Chip[] = (
+  const partShortLabels = {
+    duration: t('dailyScores.summaryDuration', 'Duration'),
+    regularity: t('dailyScores.summaryRhythm', 'Rhythm'),
+    interruptions: t('dailyScores.summaryAwake', 'Awake'),
+  };
+  const sleepMetrics: ScoreMetric[] = (
     ['duration', 'regularity', 'interruptions'] as const
   ).map((key) => ({
     icon: partIcons[key],
     label: partLabels[key],
-    ...score(sleep.parts.find((p) => p.key === key)?.score ?? undefined),
+    shortLabel: partShortLabels[key],
+    ...score(sleep.parts.find((part) => part.key === key)?.score),
   }));
 
-  const visible = visibleScores(data);
+  const hasScores =
+    visibleScores(data).length > 0 ||
+    morningRecovery?.score != null ||
+    hasRecoveryReadings(morningRecovery?.inputs);
+  const sleepMinutes = morningRecovery?.inputs?.sleepMinutes;
   const rw = recoveryWords(t, recovery);
   const sw = strainWords(t, strain);
-  const slw = sleepWords(t, sleep, sourceName);
+  const morningLabel = () => {
+    if (morningRecovery?.loading) return t('common.loading', 'Loading…');
+    if (morningRecovery?.failed && morningRecovery.score === null)
+      return t(
+        'dailyScores.morningRecovery.loadFailed',
+        'Could not load morning recovery'
+      );
+    if (morningRecovery?.score == null)
+      return morningRecovery?.future || morningRecovery?.state === 'historical'
+        ? t('dailyScores.noData', 'No data')
+        : t('dailyScores.morningRecovery.unavailable', 'Morning score pending');
+    return morningRecoveryAssessment(t, morningRecovery.score);
+  };
 
   const cards: {
     tone: ScoreTone;
     icon: LucideIcon;
     title: string;
     value: number | null;
-    words: { chip: string; label: string; tagline: string };
+    label: string;
+    shortLabel?: string;
     heading: string;
-    chips: Chip[];
+    metrics: ScoreMetric[];
   }[] = [
     {
       tone: 'recovery',
       icon: Heart,
-      title: t('dailyScores.recovery', 'Recovery'),
-      value: recovery.score,
-      words: rw,
+      title: morningRecovery
+        ? t('dailyScores.morningRecovery.title', 'Morning recovery')
+        : t('dailyScores.recovery', 'Recovery'),
+      value: morningRecovery ? morningRecovery.score : recovery.score,
+      label: morningRecovery
+        ? morningLabel()
+        : recovery.score === null
+          ? rw.label
+          : morningRecoveryAssessment(t, recovery.score),
       heading: t('dailyScores.recoveryContributors', 'Recovery contributors'),
-      chips: recoveryChips,
+      metrics: !morningRecovery
+        ? recoveryMetrics
+        : sleepMinutes != null
+          ? [
+              {
+                icon: Moon,
+                label: t('dailyScores.sleepPart.duration', 'Time asleep'),
+                value:
+                  sleepMinutes < 60
+                    ? t('dailyScores.overviewSleepMinutes', '{{value}} min', {
+                        value: number.format(sleepMinutes),
+                      })
+                    : t(
+                        'dailyScores.morningRecovery.sleepDurationCompact',
+                        '{{hours}}h {{minutes}}m',
+                        {
+                          hours: number.format(Math.floor(sleepMinutes / 60)),
+                          minutes: number.format(Math.floor(sleepMinutes % 60)),
+                        }
+                      ),
+                missing: false,
+              },
+            ]
+          : [],
     },
     {
       tone: 'strain',
       icon: Zap,
       title: t('dailyScores.strain', 'Strain'),
       value: strain.score,
-      words: sw,
+      label: sw.label,
+      shortLabel: sw.chip,
       heading: t('dailyScores.strainContributors', "Today's activity load"),
-      chips: strainChips,
+      metrics: strainMetrics,
     },
     {
       tone: 'sleep',
       icon: Moon,
       title: t('dailyScores.sleep', 'Sleep'),
       value: sleep.score,
-      words: slw,
-      heading: t('dailyScores.sleepContributors', 'Your sleep contributors'),
-      chips: sleepChips,
+      label: sleepAssessment(t, sleep.score),
+      heading:
+        sleep.scoreSource === 'device'
+          ? t('dailyScores.sparkySleepContributors', 'Sparky sleep breakdown')
+          : t('dailyScores.sleepContributors', 'Your sleep contributors'),
+      metrics: sleep.parts.length > 0 ? sleepMetrics : [],
     },
   ];
 
-  if (visible.length === 0) return null;
+  if (!hasScores) return null;
 
   return (
-    <TooltipProvider delayDuration={150}>
-      <div className="flex h-full flex-col gap-3">
-        <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
-          <div className="flex items-center justify-between px-4 pt-3">
-            <h2 className="text-sm font-semibold">
-              {t('dailyScores.title', 'Daily scores')}
-            </h2>
-            <button
-              type="button"
-              onClick={() => setTab(visible[0] ?? 'recovery')}
-              className="flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-            >
-              {t('dailyScores.viewBreakdown', 'View breakdown')}
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-          <div
-            className={cn(
-              'grid grid-cols-1 divide-y md:divide-x md:divide-y-0',
-              COLUMNS[visible.length]
-            )}
+    <div className="flex h-full flex-col gap-3">
+      <section className="@container/scores space-y-2 rounded-2xl border border-border/70 bg-card px-3 pb-3 @min-[40rem]/scores:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
+          <h2 className="text-sm font-semibold">
+            {t('dailyScores.title', 'Daily scores')}
+          </h2>
+          <button
+            type="button"
+            onClick={(event) => {
+              breakdownTrigger.current = event.currentTarget;
+              setTab('recovery');
+            }}
+            className="flex min-h-11 items-center gap-1 rounded-md px-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {cards
-              .filter((c) => visible.includes(c.tone))
-              .map((c) => (
-                <ScoreColumn
-                  key={c.tone}
-                  tone={c.tone}
-                  icon={c.icon}
-                  title={c.title}
-                  chip={c.words.chip}
-                  value={c.value}
-                  label={c.words.label}
-                  tagline={c.words.tagline}
-                  heading={c.heading}
-                  chips={c.chips}
-                  onOpen={() => setTab(c.tone)}
-                />
-              ))}
-          </div>
-        </section>
-        <DailyScoresDialog
-          data={data}
-          tab={tab}
-          onTabChange={(next) => setTab(next)}
-          onClose={() => setTab(null)}
-          sourceName={sourceName}
-          visible={visible}
-          userId={userId}
-        />
-      </div>
-    </TooltipProvider>
+            {t('dailyScores.detailsShort', 'Details')}
+            <ArrowRight aria-hidden="true" className="size-3.5" />
+          </button>
+        </div>
+        <div className="grid grid-cols-3 gap-x-1.5 gap-y-1 @min-[40rem]/scores:gap-x-3">
+          {cards.map((c) => (
+            <ScoreColumn
+              key={c.tone}
+              tone={c.tone}
+              icon={c.icon}
+              title={c.title}
+              value={c.value}
+              label={c.label}
+              shortLabel={c.shortLabel}
+              heading={c.heading}
+              metrics={c.metrics}
+              shortTitle={
+                c.tone === 'recovery' && morningRecovery
+                  ? t('dailyScores.recovery', 'Recovery')
+                  : undefined
+              }
+              onOpen={(event) => {
+                breakdownTrigger.current = event.currentTarget;
+                setTab(c.tone);
+              }}
+            />
+          ))}
+        </div>
+        {morningRecovery?.inputs && (
+          <RecoveryVitals
+            overview
+            inputs={morningRecovery.inputs}
+            latest={morningRecovery.latest}
+            onOpen={(event) => {
+              breakdownTrigger.current = event.currentTarget;
+              setTab('recovery');
+            }}
+          />
+        )}
+      </section>
+      <DailyScoresDialog
+        data={data}
+        tab={tab}
+        onTabChange={(next) => setTab(next)}
+        onClose={() => setTab(null)}
+        onCloseAutoFocus={(event) => {
+          if (!breakdownTrigger.current?.isConnected) return;
+          event.preventDefault();
+          breakdownTrigger.current.focus();
+        }}
+        sourceName={sourceName}
+        prioritizeMorning={Boolean(morningRecovery)}
+        visible={cards.map(({ tone }) => tone)}
+        userId={userId}
+      />
+    </div>
   );
 };
 
 const DailyScoresCard = ({ date, userId }: DailyScoresCardProps): ReactNode => {
   const { t } = useTranslation();
+  const { timezone } = usePreferences();
   const { data, isLoading, isError } = useDailyScores(date, userId);
+  const hasMorning = date <= todayInZone(timezone);
+  const morning = useRecoveryV4(
+    date,
+    7,
+    userId,
+    Boolean(data) && hasMorning,
+    true
+  );
+  const overnight = morning.data?.rows.find((row) => row.date === date);
+  const state = overnight?.morning?.state;
+  const value =
+    state === 'fixed' ? overnight?.morning?.score : overnight?.score;
 
   if (isLoading) {
     return <Skeleton className="h-96 w-full" />;
@@ -380,7 +555,34 @@ const DailyScoresCard = ({ date, userId }: DailyScoresCardProps): ReactNode => {
       </p>
     );
   }
-  return <DailyScoresView data={data} userId={userId} />;
+  return (
+    <DailyScoresView
+      data={data}
+      userId={userId}
+      morningRecovery={
+        hasMorning
+          ? morning.data === null
+            ? undefined
+            : {
+                score: value ?? null,
+                state,
+                loading: morning.isLoading,
+                failed: morning.isError,
+                inputs:
+                  state === 'fixed'
+                    ? overnight?.morning?.point?.nightInputs
+                    : overnight?.nightInputs,
+                latest:
+                  state === 'fixed' &&
+                  overnight?.source &&
+                  overnight.morning?.point?.source === overnight.source
+                    ? overnight.nightInputs
+                    : undefined,
+              }
+          : { score: null, loading: false, future: true }
+      }
+    />
+  );
 };
 
 export default DailyScoresCard;

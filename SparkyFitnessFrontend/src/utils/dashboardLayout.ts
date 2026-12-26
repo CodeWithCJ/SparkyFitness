@@ -286,8 +286,8 @@ export function buildWidgetKeys(
     'energy',
     'nutrition',
     'water',
-    ...(hasDisplayableHealthMetrics ? ['healthMetrics'] : []),
     'dailyScores',
+    ...(hasDisplayableHealthMetrics ? ['healthMetrics'] : []),
     'weight',
     ...visibleMealTypeIds.map(mealWidgetKey),
     'exercise',
@@ -315,9 +315,8 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     { i: 'energy', x: 0, y: 0, w: 3, h: 10, minW: 2, minH: 6 },
     { i: 'nutrition', x: 3, y: 0, w: 6, h: 10, minW: 3, minH: 6 },
     { i: 'water', x: 9, y: 0, w: 3, h: 10, minW: 2, minH: 6 },
-    { i: 'healthMetrics', x: 0, y: 10, w: 12, h: 6, minW: 3, minH: 4 },
-    // Right under the wearable summary it is read with.
-    { i: 'dailyScores', x: 0, y: 16, w: 12, h: 8, minW: 4, minH: 5 },
+    { i: 'dailyScores', x: 0, y: 10, w: 12, h: 8, minW: 4, minH: 4 },
+    { i: 'healthMetrics', x: 0, y: 18, w: 12, h: 6, minW: 3, minH: 4 },
     // Left off a layout saved before it existed (see `hiddenByDefault`).
     { i: 'weight', x: 0, y: 24, w: 12, h: 10, minW: 3, minH: 6 },
   ];
@@ -348,8 +347,8 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     { i: 'energy', x: 0, y: 0, w: 4, h: 10, minW: 2, minH: 6 },
     { i: 'nutrition', x: 4, y: 0, w: 6, h: 10, minW: 3, minH: 6 },
     { i: 'water', x: 0, y: 10, w: 10, h: 6, minW: 2, minH: 4 },
-    { i: 'healthMetrics', x: 0, y: 16, w: 10, h: 6, minW: 3, minH: 4 },
-    { i: 'dailyScores', x: 0, y: 22, w: 10, h: 8, minW: 4, minH: 5 },
+    { i: 'dailyScores', x: 0, y: 16, w: 10, h: 8, minW: 4, minH: 4 },
+    { i: 'healthMetrics', x: 0, y: 24, w: 10, h: 6, minW: 3, minH: 4 },
     { i: 'weight', x: 0, y: 30, w: 10, h: 10, minW: 3, minH: 6 },
   ];
   let mdY = 40;
@@ -380,10 +379,10 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
       y += h;
     };
     push('energy', 10, 6);
+    push('dailyScores', 6, 4);
     push('nutrition', 10, 6);
     push('water', 8, 5);
     push('healthMetrics', 6, 4);
-    push('dailyScores', 22, 7);
     push('weight', 10, 6);
     for (const key of mealKeys) push(key, 4, 3);
     push('exercise', 4, 3);

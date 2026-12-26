@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { DailyHealthMetrics } from '@workspace/shared';
 import { DailyHealthMetricsCard } from '@/components/Health/DailyHealthMetricsCard';
@@ -7,6 +7,7 @@ import { DailyHealthMetricsCard } from '@/components/Health/DailyHealthMetricsCa
 // check the rendered value rather than the raw {{val}} template.
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
+    i18n: { language: 'en' },
     t: (key: string, defaultValue?: unknown, options?: unknown) => {
       const opts = (
         typeof defaultValue === 'object' && defaultValue !== null
@@ -59,7 +60,7 @@ describe('DailyHealthMetricsCard section visibility', () => {
 
     expect(screen.queryByText('Body Battery')).not.toBeInTheDocument();
     expect(screen.queryByText('Avg Stress')).not.toBeInTheDocument();
-    expect(screen.queryByText('VO2 Max')).not.toBeInTheDocument();
+    expect(screen.queryByText('VO₂ Max')).not.toBeInTheDocument();
     expect(screen.queryByText('Readiness')).not.toBeInTheDocument();
     expect(screen.queryByText('Training Load')).not.toBeInTheDocument();
   });
@@ -99,7 +100,7 @@ describe('DailyHealthMetricsCard section visibility', () => {
       'Body Battery',
       'Avg Stress',
       'Resting HR',
-      'VO2 Max',
+      'VO₂ Max',
       'Readiness',
       'Training Load',
     ].forEach((label) => expect(screen.getByText(label)).toBeInTheDocument());
@@ -128,8 +129,32 @@ describe('DailyHealthMetricsCard section visibility', () => {
       />
     );
 
-    expect(screen.getByText('Recovery: 0 bpm')).toBeInTheDocument();
-    expect(screen.getByText(/Rec: 0h/)).toBeInTheDocument();
+    expect(
+      screen.getByText('HR recovery after 1 min: 0 bpm')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Recovery time: 0 h')).toBeInTheDocument();
+  });
+
+  it('labels the battery readings as daily extremes and only shows reported changes', () => {
+    render(
+      <DailyHealthMetricsCard
+        metrics={metrics({
+          source_provider: 'garmin',
+          body_battery_highest: 85,
+          body_battery_lowest: 35,
+          body_battery_charged: 0,
+        })}
+      />
+    );
+    const battery = within(
+      screen.getByRole('region', { name: 'Body Battery' })
+    );
+    expect(screen.getByText('Garmin')).toBeInTheDocument();
+    expect(battery.getByText('85')).toBeInTheDocument();
+    expect(battery.getByText('peak')).toBeInTheDocument();
+    expect(battery.getByText('low: 35')).toBeInTheDocument();
+    expect(battery.getByText('+0')).toBeInTheDocument();
+    expect(battery.queryByText('Drained')).not.toBeInTheDocument();
   });
 
   it('ignores negative sentinel values on Training Load', () => {
@@ -159,6 +184,22 @@ describe('DailyHealthMetricsCard section visibility', () => {
       screen.getByText('Daily Wearable Health Summary')
     ).toBeInTheDocument();
   });
+
+  it('uses the weekly load when acute zero accompanies unavailability sentinels', () => {
+    render(
+      <DailyHealthMetricsCard
+        metrics={metrics({
+          acute_training_load: 0,
+          chronic_training_load: -1,
+          acwr_ratio: -1,
+          weekly_training_load: 174,
+        })}
+      />
+    );
+    expect(screen.getByText('174')).toBeInTheDocument();
+    expect(screen.getByText('weekly')).toBeInTheDocument();
+    expect(screen.queryByText('acute')).not.toBeInTheDocument();
+  });
 });
 
 describe('DailyHealthMetricsCard running fitness', () => {
@@ -179,7 +220,7 @@ describe('DailyHealthMetricsCard running fitness', () => {
     expect(screen.getByText('22:05')).toBeInTheDocument();
     expect(screen.getByText('3:17:00')).toBeInTheDocument();
     expect(screen.queryByText('10K')).not.toBeInTheDocument();
-    expect(screen.getByText('6400')).toBeInTheDocument();
+    expect(screen.getByText('6,400')).toBeInTheDocument();
     // 0 is a real hill score, not a missing one.
     expect(screen.getByText('Hill')).toBeInTheDocument();
     expect(screen.getByText('168')).toBeInTheDocument();

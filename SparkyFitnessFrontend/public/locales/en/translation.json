@@ -392,6 +392,14 @@
     "power": "Power"
   },
   "dailyHealthMetrics": {
+    "charged": "Charged",
+    "drained": "Drained",
+    "racePredictions": "Race predictions",
+    "hoursShort": "{{val}} h",
+    "recoveryTime": "Recovery time: {{val}}",
+    "heartRateRecovery": "HR recovery after 1 min: {{val}}",
+    "chronicLabel": "chronic",
+    "ratioLabel": "ratio",
     "title": "Daily Wearable Health Summary",
     "bodyBattery": "Body Battery",
     "peak": "peak",
@@ -400,7 +408,7 @@
     "max": "Max: {{val}}",
     "restingHr": "Resting HR",
     "recovery": "Recovery: {{val}}",
-    "vo2Max": "VO2 Max",
+    "vo2Max": "VO₂ Max",
     "fitnessAge": "Fit Age: {{val}}",
     "readiness": "Readiness",
     "recHours": "Rec: {{val}}",
@@ -6314,6 +6322,9 @@
     "sessionNamePlaceholder": "Custom name (e.g., Push Day, Legs)"
   },
   "reports": {
+    "appleHealthNight": {
+      "title": "Apple Health · Overnight"
+    },
     "weightTrend": "Trend",
     "weightTrendSummary": "Trend {{weight}}",
     "weightPlateau": {
@@ -11557,24 +11568,25 @@
     }
   },
   "fitnessFatigue": {
-    "title": "Readiness and Form",
-    "subtitleRecovery": "How recovered you look today: overnight HRV and resting heart rate over the last 7 nights against your usual, and recent sleep. Training form is shown below but not scored.",
+    "trendTitle": "7-night recovery trend and training form",
+    "trendDescription": "Compares overnight HRV, resting heart rate and sleep over the last 7 nights with your usual range.",
+    "trendLevel": {
+      "high": "High 7-night score",
+      "moderate": "Moderate 7-night score",
+      "low": "Low 7-night score"
+    },
+    "trendWarning": {
+      "respiration": "Your breathing rate last night was well above your usual. This limits the 7-night score.",
+      "skinTemperature": "Your skin temperature has been well above your usual two nights running. This limits the 7-night score."
+    },
     "loadFailed": "Failed to load readiness and form.",
-    "outOf": "readiness out of 100",
     "fitness": "Fitness",
     "fatigue": "Fatigue",
     "form": "Form",
     "chartLabel": "Form over the last four weeks",
     "level": {
-      "high": "Ready for a hard session.",
-      "moderate": "Fine for a normal session, but not your hardest.",
-      "low": "Not recovered. An easy day or rest is the better call.",
       "noVitals": "Recovery needs overnight HRV or resting heart rate from a watch or ring. Sync one to see your score.",
       "learningUsual": "Learning your usual range. Keep wearing your watch or ring at night: a score appears after 14 nights, with at least 3 of the last 7."
-    },
-    "warning": {
-      "respiration": "Your breathing rate last night was well above your usual. This caps today's score; it is not a diagnosis.",
-      "skinTemperature": "Your skin temperature has been well above your usual two nights running. This caps today's score; it is not a diagnosis."
     },
     "overreaching": "HRV is above and resting heart rate below your usual while training is heavy. That can also be a sign of overreaching, so a high score is not an all-clear.",
     "learningShort": "Learning",
@@ -11598,12 +11610,105 @@
     }
   },
   "dailyScores": {
+    "scoreStages": {
+      "recovery": {
+        "stage1": "Rest up",
+        "stage2": "Take it easy",
+        "stage3": "Steady",
+        "stage4": "Well recovered",
+        "stage5": "Ready to go"
+      },
+      "sleep": {
+        "stage1": "Very poor",
+        "stage2": "Poor",
+        "stage3": "Fair",
+        "stage4": "Solid night",
+        "stage5": "Restorative"
+      }
+    },
+    "stageOutOfFive": "Level {{stage}} of 5",
+    "detailsShort": "Details",
+    "vitalsTitle": "Vitals",
+    "overviewSleepMinutes": "{{value}} min",
+    "summaryCardio": "Cardio",
+    "summaryStrength": "Strength",
+    "summaryDaily": "Daily activity",
+    "summaryDuration": "Duration",
+    "summaryRhythm": "Rhythm",
+    "summaryAwake": "Awake",
+    "summaryPoints": "{{value}} pts",
     "title": "Daily scores",
+    "morningRecovery": {
+      "savedShort": "Fixed",
+      "title": "Morning recovery",
+      "lastNight": "Last night",
+      "provisional": "Provisional",
+      "fixed": "Fixed for the day",
+      "unavailable": "Morning score pending",
+      "loadFailed": "Could not load morning recovery",
+      "calculated": "Calculated from your sleep",
+      "syncing": "May update as sleep data syncs.",
+      "details": "Morning recovery details",
+      "saved": "Saved morning score",
+      "savedAt": "Morning score saved at {{time}}",
+      "fromLatestData": "Calculated from latest data",
+      "sleepSource": "Sleep source",
+      "sleepEnd": "Sleep ended",
+      "measurements": "Night measurements",
+      "vitals": "Recovery vitals",
+      "restingPulseShort": "Resting HR",
+      "inputsShort": "Morning inputs",
+      "sleepDurationCompact": "{{hours}}h {{minutes}}m",
+      "wristShort": "Wrist temp.",
+      "respiration": "Breathing rate",
+      "respirationShort": "Breathing",
+      "oxygen": "Blood oxygen",
+      "rangeIn": "In range",
+      "rangeBelow": "Below range",
+      "rangeAbove": "Above range",
+      "rangeUnavailable": "No comparison yet",
+      "dailyAverage": "Day average · {{date}}",
+      "dailyAverageShort": "Day avg.",
+      "lateAverage": "Shown separately from the saved morning inputs.",
+      "lateAverageShort": "Extra day avg.",
+      "currentReference": "Current reference range",
+      "laterSync": "Later sleep updates would give {{score}}. Your morning score is saved."
+    },
+    "recoveryV4": {
+      "description": "Calculated from your SparkyFitness sleep and morning records.",
+      "days": "{{count}} days",
+      "provisional": "Provisional morning recovery. It can change as sleep data syncs.",
+      "chart": "Morning recovery history, 0 to 100",
+      "heart": "Heart score",
+      "sleepDeduction": "Sleep deduction",
+      "vitalDeduction": "Vitals deduction",
+      "checkIn": "Check-in contribution",
+      "learning": "Building your personal reference ({{count}} nights).",
+      "missing": "Missing data: {{metrics}}",
+      "fields": {
+        "sleep": "Sleep",
+        "hrv": "Heart rate variability",
+        "rhr": "Resting heart rate",
+        "reference": "Reference nights",
+        "recentNights": "Recent nights",
+        "wrist": "Wrist temperature",
+        "resp": "Breathing rate",
+        "spo2": "Blood oxygen",
+        "sleepGoal": "Sleep goal",
+        "checkIn": "Check-in"
+      }
+    },
+    "weeklyRecovery": {
+      "title": "Recovery over the last 7 nights",
+      "description": "This compares the last seven nights with your usual range. It provides context for your morning score.",
+      "outOf100": "Seven-night score · out of 100"
+    },
     "loadFailed": "Failed to load daily scores.",
     "recovery": "Recovery",
     "strain": "Strain",
     "sleep": "Sleep",
     "dialogHint": "A closer look at today's contributors. Every score is relative to your own recent history.",
+    "breakdownDescription": "Review the measurements and contributions behind each daily score.",
     "illness": "A normal score does not rule out illness, and a low one does not diagnose it. If how you feel disagrees, go by how you feel.",
     "learning": "Learning",
     "learningRange": "Learning your usual range. A score appears after 14 nights of watch or ring data.",
@@ -11644,6 +11749,9 @@
     "sleepSparkyOwn": "Sparky's own score, since your source gave none",
     "sparkyScoredIt": "How Sparky scored the night: {{score}}",
     "weight": "{{percent}}% weight",
+    "componentScore": "{{score}} / 100",
+    "accessibleScore": "{{score}} out of 100. {{status}}",
+    "sparkySleepContributors": "Sparky sleep breakdown",
     "chip": {
       "learning": "Learning",
       "noData": "No data",

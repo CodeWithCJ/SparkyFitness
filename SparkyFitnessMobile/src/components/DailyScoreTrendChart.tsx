@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { CartesianChart, Scatter } from 'victory-native';
 import { useCSSVariable } from 'uniwind';
 import {
@@ -24,6 +24,7 @@ export type DailyScoreTrendRange = '7d' | '30d';
 export type DailyScoreTrendPoint = {
   day: string;
   score: number | null;
+  annotation?: string;
 };
 
 type DailyScoreTrendChartProps = {
@@ -58,6 +59,7 @@ const DailyScoreTrendChart: React.FC<DailyScoreTrendChartProps> = ({
   const font = useChartFont(CHART_LABEL_FONT_SIZE);
   const textMuted = useCSSVariable('--color-text-muted') as string;
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [valuesOpen, setValuesOpen] = useState(false);
   const [touchLayout, setTouchLayout] = useState<ChartTouchLayout>(
     EMPTY_CHART_TOUCH_LAYOUT
   );
@@ -74,12 +76,14 @@ const DailyScoreTrendChart: React.FC<DailyScoreTrendChartProps> = ({
   }
 
   const selected = selectedIndex != null ? points[selectedIndex] : undefined;
+  const describePoint = (point: DailyScoreTrendPoint) =>
+    `${formatDateLabel(point.day, t, dateLocale)} · ${
+      point.score === null
+        ? t('dailyScores.noData', { defaultValue: 'No data' })
+        : formatLocalizedNumber(Math.round(point.score))
+    }${point.annotation ? ` · ${point.annotation}` : ''}`;
   const tooltipText = selected
-    ? `${formatDateLabel(selected.day, t, dateLocale)} · ${
-        selected.score === null
-          ? t('dailyScores.noData', { defaultValue: 'No data' })
-          : formatLocalizedNumber(Math.round(selected.score))
-      }`
+    ? describePoint(selected)
     : t('dailyScores.trend.tapHint', {
         defaultValue: 'Hold a day to see its score',
       });
@@ -128,7 +132,7 @@ const DailyScoreTrendChart: React.FC<DailyScoreTrendChartProps> = ({
 
   return (
     <View testID="daily-score-trend-chart">
-      <View className="h-6 justify-center mb-1">
+      <View className="mb-1 min-h-12 justify-center">
         <Text
           className="text-text-secondary text-sm text-center"
           testID="daily-score-trend-tooltip"
@@ -190,6 +194,31 @@ const DailyScoreTrendChart: React.FC<DailyScoreTrendChartProps> = ({
           testIDPrefix="daily-score-trend-touch"
         />
       </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: valuesOpen }}
+        onPress={() => setValuesOpen((open) => !open)}
+        className="min-h-11 justify-center"
+      >
+        <Text className="text-sm font-semibold text-accent-primary">
+          {valuesOpen
+            ? t('dailyScores.trend.hideDailyValues', {
+                defaultValue: 'Hide daily values',
+              })
+            : t('dailyScores.trend.showDailyValues', {
+                defaultValue: 'Show daily values',
+              })}
+        </Text>
+      </Pressable>
+      {valuesOpen && (
+        <View className="gap-1">
+          {[...points].reverse().map((point) => (
+            <Text key={point.day} className="text-sm text-text-secondary">
+              {describePoint(point)}
+            </Text>
+          ))}
+        </View>
+      )}
     </View>
   );
 };

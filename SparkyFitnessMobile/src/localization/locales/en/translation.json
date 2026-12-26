@@ -5390,6 +5390,7 @@
     "quantity": {
       "chips": {
         "toolbar": "Quantity operators",
+        "confirm": "Confirm",
         "plus": "Plus",
         "minus": "Minus",
         "multiply": "Multiply",
@@ -9287,12 +9288,21 @@
         "lastNight": "last night {{value}} {{unit}}"
       },
       "loadFailed": "Could not load your readiness.",
-      "outOf": "readiness out of 100",
+      "weeklyOutOf": "out of 100 over 7 nights",
       "fitness": "Fitness",
       "fatigue": "Fatigue",
       "formLabel": "Form",
-      "title": "Readiness and Form",
-      "subtitleRecovery": "How recovered you look today: overnight HRV and resting heart rate over the last 7 nights against your usual, and recent sleep. Training form is shown below but not scored."
+      "titleWeekly": "7-night recovery and form",
+      "trendLevel": {
+        "high": "High 7-night score",
+        "moderate": "Moderate 7-night score",
+        "low": "Low 7-night score"
+      },
+      "trendWarning": {
+        "respiration": "Your breathing rate last night was well above your usual. This limits the 7-night score.",
+        "skinTemperature": "Your skin temperature has been well above your usual two nights running. This limits the 7-night score."
+      },
+      "subtitleWeeklyRecovery": "Compares overnight HRV, resting heart rate and sleep over the last 7 nights with your usual values. Training form is shown separately."
     },
     "paceByZone": {
       "title": "Pace by Heart Rate Zone",
@@ -11597,10 +11607,68 @@
     "controlFailed": "Could not reach your watch"
   },
   "dailyScores": {
+    "vitalSleepGoalMet": "Sleep goal reached",
+    "vitalSleepBelowGoal": "Below sleep goal",
+    "scoreStages": {
+      "recovery": {
+        "stage1": "Rest up",
+        "stage2": "Take it easy",
+        "stage3": "Steady",
+        "stage4": "Well recovered",
+        "stage5": "Ready to go"
+      },
+      "sleep": {
+        "stage1": "Very poor",
+        "stage2": "Poor",
+        "stage3": "Fair",
+        "stage4": "Solid night",
+        "stage5": "Restorative"
+      }
+    },
+    "stageOutOfFive": "Level {{stage}} of 5",
+    "vitalsTitle": "Vitals",
+    "openVitals": "Open vital measurements",
+    "vitalPulseShort": "RHR",
+    "vitalWristShort": "Temp.",
+    "vitalBreathingShort": "Resp.",
+    "dayAverageShort": "Day avg.",
     "title": "Daily Scores",
     "openA11y": "Open daily scores",
+    "openScore": "Open {{title}} details",
+    "scoreOutOf100": "{{score}} out of 100",
+    "weeklyRecoveryContext": "Based on your last seven nights.",
+    "hrvShort": "HRV",
+    "restingHeartRateShort": "Resting pulse",
+    "wristTemperature": "Wrist temperature",
+    "breathingRate": "Breathing rate",
+    "bloodOxygen": "Blood oxygen",
+    "measurementMs": "{{value}} ms",
+    "measurementBpm": "{{value}} bpm",
+    "measurementCelsius": "{{value}} °C",
+    "measurementBreaths": "{{value}} / min",
+    "measurementPercent": "{{value}}%",
+    "belowRange": "Below usual range",
+    "aboveRange": "Above usual range",
+    "inRange": "In usual range",
+    "rangeUnavailable": "Usual range unavailable",
+    "currentReference": "Current reference",
+    "dayAverageOn": "Day average · {{date}}",
+    "supplementalDayAverage": "{{value}} day average · {{date}} · outside the saved score",
+    "loadPoints": "{{value}} load points",
+    "recoverySourceLabel": "Sleep source · {{source}}",
+    "recoveryRecalculatedScore": "Latest recalculation · {{score}} out of 100",
     "loadFailed": "Could not load your daily scores.",
     "recovery": "Recovery",
+    "morningRecovery": "Morning recovery",
+    "weeklyRecovery": "7-night recovery",
+    "morningLoadFailed": "Morning recovery unavailable",
+    "morningAwaiting": "Awaiting data",
+    "morningFixed": "Fixed",
+    "morningFixedAt": "Fixed at {{time}}",
+    "morningRecalculated": "Recalculated",
+    "morningProvisional": "Provisional",
+    "morningProvisionalExplain": "This value may change while sleep data syncs.",
+    "morningHistoryExplain": "Days without a saved value are recalculated from the latest synced data.",
     "strain": "Strain",
     "sleep": "Sleep",
     "eyebrow": "Behind your numbers",
@@ -11683,6 +11751,8 @@
     "trend": {
       "title": "History",
       "tapHint": "Hold a day to see its score",
+      "showDailyValues": "Show daily values",
+      "hideDailyValues": "Hide daily values",
       "loadFailed": "Could not load your score history.",
       "empty": "No scores for this period yet."
     }

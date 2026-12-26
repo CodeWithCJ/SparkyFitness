@@ -1,5 +1,6 @@
 import React, { type ComponentProps } from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { Keyboard } from 'react-native';
 import {
   findHeaderItemByAccessibilityLabel,
   pressActionByAccessibilityLabel,
@@ -5212,6 +5213,41 @@ describe('FoodEntryAddScreen', () => {
       fireEvent.press(screen.getByLabelText('Divide'));
       expect(screen.getByTestId('quantity-input').props.value).toBe('1+/');
     });
+
+    it.each([
+      ['2 + 3/2', '3.5'],
+      ['1,5', '1,5'],
+      ['1 / 100000000', '1 / 100000000'],
+      ['1 +', '1 +'],
+    ])(
+      'closes the keyboard without saving when confirming quantity %s',
+      (entered, expected) => {
+        mockUseRealStepperInput = true;
+        const dismiss = jest
+          .spyOn(Keyboard, 'dismiss')
+          .mockImplementation(() => {});
+        try {
+          const screen = renderScreen({ item: baseLocalItem });
+          const input = screen.getByTestId('quantity-input');
+          fireEvent(input, 'focus');
+          fireEvent.changeText(input, entered);
+
+          fireEvent.press(screen.getByText('Confirm'));
+
+          expect(dismiss).toHaveBeenCalledTimes(1);
+          expect(screen.queryByTestId('quantity-operator-chips')).toBeNull();
+          expect(screen.getByTestId('quantity-input').props.value).toBe(
+            expected
+          );
+          expect(mockAddEntry).not.toHaveBeenCalled();
+          expect(screen.UNSAFE_getByType(FooterSaveBar).props.disabled).toBe(
+            entered === '1 +'
+          );
+        } finally {
+          dismiss.mockRestore();
+        }
+      }
+    );
 
     it('still parses a plain number (regression)', () => {
       mockUseRealStepperInput = true;
