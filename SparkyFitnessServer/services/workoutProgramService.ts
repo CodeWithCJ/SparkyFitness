@@ -83,6 +83,8 @@ interface SetRow {
   weight?: number | string | null;
   duration?: number | null;
   distance?: number | string | null;
+  target_pace?: number | string | null;
+  target_rpe?: number | string | null;
   rest_time?: number | null;
   notes?: string | null;
 }
@@ -140,6 +142,8 @@ function exportSet(set: SetRow): WorkoutProgramSet {
     weight: numberOrNull(set.weight),
     duration: numberOrNull(set.duration),
     distance: numberOrNull(set.distance),
+    targetPace: numberOrNull(set.target_pace),
+    targetRpe: numberOrNull(set.target_rpe),
     restTime: numberOrNull(set.rest_time),
     notes: set.notes ?? null,
   };
@@ -571,6 +575,8 @@ function setPayload(set: WorkoutProgramSet) {
     weight: set.weight ?? null,
     duration: set.duration ?? null,
     distance: set.distance ?? null,
+    target_pace: set.targetPace ?? null,
+    target_rpe: set.targetRpe ?? null,
     rest_time: set.restTime ?? null,
     notes: set.notes ?? null,
   };

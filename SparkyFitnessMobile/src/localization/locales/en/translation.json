@@ -7353,6 +7353,21 @@
     "markIncomplete": "Mark {{name}} incomplete",
     "complete": "Complete {{name}}"
   },
+  "cardioTargets": {
+    "distance": "Distance",
+    "duration": "Time",
+    "pace": "Pace",
+    "rpe": "RPE",
+    "target": "Target: {{targets}}",
+    "plannedActual": "Planned → actual",
+    "notLogged": "not logged",
+    "targetPace": "Target pace (m:ss /{{unit}})",
+    "targetPaceHint": "Target pace in minutes and seconds per {{unit}} for {{name}}",
+    "targetRpe": "Target RPE (1-10)",
+    "targetRpeHint": "Target RPE from 1 to 10 for {{name}}",
+    "actualRpe": "Your RPE (1-10)",
+    "actualRpeHint": "Your RPE from 1 to 10 for {{name}}"
+  },
   "exerciseSetRest": {
     "overwriteTitle": "Overwrite rest times?",
     "overwriteMessage": "These sets have different rest times. Set all to {{rest}}?",
