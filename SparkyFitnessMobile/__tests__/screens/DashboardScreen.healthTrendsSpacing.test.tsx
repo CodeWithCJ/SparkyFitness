@@ -295,6 +295,7 @@ jest.mock('@react-navigation/native', () => {
   return {
     ...actual,
     useIsFocused: () => true,
+    useNavigation: () => mockNavigation,
     useFocusEffect: (callback: () => void | (() => void)) => {
       callback();
     },
