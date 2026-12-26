@@ -487,17 +487,11 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
           batchWeightSource === 'entry' ? 'custom' : batchWeightSource;
       } else if (retainedBatchWeight !== null) {
         if (retainedBatchWeight.source === 'ingredients') {
-          if (ingredientsWeightGrams > 0) {
-            nextBatchWeight = convertMealWeight(
-              ingredientsWeightGrams,
-              'g',
-              nextUnit
-            );
-            nextSource = 'ingredients';
-          } else {
-            nextBatchWeight = null;
-            nextSource = 'custom';
-          }
+          nextBatchWeight =
+            ingredientsWeightGrams > 0
+              ? convertMealWeight(ingredientsWeightGrams, 'g', nextUnit)
+              : null;
+          nextSource = 'ingredients';
         } else {
           nextBatchWeight = convertMealWeight(
             retainedBatchWeight.grams,

@@ -1544,17 +1544,11 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       } else if (retainedBatchWeightRef.current !== null) {
         const retained = retainedBatchWeightRef.current;
         if (retained.source === 'ingredients') {
-          if (ingredientsWeightGrams > 0) {
-            nextBatchWeight = convertMealWeight(
-              ingredientsWeightGrams,
-              'g',
-              value
-            );
-            nextSource = 'ingredients';
-          } else {
-            nextBatchWeight = null;
-            nextSource = 'custom';
-          }
+          nextBatchWeight =
+            ingredientsWeightGrams > 0
+              ? convertMealWeight(ingredientsWeightGrams, 'g', value)
+              : null;
+          nextSource = 'ingredients';
         } else {
           nextBatchWeight = convertMealWeight(retained.grams, 'g', value);
           nextSource = retained.source;
