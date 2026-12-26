@@ -85,6 +85,13 @@ function createScene(canvas: HTMLCanvasElement) {
   const direction = new THREE.Vector3();
 
   return {
+    resize() {
+      const { clientWidth, clientHeight } = canvas;
+      if (!clientWidth || !clientHeight) return;
+      renderer.setSize(clientWidth, clientHeight, false);
+      camera.aspect = clientWidth / clientHeight;
+      camera.updateProjectionMatrix();
+    },
     draw(pose: BodyPose, joint: RepJoint, yaw: number) {
       for (const { segment, tube } of limbs) {
         start.fromArray(pose.points[segment.from]);
@@ -140,6 +147,14 @@ export default function BodyFigure({ pose, joint, label, unavailable }: Props) {
 
   useEffect(() => {
     scene.current?.draw(pose, joint, yaw);
+    const element = canvas.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      scene.current?.resize();
+      scene.current?.draw(pose, joint, yaw);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
   }, [pose, joint, yaw]);
 
   if (failed) {

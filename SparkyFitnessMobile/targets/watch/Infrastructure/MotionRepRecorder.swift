@@ -22,6 +22,7 @@ final class MotionRepRecorder {
     }()
     private var watching: AnyCancellable?
     private var setId: String?
+    private var buffer: SampleBuffer?
 
     /// Follows the workout from launch: records only while a set that can be
     /// counted is on screen and no rest is running.
@@ -32,6 +33,7 @@ final class MotionRepRecorder {
             .sink { [weak self, weak store] _ in
                 guard let self, let store else { return }
                 self.follow(store.repCountingSetId, store: store)
+                self.buffer?.paused = store.plan?.pausedAt != nil
             }
     }
 
@@ -41,11 +43,13 @@ final class MotionRepRecorder {
         setId = next
         guard let next else { return }
         let buffer = SampleBuffer(limit: Self.maxSamples)
+        buffer.paused = store.plan?.pausedAt != nil
+        self.buffer = buffer
         motion.deviceMotionUpdateInterval = 1 / Self.hertz
         motion.startDeviceMotionUpdates(to: queue) { [weak store] data, _ in
-            guard let data else { return }
+            guard let data, !buffer.paused, !buffer.full else { return }
             buffer.samples.append(MotionSample(
-                timeMs: data.timestamp * 1000,
+                timeMs: buffer.activeTime(data.timestamp * 1000),
                 ax: data.userAcceleration.x,
                 ay: data.userAcceleration.y,
                 az: data.userAcceleration.z,
@@ -53,6 +57,11 @@ final class MotionRepRecorder {
                 ry: data.rotationRate.y,
                 rz: data.rotationRate.z
             ))
+            // Past the limit a count would cover only part of the set.
+            if buffer.full {
+                Task { @MainActor in store?.clearSuggestedReps(for: next) }
+                return
+            }
             guard let estimate = buffer.estimateIfDue(), estimate.certain else { return }
             Task { @MainActor in
                 store?.suggestReps(estimate.reps, for: next)
@@ -64,14 +73,26 @@ final class MotionRepRecorder {
 /// Only ever touched on the motion queue, which runs one block at a time.
 private final class SampleBuffer: @unchecked Sendable {
     var samples: [MotionSample] = []
+    /// Set on the main thread; a late read only costs a sample or two.
+    var paused = false
     private let limit: Int
     private var sinceEstimate = 0
+    private var lastRawMs: Double?
+    private var skippedMs = 0.0
 
     init(limit: Int) { self.limit = limit }
 
+    var full: Bool { samples.count >= limit }
+
+    /// The reading's time with paused stretches taken out.
+    func activeTime(_ rawMs: Double) -> Double {
+        if let lastRawMs, rawMs - lastRawMs > 500 { skippedMs += rawMs - lastRawMs - 20 }
+        lastRawMs = rawMs
+        return rawMs - skippedMs
+    }
+
     /// An estimate about every two seconds.
     func estimateIfDue() -> MotionEstimate? {
-        if samples.count > limit { samples.removeFirst(samples.count - limit) }
         sinceEstimate += 1
         guard sinceEstimate >= 100 else { return nil }
         sinceEstimate = 0

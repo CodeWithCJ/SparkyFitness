@@ -17,6 +17,7 @@ import {
 } from '../../src/offline/syncEngine';
 import {
   deleteMovementGuide,
+  fetchMovementGuides,
   saveMovementGuide,
 } from '../../src/services/api/movementGuidesApi';
 import { ApiError } from '../../src/services/api/errors';
@@ -102,6 +103,7 @@ it('removes a waiting guide so it cannot upload later', async () => {
   mock(saveMovementGuide).mockRejectedValue(offline());
   await saveGuideOrQueue(body(8));
   const { guides } = await withWaitingGuides({ guides: [] });
+  mock(fetchMovementGuides).mockResolvedValue({ guides: [] });
 
   await removeGuide(guides[0]);
 

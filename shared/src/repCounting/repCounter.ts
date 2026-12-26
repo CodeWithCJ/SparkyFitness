@@ -168,12 +168,15 @@ export function createRepCounter(options: RepCounterOptions) {
   };
 
   const updateCount = () => {
-    const total =
-      sideRule === 'pair'
-        ? Math.floor(
-            reps.reduce((sum, r) => sum + (r.sides.length > 1 ? 1 : 0.5), 0)
-          )
-        : reps.length;
+    let total = reps.length;
+    if (sideRule === 'pair') {
+      const single = (side: BodySide) =>
+        reps.filter((r) => r.sides.length === 1 && r.sides[0] === side).length;
+      // Two reps of the same arm are not a pair.
+      total =
+        reps.filter((r) => r.sides.length > 1).length +
+        Math.min(single('left'), single('right'));
+    }
     count = Math.max(count, total);
   };
 

@@ -20,7 +20,7 @@ export async function exportRepRecording(
     kind: 'camera',
     exercise_name: recording.exerciseName.slice(0, 200),
     exercise: recording.exercise,
-    confirmed_reps: recording.confirmedReps ?? 0,
+    confirmed_reps: recording.confirmedReps,
     device_model: `${Platform.OS} ${Platform.Version}`,
     app_version: Constants.expoConfig?.version ?? 'unknown',
     frames: recording.frames.slice(0, RECORDING_MAX_FRAMES).map((frame) => ({

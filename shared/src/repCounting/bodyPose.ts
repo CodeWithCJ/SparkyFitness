@@ -148,6 +148,18 @@ const LANDMARK_PART: Partial<Record<number, BodyPart>> = {
   28: 'rightAnkle',
 };
 
+const ROOT_PART: Partial<Record<number, BodyPart>> = {
+  11: 'leftShoulder',
+  12: 'rightShoulder',
+  23: 'leftHip',
+  24: 'rightHip',
+};
+
+const TOE_PART: Partial<Record<number, BodyPart>> = {
+  31: 'leftToe',
+  32: 'rightToe',
+};
+
 /** Stands the figure's lower foot on the floor. */
 function onFloor(points: Record<BodyPart, Vec3>): Record<BodyPart, Vec3> {
   const floor = Math.min(...BODY_PARTS.map((part) => points[part][1]));
@@ -168,12 +180,38 @@ export function buildBodyPose(
   smoothing = 0.5
 ): BodyPose | null {
   const world = frame.worldLandmarks;
-  if (!hasPerson(frame) || !world || world.length < 33) return previous;
+  if (!hasPerson(frame) || !world || world.length < 33) {
+    // The held figure is a memory, not something seen now.
+    return (
+      previous && {
+        ...previous,
+        unclear: BODY_PARTS.filter((part) =>
+          Object.values(LANDMARK_PART).includes(part)
+        ),
+      }
+    );
+  }
   const turn = facingFront(toBody(world[23]!), toBody(world[24]!));
   const at = (i: number) => turn(toBody(world[i]!));
-  const hips = unit(sub(at(23), at(24)), [1, 0, 0]);
-  const shoulders = unit(sub(at(11), at(12)), [1, 0, 0]);
-  const up = unit(sub(mid(at(11), at(12)), mid(at(23), at(24))), UP);
+  // Directions are smoothed, not points, so limbs keep their length.
+  const settle = (before: Vec3 | null, now: Vec3): Vec3 =>
+    before
+      ? unit(add(scale(before, smoothing), scale(now, 1 - smoothing)), now)
+      : now;
+  const between = (from: BodyPart, to: BodyPart): Vec3 | null =>
+    previous && unit(sub(previous.points[to], previous.points[from]), DOWN);
+  const hips = settle(
+    between('rightHip', 'leftHip'),
+    unit(sub(at(23), at(24)), [1, 0, 0])
+  );
+  const shoulders = settle(
+    between('rightShoulder', 'leftShoulder'),
+    unit(sub(at(11), at(12)), [1, 0, 0])
+  );
+  const up = settle(
+    between('pelvis', 'chest'),
+    unit(sub(mid(at(11), at(12)), mid(at(23), at(24))), UP)
+  );
   const unclear = new Set<BodyPart>();
   const points = onFloor(
     buildPoints(
@@ -181,33 +219,15 @@ export function buildBodyPose(
         const seen = frame.landmarks[to]!.visibility >= MIN_LANDMARK_VISIBILITY;
         const part = LANDMARK_PART[to];
         if (!seen && part) unclear.add(part);
-        if (!seen && previous && part) {
-          const startPart = LANDMARK_PART[from];
-          const start = startPart
-            ? previous.points[startPart]
-            : previous.points[
-                to === 13
-                  ? 'leftShoulder'
-                  : to === 14
-                    ? 'rightShoulder'
-                    : to === 25
-                      ? 'leftHip'
-                      : 'rightHip'
-              ];
-          return unit(sub(previous.points[part], start), fallback);
-        }
-        return unit(sub(at(to), at(from)), fallback);
+        const startPart = LANDMARK_PART[from] ?? ROOT_PART[from];
+        const endPart = part ?? TOE_PART[to];
+        const before =
+          startPart && endPart ? between(startPart, endPart) : null;
+        if (!seen && before) return before;
+        return settle(before, unit(sub(at(to), at(from)), fallback));
       },
       { up, hips, shoulders }
     )
   );
-  if (previous) {
-    for (const part of BODY_PARTS) {
-      points[part] = add(
-        scale(previous.points[part], smoothing),
-        scale(points[part], 1 - smoothing)
-      );
-    }
-  }
   return { points, unclear: [...unclear] };
 }

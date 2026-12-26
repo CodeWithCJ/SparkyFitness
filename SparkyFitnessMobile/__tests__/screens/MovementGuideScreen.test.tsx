@@ -10,6 +10,10 @@ let mockGuides: unknown[] = [];
 const mockRemove = jest.fn();
 // three.js does not load under Jest.
 jest.mock('../../src/components/repCounting/BodyFigure3D', () => () => null);
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  useFocusEffect: () => undefined,
+}));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
 }));

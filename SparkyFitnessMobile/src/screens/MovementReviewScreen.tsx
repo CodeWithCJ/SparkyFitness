@@ -1,3 +1,4 @@
+import { formatLocalizedNumber } from '../localization/i18n';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
@@ -26,7 +27,7 @@ import SegmentedControl from '../components/SegmentedControl';
 import Button from '../components/ui/Button';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useMovementGuideMutations } from '../hooks/useMovementGuides';
-import { heldRecording } from '../services/repRecordingHolder';
+import { heldRecording, holdRecording } from '../services/repRecordingHolder';
 import { addLog } from '../services/LogService';
 import type { RootStackScreenProps } from '../types/navigation';
 
@@ -164,6 +165,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
       ...defaults,
       joint,
       view,
+      side,
       aspectRatio: recording?.aspectRatio,
     });
     if (!result.ok) {
@@ -180,6 +182,8 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
       });
       return;
     }
+    // Leaving and coming back keeps the number the person confirmed.
+    if (recording) holdRecording({ ...recording, confirmedReps: count });
     try {
       const outcome = await save.mutateAsync({
         exercise_id: exerciseId as string,
@@ -320,7 +324,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
             className="px-5 py-2"
             onPress={() => setSlow((s) => !s)}
           >
-            {slow ? '0.5×' : '1×'}
+            {`${formatLocalizedNumber(slow ? 0.5 : 1)}×`}
           </Button>
         </View>
 

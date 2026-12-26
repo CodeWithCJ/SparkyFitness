@@ -751,7 +751,7 @@ const ExerciseDatabaseManager = () => {
       )}
 
       <EditExerciseDialog form={editForm} />
-      {guideExercise && (
+      {guideExercise && canUseMovementGuides && (
         <Suspense fallback={null}>
           <MovementGuideDialog
             exerciseId={guideExercise.id}

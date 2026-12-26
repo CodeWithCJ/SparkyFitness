@@ -567,6 +567,8 @@ AS $function$
       OR EXISTS (SELECT 1 FROM public.workout_plan_template_assignments a
                    JOIN public.workout_plan_templates t ON t.id = a.template_id
                   WHERE a.exercise_id = x.id AND t.user_id <> x.user_id)
+      OR EXISTS (SELECT 1 FROM public.exercise_movement_guides g
+                  WHERE g.exercise_id = x.id AND g.user_id <> x.user_id)
     )
   ORDER BY x.id;
 $function$;

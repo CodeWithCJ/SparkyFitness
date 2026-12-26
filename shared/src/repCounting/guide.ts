@@ -48,6 +48,8 @@ export interface BuildGuideOptions {
   minSwing: number;
   view: CameraView;
   aspectRatio?: number;
+  /** The side picked on the review screen. */
+  side?: BodySide | 'clearer';
 }
 
 /** The bend over time for one side, or the clearer one. Hidden frames are left out. */
@@ -95,7 +97,7 @@ export function buildCameraGuide(
   const series = jointSeries(
     frames,
     options.joint,
-    'clearer',
+    options.side ?? 'clearer',
     options.aspectRatio
   );
   const gaps = marks.slice(1).map((mark, i) => mark - marks[i]!);

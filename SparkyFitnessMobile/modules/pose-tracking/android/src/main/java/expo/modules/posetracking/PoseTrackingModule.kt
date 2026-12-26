@@ -9,27 +9,29 @@ import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 class PoseTrackingModule : Module() {
   private val videoExecutor = Executors.newSingleThreadExecutor()
-  @Volatile private var cancelled = false
+  // Each analysis has its own number; cancelling or starting moves it on.
+  private val latestRun = AtomicInteger()
 
   override fun definition() = ModuleDefinition {
     Name("PoseTracking")
     Events("onProgress")
 
     AsyncFunction("analyzeVideo") { uri: String, fps: Double, promise: Promise ->
-      cancelled = false
+      val run = latestRun.incrementAndGet()
       videoExecutor.execute {
         try {
-          promise.resolve(analyze(uri, fps))
+          promise.resolve(analyze(uri, fps, run))
         } catch (error: Exception) {
           promise.reject("ERR_POSE_VIDEO", error.message ?: "The video could not be read.", error)
         }
       }
     }
 
-    Function("cancelAnalysis") { cancelled = true }
+    Function("cancelAnalysis") { latestRun.incrementAndGet() }
 
     View(PoseCameraView::class) {
       Events("onPose", "onCameraError")
@@ -39,7 +41,7 @@ class PoseTrackingModule : Module() {
     }
   }
 
-  private fun analyze(uri: String, fps: Double): Map<String, Any> {
+  private fun analyze(uri: String, fps: Double, run: Int): Map<String, Any> {
     val context = requireNotNull(appContext.reactContext) { "The app is not ready." }
     val retriever = MediaMetadataRetriever()
     try {
@@ -53,7 +55,7 @@ class PoseTrackingModule : Module() {
       val frames = ArrayList<Map<String, Any>>()
       PoseEngine.create(context, RunningMode.VIDEO).use { landmarker ->
         for (index in 0 until total) {
-          if (cancelled) throw IllegalStateException("cancelled")
+          if (latestRun.get() != run) throw IllegalStateException("cancelled")
           val timeMs = (index * step).toLong() + 1
           // Scaled frames arrive already rotated upright.
           val frame = retriever.getScaledFrameAtTime(
@@ -70,6 +72,7 @@ class PoseTrackingModule : Module() {
           }
         }
       }
+      if (latestRun.get() != run) throw IllegalStateException("cancelled")
       return mapOf("frames" to frames, "durationMs" to durationMs.toDouble())
     } finally {
       retriever.release()

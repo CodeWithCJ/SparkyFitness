@@ -33,6 +33,8 @@ import {
   toPoseFrame,
   type RawPoseFrame,
 } from '../../modules/pose-tracking';
+import { addLog } from '../services/LogService';
+import { formatLocalizedNumber } from '../localization/i18n';
 import Button from '../components/ui/Button';
 import PoseOverlay from '../components/repCounting/PoseOverlay';
 import { useScreenHeader } from '../hooks/useScreenHeader';
@@ -47,6 +49,7 @@ type Phase = 'check' | 'countdown' | 'counting' | 'confirm';
 const DARK_BELOW = 50;
 /** Two minutes of frames; older ones are dropped from the review. */
 const MAX_HELD_FRAMES = 1800;
+const TABULAR = { fontVariant: ['tabular-nums' as const] };
 
 export default function RepCameraScreen({ navigation, route }: Props) {
   const { t } = useTranslation();
@@ -81,6 +84,7 @@ export default function RepCameraScreen({ navigation, route }: Props) {
   const anchor = useRef<BodyAnchor | null>(null);
   const roll = useRef<number | undefined>(undefined);
   const spoken = useRef(0);
+  const targetSet = useRef<string | null>(null);
 
   useEffect(() => {
     if (permission && !permission.granted && permission.canAskAgain) {
@@ -116,11 +120,17 @@ export default function RepCameraScreen({ navigation, route }: Props) {
       });
       frames.current = [];
       spoken.current = 0;
+      // The set being counted now; the watch may complete it before saving.
+      const store = useActiveWorkoutStore.getState();
+      const open = store.session?.exercises
+        .find((e) => e.id === entryId)
+        ?.sets.find((s) => store.completedSetIds[String(s.id)] == null);
+      targetSet.current = open ? String(open.id) : null;
       readySince.current = ready ? 1 : null;
       setCountdown(3);
       setPhase('countdown');
     },
-    [guide, defaults, aspectRatio]
+    [guide, defaults, aspectRatio, entryId]
   );
 
   useEffect(() => {
@@ -206,12 +216,10 @@ export default function RepCameraScreen({ navigation, route }: Props) {
   const saveSet = () => {
     holdConfirmed();
     const store = useActiveWorkoutStore.getState();
-    const set = store.session?.exercises
-      .find((e) => e.id === entryId)
-      ?.sets.find((s) => store.completedSetIds[String(s.id)] == null);
-    if (set && reps > 0) {
-      store.updateSetField(String(set.id), { reps });
-      store.completeSet(String(set.id));
+    const setId = targetSet.current;
+    if (setId && reps > 0) {
+      store.updateSetField(setId, { reps });
+      if (store.completedSetIds[setId] == null) store.completeSet(setId);
     }
     navigation.goBack();
   };
@@ -325,9 +333,14 @@ export default function RepCameraScreen({ navigation, route }: Props) {
             active={foreground}
             facing={facing}
             onPose={onPose}
-            onCameraError={({ nativeEvent }) =>
-              setCameraError(nativeEvent.message)
-            }
+            onCameraError={({ nativeEvent }) => {
+              addLog(`Camera tracking failed: ${nativeEvent.message}`, 'ERROR');
+              setCameraError(
+                t('repCounting.cameraFailed', {
+                  defaultValue: 'The camera could not start',
+                })
+              );
+            }}
           />
           <View className="absolute inset-0" pointerEvents="none">
             {frame && (
@@ -386,15 +399,21 @@ export default function RepCameraScreen({ navigation, route }: Props) {
           </>
         )}
         {phase === 'countdown' && (
-          <Text className="text-text-primary text-center font-bold text-8xl">
-            {countdown}
+          <Text
+            className="text-text-primary text-center font-bold text-8xl"
+            style={TABULAR}
+          >
+            {formatLocalizedNumber(countdown)}
           </Text>
         )}
         {phase === 'counting' && (
           <>
             <View className="items-center">
-              <Text className="text-text-primary font-bold text-9xl">
-                {snapshot?.count ?? 0}
+              <Text
+                className="text-text-primary font-bold text-9xl"
+                style={TABULAR}
+              >
+                {formatLocalizedNumber(snapshot?.count ?? 0)}
               </Text>
               <Text className="text-text-secondary text-lg">
                 {pausedText ??
@@ -408,6 +427,17 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                     : t('repCounting.counting', { defaultValue: 'reps' }))}
               </Text>
             </View>
+            {snapshot?.pauseReason === 'person_changed' && (
+              <Button
+                variant="secondary"
+                className="py-3"
+                onPress={() => counter.current?.relock()}
+              >
+                {t('repCounting.paused.thatIsMe', {
+                  defaultValue: 'Continue with me',
+                })}
+              </Button>
+            )}
             <Button variant="primary" className="py-3" onPress={finish}>
               {t('repCounting.finish', { defaultValue: 'Finish set' })}
             </Button>
@@ -436,8 +466,11 @@ export default function RepCameraScreen({ navigation, route }: Props) {
                 >
                   −
                 </Button>
-                <Text className="text-text-primary font-bold text-8xl">
-                  {reps}
+                <Text
+                  className="text-text-primary font-bold text-8xl"
+                  style={TABULAR}
+                >
+                  {formatLocalizedNumber(reps)}
                 </Text>
                 <Button
                   variant="secondary"

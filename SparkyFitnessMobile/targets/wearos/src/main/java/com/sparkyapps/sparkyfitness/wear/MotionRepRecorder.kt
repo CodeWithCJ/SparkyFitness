@@ -52,16 +52,28 @@ class MotionRepRecorder(context: Context, private val store: WorkoutSessionStore
   private inner class SetListener(private val setId: String) : SensorEventListener {
     private val samples = ArrayList<MotionSample>()
     private var turning = floatArrayOf(0f, 0f, 0f)
+    private var lastRawMs = 0.0
+    private var skippedMs = 0.0
+    private var dropped = false
 
     override fun onSensorChanged(event: SensorEvent) {
       if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
         turning = event.values.copyOf()
         return
       }
-      if (samples.size >= MAX_SAMPLES) return
+      // Past the limit a count would cover only part of the set.
+      if (samples.size >= MAX_SAMPLES) {
+        if (!dropped) scope.launch { store.clearSuggestedReps(setId) }
+        dropped = true
+        return
+      }
+      if (store.isWorkoutPaused()) return
+      val rawMs = event.timestamp / 1_000_000.0
+      if (lastRawMs > 0 && rawMs - lastRawMs > 500) skippedMs += rawMs - lastRawMs - 20
+      lastRawMs = rawMs
       samples.add(
         MotionSample(
-          timeMs = event.timestamp / 1_000_000.0,
+          timeMs = rawMs - skippedMs,
           ax = event.values[0] / GRAVITY,
           ay = event.values[1] / GRAVITY,
           az = event.values[2] / GRAVITY,

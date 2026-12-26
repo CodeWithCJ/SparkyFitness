@@ -4,14 +4,16 @@ import MediaPipeTasksVision
 
 public class PoseTrackingModule: Module, @unchecked Sendable {
   private let videoQueue = DispatchQueue(label: "sparky.pose.video", qos: .userInitiated)
-  private var cancelled = false
+  // Each analysis has its own number; cancelling or starting moves it on.
+  private var latestRun = 0
 
   public func definition() -> ModuleDefinition {
     Name("PoseTracking")
     Events("onProgress")
 
     AsyncFunction("analyzeVideo") { (uri: String, fps: Double, promise: Promise) in
-      self.cancelled = false
+      self.latestRun += 1
+      let run = self.latestRun
       guard let url = URL(string: uri) else {
         promise.reject("ERR_POSE_VIDEO", "That video cannot be opened.")
         return
@@ -28,7 +30,7 @@ public class PoseTrackingModule: Module, @unchecked Sendable {
           // Tracking is long, blocking work, so it runs on its own queue.
           self.videoQueue.async {
             do {
-              promise.resolve(try self.analyze(asset: asset, durationMs: durationMs, fps: fps))
+              promise.resolve(try self.analyze(asset: asset, durationMs: durationMs, fps: fps, run: run))
             } catch {
               promise.reject("ERR_POSE_VIDEO", error.localizedDescription)
             }
@@ -39,7 +41,7 @@ public class PoseTrackingModule: Module, @unchecked Sendable {
       }
     }
 
-    Function("cancelAnalysis") { self.cancelled = true }
+    Function("cancelAnalysis") { self.latestRun += 1 }
 
     View(PoseCameraView.self) {
       Events("onPose", "onCameraError")
@@ -52,7 +54,7 @@ public class PoseTrackingModule: Module, @unchecked Sendable {
     NSError(domain: "PoseTracking", code: 2, userInfo: [NSLocalizedDescriptionKey: message])
   }
 
-  private func analyze(asset: AVURLAsset, durationMs: Int, fps: Double) throws -> [String: Any] {
+  private func analyze(asset: AVURLAsset, durationMs: Int, fps: Double, run: Int) throws -> [String: Any] {
     // The generator applies the video's rotation, so frames arrive upright.
     let generator = AVAssetImageGenerator(asset: asset)
     generator.appliesPreferredTrackTransform = true
@@ -66,7 +68,7 @@ public class PoseTrackingModule: Module, @unchecked Sendable {
     var frames: [[String: Any]] = []
     let total = Int(Double(durationMs) / step)
     for index in 0..<total {
-      if cancelled { throw failure("cancelled") }
+      if latestRun != run { throw failure("cancelled") }
       let timeMs = Int(Double(index) * step) + 1
       try autoreleasepool {
         let time = CMTime(value: CMTimeValue(timeMs), timescale: 1000)
@@ -83,6 +85,7 @@ public class PoseTrackingModule: Module, @unchecked Sendable {
         sendEvent("onProgress", ["done": index, "total": total])
       }
     }
+    if latestRun != run { throw failure("cancelled") }
     return ["frames": frames, "durationMs": durationMs]
   }
 }

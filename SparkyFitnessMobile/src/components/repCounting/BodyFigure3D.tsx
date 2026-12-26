@@ -169,7 +169,7 @@ function FlatFigure({
           y1={at(from).y}
           x2={at(to).x}
           y2={at(to).y}
-          stroke="#8b93a5"
+          stroke={pose.unclear.includes(to) ? '#777777' : '#8b93a5'}
           strokeWidth={fromRadius * height * 0.8}
           strokeLinecap="round"
         />
@@ -186,7 +186,7 @@ function FlatFigure({
           cx={at(part).x}
           cy={at(part).y}
           r={7}
-          fill="#2b70f5"
+          fill={pose.unclear.includes(part) ? '#777777' : '#2b70f5'}
         />
       ))}
     </Svg>

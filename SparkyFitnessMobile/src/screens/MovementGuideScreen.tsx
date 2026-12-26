@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
 import {
   Alert,
@@ -45,15 +46,20 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
   const { guides } = useMovementGuides(exerciseId);
   const { remove } = useMovementGuideMutations();
   const [progress, setProgress] = useState<number | null>(null);
-  const recording = heldRecording();
+  // The holder is outside React, so it is read each time the screen shows.
+  const [recording, setRecording] = useState(heldRecording);
+  useFocusEffect(useCallback(() => setRecording(heldRecording()), []));
+  const left = useRef(false);
   const hasRecording = recording?.exerciseId === exerciseId;
 
   useEffect(() => {
+    left.current = false;
     const subscription = poseTracking?.addListener(
       'onProgress',
       ({ done, total }) => setProgress(total > 0 ? done / total : 0)
     );
     return () => {
+      left.current = true;
       subscription?.remove();
       poseTracking?.cancelAnalysis();
       releaseHeldVideo();
@@ -69,6 +75,7 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
     setProgress(0);
     try {
       const result = await poseTracking.analyzeVideo(uri, VIDEO_FPS);
+      if (left.current) return;
       const frames = result.frames.map(toPoseFrame);
       if (!frames.some((frame) => frame.landmarks.length > 0)) {
         Alert.alert(

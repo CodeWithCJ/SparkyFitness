@@ -15,7 +15,16 @@ export const movementGuidesQueryKey = ['movementGuides'] as const;
 export function useMovementGuides(exerciseId: string | undefined) {
   const query = useQuery({
     queryKey: movementGuidesQueryKey,
-    queryFn: async () => withWaitingGuides(await fetchMovementGuides()),
+    queryFn: async () => {
+      try {
+        return await withWaitingGuides(await fetchMovementGuides());
+      } catch (error) {
+        // A first guide saved offline exists before any list was ever read.
+        const waiting = await withWaitingGuides({ guides: [] });
+        if (waiting.guides.length === 0) throw error;
+        return waiting;
+      }
+    },
     // The phone's copy and waiting saves are readable with no connection.
     networkMode: 'always',
   });

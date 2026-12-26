@@ -136,9 +136,9 @@ def main():
     if args.overlay:
         (args.output / "overlay").mkdir(exist_ok=True)
     for video in videos:
-        dots_path = args.output / "dots" / f"{video.stem}.json"
+        dots_path = args.output / "dots" / f"{video.name.replace('.', '_')}.json"
         overlay_path = (
-            args.output / "overlay" / f"{video.stem}.mp4" if args.overlay else None
+            args.output / "overlay" / f"{video.name.replace('.', '_')}.mp4" if args.overlay else None
         )
         if dots_path.exists() and (not overlay_path or overlay_path.exists()):
             continue

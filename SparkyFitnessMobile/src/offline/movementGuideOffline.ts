@@ -10,6 +10,7 @@ import {
 } from '@workspace/shared';
 import {
   deleteMovementGuide,
+  fetchMovementGuides,
   saveMovementGuide,
 } from '../services/api/movementGuidesApi';
 import { getTodayDate } from '../utils/dateUtils';
@@ -95,7 +96,14 @@ export async function removeGuide(guide: MovementGuideResponse): Promise<void> {
     );
     notifyOutboxChanged();
   }
-  // A guide only the phone had may still replace one on the server, which
-  // stays until the next removal.
-  if (!guide.id.startsWith(PENDING_PREFIX)) await deleteMovementGuide(guide.id);
+  if (!guide.id.startsWith(PENDING_PREFIX)) {
+    await deleteMovementGuide(guide.id);
+    return;
+  }
+  // A waiting save may have been replacing a guide the server holds. With no
+  // connection that one stays until the next removal.
+  const server = await fetchMovementGuides().catch(() => null);
+  for (const old of server?.guides ?? []) {
+    if (entityOf(old) === entityOf(guide)) await deleteMovementGuide(old.id);
+  }
 }

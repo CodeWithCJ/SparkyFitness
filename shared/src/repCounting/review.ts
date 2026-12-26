@@ -4,6 +4,7 @@ import type { RepExerciseDefaults } from './exerciseDefaults.ts';
 import type { MovementRange } from './repTracker.ts';
 import { readJoint } from './poseSignal.ts';
 import {
+  JOINT_LANDMARKS,
   MIN_LANDMARK_VISIBILITY,
   type BodySide,
   type PoseFrame,
@@ -36,17 +37,34 @@ export function analyzeRecording(
   options: AnalyzeOptions
 ): RecordingAnalysis {
   const durationMs = frames.at(-1)?.timeMs ?? 0;
+  const side = options.side ?? 'clearer';
+  // With one side picked, only that side is allowed to make reps.
+  const hidden: readonly number[] =
+    side === 'clearer'
+      ? []
+      : JOINT_LANDMARKS[options.joint][side === 'left' ? 'right' : 'left'];
   const counter = createRepCounter({
     ...options,
+    sideRule: side === 'clearer' ? options.sideRule : 'together',
     autoStart: true,
     acceptJumps: true,
   });
-  for (const frame of frames) counter.update(frame);
+  for (const frame of frames) {
+    counter.update(
+      hidden.length === 0
+        ? frame
+        : {
+            ...frame,
+            landmarks: frame.landmarks.map((point, i) =>
+              hidden.includes(i) ? { ...point, visibility: 0 } : point
+            ),
+          }
+    );
+  }
   const marksMs = counter
     .finish()
     .reps.map((rep) => Math.round((rep.startMs + rep.endMs) / 2));
 
-  const side = options.side ?? 'clearer';
   const series = jointSeries(frames, options.joint, side, options.aspectRatio);
   const angles = series.map((p) => p.angle);
   const low = Math.min(...angles);

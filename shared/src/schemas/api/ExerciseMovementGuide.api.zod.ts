@@ -9,6 +9,7 @@ const replaySchema = z.strictObject({
     .array(z.array(z.number().int().min(-300).max(300)).length(54))
     .min(2)
     .max(40),
+  unclear: z.array(z.number().int().min(0).max(17)).max(18).optional(),
 });
 export const movementGuideSourceSchema = z.enum(['camera', 'watch']);
 export const movementGuideViewSchema = z.enum([

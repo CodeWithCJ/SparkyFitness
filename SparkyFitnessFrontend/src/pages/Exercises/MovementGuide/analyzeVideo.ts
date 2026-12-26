@@ -38,6 +38,8 @@ export async function analyzeVideo(
   signal: AbortSignal
 ): Promise<VideoResult> {
   const video = await openVideo(url);
+  // The dialog may have closed while the video was opening.
+  if (signal.aborted) return { frames: [], aspectRatio: 1 };
   if (video.duration > MAX_VIDEO_SECONDS) throw new VideoError('too_long');
 
   const worker = new Worker(new URL('./poseWorker.ts', import.meta.url), {

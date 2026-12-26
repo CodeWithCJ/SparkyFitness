@@ -12,6 +12,8 @@ export const REPLAY_MAX_FRAMES = 40;
 export interface GuideReplay {
   stepMs: number;
   frames: number[][];
+  /** Indexes into `BODY_PARTS` that were hidden at some point. */
+  unclear?: number[];
 }
 
 /**
@@ -41,7 +43,11 @@ export function buildGuideReplay(
   if (poses.length < 2) return undefined;
   const count = Math.min(poses.length, REPLAY_MAX_FRAMES);
   const stepMs = Math.round(gaps[best]! / count);
+  const unclear = BODY_PARTS.flatMap((part, i) =>
+    poses.some((pose) => pose.unclear.includes(part)) ? [i] : []
+  );
   return {
+    ...(unclear.length > 0 && { unclear }),
     stepMs: Math.min(1000, Math.max(20, stepMs)),
     frames: Array.from({ length: count }, (_, i) => {
       const pose = poses[Math.floor((i * poses.length) / count)]!;
@@ -64,5 +70,8 @@ export function replayPose(replay: GuideReplay, elapsedMs: number): BodyPose {
       frame[i * 3 + 2]! / 100,
     ];
   });
-  return { points, unclear: [] };
+  return {
+    points,
+    unclear: (replay.unclear ?? []).map((i) => BODY_PARTS[i]!),
+  };
 }

@@ -6225,6 +6225,18 @@ class WorkoutSessionStore(private val context: Context) {
 
   private val _suggestedReps = MutableStateFlow<Map<String, Int>>(emptyMap())
   val suggestedRepsFlow: StateFlow<Map<String, Int>> = _suggestedReps.asStateFlow()
+  /** Sets whose reps the phone changed after arming; the wrist leaves them. */
+  private val phoneRepsSetIds = mutableSetOf<String>()
+
+  fun isWorkoutPaused(): Boolean = _plan.value?.pausedAtMs != null
+
+  /** Drops a count that no longer covers the whole set. */
+  fun clearSuggestedReps(setId: String) {
+    if (!_suggestedReps.value.containsKey(setId)) return
+    _suggestedReps.value = _suggestedReps.value - setId
+    val planned = currentStep?.takeIf { it.setId == setId }?.targetReps
+    if (planned != null) _draftReps.value = planned.toInt()
+  }
 
   /**
    * The set whose reps the watch should be counting now: the open one, when the
@@ -6240,13 +6252,14 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   fun repCountingSetIds(): Flow<String?> =
-    combine(_phase, _steps, _stepIndex, _completedSetIds, _setValues) { _, _, _, _, _ ->
-      repCountingSetId()
-    }.distinctUntilChanged()
+    combine(
+      combine(_phase, _steps, _stepIndex, _completedSetIds, _setValues) { _, _, _, _, _ -> },
+      _plan
+    ) { _, _ -> repCountingSetId() }.distinctUntilChanged()
 
   /** A counted number for the open set. It is only a suggestion: a typed number wins. */
   fun suggestReps(reps: Int, setId: String) {
-    if (isLocalFinishPending || repCountingSetId() != setId) return
+    if (isLocalFinishPending || repCountingSetId() != setId || setId in phoneRepsSetIds) return
     val planned = currentStep?.targetReps
     if (planned != null && planned > 0 && reps > planned * 2 + 2) return
     _suggestedReps.value = _suggestedReps.value + (setId to reps)
@@ -6445,6 +6458,7 @@ class WorkoutSessionStore(private val context: Context) {
       clearPendingRpeQueue()
       _setValues.value = emptyMap()
       _suggestedReps.value = emptyMap()
+      phoneRepsSetIds.clear()
       completedSetIds.clear()
       wristLoggedSetIds.clear()
       phoneConfirmedSetIds.clear()
@@ -6675,8 +6689,14 @@ class WorkoutSessionStore(private val context: Context) {
     if (update.revision <= targetRevision) return
     targetRevision = update.revision
     targetOverrides = update.targets
+    val repsBefore = _steps.value.associate { it.setId to it.targetReps }
     val updatedSteps = applyTargetOverrides(flattenSteps(curPlan))
     _steps.value = updatedSteps
+    val typedOnPhone = updatedSteps.filter {
+      it.setId in repsBefore && it.targetReps != repsBefore[it.setId]
+    }.map { it.setId }
+    phoneRepsSetIds.addAll(typedOnPhone)
+    typedOnPhone.forEach { clearSuggestedReps(it) }
 
     // Reconcile completions while preserving in-flight wrist logs and pending unlogs
     val prevPhoneConfirmed = phoneConfirmedSetIds.toSet()

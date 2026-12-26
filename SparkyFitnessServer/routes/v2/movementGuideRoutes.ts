@@ -1,4 +1,6 @@
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { getClientIp } from '../../utils/clientIp.js';
 import { z } from 'zod';
 import { saveMovementGuideBodySchema } from '@workspace/shared';
 import { authenticate } from '../../middleware/authMiddleware.js';
@@ -13,6 +15,15 @@ import {
 const router = express.Router();
 const uuid = z.uuid();
 
+router.use(
+  rateLimit({
+    windowMs: 60_000,
+    limit: 300,
+    standardHeaders: false,
+    legacyHeaders: false,
+    keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+  })
+);
 router.use(authenticate);
 router.use(onBehalfOfMiddleware);
 // Movement guides describe the owner's body, so no one else reads them.

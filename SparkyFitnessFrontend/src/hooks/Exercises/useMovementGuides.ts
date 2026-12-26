@@ -27,8 +27,14 @@ export function useMovementGuideMutations() {
       onSuccess: refresh,
     }),
     remove: useMutation({
-      mutationFn: (ids: string[]) =>
-        Promise.all(ids.map((id) => deleteMovementGuide(id))),
+      // Every delete settles before the list is read again.
+      mutationFn: async (ids: string[]) => {
+        const results = await Promise.allSettled(
+          ids.map((id) => deleteMovementGuide(id))
+        );
+        const failed = results.find((r) => r.status === 'rejected');
+        if (failed) throw failed.reason;
+      },
       onSettled: refresh,
     }),
   };

@@ -69,6 +69,8 @@ class PoseCameraView(context: Context, appContext: AppContext) : ExpoView(contex
   }
 
   fun release() {
+    // A camera still opening must not bind after this.
+    active = false
     stop()
     executor.execute {
       landmarker?.close()

@@ -16,7 +16,7 @@ const head = {
   version: z.literal(1),
   exercise_name: z.string().max(200),
   exercise: z.enum(REP_EXERCISES).nullable(),
-  confirmed_reps: z.number().int().min(0).max(1000),
+  confirmed_reps: z.number().int().min(0).max(1000).nullable(),
   device_model: z.string().max(100),
   app_version: z.string().max(40),
 };

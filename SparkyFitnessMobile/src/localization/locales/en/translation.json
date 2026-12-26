@@ -15019,7 +15019,8 @@
     "paused": {
       "noPerson": "Step back into the picture",
       "hidden": "Part of you is hidden",
-      "settle": "Hold still a moment"
+      "settle": "Hold still a moment",
+      "thatIsMe": "Continue with me"
     },
     "unavailable": "This build of the app cannot count with the camera yet.",
     "permission": "Camera access is needed to count reps. You can still log reps by hand.",
@@ -15111,6 +15112,7 @@
     "menu": "Count reps with camera",
     "camera": {
       "title": "Count reps"
-    }
+    },
+    "cameraFailed": "The camera could not start"
   }
 }

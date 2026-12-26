@@ -19,7 +19,11 @@ export function compareWithGuide(
   const usualSwing = guide.range.high - guide.range.low;
   const swing = median(reps.map((rep) => rep.swing)) / usualSwing;
   const times = reps.map((rep) => rep.endMs - rep.startMs);
-  const pace = median(times) / guide.repMs;
+  // The guide holds the time from one rep to the next, pauses included.
+  const middles = reps.map((rep) => (rep.startMs + rep.endMs) / 2);
+  const pace =
+    median(middles.slice(1).map((middle, i) => middle - middles[i]!)) /
+    guide.repMs;
   const slowing =
     reps.length >= 5 &&
     median(times.slice(-2)) > median(times.slice(0, -2)) * 1.3;

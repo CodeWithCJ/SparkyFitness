@@ -138,10 +138,10 @@ export default function MovementGuideDialog({
     return built;
   }, [result]);
 
-  const frameIndex = Math.max(
-    0,
-    result?.frames.findIndex((f) => f.timeMs >= playheadMs) ?? 0
-  );
+  const found = result?.frames.findIndex((f) => f.timeMs >= playheadMs) ?? -1;
+  // Past the last sample the last pose stays.
+  const frameIndex =
+    found >= 0 ? found : Math.max(0, (result?.frames.length ?? 0) - 1);
   const frame = result?.frames[frameIndex];
   const pose = poses[frameIndex] ?? restingBodyPose();
 
@@ -167,6 +167,8 @@ export default function MovementGuideDialog({
     setResult(null);
     setEdited(null);
     setTrueCount(null);
+    setProgress(null);
+    setPlayheadMs(0);
     if (file.size > MAX_VIDEO_BYTES) {
       setProblem(
         t('repCounting.video.tooBig', 'Choose a video smaller than 500 MB.')
@@ -212,6 +214,7 @@ export default function MovementGuideDialog({
       ...defaults,
       joint,
       view,
+      side,
       aspectRatio: result?.aspectRatio,
     });
     if (!built.ok) {
