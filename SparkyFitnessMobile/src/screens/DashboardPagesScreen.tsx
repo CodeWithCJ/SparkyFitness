@@ -36,6 +36,8 @@ function ReorderHandle({
   useEffect(() => {
     callback.current = onDrag;
   }, [onDrag]);
+  // PanResponder reads the latest callbacks only as it dispatches events.
+  // eslint-disable-next-line react-hooks/refs
   const [pan] = useState(() =>
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,

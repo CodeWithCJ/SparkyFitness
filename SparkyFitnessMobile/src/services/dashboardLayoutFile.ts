@@ -1,36 +1,29 @@
 import * as DocumentPicker from 'expo-document-picker';
-import { Directory, File, Paths } from 'expo-file-system';
+import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import {
   DASHBOARD_BACKUP_LIMIT,
   DashboardBackupError,
   type DashboardImport,
 } from '../utils/dashboardBackup';
-import { newUuid } from '../utils/ids';
 import { deleteDashboardImage, restoreDashboardImage } from './dashboardImages';
 
 const FILE_NAME = 'sparky-dashboard.json';
 
 export async function shareDashboardLayout(json: string) {
-  const directory = new Directory(Paths.cache, 'dashboard-backup-' + newUuid());
-  directory.create({ idempotent: true });
-  const file = new File(directory, FILE_NAME);
-  try {
-    await file.write(json);
-    if ((file.size ?? 0) > DASHBOARD_BACKUP_LIMIT)
-      throw new DashboardBackupError('large');
-    await Sharing.shareAsync(file.uri, {
-      mimeType: 'application/json',
-      UTI: 'public.json',
-      dialogTitle: FILE_NAME,
-    });
-  } finally {
-    try {
-      directory.delete();
-    } catch {
-      /* Temp cache. */
-    }
+  // The receiving Android app may read the attachment after the chooser
+  // closes. Keep the shared file in cache for it to open.
+  const file = new File(Paths.cache, FILE_NAME);
+  await file.write(json);
+  if ((file.size ?? 0) > DASHBOARD_BACKUP_LIMIT) {
+    if (file.exists) file.delete();
+    throw new DashboardBackupError('large');
   }
+  await Sharing.shareAsync(file.uri, {
+    mimeType: 'application/json',
+    UTI: 'public.json',
+    dialogTitle: FILE_NAME,
+  });
 }
 
 export async function pickDashboardLayout() {

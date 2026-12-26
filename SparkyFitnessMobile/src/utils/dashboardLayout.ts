@@ -46,7 +46,7 @@ export const dashboardPositionSchema = z.object({
     .max(DASHBOARD_COLUMNS - 1),
   row: z.number().int().min(0),
   columnSpan: z.number().int().min(1).max(DASHBOARD_COLUMNS),
-  rowSpan: z.number().int().min(1).max(3),
+  rowSpan: z.number().int().min(1),
 });
 type Position = z.infer<typeof dashboardPositionSchema>;
 export type DashboardCardInstance = Position & {

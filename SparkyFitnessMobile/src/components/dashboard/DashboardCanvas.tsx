@@ -54,6 +54,8 @@ function DragHandle({
   useEffect(() => {
     handlers.current = { onStart, onMove, onEnd, onCancel };
   });
+  // PanResponder reads the latest callbacks only as it dispatches events.
+  // eslint-disable-next-line react-hooks/refs
   const [pan] = useState(() =>
     PanResponder.create({
       onMoveShouldSetPanResponder: (_event, gesture) =>
