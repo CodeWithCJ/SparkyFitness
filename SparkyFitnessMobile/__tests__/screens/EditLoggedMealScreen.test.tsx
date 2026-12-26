@@ -792,4 +792,134 @@ describe('EditLoggedMealScreen', () => {
       })
     );
   });
+
+  it('restores the exact gram portion after switching g -> serving -> g', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'g',
+      quantity: 350,
+      entry_total_servings: 700,
+      foods: [
+        { ...chicken, quantity: 500, unit: 'g' },
+        { ...rice, quantity: 200, unit: 'g' },
+      ],
+    });
+
+    const screen = renderScreen();
+
+    fireEvent.press(screen.getByTestId('mealtype-serving'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('2');
+
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+    expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
+      '700'
+    );
+    expect(screen.getByTestId('quantity-input').props.value).toBe('350');
+  });
+
+  it('uses the entry snapshotted yield when returning to the original unit after template yield changed', () => {
+    // Template was later edited to 2 servings, while the diary entry still has
+    // its snapshotted 4-serving yield.
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 2,
+      },
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'serving',
+      quantity: 1,
+      entry_total_servings: 4,
+      foods: [
+        { ...chicken, quantity: 500, unit: 'g' },
+        { ...rice, quantity: 200, unit: 'g' },
+      ],
+    });
+
+    const screen = renderScreen();
+
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('175');
+
+    fireEvent.press(screen.getByTestId('mealtype-serving'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('1');
+  });
+
+  it('preserves legacy_serving_unit_math in both conversion directions and preview', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'serving',
+      quantity: 1,
+      entry_total_servings: 4,
+      legacy_serving_unit_math: true,
+      calories: 1000,
+      foods: [
+        {
+          ...chicken,
+          quantity: 500,
+          unit: 'g',
+          serving_size: 100,
+          calories: 200,
+        },
+      ],
+    });
+
+    const screen = renderScreen();
+    expect(screen.getByText('1000 calories')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+    expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
+      '500'
+    );
+    expect(screen.getByTestId('quantity-input').props.value).toBe('500');
+    expect(screen.getByText('1000 calories')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('mealtype-serving'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('1');
+    expect(screen.getByText('1000 calories')).toBeTruthy();
+  });
+
+  it('keeps historical weight entries with null entry_total_servings editable for metadata changes', () => {
+    mockUseTemplateMeal.mockReturnValue({ meal: undefined });
+    mockMeal({
+      ...baseMeal,
+      meal_template_id: null,
+      unit: 'g',
+      quantity: 250,
+      entry_total_servings: null,
+    });
+
+    const screen = renderScreen();
+    fireEvent.changeText(screen.getByTestId('meal-name-input'), 'Renamed');
+    pressAction(screen, navigation, 'Save');
+
+    expect(mockUpdateMeal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Renamed',
+        unit: 'g',
+        quantity: 250,
+        entry_total_servings: null,
+      }),
+      expect.anything()
+    );
+  });
 });

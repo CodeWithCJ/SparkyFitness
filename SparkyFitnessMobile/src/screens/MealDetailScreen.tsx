@@ -395,14 +395,16 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
             <Text className="text-text-muted text-xs text-center">
               {estimatedPerServingWeight !== null
                 ? t('mealWeight.estimatedWeightPerServing', {
-                    total: estimatedTotalWeight,
-                    perServing: estimatedPerServingWeight,
+                    total: formatLocalizedNumber(estimatedTotalWeight),
+                    perServing: formatLocalizedNumber(
+                      estimatedPerServingWeight
+                    ),
                     unit: preferredWeightUnit,
                     defaultValue:
                       'Estimated weight: ~{{total}} {{unit}} total · ~{{perServing}} {{unit}} / serving',
                   })
                 : t('mealWeight.estimatedWeightTotal', {
-                    total: estimatedTotalWeight,
+                    total: formatLocalizedNumber(estimatedTotalWeight),
                     unit: preferredWeightUnit,
                     defaultValue: 'Estimated weight: ~{{total}} {{unit}} total',
                   })}
