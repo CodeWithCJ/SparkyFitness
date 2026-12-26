@@ -77,7 +77,11 @@ import { mealDetailQueryKey } from '../hooks/queryKeys';
 import {
   MEAL_SERVING_PRECISION,
   MEAL_SERVING_UNITS,
+  calculateMealIngredientsWeightGrams,
+  convertMealWeight,
   energyFromKcal,
+  preferredMealWeightUnit,
+  roundMealWeightForDisplay,
   toDisplayCarbs,
 } from '@workspace/shared';
 import {
@@ -157,7 +161,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const { preferences } = usePreferences();
-  const { carbDisplayBasis } = useFoodLoggingPreferences();
+  const { carbDisplayBasis, foodServingUnit } = useFoodLoggingPreferences();
   const showNetCarbs =
     preferences?.show_net_carbs === true ||
     carbDisplayBasis === 'excluding_fiber';
@@ -298,6 +302,33 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
 
   const totals = useMemo(() => toMealTotals(ingredients), [ingredients]);
   const totalServingsCount = parseDecimalInput(totalServingsText) ?? 0;
+  const preferredWeightUnit = preferredMealWeightUnit(foodServingUnit);
+  const ingredientsWeightGrams = useMemo(
+    () => calculateMealIngredientsWeightGrams(ingredients),
+    [ingredients]
+  );
+  const estimatedTotalWeight =
+    ingredientsWeightGrams > 0
+      ? roundMealWeightForDisplay(
+          convertMealWeight(ingredientsWeightGrams, 'g', preferredWeightUnit),
+          preferredWeightUnit
+        )
+      : null;
+  const parsedAmountForYield = parseDecimalInput(totalAmountText) ?? 0;
+  const parsedSizeForYield = parseDecimalInput(servingSizeText) ?? 0;
+  const effectiveYieldCount =
+    servingUnit === 'serving'
+      ? totalServingsCount
+      : parsedSizeForYield > 0
+        ? parsedAmountForYield / parsedSizeForYield
+        : 0;
+  const estimatedPerServingWeight =
+    estimatedTotalWeight !== null && effectiveYieldCount > 1
+      ? roundMealWeightForDisplay(
+          estimatedTotalWeight / effectiveYieldCount,
+          preferredWeightUnit
+        )
+      : null;
 
   const updateServingSize = (value: string) => {
     if (DECIMAL_INPUT_REGEX.test(value)) {
@@ -953,6 +984,23 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
               <View className="flex-1" />
             </View>
           )}
+          {estimatedTotalWeight !== null ? (
+            <Text className="text-text-muted text-xs">
+              {estimatedPerServingWeight !== null
+                ? t('mealWeight.estimatedWeightPerServing', {
+                    total: estimatedTotalWeight,
+                    perServing: estimatedPerServingWeight,
+                    unit: preferredWeightUnit,
+                    defaultValue:
+                      'Estimated weight: ~{{total}} {{unit}} total · ~{{perServing}} {{unit}} / serving',
+                  })
+                : t('mealWeight.estimatedWeightTotal', {
+                    total: estimatedTotalWeight,
+                    unit: preferredWeightUnit,
+                    defaultValue: 'Estimated weight: ~{{total}} {{unit}} total',
+                  })}
+            </Text>
+          ) : null}
         </View>
 
         {ingredients.length > 0 ? (

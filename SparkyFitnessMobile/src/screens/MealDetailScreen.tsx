@@ -8,7 +8,14 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Toast from 'react-native-toast-message';
-import { toDisplayCarbs } from '@workspace/shared';
+import {
+  calculateMealIngredientsWeightGrams,
+  convertMealWeight,
+  preferredMealWeightUnit,
+  roundMealWeightForDisplay,
+  toDisplayCarbs,
+} from '@workspace/shared';
+import { useFoodLoggingPreferences } from '../hooks/useFoodLoggingPreferences';
 import Icon from '../components/Icon';
 import Button from '../components/ui/Button';
 import FoodNutritionSummary from '../components/FoodNutritionSummary';
@@ -74,6 +81,7 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const showRecipeBook = useMobileFeatures().isEnabled('recipeBook');
+  const { foodServingUnit } = useFoodLoggingPreferences();
   const recipeScope = useRecipeImportAccess();
   const { addMeal: addMealToShoppingList } = useShoppingListMutations();
   const energyUnit = useEnergyUnit();
@@ -321,6 +329,23 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
     }
 
     const foodCount = effectiveFoods.length;
+    const preferredWeightUnit = preferredMealWeightUnit(foodServingUnit);
+    const mealWeightGrams = calculateMealIngredientsWeightGrams(effectiveFoods);
+    const estimatedTotalWeight =
+      mealWeightGrams > 0
+        ? roundMealWeightForDisplay(
+            convertMealWeight(mealWeightGrams, 'g', preferredWeightUnit),
+            preferredWeightUnit
+          )
+        : null;
+    const mealServingsCount = meal.total_servings || 1;
+    const estimatedPerServingWeight =
+      estimatedTotalWeight !== null && mealServingsCount > 1
+        ? roundMealWeightForDisplay(
+            estimatedTotalWeight / mealServingsCount,
+            preferredWeightUnit
+          )
+        : null;
 
     return (
       <ScrollView
@@ -366,6 +391,23 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
               }),
             })}
           </Text>
+          {estimatedTotalWeight !== null ? (
+            <Text className="text-text-muted text-xs text-center">
+              {estimatedPerServingWeight !== null
+                ? t('mealWeight.estimatedWeightPerServing', {
+                    total: estimatedTotalWeight,
+                    perServing: estimatedPerServingWeight,
+                    unit: preferredWeightUnit,
+                    defaultValue:
+                      'Estimated weight: ~{{total}} {{unit}} total · ~{{perServing}} {{unit}} / serving',
+                  })
+                : t('mealWeight.estimatedWeightTotal', {
+                    total: estimatedTotalWeight,
+                    unit: preferredWeightUnit,
+                    defaultValue: 'Estimated weight: ~{{total}} {{unit}} total',
+                  })}
+            </Text>
+          ) : null}
         </View>
 
         <FoodNutritionSummary

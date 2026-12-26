@@ -53,6 +53,11 @@ jest.mock('../../src/hooks/useDeleteFoodEntryMeal', () => ({
   useDeleteFoodEntryMeal: jest.fn(),
 }));
 
+const mockUseTemplateMeal = jest.fn(() => ({ meal: null as unknown }));
+jest.mock('../../src/hooks/useMeals', () => ({
+  useMeal: () => mockUseTemplateMeal(),
+}));
+
 jest.mock('../../src/hooks', () => ({
   useMealTypes: jest.fn(),
   usePreferences: jest.fn(() => ({
@@ -128,7 +133,11 @@ jest.mock('../../src/components/FormInput', () => {
     default: React.forwardRef((props: any, ref: any) => (
       <TextInput
         ref={ref}
-        testID="meal-name-input"
+        testID={
+          props.testID ??
+          (props.placeholder === 'Meal name' ? 'meal-name-input' : undefined)
+        }
+        accessibilityLabel={props.accessibilityLabel}
         value={props.value}
         onChangeText={props.onChangeText}
         placeholder={props.placeholder}
@@ -741,5 +750,46 @@ describe('EditLoggedMealScreen', () => {
     // is the consumed total (200). The card must show 200, not the base 165.
     const screen = renderScreen();
     expect(screen.getByText('200 calories')).toBeTruthy();
+  });
+
+  it('switches a logged serving meal to grams with auto-summed batch weight and saves unit and entry_total_servings', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 2,
+      },
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'serving',
+      quantity: 1,
+      entry_total_servings: 2,
+      foods: [
+        { ...chicken, quantity: 400, unit: 'g' },
+        { ...rice, quantity: 200, unit: 'g' },
+      ],
+    });
+
+    const screen = renderScreen();
+
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+
+    const batchInput = screen.getByLabelText('Total dish weight (g)');
+    expect(batchInput.props.value).toBe('600');
+    expect(screen.getByTestId('quantity-input').props.value).toBe('300');
+
+    fireEvent.changeText(screen.getByTestId('quantity-input'), '157');
+    pressAction(screen, navigation, 'Save');
+
+    const payload = mockUpdateMeal.mock.calls[0][0];
+    expect(payload).toEqual(
+      expect.objectContaining({
+        unit: 'g',
+        quantity: 157,
+        entry_total_servings: 600,
+      })
+    );
   });
 });

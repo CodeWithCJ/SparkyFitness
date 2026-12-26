@@ -258,6 +258,7 @@ export * from './utils/linkedWorkout.ts';
 export * from './utils/calorieBurnDeduplication.ts';
 export * from './utils/servingSizeConversions.ts';
 export * from './utils/cookedWeight.ts';
+export * from './utils/mealWeight.ts';
 export * from './utils/recipeDuration.ts';
 export * from './utils/recipeDraft.ts';
 export * from './utils/recipeLibrary.ts';
