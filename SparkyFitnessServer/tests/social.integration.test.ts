@@ -574,6 +574,13 @@ describe.skipIf(!RUN)('Social', () => {
       );
     await expect(write('public')).rejects.toMatchObject({ status: 403 });
     await write('family');
+    // A link made by a server older than Social has no key for it.
+    await system(
+      `UPDATE public.family_access
+          SET access_permissions = access_permissions - 'can_view_social'
+        WHERE owner_user_id = $1`,
+      [child]
+    );
     const seen = async (viewer: string) =>
       (await posts.listFeed(viewer, 'author', undefined, child)).items.map(
         (item) => item.body

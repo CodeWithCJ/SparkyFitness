@@ -113,7 +113,8 @@ export async function addComment(
         `SELECT 1 FROM public.family_access
           WHERE owner_user_id = $1 AND family_user_id = $2 AND is_active
             AND (access_end_date IS NULL OR access_end_date > now())
-            AND access_permissions ->> 'can_view_social' = 'true'`,
+            AND (is_parent_link
+                 OR access_permissions ->> 'can_view_social' = 'true')`,
         [userId, authorId]
       );
       if (grant.rows.length === 0) {

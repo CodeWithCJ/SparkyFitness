@@ -1524,7 +1524,10 @@ AS $function$
       AND (fa.access_end_date IS NULL OR fa.access_end_date > now())
       -- Compared as text: the owner writes this JSON, and a cast would let a
       -- stray value fail other people's queries.
-      AND fa.access_permissions ->> 'can_view_social' = 'true'
+      -- A parent link always includes it, also one made by a server older
+      -- than Social, which wrote no key.
+      AND (fa.is_parent_link
+           OR fa.access_permissions ->> 'can_view_social' = 'true')
   );
 $function$;
 
