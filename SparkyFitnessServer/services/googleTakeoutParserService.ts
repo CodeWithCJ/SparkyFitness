@@ -1146,14 +1146,32 @@ export function parseGoogleTakeoutFiles(
       ) {
         return false;
       }
-      // Require overlapping/matching duration so distinct nearby sessions stay separate
+      // Require overlapping intervals and matching duration so distinct nearby sessions stay separate
+      const endMs = ts + dur * 1000;
+      const wEndMs = w.ts + w.dur * 1000;
+      if (ts >= wEndMs || w.ts >= endMs) return false;
       const maxDur = Math.max(dur, w.dur);
       const durTol = Math.max(60, Math.round(maxDur * 0.1));
       return Math.abs(dur - w.dur) <= durTol;
     });
 
+  // Sort workout records deterministically by timestamp, then source_id, so dedup is order-independent
+  const orderedRecords = [
+    ...records.filter((r) => r.category !== 'workouts'),
+    ...records
+      .filter((r) => r.category === 'workouts')
+      .sort((a, b) => {
+        const ta = String(a.payload.timestamp ?? '');
+        const tb = String(b.payload.timestamp ?? '');
+        if (ta !== tb) return ta < tb ? -1 : 1;
+        const sa = String(a.payload.source_id ?? '');
+        const sb = String(b.payload.source_id ?? '');
+        return sa < sb ? -1 : sa > sb ? 1 : 0;
+      }),
+  ];
+
   let truncatedForCap = false;
-  for (const rec of records) {
+  for (const rec of orderedRecords) {
     if (filter?.categories && !filter.categories.has(rec.category)) {
       continue;
     }

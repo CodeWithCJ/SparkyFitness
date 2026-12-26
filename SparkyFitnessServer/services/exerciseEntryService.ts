@@ -359,9 +359,11 @@ async function importExerciseEntriesFromCsvUnlocked(
       } catch (entryError) {
         if (needsBodyweightModalityUpdate) {
           await exerciseRepository
-            .updateExercise(exercise.id, authenticatedUserId, {
-              modality: previousModality,
-            })
+            .restoreExerciseModalityIfBodyweight(
+              exercise.id,
+              authenticatedUserId,
+              previousModality
+            )
             .catch((restoreError) =>
               log(
                 'error',
