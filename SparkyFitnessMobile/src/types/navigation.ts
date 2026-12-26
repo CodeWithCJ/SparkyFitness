@@ -26,6 +26,7 @@ import type {
   TrainerOptions,
   WorkoutFormat,
   WorkoutProgramFile,
+  SocialPost,
 } from '@workspace/shared';
 import type { FoodFormData } from '../components/FoodForm';
 import type { NutritionLabelScan } from '../utils/labelScanFood';
@@ -175,6 +176,8 @@ export type RootStackParamList = {
         /** A diary entry to attach, from a Share to Social button. */
         share?: SocialShareSource;
         repostOf?: string;
+        /** The post to change, as it was when Edit was pressed. */
+        editing?: SocialPost;
       }
     | undefined;
   SocialProfile: { handle: string };

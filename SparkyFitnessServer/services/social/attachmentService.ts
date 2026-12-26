@@ -12,12 +12,15 @@ import {
   type SocialNutrition,
 } from '@workspace/shared';
 import type { DatabaseClient } from '../../db/clientScope.js';
+import type { PictureOwner } from './photoService.js';
 import { notFound } from './socialError.js';
 
 export interface BuiltAttachment {
   snapshot: SocialAttachmentSnapshot;
   /** The diary's picture list, when the author chose to show it. */
   images: unknown;
+  /** Where that entry keeps pictures of its own. */
+  owner?: PictureOwner;
 }
 
 type Of<K extends SocialAttachmentInput['kind']> = Extract<
@@ -73,6 +76,7 @@ async function food(
       ...(request.show_nutrition ? { nutrition: roundNutrition(row) } : {}),
     },
     images: request.show_photo ? row.images : null,
+    owner: { folder: 'food_entries', id: request.food_entry_id },
   };
 }
 
@@ -120,6 +124,7 @@ async function meal(
         : {}),
     },
     images: request.show_photo ? row.images : null,
+    owner: { folder: 'food_entry_meals', id: request.food_entry_meal_id },
   };
 }
 

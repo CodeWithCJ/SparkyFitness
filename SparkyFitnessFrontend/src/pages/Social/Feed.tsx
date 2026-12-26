@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSocialFeed } from '@/hooks/Social/useSocial';
+import { LoadMore } from './LoadMore';
 import { PostCard } from './PostCard';
 
 export const PostSkeleton = () => (
@@ -40,8 +41,13 @@ export const Feed = ({
       'social.empty.following',
       'Nothing here yet. Write a post, or find people to follow.'
     ),
-    everyone: t('social.empty.everyone', 'Nobody has posted to Everyone yet.'),
+    everyone: t(
+      'social.empty.everyone',
+      'Only posts shared with Everyone appear here. You choose who sees a post under your name when you write it.'
+    ),
     saved: t('social.empty.saved', 'Posts you save appear here.'),
+    liked: t('social.empty.liked', 'Posts you like appear here.'),
+    commented: t('social.empty.commented', 'Posts you comment on appear here.'),
     author: t('social.empty.author', 'No posts to show.'),
   }[scope];
 
@@ -53,7 +59,8 @@ export const Feed = ({
       </div>
     );
   }
-  if (feed.isError) {
+  // A later page that failed keeps what is already on screen.
+  if (feed.isError && !feed.data) {
     return (
       <Card>
         <CardContent className="space-y-3 pt-6 text-center text-sm">
@@ -82,15 +89,12 @@ export const Feed = ({
           isChild={isChild}
         />
       ))}
-      {feed.hasNextPage && (
-        <Button
-          variant="outline"
-          className="w-full"
-          disabled={feed.isFetchingNextPage}
-          onClick={() => feed.fetchNextPage()}
-        >
-          {t('social.loadMore', 'Show more')}
-        </Button>
+      {feed.isFetchingNextPage && <PostSkeleton />}
+      <LoadMore query={feed} />
+      {posts.length > 0 && !feed.hasNextPage && (
+        <p className="py-4 text-center text-sm text-muted-foreground">
+          {t('social.feedEnd', "You've seen everything here.")}
+        </p>
       )}
     </div>
   );

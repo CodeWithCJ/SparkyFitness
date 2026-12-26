@@ -89,11 +89,16 @@ export const useSocialProfile = (handle: string) =>
     retry: false,
   });
 
-export const useSocialPeople = (list: socialApi.SocialPeopleList, q = '') =>
+export const useSocialPeople = (
+  list: socialApi.SocialPeopleList,
+  q = '',
+  enabled = true
+) =>
   useQuery({
     queryKey: socialQueryKeys.people(list, q),
     queryFn: () => socialApi.fetchSocialPeople(list, q || undefined),
     staleTime: 0,
+    enabled,
   });
 
 export const useSocialNotifications = () =>
@@ -126,14 +131,24 @@ export function useSocialErrorToast() {
             ? t('social.errors.photoTimeout', {
                 defaultValue: 'A picture took too long to process. Try again.',
               })
-            : body.includes('SOCIAL_CHILD')
-              ? t('social.errors.child', {
+            : body.includes('SOCIAL_POST_CHANGED')
+              ? t('social.errors.postChanged', {
                   defaultValue:
-                    'This account can share with family or keep posts private.',
+                    'This post was changed since you opened it. Go back and edit it again.',
                 })
-              : t('social.errors.generic', {
-                  defaultValue: 'Something went wrong. Try again.',
-                });
+              : body.includes('SOCIAL_TOO_MANY')
+                ? t('social.errors.tooMany', {
+                    defaultValue:
+                      'A post can have up to 10 pictures and 4 diary entries.',
+                  })
+                : body.includes('SOCIAL_CHILD')
+                  ? t('social.errors.child', {
+                      defaultValue:
+                        'This account can share with family or keep posts private.',
+                    })
+                  : t('social.errors.generic', {
+                      defaultValue: 'Something went wrong. Try again.',
+                    });
     Toast.show({ type: 'error', text1: message });
   };
 }
@@ -151,6 +166,12 @@ export function useSocialMutation<TInput, TResult>(
       onSuccess?.(result);
       return queryClient.invalidateQueries({ queryKey: socialQueryKeys.all });
     },
-    onError,
+    onError: (error) => {
+      onError(error);
+      // The copy on screen is out of date.
+      if (error instanceof ApiError && error.statusCode === 409) {
+        void queryClient.invalidateQueries({ queryKey: socialQueryKeys.all });
+      }
+    },
   });
 }

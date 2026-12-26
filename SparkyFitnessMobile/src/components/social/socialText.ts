@@ -89,7 +89,3 @@ export function relativeTime(
   }
   return then.toLocaleDateString(locale, { month: 'short', day: 'numeric' });
 }
-
-/** Posts are limited markdown: a picture syntax never loads a remote image. */
-export const safeMarkdown = (text: string) =>
-  text.replace(/!\[/g, '[').replace(/^#{1,6}\s+/gm, '');

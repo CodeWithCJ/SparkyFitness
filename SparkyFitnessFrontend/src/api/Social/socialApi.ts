@@ -1,5 +1,6 @@
 import { apiCall } from '@/api/api';
 import type {
+  SavedSocialPost,
   SocialAdminSettings,
   SocialAttachmentRequest,
   SocialAudience,
@@ -13,10 +14,12 @@ import type {
   SocialProfile,
   SocialReportBody,
   SocialStatus,
+  UpdateSocialPostInput,
   SocialFollowState,
 } from '@workspace/shared';
 
-export type SocialFeedScope = 'following' | 'everyone' | 'saved' | 'author';
+export type SocialFeedScope =
+  'following' | 'everyone' | 'saved' | 'liked' | 'commented' | 'author';
 export type SocialPeopleList =
   'search' | 'followers' | 'following' | 'requests' | 'blocked' | 'muted';
 export type SocialListPerson = SocialPerson & { following: SocialFollowState };
@@ -111,30 +114,31 @@ export const getFeed = (
     `/feed${query({ scope, cursor, author_id: authorId })}`
   );
 export const getPost = (id: string) => get<SocialPost>(`/posts/${id}`);
-export const createPost = (
-  input: SocialPostInput,
+/** Without photos it is sent as JSON, which waits for no upload place. */
+const savePost = (
+  method: 'POST' | 'PUT',
+  path: string,
+  input: SocialPostInput | UpdateSocialPostInput,
   photos: File[]
-): Promise<SocialPost> => {
-  // Without photos it is sent as JSON, which waits for no upload place.
-  if (photos.length === 0) return send<SocialPost>('POST', '/posts', input);
+): Promise<SavedSocialPost> => {
+  if (photos.length === 0) return send<SavedSocialPost>(method, path, input);
   const form = new FormData();
   form.append('data', JSON.stringify(input));
   for (const photo of photos) form.append('photos', photo);
-  return apiCall(`${BASE}/posts`, {
-    method: 'POST',
+  return apiCall(`${BASE}${path}`, {
+    method,
     body: form,
     isFormData: true,
     suppressErrorToast: true,
   });
 };
+export const createPost = (input: SocialPostInput, photos: File[]) =>
+  savePost('POST', '/posts', input, photos);
 export const updatePost = (
   id: string,
-  input: {
-    body?: string;
-    audience?: SocialAudience;
-    place?: { name: string } | null;
-  }
-) => send<SocialPost>('PUT', `/posts/${id}`, input);
+  input: UpdateSocialPostInput,
+  photos: File[]
+) => savePost('PUT', `/posts/${id}`, input, photos);
 export const deletePost = (id: string) => send<void>('DELETE', `/posts/${id}`);
 export const setPostFlag = (id: string, flag: 'like' | 'save', on: boolean) =>
   send<void>(on ? 'PUT' : 'DELETE', `/posts/${id}/${flag}`);

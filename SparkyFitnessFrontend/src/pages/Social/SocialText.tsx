@@ -1,28 +1,67 @@
 import ReactMarkdown from 'react-markdown';
+import { Link } from 'react-router-dom';
 import remarkGfm from 'remark-gfm';
+import { linkMentions, mentionedHandle } from '@workspace/shared';
 
-const ALLOWED = ['p', 'br', 'strong', 'em', 'del', 'ul', 'ol', 'li', 'a'];
+const ALLOWED = [
+  'p',
+  'br',
+  'strong',
+  'em',
+  'del',
+  'ul',
+  'ol',
+  'li',
+  'a',
+  'h1',
+  'h2',
+  'h3',
+  'blockquote',
+  'code',
+  'pre',
+  'hr',
+  'input',
+];
+
+/** How post text looks, both while it is written and once it is posted. */
+export const SOCIAL_TEXT_CLASS =
+  'break-words text-[15px] leading-relaxed ' +
+  '[&_a]:font-medium [&_a]:text-primary [&_a:hover]:underline ' +
+  '[&_h1]:text-lg [&_h1]:font-semibold [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:font-semibold ' +
+  '[&_p]:whitespace-pre-wrap [&>*+*]:mt-2 ' +
+  '[&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5 ' +
+  '[&_ul:is([data-type=taskList],.contains-task-list)]:list-none [&_ul:is([data-type=taskList],.contains-task-list)]:pl-0 ' +
+  '[&_li[data-checked]]:flex [&_li[data-checked]]:gap-2 [&_input]:mr-1.5 [&_input]:accent-primary ' +
+  '[&_blockquote]:border-l-4 [&_blockquote]:border-primary/40 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground ' +
+  '[&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:text-sm ' +
+  '[&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-muted [&_pre]:p-3 [&_hr]:border-border';
 
 /**
- * A post's or comment's text: bold, italic, strikethrough, lists and links.
- * No headings, pictures or HTML; anything else shows as its text.
+ * A post's or comment's Markdown, with each `@handle` linked to its profile.
+ * No pictures or HTML; anything else shows as its text.
  */
 export const SocialText = ({ children }: { children: string }) => (
-  <div className="break-words text-[15px] leading-relaxed [&_a]:font-medium [&_a]:text-primary [&_a:hover]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_p+p]:mt-2 [&_p]:whitespace-pre-wrap [&_ul]:list-disc [&_ul]:pl-5">
+  <div className={SOCIAL_TEXT_CLASS}>
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
       allowedElements={ALLOWED}
       unwrapDisallowed
       skipHtml
       components={{
-        a: ({ href, children: label }) => (
-          <a href={href} target="_blank" rel="noopener noreferrer nofollow">
-            {label}
-          </a>
-        ),
+        a: ({ href, children: label }) => {
+          const handle = mentionedHandle(href);
+          return handle ? (
+            <Link to={`/social/u/${handle}`}>{label}</Link>
+          ) : (
+            <a href={href} target="_blank" rel="noopener noreferrer nofollow">
+              {label}
+            </a>
+          );
+        },
       }}
     >
-      {children}
+      {/* Line breaks are shown as they are, so Markdown's own would double. */}
+      {linkMentions(children).replace(/(?: {2,}|\\)\n/g, '\n')}
     </ReactMarkdown>
   </div>
 );

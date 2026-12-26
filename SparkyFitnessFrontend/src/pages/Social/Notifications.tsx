@@ -1,10 +1,10 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import LoadError from '@/pages/Challenges/LoadError';
 import { cn } from '@/lib/utils';
 import { useSocialNotifications } from '@/hooks/Social/useSocialData';
+import { LoadMore } from './LoadMore';
 import { SocialAvatar } from './SocialAvatar';
 import { notificationText, relativeTime } from './socialCopy';
 
@@ -21,7 +21,7 @@ export const Notifications = () => {
             {t('social.noNotifications', 'Nothing new.')}
           </p>
         )}
-        {notifications.isError && (
+        {notifications.isError && !notifications.data && (
           <div className="p-4">
             <LoadError
               message={t('social.loadFailed', 'Could not load this.')}
@@ -56,16 +56,7 @@ export const Notifications = () => {
             </div>
           </Link>
         ))}
-        {notifications.hasNextPage && (
-          <Button
-            variant="ghost"
-            className="w-full"
-            disabled={notifications.isFetchingNextPage}
-            onClick={() => void notifications.fetchNextPage()}
-          >
-            {t('social.loadMore', 'Show more')}
-          </Button>
-        )}
+        <LoadMore query={notifications} />
       </CardContent>
     </Card>
   );

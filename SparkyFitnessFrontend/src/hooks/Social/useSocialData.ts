@@ -56,11 +56,13 @@ export const useSocialProfile = (handle: string) =>
 
 export const useSocialPeople = (
   list: socialApi.SocialPeopleList,
-  search?: string
+  search?: string,
+  enabled = true
 ) =>
   useQuery({
     queryKey: socialKeys.people(list, search),
     queryFn: () => socialApi.listPeople(list, search),
+    enabled,
   });
 
 export const useSocialComments = (postId: string) =>

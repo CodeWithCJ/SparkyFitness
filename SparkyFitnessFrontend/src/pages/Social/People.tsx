@@ -15,7 +15,7 @@ import {
 } from '@/hooks/Social/useSocialData';
 import { SocialAvatar } from './SocialAvatar';
 
-const PersonRow = ({
+export const PersonRow = ({
   person,
   list,
 }: {

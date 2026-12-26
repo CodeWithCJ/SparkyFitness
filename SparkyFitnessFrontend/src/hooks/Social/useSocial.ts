@@ -67,6 +67,14 @@ export const useSocialErrorToast = () => {
           'A picture took too long to process. Try again.'
         ),
         SOCIAL_EMPTY_POST: t('social.errors.emptyPost', 'The post is empty.'),
+        SOCIAL_POST_CHANGED: t(
+          'social.errors.postChanged',
+          'This post was changed since you opened it. Close this window and edit it again.'
+        ),
+        SOCIAL_TOO_MANY: t(
+          'social.errors.tooMany',
+          'A post can have up to 10 pictures and 4 diary entries.'
+        ),
         SOCIAL_NOT_FOUND: t(
           'social.errors.notFound',
           "This isn't available any more."
@@ -97,7 +105,13 @@ export const useSocialMutation = <TInput, TResult>(
       onSuccess?.(result);
       return queryClient.invalidateQueries({ queryKey: socialKeys.all });
     },
-    onError,
+    onError: (error) => {
+      onError(error);
+      // The copy on screen is out of date.
+      if (error instanceof HttpApiError && error.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: socialKeys.all });
+      }
+    },
     meta: { silentError: true },
   });
 };
@@ -155,11 +169,11 @@ export const usePostFlag = (flag: 'like' | 'save') => {
     mutationFn: ({ id, on }: { id: string; on: boolean }) =>
       socialApi.setPostFlag(id, flag, on),
     onMutate: ({ id, on }) => set(id, on),
-    // Saving moves a post in or out of the Saved list, which a patch cannot do.
+    // It moves a post in or out of a list, which a patch cannot do.
     onSuccess: () =>
-      flag === 'save'
-        ? queryClient.invalidateQueries({ queryKey: socialKeys.feed('saved') })
-        : undefined,
+      queryClient.invalidateQueries({
+        queryKey: socialKeys.feed(flag === 'save' ? 'saved' : 'liked'),
+      }),
     onError: (error, { id, on }) => {
       set(id, !on);
       onError(error);

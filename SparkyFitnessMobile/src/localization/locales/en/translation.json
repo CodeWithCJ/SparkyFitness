@@ -14846,7 +14846,16 @@
       "snapshotNote": "A copy is shared. Later diary changes do not update the post.",
       "photo": "Photo",
       "fromDiary": "From diary",
-      "checkIn": "Check in"
+      "checkIn": "Check in",
+      "pictureMissing": "Posted without the diary photo, which couldn't be copied.",
+      "pictureFailed": "That picture could not be added.",
+      "cameraDenied": "Allow camera access in Settings to take a picture.",
+      "pictureCount": "A post can have up to {{max}} pictures.",
+      "library": "Photo library",
+      "camera": "Camera",
+      "paste": "Paste copied picture",
+      "addPicture": "Add a picture",
+      "editTitle": "Edit post"
     },
     "report": {
       "sent": "Report sent to the admin.",
@@ -14886,7 +14895,9 @@
       "rateLimited": "That is a lot in a short time. Try again later.",
       "photoTimeout": "A picture took too long to process. Try again.",
       "child": "This account can share with family or keep posts private.",
-      "generic": "Something went wrong. Try again."
+      "generic": "Something went wrong. Try again.",
+      "postChanged": "This post was changed since you opened it. Go back and edit it again.",
+      "tooMany": "A post can have up to 10 pictures and 4 diary entries."
     },
     "title": "Social",
     "prompt": "Share a workout, a meal or a thought",
@@ -14899,7 +14910,7 @@
       "followingList": "You are not following anyone yet.",
       "blocked": "No one is blocked.",
       "following": "Nothing here yet. Write a post, or find people to follow.",
-      "everyone": "Nobody has posted to Everyone yet.",
+      "everyone": "Only posts shared with Everyone appear here. You choose who sees a post under your name when you write it.",
       "saved": "Posts you save appear here.",
       "muted": "No one is muted."
     },
@@ -14970,6 +14981,13 @@
     "loadFailed": "Could not load this.",
     "retry": "Try again",
     "muted": "Muted",
-    "unmute": "Unmute"
+    "unmute": "Unmute",
+    "posts": "Posts",
+    "liked": "Liked",
+    "commented": "Commented",
+    "onlyYouList": "Only you can see this list.",
+    "noPosts": "No posts to show.",
+    "noLiked": "Posts you like appear here.",
+    "noCommented": "Posts you comment on appear here."
   }
 }

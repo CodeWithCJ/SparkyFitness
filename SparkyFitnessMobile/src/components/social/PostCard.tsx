@@ -7,10 +7,10 @@ import { useCSSVariable } from 'uniwind';
 import type { SocialPost } from '@workspace/shared';
 import Icon from '../Icon';
 import SafeImage from '../SafeImage';
-import MarkdownMessage from '../chat/MarkdownMessage';
 import AttachmentCard from './AttachmentCard';
 import SocialAvatar from './SocialAvatar';
-import { AUDIENCE_ICONS, relativeTime, safeMarkdown } from './socialText';
+import SocialMarkdown from './SocialMarkdown';
+import { AUDIENCE_ICONS, relativeTime } from './socialText';
 import { useSocialMutation, socialQueryKeys } from '../../hooks/useSocial';
 import { useAuthedImageSource } from '../../hooks/useAuthedImageSource';
 import { useAppLocale } from '../../localization';
@@ -22,6 +22,8 @@ interface PostCardProps {
   onOpen?: () => void;
   onAuthor?: (handle: string) => void;
   onRepost: () => void;
+  /** Offered on the reader's own posts. */
+  onEdit: () => void;
   onDeleted?: () => void;
 }
 
@@ -57,6 +59,7 @@ const PostCard: React.FC<PostCardProps> = ({
   onOpen,
   onAuthor,
   onRepost,
+  onEdit,
   onDeleted,
 }) => {
   const { t } = useTranslation();
@@ -95,28 +98,45 @@ const PostCard: React.FC<PostCardProps> = ({
       );
     });
 
+  const cancel = {
+    text: t('common.cancel', { defaultValue: 'Cancel' }),
+    style: 'cancel' as const,
+  };
+  const confirmDelete = () =>
+    Alert.alert(
+      t('social.deleteTitle', { defaultValue: 'Delete this post?' }),
+      t('social.deleteDescription', {
+        defaultValue: 'Its comments, likes and photos go with it.',
+      }),
+      [
+        cancel,
+        {
+          text: t('common.delete', { defaultValue: 'Delete' }),
+          style: 'destructive',
+          onPress: () =>
+            act.mutate(async () => {
+              await socialApi.deleteSocialPost(post.id);
+              onDeleted?.();
+            }),
+        },
+      ]
+    );
   const openMenu = () => {
-    const cancel = {
-      text: t('common.cancel', { defaultValue: 'Cancel' }),
-      style: 'cancel' as const,
-    };
     if (post.is_yours) {
       Alert.alert(
-        t('social.deleteTitle', { defaultValue: 'Delete this post?' }),
-        t('social.deleteDescription', {
-          defaultValue: 'Its comments, likes and photos go with it.',
-        }),
+        t('social.postMenu', { defaultValue: 'Post options' }),
+        undefined,
         [
-          cancel,
+          {
+            text: t('common.edit', { defaultValue: 'Edit' }),
+            onPress: onEdit,
+          },
           {
             text: t('common.delete', { defaultValue: 'Delete' }),
             style: 'destructive',
-            onPress: () =>
-              act.mutate(async () => {
-                await socialApi.deleteSocialPost(post.id);
-                onDeleted?.();
-              }),
+            onPress: confirmDelete,
           },
+          cancel,
         ]
       );
       return;
@@ -195,11 +215,7 @@ const PostCard: React.FC<PostCardProps> = ({
       <Pressable onPress={onOpen} disabled={!onOpen}>
         {post.body ? (
           <View className="mt-2">
-            <MarkdownMessage
-              text={safeMarkdown(post.body)}
-              streaming={false}
-              fontSize={15}
-            />
+            <SocialMarkdown text={post.body} onMention={onAuthor} />
           </View>
         ) : null}
         {post.is_repost ? (
@@ -210,10 +226,10 @@ const PostCard: React.FC<PostCardProps> = ({
                   {post.original.author.display_name}
                 </Text>
                 {post.original.body ? (
-                  <MarkdownMessage
-                    text={safeMarkdown(post.original.body)}
-                    streaming={false}
+                  <SocialMarkdown
+                    text={post.original.body}
                     fontSize={14}
+                    onMention={onAuthor}
                   />
                 ) : null}
               </>

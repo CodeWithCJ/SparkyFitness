@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Link,
@@ -8,7 +8,7 @@ import {
   useSearchParams,
 } from 'react-router-dom';
 import { Bell, ImagePlus, MapPin, NotebookPen, Users } from 'lucide-react';
-import type { SocialOwnProfile } from '@workspace/shared';
+import { SOCIAL_PHOTO_TYPES, type SocialOwnProfile } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -19,15 +19,17 @@ import {
   useSocialPost,
   type SocialFeedScope,
 } from '@/hooks/Social/useSocialData';
-import { Composer } from './Composer';
+import { Composer, type ComposerStart } from './Composer';
+import { DiaryPicker } from './DiaryPicker';
 import { Feed, PostSkeleton } from './Feed';
 import { Notifications } from './Notifications';
-import { People, PeopleList } from './People';
+import { People } from './People';
 import { PostCard } from './PostCard';
 import { Profile } from './Profile';
 import { ProfileForm } from './ProfileForm';
+import { Sidebar } from './Sidebar';
 import { SocialAvatar } from './SocialAvatar';
-import { entryFor } from './shareDraft';
+import { entryFor, type SharedEntry } from './shareDraft';
 
 const Notice = ({ children }: { children: string }) => (
   <Card>
@@ -75,7 +77,13 @@ const Social = () => {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [scope, setScope] = useState<SocialFeedScope>('following');
-  const [composing, setComposing] = useState(false);
+  // 'text' is the plain window. The buttons under the box ask for their part
+  // first: Photo and From diary open it once something is chosen.
+  const [composing, setComposing] = useState<
+    ComposerStart | { entry: SharedEntry } | 'text' | null
+  >(null);
+  const [picking, setPicking] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
   const shared = entryFor(
     params.get('share'),
     params.get('id'),
@@ -180,27 +188,48 @@ const Social = () => {
               <button
                 type="button"
                 className="flex w-full items-center gap-3 text-left"
-                onClick={() => setComposing(true)}
+                onClick={() => setComposing('text')}
               >
                 <SocialAvatar person={profile} />
                 <span className="flex-1 rounded-full border bg-muted/40 px-4 py-2 text-sm text-muted-foreground">
                   {t('social.prompt', 'Share a workout, a meal or a thought')}
                 </span>
               </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept={SOCIAL_PHOTO_TYPES.join(',')}
+                multiple
+                hidden
+                data-testid="social-start-photos"
+                onChange={(event) => {
+                  const pictures = Array.from(event.target.files ?? []);
+                  event.target.value = '';
+                  if (pictures.length > 0) setComposing({ pictures });
+                }}
+              />
               <div className="flex justify-around border-t pt-2">
                 {(
                   [
-                    [ImagePlus, t('social.composer.photo', 'Photo')],
-                    [NotebookPen, t('social.composer.diary', 'From diary')],
-                    [MapPin, t('social.composer.checkIn', 'Check in')],
+                    [ImagePlus, t('social.composer.photo', 'Photo'), 'photo'],
+                    [
+                      NotebookPen,
+                      t('social.composer.diary', 'From diary'),
+                      'diary',
+                    ],
+                    [MapPin, t('social.composer.checkIn', 'Check in'), 'place'],
                   ] as const
-                ).map(([Icon, label]) => (
+                ).map(([Icon, label, step]) => (
                   <Button
                     key={label}
                     variant="ghost"
                     size="sm"
                     className="text-muted-foreground"
-                    onClick={() => setComposing(true)}
+                    onClick={() => {
+                      if (step === 'photo') fileRef.current?.click();
+                      else if (step === 'diary') setPicking(true);
+                      else setComposing('place');
+                    }}
                   >
                     <Icon className="mr-1.5 h-4 w-4" />
                     {label}
@@ -242,28 +271,19 @@ const Social = () => {
         )}
       </div>
 
-      <aside className="hidden space-y-3 lg:block">
-        {view !== 'people' && (
-          <>
-            <PeopleList
-              list="requests"
-              title={t('social.requests', 'Follow requests')}
-            />
-            <Button asChild variant="outline" className="w-full">
-              <Link to="/social/people">
-                {t('social.findPeople', 'Find people')}
-              </Link>
-            </Button>
-          </>
-        )}
-      </aside>
+      <Sidebar profile={profile} isChild={isChild} view={view} />
 
+      <DiaryPicker
+        open={picking}
+        onOpenChange={setPicking}
+        onPick={(entry) => setComposing({ entry })}
+      />
       {(composing || shared) && (
         <Composer
           open
           onOpenChange={(open) => {
             if (open) return;
-            setComposing(false);
+            setComposing(null);
             if (shared) {
               setParams({}, { replace: true });
               navigate('/social', { replace: true });
@@ -271,7 +291,19 @@ const Social = () => {
           }}
           profile={profile}
           isChild={isChild}
-          initialEntry={shared}
+          initialEntry={
+            composing && typeof composing === 'object' && 'entry' in composing
+              ? composing.entry
+              : shared
+          }
+          start={
+            composing === 'place' ||
+            (composing &&
+              typeof composing === 'object' &&
+              'pictures' in composing)
+              ? composing
+              : undefined
+          }
         />
       )}
     </div>

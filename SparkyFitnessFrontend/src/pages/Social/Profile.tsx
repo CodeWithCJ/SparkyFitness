@@ -12,8 +12,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useSocialMutation } from '@/hooks/Social/useSocial';
-import { socialActions, useSocialProfile } from '@/hooks/Social/useSocialData';
+import {
+  socialActions,
+  useSocialProfile,
+  type SocialFeedScope,
+} from '@/hooks/Social/useSocialData';
 import { Feed, PostSkeleton } from './Feed';
 import { ProfileForm } from './ProfileForm';
 import { ReportDialog, type ReportTarget } from './ReportDialog';
@@ -31,6 +36,7 @@ export const Profile = ({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
+  const [list, setList] = useState<SocialFeedScope>('author');
   const [leaving, setLeaving] = useState(false);
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
   // The handle of the profile on screen, or null once it has been left.
@@ -160,9 +166,34 @@ export const Profile = ({
           </div>
         </CardContent>
       </Card>
+      {person.is_you && (
+        <Tabs
+          value={list}
+          onValueChange={(value) => setList(value as SocialFeedScope)}
+        >
+          <TabsList className="grid w-full grid-cols-3">
+            <TabsTrigger value="author">
+              {t('social.profile.posts', 'Posts')}
+            </TabsTrigger>
+            <TabsTrigger value="liked">
+              {t('social.profile.liked', 'Liked')}
+            </TabsTrigger>
+            <TabsTrigger value="commented">
+              {t('social.profile.commented', 'Commented')}
+            </TabsTrigger>
+          </TabsList>
+          {list !== 'author' && (
+            <p className="pt-2 text-center text-xs text-muted-foreground">
+              {t('social.profile.onlyYou', 'Only you can see this list.')}
+            </p>
+          )}
+        </Tabs>
+      )}
       <Feed
-        scope="author"
-        authorId={person.user_id}
+        scope={person.is_you ? list : 'author'}
+        authorId={
+          person.is_you && list !== 'author' ? undefined : person.user_id
+        }
         profile={own}
         isChild={isChild}
       />

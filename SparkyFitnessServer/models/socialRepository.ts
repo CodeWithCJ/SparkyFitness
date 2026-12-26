@@ -36,6 +36,7 @@ export interface PostRow {
 export interface PhotoRow {
   id: string;
   post_id: string;
+  attachment_id: string | null;
   width: number;
   height: number;
   alt_text: string | null;
@@ -65,7 +66,15 @@ const POST_SELECT = `
     FROM public.social_posts p
     JOIN public.social_profiles sp ON sp.user_id = p.user_id`;
 
-export type FeedScope = 'following' | 'everyone' | 'saved' | 'author';
+export const FEED_SCOPES = [
+  'following',
+  'everyone',
+  'saved',
+  'liked',
+  'commented',
+  'author',
+] as const;
+export type FeedScope = (typeof FEED_SCOPES)[number];
 
 export interface FeedQuery {
   viewerId: string;
@@ -96,6 +105,13 @@ export async function listPosts(
   } else if (scope === 'saved') {
     where.push(`EXISTS (SELECT 1 FROM public.social_saves s
                   WHERE s.post_id = p.id AND s.user_id = $1)`);
+  } else if (scope === 'liked') {
+    where.push(`EXISTS (SELECT 1 FROM public.social_likes l
+                  WHERE l.post_id = p.id AND l.comment_id IS NULL
+                    AND l.user_id = $1)`);
+  } else if (scope === 'commented') {
+    where.push(`EXISTS (SELECT 1 FROM public.social_comments c
+                  WHERE c.post_id = p.id AND c.user_id = $1)`);
   } else {
     where.push(`p.user_id = ${param(authorId)}`);
   }
@@ -137,7 +153,7 @@ export async function getPhotos(
   postIds: string[]
 ): Promise<PhotoRow[]> {
   const { rows } = await db.query<PhotoRow>(
-    `SELECT id, post_id, width, height, alt_text
+    `SELECT id, post_id, attachment_id, width, height, alt_text
        FROM public.social_post_photos
       WHERE post_id = ANY($1::uuid[])
       ORDER BY post_id, position`,

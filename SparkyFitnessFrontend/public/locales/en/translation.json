@@ -4443,7 +4443,8 @@
     "challenges": {
       "title": "Challenges",
       "label": "Allow challenges and group leaderboards on this server",
-      "help": "People can start challenges, invite others with a code and see each other's scores, never their diaries. Turned off, challenges are hidden and scoring stops; nothing is deleted."
+      "help": "People can start challenges, invite others with a code and see each other's scores, never their diaries. Turned off, challenges are hidden and scoring stops; nothing is deleted.",
+      "description": "Turn challenges and group leaderboards on or off."
     },
     "social": {
       "enable": "Allow Social on this server",
@@ -4455,7 +4456,11 @@
       "hide": "Hide content",
       "resolve": "Mark resolved",
       "dismiss": "Dismiss",
-      "title": "Social"
+      "title": "Social",
+      "contactHelp": "An email address or name. People see it with the community rules when they join Social, so they know who to reach about a problem.",
+      "description": "Turn Social on or off, block words and answer reports.",
+      "openReports_one": "{{count}} open report",
+      "openReports_other": "{{count}} open reports"
     }
   },
   "goals": {
@@ -14506,7 +14511,9 @@
       "invalidPhoto": "Use up to 10 JPEG, PNG, GIF or WebP pictures of at most 10 MB.",
       "emptyPost": "The post is empty.",
       "notFound": "This isn't available any more.",
-      "generic": "Something went wrong. Try again."
+      "generic": "Something went wrong. Try again.",
+      "postChanged": "This post was changed since you opened it. Close this window and edit it again.",
+      "tooMany": "A post can have up to 10 pictures and 4 diary entries."
     },
     "card": {
       "protein": "Protein",
@@ -14564,15 +14571,13 @@
       "title": "What people see"
     },
     "composer": {
-      "strikethrough": "Strikethrough",
-      "list": "List",
       "editTitle": "Edit post",
       "repostTitle": "Re-share",
       "title": "New post",
       "description": "Write a post and choose who sees it.",
       "audience": "Who can see this",
       "text": "Post text",
-      "placeholder": "How did it go? Use @handle to mention someone.",
+      "placeholder": "How did it go? Type @ to mention someone.",
       "place": "Place",
       "placeHint": "Where were you?",
       "removePlace": "Remove place",
@@ -14583,7 +14588,16 @@
       "photo": "Photo",
       "diary": "From diary",
       "checkIn": "Check in",
-      "post": "Post"
+      "post": "Post",
+      "code": "Code",
+      "link": "Link",
+      "linkAddress": "Web address",
+      "addLink": "Add link",
+      "pictureMissing": "Posted without the diary photo, which couldn't be copied.",
+      "pictureType": "Pictures need to be JPEG, PNG, GIF or WebP.",
+      "pictureSize": "Pictures can be up to 10 MB each.",
+      "pictureCount": "A post can have up to {{max}} pictures.",
+      "pictureHint": "You can also paste pictures or drop them here."
     },
     "picker": {
       "title": "Add from your diary",
@@ -14596,9 +14610,11 @@
     },
     "empty": {
       "following": "Nothing here yet. Write a post, or find people to follow.",
-      "everyone": "Nobody has posted to Everyone yet.",
+      "everyone": "Only posts shared with Everyone appear here. You choose who sees a post under your name when you write it.",
       "saved": "Posts you save appear here.",
-      "author": "No posts to show."
+      "author": "No posts to show.",
+      "liked": "Posts you like appear here.",
+      "commented": "Posts you comment on appear here."
     },
     "feedFailed": "Could not load posts.",
     "loadMore": "Show more",
@@ -14640,7 +14656,11 @@
       "handleHint": "3 to 30 letters, numbers or underscores.",
       "bio": "Bio",
       "openFollow": "Let people follow me without asking first",
-      "hideNutrition": "Hide calories and macros in other people's posts"
+      "hideNutrition": "Hide calories and macros in other people's posts",
+      "posts": "Posts",
+      "liked": "Liked",
+      "commented": "Commented",
+      "onlyYou": "Only you can see this list."
     },
     "leave": "Leave Social",
     "leaveTitle": "Leave Social?",
@@ -14693,6 +14713,19 @@
     "postCount_other": "Posts",
     "followerCount_one": "Follower",
     "followerCount_other": "Followers",
-    "loadFailed": "Could not load this."
+    "loadFailed": "Could not load this.",
+    "emoji": {
+      "search": "Search emoji",
+      "none": "No emoji found.",
+      "smileys": "Smileys",
+      "gestures": "Hands and hearts",
+      "activity": "Sport",
+      "food": "Food and drink",
+      "nature": "Nature",
+      "objects": "Objects"
+    },
+    "feedEnd": "You've seen everything here.",
+    "suggestions": "People on this server",
+    "nobodyElse": "Nobody else has joined yet. People appear here once they join Social."
   }
 }

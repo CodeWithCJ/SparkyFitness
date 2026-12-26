@@ -11,6 +11,7 @@ import { getImageExtension } from '../../middleware/checkInPhotoUpload.js';
 import { log } from '../../config/logging.js';
 import * as socialRepository from '../../models/socialRepository.js';
 import { restoreInProgress } from '../restoreLock.js';
+import { fetchImageBytes } from '../../utils/imageDownloader.js';
 import {
   isSafePathSegment,
   resolveUploadPath,
@@ -23,6 +24,8 @@ const THUMBNAIL_SIDE = 720;
 const MAX_PIXELS = 50_000_000;
 /** For both sizes of one picture together. */
 const PROCESSING_SECONDS = 30;
+/** For the pictures of all the cards of one post together. */
+export const PICTURE_DOWNLOAD_MS = 15_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface StoredPhoto {
@@ -83,6 +86,12 @@ export async function storePhoto(
       height: full.height,
     };
   } catch (error) {
+    // A post can be saved without this picture, so nothing of it is left.
+    await Promise.allSettled(
+      [fileName, thumbnailName].map((name) =>
+        fsp.rm(path.join(dir, name), { force: true })
+      )
+    );
     if (error instanceof Error && error.message.startsWith('timeout')) {
       throw new SocialError(
         503,
@@ -94,13 +103,33 @@ export async function storePhoto(
   }
 }
 
-/** A diary picture kept on this server, or null (remote, missing, outside). */
+/** The diary row a card was made from: its pictures have a folder of its own. */
+export interface PictureOwner {
+  folder: 'food_entries' | 'food_entry_meals';
+  id: string;
+}
+
+/**
+ * The first picture of a diary entry, or null when it cannot be read. One on
+ * another site (Open Food Facts) is downloaded, so readers never contact it.
+ */
 export async function readDiaryPicture(
-  images: unknown
+  images: unknown,
+  owner: PictureOwner,
+  deadlineAt = Date.now() + PICTURE_DOWNLOAD_MS
 ): Promise<Buffer | null> {
-  const first: unknown = Array.isArray(images) ? images[0] : null;
-  if (typeof first !== 'string') return null;
-  const folder = /^\/uploads\/(foods|meals)\//.exec(first)?.[1];
+  const first = firstPicture(images);
+  if (!first) return null;
+  if (/^https?:\/\//i.test(first)) {
+    return fetchImageBytes(first, deadlineAt).catch((error: unknown) => {
+      log('warn', 'Could not copy a diary picture for a Social post:', error);
+      return null;
+    });
+  }
+  const shared = /^\/uploads\/(foods|meals)\//.exec(first)?.[1];
+  const own = `${owner.folder}/${owner.id}`;
+  const folder =
+    shared ?? (first.startsWith(`/uploads/${own}/`) ? own : undefined);
   if (!folder) return null;
   // The path must still be inside that folder once `..` segments are applied,
   // so a stored value cannot reach another person's private uploads.
@@ -108,6 +137,11 @@ export async function readDiaryPicture(
   const root = resolveUploadPath(`uploads/${folder}`);
   if (!absolute.startsWith(root + path.sep)) return null;
   return fsp.readFile(absolute).catch(() => null);
+}
+
+export function firstPicture(images: unknown): string | null {
+  const first: unknown = Array.isArray(images) ? images[0] : null;
+  return typeof first === 'string' && first ? first : null;
 }
 
 /**

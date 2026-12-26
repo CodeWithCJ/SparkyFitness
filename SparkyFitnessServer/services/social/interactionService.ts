@@ -14,7 +14,7 @@ import {
   requireViewer,
   toPerson,
 } from './common.js';
-import { mentionedMembers } from './postService.js';
+import { notifyMentioned } from './postService.js';
 import { notFound } from './socialError.js';
 
 interface CommentRow {
@@ -139,9 +139,7 @@ export async function addComment(
       };
       if (parent) await tell(parent.user_id, 'reply');
       await tell(authorId, 'comment');
-      for (const mentioned of await mentionedMembers(db, input.body)) {
-        await tell(mentioned, 'mention');
-      }
+      await notifyMentioned(db, userId, input.body, { postId, commentId });
     } else {
       const repeated = await db.query<{ id: string }>(
         `SELECT id FROM public.social_comments
@@ -163,7 +161,8 @@ export async function updateComment(
   body: string
 ): Promise<SocialComment> {
   await assertAllowedText(body);
-  return asUser(userId, async (db) => {
+  await rateLimit('edit', userId);
+  return asWriter(userId, async (db) => {
     await requireViewer(db, userId);
     const updated = await db.query<{ post_id: string }>(
       `UPDATE public.social_comments SET body = $3, edited_at = now()
@@ -172,6 +171,7 @@ export async function updateComment(
     );
     const postId = updated.rows[0]?.post_id;
     if (!postId) throw notFound('Comment');
+    await notifyMentioned(db, userId, body, { postId, commentId });
     const [comment] = await readComments(db, userId, postId, commentId);
     if (!comment) throw notFound('Comment');
     return comment;

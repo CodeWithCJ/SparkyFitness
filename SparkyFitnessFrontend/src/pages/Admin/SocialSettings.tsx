@@ -2,8 +2,13 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { UsersRound } from 'lucide-react';
 import type { SocialAdminSettings } from '@workspace/shared';
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from '@/components/ui/accordion';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -41,12 +46,19 @@ const SettingsForm = ({ initial }: { initial: SocialAdminSettings }) => {
         </Label>
         <Input
           id="social-contact"
+          aria-describedby="social-contact-help"
           value={settings.report_contact}
           maxLength={200}
           onChange={(event) =>
             setSettings({ ...settings, report_contact: event.target.value })
           }
         />
+        <p id="social-contact-help" className="text-sm text-muted-foreground">
+          {t(
+            'admin.social.contactHelp',
+            'An email address or name. People see it with the community rules when they join Social, so they know who to reach about a problem.'
+          )}
+        </p>
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="social-words">
@@ -168,19 +180,34 @@ const Reports = () => {
 export const SocialSettings = () => {
   const { t } = useTranslation();
   const settings = useSocialAdminSettings();
+  const open = useSocialAdminReports().data?.length ?? 0;
   if (!settings.data) return null;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-lg">
+    <Accordion type="multiple" defaultValue={[]} className="w-full">
+      <AccordionItem value="social" className="rounded-lg border">
+        <AccordionTrigger
+          className="flex items-center gap-2 p-4 hover:no-underline"
+          description={
+            open > 0
+              ? t('admin.social.openReports', {
+                  count: open,
+                  defaultValue_one: '{{count}} open report',
+                  defaultValue_other: '{{count}} open reports',
+                })
+              : t(
+                  'admin.social.description',
+                  'Turn Social on or off, block words and answer reports.'
+                )
+          }
+        >
           <UsersRound className="h-5 w-5" aria-hidden />
           {t('admin.social.title', 'Social')}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <SettingsForm initial={settings.data} />
-        <Reports />
-      </CardContent>
-    </Card>
+        </AccordionTrigger>
+        <AccordionContent className="space-y-4 p-4 pt-0">
+          <SettingsForm initial={settings.data} />
+          <Reports />
+        </AccordionContent>
+      </AccordionItem>
+    </Accordion>
   );
 };

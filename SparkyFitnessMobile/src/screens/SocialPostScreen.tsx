@@ -6,18 +6,21 @@ import {
   Keyboard,
   Pressable,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import { useCSSVariable } from 'uniwind';
-import type { SocialComment } from '@workspace/shared';
+import {
+  SOCIAL_COMMENT_MAX_LENGTH,
+  type SocialComment,
+} from '@workspace/shared';
 import Button from '../components/ui/Button';
 import SocialLoadError from '../components/social/SocialLoadError';
 import PostCard from '../components/social/PostCard';
 import SocialAvatar from '../components/social/SocialAvatar';
+import SocialMarkdown from '../components/social/SocialMarkdown';
+import SocialTextField from '../components/social/SocialTextField';
 import { relativeTime } from '../components/social/socialText';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import {
@@ -39,7 +42,6 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
   const locale = useAppLocale();
   const now = useNowMs();
   const insets = useSafeAreaInsets();
-  const [muted] = useCSSVariable(['--color-text-muted']) as [string];
   const { status } = useSocialStatus();
   const post = useSocialPost(postId);
   const comments = useSocialComments(postId);
@@ -80,6 +82,8 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
     right: null,
   });
 
+  const openProfile = (handle: string) =>
+    navigation.navigate('SocialProfile', { handle });
   const items = comments.data?.items ?? [];
   const roots = items.filter((c) => !c.parent_id);
   const ordered = roots.flatMap((root) => [
@@ -124,11 +128,12 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
             <PostCard
               post={post.data}
               hideNutrition={status?.profile?.hide_nutrition}
-              onAuthor={(handle) =>
-                navigation.navigate('SocialProfile', { handle })
-              }
+              onAuthor={openProfile}
               onRepost={() =>
                 navigation.navigate('SocialComposer', { repostOf: postId })
+              }
+              onEdit={() =>
+                navigation.navigate('SocialComposer', { editing: post.data })
               }
               onDeleted={() => navigation.goBack()}
             />
@@ -146,9 +151,11 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
                     <Text className="text-sm font-semibold text-text-primary">
                       {comment.author.display_name}
                     </Text>
-                    <Text className="text-sm text-text-primary">
-                      {comment.body}
-                    </Text>
+                    <SocialMarkdown
+                      text={comment.body}
+                      fontSize={14}
+                      onMention={openProfile}
+                    />
                   </View>
                   <View className="mt-1 flex-row gap-4 px-1">
                     <Text className="text-xs text-text-muted">
@@ -187,17 +194,15 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
               </Pressable>
             ) : null}
             <View className="flex-row items-end gap-2">
-              <TextInput
-                className="max-h-28 flex-1 rounded-xl border border-border-subtle bg-surface px-3 py-3 text-base text-text-primary"
+              <SocialTextField
+                className="max-h-28 rounded-xl border border-border-subtle bg-surface px-3 py-3 text-base text-text-primary"
                 value={text}
-                onChangeText={changeText}
+                onChange={changeText}
                 editable={!sending}
-                multiline
-                maxLength={1000}
+                maxLength={SOCIAL_COMMENT_MAX_LENGTH}
                 placeholder={t('social.writeComment', {
                   defaultValue: 'Write a comment',
                 })}
-                placeholderTextColor={muted}
                 testID="social-comment-input"
               />
               <Button

@@ -15,6 +15,7 @@ import {
   readSocialNotificationsBodySchema,
   resolveSocialReportBodySchema,
   SOCIAL_MAX_PHOTOS,
+  SOCIAL_PHOTO_MAX_BYTES,
   socialAdminSettingsSchema,
   socialCommentBodySchema,
   socialCursorQuerySchema,
@@ -22,6 +23,8 @@ import {
   socialReportBodySchema,
   updateSocialCommentBodySchema,
   updateSocialPostBodySchema,
+  type SavedSocialPost,
+  type SocialPost,
 } from '@workspace/shared';
 import { z } from 'zod';
 import {
@@ -50,7 +53,7 @@ const requireSelf = createRequireSelfActor({
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 10 * 1024 * 1024,
+    fileSize: SOCIAL_PHOTO_MAX_BYTES,
     files: SOCIAL_MAX_PHOTOS,
     fields: 2,
     fieldSize: 64 * 1024,
@@ -90,6 +93,43 @@ const handle =
       else res.status(status).json(body);
     } catch (error) {
       next(error);
+    }
+  };
+
+/** Runs a save that may come with uploaded pictures, holding its place. */
+const withPictures =
+  (
+    save: (
+      req: Request,
+      body: unknown,
+      files: Buffer[]
+    ) => Promise<{ post: SocialPost; pictureMissing?: boolean; status: number }>
+  ) =>
+  async (req: Request, res: Response, next: NextFunction) => {
+    const release = holdSocialUpload(req, res);
+    // The client left before the upload was read, so nobody is waiting.
+    if (!release) return;
+    try {
+      // `data` is read only from multipart, so a JSON post is the same object
+      // the upload admission saw.
+      const body =
+        req.is('multipart/form-data') && typeof req.body?.data === 'string'
+          ? (JSON.parse(req.body.data) as unknown)
+          : (req.body as unknown);
+      const { files = [] } = req as unknown as { files?: { buffer: Buffer }[] };
+      const { post, pictureMissing, status } = await save(
+        req,
+        body,
+        files.map((file) => file.buffer)
+      );
+      const answer: SavedSocialPost = pictureMissing
+        ? { ...post, picture_missing: true }
+        : post;
+      res.status(status).json(answer);
+    } catch (error) {
+      next(error);
+    } finally {
+      release();
     }
   };
 
@@ -311,7 +351,7 @@ for (const [path, kind] of [
  *     summary: A page of posts, newest first
  *     tags: [Social]
  *     parameters:
- *       - { in: query, name: scope, schema: { type: string, enum: [following, everyone, saved, author] } }
+ *       - { in: query, name: scope, schema: { type: string, enum: [following, everyone, saved, liked, commented, author] } }
  *       - { in: query, name: author_id, schema: { type: string, format: uuid } }
  *       - { in: query, name: cursor, schema: { type: string } }
  *     responses:
@@ -322,9 +362,7 @@ router.get(
   handle((req) => {
     const query = z
       .object({
-        scope: z
-          .enum(['following', 'everyone', 'saved', 'author'])
-          .default('following'),
+        scope: z.enum(socialRepository.FEED_SCOPES).default('following'),
         author_id: z.uuid().optional(),
         cursor: z.string().max(100).optional(),
       })
@@ -347,44 +385,36 @@ router.get(
  *       201: { description: The new post }
  *       200: { description: The post already made with this client_id }
  */
-router.post('/posts', admitSocialUpload, upload, async (req, res, next) => {
-  const release = holdSocialUpload(req, res);
-  // The client left before the upload was read, so there is nobody to answer.
-  if (!release) return;
-  try {
-    // `data` is read only from multipart, so a JSON post is the same object
-    // the upload admission saw.
-    const raw =
-      req.is('multipart/form-data') && typeof req.body?.data === 'string'
-        ? (JSON.parse(req.body.data) as unknown)
-        : req.body;
-    const input = createSocialPostBodySchema.parse(raw);
-    const { files = [] } = req as unknown as { files?: { buffer: Buffer }[] };
-    const { post, created } = await posts.createPost(
+router.post(
+  '/posts',
+  admitSocialUpload,
+  upload,
+  withPictures(async (req, body, files) => {
+    const saved = await posts.createPost(
       me(req),
-      input,
-      files.map((file) => file.buffer)
+      createSocialPostBodySchema.parse(body),
+      files
     );
-    res.status(created ? 201 : 200).json(post);
-  } catch (error) {
-    next(error);
-  } finally {
-    release();
-  }
-});
+    return { ...saved, status: saved.created ? 201 : 200 };
+  })
+);
 router.get(
   '/posts/:id',
   handle((req) => posts.getPost(me(req), id(req)))
 );
 router.put(
   '/posts/:id',
-  handle((req) =>
-    posts.updatePost(
+  admitSocialUpload,
+  upload,
+  withPictures(async (req, body, files) => ({
+    ...(await posts.updatePost(
       me(req),
       id(req),
-      updateSocialPostBodySchema.parse(req.body)
-    )
-  )
+      updateSocialPostBodySchema.parse(body),
+      files
+    )),
+    status: 200,
+  }))
 );
 router.delete(
   '/posts/:id',

@@ -14,6 +14,13 @@ export type SocialAudience = z.infer<typeof socialAudienceSchema>;
 export const SOCIAL_POST_MAX_LENGTH = 5000;
 export const SOCIAL_COMMENT_MAX_LENGTH = 1000;
 export const SOCIAL_MAX_PHOTOS = 10;
+export const SOCIAL_PHOTO_MAX_BYTES = 10 * 1024 * 1024;
+export const SOCIAL_PHOTO_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+] as const;
 export const SOCIAL_MAX_ATTACHMENTS = 4;
 export const SOCIAL_PAGE_SIZE = 20;
 
@@ -178,6 +185,8 @@ const placeSchema = z
     message: 'latitude and longitude go together',
   });
 
+const photoAltText = z.string().trim().max(300).nullable();
+
 /** A string field of a multipart post: the JSON of this object, in `data`. */
 export const createSocialPostBodySchema = z.object({
   client_id: uuid.optional(),
@@ -189,21 +198,41 @@ export const createSocialPostBodySchema = z.object({
     .max(SOCIAL_MAX_ATTACHMENTS)
     .default([]),
   /** Alt text for each uploaded photo, in upload order. */
-  photo_alt_texts: z
-    .array(z.string().trim().max(300).nullable())
-    .max(SOCIAL_MAX_PHOTOS)
-    .default([]),
+  photo_alt_texts: z.array(photoAltText).max(SOCIAL_MAX_PHOTOS).default([]),
   repost_of: uuid.optional(),
 });
 export type CreateSocialPostBody = z.output<typeof createSocialPostBodySchema>;
 
+/** Like a new post, JSON or multipart. What is left out stays as it is. */
 export const updateSocialPostBodySchema = z.object({
   audience: socialAudienceSchema.optional(),
   body: z.string().trim().max(SOCIAL_POST_MAX_LENGTH).optional(),
   place: placeSchema.nullable().optional(),
-  remove_attachment_ids: z.array(uuid).max(SOCIAL_MAX_ATTACHMENTS).optional(),
+  /** Cards to add. */
+  attachments: z
+    .array(socialAttachmentRequestSchema)
+    .max(SOCIAL_MAX_ATTACHMENTS)
+    .default([]),
+  remove_attachment_ids: z.array(uuid).max(SOCIAL_MAX_ATTACHMENTS).default([]),
+  remove_photo_ids: z
+    .array(uuid)
+    .max(SOCIAL_MAX_PHOTOS + SOCIAL_MAX_ATTACHMENTS)
+    .default([]),
+  /** Alt text for each uploaded photo, in upload order. */
+  photo_alt_texts: z.array(photoAltText).max(SOCIAL_MAX_PHOTOS).default([]),
+  /** New alt text for photos the post already has. */
+  photo_alt_changes: z
+    .array(z.object({ id: uuid, alt_text: photoAltText }))
+    .max(SOCIAL_MAX_PHOTOS + SOCIAL_MAX_ATTACHMENTS)
+    .default([]),
+  /**
+   * The `edited_at` the edit started from. A post changed since is refused, so
+   * saving again after a lost answer does not add the same photos twice.
+   */
+  expected_edited_at: z.iso.datetime({ offset: true }).nullable().optional(),
 });
 export type UpdateSocialPostBody = z.output<typeof updateSocialPostBodySchema>;
+export type UpdateSocialPostInput = z.input<typeof updateSocialPostBodySchema>;
 
 export const socialCommentBodySchema = z.object({
   body: z.string().trim().min(1).max(SOCIAL_COMMENT_MAX_LENGTH),
@@ -288,6 +317,8 @@ export interface SocialStatus {
 
 export interface SocialPhoto {
   id: string;
+  /** The card this is the picture of; it goes when the card does. */
+  attachment_id: string | null;
   url: string;
   thumbnail_url: string;
   width: number;
@@ -328,6 +359,12 @@ export interface SocialPost extends SocialPostContent {
   original: SocialPostContent | null;
   /** Set only for the author, when an admin has hidden the post. */
   hidden: boolean;
+}
+
+/** The answer to a new or edited post. */
+export interface SavedSocialPost extends SocialPost {
+  /** A card's own picture could not be copied, so the post is without it. */
+  picture_missing?: boolean;
 }
 
 export interface SocialComment {

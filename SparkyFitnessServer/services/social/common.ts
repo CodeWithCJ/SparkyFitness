@@ -83,6 +83,8 @@ const HOUR = 60 * 60 * 1000;
 const LIMITS = {
   post: { max: 30, windowMs: HOUR },
   comment: { max: 120, windowMs: HOUR },
+  /** Posts and comments together: an edit can mention people too. */
+  edit: { max: 120, windowMs: HOUR },
   follow: { max: 60, windowMs: HOUR },
   report: { max: 20, windowMs: 24 * HOUR },
 };

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -10,6 +10,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SocialProfile } from '@workspace/shared';
+import SegmentedControl from '../components/SegmentedControl';
 import Button from '../components/ui/Button';
 import SocialLoadError from '../components/social/SocialLoadError';
 import PostCard from '../components/social/PostCard';
@@ -165,9 +166,11 @@ const SocialProfileScreen: React.FC<Props> = ({ navigation, route }) => {
   const insets = useSafeAreaInsets();
   const { status } = useSocialStatus();
   const profile = useSocialProfile(handle);
+  const [list, setList] = useState<'author' | 'liked' | 'commented'>('author');
+  const scope = profile.data?.is_you ? list : 'author';
   const feed = useSocialFeed(
-    'author',
-    profile.data?.user_id,
+    scope,
+    scope === 'author' ? profile.data?.user_id : undefined,
     !!profile.data?.user_id
   );
   const header = useScreenHeader({
@@ -194,15 +197,66 @@ const SocialProfileScreen: React.FC<Props> = ({ navigation, route }) => {
             }
           }}
           ListHeaderComponent={
-            <ProfileHeader
-              profile={profile.data}
-              onLeft={() => navigation.goBack()}
-            />
+            <>
+              <ProfileHeader
+                profile={profile.data}
+                onLeft={() => navigation.goBack()}
+              />
+              {profile.data.is_you ? (
+                <View className="mb-3 gap-2">
+                  <SegmentedControl
+                    segments={[
+                      {
+                        key: 'author',
+                        label: t('social.posts', { defaultValue: 'Posts' }),
+                      },
+                      {
+                        key: 'liked',
+                        label: t('social.liked', { defaultValue: 'Liked' }),
+                      },
+                      {
+                        key: 'commented',
+                        label: t('social.commented', {
+                          defaultValue: 'Commented',
+                        }),
+                      },
+                    ]}
+                    activeKey={list}
+                    onSelect={setList}
+                  />
+                  {list !== 'author' ? (
+                    <Text className="text-center text-xs text-text-muted">
+                      {t('social.onlyYouList', {
+                        defaultValue: 'Only you can see this list.',
+                      })}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
+            </>
           }
           ListEmptyComponent={
             feed.isError ? (
               <SocialLoadError onRetry={() => void feed.refetch()} />
-            ) : undefined
+            ) : feed.isLoading ? (
+              <ActivityIndicator className="mt-4" />
+            ) : (
+              <Text className="p-4 text-center text-sm text-text-muted">
+                {
+                  {
+                    author: t('social.noPosts', {
+                      defaultValue: 'No posts to show.',
+                    }),
+                    liked: t('social.noLiked', {
+                      defaultValue: 'Posts you like appear here.',
+                    }),
+                    commented: t('social.noCommented', {
+                      defaultValue: 'Posts you comment on appear here.',
+                    }),
+                  }[scope]
+                }
+              </Text>
+            )
           }
           renderItem={({ item }) => (
             <PostCard
@@ -211,8 +265,14 @@ const SocialProfileScreen: React.FC<Props> = ({ navigation, route }) => {
               onOpen={() =>
                 navigation.navigate('SocialPost', { postId: item.id })
               }
+              onAuthor={(handle) =>
+                navigation.push('SocialProfile', { handle })
+              }
               onRepost={() =>
                 navigation.navigate('SocialComposer', { repostOf: item.id })
+              }
+              onEdit={() =>
+                navigation.navigate('SocialComposer', { editing: item })
               }
             />
           )}

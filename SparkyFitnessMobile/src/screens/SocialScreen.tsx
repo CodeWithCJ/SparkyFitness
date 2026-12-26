@@ -25,6 +25,7 @@ import {
   useSocialStatus,
 } from '../hooks/useSocial';
 import * as socialApi from '../services/api/socialApi';
+import type { SocialPost } from '@workspace/shared';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'Social'>;
@@ -170,7 +171,7 @@ const SocialScreen: React.FC<Props> = ({ navigation }) => {
     if (profile) void feed.refetch();
   }, isAvailable);
 
-  const compose = (params?: { repostOf?: string }) =>
+  const compose = (params?: { repostOf?: string; editing?: SocialPost }) =>
     navigation.navigate('SocialComposer', params ?? {});
   const header = useScreenHeader({
     title: t('social.title', { defaultValue: 'Social' }),
@@ -195,7 +196,8 @@ const SocialScreen: React.FC<Props> = ({ navigation }) => {
       defaultValue: 'Nothing here yet. Write a post, or find people to follow.',
     }),
     everyone: t('social.empty.everyone', {
-      defaultValue: 'Nobody has posted to Everyone yet.',
+      defaultValue:
+        'Only posts shared with Everyone appear here. You choose who sees a post under your name when you write it.',
     }),
     saved: t('social.empty.saved', {
       defaultValue: 'Posts you save appear here.',
@@ -331,6 +333,7 @@ const SocialScreen: React.FC<Props> = ({ navigation }) => {
               navigation.navigate('SocialProfile', { handle })
             }
             onRepost={() => compose({ repostOf: item.id })}
+            onEdit={() => compose({ editing: item })}
           />
         )}
       />

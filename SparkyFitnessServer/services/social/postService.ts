@@ -2,6 +2,8 @@
 import { randomUUID } from 'node:crypto';
 import {
   extractMentions,
+  SOCIAL_MAX_ATTACHMENTS,
+  SOCIAL_MAX_PHOTOS,
   SOCIAL_PAGE_SIZE,
   socialAttachmentSnapshotSchema,
   type CreateSocialPostBody,
@@ -29,7 +31,9 @@ import {
   type ViewerRow,
 } from './common.js';
 import {
+  firstPicture,
   photoPath,
+  PICTURE_DOWNLOAD_MS,
   removePhotoFiles,
   readDiaryPicture,
   removePostPhotos,
@@ -82,6 +86,7 @@ export async function presentPosts(
       .filter((p) => p.post_id === row.id)
       .map((p) => ({
         id: p.id,
+        attachment_id: p.attachment_id,
         url: `/api/v2/social/photos/file/${p.id}`,
         thumbnail_url: `/api/v2/social/photos/file/${p.id}?size=small`,
         width: p.width,
@@ -186,25 +191,122 @@ async function findByClientId(
   return rows[0]?.id ?? null;
 }
 
-/** Who may be told they were mentioned: members with those handles. */
-export async function mentionedMembers(
+/**
+ * Tells the members mentioned in a post, or in a comment on it. After an edit
+ * only those who have heard nothing about it yet are told.
+ */
+export async function notifyMentioned(
   db: DatabaseClient,
-  text: string
-): Promise<string[]> {
+  actorId: string,
+  text: string,
+  { postId, commentId = null }: { postId: string; commentId?: string | null }
+): Promise<void> {
   const handles = extractMentions(text);
-  if (handles.length === 0) return [];
+  if (handles.length === 0) return;
   const { rows } = await db.query<{ user_id: string }>(
-    'SELECT user_id FROM public.social_profiles WHERE handle = ANY($1::text[])',
-    [handles]
+    `SELECT sp.user_id FROM public.social_profiles sp
+      WHERE sp.handle = ANY($1::text[]) AND sp.user_id <> $2
+        AND NOT EXISTS (
+          SELECT 1 FROM public.social_notifications n
+           WHERE n.user_id = sp.user_id AND n.actor_id = $2 AND n.post_id = $3
+             AND n.comment_id IS NOT DISTINCT FROM $4::uuid
+             AND n.type IN ('mention', 'comment', 'reply'))`,
+    [handles, actorId, postId, commentId]
   );
-  return rows.map((row) => row.user_id);
+  for (const { user_id: userId } of rows) {
+    await socialRepository.notify(db, {
+      userId,
+      actorId,
+      type: 'mention',
+      postId,
+      commentId,
+    });
+  }
+}
+
+type NewPhoto = StoredPhoto & {
+  alt: string | null;
+  /** Which of the new cards a diary picture was copied for. */
+  card?: number;
+};
+
+/**
+ * Saves the files of uploads and of new cards. `photos` is filled as it goes,
+ * so the caller can clean up after a failure. Answers whether a card's own
+ * picture could not be copied.
+ */
+async function storePictures(
+  postId: string,
+  uploads: Buffer[],
+  altTexts: (string | null)[],
+  attachments: BuiltAttachment[],
+  photos: NewPhoto[]
+): Promise<boolean> {
+  for (const [index, upload] of uploads.entries()) {
+    photos.push({
+      ...(await storePhoto(postId, upload)),
+      alt: altTexts[index] ?? null,
+    });
+  }
+  // The diary's own picture travels with the card, as a copy of its own.
+  let missing = false;
+  const deadlineAt = Date.now() + PICTURE_DOWNLOAD_MS;
+  for (const [card, { images, owner }] of attachments.entries()) {
+    if (!owner || !firstPicture(images)) continue;
+    const picture = await readDiaryPicture(images, owner, deadlineAt);
+    // The post matters more than the card's picture: it is saved without it.
+    const stored =
+      picture && (await storePhoto(postId, picture).catch(() => null));
+    if (stored) photos.push({ ...stored, alt: null, card });
+    else missing = true;
+  }
+  return missing;
+}
+
+/** Adds cards and photos after the ones the post already has. */
+async function insertCardsAndPhotos(
+  db: DatabaseClient,
+  postId: string,
+  attachments: BuiltAttachment[],
+  photos: NewPhoto[]
+): Promise<void> {
+  const attachmentIds: string[] = [];
+  for (const { snapshot } of attachments) {
+    const { rows } = await db.query<{ id: string }>(
+      `INSERT INTO public.social_post_attachments (post_id, position, kind, snapshot)
+       VALUES ($1, (SELECT COALESCE(MAX(position) + 1, 0)
+                      FROM public.social_post_attachments WHERE post_id = $1), $2, $3)
+       RETURNING id`,
+      [postId, snapshot.kind, JSON.stringify(snapshot)]
+    );
+    attachmentIds.push(rows[0]!.id);
+  }
+  for (const photo of photos) {
+    await db.query(
+      `INSERT INTO public.social_post_photos
+         (post_id, position, file_name, thumbnail_name, width, height,
+          alt_text, attachment_id)
+       VALUES ($1, (SELECT COALESCE(MAX(position) + 1, 0)
+                      FROM public.social_post_photos WHERE post_id = $1),
+               $2, $3, $4, $5, $6, $7)`,
+      [
+        postId,
+        photo.fileName,
+        photo.thumbnailName,
+        photo.width,
+        photo.height,
+        photo.alt,
+        photo.card === undefined ? null : attachmentIds[photo.card],
+      ]
+    );
+  }
 }
 
 export async function createPost(
   userId: string,
   input: CreateSocialPostBody,
   uploads: Buffer[]
-): Promise<{ post: SocialPost; created: boolean }> {
+): Promise<{ post: SocialPost; created: boolean; pictureMissing?: boolean }> {
   const { client_id: clientId, repost_of: repostOf } = input;
 
   // Everything that only reads happens first, so no connection is held while
@@ -257,26 +359,16 @@ export async function createPost(
   const postId = randomUUID();
   // Set once every write has succeeded, so COMMIT is what happens next.
   let commitSent = false;
+  let pictureMissing: boolean;
   try {
-    const photos: (StoredPhoto & {
-      alt: string | null;
-      /** The position of the card a diary picture was copied for. */
-      card?: number;
-    })[] = [];
-    for (const [index, upload] of uploads.entries()) {
-      photos.push({
-        ...(await storePhoto(postId, upload)),
-        alt: input.photo_alt_texts[index] ?? null,
-      });
-    }
-    // The diary's own picture travels with the card, as a copy of its own.
-    for (const [card, attachment] of prepared.attachments.entries()) {
-      const picture = await readDiaryPicture(attachment.images);
-      if (picture) {
-        const stored = await storePhoto(postId, picture);
-        photos.push({ ...stored, alt: null, card });
-      }
-    }
+    const photos: NewPhoto[] = [];
+    pictureMissing = await storePictures(
+      postId,
+      uploads,
+      input.photo_alt_texts,
+      prepared.attachments,
+      photos
+    );
 
     await asWriter(userId, async (db) => {
       // Leaving Social cancels a post prepared under the old membership.
@@ -302,46 +394,8 @@ export async function createPost(
           repostOf ?? null,
         ]
       );
-      const attachmentIds: string[] = [];
-      for (const [position, attachment] of prepared.attachments.entries()) {
-        const { rows } = await db.query<{ id: string }>(
-          `INSERT INTO public.social_post_attachments (post_id, position, kind, snapshot)
-             VALUES ($1, $2, $3, $4) RETURNING id`,
-          [
-            postId,
-            position,
-            attachment.snapshot.kind,
-            JSON.stringify(attachment.snapshot),
-          ]
-        );
-        attachmentIds.push(rows[0]!.id);
-      }
-      for (const [position, photo] of photos.entries()) {
-        await db.query(
-          `INSERT INTO public.social_post_photos
-               (post_id, position, file_name, thumbnail_name, width, height,
-                alt_text, attachment_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-          [
-            postId,
-            position,
-            photo.fileName,
-            photo.thumbnailName,
-            photo.width,
-            photo.height,
-            photo.alt,
-            photo.card === undefined ? null : attachmentIds[photo.card],
-          ]
-        );
-      }
-      for (const mentioned of await mentionedMembers(db, input.body)) {
-        await socialRepository.notify(db, {
-          userId: mentioned,
-          actorId: userId,
-          type: 'mention',
-          postId,
-        });
-      }
+      await insertCardsAndPhotos(db, postId, prepared.attachments, photos);
+      await notifyMentioned(db, userId, input.body, { postId });
       if (repostOf) {
         const { rows } = await db.query<{ user_id: string }>(
           'SELECT user_id FROM public.social_posts WHERE id = $1',
@@ -372,48 +426,96 @@ export async function createPost(
     }
     throw error;
   }
-  return { post: await getPost(userId, postId), created: true };
+  return {
+    post: await getPost(userId, postId),
+    created: true,
+    pictureMissing,
+  };
 }
 
 export async function updatePost(
   userId: string,
   postId: string,
-  input: UpdateSocialPostBody
-): Promise<SocialPost> {
-  await assertAllowedText(input.body, input.place?.name);
-  const removedFiles: string[] = [];
-  const post = await asWriter(userId, async (db) => {
-    const viewer = await requireViewer(db, userId);
-    if (input.audience) assertChildAudience(viewer, input.audience);
-    const values: unknown[] = [postId, userId];
-    const sets = ['edited_at = now()'];
-    const set = (column: string, value: unknown) =>
-      sets.push(`${column} = $${values.push(value)}`);
-    if (input.body !== undefined) set('body', input.body);
-    if (input.audience !== undefined) set('audience', input.audience);
-    if (input.place !== undefined) {
-      set('place_name', input.place?.name ?? null);
-      set('place_latitude', input.place?.latitude ?? null);
-      set('place_longitude', input.place?.longitude ?? null);
-    }
-    const updated = await db.query(
-      `UPDATE public.social_posts SET ${sets.join(', ')}
-        WHERE id = $1 AND user_id = $2 RETURNING id`,
-      values
+  input: UpdateSocialPostBody,
+  uploads: Buffer[] = []
+): Promise<{ post: SocialPost; pictureMissing: boolean }> {
+  await assertAllowedText(
+    input.body,
+    input.place?.name,
+    ...input.photo_alt_texts,
+    ...input.photo_alt_changes.map((change) => change.alt_text)
+  );
+  await rateLimit('edit', userId);
+  // As for a new post: read first, then process pictures without a connection.
+  const attachments = await asUser(userId, async (db) => {
+    await requireViewer(db, userId);
+    const own = await db.query(
+      'SELECT 1 FROM public.social_posts WHERE id = $1 AND user_id = $2',
+      [postId, userId]
     );
-    if (updated.rows.length === 0) throw notFound('Post');
-    if (input.remove_attachment_ids?.length) {
-      // The copied diary picture's row goes with its card; its files follow
-      // once that is committed.
-      const { rows } = await db.query<{
+    if (own.rows.length === 0) throw notFound('Post');
+    const built: BuiltAttachment[] = [];
+    for (const request of input.attachments) {
+      built.push(await buildAttachment(db, userId, request));
+    }
+    return built;
+  });
+
+  const removedFiles: string[] = [];
+  const photos: NewPhoto[] = [];
+  let commitSent = false;
+  try {
+    const pictureMissing = await storePictures(
+      postId,
+      uploads,
+      input.photo_alt_texts,
+      attachments,
+      photos
+    );
+    const post = await asWriter(userId, async (db) => {
+      const viewer = await requireViewer(db, userId);
+      if (input.audience) assertChildAudience(viewer, input.audience);
+      const values: unknown[] = [postId, userId];
+      const sets = ['edited_at = now()'];
+      const set = (column: string, value: unknown) =>
+        sets.push(`${column} = $${values.push(value)}`);
+      if (input.body !== undefined) set('body', input.body);
+      if (input.audience !== undefined) set('audience', input.audience);
+      if (input.place !== undefined) {
+        set('place_name', input.place?.name ?? null);
+        set('place_latitude', input.place?.latitude ?? null);
+        set('place_longitude', input.place?.longitude ?? null);
+      }
+      // Clients see the time in milliseconds.
+      const unchanged =
+        input.expected_edited_at === undefined
+          ? ''
+          : `AND date_trunc('milliseconds', edited_at)
+               IS NOT DISTINCT FROM $${values.push(input.expected_edited_at)}::timestamptz`;
+      const updated = await db.query(
+        `UPDATE public.social_posts SET ${sets.join(', ')}
+          WHERE id = $1 AND user_id = $2 ${unchanged} RETURNING id`,
+        values
+      );
+      if (updated.rows.length === 0) {
+        throw new SocialError(
+          409,
+          'SOCIAL_POST_CHANGED',
+          'This post was changed since you opened it'
+        );
+      }
+      const removed = await db.query<{
         file_name: string;
         thumbnail_name: string;
       }>(
-        `SELECT file_name, thumbnail_name FROM public.social_post_photos
-          WHERE post_id = $1 AND attachment_id = ANY($2::uuid[])`,
-        [postId, input.remove_attachment_ids]
+        // A card's copied picture goes with it.
+        `DELETE FROM public.social_post_photos
+          WHERE post_id = $1
+            AND (id = ANY($2::uuid[]) OR attachment_id = ANY($3::uuid[]))
+          RETURNING file_name, thumbnail_name`,
+        [postId, input.remove_photo_ids, input.remove_attachment_ids]
       );
-      for (const row of rows) {
+      for (const row of removed.rows) {
         removedFiles.push(row.file_name, row.thumbnail_name);
       }
       await db.query(
@@ -421,25 +523,65 @@ export async function updatePost(
           WHERE post_id = $1 AND id = ANY($2::uuid[])`,
         [postId, input.remove_attachment_ids]
       );
+      for (const change of input.photo_alt_changes) {
+        await db.query(
+          `UPDATE public.social_post_photos SET alt_text = $3
+            WHERE post_id = $1 AND id = $2`,
+          [postId, change.id, change.alt_text || null]
+        );
+      }
+      await insertCardsAndPhotos(db, postId, attachments, photos);
+      const { rows } = await db.query<{
+        has_text: boolean;
+        cards: number;
+        uploads: number;
+        photos: number;
+      }>(
+        `SELECT p.body <> '' OR p.is_repost AS has_text,
+                (SELECT COUNT(*)::int FROM public.social_post_attachments a
+                  WHERE a.post_id = p.id) AS cards,
+                (SELECT COUNT(*)::int FROM public.social_post_photos f
+                  WHERE f.post_id = p.id AND f.attachment_id IS NULL) AS uploads,
+                (SELECT COUNT(*)::int FROM public.social_post_photos f
+                  WHERE f.post_id = p.id) AS photos
+           FROM public.social_posts p WHERE p.id = $1`,
+        [postId]
+      );
+      const now = rows[0]!;
+      // The same rules as a new post: a place alone is not content. Throwing
+      // here rolls the whole edit back.
+      if (!now.has_text && now.cards === 0 && now.photos === 0) {
+        throw new SocialError(400, 'SOCIAL_EMPTY_POST', 'The post is empty');
+      }
+      if (
+        now.cards > SOCIAL_MAX_ATTACHMENTS ||
+        now.uploads > SOCIAL_MAX_PHOTOS
+      ) {
+        throw new SocialError(
+          400,
+          'SOCIAL_TOO_MANY',
+          'The post has too many photos or cards'
+        );
+      }
+      if (input.body !== undefined) {
+        await notifyMentioned(db, userId, input.body, { postId });
+      }
+      const saved = await readPost(db, userId, postId);
+      commitSent = true;
+      return saved;
+    });
+    await removePhotoFiles(postId, removedFiles);
+    return { post, pictureMissing };
+  } catch (error) {
+    // As for a new post, a commit that may have happened keeps its files.
+    if (!commitSent) {
+      await removePhotoFiles(
+        postId,
+        photos.flatMap((photo) => [photo.fileName, photo.thumbnailName])
+      );
     }
-    // The same rule as a new post: a place alone is not content. Throwing
-    // here rolls the whole edit back.
-    const { rows } = await db.query<{ empty: boolean }>(
-      `SELECT p.body = '' AND NOT p.is_repost
-              AND NOT EXISTS (SELECT 1 FROM public.social_post_attachments a
-                               WHERE a.post_id = p.id)
-              AND NOT EXISTS (SELECT 1 FROM public.social_post_photos f
-                               WHERE f.post_id = p.id) AS empty
-         FROM public.social_posts p WHERE p.id = $1`,
-      [postId]
-    );
-    if (rows[0]?.empty) {
-      throw new SocialError(400, 'SOCIAL_EMPTY_POST', 'The post is empty');
-    }
-    return readPost(db, userId, postId);
-  });
-  await removePhotoFiles(postId, removedFiles);
-  return post;
+    throw error;
+  }
 }
 
 export async function deletePost(

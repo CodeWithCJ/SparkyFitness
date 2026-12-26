@@ -5,16 +5,19 @@
  */
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createSocialPostBodySchema,
+  updateSocialPostBodySchema,
   type CreateSocialPostBody,
+  type UpdateSocialPostInput,
 } from '@workspace/shared';
 import { endPool, getClient, getSystemClient } from '../db/poolManager.js';
+import rateLimitWindowRepository from '../models/rateLimitWindowRepository.js';
 import * as interactions from '../services/social/interactionService.js';
 import * as people from '../services/social/peopleService.js';
 import * as posts from '../services/social/postService.js';
@@ -70,6 +73,18 @@ describe.skipIf(!RUN)('Social', () => {
     posts.createPost(
       author,
       createSocialPostBodySchema.parse(body) as CreateSocialPostBody,
+      files
+    );
+
+  const edit = (
+    id: string,
+    changes: UpdateSocialPostInput,
+    files: Buffer[] = []
+  ) =>
+    posts.updatePost(
+      author,
+      id,
+      updateSocialPostBodySchema.parse(changes),
       files
     );
 
@@ -176,6 +191,41 @@ describe.skipIf(!RUN)('Social', () => {
     expect((await posts.getPost(author, ids.public!)).like_count).toBe(1);
     const notes = await people.listNotifications(author, undefined);
     expect(notes.items.filter((n) => n.type === 'post_like')).toHaveLength(1);
+  });
+
+  it("lists what the reader liked and commented on, and nobody else's", async () => {
+    const list = async (
+      viewer: string,
+      scope: 'liked' | 'commented',
+      of?: string
+    ) =>
+      (await posts.listFeed(viewer, scope, undefined, of)).items.map(
+        (item) => item.id
+      );
+    const { post: created } = await post({ audience: 'public', body: 'lists' });
+    await interactions.setPostLike(stranger, created.id, true);
+    const first = await interactions.addComment(stranger, created.id, {
+      body: 'one',
+    });
+    await interactions.addComment(stranger, created.id, { body: 'two' });
+
+    expect(await list(stranger, 'liked')).toEqual([created.id]);
+    expect(await list(stranger, 'commented')).toEqual([created.id]);
+    // Someone else's id does not open their list.
+    expect(await list(family, 'liked', stranger)).toEqual([]);
+    expect(await list(family, 'commented', stranger)).toEqual([]);
+
+    // A like on a comment is not a like on the post.
+    await interactions.setCommentLike(family, first.id, true);
+    expect(await list(family, 'liked')).toEqual([]);
+
+    await interactions.setPostLike(stranger, created.id, false);
+    expect(await list(stranger, 'liked')).toEqual([]);
+
+    // A post the reader may no longer see leaves the list.
+    await edit(created.id, { audience: 'private' });
+    expect(await list(stranger, 'commented')).toEqual([]);
+    await posts.deletePost(author, created.id);
   });
 
   it('keeps replies one level deep and lets the post author delete', async () => {
@@ -348,12 +398,12 @@ describe.skipIf(!RUN)('Social', () => {
       const file = await posts.getPhotoFile(follower, photoId, false);
       // The card is all this post has, so it cannot be removed on its own.
       await expect(
-        posts.updatePost(author, created.id, {
+        edit(created.id, {
           remove_attachment_ids: [created.attachments[0]!.id],
         })
       ).rejects.toMatchObject({ status: 400 });
       expect(existsSync(file!)).toBe(true);
-      const updated = await posts.updatePost(author, created.id, {
+      const { post: updated } = await edit(created.id, {
         body: 'Soup',
         remove_attachment_ids: [created.attachments[0]!.id],
       });
@@ -364,6 +414,131 @@ describe.skipIf(!RUN)('Social', () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
+  });
+
+  it('still posts when the diary picture cannot be copied, and says so', async () => {
+    const entry = randomUUID();
+    await system(
+      `INSERT INTO public.food_entries
+         (id, user_id, meal_type_id, food_name, quantity, unit, serving_size, entry_date, images)
+       VALUES ($1, $2, (SELECT id FROM public.meal_types WHERE user_id IS NULL LIMIT 1),
+               'Toast', 1, 'g', 1, '2026-03-01', $3::jsonb)`,
+      [entry, author, JSON.stringify(['https://localhost/toast.jpg'])]
+    );
+    const card = { kind: 'food', food_entry_id: entry };
+    const missing = await post({ audience: 'private', attachments: [card] });
+    expect(missing.pictureMissing).toBe(true);
+    expect(missing.post.photos).toEqual([]);
+    const without = await post({
+      audience: 'private',
+      attachments: [{ ...card, show_photo: false }],
+    });
+    expect(without.pictureMissing).toBe(false);
+  });
+
+  it('adds, describes and removes photos and cards in an edit', async () => {
+    const picture = await sharp({
+      create: { width: 20, height: 20, channels: 3, background: '#339933' },
+    })
+      .png()
+      .toBuffer();
+    const { post: created } = await post(
+      { audience: 'public', body: 'run', photo_alt_texts: ['first'] },
+      [picture]
+    );
+    const [first] = created.photos;
+    const firstFile = await posts.getPhotoFile(author, first!.id, false);
+    const change = {
+      expected_edited_at: null,
+      photo_alt_texts: ['second'],
+      attachments: [{ kind: 'day' as const, date: '2026-03-01' }],
+    };
+    const { post: added } = await edit(created.id, change, [picture]);
+    expect(added.photos.map((photo) => photo.alt_text)).toEqual([
+      'first',
+      'second',
+    ]);
+    expect(added.attachments).toHaveLength(1);
+    // Sent again after a lost answer: refused, and nothing is added twice.
+    await expect(edit(created.id, change, [picture])).rejects.toMatchObject({
+      code: 'SOCIAL_POST_CHANGED',
+    });
+    const folder = path.dirname(firstFile!);
+    expect(await readdir(folder)).toHaveLength(4);
+
+    const { post: changed } = await edit(created.id, {
+      expected_edited_at: new Date(added.edited_at!).toISOString(),
+      remove_photo_ids: [first!.id],
+      photo_alt_changes: [{ id: added.photos[1]!.id, alt_text: 'better' }],
+      remove_attachment_ids: [added.attachments[0]!.id],
+    });
+    expect(changed.photos.map((photo) => photo.alt_text)).toEqual(['better']);
+    expect(changed.attachments).toEqual([]);
+    expect(existsSync(firstFile!)).toBe(false);
+
+    await expect(
+      edit(
+        created.id,
+        {},
+        Array.from({ length: 10 }, () => picture)
+      )
+    ).rejects.toMatchObject({ code: 'SOCIAL_TOO_MANY' });
+    expect(await readdir(folder)).toHaveLength(2);
+    // Someone else's post, and a photo of another post, are out of reach.
+    await expect(
+      posts.updatePost(
+        stranger,
+        created.id,
+        updateSocialPostBodySchema.parse({ body: 'mine' }),
+        [picture]
+      )
+    ).rejects.toMatchObject({ status: 404 });
+    await posts.deletePost(author, created.id);
+  });
+
+  it('tells people mentioned in an edit, once', async () => {
+    const mentions = async (userId: string, id: string) =>
+      (await people.listNotifications(userId, undefined)).items.filter(
+        (item) => item.type === 'mention' && item.post_id === id
+      ).length;
+    const stored = `@${handle(stranger).replace('_', '\\_')}`;
+    const { post: created } = await post({ audience: 'public', body: 'run' });
+    await edit(created.id, { body: `run ${stored}` });
+    await edit(created.id, { body: `ran ${stored}` });
+    expect(await mentions(stranger, created.id)).toBe(1);
+
+    const comment = await interactions.addComment(follower, created.id, {
+      body: 'nice',
+    });
+    await interactions.updateComment(
+      follower,
+      comment.id,
+      `nice @${handle(family)} @${handle(author)}`
+    );
+    expect(await mentions(family, created.id)).toBe(1);
+    // The author already heard about this comment.
+    expect(await mentions(author, created.id)).toBe(0);
+    await posts.deletePost(author, created.id);
+  });
+
+  it('limits edits, so they cannot be used to flood people', async () => {
+    const comment = await interactions.addComment(pending, ids.public!, {
+      body: 'hi',
+    });
+    for (let sent = 0; sent < 120; sent++) {
+      await rateLimitWindowRepository.hit(`social-edit|${pending}`, 3_600_000);
+    }
+    await expect(
+      interactions.updateComment(pending, comment.id, `@${handle(stranger)}`)
+    ).rejects.toMatchObject({ status: 429 });
+    await expect(
+      posts.updatePost(
+        pending,
+        ids.public!,
+        updateSocialPostBodySchema.parse({ body: 'x' })
+      )
+    ).rejects.toMatchObject({ status: 429 });
+    await interactions.deleteComment(pending, comment.id);
   });
 
   it('lets only moderation hide a post, and keeps it hidden', async () => {

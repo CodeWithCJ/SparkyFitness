@@ -7,12 +7,12 @@ import {
 } from '@workspace/shared';
 import { SendHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { useSocialMutation } from '@/hooks/Social/useSocial';
 import { cn } from '@/lib/utils';
 import LoadError from '@/pages/Challenges/LoadError';
 import { socialActions, useSocialComments } from '@/hooks/Social/useSocialData';
 import { SocialAvatar } from './SocialAvatar';
+import { SocialEditor } from './SocialEditor';
 import { SocialText } from './SocialText';
 import { relativeTime } from './socialCopy';
 import type { ReportTarget } from './ReportDialog';
@@ -28,6 +28,13 @@ export const Comments = ({
 }) => {
   const { t, i18n } = useTranslation();
   const [text, setText] = useState('');
+  // The editor reads its text once: `version` makes a new one for a new draft.
+  const [draft, setDraft] = useState({ text: '', version: 0 });
+  const startDraft = (next: string) => {
+    setText(next);
+    setDraft(({ version }) => ({ text: next, version: version + 1 }));
+    setClientId(crypto.randomUUID());
+  };
   const [replyTo, setReplyTo] = useState<SocialComment | null>(null);
   const [editing, setEditing] = useState<SocialComment | null>(null);
   // Kept until the comment is accepted, so a retry is not a second comment.
@@ -43,10 +50,9 @@ export const Comments = ({
             client_id: clientId,
           }),
     () => {
-      setText('');
       setReplyTo(null);
       setEditing(null);
-      setClientId(crypto.randomUUID());
+      startDraft('');
     }
   );
   // The draft is not changed while it is being sent.
@@ -55,6 +61,11 @@ export const Comments = ({
   const changeDraft = (next: string) => {
     setText(next);
     setClientId(crypto.randomUUID());
+  };
+  const canSend =
+    !sending && text.trim() !== '' && text.length <= SOCIAL_COMMENT_MAX_LENGTH;
+  const submit = () => {
+    if (canSend) send.mutate();
   };
   const like = useSocialMutation((comment: SocialComment) =>
     socialActions.setCommentLike(comment.id, !comment.liked)
@@ -101,7 +112,7 @@ export const Comments = ({
             onClick={() => {
               setEditing(null);
               setReplyTo(comment);
-              changeDraft(`@${comment.author.handle} `);
+              startDraft(`@${comment.author.handle.replace(/_/g, '\\_')} `);
             }}
           >
             {t('social.reply', 'Reply')}
@@ -113,7 +124,7 @@ export const Comments = ({
               onClick={() => {
                 setReplyTo(null);
                 setEditing(comment);
-                changeDraft(comment.body);
+                startDraft(comment.body);
               }}
             >
               {t('common.edit', 'Edit')}
@@ -163,7 +174,7 @@ export const Comments = ({
           onClick={() => {
             setReplyTo(null);
             setEditing(null);
-            changeDraft('');
+            startDraft('');
           }}
         >
           {editing
@@ -172,31 +183,38 @@ export const Comments = ({
         </button>
       )}
       <form
-        className="flex items-center gap-2"
+        className="flex items-start gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          if (text.trim()) send.mutate();
+          submit();
         }}
       >
-        <Input
-          value={text}
-          maxLength={SOCIAL_COMMENT_MAX_LENGTH}
-          className="rounded-full"
-          aria-label={t('social.writeComment', 'Write a comment')}
+        <SocialEditor
+          key={draft.version}
+          compact
+          initialValue={draft.text}
+          autoFocus={draft.text !== ''}
+          label={t('social.writeComment', 'Write a comment')}
           placeholder={t('social.writeComment', 'Write a comment')}
-          readOnly={sending}
-          onChange={(event) => changeDraft(event.target.value)}
+          disabled={sending}
+          onChange={changeDraft}
+          onSubmit={submit}
         />
         <Button
           type="submit"
           size="icon"
           variant="ghost"
-          disabled={!text.trim() || send.isPending}
+          disabled={!canSend}
           aria-label={t('social.send', 'Send')}
         >
           <SendHorizontal className="h-4 w-4" />
         </Button>
       </form>
+      {text.length > SOCIAL_COMMENT_MAX_LENGTH && (
+        <p className="text-xs text-destructive">
+          {text.length} / {SOCIAL_COMMENT_MAX_LENGTH}
+        </p>
+      )}
     </div>
   );
 };

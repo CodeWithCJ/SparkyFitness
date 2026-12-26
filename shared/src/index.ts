@@ -560,6 +560,7 @@ export * from './schemas/api/YearInReview.api.zod.ts';
 export * from './utils/yearInReview.ts';
 
 // Social
+export * from './social/emoji.ts';
 export * from './social/routeTrim.ts';
 export * from './social/text.ts';
 export * from './schemas/api/Social.api.zod.ts';

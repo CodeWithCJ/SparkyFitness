@@ -1,5 +1,6 @@
 import { File } from 'expo-file-system';
 import type {
+  SavedSocialPost,
   SocialAttachmentRequest,
   SocialAudience,
   SocialComment,
@@ -13,6 +14,7 @@ import type {
   SocialProfile,
   SocialReportBody,
   SocialStatus,
+  UpdateSocialPostInput,
 } from '@workspace/shared';
 import { getActiveServerConfig, proxyHeadersToRecord } from '../storage';
 import { apiFetch } from './apiClient';
@@ -24,7 +26,8 @@ import { normalizeUrl } from '../../utils/serverUrl';
 const SERVICE = 'Social API';
 const BASE = '/api/v2/social';
 
-export type SocialFeedScope = 'following' | 'everyone' | 'saved' | 'author';
+export type SocialFeedScope =
+  'following' | 'everyone' | 'saved' | 'liked' | 'commented' | 'author';
 export type SocialPeopleList =
   'search' | 'followers' | 'following' | 'requests' | 'blocked' | 'muted';
 export type SocialListPerson = SocialPerson & { following: SocialFollowState };
@@ -124,18 +127,21 @@ export const fetchSocialPost = (postId: string) =>
   get<SocialPost>(`/posts/${id(postId)}`, 'fetch post');
 
 /** Multipart, so photos go with the post. `apiFetch` only sends JSON. */
-export const createSocialPost = async (
-  input: SocialPostInput,
+const savePost = async (
+  method: 'POST' | 'PUT',
+  path: string,
+  operation: string,
+  input: SocialPostInput | UpdateSocialPostInput,
   photoUris: string[]
-): Promise<SocialPost> => {
+): Promise<SavedSocialPost> => {
   // Without photos it is sent as JSON, which waits for no upload place. A diary
   // picture is still processed, so it gets as long as an upload.
   if (photoUris.length === 0) {
-    return apiFetch<SocialPost>({
-      endpoint: `${BASE}/posts`,
+    return apiFetch<SavedSocialPost>({
+      endpoint: `${BASE}${path}`,
       serviceName: SERVICE,
-      operation: 'create post',
-      method: 'POST',
+      operation,
+      method,
       body: input,
       timeoutMs: UPLOAD_TIMEOUT_MS,
       logResponseBody: false,
@@ -151,9 +157,9 @@ export const createSocialPost = async (
   form.append('data', JSON.stringify(input));
   for (const uri of photoUris) form.append('photos', new File(uri));
   const response = await fetchWithTimeout(
-    `${baseUrl}${BASE}/posts`,
+    `${baseUrl}${BASE}${path}`,
     {
-      method: 'POST',
+      method,
       headers: {
         ...proxyHeadersToRecord(config.proxyHeaders),
         ...getAuthHeaders(config),
@@ -175,6 +181,14 @@ export const createSocialPost = async (
   }
   return response.json();
 };
+
+export const createSocialPost = (input: SocialPostInput, photoUris: string[]) =>
+  savePost('POST', '/posts', 'create post', input, photoUris);
+export const updateSocialPost = (
+  postId: string,
+  input: UpdateSocialPostInput,
+  photoUris: string[]
+) => savePost('PUT', `/posts/${id(postId)}`, 'edit post', input, photoUris);
 
 export const deleteSocialPost = (postId: string) =>
   send<void>('DELETE', `/posts/${id(postId)}`, 'delete post');

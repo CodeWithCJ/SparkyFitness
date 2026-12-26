@@ -1,28 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
+import { ImagePlus, MapPin, NotebookPen, X } from 'lucide-react';
 import {
-  Bold,
-  Italic,
-  ImagePlus,
-  List,
-  MapPin,
-  NotebookPen,
-  Smile,
-  Strikethrough,
-  X,
-} from 'lucide-react';
-import {
-  applyToolbarAction,
-  NOTE_TOOLBAR_ACTIONS,
   SOCIAL_AUDIENCES,
   SOCIAL_MAX_ATTACHMENTS,
   SOCIAL_MAX_PHOTOS,
+  SOCIAL_PHOTO_TYPES,
   SOCIAL_POST_MAX_LENGTH,
+  type SavedSocialPost,
   type SocialAttachmentRequest,
   type SocialAudience,
   type SocialOwnProfile,
   type SocialPost,
-  type ToolbarAction,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -36,67 +32,24 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
-import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
+import { toast } from '@/hooks/use-toast';
+import { cn } from '@/lib/utils';
 import { useSocialMutation } from '@/hooks/Social/useSocial';
 import { socialActions } from '@/hooks/Social/useSocialData';
+import { AttachmentCard } from './AttachmentCard';
 import { DiaryPicker } from './DiaryPicker';
+import { checkPictures, picturesIn, type PictureProblem } from './postPictures';
 import type { SharedEntry } from './shareDraft';
 import { SocialAvatar } from './SocialAvatar';
+import { SocialEditor } from './SocialEditor';
+import { SocialText } from './SocialText';
 import { AUDIENCE_ICONS, audienceHint, audienceLabel } from './socialCopy';
-
-const EMOJI = [
-  '😀',
-  '😄',
-  '😊',
-  '😍',
-  '😎',
-  '🤩',
-  '😅',
-  '😂',
-  '🥲',
-  '😴',
-  '🤤',
-  '🥵',
-  '💪',
-  '👏',
-  '🙌',
-  '👍',
-  '🔥',
-  '✨',
-  '🎉',
-  '🏆',
-  '🥇',
-  '❤️',
-  '💯',
-  '🏃',
-  '🚴',
-  '🏊',
-  '🏋️',
-  '🧘',
-  '🥾',
-  '⚽',
-  '🥗',
-  '🍎',
-  '🍌',
-  '🥑',
-  '🍳',
-  '🍚',
-  '🍗',
-  '🍕',
-  '☕',
-  '💧',
-];
 
 /** The "what people see" switches of each kind of card, with its default. */
 function choicesFor(
@@ -177,6 +130,50 @@ function choicesFor(
 
 type Entry = SharedEntry & { choices: Record<string, boolean> };
 
+/** One picture of the post, with its description under it. */
+const PhotoTile = ({
+  src,
+  alt,
+  onAlt,
+  onRemove,
+}: {
+  src: string;
+  alt: string;
+  onAlt: (alt: string) => void;
+  onRemove: () => void;
+}) => {
+  const { t } = useTranslation();
+  const description = t('social.composer.altText', 'Photo description');
+  return (
+    <div className="space-y-1">
+      <div className="relative">
+        <img
+          src={src}
+          alt=""
+          className="aspect-square w-full rounded-lg object-cover"
+        />
+        <Button
+          variant="secondary"
+          size="icon"
+          className="absolute right-1 top-1 h-7 w-7"
+          aria-label={t('social.composer.removePhoto', 'Remove photo')}
+          onClick={onRemove}
+        >
+          <X className="h-4 w-4" />
+        </Button>
+      </div>
+      <Input
+        value={alt}
+        maxLength={300}
+        className="h-8 text-xs"
+        aria-label={description}
+        placeholder={description}
+        onChange={(event) => onAlt(event.target.value)}
+      />
+    </div>
+  );
+};
+
 export interface ComposerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -186,9 +183,13 @@ export interface ComposerProps {
   initialEntry?: SharedEntry | null;
   repost?: SocialPost | null;
   editing?: SocialPost | null;
+  /** Opens with pictures already chosen, or at the place. */
+  start?: ComposerStart;
 }
 
-/** Writes a new post, re-shares one, or edits the text and audience of one. */
+export type ComposerStart = { pictures: File[] } | 'place';
+
+/** Writes a new post, re-shares one, or edits one. */
 export const Composer = ({
   open,
   onOpenChange,
@@ -196,9 +197,13 @@ export const Composer = ({
   isChild,
   initialEntry,
   repost,
-  editing,
+  editing: opened,
+  start,
 }: ComposerProps) => {
   const { t } = useTranslation();
+  // The post as it was when the window opened: a refresh behind it must not
+  // hide that someone else, or a lost answer, changed the post since.
+  const [editing] = useState(opened);
   const withChoices = (entry: SharedEntry): Entry => ({
     ...entry,
     choices: {},
@@ -208,8 +213,13 @@ export const Composer = ({
     editing?.audience ?? profile.default_audience
   );
   const [place, setPlace] = useState(editing?.place?.name ?? '');
-  const [showPlace, setShowPlace] = useState(Boolean(editing?.place));
-  const [photos, setPhotos] = useState<File[]>([]);
+  const [showPlace, setShowPlace] = useState(
+    start === 'place' || Boolean(editing?.place)
+  );
+  const [first] = useState(() =>
+    checkPictures(typeof start === 'object' ? start.pictures : [], 0)
+  );
+  const [photos, setPhotos] = useState<File[]>(first.accepted);
   const [alts, setAlts] = useState<string[]>([]);
   const [entries, setEntries] = useState<Entry[]>(
     initialEntry ? [withChoices(initialEntry)] : []
@@ -217,7 +227,24 @@ export const Composer = ({
   const [picking, setPicking] = useState(false);
   // One id per opening, so pressing Post again after a lost answer is safe.
   const [clientId] = useState(() => crypto.randomUUID());
-  const textRef = useRef<HTMLTextAreaElement>(null);
+  // What an edited post already has, less what was taken out of it.
+  const [removed, setRemoved] = useState<string[]>([]);
+  const [newAlts, setNewAlts] = useState<Record<string, string>>({});
+  const remove = (id: string) => {
+    setProblem(null);
+    setRemoved([...removed, id]);
+  };
+  const keptCards = (editing?.attachments ?? []).filter(
+    (card) => !removed.includes(card.id)
+  );
+  // A card's own picture goes with the card.
+  const keptPhotos = (editing?.photos ?? []).filter(
+    ({ id, attachment_id: card }) =>
+      !removed.includes(id) && !(card && removed.includes(card))
+  );
+  const keptUploads = keptPhotos.filter((photo) => !photo.attachment_id).length;
+  const [problem, setProblem] = useState<PictureProblem | null>(first.problem);
+  const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const previews = useMemo(
@@ -229,89 +256,137 @@ export const Composer = ({
     [previews]
   );
 
-  const save = useSocialMutation<void, SocialPost>(
+  const common = {
+    audience,
+    body,
+    place: place.trim() ? { name: place.trim() } : null,
+    attachments: entries.map(
+      (entry) =>
+        ({ ...entry.request, ...entry.choices }) as SocialAttachmentRequest
+    ),
+    photo_alt_texts: photos.map((_, i) => alts[i]?.trim() || null),
+  };
+  const save = useSocialMutation<void, SavedSocialPost>(
     () =>
       editing
-        ? socialActions.updatePost(editing.id, {
-            body,
-            audience,
-            place: place.trim() ? { name: place.trim() } : null,
-          })
-        : socialActions.createPost(
+        ? socialActions.updatePost(
+            editing.id,
             {
-              client_id: clientId,
-              audience,
-              body,
-              place: place.trim() ? { name: place.trim() } : null,
-              attachments: entries.map(
-                (entry) =>
-                  ({
-                    ...entry.request,
-                    ...entry.choices,
-                  }) as SocialAttachmentRequest
+              ...common,
+              expected_edited_at: editing.edited_at,
+              remove_attachment_ids: editing.attachments
+                .map((card) => card.id)
+                .filter((id) => removed.includes(id)),
+              remove_photo_ids: editing.photos
+                .map((photo) => photo.id)
+                .filter((id) => removed.includes(id)),
+              photo_alt_changes: keptPhotos.flatMap(({ id }) =>
+                newAlts[id] === undefined
+                  ? []
+                  : [{ id, alt_text: newAlts[id].trim() || null }]
               ),
-              photo_alt_texts: photos.map((_, i) => alts[i]?.trim() || null),
-              repost_of: repost?.id,
             },
             photos
+          )
+        : socialActions.createPost(
+            { ...common, client_id: clientId, repost_of: repost?.id },
+            photos
           ),
-    () => onOpenChange(false)
+    (saved) => {
+      if (saved.picture_missing) {
+        toast({
+          title: t(
+            'social.composer.pictureMissing',
+            "Posted without the diary photo, which couldn't be copied."
+          ),
+        });
+      }
+      onOpenChange(false);
+    }
   );
 
-  const format = (action: ToolbarAction) => {
-    const field = textRef.current;
-    if (!field) return;
-    const next = applyToolbarAction(
-      action,
-      body,
-      field.selectionStart,
-      field.selectionEnd
-    );
-    setBody(next.text);
-    requestAnimationFrame(() => {
-      field.focus();
-      field.setSelectionRange(next.selectionStart, next.selectionEnd);
-    });
+  const addPictures = (added: File[]) => {
+    const checked = checkPictures(added, keptUploads + photos.length);
+    setPhotos([...photos, ...checked.accepted]);
+    setProblem(checked.problem);
   };
-
-  const addEmoji = (emoji: string) => {
-    const at = textRef.current?.selectionStart ?? body.length;
-    setBody(body.slice(0, at) + emoji + body.slice(at));
+  // Before the editor sees it, so a picture is never pasted into the text.
+  const onPasteCapture = (event: ClipboardEvent) => {
+    const pasted = picturesIn(event.clipboardData);
+    if (pasted.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    addPictures(pasted);
+  };
+  const holdsFiles = (event: DragEvent) =>
+    event.dataTransfer.types.includes('Files');
+  // Taken even when nothing fits: the browser would open the file instead.
+  const onDropCapture = (event: DragEvent) => {
+    setDragging(false);
+    if (!holdsFiles(event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    addPictures([...event.dataTransfer.files]);
+  };
+  const problemText = () => {
+    switch (problem) {
+      case 'type':
+        return t(
+          'social.composer.pictureType',
+          'Pictures need to be JPEG, PNG, GIF or WebP.'
+        );
+      case 'size':
+        return t(
+          'social.composer.pictureSize',
+          'Pictures can be up to 10 MB each.'
+        );
+      case 'count':
+        return t(
+          'social.composer.pictureCount',
+          'A post can have up to {{max}} pictures.',
+          { max: SOCIAL_MAX_PHOTOS }
+        );
+      default:
+        return null;
+    }
   };
 
   const audiences = isChild
     ? (['family', 'private'] as const)
     : SOCIAL_AUDIENCES;
+  const tooLong = body.length > SOCIAL_POST_MAX_LENGTH;
   const empty =
-    !body.trim() && !repost && photos.length === 0 && entries.length === 0;
-
-  const tools = [
-    {
-      label: t('markdownEditor.bold', 'Bold'),
-      icon: Bold,
-      action: NOTE_TOOLBAR_ACTIONS.bold,
-    },
-    {
-      label: t('markdownEditor.italic', 'Italic'),
-      icon: Italic,
-      action: NOTE_TOOLBAR_ACTIONS.italic,
-    },
-    {
-      label: t('social.composer.strikethrough', 'Strikethrough'),
-      icon: Strikethrough,
-      action: NOTE_TOOLBAR_ACTIONS.strikethrough,
-    },
-    {
-      label: t('social.composer.list', 'List'),
-      icon: List,
-      action: NOTE_TOOLBAR_ACTIONS.bulletList,
-    },
-  ];
+    !body.trim() &&
+    !repost &&
+    !editing?.is_repost &&
+    photos.length + entries.length + keptPhotos.length + keptCards.length === 0;
 
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-h-[92vh] max-w-xl overflow-y-auto">
+        <DialogContent
+          className={cn(
+            'max-h-[92vh] max-w-xl overflow-y-auto',
+            dragging && 'ring-2 ring-primary'
+          )}
+          onPasteCapture={onPasteCapture}
+          onDragOver={(event) => {
+            if (!holdsFiles(event)) return;
+            event.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={(event) => {
+            const to = event.relatedTarget as Node | null;
+            if (!event.currentTarget.contains(to)) setDragging(false);
+          }}
+          onDropCapture={onDropCapture}
+          onEscapeKeyDown={(event) => {
+            // Escape closes the list of people or emoji first.
+            if (document.querySelector('[data-social-suggestions]')) {
+              event.preventDefault();
+            }
+          }}
+        >
           <DialogHeader>
             <DialogTitle>
               {editing
@@ -365,24 +440,37 @@ export const Composer = ({
             </div>
           </div>
 
-          <Textarea
-            ref={textRef}
-            value={body}
-            maxLength={SOCIAL_POST_MAX_LENGTH}
-            rows={5}
-            aria-label={t('social.composer.text', 'Post text')}
+          <SocialEditor
+            initialValue={body}
+            onChange={setBody}
+            autoFocus={start !== 'place'}
+            label={t('social.composer.text', 'Post text')}
             placeholder={t(
               'social.composer.placeholder',
-              'How did it go? Use @handle to mention someone.'
+              'How did it go? Type @ to mention someone.'
             )}
-            className="resize-y border-0 px-0 text-base shadow-none focus-visible:ring-0"
-            onChange={(event) => setBody(event.target.value)}
           />
+          {body.length > SOCIAL_POST_MAX_LENGTH * 0.9 && (
+            <p
+              className={cn(
+                'text-right text-xs text-muted-foreground',
+                tooLong && 'text-destructive'
+              )}
+            >
+              {body.length} / {SOCIAL_POST_MAX_LENGTH}
+            </p>
+          )}
+          {problem && (
+            <p role="alert" className="text-sm text-destructive">
+              {problemText()}
+            </p>
+          )}
 
           {showPlace && (
             <div className="flex items-center gap-2">
               <MapPin className="h-4 w-4 shrink-0 text-muted-foreground" />
               <Input
+                autoFocus={!editing?.place}
                 value={place}
                 maxLength={120}
                 aria-label={t('social.composer.place', 'Place')}
@@ -403,55 +491,52 @@ export const Composer = ({
             </div>
           )}
 
-          {photos.length > 0 && (
+          {keptPhotos.length + photos.length > 0 && (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {keptPhotos.map((photo) => (
+                <PhotoTile
+                  key={photo.id}
+                  src={photo.thumbnail_url}
+                  alt={newAlts[photo.id] ?? photo.alt_text ?? ''}
+                  onAlt={(alt) => setNewAlts({ ...newAlts, [photo.id]: alt })}
+                  onRemove={() => remove(photo.id)}
+                />
+              ))}
               {previews.map((url, index) => (
-                <div key={url} className="space-y-1">
-                  <div className="relative">
-                    <img
-                      // A blob: URL, which encoding leaves as it is.
-                      src={encodeURI(url)}
-                      alt=""
-                      className="aspect-square w-full rounded-lg object-cover"
-                    />
-                    <Button
-                      variant="secondary"
-                      size="icon"
-                      className="absolute right-1 top-1 h-7 w-7"
-                      aria-label={t(
-                        'social.composer.removePhoto',
-                        'Remove photo'
-                      )}
-                      onClick={() => {
-                        setPhotos(photos.filter((_, i) => i !== index));
-                        setAlts(alts.filter((_, i) => i !== index));
-                      }}
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
-                  </div>
-                  <Input
-                    value={alts[index] ?? ''}
-                    maxLength={300}
-                    className="h-8 text-xs"
-                    aria-label={t(
-                      'social.composer.altText',
-                      'Photo description'
-                    )}
-                    placeholder={t(
-                      'social.composer.altText',
-                      'Photo description'
-                    )}
-                    onChange={(event) => {
-                      const next = [...alts];
-                      next[index] = event.target.value;
-                      setAlts(next);
-                    }}
-                  />
-                </div>
+                <PhotoTile
+                  key={url}
+                  // A blob: URL, which encoding leaves as it is.
+                  src={encodeURI(url)}
+                  alt={alts[index] ?? ''}
+                  onAlt={(alt) => {
+                    const next = [...alts];
+                    next[index] = alt;
+                    setAlts(next);
+                  }}
+                  onRemove={() => {
+                    setProblem(null);
+                    setPhotos(photos.filter((_, i) => i !== index));
+                    setAlts(alts.filter((_, i) => i !== index));
+                  }}
+                />
               ))}
             </div>
           )}
+
+          {keptCards.map((card) => (
+            <div key={card.id} className="relative">
+              <AttachmentCard snapshot={card.snapshot} />
+              <Button
+                variant="secondary"
+                size="icon"
+                className="absolute right-2 top-2 h-7 w-7"
+                aria-label={t('social.composer.removeCard', 'Remove')}
+                onClick={() => remove(card.id)}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+          ))}
 
           {entries.map((entry, index) => (
             <div key={index} className="rounded-xl border bg-muted/30 p-3">
@@ -506,75 +591,37 @@ export const Composer = ({
           {repost && (
             <div className="rounded-xl border p-3 text-sm">
               <div className="font-medium">{repost.author.display_name}</div>
-              <p className="line-clamp-3 text-muted-foreground">
-                {repost.body}
-              </p>
+              <div className="line-clamp-3 text-muted-foreground">
+                <SocialText>{repost.body}</SocialText>
+              </div>
             </div>
           )}
 
           <div className="flex flex-wrap items-center gap-1 border-t pt-2">
-            {tools.map(({ label, icon: Icon, action }) => (
+            <>
+              <input
+                ref={fileRef}
+                type="file"
+                accept={SOCIAL_PHOTO_TYPES.join(',')}
+                multiple
+                hidden
+                data-testid="social-photo-input"
+                onChange={(event) => {
+                  addPictures(Array.from(event.target.files ?? []));
+                  event.target.value = '';
+                }}
+              />
               <Button
-                key={label}
                 variant="ghost"
-                size="icon"
-                aria-label={label}
-                title={label}
-                onClick={() => format(action)}
+                size="sm"
+                onClick={() => fileRef.current?.click()}
               >
-                <Icon className="h-4 w-4" />
+                <ImagePlus className="mr-1.5 h-4 w-4" />
+                {t('social.composer.photo', 'Photo')}
               </Button>
-            ))}
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t('social.composer.emoji', 'Emoji')}
-                >
-                  <Smile className="h-4 w-4" />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="grid w-72 grid-cols-8 gap-1 p-2">
-                {EMOJI.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    className="rounded p-1 text-xl hover:bg-muted"
-                    onClick={() => addEmoji(emoji)}
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </PopoverContent>
-            </Popover>
-            <span className="mx-1 h-5 w-px bg-border" />
-            {!editing && (
-              <>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/gif,image/webp"
-                  multiple
-                  hidden
-                  data-testid="social-photo-input"
-                  onChange={(event) => {
-                    const added = Array.from(event.target.files ?? []);
-                    setPhotos(
-                      [...photos, ...added].slice(0, SOCIAL_MAX_PHOTOS)
-                    );
-                    event.target.value = '';
-                  }}
-                />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => fileRef.current?.click()}
-                >
-                  <ImagePlus className="mr-1.5 h-4 w-4" />
-                  {t('social.composer.photo', 'Photo')}
-                </Button>
-                {!repost && entries.length < SOCIAL_MAX_ATTACHMENTS && (
+              {!repost &&
+                !editing?.is_repost &&
+                keptCards.length + entries.length < SOCIAL_MAX_ATTACHMENTS && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -584,8 +631,7 @@ export const Composer = ({
                     {t('social.composer.diary', 'From diary')}
                   </Button>
                 )}
-              </>
-            )}
+            </>
             <Button
               variant="ghost"
               size="sm"
@@ -596,9 +642,16 @@ export const Composer = ({
             </Button>
           </div>
 
-          <DialogFooter>
+          <p className="text-xs text-muted-foreground">
+            {t(
+              'social.composer.pictureHint',
+              'You can also paste pictures or drop them here.'
+            )}
+          </p>
+
+          <DialogFooter className="sticky -bottom-6 -mx-6 -mb-6 border-t bg-background px-6 py-3">
             <Button
-              disabled={save.isPending || (!editing && empty)}
+              disabled={save.isPending || tooLong || empty}
               onClick={() => save.mutate()}
               className="w-full sm:w-auto"
             >
