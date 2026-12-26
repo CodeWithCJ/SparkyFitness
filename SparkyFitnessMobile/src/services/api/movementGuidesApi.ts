@@ -51,8 +51,17 @@ export const saveMovementGuide = (
     operation: 'save movement guide',
   });
 
+// Reset deletes several guides at once, and each one rewrites the same saved list.
+let cacheWrites: Promise<unknown> = Promise.resolve();
+
+const dropCachedGuide = (id: string): Promise<void> => {
+  const next = cacheWrites.then(() => removeFromCache(id));
+  cacheWrites = next.catch(() => undefined);
+  return next;
+};
+
 /** So a lost connection right after a delete cannot bring the guide back. */
-async function dropCachedGuide(id: string): Promise<void> {
+async function removeFromCache(id: string): Promise<void> {
   const serverConfigId = await getActiveServerConfigId();
   if (!serverConfigId) return;
   const db = await getOfflineDb();
