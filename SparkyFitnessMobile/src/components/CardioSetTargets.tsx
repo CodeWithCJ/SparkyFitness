@@ -51,6 +51,9 @@ interface CardioSetTargetsProps {
   onCommitTargets?: (setId: string, patch: CardioTargetPatch) => void;
 }
 
+const formatNumber = (value: number, maximumFractionDigits: number) =>
+  formatLocalizedNumber(value, { maximumFractionDigits });
+
 function metricLabel(t: TFunction, metric: CardioTargetMetric): string {
   switch (metric) {
     case 'distance':
@@ -62,6 +65,21 @@ function metricLabel(t: TFunction, metric: CardioTargetMetric): string {
     case 'rpe':
       return t('cardioTargets.rpe', { defaultValue: 'RPE' });
   }
+}
+
+/** What a cardio set asks for on one line: `1.5 mi · 12:00 · 8:00 /mi · RPE 8`. */
+export function cardioTargetsText(
+  t: TFunction,
+  planned: PlannedSetTargets | null,
+  units: Pick<CardioTargetFormat, 'exerciseUnit' | 'accountUnit'>
+): string {
+  const format: CardioTargetFormat = { ...units, formatNumber };
+  return comparePlannedTargets(planned, {})
+    .map((row) => {
+      const value = formatCardioTarget(row.metric, row.planned, format);
+      return row.metric === 'rpe' ? `${metricLabel(t, 'rpe')} ${value}` : value;
+    })
+    .join(' · ');
 }
 
 /** Typed RPE: undefined while it is not a value from 1 to 10, null when empty. */
@@ -91,8 +109,7 @@ export default function CardioSetTargets({
   const format: CardioTargetFormat = {
     exerciseUnit: distanceUnit,
     accountUnit: accountDistanceUnit,
-    formatNumber: (value, maximumFractionDigits) =>
-      formatLocalizedNumber(value, { maximumFractionDigits }),
+    formatNumber,
   };
 
   if (onCommitTargets) {
@@ -191,12 +208,7 @@ export default function CardioSetTargets({
     );
   }
 
-  const targets = rows
-    .map((row) => {
-      const value = formatCardioTarget(row.metric, row.planned, format);
-      return row.metric === 'rpe' ? `${metricLabel(t, 'rpe')} ${value}` : value;
-    })
-    .join(' · ');
+  const targets = cardioTargetsText(t, planned, format);
   return (
     <View className="px-1 pb-2">
       <Text

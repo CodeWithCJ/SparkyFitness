@@ -51,7 +51,7 @@ A cardio exercise in a workout preset can say how far, how long, how fast and ho
 | **Planned → actual** (logged workout) | The plan next to what you did, with the difference. Pace is worked out from your time and distance             |
 | **not logged**                        | You recorded nothing for that target                                                                           |
 
-On the website, a plan's cardio exercises have the same fields. In the app, a plan keeps the targets set on the website or in its preset. Changing a preset later does not change the targets of workouts you already logged, and a set you add during a workout has no target.
+A cardio exercise added on its own to a workout plan has the same fields, on the website and in the app. Changing a preset later does not change the targets of workouts you already logged, and a set you add during a workout has no target.
 
 ## What the switch does not change
 
