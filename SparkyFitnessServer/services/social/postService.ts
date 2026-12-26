@@ -18,7 +18,11 @@ import type { DatabaseClient } from '../../db/clientScope.js';
 import * as socialRepository from '../../models/socialRepository.js';
 import type { PostRow } from '../../models/socialRepository.js';
 import { isUniqueViolationOn } from '../../utils/uniqueViolation.js';
-import { buildAttachment, type BuiltAttachment } from './attachmentService.js';
+import {
+  buildAttachment,
+  snapshotText,
+  type BuiltAttachment,
+} from './attachmentService.js';
 import {
   assertAllowedText,
   asUser,
@@ -352,7 +356,8 @@ export async function createPost(
   await assertAllowedText(
     input.body,
     input.place?.name,
-    ...input.photo_alt_texts
+    ...input.photo_alt_texts,
+    ...prepared.attachments.flatMap((a) => snapshotText(a.snapshot))
   );
   await rateLimit('post', userId);
 
@@ -460,6 +465,10 @@ export async function updatePost(
     }
     return built;
   });
+  // After the read, so two connections are never held at once.
+  await assertAllowedText(
+    ...attachments.flatMap((a) => snapshotText(a.snapshot))
+  );
 
   const removedFiles: string[] = [];
   const photos: NewPhoto[] = [];

@@ -317,6 +317,46 @@ describe.skipIf(!RUN)('Social', () => {
     await posts.deletePost(author, shared.id);
   });
 
+  it('applies blocked words to what a diary card shows', async () => {
+    const entry = await system(
+      `INSERT INTO public.exercise_entries
+         (user_id, exercise_name, entry_date, duration_minutes, calories_burned, notes)
+       VALUES ($1, 'Run', '2026-12-20', 30, 300, 'a zzbadword note') RETURNING id`,
+      [author]
+    );
+    const card = (show_notes: boolean) => ({
+      kind: 'workout' as const,
+      exercise_entry_id: entry.rows[0].id as string,
+      show_notes,
+    });
+    const before = await system(
+      'SELECT social_blocked_words FROM public.global_settings WHERE id = 1'
+    );
+    await system(
+      `UPDATE public.global_settings SET social_blocked_words = 'zzbadword'
+        WHERE id = 1`
+    );
+    try {
+      await expect(
+        post({ audience: 'private', attachments: [card(true)] })
+      ).rejects.toMatchObject({ code: 'SOCIAL_BLOCKED_WORD' });
+      // Words the card does not show are not published, so not checked.
+      const { post: created } = await post({
+        audience: 'private',
+        attachments: [card(false)],
+      });
+      await expect(
+        edit(created.id, { attachments: [card(true)] })
+      ).rejects.toMatchObject({ code: 'SOCIAL_BLOCKED_WORD' });
+      await posts.deletePost(author, created.id);
+    } finally {
+      await system(
+        'UPDATE public.global_settings SET social_blocked_words = $1 WHERE id = 1',
+        [before.rows[0].social_blocked_words]
+      );
+    }
+  });
+
   it('builds a workout card, trimming the route and hiding what is off', async () => {
     const entry = await system(
       `INSERT INTO public.exercise_entries

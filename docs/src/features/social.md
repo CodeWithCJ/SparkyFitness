@@ -41,4 +41,4 @@ Open **Social** from the tabs on the web, or from **Library** or the **+** menu 
 
 ## For administrators
 
-Open **Admin → Social** to turn the feature off for the whole server, set a blocked-word list, and answer reports. **Hide content** hides the reported post or comment; **Mark resolved** and **Dismiss** close the report without hiding anything. The heading shows how many reports are open. **Contact for reports** is an email address or name that people see with the community rules when they join. You are responsible for answering reports on your server.
+Open **Admin → Social** to turn the feature off for the whole server, set a blocked-word list (checked on names, posts, comments, places, photo descriptions and the words a diary card shows), and answer reports. **Hide content** hides the reported post or comment; **Mark resolved** and **Dismiss** close the report without hiding anything. The heading shows how many reports are open. **Contact for reports** is an email address or name that people see with the community rules when they join. You are responsible for answering reports on your server.

@@ -381,3 +381,21 @@ export async function buildAttachment(
     snapshot: socialAttachmentSnapshotSchema.parse(built.snapshot),
   };
 }
+
+/** The words a person typed that a diary card shows. */
+export function snapshotText(snapshot: SocialAttachmentSnapshot): string[] {
+  switch (snapshot.kind) {
+    case 'food':
+      return [snapshot.name, snapshot.brand ?? ''];
+    case 'meal':
+      return [snapshot.name, ...(snapshot.items ?? []).map((i) => i.name)];
+    case 'workout':
+      return [
+        snapshot.name,
+        ...(snapshot.exercises ?? []).map((e) => e.name),
+        snapshot.notes ?? '',
+      ];
+    case 'day':
+      return [];
+  }
+}

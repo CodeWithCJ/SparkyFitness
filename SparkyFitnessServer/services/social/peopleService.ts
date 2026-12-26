@@ -25,6 +25,7 @@ import {
   requireViewer,
   toPerson,
 } from './common.js';
+import { snapshotText } from './attachmentService.js';
 import { removePostPhotos } from './photoService.js';
 import { notFound, SocialError } from './socialError.js';
 
@@ -492,24 +493,6 @@ async function readPostEvidence(db: DatabaseClient, postId: string) {
     .filter(Boolean)
     .join('\n');
   return { rows: [{ author: row.author, excerpt }] };
-}
-
-/** The words a person typed that a diary card shows. */
-function snapshotText(snapshot: SocialAttachmentSnapshot): string[] {
-  switch (snapshot.kind) {
-    case 'food':
-      return [snapshot.name, snapshot.brand ?? ''];
-    case 'meal':
-      return [snapshot.name, ...(snapshot.items ?? []).map((i) => i.name)];
-    case 'workout':
-      return [
-        snapshot.name,
-        ...(snapshot.exercises ?? []).map((e) => e.name),
-        snapshot.notes ?? '',
-      ];
-    case 'day':
-      return [];
-  }
 }
 
 export async function report(
