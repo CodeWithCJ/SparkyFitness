@@ -1,12 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Alert,
-  ScrollView,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import { Alert, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import Toast from 'react-native-toast-message';
@@ -18,7 +12,6 @@ import {
   toPoseFrame,
 } from '../../modules/pose-tracking';
 import Button from '../components/ui/Button';
-import GuideReplayFigure from '../components/repCounting/GuideReplayFigure';
 import SettingsRow, { SettingsRowGroup } from '../components/SettingsRow';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import {
@@ -42,7 +35,6 @@ const VIDEO_FPS = 15;
 export default function MovementGuideScreen({ navigation, route }: Props) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const window = useWindowDimensions();
   const { exerciseId, exerciseName } = route.params;
   const { guides } = useMovementGuides(exerciseId);
   const { remove } = useMovementGuideMutations();
@@ -158,10 +150,18 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
   });
 
   const camera = guides.find((g) => g.source === 'camera');
-  const saved =
-    camera?.guide.kind === 'camera' && camera.guide.replay
-      ? camera.guide
-      : null;
+  const saved = camera?.guide.kind === 'camera' ? camera.guide : null;
+  const jointName = {
+    knee: t('repCounting.joint.knee', { defaultValue: 'Knee' }),
+    hip: t('repCounting.joint.hip', { defaultValue: 'Hip' }),
+    elbow: t('repCounting.joint.elbow', { defaultValue: 'Elbow' }),
+    shoulder: t('repCounting.joint.shoulder', { defaultValue: 'Shoulder' }),
+  };
+  const viewName = {
+    front: t('repCounting.view.front', { defaultValue: 'Front' }),
+    diagonal: t('repCounting.view.diagonal', { defaultValue: 'Diagonal' }),
+    side: t('repCounting.view.side', { defaultValue: 'Side' }),
+  };
 
   return (
     <View className="flex-1 bg-background">
@@ -193,17 +193,15 @@ export default function MovementGuideScreen({ navigation, route }: Props) {
                     'Not taught yet. Record or pick a video of about 10 reps.',
                 })}
           </Text>
-          {saved?.replay && (
-            <GuideReplayFigure
-              replay={saved.replay}
-              joint={saved.joint}
-              width={window.width - 64}
-              height={260}
-              label={t('repCounting.guide.replay', {
-                defaultValue: 'One rep from your guide. Drag to turn.',
+          {saved ? (
+            <Text className="text-text-secondary">
+              {t('repCounting.guide.summary', {
+                defaultValue: 'Joint: {{joint}}. Filmed from: {{view}}.',
+                joint: jointName[saved.joint],
+                view: viewName[saved.view],
               })}
-            />
-          )}
+            </Text>
+          ) : null}
           {!isPoseTrackingAvailable ? (
             <Text className="text-text-warning">
               {t('repCounting.unavailable', {

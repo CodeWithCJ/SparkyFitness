@@ -6,17 +6,15 @@ import {
   REP_EXERCISE_DEFAULTS,
   addMark,
   analyzeRecording,
-  buildBodyPose,
   buildCameraGuide,
   guessRepExercise,
   removeMark,
-  restingBodyPose,
   toRecordingPoint,
-  type BodyPose,
   type BodySide,
   type CameraView,
   type RepJoint,
 } from '@workspace/shared';
+import { ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -31,8 +29,6 @@ import {
   useMovementGuideMutations,
   useMovementGuides,
 } from '@/hooks/Exercises/useMovementGuides';
-import BodyFigure from './BodyFigure';
-import GuideReplayFigure from './GuideReplayFigure';
 import {
   MAX_VIDEO_BYTES,
   VideoError,
@@ -75,9 +71,7 @@ export default function MovementGuideDialog({
   const { data } = useMovementGuides(exerciseId);
   const guides = data?.guides ?? [];
   const { save, remove } = useMovementGuideMutations();
-  const saved = guides
-    .map((g) => g.guide)
-    .find((g) => g.kind === 'camera' && g.replay);
+  const saved = guides.map((g) => g.guide).find((g) => g.kind === 'camera');
 
   const [url, setUrl] = useState<string | null>(null);
   const [result, setResult] = useState<VideoResult | null>(null);
@@ -92,6 +86,7 @@ export default function MovementGuideDialog({
   const [edited, setEdited] = useState<number[] | null>(null);
   const [trueCount, setTrueCount] = useState<number | null>(null);
   const [playheadMs, setPlayheadMs] = useState(0);
+  const [adjust, setAdjust] = useState(false);
 
   useEffect(() => () => abort.current?.abort(), []);
   useEffect(
@@ -128,22 +123,11 @@ export default function MovementGuideDialog({
   const marks = edited ?? analysis.marksMs;
   const count = trueCount ?? analysis.marksMs.length;
 
-  const poses = useMemo(() => {
-    const built: BodyPose[] = [];
-    for (const frame of result?.frames ?? []) {
-      built.push(
-        buildBodyPose(frame, built.at(-1) ?? null) ?? restingBodyPose()
-      );
-    }
-    return built;
-  }, [result]);
-
   const found = result?.frames.findIndex((f) => f.timeMs >= playheadMs) ?? -1;
   // Past the last sample the last pose stays.
   const frameIndex =
     found >= 0 ? found : Math.max(0, (result?.frames.length ?? 0) - 1);
   const frame = result?.frames[frameIndex];
-  const pose = poses[frameIndex] ?? restingBodyPose();
 
   const length = Math.max(analysis.durationMs, 1);
   const path = analysis.graph
@@ -169,6 +153,7 @@ export default function MovementGuideDialog({
     setTrueCount(null);
     setProgress(null);
     setPlayheadMs(0);
+    setAdjust(false);
     if (file.size > MAX_VIDEO_BYTES) {
       setProblem(
         t('repCounting.video.tooBig', 'Choose a video smaller than 500 MB.')
@@ -207,6 +192,18 @@ export default function MovementGuideDialog({
     } finally {
       if (abort.current === controller) setProgress(null);
     }
+  };
+
+  const jointName = {
+    knee: t('repCounting.joint.knee', 'Knee'),
+    hip: t('repCounting.joint.hip', 'Hip'),
+    elbow: t('repCounting.joint.elbow', 'Elbow'),
+    shoulder: t('repCounting.joint.shoulder', 'Shoulder'),
+  };
+  const viewName = {
+    front: t('repCounting.view.front', 'Front'),
+    diagonal: t('repCounting.view.diagonal', 'Diagonal'),
+    side: t('repCounting.view.side', 'Side'),
   };
 
   const onSave = async () => {
@@ -292,6 +289,19 @@ export default function MovementGuideDialog({
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm">
             <span>
               {t('repCounting.guide.saved', 'A saved guide is in use.')}
+              {saved?.kind === 'camera' && (
+                <span className="block text-muted-foreground">
+                  {t(
+                    'repCounting.guide.summary',
+                    'Taught from {{count}} reps. Joint: {{joint}}. Filmed from: {{view}}.',
+                    {
+                      count: saved.reps,
+                      joint: jointName[saved.joint],
+                      view: viewName[saved.view],
+                    }
+                  )}
+                </span>
+              )}
             </span>
             <Button
               variant="outline"
@@ -300,23 +310,6 @@ export default function MovementGuideDialog({
             >
               {t('repCounting.guide.reset', 'Reset to default')}
             </Button>
-          </div>
-        )}
-
-        {!result && saved?.kind === 'camera' && saved.replay && (
-          <div className="h-[280px] rounded-lg bg-muted">
-            <GuideReplayFigure
-              replay={saved.replay}
-              joint={saved.joint}
-              label={t(
-                'repCounting.guide.replay',
-                'One rep from your guide. Drag to turn.'
-              )}
-              unavailable={t(
-                'repCounting.review.noThreeD',
-                'The 3D figure is not available in this browser.'
-              )}
-            />
           </div>
         )}
 
@@ -349,220 +342,229 @@ export default function MovementGuideDialog({
 
         {result && url && (
           <>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="relative flex items-center justify-center overflow-hidden rounded-lg bg-black">
-                <div
-                  className="relative max-h-[360px] w-full"
-                  style={{
-                    aspectRatio: result.aspectRatio,
-                    maxWidth: 360 * result.aspectRatio,
-                  }}
-                >
-                  <video
-                    ref={video}
-                    src={url}
-                    muted
-                    playsInline
-                    controls
-                    className="h-full w-full"
-                    onTimeUpdate={(e) =>
-                      setPlayheadMs(e.currentTarget.currentTime * 1000)
-                    }
-                  />
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 1 1"
-                    preserveAspectRatio="none"
-                    className="pointer-events-none absolute inset-0 h-full w-full"
-                  >
-                    {frame &&
-                      frame.landmarks.length >= 33 &&
-                      BONES.map(([a, b]) => (
-                        <line
-                          key={`${a}-${b}`}
-                          x1={frame.landmarks[a]!.x}
-                          y1={frame.landmarks[a]!.y}
-                          x2={frame.landmarks[b]!.x}
-                          y2={frame.landmarks[b]!.y}
-                          stroke="white"
-                          strokeWidth={2}
-                          vectorEffect="non-scaling-stroke"
-                        />
-                      ))}
-                  </svg>
-                </div>
-              </div>
-              <div className="h-[360px] rounded-lg bg-muted">
-                <BodyFigure
-                  pose={pose}
-                  joint={joint}
-                  label={t(
-                    'repCounting.review.figure',
-                    '3D figure repeating your movement. Drag to turn.'
-                  )}
-                  unavailable={t(
-                    'repCounting.review.noThreeD',
-                    'The 3D figure is not available in this browser.'
-                  )}
-                />
-              </div>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              {t(
-                'repCounting.review.approximate',
-                'Approximate movement. Drag the figure to turn it.'
-              )}
-            </p>
-
-            <div>
-              <svg
-                viewBox="0 0 1000 64"
-                preserveAspectRatio="none"
-                className="h-16 w-full text-primary"
-                aria-hidden="true"
+            <div className="relative flex items-center justify-center overflow-hidden rounded-lg bg-black">
+              <div
+                className="relative max-h-[360px] w-full"
+                style={{
+                  aspectRatio: result.aspectRatio,
+                  maxWidth: 360 * result.aspectRatio,
+                }}
               >
-                {analysis.unclear.map((range) => (
-                  <rect
-                    key={range.fromMs}
-                    x={(range.fromMs / length) * 1000}
-                    width={((range.toMs - range.fromMs) / length) * 1000}
-                    height={64}
-                    className="fill-amber-500/20"
-                  />
-                ))}
-                <path
-                  d={path}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                  vectorEffect="non-scaling-stroke"
-                />
-                {marks.map((mark) => (
-                  <line
-                    key={mark}
-                    x1={(mark / length) * 1000}
-                    x2={(mark / length) * 1000}
-                    y1={50}
-                    y2={64}
-                    stroke="currentColor"
-                    strokeWidth={5}
-                    vectorEffect="non-scaling-stroke"
-                  />
-                ))}
-              </svg>
-              <input
-                type="range"
-                min={0}
-                max={length}
-                value={Math.min(playheadMs, length)}
-                onChange={(e) => seek(Number(e.target.value))}
-                className="w-full"
-                aria-label={t(
-                  'repCounting.review.position',
-                  'Position in the video'
-                )}
-              />
-            </div>
-
-            <div className="flex flex-wrap items-end gap-3">
-              <Button
-                variant="secondary"
-                onClick={() => setEdited(addMark(marks, playheadMs))}
-              >
-                {t('repCounting.review.add', 'Add rep')}
-              </Button>
-              <Button
-                variant="secondary"
-                onClick={() => setEdited(removeMark(marks, playheadMs))}
-              >
-                {t('repCounting.review.remove', 'Remove rep')}
-              </Button>
-              <label className="text-sm">
-                {t('repCounting.review.joint', 'Joint')}
-                <select
-                  className={selectClass}
-                  value={joint}
-                  onChange={(e) => {
-                    setJoint(e.target.value as RepJoint);
-                    setEdited(null);
-                  }}
-                >
-                  <option value="knee">
-                    {t('repCounting.joint.knee', 'Knee')}
-                  </option>
-                  <option value="hip">
-                    {t('repCounting.joint.hip', 'Hip')}
-                  </option>
-                  <option value="elbow">
-                    {t('repCounting.joint.elbow', 'Elbow')}
-                  </option>
-                  <option value="shoulder">
-                    {t('repCounting.joint.shoulder', 'Shoulder')}
-                  </option>
-                </select>
-              </label>
-              <label className="text-sm">
-                {t('repCounting.review.side', 'Side')}
-                <select
-                  className={selectClass}
-                  value={side}
-                  onChange={(e) =>
-                    setSide(e.target.value as BodySide | 'clearer')
+                <video
+                  ref={video}
+                  src={url}
+                  muted
+                  playsInline
+                  controls
+                  className="h-full w-full"
+                  onTimeUpdate={(e) =>
+                    setPlayheadMs(e.currentTarget.currentTime * 1000)
                   }
+                />
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 1 1"
+                  preserveAspectRatio="none"
+                  className="pointer-events-none absolute inset-0 h-full w-full"
                 >
-                  <option value="clearer">
-                    {t('repCounting.side.clearer', 'Clearer side')}
-                  </option>
-                  <option value="left">
-                    {t('repCounting.side.left', 'Left')}
-                  </option>
-                  <option value="right">
-                    {t('repCounting.side.right', 'Right')}
-                  </option>
-                </select>
-              </label>
-              <label className="text-sm">
-                {t('repCounting.review.angle', 'Filmed from')}
-                <select
-                  className={selectClass}
-                  value={view}
-                  onChange={(e) => setView(e.target.value as CameraView)}
-                >
-                  <option value="front">
-                    {t('repCounting.view.front', 'Front')}
-                  </option>
-                  <option value="diagonal">
-                    {t('repCounting.view.diagonal', 'Diagonal')}
-                  </option>
-                  <option value="side">
-                    {t('repCounting.view.side', 'Side')}
-                  </option>
-                </select>
-              </label>
+                  {frame &&
+                    frame.landmarks.length >= 33 &&
+                    BONES.map(([a, b]) => (
+                      <line
+                        key={`${a}-${b}`}
+                        x1={frame.landmarks[a]!.x}
+                        y1={frame.landmarks[a]!.y}
+                        x2={frame.landmarks[b]!.x}
+                        y2={frame.landmarks[b]!.y}
+                        stroke="white"
+                        strokeWidth={2}
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    ))}
+                </svg>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <p className="text-lg font-semibold" role="status">
+                {t(
+                  'repCounting.review.counted',
+                  'We counted {{count}} reps. Is that right?',
+                  { count: analysis.marksMs.length }
+                )}
+              </p>
               <label className="text-sm">
                 {t('repCounting.review.trueCount', 'Reps you did')}
                 <Input
                   type="number"
                   min={1}
                   value={count}
-                  onChange={(e) => setTrueCount(Number(e.target.value))}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setTrueCount(next);
+                    if (next !== marks.length) setAdjust(true);
+                  }}
                   className="mt-1 w-24"
                 />
               </label>
             </div>
-            <p className="text-sm" role="status">
-              {marks.length === count
-                ? t('repCounting.review.match', 'The marks match your count.')
-                : t(
-                    'repCounting.review.mismatch',
-                    'You did {{done}} but {{marked}} are marked. Add or remove marks.',
-                    { done: count, marked: marks.length }
-                  )}
-            </p>
+            {marks.length !== count && (
+              <p className="text-sm text-destructive" role="alert">
+                {t(
+                  'repCounting.review.mismatch',
+                  'You did {{done}} but {{marked}} are marked. Add or remove marks.',
+                  { done: count, marked: marks.length }
+                )}
+              </p>
+            )}
+
+            <Button
+              variant="ghost"
+              size="sm"
+              className="self-start justify-self-start"
+              aria-expanded={adjust}
+              onClick={() => setAdjust(!adjust)}
+            >
+              {t('repCounting.review.adjust', 'Adjust')}
+              <ChevronDown
+                className={`ml-1 h-4 w-4 ${adjust ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
+            </Button>
+
+            {adjust && (
+              <>
+                <div>
+                  <svg
+                    viewBox="0 0 1000 64"
+                    preserveAspectRatio="none"
+                    className="h-16 w-full text-primary"
+                    aria-hidden="true"
+                  >
+                    {analysis.unclear.map((range) => (
+                      <rect
+                        key={range.fromMs}
+                        x={(range.fromMs / length) * 1000}
+                        width={((range.toMs - range.fromMs) / length) * 1000}
+                        height={64}
+                        className="fill-amber-500/20"
+                      />
+                    ))}
+                    <path
+                      d={path}
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    {marks.map((mark) => (
+                      <line
+                        key={mark}
+                        x1={(mark / length) * 1000}
+                        x2={(mark / length) * 1000}
+                        y1={50}
+                        y2={64}
+                        stroke="currentColor"
+                        strokeWidth={5}
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    ))}
+                  </svg>
+                  <input
+                    type="range"
+                    min={0}
+                    max={length}
+                    value={Math.min(playheadMs, length)}
+                    onChange={(e) => seek(Number(e.target.value))}
+                    className="w-full"
+                    aria-label={t(
+                      'repCounting.review.position',
+                      'Position in the video'
+                    )}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-end gap-3">
+                  <Button
+                    variant="secondary"
+                    onClick={() => setEdited(addMark(marks, playheadMs))}
+                  >
+                    {t('repCounting.review.add', 'Add rep')}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={() => setEdited(removeMark(marks, playheadMs))}
+                  >
+                    {t('repCounting.review.remove', 'Remove rep')}
+                  </Button>
+                  <label className="text-sm">
+                    {t('repCounting.review.joint', 'Joint')}
+                    <select
+                      className={selectClass}
+                      value={joint}
+                      onChange={(e) => {
+                        setJoint(e.target.value as RepJoint);
+                        setEdited(null);
+                      }}
+                    >
+                      <option value="knee">
+                        {t('repCounting.joint.knee', 'Knee')}
+                      </option>
+                      <option value="hip">
+                        {t('repCounting.joint.hip', 'Hip')}
+                      </option>
+                      <option value="elbow">
+                        {t('repCounting.joint.elbow', 'Elbow')}
+                      </option>
+                      <option value="shoulder">
+                        {t('repCounting.joint.shoulder', 'Shoulder')}
+                      </option>
+                    </select>
+                  </label>
+                  <label className="text-sm">
+                    {t('repCounting.review.side', 'Side')}
+                    <select
+                      className={selectClass}
+                      value={side}
+                      onChange={(e) =>
+                        setSide(e.target.value as BodySide | 'clearer')
+                      }
+                    >
+                      <option value="clearer">
+                        {t('repCounting.side.clearer', 'Clearer side')}
+                      </option>
+                      <option value="left">
+                        {t('repCounting.side.left', 'Left')}
+                      </option>
+                      <option value="right">
+                        {t('repCounting.side.right', 'Right')}
+                      </option>
+                    </select>
+                  </label>
+                  <label className="text-sm">
+                    {t('repCounting.review.angle', 'Filmed from')}
+                    <select
+                      className={selectClass}
+                      value={view}
+                      onChange={(e) => setView(e.target.value as CameraView)}
+                    >
+                      <option value="front">
+                        {t('repCounting.view.front', 'Front')}
+                      </option>
+                      <option value="diagonal">
+                        {t('repCounting.view.diagonal', 'Diagonal')}
+                      </option>
+                      <option value="side">
+                        {t('repCounting.view.side', 'Side')}
+                      </option>
+                    </select>
+                  </label>
+                  <Button variant="outline" onClick={exportFile}>
+                    {t('repCounting.export.title', 'Export recording')}
+                  </Button>
+                </div>
+              </>
+            )}
             <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="outline" onClick={exportFile}>
-                {t('repCounting.export.title', 'Export recording')}
-              </Button>
               <Button
                 onClick={() => void onSave()}
                 disabled={marks.length !== count || save.isPending}

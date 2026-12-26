@@ -5,7 +5,6 @@ import { holdRecording } from '../../src/services/repRecordingHolder';
 import { initializeI18n } from '../../src/localization/i18n';
 import type { RootStackScreenProps } from '../../src/types/navigation';
 
-jest.mock('../../src/components/repCounting/BodyFigure3D', () => () => null);
 const mockUseVideoPlayer = jest.fn((_uri: string | null) => ({}));
 jest.mock('expo-video', () => ({
   VideoView: () => null,

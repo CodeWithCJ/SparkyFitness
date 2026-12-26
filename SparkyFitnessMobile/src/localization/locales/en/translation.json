@@ -15054,19 +15054,20 @@
       "tooSmall": "That joint barely moved",
       "saveFailed": "Could not save. Try again.",
       "title": "Review movement",
-      "figure": "3D figure repeating your movement. Drag to turn.",
-      "approximate": "Approximate movement · drag to turn",
       "pause": "Pause",
       "play": "Play",
       "add": "Add rep",
       "remove": "Remove rep",
       "trueCount": "Reps you did",
-      "match": "The marks match your count.",
       "mismatch": "You did {{done}} but {{marked}} are marked. Add or remove marks.",
       "save": "Save as my guide",
       "savedOffline": "Saved on this phone",
       "uploadsLater": "It uploads when your server can be reached.",
-      "yourVideo": "Your video"
+      "yourVideo": "Your video",
+      "counted_one": "We counted {{count}} rep. Is that right?",
+      "counted_other": "We counted {{count}} reps. Is that right?",
+      "adjust": "Adjust",
+      "hideAdjust": "Hide adjustments"
     },
     "joint": {
       "knee": "Knee",
@@ -15101,7 +15102,7 @@
       "record": "Record",
       "pickVideo": "Pick video",
       "privacy": "Videos stay on this phone and are not kept by SparkyFitness. Only the movement guide is saved. Only use videos you may use.",
-      "replay": "One rep from your guide. Drag to turn."
+      "summary": "Joint: {{joint}}. Filmed from: {{view}}."
     },
     "export": {
       "failed": "Could not export",

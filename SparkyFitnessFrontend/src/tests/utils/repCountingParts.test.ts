@@ -1,13 +1,10 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  buildBodyPose,
   buildCameraGuide,
   compareWithGuide,
-  replayPose,
   estimateReps,
   repRecordingSchema,
-  restingBodyPose,
   saveMovementGuideBodySchema,
   type CameraGuide,
   type PoseFrame,
@@ -89,13 +86,6 @@ describe('movement guides', () => {
     expect(result.guide.range.low).toBeLessThan(90);
     expect(result.guide.range.high).toBeGreaterThan(165);
     expect(result.guide.repMs).toBe(2000);
-    const replay = result.guide.replay!;
-    expect(replay.frames.length).toBeGreaterThan(1);
-    expect(replay.frames.length).toBeLessThanOrEqual(40);
-    // It loops.
-    expect(replayPose(replay, replay.stepMs * replay.frames.length)).toEqual(
-      replayPose(replay, 0)
-    );
     expect(
       saveMovementGuideBodySchema.safeParse({
         exercise_id: '3f8b6f0e-3b1a-4b53-9c59-0e8b7a1f2a11',
@@ -142,33 +132,6 @@ describe('movement guides', () => {
     expect(
       compareWithGuide([2000, 2000, 2000, 3000, 3200].map(rep), guide)
     ).toEqual({ depth: 'shallower', speed: 'slowing' });
-  });
-});
-
-describe('3D body pose', () => {
-  const length = (
-    a: readonly [number, number, number],
-    b: readonly [number, number, number]
-  ) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-
-  it('keeps limb lengths fixed and feet on the floor', () => {
-    let pose = restingBodyPose();
-    for (const frame of squatFrames(1)) {
-      pose = buildBodyPose(frame, pose, 0) ?? pose;
-      const { leftHip, leftKnee } = pose.points;
-      expect(length(leftHip, leftKnee)).toBeCloseTo(0.42, 2);
-      expect(
-        Math.min(...Object.values(pose.points).map((p) => p[1]))
-      ).toBeCloseTo(0, 5);
-    }
-  });
-
-  it('marks a hidden limb as unclear', () => {
-    const frame = squatFrames(1)[0]!;
-    frame.landmarks = frame.landmarks.map((p, i) =>
-      i === 27 ? { ...p, visibility: 0.1 } : p
-    );
-    expect(buildBodyPose(frame)?.unclear).toContain('leftAnkle');
   });
 });
 

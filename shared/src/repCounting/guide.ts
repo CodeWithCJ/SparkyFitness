@@ -1,6 +1,5 @@
 import { median } from '../utils/baselineBand.ts';
 import { readJoint } from './poseSignal.ts';
-import { buildGuideReplay, type GuideReplay } from './replay.ts';
 import type { MovementRange } from './repTracker.ts';
 import type { RepExerciseDefaults, CameraView } from './exerciseDefaults.ts';
 import {
@@ -27,8 +26,6 @@ export interface CameraGuide {
   /** Usual time for one rep. */
   repMs: number;
   reps: number;
-  /** One rep of the figure, to play again. Older guides have none. */
-  replay?: GuideReplay;
 }
 
 export interface WatchGuide {
@@ -138,7 +135,6 @@ export function buildCameraGuide(
       },
       repMs: Math.round(usualGap),
       reps: marks.length,
-      replay: buildGuideReplay(frames, marks),
     },
   };
 }

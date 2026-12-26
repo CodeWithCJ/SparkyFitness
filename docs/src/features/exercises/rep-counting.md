@@ -24,25 +24,26 @@ In an active workout, open the exercise menu and choose **Count reps with camera
 | Short reps           | Half movements, shown separately and not counted                                                  |
 | **Finish set**       | Ends counting and shows the number to confirm, with depth and speed notes if you saved a guide    |
 | **−** / **+**        | Correct the number                                                                                |
-| **Review movement**  | A 3D figure repeating what you did                                                                |
+| **Review movement**  | Your reps on a timeline, to fix the count                                                         |
 | **Save set**         | Logs the set                                                                                      |
 
 ## Movement guide: teach your own movement
 
-A guide tells the camera how **you** do an exercise. Open an exercise and choose **Movement guide**: on the phone pick a video to watch it back beside the figure, or record with the camera (body points only, no video), on the website upload one (up to 2 minutes and 500 MB). About 10 reps works best.
+A guide tells the camera how **you** do an exercise. Open an exercise and choose **Movement guide**: on the phone pick a video to watch it back with the body points on it, or record with the camera (body points only, no video), on the website upload one (up to 2 minutes and 500 MB). About 10 reps works best.
 
-| Control                        | What it does                                                                                                |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| Your video                     | A video you picked plays beside the figure, with the body points on it. Sets counted live are not recorded  |
-| Timeline, **Play** / **Pause** | Move to a moment, then add or remove a rep there. On the phone **1×** also switches to half speed           |
-| 3D figure                      | Repeats your movement; drag to turn it. It is an approximation, not a measurement                           |
-| **Add rep** / **Remove rep**   | Fix the marks the counter found                                                                             |
-| Joint, side, view              | Which joint moves, which side to watch and where you filmed from                                            |
-| **Reps you did**               | Your own count; it should match the marks                                                                   |
-| **Save as my guide**           | Saves the guide. It needs at least 5 clear reps                                                             |
-| **Reset to default**           | Removes your saved guides for this exercise                                                                 |
-| **Saved rep**                  | After saving, opening the guide again plays one rep of the figure on a loop. Drag to turn it                |
-| **Export recording**           | Saves a file of body points, rep count and exercise name that you can share if you want to report a problem |
+| Control                      | What it does                                                                                                |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Your video                   | A video you picked plays with the body points on it. Sets counted live are not recorded                     |
+| **We counted … reps**        | What the counter found. If it is right, save                                                                |
+| **Reps you did**             | Your own count; it should match the marks                                                                   |
+| **Adjust**                   | Opens the timeline and the settings below. It opens by itself when your count differs                       |
+| Timeline                     | Move to a moment, then add or remove a rep there. On the phone **1×** also switches to half speed           |
+| **Add rep** / **Remove rep** | Fix the marks the counter found                                                                             |
+| Joint, side, view            | Which joint moves, which side to watch and where you filmed from                                            |
+| **Save as my guide**         | Saves the guide. It needs at least 5 clear reps                                                             |
+| **Reset to default**         | Removes your saved guides for this exercise                                                                 |
+| **Saved guide**              | Opening the guide again shows the reps it learned from, the joint and the view                              |
+| **Export recording**         | Saves a file of body points, rep count and exercise name that you can share if you want to report a problem |
 
 With no connection, a guide saved on the phone is kept there and uploads when your server can be reached. The website needs a connection.
 
@@ -58,4 +59,4 @@ The video is analysed on your phone or in your browser. It is never uploaded or 
 
 ## Third-party software
 
-Body tracking uses [MediaPipe](https://github.com/google-ai-edge/mediapipe) Tasks Vision and its Pose Landmarker Full model (Google, Apache-2.0). Videos play with [expo-video](https://github.com/expo/expo) (MIT). The 3D figure is drawn with [three.js](https://github.com/mrdoob/three.js) (MIT), and on the phone with [expo-gl](https://github.com/expo/expo) (MIT).
+Body tracking uses [MediaPipe](https://github.com/google-ai-edge/mediapipe) Tasks Vision and its Pose Landmarker Full model (Google, Apache-2.0). Videos play with [expo-video](https://github.com/expo/expo) (MIT).

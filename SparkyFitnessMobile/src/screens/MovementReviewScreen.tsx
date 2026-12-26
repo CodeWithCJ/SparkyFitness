@@ -11,17 +11,13 @@ import {
   REP_EXERCISE_DEFAULTS,
   addMark,
   analyzeRecording,
-  buildBodyPose,
   buildCameraGuide,
   removeMark,
-  restingBodyPose,
-  type BodyPose,
   type BodySide,
   type CameraView,
   type RepJoint,
 } from '@workspace/shared';
 
-import BodyFigure3D from '../components/repCounting/BodyFigure3D';
 import PoseOverlay from '../components/repCounting/PoseOverlay';
 import SegmentedControl from '../components/SegmentedControl';
 import Button from '../components/ui/Button';
@@ -81,22 +77,13 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
   const count =
     trueCount ?? recording?.confirmedReps ?? analysis.marksMs.length;
 
-  // Every frame's figure is built once, so scrubbing backwards is smooth too.
-  const poses = useMemo(() => {
-    const built: { timeMs: number; pose: BodyPose }[] = [];
-    for (const frame of recording?.frames ?? []) {
-      const pose = buildBodyPose(frame, built.at(-1)?.pose ?? null);
-      built.push({ timeMs: frame.timeMs, pose: pose ?? restingBodyPose() });
-    }
-    return built;
-  }, [recording]);
-
-  const start = poses[0]?.timeMs ?? 0;
-  const end = poses.at(-1)?.timeMs ?? 0;
+  const start = recording?.frames[0]?.timeMs ?? 0;
+  const end = recording?.frames.at(-1)?.timeMs ?? 0;
   const length = Math.max(end - start, 1);
   const [playhead, setPlayhead] = useState(start);
   const [playing, setPlaying] = useState(false);
   const [slow, setSlow] = useState(false);
+  const [adjust, setAdjust] = useState(false);
 
   // Only a picked video can be watched back: camera sets are never recorded.
   const videoUri = recording?.videoUri ?? null;
@@ -104,20 +91,11 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
     created.muted = true;
   });
 
-  // With a video it keeps the time, so the figure and the graph follow it.
+  // With a video it keeps the time, so the dots and the graph follow it.
   useEffect(() => {
-    if (!playing) return;
-    if (videoUri) {
-      playVideo(player, slow ? 0.5 : 1);
-    }
+    if (!playing || !videoUri) return;
+    playVideo(player, slow ? 0.5 : 1);
     const timer = setInterval(() => {
-      if (!videoUri) {
-        setPlayhead((now) => {
-          const next = now + TICK_MS * (slow ? 0.5 : 1);
-          return next > end ? start : next;
-        });
-        return;
-      }
       const now = player.currentTime * 1000;
       if (now >= end) {
         seekVideo(player, start);
@@ -127,7 +105,7 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
     }, TICK_MS);
     return () => {
       clearInterval(timer);
-      if (videoUri) player.pause();
+      player.pause();
     };
   }, [playing, slow, start, end, player, videoUri]);
 
@@ -137,13 +115,10 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
     if (videoUri) seekVideo(player, next);
   };
 
-  const current =
-    poses.find((p) => p.timeMs >= playhead)?.pose ?? restingBodyPose();
-
   const graphWidth = width - 32;
   const graphHeight = 56;
-  const panelHeight = 260;
-  const panelWidth = videoUri ? (graphWidth - 8) / 2 : graphWidth;
+  const panelHeight = 360;
+  const panelWidth = graphWidth;
   // Where the picture sits inside its panel, so the dots land on the body.
   const aspect = recording?.aspectRatio ?? 0.5625;
   const pictureWidth = Math.min(panelWidth, panelHeight * aspect);
@@ -266,8 +241,8 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
           paddingBottom: insets.bottom + 24,
         }}
       >
-        <View className="flex-row gap-2">
-          {videoUri ? (
+        {videoUri ? (
+          <>
             <View
               className="bg-raised rounded-2xl overflow-hidden items-center justify-center"
               style={{ width: panelWidth, height: panelHeight }}
@@ -293,195 +268,201 @@ export default function MovementReviewScreen({ navigation, route }: Props) {
                 </View>
               </View>
             </View>
-          ) : null}
-          <View className="bg-raised rounded-2xl overflow-hidden">
-            <BodyFigure3D
-              pose={current}
-              joint={joint}
-              width={panelWidth}
-              height={panelHeight}
-              label={t('repCounting.review.figure', {
-                defaultValue:
-                  '3D figure repeating your movement. Drag to turn.',
-              })}
-            />
-          </View>
-        </View>
-        <Text className="text-text-secondary text-sm px-1">
-          {t('repCounting.review.approximate', {
-            defaultValue: 'Approximate movement · drag to turn',
+            <View className="flex-row gap-3">
+              <Button
+                variant="secondary"
+                className="px-6 py-2"
+                onPress={() => setPlaying((p) => !p)}
+              >
+                {playing
+                  ? t('repCounting.review.pause', { defaultValue: 'Pause' })
+                  : t('repCounting.review.play', { defaultValue: 'Play' })}
+              </Button>
+              <Button
+                variant="secondary"
+                className="px-5 py-2"
+                onPress={() => setSlow((s) => !s)}
+              >
+                {`${formatLocalizedNumber(slow ? 0.5 : 1)}×`}
+              </Button>
+            </View>
+          </>
+        ) : null}
+
+        <Text className="text-text-primary text-lg font-bold">
+          {t('repCounting.review.counted', {
+            count: analysis.marksMs.length,
+            defaultValue: 'We counted {{count}} reps. Is that right?',
+            defaultValue_one: 'We counted {{count}} rep. Is that right?',
+            defaultValue_other: 'We counted {{count}} reps. Is that right?',
           })}
         </Text>
-
-        <View className="flex-row gap-3">
-          <Button
-            variant="primary"
-            className="px-6 py-2"
-            onPress={() => setPlaying((p) => !p)}
-          >
-            {playing
-              ? t('repCounting.review.pause', { defaultValue: 'Pause' })
-              : t('repCounting.review.play', { defaultValue: 'Play' })}
-          </Button>
-          <Button
-            variant="secondary"
-            className="px-5 py-2"
-            onPress={() => setSlow((s) => !s)}
-          >
-            {`${formatLocalizedNumber(slow ? 0.5 : 1)}×`}
-          </Button>
-        </View>
-
-        <View
-          onStartShouldSetResponder={() => true}
-          onResponderGrant={(e) =>
-            seek(start + (e.nativeEvent.locationX / graphWidth) * length)
-          }
-          onResponderMove={(e) =>
-            seek(start + (e.nativeEvent.locationX / graphWidth) * length)
-          }
-        >
-          <Svg width={graphWidth} height={graphHeight} pointerEvents="none">
-            {analysis.unclear.map((range) => (
-              <Rect
-                key={range.fromMs}
-                x={x(range.fromMs)}
-                y={0}
-                width={x(range.toMs) - x(range.fromMs)}
-                height={graphHeight}
-                fill={warning}
-                opacity={0.18}
-              />
-            ))}
-            <Path d={path} stroke={accent} strokeWidth={2} fill="none" />
-            {marks.map((mark) => (
-              <Line
-                key={mark}
-                x1={x(mark)}
-                y1={graphHeight - 14}
-                x2={x(mark)}
-                y2={graphHeight}
-                stroke={accent}
-                strokeWidth={5}
-              />
-            ))}
-            <Line
-              x1={x(playhead)}
-              y1={0}
-              x2={x(playhead)}
-              y2={graphHeight}
-              stroke={text}
-              strokeWidth={2}
-            />
-          </Svg>
-        </View>
-
-        <View className="flex-row gap-3">
-          <Button
-            variant="secondary"
-            className="flex-1 py-3"
-            onPress={() => setEdited(addMark(marks, playhead))}
-          >
-            {t('repCounting.review.add', { defaultValue: 'Add rep' })}
-          </Button>
-          <Button
-            variant="secondary"
-            className="flex-1 py-3"
-            onPress={() => setEdited(removeMark(marks, playhead))}
-          >
-            {t('repCounting.review.remove', { defaultValue: 'Remove rep' })}
-          </Button>
-        </View>
-
-        <SegmentedControl<RepJoint>
-          segments={[
-            {
-              key: 'knee',
-              label: t('repCounting.joint.knee', { defaultValue: 'Knee' }),
-            },
-            {
-              key: 'hip',
-              label: t('repCounting.joint.hip', { defaultValue: 'Hip' }),
-            },
-            {
-              key: 'elbow',
-              label: t('repCounting.joint.elbow', { defaultValue: 'Elbow' }),
-            },
-            {
-              key: 'shoulder',
-              label: t('repCounting.joint.shoulder', {
-                defaultValue: 'Shoulder',
-              }),
-            },
-          ]}
-          activeKey={joint}
-          onSelect={(key) => {
-            setJoint(key);
-            setEdited(null);
-          }}
-        />
-        <SegmentedControl<BodySide | 'clearer'>
-          segments={[
-            {
-              key: 'clearer',
-              label: t('repCounting.side.clearer', {
-                defaultValue: 'Clearer side',
-              }),
-            },
-            {
-              key: 'left',
-              label: t('repCounting.side.left', { defaultValue: 'Left' }),
-            },
-            {
-              key: 'right',
-              label: t('repCounting.side.right', { defaultValue: 'Right' }),
-            },
-          ]}
-          activeKey={side}
-          onSelect={setSide}
-        />
-        <SegmentedControl<CameraView>
-          segments={[
-            {
-              key: 'front',
-              label: t('repCounting.view.front', { defaultValue: 'Front' }),
-            },
-            {
-              key: 'diagonal',
-              label: t('repCounting.view.diagonal', {
-                defaultValue: 'Diagonal',
-              }),
-            },
-            {
-              key: 'side',
-              label: t('repCounting.view.side', { defaultValue: 'Side' }),
-            },
-          ]}
-          activeKey={view}
-          onSelect={setView}
-        />
-
         {stepper(
           t('repCounting.review.trueCount', { defaultValue: 'Reps you did' }),
           count,
-          setTrueCount
-        )}
-        <Text
-          className={
-            marks.length === count ? 'text-text-success' : 'text-text-warning'
+          (next) => {
+            setTrueCount(next);
+            if (next !== marks.length) setAdjust(true);
           }
+        )}
+        {marks.length !== count ? (
+          <Text className="text-text-warning">
+            {t('repCounting.review.mismatch', {
+              defaultValue:
+                'You did {{done}} but {{marked}} are marked. Add or remove marks.',
+              done: count,
+              marked: marks.length,
+            })}
+          </Text>
+        ) : null}
+        <Button
+          variant="ghost"
+          className="self-start"
+          accessibilityState={{ expanded: adjust }}
+          onPress={() => setAdjust((open) => !open)}
         >
-          {marks.length === count
-            ? t('repCounting.review.match', {
-                defaultValue: 'The marks match your count.',
+          {adjust
+            ? t('repCounting.review.hideAdjust', {
+                defaultValue: 'Hide adjustments',
               })
-            : t('repCounting.review.mismatch', {
-                defaultValue:
-                  'You did {{done}} but {{marked}} are marked. Add or remove marks.',
-                done: count,
-                marked: marks.length,
-              })}
-        </Text>
+            : t('repCounting.review.adjust', { defaultValue: 'Adjust' })}
+        </Button>
+
+        {adjust ? (
+          <>
+            <View
+              onStartShouldSetResponder={() => true}
+              onResponderGrant={(e) =>
+                seek(start + (e.nativeEvent.locationX / graphWidth) * length)
+              }
+              onResponderMove={(e) =>
+                seek(start + (e.nativeEvent.locationX / graphWidth) * length)
+              }
+            >
+              <Svg width={graphWidth} height={graphHeight} pointerEvents="none">
+                {analysis.unclear.map((range) => (
+                  <Rect
+                    key={range.fromMs}
+                    x={x(range.fromMs)}
+                    y={0}
+                    width={x(range.toMs) - x(range.fromMs)}
+                    height={graphHeight}
+                    fill={warning}
+                    opacity={0.18}
+                  />
+                ))}
+                <Path d={path} stroke={accent} strokeWidth={2} fill="none" />
+                {marks.map((mark) => (
+                  <Line
+                    key={mark}
+                    x1={x(mark)}
+                    y1={graphHeight - 14}
+                    x2={x(mark)}
+                    y2={graphHeight}
+                    stroke={accent}
+                    strokeWidth={5}
+                  />
+                ))}
+                <Line
+                  x1={x(playhead)}
+                  y1={0}
+                  x2={x(playhead)}
+                  y2={graphHeight}
+                  stroke={text}
+                  strokeWidth={2}
+                />
+              </Svg>
+            </View>
+
+            <View className="flex-row gap-3">
+              <Button
+                variant="secondary"
+                className="flex-1 py-3"
+                onPress={() => setEdited(addMark(marks, playhead))}
+              >
+                {t('repCounting.review.add', { defaultValue: 'Add rep' })}
+              </Button>
+              <Button
+                variant="secondary"
+                className="flex-1 py-3"
+                onPress={() => setEdited(removeMark(marks, playhead))}
+              >
+                {t('repCounting.review.remove', { defaultValue: 'Remove rep' })}
+              </Button>
+            </View>
+
+            <SegmentedControl<RepJoint>
+              segments={[
+                {
+                  key: 'knee',
+                  label: t('repCounting.joint.knee', { defaultValue: 'Knee' }),
+                },
+                {
+                  key: 'hip',
+                  label: t('repCounting.joint.hip', { defaultValue: 'Hip' }),
+                },
+                {
+                  key: 'elbow',
+                  label: t('repCounting.joint.elbow', {
+                    defaultValue: 'Elbow',
+                  }),
+                },
+                {
+                  key: 'shoulder',
+                  label: t('repCounting.joint.shoulder', {
+                    defaultValue: 'Shoulder',
+                  }),
+                },
+              ]}
+              activeKey={joint}
+              onSelect={(key) => {
+                setJoint(key);
+                setEdited(null);
+              }}
+            />
+            <SegmentedControl<BodySide | 'clearer'>
+              segments={[
+                {
+                  key: 'clearer',
+                  label: t('repCounting.side.clearer', {
+                    defaultValue: 'Clearer side',
+                  }),
+                },
+                {
+                  key: 'left',
+                  label: t('repCounting.side.left', { defaultValue: 'Left' }),
+                },
+                {
+                  key: 'right',
+                  label: t('repCounting.side.right', { defaultValue: 'Right' }),
+                },
+              ]}
+              activeKey={side}
+              onSelect={setSide}
+            />
+            <SegmentedControl<CameraView>
+              segments={[
+                {
+                  key: 'front',
+                  label: t('repCounting.view.front', { defaultValue: 'Front' }),
+                },
+                {
+                  key: 'diagonal',
+                  label: t('repCounting.view.diagonal', {
+                    defaultValue: 'Diagonal',
+                  }),
+                },
+                {
+                  key: 'side',
+                  label: t('repCounting.view.side', { defaultValue: 'Side' }),
+                },
+              ]}
+              activeKey={view}
+              onSelect={setView}
+            />
+          </>
+        ) : null}
+
         <Button
           variant="primary"
           className="py-3"

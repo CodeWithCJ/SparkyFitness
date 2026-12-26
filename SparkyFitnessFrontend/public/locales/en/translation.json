@@ -14751,9 +14751,6 @@
       "tooFew": "At least 5 clear reps are needed",
       "tooSmall": "That joint barely moved",
       "saveFailed": "Could not save the guide",
-      "figure": "3D figure repeating your movement. Drag to turn.",
-      "noThreeD": "The 3D figure is not available in this browser.",
-      "approximate": "Approximate movement. Drag the figure to turn it.",
       "position": "Position in the video",
       "add": "Add rep",
       "remove": "Remove rep",
@@ -14761,9 +14758,10 @@
       "side": "Side",
       "angle": "Filmed from",
       "trueCount": "Reps you did",
-      "match": "The marks match your count.",
       "mismatch": "You did {{done}} but {{marked}} are marked. Add or remove marks.",
-      "save": "Save as my guide"
+      "save": "Save as my guide",
+      "counted": "We counted {{count}} reps. Is that right?",
+      "adjust": "Adjust"
     },
     "guide": {
       "titleFor": "Movement guide for {{name}}",
@@ -14771,7 +14769,7 @@
       "saved": "A saved guide is in use.",
       "reset": "Reset to default",
       "title": "Movement guide",
-      "replay": "One rep from your guide. Drag to turn."
+      "summary": "Taught from {{count}} reps. Joint: {{joint}}. Filmed from: {{view}}."
     },
     "joint": {
       "knee": "Knee",
