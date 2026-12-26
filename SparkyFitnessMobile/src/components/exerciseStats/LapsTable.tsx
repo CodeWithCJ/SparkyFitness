@@ -45,6 +45,7 @@ const LapsTable: React.FC<LapsTableProps> = ({
   const showLapType = laps.some(
     (lap) => lap.lapType != null && lap.lapType !== 'active'
   );
+  const lapColumn = showLapType ? 'w-24' : 'w-10';
   const lapTypeLabels: Record<LapType, string> = {
     warmup: t('exerciseStatistics.cardio.lapsTable.type.warmup', {
       defaultValue: 'Warm-up',
@@ -66,11 +67,7 @@ const LapsTable: React.FC<LapsTableProps> = ({
   return (
     <View testID="laps-table">
       <View className="flex-row items-center pb-2 border-b border-border-subtle">
-        <Text
-          className={`text-text-muted text-xs ${
-            showLapType ? 'w-24' : 'w-10'
-          }`}
-        >
+        <Text className={`text-text-muted text-xs ${lapColumn}`}>
           {t('exerciseStatistics.cardio.lapsTable.lap', {
             defaultValue: 'Lap',
           })}
@@ -124,7 +121,8 @@ const LapsTable: React.FC<LapsTableProps> = ({
             accessibilityLabel={
               showLapType && lap.lapType
                 ? t('exerciseStatistics.cardio.lapsTable.lapKindA11y', {
-                    defaultValue: 'Lap {{lap}}, {{kind}}, show it on the charts',
+                    defaultValue:
+                      'Lap {{lap}}, {{kind}}, show it on the charts',
                     lap: lap.index,
                     kind: lapTypeLabels[lap.lapType],
                   })
@@ -137,7 +135,7 @@ const LapsTable: React.FC<LapsTableProps> = ({
               selected ? 'bg-raised' : ''
             }`}
           >
-            <View className={showLapType ? 'w-24' : 'w-10'}>
+            <View className={lapColumn}>
               <Text
                 className={`text-sm ${
                   selected
