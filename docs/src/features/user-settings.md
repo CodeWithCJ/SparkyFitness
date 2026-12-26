@@ -41,6 +41,7 @@ If a section you expect is missing, the feature behind it is off in **Settings â
 | Tabs | [Which tabs show in the top bar and the + menu](/features/settings/features-and-tabs) |
 | Heart Rate Zones | [Max, resting rate and the five zone floors](/features/exercises/heart-rate-zones) |
 | Family Access | [Invitations and what each person may do](/features/settings/family-access) |
+| Account History | [Who did what to your account](/features/account-recovery#account-history) |
 | Data Management | [Import a food list or diary, export, delete synced data](/features/settings/data-management) |
 | Account Security | [Email, password, passkeys, two-factor login](/features/settings/login-management) |
 
