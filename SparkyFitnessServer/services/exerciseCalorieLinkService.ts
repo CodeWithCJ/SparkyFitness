@@ -344,14 +344,17 @@ async function getCalorieLinkSuggestions(
              AND sibling.calorie_link_id IS DISTINCT FROM $4::uuid
          )
          AND entry_date = $2::date
-         AND source IS NOT NULL AND lower(trim(source)) NOT IN ('manual', 'sparky')
-         AND lower(trim(source)) NOT IN ('', 'hevy', 'workout preset', 'workout plan')
-         AND source_id IS NOT NULL
+         -- From a synced workout a hand-logged one can be picked too.
+         AND ($5::boolean
+           AND lower(trim(COALESCE(source, ''))) IN ('', 'manual', 'sparky', 'hevy')
+           OR source IS NOT NULL AND lower(trim(source)) NOT IN ('manual', 'sparky')
+             AND lower(trim(source)) NOT IN ('', 'hevy', 'workout preset', 'workout plan')
+             AND source_id IS NOT NULL)
          AND exercise_name IS DISTINCT FROM 'Active Calories'
          AND id <> ALL($3::uuid[])
          AND (calorie_link_id IS NULL OR calorie_link_id = $4::uuid)
        ORDER BY entry_time ASC NULLS LAST, sort_order ASC NULLS LAST, created_at ASC`,
-      [userId, first.entry_date, workoutIds, linkId ?? null]
+      [userId, first.entry_date, workoutIds, linkId ?? null, anchorSynced]
     );
 
     // A synced strength session is several rows under one session id; offer it
@@ -371,7 +374,12 @@ async function getCalorieLinkSuggestions(
       const linkedToThis = rows.some(
         (row) => linkId && row.calorie_link_id === linkId
       );
-      if (anchorSynced && !linkedToThis && !canPairSynced(workout, rows, tz)) {
+      if (
+        anchorSynced &&
+        !linkedToThis &&
+        !isLoggedWorkoutSource(head.source) &&
+        !canPairSynced(workout, rows, tz)
+      ) {
         continue;
       }
       const isSession = head.exercise_preset_entry_id !== null;
@@ -470,7 +478,7 @@ async function getCalorieLinkSuggestions(
   }
 }
 
-async function clearLinkWithClient(
+export async function clearCalorieLinkWithClient(
   client: PoolClient,
   userId: string,
   linkId: string
@@ -1155,6 +1163,7 @@ export async function getUnlinkedSyncedWorkout(
   entry_date: string;
   entry_time: string | null;
   name: string | null;
+  calories_burned: number;
 }> {
   const client = await getClient(userId, actingUserId);
   try {
@@ -1184,6 +1193,7 @@ export async function getUnlinkedSyncedWorkout(
       entry_time:
         rows.find((row) => row.entry_time)?.entry_time?.slice(0, 5) ?? null,
       name: preset?.rows[0]?.name ?? first.exercise_name,
+      calories_burned: rows.reduce((sum, row) => sum + row.calories_burned, 0),
     };
   } finally {
     client.release();
@@ -1257,6 +1267,46 @@ export async function setCalorieLinkWithClient(
     : [picked];
   const workoutIds = new Set(workout.map((row) => row.id));
   const anchorSynced = isSyncedAnchor(workout);
+  // Picked from the synced side: the same link, made from the logged workout.
+  if (anchorSynced && isLoggedWorkoutSource(picked.source)) {
+    if (picked.entry_date !== workout[0]!.entry_date) {
+      throw new CalorieLinkError('Both workouts must be on the same day.', 400);
+    }
+    if (existingLinkId) {
+      await clearCalorieLinkWithClient(client, userId, existingLinkId);
+    }
+    const flip = (side: 'this' | 'other' | undefined) =>
+      side && (side === 'this' ? 'other' : 'this');
+    await setCalorieLinkWithClient(client, userId, tz, picked.id, {
+      synced_entry_id: entryId,
+      resolution: mirrorResolution(body.resolution, 'secondary'),
+      custom_calories: body.custom_calories,
+      ...(body.supplies
+        ? {
+            supplies: Object.fromEntries(
+              LINK_SUPPLY_GROUPS.flatMap((group) => {
+                const side = flip(body.supplies?.[group]);
+                return side ? [[group, side]] : [];
+              })
+            ),
+          }
+        : {}),
+    });
+    const counted = await client.query<{
+      id: string;
+      calories_applied: number | null;
+    }>(
+      `SELECT id, calories_applied::float8 AS calories_applied
+       FROM exercise_entries WHERE user_id = $1 AND id = ANY($2::uuid[])`,
+      [userId, [...workoutIds]]
+    );
+    return {
+      applied: counted.rows.map((row) => ({
+        entry_id: row.id,
+        calories_applied: row.calories_applied,
+      })),
+    };
+  }
   if (
     anchorSynced &&
     syncedRows.length > 0 &&
@@ -1329,7 +1379,8 @@ export async function setCalorieLinkWithClient(
   // needs the role stored, as two synced workouts do.
   const storesRole = !isCalorieLinkWorkoutSource(workout[0]!.source);
 
-  if (existingLinkId) await clearLinkWithClient(client, userId, existingLinkId);
+  if (existingLinkId)
+    await clearCalorieLinkWithClient(client, userId, existingLinkId);
   await forgetLinksOfEntriesWithClient(client, userId, [
     ...workoutIds,
     ...syncedRows.map((row) => row.id),
@@ -1433,7 +1484,7 @@ async function clearCalorieLink(
     if (!linkId) {
       throw new CalorieLinkError('This workout is not linked.', 404);
     }
-    await clearLinkWithClient(client, userId, linkId);
+    await clearCalorieLinkWithClient(client, userId, linkId);
     await forgetLinksOfEntriesWithClient(
       client,
       userId,

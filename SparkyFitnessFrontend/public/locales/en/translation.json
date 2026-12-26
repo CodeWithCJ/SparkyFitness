@@ -1620,7 +1620,8 @@
       "linkError": "Failed to link the workouts.",
       "unlinked": "Workouts unlinked. Each counts its own calories again.",
       "unlinkError": "Failed to unlink the workouts.",
-      "loadError": "Could not load synced workouts."
+      "loadError": "Could not load synced workouts.",
+      "replaceWarning": "This replaces the current link. The workout linked now is shown and counted on its own again."
     },
     "editExerciseEntryDialog": {
       "setLabel": "Set",

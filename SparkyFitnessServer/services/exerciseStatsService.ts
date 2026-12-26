@@ -770,8 +770,10 @@ async function queryExerciseActivities(
       );
     }
 
-    const whereSql = whereClauses.join(' AND ');
+    let whereSql = whereClauses.join(' AND ');
 
+    // A linked run is listed once: the copy that supplies the distance.
+    whereSql += ` AND NOT (COALESCE(distance, 0) > 0 AND ${coveredByLinkedSyncSql('exercise_entries', 'distance')})`;
     const countSql = `SELECT COUNT(*) FROM public.exercise_entries WHERE ${whereSql}`;
     const countResult = await client.query(countSql, params);
     const totalCount = parseInt(String(countResult.rows[0]?.count || '0'), 10);
@@ -1349,6 +1351,7 @@ async function getMatchedCourses(
         AND duration_minutes > 0
         AND exercise_name != 'Active Calories'
         AND NOT ${mobilityPredicateSql()}
+        AND NOT ${coveredByLinkedSyncSql('exercise_entries', 'distance')}
       GROUP BY LOWER(exercise_name), exercise_name, category
       HAVING COUNT(id) >= 2
       ORDER BY activity_count DESC
@@ -1370,6 +1373,7 @@ async function getMatchedCourses(
         FROM public.exercise_entries
         WHERE user_id = $1 AND LOWER(exercise_name) = $2
           AND NOT ${mobilityPredicateSql()}
+          AND NOT ${coveredByLinkedSyncSql('exercise_entries', 'distance')}
         ORDER BY entry_date DESC
         LIMIT ${COURSE_MAX_ACTIVITIES}
       `;

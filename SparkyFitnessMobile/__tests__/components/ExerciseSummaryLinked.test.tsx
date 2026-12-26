@@ -57,7 +57,8 @@ describe('ExerciseSummary with a linked workout', () => {
 
     expect(view.queryByTestId('row-synced')).toBeNull();
     fireEvent.press(view.getByTestId('row-logged'));
-    expect(onPressWorkout).toHaveBeenCalledWith(logged);
+    // The second argument is the copy that recorded the map and heart rate.
+    expect(onPressWorkout).toHaveBeenCalledWith(logged, synced);
 
     fireEvent.press(view.getByTestId('linked-workout-link-1'));
     expect(view.getByTestId('row-synced')).toBeTruthy();

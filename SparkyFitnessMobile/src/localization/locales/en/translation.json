@@ -5795,7 +5795,8 @@
     "takeFrom": "Take from",
     "noOverlap": "These two do not overlap in time. Check they are the same workout.",
     "added": "Added automatically",
-    "addExercises": "Add exercises"
+    "addExercises": "Add exercises",
+    "replaceWarning": "This replaces the current link. The workout linked now is shown and counted on its own again."
   },
   "activityDetail": {
     "errors": {

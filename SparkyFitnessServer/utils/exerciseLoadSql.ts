@@ -281,7 +281,8 @@ export function coveredByLinkedSyncSql(
     | 'duration_minutes'
     | 'steps'
     | 'elevation_gain_meters'
-    | 'avg_heart_rate',
+    | 'avg_heart_rate'
+    | 'water_estimated',
   partnerSql?: (partnerAlias: string) => string,
   // What the supplying entry has for the column, when the caller counts more
   // than the stored value (a duration taken from set timing).
@@ -316,6 +317,20 @@ export function supersededSetsSql(entryAlias: string): string {
               AND 'exercises' = ANY(${linkSuppliesSql('linked')})
               AND (linked_set.reps > 0 OR linked_set.weight > 0
                 OR linked_set.duration > 0)))`;
+}
+
+/**
+ * True for a linked entry that is the other copy of the workout shown: the
+ * other side supplies the exercises. For counting rows rather than sessions.
+ */
+export function linkedCopySql(entryAlias: string): string {
+  const e = entryAlias;
+  return `(NOT ('exercises' = ANY(${linkSuppliesSql(e)})) AND EXISTS (
+            SELECT 1 FROM public.exercise_entries linked
+            WHERE linked.user_id = ${e}.user_id
+              AND linked.calorie_link_id = ${effectiveLinkSql(e)}
+              AND linked.entry_date = ${e}.entry_date
+              AND 'exercises' = ANY(${linkSuppliesSql('linked')})))`;
 }
 
 /**

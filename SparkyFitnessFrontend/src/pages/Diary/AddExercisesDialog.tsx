@@ -55,8 +55,13 @@ const AddExercisesDialog: React.FC<AddExercisesDialogProps> = ({
     const chosen =
       presetData?.presets.find((item) => String(item.id) === id) ?? null;
     setPreset(chosen);
-    form.setExercises(
-      chosen?.exercises.map((exercise) => ({
+    // "No template" leaves the list alone, and picking a first template keeps
+    // what was added by hand.
+    if (!chosen) return;
+    const byHand = preset ? [] : form.exercises;
+    form.setExercises([
+      ...byHand,
+      ...chosen.exercises.map((exercise) => ({
         ...exercise,
         id: generateClientId(),
         sets: exercise.sets.map((set) => ({
@@ -64,8 +69,8 @@ const AddExercisesDialog: React.FC<AddExercisesDialogProps> = ({
           id: generateClientId(),
           weight: set.weight != null ? Number(set.weight) : null,
         })),
-      })) ?? []
-    );
+      })),
+    ]);
   };
 
   const save = async () => {

@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import {
   captureSessionCalorieLinkWithClient,
+  clearCalorieLinksForPresetEntryWithClient,
   restoreSessionCalorieLinkWithClient,
 } from './exerciseCalorieLinkService.js';
 import { getClient } from '../db/poolManager.js';
@@ -2577,6 +2578,16 @@ async function updateGroupedWorkoutSession(
       );
     }
     const targetEntryDate = updateData.entry_date || existingSession.entry_date;
+    if (targetEntryDate !== existingSession.entry_date) {
+      // Moving the session ends its link. Cleared before the capture below, so
+      // the edit does not put the moved entries back in it.
+      await captureSessionCalorieLinkWithClient(client, userId, presetEntryId);
+      await clearCalorieLinksForPresetEntryWithClient(
+        client,
+        userId,
+        presetEntryId
+      );
+    }
     if (updateData.exercises !== undefined) {
       if (!canEditGroupedWorkout(existingSession.source)) {
         throw createServiceError(

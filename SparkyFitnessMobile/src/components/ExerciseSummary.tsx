@@ -24,7 +24,11 @@ import {
 interface ExerciseSummaryProps {
   exerciseEntries: ExerciseSessionResponse[];
   entryDate: string;
-  onPressWorkout?: (session: ExerciseSessionResponse) => void;
+  /** `recording` is the linked copy that supplies the route, when that is not the one shown. */
+  onPressWorkout?: (
+    session: ExerciseSessionResponse,
+    recording?: ExerciseSessionResponse
+  ) => void;
   onAddExercise?: () => void;
   /** A card shown with the workout-plan banners, e.g. today's training program. */
   programBanner?: React.ReactNode;
@@ -298,12 +302,13 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
 
   const renderRow = (
     shown: ExerciseSessionResponse,
-    stored: ExerciseSessionResponse
+    stored: ExerciseSessionResponse,
+    recording?: ExerciseSessionResponse
   ) => (
     <SwipeableExerciseRow
       session={shown}
       entryDate={entryDate}
-      onPress={() => onPressWorkout?.(stored)}
+      onPress={() => onPressWorkout?.(stored, recording)}
       getImageSource={getImageSource}
       weightUnit={weightUnit}
       distanceUnit={distanceUnit}
@@ -332,7 +337,11 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
                 linked && session.type === 'individual'
                   ? { ...session, calories_burned: linked.countedCalories }
                   : session,
-                linked?.suppliedBy.exercises ?? session
+                linked?.suppliedBy.exercises ?? session,
+                linked &&
+                  linked.suppliedBy.route !== linked.suppliedBy.exercises
+                  ? linked.suppliedBy.route
+                  : undefined
               )}
               {linked && (
                 <LinkedWorkoutBar

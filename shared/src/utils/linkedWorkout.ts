@@ -84,6 +84,26 @@ export function defaultLinkSupplies(
   };
 }
 
+/**
+ * The defaults as the link screen shows them, seen from the workout it was
+ * opened from. `otherIsLogged`: a hand-logged workout picked from a synced one.
+ */
+export function defaultLinkSuppliesSeenFrom(
+  mine: LinkSideDetails,
+  other: LinkSideDetails,
+  otherIsLogged: boolean
+): Record<LinkSupplyGroup, 'this' | 'other'> {
+  const choice = otherIsLogged
+    ? defaultLinkSupplies(other, mine)
+    : defaultLinkSupplies(mine, other);
+  const mySide: LinkSide = otherIsLogged ? 'synced' : 'logged';
+  return {
+    exercises: choice.exercises === mySide ? 'this' : 'other',
+    route: choice.route === mySide ? 'this' : 'other',
+    heart_rate: choice.heart_rate === mySide ? 'this' : 'other',
+  };
+}
+
 /** The `link_supplies` value the rows of one side store. */
 export function linkSuppliesOfSide(
   choice: LinkSupplyChoice,
@@ -408,4 +428,34 @@ export function mergeLinkedSessions(
     }
   }
   return result;
+}
+
+/** A day's steps from its workouts, counting a linked pair once. */
+export function countedActivitySteps(
+  sessions: readonly ExerciseSessionResponse[]
+): number {
+  return mergeLinkedSessions(sessions).reduce(
+    (total, { session, linked }) =>
+      total +
+      (linked
+        ? (linked.stats.steps ?? 0)
+        : sessionEntries(session).reduce(
+            (sum, entry) => sum + (Number(entry.steps) || 0),
+            0
+          )),
+    0
+  );
+}
+
+/**
+ * The calories a new link counts. The watch's, unless it recorded none and
+ * the other copy has an estimate, which would otherwise count as 0.
+ */
+export function defaultLinkResolution(
+  anchorSynced: boolean,
+  anchorCalories: number,
+  otherCalories: number
+): 'sparkyfitness' | 'synced' {
+  if (anchorSynced) return anchorCalories > 0 ? 'sparkyfitness' : 'synced';
+  return otherCalories > 0 || anchorCalories <= 0 ? 'synced' : 'sparkyfitness';
 }

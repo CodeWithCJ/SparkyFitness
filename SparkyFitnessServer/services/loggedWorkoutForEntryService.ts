@@ -132,7 +132,8 @@ async function create(
       if (!anchor) return;
       await setCalorieLinkWithClient(client, userId, tz, anchor.id, {
         synced_entry_id: syncedEntryId,
-        resolution: 'synced',
+        // A copy with no calories must not turn the workout's into 0.
+        resolution: synced.calories_burned > 0 ? 'synced' : 'sparkyfitness',
       });
     }
   );

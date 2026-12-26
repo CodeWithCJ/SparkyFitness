@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  countedActivitySteps,
+  defaultLinkResolution,
   defaultLinkSupplies,
+  defaultLinkSuppliesSeenFrom,
   linkSuppliesOfSide,
   mergeLinkedSessions,
   type ExerciseSessionResponse,
@@ -196,5 +199,57 @@ describe('mergeLinkedSessions', () => {
     expect(mergeLinkedSessions([logged])).toEqual([
       { session: logged, linked: null },
     ]);
+  });
+});
+
+describe('countedActivitySteps', () => {
+  const walk = (id: string, steps: number, link: string | null) =>
+    session({
+      id,
+      source: 'Garmin',
+      calorie_link_id: link,
+      calorie_link_role: id === 'a' ? 'primary' : 'secondary',
+      calories_burned: 100,
+      duration_minutes: 30,
+      steps,
+    });
+
+  it('counts the steps of a linked pair once', () => {
+    expect(
+      countedActivitySteps([walk('a', 4000, 'l'), walk('b', 4200, 'l')])
+    ).toBe(4200);
+  });
+
+  it('adds the steps of two workouts that are not linked', () => {
+    expect(
+      countedActivitySteps([walk('a', 4000, null), walk('b', 4200, null)])
+    ).toBe(8200);
+  });
+});
+
+describe('defaultLinkResolution', () => {
+  it('counts the watch, unless it recorded no calories', () => {
+    expect(defaultLinkResolution(false, 300, 250)).toBe('synced');
+    expect(defaultLinkResolution(false, 300, 0)).toBe('sparkyfitness');
+    expect(defaultLinkResolution(true, 250, 300)).toBe('sparkyfitness');
+    expect(defaultLinkResolution(true, 0, 300)).toBe('synced');
+  });
+});
+
+describe('defaultLinkSuppliesSeenFrom', () => {
+  const watch = { ...nothing, duration_minutes: 42, avg_heart_rate: 140 };
+  const mine = { ...nothing, set_count: 3, duration_minutes: 30 };
+
+  it('gives the same choice from either side of the pair', () => {
+    expect(defaultLinkSuppliesSeenFrom(mine, watch, false)).toEqual({
+      exercises: 'this',
+      route: 'other',
+      heart_rate: 'other',
+    });
+    expect(defaultLinkSuppliesSeenFrom(watch, mine, true)).toEqual({
+      exercises: 'other',
+      route: 'this',
+      heart_rate: 'this',
+    });
   });
 });

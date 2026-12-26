@@ -17,7 +17,9 @@ import Toast from 'react-native-toast-message';
 import { useCSSVariable } from 'uniwind';
 import {
   CALORIE_LINK_RESOLUTIONS,
-  defaultLinkSupplies,
+  defaultLinkSuppliesSeenFrom,
+  defaultLinkResolution,
+  isLoggedWorkoutSource,
   type CalorieLinkCandidate,
   type CalorieLinkResolution,
   type EnergyUnit,
@@ -114,9 +116,11 @@ const LinkSyncedWorkoutSheet = forwardRef<
     // A new link counts the watch; between two synced copies, this one.
     setResolution(
       data.link?.resolution ??
-        (data.anchor_synced && data.manual_total_calories > 0
-          ? 'sparkyfitness'
-          : 'synced')
+        defaultLinkResolution(
+          data.anchor_synced === true,
+          data.manual_total_calories,
+          best?.calories_burned ?? 0
+        )
     );
     setChosen({});
     setCustomText(
@@ -142,15 +146,17 @@ const LinkSyncedWorkoutSheet = forwardRef<
   );
   const supplies = useMemo((): LinkSupplies => {
     if (!data?.details || !selected?.details) return {};
-    const defaults = defaultLinkSupplies(data.details, selected.details);
+    const defaults = defaultLinkSuppliesSeenFrom(
+      data.details,
+      selected.details,
+      data.anchor_synced === true && isLoggedWorkoutSource(selected.source)
+    );
     const stored =
       data.link?.synced_entry_id === selected.id
         ? data.link.supplies
         : undefined;
     return {
-      exercises: defaults.exercises === 'logged' ? 'this' : 'other',
-      route: defaults.route === 'logged' ? 'this' : 'other',
-      heart_rate: defaults.heart_rate === 'logged' ? 'this' : 'other',
+      ...defaults,
       ...stored,
       ...chosen,
     };
@@ -160,6 +166,10 @@ const LinkSyncedWorkoutSheet = forwardRef<
     !!selected &&
     (resolution !== 'custom' || (!isNaN(customValue) && customValue >= 0));
   const busy = setLink.isPending || clearLink.isPending;
+  const replacesLink =
+    !!data?.link?.synced_entry_id &&
+    !!selected &&
+    selected.id !== data.link.synced_entry_id;
 
   const handleLink = useCallback(async () => {
     if (!selected) return;
@@ -180,14 +190,32 @@ const LinkSyncedWorkoutSheet = forwardRef<
       });
       return;
     }
+    // Picked from the synced side, the link is stored from the logged one.
+    const mirrored =
+      data?.anchor_synced && isLoggedWorkoutSource(selected.source)
+        ? resolution === 'sparkyfitness'
+          ? 'synced'
+          : resolution === 'synced'
+            ? 'sparkyfitness'
+            : resolution
+        : resolution;
     onLinkChange?.(
-      resolution,
+      mirrored,
       Object.fromEntries(
         result.applied.map((row) => [row.entry_id, row.calories_applied])
       )
     );
     bottomSheetRef.current?.dismiss();
-  }, [selected, setLink, resolution, supplies, customValue, onLinkChange, t]);
+  }, [
+    data,
+    selected,
+    setLink,
+    resolution,
+    supplies,
+    customValue,
+    onLinkChange,
+    t,
+  ]);
 
   const handleUnlink = useCallback(async () => {
     try {
@@ -266,6 +294,15 @@ const LinkSyncedWorkoutSheet = forwardRef<
         onPress={() => {
           setSelectedId(candidate.id);
           setChosen({});
+          if (data && !data.link) {
+            setResolution(
+              defaultLinkResolution(
+                data.anchor_synced === true,
+                manual,
+                candidate.calories_burned
+              )
+            );
+          }
         }}
         activeOpacity={0.7}
         accessibilityRole="radio"
@@ -433,6 +470,18 @@ const LinkSyncedWorkoutSheet = forwardRef<
                   testID="link-custom-calories"
                 />
               </View>
+            )}
+
+            {replacesLink && (
+              <Text
+                className="text-sm text-text-danger mt-3"
+                accessibilityRole="alert"
+              >
+                {t('calorieLink.replaceWarning', {
+                  defaultValue:
+                    'This replaces the current link. The workout linked now is shown and counted on its own again.',
+                })}
+              </Text>
             )}
 
             <View className="mt-4" style={{ gap: 8 }}>

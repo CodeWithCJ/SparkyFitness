@@ -13,6 +13,7 @@ import { getClient } from '../db/poolManager.js';
 import {
   clearCalorieLink,
   clearCalorieLinkOfEntryWithClient,
+  setCalorieLinkWithClient,
   clearCalorieLinksOfEntriesWithClient,
   restoreSessionCalorieLinkWithClient,
   getCalorieLinkSuggestions,
@@ -1134,5 +1135,48 @@ describe('restoreSessionCalorieLinkWithClient', () => {
       link
     );
     expect(query).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('setCalorieLinkWithClient from a synced workout', () => {
+  it('stores a picked logged workout as the logged side', async () => {
+    const row = (id: string, source: string, calories: number) => ({
+      id,
+      source,
+      source_id: source === 'manual' ? null : `${id}-source`,
+      entry_date: '2026-10-23',
+      entry_time: '10:00:00',
+      record_timezone: 'UTC',
+      duration_minutes: 30,
+      calories_burned: calories,
+      calories_applied: null,
+      calorie_link_id: null,
+      link_supplies: null,
+      exercise_preset_entry_id: null,
+      exercise_name: 'Walking',
+      set_count: 0,
+    });
+    const rows = [row('watch', 'Garmin', 300), row('mine', 'manual', 280)];
+    const query = vi.fn(async (sql: string, params?: unknown[]) => ({
+      rows:
+        String(sql).includes('FROM exercise_entries') &&
+        String(sql).includes('exercise_name')
+          ? rows.filter((item) => item.id === params?.[0])
+          : [],
+    }));
+
+    // "this" is the watch the link screen was opened from.
+    await setCalorieLinkWithClient({ query } as never, 'u1', 'UTC', 'watch', {
+      synced_entry_id: 'mine',
+      resolution: 'sparkyfitness',
+    });
+
+    const written = query.mock.calls
+      .filter(([sql]) => String(sql).includes('calorie_link_id = $4::uuid'))
+      .map(([, params]) => [params?.[0], params?.[2], params?.[4]]);
+    expect(written).toEqual([
+      ['mine', 0, 'synced'],
+      ['watch', null, 'synced'],
+    ]);
   });
 });
