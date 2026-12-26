@@ -15097,7 +15097,8 @@
       "child": "This account can share with family or keep posts private.",
       "generic": "Something went wrong. Try again.",
       "postChanged": "This post was changed since you opened it. Go back and edit it again.",
-      "tooMany": "A post can have up to 10 pictures and 4 diary entries."
+      "tooMany": "A post can have up to 10 pictures and 4 diary entries.",
+      "threadFull": "This post has reached its comment limit."
     },
     "title": "Social",
     "prompt": "Share a workout, a meal or a thought",
@@ -15162,7 +15163,11 @@
     "profile": {
       "name": "Display name",
       "handle": "Handle",
-      "handleHint": "3 to 30 letters, numbers or underscores."
+      "handleHint": "3 to 30 letters, numbers or underscores.",
+      "edit": "Edit profile",
+      "bio": "Bio",
+      "openFollow": "Let people follow me without asking first",
+      "hideNutrition": "Hide calories and macros in other people's posts"
     },
     "feedFailed": "Could not load posts.",
     "disabled": "Social is turned off on this server.",

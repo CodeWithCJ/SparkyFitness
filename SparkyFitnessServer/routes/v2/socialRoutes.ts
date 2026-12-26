@@ -499,6 +499,241 @@ router.get('/photos/file/:id', async (req, res, next) => {
   }
 });
 
+/**
+ * @swagger
+ * /v2/social/admin/settings:
+ *   get:
+ *     summary: Social settings (admin)
+ *     tags: [Social]
+ *     responses:
+ *       200: { description: OK }
+ *   put:
+ *     summary: Save Social settings (admin)
+ *     tags: [Social]
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/admin/reports:
+ *   get:
+ *     summary: Reports by status (admin)
+ *     tags: [Social]
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/admin/reports/{id}:
+ *   post:
+ *     summary: Resolve or dismiss a report (admin)
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/admin/reports/{id}/photos/{photoId}:
+ *   get:
+ *     summary: A picture of reported content (admin)
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *       - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/profiles/{handle}:
+ *   get:
+ *     summary: A person's profile
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: handle, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/people:
+ *   get:
+ *     summary: Search people, or list followers, following, requests, blocked, muted
+ *     tags: [Social]
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/follows/{id}:
+ *   post:
+ *     summary: Follow or ask to follow
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ *   delete:
+ *     summary: Unfollow or withdraw the request
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/followers/{id}/accept:
+ *   post:
+ *     summary: Accept a follow request
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/followers/{id}:
+ *   delete:
+ *     summary: Remove a follower or decline a request
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/blocks/{id}:
+ *   put:
+ *     summary: Block a person
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ *   delete:
+ *     summary: Unblock
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/mutes/{id}:
+ *   put:
+ *     summary: Mute a person
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ *   delete:
+ *     summary: Unmute
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/posts/{id}:
+ *   get:
+ *     summary: One post
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ *   put:
+ *     summary: Edit your post
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ *   delete:
+ *     summary: Delete your post
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/posts/{id}/comments:
+ *   get:
+ *     summary: Comments of a post
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ *   post:
+ *     summary: Comment or reply
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/comments/{id}:
+ *   put:
+ *     summary: Edit your comment
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ *   delete:
+ *     summary: Delete a comment
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/posts/{id}/like:
+ *   put:
+ *     summary: Like a post
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ *   delete:
+ *     summary: Remove the like
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/comments/{id}/like:
+ *   put:
+ *     summary: Like a comment
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ *   delete:
+ *     summary: Remove the like
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/posts/{id}/save:
+ *   put:
+ *     summary: Save a post
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ *   delete:
+ *     summary: Remove it from saved
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/notifications:
+ *   get:
+ *     summary: Your notifications, newest first
+ *     tags: [Social]
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/notifications/read:
+ *   post:
+ *     summary: Mark notifications read
+ *     tags: [Social]
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/reports:
+ *   post:
+ *     summary: Report a post, comment or person
+ *     tags: [Social]
+ *     responses:
+ *       200: { description: OK }
+ * /v2/social/photos/file/{id}:
+ *   get:
+ *     summary: A picture you may see
+ *     tags: [Social]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     responses:
+ *       200: { description: OK }
+ */
 router.use(
   (error: unknown, _req: Request, res: Response, next: NextFunction) => {
     if (error instanceof SocialError) {

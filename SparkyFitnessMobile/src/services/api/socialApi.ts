@@ -82,6 +82,13 @@ export const joinSocial = (input: { handle: string; display_name: string }) =>
     ...input,
     accept_rules: true,
   });
+export const updateSocialProfile = (input: {
+  handle: string;
+  display_name: string;
+  bio: string | null;
+  open_follow: boolean;
+  hide_nutrition: boolean;
+}) => send<SocialOwnProfile>('PUT', '/profile', 'update profile', input);
 export const leaveSocial = () => send<void>('DELETE', '/profile', 'leave');
 export const fetchSocialProfile = (handle: string) =>
   get<SocialProfile>(`/profiles/${id(handle)}`, 'fetch profile');

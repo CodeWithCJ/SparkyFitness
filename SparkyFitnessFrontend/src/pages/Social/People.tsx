@@ -18,9 +18,12 @@ import { SocialAvatar } from './SocialAvatar';
 export const PersonRow = ({
   person,
   list,
+  isChild = false,
 }: {
   person: SocialListPerson;
   list: SocialPeopleList;
+  /** Child accounts follow nobody, so they are not offered it. */
+  isChild?: boolean;
 }) => {
   const { t } = useTranslation();
   const act = useSocialMutation((work: () => Promise<unknown>) => work());
@@ -75,6 +78,7 @@ export const PersonRow = ({
             socialActions.removeFollower(id)
           )}
         {(list === 'search' || list === 'following') &&
+          !(isChild && person.following === 'none') &&
           (person.following === 'none'
             ? button(
                 t('social.follow', 'Follow'),
@@ -106,11 +110,13 @@ export const PeopleList = ({
   title,
   empty,
   search = '',
+  isChild = false,
 }: {
   list: SocialPeopleList;
   title?: string;
   empty?: string;
   search?: string;
+  isChild?: boolean;
 }) => {
   const { t } = useTranslation();
   const people = useSocialPeople(list, search);
@@ -122,7 +128,14 @@ export const PeopleList = ({
       />
     );
   }
-  if (!people.data) return null;
+  if (!people.data) {
+    // Only the list that always shows says it is still coming.
+    return empty ? (
+      <p className="p-4 text-center text-sm text-muted-foreground">
+        {t('common.loading', 'Loading...')}
+      </p>
+    ) : null;
+  }
   if (people.data.length === 0 && !empty) return null;
   return (
     <Card>
@@ -136,14 +149,19 @@ export const PeopleList = ({
           <p className="text-sm text-muted-foreground">{empty}</p>
         )}
         {people.data.map((person) => (
-          <PersonRow key={person.user_id} person={person} list={list} />
+          <PersonRow
+            key={person.user_id}
+            person={person}
+            list={list}
+            isChild={isChild}
+          />
         ))}
       </CardContent>
     </Card>
   );
 };
 
-export const People = () => {
+export const People = ({ isChild = false }: { isChild?: boolean }) => {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const term = useDebounce(search, 300);
@@ -159,13 +177,18 @@ export const People = () => {
       <PeopleList
         list="search"
         search={term}
+        isChild={isChild}
         empty={t('social.noPeople', 'Nobody found.')}
       />
       <PeopleList
         list="requests"
         title={t('social.requests', 'Follow requests')}
       />
-      <PeopleList list="following" title={t('social.following', 'Following')} />
+      <PeopleList
+        list="following"
+        title={t('social.following', 'Following')}
+        isChild={isChild}
+      />
       <PeopleList list="followers" title={t('social.followers', 'Followers')} />
       <PeopleList list="muted" title={t('social.muted', 'Muted')} />
       <PeopleList list="blocked" title={t('social.blocked', 'Blocked')} />

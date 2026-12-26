@@ -146,9 +146,14 @@ export function useSocialErrorToast() {
                       defaultValue:
                         'This account can share with family or keep posts private.',
                     })
-                  : t('social.errors.generic', {
-                      defaultValue: 'Something went wrong. Try again.',
-                    });
+                  : body.includes('SOCIAL_THREAD_FULL')
+                    ? t('social.errors.threadFull', {
+                        defaultValue:
+                          'This post has reached its comment limit.',
+                      })
+                    : t('social.errors.generic', {
+                        defaultValue: 'Something went wrong. Try again.',
+                      });
     Toast.show({ type: 'error', text1: message });
   };
 }

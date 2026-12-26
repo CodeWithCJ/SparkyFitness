@@ -16,6 +16,11 @@ export const Notifications = () => {
   return (
     <Card>
       <CardContent className="divide-y p-0">
+        {notifications.isPending && (
+          <p className="p-6 text-center text-sm text-muted-foreground">
+            {t('common.loading', 'Loading...')}
+          </p>
+        )}
         {notifications.isSuccess && items.length === 0 && (
           <p className="p-6 text-center text-sm text-muted-foreground">
             {t('social.noNotifications', 'Nothing new.')}

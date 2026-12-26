@@ -19,6 +19,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useSocialMutation } from '@/hooks/Social/useSocial';
 import { toast } from '@/hooks/use-toast';
 import { socialActions } from '@/hooks/Social/useSocialData';
+import { reportReasonLabels } from './socialCopy';
 
 export type ReportTarget =
   { post_id: string } | { comment_id: string } | { user_id: string };
@@ -33,15 +34,7 @@ export const ReportDialog = ({
   const { t } = useTranslation();
   const [reason, setReason] = useState<SocialReportBody['reason']>('spam');
   const [details, setDetails] = useState('');
-  const labels: Record<SocialReportBody['reason'], string> = {
-    spam: t('social.report.spam', 'Spam'),
-    harassment: t('social.report.harassment', 'Harassment or bullying'),
-    hate: t('social.report.hate', 'Hate'),
-    violence: t('social.report.violence', 'Violence or threats'),
-    sexual: t('social.report.sexual', 'Sexual content'),
-    self_harm: t('social.report.selfHarm', 'Self-harm or disordered eating'),
-    other: t('social.report.other', 'Something else'),
-  };
+  const labels = reportReasonLabels(t);
   const send = useSocialMutation<void, void>(
     () =>
       socialActions.report({

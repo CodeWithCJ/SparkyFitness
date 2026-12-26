@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import {
+  escapeHandle,
   SOCIAL_COMMENT_MAX_LENGTH,
   type SocialComment,
 } from '@workspace/shared';
@@ -75,6 +76,11 @@ export const Comments = ({
   );
 
   const items = comments.data?.items ?? [];
+  const ids = new Set(items.map((comment) => comment.id));
+  // A reply whose parent the reader cannot see still shows, on its own.
+  const roots = items.filter(
+    (comment) => !comment.parent_id || !ids.has(comment.parent_id)
+  );
   const thread = (comment: SocialComment, reply = false) => (
     <div key={comment.id} className={cn('flex gap-2', reply && 'ml-10')}>
       <SocialAvatar person={comment.author} className="h-8 w-8" />
@@ -112,7 +118,7 @@ export const Comments = ({
             onClick={() => {
               setEditing(null);
               setReplyTo(comment);
-              startDraft(`@${comment.author.handle.replace(/_/g, '\\_')} `);
+              startDraft(`@${escapeHandle(comment.author.handle)} `);
             }}
           >
             {t('social.reply', 'Reply')}
@@ -156,16 +162,14 @@ export const Comments = ({
           onRetry={() => void comments.refetch()}
         />
       )}
-      {items
-        .filter((comment) => !comment.parent_id)
-        .map((comment) => (
-          <div key={comment.id} className="space-y-2">
-            {thread(comment)}
-            {items
-              .filter((reply) => reply.parent_id === comment.id)
-              .map((reply) => thread(reply, true))}
-          </div>
-        ))}
+      {roots.map((comment) => (
+        <div key={comment.id} className="space-y-2">
+          {thread(comment)}
+          {items
+            .filter((reply) => reply.parent_id === comment.id)
+            .map((reply) => thread(reply, true))}
+        </div>
+      ))}
       {(replyTo || editing) && (
         <button
           type="button"

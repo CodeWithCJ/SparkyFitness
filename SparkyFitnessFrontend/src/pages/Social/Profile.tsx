@@ -13,7 +13,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { useSocialMutation } from '@/hooks/Social/useSocial';
+import { isNotFound, useSocialMutation } from '@/hooks/Social/useSocial';
 import {
   socialActions,
   useSocialProfile,
@@ -23,6 +23,7 @@ import { Feed, PostSkeleton } from './Feed';
 import { ProfileForm } from './ProfileForm';
 import { ReportDialog, type ReportTarget } from './ReportDialog';
 import { SocialAvatar } from './SocialAvatar';
+import LoadError from '@/pages/Challenges/LoadError';
 
 export const Profile = ({
   handle,
@@ -53,6 +54,15 @@ export const Profile = ({
   if (profile.isLoading) return <PostSkeleton />;
   const person = profile.data;
   if (!person) {
+    const missing = isNotFound(profile.error);
+    if (profile.isError && !missing) {
+      return (
+        <LoadError
+          message={t('social.loadFailed', 'Could not load this.')}
+          onRetry={() => void profile.refetch()}
+        />
+      );
+    }
     return (
       <Card>
         <CardContent className="pt-6 text-center text-sm text-muted-foreground">

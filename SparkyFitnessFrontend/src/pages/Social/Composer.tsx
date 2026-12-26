@@ -225,8 +225,9 @@ export const Composer = ({
     initialEntry ? [withChoices(initialEntry)] : []
   );
   const [picking, setPicking] = useState(false);
-  // One id per opening, so pressing Post again after a lost answer is safe.
-  const [clientId] = useState(() => crypto.randomUUID());
+  // Pressing Post again after a lost answer is safe: the same draft keeps its
+  // id. A changed draft gets a new one, or the first version would be returned.
+  const sent = useRef<{ draft: string; id: string } | null>(null);
   // What an edited post already has, less what was taken out of it.
   const [removed, setRemoved] = useState<string[]>([]);
   const [newAlts, setNewAlts] = useState<Record<string, string>>({});
@@ -266,6 +267,17 @@ export const Composer = ({
     ),
     photo_alt_texts: photos.map((_, i) => alts[i]?.trim() || null),
   };
+  const clientIdFor = () => {
+    const draft = JSON.stringify([
+      common,
+      repost?.id,
+      photos.map((photo) => [photo.name, photo.size, photo.lastModified]),
+    ]);
+    if (sent.current?.draft !== draft) {
+      sent.current = { draft, id: crypto.randomUUID() };
+    }
+    return sent.current.id;
+  };
   const save = useSocialMutation<void, SavedSocialPost>(
     () =>
       editing
@@ -289,7 +301,7 @@ export const Composer = ({
             photos
           )
         : socialActions.createPost(
-            { ...common, client_id: clientId, repost_of: repost?.id },
+            { ...common, client_id: clientIdFor(), repost_of: repost?.id },
             photos
           ),
     (saved) => {

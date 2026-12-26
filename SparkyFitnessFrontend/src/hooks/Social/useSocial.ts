@@ -27,6 +27,10 @@ export const useSocialStatus = () => {
   });
 };
 
+/** A thing that is gone, as against a read that failed. */
+export const isNotFound = (error: unknown) =>
+  error instanceof HttpApiError && error.status === 404;
+
 /** Says why something was refused, in the reader's language. */
 export const useSocialErrorToast = () => {
   const { t } = useTranslation();
@@ -74,6 +78,10 @@ export const useSocialErrorToast = () => {
         SOCIAL_TOO_MANY: t(
           'social.errors.tooMany',
           'A post can have up to 10 pictures and 4 diary entries.'
+        ),
+        SOCIAL_THREAD_FULL: t(
+          'social.errors.threadFull',
+          'This post has reached its comment limit.'
         ),
         SOCIAL_NOT_FOUND: t(
           'social.errors.notFound',
@@ -168,7 +176,14 @@ export const usePostFlag = (flag: 'like' | 'save') => {
   return useMutation({
     mutationFn: ({ id, on }: { id: string; on: boolean }) =>
       socialApi.setPostFlag(id, flag, on),
-    onMutate: ({ id, on }) => set(id, on),
+    // A read already on its way would put the old flag back over the new one.
+    onMutate: async ({ id, on }) => {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: socialKeys.feeds() }),
+        queryClient.cancelQueries({ queryKey: socialKeys.post(id) }),
+      ]);
+      set(id, on);
+    },
     // It moves a post in or out of a list, which a patch cannot do.
     onSuccess: () =>
       queryClient.invalidateQueries({

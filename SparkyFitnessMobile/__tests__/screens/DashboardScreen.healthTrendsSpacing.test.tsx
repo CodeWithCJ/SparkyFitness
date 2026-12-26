@@ -286,6 +286,9 @@ jest.mock('../../src/services/nativeTabBarPreference', () => ({
   useNativeIOSTabsActive: jest.fn(() => false),
 }));
 
+// Shows only around New Year, so it would make this test depend on the date.
+jest.mock('../../src/components/YearInReviewCard', () => () => null);
+
 jest.mock('../../src/components/ActiveWorkoutBar', () => ({
   useActiveWorkoutBarPadding: jest.fn(() => 0),
 }));

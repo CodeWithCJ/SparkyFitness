@@ -85,7 +85,10 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
   const openProfile = (handle: string) =>
     navigation.navigate('SocialProfile', { handle });
   const items = comments.data?.items ?? [];
-  const roots = items.filter((c) => !c.parent_id);
+  // A reply whose parent the reader cannot see still shows, on its own.
+  const ids = new Set(items.map((c) => c.id));
+  const isReply = (c: SocialComment) => !!c.parent_id && ids.has(c.parent_id);
+  const roots = items.filter((c) => !isReply(c));
   const ordered = roots.flatMap((root) => [
     root,
     ...items.filter((c) => c.parent_id === root.id),
@@ -143,7 +146,7 @@ const SocialPostScreen: React.FC<Props> = ({ navigation, route }) => {
             {ordered.map((comment) => (
               <View
                 key={comment.id}
-                className={`mb-3 flex-row gap-2 ${comment.parent_id ? 'ml-10' : ''}`}
+                className={`mb-3 flex-row gap-2 ${isReply(comment) ? 'ml-10' : ''}`}
               >
                 <SocialAvatar person={comment.author} />
                 <View className="flex-1">

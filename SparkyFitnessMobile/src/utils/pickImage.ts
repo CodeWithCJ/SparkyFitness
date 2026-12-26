@@ -2,7 +2,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { File, Paths } from 'expo-file-system';
-import { Platform } from 'react-native';
+import { Platform, Image } from 'react-native';
 import { isDayString } from '@workspace/shared';
 import { addLog } from '../services/LogService';
 import { newUuid } from './ids';
@@ -178,7 +178,8 @@ export async function pasteImage(): Promise<PickedImage | null> {
   const file = new File(Paths.cache, `pasted-${newUuid()}.png`);
   file.write(base64, { encoding: 'base64' });
   try {
-    return await downscale({ uri: file.uri });
+    const { width, height } = await Image.getSize(file.uri);
+    return await downscale({ uri: file.uri, width, height });
   } finally {
     file.delete();
   }

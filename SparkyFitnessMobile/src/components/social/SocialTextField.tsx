@@ -34,8 +34,24 @@ interface SocialTextFieldProps {
   testID?: string;
 }
 
-/** Where typing ended: right before the part both texts still end with. */
-function caretAfterChange(previous: string, next: string): number {
+/**
+ * Where typing ended. What followed the selection still follows the caret;
+ * when that doesn't hold, it is right before the common ending.
+ */
+function caretAfterChange(
+  previous: string,
+  next: string,
+  selection: { start: number; end: number }
+): number {
+  const caret = next.length - (previous.length - selection.end);
+  if (
+    selection.end <= previous.length &&
+    caret >= 0 &&
+    next.slice(caret) === previous.slice(selection.end) &&
+    next.slice(0, selection.start) === previous.slice(0, selection.start)
+  ) {
+    return caret;
+  }
   let same = 0;
   while (
     same < Math.min(previous.length, next.length) &&
@@ -78,7 +94,7 @@ const SocialTextField: React.FC<SocialTextFieldProps> = ({
   };
 
   const change = (next: string) => {
-    const caret = caretAfterChange(value, next);
+    const caret = caretAfterChange(value, next, selection);
     const typed =
       next.length > value.length ? matchTypedEmoji(next.slice(0, caret)) : null;
     if (typed) {
@@ -124,13 +140,14 @@ const SocialTextField: React.FC<SocialTextFieldProps> = ({
     if (forced) setForced(undefined);
   };
 
-  const row = 'min-h-11 flex-row items-center gap-3 px-3 py-1.5';
+  const row =
+    'min-h-11 flex-row items-center gap-3 px-3 py-1.5 active:opacity-70';
   return (
     <View className="flex-1">
       {toolbar ? (
         <>
           <Pressable
-            className="mb-1 self-end"
+            className="mb-1 self-end active:opacity-70"
             hitSlop={10}
             accessibilityRole="button"
             onPress={() => setPreview(!preview)}
@@ -194,7 +211,7 @@ const SocialTextField: React.FC<SocialTextFieldProps> = ({
           {searchEmoji(trigger.query, 8).map(({ emoji, names }) => (
             <Pressable
               key={emoji}
-              className="h-11 w-11 items-center justify-center"
+              className="h-11 w-11 items-center justify-center active:opacity-70"
               accessibilityRole="button"
               accessibilityLabel={names[0]}
               onPress={() => insert(emoji)}

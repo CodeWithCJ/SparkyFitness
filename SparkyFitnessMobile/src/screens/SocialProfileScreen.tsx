@@ -14,6 +14,7 @@ import SegmentedControl from '../components/SegmentedControl';
 import Button from '../components/ui/Button';
 import SocialLoadError from '../components/social/SocialLoadError';
 import PostCard from '../components/social/PostCard';
+import EditProfileForm from '../components/social/EditProfileForm';
 import SocialAvatar from '../components/social/SocialAvatar';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import {
@@ -30,7 +31,8 @@ type Props = RootStackScreenProps<'SocialProfile'>;
 const ProfileHeader: React.FC<{
   profile: SocialProfile;
   onLeft: () => void;
-}> = ({ profile, onLeft }) => {
+  onEdit: () => void;
+}> = ({ profile, onLeft, onEdit }) => {
   const { t } = useTranslation();
   const follow = useSocialMutation(() =>
     profile.following === 'none'
@@ -132,7 +134,11 @@ const ProfileHeader: React.FC<{
         ].join(' · ')}
       </Text>
       {profile.is_you ? (
-        <View className="mt-2 items-start">
+        <View className="mt-2 flex-row items-center gap-2">
+          {textButton(
+            t('social.profile.edit', { defaultValue: 'Edit profile' }),
+            onEdit
+          )}
           {textButton(
             t('social.leave.action', { defaultValue: 'Leave Social' }),
             confirmLeave
@@ -166,6 +172,7 @@ const SocialProfileScreen: React.FC<Props> = ({ navigation, route }) => {
   const insets = useSafeAreaInsets();
   const { status } = useSocialStatus();
   const profile = useSocialProfile(handle);
+  const [editing, setEditing] = useState(false);
   const [list, setList] = useState<'author' | 'liked' | 'commented'>('author');
   const scope = profile.data?.is_you ? list : 'author';
   const feed = useSocialFeed(
@@ -198,10 +205,23 @@ const SocialProfileScreen: React.FC<Props> = ({ navigation, route }) => {
           }}
           ListHeaderComponent={
             <>
-              <ProfileHeader
-                profile={profile.data}
-                onLeft={() => navigation.goBack()}
-              />
+              {editing && profile.data.is_you && status?.profile ? (
+                <EditProfileForm
+                  profile={status.profile}
+                  onCancel={() => setEditing(false)}
+                  onSaved={(saved) => {
+                    setEditing(false);
+                    // The screen is addressed by the handle.
+                    navigation.setParams({ handle: saved.handle });
+                  }}
+                />
+              ) : (
+                <ProfileHeader
+                  profile={profile.data}
+                  onLeft={() => navigation.goBack()}
+                  onEdit={() => setEditing(true)}
+                />
+              )}
               {profile.data.is_you ? (
                 <View className="mb-3 gap-2">
                   <SegmentedControl

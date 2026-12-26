@@ -39,6 +39,19 @@ describe('SocialTextField', () => {
     expect(text()).toBe('good 🙂 run');
   });
 
+  it('looks for a smiley where it was typed, not before a matching ending', async () => {
+    await render(<Field />);
+    await type('run :D');
+    await act(() =>
+      fireEvent(screen.getByTestId('field'), 'selectionChange', {
+        nativeEvent: { selection: { start: 6, end: 6 } },
+      })
+    );
+    const before = text();
+    await type(`${before}D`);
+    expect(text()).toBe(`${before}D`);
+  });
+
   it('lists people after @ and writes the chosen handle', async () => {
     mockPeople.mockImplementation((_list, _query, enabled) => ({
       data: enabled

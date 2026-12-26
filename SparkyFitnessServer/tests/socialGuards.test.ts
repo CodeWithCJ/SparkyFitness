@@ -183,3 +183,15 @@ describe('decodeCursor', () => {
     );
   });
 });
+
+describe('mention scanning', () => {
+  it('still leaves links alone and stays quick on a run of brackets', () => {
+    expect(linkMentions('[see @sam_lee](/x) @sam_lee')).toBe(
+      '[see @sam_lee](/x) [@sam\\_lee](/social/u/sam_lee)'
+    );
+    const started = Date.now();
+    extractMentions('\\['.repeat(2500));
+    extractMentions('[]('.repeat(1600));
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+});

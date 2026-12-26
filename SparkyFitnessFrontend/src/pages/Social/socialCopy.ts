@@ -1,3 +1,4 @@
+import type { SocialReportBody } from '@workspace/shared';
 import type { TFunction } from 'i18next';
 import type { SocialAudience, SocialNotification } from '@workspace/shared';
 import { Globe, Lock, Users, UsersRound, type LucideIcon } from 'lucide-react';
@@ -73,3 +74,15 @@ export function relativeTime(iso: string, locale: string): string {
       : { year: 'numeric' }),
   });
 }
+
+export const reportReasonLabels = (
+  t: TFunction
+): Record<SocialReportBody['reason'], string> => ({
+  spam: t('social.report.spam', 'Spam'),
+  harassment: t('social.report.harassment', 'Harassment or bullying'),
+  hate: t('social.report.hate', 'Hate'),
+  violence: t('social.report.violence', 'Violence or threats'),
+  sexual: t('social.report.sexual', 'Sexual content'),
+  self_harm: t('social.report.selfHarm', 'Self-harm or disordered eating'),
+  other: t('social.report.other', 'Something else'),
+});

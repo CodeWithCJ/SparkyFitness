@@ -14,7 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useAuth } from '@/hooks/useAuth';
-import { useSocialStatus } from '@/hooks/Social/useSocial';
+import { isNotFound, useSocialStatus } from '@/hooks/Social/useSocial';
 import {
   useSocialPost,
   type SocialFeedScope,
@@ -29,6 +29,7 @@ import { Profile } from './Profile';
 import { ProfileForm } from './ProfileForm';
 import { Sidebar } from './Sidebar';
 import { SocialAvatar } from './SocialAvatar';
+import LoadError from '@/pages/Challenges/LoadError';
 import { entryFor, type SharedEntry } from './shareDraft';
 
 const Notice = ({ children }: { children: string }) => (
@@ -51,6 +52,15 @@ const SinglePost = ({
   const { t } = useTranslation();
   const post = useSocialPost(id);
   if (post.isLoading) return <PostSkeleton />;
+  const missing = isNotFound(post.error);
+  if (post.isError && !post.data && !missing) {
+    return (
+      <LoadError
+        message={t('social.loadFailed', 'Could not load this.')}
+        onRetry={() => void post.refetch()}
+      />
+    );
+  }
   return post.data ? (
     <PostCard
       post={post.data}
@@ -98,8 +108,14 @@ const Social = () => {
     );
   }
   if (status.isLoading) return <PostSkeleton />;
-  if (status.isError || !status.data) {
-    return <Notice>{t('social.feedFailed', 'Could not load posts.')}</Notice>;
+  // A failed refresh keeps the page, and with it whatever is being written.
+  if (!status.data) {
+    return (
+      <LoadError
+        message={t('social.feedFailed', 'Could not load posts.')}
+        onRetry={() => void status.refetch()}
+      />
+    );
   }
   if (!status.data.enabled) {
     return (
@@ -256,7 +272,7 @@ const Social = () => {
             <Feed scope={scope} profile={profile} isChild={isChild} />
           </>
         )}
-        {view === 'people' && <People />}
+        {view === 'people' && <People isChild={isChild} />}
         {view === 'notifications' && <Notifications />}
         {view === 'profile' && (
           <Profile
@@ -267,7 +283,12 @@ const Social = () => {
           />
         )}
         {view === 'post' && (
-          <SinglePost id={postId!} profile={profile} isChild={isChild} />
+          <SinglePost
+            key={postId}
+            id={postId!}
+            profile={profile}
+            isChild={isChild}
+          />
         )}
       </div>
 

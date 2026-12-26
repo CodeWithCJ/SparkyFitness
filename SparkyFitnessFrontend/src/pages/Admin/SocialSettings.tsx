@@ -19,6 +19,8 @@ import {
   useSocialAdminReports,
   useSocialAdminSettings,
 } from '@/hooks/Social/useSocialData';
+import LoadError from '@/pages/Challenges/LoadError';
+import { reportReasonLabels } from '@/pages/Social/socialCopy';
 
 const SettingsForm = ({ initial }: { initial: SocialAdminSettings }) => {
   const { t } = useTranslation();
@@ -92,6 +94,17 @@ const Reports = () => {
       <h3 className="font-medium">
         {t('admin.social.reports', 'Open reports')}
       </h3>
+      {reports.isPending && (
+        <p className="text-sm text-muted-foreground">
+          {t('common.loading', 'Loading...')}
+        </p>
+      )}
+      {reports.isError && !reports.data && (
+        <LoadError
+          message={t('social.loadFailed', 'Could not load this.')}
+          onRetry={() => void reports.refetch()}
+        />
+      )}
       {reports.data?.length === 0 && (
         <p className="text-sm text-muted-foreground">
           {t('admin.social.noReports', 'No open reports.')}
@@ -103,7 +116,9 @@ const Reports = () => {
             <span className="font-medium">
               {report.target_name} (@{report.target_handle})
             </span>{' '}
-            · {report.reason}
+            ·{' '}
+            {(reportReasonLabels(t) as Record<string, string>)[report.reason] ??
+              report.reason}
           </p>
           {report.content_excerpt && (
             <p className="whitespace-pre-wrap rounded bg-muted p-2 text-sm">
@@ -181,6 +196,16 @@ export const SocialSettings = () => {
   const { t } = useTranslation();
   const settings = useSocialAdminSettings();
   const open = useSocialAdminReports().data?.length ?? 0;
+  if (settings.isError && !settings.data) {
+    return (
+      <div className="rounded-lg border p-4">
+        <LoadError
+          message={t('social.loadFailed', 'Could not load this.')}
+          onRetry={() => void settings.refetch()}
+        />
+      </div>
+    );
+  }
   if (!settings.data) return null;
   return (
     <Accordion type="multiple" defaultValue={[]} className="w-full">

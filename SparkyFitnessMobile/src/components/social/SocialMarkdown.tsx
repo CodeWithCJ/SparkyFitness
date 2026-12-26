@@ -7,8 +7,11 @@ const STYLE = { h1: HEADING, h2: HEADING, h3: { ...HEADING, fontSize: 16 } };
 
 /** The renderer has no checklists, so each line gets its box as a character. */
 const withCheckboxes = (text: string) =>
-  text.replace(/^[ \t]*[-*+] \[([ xX])\](?=\s)/gm, (_, mark: string) =>
-    mark === ' ' ? '☐' : '☑'
+  text.replace(
+    // Code is matched first, so a box inside it is left as typed.
+    /(```[\s\S]*?(?:```|$(?![\s\S]))|`[^`\n]*`)|^[ \t]*[-*+] \[([ xX])\](?=\s)/gm,
+    (_, code: string | undefined, mark: string) =>
+      code ?? (mark === ' ' ? '☐' : '☑')
   );
 
 /**

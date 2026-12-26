@@ -25,6 +25,7 @@ import {
   useSocialStatus,
 } from '../hooks/useSocial';
 import * as socialApi from '../services/api/socialApi';
+import { formatLocalizedNumber } from '../localization/i18n';
 import type { SocialPost } from '@workspace/shared';
 import type { RootStackScreenProps } from '../types/navigation';
 
@@ -150,7 +151,9 @@ const HeaderLink: React.FC<{
     <Text className="text-sm font-medium text-text-primary">{label}</Text>
     {badge ? (
       <View className="rounded-full bg-accent-primary px-1.5">
-        <Text className="text-xs font-semibold text-white">{badge}</Text>
+        <Text className="text-xs font-semibold text-white">
+          {formatLocalizedNumber(badge)}
+        </Text>
       </View>
     ) : null}
   </Pressable>

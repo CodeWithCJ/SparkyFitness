@@ -7,9 +7,15 @@ export const SOCIAL_MAX_MENTIONS = 10;
 /**
  * Code, links and web addresses are matched first, so an `@name` inside one is
  * left alone. A rich text editor stores `@a_b` as `@a\_b`, so both are read.
+ * A link's text and address are bounded, so a run of `[` cannot make the scan
+ * slow.
  */
 const MENTION_SCAN =
-  /(```[\s\S]*?```|`[^`\n]+`|\[(?:\\.|[^\][\\])*\]\([^)\n]*\)|https?:\/\/\S+)|(^|[^a-z0-9_@./\\])@((?:\\_|[a-z0-9_])+)/gi;
+  /(```[\s\S]*?```|`[^`\n]+`|\[(?:\\.|[^\][\\]){0,1000}\]\([^)\n]{0,2000}\)|https?:\/\/\S+)|(^|[^a-z0-9_@./\\])@((?:\\_|[a-z0-9_])+)/gi;
+
+/** A handle written so that Markdown shows its underscores. */
+export const escapeHandle = (handle: string): string =>
+  handle.replace(/[\\_]/g, '\\$&');
 
 /** `@handle` as written in Markdown, or null when it cannot be a handle. */
 function readHandle(written: string): string | null {
@@ -37,7 +43,7 @@ export function linkMentions(markdown: string): string {
     (whole: string, skip?: string, before?: string, written?: string) => {
       const handle = written ? readHandle(written) : null;
       if (skip || !written || !handle) return whole;
-      const label = written.replace(/\\_/g, '_').replace(/_/g, '\\_');
+      const label = escapeHandle(written.replace(/\\/g, ''));
       return `${before ?? ''}[@${label}](${PROFILE_PATH}${handle})`;
     }
   );

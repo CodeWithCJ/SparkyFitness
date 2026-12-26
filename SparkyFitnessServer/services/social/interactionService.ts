@@ -1,4 +1,5 @@
 /** Comments, likes and saved posts. */
+import { SocialError } from './socialError.js';
 import type {
   SocialComment,
   SocialCommentBody,
@@ -105,6 +106,22 @@ export async function addComment(
   return asWriter(userId, async (db) => {
     await requireViewer(db, userId);
     const authorId = await postAuthor(db, postId);
+    // The thread reads at most this many, so a later one would never show.
+    // A repeat of a comment already stored is still answered.
+    const thread = await db.query<{ total: number; repeat: boolean | null }>(
+      `SELECT count(*)::int AS total,
+              bool_or(user_id = $2 AND client_id = $3) AS repeat
+         FROM public.social_comments WHERE post_id = $1`,
+      [postId, userId, input.client_id ?? null]
+    );
+    const { total = 0, repeat = false } = thread.rows[0] ?? {};
+    if (total >= MAX_COMMENTS && !repeat) {
+      throw new SocialError(
+        409,
+        'SOCIAL_THREAD_FULL',
+        'This post has reached its comment limit'
+      );
+    }
     let parent: { id: string; user_id: string } | undefined;
     if (input.parent_id) {
       // One level of replies: answering a reply joins its thread.

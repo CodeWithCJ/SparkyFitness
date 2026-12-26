@@ -4,6 +4,7 @@ import { Alert, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCSSVariable } from 'uniwind';
+import { formatLocalizedNumber } from '../../localization/i18n';
 import type { SocialPost } from '@workspace/shared';
 import Icon from '../Icon';
 import SafeImage from '../SafeImage';
@@ -48,7 +49,9 @@ const Action: React.FC<{
   >
     <Icon name={icon} size={20} color={color} />
     {count ? (
-      <Text className="text-sm text-text-secondary">{count}</Text>
+      <Text className="text-sm text-text-secondary">
+        {formatLocalizedNumber(count)}
+      </Text>
     ) : null}
   </Pressable>
 );

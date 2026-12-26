@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   Alert,
   Image,
@@ -100,8 +100,9 @@ const SocialComposerScreen: React.FC<Props> = ({ navigation, route }) => {
     SOCIAL_MAX_PHOTOS -
     photos.length -
     keptPhotos.filter((photo) => !photo.attachment_id).length;
-  // One id per composer, so a retry after a lost answer is not a second post.
-  const [clientId] = useState(newUuid);
+  // A retry after a lost answer keeps its id. A changed draft gets a new one,
+  // or the first version would be returned.
+  const sent = useRef<{ draft: string; id: string } | null>(null);
 
   const audiences: SocialAudience[] = status?.is_child
     ? ['family', 'private']
@@ -121,6 +122,13 @@ const SocialComposerScreen: React.FC<Props> = ({ navigation, route }) => {
     attachments: source ? [toAttachmentRequest(source, show)] : [],
     photo_alt_texts: photos.map(() => null),
   };
+  const clientIdFor = () => {
+    const draft = JSON.stringify([common, repostOf, photos]);
+    if (sent.current?.draft !== draft) {
+      sent.current = { draft, id: newUuid() };
+    }
+    return sent.current.id;
+  };
   const save = useSocialMutation(
     () =>
       editing
@@ -139,7 +147,7 @@ const SocialComposerScreen: React.FC<Props> = ({ navigation, route }) => {
             photos
           )
         : socialApi.createSocialPost(
-            { ...common, client_id: clientId, repost_of: repostOf },
+            { ...common, client_id: clientIdFor(), repost_of: repostOf },
             photos
           ),
     (saved) => {
