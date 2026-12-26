@@ -3560,6 +3560,15 @@
     "fewerServings": "Fewer servings",
     "moreServings": "More servings"
   },
+  "mealWeight": {
+    "totalDishWeight": "Total dish weight ({{unit}})",
+    "totalDishWeightPlaceholder": "Enter total weight",
+    "useRecipeWeight": "Use recipe weight ({{weight}} {{unit}})",
+    "useIngredientSum": "Use ingredient sum ({{weight}} {{unit}})",
+    "selectUnit": "Select Unit",
+    "estimatedWeightTotal": "Estimated weight: ~{{total}} {{unit}} total",
+    "estimatedWeightPerServing": "Estimated weight: ~{{total}} {{unit}} total · ~{{perServing}} {{unit}} / serving"
+  },
   "nutrition": {
     "protein": "protein",
     "carbs": "carbs",
