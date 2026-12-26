@@ -44,6 +44,8 @@ export const PARENT_PERMISSIONS = {
   can_manage_medications: true,
   can_manage_symptoms: true,
   can_view_reports: true,
+  // A child can post to family but cannot share by themselves.
+  can_view_social: true,
   can_view_food_library: true,
   can_view_exercise_library: true,
 };

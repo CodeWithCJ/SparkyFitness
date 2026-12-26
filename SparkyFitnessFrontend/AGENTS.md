@@ -87,6 +87,10 @@ Features are organized by domain, and the same domain folder name appears in `sr
 
 When searching, ignore `node_modules/`, `dist/`, and every locale except `public/locales/en/`.
 
+## Social
+
+`src/pages/Social/` (tab, shown only when the server enables it and the `social` feature is on), data only through `src/hooks/Social/`, client `src/api/Social/socialApi.ts`, keys `src/api/keys/social.ts`. **Share to Social** is `ShareToSocialButton` on the diary cards (mocked globally in `setupTests.ts`). The admin switch, blocked words and report queue are `pages/Admin/SocialSettings.tsx`.
+
 ## Translations (i18n)
 
 - Only ever edit `public/locales/en/translation.json`. The other 35 locales are machine-synced through the `sync-translations.yml` workflow and a separate SparkyFitnessTranslations repo; hand-editing them creates conflicts with that pipeline.

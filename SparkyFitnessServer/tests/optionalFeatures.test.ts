@@ -46,6 +46,7 @@ describe('optional features registry', () => {
       'recipeBook',
       'recipesTab',
       'seasonal',
+      'social',
       'repCounting',
       'nutriScore',
     ]);

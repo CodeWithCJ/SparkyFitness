@@ -189,6 +189,10 @@ When searching, ignore noisy/generated directories unless you explicitly need th
 - `backup/`
 - `mock_data/`
 
+## Social
+
+`routes/v2/socialRoutes.ts` (`/api/v2/social`, `requireSelfActor`), `services/social/`, `models/socialRepository.ts`, migration `20261225120000_create_social.sql`. Post visibility lives in RLS (`social_post_row_visible`). Photos are re-encoded without metadata, stored in a protected uploads subtree and removed when the post or account is deleted. Tests: `tests/social.integration.test.ts` (throwaway database only).
+
 ## Architecture
 
 ### Boot and App Shell

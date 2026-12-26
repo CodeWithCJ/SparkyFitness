@@ -132,6 +132,10 @@ npx expo prebuild --clean
 - JS bridges to native modules live in `src/services/` (`CalorieWidgetBridge.ts`, `ExactAlarmBridge.ts`); there is no `src/native/` directory.
 - `plugins/`, `targets/widget/`, `targets/android-widget/`, `targets/android-exact-alarm/` - Expo plugins and widget/native extension sources.
 
+## Social
+
+`screens/Social*Screen.tsx`, `components/social/`, `hooks/useSocial.ts`, `services/api/socialApi.ts` (posts are multipart). `useSocialStatus` is the only gate: the `social` feature on and the server answering enabled (an older server's 404 reads as off). Entry points: the + menu item, the Library row and `ShareToSocialRow` on diary detail screens. Online only; nothing is queued offline.
+
 ## React Query And Local State
 
 - Query setup lives in `src/hooks/queryClient.ts`; keys live in `src/hooks/queryKeys.ts`.

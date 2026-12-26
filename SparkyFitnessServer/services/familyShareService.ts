@@ -208,7 +208,13 @@ export async function updateShare(
         : (update.access_end_date ?? null);
     const { rows } = await client.query<ShareRow>(
       `UPDATE family_access SET
-          access_permissions = COALESCE($2, access_permissions),
+          -- A client older than Social does not send its key: keep it.
+          access_permissions = CASE
+            WHEN $2::jsonb IS NULL THEN access_permissions
+            ELSE jsonb_strip_nulls(jsonb_build_object(
+                   'can_view_social', access_permissions->'can_view_social'
+                 )) || $2::jsonb
+          END,
           access_end_date = CASE WHEN $5::boolean THEN $3::timestamptz
                                  ELSE access_end_date END,
           is_active = COALESCE($4, is_active),
