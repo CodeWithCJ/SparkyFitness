@@ -219,8 +219,7 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
           t('dashboardPages.skippedPages', {
             defaultValue_one:
               'Skipped {{count}} page with no compatible cards.',
-            defaultValue_other:
-              'Skipped {{count}} pages with no compatible cards.',
+            defaultValue: 'Skipped {{count}} pages with no compatible cards.',
             count: parsed.skippedPages,
           })
         );
