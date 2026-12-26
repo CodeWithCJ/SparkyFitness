@@ -1,3 +1,8 @@
+import {
+  isCardioModality,
+  ownDistanceUnit,
+  resolveExerciseModality,
+} from '@workspace/shared';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
@@ -8,6 +13,8 @@ import BottomSheetPicker from '../components/BottomSheetPicker';
 import CalendarSheet, {
   type CalendarSheetRef,
 } from '../components/CalendarSheet';
+import CardioEffortForm from '../components/CardioEffortForm';
+import CardioSetTargets from '../components/CardioSetTargets';
 import { FooterSaveBar } from '../components/FormScreenChrome';
 import FormInput from '../components/FormInput';
 import Icon from '../components/Icon';
@@ -89,6 +96,12 @@ const WorkoutPlanFormScreen: React.FC<WorkoutPlanFormScreenProps> = ({
     : preferences?.default_weight_unit === 'kg'
       ? 'kg'
       : 'lbs';
+  // Unknown while loading, like the weight unit: cardio fields wait for it.
+  const distanceUnit: 'km' | 'miles' | null = isPreferencesLoading
+    ? null
+    : preferences?.default_distance_unit === 'miles'
+      ? 'miles'
+      : 'km';
   const [draft, setDraft] = useState<WorkoutPlanDraft>(() =>
     createWorkoutPlanDraft(today, template)
   );
@@ -290,6 +303,13 @@ const WorkoutPlanFormScreen: React.FC<WorkoutPlanFormScreenProps> = ({
     [weightUnit]
   );
 
+  const patchSet = useCallback(
+    (key: string, setIndex: number, patch: DraftSetPatch) => {
+      setDraft((current) => updateDraftSet(current, key, setIndex, patch));
+    },
+    []
+  );
+
   const moveAssignment = useCallback((key: string, direction: -1 | 1) => {
     setDraft((current) => moveDraftAssignment(current, key, direction));
   }, []);
@@ -488,6 +508,20 @@ const WorkoutPlanFormScreen: React.FC<WorkoutPlanFormScreenProps> = ({
     );
   }
 
+  const renderRemoveSet = (assignmentKey: string, setIndex: number) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t('workoutPlans.removeSetNumber', {
+        defaultValue: 'Remove set {{number}}',
+        number: setIndex + 1,
+      })}
+      hitSlop={8}
+      onPress={() => removeSet(assignmentKey, setIndex)}
+    >
+      <Icon name="close" size={18} color={dangerColor} />
+    </Pressable>
+  );
+
   const renderAssignment = (assignment: WorkoutPlanDraftAssignment) => {
     const name =
       assignment.workout_preset_name ||
@@ -500,6 +534,9 @@ const WorkoutPlanFormScreen: React.FC<WorkoutPlanFormScreenProps> = ({
     );
     const position = siblings.findIndex(
       (candidate) => candidate.key === assignment.key
+    );
+    const isCardio = isCardioModality(
+      resolveExerciseModality(assignment.modality, assignment.category)
     );
     return (
       <View
@@ -563,88 +600,91 @@ const WorkoutPlanFormScreen: React.FC<WorkoutPlanFormScreenProps> = ({
         </View>
         {assignment.exercise_id ? (
           <View className="mt-2">
-            {assignment.sets.map((set, setIndex) => (
-              <View key={set.id} className="flex-row items-center gap-1.5 mb-2">
-                <Text className="text-xs text-text-secondary w-5">
-                  {setIndex + 1}.
-                </Text>
-                <View className="flex-1">
-                  <FormInput
-                    className="min-h-9 px-2 py-1"
-                    keyboardType="numeric"
-                    placeholder={t('workoutPlans.repsShort', {
-                      defaultValue: 'Reps',
-                    })}
-                    value={
-                      rawSetInputs[
-                        rawSetKey(assignment.key, setIndex, 'reps')
-                      ] ?? (set.reps == null ? '' : String(set.reps))
-                    }
-                    onChangeText={(value) =>
-                      changeSetNumber(assignment.key, setIndex, 'reps', value)
-                    }
-                  />
-                </View>
-                <View className="flex-1">
-                  <FormInput
-                    className="min-h-9 px-2 py-1"
-                    keyboardType="numeric"
-                    editable={weightUnit != null}
-                    placeholder={`${t('workoutPlans.weightShort', {
-                      defaultValue: 'Weight',
-                    })} (${weightUnit ?? 'kg'})`}
-                    value={
-                      rawSetInputs[
-                        rawSetKey(assignment.key, setIndex, 'weight')
-                      ] ??
-                      (set.weight == null
-                        ? ''
-                        : String(
-                            weightUnit == null
-                              ? set.weight
-                              : storedWeightInUnit(set.weight, weightUnit)
-                          ))
-                    }
-                    onChangeText={(value) =>
-                      changeSetNumber(assignment.key, setIndex, 'weight', value)
-                    }
-                  />
-                </View>
-                <View className="flex-1">
-                  <FormInput
-                    className="min-h-9 px-2 py-1"
-                    keyboardType="numeric"
-                    placeholder={t('workoutPlans.restShort', {
-                      defaultValue: 'Rest (s)',
-                    })}
-                    value={
-                      rawSetInputs[
-                        rawSetKey(assignment.key, setIndex, 'rest_time')
-                      ] ?? (set.rest_time == null ? '' : String(set.rest_time))
-                    }
-                    onChangeText={(value) =>
-                      changeSetNumber(
-                        assignment.key,
-                        setIndex,
-                        'rest_time',
-                        value
-                      )
-                    }
-                  />
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t('workoutPlans.removeSetNumber', {
-                    defaultValue: 'Remove set {{number}}',
-                    number: setIndex + 1,
-                  })}
-                  hitSlop={8}
-                  onPress={() => removeSet(assignment.key, setIndex)}
+            {assignment.sets.map((set, setIndex) =>
+              isCardio ? (
+                renderCardioSet(assignment, name, set, setIndex)
+              ) : (
+                <View
+                  key={set.id}
+                  className="flex-row items-center gap-1.5 mb-2"
                 >
-                  <Icon name="close" size={18} color={dangerColor} />
-                </Pressable>
-              </View>
-            ))}
+                  <Text className="text-xs text-text-secondary w-5">
+                    {setIndex + 1}.
+                  </Text>
+                  <View className="flex-1">
+                    <FormInput
+                      className="min-h-9 px-2 py-1"
+                      keyboardType="numeric"
+                      placeholder={t('workoutPlans.repsShort', {
+                        defaultValue: 'Reps',
+                      })}
+                      value={
+                        rawSetInputs[
+                          rawSetKey(assignment.key, setIndex, 'reps')
+                        ] ?? (set.reps == null ? '' : String(set.reps))
+                      }
+                      onChangeText={(value) =>
+                        changeSetNumber(assignment.key, setIndex, 'reps', value)
+                      }
+                    />
+                  </View>
+                  <View className="flex-1">
+                    <FormInput
+                      className="min-h-9 px-2 py-1"
+                      keyboardType="numeric"
+                      editable={weightUnit != null}
+                      placeholder={`${t('workoutPlans.weightShort', {
+                        defaultValue: 'Weight',
+                      })} (${weightUnit ?? 'kg'})`}
+                      value={
+                        rawSetInputs[
+                          rawSetKey(assignment.key, setIndex, 'weight')
+                        ] ??
+                        (set.weight == null
+                          ? ''
+                          : String(
+                              weightUnit == null
+                                ? set.weight
+                                : storedWeightInUnit(set.weight, weightUnit)
+                            ))
+                      }
+                      onChangeText={(value) =>
+                        changeSetNumber(
+                          assignment.key,
+                          setIndex,
+                          'weight',
+                          value
+                        )
+                      }
+                    />
+                  </View>
+                  <View className="flex-1">
+                    <FormInput
+                      className="min-h-9 px-2 py-1"
+                      keyboardType="numeric"
+                      placeholder={t('workoutPlans.restShort', {
+                        defaultValue: 'Rest (s)',
+                      })}
+                      value={
+                        rawSetInputs[
+                          rawSetKey(assignment.key, setIndex, 'rest_time')
+                        ] ??
+                        (set.rest_time == null ? '' : String(set.rest_time))
+                      }
+                      onChangeText={(value) =>
+                        changeSetNumber(
+                          assignment.key,
+                          setIndex,
+                          'rest_time',
+                          value
+                        )
+                      }
+                    />
+                  </View>
+                  {renderRemoveSet(assignment.key, setIndex)}
+                </View>
+              )
+            )}
             <Button
               variant="secondary"
               accessibilityLabel={t('workoutPlans.addSet', {
@@ -657,6 +697,56 @@ const WorkoutPlanFormScreen: React.FC<WorkoutPlanFormScreenProps> = ({
             </Button>
           </View>
         ) : null}
+      </View>
+    );
+  };
+
+  /** Duration, distance, target pace and target RPE of a cardio set (#4344). */
+  const renderCardioSet = (
+    assignment: WorkoutPlanDraftAssignment,
+    name: string,
+    set: WorkoutPlanDraftAssignment['sets'][number],
+    setIndex: number
+  ) => {
+    if (distanceUnit == null) return null;
+    const unit = ownDistanceUnit(assignment) ?? distanceUnit;
+    const setLabel = t('workoutPlans.setNumber', {
+      defaultValue: 'Set {{number}}',
+      number: setIndex + 1,
+    });
+    // Several sets have the same fields, so each one's label says its set.
+    const setName = assignment.sets.length > 1 ? `${name}, ${setLabel}` : name;
+    return (
+      <View key={set.id} className="mb-2">
+        <View className="flex-row items-center justify-between">
+          <Text className="text-xs text-text-secondary">{setLabel}</Text>
+          {renderRemoveSet(assignment.key, setIndex)}
+        </View>
+        <CardioEffortForm
+          set={set}
+          exerciseName={setName}
+          mode="edit"
+          distanceUnit={unit}
+          onCommitField={(_setId, { duration, distance }) =>
+            patchSet(assignment.key, setIndex, {
+              ...(duration !== undefined ? { duration } : {}),
+              ...(distance !== undefined ? { distance } : {}),
+            })
+          }
+        />
+        <CardioSetTargets
+          set={set}
+          exerciseName={setName}
+          mode="edit"
+          distanceUnit={unit}
+          accountDistanceUnit={distanceUnit}
+          onCommitTargets={(_setId, { targetPace, targetRpe }) =>
+            patchSet(assignment.key, setIndex, {
+              ...(targetPace !== undefined ? { target_pace: targetPace } : {}),
+              ...(targetRpe !== undefined ? { target_rpe: targetRpe } : {}),
+            })
+          }
+        />
       </View>
     );
   };
