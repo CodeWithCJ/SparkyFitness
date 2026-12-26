@@ -35,7 +35,7 @@ Open **Social** from the tabs on the web, or from **Library** or the **+** menu 
 - A food or meal photo is copied into the post, also when it comes from a food database such as Open Food Facts. If it cannot be copied, the post is published without it and you are told.
 - Location data is removed from every photo.
 - If you or a family member block the other, neither sees the other's posts, whatever the sharing says.
-- A report gives the admin the reported text and pictures, also from a post shared with **Family** or **Followers**.
+- A report gives the admin the reported text and the pictures still on the post, also from a post shared with **Family** or **Followers**.
 - Leaving Social deletes your posts, but a report made about one keeps its excerpt of the text for the admin.
 - To hide Social for yourself, turn it off in **Settings → Features**. Your posts are kept.
 

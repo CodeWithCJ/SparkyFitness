@@ -36,3 +36,7 @@ it('leaves code as written', async () => {
   const code = '```\necho a \\\n- [ ] b\n```';
   expect(await prepared(code)).toBe(code);
 });
+
+it('keeps an address in angle brackets a link', async () => {
+  expect(await prepared('<https://x.test/a>')).toBe('<https://x.test/a>');
+});
