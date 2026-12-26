@@ -239,6 +239,43 @@ describe('createExerciseEntry with a provider activity detail', () => {
       await save();
       expect(indexOfStatement(INSERT)).toBeGreaterThan(indexOfStatement(PATCH));
     });
+
+    it('merges into a record stored as JSON text without a second row', async () => {
+      const stored = { id: 9, name: 'Row', elapsed_time: 100 };
+      mockClient.query.mockImplementation((sql: string) => {
+        if (/SELECT id, detail_data/i.test(sql)) {
+          return {
+            rows: [{ id: 'detail-1', detail_data: JSON.stringify(stored) }],
+            rowCount: 1,
+          };
+        }
+        // The in-place merge only matches a record stored as an object.
+        if (PATCH.test(sql) && /= 'object'/.test(sql)) {
+          return { rows: [], rowCount: 0 };
+        }
+        if (/FROM exercises WHERE id/i.test(sql)) {
+          return { rows: [{ name: 'Row', modality: 'cardio' }] };
+        }
+        return {
+          rows: [{ id: ENTRY_ID, user_id: 'user-1', ...entryData }],
+          rowCount: 1,
+        };
+      });
+
+      await save();
+
+      expect(indexOfStatement(INSERT)).toBe(-1);
+      const merge = mockClient.query.mock.calls.find(
+        (c: unknown[]) =>
+          PATCH.test(String(c[0])) && /WHERE id = /.test(String(c[0]))
+      );
+      const [id, data] = merge?.[1] as [string, string];
+      expect(id).toBe('detail-1');
+      expect(JSON.parse(data)).toEqual({
+        ...stored,
+        ...activityDetailPatch.fields,
+      });
+    });
   });
 
   it('replaces the matching detail when the same source record is synced twice', async () => {

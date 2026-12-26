@@ -13,6 +13,22 @@ function parseActivityDetailData(detail_data: unknown): unknown {
   return detail_data;
 }
 
+/**
+ * Parses a stored value until it is no longer JSON text, for data that was
+ * stringified more than once. A plain string is returned as it is.
+ */
+function unwrapEncodedJson(value: unknown): unknown {
+  let current = value;
+  while (typeof current === 'string') {
+    try {
+      current = JSON.parse(current);
+    } catch {
+      break;
+    }
+  }
+  return current;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function _createActivityDetailWithClient(client: any, detail: any) {
   const {
@@ -249,16 +265,7 @@ async function getActivityDetailsByEntryOrPresetId(
       values
     );
     return result.rows.map((row) => {
-      // Recursively parse detail_data until it's not a JSON string anymore.
-      // This handles cases where data might be double-stringified.
-      while (typeof row.detail_data === 'string') {
-        try {
-          row.detail_data = JSON.parse(row.detail_data);
-        } catch {
-          // If parsing fails, it's just a plain string, so we break the loop.
-          break;
-        }
-      }
+      row.detail_data = unwrapEncodedJson(row.detail_data);
       return row;
     });
   } catch (error) {
@@ -531,7 +538,36 @@ async function _patchActivityDetailWithClient(
        AND jsonb_typeof(detail_data) = 'object'`,
     [entryId, providerName, detailType, JSON.stringify(fields)]
   );
-  return (result.rowCount ?? 0) > 0;
+  if ((result.rowCount ?? 0) > 0) return true;
+
+  // A record stored as JSON text inside the JSONB is still the entry's record
+  // (readers unwrap it), so it is merged as an object, not left beside a new row.
+  const encoded = await client.query<{ id: string; detail_data: unknown }>(
+    `SELECT id, detail_data
+     FROM exercise_entry_activity_details
+     WHERE exercise_entry_id = $1
+       AND provider_name = $2
+       AND detail_type = $3
+       AND jsonb_typeof(detail_data) = 'string'
+     FOR UPDATE`,
+    [entryId, providerName, detailType]
+  );
+  let patched = false;
+  for (const row of encoded.rows) {
+    const stored = unwrapEncodedJson(row.detail_data);
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) {
+      continue;
+    }
+    await client.query(
+      `UPDATE exercise_entry_activity_details
+       SET detail_data = $2::jsonb,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [row.id, JSON.stringify({ ...stored, ...fields })]
+    );
+    patched = true;
+  }
+  return patched;
 }
 export { createActivityDetail };
 export { createActivityDetails };
