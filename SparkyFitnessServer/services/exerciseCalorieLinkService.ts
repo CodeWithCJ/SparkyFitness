@@ -885,29 +885,34 @@ export async function restoreRememberedCalorieLinks(
         [userId]
       );
       if (!pending?.rows.length) return;
-      for (const memory of pending.rows) {
-        const supplies = memory.surviving_supplies;
+      for (const selected of pending.rows) {
         try {
           await client.query('BEGIN');
           await lockCalorieLinkParticipantsWithClient(client, userId, [
-            memory.surviving_entry_id,
-            memory.returned_entry_id,
+            selected.surviving_entry_id,
+            selected.returned_entry_id,
           ]);
-          // The person may have linked either one while this waited.
-          const stillWanted = await client.query(
-            `SELECT 1 FROM workout_link_memories m
+          // Read again under the lock: the person may have linked either one,
+          // or the memory may have been replaced by a newer choice.
+          const current: { rows: LinkMemoryRow[] } = await client.query(
+            `SELECT m.surviving_entry_id, m.resolution, m.custom_calories,
+                    m.surviving_supplies, n.id AS returned_entry_id
+             FROM workout_link_memories m
              JOIN exercise_entries s
                ON s.id = m.surviving_entry_id AND s.calorie_link_id IS NULL
              JOIN exercise_entries n
                ON n.id = $3 AND n.user_id = m.user_id
-              AND n.calorie_link_id IS NULL
+              AND n.source = m.source AND n.source_id = ANY(m.source_ids)
+              AND n.entry_date = m.entry_date AND n.calorie_link_id IS NULL
              WHERE m.user_id = $1 AND m.surviving_entry_id = $2`,
-            [userId, memory.surviving_entry_id, memory.returned_entry_id]
+            [userId, selected.surviving_entry_id, selected.returned_entry_id]
           );
-          if (stillWanted.rows.length === 0) {
+          const memory = current.rows[0];
+          if (!memory) {
             await client.query('ROLLBACK');
             continue;
           }
+          const supplies = memory.surviving_supplies;
           await setCalorieLinkWithClient(
             client,
             userId,
