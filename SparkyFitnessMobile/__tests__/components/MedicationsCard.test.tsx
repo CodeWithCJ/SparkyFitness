@@ -256,6 +256,41 @@ describe('MedicationsCard', () => {
     expect(dues.map((d) => d.medication.name)).toEqual(['Lisinopril']);
   });
 
+  it('gives scheduled doses with no time their own header and batch', () => {
+    const screen = setupCard([
+      buildMedication({
+        id: 'med-any',
+        name: 'Vitamin D',
+        schedules: [
+          buildSchedule({
+            id: 'sched-any',
+            medication_id: 'med-any',
+            time_of_day: null,
+          }),
+        ],
+      }),
+      buildMedication(),
+    ]);
+
+    const texts = screen
+      .getAllByText(/^(8:00 AM|Lisinopril|No set time|Vitamin D)$/)
+      .map((n) => n.props.children);
+    expect(texts).toEqual([
+      '8:00 AM',
+      'Lisinopril',
+      'No set time',
+      'Vitamin D',
+    ]);
+
+    fireEvent.press(
+      screen.getByLabelText('Mark all 1 dose with no set time as taken')
+    );
+    const [dues] = mockLogDosesBatch.mock.calls[0] as [
+      import('../../src/utils/medications').DueDose[],
+    ];
+    expect(dues.map((d) => d.medication.name)).toEqual(['Vitamin D']);
+  });
+
   it('shows no as-needed header without as-needed medications', () => {
     const screen = setupCard([buildMedication()]);
 
