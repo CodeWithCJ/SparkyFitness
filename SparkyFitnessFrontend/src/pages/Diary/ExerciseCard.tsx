@@ -238,6 +238,8 @@ const ExerciseCard = ({
                     distance: isCardioModality(modality)
                       ? (set.distance ?? null)
                       : null,
+                    target_pace: set.target_pace,
+                    target_rpe: set.target_rpe,
                     rest_time: isCardioModality(modality)
                       ? 0
                       : (set.rest_time ?? null),

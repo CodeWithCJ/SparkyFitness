@@ -290,6 +290,8 @@ async function resolvePlanAssignments(
             weight: s.weight ?? null,
             duration: s.duration ?? null,
             distance: s.distance ?? null,
+            target_pace: s.target_pace ?? null,
+            target_rpe: s.target_rpe ?? null,
             rest_time: s.rest_time ?? null,
             notes: s.notes ?? null,
           }))

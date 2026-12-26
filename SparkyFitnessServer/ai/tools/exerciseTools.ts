@@ -171,6 +171,8 @@ type WorkoutPresetSetRow = {
   weight?: number | null;
   duration?: number | null;
   distance?: number | null;
+  target_pace?: number | null;
+  target_rpe?: number | null;
   rest_time?: number | null;
   notes?: string | null;
   set_type?: string | null;
@@ -363,6 +365,9 @@ interface ExerciseSetInput {
   weight?: number;
   duration?: number;
   distance?: number;
+  /** Preset sets only. */
+  target_pace?: number;
+  target_rpe?: number;
   rest_time?: number;
   set_type?: string;
   rpe?: number;
@@ -387,6 +392,8 @@ function toRepoSets(sets: ExerciseSetInput[]) {
     // round here to keep the integer-seconds duration column safe.
     duration: typeof s.duration === 'number' ? Math.round(s.duration) : null,
     distance: setValue(s.distance),
+    target_pace: setValue(s.target_pace),
+    target_rpe: setValue(s.target_rpe),
     rest_time: setValue(s.rest_time),
     rpe: setValue(s.rpe),
     // JSON-string sets skip the schema, so clamp to the column's range here.
@@ -801,7 +808,7 @@ type PresetProgressionSettings = Pick<
 
 // Maps create/update_workout_preset's exercise input into the shape
 // workoutPresetRepository expects: sort_order from array position, sets run
-// through toRepoSets (rpe is silently dropped — presets have no rpe column).
+// through toRepoSets (rpe is silently dropped — a preset has target_rpe instead).
 // `existing` (update only) is the preset's current exercise list: a
 // progression or ramp field the model left out is carried over from the
 // first not-yet-used existing exercise with the same exercise_id, so an edit
@@ -1863,7 +1870,7 @@ Actions:
 - log_workout_preset(entry_date, preset_id?|preset_name?, location?, wod_score?:{score_type:time|rounds_reps|total_reps|completion, rounds_completed?, reps_completed?, elapsed_seconds?, status?:rx|scaled, scaling_notes?}) — location is an optional gym name for the session. preset_name is own or family-shared only; public presets must use preset_id. wod_score is only for non-standard formats; the preset's format and time cap are copied onto the score. Typical score_type: AMRAP → rounds_reps; For Time → time (rounds_reps if the cap was hit); EMOM/Tabata/Interval → completion or total_reps.
 - update_exercise_entry(entry_id, entry_date?, duration_minutes?, calories_burned?, notes?, distance?, avg_heart_rate?, steps?, sets?) — only the provided fields change; sets, when provided, replace all existing sets
 - delete_exercise_entry(entry_id)
-- create_workout_preset(name, exercises, description?, is_public?, workout_format?, time_cap_seconds?) — exercises: array or JSON string of [{exercise_id, sets?:[{reps,weight,duration,distance,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?, rep_range_min?, rep_step?}]; items sharing the same superset_group are grouped as a superset; progression_mode/rep_goal/increment_type/increment_value (kg for weight) are between-session overload; ramp_increment (kg, may be negative) pre-fills each successive working set that much heavier within one session — e.g. "+10 lb per set" is 4.54 — distinct from between-session progression
+- create_workout_preset(name, exercises, description?, is_public?, workout_format?, time_cap_seconds?) — exercises: array or JSON string of [{exercise_id, sets?:[{reps,weight,duration,distance,target_pace?,target_rpe?,rest_time,set_type,notes}], superset_group?, progression_mode?, rep_goal?, increment_type?, increment_value?, equipment_brand?, ramp_increment?, failures_allowed?, deload_percent?, amrap_bonus_reps?, amrap_bonus_multiplier?, rep_range_min?, rep_step?}]; items sharing the same superset_group are grouped as a superset; progression_mode/rep_goal/increment_type/increment_value (kg for weight) are between-session overload; ramp_increment (kg, may be negative) pre-fills each successive working set that much heavier within one session — e.g. "+10 lb per set" is 4.54 — distinct from between-session progression
 - update_workout_preset(preset_id, confirmed, name?, description?, is_public?, workout_format?, time_cap_seconds?, exercises?) — only the provided fields change; exercises, when provided, REPLACES the entire exercise list (same shape as create_workout_preset), so call get_workout_preset first and include every exercise that should remain, not just the ones being changed. Progression and ramp fields left out on an exercise keep their current values; send null to clear one. confirmed=true is required to apply; without it the tool returns a prompt and does not change anything. Get the user's go-ahead first, especially if YOU decided what to change (e.g. "review my workouts and improve them").
 - delete_workout_preset(preset_id, confirmed) — permanently deletes the preset. confirmed=true is required; without it the tool returns a prompt and does not delete. Confirm with the user first.
 - rate_workout(entry_id, scope?:session|exercise, difficulty?:too_easy|just_right|too_hard, pain?, pain_note?) — records how a logged workout felt; entry_id is any exercise entry ID from sparky_get_exercise_diary (scope=session rates its whole workout, scope=exercise just that exercise). Only the fields given change: omitted fields keep what is already recorded (difficulty=null clears it, pain=false clears pain and its note). Adaptive suggestions learn from it: pain makes that exercise lighter next time, never heavier. Only workouts logged as sessions (log_workout, presets, live workouts) can be rated.
@@ -2628,6 +2635,10 @@ For personal records, stalled lifts and sessions per week, use sparky_get_exerci
                       if (isSet(s.weight)) details.push(`${s.weight}kg`);
                       if (isSet(s.duration)) details.push(`${s.duration}s`);
                       if (isSet(s.distance)) details.push(`${s.distance}km`);
+                      if (isSet(s.target_pace))
+                        details.push(`target pace ${s.target_pace}s/km`);
+                      if (isSet(s.target_rpe))
+                        details.push(`target RPE ${s.target_rpe}`);
                       if (isSet(s.rest_time))
                         details.push(`rest ${s.rest_time}s`);
                       if (s.notes) details.push(s.notes);

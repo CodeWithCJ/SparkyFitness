@@ -413,6 +413,7 @@ export * from './utils/carryDistance.ts';
 export * from './utils/progressionEngine.ts';
 export * from './utils/exerciseUnits.ts';
 export * from './utils/minutesSeconds.ts';
+export * from './utils/cardioTargets.ts';
 export * from './utils/setTargets.ts';
 export * from './utils/presetLiveStart.ts';
 export * from './utils/intervalEngine.ts';

@@ -9967,7 +9967,10 @@
     "distance2": "Distance ({{distanceUnit}})",
     "durationClock": "Duration (m:ss)",
     "durationClockPlaceholder": "m:ss",
-    "distanceSet": "Distance set {{setNumber}} ({{distanceUnit}})"
+    "distanceSet": "Distance set {{setNumber}} ({{distanceUnit}})",
+    "targetPace": "Target pace (m:ss /{{unit}})",
+    "targetRpe": "Target RPE",
+    "rpeSet": "RPE set {{setNumber}}"
   },
   "food": {
     "imagesLabel": "Images",
@@ -16259,5 +16262,14 @@
     "chooseDetail": "Turn on what you want to share.",
     "showAll": "Show all",
     "postDetails": "Post diary details"
+  },
+  "cardioTargets": {
+    "target": "Target: {{targets}}",
+    "plannedActual": "Planned → actual",
+    "notLogged": "not logged",
+    "distance": "Distance",
+    "duration": "Time",
+    "pace": "Pace",
+    "rpe": "RPE"
   }
 }

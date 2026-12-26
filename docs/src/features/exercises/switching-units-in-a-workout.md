@@ -38,9 +38,20 @@ Cardio durations read as minutes and seconds, such as **7:30**, or **1:02:30** p
 - **Website**: type `7:30`. A plain number is still minutes, so `7` is 7:00 and `7.5` is 7:30.
 - **App**: type only the digits, which fill in from the right. `730` is 7:30 and `3000` is 30:00.
 
-## Set a target distance in a preset
+## Set targets for a run or ride
 
-In a workout preset or a plan, a cardio exercise has a **Distance** field beside its duration. The workout you start from it opens with that distance filled in, ready to keep or correct.
+A cardio exercise in a workout preset can say how far, how long, how fast and how hard, such as 1.5 mi in 12:00 at RPE 8. Every field is optional.
+
+| Control                               | What it does                                                                                                   |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| **Duration** and **Distance**         | The planned time and distance. A workout started from the preset offers them, ready to keep or correct         |
+| **Target pace**                       | Minutes and seconds per km or mile, in the exercise's own unit. An exercise in metres uses your account's unit |
+| **Target RPE**                        | How hard it should feel, from 1 to 10                                                                          |
+| **Target** line (during the workout)  | Shows the plan under the set. A set with a target RPE also has a field for how hard it felt                    |
+| **Planned → actual** (logged workout) | The plan next to what you did, with the difference. Pace is worked out from your time and distance             |
+| **not logged**                        | You recorded nothing for that target                                                                           |
+
+On the website, a plan's cardio exercises have the same fields. In the app, a plan keeps the targets set on the website or in its preset. Changing a preset later does not change the targets of workouts you already logged, and a set you add during a workout has no target.
 
 ## What the switch does not change
 
