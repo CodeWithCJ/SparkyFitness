@@ -795,6 +795,8 @@ export const exerciseProgressResponseSchema = z.object({
   workout_format: z.string().nullable().optional(),
   /** True when the entry has a route, laps or time in zone to draw, from any source; summary columns alone do not count. */
   has_telemetry: z.boolean().nullable().optional(),
+  /** Shared by the two copies of a linked workout, so a list shows them once. */
+  calorie_link_id: z.string().nullable().optional(),
   category: z.string().nullable().optional(),
   /** The entry's modality; `bodyweight_reps` sets add body weight to load. */
   modality: exerciseModalitySchema.nullable().optional(),

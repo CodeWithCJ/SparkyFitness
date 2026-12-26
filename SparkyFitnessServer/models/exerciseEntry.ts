@@ -2460,6 +2460,7 @@ async function getExerciseProgressData(
              )
            )
          ) AS has_telemetry,
+         ee.calorie_link_id,
          COALESCE(
            (SELECT json_agg(set_data ORDER BY set_data.set_number)
             FROM (
