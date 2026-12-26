@@ -231,109 +231,111 @@ async function importExerciseEntriesFromCsvUnlocked(
         exercise.modality !== 'bodyweight_reps' &&
         exercise.is_custom &&
         exercise.source === 'CSV_Import';
-      if (needsBodyweightModalityUpdate) {
-        await exerciseRepository.updateExercise(
-          exercise.id,
-          authenticatedUserId,
-          { modality: 'bodyweight_reps' }
-        );
-        exercise.modality = 'bodyweight_reps';
-      }
-      // 3. Lookup or Create Workout Preset (if preset_name is provided)
-      // 3. Convert Distance and Weight based on user preferences and process sets
-      const preferences =
-        await preferenceRepository.getUserPreferences(authenticatedUserId);
-      const distanceUnit = preferences?.default_distance_unit || 'km'; // Default to km
-      const weightUnit = preferences?.default_weight_unit || 'kg'; // Default to kg
-      let distanceInKm = entryGroup.distance;
-      if (distanceInKm !== undefined && distanceInKm !== null) {
-        if (distanceUnit === 'miles') {
-          distanceInKm = parseFloat(distanceInKm) * 1.60934; // Convert miles to km
-        } else {
-          distanceInKm = parseFloat(distanceInKm);
-        }
-      }
-      const rawSets = Array.isArray(entryGroup.sets) ? entryGroup.sets : [];
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const setsWithConvertedWeight = rawSets.map((set: any) => {
-        let weightInKg = set.weight;
-        if (weightInKg !== undefined && weightInKg !== null) {
-          if (weightUnit === 'lbs') {
-            weightInKg = parseFloat(weightInKg) * 0.453592; // Convert lbs to kg
-          } else {
-            weightInKg = parseFloat(weightInKg);
-          }
-        }
-        return {
-          ...set,
-          weight: weightInKg,
-          // CSV duration_min is minutes; stored per-set duration is integer seconds.
-          duration:
-            set.duration_min !== null && set.duration_min !== undefined
-              ? Math.round(Number(set.duration_min) * 60)
-              : null,
-          rest_time: set.rest_time_sec, // Map frontend rest_time_sec to backend rest_time
-        };
-      });
-      const totalDurationMinutes = setsDurationMinutes(setsWithConvertedWeight);
-      // 4. Lookup or Create Workout Preset (if preset_name is provided)
-      let workoutPresetId = null; // Initialize workoutPresetId once
-      if (entryGroup.preset_name) {
-        let workoutPreset =
-          await workoutPresetRepository.getWorkoutPresetByName(
-            authenticatedUserId,
-            entryGroup.preset_name
-          );
-        if (!workoutPreset) {
-          log(
-            'debug',
-            `Creating new workout preset from CSV for user ${authenticatedUserId}. preset_name: ${entryGroup.preset_name}`
-          );
-          // Create new workout preset and its exercises/sets from current entryGroup
-          workoutPreset = await workoutPresetRepository.createWorkoutPreset({
-            user_id: authenticatedUserId,
-            name: entryGroup.preset_name,
-            description: 'Auto-created from CSV import',
-            is_public: false,
-            exercises: [
-              {
-                exercise_id: exercise.id,
-                image_url: null, // CSV doesn't provide exercise image for preset def
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                sets: setsWithConvertedWeight.map((set: any) => ({
-                  // Use the processed sets
-                  set_number: set.set_number,
-
-                  set_type: set.set_type,
-                  reps: set.reps,
-                  weight: set.weight,
-                  duration: set.duration,
-                  rest_time: set.rest_time,
-                  notes: set.notes,
-                })),
-              },
-            ],
-          });
-        } else {
-          log(
-            'debug',
-            `Linking to existing workout preset from CSV for user ${authenticatedUserId}. preset_name: ${entryGroup.preset_name}`
-          );
-        }
-        workoutPresetId = workoutPreset.id;
-      }
-      // 5. Create Exercise Entry
-      const rawSourceId =
-        typeof entryGroup.source_id === 'string'
-          ? entryGroup.source_id.trim()
-          : '';
-      const boundedSourceId = rawSourceId
-        ? rawSourceId.length <= 255
-          ? rawSourceId
-          : `sha256:${crypto.createHash('sha256').update(rawSourceId).digest('hex')}`
-        : undefined;
       let newEntry;
       try {
+        if (needsBodyweightModalityUpdate) {
+          await exerciseRepository.updateExercise(
+            exercise.id,
+            authenticatedUserId,
+            { modality: 'bodyweight_reps' }
+          );
+          exercise.modality = 'bodyweight_reps';
+        }
+        // 3. Lookup or Create Workout Preset (if preset_name is provided)
+        // 3. Convert Distance and Weight based on user preferences and process sets
+        const preferences =
+          await preferenceRepository.getUserPreferences(authenticatedUserId);
+        const distanceUnit = preferences?.default_distance_unit || 'km'; // Default to km
+        const weightUnit = preferences?.default_weight_unit || 'kg'; // Default to kg
+        let distanceInKm = entryGroup.distance;
+        if (distanceInKm !== undefined && distanceInKm !== null) {
+          if (distanceUnit === 'miles') {
+            distanceInKm = parseFloat(distanceInKm) * 1.60934; // Convert miles to km
+          } else {
+            distanceInKm = parseFloat(distanceInKm);
+          }
+        }
+        const rawSets = Array.isArray(entryGroup.sets) ? entryGroup.sets : [];
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const setsWithConvertedWeight = rawSets.map((set: any) => {
+          let weightInKg = set.weight;
+          if (weightInKg !== undefined && weightInKg !== null) {
+            if (weightUnit === 'lbs') {
+              weightInKg = parseFloat(weightInKg) * 0.453592; // Convert lbs to kg
+            } else {
+              weightInKg = parseFloat(weightInKg);
+            }
+          }
+          return {
+            ...set,
+            weight: weightInKg,
+            // CSV duration_min is minutes; stored per-set duration is integer seconds.
+            duration:
+              set.duration_min !== null && set.duration_min !== undefined
+                ? Math.round(Number(set.duration_min) * 60)
+                : null,
+            rest_time: set.rest_time_sec, // Map frontend rest_time_sec to backend rest_time
+          };
+        });
+        const totalDurationMinutes = setsDurationMinutes(
+          setsWithConvertedWeight
+        );
+        // 4. Lookup or Create Workout Preset (if preset_name is provided)
+        let workoutPresetId = null; // Initialize workoutPresetId once
+        if (entryGroup.preset_name) {
+          let workoutPreset =
+            await workoutPresetRepository.getWorkoutPresetByName(
+              authenticatedUserId,
+              entryGroup.preset_name
+            );
+          if (!workoutPreset) {
+            log(
+              'debug',
+              `Creating new workout preset from CSV for user ${authenticatedUserId}. preset_name: ${entryGroup.preset_name}`
+            );
+            // Create new workout preset and its exercises/sets from current entryGroup
+            workoutPreset = await workoutPresetRepository.createWorkoutPreset({
+              user_id: authenticatedUserId,
+              name: entryGroup.preset_name,
+              description: 'Auto-created from CSV import',
+              is_public: false,
+              exercises: [
+                {
+                  exercise_id: exercise.id,
+                  image_url: null, // CSV doesn't provide exercise image for preset def
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  sets: setsWithConvertedWeight.map((set: any) => ({
+                    // Use the processed sets
+                    set_number: set.set_number,
+
+                    set_type: set.set_type,
+                    reps: set.reps,
+                    weight: set.weight,
+                    duration: set.duration,
+                    rest_time: set.rest_time,
+                    notes: set.notes,
+                  })),
+                },
+              ],
+            });
+          } else {
+            log(
+              'debug',
+              `Linking to existing workout preset from CSV for user ${authenticatedUserId}. preset_name: ${entryGroup.preset_name}`
+            );
+          }
+          workoutPresetId = workoutPreset.id;
+        }
+        // 5. Create Exercise Entry
+        const rawSourceId =
+          typeof entryGroup.source_id === 'string'
+            ? entryGroup.source_id.trim()
+            : '';
+        const boundedSourceId = rawSourceId
+          ? rawSourceId.length <= 255
+            ? rawSourceId
+            : `sha256:${crypto.createHash('sha256').update(rawSourceId).digest('hex')}`
+          : undefined;
         newEntry = await exerciseEntryRepository.createExerciseEntry(
           authenticatedUserId,
           {
@@ -346,6 +348,9 @@ async function importExerciseEntriesFromCsvUnlocked(
             distance: distanceInKm,
             avg_heart_rate: entryGroup.avg_heart_rate,
             exercise_preset_entry_id: workoutPresetId, // Link to preset if created/found
+            ...(needsBodyweightModalityUpdate
+              ? { modality: 'bodyweight_reps' }
+              : {}),
             ...(boundedSourceId ? { source_id: boundedSourceId } : {}),
           },
           actingUserId,

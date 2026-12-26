@@ -1136,6 +1136,27 @@ export function parseGoogleTakeoutFiles(
       continue;
     }
     if (dedupedRecords.length >= MAX_TOTAL_RECORDS) {
+      if (rec.category === 'workouts') {
+        const activity = String(rec.payload.activityType ?? '').toLowerCase();
+        const ts = Date.parse(String(rec.payload.timestamp ?? ''));
+        const sourceId =
+          typeof rec.payload.source_id === 'string'
+            ? rec.payload.source_id
+            : undefined;
+        const bucketKey = `${rec.date}\0${activity}`;
+        const seenList = seenWorkouts.get(bucketKey) ?? [];
+        const isDup = seenList.some(
+          (w) =>
+            (sourceId && w.sourceId === sourceId) ||
+            (rec.origin &&
+              w.origin &&
+              rec.origin !== w.origin &&
+              Number.isFinite(ts) &&
+              Number.isFinite(w.ts) &&
+              Math.abs(ts - w.ts) <= dedupWindowMs)
+        );
+        if (isDup) continue;
+      }
       truncatedForCap = true;
       break;
     }
