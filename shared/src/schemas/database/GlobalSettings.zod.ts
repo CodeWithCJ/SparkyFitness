@@ -124,6 +124,7 @@ export const globalSettingsSchema = z.object({
   mcp_oauth_allowed_redirect_uris: z.array(mcpOAuthAllowedRedirectUriSchema),
   enable_version_check: z.boolean(),
   enable_challenges: z.boolean(),
+  enable_child_accounts: z.boolean(),
 });
 
 export const globalSettingsInitializerSchema = z.object({
@@ -148,6 +149,7 @@ export const globalSettingsInitializerSchema = z.object({
     .optional(),
   enable_version_check: z.boolean().optional(),
   enable_challenges: z.boolean().optional(),
+  enable_child_accounts: z.boolean().optional(),
 });
 
 export const globalSettingsMutatorSchema = z.object({
@@ -172,6 +174,7 @@ export const globalSettingsMutatorSchema = z.object({
     .optional(),
   enable_version_check: z.boolean().optional(),
   enable_challenges: z.boolean().optional(),
+  enable_child_accounts: z.boolean().optional(),
 });
 
 export type GlobalSettings = z.infer<typeof globalSettingsSchema>;

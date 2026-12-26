@@ -12,6 +12,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { useCSSVariable } from 'uniwind';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import {
+  useHideTabBarOnScroll,
+  useShowTabBarOnChange,
+} from '../hooks/useHideTabBarOnScroll';
+import { useHideNativeHeaderOnScroll } from '../hooks/useHideNativeHeaderOnScroll';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import {
   useNativeIOSHeadersActive,
@@ -23,7 +28,7 @@ import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import Button from '../components/ui/Button';
 import CreateTile from '../components/CreateTile';
 import FoodLibraryRow from '../components/FoodLibraryRow';
-import Icon from '../components/Icon';
+import LibraryBrowseGroup from '../components/LibraryBrowseGroup';
 import { programTitle } from '../components/recording/RunProgramCard';
 import { useRunProgram } from '../services/runProgramService';
 import MealLibraryRow from '../components/MealLibraryRow';
@@ -74,6 +79,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const { isEnabled: isFeatureOn } = useMobileFeatures();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding();
+  const onTabBarScroll = useHideTabBarOnScroll();
   const usesNativeTabs = useNativeIOSTabsActive();
   const usesNativeHeader = useNativeIOSHeadersActive();
   // Only the tab itself pads for the status bar; a pushed screen's header has.
@@ -82,7 +88,6 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const nativeChrome = pushed ? usesNativeHeader : usesNativeTabs;
   const verticalBar = useVerticalBar();
   const accentColor = useCSSVariable('--color-accent-primary') as string;
-  const mutedColor = useCSSVariable('--color-text-muted') as string;
   const [isRefreshing, setIsRefreshing] = useState(false);
   const { isNavigationLocked, runNavigationAction } =
     useNavigationActionGuard(navigation);
@@ -222,6 +227,13 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
     void refetchRecentExercises();
   };
 
+  useShowTabBarOnChange(`${connectionStatus}|${isConnected}`);
+  useHideNativeHeaderOnScroll({
+    active: usesNativeTabs && !pushed && !verticalBar,
+    enabled: true,
+    view: `${connectionStatus}|${isConnected}`,
+  });
+
   // A server that is set up but not answering: offer what the phone has saved.
   if (connectionStatus === 'unreachable') {
     return (
@@ -230,6 +242,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
         style={ownsTopInset ? { paddingTop: insets.top } : undefined}
       >
         <OfflineLibrary
+          pushed={pushed}
           onOpenWorkoutPresets={() =>
             runNavigationAction(() =>
               navigation.navigate('WorkoutPresetsLibrary')
@@ -301,6 +314,7 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
           : null),
         paddingBottom: insets.bottom + activeWorkoutBarPadding + 16,
       }}
+      onScroll={pushed ? undefined : onTabBarScroll}
       scrollEventThrottle={16}
       contentInsetAdjustmentBehavior={nativeChrome ? 'automatic' : 'never'}
       automaticallyAdjustsScrollIndicatorInsets={nativeChrome}
@@ -390,422 +404,237 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
         />
       </View>
 
-      <View className="mb-3">
-        <Text className="text-lg font-semibold text-text-primary">
-          {t('screens.library.browse', { defaultValue: 'Browse' })}
-        </Text>
-      </View>
-
-      <View className="bg-surface rounded-xl mb-6 shadow-sm overflow-hidden">
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-          onPress={() => navigation.navigate('FoodsLibrary')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <Text className="text-base font-semibold text-text-primary">
-            {t('screens.library.foods', { defaultValue: 'Foods' })}
-          </Text>
-          <View className="flex-row items-center">
-            <Text className="text-text-secondary text-base mr-2">
-              {foodsCount ?? '-'}
-            </Text>
-            <Icon name="chevron-forward" size={20} color="#999" />
-          </View>
-        </Pressable>
-
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-          onPress={() => navigation.navigate('MealsLibrary')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <Text className="text-base font-semibold text-text-primary">
-            {t('screens.library.meals', { defaultValue: 'Meals' })}
-          </Text>
-          <View className="flex-row items-center">
-            <Text className="text-text-secondary text-base mr-2">
-              {meals.length}
-            </Text>
-            <Icon name="chevron-forward" size={20} color="#999" />
-          </View>
-        </Pressable>
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-          onPress={() => navigation.navigate('ShoppingList')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <View className="flex-1 mr-3">
-            <Text className="text-base font-semibold text-text-primary">
-              {t('screens.library.shoppingList', {
-                defaultValue: 'Shopping list',
-              })}
-            </Text>
-            <Text className="text-sm text-text-secondary mt-0.5">
-              {t('screens.library.shoppingListSubtitle', {
-                defaultValue: 'What to buy for your recipes',
-              })}
-            </Text>
-          </View>
-          <Icon name="chevron-forward" size={20} color="#999" />
-        </Pressable>
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-          onPress={() => navigation.navigate('MealPlans')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <View className="flex-1 mr-3">
-            <Text className="text-base font-semibold text-text-primary">
-              {t('screens.library.mealPlans', { defaultValue: 'Meal plans' })}
-            </Text>
-            <Text className="text-sm text-text-secondary mt-0.5">
-              {t('screens.library.mealPlansSubtitle', {
-                defaultValue: 'Repeat meals on selected days',
-              })}
-            </Text>
-          </View>
-          <Icon name="chevron-forward" size={20} color="#999" />
-        </Pressable>
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-          onPress={() => navigation.navigate('WorkoutPlans')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <View className="flex-1 mr-3">
-            <Text className="text-base font-semibold text-text-primary">
-              {t('screens.library.workoutPlans', {
-                defaultValue: 'Workout plans',
-              })}
-            </Text>
-            <Text className="text-sm text-text-secondary mt-0.5">
-              {t('screens.library.workoutPlansSubtitle', {
-                defaultValue: 'Schedule workouts across the week',
-              })}
-            </Text>
-          </View>
-          <Icon name="chevron-forward" size={20} color="#999" />
-        </Pressable>
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-          onPress={() => navigation.navigate('FuelingPlan')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <View className="flex-1 mr-3">
-            <Text className="text-base font-semibold text-text-primary">
-              {t('screens.library.fuelingPlan', {
-                defaultValue: 'Fueling plan',
-              })}
-            </Text>
-            <Text className="text-sm text-text-secondary mt-0.5">
-              {t('screens.library.fuelingPlanSubtitle', {
-                defaultValue: 'Carbs and reminders for long runs and races',
-              })}
-            </Text>
-          </View>
-          <Icon name="chevron-forward" size={20} color="#999" />
-        </Pressable>
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-          onPress={() => navigation.navigate('WorkoutSplits')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <View className="flex-1 mr-3">
-            <Text className="text-base font-semibold text-text-primary">
-              {t('screens.library.workoutSplits', {
-                defaultValue: 'Workout programs',
-              })}
-            </Text>
-            <Text className="text-sm text-text-secondary mt-0.5">
-              {t('screens.library.workoutSplitsSubtitle', {
-                defaultValue:
-                  'Ready-made splits like full body, upper/lower and push/pull/legs',
-              })}
-            </Text>
-          </View>
-          <Icon name="chevron-forward" size={20} color={mutedColor} />
-        </Pressable>
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-          onPress={() => navigation.navigate('TrainingCalendar')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <View className="flex-1 mr-3">
-            <Text className="text-base font-semibold text-text-primary">
-              {t('screens.library.trainingCalendar', {
-                defaultValue: 'Training calendar',
-              })}
-            </Text>
-            <Text className="text-sm text-text-secondary mt-0.5">
-              {t('screens.library.trainingCalendarSubtitle', {
-                defaultValue:
-                  'Planned and completed workouts, and load by sport',
-              })}
-            </Text>
-          </View>
-          <Icon name="chevron-forward" size={20} color={mutedColor} />
-        </Pressable>
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-          onPress={() => navigation.navigate('RunPrograms')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <View className="flex-1 mr-3">
-            <Text className="text-base font-semibold text-text-primary">
-              {t('screens.library.runPrograms', {
-                defaultValue: 'Training programs',
-              })}
-            </Text>
-            <Text className="text-sm text-text-secondary mt-0.5">
-              {activeProgram
-                ? t('screens.library.runProgramsActive', {
-                    name: programTitle(t, activeProgram.program),
-                    progress: t('recordActivity.program.workoutsDone', {
-                      done: activeProgram.done,
-                      total: activeProgram.total,
-                      defaultValue: '{{done}} of {{total}} workouts',
-                    }),
-                    defaultValue: '{{name}} · {{progress}}',
-                  })
-                : t('screens.library.runProgramsSubtitle', {
-                    defaultValue:
-                      'Run and walk plans from Beginner 5K to marathon',
-                  })}
-            </Text>
-          </View>
-          <Icon name="chevron-forward" size={20} color="#999" />
-        </Pressable>
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-          onPress={() => navigation.navigate('Challenges')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <View className="flex-1 mr-3">
-            <Text className="text-base font-semibold text-text-primary">
-              {t('screens.library.challenges', {
-                defaultValue: 'Challenges',
-              })}
-            </Text>
-            <Text className="text-sm text-text-secondary mt-0.5">
-              {t('screens.library.challengesSubtitle', {
-                defaultValue: 'Group leaderboards with friends and family',
-              })}
-            </Text>
-          </View>
-          <Icon name="chevron-forward" size={20} color="#999" />
-        </Pressable>
-        {isFeatureOn('bloodPressure') && (
-          <Pressable
-            className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-            onPress={() => navigation.navigate('BloodPressure')}
-            style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-            accessibilityRole="button"
-            accessibilityLabel={t('screens.library.bloodPressure', {
-              defaultValue: 'Blood pressure',
-            })}
-          >
-            <View className="flex-1 mr-3">
-              <Text className="text-base font-semibold text-text-primary">
-                {t('screens.library.bloodPressure', {
-                  defaultValue: 'Blood pressure',
-                })}
-              </Text>
-              <Text className="text-sm text-text-secondary mt-0.5">
-                {t('screens.library.bloodPressureSubtitle', {
-                  defaultValue: 'Readings, averages and trend',
-                })}
-              </Text>
-            </View>
-            <Icon name="chevron-forward" size={20} color="#999" />
-          </Pressable>
-        )}
-        {isFeatureOn('labResults') && (
-          <Pressable
-            className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-            onPress={() => navigation.navigate('LabResults')}
-            style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-          >
-            <View className="flex-1 mr-3">
-              <Text className="text-base font-semibold text-text-primary">
-                {t('screens.library.labResults', {
-                  defaultValue: 'Lab results',
-                })}
-              </Text>
-              <Text className="text-sm text-text-secondary mt-0.5">
-                {t('screens.library.labResultsSubtitle', {
-                  defaultValue: 'Blood tests and other markers over time',
-                })}
-              </Text>
-            </View>
-            <Icon name="chevron-forward" size={20} color="#999" />
-          </Pressable>
-        )}
-        {isFeatureOn('immunizations') && (
-          <Pressable
-            className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-            onPress={() => navigation.navigate('Immunizations')}
-            style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-          >
-            <View className="flex-1 mr-3">
-              <Text className="text-base font-semibold text-text-primary">
-                {t('screens.library.immunizations', {
-                  defaultValue: 'Immunizations',
-                })}
-              </Text>
-              <Text className="text-sm text-text-secondary mt-0.5">
-                {t('screens.library.immunizationsSubtitle', {
-                  defaultValue:
-                    'Vaccines you have had and when the next is due',
-                })}
-              </Text>
-            </View>
-            <Icon name="chevron-forward" size={20} color="#999" />
-          </Pressable>
-        )}
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-          onPress={() => navigation.navigate('Routes')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <View className="flex-1 mr-3">
-            <Text className="text-base font-semibold text-text-primary">
-              {t('screens.library.routes', { defaultValue: 'Routes' })}
-            </Text>
-            <Text className="text-sm text-text-secondary mt-0.5">
-              {t('screens.library.routesSubtitle', {
-                defaultValue: 'Draw, import and save routes to follow',
-              })}
-            </Text>
-          </View>
-          <Icon name="chevron-forward" size={20} color="#999" />
-        </Pressable>
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-          onPress={() => navigation.navigate('PersonalRecords')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <View className="flex-1 mr-3">
-            <Text className="text-base font-semibold text-text-primary">
-              {t('screens.library.personalRecords', {
-                defaultValue: 'Personal records',
-              })}
-            </Text>
-            <Text className="text-sm text-text-secondary mt-0.5">
-              {t('screens.library.personalRecordsSubtitle', {
-                defaultValue: 'Your best 1 km, 5 km, 10 km and more',
-              })}
-            </Text>
-          </View>
-          <Icon name="chevron-forward" size={20} color="#999" />
-        </Pressable>
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-          onPress={() => navigation.navigate('ExercisesLibrary')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <Text className="text-base font-semibold text-text-primary">
-            {t('screens.library.exercises', { defaultValue: 'Exercises' })}
-          </Text>
-          <View className="flex-row items-center">
-            <Text className="text-text-secondary text-base mr-2">
-              {exercisesCount ?? '-'}
-            </Text>
-            <Icon name="chevron-forward" size={20} color="#999" />
-          </View>
-        </Pressable>
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-          onPress={() => navigation.navigate('WorkoutPresetsLibrary')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <Text className="text-base font-semibold text-text-primary">
-            {t('screens.library.workoutPresets', {
+      <LibraryBrowseGroup
+        title={t('screens.library.groups.food', {
+          defaultValue: 'Food & drink',
+        })}
+        rows={[
+          {
+            key: 'foods',
+            title: t('screens.library.foods', { defaultValue: 'Foods' }),
+            count: foodsCount ?? '-',
+            onPress: () => navigation.navigate('FoodsLibrary'),
+          },
+          {
+            key: 'meals',
+            title: t('screens.library.meals', { defaultValue: 'Meals' }),
+            count: meals.length,
+            onPress: () => navigation.navigate('MealsLibrary'),
+          },
+          {
+            key: 'mealPlans',
+            title: t('screens.library.mealPlans', {
+              defaultValue: 'Meal plans',
+            }),
+            subtitle: t('screens.library.mealPlansSubtitle', {
+              defaultValue: 'Repeat meals on selected days',
+            }),
+            onPress: () => navigation.navigate('MealPlans'),
+          },
+          {
+            key: 'shoppingList',
+            title: t('screens.library.shoppingList', {
+              defaultValue: 'Shopping list',
+            }),
+            subtitle: t('screens.library.shoppingListSubtitle', {
+              defaultValue: 'What to buy for your recipes',
+            }),
+            onPress: () => navigation.navigate('ShoppingList'),
+          },
+          {
+            key: 'waterContainers',
+            title: t('screens.library.waterContainers', {
+              defaultValue: 'Water containers',
+            }),
+            subtitle: t('screens.library.waterContainersSubtitle', {
+              defaultValue: 'Bottles, glasses, and drinks linked to foods',
+            }),
+            count: waterContainers.length,
+            onPress: () => navigation.navigate('WaterContainers'),
+          },
+        ]}
+      />
+      <LibraryBrowseGroup
+        title={t('screens.library.groups.training', {
+          defaultValue: 'Training',
+        })}
+        rows={[
+          {
+            key: 'exercises',
+            title: t('screens.library.exercises', {
+              defaultValue: 'Exercises',
+            }),
+            count: exercisesCount ?? '-',
+            onPress: () => navigation.navigate('ExercisesLibrary'),
+          },
+          {
+            key: 'workoutPresets',
+            title: t('screens.library.workoutPresets', {
               defaultValue: 'Workout presets',
-            })}
-          </Text>
-          <View className="flex-row items-center">
-            <Text className="text-text-secondary text-base mr-2">
-              {presetsCount ?? '-'}
-            </Text>
-            <Icon name="chevron-forward" size={20} color="#999" />
-          </View>
-        </Pressable>
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-          onPress={() => navigation.navigate('Equipment')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <View className="flex-1 mr-3">
-            <Text className="text-base font-semibold text-text-primary">
-              {t('screens.library.equipment', { defaultValue: 'Equipment' })}
-            </Text>
-            <Text className="text-sm text-text-secondary mt-0.5">
-              {t('screens.library.equipmentSubtitle', {
-                defaultValue: 'Shoes and other gear',
-              })}
-            </Text>
-          </View>
-          <Icon name="chevron-forward" size={20} color="#999" />
-        </Pressable>
-        <Pressable
-          className="px-4 py-4 flex-row items-center justify-between border-b border-border-subtle"
-          onPress={() => navigation.navigate('Reports')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <View className="flex-1 mr-3">
-            <Text className="text-base font-semibold text-text-primary">
-              {t('screens.library.reports', { defaultValue: 'Reports' })}
-            </Text>
-            <Text className="text-sm text-text-secondary mt-0.5">
-              {t('screens.library.reportsSubtitle', {
-                defaultValue: 'Nutrition, sleep, mood and exercise trends',
-              })}
-            </Text>
-          </View>
-          <Icon name="chevron-forward" size={20} color="#999" />
-        </Pressable>
-        {/* The last row has no divider: this one, while Medications is off. */}
-        <Pressable
-          className={`px-4 py-4 flex-row items-center justify-between ${medicationsOn ? 'border-b border-border-subtle' : ''}`}
-          onPress={() => navigation.navigate('WaterContainers')}
-          style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-        >
-          <View className="flex-1 mr-3">
-            <Text className="text-base font-semibold text-text-primary">
-              {t('screens.library.waterContainers', {
-                defaultValue: 'Water containers',
-              })}
-            </Text>
-            <Text className="text-sm text-text-secondary mt-0.5">
-              {t('screens.library.waterContainersSubtitle', {
-                defaultValue: 'Bottles, glasses, and drinks linked to foods',
-              })}
-            </Text>
-          </View>
-          <View className="flex-row items-center">
-            <Text className="text-text-secondary text-base mr-2">
-              {waterContainers.length}
-            </Text>
-            <Icon name="chevron-forward" size={20} color="#999" />
-          </View>
-        </Pressable>
-        {medicationsOn && (
-          <Pressable
-            className="px-4 py-4 flex-row items-center justify-between"
-            onPress={() => navigation.navigate('MedicationsList')}
-            style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
-          >
-            <Text className="text-base font-semibold text-text-primary">
-              {t('screens.library.medications', {
-                defaultValue: 'Medications',
-              })}
-            </Text>
-            <View className="flex-row items-center">
-              <Text className="text-text-secondary text-base mr-2">
-                {medications?.length ?? '-'}
-              </Text>
-              <Icon name="chevron-forward" size={20} color="#999" />
-            </View>
-          </Pressable>
-        )}
-      </View>
+            }),
+            count: presetsCount ?? '-',
+            onPress: () => navigation.navigate('WorkoutPresetsLibrary'),
+          },
+          {
+            key: 'workoutPlans',
+            title: t('screens.library.workoutPlans', {
+              defaultValue: 'Workout plans',
+            }),
+            subtitle: t('screens.library.workoutPlansSubtitle', {
+              defaultValue: 'Schedule workouts across the week',
+            }),
+            onPress: () => navigation.navigate('WorkoutPlans'),
+          },
+          {
+            key: 'workoutSplits',
+            title: t('screens.library.workoutSplits', {
+              defaultValue: 'Workout programs',
+            }),
+            subtitle: t('screens.library.workoutSplitsSubtitle', {
+              defaultValue:
+                'Ready-made splits like full body, upper/lower and push/pull/legs',
+            }),
+            onPress: () => navigation.navigate('WorkoutSplits'),
+          },
+          {
+            key: 'runPrograms',
+            title: t('screens.library.runPrograms', {
+              defaultValue: 'Training programs',
+            }),
+            subtitle: activeProgram
+              ? t('screens.library.runProgramsActive', {
+                  name: programTitle(t, activeProgram.program),
+                  progress: t('recordActivity.program.workoutsDone', {
+                    done: activeProgram.done,
+                    total: activeProgram.total,
+                    defaultValue: '{{done}} of {{total}} workouts',
+                  }),
+                  defaultValue: '{{name}} · {{progress}}',
+                })
+              : t('screens.library.runProgramsSubtitle', {
+                  defaultValue:
+                    'Run and walk plans from Beginner 5K to marathon',
+                }),
+            onPress: () => navigation.navigate('RunPrograms'),
+          },
+          {
+            key: 'trainingCalendar',
+            title: t('screens.library.trainingCalendar', {
+              defaultValue: 'Training calendar',
+            }),
+            subtitle: t('screens.library.trainingCalendarSubtitle', {
+              defaultValue: 'Planned and completed workouts, and load by sport',
+            }),
+            onPress: () => navigation.navigate('TrainingCalendar'),
+          },
+          {
+            key: 'routes',
+            title: t('screens.library.routes', { defaultValue: 'Routes' }),
+            subtitle: t('screens.library.routesSubtitle', {
+              defaultValue: 'Draw, import and save routes to follow',
+            }),
+            onPress: () => navigation.navigate('Routes'),
+          },
+          {
+            key: 'fuelingPlan',
+            title: t('screens.library.fuelingPlan', {
+              defaultValue: 'Fueling plan',
+            }),
+            subtitle: t('screens.library.fuelingPlanSubtitle', {
+              defaultValue: 'Carbs and reminders for long runs and races',
+            }),
+            onPress: () => navigation.navigate('FuelingPlan'),
+          },
+          {
+            key: 'equipment',
+            title: t('screens.library.equipment', {
+              defaultValue: 'Equipment',
+            }),
+            subtitle: t('screens.library.equipmentSubtitle', {
+              defaultValue: 'Shoes and other gear',
+            }),
+            onPress: () => navigation.navigate('Equipment'),
+          },
+        ]}
+      />
+      <LibraryBrowseGroup
+        title={t('screens.library.groups.health', { defaultValue: 'Health' })}
+        rows={[
+          medicationsOn && {
+            key: 'medications',
+            title: t('screens.library.medications', {
+              defaultValue: 'Medications',
+            }),
+            count: medications?.length ?? '-',
+            onPress: () => navigation.navigate('MedicationsList'),
+          },
+          isFeatureOn('bloodPressure') && {
+            key: 'bloodPressure',
+            title: t('screens.library.bloodPressure', {
+              defaultValue: 'Blood pressure',
+            }),
+            subtitle: t('screens.library.bloodPressureSubtitle', {
+              defaultValue: 'Readings, averages and trend',
+            }),
+            onPress: () => navigation.navigate('BloodPressure'),
+          },
+          isFeatureOn('labResults') && {
+            key: 'labResults',
+            title: t('screens.library.labResults', {
+              defaultValue: 'Lab results',
+            }),
+            subtitle: t('screens.library.labResultsSubtitle', {
+              defaultValue: 'Blood tests and other markers over time',
+            }),
+            onPress: () => navigation.navigate('LabResults'),
+          },
+          isFeatureOn('immunizations') && {
+            key: 'immunizations',
+            title: t('screens.library.immunizations', {
+              defaultValue: 'Immunizations',
+            }),
+            subtitle: t('screens.library.immunizationsSubtitle', {
+              defaultValue: 'Vaccines you have had and when the next is due',
+            }),
+            onPress: () => navigation.navigate('Immunizations'),
+          },
+        ]}
+      />
+      <LibraryBrowseGroup
+        title={t('screens.library.groups.progress', {
+          defaultValue: 'Progress',
+        })}
+        rows={[
+          {
+            key: 'reports',
+            title: t('screens.library.reports', { defaultValue: 'Reports' }),
+            subtitle: t('screens.library.reportsSubtitle', {
+              defaultValue: 'Nutrition, sleep, mood and exercise trends',
+            }),
+            onPress: () => navigation.navigate('Reports'),
+          },
+          {
+            key: 'personalRecords',
+            title: t('screens.library.personalRecords', {
+              defaultValue: 'Personal records',
+            }),
+            subtitle: t('screens.library.personalRecordsSubtitle', {
+              defaultValue: 'Your best 1 km, 5 km, 10 km and more',
+            }),
+            onPress: () => navigation.navigate('PersonalRecords'),
+          },
+          {
+            key: 'challenges',
+            title: t('screens.library.challenges', {
+              defaultValue: 'Challenges',
+            }),
+            subtitle: t('screens.library.challengesSubtitle', {
+              defaultValue: 'Group leaderboards with friends and family',
+            }),
+            onPress: () => navigation.navigate('Challenges'),
+          },
+        ]}
+      />
 
       <View className="mb-3">
         <Text className="text-lg font-semibold text-text-primary">

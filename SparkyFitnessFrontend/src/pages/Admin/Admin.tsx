@@ -6,6 +6,7 @@ import GlobalAISettings from './GlobalAISettings';
 import GlobalProviderSettings from './GlobalProviderSettings';
 import { CustomFoodSourceSettings } from '@/components/Admin/CustomFoodSourceSettings';
 import { ChallengesSettings } from './ChallengesSettings';
+import { ChildAccountsSettings } from './ChildAccountsSettings';
 
 const AdminPage = () => {
   return (
@@ -16,6 +17,7 @@ const AdminPage = () => {
       <GlobalProviderSettings />
       <CustomFoodSourceSettings />
       <ChallengesSettings />
+      <ChildAccountsSettings />
       <BackupSettings />
       <UserManagement />
     </div>

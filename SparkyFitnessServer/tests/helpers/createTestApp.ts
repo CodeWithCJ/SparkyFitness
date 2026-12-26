@@ -8,6 +8,7 @@ import { afterAll, vi } from 'vitest';
 const {
   authHandler,
   getSession,
+  apiKeyManagement,
   getGlobalSettings,
   syncTrustedProviders,
   checkAuthSchema,
@@ -16,13 +17,21 @@ const {
     async (_request: Request) => new Response(null, { status: 204 })
   ),
   getSession: vi.fn().mockResolvedValue(null),
+  apiKeyManagement: {
+    listApiKeys: vi.fn(),
+    createApiKey: vi.fn(),
+    deleteApiKey: vi.fn(),
+  },
   getGlobalSettings: vi.fn(),
   syncTrustedProviders: vi.fn(async () => []),
   checkAuthSchema: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
 }));
 
 vi.mock('../../auth.js', () => {
-  const auth = { handler: authHandler, api: { getSession } };
+  const auth = {
+    handler: authHandler,
+    api: { getSession, ...apiKeyManagement },
+  };
   return {
     auth,
     default: { auth, syncTrustedProviders, checkAuthSchema },
@@ -63,6 +72,7 @@ export {
   createApp as createTestApp,
   authHandler,
   getSession,
+  apiKeyManagement,
   getGlobalSettings,
   syncTrustedProviders,
   checkAuthSchema,

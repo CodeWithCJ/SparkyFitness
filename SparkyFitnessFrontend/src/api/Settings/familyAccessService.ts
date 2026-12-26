@@ -3,7 +3,6 @@ import { FamilyAccess } from '@/types/settings';
 
 export interface FamilyAccessPayload {
   owner_user_id: string;
-  family_user_id: string;
   family_email: string;
   access_permissions: {
     can_manage_diary: boolean;
@@ -16,7 +15,6 @@ export interface FamilyAccessPayload {
     share_external_providers: boolean;
   };
   access_end_date: string | null;
-  status: string;
 }
 
 export const loadFamilyAccess = async (): Promise<FamilyAccess[]> => {
@@ -24,7 +22,6 @@ export const loadFamilyAccess = async (): Promise<FamilyAccess[]> => {
     method: 'GET',
     suppress404Toast: true,
   });
-  console.log('Raw family access data', data);
   const transformedData: FamilyAccess[] = (data || []).map(
     (item: FamilyAccess) => ({
       id: item.id,
@@ -67,23 +64,12 @@ export const loadFamilyAccess = async (): Promise<FamilyAccess[]> => {
             },
       access_end_date: item.access_end_date,
       is_active: item.is_active,
+      is_parent_link: item.is_parent_link || false,
       status: item.status || 'pending',
       created_at: item.created_at,
     })
   );
   return transformedData;
-};
-
-export const findUserByEmail = async (
-  email: string
-): Promise<string | null> => {
-  const response = await apiCall(
-    `/identity/users/find-by-email?email=${encodeURIComponent(email)}`,
-    {
-      method: 'GET',
-    }
-  );
-  return response.userId || null;
 };
 
 export const createFamilyAccess = async (

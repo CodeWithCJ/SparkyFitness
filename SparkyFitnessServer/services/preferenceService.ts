@@ -600,14 +600,19 @@ function getDefaultPreferences() {
  * Journal prompts live in the owner-only journal_user_settings table and are
  * read and written through the journal prompts routes only. Any legacy
  * journal_prompts field on a preference row is stripped here too.
+ *
+ * The measurement source ranking is owner-only and read through its own route
+ * (GET /measurement-source-priority), so it is stripped for everyone as well.
  */
 function withoutFeatureChoices<T extends object>(row: T): T {
   const copy: T & {
     feature_choices?: unknown;
     journal_prompts?: unknown;
+    measurement_source_priority?: unknown;
   } = { ...row };
   delete copy.feature_choices;
   delete copy.journal_prompts;
+  delete copy.measurement_source_priority;
   return copy;
 }
 async function updateUserPreferences(

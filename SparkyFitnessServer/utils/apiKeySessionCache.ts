@@ -50,6 +50,10 @@ export function setCachedSession(
   });
 }
 
+export function forgetCachedSession(token: string): void {
+  cache.delete(hashKey(token));
+}
+
 export function clearApiKeySessionCache(): void {
   cache.clear();
 }

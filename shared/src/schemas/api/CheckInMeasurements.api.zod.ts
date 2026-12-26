@@ -24,6 +24,9 @@ export const checkInMeasurementsResponseSchema = checkInMeasurementsSchema
     bmr: z.number().nullish(),
     // Whole beats per minute, matching the column's CHECK (25 to 250)
     resting_heart_rate: z.number().int().min(25).max(250).nullish(),
+    // The source of each value, by column name. A column left out, or null for
+    // the whole row, means the source is unknown.
+    sources: z.record(z.string(), z.string()).nullish(),
   })
   .omit({
     created_at: true,

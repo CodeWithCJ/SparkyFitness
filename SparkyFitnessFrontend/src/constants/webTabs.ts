@@ -132,6 +132,8 @@ export function choiceFeatureLabel(
       return t('checkIn.tabs.mindfulness', 'Mindfulness');
     case 'aiCoaches':
       return t('coaches.settings.title', 'Coaches');
+    case 'recipeBook':
+      return t('settings.features.recipeBook.label', 'Recipe book');
     case 'recipesTab':
       return t('settings.features.recipesTab.label', 'Recipes tab');
     case 'nutriScore':

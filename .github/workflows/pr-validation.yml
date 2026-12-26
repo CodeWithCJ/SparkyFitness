@@ -17,10 +17,7 @@ on:
         converted_to_draft,
       ]
 
-permissions:
-  contents: read
-  pull-requests: write
-  issues: write
+permissions: {}
 
 concurrency:
   group: pr-validation-${{ github.event.pull_request.number }}
@@ -29,6 +26,10 @@ concurrency:
 jobs:
   validate:
     name: Validate & Label
+    permissions:
+      contents: read
+      pull-requests: write # Inspect changed files and restore missing checklist items.
+      issues: write # Manage comments and labels.
     runs-on: ubuntu-latest
 
     steps:
@@ -37,13 +38,13 @@ jobs:
       # pr-policy.cjs always match. pull_request.base.sha would be the PR's stale base
       # and break older PRs whenever the workflow starts using a new policy export.
       - name: Check out policy rules
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Validate and Label PR
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             // Exemptions and checkbox matching are shared with pr-license-enforcement.yml so the

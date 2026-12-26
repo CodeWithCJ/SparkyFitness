@@ -40,7 +40,6 @@ import exerciseEntryDb from '../models/exerciseEntry.js';
 import { deleteFoodAndDependencies } from '../models/food.js';
 import { getFoodEntriesByDateAndMealType } from '../models/foodEntry.js';
 import {
-  copyFoodEntries,
   copyFoodEntriesFromUser,
   copyFoodEntriesToUser,
   copyReviewedFoodEntriesFromUser,
@@ -58,6 +57,7 @@ import {
   vi,
 } from 'vitest';
 import { getClient, getSystemClient, endPool } from '../db/poolManager.js';
+import { recordSeenSourcesWithClient } from '../models/measurementSourceRepository.js';
 import challengeRepository, {
   type QueuedMemberDays,
 } from '../models/challengeRepository.js';
@@ -272,6 +272,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     weekly_goal_plans: 'diary',
     // check-in / wellness
     check_in_measurements: 'checkin',
+    check_in_measurement_sources: 'checkin',
     check_in_photos: 'checkin',
     custom_categories: 'checkin',
     custom_measurements: 'checkin',
@@ -315,6 +316,13 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     workout_presets: 'library',
     // bespoke / custom policies
     admin_activity_logs: 'custom',
+    account_invites: 'custom',
+    child_accounts: 'custom',
+    child_account_parents: 'custom',
+    account_recovery_codes: 'owner',
+    account_recovery_contacts: 'custom',
+    account_recovery_requests: 'custom',
+    account_security_events: 'owner',
     custom_food_source_config: 'custom',
     ai_service_settings: 'custom',
     exercise_entry_activity_details: 'custom',
@@ -336,6 +344,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     // symptom_entries: symptom helpers plus a cycle-source carve-out, so it has
     // bespoke (pinned) policies rather than the generic generator's.
     symptom_entries: 'custom',
+    // Owner reads; diary and check-in delegates may only add.
+    measurement_sources_seen: 'custom',
     user_calorie_rule_history: 'custom',
     user_dashboard_layouts: 'custom',
     user_medication_display_preferences: 'custom',
@@ -646,14 +656,16 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       }
 
       it('copies within the same diary', async () => {
-        await copyFoodEntries(
-          OWNER,
-          OWNER,
+        await createOrReplayMealCopy(OWNER, OWNER, {
+          client_id: randomUUID(),
+          expectedOwnerId: OWNER,
+          kind: 'meal',
           sourceDate,
-          mealTypeId,
-          '2026-10-21',
-          mealTypeId
-        );
+          sourceMealTypeId: mealTypeId,
+          targetMealTypeId: mealTypeId,
+          targetDates: ['2026-10-21'],
+          useCurrentTime: false,
+        });
         await expectCopy(OWNER, mealTypeId, '2026-10-21');
       });
 
@@ -741,6 +753,38 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       } finally {
         client.release();
       }
+    });
+  });
+
+  it('lets diary and check-in delegates add a seen source, and only them', async () => {
+    const added: Partial<Record<DelegateKey, boolean>> = {};
+    for (const key of Object.keys(D) as DelegateKey[]) {
+      const client = await getClient(OWNER, D[key]);
+      try {
+        // Twice: a source already there must not fail a delegate either.
+        await recordSeenSourcesWithClient(client, OWNER, ['Fitbit']);
+        await recordSeenSourcesWithClient(client, OWNER, ['Fitbit']);
+        added[key] = true;
+        const read = await client.query(
+          'SELECT 1 FROM measurement_sources_seen'
+        );
+        expect(read.rows).toEqual([]);
+      } catch (error) {
+        expect(error).toMatchObject({ code: '42501' });
+        added[key] = false;
+      } finally {
+        client.release();
+      }
+    }
+    expect(added).toEqual({
+      diary: true,
+      checkin: true,
+      meds: false,
+      reports: false,
+      foodlib: false,
+      exlib: false,
+      none: false,
+      symptoms: false,
     });
   });
 

@@ -154,6 +154,7 @@ async function analyzeTrends(userId: string, tz: string, days: number) {
   const weights = weightRows.map((r: any) => ({
     date: dayString(r.entry_date),
     weight: Number(r.weight),
+    ...(r.source ? { source: r.source } : {}),
   }));
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -251,6 +252,7 @@ async function get30DayTrends(
   const weights = weightRows.map((r: any) => ({
     date: dayString(r.entry_date),
     weight: Number(r.weight),
+    ...(r.source ? { source: r.source } : {}),
   }));
 
   return {
@@ -293,8 +295,8 @@ async function get30DayTrends(
       weights,
     },
     // The latest change to a row from each synced source (a sync, or an edit
-    // of a synced row). Weights carry no source, so this only says whether the
-    // phone or service has synced lately.
+    // of a synced row). Check-in values are not counted here; each weight names
+    // its own source when one is recorded.
     sync:
       syncedSources === null
         ? null
@@ -694,7 +696,7 @@ export function buildCoachTools(userId: string, tz: string) {
 
     sparky_get_30_day_trends: tool({
       description:
-        "Get trends for the 30 days ending on end_date: food, goal adherence, exercise, mood, sleep, symptoms and weights. adherence compares each day with food logged before today with that day's goals: calories within 10% over or under, protein at or above the goal; goal is the goal on end_date. sync is as of now, whatever end_date is: it lists sources that write their own rows (activity, sleep, food, water and similar) with the local time of the latest written or edited row (food entries and single water entries count from when they were created, and in-place rewrites that don't mark a row updated don't move it). Weight readings are stored without a source and are not listed, so an empty list or an old time does not mean the scale didn't sync. adherence or sync is null only if it could not be read. total_workouts counts sessions, not exercise rows: the exercises of one logged or synced session, and a logged workout linked to the synced one on the same day, count once (strength exercises logged one by one on a day are one session; other separate rows are separate sessions); a session recorded by a device under 5 minutes is not a workout (one with no length recorded is), and the device's daily Active Calories summary is not a workout. Exercise calories count a linked pair once. active_days are days with at least one counted session. For weight and calories over another number of days, use sparky_analyze_trends (days); the other trends here cover 30 days only.",
+        "Get trends for the 30 days ending on end_date: food, goal adherence, exercise, mood, sleep, symptoms and weights. adherence compares each day with food logged before today with that day's goals: calories within 10% over or under, protein at or above the goal; goal is the goal on end_date. sync is as of now, whatever end_date is: it lists sources that write their own rows (activity, sleep, food, water and similar) with the local time of the latest written or edited row (food entries and single water entries count from when they were created, and in-place rewrites that don't mark a row updated don't move it). Weight readings are not listed there: each entry in weights carries its own source when one was recorded (readings from before sources were recorded have none), so an empty list or an old time does not mean the scale didn't sync. adherence or sync is null only if it could not be read. total_workouts counts sessions, not exercise rows: the exercises of one logged or synced session, and a logged workout linked to the synced one on the same day, count once (strength exercises logged one by one on a day are one session; other separate rows are separate sessions); a session recorded by a device under 5 minutes is not a workout (one with no length recorded is), and the device's daily Active Calories summary is not a workout. Exercise calories count a linked pair once. active_days are days with at least one counted session. For weight and calories over another number of days, use sparky_analyze_trends (days); the other trends here cover 30 days only.",
       inputSchema: Get30DayTrendsSchema,
       execute: async (rawArgs) => {
         const parsed = Get30DayTrendsSchema.safeParse(

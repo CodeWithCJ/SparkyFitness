@@ -499,7 +499,8 @@ async function getAllUsers(
         u.last_login_at,
         u.mfa_totp_enabled,
         u.mfa_email_enabled,
-        p.full_name
+        p.full_name,
+        public.is_restricted_child(u.id) AS is_child
       FROM "user" u
       LEFT JOIN profiles p ON u.id = p.id
     `;

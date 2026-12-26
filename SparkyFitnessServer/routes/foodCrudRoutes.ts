@@ -31,6 +31,10 @@ import {
   AllergenSyncAlreadyRunningError,
   backfillOffAllergens,
 } from '../utils/backfillAllergens.js';
+import {
+  HouseholdVariantReconcileAlreadyRunningError,
+  reconcileOffHouseholdVariants,
+} from '../utils/reconcileOffHouseholdVariants.js';
 import { resolveIsAdmin } from '../utils/adminCheck.js';
 import {
   INVALID_BARCODE_MESSAGE,
@@ -1734,5 +1738,52 @@ router.post('/sync-allergens', authenticate, async (req, res, next) => {
     next(error);
   }
 });
+
+/**
+ * @swagger
+ * /foods/reconcile-off-household-variants:
+ *   post:
+ *     summary: Repair legacy Open Food Facts household servings
+ *     tags: [Nutrition & Meals]
+ *     description: >
+ *       Finds household-serving variants of Open Food Facts foods whose stored
+ *       per-serving values are an exact copy of the food's 100 g basis (the
+ *       pre-#3433 mapper bug), re-fetches each product by barcode, and rescales
+ *       only variants the current data still maps at a different serving
+ *       weight, using the values the user saved. Variants it cannot prove
+ *       affected are left untouched and counted; diary entries are never
+ *       modified.
+ *     responses:
+ *       200:
+ *         description: >
+ *           Counts for this run: candidates, repaired, alreadyConsistent,
+ *           ambiguous, fetchFailed, updateFailed.
+ *       409:
+ *         description: A reconciliation is already running for this user.
+ */
+router.post(
+  '/reconcile-off-household-variants',
+  authenticate,
+  async (req, res, next) => {
+    // Owner-only: the reconciliation rewrites the food library, and a
+    // switched-profile delegate cannot write it (the modify policy is
+    // owner-only), so the run would be fetches and updateFailed noise for
+    // someone else's library.
+    if (!req.authenticatedUserId || req.userId !== req.authenticatedUserId) {
+      return res.status(403).json({
+        error: "Reconciliation runs on the signed-in user's own foods.",
+      });
+    }
+    try {
+      const result = await reconcileOffHouseholdVariants(req.userId);
+      res.status(200).json(result);
+    } catch (error) {
+      if (error instanceof HouseholdVariantReconcileAlreadyRunningError) {
+        return res.status(409).json({ error: error.message });
+      }
+      next(error);
+    }
+  }
+);
 
 export default router;

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-*Last updated: 2026-12-23*
+*Last updated: 2026-12-24*
 
 This is the repo-root monorepo guide for SparkyFitness. Use it to choose the right package, understand shared repo-level rules, and find the next guide to read.
 
@@ -74,7 +74,11 @@ Cheap ways to learn things:
 
 ## Same-diary meal copies
 
-`POST /api/v2/meal-copies` saves a selection and its retry receipt together. See `shared/src/schemas/api/MealCopy.api.zod.ts` and `SparkyFitnessServer/services/mealCopyService.ts`. Chat and MCP use the same transactional service for `copy_from_yesterday`. Only the legacy food-entry copy routes retain their original matching rules.
+`POST /api/v2/meal-copies` saves a selection and its retry receipt together. See `shared/src/schemas/api/MealCopy.api.zod.ts` and `SparkyFitnessServer/services/mealCopyService.ts`. Chat and MCP use the same transactional service for `copy_from_yesterday`. The four same-diary copy routes under `/api/food-entries` have been removed. Web and mobile check the atomic copy capability and ask users of unsupported servers to update before copying. Copies between family diaries still use their own routes.
+
+## Account management (#3006)
+
+Sharing is consent-based: a new share waits until the other person accepts, the owner gets the same answer whether or not the email has an account, and no admin route reads or changes sharing or health data. Child accounts (off until `global_settings.enable_child_accounts`) are ordinary accounts with up to two parents, reusing `family_access` rows marked `is_parent_link` that end at the 18th birthday (`shared/src/utils/childAccount.ts`). Also here: admin invites, recovery codes, a trusted contact with a waiting period, and account history. Routes: `/api/v2/account`, `/api/v2/account-public` (no session: invite accept, recovery code), `/api/admin/invites`; contract `shared/src/schemas/api/Account.api.zod.ts`. Better Auth's own `/api/auth/admin/*` routes are unchanged, so do not document that an admin cannot take over an account.
 
 ## Recipe Book
 

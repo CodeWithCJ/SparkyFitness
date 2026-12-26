@@ -1,3 +1,4 @@
+import { withClient } from '../db/clientScope.js';
 import { getClient } from '../db/poolManager.js';
 import type { ExerciseEntryActivityDetails } from '@workspace/shared';
 import { log } from '../config/logging.js';
@@ -11,22 +12,6 @@ function parseActivityDetailData(detail_data: unknown): unknown {
     }
   }
   return detail_data;
-}
-
-/**
- * Parses a stored value until it is no longer JSON text, for data that was
- * stringified more than once. A plain string is returned as it is.
- */
-function unwrapEncodedJson(value: unknown): unknown {
-  let current = value;
-  while (typeof current === 'string') {
-    try {
-      current = JSON.parse(current);
-    } catch {
-      break;
-    }
-  }
-  return current;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -226,12 +211,25 @@ async function replaceActivityDetail(
     client.release();
   }
 }
+/**
+ * Some rows hold double-stringified JSON: parses `detail_data` until it is no
+ * longer a JSON string. A plain string that does not parse is left as it is.
+ */
+function parseDetailData<T extends { detail_data: unknown }>(row: T): T {
+  while (typeof row.detail_data === 'string') {
+    try {
+      row.detail_data = JSON.parse(row.detail_data);
+    } catch {
+      break;
+    }
+  }
+  return row;
+}
 async function getActivityDetailsByEntryOrPresetId(
   userId: string,
   entryId: string | null = null,
   presetEntryId: string | null = null
 ) {
-  const client: PoolClient = await getClient(userId);
   let query: string;
   let values: string[];
   if (entryId && presetEntryId) {
@@ -259,26 +257,47 @@ async function getActivityDetailsByEntryOrPresetId(
   } else {
     throw new Error('Either entryId or presetEntryId must be provided.');
   }
+  return withClient({ targetUserId: userId }, async (client) => {
+    try {
+      const result = await client.query<ExerciseEntryActivityDetails>(
+        query,
+        values
+      );
+      return result.rows.map((row) => parseDetailData(row));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      log('error', 'Failed to get activity details', { error });
+      throw new Error(`Failed to get activity details: ${message}`, {
+        cause: error,
+      });
+    }
+  });
+}
+/**
+ * Read-only: the `detail_data` of one detail type (e.g. `full_activity_data`)
+ * of an exercise entry that `userId` owns, whoever wrote it. A diary
+ * delegate's FIT import records the delegate as `created_by_user_id`, so the
+ * owner's file would not match that filter.
+ */
+async function getActivityDetailsForOwnedEntry(
+  userId: string,
+  entryId: string,
+  detailType: string
+): Promise<Pick<ExerciseEntryActivityDetails, 'detail_data'>[]> {
+  const client: PoolClient = await getClient(userId);
   try {
-    const result = await client.query<ExerciseEntryActivityDetails>(
-      query,
-      values
+    const result = await client.query<
+      Pick<ExerciseEntryActivityDetails, 'detail_data'>
+    >(
+      `SELECT eead.detail_data
+       FROM exercise_entry_activity_details eead
+       JOIN exercise_entries ee ON ee.id = eead.exercise_entry_id
+       WHERE eead.exercise_entry_id = $1
+         AND ee.user_id = $2
+         AND eead.detail_type = $3`,
+      [entryId, userId, detailType]
     );
-    return result.rows.map((row) => {
-      row.detail_data = unwrapEncodedJson(row.detail_data);
-      return row;
-    });
-  } catch (error) {
-    log(
-      'error',
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      `Failed to get activity details for entryId ${entryId} or presetEntryId ${presetEntryId}: ${error.message}`,
-      { error }
-    );
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    throw new Error(`Failed to get activity details: ${error.message}`, {
-      cause: error,
-    });
+    return result.rows.map((row) => parseDetailData(row));
   } finally {
     client.release();
   }
@@ -340,13 +359,7 @@ async function getActivityDetailsSummaryForEntriesAndPresets(
     );
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for (const row of result.rows as any[]) {
-      while (typeof row.detail_data === 'string') {
-        try {
-          row.detail_data = JSON.parse(row.detail_data);
-        } catch {
-          break;
-        }
-      }
+      parseDetailData(row);
       if (row.exercise_entry_id) {
         const list = byEntryId.get(row.exercise_entry_id) || [];
         list.push(row);
@@ -554,7 +567,7 @@ async function _patchActivityDetailWithClient(
   );
   let patched = false;
   for (const row of encoded.rows) {
-    const stored = unwrapEncodedJson(row.detail_data);
+    const stored = parseDetailData(row).detail_data;
     if (!stored || typeof stored !== 'object' || Array.isArray(stored)) {
       continue;
     }
@@ -576,6 +589,7 @@ export { replaceActivityDetail };
 export { _createActivityDetailWithClient };
 export { _patchActivityDetailWithClient };
 export { getActivityDetailsByEntryOrPresetId };
+export { getActivityDetailsForOwnedEntry };
 export { getActivityDetailsSummaryForEntriesAndPresets };
 export { updateActivityDetail };
 export { deleteActivityDetail };
@@ -589,6 +603,7 @@ export default {
   _createActivityDetailWithClient,
   _patchActivityDetailWithClient,
   getActivityDetailsByEntryOrPresetId,
+  getActivityDetailsForOwnedEntry,
   getActivityDetailsSummaryForEntriesAndPresets,
   updateActivityDetail,
   deleteActivityDetail,

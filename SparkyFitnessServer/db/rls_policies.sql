@@ -24,6 +24,7 @@ BEGIN
   FOR table_name IN SELECT unnest(ARRAY[
     'ai_service_settings',
     'check_in_measurements',
+    'check_in_measurement_sources',
     'check_in_photos',
     'custom_categories',
     'custom_measurements',
@@ -41,6 +42,7 @@ BEGIN
     'food_entries',
     'food_entry_meals',
     'meal_copy_operations',
+    'measurement_sources_seen',
     'food_favorites',
     'food_source_sync_jobs',
     'food_source_sync_job_items',
@@ -88,6 +90,13 @@ BEGIN
     'user_coaches',
     'coach_nudges',
     'admin_activity_logs',
+    'account_invites',
+    'child_accounts',
+    'child_account_parents',
+    'account_recovery_codes',
+    'account_recovery_contacts',
+    'account_recovery_requests',
+    'account_security_events',
     'api_key',
     'jwks',
     'oauth_client',
@@ -830,6 +839,14 @@ WITH CHECK (admin_user_id = current_user_id() AND is_admin());
 
 -- Diary access tables
 SELECT create_checkin_policy('check_in_measurements');
+SELECT create_checkin_policy('check_in_measurement_sources');
+-- Sources available to rank: only the owner ranks them, so only the owner reads
+-- them. A synced body measurement (check-in) and a synced Active Calories total
+-- (diary) both add to it, so a delegate who may write either may add a source.
+CREATE POLICY select_policy ON public.measurement_sources_seen FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = user_id);
+CREATE POLICY insert_policy ON public.measurement_sources_seen FOR INSERT TO PUBLIC
+WITH CHECK (has_diary_access(user_id) OR has_family_access(user_id, 'can_manage_checkin'));
 SELECT create_checkin_policy('check_in_photos');
 -- Custom categories/measurements are surfaced through the check-in feature and
 -- every /measurements route is guarded by checkPermissionMiddleware('checkin'),
@@ -1157,11 +1174,40 @@ USING (
 
 CREATE POLICY select_policy ON public.family_access FOR SELECT TO PUBLIC
 USING (authenticated_user_id() = owner_user_id OR authenticated_user_id() = family_user_id);
+-- Parent links are written only by the server. A child under 18 cannot start or
+-- widen a share; they can switch one off or delete it.
 CREATE POLICY insert_policy ON public.family_access FOR INSERT TO PUBLIC
-WITH CHECK (authenticated_user_id() = owner_user_id);
-CREATE POLICY modify_policy ON public.family_access FOR ALL TO PUBLIC
-USING (authenticated_user_id() = owner_user_id)
-WITH CHECK (authenticated_user_id() = owner_user_id);
+WITH CHECK (
+  authenticated_user_id() = owner_user_id
+  AND NOT is_parent_link
+  AND NOT is_restricted_child(owner_user_id)
+);
+CREATE POLICY update_policy ON public.family_access FOR UPDATE TO PUBLIC
+USING (authenticated_user_id() = owner_user_id AND NOT is_parent_link)
+WITH CHECK (
+  authenticated_user_id() = owner_user_id
+  AND NOT is_parent_link
+  AND (NOT is_active OR NOT is_restricted_child(owner_user_id))
+);
+CREATE POLICY delete_policy ON public.family_access FOR DELETE TO PUBLIC
+USING (authenticated_user_id() = owner_user_id AND NOT is_parent_link);
+
+-- Account management (#3006): read your own rows. Every write goes through the
+-- server after its own checks, so there is no write policy.
+CREATE POLICY admin_only_select ON public.account_invites FOR SELECT TO PUBLIC
+USING (is_admin());
+CREATE POLICY select_policy ON public.child_accounts FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = child_user_id);
+CREATE POLICY select_policy ON public.child_account_parents FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = child_user_id OR authenticated_user_id() = parent_user_id);
+CREATE POLICY select_policy ON public.account_recovery_codes FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = user_id);
+CREATE POLICY select_policy ON public.account_recovery_contacts FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = user_id OR authenticated_user_id() = contact_user_id);
+CREATE POLICY select_policy ON public.account_recovery_requests FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = user_id OR authenticated_user_id() = contact_user_id);
+CREATE POLICY select_policy ON public.account_security_events FOR SELECT TO PUBLIC
+USING (authenticated_user_id() = user_id);
 
 CREATE POLICY select_policy ON public.food_entries FOR SELECT TO PUBLIC
 USING (has_diary_read_access(user_id));

@@ -1,5 +1,7 @@
 import type { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
+import { withClient } from '../db/clientScope.js';
+import { getDeletionImpactFamilyUsers } from './familyAccessRepository.js';
 import { lockImageSnapshotSource } from './diaryImageSnapshotLock.js';
 import { log } from '../config/logging.js';
 import {
@@ -1255,189 +1257,128 @@ async function searchFoodsWithUsage(
   }
 }
 
+interface FoodReferences {
+  meal_foods: string;
+  plans: string;
+  templates: string;
+}
+
+async function otherFoodReferences(foodId: string, userId: string) {
+  const system: PoolClient = await getSystemClient();
+  try {
+    // Retain the 50-entry preview limit. Only counts cross the privilege
+    // boundary, never another user's entry IDs, dates or meal types.
+    const {
+      rows: [counts],
+    } = await system.query<
+      FoodReferences & { entries: string; other_links: string }
+    >(
+      `SELECT
+         (SELECT count(*) FROM (SELECT 1 FROM food_entries
+            WHERE food_id = $1 AND user_id != $2 LIMIT 50) AS preview) AS entries,
+         (SELECT count(*) FROM meal_foods mf JOIN meals m ON mf.meal_id = m.id
+            WHERE mf.food_id = $1 AND m.user_id != $2) AS meal_foods,
+         (SELECT count(*) FROM meal_plans WHERE food_id = $1 AND user_id != $2) AS plans,
+         (SELECT count(*) FROM meal_plan_template_assignments a
+            JOIN meal_plan_templates t ON a.template_id = t.id
+            WHERE a.food_id = $1 AND t.user_id != $2) AS templates,
+         -- These references also require hiding a food instead of deleting it.
+         (SELECT count(*) FROM action_tags
+            WHERE action->>'type' = 'food' AND lower(action->>'food_id') = lower($1::text)
+              AND user_id != $2)
+         + (SELECT count(*) FROM food_favorites WHERE food_id = $1 AND user_id != $2)
+         + (SELECT count(*) FROM recipe_food_mappings WHERE food_id = $1 AND user_id != $2)
+         + (SELECT count(*) FROM user_water_containers
+            WHERE (linked_food_id = $1 OR linked_variant_id IN
+                   (SELECT id FROM food_variants WHERE food_id = $1))
+              AND user_id != $2)
+         + (SELECT count(*) FROM shopping_list_items WHERE food_id = $1 AND user_id != $2)
+           AS other_links`,
+      [foodId, userId]
+    );
+    return counts;
+  } finally {
+    system.release();
+  }
+}
+
 async function getFoodDeletionImpact(
   foodId: string,
   authenticatedUserId: string
 ) {
-  const client = await getClient(authenticatedUserId);
-  const systemClient = await getSystemClient();
-
-  try {
-    const [publicFoodResult, foodOwnerResult] = await Promise.all([
-      systemClient.query('SELECT shared_with_public FROM foods WHERE id = $1', [
+  const { rows, own, isPubliclyShared, familySharedUsers } = await withClient(
+    { targetUserId: authenticatedUserId },
+    async (client) => {
+      const {
+        rows: [food],
+      } = await client.query<{
+        user_id: string | null;
+        shared_with_public: boolean;
+      }>('SELECT user_id, shared_with_public FROM foods WHERE id = $1', [
         foodId,
-      ]),
-      systemClient.query('SELECT user_id FROM foods WHERE id = $1', [foodId]),
-    ]);
-
-    const isPubliclyShared =
-      publicFoodResult.rows[0]?.shared_with_public || false;
-    const foodOwnerId = foodOwnerResult.rows[0]?.user_id;
-
-    // Fetch actual food entry rows for the current user (RLS-scoped)
-    const currentUserEntriesResult = await client.query(
-      `SELECT id, entry_date, meal_type_id 
-       FROM food_entries
-       WHERE food_id = $1 AND user_id = $2
-       ORDER BY entry_date DESC
-       LIMIT 50`,
-      [foodId, authenticatedUserId]
-    );
-
-    // Fetch actual food entry rows for other users (bypass RLS)
-    const otherUserEntriesResult = await systemClient.query(
-      `SELECT id, entry_date, meal_type_id
-       FROM food_entries
-       WHERE food_id = $1 AND user_id != $2
-       ORDER BY entry_date DESC
-       LIMIT 50`,
-      [foodId, authenticatedUserId]
-    );
-
-    const currentUserFoodEntries = currentUserEntriesResult.rows.map(
-      (row: { id: string; entry_date: string; meal_type_id: string }) => ({
-        id: row.id,
-        entry_date: row.entry_date,
-        meal_type_id: row.meal_type_id,
-        isCurrentUser: true,
-      })
-    );
-
-    // Other users' diary rows are counted for the impact warning but never
-    // returned — their entry ids/dates belong to those users, not the caller.
-    const otherUserFoodEntriesCount = otherUserEntriesResult.rows.length;
-
-    // Structural reference counts (meals, plans, templates)
-    const [
-      currentUserMealFoodsResult,
-      currentUserMealPlansResult,
-      currentUserTemplatesResult,
-      otherUserMealFoodsResult,
-      otherUserMealPlansResult,
-      otherUserTemplatesResult,
-      otherUserActionTagsResult,
-      otherUserFavoritesResult,
-      otherUserRecipeMappingsResult,
-      otherUserWaterContainersResult,
-      otherUserShoppingListResult,
-    ] = await Promise.all([
-      client.query(
-        'SELECT COUNT(*) FROM meal_foods mf JOIN meals m ON mf.meal_id = m.id WHERE mf.food_id = $1 AND m.user_id = $2',
+      ]);
+      const { rows } = await client.query<{
+        id: string;
+        entry_date: string;
+        meal_type_id: string;
+      }>(
+        `SELECT id, entry_date, meal_type_id
+         FROM food_entries
+         WHERE food_id = $1 AND user_id = $2
+         ORDER BY entry_date DESC
+         LIMIT 50`,
         [foodId, authenticatedUserId]
-      ),
-      client.query(
-        'SELECT COUNT(*) FROM meal_plans mp WHERE mp.food_id = $1 AND mp.user_id = $2',
-        [foodId, authenticatedUserId]
-      ),
-      client.query(
-        'SELECT COUNT(*) FROM meal_plan_template_assignments mpta JOIN meal_plan_templates mpt ON mpta.template_id = mpt.id WHERE mpta.food_id = $1 AND mpt.user_id = $2',
-        [foodId, authenticatedUserId]
-      ),
-      systemClient.query(
-        'SELECT COUNT(*) FROM meal_foods mf JOIN meals m ON mf.meal_id = m.id WHERE mf.food_id = $1 AND m.user_id != $2',
-        [foodId, authenticatedUserId]
-      ),
-      systemClient.query(
-        'SELECT COUNT(*) FROM meal_plans mp WHERE mp.food_id = $1 AND mp.user_id != $2',
-        [foodId, authenticatedUserId]
-      ),
-      systemClient.query(
-        'SELECT COUNT(*) FROM meal_plan_template_assignments mpta JOIN meal_plan_templates mpt ON mpta.template_id = mpt.id WHERE mpta.food_id = $1 AND mpt.user_id != $2',
-        [foodId, authenticatedUserId]
-      ),
-      // An action tag stores the food id in JSON, with no foreign key, so a
-      // delete would leave another account's tag pointing at nothing.
-      systemClient.query(
-        `SELECT COUNT(*) FROM action_tags
-         WHERE action->>'type' = 'food' AND lower(action->>'food_id') = lower($1)
-           AND user_id != $2`,
-        [foodId, authenticatedUserId]
-      ),
-      // These three also point at the library row from other accounts: favorites
-      // and recipe mappings cascade away with it, water containers lose their
-      // linked food. Not shown as separate counts, but they must make the food
-      // "used by others" so deleteFood hides it instead.
-      systemClient.query(
-        'SELECT COUNT(*) FROM food_favorites WHERE food_id = $1 AND user_id != $2',
-        [foodId, authenticatedUserId]
-      ),
-      systemClient.query(
-        'SELECT COUNT(*) FROM recipe_food_mappings WHERE food_id = $1 AND user_id != $2',
-        [foodId, authenticatedUserId]
-      ),
-      systemClient.query(
-        `SELECT COUNT(*) FROM user_water_containers
-         WHERE (linked_food_id = $1
-                OR linked_variant_id IN (SELECT id FROM food_variants WHERE food_id = $1))
-           AND user_id != $2`,
-        [foodId, authenticatedUserId]
-      ),
-      systemClient.query(
-        'SELECT COUNT(*) FROM shopping_list_items WHERE food_id = $1 AND user_id != $2',
-        [foodId, authenticatedUserId]
-      ),
-    ]);
-
-    const mealFoodsCount =
-      parseInt(currentUserMealFoodsResult.rows[0].count, 10) +
-      parseInt(otherUserMealFoodsResult.rows[0].count, 10);
-    const mealPlansCount =
-      parseInt(currentUserMealPlansResult.rows[0].count, 10) +
-      parseInt(otherUserMealPlansResult.rows[0].count, 10);
-    const mealPlanTemplateAssignmentsCount =
-      parseInt(currentUserTemplatesResult.rows[0].count, 10) +
-      parseInt(otherUserTemplatesResult.rows[0].count, 10);
-
-    const foodEntriesCount =
-      currentUserFoodEntries.length + otherUserFoodEntriesCount;
-    const currentUserReferences =
-      currentUserFoodEntries.length +
-      parseInt(currentUserMealFoodsResult.rows[0].count, 10) +
-      parseInt(currentUserMealPlansResult.rows[0].count, 10) +
-      parseInt(currentUserTemplatesResult.rows[0].count, 10);
-    const otherUserReferences =
-      otherUserFoodEntriesCount +
-      parseInt(otherUserMealFoodsResult.rows[0].count, 10) +
-      parseInt(otherUserMealPlansResult.rows[0].count, 10) +
-      parseInt(otherUserTemplatesResult.rows[0].count, 10) +
-      parseInt(otherUserActionTagsResult.rows[0].count, 10) +
-      parseInt(otherUserFavoritesResult.rows[0].count, 10) +
-      parseInt(otherUserRecipeMappingsResult.rows[0].count, 10) +
-      parseInt(otherUserWaterContainersResult.rows[0].count, 10) +
-      parseInt(otherUserShoppingListResult.rows[0].count, 10);
-
-    let familySharedUsers: string[] = [];
-    if (foodOwnerId === authenticatedUserId) {
-      const familyAccessResult = await client.query(
-        `SELECT fa.family_user_id
-         FROM family_access fa
-         WHERE fa.owner_user_id = $1
-           AND fa.is_active = TRUE
-           AND (fa.access_end_date IS NULL OR fa.access_end_date > NOW())
-           AND (fa.access_permissions->>'diary')::boolean = TRUE`,
-        [authenticatedUserId]
       );
-      familySharedUsers = familyAccessResult.rows.map(
-        (row: { family_user_id: string }) => row.family_user_id
+      const {
+        rows: [own],
+      } = await client.query<FoodReferences>(
+        `SELECT
+           (SELECT count(*) FROM meal_foods mf JOIN meals m ON mf.meal_id = m.id
+              WHERE mf.food_id = $1 AND m.user_id = $2) AS meal_foods,
+           (SELECT count(*) FROM meal_plans WHERE food_id = $1 AND user_id = $2) AS plans,
+           (SELECT count(*) FROM meal_plan_template_assignments a
+              JOIN meal_plan_templates t ON a.template_id = t.id
+              WHERE a.food_id = $1 AND t.user_id = $2) AS templates`,
+        [foodId, authenticatedUserId]
       );
+      return {
+        rows,
+        own,
+        isPubliclyShared: food?.shared_with_public ?? false,
+        familySharedUsers: await getDeletionImpactFamilyUsers(
+          client,
+          authenticatedUserId,
+          food?.user_id
+        ),
+      };
     }
-
-    return {
-      foodEntries: currentUserFoodEntries,
-      foodEntriesCount,
-      mealFoodsCount,
-      mealPlansCount,
-      mealPlanTemplateAssignmentsCount,
-      totalReferences: currentUserReferences + otherUserReferences,
-      currentUserReferences,
-      otherUserReferences,
-      isPubliclyShared,
-      familySharedUsers,
-    };
-  } finally {
-    client.release();
-    systemClient.release();
-  }
+  );
+  // Deletion uses this count to decide whether to hide the item. Read it
+  // last so it includes references committed while waiting for the app pool.
+  const other = await otherFoodReferences(foodId, authenticatedUserId);
+  const references = (counts: FoodReferences) =>
+    Number(counts.meal_foods) + Number(counts.plans) + Number(counts.templates);
+  const currentUserReferences = rows.length + references(own);
+  const otherUserReferences =
+    Number(other.entries) + references(other) + Number(other.other_links);
+  return {
+    foodEntries: rows.map(({ id, entry_date, meal_type_id }) => ({
+      id,
+      entry_date,
+      meal_type_id,
+      isCurrentUser: true,
+    })),
+    foodEntriesCount: rows.length + Number(other.entries),
+    mealFoodsCount: Number(own.meal_foods) + Number(other.meal_foods),
+    mealPlansCount: Number(own.plans) + Number(other.plans),
+    mealPlanTemplateAssignmentsCount:
+      Number(own.templates) + Number(other.templates),
+    totalReferences: currentUserReferences + otherUserReferences,
+    currentUserReferences,
+    otherUserReferences,
+    isPubliclyShared,
+    familySharedUsers,
+  };
 }
 /**
  * Deletes only the current user's diary entries for a food. Backs the

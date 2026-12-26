@@ -56,7 +56,7 @@ jobs:
     steps:
       - name: Create SparkyFitness-Sync token
         id: app_token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           # The app's Client ID is not secret, so it lives here, not in a secret.
           client-id: Iv23lizuGhwaizMxrvDT
@@ -68,7 +68,7 @@ jobs:
 
       - name: Run release-please
         id: release
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           # The app token, unlike GITHUB_TOKEN, makes CI run on the release PR.
           token: ${{ steps.app_token.outputs.token }}
@@ -82,7 +82,7 @@ jobs:
       # it on its own.
       - name: Check out release PR branch
         if: ${{ steps.release.outputs.prs_created == 'true' }}
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}
           persist-credentials: false
@@ -127,11 +127,11 @@ jobs:
     runs-on: ubuntu-latest
     # Editing the draft release body.
     permissions:
-      contents: write
+      contents: write # Update the draft release notes.
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

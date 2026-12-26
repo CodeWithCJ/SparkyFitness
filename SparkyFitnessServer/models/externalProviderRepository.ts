@@ -486,9 +486,11 @@ async function updateExternalDataProvider(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any
+  updateData: any,
+  // A caller already in a transaction passes its own connection.
+  existingClient?: PoolClient
 ) {
-  const client = await getClient(userId); // User-specific operation
+  const client = existingClient ?? (await getClient(userId)); // User-specific operation
   try {
     let encryptedAppId = updateData.encrypted_app_id || null;
     let appIdIv = updateData.app_id_iv || null;
@@ -573,7 +575,7 @@ async function updateExternalDataProvider(
     );
     return result.rows[0];
   } finally {
-    client.release();
+    if (!existingClient) client.release();
   }
 }
 async function getExternalDataProviderById(providerId: string) {
@@ -866,6 +868,26 @@ async function getProvidersByType(providerType: any) {
       [providerType]
     );
     return result.rows;
+  } finally {
+    client.release();
+  }
+}
+/** Whether the user already has a provider row of this type, other than `exceptId`. */
+async function userHasProviderOfType(
+  userId: string,
+  providerType: string,
+  exceptId: string | null = null
+): Promise<boolean> {
+  const client = await getSystemClient();
+  try {
+    const result = await client.query(
+      `SELECT 1 FROM external_data_providers
+        WHERE user_id = $1 AND provider_type = $2
+          AND ($3::uuid IS NULL OR id <> $3::uuid)
+        LIMIT 1`,
+      [userId, providerType, exceptId]
+    );
+    return result.rows.length > 0;
   } finally {
     client.release();
   }
@@ -1517,6 +1539,7 @@ export { withProviderTokenLock };
 export { pinOwnGarminProviderSnapshot };
 export { replaceGarminTokensIfUnchanged };
 export { getProvidersByType };
+export { userHasProviderOfType };
 export { getExternalProviderTypes };
 export { getGlobalCustomProvider };
 export { getGlobalExternalDataProviders };
@@ -1544,6 +1567,7 @@ export default {
   pinOwnGarminProviderSnapshot,
   replaceGarminTokensIfUnchanged,
   getProvidersByType,
+  userHasProviderOfType,
   getSyncConnections,
   getExternalProviderTypes,
   getGlobalCustomProvider,

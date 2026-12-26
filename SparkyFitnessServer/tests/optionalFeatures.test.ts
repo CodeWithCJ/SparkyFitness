@@ -30,7 +30,7 @@ function keys(count: number, value: boolean | null = true) {
 }
 
 describe('optional features registry', () => {
-  it('lists cycle, stored in cycle_settings, then medications, lab results, immunizations, blood pressure, oral care, routines, symptoms, fasting, mindfulness, AI coaches, the Recipes tab and Nutri-Score, chosen per app', () => {
+  it('lists cycle, stored in cycle_settings, then medications, lab results, immunizations, blood pressure, oral care, routines, symptoms, fasting, mindfulness, AI coaches, the recipe book, the Recipes tab, seasonal effects and Nutri-Score, chosen per app', () => {
     expect(FEATURE_KEYS).toEqual([
       'cycle',
       'medications',
@@ -43,6 +43,7 @@ describe('optional features registry', () => {
       'fasting',
       'mindfulness',
       'aiCoaches',
+      'recipeBook',
       'recipesTab',
       'seasonal',
       'nutriScore',
@@ -64,6 +65,30 @@ describe('optional features registry', () => {
     expect(featureStorage('fasting')).toBe('choices');
     expect(featureStorage('mindfulness')).toBe('choices');
     expect(featureStorage('routines')).toBe('choices');
+  });
+
+  it('keeps the recipe book separate from the existing mobile tab choice', () => {
+    const prior = { mobile: { recipesTab: true } };
+    for (const platform of FEATURE_PLATFORMS) {
+      expect(isFeatureOffered('recipeBook', platform)).toBe(true);
+      for (const choices of [undefined, null, prior]) {
+        expect(
+          isFeatureEnabled('recipeBook', platform, {
+            choices,
+            cycleEnabled: null,
+          })
+        ).toBe(true);
+      }
+    }
+    const choices = featureChoicesSchema.parse({
+      web: { recipeBook: true },
+      mobile: { ...prior.mobile, recipeBook: false },
+    });
+    expect(featureChoicesPatchSchema.parse(choices)).toEqual(choices);
+    const sources = { choices, cycleEnabled: null };
+    expect(isFeatureEnabled('recipeBook', 'web', sources)).toBe(true);
+    expect(isFeatureEnabled('recipeBook', 'mobile', sources)).toBe(false);
+    expect(isFeatureEnabled('recipesTab', 'mobile', sources)).toBe(true);
   });
 
   it('keeps choices for the website and the mobile app', () => {

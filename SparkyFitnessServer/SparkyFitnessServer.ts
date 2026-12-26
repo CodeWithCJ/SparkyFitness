@@ -83,6 +83,7 @@ import withingsDataRoutes from './routes/withingsDataRoutes.js';
 import fitbitRoutes from './routes/fitbitRoutes.js';
 import ouraRoutes from './routes/ouraRoutes.js';
 import huaweiRoutes from './routes/huaweiRoutes.js';
+import dexcomRoutes from './routes/dexcomRoutes.js';
 import googleHealthRoutes from './routes/googleHealthRoutes.js';
 import polarRoutes from './routes/polarRoutes.js';
 import corosRoutes from './routes/corosRoutes.js';
@@ -139,6 +140,8 @@ import routeRoutesV2 from './routes/v2/routeRoutes.js';
 import challengeRoutesV2 from './routes/v2/challengeRoutes.js';
 import dailyCompletenessRoutesV2 from './routes/v2/dailyCompletenessRoutes.js';
 import journalRoutesV2 from './routes/v2/journalRoutes.js';
+import accountRoutesV2 from './routes/v2/accountRoutes.js';
+import accountPublicRoutesV2 from './routes/v2/accountPublicRoutes.js';
 import backupRoutes from './routes/backupRoutes.js';
 import errorHandler from './middleware/errorHandler.js';
 import reviewRoutes from './routes/reviewRoutes.js';
@@ -160,6 +163,7 @@ import freeExerciseDBService from './integrations/freeexercisedb/FreeExerciseDBS
 import { downloadImage } from './utils/imageDownloader.js';
 import authRoutes from './routes/authRoutes.js';
 import mcpRoutes from './routes/mcpRoutes.js';
+import currentCredentialRoutes from './routes/auth/currentCredentialRoutes.js';
 import identityRoutes from './routes/identityRoutes.js';
 import oidcSettingsRoutes from './routes/oidcSettingsRoutes.js';
 import adminAuthRoutes from './routes/adminAuthRoutes.js';
@@ -837,9 +841,14 @@ export function createApp(): express.Express {
     '/api/uploads',
     '/uploads',
     '/api/ping',
+    '/api/v2/account-public',
   ];
 
-  // Apply authentication middleware to all protected routes
+  // Inspect the original headers and authenticate once before the general
+  // Bearer bridge runs. This route includes its own demo guard.
+  app.use('/api/identity', currentCredentialRoutes);
+
+  // Apply authentication middleware to all remaining protected routes
   app.use(async (req, res, next) => {
     if (req.path === '/api/api-docs' || req.path.startsWith('/api/api-docs/')) {
       const isPublicDocs =
@@ -872,6 +881,8 @@ export function createApp(): express.Express {
     res.json({ status: 'ok', time: new Date().toISOString() })
   );
   // Mounting all API routes
+  app.use('/api/v2/account-public', accountPublicRoutesV2);
+  app.use('/api/v2/account', accountRoutesV2);
   app.use('/api/chat', chatRoutes);
   app.use('/api/v2/food-assistant', foodAssistantRoutes);
   app.use('/api/ai', aiUnitConversionRoutes);
@@ -896,7 +907,6 @@ export function createApp(): express.Express {
   app.use('/api/measurements', measurementRoutes);
   app.use('/api/measurements/check-in-photos', checkInPhotoRoutes);
   app.use('/api/goals', goalRoutes);
-  app.use('/api/user-goals', goalRoutes);
   app.use('/api/goal-presets', goalPresetRoutes);
   app.use('/api/v2/goal-presets', goalPresetRoutesV2);
   app.use('/api/weekly-goal-plans', weeklyGoalPlanRoutes);
@@ -928,6 +938,7 @@ export function createApp(): express.Express {
   app.use('/api/integrations/fitbit', fitbitRoutes);
   app.use('/api/integrations/oura', ouraRoutes);
   app.use('/api/integrations/huawei', huaweiRoutes);
+  app.use('/api/integrations/dexcom', dexcomRoutes);
   app.use('/api/integrations/googlehealth', googleHealthRoutes);
   app.use('/api/integrations/polar', polarRoutes);
   app.use('/api/integrations/coros', corosRoutes);

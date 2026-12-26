@@ -54,6 +54,9 @@ const Auth = lazyWithChunkRecovery(() => import('@/pages/Auth/Auth'));
 const OAuthConsent = lazyWithChunkRecovery(
   () => import('@/pages/Auth/OAuthConsent')
 );
+const AcceptInvite = lazyWithChunkRecovery(
+  () => import('@/pages/Auth/AcceptInvite')
+);
 const ForgotPassword = lazyWithChunkRecovery(
   () => import('@/pages/Auth/ForgotPassword')
 );
@@ -130,6 +133,9 @@ const OuraCallback = lazyWithChunkRecovery(
 );
 const HuaweiCallback = lazyWithChunkRecovery(
   () => import('@/pages/Integrations/HuaweiCallback')
+);
+const DexcomCallback = lazyWithChunkRecovery(
+  () => import('@/pages/Integrations/DexcomCallback')
 );
 const GoogleHealthCallback = lazyWithChunkRecovery(
   () => import('@/pages/Integrations/GoogleHealthCallback')
@@ -389,6 +395,11 @@ const router = createBrowserRouter([
         ErrorBoundary: RootErrorBoundary,
       },
       {
+        path: '/invite/:token',
+        Component: AcceptInvite,
+        ErrorBoundary: RootErrorBoundary,
+      },
+      {
         path: '/verify-email',
         Component: VerifyEmail,
         ErrorBoundary: RootErrorBoundary,
@@ -417,6 +428,11 @@ const router = createBrowserRouter([
       {
         path: '/huawei/callback',
         Component: HuaweiCallback,
+        ErrorBoundary: RootErrorBoundary,
+      },
+      {
+        path: '/dexcom/callback',
+        Component: DexcomCallback,
         ErrorBoundary: RootErrorBoundary,
       },
       {
