@@ -617,6 +617,8 @@ export type RootStackParamList = {
   NutrientDisplaySettings: undefined;
   AllergenSettings: undefined;
   DashboardSettings: SettingsTargetParams;
+  DashboardPages: undefined;
+  DashboardPageEditor: { pageId?: string };
   HealthTrendsSettings: undefined;
   CoachSettings: SettingsTargetParams;
   WatchSettings: SettingsTargetParams;

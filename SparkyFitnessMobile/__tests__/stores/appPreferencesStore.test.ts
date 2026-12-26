@@ -20,9 +20,9 @@ describe('appPreferencesStore', () => {
       expect(state.hapticsEnabled).toBe(true);
       expect(state.soundsEnabled).toBe(true);
       expect(state.notificationsEnabled).toBe(true);
-      expect(state.hydrationCardVisible).toBe(true);
-      expect(state.fastingCardVisible).toBe(true);
-      expect(state.askSparkyVisible).toBe(true);
+      expect(
+        state.dashboardLayout.pages[0].cards.map((card) => card.cardKey)
+      ).toEqual(expect.arrayContaining(['hydration', 'fasting', 'askSparky']));
       expect(state.liquidGlassTabBarEnabled).toBe(false);
       expect(state.activeWorkoutMetricColumn).toBe('rpe');
       expect(state.diarySummaryVisible).toBe(false);
@@ -341,59 +341,66 @@ describe('appPreferencesStore', () => {
     });
   });
 
-  describe('dashboard card preferences', () => {
-    it('defaults to the full registry order', () => {
-      const state = useAppPreferencesStore.getState();
-      expect(state.dashboardCardOrder).toEqual([
-        'calorieRing',
-        'dailyScores',
-        'askSparky',
-        'macros',
-        'exercise',
-        'trainingLoad',
-        'hydration',
-        'caffeine',
-        'bloodAlcohol',
-        'fasting',
-        'cycle',
-        'medications',
-        'symptoms',
-        'mood',
-        'progressPhotos',
-        'healthTrends',
-        'mindfulness',
-        'oralCare',
-        'routines',
-        'labResults',
-        'challenges',
-      ]);
-    });
-
-    it('shows the blood alcohol estimate card by default and can hide it', () => {
-      expect(useAppPreferencesStore.getState().bloodAlcoholCardVisible).toBe(
-        true
-      );
-      useAppPreferencesStore.getState().setBloodAlcoholCardVisible(false);
-      expect(useAppPreferencesStore.getState().bloodAlcoholCardVisible).toBe(
-        false
-      );
-    });
-
-    it('updates dashboard card order', () => {
-      const newOrder = ['fasting', 'hydration', 'caffeine'] as never[];
-      useAppPreferencesStore.getState().setDashboardCardOrder(newOrder);
-      expect(useAppPreferencesStore.getState().dashboardCardOrder).toEqual(
-        newOrder
-      );
-    });
-
-    it('persists symptomsCardVisible across storage write', async () => {
-      useAppPreferencesStore.getState().setSymptomsCardVisible(false);
-      expect(useAppPreferencesStore.getState().symptomsCardVisible).toBe(false);
+  describe('Dashboard layout migration', () => {
+    it('persists page assignments and leaves unrelated preferences intact', async () => {
+      const store = useAppPreferencesStore.getState();
+      store.setSoundsEnabled(false);
+      store.updateDashboardLayout((layout) => ({
+        ...layout,
+        isCustomized: true,
+        pages: layout.pages.map((page) => ({
+          ...page,
+          cards: page.cards.filter(({ cardKey }) => cardKey !== 'symptoms'),
+        })),
+      }));
       const raw = await AsyncStorage.getItem('@SparkyFitness/app-preferences');
-      expect(raw).toBeTruthy();
       const parsed = JSON.parse(raw!);
-      expect(parsed.state.symptomsCardVisible).toBe(false);
+      expect(parsed.state.soundsEnabled).toBe(false);
+      expect(
+        parsed.state.dashboardLayout.pages[0].cards.map(
+          ({ cardKey }: { cardKey: string }) => cardKey
+        )
+      ).not.toContain('symptoms');
+    });
+
+    it('restores the original layout when its storage write fails', async () => {
+      const store = useAppPreferencesStore.getState();
+      const before = store.dashboardLayout;
+      const write = jest.mocked(AsyncStorage.setItem);
+      write.mockRejectedValueOnce(new Error('cannot write'));
+      await expect(
+        store.updateDashboardLayout((layout) => ({
+          ...layout,
+          isCustomized: true,
+          pages: [{ ...layout.pages[0], name: 'Updated' }],
+        }))
+      ).rejects.toThrow('cannot write');
+      expect(useAppPreferencesStore.getState().dashboardLayout).toBe(before);
+    });
+
+    it('upgrades the legacy order and switches without applying the watch migration again', async () => {
+      await AsyncStorage.setItem(
+        '@SparkyFitness/app-preferences',
+        JSON.stringify({
+          version: 2,
+          state: {
+            dashboardCardOrder: ['hydration', 'macros'],
+            macrosCardVisible: false,
+            watchLargerText: true,
+            watchNewWorkout: false,
+          },
+        })
+      );
+      await useAppPreferencesStore.persist.rehydrate();
+      const state = useAppPreferencesStore.getState();
+      expect(state.dashboardLayout.isCustomized).toBe(true);
+      expect(state.dashboardLayout.pages[0].cards[0].cardKey).toBe('hydration');
+      expect(
+        state.dashboardLayout.pages[0].cards.map((card) => card.cardKey)
+      ).not.toContain('macros');
+      expect(state.watchNewWorkout).toBe(false);
+      const raw = await AsyncStorage.getItem('@SparkyFitness/app-preferences');
+      expect(JSON.parse(raw!).state).not.toHaveProperty('dashboardCardOrder');
     });
   });
 
@@ -457,7 +464,7 @@ describe('appPreferencesStore', () => {
       expect(parsed.state.watchLargerText).toBe(true);
       expect(parsed.state.watchNewWorkout).toBe(true);
       expect(parsed.state.watchWorkoutCountdown).toBe(3);
-      expect(parsed.version).toBe(2);
+      expect(parsed.version).toBe(3);
     });
   });
 
@@ -526,9 +533,9 @@ describe('appPreferencesStore', () => {
       expect(state.liquidGlassTabBarEnabled).toBe(true);
       // Unset legacy keys fall back to store defaults.
       expect(state.notificationsEnabled).toBe(true);
-      expect(state.hydrationCardVisible).toBe(true);
-      expect(state.fastingCardVisible).toBe(true);
-      expect(state.askSparkyVisible).toBe(true);
+      expect(
+        state.dashboardLayout.pages[0].cards.map((card) => card.cardKey)
+      ).toEqual(expect.arrayContaining(['hydration', 'fasting', 'askSparky']));
     });
 
     it('uses store defaults when no legacy keys and no combined key exist', async () => {

@@ -11,7 +11,6 @@ import Icon from './Icon';
 import ProgressRing from './ProgressRing';
 import { formatLocalizedNumber } from '../localization';
 import { useDailyScores } from '../hooks/useDailyScores';
-import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import {
   DAILY_SCORE_COLOR_VARS,
@@ -161,9 +160,8 @@ const DailyScoresDashboardCard: React.FC<DailyScoresDashboardCardProps> = ({
   navigation,
 }) => {
   const { t } = useTranslation();
-  const visible = useAppPreferencesStore((s) => s.dailyScoresCardVisible);
   const date = useDiaryDateStore((s) => s.selectedDate);
-  const { scores, isError } = useDailyScores(date, visible);
+  const { scores, isError } = useDailyScores(date, true);
 
   if (!scores && isError) {
     return (

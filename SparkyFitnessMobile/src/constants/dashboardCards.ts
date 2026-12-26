@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 import type { FeatureKey } from '@workspace/shared';
+import type { IconName } from '../components/Icon';
 
 export const DASHBOARD_CARD_KEYS = [
   'calorieRing',
@@ -32,9 +33,7 @@ export type DashboardCardKey = (typeof DASHBOARD_CARD_KEYS)[number];
  * Dashboard and Dashboard Settings leave them out while it is off, and their
  * place and switch are kept for when it comes back.
  */
-export const DASHBOARD_CARD_FEATURES: Partial<
-  Record<DashboardCardKey, FeatureKey>
-> = {
+const DASHBOARD_CARD_FEATURES: Partial<Record<DashboardCardKey, FeatureKey>> = {
   cycle: 'cycle',
   medications: 'medications',
   labResults: 'labResults',
@@ -45,7 +44,7 @@ export const DASHBOARD_CARD_FEATURES: Partial<
   mindfulness: 'mindfulness',
 };
 
-export const DASHBOARD_CARD_TITLES: Record<
+const DASHBOARD_CARD_TITLES: Record<
   DashboardCardKey,
   (t: TFunction) => string
 > = {
@@ -96,7 +95,7 @@ export const DASHBOARD_CARD_TITLES: Record<
     t('dashboardSettings.dailyScores', { defaultValue: 'Daily Scores' }),
 };
 
-export const DASHBOARD_CARD_SUBTITLES: Record<
+const DASHBOARD_CARD_SUBTITLES: Record<
   DashboardCardKey,
   (t: TFunction) => string
 > = {
@@ -192,8 +191,7 @@ export const DASHBOARD_CARD_SUBTITLES: Record<
 
 export type DashboardInstanceKey = DashboardCardKey | 'layoutDemo';
 export type DashboardSize = { columnSpan: number; rowSpan: number };
-export type DashboardCategory =
-  'nutrition' | 'activity' | 'wellness' | 'general';
+type DashboardCategory = 'nutrition' | 'activity' | 'wellness' | 'general';
 type DashboardDependency =
   'summary' | 'preferences' | 'nutrition' | 'water' | 'trends';
 export type DashboardPresentation = {
@@ -242,6 +240,33 @@ const dependencies: Partial<Record<DashboardCardKey, DashboardDependency[]>> = {
   healthTrends: ['trends', 'preferences'],
 };
 
+const previews: Record<
+  DashboardCardKey,
+  IconName | 'ring' | 'bars' | 'progress'
+> = {
+  calorieRing: 'ring',
+  dailyScores: 'progress',
+  askSparky: 'sparkles',
+  macros: 'progress',
+  exercise: 'progress',
+  trainingLoad: 'bars',
+  hydration: 'water',
+  caffeine: 'coffee',
+  bloodAlcohol: 'wine',
+  fasting: 'timer',
+  cycle: 'health-data-sync',
+  medications: 'notifications',
+  symptoms: 'page-activity',
+  mood: 'heart-rate',
+  progressPhotos: 'camera',
+  healthTrends: 'bars',
+  mindfulness: 'page-moon',
+  oralCare: 'health-data-sync',
+  routines: 'checkmark-circle',
+  labResults: 'document-text',
+  challenges: 'trophy',
+};
+
 export const DASHBOARD_PAGE_ICONS = [
   'home',
   'fitness',
@@ -265,7 +290,7 @@ export function dashboardCardDefinition(key: DashboardInstanceKey) {
         t('dashboardPages.demoDescription', {
           defaultValue: 'Try different chart sizes and display settings.',
         }),
-      preview: 'pulse' as const,
+      preview: 'demo' as const,
       defaultVisible: false,
       feature: undefined,
       dependencies: [] as DashboardDependency[],
@@ -285,12 +310,7 @@ export function dashboardCardDefinition(key: DashboardInstanceKey) {
     category,
     title: DASHBOARD_CARD_TITLES[key],
     description: DASHBOARD_CARD_SUBTITLES[key],
-    preview: {
-      nutrition: 'nutrition',
-      activity: 'fitness',
-      wellness: 'heart',
-      general: 'star',
-    }[category] as 'nutrition' | 'fitness' | 'heart' | 'star',
+    preview: previews[key],
     defaultVisible: key !== 'oralCare' && key !== 'routines',
     feature: DASHBOARD_CARD_FEATURES[key],
     dependencies: dependencies[key] ?? [],

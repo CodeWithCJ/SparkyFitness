@@ -12,7 +12,6 @@ import i18n from '../localization/i18n';
 import { useCheckInPhotoGallery } from '../hooks/useCheckInPhotos';
 import { useCheckInPhotoSource } from '../hooks/useCheckInPhotoSource';
 import { usePreferences } from '../hooks/usePreferences';
-import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { formatDateLabel } from '../utils/dateUtils';
 import {
   formatWeightDisplay,
@@ -57,8 +56,7 @@ const ProgressPhotosCard: React.FC<ProgressPhotosCardProps> = ({
     '--color-icon-decorative',
   ]) as [string, string];
 
-  const visible = useAppPreferencesStore((s) => s.progressPhotosCardVisible);
-  const { days, isLoading } = useCheckInPhotoGallery(visible);
+  const { days, isLoading } = useCheckInPhotoGallery(true);
   const { getPhotoSource } = useCheckInPhotoSource();
   const { preferences } = usePreferences();
   const weightMode: WeightDisplayMode =
@@ -76,7 +74,7 @@ const ProgressPhotosCard: React.FC<ProgressPhotosCardProps> = ({
     return { day, photoId: day.photos[angle]!.id };
   }, [days, date]);
 
-  if (!visible || isLoading) return null;
+  if (isLoading) return null;
 
   // Nothing on this day: prompt into it, phrased like the Food and exercise
   // cards so the whole Dashboard reads the same way on an empty day.

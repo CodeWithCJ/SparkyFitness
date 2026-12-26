@@ -1,4 +1,7 @@
-import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
+import type {
+  BottomTabNavigationProp,
+  BottomTabScreenProps,
+} from '@react-navigation/bottom-tabs';
 import { useCoachUnread } from '../hooks/useCoaches';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -105,7 +108,6 @@ import {
   useFamilyUsers,
   useCaffeineKinetics,
   useHealthTrends,
-  useMeasurements,
   useNutrientDisplayPreferences,
   usePreferences,
   useProfile,
@@ -115,7 +117,6 @@ import {
 } from '../hooks';
 import { familyDiaryUserName } from '../utils/familyDiary';
 import { useCheckInPhotoDates } from '../hooks/useCheckInPhotos';
-import { invalidateIntakeKinetics } from '../hooks/invalidateIntakeKinetics';
 import {
   cyclesQueryKey,
   fastingCurrentQueryKey,
@@ -129,9 +130,15 @@ import {
   waterContainersQueryKey,
   customReportsQueryKey,
   customReportDataQueryKeyRoot,
-  externalProvidersQueryKey,
   familyUsersQueryKey,
   accountRequestsQueryKey,
+  symptomEntriesRootQueryKey,
+  symptomOngoingQueryKey,
+  fitnessFatigueRootQueryKey,
+  coachUnreadQueryKey,
+  checkInPhotosRootQueryKey,
+  externalProvidersQueryKey,
+  bloodAlcoholRootQueryKey,
 } from '../hooks/queryKeys';
 import { refreshCycleSettings } from '../hooks/useCycleSettings';
 import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
@@ -143,7 +150,10 @@ import {
 } from '../hooks/useMindfulness';
 import { useNativeIOSTabsActive } from '../services/nativeTabBarPreference';
 import { useVerticalBar } from '../hooks/useVerticalBar';
-import { useAppPreferencesStore } from '../stores/appPreferencesStore';
+import {
+  useAppPreferencesStore,
+  whenPreferencesHydrated,
+} from '../stores/appPreferencesStore';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import type { HealthTrendDateRange } from '../types/healthTrends';
 import {
@@ -151,8 +161,17 @@ import {
   selectTrendsShownByFeature,
   selectVisibleHealthTrends,
 } from '../utils/healthTrendPreferences';
-import { resolveDashboardCardOrder } from '../utils/dashboardCardPreferences';
-import { DASHBOARD_CARD_FEATURES } from '../constants/dashboardCards';
+import {
+  dashboardCardDefinition,
+  type DashboardInstanceKey,
+} from '../constants/dashboardCards';
+import { openingDashboardPage } from '../utils/dashboardLayout';
+import DashboardPageBar from '../components/dashboard/DashboardPageBar';
+import DashboardGrid from '../components/dashboard/DashboardGrid';
+import DashboardDemoCard from '../components/dashboard/DashboardDemoCard';
+import { useToday } from '../hooks/useDeviceClock';
+import Button from '../components/ui/Button';
+import { cleanDashboardImages } from '../services/dashboardImages';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import type { RootStackParamList, TabParamList } from '../types/navigation';
 import { formatDateLabel, getDateRelationToToday } from '../utils/dateUtils';
@@ -175,40 +194,6 @@ type DashboardScreenProps = CompositeScreenProps<
   NativeStackScreenProps<RootStackParamList>
 >;
 
-/**
- * Lays the visible cards out in one column, or on a wide window (iPad) in two
- * columns read left to right, top to bottom. Every card keeps one keyed
- * wrapper under one parent in both modes, so rotating the window or a card
- * appearing never remounts the others (which would reset their sheets and
- * timers). Each row is as tall as its taller card.
- */
-function renderDashboardCardColumns(
-  cards: React.ReactNode[],
-  twoColumns: boolean
-): React.ReactNode {
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        justifyContent: 'space-between',
-        alignItems: 'flex-start',
-      }}
-    >
-      {cards.map((card, index) =>
-        React.isValidElement(card) ? (
-          <View
-            key={card.key ?? index}
-            style={{ width: twoColumns ? '49%' : '100%' }}
-          >
-            {card}
-          </View>
-        ) : null
-      )}
-    </View>
-  );
-}
-
 const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const { t, i18n: translationI18n } = useTranslation();
   const energyUnit = useEnergyUnit();
@@ -222,7 +207,6 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const goToNextDay = useDiaryDateStore((s) => s.goToNextDay);
   const goToToday = useDiaryDateStore((s) => s.goToToday);
   const syncTodayRollover = useDiaryDateStore((s) => s.syncTodayRollover);
-  const [trendsRange, setTrendsRange] = useState<HealthTrendDateRange>('7d');
   const scrollViewRef = useRef<ScrollViewInstance>(null);
   const calendarRef = useRef<CalendarSheetRef>(null);
   const customAmountSheetRef = useRef<CustomWaterAmountSheetRef>(null);
@@ -297,7 +281,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   // Derived from the live member list, so a member whose access was revoked
   // drops out of the toggle without an effect.
   const viewingFamilyUser =
-    familyUsers.find((user) => user.userId === viewingFamilyUserId) ?? null;
+    (isConnected &&
+      familyUsers.find((user) => user.userId === viewingFamilyUserId)) ||
+    null;
   const unnamedMember = t('familyDiary.unnamedMember', {
     defaultValue: 'Family member',
   });
@@ -411,32 +397,120 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     dateColumnCollapsed,
   ]);
 
+  const layout = useAppPreferencesStore((state) => state.dashboardLayout);
+  const updateLayout = useAppPreferencesStore(
+    (state) => state.updateDashboardLayout
+  );
+  const [selectedPageId, setSelectedPageId] = useState<string>();
+  const activePage =
+    layout.pages.find((page) => page.id === selectedPageId) ??
+    layout.pages.find((page) => page.id === openingDashboardPage(layout)) ??
+    layout.pages[0];
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  const activeCards = activePage.cards.filter(
+    (card) =>
+      !viewingFamilyUser &&
+      isShownByFeature(
+        dashboardCardDefinition(card.cardKey).feature,
+        isFeatureOn
+      )
+  );
+  const hasCard = (key: DashboardInstanceKey) =>
+    activeCards.some((card) => card.cardKey === key);
+  const dependencies = new Set(
+    activeCards.flatMap(
+      (card) => dashboardCardDefinition(card.cardKey).dependencies
+    )
+  );
+  const selectPage = (id: string) => {
+    setSelectedPageId(id);
+    void updateLayout((current) => ({ ...current, lastUsedPageId: id })).catch(
+      () => {}
+    );
+    scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+  };
+  useEffect(() => {
+    const tabs: BottomTabNavigationProp<TabParamList> | undefined =
+      navigation.getState().type === 'tab'
+        ? navigation
+        : navigation.getParent<BottomTabNavigationProp<TabParamList>>();
+    if (!tabs) return;
+    let previousTab = tabs.getState().routes[tabs.getState().index]?.name;
+    return tabs.addListener('state', () => {
+      const state = tabs.getState();
+      const tab = state.routes[state.index]?.name;
+      if (tab === 'Dashboard' && tab !== previousTab) {
+        const current = useAppPreferencesStore.getState().dashboardLayout;
+        setSelectedPageId(openingDashboardPage(current));
+        scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+      }
+      previousTab = tab;
+    });
+  }, [navigation]);
+  useEffect(() => {
+    let mounted = true;
+    void whenPreferencesHydrated().then(() => {
+      if (mounted && useAppPreferencesStore.persist.hasHydrated()) {
+        cleanDashboardImages(
+          useAppPreferencesStore.getState().dashboardLayout.pages
+        );
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+  const editPage = (pageId: string) =>
+    navigation.navigate('DashboardPageEditor', { pageId });
+  const pageBar = !viewingFamilyUser && (
+    <DashboardPageBar
+      pages={layout.pages}
+      selectedId={activePage.id}
+      onSelect={selectPage}
+      onEdit={editPage}
+    />
+  );
+  const emptyPage = (
+    <View className="items-center gap-3 p-4">
+      <Text className="text-text-secondary">
+        {t('dashboardPages.empty', {
+          defaultValue: 'No visible cards on this page',
+        })}
+      </Text>
+      <Button
+        accessibilityRole="button"
+        onPress={() => editPage(activePage.id)}
+      >
+        {t('dashboardPages.edit', { defaultValue: 'Edit page' })}
+      </Button>
+    </View>
+  );
+  // Widgets and background actions need today's data even on a page without nutrition.
+  const today = useToday();
   const { summary, isLoading, isError, refetch } = useDailySummary({
     date: selectedDate,
-    enabled: isConnected || isOffline,
+    enabled: dependencies.has('summary') && (isConnected || isOffline),
+  });
+  const { summary: widgetSummary } = useDailySummary({
+    date: today,
+    enabled:
+      (isConnected || isOffline) &&
+      !(today === selectedDate && dependencies.has('summary')),
   });
   // A day with no saved summary while the server is away still has its water
   // card; only what is waiting to upload is counted.
   const waitingOnlySummary = useWaitingWaterSummary(
     selectedDate,
-    isOffline && !isLoading && !summary
+    isOffline && hasCard('hydration') && !isLoading && !summary
   );
-  const { profile } = useProfile();
+  const { profile } = useProfile(isConnected && dependencies.has('trends'));
   const {
     preferences,
     isLoading: isPreferencesLoading,
     isError: isPreferencesError,
     refetch: refetchPreferences,
   } = usePreferences({
-    enabled: isConnected,
-  });
-  const {
-    isLoading: isMeasurementsLoading,
-    isError: isMeasurementsError,
-    refetch: refetchMeasurements,
-  } = useMeasurements({
-    date: selectedDate,
-    enabled: isConnected,
+    enabled: isConnected && dependencies.has('preferences'),
   });
   const {
     increment: incrementWater,
@@ -504,13 +578,34 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     (s) => s.pinnedCustomReportIds
   );
   const { reports: savedCustomReports } = useCustomReportList({
-    enabled: isConnected && pinnedCustomReportIds.length > 0,
+    enabled:
+      isConnected &&
+      dependencies.has('trends') &&
+      pinnedCustomReportIds.length > 0,
   });
   const pinnedCustomReports = useMemo(
     () => selectPinnedCustomReports(savedCustomReports, pinnedCustomReportIds),
     [savedCustomReports, pinnedCustomReportIds]
   );
-  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  // The range and pager index are presentation state scoped to this assignment.
+  const trendInstanceId = activeCards.find(
+    ({ cardKey }) => cardKey === 'healthTrends'
+  )?.id;
+  const [trendViews, setTrendViews] = useState<
+    Record<string, { range: HealthTrendDateRange; index: number }>
+  >({});
+  const trendView = (trendInstanceId && trendViews[trendInstanceId]) || {
+    range: '7d' as const,
+    index: 0,
+  };
+  const trendsRange = trendView.range;
+  const setTrendView = (view: Partial<typeof trendView>) => {
+    if (trendInstanceId)
+      setTrendViews((current) => ({
+        ...current,
+        [trendInstanceId]: { ...trendView, ...view },
+      }));
+  };
   // A graph of a feature turned off in Settings → Features leaves the pager (and is not
   // fetched); its place and switch are kept for when the feature comes back.
   const visibleTrends = useMemo(
@@ -527,24 +622,31 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
 
   const { refetch: refetchTrends, ...trends } = useHealthTrends({
     range: trendsRange,
-    enabled: isConnected,
+    enabled: isConnected && dependencies.has('trends'),
     activeTrends: visibleTrends,
   });
 
   const { customNutrients, refetch: refetchCustomNutrients } =
-    useCustomNutrients({ enabled: isConnected });
+    useCustomNutrients({
+      enabled: isConnected && dependencies.has('nutrition'),
+    });
   const { summaryNutrients, refetch: refetchNutrientPrefs } =
-    useNutrientDisplayPreferences({ enabled: isConnected });
+    useNutrientDisplayPreferences({
+      enabled: isConnected && dependencies.has('nutrition'),
+    });
 
   useBackgroundWaterSync(activeWaterContainer);
   // The hydration card and the hydration trend must agree on the unit, so both read it
   // from here rather than each resolving the fallback chain themselves.
   const waterDisplayUnit = waterUnit || preferences?.water_display_unit || 'ml';
-  useWidgetSync(summary, {
-    drinkMl: servingVolume,
-    unit: waterDisplayUnit,
-    canLog: true,
-  });
+  useWidgetSync(
+    today === selectedDate ? (summary ?? widgetSummary) : widgetSummary,
+    {
+      drinkMl: servingVolume,
+      unit: waterDisplayUnit,
+      canLog: true,
+    }
+  );
 
   // The chart is a single-axis line graph; if the user picked stones+lbs, plot lbs.
   const weightUnit: 'kg' | 'lbs' =
@@ -560,7 +662,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     };
   }, [trends.weight, weightUnit]);
   const weightGoal = resolveWeightGoal(profile?.target_weight, weightUnit);
-  const weightTrendOptions = useWeightTrendOptions();
+  const weightTrendOptions = useWeightTrendOptions(dependencies.has('trends'));
 
   // CSS variable macro colors are theme-aware (lower saturation than hardcoded hex)
   const [
@@ -579,113 +681,45 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
 
   const accentColor = useCSSVariable('--color-accent-primary') as string;
 
-  const [chartPage, setChartPage] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding();
   const onTabBarScroll = useHideTabBarOnScroll();
-  const dashboardCardOrder = useAppPreferencesStore(
-    (s) => s.dashboardCardOrder
-  );
-  const calorieRingCardVisible = useAppPreferencesStore(
-    (s) => s.calorieRingCardVisible
-  );
-  const macrosCardVisible = useAppPreferencesStore((s) => s.macrosCardVisible);
-  const exerciseCardVisible = useAppPreferencesStore(
-    (s) => s.exerciseCardVisible
-  );
-  const fastingCardVisible = useAppPreferencesStore(
-    (s) => s.fastingCardVisible
-  );
-  const cycleCardVisible = useAppPreferencesStore((s) => s.cycleCardVisible);
-  const hydrationCardVisible = useAppPreferencesStore(
-    (s) => s.hydrationCardVisible
-  );
-  const caffeineCardVisible = useAppPreferencesStore(
-    (s) => s.caffeineCardVisible
-  );
   const {
     kinetics: caffeineKinetics,
     nowMs: caffeineNowMs,
     isLoading: isCaffeineLoading,
     refetch: refetchCaffeine,
-  } = useCaffeineKinetics(selectedDate, caffeineCardVisible);
-  const bloodAlcoholCardVisible = useAppPreferencesStore(
-    (s) => s.bloodAlcoholCardVisible
-  );
+  } = useCaffeineKinetics(selectedDate, hasCard('caffeine'));
   const {
     estimate: bloodAlcoholEstimate,
     nowMs: bloodAlcoholNowMs,
     isLoading: isBloodAlcoholLoading,
-  } = useBloodAlcohol(selectedDate, bloodAlcoholCardVisible);
-  const askSparkyVisible = useAppPreferencesStore((s) => s.askSparkyVisible);
+  } = useBloodAlcohol(selectedDate, hasCard('bloodAlcohol'));
   // Unread coach messages (#2013) show on the Ask Sparky card, which opens on
   // the coach with the newest one.
-  const { data: coachUnread } = useCoachUnread();
+  const { data: coachUnread } = useCoachUnread(hasCard('askSparky'));
   const coachUnreadTotal = coachUnread?.total ?? 0;
   const newestCoachId = [...(coachUnread?.by_coach ?? [])].sort((a, b) =>
     b.latest_at.localeCompare(a.latest_at)
   )[0]?.coach_id;
-  const medicationsCardVisible = useAppPreferencesStore(
-    (s) => s.medicationsCardVisible
-  );
-  const moodCardVisible = useAppPreferencesStore((s) => s.moodCardVisible);
-  const symptomsCardVisible = useAppPreferencesStore(
-    (s) => s.symptomsCardVisible
-  );
-  const progressPhotosCardVisible = useAppPreferencesStore(
-    (s) => s.progressPhotosCardVisible
-  );
-  const healthTrendsCardVisible = useAppPreferencesStore(
-    (s) => s.healthTrendsCardVisible
-  );
-  const mindfulnessCardVisible = useAppPreferencesStore(
-    (s) => s.mindfulnessCardVisible
-  );
-  const labResultsCardVisible = useAppPreferencesStore(
-    (s) => s.labResultsCardVisible
-  );
-  const oralCareCardVisible = useAppPreferencesStore(
-    (s) => s.oralCareCardVisible
-  );
-  const routinesCardVisible = useAppPreferencesStore(
-    (s) => s.routinesCardVisible
-  );
   // The same day query the card reads: with no routines the card draws
   // nothing, so it is left out of the grid rather than leaving an empty cell.
-  const routinesCardShown = routinesCardVisible && isFeatureOn('routines');
+  const routinesCardShown = hasCard('routines');
   const { data: dashboardRoutines } = useRoutinesForDay(
     selectedDate,
     routinesCardShown
   );
   const hasDashboardRoutines = (dashboardRoutines?.routines.length ?? 0) > 0;
-  const challengesCardVisible = useAppPreferencesStore(
-    (s) => s.challengesCardVisible
-  );
-  const trainingLoadCardVisible = useAppPreferencesStore(
-    (s) => s.trainingLoadCardVisible
-  );
-  const dailyScoresCardVisible = useAppPreferencesStore(
-    (s) => s.dailyScoresCardVisible
-  );
-
   // The card's day is fetched only while the card can show.
   const { sessions: mindfulSessions, totalMindfulMinutes } = useMindfulnessDay(
     selectedDate,
     undefined,
-    { enabled: mindfulnessCardVisible && isFeatureOn('mindfulness') }
+    { enabled: hasCard('mindfulness') }
   );
   const {
     saveSession: saveMindfulSession,
     deleteSession: deleteMindfulSession,
   } = useMindfulnessMutations(selectedDate);
-
-  const orderedDashboardCards = useMemo(
-    () =>
-      resolveDashboardCardOrder(dashboardCardOrder).filter((cardKey) =>
-        isShownByFeature(DASHBOARD_CARD_FEATURES[cardKey], isFeatureOn)
-      ),
-    [dashboardCardOrder, isFeatureOn]
-  );
 
   useLayoutEffect(() => {
     syncNativeHeaderDatePicker();
@@ -711,79 +745,71 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     }, [queryClient])
   );
 
-  // Any of these queries can put the Dashboard in its error state.
-  const refetchRequiredQueries = useCallback(
-    () => Promise.all([refetch(), refetchPreferences(), refetchMeasurements()]),
-    [refetch, refetchPreferences, refetchMeasurements]
-  );
-
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    await Promise.all([
-      refetchRequiredQueries(),
-      refetchTrends(),
-      refetchCustomNutrients(),
-      refetchNutrientPrefs(),
-      refetchCaffeine(),
-      // The intake curve cards and FastingCard own their own queries; nudge them on pull-to-refresh.
-      invalidateIntakeKinetics(queryClient),
-      // HydrationCard water containers / quick-add drinks can change on web or another device.
-      queryClient.invalidateQueries({ queryKey: waterContainersQueryKey }),
-      // Sharing can be granted on the website: rediscover family members.
-      queryClient.invalidateQueries({ queryKey: familyUsersQueryKey }),
-      // A reset warning or a request can arrive while the dashboard is open.
-      queryClient.invalidateQueries({ queryKey: accountRequestsQueryKey }),
-      // Pinned custom charts read saved reports and their data, which can change on the web.
-      queryClient.invalidateQueries({ queryKey: customReportsQueryKey }),
-      queryClient.invalidateQueries({ queryKey: customReportDataQueryKeyRoot }),
-      // The + sheet's Sync items follow the connected providers, which can be
-      // connected or removed on the website.
-      queryClient.invalidateQueries({ queryKey: externalProvidersQueryKey }),
-      queryClient.invalidateQueries({ queryKey: fastingRootQueryKey }),
-      // MedicationsCard owns its own queries.
-      queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey }),
-      queryClient.invalidateQueries({ queryKey: ['mindfulness'] }),
-      // The weight plateau card reads its own 90-day measurements range.
-      queryClient.invalidateQueries({ queryKey: ['measurementsRange'] }),
-      // MoodCard owns its own query.
-      queryClient.invalidateQueries({ queryKey: moodEntriesRootQueryKey }),
-      // LabResultsCard reads the lab markers and their latest values.
-      queryClient.invalidateQueries({ queryKey: labMarkersQueryKey }),
-      queryClient.invalidateQueries({ queryKey: labLatestQueryKey }),
-      queryClient.invalidateQueries({ queryKey: oralCareQueryKeyRoot }),
-      queryClient.invalidateQueries({ queryKey: routinesQueryKeyRoot }),
-      // Cycle is one switch for the whole account, which the website or
-      // another phone can turn on or off (#3864); CycleCard also owns its
-      // cycles and pregnancy queries.
-      refreshCycleSettings(queryClient),
-      queryClient.invalidateQueries({ queryKey: cyclesQueryKey }),
-      queryClient.invalidateQueries({ queryKey: pregnancyCurrentQueryKey }),
-      queryClient.invalidateQueries({ queryKey: pregnancyOverviewQueryKey }),
-      // ChallengesCard owns its queries.
-      challengesCardVisible
-        ? queryClient.invalidateQueries({ queryKey: challengesQueryKeyRoot })
-        : Promise.resolve(),
-      // TrainingLoadDashboardCard owns its query, and a pull is not a focus.
-      trainingLoadCardVisible
-        ? queryClient.invalidateQueries({ queryKey: trainingLoadRootQueryKey })
-        : Promise.resolve(),
-      // DailyScoresDashboardCard owns its query too.
-      dailyScoresCardVisible
-        ? queryClient.invalidateQueries({ queryKey: dailyScoresRootQueryKey })
-        : Promise.resolve(),
+  const needSummary = dependencies.has('summary');
+  const needPreferences = dependencies.has('preferences');
+  const refetchRequiredQueries = () =>
+    Promise.all([
+      needSummary && refetch(),
+      needPreferences && refetchPreferences(),
     ]);
-    setRefreshing(false);
-  }, [
-    refetchRequiredQueries,
-    refetchTrends,
-    refetchCustomNutrients,
-    refetchNutrientPrefs,
-    refetchCaffeine,
-    trainingLoadCardVisible,
-    dailyScoresCardVisible,
-    challengesCardVisible,
-    queryClient,
-  ]);
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    const invalidate = (...keys: readonly (readonly unknown[])[]) =>
+      Promise.all(
+        keys.map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey, type: 'active' })
+        )
+      );
+    try {
+      await Promise.all([
+        refetchRequiredQueries(),
+        invalidate(
+          familyUsersQueryKey,
+          accountRequestsQueryKey,
+          externalProvidersQueryKey
+        ),
+        dependencies.has('trends') &&
+          Promise.all([
+            refetchTrends(),
+            invalidate(customReportsQueryKey, customReportDataQueryKeyRoot, [
+              'measurementsRange',
+            ]),
+          ]),
+        dependencies.has('nutrition') &&
+          Promise.all([refetchCustomNutrients(), refetchNutrientPrefs()]),
+        hasCard('caffeine') && refetchCaffeine(),
+        hasCard('bloodAlcohol') && invalidate(bloodAlcoholRootQueryKey),
+        dependencies.has('water') && invalidate(waterContainersQueryKey),
+        hasCard('fasting') && invalidate(fastingRootQueryKey),
+        hasCard('medications') && invalidate(medicationsRootQueryKey),
+        hasCard('mindfulness') && invalidate(['mindfulness']),
+        hasCard('mood') && invalidate(moodEntriesRootQueryKey),
+        hasCard('symptoms') &&
+          invalidate(symptomEntriesRootQueryKey, symptomOngoingQueryKey),
+        hasCard('labResults') &&
+          invalidate(labMarkersQueryKey, labLatestQueryKey),
+        hasCard('oralCare') && invalidate(oralCareQueryKeyRoot),
+        hasCard('routines') && invalidate(routinesQueryKeyRoot),
+        activePage.cards.some(({ cardKey }) => cardKey === 'cycle') &&
+          refreshCycleSettings(queryClient),
+        hasCard('cycle') &&
+          invalidate(
+            cyclesQueryKey,
+            pregnancyCurrentQueryKey,
+            pregnancyOverviewQueryKey
+          ),
+        hasCard('challenges') && invalidate(challengesQueryKeyRoot),
+        hasCard('trainingLoad') &&
+          invalidate(trainingLoadRootQueryKey, fitnessFatigueRootQueryKey),
+        hasCard('dailyScores') && invalidate(dailyScoresRootQueryKey),
+        hasCard('progressPhotos') && invalidate(checkInPhotosRootQueryKey),
+        hasCard('askSparky') && invalidate(coachUnreadQueryKey),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   // The hydration card, shared by the full Dashboard and the one shown with the
   // server away. The history screen reads the server, so it is not offered
@@ -825,11 +851,17 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   );
 
   const renderOfflineDashboard = (
-    daySummary: DailySummary,
+    daySummary: DailySummary | undefined,
     hasSavedSummary: boolean
   ) => {
     const { eaten, burned, remaining, goal, progress } =
-      daySummary.calorieBalance;
+      daySummary?.calorieBalance ?? {
+        eaten: 0,
+        burned: 0,
+        remaining: 0,
+        goal: 0,
+        progress: 0,
+      };
     return (
       <ScrollView
         className="flex-1 bg-background"
@@ -853,28 +885,48 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         }
       >
         <OfflineBanner />
-        {hasSavedSummary &&
-        calorieRingCardVisible &&
-        (daySummary.foodEntries.length > 0 || goal > 0) ? (
-          <CalorieRingCard
-            caloriesConsumed={eaten}
-            caloriesBurned={burned}
-            calorieGoal={eaten + remaining}
-            remainingCalories={remaining}
-            progressPercent={progress / 100}
-            note={breastfeedingLabel(daySummary.breastfeeding, energyUnit, t)}
-          />
-        ) : null}
-        {hydrationCardVisible ? renderHydrationGauge(daySummary) : null}
-        {medicationsCardVisible && isFeatureOn('medications') ? (
-          <MedicationsCard navigation={navigation} />
-        ) : null}
-        {symptomsCardVisible && isFeatureOn('symptoms') ? (
-          <SymptomsCard navigation={navigation} date={selectedDate} />
-        ) : null}
-        {moodCardVisible ? (
-          <MoodCard navigation={navigation} date={selectedDate} />
-        ) : null}
+        {usesNativeTabs && pageBar}
+        <DashboardGrid
+          empty={emptyPage}
+          cards={activePage.cards}
+          wide={twoColumnCards}
+          renderCard={(card) => {
+            if (!hasCard(card.cardKey)) return null;
+            switch (card.cardKey) {
+              case 'calorieRing':
+                return daySummary &&
+                  hasSavedSummary &&
+                  (daySummary.foodEntries.length > 0 || goal > 0) ? (
+                  <CalorieRingCard
+                    caloriesConsumed={eaten}
+                    caloriesBurned={burned}
+                    calorieGoal={eaten + remaining}
+                    remainingCalories={remaining}
+                    progressPercent={progress / 100}
+                    note={breastfeedingLabel(
+                      daySummary.breastfeeding,
+                      energyUnit,
+                      t
+                    )}
+                  />
+                ) : null;
+              case 'hydration':
+                return daySummary ? renderHydrationGauge(daySummary) : null;
+              case 'medications':
+                return <MedicationsCard navigation={navigation} />;
+              case 'symptoms':
+                return (
+                  <SymptomsCard navigation={navigation} date={selectedDate} />
+                );
+              case 'mood':
+                return <MoodCard navigation={navigation} date={selectedDate} />;
+              case 'layoutDemo':
+                return <DashboardDemoCard settings={card.settings} />;
+              default:
+                return null;
+            }
+          }}
+        />
       </ScrollView>
     );
   };
@@ -890,12 +942,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const renderContent = () => {
     // The server is away but the phone holds the day: show what it can.
     // Without a saved summary there are no totals: only the water card shows.
-    if (isOffline && summary) return renderOfflineDashboard(summary, true);
-    if (isOffline && waitingOnlySummary) {
-      return renderOfflineDashboard(waitingOnlySummary, false);
-    }
     // No server configured
-    if (!isConnectionLoading && !isConnected) {
+    if (!isConnectionLoading && !isConnected && !isOffline) {
       return (
         <View className="flex-1">
           {!usesNativeTabs && (
@@ -905,7 +953,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
               </Text>
             </View>
           )}
+          {pageBar}
           <ServerStatusView />
+          {activeCards.length === 0 && emptyPage}
         </View>
       );
     }
@@ -921,25 +971,38 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       );
     }
 
+    if (isOffline)
+      return renderOfflineDashboard(summary ?? waitingOnlySummary, !!summary);
+
     // Loading state
     if (
-      isLoading ||
+      (needSummary && isLoading) ||
       isConnectionLoading ||
-      isPreferencesLoading ||
-      isMeasurementsLoading
+      (needPreferences && isPreferencesLoading)
     ) {
       return (
-        <StatusView
-          loading
-          title={t('dashboard.loadingSummary', {
-            defaultValue: 'Loading summary...',
-          })}
-        />
+        <ScrollView
+          className="flex-1"
+          contentInsetAdjustmentBehavior={
+            usesNativeTabs ? 'automatic' : 'never'
+          }
+          contentContainerStyle={{ flexGrow: 1 }}
+        >
+          {usesNativeTabs && pageBar}
+          <AccountNoticeCard />
+          {versionNotice && <VersionWarningBanner warning={versionNotice} />}
+          <StatusView
+            loading
+            title={t('dashboard.loadingSummary', {
+              defaultValue: 'Loading summary...',
+            })}
+          />
+        </ScrollView>
       );
     }
 
     // Error state
-    if (isError || isPreferencesError || isMeasurementsError) {
+    if ((needSummary && isError) || (needPreferences && isPreferencesError)) {
       return (
         <ScrollView
           className="flex-1 px-4"
@@ -952,6 +1015,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           }
           automaticallyAdjustsScrollIndicatorInsets={usesNativeTabs}
         >
+          {usesNativeTabs && pageBar}
           <View className="grow justify-center">
             <StatusView
               inline
@@ -978,15 +1042,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       );
     }
 
-    // Data loaded successfully
-    if (!summary || !preferences) {
-      return null;
-    }
-
-    const { eaten, burned, remaining, goal, progress } = summary.calorieBalance;
     const showNetCarbs =
-      preferences.show_net_carbs === true ||
-      preferences.carb_display_basis === 'excluding_fiber';
+      preferences?.show_net_carbs === true ||
+      preferences?.carb_display_basis === 'excluding_fiber';
 
     return (
       <ScrollView
@@ -1012,18 +1070,25 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           />
         }
       >
+        {usesNativeTabs && pageBar}
         <AccountNoticeCard />
         {versionNotice && <VersionWarningBanner warning={versionNotice} />}
         <YearInReviewCard />
-        {renderDashboardCardColumns(
-          orderedDashboardCards.map((cardKey) => {
-            switch (cardKey) {
-              case 'calorieRing':
-                return calorieRingCardVisible &&
-                  (summary.foodEntries.length > 0 ||
-                    hasSupplementNutrition(summary.supplementTotals) ||
-                    summary.exerciseEntries.length > 0 ||
-                    goal > 0) ? (
+        <DashboardGrid
+          empty={emptyPage}
+          wide={twoColumnCards}
+          cards={activePage.cards}
+          renderCard={(card) => {
+            if (!hasCard(card.cardKey)) return null;
+            switch (card.cardKey) {
+              case 'calorieRing': {
+                if (!summary) return null;
+                const { eaten, burned, remaining, goal, progress } =
+                  summary.calorieBalance;
+                return summary.foodEntries.length > 0 ||
+                  hasSupplementNutrition(summary.supplementTotals) ||
+                  summary.exerciseEntries.length > 0 ||
+                  goal > 0 ? (
                   <CalorieRingCard
                     key="calorieRing"
                     caloriesConsumed={eaten}
@@ -1038,8 +1103,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                     )}
                   />
                 ) : null;
+              }
               case 'askSparky':
-                return askSparkyVisible ? (
+                return (
                   <Pressable
                     key="askSparky"
                     onPress={() =>
@@ -1072,9 +1138,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                       </View>
                     )}
                   </Pressable>
-                ) : null;
+                );
               case 'macros':
-                if (!macrosCardVisible) return null;
+                if (!summary) return null;
                 if (
                   (summary.foodEntries.length > 0 ||
                     hasSupplementNutrition(summary.supplementTotals)) &&
@@ -1252,7 +1318,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                 }
                 return null;
               case 'exercise':
-                return exerciseCardVisible &&
+                return summary &&
                   (summary.foodEntries.length > 0 ||
                     summary.exerciseEntries.length > 0) &&
                   (summary.exerciseMinutesGoal > 0 ||
@@ -1271,14 +1337,11 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                   />
                 ) : null;
               case 'hydration':
-                return hydrationCardVisible
-                  ? renderHydrationGauge(summary)
-                  : null;
+                return summary ? renderHydrationGauge(summary) : null;
               case 'caffeine':
                 // The card renders nothing while loading or with no doses;
                 // skip it here too so the grid has no empty cell.
-                return caffeineCardVisible &&
-                  !isCaffeineLoading &&
+                return !isCaffeineLoading &&
                   (caffeineKinetics?.doses.length ?? 0) > 0 ? (
                   <CaffeineCard
                     key="caffeine"
@@ -1290,8 +1353,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
               case 'bloodAlcohol':
                 // Same empty states as BloodAlcoholCard, so the grid has no
                 // empty cell.
-                return bloodAlcoholCardVisible &&
-                  !isBloodAlcoholLoading &&
+                return !isBloodAlcoholLoading &&
                   bloodAlcoholEstimate &&
                   !(
                     bloodAlcoholEstimate.status === 'ok' &&
@@ -1313,43 +1375,39 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
               // headless `FastingGoalReconciler` in `App.tsx`, so hiding the
               // card does not stop them.
               case 'fasting':
-                return fastingCardVisible ? (
-                  <FastingCard key="fasting" navigation={navigation} />
-                ) : null;
+                return <FastingCard key="fasting" navigation={navigation} />;
               case 'cycle':
-                return cycleCardVisible ? (
-                  <CycleCard key="cycle" navigation={navigation} />
-                ) : null;
+                return <CycleCard key="cycle" navigation={navigation} />;
               case 'medications':
-                return medicationsCardVisible ? (
+                return (
                   <MedicationsCard key="medications" navigation={navigation} />
-                ) : null;
+                );
               case 'symptoms':
-                return symptomsCardVisible ? (
+                return (
                   <SymptomsCard
                     key="symptoms"
                     navigation={navigation}
                     date={selectedDate}
                   />
-                ) : null;
+                );
               case 'mood':
-                return moodCardVisible ? (
+                return (
                   <MoodCard
                     key="mood"
                     navigation={navigation}
                     date={selectedDate}
                   />
-                ) : null;
+                );
               case 'progressPhotos':
-                return progressPhotosCardVisible ? (
+                return (
                   <ProgressPhotosCard
                     key="progressPhotos"
                     navigation={navigation}
                     date={selectedDate}
                   />
-                ) : null;
+                );
               case 'healthTrends':
-                return healthTrendsCardVisible ? (
+                return (
                   <View key="healthTrends" className="mb-3">
                     <Text className="text-text-primary text-xl font-bold mb-2">
                       {t('dashboard.healthTrends', {
@@ -1383,7 +1441,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                       <SegmentedControl
                         segments={RANGE_SEGMENTS(t)}
                         activeKey={trendsRange}
-                        onSelect={setTrendsRange}
+                        onSelect={(range) => setTrendView({ range })}
                       />
                     )}
                     <HealthTrendsPager
@@ -1406,40 +1464,40 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                       calorieGoals={trends.calories.calorieGoals}
                       visibleTrends={visibleTrends}
                       customReports={pinnedCustomReports}
-                      activePage={chartPage}
-                      onPageSelected={setChartPage}
+                      activePage={trendView.index}
+                      onPageSelected={(index) => setTrendView({ index })}
                     />
                     <WeightPlateauCard enabled={isConnected} />
                   </View>
-                ) : null;
+                );
               case 'trainingLoad':
-                return trainingLoadCardVisible ? (
+                return (
                   <TrainingLoadDashboardCard
                     key="trainingLoad"
                     navigation={navigation}
                   />
-                ) : null;
+                );
               case 'dailyScores':
-                return dailyScoresCardVisible ? (
+                return (
                   <DailyScoresDashboardCard
                     key="dailyScores"
                     navigation={navigation}
                   />
-                ) : null;
+                );
               case 'labResults':
-                return labResultsCardVisible ? (
+                return (
                   <LabResultsCard key="labResults" navigation={navigation} />
-                ) : null;
+                );
               case 'oralCare':
-                return oralCareCardVisible ? (
+                return (
                   <OralCareCard
                     key="oralCare"
                     navigation={navigation}
                     selectedDate={selectedDate}
                   />
-                ) : null;
+                );
               case 'routines':
-                return routinesCardShown && hasDashboardRoutines ? (
+                return hasDashboardRoutines ? (
                   <RoutinesCard
                     key="routines"
                     variant="card"
@@ -1447,11 +1505,11 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                   />
                 ) : null;
               case 'challenges':
-                return challengesCardVisible ? (
+                return (
                   <ChallengesCard key="challenges" navigation={navigation} />
-                ) : null;
+                );
               case 'mindfulness':
-                return mindfulnessCardVisible ? (
+                return (
                   <MindfulnessCard
                     key="mindfulness"
                     sessions={mindfulSessions}
@@ -1463,13 +1521,12 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                       navigation.navigate('MindfulnessDetail', { selectedDate })
                     }
                   />
-                ) : null;
-              default:
-                return null;
+                );
+              case 'layoutDemo':
+                return <DashboardDemoCard settings={card.settings} />;
             }
-          }),
-          twoColumnCards
-        )}
+          }}
+        />
       </ScrollView>
     );
   };
@@ -1532,6 +1589,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           />
         </HideableHeader>
       ) : null}
+      {(isConnected || isOffline) && pageBar}
       {renderedContent}
       <ActionSheet
         ref={familySheetRef}

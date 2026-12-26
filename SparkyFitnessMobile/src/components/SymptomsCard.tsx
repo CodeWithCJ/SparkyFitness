@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, Text, TouchableOpacity, Pressable } from 'react-native';
 import { useCSSVariable } from 'uniwind';
@@ -14,7 +14,7 @@ import {
   useSymptomFreeDays,
   useSymptomActions,
 } from '../hooks/useSymptoms';
-import { useToday } from '../hooks/useDeviceClock';
+import { useNowMs, useToday } from '../hooks/useDeviceClock';
 import { addDays } from '../utils/dateUtils';
 import type { RootStackParamList, TabParamList } from '../types/navigation';
 
@@ -37,7 +37,7 @@ export default function SymptomsCard({ navigation, date }: SymptomsCardProps) {
     string,
   ];
 
-  const [now] = useState(() => Date.now());
+  const now = useNowMs();
 
   // Past 7 days ending at selectedDate
   const sevenDaysAgo = useMemo(() => addDays(selectedDate, -6), [selectedDate]);

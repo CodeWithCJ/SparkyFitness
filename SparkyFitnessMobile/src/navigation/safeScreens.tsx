@@ -105,6 +105,8 @@ import CustomNutrientsScreen from '../screens/CustomNutrientsScreen';
 import CustomNutrientFormScreen from '../screens/CustomNutrientFormScreen';
 import NutrientDisplaySettingsScreen from '../screens/NutrientDisplaySettingsScreen';
 import AllergenSettingsScreen from '../screens/AllergenSettingsScreen';
+import DashboardPagesScreen from '../screens/DashboardPagesScreen';
+import DashboardPageEditorScreen from '../screens/DashboardPageEditorScreen';
 import DashboardSettingsScreen from '../screens/DashboardSettingsScreen';
 import HealthTrendsSettingsScreen from '../screens/HealthTrendsSettingsScreen';
 import WatchSettingsScreen from '../screens/WatchSettingsScreen';
@@ -313,6 +315,8 @@ export const SafeCustomNutrients = withErrorBoundary(CustomNutrientsScreen, 'Cus
 export const SafeCustomNutrientForm = withErrorBoundary(CustomNutrientFormScreen, 'CustomNutrientForm', { canGoBack: true });
 export const SafeNutrientDisplaySettings = withErrorBoundary(NutrientDisplaySettingsScreen, 'NutrientDisplaySettings', { canGoBack: true });
 export const SafeAllergenSettings = withErrorBoundary(AllergenSettingsScreen, 'AllergenSettings', { canGoBack: true });
+export const SafeDashboardPages = withErrorBoundary(DashboardPagesScreen, 'DashboardPages', { canGoBack: true });
+export const SafeDashboardPageEditor = withErrorBoundary(DashboardPageEditorScreen, 'DashboardPageEditor', { canGoBack: true });
 export const SafeDashboardSettings = withErrorBoundary(DashboardSettingsScreen, 'DashboardSettings', { canGoBack: true });
 export const SafeCoachSettings = withErrorBoundary(CoachSettingsScreen, 'CoachSettings', { canGoBack: true });
 export const SafeHealthTrendsSettings = withErrorBoundary(HealthTrendsSettingsScreen, 'HealthTrendsSettings', { canGoBack: true });

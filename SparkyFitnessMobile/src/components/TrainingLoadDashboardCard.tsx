@@ -11,7 +11,6 @@ import Icon from './Icon';
 import { formatLocalizedNumber } from '../localization';
 import { useTrainingLoad } from '../hooks/useTrainingLoad';
 import { useFitnessFatigue } from '../hooks/useFitnessFatigue';
-import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import type { RootStackParamList, TabParamList } from '../types/navigation';
 
 type TrainingLoadDashboardCardNavigation = CompositeNavigationProp<
@@ -45,9 +44,8 @@ const TrainingLoadDashboardCard: React.FC<TrainingLoadDashboardCardProps> = ({
 }) => {
   const { t } = useTranslation();
   const accentPrimary = useCSSVariable('--color-accent-primary') as string;
-  const visible = useAppPreferencesStore((s) => s.trainingLoadCardVisible);
-  const { load, isError } = useTrainingLoad(visible);
-  const { data: fitness } = useFitnessFatigue(visible);
+  const { load, isError } = useTrainingLoad(true);
+  const { data: fitness } = useFitnessFatigue(true);
   const readiness = fitness?.readiness;
 
   // A failed first request leaves no data, and the card would simply vanish.
