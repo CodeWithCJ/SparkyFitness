@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { featureOnState } from '../utils/featureOnState';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Alert } from 'react-native';
@@ -8,6 +9,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type {
   CreatePresetSessionRequest,
+  FeatureChoicesResponse,
   GetPlateInventoryResponse,
   PresetSessionExerciseRequest,
   PresetSessionResponse,
@@ -32,6 +34,7 @@ import {
   plateInventoryQueryKey,
   preferencesQueryKey,
   serverConnectionQueryKey,
+  featureChoicesQueryKey,
 } from './queryKeys';
 import { queryClient } from './queryClient';
 import {
@@ -71,6 +74,7 @@ import {
   expandTimedFormatSets,
   inventoryConfigFrom,
   isBodyweightModality,
+  watchCanCount,
   withWarmupScaling as withSharedWarmupScaling,
   workoutWeightUnit,
 } from '@workspace/shared';
@@ -268,6 +272,23 @@ function watchPlateFields(equipment: readonly string[] | null | undefined) {
   };
 }
 
+/** Read from the cache, as this builds plans outside React. Off by default. */
+function isRepCountingOn(): boolean {
+  const response = queryClient.getQueryData<FeatureChoicesResponse | null>(
+    featureChoicesQueryKey
+  );
+  return featureOnState('repCounting', response) === 'on';
+}
+
+/** True when a watch within reach will suggest this exercise's reps. */
+export function watchWillCount(exerciseName: string): boolean {
+  return (
+    isRepCountingOn() &&
+    watchCanCount(exerciseName) &&
+    WatchConnectivity?.isReachable?.() === true
+  );
+}
+
 /**
  * Builds the plan a paired Apple Watch's Workout tab is armed with, from the
  * session and derived state `startWorkout` just committed to the store —
@@ -295,6 +316,7 @@ export function buildWatchWorkoutStartPayload(
     safeTimeCapSeconds != null && finitePhaseEnds.length > 0
       ? Math.max(...finitePhaseEnds)
       : null;
+  const repCounting = isRepCountingOn();
   const supersetRunByEntryId = new Map<string, number>();
   getSupersetRuns(session.exercises).forEach((run, index) => {
     for (const entryId of run.entryIds) {
@@ -329,6 +351,10 @@ export function buildWatchWorkoutStartPayload(
       ...(exercise.exercise_snapshot?.load_convention === 'per_side' ||
       exercise.sets.some((set) => set.side)
         ? { perSide: true }
+        : {}),
+      // The wrist offers a count only for moves where the arm does the work.
+      ...(repCounting && watchCanCount(exercise.exercise_snapshot?.name ?? '')
+        ? { countReps: true }
         : {}),
       sets: exercise.sets.map((set, setIndex) => {
         const setId = String(set.id);

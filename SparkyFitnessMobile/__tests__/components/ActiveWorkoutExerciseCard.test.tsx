@@ -704,6 +704,31 @@ describe('ActiveWorkoutExerciseCard', () => {
       expect(callbacks.onPressRestChip).not.toHaveBeenCalled();
     });
 
+    it('shows the measured rests next to the planned rest (#2840)', () => {
+      const { getByText, getByLabelText } = renderCard(true, {
+        mode: 'view',
+        measuredRests: [185, 130],
+      });
+      expect(getByText('Rest 1:30 · actual 2:10-3:05')).toBeTruthy();
+      expect(getByLabelText('Rest 1:30 · actual 2:10-3:05')).toBeTruthy();
+    });
+
+    it('shows one measured rest without a range, 0 included (#2840)', () => {
+      const { getByText } = renderCard(true, {
+        mode: 'view',
+        measuredRests: [0],
+      });
+      expect(getByText('Rest 1:30 · actual 0s')).toBeTruthy();
+    });
+
+    it('keeps the planned rest alone without a measured one (#2840)', () => {
+      const { getByText } = renderCard(true, {
+        mode: 'view',
+        measuredRests: [],
+      });
+      expect(getByText('Rest 1:30')).toBeTruthy();
+    });
+
     it('hides the rest chip entirely with showRestChip={false}', () => {
       const { queryByLabelText } = renderCard(true, {
         mode: 'view',

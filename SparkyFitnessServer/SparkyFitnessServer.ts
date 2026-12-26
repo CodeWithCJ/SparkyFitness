@@ -132,6 +132,7 @@ import shoeRoutesV2 from './routes/v2/shoeRoutes.js';
 import bikeRoutesV2 from './routes/v2/bikeRoutes.js';
 import gymMachineRoutesV2 from './routes/v2/gymMachineRoutes.js';
 import plateInventoryRoutesV2 from './routes/v2/plateInventoryRoutes.js';
+import movementGuideRoutesV2 from './routes/v2/movementGuideRoutes.js';
 import weatherRoutesV2 from './routes/v2/weatherRoutes.js';
 import customReportRoutesV2 from './routes/v2/customReportRoutes.js';
 import webhookRoutesV2 from './routes/v2/webhookRoutes.js';
@@ -984,6 +985,7 @@ export function createApp(): express.Express {
   app.use('/api/v2/bikes', bikeRoutesV2);
   app.use('/api/v2/gym-machines', gymMachineRoutesV2);
   app.use('/api/v2/plate-inventory', plateInventoryRoutesV2);
+  app.use('/api/v2/exercise-movement-guides', movementGuideRoutesV2);
   app.use('/api/v2/weather', weatherRoutesV2);
   app.use('/api/v2/custom-reports', customReportRoutesV2);
   app.use('/api/v2/webhooks', webhookRoutesV2);
