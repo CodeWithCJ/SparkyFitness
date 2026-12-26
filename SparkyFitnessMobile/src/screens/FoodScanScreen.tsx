@@ -225,7 +225,9 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
   const [notFoundBarcode, setNotFoundBarcode] = useState<string | null>(null);
   // The mode now, for a photo that finishes after the user has moved on.
   const scanModeRef = useRef(scanMode);
-  scanModeRef.current = scanMode;
+  useEffect(() => {
+    scanModeRef.current = scanMode;
+  }, [scanMode]);
   const [pendingBarcode, setPendingBarcode] = useState<string | null>(null);
   const [lookupError, setLookupError] = useState<{
     barcode: string;
