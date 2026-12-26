@@ -1,3 +1,4 @@
+import type { SocialShareSource } from './social';
 import type { RecipeImportPickerTarget } from '../services/recipeImportSelection';
 import type { BarcodeLookupContext } from '../utils/barcodeFoods';
 import type { PickerImage } from '../utils/pickerImages';
@@ -25,6 +26,7 @@ import type {
   TrainerOptions,
   WorkoutFormat,
   WorkoutProgramFile,
+  SocialPost,
 } from '@workspace/shared';
 import type { FoodFormData } from '../components/FoodForm';
 import type { NutritionLabelScan } from '../utils/labelScanFood';
@@ -100,6 +102,9 @@ export type TabParamList = {
   Settings: undefined;
 };
 
+/** `settingId` is the setting Settings search asked a screen to show. */
+export type SettingsTargetParams = { settingId?: string } | undefined;
+
 export type RootStackParamList = {
   Onboarding: undefined;
   Tabs: NavigatorScreenParams<TabParamList>;
@@ -122,8 +127,8 @@ export type RootStackParamList = {
     sourceEntries: FoodEntry[];
     selectedEntryIds: string[];
   };
-  CycleSettings: undefined;
-  FeatureSettings: undefined;
+  CycleSettings: SettingsTargetParams;
+  FeatureSettings: SettingsTargetParams;
   CycleOnboarding: undefined;
   CycleHub: undefined;
   CycleLogModal: { date?: string } | undefined;
@@ -167,6 +172,20 @@ export type RootStackParamList = {
   ImmunizationForm: { immunization?: ImmunizationResponse };
   ImmunizationImport: undefined;
   /** The challenges the user is in, with join by code. */
+  Social: undefined;
+  SocialPost: { postId: string };
+  SocialComposer:
+    | {
+        /** A diary entry to attach, from a Share to Social button. */
+        share?: SocialShareSource;
+        repostOf?: string;
+        /** The post to change, as it was when Edit was pressed. */
+        editing?: SocialPost;
+      }
+    | undefined;
+  SocialProfile: { handle: string };
+  SocialPeople: undefined;
+  SocialNotifications: undefined;
   Challenges: undefined;
   /** One challenge's standings; `name` titles the screen until it loads. */
   ChallengeDetail: { id: string; name?: string };
@@ -365,7 +384,7 @@ export type RootStackParamList = {
   OralCareReport: undefined;
   SubstancesReport: undefined;
   MeasurementsReport: undefined;
-  ReportsSettings: undefined;
+  ReportsSettings: SettingsTargetParams;
   NutritionReport: undefined;
   SleepAnalytics: undefined;
   MoodReport: undefined;
@@ -433,7 +452,7 @@ export type RootStackParamList = {
         duplicateOf?: Exercise;
       }
     | { mode: 'edit-exercise'; exercise: Exercise; returnKey: string };
-  AiSettings: undefined;
+  AiSettings: SettingsTargetParams;
   /** Add an AI service, or edit one of the person's own with `serviceId`. */
   AiServiceForm: { serviceId?: string } | undefined;
   FoodScan:
@@ -551,7 +570,7 @@ export type RootStackParamList = {
   };
   ActivityDetail: { session: IndividualSessionResponse };
   FastingDetail: undefined;
-  FastingSettings: undefined;
+  FastingSettings: SettingsTargetParams;
   MindfulnessDetail: { selectedDate?: string } | undefined;
   /** Logs a mindful session for `date`, or edits `session` when one is passed. */
   MindfulnessLog:
@@ -573,7 +592,7 @@ export type RootStackParamList = {
   SleepDetail: { entryId: string; day: string };
   /** `coachId` opens a coach's thread (#2013); omitted is the Sparky chat. */
   Chat: { coachId?: string | null } | undefined;
-  ChatSettings: undefined;
+  ChatSettings: SettingsTargetParams;
   Logs: undefined;
   Sync: undefined;
   ImportHistory: undefined;
@@ -590,7 +609,7 @@ export type RootStackParamList = {
   ProgressPhotoCompare: { angle?: PhotoType } | undefined;
   /** Cross-fading time-lapse of every photo for one angle, oldest to newest. */
   ProgressPhotoTimelapse: { angle?: PhotoType } | undefined;
-  CalorieSettings: undefined;
+  CalorieSettings: SettingsTargetParams;
   /**
    * Without params this edits today's goals. `presetId` edits that goal
    * preset; `newPreset` starts a new one from today's goals.
@@ -606,33 +625,43 @@ export type RootStackParamList = {
   BikeDetail: { bikeId: string };
   BikeComponentForm: { bikeId: string; componentId?: string };
   PlateInventory: undefined;
+  RepCamera: {
+    exerciseId?: string;
+    exerciseName: string;
+    /** The active workout's exercise to log the set against. */
+    entryId?: string;
+    /** Recording a guide rather than a set. */
+    teach?: boolean;
+  };
+  MovementGuide: { exerciseId: string; exerciseName: string };
+  MovementReview: { exerciseId?: string; exerciseName: string };
   Machines: undefined;
   MachineForm: { machineId?: string };
-  FoodSettings: undefined;
+  FoodSettings: SettingsTargetParams;
   CustomNutrients: undefined;
   CustomNutrientForm: { nutrientId?: string } | undefined;
   NutrientDisplaySettings: undefined;
   AllergenSettings: undefined;
-  DashboardSettings: undefined;
+  DashboardSettings: SettingsTargetParams;
   HealthTrendsSettings: undefined;
-  CoachSettings: undefined;
-  WatchSettings: undefined;
+  CoachSettings: SettingsTargetParams;
+  WatchSettings: SettingsTargetParams;
   WatchComplications: undefined;
   WatchComplicationEdit: { complicationId?: string } | undefined;
-  AddMenuSettings: undefined;
-  DiarySettings: undefined;
-  OfflineSettings: undefined;
+  AddMenuSettings: SettingsTargetParams;
+  DiarySettings: SettingsTargetParams;
+  OfflineSettings: SettingsTargetParams;
   CustomCategories: undefined;
   CustomCategoryEdit: { categoryId?: string } | undefined;
-  WorkoutSettings: undefined;
-  WarmupSettings: undefined;
-  TreadmillSettings: undefined;
-  HeartRateZonesSettings: undefined;
-  ServerSettings: undefined;
+  WorkoutSettings: SettingsTargetParams;
+  WarmupSettings: SettingsTargetParams;
+  TreadmillSettings: { settingId?: string } | undefined;
+  HeartRateZonesSettings: SettingsTargetParams;
+  ServerSettings: SettingsTargetParams;
   PasskeySettings: undefined;
   ChangePassword: undefined;
-  AppSettings: undefined;
-  NotificationSettings: undefined;
+  AppSettings: SettingsTargetParams;
+  NotificationSettings: SettingsTargetParams;
   About: undefined;
   WhatsNew: undefined;
   MedicationsList: undefined;

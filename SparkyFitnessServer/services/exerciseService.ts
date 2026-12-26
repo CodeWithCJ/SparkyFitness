@@ -1063,6 +1063,17 @@ async function deleteExercise(
       );
       throw new Error('Exercise not found.');
     }
+    // Hiding runs as the owner, so a public exercise must not be hidden or
+    // deleted by anyone else.
+    if (exerciseOwnerId !== authenticatedUserId) {
+      log(
+        'warn',
+        `deleteExercise: User ${authenticatedUserId} forbidden from deleting exercise ${exerciseId} owned by ${exerciseOwnerId}.`
+      );
+      throw new Error(
+        'Forbidden: You do not have permission to delete this exercise.'
+      );
+    }
 
     if (mode === 'hide') {
       await exerciseDb.updateExercise(exerciseId, exerciseOwnerId, {

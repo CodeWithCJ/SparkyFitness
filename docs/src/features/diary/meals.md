@@ -55,7 +55,7 @@ If the reply goes missing, try copying the same meal again in the same app sessi
 | **Retry original copy** | Retries the full selection with its original time setting. If it already saved, you see the previous result without adding food again |
 | **Start new copy** | Copies your current selection. This can add another serving |
 
-After a page reload or an app restart, check the diary before copying again. If you see **Older server detected**, **Continue** uses the older copy method. Some meals may save even if others fail. Check every destination before trying again.
+After a page reload or an app restart, check the diary before copying again. If you see **Server update required**, update your server to v1.14.1 or later. No meals were sent for copying.
 
 ## One entry
 
@@ -93,6 +93,8 @@ A portion works by servings or by the finished cooked weight. A dish of **2,400 
 You can change the amounts or swap a food for the next cooking session. Past diary entries keep the nutrition they were saved with, and your local changes never rewrite the source recipe.
 
 ### Keeping a meal as a recipe
+
+**Recipe book** is on by default. You can turn it off under **Settings → Features → Nutrition** separately on the website and in the mobile app. You can still edit, log, plan and share saved meals, import Mealie ingredients and use your shopping list. Turn it back on to see your recipe details again.
 
 Any saved meal can also be a recipe. In the meal editor (web) or the meal form (mobile), the optional **Recipe** section adds:
 

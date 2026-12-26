@@ -6,8 +6,9 @@ const userIdSchema = z.any();
 export const familyAccessSchema = z.object({
   id: z.string(),
   owner_user_id: userIdSchema,
-  family_user_id: userIdSchema,
+  family_user_id: userIdSchema.nullable(),
   family_email: z.string(),
+  is_parent_link: z.boolean(),
   access_permissions: z.unknown(),
   access_start_date: z.date(),
   access_end_date: z.date().nullable(),
@@ -29,6 +30,7 @@ export const familyAccessInitializerSchema = z.object({
   created_at: z.date().optional(),
   updated_at: z.date().optional(),
   status: z.string().optional().nullable(),
+  is_parent_link: z.boolean().optional(),
 });
 
 export const familyAccessMutatorSchema = z.object({
@@ -43,6 +45,7 @@ export const familyAccessMutatorSchema = z.object({
   created_at: z.date().optional(),
   updated_at: z.date().optional(),
   status: z.string().optional().nullable(),
+  is_parent_link: z.boolean().optional(),
 });
 
 export type FamilyAccess = z.infer<typeof familyAccessSchema>;

@@ -1,4 +1,5 @@
 import { serverMayBeDown } from '../utils/serverErrors';
+import ShareToSocialRow from '../components/social/ShareToSocialRow';
 import React, {
   useCallback,
   useEffect,
@@ -119,6 +120,7 @@ import {
   formatWorkoutAsText,
   isCalorieLinkWorkoutSource,
   isBodyweightModality,
+  measuredRestSeconds,
   resolveExerciseModality,
   setVolumeKg,
 } from '@workspace/shared';
@@ -856,6 +858,10 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 
   // --- Read-only render helpers ---
 
+  // Rests are measured across the whole workout: the set after an exercise's
+  // last one belongs to the next exercise.
+  const workoutSets = session.exercises.flatMap((exercise) => exercise.sets);
+
   const renderViewExercises = () => (
     <View className="mt-4">
       {session.exercises.map((exercise) => {
@@ -875,6 +881,9 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             getImageSource={getImageSource}
             excludePresetEntryId={session.id}
             showRestChip={canEdit}
+            measuredRests={exercise.sets.flatMap(
+              (set) => measuredRestSeconds(set, workoutSets) ?? []
+            )}
             onPressThumb={handleViewExercise}
             onToggleExpanded={toggleSection}
             onPressMetricHeader={handlePressMetricHeader}
@@ -1516,6 +1525,16 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         )}
 
         {renderActivityDetails()}
+
+        {!isEditing && (
+          <View className="px-4">
+            <ShareToSocialRow
+              kind="session"
+              id={session.id}
+              label={session.name}
+            />
+          </View>
+        )}
 
         {/* Delete button */}
         {isEditing && (

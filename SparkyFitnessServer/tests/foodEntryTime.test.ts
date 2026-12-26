@@ -13,6 +13,7 @@ describe('foodEntryRepository time-of-day tests', () => {
     mockClient = {
       query: vi.fn(),
       release: vi.fn(),
+      getTransactionStatus: () => 'I',
     };
     vi.mocked(getClient).mockResolvedValue(mockClient);
   });

@@ -7,8 +7,7 @@ on:
     - cron: '17 4 * * *'
   workflow_dispatch:
 
-permissions:
-  issues: write
+permissions: {}
 
 concurrency:
   group: issue-version-check-${{ github.event.issue.number || 'sweep' }}
@@ -17,11 +16,13 @@ concurrency:
 jobs:
   flag:
     name: Flag bug reports from outdated versions
+    permissions:
+      issues: write # Label, comment on and close outdated reports.
     if: github.event_name == 'issues'
     runs-on: ubuntu-latest
     steps:
       - name: Check the latest-release answer
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const LABEL = 'outdated-version';
@@ -95,11 +96,13 @@ jobs:
 
   close:
     name: Close outdated reports after the grace period
+    permissions:
+      issues: write # Label, comment on and close outdated reports.
     if: github.event_name != 'issues'
     runs-on: ubuntu-latest
     steps:
       - name: Close reports still on an older version
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const LABEL = 'outdated-version';

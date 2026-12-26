@@ -3,7 +3,6 @@ import {
   createFamilyAccess,
   deleteFamilyAccess,
   FamilyAccessPayload,
-  findUserByEmail,
   loadFamilyAccess,
   toggleFamilyAccessActiveStatus,
   updateFamilyAccess,
@@ -20,13 +19,6 @@ export const useFamilyAccess = (userId?: string) => {
   });
 };
 
-export const findUserByEmailOptions = (email: string) => ({
-  queryKey: familyAccessKeys.userSearch(email),
-  queryFn: () => findUserByEmail(email),
-  enabled: !!email && email.includes('@'),
-  staleTime: 1000 * 60 * 5, // 5 Minuten cachen
-});
-
 // --- MUTATIONS ---
 
 export const useCreateFamilyAccessMutation = () => {
@@ -41,7 +33,7 @@ export const useCreateFamilyAccessMutation = () => {
     meta: {
       successMessage: t(
         'familyAccess.createSuccess',
-        'Family access granted successfully'
+        'Request sent. Access starts when they accept.'
       ),
       errorMessage: t(
         'familyAccess.createError',

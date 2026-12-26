@@ -18,6 +18,7 @@ import ExternalProviderList from './ExternalProviderList';
 import GarminConnectSettings from './GarminConnectSettings';
 import { OpenFoodFactsContributionSettingsCard } from './OpenFoodFactsContributionSettingsCard';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import MeasurementSourcePriorityCard from './MeasurementSourcePriorityCard';
 import { useExternalProviders } from '@/hooks/Settings/useExternalProviderSettings';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -290,6 +291,8 @@ const ExternalProviderSettings = () => {
             <ExternalProviderList showAddForm={showAddForm} />
           </CardContent>
         </Card>
+
+        <MeasurementSourcePriorityCard />
       </div>
     </>
   );

@@ -1,0 +1,131 @@
+name: GitHub Actions security
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/*.yml"
+      - ".github/workflows/*.yaml"
+      - ".github/actions/**"
+      - "**/action.yml"
+      - "**/action.yaml"
+      - "**/zizmor.yml"
+      - "**/zizmor.yaml"
+      - ".github/scripts/zizmor.test.cjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zizmor-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Zizmor
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch the proposed merge and both parents
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: source
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Install Zizmor
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz -o zizmor.tar.gz
+          echo '3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  zizmor.tar.gz' | sha256sum --check
+          tar -xzf zizmor.tar.gz zizmor
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Reject new findings
+        shell: python
+        run: |
+          import collections
+          import json
+          import pathlib
+          import subprocess
+          import tempfile
+
+          def git(*args):
+              return subprocess.check_output(["git", "-C", "source", *args])
+
+          def audit(ref):
+              # Materialize only regular blobs. No PR scripts, symlinks, ignore
+              # files or repository configuration enter the scanner's directory.
+              with tempfile.TemporaryDirectory() as tmp:
+                  files = []
+                  for entry in git("ls-tree", "-rz", ref).split(b"\0"):
+                      if not entry:
+                          continue
+                      meta, raw = entry.split(b"\t", 1)
+                      mode, _, oid = meta.split()
+                      if not raw.endswith((b".yml", b".yaml")):
+                          continue
+                      path = pathlib.Path(raw.decode())
+                      if path.name not in {"action.yml", "action.yaml"} and not (
+                          path.parent == pathlib.Path(".github/workflows") and
+                          path.suffix in {".yaml", ".yml"}
+                      ):
+                          continue
+                      if mode not in {b"100644", b"100755"}:
+                          raise SystemExit("Workflow and action definitions must be regular files")
+                      out = tmp / path
+                      out.parent.mkdir(parents=True, exist_ok=True)
+                      out.write_bytes(git("cat-file", "blob", oid))
+                      files.append("./" + str(path))
+                  if not files:
+                      return []
+                  result = subprocess.run([
+                      "zizmor", "--offline", "--no-config", "--no-ignores", "--strict-collection",
+                      "--persona", "auditor", "--format", "json-v1", "--no-exit-codes", *files
+                  ], cwd=tmp, capture_output=True)
+                  if result.returncode:
+                      # Diagnostics can contain untrusted filenames or YAML.
+                      print("::error::Zizmor could not scan " + ref + ". Check YAML syntax and schema.")
+                      raise SystemExit(1)
+                  return json.loads(result.stdout)
+
+          def stable_route(route):
+              # Only jobs.<job>.steps[n] and runs.steps[n] can shift when
+              # inserting a step. Keep the job, field and any other indices.
+              if route[:1] == [{"Key": "jobs"}]:
+                  index = 3
+              elif route[:1] == [{"Key": "runs"}]:
+                  index = 2
+              else:
+                  return route
+              if (len(route) > index and route[index - 1] == {"Key": "steps"}
+                      and "Index" in route[index]):
+                  return route[:index] + route[index + 1:]
+              return route
+
+          def findings(ref):
+              for item in audit(ref):
+                  primary = next(loc for loc in item["locations"] if loc["symbolic"]["kind"] == "Primary")
+                  symbol, source = primary["symbolic"], primary["concrete"]
+                  path = symbol["key"]["Local"]["verbatim_path"].removeprefix("./")
+                  rule = item["ident"]
+                  route = stable_route(symbol["route"]["route"])
+                  key = (rule, path, json.dumps(route), source["feature"])
+                  yield key, source["location"]["start_point"]["row"] + 1
+
+          baseline = collections.Counter(key for key, _ in findings("HEAD^1"))
+          errors = 0
+          for key, line in findings("HEAD"):
+              if baseline[key]:
+                  baseline[key] -= 1
+                  continue
+              rule, path, *_ = key
+              # The runner decodes only these five escapes in command properties.
+              filename = (path.replace("%", "%25")
+                          .replace("\r", "%0D").replace("\n", "%0A")
+                          .replace(":", "%3A").replace(",", "%2C"))
+              print(f"::error file={filename},line={line},title=Zizmor::{rule} https://docs.zizmor.sh/audits/#{rule}")
+              errors += 1
+          print(f"Zizmor found {errors} new finding(s).")
+          raise SystemExit(bool(errors))

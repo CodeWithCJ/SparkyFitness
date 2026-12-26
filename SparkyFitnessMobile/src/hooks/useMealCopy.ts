@@ -7,6 +7,7 @@ import {
   runMealCopy,
   describeMealCopy,
   mealCopyDates,
+  MealCopyUpgradeRequired,
   UnconfirmedMealCopy,
   type MealCopyChoice,
   type MealCopyRequest,
@@ -21,22 +22,13 @@ import {
   submitMealCopy,
 } from '../services/api/foodEntriesApi';
 import { ApiError } from '../services/api/errors';
-import { getActiveServerConfig, type ServerConfig } from '../services/storage';
+import { getActiveServerConfig } from '../services/storage';
 import { serverOnScreen } from './serverOnScreen';
 import { invalidateFoodCache } from './invalidateFoodCache';
 import { mealTypesQueryKey, profileQueryKey } from './queryKeys';
 import type { MealType } from '../types/mealTypes';
 import { useProfile } from './useProfile';
 
-export class LegacyCopyFailure extends Error {
-  constructor(
-    readonly failed: string[],
-    readonly unconfirmed: string[],
-    readonly copied: string[]
-  ) {
-    super('Legacy copy incomplete');
-  }
-}
 interface Options {
   onSuccess?: (request: MealCopySelection) => void;
   onSettled?: () => void;
@@ -57,42 +49,33 @@ export function useMealCopy(changePreference?: () => void) {
     },
   });
 
-  const prompt = (original?: MealCopyRequest) =>
+  const prompt = (original: MealCopyRequest) =>
     new Promise<MealCopyChoice>((resolve) => {
       const labels = getMealTypeLabels(
         client.getQueryData<MealType[]>(mealTypesQueryKey) ?? [],
         t
       );
-      const message = original
-        ? [
-            describeMealCopy(
-              original,
-              labels,
-              t('mealCopy.all', { defaultValue: 'All meals' })
-            ),
-            original.kind === 'meal' && original.useCurrentTime
-              ? [
-                  t('mealCopy.now', { defaultValue: 'Use current time' }),
-                  original.copyTimezone,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')
-              : t('mealCopy.times', { defaultValue: 'Keep original times' }),
-            t('mealCopy.warning', {
-              defaultValue:
-                'The original copy may already be saved. Retry it safely or start a new copy with your current selection. A new copy can add another serving.',
-            }),
-          ].join('\n\n')
-        : t('mealCopy.legacy', {
-            defaultValue:
-              'This server may copy only part of your selection. Retrying can add duplicates. Check your diary before repeating a copy.',
-          });
+      const message = [
+        describeMealCopy(
+          original,
+          labels,
+          t('mealCopy.all', { defaultValue: 'All meals' })
+        ),
+        original.kind === 'meal' && original.useCurrentTime
+          ? [
+              t('mealCopy.now', { defaultValue: 'Use current time' }),
+              original.copyTimezone,
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          : t('mealCopy.times', { defaultValue: 'Keep original times' }),
+        t('mealCopy.warning', {
+          defaultValue:
+            'The original copy may already be saved. Retry it safely or start a new copy with your current selection. A new copy can add another serving.',
+        }),
+      ].join('\n\n');
       Alert.alert(
-        original
-          ? t('mealCopy.retryTitle', { defaultValue: 'Retry original copy?' })
-          : t('mealCopy.legacyTitle', {
-              defaultValue: 'Older server detected',
-            }),
+        t('mealCopy.retryTitle', { defaultValue: 'Retry original copy?' }),
         message,
         [
           {
@@ -100,20 +83,12 @@ export function useMealCopy(changePreference?: () => void) {
             style: 'cancel',
             onPress: () => resolve('cancel'),
           },
-          ...(original
-            ? [
-                {
-                  text: t('mealCopy.retry', {
-                    defaultValue: 'Retry original copy',
-                  }),
-                  onPress: () => resolve('retry'),
-                },
-              ]
-            : []),
           {
-            text: original
-              ? t('mealCopy.new', { defaultValue: 'Start new copy' })
-              : t('mealCopy.continue', { defaultValue: 'Continue' }),
+            text: t('mealCopy.retry', { defaultValue: 'Retry original copy' }),
+            onPress: () => resolve('retry'),
+          },
+          {
+            text: t('mealCopy.new', { defaultValue: 'Start new copy' }),
             onPress: () => resolve('new'),
           },
         ],
@@ -121,11 +96,7 @@ export function useMealCopy(changePreference?: () => void) {
       );
     });
 
-  const copy = (
-    selection: MealCopySelection,
-    legacy: (config: ServerConfig) => Promise<void>,
-    options?: Options
-  ) => {
+  const copy = (selection: MealCopySelection, options?: Options) => {
     if (busy.current) return;
     busy.current = true;
     const ownerId = profile?.id;
@@ -159,9 +130,6 @@ export function useMealCopy(changePreference?: () => void) {
                   ? { ...selection, copyTimezone: getDeviceTimezone() }
                   : selection,
               supportsAtomic: () => canCopyMealsAtomically(config),
-              confirmLegacy: async () =>
-                current() && (await prompt()) === 'new',
-              legacy: () => legacy(config),
               choose: (original) =>
                 current() ? prompt(original) : Promise.resolve('cancel'),
               isCurrent: async () => {
@@ -184,16 +152,14 @@ export function useMealCopy(changePreference?: () => void) {
           const summary = outcome.summary;
           Toast.show({
             type: 'success',
-            text1: summary
-              ? t('mealCopy.result', {
-                  defaultValue: 'Copied {{copied}} · Skipped {{skipped}} empty',
-                  copied: summary.copied,
-                  skipped: summary.skippedEmpty,
-                })
-              : t('foodEntryCopy.success', { defaultValue: 'Meal copied' }),
+            text1: t('mealCopy.result', {
+              defaultValue: 'Copied {{copied}} · Skipped {{skipped}} empty',
+              copied: summary.copied,
+              skipped: summary.skippedEmpty,
+            }),
             text2:
               [
-                summary?.replayed &&
+                summary.replayed &&
                   t('mealCopy.replayed', {
                     defaultValue:
                       'Already saved. No additional entries were added.',
@@ -218,35 +184,17 @@ export function useMealCopy(changePreference?: () => void) {
           return outcome.request;
         } catch (error) {
           if (config && ownerId && !current()) return null;
-          if (error instanceof LegacyCopyFailure && selection.kind === 'meal') {
-            Toast.show({
-              type: 'error',
-              text1: t('foodEntryCopy.confirmedDays', {
-                defaultValue: 'Confirmed {{copied}} of {{count}} days',
-                defaultValue_one: 'Confirmed {{copied}} of {{count}} day',
-                defaultValue_other: 'Confirmed {{copied}} of {{count}} days',
-                copied: error.copied.length,
-                count: selection.targetDates.length,
+          if (error instanceof MealCopyUpgradeRequired) {
+            Alert.alert(
+              t('mealCopy.updateTitle', {
+                defaultValue: 'Server update required',
               }),
-              text2: [
-                error.failed.length > 0 &&
-                  t('foodEntryCopy.failedDaysList', {
-                    defaultValue: 'Not copied: {{days}}',
-                    days: error.failed.join(', '),
-                  }),
-                error.unconfirmed.length > 0 &&
-                  t('foodEntryCopy.checkDays', {
-                    defaultValue: 'Check your diary before retrying: {{days}}',
-                    days: error.unconfirmed.join(', '),
-                  }),
-              ]
-                .filter(Boolean)
-                .join('\n'),
-              visibilityTime: 8000,
-            });
-            return error.copied.length
-              ? { ...selection, targetDates: error.copied }
-              : null;
+              t('mealCopy.updateServer', {
+                defaultValue:
+                  'Update your server to v1.14.1 or later to copy meals.',
+              })
+            );
+            return null;
           }
           Toast.show({
             type: 'error',

@@ -100,14 +100,15 @@ describe('Onboarding step: What do you want to track?', () => {
     const { onContinue } = renderStep();
 
     fireEvent.click(box('Medications'));
+    fireEvent.click(box('Recipe book'));
     fireEvent.click(box('Fasting'));
     fireEvent.click(press('Continue'));
 
     await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1));
     expect(updateMock).toHaveBeenCalledTimes(1);
     expect(updateMock.mock.calls[0][0]).toEqual({
-      web: { medications: false, fasting: false },
-      mobile: { medications: false, fasting: false },
+      web: { medications: false, fasting: false, recipeBook: false },
+      mobile: { medications: false, fasting: false, recipeBook: false },
     });
   });
 

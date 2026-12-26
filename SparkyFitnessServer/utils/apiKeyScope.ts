@@ -1,5 +1,5 @@
 import { isReadOnlyApiKeyPermissions } from '@workspace/shared';
-import { getApiKeyPermissions } from '../models/apiKeyRepository.js';
+import { getApiKeyAccess } from '../models/apiKeyRepository.js';
 
 /**
  * POST endpoints a read-only API key may still call. They do not change the
@@ -39,15 +39,19 @@ export function isMutatingMethod(method: string | undefined): boolean {
  * Resolves the scope of the API key behind an API-key session. Better Auth's
  * api-key plugin builds that session with `session.id` set to the key's id.
  *
- * Fails closed: a session without a key id, or a key the user cannot see, is
- * treated as read-only rather than as full access.
+ * Better Auth synthesizes a session expiry even for permanent keys. Take
+ * the actual expiry and permissions from the same row. Missing rows are
+ * distinct from legacy keys that have a null permissions column.
  */
-export async function isApiKeyReadOnly(
+export async function resolveApiKeyAccess(
   userId: string,
   apiKeyId: string | undefined
-): Promise<boolean> {
-  if (!apiKeyId) return true;
-  const permissions = await getApiKeyPermissions(userId, apiKeyId);
-  if (permissions === undefined) return true;
-  return isReadOnlyApiKeyPermissions(permissions);
+) {
+  if (!apiKeyId) return undefined;
+  const key = await getApiKeyAccess(userId, apiKeyId);
+  if (!key) return undefined;
+  return {
+    readOnly: isReadOnlyApiKeyPermissions(key.permissions),
+    expiresAt: key.expires_at,
+  };
 }

@@ -1,4 +1,5 @@
 import { ActivityIndicator } from 'react-native';
+import { NotSearchable } from './SettingsTarget';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -43,36 +44,40 @@ export default function GlucoseUnitSetting() {
   });
   if (isError)
     return (
-      <SettingsRow
-        title={title}
-        subtitle={t('settings.glucoseUnit.loadFailed', {
-          defaultValue: 'Could not load preference. Tap to retry.',
-        })}
-        onPress={() => {
-          void refetch();
-        }}
-      />
+      <NotSearchable reason="the caller wraps the setting">
+        <SettingsRow
+          title={title}
+          subtitle={t('settings.glucoseUnit.loadFailed', {
+            defaultValue: 'Could not load preference. Tap to retry.',
+          })}
+          onPress={() => {
+            void refetch();
+          }}
+        />
+      </NotSearchable>
     );
   return (
-    <SettingsRow
-      title={title}
-      subtitle={t('settings.glucoseUnit.subtitle', {
-        defaultValue: 'For glucose charts.',
-      })}
-      subtitleNumberOfLines={0}
-      rightAccessory={
-        isLoading || mutation.isPending ? (
-          <ActivityIndicator />
-        ) : (
-          <BottomSheetPicker
-            value={preferences?.default_glucose_unit ?? DEFAULT_GLUCOSE_UNIT}
-            options={GLUCOSE_UNITS.map((value) => ({ value, label: value }))}
-            title={title}
-            onSelect={(value) => mutation.mutate(value)}
-            containerStyle={{ flex: 1, maxWidth: 160 }}
-          />
-        )
-      }
-    />
+    <NotSearchable reason="the caller wraps the setting">
+      <SettingsRow
+        title={title}
+        subtitle={t('settings.glucoseUnit.subtitle', {
+          defaultValue: 'For glucose charts.',
+        })}
+        subtitleNumberOfLines={0}
+        rightAccessory={
+          isLoading || mutation.isPending ? (
+            <ActivityIndicator />
+          ) : (
+            <BottomSheetPicker
+              value={preferences?.default_glucose_unit ?? DEFAULT_GLUCOSE_UNIT}
+              options={GLUCOSE_UNITS.map((value) => ({ value, label: value }))}
+              title={title}
+              onSelect={(value) => mutation.mutate(value)}
+              containerStyle={{ flex: 1, maxWidth: 160 }}
+            />
+          )
+        }
+      />
+    </NotSearchable>
   );
 }

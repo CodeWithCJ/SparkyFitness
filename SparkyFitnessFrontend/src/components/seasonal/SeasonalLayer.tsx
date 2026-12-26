@@ -18,6 +18,7 @@ const QUIET_PATHS = [
   '/login',
   '/forgot-password',
   '/reset-password',
+  '/invite',
   '/verify-email',
   '/oauth',
   '/oidc-callback',

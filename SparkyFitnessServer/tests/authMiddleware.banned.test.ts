@@ -1,8 +1,8 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 
-const { mockGetSession, mockGetApiKeyPermissions } = vi.hoisted(() => ({
+const { mockGetSession, mockGetApiKeyAccess } = vi.hoisted(() => ({
   mockGetSession: vi.fn(),
-  mockGetApiKeyPermissions: vi.fn(),
+  mockGetApiKeyAccess: vi.fn(),
 }));
 
 vi.mock('../auth.js', () => ({
@@ -16,8 +16,8 @@ vi.mock('../auth.js', () => ({
 }));
 
 vi.mock('../models/apiKeyRepository.js', () => ({
-  getApiKeyPermissions: mockGetApiKeyPermissions,
-  default: { getApiKeyPermissions: mockGetApiKeyPermissions },
+  getApiKeyAccess: mockGetApiKeyAccess,
+  default: { getApiKeyAccess: mockGetApiKeyAccess },
 }));
 
 vi.mock('../models/userRepository.js', () => ({
@@ -103,7 +103,9 @@ describe('authenticate middleware: deactivated accounts', () => {
   beforeEach(() => {
     clearApiKeySessionCache();
     mockGetSession.mockReset();
-    mockGetApiKeyPermissions.mockReset().mockResolvedValue(null);
+    mockGetApiKeyAccess
+      .mockReset()
+      .mockResolvedValue({ permissions: null, expires_at: null });
     vi.mocked(userRepository.findAuthIdentityById).mockReset();
   });
 

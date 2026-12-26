@@ -1,10 +1,12 @@
 import nodemailer from 'nodemailer';
+import { ACCOUNT_INVITE_DAYS } from '@workspace/shared';
 import type { Transporter } from 'nodemailer';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
 import { log } from '../config/logging.js';
 import {
   DEFAULT_EMAIL_LANGUAGE,
   getEmailTemplate,
+  type EmailTemplate,
 } from './emailTranslations.js';
 
 // Lifetimes the mails tell the user about, the values the texts named before
@@ -356,6 +358,53 @@ async function sendVerificationEmail(
     log('error', `Failed to send verification email to ${toEmail}: ${message}`);
     return false;
   }
+}
+
+async function sendAccountMail(
+  toEmail: string,
+  template: EmailTemplate
+): Promise<void> {
+  if (!isTransporterConfigured()) {
+    throw new Error('Email is not set up on this server.');
+  }
+  await transporter.sendMail({
+    from: process.env.SPARKY_FITNESS_EMAIL_FROM || 'noreply@sparkyfitness.com',
+    to: toEmail,
+    subject: template.subject,
+    html: template.bodyHtml,
+    text: template.bodyText,
+  });
+}
+
+export async function sendAccountInviteEmail(
+  toEmail: string,
+  inviteUrl: string,
+  language: string = DEFAULT_EMAIL_LANGUAGE
+): Promise<void> {
+  await sendAccountMail(
+    toEmail,
+    getEmailTemplate('accountInvite', language, {
+      actionUrl: inviteUrl,
+      expiresInDays: String(ACCOUNT_INVITE_DAYS),
+    })
+  );
+}
+
+export async function sendRecoveryStartedEmail(
+  toEmail: string,
+  contactEmail: string,
+  availableDate: string,
+  settingsUrl: string,
+  language: string = DEFAULT_EMAIL_LANGUAGE
+): Promise<void> {
+  await sendAccountMail(
+    toEmail,
+    getEmailTemplate('recoveryStarted', language, {
+      actionUrl: settingsUrl,
+      contactEmail,
+      availableDate,
+    })
+  );
 }
 
 export { sendPasswordResetEmail };

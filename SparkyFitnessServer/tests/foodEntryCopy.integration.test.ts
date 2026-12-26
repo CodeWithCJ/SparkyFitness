@@ -3,11 +3,9 @@ import type { MealCopyRequest } from '@workspace/shared';
 import { createOrReplayMealCopy } from '../services/mealCopyService.js';
 import pg from 'pg';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import meals from '../models/foodEntryMealRepository.js';
 import { getFoodEntriesByDate } from '../models/foodEntry.js';
 import { getClient } from '../db/poolManager.js';
 import {
-  copyFoodEntries,
   getFoodEntryMealWithComponents,
   updateFoodEntryMeal,
 } from '../services/foodEntryService.js';
@@ -88,8 +86,20 @@ describe.runIf(configured)('same-account meal copies', () => {
     }
   });
 
-  const copy = (targetDate = '2026-10-02') =>
-    copyFoodEntries(owner, owner, '2026-10-01', type, targetDate, type);
+  const meal = (targetDates = ['2026-10-02']) => ({
+    kind: 'meal' as const,
+    sourceDate: '2026-10-01',
+    client_id: randomUUID(),
+    expectedOwnerId: owner,
+    sourceMealTypeId: type,
+    targetMealTypeId: type,
+    targetDates,
+    useCurrentTime: false,
+  });
+  const batch = (selection: MealCopyRequest) =>
+    createOrReplayMealCopy(owner, owner, selection);
+  const defaultMeal = meal();
+  const copy = () => batch(defaultMeal);
   const groups = async () =>
     (
       await pool.query<{
@@ -128,7 +138,11 @@ describe.runIf(configured)('same-account meal copies', () => {
       group_quantity: index + 1,
     }));
     expect(await entries()).toEqual(expectedEntries);
-    expect(await retry()).toEqual([]);
+    expect(await retry()).toEqual({
+      copied: 1,
+      skippedEmpty: 0,
+      replayed: true,
+    });
     expect(await entries()).toEqual(expectedEntries);
     expect(await groups()).toEqual(rows);
   }
@@ -153,21 +167,16 @@ describe.runIf(configured)('same-account meal copies', () => {
     try {
       vi.setSystemTime(new Date('2026-10-03T03:44:13Z'));
       const copyNow = () =>
-        copyFoodEntries(
-          owner,
-          owner,
-          '2026-10-01',
-          type,
-          '2026-10-02',
-          type,
-          true,
-          'America/Los_Angeles'
-        );
+        batch({
+          ...defaultMeal,
+          useCurrentTime: true,
+          copyTimezone: 'America/Los_Angeles',
+        });
       // A failed attempt must leave no group behind even if the next copy
       // uses a different clock minute and cannot match the earlier time.
       await checkRollback(copyNow);
       vi.advanceTimersByTime(60_000);
-      expect(await copyNow()).toHaveLength(2);
+      expect(await copyNow()).toMatchObject({ copied: 1, replayed: false });
       const { rows } = await pool.query(`
         SELECT m.entry_time AS group_time, e.entry_time AS food_time
         FROM food_entries e JOIN food_entry_meals m ON m.id = e.food_entry_meal_id
@@ -184,7 +193,7 @@ describe.runIf(configured)('same-account meal copies', () => {
     }
   });
 
-  it('preserves unknown and fractional serving sizes in legacy copies', async () => {
+  it('preserves unknown and fractional serving sizes in meal copies', async () => {
     await pool.query(`
       UPDATE food_entries SET serving_size = CASE WHEN quantity = 2 THEN 2.5 END
     `);
@@ -469,83 +478,81 @@ describe.runIf(configured)('same-account meal copies', () => {
 
   it('rolls back groups when the food insert fails', async () => {
     await checkRollback();
-    expect(await copy()).toHaveLength(2);
+    expect(await copy()).toMatchObject({ copied: 1, replayed: false });
     await checkCopyAndRetry();
   });
 
-  it('appends after a matching group committed between BEGIN and the destination read', async () => {
-    const read = meals.getFoodEntryMealsByDate;
-    vi.spyOn(meals, 'getFoodEntryMealsByDate').mockImplementationOnce(
-      async (...args) => {
-        // This independent diary write does not take the copy lock.
-        await pool.query(
-          `
+  it('preserves cooked weights and keeps matching existing groups separate', async () => {
+    await pool.query(
+      'UPDATE food_entries SET cooked_quantity = 300 WHERE quantity = 1'
+    );
+    await pool.query(
+      `
         INSERT INTO food_entry_meals
           (user_id, entry_date, name, created_by_user_id, updated_by_user_id,
            meal_type_id, entry_time, quantity, unit)
         VALUES ($1, '2026-10-02', 'Shake', $1, $1, $2, '08:00', 1, 'cup')`,
-          [owner, type]
-        );
-        return read(...args);
-      }
+      [owner, type]
     );
-    expect(await copy()).toHaveLength(2);
-    await checkCopyAndRetry();
+    await copy();
+    expect(await groups()).toHaveLength(3);
+    const { rows } = await pool.query(`
+      SELECT cooked_quantity::int AS weight FROM food_entries
+      WHERE entry_date = '2026-10-02' ORDER BY quantity`);
+    expect(rows).toEqual([{ weight: 300 }, { weight: null }]);
   });
 
-  it.each(['2026-10-02', '20261002'])(
-    'serializes a second copy targeting %s while the first has uncommitted groups',
-    async (secondDate) => {
-      // SHARE lets both calls read the source but holds the first bulk INSERT
-      // after group creation. Without serialization both inserts reach the gate.
-      const gate = await pool.connect();
-      const running: Promise<unknown[]>[] = [];
-      const waitForBlocked = (count: number) =>
-        vi.waitFor(
-          async () => {
-            const result = await pool.query(
-              `
-        SELECT count(*)::int AS n FROM pg_stat_activity
-        WHERE application_name = $1 AND cardinality(pg_blocking_pids(pid)) > 0`,
-              [schema]
-            );
-            expect(result.rows[0].n).toBe(count);
-          },
-          { timeout: 4000 }
-        );
-      try {
-        await gate.query('BEGIN');
-        await gate.query('LOCK TABLE food_entries IN SHARE MODE');
-        for (const targetDate of ['2026-10-02', secondDate]) {
-          const pending = copy(targetDate);
-          running.push(pending);
-          // Report a rejection through the awaited results even if the gate is closed.
-          void pending.catch(() => {});
-          await waitForBlocked(running.length);
-        }
-      } finally {
-        await gate.query('ROLLBACK');
-        gate.release();
-        await Promise.allSettled(running);
-      }
-      const results = await Promise.all(running);
-      expect(results.map((rows) => rows.length)).toEqual([2, 0]);
-      await checkCopyAndRetry();
-    },
-    15000
-  );
+  it('serializes independent copies into the same destination', async () => {
+    // SHARE lets both calls read the source but holds the first bulk INSERT
+    // after group creation. Without serialization both inserts reach the gate.
+    const gate = await pool.connect();
+    const running: ReturnType<typeof batch>[] = [];
+    const waitForWriter = (lock: 'relation' | 'advisory', blocker: number) =>
+      vi.waitFor(
+        async () => {
+          const { rows } = await pool.query<{ pid: number }>(
+            `SELECT l.pid
+             FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+             WHERE a.application_name = $1 AND NOT l.granted
+               AND l.locktype = $2
+               AND (l.locktype <> 'relation' OR l.relation = 'food_entries'::regclass)
+               AND $3::int = ANY(pg_blocking_pids(l.pid))`,
+            [schema, lock, blocker]
+          );
+          expect(rows).toHaveLength(1);
+          return rows[0]!.pid;
+        },
+        { timeout: 4000 }
+      );
+    const startCopy = () => {
+      const pending = batch(meal());
+      running.push(pending);
+      // Report a rejection through the awaited results even if the gate is closed.
+      void pending.catch(() => {});
+    };
+    try {
+      await gate.query('BEGIN');
+      await gate.query('LOCK TABLE food_entries IN SHARE MODE');
+      const { rows } = await gate.query<{ pid: number }>(
+        'SELECT pg_backend_pid() AS pid'
+      );
+      startCopy();
+      const firstWriter = await waitForWriter('relation', rows[0]!.pid);
+      startCopy();
+      // Without the destination lock both writers wait directly on the gate.
+      await waitForWriter('advisory', firstWriter);
+    } finally {
+      await gate.query('ROLLBACK');
+      gate.release();
+      await Promise.allSettled(running);
+    }
+    const results = await Promise.all(running);
+    expect(results.map((result) => result.replayed)).toEqual([false, false]);
+    expect(await groups()).toHaveLength(4);
+    expect(await entries()).toHaveLength(4);
+  }, 15000);
 
   describe('atomic selections', () => {
-    const meal = (targetDates = ['2026-10-02']) => ({
-      kind: 'meal' as const,
-      sourceDate: '2026-10-01',
-      client_id: randomUUID(),
-      expectedOwnerId: owner,
-      sourceMealTypeId: type,
-      targetMealTypeId: type,
-      targetDates,
-      useCurrentTime: false,
-    });
     const day = (mealTypeIds?: string[]) => ({
       kind: 'day' as const,
       sourceDate: '2026-10-01',
@@ -554,8 +561,6 @@ describe.runIf(configured)('same-account meal copies', () => {
       expectedOwnerId: owner,
       mealTypeIds,
     });
-    const batch = (selection: MealCopyRequest) =>
-      createOrReplayMealCopy(owner, owner, selection);
     const destination = async () =>
       (
         await pool.query(`

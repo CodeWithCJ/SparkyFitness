@@ -1,6 +1,8 @@
 import { act } from '@testing-library/react-native';
 import type { PresetSessionResponse } from '@workspace/shared';
 import { buildWatchWorkoutStartPayload } from '../../src/hooks/useStartLiveWorkout';
+import { queryClient } from '../../src/hooks/queryClient';
+import { featureChoicesQueryKey } from '../../src/hooks/queryKeys';
 import {
   __resetActiveWorkoutStoreForTests,
   useActiveWorkoutStore,
@@ -149,5 +151,37 @@ describe('buildWatchWorkoutStartPayload set kinds', () => {
     expect(Number.isFinite(set.restAfterSeconds)).toBe(true);
     expect(payload.timeCapSeconds).toBeNull();
     expect(payload.startedAt).toBeNull();
+  });
+});
+
+describe('buildWatchWorkoutStartPayload rep counting', () => {
+  const build = (name: string) => {
+    const session = sessionWith('weight_reps', {});
+    (session.exercises[0] as any).exercise_snapshot.name = name;
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(session);
+    });
+    return buildWatchWorkoutStartPayload(
+      session,
+      ((key: string) => key) as never,
+      Date.now()
+    ).exercises[0];
+  };
+
+  beforeEach(() => {
+    __resetActiveWorkoutStoreForTests();
+    queryClient.clear();
+  });
+
+  it('says nothing while the feature is off', () => {
+    expect(build('Dumbbell Curl')).not.toHaveProperty('countReps');
+  });
+
+  it('asks the watch to count only moves where the wrist moves', () => {
+    queryClient.setQueryData(featureChoicesQueryKey, {
+      feature_choices: { mobile: { repCounting: true } },
+    });
+    expect(build('Dumbbell Curl').countReps).toBe(true);
+    expect(build('Leg Press')).not.toHaveProperty('countReps');
   });
 });

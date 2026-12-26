@@ -9,7 +9,6 @@ import {
   type CopyReviewedFoodEntriesToUserPayload,
   type CopySelectedFoodEntriesToUserPayload,
 } from '@workspace/shared';
-import { getDeviceTimezone } from '../../utils/dateUtils';
 import { apiFetch } from './apiClient';
 import { ApiError } from './errors';
 import type { FoodEntry } from '../../types/foodEntries';
@@ -269,12 +268,6 @@ export const submitMealCopy = (
     serverConfig,
   });
 
-function withCopyTimezone<T extends { useCurrentTime?: boolean }>(payload: T) {
-  return payload.useCurrentTime
-    ? { ...payload, copyTimezone: getDeviceTimezone() }
-    : payload;
-}
-
 export interface CopyFoodEntriesPayload {
   useCurrentTime?: boolean;
   sourceDate: string;
@@ -282,77 +275,6 @@ export interface CopyFoodEntriesPayload {
   targetDate: string;
   targetMealType: string;
 }
-
-/**
- * Copies the food entries from one date/meal type into another date/meal type.
- * Legacy endpoints accept meal type IDs as well as names. The source
- * entries are left untouched.
- */
-export const copyFoodEntries = async (
-  payload: CopyFoodEntriesPayload,
-  /** Pins the account a multi-day copy started for (#2920). */
-  serverConfig?: ServerConfig
-): Promise<void> => {
-  await apiFetch<unknown>({
-    endpoint: '/api/food-entries/copy',
-    serviceName: 'Food Entries API',
-    operation: 'copy food entries',
-    method: 'POST',
-    body: withCopyTimezone(payload),
-    serverConfig,
-  });
-};
-
-export interface CopyFoodEntriesFromYesterdayPayload {
-  useCurrentTime?: boolean;
-  mealType: string;
-  targetDate: string;
-}
-
-/**
- * Copies one meal from the previous day into the same meal on `targetDate`.
- * The source day is `targetDate - 1`, computed server-side. `mealType` is the
- * meal type's id, which the server resolves before any name match, so a custom
- * type sharing a system type's name is not resolved to the system one. An empty
- * source meal copies nothing. `serverConfig` pins the account the copy started
- * for, so a mid-copy account switch cannot redirect it elsewhere.
- */
-export const copyFoodEntriesFromYesterday = async (
-  payload: CopyFoodEntriesFromYesterdayPayload,
-  serverConfig?: ServerConfig
-): Promise<void> => {
-  await apiFetch<unknown>({
-    endpoint: '/api/food-entries/copy-yesterday',
-    serviceName: 'Food Entries API',
-    operation: 'copy food entries from yesterday',
-    method: 'POST',
-    body: withCopyTimezone(payload),
-    serverConfig,
-  });
-};
-
-export interface CopyAllFoodEntriesFromYesterdayPayload {
-  targetDate: string;
-}
-
-/**
- * Copies every meal with data on the previous day into `targetDate`. The source
- * day is `targetDate - 1`, computed server-side. `serverConfig` pins the account
- * the copy started for, so a mid-copy account switch cannot redirect it.
- */
-export const copyAllFoodEntriesFromYesterday = async (
-  payload: CopyAllFoodEntriesFromYesterdayPayload,
-  serverConfig?: ServerConfig
-): Promise<void> => {
-  await apiFetch<unknown>({
-    endpoint: '/api/food-entries/copy-all-yesterday',
-    serviceName: 'Food Entries API',
-    operation: 'copy all food entries from yesterday',
-    method: 'POST',
-    body: payload,
-    serverConfig,
-  });
-};
 
 /**
  * Copies a complete meal from an explicitly selected family diary user.

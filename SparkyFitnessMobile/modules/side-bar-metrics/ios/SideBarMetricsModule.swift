@@ -8,6 +8,7 @@ import UIKit
 // to read the laid-out views. Read-only: nothing here changes any view.
 public class SideBarMetricsModule: Module {
     private let watcher = OcclusionWatcher()
+    private var hideOnSwipeRequest = 0
 
     public func definition() -> ModuleDefinition {
         Name("SideBarMetrics")
@@ -60,9 +61,56 @@ public class SideBarMetricsModule: Module {
             }
         }
 
+        // UIKit's own "hide the header while swiping down the page", set on the
+        // navigation stack on screen. Every call also brings the header back.
+        // React Native Screens has no option for it.
+        Function("setHidesBarsOnSwipe") { (enabled: Bool) in
+            DispatchQueue.main.async {
+                self.hideOnSwipeRequest += 1
+                let request = self.hideOnSwipeRequest
+                SideBarMetricsModule.applyHidesBarsOnSwipe(enabled, reveal: true)
+                // A tab opened for the first time is not on screen yet, so
+                // look again once it is, unless a newer request came in.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    guard request == self.hideOnSwipeRequest else { return }
+                    SideBarMetricsModule.applyHidesBarsOnSwipe(enabled, reveal: false)
+                }
+            }
+        }
+
         AsyncFunction("occlusionRegions") { () -> [[String: Double]]? in
             return SideBarMetricsModule.occlusionRegionsNow()
         }.runOnQueue(.main)
+    }
+
+    static func applyHidesBarsOnSwipe(_ enabled: Bool, reveal: Bool) {
+        let windows = visibleWindows()
+        guard
+            let window = windows.first(where: { $0.isKeyWindow }) ?? windows.first,
+            let root = window.rootViewController,
+            let navigation = innermostNavigationController(in: root)
+        else { return }
+        navigation.hidesBarsOnSwipe = enabled && !UIAccessibility.isVoiceOverRunning
+        if reveal {
+            navigation.setNavigationBarHidden(false, animated: true)
+        }
+    }
+
+    /// The current tab's own navigation stack: on screen and inside the app's
+    /// root stack, which is never matched. Stacks of other tabs have no window.
+    private static func innermostNavigationController(
+        in controller: UIViewController
+    ) -> UINavigationController? {
+        for child in controller.children {
+            if let found = innermostNavigationController(in: child) {
+                return found
+            }
+        }
+        guard let navigation = controller as? UINavigationController,
+              navigation.viewIfLoaded?.window != nil,
+              navigation.parent?.navigationController != nil
+        else { return nil }
+        return navigation
     }
 
     /// `UIView.reservedRegions(kind: .occlusion)` on the app window (iOS 27.1).

@@ -13,8 +13,7 @@ export type MealCopySelection = Selection<MealCopyRequest>;
 export type MealCopyChoice = 'cancel' | 'retry' | 'new';
 export type MealCopyOutcome = {
   request: MealCopyRequest;
-  // Legacy endpoints cannot reliably report how many meals were empty.
-  summary: MealCopyResponse | null;
+  summary: MealCopyResponse;
 };
 
 export function yesterdaySelection(
@@ -83,9 +82,8 @@ export function describeMealCopy(
   return `${copy.sourceDate} · ${source} → ${mealCopyDates(copy).join(', ')} · ${destination}`;
 }
 
-// Only the old Express missing-route response to this read-only probe means
-// unsupported. A proxy 404, login page or failed write is not permission to
-// send a second, non-idempotent request.
+// Only the old Express missing-route response is a reason to recommend
+// a server update. Proxy errors and login pages remain ordinary failures.
 export async function supportsMealCopies(
   probe: () => Promise<unknown>,
   missingRoute: (error: unknown) => string | undefined
@@ -111,6 +109,7 @@ export async function supportsMealCopies(
   }
 }
 
+export class MealCopyUpgradeRequired extends Error {}
 export class UnconfirmedMealCopy extends Error {}
 
 interface CopyAction {
@@ -119,8 +118,6 @@ interface CopyAction {
   newId: () => string;
   isCurrent: () => boolean | Promise<boolean>;
   supportsAtomic: () => Promise<boolean>;
-  confirmLegacy: () => Promise<boolean>;
-  legacy: () => Promise<unknown>;
   choose: (original: MealCopyRequest) => Promise<MealCopyChoice>;
   submit: (request: MealCopyRequest) => Promise<unknown>;
   status: (error: unknown) => number | undefined;
@@ -178,14 +175,10 @@ export async function runMealCopy(
     const choice = original ? await action.choose(original) : 'new';
     if (choice === 'cancel') return null;
     const request = choice === 'retry' && original ? original : next;
-    // Even "start new" after a lost reply requires the atomic endpoint.
-    if (!original && !(await action.supportsAtomic())) {
-      if (!(await action.confirmLegacy()) || !(await action.isCurrent()))
-        return null;
-      sent = next;
-      await action.legacy();
-      return { request: next, summary: null };
-    }
+    // A pending request already passed the probe. Keep retries pinned to
+    // the original atomic operation even if the probe is now unavailable.
+    if (!original && !(await action.supportsAtomic()))
+      throw new MealCopyUpgradeRequired('Atomic meal copies unavailable');
     if (!(await action.isCurrent())) return null;
     sent = request;
     try {

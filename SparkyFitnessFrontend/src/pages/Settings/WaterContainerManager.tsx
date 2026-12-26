@@ -542,7 +542,7 @@ const WaterContainerManager: React.FC = () => {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
-            <CardTitle>
+            <CardTitle id="drink-presets">
               {t('drink_presets.title', 'Quick-Add Drink Presets')}
             </CardTitle>
             <p className="text-sm text-muted-foreground mt-1">
@@ -674,7 +674,7 @@ const WaterContainerManager: React.FC = () => {
       {/* Regular Water Containers Card */}
       <Card>
         <CardHeader>
-          <CardTitle>
+          <CardTitle id="water-containers">
             {t('waterContainerManager.title', 'Manage Water Containers')}
           </CardTitle>
         </CardHeader>

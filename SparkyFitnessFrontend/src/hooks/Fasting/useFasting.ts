@@ -196,10 +196,11 @@ export const useDeleteFastMutation = () => {
   });
 };
 
-export const useFastingPreferences = () => {
+export const useFastingPreferences = (options?: { enabled?: boolean }) => {
   return useQuery<UserFastingPreferences>({
     queryKey: fastingKeys.preferences(),
     queryFn: getFastingPreferences,
+    enabled: options?.enabled ?? true,
   });
 };
 

@@ -1540,6 +1540,7 @@ test('path-filtered CI workflows restart on ready_for_review', () => {
     'home-assistant.yml',
     'helm-tests.yml',
     'pr-validation-tests.yml',
+    'zizmor.yml',
   ]) {
     const config = load(
       readFileSync(resolve(__dirname, '../workflows', file), 'utf8'),
@@ -1555,6 +1556,7 @@ test('the follow-up workflow runs every 15 minutes with pinned actions and dry-r
     'CI Tests',
     'PR Checks',
     'PR Review Activity',
+    'GitHub Actions security',
   ]);
   assert.deepEqual(workflow.on.issue_comment.types, ['created']);
   // A merge can leave other open PRs conflicting; the push starts a full sweep.
@@ -1562,16 +1564,17 @@ test('the follow-up workflow runs every 15 minutes with pinned actions and dry-r
   assert.deepEqual(workflow.on.workflow_run.types, ['completed']);
   assert.equal(workflow.on.workflow_dispatch.inputs.dry_run.type, 'boolean');
   assert.equal(workflow.on.workflow_dispatch.inputs.pr_number.type, 'string');
-  assert.equal(workflow.permissions.contents, 'read');
-  assert.equal(workflow.permissions.actions, 'read');
-  assert.equal(workflow.permissions['pull-requests'], 'write');
-  assert.equal(workflow.permissions.issues, 'write');
-  assert.equal(workflow.permissions.statuses, 'write');
+  const job = workflow.jobs.followup;
+  assert.deepEqual(workflow.permissions, {});
+  assert.equal(job.permissions.contents, 'read');
+  assert.equal(job.permissions.actions, 'read');
+  assert.equal(job.permissions['pull-requests'], 'write');
+  assert.equal(job.permissions.issues, 'write');
+  assert.equal(job.permissions.statuses, 'write');
   assert.equal(
     workflow.concurrency.group,
     "pr-followup-${{ github.event.inputs.pr_number || github.event.issue.number || github.event.workflow_run.head_sha || 'all' }}",
   );
-  const job = workflow.jobs.followup;
   assert.match(job.if, /github\.repository == 'CodeWithCJ\/SparkyFitness'/);
   assert.match(
     job.if,

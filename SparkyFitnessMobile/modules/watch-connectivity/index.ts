@@ -567,6 +567,8 @@ export interface WatchSetTargetPayload {
   /** Always kg, like every other weight this app moves to the watch. */
   targetWeightKg?: number;
   targetReps?: number;
+  /** True when the reps were typed or planned, not filled in from history. */
+  repsTyped?: boolean;
   /** Hold length in seconds. Absent leaves the watch on the plan's value. */
   targetDurationSec?: number;
   /** Last session's time, in seconds. Absent when there is none. */
@@ -614,6 +616,8 @@ export interface WatchPlannedExercisePayload {
    * only then. Absent from an older phone build.
    */
   perSide?: boolean;
+  /** The watch may offer a rep count; sent only while rep counting is on. */
+  countReps?: boolean;
   sets: WatchPlannedSetPayload[];
 }
 
@@ -1367,6 +1371,11 @@ export type WatchConnectivityEvents = {
   onSetTimerStopped: (payload: WatchSetTimerStoppedPayload) => void;
   onHeartRateBatch: (payload: WatchHeartRateBatchPayload) => void;
   onLiveHeartRate: (payload: WatchLiveHeartRatePayload) => void;
+  onLiveReps: (payload: {
+    sessionId: string;
+    setId: string;
+    reps: number;
+  }) => void;
   onWorkoutStop: (payload: WatchWorkoutStopPayload) => void;
   onWorkoutEffort: (payload: WatchWorkoutEffortPayload) => void;
   onWorkoutDiscard: (payload: WatchWorkoutDiscardPayload) => void;
