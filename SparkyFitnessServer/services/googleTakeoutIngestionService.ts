@@ -9,6 +9,7 @@ import {
 } from '@workspace/shared';
 import { withClient } from '../db/clientScope.js';
 import { log } from '../config/logging.js';
+import { ValidationError } from '../utils/errors.js';
 import measurementService from './measurementService.js';
 import {
   parseGoogleTakeoutFiles,
@@ -46,7 +47,7 @@ export function previewGoogleTakeout(
 const CHECK_IN_FIELD_BY_TYPE: Record<string, string> = {
   steps: 'steps',
   weight: 'weight',
-  fat_percentage: 'body_fat_percentage',
+  body_fat: 'body_fat_percentage',
   height: 'height',
   bmr: 'bmr',
   resting_heart_rate: 'resting_heart_rate',
@@ -173,19 +174,24 @@ export async function executeGoogleTakeoutImport(
   authenticatedUserId?: string
 ): Promise<GoogleTakeoutImportResponse> {
   const actor = authenticatedUserId ?? userId;
-  const parsed = parseGoogleTakeoutFiles(request.files, userTimezone);
   const selected = new Set<GoogleTakeoutCategory>(request.categories);
+  const parsed = parseGoogleTakeoutFiles(request.files, userTimezone, {
+    categories: selected,
+    startDate: request.startDate,
+    endDate: request.endDate,
+  });
+
+  if (parsed.truncated) {
+    throw new ValidationError(
+      'Selected Takeout records exceed the per-request limit (25,000). Please narrow your date range or selected categories.'
+    );
+  }
 
   const imported = emptyCounts();
   const skipped = emptyCounts();
   const errors: string[] = [];
 
-  const filtered = parsed.records.filter((r) => {
-    if (!selected.has(r.category)) return false;
-    if (request.startDate && r.date < request.startDate) return false;
-    if (request.endDate && r.date > request.endDate) return false;
-    return true;
-  });
+  const filtered = parsed.records;
 
   if (filtered.length === 0) {
     return { imported, skipped, errors };
@@ -257,6 +263,10 @@ export async function executeGoogleTakeoutImport(
       const batch = catRecords.slice(i, i + BATCH_SIZE);
       const payloads = batch.map((r) => ({
         ...r.payload,
+        ...(request.conflictPolicy === 'overwrite_takeout' &&
+        r.payload.type === 'total_calories'
+          ? { timestamp: new Date().toISOString() }
+          : {}),
         source: GOOGLE_TAKEOUT_SOURCE,
       }));
 

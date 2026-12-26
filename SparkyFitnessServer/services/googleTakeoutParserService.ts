@@ -40,11 +40,15 @@ function makeWorkoutSourceId(
   activityType: string,
   timestamp: string
 ): string {
-  return `takeout:${day}:${activityType}:${timestamp}`.slice(0, 255);
+  const parsedMs = Date.parse(timestamp);
+  const canonicalTs = Number.isFinite(parsedMs)
+    ? new Date(parsedMs).toISOString()
+    : timestamp;
+  return `takeout:${day}:${activityType}:${canonicalTs}`.slice(0, 255);
 }
 
 interface CanonicalSleepStageEvent {
-  stage_type: 'awake' | 'light' | 'deep' | 'rem';
+  stage_type: 'awake' | 'light' | 'deep' | 'rem' | 'asleep';
   start_time: string;
   end_time: string;
   duration_in_seconds: number;
@@ -62,13 +66,15 @@ function toCanonicalSleepStage(
       ? Math.max(0, Math.round((endMs - startMs) / 1000))
       : 0;
   const stage_type: CanonicalSleepStageEvent['stage_type'] =
-    stageCode === 1
+    stageCode === 1 || stageCode === 3
       ? 'awake'
-      : stageCode === 5
-        ? 'deep'
-        : stageCode === 6
-          ? 'rem'
-          : 'light';
+      : stageCode === 4
+        ? 'light'
+        : stageCode === 5
+          ? 'deep'
+          : stageCode === 6
+            ? 'rem'
+            : 'asleep';
   return {
     stage_type,
     start_time: startIso,
@@ -226,10 +232,17 @@ function googleSleepStageCode(val: number): number | null {
   return null;
 }
 
+export interface GoogleTakeoutParseFilter {
+  categories?: Set<GoogleTakeoutCategory>;
+  startDate?: string;
+  endDate?: string;
+}
+
 export function parseGoogleTakeoutFiles(
   files: GoogleTakeoutFilePayload[],
-  userTimezone: string
-): ParsedGoogleTakeoutPackage {
+  userTimezone: string,
+  filter?: GoogleTakeoutParseFilter
+): ParsedGoogleTakeoutPackage & { truncated: boolean } {
   const warnings: string[] = [];
   const records: NormalizedTakeoutHealthRecord[] = [];
 
@@ -1113,6 +1126,15 @@ export function parseGoogleTakeoutFiles(
   const dedupWindowMs = 5 * 60 * 1000;
   let truncatedForCap = false;
   for (const rec of records) {
+    if (filter?.categories && !filter.categories.has(rec.category)) {
+      continue;
+    }
+    if (filter?.startDate && rec.date < filter.startDate) {
+      continue;
+    }
+    if (filter?.endDate && rec.date > filter.endDate) {
+      continue;
+    }
     if (dedupedRecords.length >= MAX_TOTAL_RECORDS) {
       truncatedForCap = true;
       break;
@@ -1178,5 +1200,6 @@ export function parseGoogleTakeoutFiles(
     counts,
     warnings,
     records: dedupedRecords,
+    truncated: truncatedForCap,
   };
 }

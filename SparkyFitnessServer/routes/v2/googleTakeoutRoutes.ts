@@ -42,13 +42,13 @@ export const googleTakeoutRateLimiter = createUserRateLimiter(
 const DIARY_CATEGORIES = new Set<GoogleTakeoutCategory>([
   'workouts',
   'hydration',
-  'calories',
 ]);
 const CHECKIN_CATEGORIES = new Set<GoogleTakeoutCategory>([
   'steps',
   'measurements',
   'sleep',
   'heart_rate',
+  'calories',
 ]);
 
 function runMiddleware(
@@ -95,7 +95,7 @@ function actingUsers(req: Request) {
 
 /**
  * @swagger
- * /api/v2/google-takeout/preview:
+ * /v2/google-takeout/preview:
  *   post:
  *     summary: Preview Google Fit / Google Health Takeout files
  *     tags: [Google Takeout]
@@ -160,7 +160,7 @@ router.post(
 
 /**
  * @swagger
- * /api/v2/google-takeout/import:
+ * /v2/google-takeout/import:
  *   post:
  *     summary: Import normalized Google Fit / Google Health Takeout records
  *     tags: [Google Takeout]

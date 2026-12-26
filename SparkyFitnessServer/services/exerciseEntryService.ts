@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { log } from '../config/logging.js';
 import exerciseRepository from '../models/exercise.js';
 import exerciseEntryRepository, {
@@ -224,11 +225,20 @@ async function importExerciseEntriesFromCsvUnlocked(
         );
         exercise = await exerciseRepository.createExercise(newExerciseData);
       }
+      const previousModality = exercise.modality;
       const needsBodyweightModalityUpdate =
         hasNegativeWeight &&
         exercise.modality !== 'bodyweight_reps' &&
         exercise.is_custom &&
         exercise.source === 'CSV_Import';
+      if (needsBodyweightModalityUpdate) {
+        await exerciseRepository.updateExercise(
+          exercise.id,
+          authenticatedUserId,
+          { modality: 'bodyweight_reps' }
+        );
+        exercise.modality = 'bodyweight_reps';
+      }
       // 3. Lookup or Create Workout Preset (if preset_name is provided)
       // 3. Convert Distance and Weight based on user preferences and process sets
       const preferences =
@@ -313,33 +323,43 @@ async function importExerciseEntriesFromCsvUnlocked(
         workoutPresetId = workoutPreset.id;
       }
       // 5. Create Exercise Entry
-      const newEntry = await exerciseEntryRepository.createExerciseEntry(
-        authenticatedUserId,
-        {
-          exercise_id: exercise.id,
-          duration_minutes: totalDurationMinutes || 0, // Sum of set durations
-          calories_burned: entryGroup.calories_burned || 0, // Default to 0 if not provided
-          entry_date: entryDate,
-          notes: entryGroup.entry_notes,
-          sets: setsWithConvertedWeight,
-          distance: distanceInKm,
-          avg_heart_rate: entryGroup.avg_heart_rate,
-          exercise_preset_entry_id: workoutPresetId, // Link to preset if created/found
-          ...(typeof entryGroup.source_id === 'string' &&
-          entryGroup.source_id.trim()
-            ? { source_id: entryGroup.source_id.trim().slice(0, 255) }
-            : {}),
-        },
-        actingUserId,
-        'CSV_Import'
-      ); // Add source and actingUserId
-      if (needsBodyweightModalityUpdate) {
-        await exerciseRepository.updateExercise(
-          exercise.id,
+      const rawSourceId =
+        typeof entryGroup.source_id === 'string'
+          ? entryGroup.source_id.trim()
+          : '';
+      const boundedSourceId = rawSourceId
+        ? rawSourceId.length <= 255
+          ? rawSourceId
+          : `sha256:${crypto.createHash('sha256').update(rawSourceId).digest('hex')}`
+        : undefined;
+      let newEntry;
+      try {
+        newEntry = await exerciseEntryRepository.createExerciseEntry(
           authenticatedUserId,
-          { modality: 'bodyweight_reps' }
-        );
-        exercise.modality = 'bodyweight_reps';
+          {
+            exercise_id: exercise.id,
+            duration_minutes: totalDurationMinutes || 0, // Sum of set durations
+            calories_burned: entryGroup.calories_burned || 0, // Default to 0 if not provided
+            entry_date: entryDate,
+            notes: entryGroup.entry_notes,
+            sets: setsWithConvertedWeight,
+            distance: distanceInKm,
+            avg_heart_rate: entryGroup.avg_heart_rate,
+            exercise_preset_entry_id: workoutPresetId, // Link to preset if created/found
+            ...(boundedSourceId ? { source_id: boundedSourceId } : {}),
+          },
+          actingUserId,
+          'CSV_Import'
+        ); // Add source and actingUserId
+      } catch (entryError) {
+        if (needsBodyweightModalityUpdate) {
+          await exerciseRepository
+            .updateExercise(exercise.id, authenticatedUserId, {
+              modality: previousModality,
+            })
+            .catch(() => undefined);
+        }
+        throw entryError;
       }
       // 6. Create Activity Details
       if (

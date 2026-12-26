@@ -569,6 +569,22 @@ export function GoogleTakeoutImportDialog({
                   </div>
                 </RadioGroup>
               </div>
+              {preview.warnings.length > 0 && (
+                <div className="space-y-1 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-900 dark:text-amber-200">
+                  {preview.warnings.slice(0, 5).map((w, idx) => (
+                    <div key={idx}>{w}</div>
+                  ))}
+                  {preview.warnings.length > 5 && (
+                    <div>
+                      {t(
+                        'settings.dataImport.googleTakeout.moreWarnings',
+                        '+{{count}} more warning(s)',
+                        { count: preview.warnings.length - 5 }
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -617,6 +633,7 @@ export function GoogleTakeoutImportDialog({
             onClick={handleImport}
             disabled={
               !preview ||
+              files.length === 0 ||
               selectedCategories.size === 0 ||
               importing ||
               extracting
