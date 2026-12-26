@@ -35,7 +35,9 @@ Every account on the server, with the tools to reset it, disable it or delete it
 
 ## Invite someone
 
-1. Type their address in **Invite someone by email** and press **Invite**, then enter your password.
+Invites need email and password sign-in to be on, both when you send one and when the person accepts it.
+
+1. Type their address in **Invite someone by email** and press **Invite**, then enter your password. With single sign-on or a passkey and no password, leave it empty; you need to have signed in within the last 15 minutes.
 2. Without email set up, press **Copy** and send the link yourself.
 3. They open it, type their **Name** and a **Password**, and press **Create account**.
 
