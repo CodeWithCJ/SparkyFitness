@@ -1,0 +1,2 @@
+mediapipe==1.5.0
+opencv-contrib-python==5.1.0.*

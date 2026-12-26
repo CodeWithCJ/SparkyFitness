@@ -4088,6 +4088,10 @@
       "seasonal": {
         "title": "Seasonal effects",
         "description": "Snow around Christmas, fireworks around New Year, and your Year in Review on the Diary around them."
+      },
+      "repCounting": {
+        "description": "Teach your own movement from a video, for the app to count reps with. Beta.",
+        "title": "Rep counting"
       }
     },
     "foodLogging": {
@@ -14732,5 +14736,61 @@
   },
   "foodUnit": {
     "loggedAs": "This will be logged as {{amount}} {{unit}}. Only the food's owner can add a unit to it."
+  },
+  "repCounting": {
+    "video": {
+      "tooBig": "Choose a video smaller than 500 MB.",
+      "noPerson": "No person was found in that video.",
+      "tooLong": "Trim the video to 2 minutes.",
+      "cannotOpen": "This browser can't open this video. Use the app or an MP4.",
+      "failed": "That video could not be read in this browser.",
+      "choose": "Video of about 10 reps",
+      "reading": "Reading video… {{percent}}%"
+    },
+    "review": {
+      "tooFew": "At least 5 clear reps are needed",
+      "tooSmall": "That joint barely moved",
+      "saveFailed": "Could not save the guide",
+      "figure": "3D figure repeating your movement. Drag to turn.",
+      "noThreeD": "The 3D figure is not available in this browser.",
+      "approximate": "Approximate movement. Drag the figure to turn it.",
+      "position": "Position in the video",
+      "add": "Add rep",
+      "remove": "Remove rep",
+      "joint": "Joint",
+      "side": "Side",
+      "angle": "Filmed from",
+      "trueCount": "Reps you did",
+      "match": "The marks match your count.",
+      "mismatch": "You did {{done}} but {{marked}} are marked. Add or remove marks.",
+      "save": "Save as my guide"
+    },
+    "guide": {
+      "titleFor": "Movement guide for {{name}}",
+      "privacyWeb": "Your video stays in this browser. It is not uploaded or kept. Only use videos you may use.",
+      "saved": "A saved guide is in use.",
+      "reset": "Reset to default",
+      "title": "Movement guide",
+      "replay": "One rep from your guide. Drag to turn."
+    },
+    "joint": {
+      "knee": "Knee",
+      "hip": "Hip",
+      "elbow": "Elbow",
+      "shoulder": "Shoulder"
+    },
+    "side": {
+      "clearer": "Clearer side",
+      "left": "Left",
+      "right": "Right"
+    },
+    "view": {
+      "front": "Front",
+      "diagonal": "Diagonal",
+      "side": "Side"
+    },
+    "export": {
+      "title": "Export recording"
+    }
   }
 }

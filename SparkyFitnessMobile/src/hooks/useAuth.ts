@@ -26,6 +26,7 @@ import { clearAndroidWidgetSnapshots } from '../services/androidWidgetSyncServic
 import { clearIosTrackerWidgetSnapshots } from '../services/trackerWidgetStorage';
 import { endFastingActivity } from '../services/fastingLiveActivity';
 import { cancelMedicationRemindersForAccountChange } from '../services/medicationReminderService';
+import { holdRecording } from '../services/repRecordingHolder';
 import { cancelSymptomNudgesForAccountChange } from '../services/symptomReminderService';
 import { cancelFuelingSession } from '../services/fuelingReminders';
 import { cancelImmunizationRemindersForAccountChange } from '../services/immunizationReminderService';
@@ -134,6 +135,8 @@ export function useAuth() {
       // symptoms and carry only the server, so they go here too, with the
       // lists the Symptoms switch held back, in their own queue before any
       // await.
+      // The last camera set or video belongs to the previous account.
+      holdRecording(null);
       void cancelSymptomNudgesForAccountChange().catch((err: unknown) => {
         addLog(
           `Failed to cancel the symptom episode nudges: ${err}`,

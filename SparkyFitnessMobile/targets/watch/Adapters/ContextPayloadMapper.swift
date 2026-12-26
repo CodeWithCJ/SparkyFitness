@@ -765,6 +765,7 @@ enum ContextPayloadMapper {
                 imageCount: intValue(raw["imageCount"]),
                 muscle: raw["muscle"] as? String,
                 perSide: raw["perSide"] as? Bool,
+                countReps: raw["countReps"] as? Bool,
                 sets: sets
             )
         }

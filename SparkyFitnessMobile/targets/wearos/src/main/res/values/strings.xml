@@ -318,6 +318,7 @@
     <string name="workout_step_set_short">S%1$d</string>
     <string name="workout_superset_badge">• SS#%1$d</string>
     <string name="workout_reps_label">reps</string>
+    <string name="workout_about_reps_label">About reps</string>
     <string name="workout_carry_label">carry</string>
     <string name="workout_timer_stop">Stop ⏹</string>
     <string name="workout_timer_start">Timer ▶</string>
@@ -410,6 +411,7 @@
     <string name="workout_new_field_added">ADDED</string>
     <string name="workout_new_field_assisted">ASSISTED</string>
     <string name="workout_new_field_reps">REPS</string>
+    <string name="workout_new_field_about_reps">ABOUT REPS</string>
     <string name="workout_new_field_distance">DISTANCE</string>
     <string name="workout_new_field_hold">HOLD</string>
     <string name="workout_new_field_time">TIME</string>

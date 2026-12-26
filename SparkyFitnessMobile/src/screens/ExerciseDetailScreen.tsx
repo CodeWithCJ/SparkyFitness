@@ -72,6 +72,7 @@ import {
 } from '../utils/workoutSession';
 import { formatDateLabel } from '../utils/dateUtils';
 import { createInFlightGuard } from '../utils/duplicatePress';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import { useScreenHeader, type HeaderItem } from '../hooks/useScreenHeader';
 import {
   isBodyweightModality,
@@ -193,6 +194,7 @@ const ExerciseDetailScreen: React.FC<ExerciseDetailScreenProps> = ({
   });
 
   const exercise = updatedItem ?? hydratedItem ?? item;
+  const { isEnabled } = useMobileFeatures();
 
   const { preferences } = usePreferences();
   const weightUnit = normalizeWeightUnit(preferences?.default_weight_unit);
@@ -1064,6 +1066,24 @@ const ExerciseDetailScreen: React.FC<ExerciseDetailScreenProps> = ({
                     </Text>
                   </Button>
                 </>
+              )}
+
+              {isEnabled('repCounting') && UUID_REGEX.test(exercise.id) && (
+                <Button
+                  variant="ghost"
+                  onPress={() =>
+                    navigation.navigate('MovementGuide', {
+                      exerciseId: exercise.id,
+                      exerciseName: exercise.name,
+                    })
+                  }
+                >
+                  <Text className="text-accent-primary text-base font-semibold">
+                    {t('repCounting.guide.title', {
+                      defaultValue: 'Movement guide',
+                    })}
+                  </Text>
+                </Button>
               )}
 
               {canManageExercise && (

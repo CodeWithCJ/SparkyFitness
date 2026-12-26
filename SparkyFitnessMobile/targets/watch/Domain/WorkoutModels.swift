@@ -84,6 +84,9 @@ struct PlannedExercise: Codable, Equatable, Identifiable {
     /// Only then does the set options page offer Side and Add Other Side.
     /// Optional so an older phone, or a saved snapshot, still decodes.
     var perSide: Bool? = nil
+    /// The wrist may offer a rep count for this exercise. Sent only while the
+    /// wearer has rep counting on; nil from an older phone.
+    var countReps: Bool? = nil
     let sets: [PlannedSet]
 
     var id: String { exerciseEntryId }

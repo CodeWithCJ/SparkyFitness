@@ -521,6 +521,8 @@ data class PlannedExercise(
   val exerciseId: String? = null,
   val supersetRun: Int? = null,
   val bodyweight: Boolean? = null,
+  /** The phone asks the watch to count this exercise's reps. */
+  val countReps: Boolean? = null,
   val equipment: String? = null,
   val plates: WatchPlateConfig? = null,
   val imageKey: String? = null,

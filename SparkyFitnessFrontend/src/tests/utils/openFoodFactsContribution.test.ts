@@ -66,7 +66,7 @@ describe('fresh Open Food Facts photo preparation', () => {
       drawImage,
       fillRect: jest.fn(),
       fillStyle: '',
-    } as unknown as CanvasRenderingContext2D);
+    } as unknown as ReturnType<HTMLCanvasElement['getContext']>);
     jest
       .spyOn(HTMLCanvasElement.prototype, 'toDataURL')
       .mockReturnValue('data:image/jpeg;base64,anBlZw==');

@@ -17,9 +17,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -6218,11 +6221,59 @@ class WorkoutSessionStore(private val context: Context) {
     return RestRule.restAfter(step.toRestStepFacts(), all[nextIdx].toRestStepFacts())
   }
 
+  // ---- Counted reps (#2758) ----
+
+  private val _suggestedReps = MutableStateFlow<Map<String, Int>>(emptyMap())
+  val suggestedRepsFlow: StateFlow<Map<String, Int>> = _suggestedReps.asStateFlow()
+  /** Sets whose reps the phone changed after arming; the wrist leaves them. */
+  private val phoneRepsSetIds = mutableSetOf<String>()
+
+  fun isWorkoutPaused(): Boolean = _plan.value?.pausedAtMs != null
+
+  /** Drops a count that no longer covers the whole set. */
+  fun clearSuggestedReps(setId: String) {
+    if (!_suggestedReps.value.containsKey(setId)) return
+    _suggestedReps.value = _suggestedReps.value - setId
+    val step = currentStep?.takeIf { it.setId == setId } ?: return
+    _draftReps.value = (step.targetReps ?: 10.0).roundToInt()
+  }
+
+  /**
+   * The set whose reps the watch should be counting now: the open one, when the
+   * phone asked for counting and nobody has typed a number yet.
+   */
+  fun repCountingSetId(): String? {
+    if (_phase.value != Phase.ACTIVE_SET) return null
+    val step = currentStep ?: return null
+    if (step.timed || step.carry || isCompleted(step)) return null
+    if (_setValues.value[step.setId]?.reps != null) return null
+    val exercise = _plan.value?.exercises?.firstOrNull { it.exerciseEntryId == step.exerciseEntryId }
+    return if (exercise?.countReps == true) step.setId else null
+  }
+
+  fun repCountingSetIds(): Flow<String?> =
+    combine(
+      combine(_phase, _steps, _stepIndex, _completedSetIds, _setValues) { _, _, _, _, _ -> },
+      _plan
+    ) { _, _ -> repCountingSetId() }.distinctUntilChanged()
+
+  /** A counted number for the open set. It is only a suggestion: a typed number wins. */
+  fun suggestReps(reps: Int, setId: String) {
+    if (isLocalFinishPending || repCountingSetId() != setId || setId in phoneRepsSetIds) return
+    val planned = currentStep?.targetReps
+    if (planned != null && planned > 0 && reps > planned * 2 + 2) return
+    _suggestedReps.value = _suggestedReps.value + (setId to reps)
+    _draftReps.value = reps
+  }
+
+  fun isRepsSuggested(setId: String): Boolean =
+    _setValues.value[setId]?.reps == null && _suggestedReps.value.containsKey(setId)
+
   fun valuesFor(step: WorkoutStep): SetValues {
     val override = _setValues.value[step.setId]
     return SetValues(
       weightKg = override?.weightKg ?: step.targetWeightKg,
-      reps = override?.reps ?: step.targetReps,
+      reps = override?.reps ?: _suggestedReps.value[step.setId]?.toDouble() ?: step.targetReps,
       durationSec = override?.durationSec ?: step.targetDurationSec,
       previousDurationSec = override?.previousDurationSec ?: step.previousDurationSec,
       distanceKm = override?.distanceKm ?: step.targetDistanceKm
@@ -6406,6 +6457,8 @@ class WorkoutSessionStore(private val context: Context) {
       _restPausedRemaining.value = null
       clearPendingRpeQueue()
       _setValues.value = emptyMap()
+      _suggestedReps.value = emptyMap()
+      phoneRepsSetIds.clear()
       completedSetIds.clear()
       wristLoggedSetIds.clear()
       phoneConfirmedSetIds.clear()
@@ -6636,8 +6689,14 @@ class WorkoutSessionStore(private val context: Context) {
     if (update.revision <= targetRevision) return
     targetRevision = update.revision
     targetOverrides = update.targets
+    val repsBefore = _steps.value.associate { it.setId to it.targetReps }
     val updatedSteps = applyTargetOverrides(flattenSteps(curPlan))
     _steps.value = updatedSteps
+    val typedOnPhone = updatedSteps.filter {
+      it.setId in repsBefore && it.targetReps != repsBefore[it.setId]
+    }.map { it.setId }
+    phoneRepsSetIds.addAll(typedOnPhone)
+    typedOnPhone.forEach { clearSuggestedReps(it) }
 
     // Reconcile completions while preserving in-flight wrist logs and pending unlogs
     val prevPhoneConfirmed = phoneConfirmedSetIds.toSet()
@@ -8248,6 +8307,7 @@ class WorkoutSessionStore(private val context: Context) {
     _completedSetIds.value = emptySet()
     _loggedSetOrder.value = emptyList()
     _setValues.value = emptyMap()
+    _suggestedReps.value = emptyMap()
     _phase.value = Phase.IDLE
     sensors?.stopWorkoutSensors(WorkoutSensorOwner.WORKOUT_SESSION, flush = false)
     sessionStartMonoMs = 0L

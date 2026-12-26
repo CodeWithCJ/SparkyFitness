@@ -26,6 +26,8 @@ interface ActiveWorkoutOverflowSheetProps {
   completedSetIds: CompletedSetMap;
   activeSetId: string | null;
   onDoExerciseNow: (entryId: string) => void;
+  /** Set only while camera rep counting is on and this build has it. */
+  onCountWithCamera?: (entryId: string) => void;
   onPressThumb: (entryId: string) => void;
   onToggleExerciseNote: (entryId: string) => void;
   onReplaceExercise: (entryId: string) => void;
@@ -52,6 +54,7 @@ export default function ActiveWorkoutOverflowSheet({
   completedSetIds,
   activeSetId,
   onDoExerciseNow,
+  onCountWithCamera,
   onPressThumb,
   onToggleExerciseNote,
   onReplaceExercise,
@@ -157,6 +160,16 @@ export default function ActiveWorkoutOverflowSheet({
       entry?.sets.some((s) => completedSetIds[String(s.id)] != null) ?? false;
 
     const items: ActionSheetItem[] = [];
+    if (onCountWithCamera && entry != null) {
+      items.push({
+        key: 'count-reps',
+        label: t('repCounting.menu', {
+          defaultValue: 'Count reps with camera',
+        }),
+        icon: 'camera',
+        onPress: () => onCountWithCamera(entryId),
+      });
+    }
     items.push({
       key: 'view',
       label: t('workout.viewExercise', { defaultValue: 'View exercise' }),
@@ -256,6 +269,7 @@ export default function ActiveWorkoutOverflowSheet({
     });
     return items;
   }, [
+    onCountWithCamera,
     overflowMenu,
     session,
     supersetRuns,

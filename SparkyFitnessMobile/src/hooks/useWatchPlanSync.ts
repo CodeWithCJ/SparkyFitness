@@ -11,7 +11,7 @@ import WatchConnectivity, {
 import { isTempSetId } from '../utils/workoutSession';
 import { saveActiveWorkoutSession } from './useActiveWorkoutAutosave';
 import { queryClient } from './queryClient';
-import { plateInventoryQueryKey } from './queryKeys';
+import { featureChoicesQueryKey, plateInventoryQueryKey } from './queryKeys';
 import { fetchPlateInventory } from '../services/api/plateInventoryApi';
 import {
   buildWatchWorkoutStartPayload,
@@ -41,6 +41,7 @@ function watchPlanStructureKey(plan: WatchWorkoutStartPayload): string {
       exercise.imageCount ?? null,
       exercise.muscle ?? null,
       exercise.perSide ?? false,
+      exercise.countReps ?? false,
       exercise.sets.map((set) => [
         set.setId,
         set.setType,
@@ -219,7 +220,8 @@ export function useWatchPlanSync(
       .subscribe((event) => {
         if (
           event.type === 'updated' &&
-          event.query.queryKey[0] === plateInventoryQueryKey[0]
+          (event.query.queryKey[0] === plateInventoryQueryKey[0] ||
+            event.query.queryKey[0] === featureChoicesQueryKey[0])
         ) {
           sync(useActiveWorkoutStore.getState());
         }

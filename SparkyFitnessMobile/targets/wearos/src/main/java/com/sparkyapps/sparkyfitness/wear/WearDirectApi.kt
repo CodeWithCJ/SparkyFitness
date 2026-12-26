@@ -4524,6 +4524,41 @@ object WearDirectApiClient {
     }
   }
 
+  /**
+   * A plan built here has no phone to say which exercises to count, so the
+   * person's own switch is read from the server, alongside the other requests
+   * so the workout is not held up. Unknown means off.
+   */
+  private fun lookUpRepCounting(creds: WearServerCredentials): java.util.concurrent.FutureTask<Boolean> {
+    val task = java.util.concurrent.FutureTask {
+      val res = request(creds, "GET", "/api/user-preferences/features")
+      res.isSuccess && repCountingChosen(res.body)
+    }
+    Thread(task).start()
+    return task
+  }
+
+  private fun ActiveWorkoutPlan.withRepCounting(
+    lookup: java.util.concurrent.FutureTask<Boolean>
+  ): ActiveWorkoutPlan {
+    val on = runCatching {
+      lookup.get(1_500, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }.getOrDefault(false)
+    if (!on) return this
+    return copy(
+      exercises = exercises.map { if (watchCanCount(it.name)) it.copy(countReps = true) else it }
+    )
+  }
+
+  /** `repCounting` is off by default and switched per platform; the watch follows mobile. */
+  internal fun repCountingChosen(body: String?): Boolean =
+    runCatching {
+      JSONObject(body.orEmpty())
+        .optJSONObject("feature_choices")
+        ?.optJSONObject("mobile")
+        ?.optBoolean("repCounting", false) == true
+    }.getOrDefault(false)
+
   internal fun resolvePresetSetNumber(ps: JSONObject, index: Int): Int =
     ps.optIntOrNull("set_number")?.takeIf { it > 0 } ?: (index + 1)
 
@@ -4697,6 +4732,7 @@ object WearDirectApiClient {
     if (!WearServerCredentialsStore.admitDirectRequest(context, creds, isAccountActive)) {
       return PresetWorkoutDirectResult.FailedBeforeCreate
     }
+    val repCounting = lookUpRepCounting(creds)
     val defaultWorkoutName = context.getString(R.string.workout_new_fallback_title)
     val defaultExerciseName = context.getString(R.string.workout_default_exercise_name)
     val cleanPreMintedId = preMintedSessionId?.trim()?.takeIf { it.isNotEmpty() }
@@ -4714,13 +4750,18 @@ object WearDirectApiClient {
           } else {
             null
           }
-          return resolveRecoveredPresetWorkoutResult(
+          val recovered = resolveRecoveredPresetWorkoutResult(
             sessionBody = existingRes.body,
             presetBody = optionalPresetBody,
             sessionId = cleanPreMintedId,
             defaultWorkoutName = defaultWorkoutName,
             defaultExerciseName = defaultExerciseName
           )
+          return if (recovered is PresetWorkoutDirectResult.Started) {
+            PresetWorkoutDirectResult.Started(recovered.plan.withRepCounting(repCounting))
+          } else {
+            recovered
+          }
         }
         existingRes.status == 404 -> {
           // Session was not yet created on the server; proceed to preset GET + POST create.
@@ -4820,7 +4861,7 @@ object WearDirectApiClient {
       fallbackSessionId = requestedSessionId,
       defaultWorkoutName = defaultWorkoutName,
       defaultExerciseName = defaultExerciseName
-    )
+    )?.withRepCounting(repCounting)
     return if (parsedPlan != null) {
       PresetWorkoutDirectResult.Started(parsedPlan)
     } else {

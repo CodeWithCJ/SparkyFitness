@@ -1050,6 +1050,7 @@ async function getExerciseBySourceAndSourceId(
 }
 
 interface ExerciseReferences {
+  guides?: string | number;
   entries: string;
   plans: string;
   presets: string;
@@ -1068,7 +1069,8 @@ async function otherExerciseReferences(exerciseId: string, userId: string) {
             WHERE a.exercise_id = $1 AND t.user_id != $2) AS plans,
          (SELECT count(*) FROM workout_preset_exercises e
             JOIN workout_presets p ON e.workout_preset_id = p.id
-            WHERE e.exercise_id = $1 AND p.user_id != $2) AS presets`,
+            WHERE e.exercise_id = $1 AND p.user_id != $2) AS presets,
+         (SELECT count(*) FROM exercise_movement_guides WHERE exercise_id = $1 AND user_id != $2) AS guides`,
       [exerciseId, userId]
     );
     return counts;
@@ -1122,7 +1124,8 @@ async function getExerciseDeletionImpact(
   const references = (counts: ExerciseReferences) =>
     Number(counts.entries) + Number(counts.plans) + Number(counts.presets);
   const currentUserReferences = references(own);
-  const otherUserReferences = references(other);
+  // Someone else's saved movement guide keeps the exercise too.
+  const otherUserReferences = references(other) + Number(other.guides ?? 0);
   return {
     exerciseEntriesCount: Number(own.entries) + Number(other.entries),
     workoutPlansCount: Number(own.plans) + Number(other.plans),

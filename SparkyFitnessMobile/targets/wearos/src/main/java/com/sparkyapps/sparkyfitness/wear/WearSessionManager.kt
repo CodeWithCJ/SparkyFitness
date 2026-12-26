@@ -1391,6 +1391,7 @@ class WearSessionManager private constructor(private val appContext: Context) :
     workoutStore.sensors = sensorsController
     workoutStore.checkInStore = checkInStore
     workoutStore.demoStore = demoStore
+    MotionRepRecorder(appContext, workoutStore).start()
     recordingStore.session = this
     recordingStore.sensors = sensorsController
     recordingStore.checkInStore = checkInStore

@@ -3787,6 +3787,10 @@
     "seasonal": {
       "title": "Seasonal effects",
       "description": "Snow around Christmas, fireworks around New Year, and your Year in Review on the Dashboard around them."
+    },
+    "repCounting": {
+      "title": "Rep counting (beta)",
+      "description": "Count reps with the camera and teach your own movement. You always confirm the number."
     }
   },
   "measurements": {
@@ -13568,7 +13572,8 @@
       "mood": "Mood check-in",
       "medication": "Medication dose",
       "injection": "Injection",
-      "symptom": "Symptom log"
+      "symptom": "Symptom log",
+      "movementGuide": "Movement guide"
     },
     "libraryNote": "Workouts, exercises, foods, meals, training programs and the training calendar saved on this phone are available offline. Programs and plans can be changed once you are connected. Everything else in the Library needs a connection.",
     "foodHeading": "Food and water kept offline",
@@ -14997,5 +15002,117 @@
       "exerciseLibrary": "Exercise Library",
       "externalProviders": "Shares External Providers"
     }
+  },
+  "repCounting": {
+    "check": {
+      "dark": "Too dark. Turn on a light.",
+      "noPerson": "Step into the picture",
+      "cutOff": "Move back so your whole body shows",
+      "jointHidden": "Turn slightly to the side",
+      "tooClose": "Step back",
+      "tooFar": "Come closer",
+      "tilted": "Stand the phone straight",
+      "personChanged": "Only one person in the picture, please",
+      "ready": "Hold still…",
+      "privacy": "Nothing is recorded or uploaded. Please do not film other people."
+    },
+    "paused": {
+      "noPerson": "Step back into the picture",
+      "hidden": "Part of you is hidden",
+      "settle": "Hold still a moment",
+      "thatIsMe": "Continue with me"
+    },
+    "unavailable": "This build of the app cannot count with the camera yet.",
+    "permission": "Camera access is needed to count reps. You can still log reps by hand.",
+    "openSettings": "Open Settings",
+    "switchCamera": "Switch camera",
+    "startAnyway": "Start anyway",
+    "shortReps_one": "{{count}} short, not counted",
+    "shortReps_other": "{{count}} short, not counted",
+    "counting": "reps",
+    "finish": "Finish set",
+    "confirm": {
+      "counted": "The camera counted about",
+      "unsure": "Not sure. Please check the number.",
+      "less": "One rep less",
+      "more": "One rep more",
+      "review": "Review movement",
+      "save": "Save set",
+      "done": "Done"
+    },
+    "tips": {
+      "shallower": "Not as deep as your guide",
+      "sameDepth": "Depth about the same",
+      "deeper": "Deeper than your guide",
+      "faster": "faster than usual",
+      "sameSpeed": "usual speed",
+      "slower": "slower than usual",
+      "slowing": "last reps slower"
+    },
+    "review": {
+      "tooFew": "At least 5 clear reps are needed",
+      "tooSmall": "That joint barely moved",
+      "saveFailed": "Could not save. Try again.",
+      "title": "Review movement",
+      "figure": "3D figure repeating your movement. Drag to turn.",
+      "approximate": "Approximate movement · drag to turn",
+      "pause": "Pause",
+      "play": "Play",
+      "add": "Add rep",
+      "remove": "Remove rep",
+      "trueCount": "Reps you did",
+      "match": "The marks match your count.",
+      "mismatch": "You did {{done}} but {{marked}} are marked. Add or remove marks.",
+      "save": "Save as my guide",
+      "savedOffline": "Saved on this phone",
+      "uploadsLater": "It uploads when your server can be reached.",
+      "yourVideo": "Your video"
+    },
+    "joint": {
+      "knee": "Knee",
+      "hip": "Hip",
+      "elbow": "Elbow",
+      "shoulder": "Shoulder"
+    },
+    "side": {
+      "clearer": "Clearer side",
+      "left": "Left",
+      "right": "Right"
+    },
+    "view": {
+      "front": "Front",
+      "diagonal": "Diagonal",
+      "side": "Side"
+    },
+    "video": {
+      "noPerson": "No person was found in that video",
+      "tooLong": "Trim the video to 2 minutes or less",
+      "failed": "That video could not be read",
+      "reading": "Reading video… {{percent}}%"
+    },
+    "guide": {
+      "reset": "Reset to default",
+      "resetConfirm": "This removes your saved guides for this exercise.",
+      "title": "Movement guide",
+      "camera": "Camera guide",
+      "learned_one": "Learned from {{count}} rep",
+      "learned_other": "Learned from {{count}} reps",
+      "notTaught": "Not taught yet. Record or pick a video of about 10 reps.",
+      "record": "Record",
+      "pickVideo": "Pick video",
+      "privacy": "Videos stay on this phone and are not kept by SparkyFitness. Only the movement guide is saved. Only use videos you may use.",
+      "replay": "One rep from your guide. Drag to turn."
+    },
+    "export": {
+      "failed": "Could not export",
+      "title": "Export recording",
+      "contents": "Body points, rep count, exercise name and phone type. No video or personal details.",
+      "none": "Record or pick a video first"
+    },
+    "menu": "Count reps with camera",
+    "camera": {
+      "title": "Count reps"
+    },
+    "cameraFailed": "The camera could not start"
   }
 }

@@ -883,7 +883,10 @@ private fun NewWorkoutSetScreen(
         )
       }
       currentStep != null -> {
-        val values = remember(currentStep, setValuesMap) { workoutStore.valuesFor(currentStep) }
+        val suggestedReps by workoutStore.suggestedRepsFlow.collectAsState()
+        val values = remember(currentStep, setValuesMap, suggestedReps) {
+          workoutStore.valuesFor(currentStep)
+        }
         val isCompleted = completedIds.contains(currentStep.setId)
         val unit = workoutStore.weightUnit
         val holdSec = values.durationSec ?: currentStep.targetDurationSec
@@ -1035,7 +1038,10 @@ private fun NewWorkoutSetScreen(
             }
             else -> {
               ValueTile(
-                label = stringResource(R.string.workout_new_field_reps),
+                label = stringResource(
+                  if (workoutStore.isRepsSuggested(currentStep.setId)) R.string.workout_new_field_about_reps
+                  else R.string.workout_new_field_reps
+                ),
                 value = formatNumberClean(values.reps),
                 suffix = null,
                 fill = if (standardTiles) SetTint.Blue.tile else SetTint.Blue.mixed(0.26f),
