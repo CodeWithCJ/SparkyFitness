@@ -1,4 +1,5 @@
 import { sendWorkoutEvent } from '../services/api/workoutEventsApi';
+import { liveRepsFor, useLiveRepsStore } from './liveRepsStore';
 import i18n, { formatLocalizedNumber } from '../localization/i18n';
 import type { TFunction } from 'i18next';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -1605,6 +1606,15 @@ function adoptAssumedSetValues(
     historyForExercise(state.previousSessionSets, exercise.exercise_id),
     state
   )[setIndex];
+  // The watch's count is what the phone shows in grey, so log that.
+  const { sessionId, startedAt } = useActiveWorkoutStore.getState();
+  const reps =
+    liveRepsFor(
+      useLiveRepsStore.getState().reading,
+      sessionId,
+      startedAt,
+      setId
+    ) ?? assumed.reps;
   const patch: ActiveSetPatch = cardio
     ? {
         duration: target.duration ?? assumed.duration ?? null,
@@ -1623,10 +1633,10 @@ function adoptAssumedSetValues(
               distance: target.distance ?? assumed.distance ?? null,
             }
           : modality === 'reps_only'
-            ? { reps: target.reps ?? assumed.reps }
+            ? { reps: target.reps ?? reps }
             : {
                 weight: target.weight ?? assumed.weight,
-                reps: target.reps ?? assumed.reps,
+                reps: target.reps ?? reps,
               };
   if (Object.values(patch).every((v) => v == null)) return session;
 

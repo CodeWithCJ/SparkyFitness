@@ -34,6 +34,14 @@ final class WorkoutSessionStore: ObservableObject {
     }
     /// Reps counted from the wrist, by set id. Below anything typed.
     @Published private(set) var suggestedReps: [String: Double] = [:]
+    /// The set whose wrist movement is being read now, or nil.
+    @Published var countingSetId: String?
+    /// True while the wrist is listening and has no number to show yet.
+    func isCountingReps(_ step: WorkoutStep) -> Bool {
+        let setId = step.plannedSet.setId
+        return countingSetId == setId && suggestedReps[setId] == nil
+            && editedValues[setId]?.reps == nil && !phoneRepsSetIds.contains(setId)
+    }
     /// Sets whose reps the phone changed after arming; the wrist leaves them.
     private var phoneRepsSetIds: Set<String> = []
     /// Edited weight/reps by set id. A set with no entry here is still on its
@@ -285,6 +293,15 @@ final class WorkoutSessionStore: ObservableObject {
         return step.plannedSet.setId
     }
 
+    /// The set to record now. Unlike counting, this includes the rest before
+    /// it, so reps begun early are not lost.
+    var repRecordingSetId: String? {
+        guard let step = currentStep, !isCompleted(step), !isTimed(step), !isCarry(step),
+              plan?.exercises.first(where: { $0.exerciseEntryId == step.exerciseEntryId })?.countReps == true
+        else { return nil }
+        return step.plannedSet.setId
+    }
+
     /// Takes a count from the wrist. One far from the plan is more likely
     /// walking or setting up than the set, so it is ignored.
     func suggestReps(_ reps: Int, for setId: String) {
@@ -292,13 +309,10 @@ final class WorkoutSessionStore: ObservableObject {
               !phoneRepsSetIds.contains(setId),
               let step = currentStep else { return }
         let planned = targetOverrides[setId]?.reps ?? step.plannedSet.targetReps
-        if let planned, Double(reps) > planned * 2 + 2 { return }
+        if let planned, Double(reps) > planned * 2 + 2 {
+            return
+        }
         if suggestedReps[setId] != Double(reps) { suggestedReps[setId] = Double(reps) }
-    }
-
-    /// Drops a count that no longer covers the whole set.
-    func clearSuggestedReps(for setId: String) {
-        if suggestedReps[setId] != nil { suggestedReps[setId] = nil }
     }
 
     /// Whether the reps shown for a set came from the wrist.
@@ -368,7 +382,9 @@ final class WorkoutSessionStore: ObservableObject {
         for step in steps {
             let setId = step.plannedSet.setId
             let before = targetOverrides[setId]?.reps ?? step.plannedSet.targetReps
-            if let reps = targets[setId]?.reps, reps != before {
+            // Only a typed number is an edit; last time's reps arriving late are not.
+            if targets[setId]?.repsTyped ?? (before != nil),
+               let reps = targets[setId]?.reps, reps != before {
                 phoneRepsSetIds.insert(setId)
                 suggestedReps[setId] = nil
             }

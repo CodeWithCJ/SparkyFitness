@@ -6,7 +6,13 @@ It is off until you turn on **Settings → Features → Rep counting**. The webs
 
 ## On the watch
 
-Apple Watch and Wear OS count while a strength set is open. When the watch is fairly sure, the reps field reads **About reps**. Press **Done** to keep the number, or change it first. A number you typed is never replaced.
+Apple Watch and Wear OS count while a strength set is open. While it listens, the reps field reads **Counting**. When the watch is fairly sure, it reads **About reps** with its number. Press **Done** to keep the number, or change it first. A number you typed is never replaced.
+
+The phone shows the same number on the current set as **Watch: about … reps** while the watch is in reach. In guided mode with voice on, it says once that your watch will suggest your reps.
+
+Get into position, stand still for about 5 seconds, then start: movement before that pause is not counted. Each set is counted on its own.
+
+Slow, gentle, sideways or held movements, as in many physiotherapy exercises, may be miscounted or not counted at all. The watch has mainly been tried on squats.
 
 It needs at least 3 steady reps, and it cannot count movements where your wrist stays still, such as a leg press. When it is not sure, you see your planned reps as usual.
 
@@ -27,9 +33,13 @@ In an active workout, open the exercise menu and choose **Count reps with camera
 | **Review movement**  | Your reps on a timeline, to fix the count                                                         |
 | **Save set**         | Logs the set                                                                                      |
 
+The big dots are your joints: **blue** marks the joint being counted and **green** the others. The website shows the same dots on your video.
+
 ## Movement guide: teach your own movement
 
 A guide tells the camera how **you** do an exercise. Open an exercise and choose **Movement guide**: on the phone pick a video to watch it back with the body points on it, or record with the camera (body points only, no video), on the website upload one (up to 2 minutes and 500 MB). About 10 reps works best.
+
+![Movement guide with a saved guide](/screenshots/exercises/cards/movement-guide.png)
 
 | Control                      | What it does                                                                                                |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -49,7 +59,7 @@ With no connection, a guide saved on the phone is kept there and uploads when yo
 
 ## Privacy
 
-The video is analysed on your phone or in your browser. It is never uploaded or kept. Only the small movement guide is saved on your server (a few numbers and the figure's body positions for one rep), and only you can read it. Please do not film other people.
+The video is analysed on your phone or in your browser. It is never uploaded or kept. Only the small movement guide is saved on your server (a few numbers, such as the joint and how far it moves), and only you can read it. Please do not film other people.
 
 ## Limits
 

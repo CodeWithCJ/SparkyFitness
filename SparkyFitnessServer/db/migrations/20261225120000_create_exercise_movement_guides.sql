@@ -3,8 +3,8 @@
 -- Date: 2026-12-25
 
 -- One row per person, exercise, source and view. guide holds a few numbers
--- validated by the API (shared saveMovementGuideBodySchema), with the 3D
--- figure's positions for one rep so it can be played again: never video.
+-- validated by the API (shared saveMovementGuideBodySchema): never video or
+-- body positions.
 CREATE TABLE IF NOT EXISTS public.exercise_movement_guides (
     id UUID DEFAULT gen_random_uuid() NOT NULL PRIMARY KEY,
     user_id UUID NOT NULL REFERENCES public."user"(id) ON DELETE CASCADE,

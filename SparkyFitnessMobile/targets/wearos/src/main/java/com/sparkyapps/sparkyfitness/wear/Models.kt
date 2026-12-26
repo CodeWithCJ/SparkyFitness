@@ -757,7 +757,9 @@ data class SetValues(
   val reps: Double? = null,
   val durationSec: Int? = null,
   val previousDurationSec: Int? = null,
-  val distanceKm: Double? = null
+  val distanceKm: Double? = null,
+  /** False when the phone filled reps in from history. Null from an older phone. */
+  val repsTyped: Boolean? = null
 )
 
 sealed class PhoneRest {

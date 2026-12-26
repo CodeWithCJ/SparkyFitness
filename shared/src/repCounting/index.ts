@@ -9,3 +9,4 @@ export * from './formTips.ts';
 export * from './motionCounter.ts';
 export * from './recordingFile.ts';
 export * from './review.ts';
+export * from './skeleton.ts';

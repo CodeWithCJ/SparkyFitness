@@ -1,6 +1,7 @@
 import Combine
 import CoreMotion
 import Foundation
+import WatchConnectivity
 
 /// Listens to the wrist during a set and offers a rep count (#2758). The
 /// number is only a suggestion on the reps box; anything typed wins. Readings
@@ -10,7 +11,7 @@ final class MotionRepRecorder {
     static let shared = MotionRepRecorder()
 
     private static let hertz = 50.0
-    /// Three minutes: longer than any set worth counting.
+    /// The last three minutes are counted: longer than any set worth counting.
     private static let maxSamples = 9000
 
     private let motion = CMMotionManager()
@@ -23,7 +24,9 @@ final class MotionRepRecorder {
     private var watching: AnyCancellable?
     private var setId: String?
     private var buffer: SampleBuffer?
-    private var recorded: Set<String> = []
+    /// Readings of sets not logged yet, so looking away does not lose them.
+    private var buffers: [String: SampleBuffer] = [:]
+    private var workout: String?
 
     /// Follows the workout from launch: records only while a set that can be
     /// counted is on screen and no rest is running.
@@ -33,27 +36,37 @@ final class MotionRepRecorder {
             .receive(on: DispatchQueue.main)
             .sink { [weak self, weak store] _ in
                 guard let self, let store else { return }
-                self.follow(store.repCountingSetId, store: store)
+                self.follow(store.repRecordingSetId, store: store)
                 self.buffer?.paused = store.plan?.pausedAt != nil
             }
     }
 
     private func follow(_ next: String?, store: WorkoutSessionStore) {
+        // A new workout reuses nothing, even when its set ids repeat.
+        let current = store.plan.map { "\($0.sessionId)|\(store.workoutStartedAt?.timeIntervalSince1970 ?? 0)" }
+        if current != workout {
+            workout = current
+            buffers = [:]
+            setId = nil
+            motion.stopDeviceMotionUpdates()
+        }
+        // A logged set starts over if it is undone.
+        for id in buffers.keys where store.completedSetIds.contains(id) {
+            buffers[id] = nil
+        }
         guard next != setId else { return }
         motion.stopDeviceMotionUpdates()
         setId = next
+        store.countingSetId = nil
         guard let next else { return }
-        // Coming back to a set would count only what follows, so offer none.
-        guard recorded.insert(next).inserted else {
-            store.clearSuggestedReps(for: next)
-            return
-        }
-        let buffer = SampleBuffer(limit: Self.maxSamples)
+        let buffer = buffers[next] ?? SampleBuffer(limit: Self.maxSamples)
+        buffers[next] = buffer
         buffer.paused = store.plan?.pausedAt != nil
         self.buffer = buffer
+        store.countingSetId = next
         motion.deviceMotionUpdateInterval = 1 / Self.hertz
         motion.startDeviceMotionUpdates(to: queue) { [weak store] data, _ in
-            guard let data, !buffer.paused, !buffer.full else { return }
+            guard let data, !buffer.paused else { return }
             buffer.samples.append(MotionSample(
                 timeMs: buffer.activeTime(data.timestamp * 1000),
                 ax: data.userAcceleration.x,
@@ -63,14 +76,21 @@ final class MotionRepRecorder {
                 ry: data.rotationRate.y,
                 rz: data.rotationRate.z
             ))
-            // Past the limit a count would cover only part of the set.
-            if buffer.full {
-                Task { @MainActor in store?.clearSuggestedReps(for: next) }
-                return
-            }
-            guard let estimate = buffer.estimateIfDue(), estimate.certain else { return }
+            buffer.trim()
+            guard let estimate = buffer.estimateIfDue() else { return }
+            guard estimate.certain else { return }
             Task { @MainActor in
                 store?.suggestReps(estimate.reps, for: next)
+                // The phone shows it too, only while it can hear us: a count
+                // that arrives late is no use.
+                if let reps = store?.suggestedReps[next], let sessionId = store?.plan?.sessionId,
+                   WCSession.default.activationState == .activated, WCSession.default.isReachable {
+                    WCSession.default.sendMessage(
+                        ["type": "liveReps", "sessionId": sessionId, "setId": next, "reps": Int(reps)],
+                        replyHandler: nil,
+                        errorHandler: nil
+                    )
+                }
             }
         }
     }
@@ -88,7 +108,11 @@ private final class SampleBuffer: @unchecked Sendable {
 
     init(limit: Int) { self.limit = limit }
 
-    var full: Bool { samples.count >= limit }
+    /// Keeps the latest readings, so a long wait before the set does not stop
+    /// the count.
+    func trim() {
+        if samples.count > limit { samples.removeFirst(500) }
+    }
 
     /// The reading's time with paused stretches taken out.
     func activeTime(_ rawMs: Double) -> Double {

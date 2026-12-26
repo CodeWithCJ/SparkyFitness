@@ -1706,6 +1706,8 @@ private struct CurrentSetView: View {
         case .reps:
             return store.isRepsSuggested(step)
                 ? String(localized: "watch.workout.field.aboutReps", defaultValue: "About reps").uppercased()
+                : store.isCountingReps(step)
+                ? String(localized: "watch.workout.field.counting", defaultValue: "Counting").uppercased()
                 : String(localized: "watch.workout.field.reps", defaultValue: "Reps").uppercased()
         case .distance: return String(localized: "watch.workout.field.distance", defaultValue: "Distance").uppercased()
         }

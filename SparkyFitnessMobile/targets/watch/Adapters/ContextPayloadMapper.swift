@@ -847,7 +847,8 @@ enum ContextPayloadMapper {
                 reps: doubleValue(raw["targetReps"]),
                 durationSec: intValue(raw["targetDurationSec"]),
                 previousDurationSec: intValue(raw["previousDurationSec"]),
-                distanceKm: doubleValue(raw["targetDistanceKm"])
+                distanceKm: doubleValue(raw["targetDistanceKm"]),
+                repsTyped: raw["repsTyped"] as? Bool
             )
         }
         // Sets already logged on the phone. Absent from an older phone build.

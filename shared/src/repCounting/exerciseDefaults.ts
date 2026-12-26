@@ -90,7 +90,7 @@ export function guessRepExercise(name: string): RepExercise | null {
 }
 
 const WRIST_STAYS_STILL =
-  /\b(leg (press(es)?|extensions?|curls?|raises?)|hamstring curls?|calf|push[\s-]?ups?|press[\s-]?ups?|planks?|crunch(es)?|sit[\s-]?ups?|hip thrusts?|glute bridges?|ankle|neck|hold|walk|run|cycling|bike)\b/;
+  /\b(leg (press(es)?|extensions?|curls?|raises?)|hamstring curls?|calf|push[\s-]?ups?|press[\s-]?ups?|planks?|hip thrusts?|glute bridges?|ankle|neck|hold|walk|run|cycling|bike)\b/;
 
 /** False where the wrist barely moves, so a watch must not guess a number. */
 export function watchCanCount(name: string): boolean {

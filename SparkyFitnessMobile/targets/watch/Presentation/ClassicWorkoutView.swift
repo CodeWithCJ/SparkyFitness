@@ -1350,6 +1350,8 @@ private struct CurrentSetView: View {
         case .weight: return unit == .lbs ? "LB" : "KG"
         case .reps: return store.isRepsSuggested(step)
                 ? String(localized: "watch.workout.field.aboutReps", defaultValue: "About reps").uppercased()
+                : store.isCountingReps(step)
+                ? String(localized: "watch.workout.field.counting", defaultValue: "Counting").uppercased()
                 : "REPS"
         case .distance: return carryUnit.title
         }

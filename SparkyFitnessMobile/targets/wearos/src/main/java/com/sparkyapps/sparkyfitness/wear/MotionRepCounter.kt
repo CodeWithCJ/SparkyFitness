@@ -41,6 +41,9 @@ object MotionRepCounter {
   /** Below these a channel is only noise. */
   private const val MIN_ACCEL_SPREAD = 0.04
   private const val MIN_TURN_SPREAD = 0.15
+  private const val STILL_GAP_MS = 4000.0
+  private const val STILL_ACCEL = 0.08
+  private const val STILL_TURN = 0.5
 
   private val NONE = MotionEstimate(0, 0, false)
 
@@ -157,7 +160,41 @@ object MotionRepCounter {
   }
 
   /** Reps in everything recorded since the set began. */
+  /** Stretches of movement, split wherever the wrist was still for a while. */
+  private fun movingBlocks(samples: List<MotionSample>): List<IntRange> {
+    val blocks = mutableListOf<IntRange>()
+    var first = 0
+    var last = -1
+    samples.forEachIndexed { i, s ->
+      val still = sqrt(s.ax * s.ax + s.ay * s.ay + s.az * s.az) < STILL_ACCEL &&
+        sqrt(s.rx * s.rx + s.ry * s.ry + s.rz * s.rz) < STILL_TURN
+      if (still) return@forEachIndexed
+      if (last >= 0 && s.timeMs - samples[last].timeMs >= STILL_GAP_MS) {
+        blocks.add(first..last)
+        first = i
+      }
+      last = i
+    }
+    blocks.add(first..samples.lastIndex)
+    return blocks
+  }
+
+  /**
+   * Reps in the latest steady stretch since the set began, so a later jolt or
+   * the walk before it is not added to the set.
+   */
   fun estimate(samples: List<MotionSample>): MotionEstimate {
+    val blocks = movingBlocks(samples)
+    var latest = NONE
+    for (i in blocks.indices.reversed()) {
+      val found = estimateBlock(samples.subList(blocks[i].first, blocks[i].last + 1))
+      if (found.certain) return found
+      if (i == blocks.lastIndex) latest = found
+    }
+    return latest
+  }
+
+  private fun estimateBlock(samples: List<MotionSample>): MotionEstimate {
     if (samples.size < 2) return NONE
     var bestValues: DoubleArray? = null
     var bestLag = 0
@@ -190,7 +227,7 @@ object MotionRepCounter {
 /** Kept the same as `watchCanCount` in shared/src/repCounting/exerciseDefaults.ts. */
 private val WRIST_STAYS_STILL = Regex(
   "\\b(leg (press(es)?|extensions?|curls?|raises?)|hamstring curls?|calf|push[\\s-]?ups?|press[\\s-]?ups?|" +
-    "planks?|crunch(es)?|sit[\\s-]?ups?|hip thrusts?|glute bridges?|ankle|neck|hold|walk|run|cycling|bike)\\b"
+    "planks?|hip thrusts?|glute bridges?|ankle|neck|hold|walk|run|cycling|bike)\\b"
 )
 
 /** False where the wrist barely moves, so the watch must not guess a number. */

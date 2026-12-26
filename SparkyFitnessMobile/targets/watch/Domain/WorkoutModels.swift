@@ -294,6 +294,8 @@ struct SetValues: Codable, Equatable {
     var previousDurationSec: Int? = nil
     /// A carry's distance in km. Nil leaves the plan's value.
     var distanceKm: Double? = nil
+    /// False when the phone filled `reps` in from history. Nil from an older phone.
+    var repsTyped: Bool? = nil
 }
 
 /// The phone's rest timer, as carried by a `setTargets` update.

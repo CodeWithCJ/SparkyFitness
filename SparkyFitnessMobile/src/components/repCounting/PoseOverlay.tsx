@@ -1,25 +1,10 @@
 import { memo } from 'react';
 import Svg, { Circle, Line } from 'react-native-svg';
 import {
-  JOINT_LANDMARKS,
-  MIN_LANDMARK_VISIBILITY,
+  poseSkeleton,
   type PoseLandmark,
   type RepJoint,
 } from '@workspace/shared';
-
-const BONES: readonly (readonly [number, number])[] = [
-  [11, 12],
-  [23, 24],
-  ...[0, 1].flatMap((side): [number, number][] => [
-    [11 + side, 13 + side],
-    [13 + side, 15 + side],
-    [11 + side, 23 + side],
-    [23 + side, 25 + side],
-    [25 + side, 27 + side],
-    [27 + side, 31 + side],
-  ]),
-];
-const DOTS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
 
 interface Props {
   landmarks: PoseLandmark[];
@@ -28,38 +13,42 @@ interface Props {
   height: number;
 }
 
+/** Radius of each kind of dot, and its colour. Both sit on video. */
+const DOT = {
+  joint: { r: 5.5, fill: '#62f08a' },
+  counted: { r: 7.5, fill: '#3b7bff' },
+  middle: { r: 3.5, fill: '#62f08a' },
+};
+
 /** Body dots over the camera picture. Colors sit on video, so they are fixed. */
 function PoseOverlay({ landmarks, joint, width, height }: Props) {
-  if (landmarks.length < 33) return null;
-  const seen = (i: number) =>
-    landmarks[i].visibility >= MIN_LANDMARK_VISIBILITY;
-  const counted = [
-    JOINT_LANDMARKS[joint].left[1],
-    JOINT_LANDMARKS[joint].right[1],
-  ];
+  const { lines, dots } = poseSkeleton(landmarks, joint);
+  if (dots.length === 0) return null;
   return (
     <Svg width={width} height={height} pointerEvents="none">
-      {BONES.filter(([a, b]) => seen(a) && seen(b)).map(([a, b]) => (
+      {lines.map(({ key, from, to }) => (
         <Line
-          key={`${a}-${b}`}
-          x1={landmarks[a].x * width}
-          y1={landmarks[a].y * height}
-          x2={landmarks[b].x * width}
-          y2={landmarks[b].y * height}
+          key={key}
+          x1={from.x * width}
+          y1={from.y * height}
+          x2={to.x * width}
+          y2={to.y * height}
           stroke="white"
           strokeWidth={3}
-          strokeOpacity={0.85}
+          strokeLinecap="round"
+          strokeDasharray="0.1 8"
         />
       ))}
-      {DOTS.filter(seen).map((i) => (
+      {dots.map(({ key, x, y, kind }) => (
         <Circle
-          key={i}
-          cx={landmarks[i].x * width}
-          cy={landmarks[i].y * height}
-          r={counted.includes(i) ? 9 : 6}
-          fill={counted.includes(i) ? '#3b7bff' : 'white'}
-          stroke="#17263f"
-          strokeWidth={2}
+          key={key}
+          cx={x * width}
+          cy={y * height}
+          r={DOT[kind].r}
+          fill={DOT[kind].fill}
+          stroke="#101722"
+          strokeOpacity={0.75}
+          strokeWidth={3.5}
         />
       ))}
     </Svg>

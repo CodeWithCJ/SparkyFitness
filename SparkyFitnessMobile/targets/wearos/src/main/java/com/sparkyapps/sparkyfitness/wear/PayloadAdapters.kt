@@ -657,7 +657,8 @@ object ContextPayloadMapper {
         reps = raw.optDoubleOrNull("targetReps"),
         durationSec = raw.optIntOrNull("targetDurationSec"),
         previousDurationSec = raw.optIntOrNull("previousDurationSec"),
-        distanceKm = raw.optDoubleOrNull("targetDistanceKm")
+        distanceKm = raw.optDoubleOrNull("targetDistanceKm"),
+        repsTyped = raw.optBooleanOrNull("repsTyped")
       )
     }
     val completed = obj.optStringList("completedSetIds").toSet()

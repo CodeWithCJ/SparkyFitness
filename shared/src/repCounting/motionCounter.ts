@@ -33,6 +33,10 @@ const MIN_CORRELATION = 0.45;
 /** Below these a channel is only noise. */
 const MIN_ACCEL_SPREAD = 0.04;
 const MIN_TURN_SPREAD = 0.15;
+/** A wrist still this long separates getting ready from the set. */
+const STILL_GAP_MS = 4000;
+const STILL_ACCEL = 0.08;
+const STILL_TURN = 0.5;
 
 const NONE: MotionEstimate = { reps: 0, periodMs: 0, certain: false };
 const CHANNELS = ['ax', 'ay', 'az', 'rx', 'ry', 'rz'] as const;
@@ -147,8 +151,45 @@ function activeSpan(values: readonly number[]): [number, number] {
   return [from, to + 1];
 }
 
-/** Reps in everything recorded since the set began. */
+/** Stretches of movement, split wherever the wrist was still for a while. */
+function movingBlocks(samples: readonly MotionSample[]): [number, number][] {
+  const blocks: [number, number][] = [];
+  let first = 0;
+  let last = -1;
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i]!;
+    if (
+      Math.sqrt(s.ax * s.ax + s.ay * s.ay + s.az * s.az) < STILL_ACCEL &&
+      Math.sqrt(s.rx * s.rx + s.ry * s.ry + s.rz * s.rz) < STILL_TURN
+    ) {
+      continue;
+    }
+    if (last >= 0 && s.timeMs - samples[last]!.timeMs >= STILL_GAP_MS) {
+      blocks.push([first, last + 1]);
+      first = i;
+    }
+    last = i;
+  }
+  blocks.push([first, samples.length]);
+  return blocks;
+}
+
+/**
+ * Reps in the latest steady stretch since the set began, so a later jolt or
+ * the walk before it is not added to the set.
+ */
 export function estimateReps(samples: readonly MotionSample[]): MotionEstimate {
+  const blocks = movingBlocks(samples);
+  let latest = NONE;
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const found = estimateBlock(samples.slice(...blocks[i]!));
+    if (found.certain) return found;
+    if (i === blocks.length - 1) latest = found;
+  }
+  return latest;
+}
+
+function estimateBlock(samples: readonly MotionSample[]): MotionEstimate {
   if (samples.length < 2) return NONE;
   let best: { values: number[]; lag: number; score: number } | null = null;
   for (const channel of CHANNELS) {

@@ -36,6 +36,10 @@ enum MotionRepCounter {
     /// Below these a channel is only noise.
     private static let minAccelSpread = 0.04
     private static let minTurnSpread = 0.15
+    /// A wrist still this long separates getting ready from the set.
+    private static let stillGapMs = 4000.0
+    private static let stillAccel = 0.08
+    private static let stillTurn = 0.5
 
     private static let channels: [(path: KeyPath<MotionSample, Double>, floor: Double)] = [
         (\.ax, minAccelSpread), (\.ay, minAccelSpread), (\.az, minAccelSpread),
@@ -150,8 +154,40 @@ enum MotionRepCounter {
         return from..<(to + 1)
     }
 
-    /// Reps in everything recorded since the set began.
+    /// Stretches of movement, split wherever the wrist was still for a while.
+    private static func movingBlocks(_ samples: [MotionSample]) -> [Range<Int>] {
+        var blocks: [Range<Int>] = []
+        var first = 0
+        var last = -1
+        for (i, s) in samples.enumerated() {
+            if (s.ax * s.ax + s.ay * s.ay + s.az * s.az).squareRoot() < stillAccel
+                && (s.rx * s.rx + s.ry * s.ry + s.rz * s.rz).squareRoot() < stillTurn {
+                continue
+            }
+            if last >= 0 && s.timeMs - samples[last].timeMs >= stillGapMs {
+                blocks.append(first..<(last + 1))
+                first = i
+            }
+            last = i
+        }
+        blocks.append(first..<samples.count)
+        return blocks
+    }
+
+    /// Reps in the latest steady stretch since the set began, so a later jolt
+    /// or the walk before it is not added to the set.
     static func estimate(_ samples: [MotionSample]) -> MotionEstimate {
+        let blocks = movingBlocks(samples)
+        var latest = MotionEstimate.none
+        for (i, block) in blocks.enumerated().reversed() {
+            let found = estimateBlock(Array(samples[block]))
+            if found.certain { return found }
+            if i == blocks.count - 1 { latest = found }
+        }
+        return latest
+    }
+
+    private static func estimateBlock(_ samples: [MotionSample]) -> MotionEstimate {
         guard samples.count >= 2 else { return .none }
         var best: (values: [Double], lag: Int, score: Double)?
         for channel in channels {

@@ -13,6 +13,8 @@ import {
   type BodySide,
   type CameraView,
   type RepJoint,
+  poseSkeleton,
+  type PoseLandmark,
 } from '@workspace/shared';
 import { ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -42,23 +44,73 @@ interface Props {
   onClose: () => void;
 }
 
-const BONES: readonly (readonly [number, number])[] = [
-  [11, 12],
-  [23, 24],
-  [11, 13],
-  [13, 15],
-  [12, 14],
-  [14, 16],
-  [11, 23],
-  [12, 24],
-  [23, 25],
-  [25, 27],
-  [24, 26],
-  [26, 28],
-];
-
 const selectClass =
   'mt-1 block h-10 w-full rounded-md border border-input bg-background px-2 text-sm';
+
+/** Width of each kind of dot, and its colour. Both sit on video. */
+const DOT = {
+  joint: { size: 9, fill: '#62f08a' },
+  counted: { size: 13, fill: '#3b7bff' },
+  middle: { size: 6, fill: '#62f08a' },
+};
+
+/**
+ * The body lines and joint dots over the video. A dot is a zero-length line
+ * with a round end, so it stays round when the picture is stretched.
+ */
+function PoseDrawing({
+  landmarks,
+  joint,
+}: {
+  landmarks: PoseLandmark[];
+  joint: RepJoint;
+}) {
+  const { lines, dots } = poseSkeleton(landmarks, joint);
+  const round = {
+    vectorEffect: 'non-scaling-stroke' as const,
+    strokeLinecap: 'round' as const,
+  };
+  return (
+    <>
+      {lines.map(({ key, from, to }) => (
+        <line
+          key={key}
+          x1={from.x}
+          y1={from.y}
+          x2={to.x}
+          y2={to.y}
+          {...round}
+          stroke="white"
+          strokeWidth={3}
+          strokeDasharray="0.1 8"
+        />
+      ))}
+      {dots.map(({ key, x, y, kind }) => (
+        <g key={key}>
+          <line
+            x1={x}
+            y1={y}
+            x2={x}
+            y2={y}
+            {...round}
+            stroke="#101722"
+            strokeOpacity={0.75}
+            strokeWidth={DOT[kind].size + 5}
+          />
+          <line
+            x1={x}
+            y1={y}
+            x2={x}
+            y2={y}
+            {...round}
+            stroke={DOT[kind].fill}
+            strokeWidth={DOT[kind].size}
+          />
+        </g>
+      ))}
+    </>
+  );
+}
 
 export default function MovementGuideDialog({
   exerciseId,
@@ -367,20 +419,9 @@ export default function MovementGuideDialog({
                   preserveAspectRatio="none"
                   className="pointer-events-none absolute inset-0 h-full w-full"
                 >
-                  {frame &&
-                    frame.landmarks.length >= 33 &&
-                    BONES.map(([a, b]) => (
-                      <line
-                        key={`${a}-${b}`}
-                        x1={frame.landmarks[a]!.x}
-                        y1={frame.landmarks[a]!.y}
-                        x2={frame.landmarks[b]!.x}
-                        y2={frame.landmarks[b]!.y}
-                        stroke="white"
-                        strokeWidth={2}
-                        vectorEffect="non-scaling-stroke"
-                      />
-                    ))}
+                  {frame && frame.landmarks.length >= 33 && (
+                    <PoseDrawing landmarks={frame.landmarks} joint={joint} />
+                  )}
                 </svg>
               </div>
             </div>

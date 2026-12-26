@@ -364,6 +364,7 @@
 "watch.workout.field.added" = "Added";
 "watch.workout.field.assisted" = "Assisted";
 "watch.workout.field.distance" = "Distance";
+"watch.workout.field.counting" = "Counting";
 "watch.workout.field.reps" = "Reps";
 "watch.workout.field.weight" = "Weight";
 "watch.workout.heartRateReading" = "Heart rate %@";

@@ -884,6 +884,7 @@ private fun NewWorkoutSetScreen(
       }
       currentStep != null -> {
         val suggestedReps by workoutStore.suggestedRepsFlow.collectAsState()
+        val countingSetId by workoutStore.countingSetIdFlow.collectAsState()
         val values = remember(currentStep, setValuesMap, suggestedReps) {
           workoutStore.valuesFor(currentStep)
         }
@@ -1039,8 +1040,11 @@ private fun NewWorkoutSetScreen(
             else -> {
               ValueTile(
                 label = stringResource(
-                  if (workoutStore.isRepsSuggested(currentStep.setId)) R.string.workout_new_field_about_reps
-                  else R.string.workout_new_field_reps
+                  when {
+                    workoutStore.isRepsSuggested(currentStep.setId) -> R.string.workout_new_field_about_reps
+                    countingSetId == currentStep.setId -> R.string.workout_new_field_counting
+                    else -> R.string.workout_new_field_reps
+                  }
                 ),
                 value = formatNumberClean(values.reps),
                 suffix = null,

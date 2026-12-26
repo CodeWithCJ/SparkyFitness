@@ -280,6 +280,15 @@ function isRepCountingOn(): boolean {
   return featureOnState('repCounting', response) === 'on';
 }
 
+/** True when a watch within reach will suggest this exercise's reps. */
+export function watchWillCount(exerciseName: string): boolean {
+  return (
+    isRepCountingOn() &&
+    watchCanCount(exerciseName) &&
+    WatchConnectivity?.isReachable?.() === true
+  );
+}
+
 /**
  * Builds the plan a paired Apple Watch's Workout tab is armed with, from the
  * session and derived state `startWorkout` just committed to the store —

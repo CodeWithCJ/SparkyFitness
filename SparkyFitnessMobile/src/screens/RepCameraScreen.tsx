@@ -67,6 +67,7 @@ export default function RepCameraScreen({ navigation, route }: Props) {
   const { guides } = useMovementGuides(exerciseId);
   const guide = guides.find((g) => g.source === 'camera')?.guide as
     CameraGuide | undefined;
+  const joint = guide?.joint ?? defaults.joint;
 
   const [permission, requestPermission] = useCameraPermissions();
   const [facing, setFacing] = useState<'front' | 'back'>('front');
@@ -158,8 +159,8 @@ export default function RepCameraScreen({ navigation, route }: Props) {
       setDark(nativeEvent.brightness < DARK_BELOW);
       if (phase === 'check') {
         const framing = checkFraming(next, {
-          joint: defaults.joint,
-          sideRule: defaults.sideRule,
+          joint,
+          sideRule: guide?.sideRule ?? defaults.sideRule,
           aspectRatio: nativeEvent.aspectRatio,
           deviceRollDegrees: roll.current,
         });
@@ -183,7 +184,7 @@ export default function RepCameraScreen({ navigation, route }: Props) {
         Speech.speak(String(state.count));
       }
     },
-    [phase, defaults, beginCountdown]
+    [phase, defaults, guide, joint, beginCountdown]
   );
 
   const finish = () => {
@@ -360,7 +361,7 @@ export default function RepCameraScreen({ navigation, route }: Props) {
             {frame && (
               <PoseOverlay
                 landmarks={frame.landmarks}
-                joint={defaults.joint}
+                joint={joint}
                 width={boxWidth}
                 height={boxHeight}
               />
@@ -377,6 +378,14 @@ export default function RepCameraScreen({ navigation, route }: Props) {
         )}
         {phase === 'check' && (
           <>
+            {!exercise && !guide && (
+              <Text className="text-text-secondary text-center text-sm">
+                {t('repCounting.unknownExercise', {
+                  defaultValue:
+                    'This exercise is not one the camera knows, so it watches your knees. Save a movement guide to choose the joint.',
+                })}
+              </Text>
+            )}
             <View>
               <Text className="text-text-primary text-2xl font-bold">
                 {problem}

@@ -6228,6 +6228,14 @@ class WorkoutSessionStore(private val context: Context) {
   /** Sets whose reps the phone changed after arming; the wrist leaves them. */
   private val phoneRepsSetIds = mutableSetOf<String>()
 
+  /** The set whose wrist movement is being read now, or null. */
+  private val _countingSetId = MutableStateFlow<String?>(null)
+  val countingSetIdFlow: StateFlow<String?> = _countingSetId.asStateFlow()
+
+  fun setCountingSetId(setId: String?) {
+    _countingSetId.value = setId
+  }
+
   fun isWorkoutPaused(): Boolean = _plan.value?.pausedAtMs != null
 
   /** Drops a count that no longer covers the whole set. */
@@ -6255,7 +6263,19 @@ class WorkoutSessionStore(private val context: Context) {
     combine(
       combine(_phase, _steps, _stepIndex, _completedSetIds, _setValues) { _, _, _, _, _ -> },
       _plan
-    ) { _, _ -> repCountingSetId() }.distinctUntilChanged()
+    ) { _, _ -> repRecordingSetId() }.distinctUntilChanged()
+
+  /**
+   * The set to record now. Unlike counting, this includes the rest before it,
+   * so reps begun early are not lost.
+   */
+  fun repRecordingSetId(): String? {
+    if (_phase.value != Phase.ACTIVE_SET && _phase.value != Phase.REST) return null
+    val step = currentStep ?: return null
+    if (step.timed || step.carry || isCompleted(step)) return null
+    val exercise = _plan.value?.exercises?.firstOrNull { it.exerciseEntryId == step.exerciseEntryId }
+    return if (exercise?.countReps == true) step.setId else null
+  }
 
   /** A counted number for the open set. It is only a suggestion: a typed number wins. */
   fun suggestReps(reps: Int, setId: String) {
@@ -6692,8 +6712,10 @@ class WorkoutSessionStore(private val context: Context) {
     val repsBefore = _steps.value.associate { it.setId to it.targetReps }
     val updatedSteps = applyTargetOverrides(flattenSteps(curPlan))
     _steps.value = updatedSteps
+    // Only a typed number is an edit; last time's reps arriving late are not.
     val typedOnPhone = updatedSteps.filter {
-      it.setId in repsBefore && it.targetReps != repsBefore[it.setId]
+      val typed = update.targets[it.setId]?.repsTyped ?: (repsBefore[it.setId] != null)
+      it.setId in repsBefore && typed && it.targetReps != repsBefore[it.setId]
     }.map { it.setId }
     phoneRepsSetIds.addAll(typedOnPhone)
     typedOnPhone.forEach { clearSuggestedReps(it) }

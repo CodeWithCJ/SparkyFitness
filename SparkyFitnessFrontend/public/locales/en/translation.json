@@ -10223,6 +10223,7 @@
       "setStartSeconds_one": "{{name}}. {{count}} second.",
       "setStartSeconds_other": "{{name}}. {{count}} seconds.",
       "setStartOpen": "{{name}}.",
+      "watchCounts": "Your watch will suggest your reps.",
       "halfway": "Halfway.",
       "rest_one": "Rest. {{count}} second.",
       "rest_other": "Rest. {{count}} seconds.",

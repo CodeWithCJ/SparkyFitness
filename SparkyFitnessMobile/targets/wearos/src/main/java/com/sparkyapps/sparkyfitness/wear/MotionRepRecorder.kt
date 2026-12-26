@@ -16,12 +16,19 @@ import kotlinx.coroutines.launch
  * Reads the wrist while a set the phone asked to count is open, and suggests the
  * number of reps (#2758). Readings stay in memory and are dropped with the set.
  */
-class MotionRepRecorder(context: Context, private val store: WorkoutSessionStore) {
+class MotionRepRecorder(
+  context: Context,
+  private val store: WorkoutSessionStore,
+  /** Tells the phone, which shows the same count. */
+  private val onCount: (setId: String, reps: Int) -> Unit
+) {
   private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var thread: HandlerThread? = null
   private var listener: SensorEventListener? = null
-  private val recorded = mutableSetOf<String>()
+  /** Readings of sets not logged yet, so looking away does not lose them. */
+  private val listeners = mutableMapOf<String, SetListener>()
+  private var workout: String? = null
 
   fun start() {
     scope.launch { store.repCountingSetIds().collect { record(it) } }
@@ -29,20 +36,25 @@ class MotionRepRecorder(context: Context, private val store: WorkoutSessionStore
 
   private fun record(setId: String?) {
     stop()
+    store.setCountingSetId(null)
     if (setId == null) return
-    // Coming back to a set would count only what follows, so offer none.
-    if (!recorded.add(setId)) {
-      store.clearSuggestedReps(setId)
-      return
+    // A new workout reuses nothing, even when its set ids repeat.
+    val current = store.plan.value?.let { "${it.sessionId}|${store.workoutStartedAtMs.value}" }
+    if (current != workout) {
+      workout = current
+      listeners.clear()
     }
+    // A logged set starts over if it is undone.
+    listeners.keys.removeAll { it in store.completedSetIdsFlow.value }
     val manager = sensorManager ?: return
     val acceleration = manager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) ?: return
     val gyroscope = manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
     val sensorThread = HandlerThread("rep-counting").also { it.start() }
     val handler = Handler(sensorThread.looper)
-    val setListener = SetListener(setId)
+    val setListener = listeners.getOrPut(setId) { SetListener(setId) }
     manager.registerListener(setListener, acceleration, SAMPLE_PERIOD_US, handler)
     gyroscope?.let { manager.registerListener(setListener, it, SAMPLE_PERIOD_US, handler) }
+    store.setCountingSetId(setId)
     thread = sensorThread
     listener = setListener
   }
@@ -60,17 +72,10 @@ class MotionRepRecorder(context: Context, private val store: WorkoutSessionStore
     private var turning = floatArrayOf(0f, 0f, 0f)
     private var lastRawMs = 0.0
     private var skippedMs = 0.0
-    private var dropped = false
 
     override fun onSensorChanged(event: SensorEvent) {
       if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
         turning = event.values.copyOf()
-        return
-      }
-      // Past the limit a count would cover only part of the set.
-      if (samples.size >= MAX_SAMPLES) {
-        if (!dropped) scope.launch { store.clearSuggestedReps(setId) }
-        dropped = true
         return
       }
       if (store.isWorkoutPaused()) return
@@ -88,9 +93,16 @@ class MotionRepRecorder(context: Context, private val store: WorkoutSessionStore
           rz = turning[2].toDouble()
         )
       )
+      // The latest readings only, so a long wait before the set does not stop
+      // the count.
+      if (samples.size > MAX_SAMPLES) samples.subList(0, 500).clear()
       if (samples.size % ESTIMATE_EVERY != 0) return
       val estimate = MotionRepCounter.estimate(samples)
-      if (estimate.certain) scope.launch { store.suggestReps(estimate.reps, setId) }
+      if (!estimate.certain) return
+      scope.launch {
+        store.suggestReps(estimate.reps, setId)
+        store.suggestedRepsFlow.value[setId]?.let { onCount(setId, it) }
+      }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
