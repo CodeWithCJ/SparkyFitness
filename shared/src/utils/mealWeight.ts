@@ -82,6 +82,23 @@ export function roundMealWeightForDisplay(
   return roundTo(value, 1);
 }
 
+export function formatMealWeightInput(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '';
+  return Number(value.toPrecision(6))
+    .toFixed(12)
+    .replace(/(\.\d*?)0+$/, '$1')
+    .replace(/\.$/, '');
+}
+
+export function isSameMealWeightInput(
+  a: number | null,
+  b: number | null
+): boolean {
+  if (a === null || b === null) return a === b;
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+  return formatMealWeightInput(a) === formatMealWeightInput(b);
+}
+
 export function convertMealWeight(
   amount: number,
   fromUnit: MealWeightUnit,
@@ -93,7 +110,7 @@ export function convertMealWeight(
   // so 1 fromUnit = factor toUnits when baseUnit=toUnit, targetUnit=fromUnit.
   const factor = getConversionFactor(toUnit, fromUnit);
   if (factor === null || factor <= 0) return amount;
-  return roundMealWeightForDisplay(amount * factor, toUnit);
+  return amount * factor;
 }
 
 export interface MealWeightIngredientInput {
@@ -189,10 +206,7 @@ export function resolveMealBatchWeight(params: {
 
   const ingredientsWeightInUnit =
     Number.isFinite(ingredientsWeightGrams) && ingredientsWeightGrams > 0
-      ? roundMealWeightForDisplay(
-          convertMealWeight(ingredientsWeightGrams, 'g', targetUnit),
-          targetUnit
-        )
+      ? convertMealWeight(ingredientsWeightGrams, 'g', targetUnit)
       : null;
 
   if (templateWeightInUnit !== null) {
@@ -255,7 +269,5 @@ export function convertMealPortionOnUnitSwitch(params: {
   const ratio = currentQuantity / fromTotalAmount;
   const converted = ratio * toTotalAmount;
   if (!Number.isFinite(converted) || converted <= 0) return null;
-  return toWeight
-    ? roundMealWeightForDisplay(converted, toWeight)
-    : roundTo(converted, 2);
+  return converted;
 }

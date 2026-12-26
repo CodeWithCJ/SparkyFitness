@@ -6047,11 +6047,15 @@ describe('FoodEntryAddScreen', () => {
           unit: 'g',
           quantity: 350,
           entry_total_servings: 700,
+          foods: expect.arrayContaining([
+            expect.objectContaining({ food_id: 'beef-1', quantity: 500 }),
+            expect.objectContaining({ food_id: 'broth-1', quantity: 200 }),
+          ]),
         })
       );
     });
 
-    it('lets the user override total dish weight and reset back to the ingredient sum', () => {
+    it('lets the user override total dish weight, retains it across unit switches, and resets back to the ingredient sum', () => {
       const screen = renderScreen({
         item: mealToFoodInfo(
           chiliMeal as unknown as Parameters<typeof mealToFoodInfo>[0]
@@ -6064,13 +6068,46 @@ describe('FoodEntryAddScreen', () => {
       expect(batchInput.props.value).toBe('700');
 
       fireEvent.changeText(batchInput, '620');
+      fireEvent.changeText(screen.getByTestId('quantity-input'), '310');
       expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
         '620'
       );
 
+      // Switching through serving and back to g preserves the custom 620 g batch and 310 g portion.
+      fireEvent.press(screen.getByText('serving'));
+      expect(screen.getByTestId('quantity-input').props.value).toBe('2');
+
+      fireEvent.press(screen.getByText('g'));
+      expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
+        '620'
+      );
+      expect(screen.getByTestId('quantity-input').props.value).toBe('310');
+
       fireEvent.press(screen.getByText('Use ingredient sum (700 g)'));
       expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
         '700'
+      );
+    });
+
+    it('keeps a 1 g portion positive when switched to oz so Add Meal stays enabled', () => {
+      const screen = renderScreen({
+        item: mealToFoodInfo(
+          chiliMeal as unknown as Parameters<typeof mealToFoodInfo>[0]
+        ),
+      });
+
+      fireEvent.press(screen.getByText('g'));
+      fireEvent.changeText(screen.getByTestId('quantity-input'), '1');
+      fireEvent.press(screen.getByText('oz'));
+
+      expect(
+        Number(screen.getByTestId('quantity-input').props.value)
+      ).toBeGreaterThan(0);
+      fireEvent.press(screen.getByText('Add Meal'));
+      expect(mockAddMeal).toHaveBeenCalledWith(
+        expect.objectContaining({
+          unit: 'oz',
+        })
       );
     });
   });

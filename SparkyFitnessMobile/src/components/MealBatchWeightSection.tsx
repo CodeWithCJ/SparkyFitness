@@ -1,11 +1,15 @@
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import type {
-  MealWeightUnit,
-  ResolvedMealBatchWeight,
+import {
+  formatMealWeightInput,
+  isSameMealWeightInput,
+  roundMealWeightForDisplay,
+  type MealWeightUnit,
+  type ResolvedMealBatchWeight,
 } from '@workspace/shared';
 import FormInput from './FormInput';
+import { formatLocalizedNumber } from '../localization';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
 
 interface MealBatchWeightSectionProps {
@@ -35,10 +39,10 @@ const MealBatchWeightSection: React.FC<MealBatchWeightSectionProps> = ({
 
   const showTemplateChip =
     resolved.templateWeightInUnit !== null &&
-    currentValue !== resolved.templateWeightInUnit;
+    !isSameMealWeightInput(currentValue, resolved.templateWeightInUnit);
   const showIngredientsChip =
     resolved.ingredientsWeightInUnit !== null &&
-    currentValue !== resolved.ingredientsWeightInUnit;
+    !isSameMealWeightInput(currentValue, resolved.ingredientsWeightInUnit);
 
   return (
     <View className="mt-3 gap-2">
@@ -66,13 +70,13 @@ const MealBatchWeightSection: React.FC<MealBatchWeightSectionProps> = ({
 
       {showTemplateChip || showIngredientsChip ? (
         <View className="flex-row flex-wrap gap-2">
-          {showTemplateChip ? (
+          {showTemplateChip && resolved.templateWeightInUnit !== null ? (
             <TouchableOpacity
               activeOpacity={0.7}
               accessibilityRole="button"
               onPress={() =>
                 onChangeBatchWeight(
-                  String(resolved.templateWeightInUnit),
+                  formatMealWeightInput(resolved.templateWeightInUnit!),
                   'template'
                 )
               }
@@ -80,7 +84,12 @@ const MealBatchWeightSection: React.FC<MealBatchWeightSectionProps> = ({
             >
               <Text className="text-text-primary text-xs font-medium">
                 {t('mealWeight.useRecipeWeight', {
-                  weight: resolved.templateWeightInUnit,
+                  weight: formatLocalizedNumber(
+                    roundMealWeightForDisplay(
+                      resolved.templateWeightInUnit,
+                      unit
+                    )
+                  ),
                   unit,
                   defaultValue: 'Use recipe weight ({{weight}} {{unit}})',
                 })}
@@ -88,13 +97,13 @@ const MealBatchWeightSection: React.FC<MealBatchWeightSectionProps> = ({
             </TouchableOpacity>
           ) : null}
 
-          {showIngredientsChip ? (
+          {showIngredientsChip && resolved.ingredientsWeightInUnit !== null ? (
             <TouchableOpacity
               activeOpacity={0.7}
               accessibilityRole="button"
               onPress={() =>
                 onChangeBatchWeight(
-                  String(resolved.ingredientsWeightInUnit),
+                  formatMealWeightInput(resolved.ingredientsWeightInUnit!),
                   'ingredients'
                 )
               }
@@ -102,7 +111,12 @@ const MealBatchWeightSection: React.FC<MealBatchWeightSectionProps> = ({
             >
               <Text className="text-text-primary text-xs font-medium">
                 {t('mealWeight.useIngredientSum', {
-                  weight: resolved.ingredientsWeightInUnit,
+                  weight: formatLocalizedNumber(
+                    roundMealWeightForDisplay(
+                      resolved.ingredientsWeightInUnit,
+                      unit
+                    )
+                  ),
                   unit,
                   defaultValue: 'Use ingredient sum ({{weight}} {{unit}})',
                 })}

@@ -4,8 +4,10 @@ import {
   calculateMealIngredientsWeightGrams,
   convertMealPortionOnUnitSwitch,
   convertMealWeight,
+  formatMealWeightInput,
   ingredientWeightInGrams,
   isMealWeightUnit,
+  isSameMealWeightInput,
   mealLoggingUnitOptions,
   orderedMealWeightUnits,
   preferredMealWeightUnit,
@@ -130,12 +132,31 @@ describe('meal weight helpers', () => {
     expect(calculateMealIngredientsWeightGrams([])).toBe(0);
   });
 
-  it('converts and rounds meal weights between g and oz', () => {
+  it('converts meal weights with precision and rounds only for display', () => {
     expect(convertMealWeight(157, 'g', 'g')).toBe(157);
-    expect(convertMealWeight(1000, 'g', 'oz')).toBe(35.3);
-    expect(convertMealWeight(10, 'oz', 'g')).toBe(283.5);
+    expect(convertMealWeight(1000, 'g', 'oz')).toBeCloseTo(35.274, 3);
+    expect(convertMealWeight(10, 'oz', 'g')).toBeCloseTo(283.495, 3);
     expect(roundMealWeightForDisplay(157.44, 'g')).toBe(157.4);
     expect(roundMealWeightForDisplay(157.46, 'oz')).toBe(157.5);
+
+    // Small weights stay positive in oz and round-trip accurately.
+    const oneGramInOz = convertMealWeight(1, 'g', 'oz');
+    expect(oneGramInOz).toBeGreaterThan(0);
+    expect(formatMealWeightInput(oneGramInOz)).toBe('0.035274');
+
+    const tenGramsInOz = formatMealWeightInput(
+      convertMealWeight(10, 'g', 'oz')
+    );
+    expect(tenGramsInOz).toBe('0.35274');
+    const roundTrippedGrams = formatMealWeightInput(
+      convertMealWeight(Number(tenGramsInOz), 'oz', 'g')
+    );
+    expect(roundTrippedGrams).toBe('10');
+
+    expect(
+      isSameMealWeightInput(35.274, convertMealWeight(1000, 'g', 'oz'))
+    ).toBe(true);
+    expect(isSameMealWeightInput(35.3, 35.274)).toBe(false);
   });
 
   it('resolves batch weight in priority order: template > ingredients > none', () => {
@@ -156,7 +177,7 @@ describe('meal weight helpers', () => {
       ingredientsWeightGrams: 1000,
     });
     expect(convertedTemplate.source).toBe('template');
-    expect(convertedTemplate.weight).toBe(35.3);
+    expect(convertedTemplate.weight).toBeCloseTo(35.274, 3);
 
     const ingredientsOnly = resolveMealBatchWeight({
       targetUnit: 'g',
@@ -190,7 +211,7 @@ describe('meal weight helpers', () => {
       })
     ).toBe(250);
 
-    // 157 g out of 1000 g -> 0.63 servings out of 4
+    // 157 g out of 1000 g -> 0.628 servings out of 4
     expect(
       convertMealPortionOnUnitSwitch({
         currentQuantity: 157,
@@ -199,18 +220,18 @@ describe('meal weight helpers', () => {
         fromTotalAmount: 1000,
         toTotalAmount: 4,
       })
-    ).toBe(0.63);
+    ).toBeCloseTo(0.628, 6);
 
-    // g <-> oz uses exact weight conversion
+    // g <-> oz uses exact weight conversion without display rounding
     expect(
       convertMealPortionOnUnitSwitch({
         currentQuantity: 157,
         fromUnit: 'g',
         toUnit: 'oz',
         fromTotalAmount: 1000,
-        toTotalAmount: 35.3,
+        toTotalAmount: 35.274,
       })
-    ).toBe(5.5);
+    ).toBeCloseTo(5.538, 3);
 
     // Missing batch weight returns null
     expect(

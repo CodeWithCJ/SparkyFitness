@@ -32,6 +32,7 @@ import {
   convertMealPortionOnUnitSwitch,
   convertMealWeight,
   energyFromKcal,
+  formatMealWeightInput,
   isMealWeightUnit,
   mealLoggingUnitOptions,
   resolveMealBatchWeight,
@@ -160,6 +161,9 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const [quantityText, setQuantityText] = useState<string | null>(null);
   const [selectedUnit, setSelectedUnit] = useState<string | null>(null);
   const [batchWeightText, setBatchWeightText] = useState<string | null>(null);
+  const [customBatchWeightGrams, setCustomBatchWeightGrams] = useState<
+    number | null
+  >(null);
   const [ingredients, setIngredients] = useState<MealIngredientDraft[]>([]);
   const [initializedMealId, setInitializedMealId] = useState<string | null>(
     null
@@ -259,17 +263,31 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const serverScalesComponents = Boolean(
     meal?.meal_template_id || meal?.entry_total_servings
   );
+  const isLegacyServingMath = meal?.legacy_serving_unit_math === true;
   const originalEntryTotal =
     meal?.entry_total_servings && meal.entry_total_servings > 0
       ? meal.entry_total_servings
       : templateTotalAmount;
 
-  // Rescale stored component quantities by the change in consumed fraction.
-  // When unit and entry_total_servings are unchanged this simplifies to
-  // quantity / originalQuantity.
+  // Rescale stored component quantities by the change in consumed fraction,
+  // preserving legacy serving-unit semantics where unit === 'serving' uses
+  // quantity directly as the server multiplier instead of dividing by yield.
+  const originalMultiplier =
+    isLegacyServingMath && meal?.unit === 'serving'
+      ? originalQuantity
+      : originalEntryTotal > 0
+        ? originalQuantity / originalEntryTotal
+        : 0;
+  const effectiveMultiplier =
+    isLegacyServingMath && effectiveUnit === 'serving'
+      ? quantity
+      : effectiveEntryTotal && effectiveEntryTotal > 0
+        ? quantity / effectiveEntryTotal
+        : null;
+
   const scaleFactor = serverScalesComponents
-    ? originalEntryTotal > 0 && effectiveEntryTotal && effectiveEntryTotal > 0
-      ? quantity / effectiveEntryTotal / (originalQuantity / originalEntryTotal)
+    ? originalMultiplier > 0 && effectiveMultiplier !== null
+      ? effectiveMultiplier / originalMultiplier
       : originalQuantity > 0
         ? quantity / originalQuantity
         : 0
@@ -432,11 +450,12 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const handleUnitChange = (nextUnit: string) => {
     if (nextUnit === effectiveUnit) return;
     const fromUnit = effectiveUnit;
-    const fromTotalAmount = isMealWeightUnit(fromUnit)
-      ? parsedBatchWeight > 0
-        ? parsedBatchWeight
-        : originalEntryTotal
-      : originalEntryTotal;
+    const currentUnitTotal =
+      effectiveEntryTotal && effectiveEntryTotal > 0
+        ? effectiveEntryTotal
+        : originalEntryTotal;
+    const fromTotalAmount =
+      isLegacyServingMath && fromUnit === 'serving' ? 1 : currentUnitTotal;
     const currentQty = quantity > 0 ? quantity : 1;
 
     if (isMealWeightUnit(nextUnit)) {
@@ -448,6 +467,19 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
           fromUnit,
           nextUnit
         );
+      } else if (customBatchWeightGrams !== null) {
+        nextBatchWeight = convertMealWeight(
+          customBatchWeightGrams,
+          'g',
+          nextUnit
+        );
+      } else if (
+        meal &&
+        nextUnit === meal.unit &&
+        meal.entry_total_servings != null &&
+        meal.entry_total_servings > 0
+      ) {
+        nextBatchWeight = meal.entry_total_servings;
       } else {
         const resolved = resolveMealBatchWeight({
           targetUnit: nextUnit,
@@ -459,7 +491,7 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
       }
 
       setBatchWeightText(
-        nextBatchWeight !== null ? String(nextBatchWeight) : ''
+        nextBatchWeight !== null ? formatMealWeightInput(nextBatchWeight) : ''
       );
 
       const convertedQty = convertMealPortionOnUnitSwitch({
@@ -469,18 +501,30 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
         fromTotalAmount,
         toTotalAmount: nextBatchWeight,
       });
-      setQuantityText(convertedQty !== null ? String(convertedQty) : '');
+      setQuantityText(
+        convertedQty !== null ? formatMealWeightInput(convertedQty) : ''
+      );
     } else {
-      setBatchWeightText(String(templateTotalAmount));
+      const targetTotal =
+        meal &&
+        nextUnit === meal.unit &&
+        meal.entry_total_servings != null &&
+        meal.entry_total_servings > 0
+          ? meal.entry_total_servings
+          : templateTotalAmount;
+      const conversionToTotal =
+        isLegacyServingMath && nextUnit === 'serving' ? 1 : targetTotal;
+
+      setBatchWeightText(formatMealWeightInput(targetTotal));
       const convertedQty = convertMealPortionOnUnitSwitch({
         currentQuantity: currentQty,
         fromUnit,
         toUnit: nextUnit,
         fromTotalAmount,
-        toTotalAmount: templateTotalAmount,
+        toTotalAmount: conversionToTotal,
       });
       if (convertedQty !== null) {
-        setQuantityText(String(convertedQty));
+        setQuantityText(formatMealWeightInput(convertedQty));
       }
     }
 
@@ -518,11 +562,21 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
     setFoodsTouched(true);
   };
 
+  // Historical weight entries whose template was deleted before yield
+  // snapshotting have entry_total_servings: null. Keep them editable without
+  // forcing a batch total unless the user introduces weight-based scaling.
+  const allowsNullBatchWeight =
+    meal != null &&
+    isMealWeightUnit(meal.unit) &&
+    meal.entry_total_servings == null &&
+    effectiveUnit === meal.unit &&
+    effectiveBatchWeightText.trim() === '';
+
   const canSave =
     dirty &&
     Number.isFinite(quantity) &&
     quantity > 0 &&
-    (!isWeightUnit || parsedBatchWeight > 0) &&
+    (!isWeightUnit || parsedBatchWeight > 0 || allowsNullBatchWeight) &&
     !!meal &&
     ingredients.length > 0 &&
     // Diary snapshots remain editable after their library food/variant is
@@ -753,6 +807,7 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
               renderTrigger={({ onPress }) => (
                 <TouchableOpacity
                   onPress={onPress}
+                  activeOpacity={0.7}
                   accessibilityRole="button"
                   accessibilityLabel={t('mealWeight.selectUnit', {
                     defaultValue: 'Select Unit',
@@ -777,8 +832,18 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
               unit={effectiveUnit}
               batchWeightText={effectiveBatchWeightText}
               resolved={activeBatchWeight}
-              onChangeBatchWeight={(text) => {
+              onChangeBatchWeight={(text, source) => {
                 setBatchWeightText(text);
+                if (source === 'custom') {
+                  const parsed = parseDecimalInput(text);
+                  setCustomBatchWeightGrams(
+                    parsed !== null && parsed > 0
+                      ? convertMealWeight(parsed, effectiveUnit, 'g')
+                      : null
+                  );
+                } else {
+                  setCustomBatchWeightGrams(null);
+                }
               }}
             />
           ) : null}
