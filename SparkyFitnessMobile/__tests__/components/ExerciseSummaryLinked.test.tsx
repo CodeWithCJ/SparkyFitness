@@ -61,7 +61,8 @@ describe('ExerciseSummary with a linked workout', () => {
     expect(onPressWorkout).toHaveBeenCalledWith(logged, synced);
 
     fireEvent.press(view.getByTestId('linked-workout-link-1'));
-    expect(view.getByTestId('row-synced')).toBeTruthy();
-    expect(view.getByTestId('linked-workout-unlink')).toBeTruthy();
+    fireEvent.press(view.getByTestId('linked-copy-synced'));
+    expect(onPressWorkout).toHaveBeenLastCalledWith(synced);
+    expect(view.getByTestId('linked-workout-more')).toBeTruthy();
   });
 });

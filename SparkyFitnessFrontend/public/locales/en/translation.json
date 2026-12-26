@@ -1972,22 +1972,35 @@
       "catalogUnavailable": "Free Exercise DB is unavailable, so only your library is shown."
     },
     "linkedWorkout": {
-      "exercisesFrom": "Exercises: {{source}}",
-      "routeFrom": "Time and distance: {{source}}",
-      "heartRateFrom": "Heart rate: {{source}}",
       "bpm": "{{value}} bpm",
-      "badge": "2 linked",
       "editLink": "Edit link",
-      "originals": "The two copies as stored. Deleting one keeps the other.",
       "groupExercises": "Exercises and sets",
       "groupRoute": "Time, distance and route",
       "groupHeartRate": "Heart rate",
-      "sets": "{{count}} sets",
       "hasRoute": "route",
       "thisWorkout": "This workout",
       "noOverlap": "These two do not overlap in time. Check they are the same workout.",
       "takeFrom": "Take from",
-      "added": "Added automatically"
+      "added": "Added automatically",
+      "partSets": "Sets",
+      "partHeartRate": "Heart rate",
+      "partCalories": "Calories",
+      "givesNothing": "Not used",
+      "showEntries": "View linked entries",
+      "hideEntries": "Hide linked entries",
+      "partExercises": "Exercises",
+      "partTime": "Time",
+      "partDistance": "Distance",
+      "chip_one": "{{count}} linked entry",
+      "chip_other": "{{count}} linked entries",
+      "avgHeartRate": "{{value}} avg HR",
+      "more": "More",
+      "originals": "Original entries",
+      "shownAsOne": "Shown as one workout",
+      "sets_one": "{{count}} set",
+      "sets_other": "{{count}} sets",
+      "editEntry": "Edit {{name}}",
+      "deleteEntry": "Delete {{name}}"
     },
     "addToSynced": {
       "title": "Add exercises",
@@ -10172,7 +10185,8 @@
     "activityLogs": {
       "strength": "Strength Workout Activity Logs",
       "cardio": "Cardio & GPS Activity Maps",
-      "all": "Workout Activity History & Maps"
+      "all": "Workout Activity History & Maps",
+      "showMore": "Show more workouts ({{count}} left)"
     }
   },
   "exerciseDisplayNames": {

@@ -726,12 +726,13 @@ const ExerciseCard = ({
           key={entry.id}
           presetEntry={entry}
           linkedStats={linkedStats}
+          linkedEntries={linkedStats ? 2 : undefined}
           currentUserId={currentUserId}
           handleDelete={handleDeleteExercisePresetEntry} // Pass the new handler for presets
           handleDeleteExerciseEntry={handleDeleteExerciseEntry} // Pass the individual exercise entry delete handler
           handleEdit={handleEdit}
           handleEditExerciseDatabase={handleEditExerciseDatabase}
-          onLink={canLinkWorkouts ? setLinkEntryId : undefined}
+          onLink={canLinkWorkouts && !linkedStats ? setLinkEntryId : undefined}
           onAddExercises={canLinkWorkouts ? setAddToEntryId : undefined}
           setExerciseToPlay={setExerciseToPlay}
           setIsPlaybackModalOpen={setIsPlaybackModalOpen}
@@ -746,11 +747,12 @@ const ExerciseCard = ({
         <ExerciseEntryDisplay
           key={entry.id}
           exerciseEntry={entry} // Removed cast
+          linkedEntries={linkedStats ? 2 : undefined}
           currentUserId={currentUserId}
           handleEdit={handleEdit}
           handleDelete={handleDeleteExerciseEntry} // Pass the handler for individual entries
           handleEditExerciseDatabase={handleEditExerciseDatabase}
-          onLink={canLinkWorkouts ? setLinkEntryId : undefined}
+          onLink={canLinkWorkouts && !linkedStats ? setLinkEntryId : undefined}
           onAddExercises={canLinkWorkouts ? setAddToEntryId : undefined}
           setExerciseToPlay={setExerciseToPlay}
           setIsPlaybackModalOpen={setIsPlaybackModalOpen}
@@ -974,14 +976,16 @@ const ExerciseCard = ({
             {mergeLinkedSessions(exerciseEntries ?? []).map(
               ({ session, linked }) =>
                 linked ? (
-                  <div key={linked.linkId}>
+                  <LinkedWorkoutBar
+                    key={linked.linkId}
+                    linked={linked}
+                    onEditLink={canLinkWorkouts ? setLinkEntryId : undefined}
+                    onEditEntry={(entry) => handleEdit(entry as ExerciseEntry)}
+                    onDeleteEntry={handleDeleteExerciseEntry}
+                    onDeleteSession={handleDeleteExercisePresetEntry}
+                  >
                     {renderSession(session, linked.stats)}
-                    <LinkedWorkoutBar
-                      linked={linked}
-                      onEditLink={canLinkWorkouts ? setLinkEntryId : undefined}
-                      renderSource={(source) => renderSession(source)}
-                    />
-                  </div>
+                  </LinkedWorkoutBar>
                 ) : (
                   renderSession(session)
                 )

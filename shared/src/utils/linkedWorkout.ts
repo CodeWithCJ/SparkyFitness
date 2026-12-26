@@ -459,3 +459,77 @@ export function defaultLinkResolution(
   if (anchorSynced) return anchorCalories > 0 ? 'sparkyfitness' : 'synced';
   return otherCalories > 0 || anchorCalories <= 0 ? 'synced' : 'sparkyfitness';
 }
+
+/** What one copy of a linked workout puts into the workout shown. */
+export type LinkedCopyPart =
+  'sets' | 'exercises' | 'time' | 'distance' | 'heart_rate' | 'calories';
+
+export interface LinkedCopy {
+  source: ExerciseSessionResponse;
+  name: string;
+  gives: LinkedCopyPart[];
+  /** What the copy recorded, as stored. */
+  recorded: {
+    sets: number;
+    exercises: number;
+    duration_minutes: number;
+    distance: number | null;
+    calories: number;
+    avg_heart_rate: number | null;
+  };
+}
+
+/** The two copies of a linked workout, each with what it provides. */
+export function linkedCopies(linked: LinkedWorkout): LinkedCopy[] {
+  const { sources, suppliedBy, stats } = linked;
+  return sources.map((source) => {
+    const entries = sessionEntries(source);
+    const own = statsOf(source, source, (side) => side);
+    const sets = entries.reduce(
+      (total, entry) => total + (entry.sets?.length ?? 0),
+      0
+    );
+    const gives: LinkedCopyPart[] = [];
+    if (suppliedBy.exercises === source) {
+      if (sets > 0) gives.push('sets');
+      gives.push('exercises');
+    }
+    if (suppliedBy.route === source) {
+      if (own.duration_minutes > 0) gives.push('time');
+      if (own.distance) gives.push('distance');
+    }
+    if (suppliedBy.heart_rate === source && stats.avg_heart_rate) {
+      gives.push('heart_rate');
+    }
+    if (
+      entries.some(
+        (entry) =>
+          entry.calorie_counted !== false &&
+          Number(entry.calories_applied ?? entry.calories_burned ?? 0) > 0
+      )
+    ) {
+      gives.push('calories');
+    }
+    return {
+      source,
+      name:
+        source.name ??
+        (source.type === 'individual'
+          ? source.exercise_snapshot?.name
+          : null) ??
+        '',
+      gives,
+      recorded: {
+        sets,
+        exercises: entries.length,
+        duration_minutes: own.duration_minutes,
+        distance: own.distance,
+        calories: entries.reduce(
+          (total, entry) => total + Number(entry.calories_burned ?? 0),
+          0
+        ),
+        avg_heart_rate: own.avg_heart_rate,
+      },
+    };
+  });
+}

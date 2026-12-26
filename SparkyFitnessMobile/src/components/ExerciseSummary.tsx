@@ -327,31 +327,37 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
           </Text>
         </View>
         {mergeLinkedSessions(exerciseEntries).map(
-          ({ session, linked }, index) => (
-            <Fragment key={session.id || index}>
-              {/* A linked workout is drawn merged but opens as stored, so
-                  editing never copies the other side's values onto it. */}
-              {renderRow(
-                // A single entry's row reads calories_burned: show what the
-                // link counts. The stored copy is what opens.
-                linked && session.type === 'individual'
-                  ? { ...session, calories_burned: linked.countedCalories }
-                  : session,
-                linked?.suppliedBy.exercises ?? session,
-                linked &&
-                  linked.suppliedBy.route !== linked.suppliedBy.exercises
-                  ? linked.suppliedBy.route
-                  : undefined
-              )}
-              {linked && (
-                <LinkedWorkoutBar
-                  linked={linked}
-                  entryDate={entryDate}
-                  renderSource={(source) => renderRow(source, source)}
-                />
-              )}
-            </Fragment>
-          )
+          ({ session, linked }, index) => {
+            // A linked workout is drawn merged but opens as stored, so
+            // editing never copies the other side's values onto it.
+            const row = renderRow(
+              // A single entry's row reads calories_burned: show what the
+              // link counts. The stored copy is what opens.
+              linked && session.type === 'individual'
+                ? { ...session, calories_burned: linked.countedCalories }
+                : session,
+              linked?.suppliedBy.exercises ?? session,
+              linked && linked.suppliedBy.route !== linked.suppliedBy.exercises
+                ? linked.suppliedBy.route
+                : undefined
+            );
+            return (
+              <Fragment key={session.id || index}>
+                {linked ? (
+                  <LinkedWorkoutBar
+                    linked={linked}
+                    entryDate={entryDate}
+                    distanceUnit={distanceUnit}
+                    onOpenSource={(source) => onPressWorkout?.(source)}
+                  >
+                    {row}
+                  </LinkedWorkoutBar>
+                ) : (
+                  row
+                )}
+              </Fragment>
+            );
+          }
         )}
       </View>
     </View>
