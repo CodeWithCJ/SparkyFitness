@@ -1,4 +1,4 @@
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import MealBuilder from '@/components/MealBuilder';
 import type { Food, FoodVariant } from '@/types/food';
@@ -1099,7 +1099,19 @@ describe('MealBuilder', () => {
 
       // Late resolution of the optional template metadata fetch must not
       // overwrite the converted oz batch amount back to 700.
-      resolveTemplate(chiliTemplate);
+      await act(async () => {
+        resolveTemplate(chiliTemplate);
+        await pendingTemplate;
+      });
+
+      const batchOzAfterResolve = screen.getByLabelText(
+        'Total Dish Amount (oz)'
+      ) as HTMLInputElement;
+      const qtyOzAfterResolve = screen.getByLabelText(
+        'Quantity Consumed (oz)'
+      ) as HTMLInputElement;
+      expect(Number(batchOzAfterResolve.value)).toBeCloseTo(24.692, 2);
+      expect(Number(qtyOzAfterResolve.value)).toBeCloseTo(12.346, 2);
 
       fireEvent.click(screen.getByText('Update Entry'));
 
@@ -1109,6 +1121,7 @@ describe('MealBuilder', () => {
           expect.objectContaining({
             meal_template_id: 'meal-chili',
             unit: 'oz',
+            quantity: expect.closeTo(12.346, 2),
             entry_total_servings: expect.closeTo(24.692, 2),
           })
         );
@@ -1151,6 +1164,148 @@ describe('MealBuilder', () => {
       });
       // Legacy serving multiplier is quantity (1), so 1 legacy serving equals the full 700 g base.
       expect(screen.getByLabelText('Quantity Consumed (g)')).toHaveValue('700');
+    });
+
+    it('preserves legacy_serving_unit_math when reopening a legacy entry saved in grams and switching back to servings', async () => {
+      mockGetMealById.mockResolvedValue(chiliTemplate);
+      (getFoodEntryMealWithComponents as jest.Mock).mockResolvedValueOnce({
+        id: 'logged-legacy-grams-1',
+        meal_template_id: 'meal-chili',
+        name: 'Homemade Chili',
+        description: '',
+        notes: '',
+        unit: 'g',
+        quantity: 700,
+        entry_total_servings: 700,
+        legacy_serving_unit_math: true,
+        foods: chiliTemplate.foods,
+      });
+      (updateFoodEntryMeal as jest.Mock).mockResolvedValueOnce({
+        id: 'logged-legacy-grams-1',
+      });
+
+      renderWithClient(
+        <MealBuilder
+          source="food-diary"
+          foodEntryId="logged-legacy-grams-1"
+          foodEntryDate="2026-12-25"
+          foodEntryMealType="Lunch"
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total Dish Amount (g)')).toHaveValue(700);
+      });
+
+      fireEvent.click(screen.getByRole('combobox'));
+      fireEvent.click(await screen.findByRole('option', { name: /serving/i }));
+
+      await waitFor(() => {
+        expect(
+          screen.getByLabelText('Quantity Consumed (serving)')
+        ).toHaveValue('1');
+      });
+
+      fireEvent.click(screen.getByText('Update Entry'));
+      await waitFor(() => {
+        expect(updateFoodEntryMeal).toHaveBeenCalledWith(
+          'logged-legacy-grams-1',
+          expect.objectContaining({
+            unit: 'serving',
+            quantity: 1,
+          })
+        );
+      });
+    });
+
+    it('does not apply legacy denominator-one scaling to template-less entries with null entry_total_servings', async () => {
+      (getFoodEntryMealWithComponents as jest.Mock).mockResolvedValueOnce({
+        id: 'logged-legacy-adhoc-1',
+        meal_template_id: null,
+        name: 'Ad-hoc Chili',
+        description: '',
+        notes: '',
+        unit: 'serving',
+        quantity: 2,
+        entry_total_servings: null,
+        legacy_serving_unit_math: true,
+        foods: [chiliTemplate.foods[0]],
+      });
+
+      renderWithClient(
+        <MealBuilder
+          source="food-diary"
+          foodEntryId="logged-legacy-adhoc-1"
+          foodEntryDate="2026-12-25"
+          foodEntryMealType="Lunch"
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total Servings')).toHaveValue(2);
+      });
+
+      fireEvent.click(screen.getByRole('combobox'));
+      fireEvent.click(await screen.findByRole('option', { name: /grams/i }));
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total Dish Amount (g)')).toHaveValue(500);
+      });
+      // Without template or yield, server multiplier is 1, so recorded 500 g stays 500 g (not 1000 g).
+      expect(screen.getByLabelText('Quantity Consumed (g)')).toHaveValue('500');
+    });
+
+    it('retains a saved batch weight in canonical grams across g -> serving -> oz round trips', async () => {
+      mockGetMealById.mockResolvedValue(chiliTemplate);
+      (getFoodEntryMealWithComponents as jest.Mock).mockResolvedValueOnce({
+        id: 'logged-batch-600',
+        meal_template_id: 'meal-chili',
+        name: 'Homemade Chili',
+        description: '',
+        notes: '',
+        unit: 'g',
+        quantity: 300,
+        entry_total_servings: 600,
+        legacy_serving_unit_math: false,
+        foods: chiliTemplate.foods,
+      });
+
+      renderWithClient(
+        <MealBuilder
+          source="food-diary"
+          foodEntryId="logged-batch-600"
+          foodEntryDate="2026-12-25"
+          foodEntryMealType="Lunch"
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total Dish Amount (g)')).toHaveValue(600);
+      });
+
+      fireEvent.click(screen.getByRole('combobox'));
+      fireEvent.click(await screen.findByRole('option', { name: /serving/i }));
+
+      await waitFor(() => {
+        expect(
+          screen.getByLabelText('Quantity Consumed (serving)')
+        ).toHaveValue('2');
+      });
+
+      fireEvent.click(screen.getByRole('combobox'));
+      fireEvent.click(await screen.findByRole('option', { name: /ounces/i }));
+
+      await waitFor(() => {
+        const batchOz = screen.getByLabelText(
+          'Total Dish Amount (oz)'
+        ) as HTMLInputElement;
+        const qtyOz = screen.getByLabelText(
+          'Quantity Consumed (oz)'
+        ) as HTMLInputElement;
+        // Preserves 600 g (~21.164 oz) and 300 g (~10.582 oz), not the 700 g ingredient estimate.
+        expect(Number(batchOz.value)).toBeCloseTo(21.164, 2);
+        expect(Number(qtyOz.value)).toBeCloseTo(10.582, 2);
+      });
     });
   });
 });

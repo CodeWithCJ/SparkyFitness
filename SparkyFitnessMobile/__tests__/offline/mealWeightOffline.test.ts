@@ -2,7 +2,10 @@ import { putCacheRows } from '../../src/offline/cacheStore';
 import { CACHE_COLLECTIONS } from '../../src/offline/collections';
 import { __setOfflineDbForTests } from '../../src/offline/db';
 import { previewFromQueuedMeal } from '../../src/offline/foodEntryPreview';
-import { FOOD_ENTRY_MEAL_CREATE } from '../../src/offline/foodEntryMealHandOver';
+import {
+  FOOD_ENTRY_MEAL_CREATE,
+  isQueueableFoodEntryMeal,
+} from '../../src/offline/foodEntryMealHandOver';
 import type { OfflineDb, OutboxRow } from '../../src/offline/types';
 import { createTestDb } from '../helpers/offlineTestDb';
 
@@ -74,6 +77,41 @@ describe('offline meal weight support', () => {
     expect(preview).not.toBeNull();
     expect(preview?.unit).toBe('g');
     expect(preview?.quantity).toBe(350);
+    expect(preview?.calories).toBeCloseTo(350, 4);
+    expect(preview?.protein).toBeCloseTo(35, 4);
+  });
+
+  it('keeps offline weight logs queueable and previewable when an ingredient variant was deleted', async () => {
+    const payload = {
+      meal_template_id: 'meal-1',
+      meal_type: 'Lunch',
+      meal_type_id: 'mt',
+      entry_date: '2026-12-25',
+      name: 'Chili',
+      quantity: 350,
+      unit: 'g',
+      entry_total_servings: 1000,
+      foods: [
+        {
+          food_id: 'f1',
+          variant_id: null,
+          quantity: 500,
+          unit: 'g',
+          food_name: 'Beef',
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 200,
+          protein: 20,
+          carbs: 0,
+          fat: 10,
+        },
+      ],
+    };
+
+    expect(isQueueableFoodEntryMeal(payload)).toBe(true);
+
+    const preview = await previewFromQueuedMeal(db, 's1', row(payload));
+    expect(preview).not.toBeNull();
     expect(preview?.calories).toBeCloseTo(350, 4);
     expect(preview?.protein).toBeCloseTo(35, 4);
   });

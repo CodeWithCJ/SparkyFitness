@@ -161,9 +161,13 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const [quantityText, setQuantityText] = useState<string | null>(null);
   const [selectedUnit, setSelectedUnit] = useState<string | null>(null);
   const [batchWeightText, setBatchWeightText] = useState<string | null>(null);
-  const [customBatchWeightGrams, setCustomBatchWeightGrams] = useState<
-    number | null
-  >(null);
+  const [batchWeightSource, setBatchWeightSource] = useState<
+    'entry' | 'template' | 'ingredients' | 'custom'
+  >('entry');
+  const [retainedBatchWeight, setRetainedBatchWeight] = useState<{
+    grams: number;
+    source: 'entry' | 'template' | 'ingredients' | 'custom';
+  } | null>(null);
   const [ingredients, setIngredients] = useState<MealIngredientDraft[]>([]);
   const [initializedMealId, setInitializedMealId] = useState<string | null>(
     null
@@ -270,16 +274,22 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
       : templateTotalAmount;
 
   // Rescale stored component quantities by the change in consumed fraction,
-  // preserving legacy serving-unit semantics where unit === 'serving' uses
-  // quantity directly as the server multiplier instead of dividing by yield.
+  // preserving legacy serving-unit semantics only when the server's template-or-yield
+  // scaling guard also holds.
   const originalMultiplier =
-    isLegacyServingMath && meal?.unit === 'serving'
+    isLegacyServingMath && meal?.unit === 'serving' && serverScalesComponents
       ? originalQuantity
       : originalEntryTotal > 0
         ? originalQuantity / originalEntryTotal
         : 0;
+  const effectiveHasServerScaling = Boolean(
+    meal?.meal_template_id ||
+    (effectiveEntryTotal != null && effectiveEntryTotal > 0)
+  );
   const effectiveMultiplier =
-    isLegacyServingMath && effectiveUnit === 'serving'
+    isLegacyServingMath &&
+    effectiveUnit === 'serving' &&
+    effectiveHasServerScaling
       ? quantity
       : effectiveEntryTotal && effectiveEntryTotal > 0
         ? quantity / effectiveEntryTotal
@@ -455,11 +465,14 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
         ? effectiveEntryTotal
         : originalEntryTotal;
     const fromTotalAmount =
-      isLegacyServingMath && fromUnit === 'serving' ? 1 : currentUnitTotal;
+      isLegacyServingMath && fromUnit === 'serving' && effectiveHasServerScaling
+        ? 1
+        : currentUnitTotal;
     const currentQty = quantity > 0 ? quantity : 1;
 
     if (isMealWeightUnit(nextUnit)) {
       let nextBatchWeight: number | null;
+      let nextSource: 'entry' | 'template' | 'ingredients' | 'custom';
 
       if (isMealWeightUnit(fromUnit) && parsedBatchWeight > 0) {
         nextBatchWeight = convertMealWeight(
@@ -467,19 +480,27 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
           fromUnit,
           nextUnit
         );
-      } else if (customBatchWeightGrams !== null) {
-        nextBatchWeight = convertMealWeight(
-          customBatchWeightGrams,
-          'g',
-          nextUnit
-        );
-      } else if (
-        meal &&
-        nextUnit === meal.unit &&
-        meal.entry_total_servings != null &&
-        meal.entry_total_servings > 0
-      ) {
-        nextBatchWeight = meal.entry_total_servings;
+        nextSource =
+          batchWeightSource === 'entry' ? 'custom' : batchWeightSource;
+      } else if (retainedBatchWeight !== null) {
+        if (
+          retainedBatchWeight.source === 'ingredients' &&
+          ingredientsWeightGrams > 0
+        ) {
+          nextBatchWeight = convertMealWeight(
+            ingredientsWeightGrams,
+            'g',
+            nextUnit
+          );
+          nextSource = 'ingredients';
+        } else {
+          nextBatchWeight = convertMealWeight(
+            retainedBatchWeight.grams,
+            'g',
+            nextUnit
+          );
+          nextSource = retainedBatchWeight.source;
+        }
       } else {
         const resolved = resolveMealBatchWeight({
           targetUnit: nextUnit,
@@ -488,11 +509,13 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
           ingredientsWeightGrams,
         });
         nextBatchWeight = resolved.weight;
+        nextSource = resolved.source === 'none' ? 'custom' : resolved.source;
       }
 
       setBatchWeightText(
         nextBatchWeight !== null ? formatMealWeightInput(nextBatchWeight) : ''
       );
+      setBatchWeightSource(nextSource);
 
       const convertedQty = convertMealPortionOnUnitSwitch({
         currentQuantity: currentQty,
@@ -505,6 +528,13 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
         convertedQty !== null ? formatMealWeightInput(convertedQty) : ''
       );
     } else {
+      if (isMealWeightUnit(fromUnit) && parsedBatchWeight > 0) {
+        setRetainedBatchWeight({
+          grams: convertMealWeight(parsedBatchWeight, fromUnit, 'g'),
+          source: batchWeightSource,
+        });
+      }
+
       const targetTotal =
         meal &&
         nextUnit === meal.unit &&
@@ -512,10 +542,21 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
         meal.entry_total_servings > 0
           ? meal.entry_total_servings
           : templateTotalAmount;
+      const nextEffectiveTotal =
+        nextUnit !== meal?.unit
+          ? templateTotalAmount
+          : (meal?.entry_total_servings ?? null);
+      const targetHasServerScaling = Boolean(
+        meal?.meal_template_id ||
+        (nextEffectiveTotal != null && nextEffectiveTotal > 0)
+      );
       const conversionToTotal =
-        isLegacyServingMath && nextUnit === 'serving' ? 1 : targetTotal;
+        isLegacyServingMath && nextUnit === 'serving' && targetHasServerScaling
+          ? 1
+          : targetTotal;
 
       setBatchWeightText(formatMealWeightInput(targetTotal));
+      setBatchWeightSource('template');
       const convertedQty = convertMealPortionOnUnitSwitch({
         currentQuantity: currentQty,
         fromUnit,
@@ -834,16 +875,16 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
               resolved={activeBatchWeight}
               onChangeBatchWeight={(text, source) => {
                 setBatchWeightText(text);
-                if (source === 'custom') {
-                  const parsed = parseDecimalInput(text);
-                  setCustomBatchWeightGrams(
-                    parsed !== null && parsed > 0
-                      ? convertMealWeight(parsed, effectiveUnit, 'g')
-                      : null
-                  );
-                } else {
-                  setCustomBatchWeightGrams(null);
-                }
+                setBatchWeightSource(source);
+                const parsed = parseDecimalInput(text);
+                setRetainedBatchWeight(
+                  parsed !== null && parsed > 0
+                    ? {
+                        grams: convertMealWeight(parsed, effectiveUnit, 'g'),
+                        source,
+                      }
+                    : null
+                );
               }}
             />
           ) : null}
