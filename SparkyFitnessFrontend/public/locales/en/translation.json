@@ -6139,7 +6139,11 @@
     "defaultServingSize2": "Default Serving Size ({{servingUnit}})",
     "totalDishAmount2": "Total Dish Amount ({{servingUnit}})",
     "quantityConsumed": "Quantity Consumed ({{servingUnit}})",
-    "macroGrams": "{{value}} g"
+    "macroGrams": "{{value}} g",
+    "useIngredientSum": "Use ingredient sum ({{weight}} {{unit}})",
+    "useRecipeWeight": "Use recipe weight ({{weight}} {{unit}})",
+    "estimatedWeightTotal": "Estimated weight: ~{{total}} {{unit}} total",
+    "estimatedWeightPerServing": "Estimated weight: ~{{total}} {{unit}} total · ~{{perServing}} {{unit}} / serving"
   },
   "mealPlanCalendar": {
     "title": "Meal Plan",

@@ -3382,9 +3382,10 @@ describe('FoodEntryAddScreen', () => {
 
     fireEvent.press(screen.getByText('Rolled Oats'));
 
+    const ozCountBefore = screen.queryAllByText('oz').length;
     fireEvent.press(screen.getByLabelText('Change unit'));
 
-    expect(screen.queryByText('oz')).toBeNull();
+    expect(screen.queryAllByText('oz')).toHaveLength(ozCountBefore);
     fireEvent.press(screen.getByText('1 cup'));
 
     fireEvent.press(screen.getByText('Apply'));
@@ -5978,6 +5979,99 @@ describe('FoodEntryAddScreen', () => {
         item: { ...localItem, userId: 'someone-else' },
       });
       expect(screen.queryByText('Use "Jar"')).toBeNull();
+    });
+  });
+
+  describe('logging saved meals by weight (g / oz)', () => {
+    const chiliMeal = {
+      id: 'meal-chili',
+      name: 'Homemade Chili',
+      description: null,
+      notes: null,
+      is_public: false,
+      serving_size: 1,
+      serving_unit: 'serving',
+      total_servings: 4,
+      images: [],
+      foods: [
+        {
+          id: 'mf-1',
+          food_id: 'beef-1',
+          variant_id: 'v-beef',
+          food_name: 'Ground Beef',
+          quantity: 500,
+          unit: 'g',
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 250,
+          protein: 26,
+          carbs: 0,
+          fat: 15,
+        },
+        {
+          id: 'mf-2',
+          food_id: 'broth-1',
+          variant_id: 'v-broth',
+          food_name: 'Broth',
+          quantity: 200,
+          unit: 'ml',
+          serving_size: 100,
+          serving_unit: 'ml',
+          calories: 10,
+          protein: 1,
+          carbs: 1,
+          fat: 0,
+        },
+      ],
+    };
+
+    it('switches a serving-based meal to grams, auto-sums ingredients, and submits entry_total_servings', () => {
+      const screen = renderScreen({
+        item: mealToFoodInfo(
+          chiliMeal as unknown as Parameters<typeof mealToFoodInfo>[0]
+        ),
+      });
+
+      fireEvent.press(screen.getByText('g'));
+
+      const batchInput = screen.getByLabelText('Total dish weight (g)');
+      expect(batchInput.props.value).toBe('700');
+      expect(screen.getByTestId('quantity-input').props.value).toBe('175');
+
+      fireEvent.changeText(screen.getByTestId('quantity-input'), '350');
+      fireEvent.press(screen.getByText('Add Meal'));
+
+      expect(mockAddMeal).toHaveBeenCalledWith(
+        expect.objectContaining({
+          meal_template_id: 'meal-chili',
+          unit: 'g',
+          quantity: 350,
+          entry_total_servings: 700,
+        })
+      );
+    });
+
+    it('lets the user override total dish weight and reset back to the ingredient sum', () => {
+      const screen = renderScreen({
+        item: mealToFoodInfo(
+          chiliMeal as unknown as Parameters<typeof mealToFoodInfo>[0]
+        ),
+      });
+
+      fireEvent.press(screen.getByText('g'));
+
+      const batchInput = screen.getByLabelText('Total dish weight (g)');
+      expect(batchInput.props.value).toBe('700');
+
+      fireEvent.changeText(batchInput, '620');
+      expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
+        '620'
+      );
+
+      fireEvent.press(screen.getByText('Use ingredient sum (700 g)'));
+      expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
+        '700'
+      );
     });
   });
 });

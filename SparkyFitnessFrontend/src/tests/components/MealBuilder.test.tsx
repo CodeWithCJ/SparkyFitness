@@ -2,7 +2,10 @@ import { screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import MealBuilder from '@/components/MealBuilder';
 import type { Food, FoodVariant } from '@/types/food';
-import { updateFoodEntryMeal } from '@/api/Diary/foodEntryService';
+import {
+  createFoodEntryMeal,
+  updateFoodEntryMeal,
+} from '@/api/Diary/foodEntryService';
 import { renderWithClient } from '../test-utils';
 
 // Mock react-i18next
@@ -39,6 +42,15 @@ jest.mock('@/contexts/PreferencesContext', () => ({
     ],
     energyUnit: 'kcal' as const,
     convertEnergy: (value: number) => value,
+  }),
+}));
+
+jest.mock('@/hooks/Settings/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({
+    foodServingUnit: 'metric' as const,
+    quantityMode: 'default' as const,
+    nutrientDisplayMode: 'consumed' as const,
+    carbDisplayBasis: 'total' as const,
   }),
 }));
 
@@ -270,10 +282,7 @@ describe('MealBuilder', () => {
     });
   });
 
-  it('keeps the unit locked and shows whole dish yield when logging or editing a template-backed meal', async () => {
-    // Risk guard: these two dialogs share this component. In diary mode the unit
-    // is locked to preserve ingredient math, while the whole-dish yield and
-    // consumed quantity are both visible and editable.
+  it('restricts diary unit choices to the meal unit plus weight units and shows whole dish yield', async () => {
     renderWithClient(
       <MealBuilder
         initialFoods={sampleFoods}
@@ -289,7 +298,17 @@ describe('MealBuilder', () => {
         screen.getByLabelText('Quantity Consumed (serving)')
       ).toBeInTheDocument();
     });
-    expect(screen.getByRole('combobox')).toBeDisabled();
+    const unitTrigger = screen.getByRole('combobox');
+    expect(unitTrigger).not.toBeDisabled();
+    fireEvent.click(unitTrigger);
+    expect(
+      await screen.findByRole('option', { name: /serving/i })
+    ).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /grams/i })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /ounces/i })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('option', { name: /cup/i })
+    ).not.toBeInTheDocument();
     expect(screen.getByLabelText('Total Servings')).toBeInTheDocument();
   });
 
@@ -894,6 +913,142 @@ describe('MealBuilder', () => {
         // No image files staged in this flow.
         []
       );
+    });
+  });
+
+  describe('logging saved recipes by weight (g / oz)', () => {
+    const chiliTemplate = {
+      id: 'meal-chili',
+      name: 'Homemade Chili',
+      description: '',
+      notes: '',
+      serving_size: 1,
+      serving_unit: 'serving',
+      total_servings: 4,
+      images: [],
+      foods: [
+        {
+          food_id: 'beef',
+          food_name: 'Ground Beef',
+          variant_id: 'v-beef',
+          quantity: 500,
+          unit: 'g',
+          serving_size: 100,
+          serving_unit: 'g',
+          calories: 250,
+          protein: 26,
+          carbs: 0,
+          fat: 15,
+        },
+        {
+          food_id: 'broth',
+          food_name: 'Beef Broth',
+          variant_id: 'v-broth',
+          quantity: 200,
+          unit: 'ml',
+          serving_size: 100,
+          serving_unit: 'ml',
+          calories: 10,
+          protein: 1,
+          carbs: 1,
+          fat: 0,
+        },
+      ],
+    };
+
+    it('lets the user switch a serving-based recipe to grams, auto-sums ingredients, and logs the weighed portion', async () => {
+      mockGetMealById.mockResolvedValue(chiliTemplate);
+      (createFoodEntryMeal as jest.Mock).mockResolvedValue({
+        id: 'logged-chili-1',
+      });
+
+      renderWithClient(
+        <MealBuilder
+          source="food-diary"
+          mealId="meal-chili"
+          foodEntryDate="2026-12-25"
+          foodEntryMealType="Lunch"
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total Servings')).toHaveValue(4);
+      });
+
+      const unitTrigger = screen.getByRole('combobox');
+      expect(unitTrigger).not.toBeDisabled();
+      fireEvent.click(unitTrigger);
+      fireEvent.click(await screen.findByRole('option', { name: /grams/i }));
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total Dish Amount (g)')).toHaveValue(700);
+      });
+      // 1 serving out of 4 in a 700 g dish converts to 175 g.
+      expect(screen.getByLabelText('Quantity Consumed (g)')).toHaveValue('175');
+
+      fireEvent.change(screen.getByLabelText('Quantity Consumed (g)'), {
+        target: { value: '350' },
+      });
+      fireEvent.click(screen.getByText('Update Entry'));
+
+      await waitFor(() => {
+        expect(createFoodEntryMeal).toHaveBeenCalledWith(
+          expect.objectContaining({
+            meal_template_id: 'meal-chili',
+            unit: 'g',
+            quantity: 350,
+            entry_total_servings: 700,
+          }),
+          expect.anything()
+        );
+      });
+    });
+
+    it('lets the user override total dish weight and reset back to the ingredient sum', async () => {
+      mockGetMealById.mockResolvedValue(chiliTemplate);
+
+      renderWithClient(
+        <MealBuilder
+          source="food-diary"
+          mealId="meal-chili"
+          foodEntryDate="2026-12-25"
+          foodEntryMealType="Lunch"
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total Servings')).toHaveValue(4);
+      });
+
+      fireEvent.click(screen.getByRole('combobox'));
+      fireEvent.click(await screen.findByRole('option', { name: /grams/i }));
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total Dish Amount (g)')).toHaveValue(700);
+      });
+
+      fireEvent.change(screen.getByLabelText('Total Dish Amount (g)'), {
+        target: { value: '620' },
+      });
+      expect(screen.getByLabelText('Total Dish Amount (g)')).toHaveValue(620);
+
+      fireEvent.click(
+        screen.getByRole('button', { name: /use ingredient sum/i })
+      );
+      expect(screen.getByLabelText('Total Dish Amount (g)')).toHaveValue(700);
+    });
+
+    it('shows read-only estimated weight in the recipe editor', async () => {
+      mockGetMealById.mockResolvedValue(chiliTemplate);
+
+      renderWithClient(
+        <MealBuilder source="meal-management" mealId="meal-chili" />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText(/700 g/i)).toBeInTheDocument();
+        expect(screen.getByText(/175 g/i)).toBeInTheDocument();
+      });
     });
   });
 });

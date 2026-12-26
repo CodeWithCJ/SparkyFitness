@@ -27,10 +27,19 @@ import CalendarSheet, {
 } from '../components/CalendarSheet';
 import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
 import {
+  calculateMealIngredientsWeightGrams,
   computeFoodNutritionDelta,
-  toHourMinute,
+  convertMealPortionOnUnitSwitch,
+  convertMealWeight,
   energyFromKcal,
+  isMealWeightUnit,
+  mealLoggingUnitOptions,
+  resolveMealBatchWeight,
+  toHourMinute,
 } from '@workspace/shared';
+import MealBatchWeightSection from '../components/MealBatchWeightSection';
+import { localizeFoodUnit } from '../utils/foodUnitLocalization';
+import { useMeal } from '../hooks/useMeals';
 import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
 import { formatTimeLabel } from '../utils/entryTimeDisplay';
 import { usableFoodImages } from '../utils/foodImages';
@@ -129,9 +138,16 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const isMealImagePending = isSettingMealImage || isClearingMealImage;
   const { mealTypes } = useMealTypes();
   const { preferences } = usePreferences();
+  const foodServingUnit =
+    preferences?.default_food_serving_unit === 'imperial'
+      ? 'imperial'
+      : 'metric';
   const showNetCarbs =
     preferences?.show_net_carbs === true ||
     preferences?.carb_display_basis === 'excluding_fiber';
+  const { meal: templateMeal } = useMeal(meal?.meal_template_id ?? undefined, {
+    enabled: !!meal?.meal_template_id,
+  });
 
   const [name, setName] = useState<string | null>(null);
   // null means "untouched", matching the other fields on this screen.
@@ -142,6 +158,8 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
     undefined
   );
   const [quantityText, setQuantityText] = useState<string | null>(null);
+  const [selectedUnit, setSelectedUnit] = useState<string | null>(null);
+  const [batchWeightText, setBatchWeightText] = useState<string | null>(null);
   const [ingredients, setIngredients] = useState<MealIngredientDraft[]>([]);
   const [initializedMealId, setInitializedMealId] = useState<string | null>(
     null
@@ -213,13 +231,80 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const quantity = parseDecimalInput(effectiveQuantityText) || 0;
   const originalQuantity =
     meal?.quantity && meal.quantity > 0 ? meal.quantity : 1;
-  // Rescale stored component quantities by the CHANGE in servings, not the raw
-  // servings count: meal.foods are already at the logged-servings amount
-  // (originalQuantity), so the factor is newServings / loadedServings. This
-  // matches the server, which persists non-template components verbatim
-  // (multiplier 1.0). Multiplying by `quantity` directly would double-count
-  // whenever the meal was logged at servings != 1.
-  const scaleFactor = originalQuantity > 0 ? quantity / originalQuantity : 0;
+
+  const effectiveUnit = selectedUnit ?? meal?.unit ?? 'serving';
+  const isWeightUnit = isMealWeightUnit(effectiveUnit);
+  const templateUnit = templateMeal?.serving_unit ?? meal?.unit ?? 'serving';
+  const templateTotalAmount = templateMeal
+    ? templateMeal.serving_unit === 'serving'
+      ? templateMeal.total_servings || 1
+      : (templateMeal.serving_size || 1) * (templateMeal.total_servings || 1)
+    : meal?.entry_total_servings && meal.entry_total_servings > 0
+      ? meal.entry_total_servings
+      : originalQuantity;
+  const effectiveBatchWeightText =
+    batchWeightText ??
+    (meal?.entry_total_servings != null && isWeightUnit
+      ? String(meal.entry_total_servings)
+      : '');
+  const parsedBatchWeight = parseDecimalInput(effectiveBatchWeightText) || 0;
+  const effectiveEntryTotal = isWeightUnit
+    ? parsedBatchWeight > 0
+      ? parsedBatchWeight
+      : null
+    : selectedUnit !== null && selectedUnit !== meal?.unit
+      ? templateTotalAmount
+      : (meal?.entry_total_servings ?? null);
+
+  const serverScalesComponents = Boolean(
+    meal?.meal_template_id || meal?.entry_total_servings
+  );
+  const originalEntryTotal =
+    meal?.entry_total_servings && meal.entry_total_servings > 0
+      ? meal.entry_total_servings
+      : templateTotalAmount;
+
+  // Rescale stored component quantities by the change in consumed fraction.
+  // When unit and entry_total_servings are unchanged this simplifies to
+  // quantity / originalQuantity.
+  const scaleFactor = serverScalesComponents
+    ? originalEntryTotal > 0 && effectiveEntryTotal && effectiveEntryTotal > 0
+      ? quantity / effectiveEntryTotal / (originalQuantity / originalEntryTotal)
+      : originalQuantity > 0
+        ? quantity / originalQuantity
+        : 0
+    : isWeightUnit && effectiveEntryTotal && effectiveEntryTotal > 0
+      ? quantity / effectiveEntryTotal
+      : originalQuantity > 0
+        ? quantity / originalQuantity
+        : 0;
+
+  const ingredientsWeightGrams = useMemo(
+    () => calculateMealIngredientsWeightGrams(ingredients),
+    [ingredients]
+  );
+  const unitPickerOptions = useMemo(() => {
+    const opts = mealLoggingUnitOptions(templateUnit, foodServingUnit);
+    if (effectiveUnit && !opts.includes(effectiveUnit)) {
+      opts.push(effectiveUnit);
+    }
+    return opts;
+  }, [templateUnit, foodServingUnit, effectiveUnit]);
+  const activeBatchWeight = useMemo(() => {
+    if (!isWeightUnit) return null;
+    return resolveMealBatchWeight({
+      targetUnit: effectiveUnit,
+      templateUnit,
+      templateTotalAmount,
+      ingredientsWeightGrams,
+    });
+  }, [
+    isWeightUnit,
+    effectiveUnit,
+    templateUnit,
+    templateTotalAmount,
+    ingredientsWeightGrams,
+  ]);
 
   const selectedMealType = mealTypes.find((mt) => mt.id === effectiveMealId);
   const mealTypeLabel = useCallback(
@@ -253,6 +338,9 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
         entryTime !== (toHourMinute(meal.entry_time) ?? '')) ||
       (selectedMealId !== undefined && selectedMealId !== meal.meal_type_id) ||
       (quantityText !== null && quantity !== meal.quantity) ||
+      (selectedUnit !== null && selectedUnit !== meal.unit) ||
+      (batchWeightText !== null &&
+        effectiveEntryTotal !== (meal.entry_total_servings ?? null)) ||
       (notes !== null && notes !== (meal.notes ?? '')) ||
       foodsTouched);
 
@@ -292,16 +380,6 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const baseTotals = useMemo(
     () => computeBaseTotals(ingredients),
     [ingredients]
-  );
-
-  // Whether the server applies a portion multiplier to this entry's components.
-  // This mirrors the gate in resolveLoggedMealPortion: a linked template OR a
-  // snapshotted yield is enough. Checking meal_template_id alone used to be
-  // equivalent, but an entry whose template was deleted keeps its snapshot and
-  // is still scaled, so the template check would both misrender it and
-  // double-scale it on save.
-  const serverScalesComponents = Boolean(
-    meal?.meal_template_id || meal?.entry_total_servings
   );
 
   // Scaled meals come back with component foods at recipe BASE quantities but
@@ -346,9 +424,67 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   };
 
   const adjustQuantity = (delta: number) => {
-    const step = 0.5;
+    const step = isWeightUnit ? (effectiveUnit === 'g' ? 10 : 1) : 0.5;
     const next = quantity + delta * step;
     setQuantityText(String(Math.max(step, next)));
+  };
+
+  const handleUnitChange = (nextUnit: string) => {
+    if (nextUnit === effectiveUnit) return;
+    const fromUnit = effectiveUnit;
+    const fromTotalAmount = isMealWeightUnit(fromUnit)
+      ? parsedBatchWeight > 0
+        ? parsedBatchWeight
+        : originalEntryTotal
+      : originalEntryTotal;
+    const currentQty = quantity > 0 ? quantity : 1;
+
+    if (isMealWeightUnit(nextUnit)) {
+      let nextBatchWeight: number | null;
+
+      if (isMealWeightUnit(fromUnit) && parsedBatchWeight > 0) {
+        nextBatchWeight = convertMealWeight(
+          parsedBatchWeight,
+          fromUnit,
+          nextUnit
+        );
+      } else {
+        const resolved = resolveMealBatchWeight({
+          targetUnit: nextUnit,
+          templateUnit,
+          templateTotalAmount,
+          ingredientsWeightGrams,
+        });
+        nextBatchWeight = resolved.weight;
+      }
+
+      setBatchWeightText(
+        nextBatchWeight !== null ? String(nextBatchWeight) : ''
+      );
+
+      const convertedQty = convertMealPortionOnUnitSwitch({
+        currentQuantity: currentQty,
+        fromUnit,
+        toUnit: nextUnit,
+        fromTotalAmount,
+        toTotalAmount: nextBatchWeight,
+      });
+      setQuantityText(convertedQty !== null ? String(convertedQty) : '');
+    } else {
+      setBatchWeightText(String(templateTotalAmount));
+      const convertedQty = convertMealPortionOnUnitSwitch({
+        currentQuantity: currentQty,
+        fromUnit,
+        toUnit: nextUnit,
+        fromTotalAmount,
+        toTotalAmount: templateTotalAmount,
+      });
+      if (convertedQty !== null) {
+        setQuantityText(String(convertedQty));
+      }
+    }
+
+    setSelectedUnit(nextUnit);
   };
 
   const openIngredientPicker = () => {
@@ -386,6 +522,7 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
     dirty &&
     Number.isFinite(quantity) &&
     quantity > 0 &&
+    (!isWeightUnit || parsedBatchWeight > 0) &&
     !!meal &&
     ingredients.length > 0 &&
     // Diary snapshots remain editable after their library food/variant is
@@ -399,6 +536,9 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const handleSave = () => {
     if (!meal || !canSave || !effectiveDate) return;
 
+    const willServerScale =
+      serverScalesComponents || effectiveEntryTotal !== null;
+
     const payload: FoodEntryMealUpdateData = {
       name: effectiveName,
       meal_type: selectedMealType?.name ?? meal.meal_type,
@@ -407,17 +547,15 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
       entry_time: effectiveEntryTime || null,
       notes: effectiveNotes.trim() || null,
       quantity,
-      unit: meal.unit,
+      unit: effectiveUnit,
       meal_template_id: meal.meal_template_id,
-      entry_total_servings: meal.entry_total_servings,
+      entry_total_servings: effectiveEntryTotal,
       foods: ingredients.map(({ brand: _brand, ...food }) => ({
         ...food,
         // Unscaled meals persist consumed component quantities verbatim; meals
         // the server rescales (linked template or snapshotted yield) take base
         // values, because it applies the multiplier itself on write.
-        quantity: serverScalesComponents
-          ? food.quantity
-          : food.quantity * scaleFactor,
+        quantity: willServerScale ? food.quantity : food.quantity * scaleFactor,
       })),
     };
 
@@ -428,7 +566,7 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
       meal_type: payload.meal_type,
       meal_type_id: effectiveMealId,
       quantity,
-      unit: meal.unit,
+      unit: effectiveUnit,
       entry_date: effectiveDate,
       entry_time: effectiveEntryTime || null,
       notes: effectiveNotes.trim() || null,
@@ -602,10 +740,48 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
               onDecrement={() => adjustQuantity(-1)}
               keyboardType="decimal-pad"
             />
-            <Text className="text-text-primary text-base font-medium ml-2">
-              {meal.unit}
-            </Text>
+            <BottomSheetPicker
+              value={effectiveUnit}
+              options={unitPickerOptions.map((unit) => ({
+                label: localizeFoodUnit(unit, t),
+                value: unit,
+              }))}
+              onSelect={handleUnitChange}
+              title={t('mealWeight.selectUnit', {
+                defaultValue: 'Select Unit',
+              })}
+              renderTrigger={({ onPress }) => (
+                <TouchableOpacity
+                  onPress={onPress}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('mealWeight.selectUnit', {
+                    defaultValue: 'Select Unit',
+                  })}
+                  className="flex-1 flex-row items-center justify-between bg-raised border border-border-subtle rounded-lg px-3 py-3 ml-2 gap-2"
+                >
+                  <Text className="text-text-primary text-base font-medium flex-1">
+                    {localizeFoodUnit(effectiveUnit, t)}
+                  </Text>
+                  <Icon
+                    name="chevron-down"
+                    size={16}
+                    color={textPrimary}
+                    weight="medium"
+                  />
+                </TouchableOpacity>
+              )}
+            />
           </View>
+          {isWeightUnit && activeBatchWeight ? (
+            <MealBatchWeightSection
+              unit={effectiveUnit}
+              batchWeightText={effectiveBatchWeightText}
+              resolved={activeBatchWeight}
+              onChangeBatchWeight={(text) => {
+                setBatchWeightText(text);
+              }}
+            />
+          ) : null}
         </View>
 
         {/* Date row */}

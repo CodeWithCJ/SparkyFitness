@@ -68,14 +68,19 @@ import {
 import { useMealInvalidation } from '@/hooks/useInvalidateKeys';
 import { useCustomNutrients } from '@/hooks/Foods/useCustomNutrients';
 import {
+  calculateMealIngredientsWeightGrams,
+  convertMealWeight,
   filterAndSortByTerms,
   filterRecipeLibrary,
   hasRecipeDetails,
+  preferredMealWeightUnit,
   recipeTagChips,
+  roundMealWeightForDisplay,
   type RecipeLibraryFilter,
   type ImportedRecipe,
   recipeImportPreviewRequestSchema,
 } from '@workspace/shared';
+import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
 import { RecipeSourceImportDialog } from '@/components/recipes/RecipeSourceImportDialog';
 import { RecipeDetailsView } from '@/components/recipes/RecipeDetailsView';
 import { ShoppingListDialog } from '@/components/recipes/ShoppingListDialog';
@@ -195,6 +200,30 @@ const MealManagement: React.FC = () => {
     convertEnergy,
     showNetCarbs,
   } = usePreferences();
+  const { foodServingUnit } = useFoodLoggingPreferences();
+  const preferredWeightUnit = preferredMealWeightUnit(foodServingUnit);
+  const viewingMealWeightGrams = React.useMemo(
+    () =>
+      viewingMeal?.foods
+        ? calculateMealIngredientsWeightGrams(viewingMeal.foods)
+        : 0,
+    [viewingMeal]
+  );
+  const viewingMealEstimatedWeight =
+    viewingMealWeightGrams > 0
+      ? roundMealWeightForDisplay(
+          convertMealWeight(viewingMealWeightGrams, 'g', preferredWeightUnit),
+          preferredWeightUnit
+        )
+      : null;
+  const viewingMealTotalServings = viewingMeal?.total_servings ?? 1;
+  const viewingMealEstimatedPerServing =
+    viewingMealEstimatedWeight !== null && viewingMealTotalServings > 1
+      ? roundMealWeightForDisplay(
+          viewingMealEstimatedWeight / viewingMealTotalServings,
+          preferredWeightUnit
+        )
+      : null;
   const { data: customNutrients = [] } = useCustomNutrients();
 
   // Favorites: a star INDICATOR on favorited rows (a dedicated column on desktop,
@@ -1119,6 +1148,24 @@ const MealManagement: React.FC = () => {
                 )}
               </p>
             )}
+            {viewingMealEstimatedWeight !== null ? (
+              <p className="text-xs text-muted-foreground mt-2">
+                {viewingMealEstimatedPerServing !== null
+                  ? t('mealBuilder.estimatedWeightPerServing', {
+                      total: viewingMealEstimatedWeight,
+                      perServing: viewingMealEstimatedPerServing,
+                      unit: preferredWeightUnit,
+                      defaultValue:
+                        'Estimated weight: ~{{total}} {{unit}} total · ~{{perServing}} {{unit}} / serving',
+                    })
+                  : t('mealBuilder.estimatedWeightTotal', {
+                      total: viewingMealEstimatedWeight,
+                      unit: preferredWeightUnit,
+                      defaultValue:
+                        'Estimated weight: ~{{total}} {{unit}} total',
+                    })}
+              </p>
+            ) : null}
           </div>
 
           {showRecipeBook && viewingMeal ? (
