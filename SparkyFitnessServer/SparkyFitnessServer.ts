@@ -907,7 +907,6 @@ export function createApp(): express.Express {
   app.use('/api/measurements', measurementRoutes);
   app.use('/api/measurements/check-in-photos', checkInPhotoRoutes);
   app.use('/api/goals', goalRoutes);
-  app.use('/api/user-goals', goalRoutes);
   app.use('/api/goal-presets', goalPresetRoutes);
   app.use('/api/v2/goal-presets', goalPresetRoutesV2);
   app.use('/api/weekly-goal-plans', weeklyGoalPlanRoutes);
