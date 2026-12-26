@@ -137,6 +137,8 @@ public class ArFoodCameraView: ExpoView, ARSCNViewDelegate {
   /// Recently tracked surface details by ARKit id, for tables too plain for
   /// ARKit to map as a plane.
   private var detailHeights: [UInt64: (height: Float, seen: TimeInterval)] = [:]
+  /// Whether the last level read came from a point seen in that same frame.
+  private var detailSeenThisFrame = false
   private let detailLifetime: TimeInterval = 4
   private let minDetailCount = 15
   /// How far below the phone the table may be. Food is photographed from well
@@ -353,6 +355,7 @@ public class ArFoodCameraView: ExpoView, ARSCNViewDelegate {
   /// and the lowest strong level wins so a flat food top is not the table.
   private func detailLevelHeight(frame: ARFrame, below cameraHeight: Float) -> Float? {
     let now = frame.timestamp
+    detailSeenThisFrame = false
     if let cloud = frame.rawFeaturePoints {
       for (id, point) in zip(cloud.identifiers, cloud.points) {
         let drop = cameraHeight - point.y
@@ -381,10 +384,16 @@ public class ArFoodCameraView: ExpoView, ARSCNViewDelegate {
     else { return nil }
     // The first match only touches the level; take its fullest band nearby.
     let base = heights[first]
-    return levels.indices
+    let level = levels.indices
       .filter { heights[$0] >= base && heights[$0] - base <= band }
       .max { levels[$0].count < levels[$1].count }
       .map { levels[$0].height }
+    if let level = level {
+      detailSeenThisFrame = detailHeights.values.contains {
+        $0.seen == now && abs($0.height - level) <= band
+      }
+    }
+    return level
   }
 
   /// Adds this frame's reading. The table height counts as steady once the
@@ -410,10 +419,10 @@ public class ArFoodCameraView: ExpoView, ARSCNViewDelegate {
       tableHeights = []
     }
     let sorted = tableHeights.sorted()
-    // Only a surface seen in this frame renews the reading, so the retained
-    // samples cannot keep it alive past its lifetime.
+    // Only a surface seen in this frame renews the reading: neither the
+    // retained samples nor cached feature points keep it alive.
     guard
-      mapped != nil || detail != nil,
+      mapped != nil || (detail != nil && detailSeenThisFrame),
       simd_distance(low, high) >= minCameraTravelMetres,
       sorted.count == steadySampleCount,
       sorted[sorted.count - 1] - sorted[0] <= steadySpreadMetres
@@ -588,7 +597,11 @@ public class ArFoodCameraView: ExpoView, ARSCNViewDelegate {
       metadata.diagnostics.photo = still == nil ? "video" : "still"
       metadata.diagnostics.photoPixels = "\(Int(sensor.width))x\(Int(sensor.height))"
       metadata.diagnostics.error = problem
-      if metadata.planeDetected { metadata.diagnostics.state = "ready" }
+      if metadata.planeDetected {
+        metadata.diagnostics.state = "ready"
+      } else if still != nil && shutterDiagnostics.state == "ready" {
+        metadata.diagnostics.state = "still not scaled"
+      }
       completion(
         Result { () throws -> [String: Any] in
           return [

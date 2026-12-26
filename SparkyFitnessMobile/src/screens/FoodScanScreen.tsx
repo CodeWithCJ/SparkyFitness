@@ -223,6 +223,9 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
     return requested;
   });
   const [notFoundBarcode, setNotFoundBarcode] = useState<string | null>(null);
+  // The mode now, for a photo that finishes after the user has moved on.
+  const scanModeRef = useRef(scanMode);
+  scanModeRef.current = scanMode;
   const [pendingBarcode, setPendingBarcode] = useState<string | null>(null);
   const [lookupError, setLookupError] = useState<{
     barcode: string;
@@ -921,12 +924,15 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           showCaptureError();
           return;
         }
+        // A slow still can land after the user switched to Barcode or Label.
+        if (scanModeRef.current !== 'photo') return;
         logArCapture(captured.scaleMetadata);
         const prepared = await downscaleFoodPhoto({
           uri: captured.imageUri,
         }).catch(() => ({ uri: captured.imageUri }));
         // Mark seen even if user retakes — the intro shouldn't reappear later.
         await markFoodPhotoIntroSeen();
+        if (scanModeRef.current !== 'photo') return;
         const scaleContext = scaleMetadataToContext(captured.scaleMetadata);
         navigation.replace('FoodPhotoFlow', {
           screen: 'Improve',
