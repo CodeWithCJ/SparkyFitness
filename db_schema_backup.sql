@@ -635,6 +635,8 @@ CREATE FUNCTION public.exercises_used_by_other_accounts(p_exercise_ids uuid[]) R
       OR EXISTS (SELECT 1 FROM public.workout_plan_template_assignments a
                    JOIN public.workout_plan_templates t ON t.id = a.template_id
                   WHERE a.exercise_id = x.id AND t.user_id <> x.user_id)
+      OR EXISTS (SELECT 1 FROM public.exercise_movement_guides g
+                  WHERE g.exercise_id = x.id AND g.user_id <> x.user_id)
     )
   ORDER BY x.id;
 $$;
@@ -3541,6 +3543,28 @@ CREATE SEQUENCE public.exercise_entry_sets_id_seq
 --
 
 ALTER SEQUENCE public.exercise_entry_sets_id_seq OWNED BY public.exercise_entry_sets.id;
+
+
+--
+-- Name: exercise_movement_guides; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.exercise_movement_guides (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    exercise_id uuid NOT NULL,
+    source character varying(10) NOT NULL,
+    view character varying(10) NOT NULL,
+    guide jsonb NOT NULL,
+    reps_taught integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by_user_id uuid,
+    updated_by_user_id uuid,
+    CONSTRAINT exercise_movement_guides_guide_check CHECK ((jsonb_typeof(guide) = 'object'::text)),
+    CONSTRAINT exercise_movement_guides_source_check CHECK (((source)::text = ANY ((ARRAY['camera'::character varying, 'watch'::character varying])::text[]))),
+    CONSTRAINT exercise_movement_guides_view_check CHECK (((view)::text = ANY ((ARRAY['front'::character varying, 'side'::character varying, 'diagonal'::character varying, 'wrist'::character varying])::text[])))
+);
 
 
 --
@@ -9008,6 +9032,22 @@ ALTER TABLE public.exercise_entry_sets
 
 
 --
+-- Name: exercise_movement_guides exercise_movement_guides_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_movement_guides
+    ADD CONSTRAINT exercise_movement_guides_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: exercise_movement_guides exercise_movement_guides_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_movement_guides
+    ADD CONSTRAINT exercise_movement_guides_unique UNIQUE (user_id, exercise_id, source, view);
+
+
+--
 -- Name: exercise_preset_entries exercise_preset_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10675,6 +10715,13 @@ CREATE INDEX child_account_parents_parent_idx ON public.child_account_parents US
 --
 
 CREATE UNIQUE INDEX custom_categories_user_name_key ON public.custom_categories USING btree (user_id, name);
+
+
+--
+-- Name: exercise_movement_guides_exercise_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX exercise_movement_guides_exercise_idx ON public.exercise_movement_guides USING btree (exercise_id);
 
 
 --
@@ -13694,6 +13741,38 @@ ALTER TABLE ONLY public.exercise_entry_sets
 
 
 --
+-- Name: exercise_movement_guides exercise_movement_guides_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_movement_guides
+    ADD CONSTRAINT exercise_movement_guides_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id);
+
+
+--
+-- Name: exercise_movement_guides exercise_movement_guides_exercise_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_movement_guides
+    ADD CONSTRAINT exercise_movement_guides_exercise_id_fkey FOREIGN KEY (exercise_id) REFERENCES public.exercises(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exercise_movement_guides exercise_movement_guides_updated_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_movement_guides
+    ADD CONSTRAINT exercise_movement_guides_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES public."user"(id);
+
+
+--
+-- Name: exercise_movement_guides exercise_movement_guides_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_movement_guides
+    ADD CONSTRAINT exercise_movement_guides_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: exercise_preset_entries exercise_preset_entries_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -16421,6 +16500,12 @@ ALTER TABLE public.exercise_entry_laps ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.exercise_entry_sets ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: exercise_movement_guides; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exercise_movement_guides ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: exercise_preset_entries; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -17556,6 +17641,13 @@ CREATE POLICY owner_policy ON public.cycle_test_entries USING ((user_id = public
 --
 
 CREATE POLICY owner_policy ON public.cycles USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: exercise_movement_guides owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.exercise_movement_guides USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -20105,6 +20197,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.exercise_entry_sets TO sparky_
 --
 
 GRANT SELECT,USAGE ON SEQUENCE public.exercise_entry_sets_id_seq TO sparky_app;
+
+
+--
+-- Name: TABLE exercise_movement_guides; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.exercise_movement_guides TO sparky_app;
 
 
 --

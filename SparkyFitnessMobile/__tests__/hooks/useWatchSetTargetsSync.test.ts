@@ -1,6 +1,9 @@
 import { act, renderHook } from '@testing-library/react-native';
 import type { PresetSessionResponse } from '@workspace/shared';
-import { useWatchSetTargetsSync } from '../../src/hooks/useWatchSetTargetsSync';
+import {
+  resolveWatchSetTargets,
+  useWatchSetTargetsSync,
+} from '../../src/hooks/useWatchSetTargetsSync';
 import {
   __resetActiveWorkoutStoreForTests,
   useActiveWorkoutStore,
@@ -74,6 +77,10 @@ const previousSets = [
   { setNumber: 2, setType: 'normal', weight: 100, reps: 8 },
 ];
 
+/** The targets without `repsTyped`, which has its own test below. */
+const withoutFlags = (targets: { repsTyped?: boolean }[]) =>
+  targets.map(({ repsTyped: _repsTyped, ...target }) => target);
+
 describe('useWatchSetTargetsSync', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -124,7 +131,7 @@ describe('useWatchSetTargetsSync', () => {
 
     expect(mockUpdateSetTargets).toHaveBeenCalledTimes(2);
     const update = mockUpdateSetTargets.mock.calls[1][0];
-    expect(update.targets).toEqual([
+    expect(withoutFlags(update.targets)).toEqual([
       { setId: '101', targetWeightKg: 102.5, targetReps: 8 },
       { setId: '102', targetWeightKg: 102.5, targetReps: 8 },
     ]);
@@ -334,10 +341,12 @@ describe('useWatchSetTargetsSync', () => {
     });
     renderHook(() => useWatchSetTargetsSync(true));
 
-    expect(mockUpdateSetTargets.mock.calls[0][0].targets).toEqual([
-      { setId: '101', targetWeightKg: 110 },
-      { setId: '102', targetWeightKg: 110 },
-    ]);
+    expect(withoutFlags(mockUpdateSetTargets.mock.calls[0][0].targets)).toEqual(
+      [
+        { setId: '101', targetWeightKg: 110 },
+        { setId: '102', targetWeightKg: 110 },
+      ]
+    );
   });
 
   it('sends nothing while disabled or without a live preset session', () => {
@@ -403,10 +412,12 @@ describe('useWatchSetTargetsSync', () => {
       });
     });
     renderHook(() => useWatchSetTargetsSync(true));
-    expect(mockUpdateSetTargets.mock.calls[0][0].targets).toEqual([
-      { setId: '101', targetDurationSec: 45 },
-      { setId: '102', targetDurationSec: 30 },
-    ]);
+    expect(withoutFlags(mockUpdateSetTargets.mock.calls[0][0].targets)).toEqual(
+      [
+        { setId: '101', targetDurationSec: 45 },
+        { setId: '102', targetDurationSec: 30 },
+      ]
+    );
   });
 
   it('sends a loaded hold with its weight and hold length, no reps', () => {
@@ -427,7 +438,9 @@ describe('useWatchSetTargetsSync', () => {
       });
     });
     renderHook(() => useWatchSetTargetsSync(true));
-    expect(mockUpdateSetTargets.mock.calls[0][0].targets[0]).toEqual({
+    expect(
+      withoutFlags(mockUpdateSetTargets.mock.calls[0][0].targets)[0]
+    ).toEqual({
       setId: '101',
       targetWeightKg: 20,
       targetDurationSec: 45,
@@ -451,7 +464,9 @@ describe('useWatchSetTargetsSync', () => {
       });
     });
     renderHook(() => useWatchSetTargetsSync(true));
-    expect(mockUpdateSetTargets.mock.calls[0][0].targets[0]).toEqual({
+    expect(
+      withoutFlags(mockUpdateSetTargets.mock.calls[0][0].targets)[0]
+    ).toEqual({
       setId: '101',
       targetWeightKg: 40,
       targetDistanceKm: 0.03,
@@ -478,7 +493,10 @@ describe('useWatchSetTargetsSync', () => {
     });
     renderHook(() => useWatchSetTargetsSync(true));
     const targets = mockUpdateSetTargets.mock.calls[0][0].targets;
-    expect(targets[0]).toEqual({ setId: '101', targetDurationSec: 600 });
+    expect(withoutFlags(targets)[0]).toEqual({
+      setId: '101',
+      targetDurationSec: 600,
+    });
     expect(targets[1].targetDurationSec).not.toBe(10);
     expect(targets[1]).not.toHaveProperty('targetReps');
   });
@@ -525,10 +543,12 @@ describe('useWatchSetTargetsSync', () => {
       });
     });
     renderHook(() => useWatchSetTargetsSync(true));
-    expect(mockUpdateSetTargets.mock.calls[0][0].targets).toEqual([
-      { setId: '101', targetDurationSec: 51 },
-      { setId: '102', targetDurationSec: 64 },
-    ]);
+    expect(withoutFlags(mockUpdateSetTargets.mock.calls[0][0].targets)).toEqual(
+      [
+        { setId: '101', targetDurationSec: 51 },
+        { setId: '102', targetDurationSec: 64 },
+      ]
+    );
   });
 
   it("does not turn last time's hold into a countdown", () => {
@@ -603,7 +623,7 @@ describe('useWatchSetTargetsSync', () => {
 
     expect(mockUpdateSetTargets).toHaveBeenCalledTimes(1);
     const update = mockUpdateSetTargets.mock.calls[0][0];
-    expect(update.targets).toEqual([
+    expect(withoutFlags(update.targets)).toEqual([
       { setId: '101', targetWeightKg: 80 },
       { setId: '102', targetReps: 10 },
     ]);
@@ -632,5 +652,20 @@ describe('useWatchSetTargetsSync', () => {
     });
 
     expect(mockUpdateSetTargets).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks reps as typed only when the set holds a number', () => {
+    const session = makeSession();
+    session.exercises[0].sets[0].reps = 8;
+    session.exercises[0].sets[1].reps = null;
+
+    const targets = [
+      ...resolveWatchSetTargets(
+        session,
+        useActiveWorkoutStore.getState()
+      ).values(),
+    ];
+
+    expect(targets.map((target) => target.repsTyped)).toEqual([true, false]);
   });
 });

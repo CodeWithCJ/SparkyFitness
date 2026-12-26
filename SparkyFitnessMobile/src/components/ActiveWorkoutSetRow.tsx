@@ -1,4 +1,5 @@
 import { LOG_LOCKED_OPACITY, useFocusLogLocked } from './focusLogLock';
+import { useLiveReps } from '../hooks/useLiveReps';
 import React, {
   useCallback,
   useEffect,
@@ -352,7 +353,7 @@ function ActiveWorkoutSetRow({
   metricColumn,
   weightUnit,
   previousSet,
-  assumed,
+  assumed: plannedAssumed,
   mode = 'live',
   onComplete,
   onUncomplete,
@@ -375,6 +376,16 @@ function ActiveWorkoutSetRow({
   focusLook = false,
   onRegisterAccessoryHandle,
 }: ActiveWorkoutSetRowProps) {
+  // The watch's count stands in for the planned reps until a number is typed.
+  const liveReps = useLiveReps(String(set.id));
+  const assumed =
+    liveReps != null
+      ? {
+          ...plannedAssumed,
+          weight: plannedAssumed?.weight ?? null,
+          reps: liveReps,
+        }
+      : plannedAssumed;
   const { t } = useTranslation();
   const CellInput = focusLook ? FocusCellInput : SetCellInput;
   const readOnly = mode === 'view';

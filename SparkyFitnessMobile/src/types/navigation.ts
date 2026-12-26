@@ -625,6 +625,16 @@ export type RootStackParamList = {
   BikeDetail: { bikeId: string };
   BikeComponentForm: { bikeId: string; componentId?: string };
   PlateInventory: undefined;
+  RepCamera: {
+    exerciseId?: string;
+    exerciseName: string;
+    /** The active workout's exercise to log the set against. */
+    entryId?: string;
+    /** Recording a guide rather than a set. */
+    teach?: boolean;
+  };
+  MovementGuide: { exerciseId: string; exerciseName: string };
+  MovementReview: { exerciseId?: string; exerciseName: string };
   Machines: undefined;
   MachineForm: { machineId?: string };
   FoodSettings: SettingsTargetParams;
