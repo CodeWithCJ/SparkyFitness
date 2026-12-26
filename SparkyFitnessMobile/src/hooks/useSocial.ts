@@ -43,6 +43,8 @@ export function useSocialStatus() {
   });
   return {
     status: query.data ?? null,
+    /** The person's own switch, whatever the server answers. */
+    isOn: on,
     isAvailable: on && query.data?.enabled === true,
     isLoading: on && query.isLoading,
     isError: query.isError,

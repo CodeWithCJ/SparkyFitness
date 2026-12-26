@@ -37,7 +37,11 @@ const EditProfileForm: React.FC<{
   const ready = name.trim().length > 0 && /^[a-z0-9_]{3,30}$/.test(handle);
 
   return (
-    <View className="mb-3 rounded-xl bg-surface p-4">
+    <View
+      className="mb-3 rounded-xl bg-surface p-4"
+      // What is being sent is what is kept.
+      pointerEvents={save.isPending ? 'none' : 'auto'}
+    >
       <Text className="text-base font-semibold text-text-primary">
         {t('social.profile.edit', { defaultValue: 'Edit profile' })}
       </Text>
@@ -50,6 +54,10 @@ const EditProfileForm: React.FC<{
         onChangeText={setName}
         maxLength={60}
         testID="social-profile-name"
+        editable={!save.isPending}
+        accessibilityLabel={t('social.profile.name', {
+          defaultValue: 'Display name',
+        })}
       />
       <Text className={LABEL}>
         {t('social.profile.handle', { defaultValue: 'Handle' })}
@@ -62,6 +70,10 @@ const EditProfileForm: React.FC<{
         autoCorrect={false}
         maxLength={30}
         testID="social-profile-handle"
+        editable={!save.isPending}
+        accessibilityLabel={t('social.profile.handle', {
+          defaultValue: 'Handle',
+        })}
       />
       <Text className="mt-1 text-xs text-text-muted">
         {t('social.profile.handleHint', {
@@ -78,6 +90,10 @@ const EditProfileForm: React.FC<{
         multiline
         maxLength={300}
         testID="social-profile-bio"
+        editable={!save.isPending}
+        accessibilityLabel={t('social.profile.bio', {
+          defaultValue: 'Bio',
+        })}
       />
       <Choice
         label={t('social.profile.openFollow', {

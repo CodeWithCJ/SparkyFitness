@@ -104,14 +104,38 @@ export async function addComment(
   await assertAllowedText(input.body);
   await rateLimit('comment', userId);
   return asWriter(userId, async (db) => {
-    await requireViewer(db, userId);
+    const viewer = await requireViewer(db, userId);
     const authorId = await postAuthor(db, postId);
+    // Only family sees a child's profile, so anyone else could not read the
+    // comment on their own post.
+    if (viewer.is_child && authorId !== userId) {
+      const grant = await db.query(
+        `SELECT 1 FROM public.family_access
+          WHERE owner_user_id = $1 AND family_user_id = $2 AND is_active
+            AND (access_end_date IS NULL OR access_end_date > now())
+            AND access_permissions ->> 'can_view_social' = 'true'`,
+        [userId, authorId]
+      );
+      if (grant.rows.length === 0) {
+        throw new SocialError(
+          403,
+          'SOCIAL_CHILD_AUDIENCE',
+          'Child accounts can comment on family posts only'
+        );
+      }
+    }
     // The thread reads at most this many, so a later one would never show.
+    // One comment at a time per post, so two cannot take the last place.
+    await db.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('social_thread:' || $1, 0))",
+      [postId]
+    );
     // A repeat of a comment already stored is still answered.
-    const thread = await db.query<{ total: number; repeat: boolean | null }>(
-      `SELECT count(*)::int AS total,
-              bool_or(user_id = $2 AND client_id = $3) AS repeat
-         FROM public.social_comments WHERE post_id = $1`,
+    const thread = await db.query<{ total: number; repeat: boolean }>(
+      `SELECT public.social_comment_total($1) AS total,
+              EXISTS (SELECT 1 FROM public.social_comments
+                       WHERE post_id = $1 AND user_id = $2
+                         AND client_id = $3) AS repeat`,
       [postId, userId, input.client_id ?? null]
     );
     const { total = 0, repeat = false } = thread.rows[0] ?? {};

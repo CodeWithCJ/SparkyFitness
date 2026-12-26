@@ -53,8 +53,9 @@ export const Profile = ({
 
   if (profile.isLoading) return <PostSkeleton />;
   const person = profile.data;
-  if (!person) {
-    const missing = isNotFound(profile.error);
+  // Gone is gone, even with an earlier copy still cached.
+  const missing = isNotFound(profile.error);
+  if (!person || missing) {
     if (profile.isError && !missing) {
       return (
         <LoadError

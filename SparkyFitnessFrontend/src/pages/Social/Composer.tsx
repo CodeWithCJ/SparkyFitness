@@ -247,6 +247,13 @@ export const Composer = ({
   const [problem, setProblem] = useState<PictureProblem | null>(first.problem);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
 
   const previews = useMemo(
     () => photos.map((photo) => URL.createObjectURL(photo)),
@@ -313,7 +320,8 @@ export const Composer = ({
           ),
         });
       }
-      onOpenChange(false);
+      // A window already closed must not move the reader again.
+      if (shown.current) onOpenChange(false);
     }
   );
 
@@ -540,7 +548,13 @@ export const Composer = ({
                     onRemove={() => {
                       setProblem(null);
                       setPhotos(photos.filter((_, i) => i !== index));
-                      setAlts(alts.filter((_, i) => i !== index));
+                      // Filled in first: a picture with no description
+                      // would otherwise let the next one move up.
+                      setAlts(
+                        Array.from(photos, (_, i) => alts[i] ?? '').filter(
+                          (_, i) => i !== index
+                        )
+                      );
                     }}
                   />
                 ))}

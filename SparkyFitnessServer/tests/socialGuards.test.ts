@@ -195,3 +195,13 @@ describe('mention scanning', () => {
     expect(Date.now() - started).toBeLessThan(1000);
   });
 });
+
+describe('mentions in code', () => {
+  it('leaves tilde fences and indented code alone', () => {
+    for (const code of ['~~~\n@alex\n~~~', 'hi\n\n    @alex', '    @alex']) {
+      expect(extractMentions(code)).toEqual([]);
+      expect(linkMentions(code)).toBe(code);
+    }
+    expect(extractMentions('hi @alex')).toEqual(['alex']);
+  });
+});

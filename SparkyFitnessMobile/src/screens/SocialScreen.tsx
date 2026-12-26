@@ -162,7 +162,7 @@ const HeaderLink: React.FC<{
 const SocialScreen: React.FC<Props> = ({ navigation }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const { status, isAvailable, isLoading, isError, refetch } =
+  const { status, isOn, isAvailable, isLoading, isError, refetch } =
     useSocialStatus();
   const profile = status?.profile ?? null;
   const [scope, setScope] = useState<'following' | 'everyone' | 'saved'>(
@@ -172,7 +172,7 @@ const SocialScreen: React.FC<Props> = ({ navigation }) => {
   useRefetchOnFocus(() => {
     void refetch();
     if (profile) void feed.refetch();
-  }, isAvailable);
+  }, isOn);
 
   const compose = (params?: { repostOf?: string; editing?: SocialPost }) =>
     navigation.navigate('SocialComposer', params ?? {});
@@ -246,7 +246,10 @@ const SocialScreen: React.FC<Props> = ({ navigation }) => {
           paddingBottom: insets.bottom + 24,
         }}
         refreshing={feed.isRefetching}
-        onRefresh={() => void feed.refetch()}
+        onRefresh={() => {
+          void refetch();
+          void feed.refetch();
+        }}
         onEndReached={() => {
           if (feed.hasNextPage && !feed.isFetchingNextPage) {
             void feed.fetchNextPage();

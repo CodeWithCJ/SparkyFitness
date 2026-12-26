@@ -1563,6 +1563,16 @@ AS $function$
   );
 $function$;
 
+-- Every comment of a post the reader may see, also those a block hides.
+CREATE OR REPLACE FUNCTION public.social_comment_total(p_post_id uuid)
+RETURNS integer
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  SELECT COUNT(*)::int FROM public.social_comments c
+  WHERE c.post_id = p_post_id AND public.can_view_social_post(p_post_id);
+$function$;
+
 CREATE OR REPLACE FUNCTION public.social_owns_post(p_post_id uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = public, pg_temp

@@ -5,29 +5,43 @@ import MarkdownMessage from '../chat/MarkdownMessage';
 const HEADING = { fontSize: 18, lineHeight: 24 };
 const STYLE = { h1: HEADING, h2: HEADING, h3: { ...HEADING, fontSize: 16 } };
 
-/** The renderer has no checklists, so each line gets its box as a character. */
-const withCheckboxes = (text: string) =>
-  text.replace(
-    // Code is matched first, so a box inside it is left as typed.
-    /(```[\s\S]*?(?:```|$(?![\s\S]))|`[^`\n]*`)|^[ \t]*[-*+] \[([ xX])\](?=\s)/gm,
-    (_, code: string | undefined, mark: string) =>
-      code ?? (mark === ' ' ? '☐' : '☑')
-  );
+// Code, then a checklist box, then a typed line break.
+const CODE_BOX_OR_BREAK =
+  /(```[\s\S]*?(?:```|$(?![\s\S]))|~~~[\s\S]*?(?:~~~|$(?![\s\S]))|`[^`\n]*`)|^[ \t]*[-*+] \[([ xX])\](?=\s)|[ \t]*\n(?=[^\n])/gm;
 
 /**
- * A post's or comment's text, with each `@handle` opening that profile. A line
- * break is shown as typed; Markdown alone would join the two lines.
+ * Prepares typed text for the native renderer. It has no checklists, so each
+ * box becomes a character; Markdown alone would join two lines; and code is
+ * left as typed. HTML is broken everywhere, since the renderer would act on a
+ * tag, such as loading a video from any address.
  */
+const prepare = (text: string) =>
+  text
+    .replace(
+      CODE_BOX_OR_BREAK,
+      (
+        whole: string,
+        code: string | undefined,
+        mark: string | undefined,
+        offset: number,
+        all: string
+      ) => {
+        if (code) return code;
+        if (mark) return mark === ' ' ? '☐' : '☑';
+        return offset > 0 && all[offset - 1] !== '\n' ? '  \n' : whole;
+      }
+    )
+    // A zero-width space after `<` leaves it looking the same, but not a tag.
+    .replace(/<(?=[A-Za-z!?/])/g, '<\u200B');
+
+/** A post's or comment's text, with each `@handle` opening that profile. */
 const SocialMarkdown: React.FC<{
   text: string;
   fontSize?: number;
   onMention?: (handle: string) => void;
 }> = ({ text, fontSize = 15, onMention }) => (
   <MarkdownMessage
-    text={withCheckboxes(linkMentions(text)).replace(
-      /([^\s])\n(?=[^\n])/g,
-      '$1  \n'
-    )}
+    text={prepare(linkMentions(text))}
     streaming={false}
     fontSize={fontSize}
     styleOverrides={STYLE}

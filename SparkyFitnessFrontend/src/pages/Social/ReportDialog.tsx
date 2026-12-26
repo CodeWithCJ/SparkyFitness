@@ -44,12 +44,22 @@ export const ReportDialog = ({
       }),
     () => {
       toast({ title: t('social.report.sent', 'Report sent to the admin.') });
+      setReason('spam');
       setDetails('');
       onClose();
     }
   );
   return (
-    <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
+    <Dialog
+      open={target !== null}
+      onOpenChange={(open) => {
+        if (open) return;
+        // The next report starts empty.
+        setReason('spam');
+        setDetails('');
+        onClose();
+      }}
+    >
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{t('social.report.title', 'Report')}</DialogTitle>

@@ -35,13 +35,13 @@ With email set up, parent access starts after the child confirms their address.
 
 ## What each side can see
 
-|                            | Access                                                                                                                                  |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Parents                    | Diary, check-in, medications, symptoms, reports, and the child's food and exercise libraries. Cycle, pregnancy and journal stay private |
-| The child                  | Your food and exercise libraries only                                                                                                   |
-| [Social](/features/social) | The child can post to family or only themselves, and has no followers. Parents who joined Social see the family posts                   |
-| Calorie targets            | The safety minimum cannot be switched off. Targets are built for adults, so ask a doctor about a child                                  |
-| Turning 18                 | Parent access ends. The person decides what to share after that                                                                         |
+|                            | Access                                                                                                                                                |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Parents                    | Diary, check-in, medications, symptoms, reports, and the child's food and exercise libraries. Cycle, pregnancy and journal stay private               |
+| The child                  | Your food and exercise libraries only                                                                                                                 |
+| [Social](/features/social) | The child can post to family or only themselves, and has no followers. Parents who joined Social see the family posts, unless either blocks the other |
+| Calorie targets            | The safety minimum cannot be switched off. Targets are built for adults, so ask a doctor about a child                                                |
+| Turning 18                 | Parent access ends. The person decides what to share after that                                                                                       |
 
 ## A child who already has an account
 

@@ -61,7 +61,8 @@ const SinglePost = ({
       />
     );
   }
-  return post.data ? (
+  // Gone is gone, even with an earlier copy still cached.
+  return post.data && !missing ? (
     <PostCard
       post={post.data}
       profile={profile}

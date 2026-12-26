@@ -256,6 +256,7 @@ const PostCard: React.FC<PostCardProps> = ({
           <SafeImage
             key={photo.id}
             source={getPhotoSource(photo.id)}
+            accessibilityLabel={photo.alt_text ?? undefined}
             style={{
               width: '100%',
               aspectRatio: Math.max(0.8, photo.width / (photo.height || 1)),

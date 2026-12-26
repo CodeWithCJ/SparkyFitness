@@ -11,7 +11,7 @@ export const SOCIAL_MAX_MENTIONS = 10;
  * slow.
  */
 const MENTION_SCAN =
-  /(```[\s\S]*?```|`[^`\n]+`|\[(?:\\.|[^\][\\]){0,1000}\]\([^)\n]{0,2000}\)|https?:\/\/\S+)|(^|[^a-z0-9_@./\\])@((?:\\_|[a-z0-9_])+)/gi;
+  /(```[\s\S]*?```|~~~[\s\S]*?~~~|(?:^|\n\n)(?: {4}|\t)[^\n]*(?:\n(?: {4}|\t)[^\n]*)*|`[^`\n]+`|\[(?:\\.|[^\][\\]){0,1000}\]\([^)\n]{0,2000}\)|https?:\/\/\S+)|(^|[^a-z0-9_@./\\])@((?:\\_|[a-z0-9_])+)/gi;
 
 /** A handle written so that Markdown shows its underscores. */
 export const escapeHandle = (handle: string): string =>

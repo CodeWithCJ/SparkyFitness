@@ -129,6 +129,8 @@ const SocialComposerScreen: React.FC<Props> = ({ navigation, route }) => {
     }
     return sent.current.id;
   };
+  // Pictures still being made ready.
+  const [preparing, setPreparing] = useState(0);
   const save = useSocialMutation(
     () =>
       editing
@@ -164,7 +166,9 @@ const SocialComposerScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   );
   const post = () => {
-    if (hasContent && !save.isPending) save.mutate(undefined);
+    if (hasContent && !save.isPending && preparing === 0) {
+      save.mutate(undefined);
+    }
   };
 
   const header = useScreenHeader({
@@ -180,19 +184,19 @@ const SocialComposerScreen: React.FC<Props> = ({ navigation, route }) => {
         ? t('common.save', { defaultValue: 'Save' })
         : t('social.composer.post', { defaultValue: 'Post' }),
       role: 'primary',
-      disabled: !hasContent || save.isPending,
+      disabled: !hasContent || save.isPending || preparing > 0,
       onPress: post,
     },
   });
 
   const addPictures = async (pick: () => Promise<{ uri: string }[]>) => {
+    // The limit itself, not the room left now: two additions can overlap.
+    const limit = photos.length + photoRoom;
+    setPreparing((count) => count + 1);
     try {
       const added = await pick();
       setPhotos((current) =>
-        [...current, ...added.map((a) => a.uri)].slice(
-          0,
-          current.length + photoRoom
-        )
+        [...current, ...added.map((a) => a.uri)].slice(0, limit)
       );
     } catch {
       Toast.show({
@@ -201,6 +205,8 @@ const SocialComposerScreen: React.FC<Props> = ({ navigation, route }) => {
           defaultValue: 'That picture could not be added.',
         }),
       });
+    } finally {
+      setPreparing((count) => count - 1);
     }
   };
   const fromCamera = async () => {

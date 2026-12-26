@@ -15,3 +15,24 @@ it('shows a checklist as boxes and leaves an ordinary list alone', async () => {
     '☐ water  \n☑ run\n\n- toast'
   );
 });
+
+const prepared = async (text: string) => {
+  await render(<SocialMarkdown text={text} />);
+  return screen.getByTestId('text').props.children as string;
+};
+
+it('leaves no HTML tag for the renderer to act on', async () => {
+  const out = await prepared(
+    '<video src="https://x.test/a">\n\\`\n<img src=a>'
+  );
+  expect(out).not.toMatch(/<[A-Za-z!?/]/);
+});
+
+it('keeps a typed line break after a trailing space', async () => {
+  expect(await prepared('first \nsecond')).toBe('first  \nsecond');
+});
+
+it('leaves code as written', async () => {
+  const code = '```\necho a \\\n- [ ] b\n```';
+  expect(await prepared(code)).toBe(code);
+});

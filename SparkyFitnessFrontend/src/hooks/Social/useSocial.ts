@@ -192,6 +192,9 @@ export const usePostFlag = (flag: 'like' | 'save') => {
     onError: (error, { id, on }) => {
       set(id, !on);
       onError(error);
+      // Another click may have crossed this one, so ask what is stored.
+      void queryClient.invalidateQueries({ queryKey: socialKeys.feeds() });
+      void queryClient.invalidateQueries({ queryKey: socialKeys.post(id) });
     },
     meta: { silentError: true },
   });
