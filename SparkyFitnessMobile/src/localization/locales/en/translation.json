@@ -2161,6 +2161,7 @@
   "restPeriod": {
     "title": "Rest period",
     "rest": "Rest {{duration}}",
+    "restWithActual": "Rest {{duration}} · actual {{actual}}",
     "off": "Off",
     "custom": "Custom",
     "accessibilityLabel": "Rest {{duration}}",

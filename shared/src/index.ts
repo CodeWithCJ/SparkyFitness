@@ -537,6 +537,7 @@ export * from './schemas/database/UserCoaches.zod.ts';
 export * from './schemas/database/CoachNudges.zod.ts';
 export * from './coaches/index.ts';
 export * from './utils/loggingStreak.ts';
+export * from './utils/measuredRest.ts';
 
 export * from './utils/chatTools.ts';
 export * from './constants/expenditureRange.ts';

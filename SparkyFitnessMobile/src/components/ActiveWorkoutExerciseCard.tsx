@@ -184,6 +184,8 @@ interface ActiveWorkoutExerciseCardProps {
   prSetIds?: PrSetMap;
   /** Hide the rest chip entirely (e.g. imported workouts without rest data). */
   showRestChip?: boolean;
+  /** View only: seconds actually rested after this exercise's sets. */
+  measuredRests?: readonly number[];
   /**
    * Edit only: enables the inline calories field in the chip row. The text
    * comes from `exercise.editCaloriesText`; view mode instead shows
@@ -379,6 +381,7 @@ function ActiveWorkoutExerciseCard({
   historyScopeSettled = true,
   prSetIds,
   showRestChip = true,
+  measuredRests,
   onChangeCalories,
   onPressThumb,
   onToggleExpanded,
@@ -1834,6 +1837,7 @@ function ActiveWorkoutExerciseCard({
                 value={exercise.sets[0]?.rest_time}
                 values={exercise.sets.map((set) => set.rest_time)}
                 readOnly={readOnly}
+                measuredRests={measuredRests}
                 onPress={
                   readOnly
                     ? undefined

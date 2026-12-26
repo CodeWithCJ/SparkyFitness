@@ -287,6 +287,44 @@ describe('WorkoutDetailScreen', () => {
     mockGetActiveServerConfig.mockResolvedValue(SERVER_CONFIG);
   });
 
+  it('shows the rest actually taken, across an exercise change (#2840)', () => {
+    const bench = buildExercise({
+      sets: [
+        buildSet({ completed_at: '2026-07-01T10:00:00.000Z' }),
+        buildSet({
+          id: 102,
+          set_number: 2,
+          started_at: '2026-07-01T10:02:10.000Z',
+          completed_at: '2026-07-01T10:03:00.000Z',
+        }),
+      ],
+    });
+    const squat = buildExercise({
+      id: 'entry-2',
+      exercise_id: 'ex-2',
+      exercise_snapshot: {
+        ...bench.exercise_snapshot!,
+        id: 'ex-2',
+        name: 'Squat',
+      },
+      sets: [
+        buildSet({
+          id: 201,
+          started_at: '2026-07-01T10:06:05.000Z',
+          completed_at: '2026-07-01T10:07:00.000Z',
+        }),
+      ],
+    });
+    const screen = renderScreen(buildSession({ exercises: [bench, squat] }));
+
+    fireEvent.press(screen.getByLabelText('Expand Bench Press'));
+    expect(screen.getByText('Rest 1:30 · actual 2:10-3:05')).toBeTruthy();
+
+    // Nothing followed the last set, so its exercise shows the plan alone.
+    fireEvent.press(screen.getByLabelText('Expand Squat'));
+    expect(screen.getByText('Rest 1:30')).toBeTruthy();
+  });
+
   it('renders collapsed exercise rows and expands into the card set table', () => {
     const screen = renderScreen(buildSession());
 
