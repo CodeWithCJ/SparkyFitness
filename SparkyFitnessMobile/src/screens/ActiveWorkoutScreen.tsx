@@ -77,6 +77,8 @@ import ActiveWorkoutGuidedCard from '../components/ActiveWorkoutGuidedCard';
 import ActiveWorkoutRenameModal from '../components/ActiveWorkoutRenameModal';
 import ActiveWorkoutLocationModal from '../components/ActiveWorkoutLocationModal';
 import { setWorkoutReorderSource } from '../services/workoutReorderSource';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import { isPoseTrackingAvailable } from '../../modules/pose-tracking';
 import ActiveWorkoutOverflowSheet, {
   type OverflowMenuState,
 } from '../components/ActiveWorkoutOverflowSheet';
@@ -577,6 +579,22 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     setOverflowMenu({ entryId, mode: 'main' });
     overflowSheetRef.current?.present();
   }, []);
+
+  const { isEnabled } = useMobileFeatures();
+  const handleCountWithCamera = useCallback(
+    (entryId: string) => {
+      const exercise = useActiveWorkoutStore
+        .getState()
+        .session?.exercises.find((e) => e.id === entryId);
+      if (!exercise) return;
+      navigation.navigate('RepCamera', {
+        entryId,
+        exerciseId: exercise.exercise_id ?? undefined,
+        exerciseName: exercise.exercise_snapshot?.name ?? '',
+      });
+    },
+    [navigation]
+  );
 
   const handleSwapExercise = useCallback((entryId: string) => {
     Keyboard.dismiss();
@@ -1601,6 +1619,11 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
       />
 
       <ActiveWorkoutOverflowSheet
+        onCountWithCamera={
+          isEnabled('repCounting') && isPoseTrackingAvailable
+            ? handleCountWithCamera
+            : undefined
+        }
         sheetRef={overflowSheetRef}
         overflowMenu={overflowMenu}
         session={session}

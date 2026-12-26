@@ -6,6 +6,7 @@ import { registerFoodEntryMealDeleteHandlers } from './foodEntryMealDelete';
 import { registerFoodEntryMealUpdateHandlers } from './foodEntryMealUpdate';
 import { registerFoodEntryMealHandlers } from './foodEntryMeal';
 import { registerFollowUpHandlers } from './followUps';
+import { registerMovementGuideHandlers } from './movementGuide';
 import { registerRunHandlers } from './run';
 import { registerWaterIntakeHandlers } from './waterIntake';
 import { registerWellnessHandlers } from './wellness';
@@ -33,4 +34,5 @@ export function registerAllOutboxHandlers(): void {
   registerFoodEntryMealUpdateHandlers();
   registerFoodEntryUpdateHandlers();
   registerWellnessHandlers();
+  registerMovementGuideHandlers();
 }

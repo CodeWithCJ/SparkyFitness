@@ -11,6 +11,7 @@ import {
   Timer,
   ToggleRight,
   type LucideIcon,
+  Video,
 } from 'lucide-react';
 import {
   FEATURE_GROUPS,
@@ -370,6 +371,21 @@ function NutriScoreFeatureRow() {
   );
 }
 
+function RepCountingFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="repCounting"
+      icon={Video}
+      label={choiceFeatureLabel(t, 'repCounting')}
+      description={t(
+        'settings.features.repCounting.description',
+        'Teach your own movement from a video, for the app to count reps with. Beta.'
+      )}
+    />
+  );
+}
+
 /** One row per feature. A new registry key needs its own row here. */
 function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
   switch (feature) {
@@ -401,6 +417,8 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <></>;
     case 'nutriScore':
       return <NutriScoreFeatureRow />;
+    case 'repCounting':
+      return <RepCountingFeatureRow />;
     case 'seasonal':
       return <SeasonalFeatureRow />;
   }

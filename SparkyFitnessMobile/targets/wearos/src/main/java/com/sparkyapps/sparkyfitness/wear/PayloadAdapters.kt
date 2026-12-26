@@ -558,6 +558,7 @@ object ContextPayloadMapper {
           exerciseId = rawEx.optStringOrNull("exerciseId")?.trim()?.takeIf { it.isNotEmpty() },
           supersetRun = rawEx.optIntOrNull("supersetRun"),
           bodyweight = rawEx.optBooleanOrNull("bodyweight"),
+          countReps = rawEx.optBooleanOrNull("countReps"),
           equipment = rawEx.optStringOrNull("equipment")?.takeIf { it.isNotBlank() },
           plates = parsePlateConfig(rawEx.optJSONObject("plates")),
           imageKey = rawEx.optStringOrNull("imageKey")?.takeIf { it.isNotBlank() },

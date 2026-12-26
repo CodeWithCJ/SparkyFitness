@@ -25,6 +25,8 @@ RUN pnpm install --frozen-lockfile --filter sparkyfitnessfrontend...
 # Copy the frontend and shared source code
 COPY SparkyFitnessFrontend/ ./SparkyFitnessFrontend/
 COPY shared/ ./shared/
+# The body model for rep counting; the web build serves its own copy.
+COPY SparkyFitnessMobile/modules/pose-tracking/assets/ ./SparkyFitnessMobile/modules/pose-tracking/assets/
 
 # Build the application
 RUN pnpm --filter sparkyfitnessfrontend run build

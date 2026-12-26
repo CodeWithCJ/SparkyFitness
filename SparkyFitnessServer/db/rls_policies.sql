@@ -67,6 +67,7 @@ BEGIN
     'bikes',
     'bike_components',
     'plate_inventories',
+    'exercise_movement_guides',
     'gym_machines',
     'custom_reports',
     'user_webhooks',
@@ -966,6 +967,8 @@ SELECT create_owner_policy('food_source_sync_job_items');
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');
 SELECT create_owner_policy('shopping_list_items');
+-- Movement guides describe the person's own body (#2758): owner-only.
+SELECT create_owner_policy('exercise_movement_guides');
 -- Custom policy for exercise_entries to allow access if linked to an owned exercise_preset_entry
 CREATE POLICY select_exercise_preset_entry_linked_policy ON public.exercise_entries FOR SELECT TO PUBLIC
 USING (

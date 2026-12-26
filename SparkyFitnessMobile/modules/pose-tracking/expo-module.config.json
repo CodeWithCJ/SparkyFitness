@@ -1,0 +1,10 @@
+{
+  "platforms": ["ios", "android"],
+  "ios": {
+    "modules": ["PoseTrackingModule"],
+    "podspecPath": "PoseTrackingModule.podspec"
+  },
+  "android": {
+    "modules": ["expo.modules.posetracking.PoseTrackingModule"]
+  }
+}

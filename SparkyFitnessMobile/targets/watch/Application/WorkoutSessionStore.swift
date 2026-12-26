@@ -32,6 +32,8 @@ final class WorkoutSessionStore: ObservableObject {
     var loggedSteps: [WorkoutStep] {
         loggedOrder.compactMap { id in steps.first { $0.plannedSet.setId == id } }
     }
+    /// Reps counted from the wrist, by set id. Below anything typed.
+    @Published private(set) var suggestedReps: [String: Double] = [:]
     /// Edited weight/reps by set id. A set with no entry here is still on its
     /// planned targets.
     @Published private(set) var editedValues: [String: SetValues] = [:]
@@ -267,9 +269,34 @@ final class WorkoutSessionStore: ObservableObject {
         let target = targetOverrides[setId]
         return SetValues(
             weightKg: edited?.weightKg ?? target?.weightKg ?? step.plannedSet.targetWeightKg,
-            reps: edited?.reps ?? target?.reps ?? step.plannedSet.targetReps,
+            reps: edited?.reps ?? suggestedReps[setId] ?? target?.reps ?? step.plannedSet.targetReps,
             distanceKm: edited?.distanceKm ?? target?.distanceKm ?? step.plannedSet.targetDistanceKm
         )
+    }
+
+    /// The set the wrist should be counting now: an open, counted, rep set
+    /// with no rest running.
+    var repCountingSetId: String? {
+        guard let step = currentStep, !isResting, !isCompleted(step), !isTimed(step), !isCarry(step),
+              plan?.exercises.first(where: { $0.exerciseEntryId == step.exerciseEntryId })?.countReps == true
+        else { return nil }
+        return step.plannedSet.setId
+    }
+
+    /// Takes a count from the wrist. One far from the plan is more likely
+    /// walking or setting up than the set, so it is ignored.
+    func suggestReps(_ reps: Int, for setId: String) {
+        guard setId == repCountingSetId, editedValues[setId]?.reps == nil,
+              let step = currentStep else { return }
+        let planned = targetOverrides[setId]?.reps ?? step.plannedSet.targetReps
+        if let planned, Double(reps) > planned * 2 + 2 { return }
+        if suggestedReps[setId] != Double(reps) { suggestedReps[setId] = Double(reps) }
+    }
+
+    /// Whether the reps shown for a set came from the wrist.
+    func isRepsSuggested(_ step: WorkoutStep) -> Bool {
+        let setId = step.plannedSet.setId
+        return suggestedReps[setId] != nil && editedValues[setId]?.reps == nil
     }
 
     /// Replaces the phone-resolved targets and adopts sets logged on the
@@ -590,6 +617,7 @@ final class WorkoutSessionStore: ObservableObject {
         currentStepIndex = 0
         completedSetIds = []
         editedValues = [:]
+        suggestedReps = [:]
         loggedValues = [:]
         targetOverrides = [:]
         targetRevision = 0
@@ -732,6 +760,7 @@ final class WorkoutSessionStore: ObservableObject {
         currentStepIndex = 0
         completedSetIds = []
         editedValues = [:]
+        suggestedReps = [:]
         loggedValues = [:]
         targetOverrides = [:]
         targetRevision = 0

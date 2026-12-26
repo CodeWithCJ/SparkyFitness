@@ -1703,7 +1703,10 @@ private struct CurrentSetView: View {
                     : String(localized: "watch.workout.field.added", defaultValue: "Added").uppercased()
             }
             return String(localized: "watch.workout.field.weight", defaultValue: "Weight").uppercased()
-        case .reps: return String(localized: "watch.workout.field.reps", defaultValue: "Reps").uppercased()
+        case .reps:
+            return store.isRepsSuggested(step)
+                ? String(localized: "watch.workout.field.aboutReps", defaultValue: "About reps").uppercased()
+                : String(localized: "watch.workout.field.reps", defaultValue: "Reps").uppercased()
         case .distance: return String(localized: "watch.workout.field.distance", defaultValue: "Distance").uppercased()
         }
     }

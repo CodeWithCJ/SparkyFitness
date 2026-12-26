@@ -154,6 +154,9 @@ import {
   SafeBikeDetail,
   SafeBikeComponentForm,
   SafePlateInventory,
+  SafeRepCamera,
+  SafeMovementGuide,
+  SafeMovementReview,
   SafeMachines,
   SafeMachineForm,
   SafeAiSettings,
@@ -1548,6 +1551,21 @@ function AppContent() {
             name="BikeComponentForm"
             component={SafeBikeComponentForm}
             options={createStackScreenOptions(t('bikes.components', { defaultValue: 'Components' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="RepCamera"
+            component={SafeRepCamera}
+            options={createStackScreenOptions(t('repCounting.camera.title', { defaultValue: 'Count reps' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="MovementGuide"
+            component={SafeMovementGuide}
+            options={createStackScreenOptions(t('repCounting.guide.title', { defaultValue: 'Movement guide' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="MovementReview"
+            component={SafeMovementReview}
+            options={createStackScreenOptions(t('repCounting.review.title', { defaultValue: 'Review movement' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="PlateInventory"

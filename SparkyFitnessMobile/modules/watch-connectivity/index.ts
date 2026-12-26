@@ -614,6 +614,8 @@ export interface WatchPlannedExercisePayload {
    * only then. Absent from an older phone build.
    */
   perSide?: boolean;
+  /** The watch may offer a rep count; sent only while rep counting is on. */
+  countReps?: boolean;
   sets: WatchPlannedSetPayload[];
 }
 

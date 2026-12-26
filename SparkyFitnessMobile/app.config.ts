@@ -211,7 +211,7 @@ export default ({ config }: ConfigContext): Partial<ExpoConfig> => {
         // Review rejects a binary that requests either without a purpose
         // string.
         NSCameraUsageDescription:
-          'SparkyFitness uses the camera to photograph foods and meals, and to scan barcodes and nutrition labels.',
+          'SparkyFitness uses the camera to photograph foods and meals, to scan barcodes and nutrition labels, and to count exercise reps.',
         // GPS activity recording. Only while-using access is requested: the
         // `location` background mode below keeps an already-started recording
         // going with the screen locked, and shows the blue status-bar pill.

@@ -35,6 +35,7 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate, UNUserNotificatio
                 MainActor.assumeIsolated { CheckInStore.shared.context.effectiveNewWorkout }
             }
             WorkoutSessionStore.shared.onCountdownTick = { Haptics.countdownTick() }
+            MotionRepRecorder.shared.attach(to: WorkoutSessionStore.shared)
             WorkoutSessionStore.shared.onRestFinished = {
                 // Called by the main-actor workout store. Silent when the
                 // phone has haptics or its rest-complete alert switched off.

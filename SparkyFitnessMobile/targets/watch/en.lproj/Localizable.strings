@@ -360,6 +360,7 @@
 "watch.workout.changedPreset" = "You changed %@";
 "watch.workout.continueIn" = "Continue · %llds";
 "watch.workout.editingSet" = "Set %lld";
+"watch.workout.field.aboutReps" = "About reps";
 "watch.workout.field.added" = "Added";
 "watch.workout.field.assisted" = "Assisted";
 "watch.workout.field.distance" = "Distance";

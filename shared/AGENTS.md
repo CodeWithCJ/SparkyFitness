@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-21_
+_Last updated: 2026-12-25_
 
 `@workspace/shared` is a source-first TypeScript workspace library package for schemas, constants, and timezone/day helpers consumed by SparkyFitnessServer, SparkyFitnessFrontend, and SparkyFitnessMobile.
 
@@ -13,6 +13,10 @@ _Last updated: 2026-12-21_
 ## Meal copies
 
 `schemas/api/MealCopy.api.zod.ts` defines the meal and day selections for the atomic copy API and counts populated and skipped destination meals. Keep `expectedOwnerId` bound to the diary shown when the user started the copy, even on retries. `schemas/database/MealCopyOperations.zod.ts` describes the receipt for replay.
+
+## Rep counting (#2758)
+
+`src/repCounting/` counts reps from body dots (MediaPipe's 33 points); it never sees a picture and has no user-facing text, only reason codes. `poseSignal.ts` turns frames into a smoothed joint angle, `repTracker.ts` finds reps in one angle (35% and 65% of a range learned from recent turning points), `repCounter.ts` adds the states, pauses, side rules (`together`, `eachSide`, `pair`) and certainty, `framing.ts` checks the picture position, and `exerciseDefaults.ts` holds the starting settings. The counter is streaming (past frames only) and the count never rises while paused. `node scripts/count-reps.ts <landmarks.json> <exercise> [--timeline]` runs it on a recording; never commit recordings made from other people's videos. Tests: `SparkyFitnessFrontend/src/tests/utils/repCounting.test.ts`.
 
 ## AI Coaches
 

@@ -223,6 +223,7 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-fasting',
       'feature-row-recipesTab',
       'feature-row-nutriScore',
+      'feature-row-repCounting',
       'feature-row-mindfulness',
       'feature-row-aiCoaches',
       'feature-row-seasonal',

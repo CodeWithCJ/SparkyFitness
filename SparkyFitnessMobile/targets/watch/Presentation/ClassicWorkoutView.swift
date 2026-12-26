@@ -1348,7 +1348,9 @@ private struct CurrentSetView: View {
     private func title(for field: EditableField) -> String {
         switch field {
         case .weight: return unit == .lbs ? "LB" : "KG"
-        case .reps: return "REPS"
+        case .reps: return store.isRepsSuggested(step)
+                ? String(localized: "watch.workout.field.aboutReps", defaultValue: "About reps").uppercased()
+                : "REPS"
         case .distance: return carryUnit.title
         }
     }

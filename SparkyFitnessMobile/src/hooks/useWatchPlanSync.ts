@@ -41,6 +41,7 @@ function watchPlanStructureKey(plan: WatchWorkoutStartPayload): string {
       exercise.imageCount ?? null,
       exercise.muscle ?? null,
       exercise.perSide ?? false,
+      exercise.countReps ?? false,
       exercise.sets.map((set) => [
         set.setId,
         set.setType,

@@ -130,6 +130,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `bikes`                             | Bike inventory with distance and moving time from linked rides; linked from `exercise_entries.bike_id`                                             |
 | `bike_components`                   | Per-bike components with install date, expected life and wear; replaced parts stay as retired history                                              |
 | `plate_inventories`                 | Bars and plates a person owns, for the plate calculator (one row per user)                                                                         |
+| `exercise_movement_guides`          | A person's own movement guide per exercise for camera rep counting (joint, side, view, ranges; never video)                                        |
 | `gym_machines`                      | Gym machines with number and settings; linked from `workout_preset_exercises.machine_id`                                                           |
 | `action_tags`                       | NFC tags: a random tag code plus the saved action a tap runs (owner-only)                                                                          |
 | `exercise_entry_laps`               | Lap split intervals for workouts                                                                                                                   |

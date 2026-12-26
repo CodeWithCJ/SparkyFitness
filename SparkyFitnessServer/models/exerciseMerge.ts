@@ -440,6 +440,23 @@ async function mergeExercises(
         )
       ).rowCount ?? 0;
 
+    // Movement guides follow the exercise. Where the kept one (or an earlier
+    // removed one) already has a guide for that source and view, it wins and
+    // the other goes with its exercise.
+    await client.query(
+      `UPDATE exercise_movement_guides g SET exercise_id = $1
+       WHERE g.id IN (
+         SELECT DISTINCT ON (source, view) id FROM exercise_movement_guides m
+         WHERE m.exercise_id = ANY($2::uuid[]) AND m.user_id = $3
+           AND NOT EXISTS (
+             SELECT 1 FROM exercise_movement_guides k
+             WHERE k.exercise_id = $1 AND k.user_id = $3
+               AND k.source = m.source AND k.view = m.view
+           )
+         ORDER BY source, view, updated_at DESC
+       )`,
+      [keepId, removeIds, userId]
+    );
     const deleted = await client.query(
       'DELETE FROM exercises WHERE id = ANY($1::uuid[]) AND user_id = $2',
       [removeIds, userId]
