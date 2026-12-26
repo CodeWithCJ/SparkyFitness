@@ -1,0 +1,363 @@
+import { z } from 'zod';
+import {
+  DASHBOARD_CARD_KEYS,
+  DASHBOARD_INSTANCE_KEYS,
+  DASHBOARD_PAGE_ICONS,
+  dashboardCardDefinition,
+  type DashboardInstanceKey,
+  type DashboardSize,
+} from '../constants/dashboardCards';
+import { newUuid } from './ids';
+
+export const DASHBOARD_LAYOUT_VERSION = 1;
+export const DASHBOARD_COLUMNS = 4;
+export const DASHBOARD_ROW_HEIGHT = 96;
+export const DASHBOARD_NAME_LIMIT = 80;
+export const dashboardEmoji =
+  /^(?:(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[#*0-9])(?:\uFE0F|\u20E3|\p{Emoji_Modifier})*)(?:\u200D?(?:\p{Extended_Pictographic}|\p{Regional_Indicator})(?:\uFE0F|\p{Emoji_Modifier})*)*$/u;
+
+export const dashboardIconSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('symbol'), name: z.enum(DASHBOARD_PAGE_ICONS) }),
+  z.object({
+    type: z.literal('emoji'),
+    value: z.string().max(32).regex(dashboardEmoji),
+  }),
+  z.object({
+    type: z.literal('image'),
+    id: z.string().regex(/^[a-zA-Z0-9-]{1,80}$/),
+  }),
+]);
+export type DashboardPageIcon = z.infer<typeof dashboardIconSchema>;
+export const HOME_ICON = { type: 'symbol', name: 'home' } as const;
+
+export const dashboardSettingsSchema = z
+  .object({
+    display: z.enum(['bars', 'line']),
+    values: z.boolean(),
+    labels: z.boolean(),
+  })
+  .strict();
+
+export const dashboardPositionSchema = z.object({
+  column: z
+    .number()
+    .int()
+    .min(0)
+    .max(DASHBOARD_COLUMNS - 1),
+  row: z.number().int().min(0).max(100_000),
+  columnSpan: z.number().int().min(1).max(DASHBOARD_COLUMNS),
+  rowSpan: z.number().int().min(1).max(3),
+});
+type Position = z.infer<typeof dashboardPositionSchema>;
+export type DashboardCardInstance = Position & {
+  id: string;
+  cardKey: DashboardInstanceKey;
+  settings?: z.infer<typeof dashboardSettingsSchema>;
+};
+export type DashboardPage = {
+  id: string;
+  name: string;
+  icon: DashboardPageIcon;
+  cards: DashboardCardInstance[];
+};
+export type DashboardLayout = {
+  version: number;
+  pages: DashboardPage[];
+  openingMode: 'first' | 'lastUsed';
+  lastUsedPageId: string | null;
+  isCustomized: boolean;
+};
+
+export function overlaps(a: Position, b: Position): boolean {
+  return (
+    a.column < b.column + b.columnSpan &&
+    b.column < a.column + a.columnSpan &&
+    a.row < b.row + b.rowSpan &&
+    b.row < a.row + a.rowSpan
+  );
+}
+
+export function canPlace(
+  card: DashboardCardInstance,
+  cards: readonly DashboardCardInstance[]
+): boolean {
+  const { minSize, maxSize } = dashboardCardDefinition(card.cardKey);
+  return (
+    dashboardPositionSchema.safeParse(card).success &&
+    card.column + card.columnSpan <= DASHBOARD_COLUMNS &&
+    card.columnSpan >= minSize.columnSpan &&
+    card.columnSpan <= maxSize.columnSpan &&
+    card.rowSpan >= minSize.rowSpan &&
+    card.rowSpan <= maxSize.rowSpan &&
+    !cards.some((other) => other.id !== card.id && overlaps(card, other))
+  );
+}
+
+export function gridEnd(cards: readonly Position[]) {
+  return cards.reduce((end, card) => Math.max(end, card.row + card.rowSpan), 0);
+}
+
+export function firstFree(
+  card: DashboardCardInstance,
+  cards: readonly DashboardCardInstance[]
+) {
+  // A free rectangle can always start at row zero or just below a card.
+  const rows = [
+    ...new Set([0, ...cards.map((item) => item.row + item.rowSpan)]),
+  ].sort((a, b) => a - b);
+  for (const row of rows) {
+    for (
+      let column = 0;
+      column + card.columnSpan <= DASHBOARD_COLUMNS;
+      column++
+    ) {
+      const candidate = { ...card, row, column };
+      if (canPlace(candidate, cards)) return candidate;
+    }
+  }
+  return undefined;
+}
+
+export function snapDashboardCard(
+  card: DashboardCardInstance,
+  dx: number,
+  dy: number,
+  columnWidth: number,
+  rowHeight: number,
+  resize: boolean
+) {
+  const horizontal = Math.round(dx / columnWidth);
+  const vertical = Math.round(dy / rowHeight);
+  if (!resize)
+    return {
+      ...card,
+      column: card.column + horizontal,
+      row: card.row + vertical,
+    };
+  const { minSize, maxSize } = dashboardCardDefinition(card.cardKey);
+  return {
+    ...card,
+    columnSpan: Math.min(
+      maxSize.columnSpan,
+      Math.max(minSize.columnSpan, card.columnSpan + horizontal)
+    ),
+    rowSpan: Math.min(
+      maxSize.rowSpan,
+      Math.max(minSize.rowSpan, card.rowSpan + vertical)
+    ),
+  };
+}
+
+export function newDashboardCard(
+  cardKey: DashboardInstanceKey,
+  row = 0,
+  size: DashboardSize = dashboardCardDefinition(cardKey).defaultSize
+): DashboardCardInstance {
+  return { id: newUuid(), cardKey, column: 0, row, ...size };
+}
+
+export function defaultDashboardLayout(): DashboardLayout {
+  const cards = DASHBOARD_CARD_KEYS.filter(
+    (key) => dashboardCardDefinition(key).defaultVisible
+  );
+  return {
+    version: DASHBOARD_LAYOUT_VERSION,
+    pages: [
+      {
+        id: 'home',
+        name: '',
+        icon: HOME_ICON,
+        cards: cards.map((cardKey, row) => ({
+          id: 'home-' + cardKey,
+          cardKey,
+          row,
+          column: 0,
+          ...dashboardCardDefinition(cardKey).defaultSize,
+        })),
+      },
+    ],
+    openingMode: 'first',
+    lastUsedPageId: null,
+    isCustomized: false,
+  };
+}
+
+// These are the defaults from the last release with global card switches.
+const legacyOrder = [
+  'calorieRing',
+  'dailyScores',
+  'askSparky',
+  'macros',
+  'exercise',
+  'trainingLoad',
+  'hydration',
+  'caffeine',
+  'bloodAlcohol',
+  'fasting',
+  'cycle',
+  'medications',
+  'symptoms',
+  'mood',
+  'progressPhotos',
+  'healthTrends',
+  'mindfulness',
+  'oralCare',
+  'routines',
+  'labResults',
+  'challenges',
+] as const;
+const legacyVisible = (key: (typeof legacyOrder)[number]) =>
+  key !== 'oralCare' && key !== 'routines';
+
+export function migrateDashboardLayout(
+  state: Record<string, unknown>
+): DashboardLayout {
+  const layout = defaultDashboardLayout();
+  const order = Array.isArray(state.dashboardCardOrder)
+    ? [
+        ...new Set(
+          state.dashboardCardOrder.filter(
+            (key): key is (typeof legacyOrder)[number] =>
+              legacyOrder.includes(key)
+          )
+        ),
+      ]
+    : [];
+  const resolved = [
+    ...order,
+    ...legacyOrder.filter((key) => !order.includes(key)),
+  ];
+  const visible = (key: (typeof legacyOrder)[number]) => {
+    const value =
+      state[key === 'askSparky' ? 'askSparkyVisible' : key + 'CardVisible'];
+    return typeof value === 'boolean' ? value : legacyVisible(key);
+  };
+  if (
+    resolved.every(
+      (key, index) =>
+        key === legacyOrder[index] && visible(key) === legacyVisible(key)
+    )
+  )
+    return layout;
+  return {
+    ...layout,
+    isCustomized: true,
+    pages: [
+      {
+        ...layout.pages[0],
+        cards: resolved
+          .filter(visible)
+          .map((key, row) => newDashboardCard(key, row)),
+      },
+    ],
+  };
+}
+
+const storedCard = z.object({
+  column: z.number().catch(0),
+  row: z.number().catch(-1),
+  columnSpan: z.number().catch(-1),
+  rowSpan: z.number().catch(-1),
+  id: z.string().min(1),
+  cardKey: z.string(),
+  settings: z.unknown().optional(),
+});
+const storedPage = z.object({
+  id: z.string().min(1),
+  name: z.string().catch(''),
+  icon: dashboardIconSchema.catch(HOME_ICON),
+  cards: z.array(z.unknown()).catch([]),
+});
+const storedLayout = z.object({
+  pages: z.array(z.unknown()),
+  openingMode: z.enum(['first', 'lastUsed']).catch('first'),
+  lastUsedPageId: z.string().nullable().catch(null),
+  isCustomized: z.boolean().catch(true),
+});
+
+export function reconcileDashboardLayout(value: unknown): DashboardLayout {
+  const result = storedLayout.safeParse(value);
+  if (!result.success) return defaultDashboardLayout();
+  const { openingMode, lastUsedPageId, isCustomized } = result.data;
+  const ids = new Set<string>();
+  const pages = result.data.pages.flatMap((item) => {
+    const page = storedPage.safeParse(item);
+    if (!page.success || ids.has(page.data.id)) return [];
+    ids.add(page.data.id);
+    const cards: DashboardCardInstance[] = [];
+    const displaced: DashboardCardInstance[] = [];
+    const used = new Set<DashboardInstanceKey>();
+    for (const entry of page.data.cards) {
+      const card = storedCard.safeParse(entry);
+      if (!card.success) continue;
+      const key = card.data.cardKey as DashboardInstanceKey;
+      if (!DASHBOARD_INSTANCE_KEYS.includes(key) || used.has(key)) continue;
+      used.add(key);
+      const { id, settings, ...position } = card.data;
+      const definition = dashboardCardDefinition(key);
+      const parsed = definition.presentation
+        ? dashboardSettingsSchema.safeParse(settings)
+        : undefined;
+      const instance = {
+        ...position,
+        id: ids.has(id) ? newUuid() : id,
+        cardKey: key,
+        ...(parsed?.success ? { settings: parsed.data } : {}),
+      };
+      ids.add(instance.id);
+      if (canPlace(instance, cards)) cards.push(instance);
+      else displaced.push({ ...instance, ...definition.defaultSize });
+    }
+    for (const card of displaced) {
+      const placement = firstFree(card, cards);
+      if (placement) cards.push(placement);
+    }
+    return [{ ...page.data, cards }];
+  });
+  const defaults = defaultDashboardLayout();
+  if (!pages.length) return { ...defaults, openingMode };
+  if (!isCustomized) {
+    const home = pages[0];
+    for (const card of defaults.pages[0].cards) {
+      if (home.cards.some((existing) => existing.cardKey === card.cardKey))
+        continue;
+      const appended = { ...card, row: gridEnd(home.cards) };
+      if (canPlace(appended, home.cards)) home.cards.push(appended);
+    }
+  }
+  return {
+    version: DASHBOARD_LAYOUT_VERSION,
+    pages,
+    openingMode,
+    lastUsedPageId: pages.some((page) => page.id === lastUsedPageId)
+      ? lastUsedPageId
+      : null,
+    isCustomized,
+  };
+}
+
+export function openingDashboardPage(layout: DashboardLayout): string {
+  return (
+    (layout.openingMode === 'lastUsed' &&
+      layout.pages.find((page) => page.id === layout.lastUsedPageId)) ||
+    layout.pages[0]
+  ).id;
+}
+
+export function moveDashboardCard(
+  source: DashboardPage,
+  destination: DashboardPage,
+  card: DashboardCardInstance
+) {
+  if (
+    source.cards.length < 2 ||
+    destination.cards.some((item) => item.cardKey === card.cardKey)
+  )
+    return undefined;
+  const placement = firstFree(card, destination.cards);
+  if (!placement) return undefined;
+  return [
+    { ...source, cards: source.cards.filter((item) => item.id !== card.id) },
+    { ...destination, cards: [...destination.cards, placement] },
+  ] as const;
+}

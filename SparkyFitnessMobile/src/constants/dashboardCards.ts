@@ -189,3 +189,120 @@ export const DASHBOARD_CARD_SUBTITLES: Record<
         'Show Recovery, Strain and Sleep scores against your own history',
     }),
 };
+
+export type DashboardInstanceKey = DashboardCardKey | 'layoutDemo';
+export type DashboardSize = { columnSpan: number; rowSpan: number };
+export type DashboardCategory =
+  'nutrition' | 'activity' | 'wellness' | 'general';
+type DashboardDependency =
+  'summary' | 'preferences' | 'nutrition' | 'water' | 'trends';
+export type DashboardPresentation = {
+  display: 'bars' | 'line';
+  values: boolean;
+  labels: boolean;
+};
+
+const intrinsicSize = { columnSpan: 4, rowSpan: 1 };
+export const DEFAULT_DEMO_PRESENTATION: DashboardPresentation = {
+  display: 'bars',
+  values: true,
+  labels: true,
+};
+
+const groups: Record<DashboardCategory, readonly DashboardCardKey[]> = {
+  nutrition: [
+    'calorieRing',
+    'macros',
+    'hydration',
+    'caffeine',
+    'bloodAlcohol',
+    'fasting',
+  ],
+  activity: ['exercise', 'trainingLoad', 'dailyScores'],
+  wellness: [
+    'cycle',
+    'medications',
+    'symptoms',
+    'mood',
+    'progressPhotos',
+    'healthTrends',
+    'mindfulness',
+    'oralCare',
+    'routines',
+    'labResults',
+  ],
+  general: ['askSparky', 'challenges'],
+};
+
+const dependencies: Partial<Record<DashboardCardKey, DashboardDependency[]>> = {
+  calorieRing: ['summary'],
+  macros: ['summary', 'preferences', 'nutrition'],
+  exercise: ['summary'],
+  hydration: ['summary', 'water'],
+  healthTrends: ['trends', 'preferences'],
+};
+
+export const DASHBOARD_PAGE_ICONS = [
+  'home',
+  'fitness',
+  'moon',
+  'nutrition',
+  'water',
+  'heart',
+  'pulse',
+  'star',
+  'journal',
+  'person',
+] as const;
+
+export function dashboardCardDefinition(key: DashboardInstanceKey) {
+  if (key === 'layoutDemo') {
+    return {
+      category: 'general' as DashboardCategory,
+      title: (t: TFunction) =>
+        t('dashboardPages.demo', { defaultValue: 'Sample chart' }),
+      description: (t: TFunction) =>
+        t('dashboardPages.demoDescription', {
+          defaultValue: 'Try different chart sizes and display settings.',
+        }),
+      preview: 'pulse' as const,
+      defaultVisible: false,
+      feature: undefined,
+      dependencies: [] as DashboardDependency[],
+      defaultSize: { columnSpan: 2, rowSpan: 2 },
+      minSize: { columnSpan: 2, rowSpan: 1 },
+      maxSize: { columnSpan: 4, rowSpan: 3 },
+      heightMode: 'grid' as const,
+      presentation: DEFAULT_DEMO_PRESENTATION,
+      isNew: true,
+    };
+  }
+  const category =
+    (Object.keys(groups) as DashboardCategory[]).find((group) =>
+      groups[group].includes(key)
+    ) ?? 'general';
+  return {
+    category,
+    title: DASHBOARD_CARD_TITLES[key],
+    description: DASHBOARD_CARD_SUBTITLES[key],
+    preview: {
+      nutrition: 'nutrition',
+      activity: 'fitness',
+      wellness: 'heart',
+      general: 'star',
+    }[category] as 'nutrition' | 'fitness' | 'heart' | 'star',
+    defaultVisible: key !== 'oralCare' && key !== 'routines',
+    feature: DASHBOARD_CARD_FEATURES[key],
+    dependencies: dependencies[key] ?? [],
+    defaultSize: intrinsicSize,
+    minSize: intrinsicSize,
+    maxSize: intrinsicSize,
+    heightMode: 'intrinsic' as const,
+    presentation: undefined,
+    isNew: false,
+  };
+}
+
+export const DASHBOARD_INSTANCE_KEYS: readonly DashboardInstanceKey[] = __DEV__
+  ? [...DASHBOARD_CARD_KEYS, 'layoutDemo']
+  : DASHBOARD_CARD_KEYS;
