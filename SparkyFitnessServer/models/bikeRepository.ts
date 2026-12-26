@@ -17,7 +17,10 @@ import {
   type UpdateBikeBody,
   type UpdateBikeComponentBody,
 } from '@workspace/shared';
-import { coveredByLinkedSyncSql } from '../utils/exerciseLoadSql.js';
+import {
+  coveredByLinkedSyncSql,
+  effectiveLinkSql,
+} from '../utils/exerciseLoadSql.js';
 
 // Distance on exercise_entries is stored in kilometres. A ride's time is its
 // moving time, falling back to the logged duration. Dates are formatted in SQL
@@ -39,8 +42,9 @@ const LINKED_DISTANCE = `CASE WHEN ${coveredOnSameBike('distance')}
   THEN 0 ELSE ee.distance END`;
 const LINKED_SECONDS = `CASE WHEN ${coveredOnSameBike('duration_minutes')}
   THEN 0 ELSE ${RIDE_SECONDS} END`;
-const COUNTED_RIDE = `NOT (${coveredOnSameBike('distance')}
-  OR ${coveredOnSameBike('duration_minutes')})`;
+// A linked pair is one ride, whatever either copy measured.
+const RIDE_KEY = `COALESCE(
+  ee.entry_date::text || (${effectiveLinkSql('ee')})::text, ee.id::text)`;
 
 const BIKE_SELECT = `
   SELECT
@@ -50,7 +54,7 @@ const BIKE_SELECT = `
     b.status, b.is_default, b.retired_at, b.created_at, b.updated_at,
     COALESCE(SUM(${LINKED_DISTANCE}), 0) AS logged_distance_km,
     COALESCE(SUM(${LINKED_SECONDS}), 0) AS logged_moving_time_seconds,
-    COUNT(ee.id) FILTER (WHERE ${COUNTED_RIDE}) AS ride_count,
+    COUNT(DISTINCT ${RIDE_KEY}) FILTER (WHERE ee.id IS NOT NULL) AS ride_count,
     to_char(MAX(ee.entry_date), 'YYYY-MM-DD') AS last_used_date
   FROM bikes b
   LEFT JOIN exercise_entries ee ON ee.bike_id = b.id`;
@@ -69,7 +73,7 @@ const COMPONENT_SELECT = `
     c.notes, c.created_at, c.updated_at,
     COALESCE(SUM(${LINKED_DISTANCE}), 0) AS distance_km,
     COALESCE(SUM(${LINKED_SECONDS}), 0) / 3600.0 AS hours,
-    COUNT(ee.id) FILTER (WHERE ${COUNTED_RIDE}) AS ride_count
+    COUNT(DISTINCT ${RIDE_KEY}) FILTER (WHERE ee.id IS NOT NULL) AS ride_count
   FROM bike_components c
   LEFT JOIN exercise_entries ee
     ON ee.bike_id = c.bike_id

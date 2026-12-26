@@ -1006,51 +1006,61 @@ function mergeLinkedWatchSessions(
       )
       .map((s) => `${s.calorieLinkId}|${s.day}`)
   );
-  const primaryByKey = new Map<string, LinkableLoadSession>();
+  const linkedSides = new Map<
+    string,
+    { primary: LinkableLoadSession[]; secondary: LinkableLoadSession[] }
+  >();
   for (const s of allSessions) {
-    if (s.calorieLinkRole === 'primary' && s.calorieLinkId !== null) {
-      primaryByKey.set(`${s.calorieLinkId}|${s.day}`, s);
-    }
+    const role = s.calorieLinkRole;
+    if (s.calorieLinkId === null) continue;
+    if (role !== 'primary' && role !== 'secondary') continue;
+    const key = `${s.calorieLinkId}|${s.day}`;
+    const sides = linkedSides.get(key) ?? { primary: [], secondary: [] };
+    sides[role].push(s);
+    linkedSides.set(key, sides);
   }
-  const sessions = allSessions
-    .filter(
-      (s) =>
-        !(
-          s.calorieLinkRole === 'primary' &&
-          !carriesLifts(s) &&
-          s.calorieLinkId !== null &&
-          secondaryKeys.has(`${s.calorieLinkId}|${s.day}`)
-        )
-    )
-    .map((s) => {
-      // The kept side takes the dropped side's time and heart rate when the
-      // link says that side supplies them, or heart rate when it has none.
-      const primary =
-        s.calorieLinkRole === 'secondary' && s.calorieLinkId !== null
-          ? primaryByKey.get(`${s.calorieLinkId}|${s.day}`)
-          : undefined;
-      if (primary === undefined) return s;
-      const usableHeartRate = (x: LinkableLoadSession) =>
-        (x.zoneSeconds?.length ?? 0) > 0 ||
-        (x.avgHeartRate !== null && x.avgHeartRate > 0);
-      const supplies = (group: string) =>
-        primary.linkSupplies?.includes(group) === true;
-      const takesHeartRate =
-        usableHeartRate(primary) &&
-        (supplies('heart_rate') || !usableHeartRate(s));
-      return {
-        ...s,
-        ...(supplies('route')
-          ? { durationMinutes: primary.durationMinutes }
-          : {}),
-        ...(takesHeartRate
-          ? {
-              zoneSeconds: primary.zoneSeconds,
-              avgHeartRate: primary.avgHeartRate,
-            }
-          : {}),
-      };
+  // The kept side takes the dropped side's time and heart rate when the link
+  // says that side supplies them, or heart rate when it has none. Each side is
+  // added up first, so a side of several entries is counted once.
+  const overridden = new Map<string, LinkableLoadSession>();
+  for (const [key, { primary, secondary }] of linkedSides) {
+    if (primary.length === 0 || secondary.length === 0) continue;
+    const takesTime = suppliesGroup(primary, 'route');
+    const takesHeartRate =
+      primary.some(hasLoadHeartRate) &&
+      (suppliesGroup(primary, 'heart_rate') ||
+        !secondary.some(hasLoadHeartRate));
+    if (!takesTime && !takesHeartRate) continue;
+    const kept = combineLinkedSession(secondary, []);
+    const durationMinutes = takesTime
+      ? totalMinutes(primary)
+      : kept.durationMinutes;
+    overridden.set(key, {
+      ...secondary[0]!,
+      ...kept,
+      uncoveredHeartRate: null,
+      durationMinutes,
+      ...(takesHeartRate ? combinedHeartRate(primary, durationMinutes) : {}),
     });
+  }
+  const replaced = new Set<string>();
+  const sessions = allSessions.flatMap((s) => {
+    const key = `${s.calorieLinkId}|${s.day}`;
+    if (
+      s.calorieLinkRole === 'primary' &&
+      !carriesLifts(s) &&
+      s.calorieLinkId !== null &&
+      secondaryKeys.has(key)
+    ) {
+      return [];
+    }
+    const combined =
+      s.calorieLinkRole === 'secondary' ? overridden.get(key) : undefined;
+    if (combined === undefined) return [s];
+    if (replaced.has(key)) return [];
+    replaced.add(key);
+    return [combined];
+  });
   const groupKey = (s: LinkableLoadSession) =>
     s.calorieLinkId === null ? null : `${s.calorieLinkId}|${s.day}`;
   const isLoggedSide = (s: LinkableLoadSession) =>
@@ -1098,6 +1108,16 @@ function mergeLinkedWatchSessions(
   }
   return out;
 }
+
+const hasLoadHeartRate = (s: LinkableLoadSession) =>
+  (s.zoneSeconds?.length ?? 0) > 0 ||
+  (s.avgHeartRate !== null && s.avgHeartRate > 0);
+
+const suppliesGroup = (entries: LinkableLoadSession[], group: string) =>
+  entries.some((s) => s.linkSupplies?.includes(group) === true);
+
+const totalMinutes = (entries: LinkableLoadSession[]) =>
+  entries.reduce((sum, s) => sum + s.durationMinutes, 0);
 
 function toLoadSessionRow(s: LinkableLoadSession): TrainingLoadSessionRow {
   return {
@@ -1174,15 +1194,24 @@ function combineLinkedSession(
   synced: LinkableLoadSession[],
   lifts: LinkableLoadSession[]
 ): TrainingLoadSessionRow {
-  const durationMinutes = synced.reduce((sum, s) => sum + s.durationMinutes, 0);
-  // Heart rate comes from the synced side; when it recorded none (a Garmin
-  // strength upload without a strap), the logged lifts' own heart rate from
-  // a paired watch is used instead. One side only, so it counts once.
-  const syncedHr = combinedHeartRate(synced, durationMinutes);
+  // Links without stored roles keep their choice on the lifts themselves. A
+  // link with roles was already settled before this, side against side.
+  const chosen = lifts.filter((s) => !s.calorieLinkRole);
+  const durationMinutes = totalMinutes(
+    suppliesGroup(chosen, 'route') ? chosen : synced
+  );
+  // Heart rate comes from the synced side unless the link gives it to the
+  // logged one. When that side recorded none (a Garmin strength upload
+  // without a strap), the other's is used. One side only, so it counts once.
+  const loggedSupplies = suppliesGroup(chosen, 'heart_rate');
+  const preferred = combinedHeartRate(
+    loggedSupplies ? lifts : synced,
+    durationMinutes
+  );
   const { zoneSeconds, avgHeartRate, uncoveredHeartRate } =
-    syncedHr.zoneSeconds !== null || syncedHr.avgHeartRate !== null
-      ? syncedHr
-      : combinedHeartRate(lifts, durationMinutes);
+    preferred.zoneSeconds !== null || preferred.avgHeartRate !== null
+      ? preferred
+      : combinedHeartRate(loggedSupplies ? synced : lifts, durationMinutes);
   const syncedSets = synced.reduce((sum, s) => sum + (s.muscularLoad ?? 0), 0);
   const loggedSets = lifts.reduce((sum, s) => sum + (s.muscularLoad ?? 0), 0);
   const loggedWins = loggedSets > syncedSets;

@@ -251,9 +251,11 @@ function statsOf(
     known(sessionEntries(session).map((entry) => entry.avg_heart_rate));
   const measured = averagesOf(heartRate).length ? heartRate : other(heartRate);
   const averages = averagesOf(measured);
-  const maxima = known(
-    sessionEntries(measured).map((entry) => entry.max_heart_rate)
-  );
+  // The maximum falls back on its own: a copy can have it without an average.
+  const maximaOf = (session: ExerciseSessionResponse) =>
+    known(sessionEntries(session).map((entry) => entry.max_heart_rate));
+  const ownMaxima = maximaOf(heartRate);
+  const maxima = ownMaxima.length ? ownMaxima : maximaOf(other(heartRate));
   return {
     // A logged entry without a recorded duration has the time of its sets.
     duration_minutes:

@@ -317,4 +317,41 @@ describe('mergeLinkedWatchSessions, two synced workouts', () => {
     const otherLink = { ...secondary, calorieLinkId: 'link-2' };
     expect(mergeLinkedWatchSessions([primary, otherLink])).toHaveLength(2);
   });
+
+  it('takes a supplier value once for a side of several entries', () => {
+    const primary = {
+      ...watch,
+      calorieLinkRole: 'primary',
+      linkSupplies: ['route', 'heart_rate'],
+      durationMinutes: 30,
+      avgHeartRate: 150,
+      zoneSeconds: null,
+    };
+    const secondary = {
+      ...watch,
+      calorieLinkRole: 'secondary',
+      linkSupplies: ['exercises'],
+      durationMinutes: 20,
+      avgHeartRate: 120,
+      zoneSeconds: null,
+    };
+
+    const out = mergeLinkedWatchSessions([
+      primary,
+      secondary,
+      { ...secondary },
+    ]);
+
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ durationMinutes: 30, avgHeartRate: 150 });
+  });
+
+  it('uses the logged heart rate when a link without roles chooses it', () => {
+    const [session] = mergeLinkedWatchSessions([
+      { ...watch, avgHeartRate: 120, zoneSeconds: null },
+      { ...lift, avgHeartRate: 160, linkSupplies: ['exercises', 'heart_rate'] },
+    ]);
+
+    expect(session).toMatchObject({ durationMinutes: 40, avgHeartRate: 160 });
+  });
 });

@@ -647,7 +647,13 @@ async function getExerciseStatsSummary(
         AND NOT ${coveredByLinkedSyncSql(
           'e',
           'avg_heart_rate',
-          partnerSql ? () => partnerSql : undefined
+          // Zones are only replaced by zones: a supplier that recorded none
+          // leaves the other copy's in place.
+          (partner) => `EXISTS (
+            SELECT 1 FROM public.exercise_entry_hr_zones supplied
+            WHERE supplied.exercise_entry_id = ${partner}.id
+              AND supplied.seconds_in_zone > 0)
+            ${partnerSql ? `AND ${partnerSql}` : ''}`
         )}
         ${categorySql}
       GROUP BY z.zone_index

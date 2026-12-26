@@ -815,5 +815,34 @@ describe.runIf(RUN)('distance totals of a linked run', () => {
     });
     const goalRuns = await getEntriesWithDistance(userId, DAY, DAY);
     expect(goalRuns).toMatchObject([{ distanceKm: 5 }]);
+
+    // Only the copy that does not supply heart rate recorded zones.
+    await db.query(
+      `INSERT INTO public.exercise_entry_hr_zones
+         (user_id, exercise_entry_id, entry_date, zone_index, seconds_in_zone)
+       VALUES ($1, $2, $3, 2, 600)`,
+      [userId, app, DAY]
+    );
+    const zoned = await exerciseStatsService.getExerciseStatsSummary(userId, {
+      interval: 'month',
+      startDate: DAY,
+      endDate: DAY,
+      unitSystem: 'metric',
+    });
+    expect(zoned.heartRateZoneDistribution.zone2EnduranceSeconds).toBe(600);
+
+    // Neither value on the supplier: still one ride.
+    const bike = await createBike(userId, { name: 'Second bike' });
+    await db.query(
+      `UPDATE public.exercise_entries SET bike_id = $2,
+         duration_minutes = CASE WHEN id = $3 THEN 0 ELSE duration_minutes END
+       WHERE user_id = $1`,
+      [userId, bike.id, watch]
+    );
+    const bikes = await getBikes(userId, userId);
+    expect(bikes.find((row) => row.id === bike.id)).toMatchObject({
+      ride_count: 1,
+      total_distance_km: 5,
+    });
   });
 });

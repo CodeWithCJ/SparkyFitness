@@ -148,6 +148,23 @@ describe('mergeLinkedSessions', () => {
     expect(workout!.linked?.stats.hr_sources).toEqual(['watch']);
   });
 
+  it('keeps the only maximum when the average comes from the other copy', () => {
+    const [workout] = mergeLinkedSessions([
+      { ...logged, avg_heart_rate: 130, link_supplies: ['exercises'] },
+      {
+        ...watch,
+        avg_heart_rate: null,
+        max_heart_rate: 180,
+        link_supplies: ['route', 'heart_rate'],
+      },
+    ] as unknown as ExerciseSessionResponse[]);
+
+    expect(workout!.session).toMatchObject({
+      avg_heart_rate: 130,
+      max_heart_rate: 180,
+    });
+  });
+
   it('leaves a copy whose partner is not in the list as it is', () => {
     expect(mergeLinkedSessions([logged])).toEqual([
       { session: logged, linked: null },
