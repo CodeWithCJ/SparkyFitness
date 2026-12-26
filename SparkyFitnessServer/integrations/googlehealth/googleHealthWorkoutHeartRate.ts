@@ -278,7 +278,17 @@ async function attachSpanUnderLock(
       'info',
       `[googleHealthWorkoutHeartRate] Attaching heart rate to ${workouts.length} logged workouts for user ${userId} in the background: another pass was running or no slot was free.`
     );
-    void trackBackgroundWork(run(true));
+    void trackBackgroundWork(
+      run(true).then((filled) => {
+        if (filled !== null) return;
+        // The scheduled sync covers only the last days, so say what is left.
+        const days = workouts.map(({ day }) => day).sort();
+        log(
+          'warn',
+          `[googleHealthWorkoutHeartRate] Skipped attaching heart rate to logged workouts from ${days[0]} to ${days[days.length - 1]} for user ${userId}: another pass was still running or the server is shutting down. Syncing those days again fills them.`
+        );
+      })
+    );
   }
   return attached ?? 0;
 }

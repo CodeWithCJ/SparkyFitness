@@ -1,4 +1,5 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
+import { log } from '../config/logging.js';
 import { createMockDbClient } from './helpers/mockDbClient.js';
 import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
 import {
@@ -482,6 +483,21 @@ describe('attachHeartRateToLoggedWorkouts', () => {
         [false, true]
       );
       expect(attachCalls()).toHaveLength(1);
+    });
+
+    it('says which days are left when the background pass gives up', async () => {
+      vi.mocked(withUserLock)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null);
+
+      expect(await run()).toBe(0);
+      await Promise.all(backgroundWork);
+
+      expect(attachCalls()).toHaveLength(0);
+      expect(log).toHaveBeenCalledWith(
+        'warn',
+        expect.stringContaining('from 2026-11-02 to 2026-11-02')
+      );
     });
 
     it('uses the times and session a workout has once the lock is held', async () => {
