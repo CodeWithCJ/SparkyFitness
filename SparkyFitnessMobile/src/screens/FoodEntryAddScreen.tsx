@@ -2256,16 +2256,18 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         );
         nextSource = mealBatchWeightSource;
       } else if (retainedMealBatchWeight !== null) {
-        if (
-          retainedMealBatchWeight.source === 'ingredients' &&
-          mealIngredientsWeightGrams > 0
-        ) {
-          nextBatchWeight = convertMealWeight(
-            mealIngredientsWeightGrams,
-            'g',
-            nextUnit
-          );
-          nextSource = 'ingredients';
+        if (retainedMealBatchWeight.source === 'ingredients') {
+          if (mealIngredientsWeightGrams > 0) {
+            nextBatchWeight = convertMealWeight(
+              mealIngredientsWeightGrams,
+              'g',
+              nextUnit
+            );
+            nextSource = 'ingredients';
+          } else {
+            nextBatchWeight = null;
+            nextSource = 'custom';
+          }
         } else {
           nextBatchWeight = convertMealWeight(
             retainedMealBatchWeight.grams,

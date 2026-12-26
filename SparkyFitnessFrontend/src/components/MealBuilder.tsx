@@ -1543,13 +1543,18 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
           batchWeightSource === 'entry' ? 'custom' : batchWeightSource;
       } else if (retainedBatchWeightRef.current !== null) {
         const retained = retainedBatchWeightRef.current;
-        if (retained.source === 'ingredients' && ingredientsWeightGrams > 0) {
-          nextBatchWeight = convertMealWeight(
-            ingredientsWeightGrams,
-            'g',
-            value
-          );
-          nextSource = 'ingredients';
+        if (retained.source === 'ingredients') {
+          if (ingredientsWeightGrams > 0) {
+            nextBatchWeight = convertMealWeight(
+              ingredientsWeightGrams,
+              'g',
+              value
+            );
+            nextSource = 'ingredients';
+          } else {
+            nextBatchWeight = null;
+            nextSource = 'custom';
+          }
         } else {
           nextBatchWeight = convertMealWeight(retained.grams, 'g', value);
           nextSource = retained.source;
@@ -1570,6 +1575,12 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         nextBatchWeight !== null ? formatMealWeightInput(nextBatchWeight) : ''
       );
       setBatchWeightSource(nextSource);
+      // Saving after switching into a weight unit persists a positive
+      // entry_total_servings snapshot, so subsequent conversions/previews
+      // must follow the server's snapshotted legacy scaling model.
+      if (!templateInfo.has_server_scaling) {
+        setTemplateInfo((prev) => ({ ...prev, has_server_scaling: true }));
+      }
 
       const convertedQty = convertMealPortionOnUnitSwitch({
         currentQuantity: currentQty,
@@ -1603,8 +1614,14 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
           : templateTotalAmount > 0
             ? templateTotalAmount
             : 1;
-      const conversionToTotal =
-        usesLegacyServingMath && value === 'serving' ? 1 : targetTotal;
+      // handleSaveMeal persists a positive entry_total_servings snapshot, so
+      // returning to servings on a legacy entry activates denominator-1 math.
+      const outgoingUsesLegacyServingMath =
+        templateInfo.legacy_serving_unit_math && value === 'serving';
+      if (outgoingUsesLegacyServingMath && !templateInfo.has_server_scaling) {
+        setTemplateInfo((prev) => ({ ...prev, has_server_scaling: true }));
+      }
+      const conversionToTotal = outgoingUsesLegacyServingMath ? 1 : targetTotal;
       setServingSize('1');
       if (value === 'serving') {
         setTotalServings(formatMealWeightInput(targetTotal));

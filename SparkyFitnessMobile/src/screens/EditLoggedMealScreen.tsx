@@ -160,6 +160,9 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   );
   const [quantityText, setQuantityText] = useState<string | null>(null);
   const [selectedUnit, setSelectedUnit] = useState<string | null>(null);
+  const [selectedNonWeightTotal, setSelectedNonWeightTotal] = useState<
+    number | null
+  >(null);
   const [batchWeightText, setBatchWeightText] = useState<string | null>(null);
   const [batchWeightSource, setBatchWeightSource] = useState<
     'entry' | 'template' | 'ingredients' | 'custom'
@@ -260,8 +263,8 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
     ? parsedBatchWeight > 0
       ? parsedBatchWeight
       : null
-    : selectedUnit !== null && selectedUnit !== meal?.unit
-      ? templateTotalAmount
+    : selectedUnit !== null
+      ? selectedNonWeightTotal
       : (meal?.entry_total_servings ?? null);
 
   const serverScalesComponents = Boolean(
@@ -483,16 +486,18 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
         nextSource =
           batchWeightSource === 'entry' ? 'custom' : batchWeightSource;
       } else if (retainedBatchWeight !== null) {
-        if (
-          retainedBatchWeight.source === 'ingredients' &&
-          ingredientsWeightGrams > 0
-        ) {
-          nextBatchWeight = convertMealWeight(
-            ingredientsWeightGrams,
-            'g',
-            nextUnit
-          );
-          nextSource = 'ingredients';
+        if (retainedBatchWeight.source === 'ingredients') {
+          if (ingredientsWeightGrams > 0) {
+            nextBatchWeight = convertMealWeight(
+              ingredientsWeightGrams,
+              'g',
+              nextUnit
+            );
+            nextSource = 'ingredients';
+          } else {
+            nextBatchWeight = null;
+            nextSource = 'custom';
+          }
         } else {
           nextBatchWeight = convertMealWeight(
             retainedBatchWeight.grams,
@@ -556,6 +561,7 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
           : targetTotal;
 
       setBatchWeightText(formatMealWeightInput(targetTotal));
+      setSelectedNonWeightTotal(nextEffectiveTotal);
       setBatchWeightSource('template');
       const convertedQty = convertMealPortionOnUnitSwitch({
         currentQuantity: currentQty,

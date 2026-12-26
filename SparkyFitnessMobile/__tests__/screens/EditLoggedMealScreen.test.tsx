@@ -1028,4 +1028,71 @@ describe('EditLoggedMealScreen', () => {
     );
     expect(screen.getByTestId('quantity-input').props.value).toBe('350');
   });
+
+  it('snapshots the destination serving total when converting from grams so a later template refetch does not alter the portion', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'g',
+      quantity: 350,
+      entry_total_servings: 700,
+      calories: 500,
+      foods: [
+        {
+          ...chicken,
+          quantity: 500,
+          unit: 'g',
+          serving_size: 100,
+          calories: 200,
+        },
+        { ...rice, quantity: 200, unit: 'g', serving_size: 100, calories: 0 },
+      ],
+    });
+
+    const screen = renderScreen();
+    fireEvent.press(screen.getByTestId('mealtype-serving'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('2');
+
+    // Simulate a late template refetch changing the template yield from 4 to 2.
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 2,
+      },
+    });
+    screen.rerender(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <EditLoggedMealScreen
+          navigation={navigation}
+          route={
+            {
+              key: 'k',
+              name: 'EditLoggedMeal',
+              params: { foodEntryMealId: 'fem-1' },
+            } as RootStackScreenProps<'EditLoggedMeal'>['route']
+          }
+        />
+      </SafeAreaProvider>
+    );
+
+    expect(screen.getByText('500 calories')).toBeTruthy();
+    pressAction(screen, navigation, 'Save');
+    expect(mockUpdateMeal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        unit: 'serving',
+        quantity: 2,
+        entry_total_servings: 4,
+      }),
+      expect.anything()
+    );
+  });
 });

@@ -1253,6 +1253,81 @@ describe('MealBuilder', () => {
       });
       // Without template or yield, server multiplier is 1, so recorded 500 g stays 500 g (not 1000 g).
       expect(screen.getByLabelText('Quantity Consumed (g)')).toHaveValue('500');
+
+      // Returning to servings persists a positive entry_total_servings snapshot,
+      // so legacy denominator-one semantics apply (500 g -> 1 serving, not 2).
+      fireEvent.click(screen.getByRole('combobox'));
+      fireEvent.click(await screen.findByRole('option', { name: /serving/i }));
+
+      await waitFor(() => {
+        expect(
+          screen.getByLabelText('Quantity Consumed (serving)')
+        ).toHaveValue('1');
+      });
+    });
+
+    it('clears a retained automatic ingredient estimate when all weighed ingredients are removed during a serving detour', async () => {
+      mockGetMealById.mockResolvedValue({
+        ...chiliTemplate,
+        foods: [
+          chiliTemplate.foods[0],
+          {
+            food_id: 'egg',
+            food_name: 'Egg',
+            variant_id: 'v-egg',
+            quantity: 2,
+            unit: 'piece',
+            serving_size: 1,
+            serving_unit: 'piece',
+            calories: 70,
+            protein: 6,
+            carbs: 0,
+            fat: 5,
+          },
+        ],
+      });
+
+      renderWithClient(
+        <MealBuilder
+          source="food-diary"
+          mealId="meal-chili"
+          foodEntryDate="2026-12-25"
+          foodEntryMealType="Lunch"
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total Servings')).toHaveValue(4);
+      });
+
+      fireEvent.click(screen.getByRole('combobox'));
+      fireEvent.click(await screen.findByRole('option', { name: /grams/i }));
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total Dish Amount (g)')).toHaveValue(500);
+      });
+
+      fireEvent.click(screen.getByRole('combobox'));
+      fireEvent.click(await screen.findByRole('option', { name: /serving/i }));
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total Servings')).toHaveValue(4);
+      });
+
+      // Remove Ground Beef (the only weight-based ingredient).
+      const [firstEditButton] = screen.getAllByRole('button', {
+        name: 'Edit',
+      });
+      const removeButton = firstEditButton?.nextElementSibling as
+        HTMLElement | null | undefined;
+      expect(removeButton).toBeTruthy();
+      fireEvent.click(removeButton!);
+
+      fireEvent.click(screen.getByRole('combobox'));
+      fireEvent.click(await screen.findByRole('option', { name: /grams/i }));
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total Dish Amount (g)')).toHaveValue(
+          null
+        );
+      });
     });
 
     it('retains a saved batch weight in canonical grams across g -> serving -> oz round trips', async () => {
