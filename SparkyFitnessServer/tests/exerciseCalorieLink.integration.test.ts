@@ -887,6 +887,15 @@ describe.runIf(RUN)('distance totals of a linked run', () => {
     const goalRuns = await getEntriesWithDistance(userId, DAY, DAY);
     expect(goalRuns).toMatchObject([{ distanceKm: 5 }]);
 
+    // With a distance on both, the supplier now covers the copy named a run.
+    await db.query(
+      'UPDATE public.exercise_entries SET distance = 5 WHERE id = $1',
+      [watch]
+    );
+    expect(await getEntriesWithDistance(userId, DAY, DAY)).toMatchObject([
+      { distanceKm: 5 },
+    ]);
+
     // Only the copy that does not supply heart rate recorded zones.
     await db.query(
       `INSERT INTO public.exercise_entry_hr_zones
