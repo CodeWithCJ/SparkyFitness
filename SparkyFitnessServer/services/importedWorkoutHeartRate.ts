@@ -101,6 +101,8 @@ export function taggedEntryIds(
  * tagged with `ownEntryId`, the workout being filled, do count: a write that
  * stored them but not the average, or a provider that tags by the clock
  * (Garmin), leaves them so, and the workout could never be filled otherwise.
+ * Readings uploaded by a delegate without diary access (`checkin_only`) are
+ * ignored: the pass can run as the owner, which would write them to the diary.
  */
 export function readingsBySource(
   buckets: readonly HealthMetricSamples[],
@@ -119,6 +121,8 @@ export function readingsBySource(
     };
     for (const sample of bucket.samples) {
       if (typeof sample.bpm !== 'number' || sample.bpm <= 0) continue;
+      // Before lastMs: they must not vouch for the source's coverage either.
+      if (sample.checkin_only) continue;
       const ms = Date.parse(sample.t);
       if (!Number.isFinite(ms)) continue;
       if (ms > readings.lastMs) readings.lastMs = ms;

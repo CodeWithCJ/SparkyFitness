@@ -122,7 +122,7 @@ function perMinute(fromIso: string, toIso: string, bpm = 115, ex?: string) {
 
 function bucket(
   source_provider: string,
-  samples: { t: string; bpm: number; ex?: string }[]
+  samples: { t: string; bpm: number; ex?: string; checkin_only?: true }[]
 ): HealthMetricSamples {
   return {
     id: `${source_provider}-2026-11-25`,
@@ -221,6 +221,57 @@ describe('readingsBySource', () => {
     );
 
     expect(source!.during).toHaveLength(14);
+  });
+});
+
+describe('readings of a delegate without diary access', () => {
+  const checkinOnly = (fromIso: string, toIso: string) =>
+    perMinute(fromIso, toIso, 180).map((sample) => ({
+      ...sample,
+      checkin_only: true as const,
+    }));
+
+  it('ignores them for both the readings and the coverage', () => {
+    const [source] = readingsBySource(
+      [
+        bucket('xiaomi', [
+          ...perMinute('2026-11-25T12:16:00Z', '2026-11-25T12:20:00Z'),
+          ...checkinOnly('2026-11-25T12:21:00Z', '2026-11-25T12:40:00Z'),
+        ]),
+      ],
+      WINDOW
+    );
+
+    expect(source!.during).toHaveLength(5);
+    expect(source!.during.every(({ bpm }) => bpm === 115)).toBe(true);
+    expect(source!.lastMs).toBe(Date.parse('2026-11-25T12:20:00Z'));
+    expect(chooseSource([source!], WINDOW)).toBeNull();
+  });
+
+  it('never writes them to a Strava activity when a sync runs as the owner', async () => {
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([]);
+    vi.mocked(getImportedEntriesWithoutHeartRate).mockResolvedValueOnce([
+      session('strava-entry'),
+    ]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([
+      bucket(
+        'xiaomi',
+        checkinOnly('2026-11-25T12:00:00Z', '2026-11-25T12:40:00Z')
+      ),
+    ]);
+
+    expect(
+      await attachHeartRateToImportedWorkouts(
+        userId,
+        '2026-11-25',
+        '2026-11-25',
+        { nowMs: NOW }
+      )
+    ).toBe(0);
+    expect(getHealthMetricSamples).toHaveBeenCalled();
+    expect(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).not.toHaveBeenCalled();
   });
 });
 

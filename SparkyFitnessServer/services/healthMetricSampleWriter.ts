@@ -57,7 +57,9 @@ export interface SampleWriteOptions {
    * When set, a merge replaces only this exercise entry's samples inside
    * `window`. A sample tagged with a different entry is kept, so two
    * overlapping workouts do not erase each other's charts, unless that entry
-   * no longer exists (its tag is left behind when it is deleted).
+   * no longer exists (its tag is left behind when it is deleted). Stored
+   * `checkin_only` samples stay too, except at the instants being written:
+   * the entry's series was built without them.
    */
   ex?: string;
   /**
@@ -290,6 +292,9 @@ export async function upsertSamplesByDay(
         const keepsTag = (sample: Record<string, unknown>) =>
           typeof sample.ex === 'string' &&
           keepingTags.has(sample.ex.toLowerCase());
+        const incomingTimes = new Set(
+          bucket.samples.map((sample) => Date.parse(String(sample.t)))
+        );
         const retained = existing.filter((sample) => {
           if (keepsTag(sample)) return true;
           if (options.keepLinked && isLinked(sample)) return true;
@@ -305,6 +310,9 @@ export async function upsertSamplesByDay(
           // Without an entry id, the whole span is replaced. With one, another
           // entry's samples in that span stay, unless that entry is gone.
           const ex = options.ex;
+          if (ex !== undefined && sample.checkin_only === true) {
+            return !incomingTimes.has(ms);
+          }
           return (
             ex !== undefined &&
             typeof sample.ex === 'string' &&

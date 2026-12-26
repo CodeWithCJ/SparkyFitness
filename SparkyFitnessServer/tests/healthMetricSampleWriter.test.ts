@@ -21,6 +21,7 @@ interface StoredSample {
   sl?: string;
   site?: string;
   celsius?: number;
+  checkin_only?: true;
 }
 
 const incoming = (time: string, bpm: number): FlatHealthSample => ({
@@ -121,6 +122,39 @@ describe('upsertSamplesByDay', () => {
       { t: at('09:00:00'), bpm: 105 },
       { t: at('09:01:00'), bpm: 130 },
       { t: at('12:00:00'), bpm: 70 },
+    ]);
+  });
+
+  it("keeps check-in-only readings when a workout's series is stored over them", async () => {
+    stored = [
+      { t: at('09:00:00'), bpm: 100 },
+      { t: at('09:00:30'), bpm: 180, checkin_only: true },
+      { t: at('09:01:00'), bpm: 180, checkin_only: true },
+    ];
+
+    await upsertSamplesByDay(
+      'user-1',
+      'user-1',
+      'heart_rate',
+      'xiaomi',
+      [
+        { ...incoming('09:00:00', 105), ex: 'workout-1' },
+        { ...incoming('09:01:00', 130), ex: 'workout-1' },
+      ],
+      {
+        mode: 'merge',
+        window: {
+          startMs: Date.parse(at('09:00:00')),
+          endMs: Date.parse(at('09:01:00')),
+        },
+        ex: 'workout-1',
+      }
+    );
+
+    expect(writtenSamples()).toEqual([
+      { t: at('09:00:00'), bpm: 105, ex: 'workout-1' },
+      { t: at('09:00:30'), bpm: 180, checkin_only: true },
+      { t: at('09:01:00'), bpm: 130, ex: 'workout-1' },
     ]);
   });
 
