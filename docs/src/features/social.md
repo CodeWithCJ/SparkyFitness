@@ -1,8 +1,8 @@
 # Social
 
-![The Social feed with the post box and a shared run](/screenshots/social/cards/feed.png)
-
 Social lets people on the same server share workouts, meals and thoughts, and follow each other. Nobody can find you until you join, and your diary stays private: only what you post is shared.
+
+![The Social feed with the post box and a shared run](/screenshots/social/cards/feed.png)
 
 Open **Social** from the tabs on the web, or from **Library** or the **+** menu in the app.
 

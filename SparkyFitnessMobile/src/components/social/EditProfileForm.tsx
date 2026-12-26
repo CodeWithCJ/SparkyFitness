@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
-import { Switch, Text, TextInput, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { SocialOwnProfile } from '@workspace/shared';
+import FormInput from '../FormInput';
 import Button from '../ui/Button';
+import Switch from '../ui/Switch';
 import { useSocialMutation } from '../../hooks/useSocial';
 import * as socialApi from '../../services/api/socialApi';
 
-const INPUT =
-  'mt-1 rounded-lg border border-border-subtle bg-background px-3 py-3 text-base text-text-primary';
 const LABEL = 'mt-3 text-sm font-medium text-text-primary';
 
 const Choice: React.FC<{
@@ -48,8 +48,8 @@ const EditProfileForm: React.FC<{
       <Text className={LABEL}>
         {t('social.profile.name', { defaultValue: 'Display name' })}
       </Text>
-      <TextInput
-        className={INPUT}
+      <FormInput
+        className="mt-1"
         value={name}
         onChangeText={setName}
         maxLength={60}
@@ -62,8 +62,8 @@ const EditProfileForm: React.FC<{
       <Text className={LABEL}>
         {t('social.profile.handle', { defaultValue: 'Handle' })}
       </Text>
-      <TextInput
-        className={INPUT}
+      <FormInput
+        className="mt-1"
         value={handle}
         onChangeText={(next) => setHandle(next.toLowerCase())}
         autoCapitalize="none"
@@ -83,8 +83,8 @@ const EditProfileForm: React.FC<{
       <Text className={LABEL}>
         {t('social.profile.bio', { defaultValue: 'Bio' })}
       </Text>
-      <TextInput
-        className={INPUT}
+      <FormInput
+        className="mt-1"
         value={bio}
         onChangeText={setBio}
         multiline
