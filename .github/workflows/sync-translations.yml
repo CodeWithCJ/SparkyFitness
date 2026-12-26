@@ -53,7 +53,7 @@ jobs:
     steps:
       # 1. Checkout the main repository (SparkyFitness)
       - name: Checkout SparkyFitness
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: main-repo
           persist-credentials: false
@@ -64,7 +64,7 @@ jobs:
       # on disk while the steps below run.
       - name: Checkout SparkyFitnessTranslations
         id: translations
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: CodeWithCJ/SparkyFitnessTranslations
           path: translation-repo
