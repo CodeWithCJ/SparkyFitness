@@ -18,10 +18,10 @@ The person finds **Waiting for your answer** at the top of **Settings**, with wh
 
 ![A sharing request with Accept and Decline](/screenshots/settings/cards/share-request.png)
 
-| Button | What it does |
-| --- | --- |
-| **Accept** | Starts the sharing, or sends it back to the owner to confirm |
-| **Decline** | Refuses it. Nothing is shared |
+| Button      | What it does                                                 |
+| ----------- | ------------------------------------------------------------ |
+| **Accept**  | Starts the sharing, or sends it back to the owner to confirm |
+| **Decline** | Refuses it. Nothing is shared                                |
 
 ## Confirm who accepted
 
@@ -38,6 +38,8 @@ The system is built with **least-privilege boundary isolation** using PostgreSQL
 AI service model and reasoning settings remain private to their owner. An administrator can publish a shared configuration; family diary access does not grant access to personal AI credentials or settings.
 
 A meal's recipe details (steps, prep and cook times, tags and source link) are part of the meal, so whoever can see or edit a meal through Family Access sees or edits its recipe too. No separate permission is needed.
+
+**See my family posts** lets the person see the [Social](/features/social) posts you share with **Family**, and nothing else: it does not open your diary or profile. Posts for other audiences are not affected by Family Access.
 
 Mealie ingredient imports and nutrition sync are available only for your own account. Family delegates can use the resulting reusable meals and diary snapshots through the normal meal-library and diary permissions. Recipe-provider credentials, saved source-food mappings and integration provenance are private, even when a meal is shared. Editing or logging a meal never changes the original Mealie recipe or an earlier diary entry.
 
@@ -165,6 +167,7 @@ Certain tables contain private user data that is **never** accessible to any fam
 - Intervals.icu nutrition push log (`intervals_nutrition_pushes` table): the daily calorie and macro totals SparkyFitness last wrote to your Intervals.icu account. It belongs to your Intervals.icu connection, so it is never shared or delegated, and only you can turn pushing on or off or remove the pushed data.
 - Your saved routes (`routes` table): routes you drew, imported or saved from a workout, with their points and turn cues. They are personal, so they are never shared or delegated.
 - Your plates and bars (`plate_inventories` table): the bars you own and how many pairs of each plate, for the plate calculator. They are personal, so they are never shared or delegated, and the server refuses requests for them while you act on behalf of someone else. Someone logging workouts for you sees the calculator with the standard set for your weight unit.
+- Your movement guides (`exercise_movement_guides` table): how you do an exercise, as learned from your own video for rep counting. They are owner-only, never shared or delegated, and the server refuses requests for them while you act on behalf of someone else. The video itself is never uploaded or stored.
 - Your shopping list (`shopping_list_items` table): the things you mean to buy, typed in or added from a recipe. It is personal, so it is never shared or delegated, and the server refuses requests for it while you act on behalf of someone else. Adding a family member's or a public recipe copies its ingredients onto your own list.
 - Your NFC tags (`action_tags` table): each tag's random code, its name and the action a tap runs, such as logging a drink from one of your water containers, a food or a saved meal. Tags are personal, so they are never shared or delegated, and the server refuses requests for them while you act on behalf of someone else. The sticker itself holds only the code.
 - Your saved Custom reports (`custom_reports` table): the charts and formulas you built in Reports > Custom. They are personal, so they are never shared or delegated, and the server refuses requests for them while you act on behalf of someone else.

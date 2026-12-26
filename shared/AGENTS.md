@@ -1,6 +1,6 @@
 # AGENTS.md
 
-_Last updated: 2026-12-24_
+_Last updated: 2026-12-25_
 
 `@workspace/shared` is a source-first TypeScript workspace library package for schemas, constants, and timezone/day helpers consumed by SparkyFitnessServer, SparkyFitnessFrontend, and SparkyFitnessMobile.
 
@@ -14,6 +14,10 @@ _Last updated: 2026-12-24_
 
 `schemas/api/MealCopy.api.zod.ts` defines the meal and day selections for the atomic copy API and counts populated and skipped destination meals. Keep `expectedOwnerId` bound to the diary shown when the user started the copy, even on retries. `schemas/database/MealCopyOperations.zod.ts` describes the receipt for replay.
 
+## Rep counting (#2758)
+
+`src/repCounting/` counts reps from body dots (MediaPipe's 33 points); it never sees a picture and has no user-facing text, only reason codes. `poseSignal.ts` turns frames into a smoothed joint angle, `repTracker.ts` finds reps in one angle (35% and 65% of a range learned from recent turning points), `repCounter.ts` adds the states, pauses, side rules (`together`, `eachSide`, `pair`) and certainty, `framing.ts` checks the picture position, and `exerciseDefaults.ts` holds the starting settings. The counter is streaming (past frames only) and the count never rises while paused. `node scripts/count-reps.ts <landmarks.json> <exercise> [--timeline]` runs it on a recording; never commit recordings made from other people's videos. Tests: `SparkyFitnessFrontend/src/tests/utils/repCounting.test.ts`.
+
 ## AI Coaches
 
 `src/coaches/` holds what the server job and the web Preview both read: `signals.ts` (the fixed list of numbers a rule may use, ids and kinds only), `rules.ts` (rule and override schemas, at most 8 rules of 4 conditions), `catalog.ts` (`BUILTIN_COACHES`: key, tool categories, default rules) and `evaluate.ts` (pure `evaluateCoachRules`, `mergeBuiltinRules`, `slotPartOf`). No user-facing text lives here; each app words coaches, signals and rules in its own locale files. API contract: `schemas/api/Coaches.api.zod.ts` (also `readChatCoachMessage` for a chat row's coach details); tables: `CoachProfile`, `UserCoaches`, `CoachNudges` in `schemas/database/`. `dailyOutlook.ts` works out the morning verdict in code, `suggestions.ts` is what a message proposes, and `templateText.ts` holds the fixed-message rules the server and both apps share: `coachTemplateKey` swaps a text that quotes a number the message lacks for its sibling (`weekly_no_target` for a weekly review with no calorie target; the server stores the result and the apps ask again for older messages), and `coachTemplateText` refuses an empty translation or one still holding a `{{placeholder}}`, so both chats and the app's notifications show the saved text instead. `utils/loggingStreak.ts` is the logging streak used by the coaches and the assistant's streak tool.
@@ -21,6 +25,10 @@ _Last updated: 2026-12-24_
 ## Food Assistant State
 
 `schemas/api/FoodAssistant.api.zod.ts` and `schemas/database/FoodAssistant.zod.ts` define lasting preferences, versioned tasks, unresolved ingredients and idempotent operation records. All state is owner-only; these additive contracts do not change existing chat clients.
+
+## Social
+
+`schemas/api/Social.api.zod.ts` (contract and attachment snapshots), `social/text.ts` (handles, mentions, blocked words), `social/routeTrim.ts` (route ends are cut on the server).
 
 ## Structure
 

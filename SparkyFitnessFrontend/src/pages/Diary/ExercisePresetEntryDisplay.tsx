@@ -53,6 +53,7 @@ import {
   saveWorkoutPlaybackDraftToStorage,
 } from '@/utils/workoutPlayback';
 import WorkoutFeedbackPanel from './WorkoutFeedbackPanel';
+import { ShareToSocialButton } from '@/pages/Social/ShareToSocialButton';
 
 /**
  * Derived lifecycle status of a session (#1995 phase 1), as a badge tone and
@@ -564,6 +565,13 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
                 </TooltipContent>
               </Tooltip>
             </TooltipProvider>
+            <ShareToSocialButton
+              kind="session"
+              id={presetEntry.id}
+              label={presetEntry.name ?? ''}
+              className="flex-shrink-0 h-8 w-8"
+              iconClassName="w-3.5 h-3.5"
+            />
             <TooltipProvider>
               <Tooltip>
                 <TooltipTrigger asChild>

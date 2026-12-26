@@ -116,6 +116,16 @@ export const OPTIONAL_FEATURES = {
   // Snow around Christmas, fireworks around New Year, a greeting, and the Year in
   // Review card on the home screen around them.
   seasonal: { group: 'wellbeing', defaultEnabled: true, storage: 'choices' },
+  // Posts, follows and check-ins. The switch hides Social; it deletes nothing
+  // (leaving Social, from the profile, does that).
+  social: {
+    group: 'wellbeing',
+    defaultEnabled: true,
+    storage: 'choices',
+    platforms: ['web', 'mobile'],
+  },
+  // Rep counting by watch, camera and video (#2758). Beta, so off by default.
+  repCounting: { group: 'training', defaultEnabled: false, storage: 'choices' },
   // Regional label, rejected or restricted in several countries: off by default.
   nutriScore: { group: 'nutrition', defaultEnabled: false, storage: 'choices' },
 } as const satisfies Record<string, FeatureDefinition>;

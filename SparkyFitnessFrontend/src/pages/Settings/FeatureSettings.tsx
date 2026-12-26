@@ -8,10 +8,12 @@ import {
   HeartPulse,
   ListChecks,
   Snowflake,
+  UsersRound,
   Sparkles,
   Timer,
   ToggleRight,
   type LucideIcon,
+  Video,
 } from 'lucide-react';
 import {
   FEATURE_GROUPS,
@@ -371,6 +373,21 @@ function SeasonalFeatureRow() {
   );
 }
 
+function SocialFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="social"
+      icon={UsersRound}
+      label={choiceFeatureLabel(t, 'social')}
+      description={t(
+        'settings.features.social.description',
+        'A feed where you share posts, meals and workouts with followers, family or everyone on this server. Turning it off hides it; your posts stay.'
+      )}
+    />
+  );
+}
+
 function NutriScoreFeatureRow() {
   const { t } = useTranslation();
   return (
@@ -381,6 +398,21 @@ function NutriScoreFeatureRow() {
       description={t(
         'settings.features.nutriScore.description',
         'Show the Nutri-Score grade (A to E) on foods. It is a European label, so it is off by default.'
+      )}
+    />
+  );
+}
+
+function RepCountingFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="repCounting"
+      icon={Video}
+      label={choiceFeatureLabel(t, 'repCounting')}
+      description={t(
+        'settings.features.repCounting.description',
+        'Teach your own movement from a video, for the app to count reps with. Beta.'
       )}
     />
   );
@@ -419,8 +451,12 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <></>;
     case 'nutriScore':
       return <NutriScoreFeatureRow />;
+    case 'repCounting':
+      return <RepCountingFeatureRow />;
     case 'seasonal':
       return <SeasonalFeatureRow />;
+    case 'social':
+      return <SocialFeatureRow />;
   }
 }
 

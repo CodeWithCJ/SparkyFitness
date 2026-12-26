@@ -521,6 +521,8 @@ data class PlannedExercise(
   val exerciseId: String? = null,
   val supersetRun: Int? = null,
   val bodyweight: Boolean? = null,
+  /** The phone asks the watch to count this exercise's reps. */
+  val countReps: Boolean? = null,
   val equipment: String? = null,
   val plates: WatchPlateConfig? = null,
   val imageKey: String? = null,
@@ -755,7 +757,9 @@ data class SetValues(
   val reps: Double? = null,
   val durationSec: Int? = null,
   val previousDurationSec: Int? = null,
-  val distanceKm: Double? = null
+  val distanceKm: Double? = null,
+  /** False when the phone filled reps in from history. Null from an older phone. */
+  val repsTyped: Boolean? = null
 )
 
 sealed class PhoneRest {

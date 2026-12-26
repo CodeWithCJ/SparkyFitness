@@ -46,6 +46,8 @@ describe('optional features registry', () => {
       'recipeBook',
       'recipesTab',
       'seasonal',
+      'social',
+      'repCounting',
       'nutriScore',
     ]);
     expect(featureStorage('nutriScore')).toBe('choices');
