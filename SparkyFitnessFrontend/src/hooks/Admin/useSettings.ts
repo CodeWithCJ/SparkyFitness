@@ -1,3 +1,4 @@
+import { accountKeys } from '@/api/keys/account';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { globalSettingsService } from '@/api/Admin/globalSettingsService';
@@ -63,6 +64,8 @@ export const useUpdateSettings = () => {
         queryClient.invalidateQueries({ queryKey: authKeys.settings }),
         // The Challenges tab and Diary card follow the Challenges switch.
         queryClient.invalidateQueries({ queryKey: challengeKeys.status() }),
+        // Family Access shows child accounts only while the switch is on.
+        queryClient.invalidateQueries({ queryKey: accountKeys.children() }),
       ]);
     },
   });

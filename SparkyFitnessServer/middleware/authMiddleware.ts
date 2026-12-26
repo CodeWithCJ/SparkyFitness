@@ -7,6 +7,7 @@ import { log } from '../config/logging.js';
 import userRepository from '../models/userRepository.js';
 import { auth } from '../auth.js';
 import { canActForUser } from '../utils/actForUser.js';
+import { noteAccountAccess } from '../services/accountEventService.js';
 import { resolveIsAdmin } from '../utils/adminCheck.js';
 import { dbContextStorage } from '../db/poolManager.js';
 import { isConnectionError } from '../db/connectRetry.js';
@@ -141,6 +142,7 @@ async function finishAuthentication<P extends ParamsDictionary>(
   if (activeUserId && activeUserId !== user.id) {
     if (await canActForUser(activeUserId, user.id)) {
       req.activeUserId = activeUserId;
+      noteAccountAccess(activeUserId, user.id);
       log(
         'info',
         `Authentication: Context switched. User ${user.id} acting as ${activeUserId}`
@@ -156,6 +158,9 @@ async function finishAuthentication<P extends ParamsDictionary>(
     req.activeUserId = user.id;
   }
   req.userId = req.activeUserId;
+  if (impersonatedBy) {
+    noteAccountAccess(user.id, impersonatedBy, 'admin_signed_in');
+  }
 
   try {
     await userRepository.ensureUserInitialization(
@@ -250,6 +255,8 @@ const authenticate = async <P extends ParamsDictionary>(
         typeof impersonatedByRaw === 'string' && impersonatedByRaw.length > 0
           ? impersonatedByRaw
           : undefined;
+      const createdAt = session.session?.createdAt;
+      req.sessionCreatedAt = createdAt ? new Date(createdAt) : undefined;
       return finishAuthentication(
         req,
         res,

@@ -337,6 +337,13 @@ export function buildSettingsSearchIndex(
   );
   add(
     profileTab,
+    'account-history',
+    t('account.history.title', 'Account History'),
+    [],
+    t('settings.search.keywords.accountHistory', 'activity, audit, sign-ins')
+  );
+  add(
+    profileTab,
     'data-management',
     t('settings.dataManagement.sectionTitle', 'Data Management'),
     [
@@ -382,6 +389,14 @@ export function buildSettingsSearchIndex(
         ),
       ],
       ['passkeys', t('settings.passkey.title', 'Passkeys')],
+      [
+        'account-recovery',
+        t('account.recovery.codesTitle', 'Recovery codes'),
+        t(
+          'settings.search.keywords.recovery',
+          'trusted contacts, forgot password'
+        ),
+      ],
     ]
   );
 

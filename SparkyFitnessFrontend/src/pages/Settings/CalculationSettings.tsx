@@ -54,6 +54,7 @@ import {
   useDailyProgressInvalidation,
 } from '@/hooks/useInvalidateKeys';
 import { useAuth } from '@/hooks/useAuth';
+import { useChildAccounts } from '@/hooks/Account/useAccount';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import {
   useCalculatedBMR,
@@ -197,6 +198,8 @@ const CYCLING_WEEKDAYS = [
 
 const CalculationSettings = () => {
   const { t, i18n } = useTranslation();
+  // The server keeps the standard floor for a child account.
+  const isChild = useChildAccounts().data?.isChild === true;
   const invalidateDiary = useDiaryInvalidation();
   const {
     energyUnit,
@@ -2090,6 +2093,7 @@ const CalculationSettings = () => {
                     )}
               </Label>
               <Select
+                disabled={isChild}
                 value={calorieSafetyFloorMode}
                 onValueChange={(value: CalorieSafetyFloorMode) =>
                   setCalorieSafetyFloorMode(value)
@@ -2113,6 +2117,14 @@ const CalculationSettings = () => {
                   </SelectItem>
                 </SelectContent>
               </Select>
+              {isChild && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t(
+                    'settings.goalMode.safetyFloorChild',
+                    'Child accounts always keep the standard safety floor.'
+                  )}
+                </p>
+              )}
             </div>
 
             {calorieSafetyFloorMode === 'custom' && (

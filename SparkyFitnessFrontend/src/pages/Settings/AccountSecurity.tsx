@@ -22,6 +22,7 @@ import {
   useChangeEmailMutation,
   useChangePasswordMutation,
 } from '@/hooks/Settings/useAccountSecurity';
+import { RecoveryCard } from '@/components/Account/RecoveryCard';
 
 export const AccountSecurity = () => {
   const { t } = useTranslation();
@@ -293,6 +294,10 @@ export const AccountSecurity = () => {
           emailCodesAvailable={mfaStatus?.emailCodesAvailable ?? true}
           loggingLevel={loggingLevel}
         />
+        <Separator />
+        <div id="account-recovery">
+          <RecoveryCard />
+        </div>
       </AccordionContent>
     </AccordionItem>
   );

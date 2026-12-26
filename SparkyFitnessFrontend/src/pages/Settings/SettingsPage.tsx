@@ -15,7 +15,10 @@ import {
   User,
   Database,
   Heart,
+  History,
 } from 'lucide-react';
+import { AccountHistoryCard } from '@/components/Account/AccountHistoryCard';
+import { PendingRequestsCard } from '@/components/Account/PendingRequestsCard';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import FamilyAccessManager from './FamilyAccessManager';
 import AIServiceSettings from './AIServiceSettings';
@@ -71,6 +74,7 @@ const SECTION_TO_TAB_MAP: Record<string, string> = {
   'web-tabs': 'profile-account',
   'account-security': 'profile-account',
   'family-access': 'profile-account',
+  'account-history': 'profile-account',
   'data-management': 'profile-account',
   'allergen-preferences': 'nutrition-diet',
   'custom-nutrients': 'nutrition-diet',
@@ -134,6 +138,8 @@ const Settings = () => {
   return (
     <div className="space-y-6 w-full">
       <Tabs value={activeTab} className="w-full">
+        <PendingRequestsCard />
+
         <SettingsSearch />
         {/* Navigation Pills */}
         <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 mb-6">
@@ -244,6 +250,25 @@ const Settings = () => {
               </AccordionTrigger>
               <AccordionContent className="p-4 pt-0">
                 <FamilyAccessManager />
+              </AccordionContent>
+            </AccordionItem>
+            <AccordionItem
+              value="account-history"
+              id={settingsSectionElementId('account-history')}
+              className="border rounded-lg mb-4 scroll-mt-4"
+            >
+              <AccordionTrigger
+                className="flex items-center gap-2 p-4 hover:no-underline"
+                description={t(
+                  'account.history.description',
+                  'Who did what to your account'
+                )}
+              >
+                <History className="h-5 w-5" />
+                {t('account.history.title', 'Account History')}
+              </AccordionTrigger>
+              <AccordionContent className="p-4 pt-0">
+                <AccountHistoryCard />
               </AccordionContent>
             </AccordionItem>
             <AccordionItem

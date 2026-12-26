@@ -61,7 +61,7 @@ export interface FamilyAccess {
   owner_email?: string; // Added owner_email
   owner_full_name?: string | null; // Added owner_full_name
   family_email: string;
-  family_user_id: string;
+  family_user_id: string | null;
   family_user_email?: string; // Added family_user_email
   family_full_name?: string | null; // Added family_full_name
   access_permissions: {
@@ -76,6 +76,8 @@ export interface FamilyAccess {
   };
   access_end_date: string | null;
   is_active: boolean;
+  /** Parent and child rows of a child account; managed there, not here. */
+  is_parent_link?: boolean;
   status: string;
   created_at: string;
 }

@@ -10,7 +10,12 @@ import { findUserIdByEmail } from '../models/userRepository.js';
 import enCatalog from '../locales/en/translation.json' with { type: 'json' };
 
 export type EmailTemplateKey =
-  'passwordReset' | 'mfaCode' | 'magicLink' | 'emailVerification';
+  | 'passwordReset'
+  | 'mfaCode'
+  | 'magicLink'
+  | 'emailVerification'
+  | 'accountInvite'
+  | 'recoveryStarted';
 
 export interface EmailTemplate {
   subject: string;
@@ -46,6 +51,8 @@ interface RawEmailCatalog {
   mfaCode: MfaCodeStrings;
   magicLink: MagicLinkStrings;
   emailVerification: MagicLinkStrings;
+  accountInvite: MagicLinkStrings;
+  recoveryStarted: MagicLinkStrings;
 }
 
 type EmailCatalog = Partial<{
@@ -53,6 +60,8 @@ type EmailCatalog = Partial<{
   mfaCode: Partial<MfaCodeStrings>;
   magicLink: Partial<MagicLinkStrings>;
   emailVerification: Partial<MagicLinkStrings>;
+  accountInvite: Partial<MagicLinkStrings>;
+  recoveryStarted: Partial<MagicLinkStrings>;
 }>;
 
 export const DEFAULT_EMAIL_LANGUAGE = 'en';
@@ -323,6 +332,13 @@ export function getEmailTemplate(
       return buildMagicLink(pick, values);
     case 'emailVerification':
       return buildEmailVerification(pick, values);
+    case 'accountInvite':
+    case 'recoveryStarted':
+      // Same shape as the sign-in mail: text, one link, expiry, notice.
+      return buildMagicLink(pick, {
+        ...values,
+        magicLinkUrl: values.actionUrl ?? '',
+      });
   }
 }
 

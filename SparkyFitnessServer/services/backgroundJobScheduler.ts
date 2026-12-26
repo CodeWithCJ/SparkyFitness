@@ -1,4 +1,5 @@
 import { runCoachCheckins } from './coachCheckinService.js';
+import { purgeOldAccountEvents } from './accountEventService.js';
 import { scheduleJob } from './scheduledJobs.js';
 import { scheduleBackupsOnStartup } from './backupScheduler.js';
 import { scheduleOpenFoodFactsAutoSyncOnStartup } from './openFoodFactsAutoSyncScheduler.js';
@@ -45,6 +46,13 @@ const scheduleSessionCleanup = async () => {
   });
   // Lab report scan results are medical data held only briefly after they are
   // read; sweep those and any that were never collected.
+  scheduleJob('account-history-cleanup', '30 3 * * *', async () => {
+    try {
+      await purgeOldAccountEvents();
+    } catch (error) {
+      log('error', '[CRON] Account history cleanup failed:', error);
+    }
+  });
   scheduleJob('lab-scan-job-cleanup', '*/15 * * * *', async () => {
     try {
       await deleteExpiredJobs();

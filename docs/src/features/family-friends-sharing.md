@@ -6,9 +6,11 @@ Family & Friends Sharing lets you give a family member, friend, trainer or coach
 
 1. Open **Settings → Profile & Account → Family Access**.
 2. Press **Add Family Member** and enter the person's email.
-3. Tick the permissions the person needs, such as **View Reports** or **Manage Diary**.
+3. Tick the permissions the person needs, such as **View Reports** or **Manage Diary**. For a coach, press **Coach preset** to choose reports only, ending in three months.
 4. Set an end date if the access should stop by itself, then press **Grant Access**.
-5. The person accepts the invitation, and then appears in **Rules I Created** with **Active** beside it.
+5. The person signs in and presses **Accept**. Nothing is shared before that. The rule then shows **Active** in **Rules I Created**.
+
+The request shows **Pending** whether or not the email has an account. If the person joins later with that email, they see the request then. If the server could not check their email address, the rule shows **Waiting for you** and you press **Confirm** to start it.
 
 If it does not work, the invitation stays **Pending**, which means the person has not accepted it yet. If the person says the app shows none of your data, check the switch beside their row in **Rules I Created**, and the permissions they hold.
 
@@ -200,3 +202,28 @@ If someone else still uses the item — they have logged it, or it sits in their
 A meal's ingredient list can link another reusable meal (e.g. a sauce or side) instead of a plain food. Linking a sub-meal into a parent meal requires the same library access to the sub-meal that reading it directly would require — you cannot link a sub-meal you cannot otherwise view. This check applies independently of, and in addition to, owning the parent meal.
 
 Next step: [Family Access](/features/settings/family-access) to carry on from here.
+
+## Child accounts
+
+A parent can create and manage an account for someone under 18. An admin turns the feature on first.
+
+1. Open **Settings → Profile & Account → Family Access** and press **Add child**.
+2. Enter the child's name, email, password and date of birth. Fasting and AI coaches stay off unless you tick them.
+3. To add a second parent, enter their email. They have to accept.
+
+If the server could not verify the email of the person who accepted (for example when email is not set up), it shows **Waiting for you to confirm**. Nothing is shared until you press **Confirm**. Check with them first: anyone could have registered that address. This applies to sharing, a second parent and a trusted contact.
+
+| What | How it works |
+| --- | --- |
+| What parents see | Diary, check-in, medications, symptoms and reports, and the child's libraries. Cycle, pregnancy and journal stay private |
+| What the child sees | Your food and exercise libraries only |
+| Sharing for the child | Only a parent adds it, for example reports for a grandparent |
+| Date of birth | The child cannot change it. The parent who created the account can correct it for 7 days; otherwise a change cannot extend parent access |
+| Forgotten password | A parent sets a new one |
+| Calorie targets | The safety minimum stays on. Targets are built for adults, so ask a doctor about a child |
+| Leaving | When the last parent leaves, it becomes an ordinary account |
+| Turning 18 | Parent access ends by itself. The person then decides what to share |
+
+An existing account under 18 can ask a parent from the same card, using **Ask**.
+
+With email set up, parent access starts after the child confirms their address.

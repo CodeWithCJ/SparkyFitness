@@ -10,6 +10,7 @@ export interface User {
   last_login_at: string;
   mfa_totp_enabled: boolean;
   mfa_email_enabled: boolean;
+  is_child?: boolean;
 }
 
 export interface UserProfile {
@@ -33,8 +34,11 @@ export const userManagementService = {
     });
   },
 
-  deleteUser: async (userId: string): Promise<void> => {
-    await api.delete(`/admin/users/${userId}`);
+  deleteUser: async (
+    userId: string,
+    currentPassword: string
+  ): Promise<void> => {
+    await api.delete(`/admin/users/${userId}`, { body: { currentPassword } });
   },
 
   resetUserPassword: async (userId: string): Promise<void> => {
@@ -50,13 +54,21 @@ export const userManagementService = {
 
   updateUserRole: async (
     userId: string,
-    role: 'user' | 'admin'
+    role: 'user' | 'admin',
+    currentPassword: string
   ): Promise<void> => {
-    await api.put(`/admin/users/${userId}/role`, { body: { role } });
+    await api.put(`/admin/users/${userId}/role`, {
+      body: { role, currentPassword },
+    });
   },
 
-  resetUserMfa: async (userId: string): Promise<void> => {
-    await api.post(`/admin/users/${userId}/mfa/reset`);
+  resetUserMfa: async (
+    userId: string,
+    currentPassword: string
+  ): Promise<void> => {
+    await api.post(`/admin/users/${userId}/mfa/reset`, {
+      body: { currentPassword },
+    });
   },
 
   // Resets the account's sample records: it clears the account's food, water,

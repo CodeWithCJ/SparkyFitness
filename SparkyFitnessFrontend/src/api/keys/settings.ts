@@ -16,8 +16,6 @@ export const syncedDataKeys = {
 export const familyAccessKeys = {
   all: ['familyAccess'] as const,
   lists: () => [...familyAccessKeys.all, 'list'] as const,
-  userSearch: (email: string) =>
-    [...familyAccessKeys.all, 'search', email] as const,
 };
 
 export const passkeyKeys = {
