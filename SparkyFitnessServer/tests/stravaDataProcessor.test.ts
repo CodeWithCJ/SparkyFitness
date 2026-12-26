@@ -66,7 +66,7 @@ describe('processStravaActivities', () => {
       CID,
       'Strava',
       null,
-      { activityDetail: undefined }
+      expect.objectContaining({ activityDetail: undefined })
     );
   });
 
@@ -129,7 +129,7 @@ describe('processStravaActivities', () => {
       CID,
       'Strava',
       null,
-      { activityDetail: undefined }
+      expect.objectContaining({ activityDetail: undefined })
     );
   });
 
@@ -263,11 +263,46 @@ describe('processStravaActivities', () => {
       CID,
       'Strava',
       null,
-      { activityDetail: undefined }
+      expect.objectContaining({ activityDetail: undefined })
     );
     expect(
       activityDetailsRepository.createActivityDetail
     ).not.toHaveBeenCalled();
+  });
+
+  it('sends the current timing for the stored snapshot when the detail fetch is missing', async () => {
+    const timing = {
+      start_date: '2026-12-21T16:00:00Z',
+      start_date_local: '2026-12-21T08:00:00Z',
+      timezone: '(GMT-08:00) America/Los_Angeles',
+      elapsed_time: 1200,
+      moving_time: 1100,
+    };
+    const activity = { id: 987, name: 'Row', distance: 5000, ...timing };
+    await processStravaActivities(UID, CID, [activity]);
+    await processStravaActivities(UID, CID, [activity], { 987: activity });
+
+    const options = vi
+      .mocked(exerciseEntryRepository.createExerciseEntry)
+      .mock.calls.map((call) => call[5]);
+    expect(options[0]!.activityDetailPatch).toEqual({
+      provider_name: 'Strava',
+      detail_type: 'full_activity_data',
+      fields: timing,
+    });
+    // A complete detail replaces the snapshot, so there is nothing to patch.
+    expect(options[1]!.activityDetailPatch).toBeUndefined();
+  });
+
+  it('leaves timing the summary does not carry out of the patch', async () => {
+    await processStravaActivities(UID, CID, [
+      { id: 987, name: 'Row', start_date: '2026-12-21T16:00:00Z' },
+    ]);
+
+    expect(
+      vi.mocked(exerciseEntryRepository.createExerciseEntry).mock.calls[0]![5]!
+        .activityDetailPatch!.fields
+    ).toEqual({ start_date: '2026-12-21T16:00:00Z' });
   });
 
   it.each([

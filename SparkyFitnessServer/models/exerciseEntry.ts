@@ -1764,6 +1764,12 @@ interface ExerciseEntryActivityDetail {
   created_by_user_id: string;
   updated_by_user_id: string;
 }
+/** Newer values for some fields of the raw record an entry already has. */
+interface ExerciseEntryActivityDetailPatch {
+  provider_name: string;
+  detail_type: string;
+  fields: Record<string, unknown>;
+}
 async function createExerciseEntry(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
@@ -1776,6 +1782,8 @@ async function createExerciseEntry(
   options: {
     skipDuplicateCheck?: boolean;
     activityDetail?: ExerciseEntryActivityDetail | null;
+    /** Used only without `activityDetail`, on an entry that already existed. */
+    activityDetailPatch?: ExerciseEntryActivityDetailPatch;
     preserveExistingTelemetryColumns?: readonly string[];
   } = {}
 ) {
@@ -1805,6 +1813,14 @@ async function createExerciseEntry(
         ...options.activityDetail,
         exercise_entry_id: entry.id,
       });
+    } else if (options.activityDetailPatch && operation === 'updated') {
+      await activityDetailsRepository._patchActivityDetailWithClient(
+        client,
+        entry.id,
+        options.activityDetailPatch.provider_name,
+        options.activityDetailPatch.detail_type,
+        options.activityDetailPatch.fields
+      );
     }
     await client.query('COMMIT');
     return entry;

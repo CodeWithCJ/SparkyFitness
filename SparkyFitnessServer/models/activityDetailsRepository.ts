@@ -509,11 +509,35 @@ async function deleteActivityDetailsByEntryIdAndProvider(
     client.release();
   }
 }
+/**
+ * Overwrites only the given top-level fields of an entry's stored raw record,
+ * for a sync that has newer values for some of it but not a complete record to
+ * replace it with. Does nothing when the entry has none stored.
+ */
+async function _patchActivityDetailWithClient(
+  client: PoolClient,
+  entryId: string,
+  providerName: string,
+  detailType: string,
+  fields: Record<string, unknown>
+): Promise<void> {
+  await client.query(
+    `UPDATE exercise_entry_activity_details
+     SET detail_data = detail_data || $4::jsonb,
+         updated_at = NOW()
+     WHERE exercise_entry_id = $1
+       AND provider_name = $2
+       AND detail_type = $3
+       AND jsonb_typeof(detail_data) = 'object'`,
+    [entryId, providerName, detailType, JSON.stringify(fields)]
+  );
+}
 export { createActivityDetail };
 export { createActivityDetails };
 export { replaceActivityDetailsForEntry };
 export { replaceActivityDetail };
 export { _createActivityDetailWithClient };
+export { _patchActivityDetailWithClient };
 export { getActivityDetailsByEntryOrPresetId };
 export { getActivityDetailsSummaryForEntriesAndPresets };
 export { updateActivityDetail };
@@ -526,6 +550,7 @@ export default {
   replaceActivityDetailsForEntry,
   replaceActivityDetail,
   _createActivityDetailWithClient,
+  _patchActivityDetailWithClient,
   getActivityDetailsByEntryOrPresetId,
   getActivityDetailsSummaryForEntriesAndPresets,
   updateActivityDetail,

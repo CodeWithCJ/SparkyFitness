@@ -20,6 +20,8 @@ interface StravaActivity {
   timezone?: string;
   distance?: number;
   moving_time?: number;
+  /** Seconds from start to end, pauses included. */
+  elapsed_time?: number;
   total_elevation_gain?: number;
   average_heartrate?: number;
   calories?: number;
@@ -92,6 +94,24 @@ function stravaTimezone(value: string | undefined): string | undefined {
  */
 function stravaStartTime(startDateLocal: string | undefined) {
   return startDateLocal?.match(/T(\d{2}:\d{2}:\d{2})/)?.[1];
+}
+
+/** The fields that place an activity in time, in both of Strava's records. */
+const TIMING_FIELDS = [
+  'start_date',
+  'start_date_local',
+  'timezone',
+  'elapsed_time',
+  'moving_time',
+] as const;
+
+/** The activity's timing from its summary, without fields Strava left out. */
+function stravaTiming(activity: StravaActivity): Record<string, unknown> {
+  return Object.fromEntries(
+    TIMING_FIELDS.filter(
+      (field) => activity[field] !== undefined && activity[field] !== null
+    ).map((field) => [field, activity[field]])
+  );
 }
 
 /**
@@ -227,6 +247,16 @@ async function processStravaActivities(
                 updated_by_user_id: String(createdByUserId),
               }
             : undefined,
+          // But its timing must follow the summary the entry was just updated
+          // from: the heart rate fill picks readings by the dump's timing
+          // (services/importedWorkoutHeartRate.ts), and a fill is never redone.
+          activityDetailPatch: detailedActivity
+            ? undefined
+            : {
+                provider_name: 'Strava',
+                detail_type: 'full_activity_data',
+                fields: stravaTiming(activity),
+              },
         }
       );
       if (newEntry && newEntry.id) {

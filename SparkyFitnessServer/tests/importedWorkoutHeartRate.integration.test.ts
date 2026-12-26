@@ -14,6 +14,7 @@ import pg from 'pg';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { endPool } from '../db/poolManager.js';
 import exerciseEntryService from '../services/exerciseEntryService.js';
+import exerciseEntryRepository from '../models/exerciseEntry.js';
 import { upsertSamplesByDay } from '../services/healthMetricSampleWriter.js';
 import { attachHeartRateToImportedWorkouts } from '../services/importedWorkoutHeartRate.js';
 import {
@@ -151,6 +152,7 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
     await db.query('DELETE FROM public.exercise_entries WHERE user_id = $1', [
       userId,
     ]);
+    await db.query('DELETE FROM public.exercises WHERE user_id = $1', [userId]);
     await db.query(
       'DELETE FROM public.exercise_preset_entries WHERE user_id = $1',
       [userId]
@@ -285,6 +287,71 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
       workout_date: '2026-11-25T12:16:00Z',
       workout_duration_seconds: '780',
     });
+  });
+
+  it('times a Strava entry by the newest summary when its detail fetch failed', async () => {
+    const exerciseId = (
+      await db.query(
+        `INSERT INTO public.exercises (user_id, name, source, category)
+         VALUES ($1, 'Row', 'Strava', 'Cardio') RETURNING id`,
+        [userId]
+      )
+    ).rows[0].id as string;
+    const save = (
+      options: Parameters<typeof exerciseEntryRepository.createExerciseEntry>[5]
+    ) =>
+      exerciseEntryRepository.createExerciseEntry(
+        userId,
+        {
+          exercise_id: exerciseId,
+          entry_date: '2026-11-25',
+          duration_minutes: 13,
+          calories_burned: 100,
+          source_id: 'strava-timing',
+        },
+        userId,
+        'Strava',
+        null,
+        options
+      );
+    const entry = await save({
+      activityDetail: {
+        provider_name: 'Strava',
+        detail_type: 'full_activity_data',
+        detail_data: {
+          start_date: '2026-11-25T08:00:00Z',
+          elapsed_time: 3600,
+          laps: [{ lap_index: 1 }],
+        },
+        created_by_user_id: userId,
+        updated_by_user_id: userId,
+      },
+    });
+    await save({
+      activityDetailPatch: {
+        provider_name: 'Strava',
+        detail_type: 'full_activity_data',
+        fields: { start_date: '2026-11-25T12:16:00Z', elapsed_time: 780 },
+      },
+    });
+
+    const found = await getImportedEntriesWithoutHeartRate(
+      userId,
+      '2026-11-25',
+      '2026-11-25',
+      ['Strava']
+    );
+    expect(found.find(({ id }) => id === entry.id)).toMatchObject({
+      workout_date: '2026-11-25T12:16:00Z',
+      workout_duration_seconds: '780',
+    });
+    const { rows } = await db.query(
+      `SELECT detail_data -> 'laps' AS laps
+       FROM public.exercise_entry_activity_details
+       WHERE exercise_entry_id = $1`,
+      [entry.id]
+    );
+    expect(rows).toEqual([{ laps: [{ lap_index: 1 }] }]);
   });
 
   describe('a pass started by a delegate', () => {

@@ -154,6 +154,62 @@ describe('createExerciseEntry with a provider activity detail', () => {
     ).toBe(-1);
   });
 
+  describe('with only newer fields for the stored detail', () => {
+    const activityDetailPatch = {
+      provider_name: 'Strava',
+      detail_type: 'full_activity_data',
+      fields: { start_date: '2026-08-30T10:00:00Z', elapsed_time: 900 },
+    };
+    const PATCH = /UPDATE exercise_entry_activity_details/i;
+    const save = () =>
+      exerciseEntryDb.createExerciseEntry(
+        'user-1',
+        entryData,
+        'user-1',
+        'Strava',
+        null,
+        { activityDetailPatch }
+      );
+
+    it('patches the detail of an existing entry on its transaction', async () => {
+      mockClient.query.mockImplementation((sql: string) => {
+        if (/^\s*(BEGIN|COMMIT|ROLLBACK)/i.test(sql)) return { rows: [] };
+        if (/FROM exercises WHERE id/i.test(sql)) {
+          return { rows: [{ name: 'Row', modality: 'cardio' }] };
+        }
+        return {
+          rows: [{ id: ENTRY_ID, user_id: 'user-1', ...entryData }],
+          rowCount: 1,
+        };
+      });
+
+      await save();
+
+      expect(poolManager.getClient).toHaveBeenCalledTimes(1);
+      const patchAt = indexOfStatement(PATCH);
+      expect(patchAt).toBeGreaterThan(
+        indexOfStatement(/UPDATE exercise_entries/i)
+      );
+      expect(patchAt).toBeLessThan(indexOfStatement(/^\s*COMMIT/i));
+      expect(mockClient.query.mock.calls[patchAt]![1]).toEqual([
+        ENTRY_ID,
+        'Strava',
+        'full_activity_data',
+        JSON.stringify(activityDetailPatch.fields),
+      ]);
+      // The rest of the complete dump stays.
+      expect(
+        indexOfStatement(/DELETE FROM exercise_entry_activity_details/i)
+      ).toBe(-1);
+    });
+
+    it('has nothing to patch on a new entry', async () => {
+      arrange();
+      await save();
+      expect(indexOfStatement(PATCH)).toBe(-1);
+    });
+  });
+
   it('replaces the matching detail when the same source record is synced twice', async () => {
     let parentExists = false;
     let detailRows = 0;
