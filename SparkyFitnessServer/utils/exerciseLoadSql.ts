@@ -254,6 +254,17 @@ function linkSuppliesSql(entryAlias: string): string {
               ELSE ARRAY['route', 'heart_rate']::text[] END)`;
 }
 
+/** An entry's minutes: its own, or the time of its sets when it has none. */
+export function entryDurationSql(entryAlias: string): string {
+  const e = entryAlias;
+  return `COALESCE(
+            NULLIF(${e}.duration_minutes, 0),
+            (SELECT SUM(COALESCE(timed.duration, 0)) / 60.0
+               FROM public.exercise_entry_sets timed
+              WHERE timed.exercise_entry_id = ${e}.id),
+            0)`;
+}
+
 /**
  * True for a linked entry whose `column` (distance, duration or steps) is
  * already counted by the side of its link that supplies that group (heart rate,
@@ -271,7 +282,11 @@ export function coveredByLinkedSyncSql(
     | 'steps'
     | 'elevation_gain_meters'
     | 'avg_heart_rate',
-  partnerSql?: (partnerAlias: string) => string
+  partnerSql?: (partnerAlias: string) => string,
+  // What the supplying entry has for the column, when the caller counts more
+  // than the stored value (a duration taken from set timing).
+  partnerValueSql: (partnerAlias: string) => string = (partner) =>
+    `${partner}.${column}`
 ): string {
   const e = entryAlias;
   const group = column === 'avg_heart_rate' ? 'heart_rate' : 'route';
@@ -280,7 +295,7 @@ export function coveredByLinkedSyncSql(
             WHERE linked.user_id = ${e}.user_id
               AND linked.calorie_link_id = ${effectiveLinkSql(e)}
               AND linked.entry_date = ${e}.entry_date
-              AND linked.${column} > 0
+              AND ${partnerValueSql('linked')} > 0
               ${partnerSql ? `AND ${partnerSql('linked')}` : ''}
               AND '${group}' = ANY(${linkSuppliesSql('linked')})))`;
 }

@@ -1038,9 +1038,13 @@ function mergeLinkedWatchSessions(
     overridden.set(key, {
       ...secondary[0]!,
       ...kept,
-      uncoveredHeartRate: null,
       durationMinutes,
-      ...(takesHeartRate ? combinedHeartRate(primary, durationMinutes) : {}),
+      ...(takesHeartRate
+        ? {
+            uncoveredHeartRate: null,
+            ...combinedHeartRate(primary, durationMinutes),
+          }
+        : {}),
     });
   }
   const replaced = new Set<string>();
@@ -1125,6 +1129,9 @@ function toLoadSessionRow(s: LinkableLoadSession): TrainingLoadSessionRow {
     durationMinutes: s.durationMinutes,
     avgHeartRate: s.avgHeartRate,
     zoneSeconds: s.zoneSeconds,
+    ...(s.uncoveredHeartRate
+      ? { uncoveredHeartRate: s.uncoveredHeartRate }
+      : {}),
     muscularLoad: s.muscularLoad,
     effortAssumed: s.effortAssumed,
   };
@@ -1165,13 +1172,18 @@ function combinedHeartRate(
   const zonesCoverSession =
     zoneMinutes >= durationMinutes * ZONES_COVER_SESSION_SHARE;
   const zoneSeconds = recordedZones.length > 0 ? recordedZones : null;
-  const uncoveredHeartRate =
-    zoneSeconds !== null && !zonesCoverSession && uncoveredEntries.length > 0
-      ? uncoveredEntries.map((s) => ({
+  // An entry that was itself combined keeps what its zones left uncovered.
+  const uncovered = [
+    ...entries.flatMap((s) => s.uncoveredHeartRate ?? []),
+    ...(zonesCoverSession
+      ? []
+      : uncoveredEntries.map((s) => ({
           minutes: s.durationMinutes,
           bpm: s.avgHeartRate ?? 0,
-        }))
-      : null;
+        }))),
+  ];
+  const uncoveredHeartRate =
+    zoneSeconds !== null && uncovered.length > 0 ? uncovered : null;
   const withHr = entries.filter(
     (s) => s.avgHeartRate !== null && s.avgHeartRate > 0
   );

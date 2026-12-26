@@ -354,4 +354,30 @@ describe('mergeLinkedWatchSessions, two synced workouts', () => {
 
     expect(session).toMatchObject({ durationMinutes: 40, avgHeartRate: 160 });
   });
+
+  it('keeps the heart rate the zones left uncovered when time is replaced', () => {
+    const secondary = {
+      ...watch,
+      calorieLinkRole: 'secondary',
+      durationMinutes: 20,
+      zoneSeconds: null,
+      avgHeartRate: 130,
+    };
+    const [session] = mergeLinkedWatchSessions([
+      {
+        ...watch,
+        calorieLinkRole: 'primary',
+        linkSupplies: ['route'],
+        zoneSeconds: null,
+        avgHeartRate: null,
+      },
+      { ...secondary, zoneSeconds: [{ zoneIndex: 2, seconds: 600 }] },
+      secondary,
+    ]);
+
+    expect(session).toMatchObject({
+      durationMinutes: 40,
+      uncoveredHeartRate: [{ minutes: 20, bpm: 130 }],
+    });
+  });
 });

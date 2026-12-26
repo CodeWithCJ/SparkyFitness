@@ -27,6 +27,7 @@ import { getStrengthVolumeDays } from '../models/compareRepository.js';
 import { createShoe, getShoes } from '../models/shoeRepository.js';
 import { createBike, getBikes } from '../models/bikeRepository.js';
 import { getEntriesWithDistance } from '../models/runGoalRepository.js';
+import yearInReviewRepository from '../models/yearInReviewRepository.js';
 import exerciseStatsService from '../services/exerciseStatsService.js';
 import { getExerciseMetricDays } from '../models/customReportMetricsRepository.js';
 import { createLoggedWorkoutForEntry } from '../services/loggedWorkoutForEntryService.js';
@@ -768,6 +769,45 @@ describe.runIf(RUN)('distance totals of a linked run', () => {
       const days = await getExerciseMetricDays(userId, metric, DAY, DAY);
       expect(days[DAY]).toBe(value);
     }
+  });
+
+  it('counts the set time of the copy that supplies it', async () => {
+    await db.query('DELETE FROM public.exercise_entries WHERE user_id = $1', [
+      userId,
+    ]);
+    const watch = await insertRun('healthkit');
+    const app = await insertRun('garmin');
+    await db.query(
+      'UPDATE public.exercise_entries SET duration_minutes = 0 WHERE id = $1',
+      [app]
+    );
+    await db.query(
+      `INSERT INTO public.exercise_entry_sets
+         (exercise_entry_id, set_number, duration)
+       VALUES ($1, 1, 600)`,
+      [app]
+    );
+    await setCalorieLink(userId, userId, app, {
+      synced_entry_id: watch,
+      resolution: 'synced',
+    });
+    const minutes = async () =>
+      (
+        await yearInReviewRepository.getYearInReviewRows(userId, DAY, DAY)
+      ).months.reduce((sum, month) => sum + month.minutes, 0);
+    const supply = (side: string) =>
+      db.query(
+        `UPDATE public.exercise_entries
+         SET link_supplies = CASE WHEN id = $2
+           THEN ARRAY['route']::text[] ELSE ARRAY['exercises']::text[] END
+         WHERE user_id = $1`,
+        [userId, side]
+      );
+
+    await supply(app);
+    expect(await minutes()).toBe(10);
+    await supply(watch);
+    expect(await minutes()).toBe(30);
   });
 
   it('keeps what only one copy has and averages heart rate once', async () => {
