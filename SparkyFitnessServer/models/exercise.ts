@@ -1290,6 +1290,24 @@ async function deleteExerciseAndDependencies(
         )
         .filter(Boolean);
 
+      // A planned workout can be linked to a synced one; release that first.
+      const linkedResult = await client.query(
+        `
+        SELECT id FROM exercise_entries
+        WHERE exercise_id = $1
+          AND user_id = $2
+          AND entry_date >= $3
+          AND workout_plan_assignment_id IS NOT NULL
+          AND calorie_link_id IS NOT NULL
+      `,
+        [exerciseId, userId, today]
+      );
+      const linkedIds = linkedResult.rows.map((row: { id: string }) => row.id);
+      if (linkedIds.length > 0) {
+        await lockCalorieLinkParticipantsWithClient(client, userId, linkedIds);
+        await clearCalorieLinksOfEntriesWithClient(client, userId, linkedIds);
+      }
+
       await client.query(
         `
         DELETE FROM exercise_entries

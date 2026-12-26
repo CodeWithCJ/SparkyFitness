@@ -129,6 +129,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `exercises`                         | Custom exercises created by user                                                                                                                   |
 | `exercise_entries`                  | Logged exercises for the day                                                                                                                       |
+| `workout_link_memories`             | Workout links to make again after a re-sync                                                                                                        |
 | `exercise_preset_entries`           | Logged workout presets for the day                                                                                                                 |
 | `exercise_entry_sets`               | Reps, weights, and sets completed                                                                                                                  |
 | `exercise_entry_activity_details`   | Heart rate, distance, activity data                                                                                                                |

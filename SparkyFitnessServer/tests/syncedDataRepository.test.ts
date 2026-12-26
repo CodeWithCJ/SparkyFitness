@@ -127,7 +127,7 @@ describe('syncedDataRepository', () => {
     beforeEach(() => {
       vi.clearAllMocks();
       (getClient as ReturnType<typeof vi.fn>).mockResolvedValue(mockClient);
-      mockQuery.mockResolvedValue({ rowCount: 0 });
+      mockQuery.mockResolvedValue({ rows: [], rowCount: 0 });
     });
 
     it('deletes from every synced table using the correct column per table', async () => {

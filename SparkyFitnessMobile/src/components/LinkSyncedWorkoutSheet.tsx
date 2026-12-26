@@ -17,12 +17,14 @@ import Toast from 'react-native-toast-message';
 import { useCSSVariable } from 'uniwind';
 import {
   CALORIE_LINK_RESOLUTIONS,
+  defaultLinkSupplies,
   type CalorieLinkCandidate,
   type CalorieLinkResolution,
   type EnergyUnit,
 } from '@workspace/shared';
 import Button from './ui/Button';
 import Icon from './Icon';
+import LinkSuppliesPreview, { type LinkSupplies } from './LinkSuppliesPreview';
 import {
   sheetContainer,
   useSheetBackdrop,
@@ -90,6 +92,8 @@ const LinkSyncedWorkoutSheet = forwardRef<
   const [resolution, setResolution] =
     useState<CalorieLinkResolution>('sparkyfitness');
   const [customText, setCustomText] = useState('');
+  // Only what the person changed; the rest follows the defaults.
+  const [chosen, setChosen] = useState<LinkSupplies>({});
   const customInput = useEnergyInputText(customText, setCustomText);
 
   useImperativeHandle(ref, () => ({
@@ -107,10 +111,14 @@ const LinkSyncedWorkoutSheet = forwardRef<
     setSeededFrom(data);
     const best = data.candidates.find((c) => c.match !== null);
     setSelectedId(data.link?.synced_entry_id ?? best?.id ?? '');
+    // A new link counts the watch; between two synced copies, this one.
     setResolution(
       data.link?.resolution ??
-        (data.manual_total_calories === 0 ? 'synced' : 'sparkyfitness')
+        (data.anchor_synced && data.manual_total_calories > 0
+          ? 'sparkyfitness'
+          : 'synced')
     );
+    setChosen({});
     setCustomText(
       data.link?.custom_calories === undefined
         ? ''
@@ -132,6 +140,21 @@ const LinkSyncedWorkoutSheet = forwardRef<
     }),
     [manual, synced, energyUnit]
   );
+  const supplies = useMemo((): LinkSupplies => {
+    if (!data?.details || !selected?.details) return {};
+    const defaults = defaultLinkSupplies(data.details, selected.details);
+    const stored =
+      data.link?.synced_entry_id === selected.id
+        ? data.link.supplies
+        : undefined;
+    return {
+      exercises: defaults.exercises === 'logged' ? 'this' : 'other',
+      route: defaults.route === 'logged' ? 'this' : 'other',
+      heart_rate: defaults.heart_rate === 'logged' ? 'this' : 'other',
+      ...stored,
+      ...chosen,
+    };
+  }, [data, selected, chosen]);
   const customValue = parseDecimalInput(customText);
   const canLink =
     !!selected &&
@@ -145,6 +168,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
       result = await setLink.mutateAsync({
         synced_entry_id: selected.id,
         resolution,
+        ...(Object.keys(supplies).length > 0 ? { supplies } : {}),
         ...(resolution === 'custom' ? { custom_calories: customValue } : {}),
       });
     } catch {
@@ -163,7 +187,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
       )
     );
     bottomSheetRef.current?.dismiss();
-  }, [selected, setLink, resolution, customValue, onLinkChange, t]);
+  }, [selected, setLink, resolution, supplies, customValue, onLinkChange, t]);
 
   const handleUnlink = useCallback(async () => {
     try {
@@ -239,7 +263,10 @@ const LinkSyncedWorkoutSheet = forwardRef<
       <TouchableOpacity
         key={candidate.id}
         className="flex-row items-center py-3 border-b border-border-subtle"
-        onPress={() => setSelectedId(candidate.id)}
+        onPress={() => {
+          setSelectedId(candidate.id);
+          setChosen({});
+        }}
         activeOpacity={0.7}
         accessibilityRole="radio"
         accessibilityState={{ selected: isSelected }}
@@ -345,6 +372,19 @@ const LinkSyncedWorkoutSheet = forwardRef<
         {data && data.candidates.length > 0 && (
           <>
             <View className="mb-4">{data.candidates.map(renderCandidate)}</View>
+
+            {data.details && selected?.details && (
+              <LinkSuppliesPreview
+                mine={data.details}
+                other={selected.details}
+                otherName={selected.source}
+                supplies={supplies}
+                overlaps={selected.match !== null}
+                onChange={(group, side) =>
+                  setChosen((current) => ({ ...current, [group]: side }))
+                }
+              />
+            )}
 
             <Text className="text-sm font-semibold text-text-secondary mb-1">
               {t('calorieLink.countHeading', {

@@ -5764,7 +5764,25 @@
     "link": "Link workouts",
     "unlink": "Unlink",
     "linkError": "Failed to link the workouts.",
-    "unlinkError": "Failed to unlink the workouts."
+    "unlinkError": "Failed to unlink the workouts.",
+    "badge": "2 linked",
+    "editLink": "Edit link",
+    "originals": "The two copies as stored. Deleting one keeps the other.",
+    "exercisesFrom": "Exercises: {{source}}",
+    "routeFrom": "Time and distance: {{source}}",
+    "heartRateFrom": "Heart rate: {{source}}",
+    "groupExercises": "Exercises and sets",
+    "groupRoute": "Time, distance and route",
+    "groupHeartRate": "Heart rate",
+    "sets_one": "{{count}} set",
+    "sets_other": "{{count}} sets",
+    "bpm": "{{value}} bpm",
+    "hasRoute": "route",
+    "thisSide": "This workout",
+    "takeFrom": "Take from",
+    "noOverlap": "These two do not overlap in time. Check they are the same workout.",
+    "added": "Added automatically",
+    "addExercises": "Add exercises"
   },
   "activityDetail": {
     "errors": {
@@ -6765,7 +6783,8 @@
     "useYesterday": "Use Yesterday",
     "useToday": "Use Today",
     "savedOfflineTitle": "Saved on this phone",
-    "savedOfflineMessage": "It uploads when your server can be reached."
+    "savedOfflineMessage": "It uploads when your server can be reached.",
+    "fromTemplate": "Start from a template"
   },
   "mealMutations": {
     "createFailed": "Failed to create meal",

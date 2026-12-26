@@ -217,6 +217,7 @@ function _buildExerciseEntryWithSnapshot(
       null,
     calorie_link_role:
       (entryData.calorie_link_role as CalorieLinkRole | null) ?? null,
+    link_supplies: (entryData.link_supplies as string[] | null) ?? null,
     entry_date: _dateToString(entryData.entry_date),
     entry_time: (entryData.entry_time as string) ?? null,
     notes: (entryData.notes as string) ?? null,

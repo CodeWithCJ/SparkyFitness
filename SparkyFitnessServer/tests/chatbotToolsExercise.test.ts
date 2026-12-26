@@ -2,6 +2,8 @@ import { vi, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { addDays, entryOneRepMaxKg, todayInZone } from '@workspace/shared';
 import { buildExerciseTools } from '../ai/tools/exerciseTools.js';
 import exerciseService from '../services/exerciseService.js';
+import { createLoggedWorkoutForEntry } from '../services/loggedWorkoutForEntryService.js';
+import { CalorieLinkError } from '../services/exerciseCalorieLinkService.js';
 import workoutPresetService from '../services/workoutPresetService.js';
 import exerciseDb from '../models/exercise.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
@@ -24,6 +26,9 @@ import {
   MergeExercisesError,
 } from '../models/exerciseMerge.js';
 
+vi.mock('../services/loggedWorkoutForEntryService', () => ({
+  createLoggedWorkoutForEntry: vi.fn(),
+}));
 vi.mock('../services/exerciseService', () => ({
   default: {
     searchExercises: vi.fn(),
@@ -1269,6 +1274,55 @@ describe('log_workout', () => {
       opts
     ) as Promise<string>;
   }
+
+  it('adds exercises to a synced workout instead of logging them alone', async () => {
+    mockLibrary();
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue({ id: 'x' });
+    vi.mocked(createLoggedWorkoutForEntry).mockResolvedValue({
+      replayed: false,
+      session: {
+        id: 'session-1',
+        name: 'Watch strength',
+        entry_date: '2026-11-20',
+        exercises: [
+          {
+            id: 'entry-1',
+            exercise_id: LIBRARY[0].id,
+            exercise_snapshot: { name: LIBRARY[0].name },
+            sets: [],
+          },
+        ],
+      } as never,
+    });
+
+    const result = await logWorkout({
+      synced_entry_id: EXERCISE_ID,
+      exercises: [{ exercise_id: LIBRARY[0].id, sets: [{ reps: 5 }] }],
+    });
+
+    expect(result).toContain('for 2026-11-20');
+    expect(vi.mocked(createLoggedWorkoutForEntry).mock.calls[0]?.[2]).toBe(
+      EXERCISE_ID
+    );
+    expect(exerciseService.createGroupedWorkoutSession).not.toHaveBeenCalled();
+  });
+
+  it('logs nothing when the synced workout is already linked', async () => {
+    mockLibrary();
+    vi.mocked(exerciseDb.getExerciseById).mockResolvedValue({ id: 'x' });
+    vi.mocked(createLoggedWorkoutForEntry).mockRejectedValue(
+      new CalorieLinkError('This workout is already linked.', 409)
+    );
+
+    const result = await logWorkout({
+      synced_entry_id: EXERCISE_ID,
+      exercises: [{ exercise_id: LIBRARY[0].id, sets: [{ reps: 5 }] }],
+    });
+
+    expect(result).toContain(
+      'Nothing was logged. This workout is already linked.'
+    );
+  });
 
   it('logs eight exercises in one session and returns their entry IDs in order', async () => {
     mockLibrary();

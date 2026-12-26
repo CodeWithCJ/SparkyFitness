@@ -1,4 +1,5 @@
 import externalProviderRepository from '../models/externalProviderRepository.js';
+import { restoreRememberedCalorieLinks } from './exerciseCalorieLinkService.js';
 import { log } from '../config/logging.js';
 import {
   runOutsideAbortScope,
@@ -144,7 +145,9 @@ export async function startProviderSync<T>(
   sync: () => Promise<T>
 ): Promise<{ running: Promise<T> } | null> {
   const claim = await claimProviderSync(target);
-  return claim ? runClaimedSync(claim, sync) : null;
+  return claim
+    ? runClaimedSync(claim, restoringLinks(target.userId, sync))
+    : null;
 }
 
 /**
@@ -158,7 +161,21 @@ export async function startProviderSyncAfterCooldown<T>(
   sync: () => Promise<T>
 ): Promise<{ running: Promise<T> } | ProviderSyncRefusal> {
   const claim = await tryClaimProviderSync(target, cooldownMinutes);
-  return typeof claim === 'string' ? claim : runClaimedSync(claim, sync);
+  return typeof claim === 'string'
+    ? claim
+    : runClaimedSync(claim, restoringLinks(target.userId, sync));
+}
+
+/** A finished sync may have brought back a workout that was linked before. */
+function restoringLinks<T>(
+  userId: string,
+  sync: () => Promise<T>
+): () => Promise<T> {
+  return async () => {
+    const result = await sync();
+    await restoreRememberedCalorieLinks(userId);
+    return result;
+  };
 }
 
 function runClaimedSync<T>(

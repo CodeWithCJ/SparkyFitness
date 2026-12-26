@@ -258,6 +258,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     meal_plans: 'diary',
     shoes: 'diary',
     bikes: 'diary',
+    workout_link_memories: 'diary',
     bike_components: 'diary',
     gym_machines: 'diary',
     user_allergen_preferences: 'diary',

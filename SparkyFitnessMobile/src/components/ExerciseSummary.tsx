@@ -1,10 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { Fragment, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, Text, Pressable } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import type { ExerciseSessionResponse } from '@workspace/shared';
+import {
+  mergeLinkedSessions,
+  type ExerciseSessionResponse,
+} from '@workspace/shared';
 import Icon from './Icon';
 import SwipeableExerciseRow from './SwipeableExerciseRow';
+import LinkedWorkoutBar from './LinkedWorkoutBar';
 import type { GetImageSource } from '../hooks/useExerciseImageSource';
 import { useActiveWorkoutPlans } from '../hooks/useActiveWorkoutPlan';
 import type {
@@ -292,6 +296,21 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
     );
   }
 
+  const renderRow = (
+    shown: ExerciseSessionResponse,
+    stored: ExerciseSessionResponse
+  ) => (
+    <SwipeableExerciseRow
+      session={shown}
+      entryDate={entryDate}
+      onPress={() => onPressWorkout?.(stored)}
+      getImageSource={getImageSource}
+      weightUnit={weightUnit}
+      distanceUnit={distanceUnit}
+      waitingToUpload={waitingSessionIds?.has(shown.id) ?? false}
+    />
+  );
+
   return (
     <View>
       {planBanners}
@@ -302,18 +321,29 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
             {t('exerciseSummary.title', { defaultValue: 'Exercise' })}
           </Text>
         </View>
-        {exerciseEntries.map((session, index) => (
-          <SwipeableExerciseRow
-            key={session.id || index}
-            session={session}
-            entryDate={entryDate}
-            onPress={() => onPressWorkout?.(session)}
-            getImageSource={getImageSource}
-            weightUnit={weightUnit}
-            distanceUnit={distanceUnit}
-            waitingToUpload={waitingSessionIds?.has(session.id) ?? false}
-          />
-        ))}
+        {mergeLinkedSessions(exerciseEntries).map(
+          ({ session, linked }, index) => (
+            <Fragment key={session.id || index}>
+              {/* A linked workout is drawn merged but opens as stored, so
+                  editing never copies the other side's values onto it. */}
+              {renderRow(
+                // A single entry's row reads calories_burned: show what the
+                // link counts. The stored copy is what opens.
+                linked && session.type === 'individual'
+                  ? { ...session, calories_burned: linked.countedCalories }
+                  : session,
+                linked?.suppliedBy.exercises ?? session
+              )}
+              {linked && (
+                <LinkedWorkoutBar
+                  linked={linked}
+                  entryDate={entryDate}
+                  renderSource={(source) => renderRow(source, source)}
+                />
+              )}
+            </Fragment>
+          )
+        )}
       </View>
     </View>
   );

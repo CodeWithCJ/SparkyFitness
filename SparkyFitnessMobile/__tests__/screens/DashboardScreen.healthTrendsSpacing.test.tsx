@@ -146,6 +146,9 @@ const mockFamilyUsers: {
   accessEndDate: string | null;
 }[] = [];
 
+// Shown from late December: it needs a navigator this test does not provide.
+jest.mock('../../src/components/YearInReviewCard', () => () => null);
+
 jest.mock('../../src/components/FamilyDashboardView', () => {
   const { Text } = require('react-native');
   return {

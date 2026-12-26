@@ -1,3 +1,8 @@
+import type { PoolClient } from 'pg';
+import {
+  captureSessionCalorieLinkWithClient,
+  restoreSessionCalorieLinkWithClient,
+} from './exerciseCalorieLinkService.js';
 import { getClient } from '../db/poolManager.js';
 import exerciseRepository from '../models/exerciseRepository.js';
 import exerciseDb from '../models/exercise.js';
@@ -2308,7 +2313,12 @@ async function createGroupedWorkoutSession(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   actingUserId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  sessionData: any
+  sessionData: any,
+  /** Runs inside the create's transaction, so it commits or fails with it. */
+  beforeCommit?: (
+    client: PoolClient,
+    session: PresetSessionResponse
+  ) => Promise<void>
 ) {
   assertExerciseWriteBounds(sessionData, 'Workout session');
   const client = await getClient(userId);
@@ -2441,6 +2451,9 @@ async function createGroupedWorkoutSession(
       userId,
       presetEntry.id
     );
+    if (beforeCommit && groupedSession) {
+      await beforeCommit(client, groupedSession);
+    }
     await client.query('COMMIT');
     return groupedSession;
   } catch (error) {
@@ -2560,6 +2573,13 @@ async function updateGroupedWorkoutSession(
           'Nested exercise editing is only supported for manual, sparky, or workout plan sessions.'
         );
       }
+
+      // A linked session stays linked while exercises are added or removed.
+      const calorieLink = await captureSessionCalorieLinkWithClient(
+        client,
+        userId,
+        presetEntryId
+      );
 
       const incomingExercises = updateData.exercises;
       // Any stable entry UUID is enough to reconcile in place. New
@@ -2728,6 +2748,14 @@ async function updateGroupedWorkoutSession(
             ex.sets || []
           );
         }
+      }
+      if (calorieLink) {
+        await restoreSessionCalorieLinkWithClient(
+          client,
+          userId,
+          presetEntryId,
+          calorieLink
+        );
       }
     } else if (
       updateData.entry_date !== undefined &&

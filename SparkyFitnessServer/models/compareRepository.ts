@@ -2,7 +2,9 @@ import { getClient } from '../db/poolManager.js';
 import {
   bodyWeightJoinSql,
   cardioPredicateSql,
+  coveredByLinkedSyncSql,
   setVolumeSql,
+  supersededSetsSql,
 } from '../utils/exerciseLoadSql.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
 
@@ -153,7 +155,12 @@ async function getCardioMinuteDays(userId: string, from: string, to: string) {
   const rows = await query<{ day: string; minutes: Numeric }>(
     userId,
     `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day,
-            SUM(duration_minutes) AS minutes
+            SUM(CASE WHEN ${coveredByLinkedSyncSql(
+              'exercise_entries',
+              'duration_minutes',
+              (partner) => cardioPredicateSql(partner)
+            )}
+                  THEN 0 ELSE duration_minutes END) AS minutes
        FROM exercise_entries
       WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
         AND exercise_name != 'Active Calories'
@@ -175,6 +182,7 @@ async function getStrengthVolumeDays(userId: string, from: string, to: string) {
        ${bodyWeightJoinSql('e')}
       WHERE e.user_id = $1 AND e.entry_date BETWEEN $2 AND $3
         AND e.exercise_name != 'Active Calories'
+        AND NOT ${supersededSetsSql('e')}
       GROUP BY e.entry_date
       ORDER BY e.entry_date ASC`,
     [userId, from, to]

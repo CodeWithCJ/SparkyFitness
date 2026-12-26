@@ -4,7 +4,9 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   CALORIE_LINK_RESOLUTIONS,
+  defaultLinkSupplies,
   type CalorieLinkResolution,
+  type SetCalorieLinkRequest,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -24,6 +26,9 @@ import {
   useClearCalorieLinkMutation,
   useSetCalorieLinkMutation,
 } from '@/hooks/Exercises/useExerciseEntries';
+import LinkSuppliesPreview from './LinkSuppliesPreview';
+
+type LinkSupplies = NonNullable<SetCalorieLinkRequest['supplies']>;
 
 interface LinkSyncedWorkoutDialogProps {
   /** Any entry of the workout: the entry itself, or one exercise of a session. */
@@ -65,6 +70,8 @@ const LinkSyncedWorkoutDialog: React.FC<LinkSyncedWorkoutDialogProps> = ({
   const [resolution, setResolution] =
     useState<CalorieLinkResolution>('sparkyfitness');
   const [customInput, setCustomInput] = useState<number | ''>('');
+  // Only what the person changed; the rest follows the defaults.
+  const [chosen, setChosen] = useState<LinkSupplies>({});
 
   // Start on the synced workout already linked, else the first that looks like
   // the same session; the person can always choose another.
@@ -73,10 +80,14 @@ const LinkSyncedWorkoutDialog: React.FC<LinkSyncedWorkoutDialogProps> = ({
     const linked = data.link?.synced_entry_id;
     const best = data.candidates.find((c) => c.match !== null);
     setSelectedId(linked ?? best?.id ?? '');
+    // A new link counts the watch; between two synced copies, this one.
     setResolution(
       data.link?.resolution ??
-        (data.manual_total_calories === 0 ? 'synced' : 'sparkyfitness')
+        (data.anchor_synced && data.manual_total_calories > 0
+          ? 'sparkyfitness'
+          : 'synced')
     );
+    setChosen({});
     setCustomInput(data.link?.custom_calories ?? '');
   });
 
@@ -101,6 +112,22 @@ const LinkSyncedWorkoutDialog: React.FC<LinkSyncedWorkoutDialogProps> = ({
     [manual, syncedKcal, energyUnit]
   );
 
+  const supplies = useMemo((): LinkSupplies => {
+    if (!data?.details || !selected?.details) return {};
+    const defaults = defaultLinkSupplies(data.details, selected.details);
+    const stored =
+      data.link?.synced_entry_id === selected.id
+        ? data.link.supplies
+        : undefined;
+    return {
+      exercises: defaults.exercises === 'logged' ? 'this' : 'other',
+      route: defaults.route === 'logged' ? 'this' : 'other',
+      heart_rate: defaults.heart_rate === 'logged' ? 'this' : 'other',
+      ...stored,
+      ...chosen,
+    };
+  }, [data, selected, chosen]);
+
   const canLink = !!selected && (resolution !== 'custom' || customInput !== '');
 
   const handleLink = async () => {
@@ -110,6 +137,7 @@ const LinkSyncedWorkoutDialog: React.FC<LinkSyncedWorkoutDialogProps> = ({
       body: {
         synced_entry_id: selected.id,
         resolution,
+        ...(Object.keys(supplies).length > 0 ? { supplies } : {}),
         ...(resolution === 'custom' && customInput !== ''
           ? {
               custom_calories: customInput,
@@ -127,7 +155,7 @@ const LinkSyncedWorkoutDialog: React.FC<LinkSyncedWorkoutDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             {anchorSynced
@@ -183,7 +211,13 @@ const LinkSyncedWorkoutDialog: React.FC<LinkSyncedWorkoutDialogProps> = ({
 
         {data && data.candidates.length > 0 && (
           <div className="space-y-4">
-            <RadioGroup value={selectedId} onValueChange={setSelectedId}>
+            <RadioGroup
+              value={selectedId}
+              onValueChange={(value) => {
+                setSelectedId(value);
+                setChosen({});
+              }}
+            >
               {data.candidates.map((candidate) => (
                 <div
                   key={candidate.id}
@@ -232,6 +266,19 @@ const LinkSyncedWorkoutDialog: React.FC<LinkSyncedWorkoutDialogProps> = ({
                 </div>
               ))}
             </RadioGroup>
+
+            {data.details && selected?.details && (
+              <LinkSuppliesPreview
+                mine={data.details}
+                other={selected.details}
+                otherName={selected.source}
+                supplies={supplies}
+                overlaps={selected.match !== null}
+                onChange={(group, side) =>
+                  setChosen((current) => ({ ...current, [group]: side }))
+                }
+              />
+            )}
 
             <div className="space-y-2">
               <p className="text-sm font-medium">

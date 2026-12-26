@@ -1,4 +1,5 @@
 import { log } from '../config/logging.js';
+import { restoreRememberedCalorieLinks } from './exerciseCalorieLinkService.js';
 import { CustomCategoryExistsError, ValidationError } from '../utils/errors.js';
 import { withTransaction } from '../db/clientScope.js';
 import measurementRepository, {
@@ -581,6 +582,15 @@ async function processHealthData(
       'DEBUG',
       `[processHealthData] Timezone metadata present by type: ${details}`
     );
+  }
+  // The workouts were replaced above; link again those that came back.
+  if (
+    healthDataArray.some(
+      (d: { type?: string }) =>
+        d.type === 'ExerciseSession' || d.type === 'Workout'
+    )
+  ) {
+    await restoreRememberedCalorieLinks(userId);
   }
   // Per-record error contract: the request succeeded even if individual
   // records did not, so per-record failures are reported in the body rather

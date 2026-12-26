@@ -7,11 +7,13 @@ import { Alert } from 'react-native';
 import Toast from 'react-native-toast-message';
 import i18n from '../localization/i18n';
 import type {
+  CreateLoggedWorkoutRequest,
   CreatePresetSessionRequest,
   UpdatePresetSessionRequest,
 } from '@workspace/shared';
 import {
   createWorkout,
+  addLoggedWorkout,
   updateWorkout,
   deleteWorkout as deleteWorkoutApi,
   createExerciseEntry,
@@ -265,6 +267,21 @@ export function useCreateWorkout(
     errorDefaultTitle: 'Failed to save workout',
   });
   return { createSession: mutate, ...rest };
+}
+
+export function useAddLoggedWorkout() {
+  const { mutate, ...rest } = useCrudMutation({
+    mutationFn: ({
+      entryId,
+      payload,
+    }: {
+      entryId: string;
+      payload: CreateLoggedWorkoutRequest;
+    }) => addLoggedWorkout(entryId, payload),
+    errorKey: 'exerciseMutations.errors.saveWorkout',
+    errorDefaultTitle: 'Failed to save workout',
+  });
+  return { addLogged: mutate, ...rest };
 }
 
 export function useUpdateWorkout(

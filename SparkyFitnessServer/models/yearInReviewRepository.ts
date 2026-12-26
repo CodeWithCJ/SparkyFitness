@@ -2,7 +2,9 @@ import { getClient } from '../db/poolManager.js';
 import {
   bodyWeightJoinSql,
   coveredByLinkedSyncSql,
+  entryDurationSql,
   setVolumeSql,
+  supersededSetsSql,
   workoutSessionKeySql,
 } from '../utils/exerciseLoadSql.js';
 
@@ -11,14 +13,13 @@ const WORKOUT_ENTRIES = `
   SELECT ee.entry_date,
          ee.exercise_name,
          ${workoutSessionKeySql('ee')} AS workout_id,
-         CASE WHEN ${coveredByLinkedSyncSql('ee', 'duration_minutes')} THEN 0
-         ELSE COALESCE(
-           NULLIF(ee.duration_minutes, 0),
-           (SELECT SUM(COALESCE(s.duration, 0)) / 60.0
-              FROM exercise_entry_sets s
-             WHERE s.exercise_entry_id = ee.id),
-           0
-         ) END AS duration_minutes
+         CASE WHEN ${coveredByLinkedSyncSql(
+           'ee',
+           'duration_minutes',
+           undefined,
+           entryDurationSql
+         )} THEN 0
+         ELSE ${entryDurationSql('ee')} END AS duration_minutes
     FROM exercise_entries ee
    WHERE ee.user_id = $1
      AND ee.entry_date BETWEEN $2 AND $3
@@ -74,7 +75,8 @@ async function getYearInReviewRows(
          JOIN exercise_entries e ON s.exercise_entry_id = e.id
          ${bodyWeightJoinSql('e')}
         WHERE e.user_id = $1 AND e.entry_date BETWEEN $2 AND $3
-          AND e.exercise_name IS DISTINCT FROM 'Active Calories'`,
+          AND e.exercise_name IS DISTINCT FROM 'Active Calories'
+          AND NOT ${supersededSetsSql('e')}`,
       params
     );
     // A carried weight's distance is not distance travelled, and a logged
