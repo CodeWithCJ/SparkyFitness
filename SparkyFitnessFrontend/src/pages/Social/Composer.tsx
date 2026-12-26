@@ -318,6 +318,8 @@ export const Composer = ({
   );
 
   const addPictures = (added: File[]) => {
+    // The draft being sent is the one that is kept.
+    if (save.isPending) return;
     const checked = checkPictures(added, keptUploads + photos.length);
     setPhotos([...photos, ...checked.accepted]);
     setProblem(checked.problem);
@@ -415,251 +417,263 @@ export const Composer = ({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="flex items-center gap-3">
-            <SocialAvatar person={profile} />
-            <div>
-              <div className="font-medium leading-tight">
-                {profile.display_name}
-              </div>
-              <Select
-                value={audience}
-                onValueChange={(value) => setAudience(value as SocialAudience)}
-              >
-                <SelectTrigger
-                  className="mt-1 h-7 w-auto gap-1.5 text-xs"
-                  aria-label={t('social.composer.audience', 'Who can see this')}
+          {/* What is being sent is what is kept: no changes while saving. */}
+          <div className="contents" inert={save.isPending}>
+            <div className="flex items-center gap-3">
+              <SocialAvatar person={profile} />
+              <div>
+                <div className="font-medium leading-tight">
+                  {profile.display_name}
+                </div>
+                <Select
+                  value={audience}
+                  onValueChange={(value) =>
+                    setAudience(value as SocialAudience)
+                  }
                 >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {audiences.map((value) => {
-                    const Icon = AUDIENCE_ICONS[value];
-                    return (
-                      <SelectItem
-                        key={value}
-                        value={value}
-                        title={audienceHint(t, value)}
-                      >
-                        <span className="flex items-center gap-2">
-                          <Icon className="h-3.5 w-3.5" />
-                          {audienceLabel(t, value)}
-                        </span>
-                      </SelectItem>
-                    );
-                  })}
-                </SelectContent>
-              </Select>
+                  <SelectTrigger
+                    className="mt-1 h-7 w-auto gap-1.5 text-xs"
+                    aria-label={t(
+                      'social.composer.audience',
+                      'Who can see this'
+                    )}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {audiences.map((value) => {
+                      const Icon = AUDIENCE_ICONS[value];
+                      return (
+                        <SelectItem
+                          key={value}
+                          value={value}
+                          title={audienceHint(t, value)}
+                        >
+                          <span className="flex items-center gap-2">
+                            <Icon className="h-3.5 w-3.5" />
+                            {audienceLabel(t, value)}
+                          </span>
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
-          </div>
 
-          <SocialEditor
-            initialValue={body}
-            onChange={setBody}
-            autoFocus={start !== 'place'}
-            label={t('social.composer.text', 'Post text')}
-            placeholder={t(
-              'social.composer.placeholder',
-              'How did it go? Type @ to mention someone.'
-            )}
-          />
-          {body.length > SOCIAL_POST_MAX_LENGTH * 0.9 && (
-            <p
-              className={cn(
-                'text-right text-xs text-muted-foreground',
-                tooLong && 'text-destructive'
+            <SocialEditor
+              initialValue={body}
+              onChange={setBody}
+              autoFocus={start !== 'place'}
+              label={t('social.composer.text', 'Post text')}
+              placeholder={t(
+                'social.composer.placeholder',
+                'How did it go? Type @ to mention someone.'
               )}
-            >
-              {body.length} / {SOCIAL_POST_MAX_LENGTH}
-            </p>
-          )}
-          {problem && (
-            <p role="alert" className="text-sm text-destructive">
-              {problemText()}
-            </p>
-          )}
-
-          {showPlace && (
-            <div className="flex items-center gap-2">
-              <MapPin className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <Input
-                autoFocus={!editing?.place}
-                value={place}
-                maxLength={120}
-                aria-label={t('social.composer.place', 'Place')}
-                placeholder={t('social.composer.placeHint', 'Where were you?')}
-                onChange={(event) => setPlace(event.target.value)}
-              />
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t('social.composer.removePlace', 'Remove place')}
-                onClick={() => {
-                  setPlace('');
-                  setShowPlace(false);
-                }}
+            />
+            {body.length > SOCIAL_POST_MAX_LENGTH * 0.9 && (
+              <p
+                className={cn(
+                  'text-right text-xs text-muted-foreground',
+                  tooLong && 'text-destructive'
+                )}
               >
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-          )}
+                {body.length} / {SOCIAL_POST_MAX_LENGTH}
+              </p>
+            )}
+            {problem && (
+              <p role="alert" className="text-sm text-destructive">
+                {problemText()}
+              </p>
+            )}
 
-          {keptPhotos.length + photos.length > 0 && (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {keptPhotos.map((photo) => (
-                <PhotoTile
-                  key={photo.id}
-                  src={photo.thumbnail_url}
-                  alt={newAlts[photo.id] ?? photo.alt_text ?? ''}
-                  onAlt={(alt) => setNewAlts({ ...newAlts, [photo.id]: alt })}
-                  onRemove={() => remove(photo.id)}
+            {showPlace && (
+              <div className="flex items-center gap-2">
+                <MapPin className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <Input
+                  autoFocus={!editing?.place}
+                  value={place}
+                  maxLength={120}
+                  aria-label={t('social.composer.place', 'Place')}
+                  placeholder={t(
+                    'social.composer.placeHint',
+                    'Where were you?'
+                  )}
+                  onChange={(event) => setPlace(event.target.value)}
                 />
-              ))}
-              {previews.map((url, index) => (
-                <PhotoTile
-                  key={url}
-                  // A blob: URL, which encoding leaves as it is.
-                  src={encodeURI(url)}
-                  alt={alts[index] ?? ''}
-                  onAlt={(alt) => {
-                    const next = [...alts];
-                    next[index] = alt;
-                    setAlts(next);
-                  }}
-                  onRemove={() => {
-                    setProblem(null);
-                    setPhotos(photos.filter((_, i) => i !== index));
-                    setAlts(alts.filter((_, i) => i !== index));
-                  }}
-                />
-              ))}
-            </div>
-          )}
-
-          {keptCards.map((card) => (
-            <div key={card.id} className="relative">
-              <AttachmentCard snapshot={card.snapshot} />
-              <Button
-                variant="secondary"
-                size="icon"
-                className="absolute right-2 top-2 h-7 w-7"
-                aria-label={t('social.composer.removeCard', 'Remove')}
-                onClick={() => remove(card.id)}
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-          ))}
-
-          {entries.map((entry, index) => (
-            <div key={index} className="rounded-xl border bg-muted/30 p-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate font-medium">{entry.label}</span>
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-7 w-7"
-                  aria-label={t('social.composer.removeCard', 'Remove')}
-                  onClick={() =>
-                    setEntries(entries.filter((_, i) => i !== index))
-                  }
+                  aria-label={t('social.composer.removePlace', 'Remove place')}
+                  onClick={() => {
+                    setPlace('');
+                    setShowPlace(false);
+                  }}
                 >
                   <X className="h-4 w-4" />
                 </Button>
               </div>
-              <p className="mb-2 text-xs text-muted-foreground">
-                {t('social.share.title', 'What people see')}
-              </p>
-              <div className="flex flex-wrap gap-x-4 gap-y-2">
-                {choicesFor(t, entry.request.kind).map((choice) => (
-                  <label
-                    key={choice.key}
-                    className="flex items-center gap-2 text-sm"
-                  >
-                    <Checkbox
-                      checked={entry.choices[choice.key] ?? choice.on}
-                      onCheckedChange={(checked) =>
-                        setEntries(
-                          entries.map((other, i) =>
-                            i === index
-                              ? {
-                                  ...other,
-                                  choices: {
-                                    ...other.choices,
-                                    [choice.key]: checked === true,
-                                  },
-                                }
-                              : other
-                          )
-                        )
-                      }
-                    />
-                    {choice.label}
-                  </label>
+            )}
+
+            {keptPhotos.length + photos.length > 0 && (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {keptPhotos.map((photo) => (
+                  <PhotoTile
+                    key={photo.id}
+                    src={photo.thumbnail_url}
+                    alt={newAlts[photo.id] ?? photo.alt_text ?? ''}
+                    onAlt={(alt) => setNewAlts({ ...newAlts, [photo.id]: alt })}
+                    onRemove={() => remove(photo.id)}
+                  />
+                ))}
+                {previews.map((url, index) => (
+                  <PhotoTile
+                    key={url}
+                    // A blob: URL, which encoding leaves as it is.
+                    src={encodeURI(url)}
+                    alt={alts[index] ?? ''}
+                    onAlt={(alt) => {
+                      const next = [...alts];
+                      next[index] = alt;
+                      setAlts(next);
+                    }}
+                    onRemove={() => {
+                      setProblem(null);
+                      setPhotos(photos.filter((_, i) => i !== index));
+                      setAlts(alts.filter((_, i) => i !== index));
+                    }}
+                  />
                 ))}
               </div>
-            </div>
-          ))}
+            )}
 
-          {repost && (
-            <div className="rounded-xl border p-3 text-sm">
-              <div className="font-medium">{repost.author.display_name}</div>
-              <div className="line-clamp-3 text-muted-foreground">
-                <SocialText>{repost.body}</SocialText>
+            {keptCards.map((card) => (
+              <div key={card.id} className="relative">
+                <AttachmentCard snapshot={card.snapshot} />
+                <Button
+                  variant="secondary"
+                  size="icon"
+                  className="absolute right-2 top-2 h-7 w-7"
+                  aria-label={t('social.composer.removeCard', 'Remove')}
+                  onClick={() => remove(card.id)}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
               </div>
-            </div>
-          )}
+            ))}
 
-          <div className="flex flex-wrap items-center gap-1 border-t pt-2">
-            <>
-              <input
-                ref={fileRef}
-                type="file"
-                accept={SOCIAL_PHOTO_TYPES.join(',')}
-                multiple
-                hidden
-                data-testid="social-photo-input"
-                onChange={(event) => {
-                  addPictures(Array.from(event.target.files ?? []));
-                  event.target.value = '';
-                }}
-              />
+            {entries.map((entry, index) => (
+              <div key={index} className="rounded-xl border bg-muted/30 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-medium">{entry.label}</span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7"
+                    aria-label={t('social.composer.removeCard', 'Remove')}
+                    onClick={() =>
+                      setEntries(entries.filter((_, i) => i !== index))
+                    }
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+                <p className="mb-2 text-xs text-muted-foreground">
+                  {t('social.share.title', 'What people see')}
+                </p>
+                <div className="flex flex-wrap gap-x-4 gap-y-2">
+                  {choicesFor(t, entry.request.kind).map((choice) => (
+                    <label
+                      key={choice.key}
+                      className="flex items-center gap-2 text-sm"
+                    >
+                      <Checkbox
+                        checked={entry.choices[choice.key] ?? choice.on}
+                        onCheckedChange={(checked) =>
+                          setEntries(
+                            entries.map((other, i) =>
+                              i === index
+                                ? {
+                                    ...other,
+                                    choices: {
+                                      ...other.choices,
+                                      [choice.key]: checked === true,
+                                    },
+                                  }
+                                : other
+                            )
+                          )
+                        }
+                      />
+                      {choice.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ))}
+
+            {repost && (
+              <div className="rounded-xl border p-3 text-sm">
+                <div className="font-medium">{repost.author.display_name}</div>
+                <div className="line-clamp-3 text-muted-foreground">
+                  <SocialText>{repost.body}</SocialText>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-1 border-t pt-2">
+              <>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept={SOCIAL_PHOTO_TYPES.join(',')}
+                  multiple
+                  hidden
+                  data-testid="social-photo-input"
+                  onChange={(event) => {
+                    addPictures(Array.from(event.target.files ?? []));
+                    event.target.value = '';
+                  }}
+                />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => fileRef.current?.click()}
+                >
+                  <ImagePlus className="mr-1.5 h-4 w-4" />
+                  {t('social.composer.photo', 'Photo')}
+                </Button>
+                {!repost &&
+                  !editing?.is_repost &&
+                  keptCards.length + entries.length <
+                    SOCIAL_MAX_ATTACHMENTS && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setPicking(true)}
+                    >
+                      <NotebookPen className="mr-1.5 h-4 w-4" />
+                      {t('social.composer.diary', 'From diary')}
+                    </Button>
+                  )}
+              </>
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => fileRef.current?.click()}
+                onClick={() => setShowPlace(true)}
               >
-                <ImagePlus className="mr-1.5 h-4 w-4" />
-                {t('social.composer.photo', 'Photo')}
+                <MapPin className="mr-1.5 h-4 w-4" />
+                {t('social.composer.checkIn', 'Check in')}
               </Button>
-              {!repost &&
-                !editing?.is_repost &&
-                keptCards.length + entries.length < SOCIAL_MAX_ATTACHMENTS && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setPicking(true)}
-                  >
-                    <NotebookPen className="mr-1.5 h-4 w-4" />
-                    {t('social.composer.diary', 'From diary')}
-                  </Button>
-                )}
-            </>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowPlace(true)}
-            >
-              <MapPin className="mr-1.5 h-4 w-4" />
-              {t('social.composer.checkIn', 'Check in')}
-            </Button>
-          </div>
+            </div>
 
-          <p className="text-xs text-muted-foreground">
-            {t(
-              'social.composer.pictureHint',
-              'You can also paste pictures or drop them here.'
-            )}
-          </p>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'social.composer.pictureHint',
+                'You can also paste pictures or drop them here.'
+              )}
+            </p>
+          </div>
 
           <DialogFooter className="sticky -bottom-6 -mx-6 -mb-6 border-t bg-background px-6 py-3">
             <Button

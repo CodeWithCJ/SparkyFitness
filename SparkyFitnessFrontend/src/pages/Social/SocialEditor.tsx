@@ -207,7 +207,7 @@ export const SocialEditor = ({
 
   const accept = (index: number) => {
     const chosen = suggestions[index];
-    if (!chosen || !trigger) return;
+    if (disabled || !chosen || !trigger) return;
     editor
       ?.chain()
       .focus()
@@ -363,6 +363,7 @@ export const SocialEditor = ({
       aria-expanded={emojiOpen}
       title={t('social.composer.emoji', 'Emoji')}
       onMouseDown={(event) => event.preventDefault()}
+      disabled={disabled}
       onClick={() => setEmojiOpen(!emojiOpen)}
     >
       <Smile className="h-4 w-4" />
@@ -472,7 +473,7 @@ export const SocialEditor = ({
           </Button>
         </div>
       )}
-      {emojiOpen && (
+      {emojiOpen && !disabled && (
         <EmojiPanel
           onPick={(emoji) =>
             editor

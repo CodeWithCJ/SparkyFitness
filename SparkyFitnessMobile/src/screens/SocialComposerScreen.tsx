@@ -316,6 +316,8 @@ const SocialComposerScreen: React.FC<Props> = ({ navigation, route }) => {
         }}
         keyboardShouldPersistTaps="handled"
         bottomOffset={24}
+        // What is being sent is what is kept: no changes while saving.
+        pointerEvents={save.isPending ? 'none' : 'auto'}
       >
         <View className="flex-row flex-wrap gap-2">
           {audiences.map((value) => {
@@ -355,6 +357,7 @@ const SocialComposerScreen: React.FC<Props> = ({ navigation, route }) => {
             defaultValue: 'Share a workout, a meal or a thought',
           })}
           testID="social-composer-input"
+          editable={!save.isPending}
         />
 
         {isRepost && original ? (
@@ -382,6 +385,7 @@ const SocialComposerScreen: React.FC<Props> = ({ navigation, route }) => {
               })}
               placeholderTextColor={muted}
               testID="social-composer-place"
+              editable={!save.isPending}
             />
             <Pressable
               hitSlop={12}

@@ -10,6 +10,8 @@ import {
   type SocialAttachmentInput,
   type SocialAttachmentSnapshot,
   type SocialNutrition,
+  resolveExerciseModality,
+  setVolumeKg,
 } from '@workspace/shared';
 import type { DatabaseClient } from '../../db/clientScope.js';
 import type { PictureOwner } from './photoService.js';
@@ -137,6 +139,9 @@ interface EntryRow {
   calories: string | null;
   avg_heart_rate: string | null;
   notes: string | null;
+  modality: string | null;
+  category: string | null;
+  load_convention: string | null;
 }
 
 interface SetRow {
@@ -145,6 +150,7 @@ interface SetRow {
   reps: number | null;
   weight: string | null;
   is_pr: boolean;
+  side: 'left' | 'right' | null;
 }
 
 async function workoutRoute(
@@ -208,7 +214,7 @@ async function workout(
     `SELECT id, exercise_name, TO_CHAR(entry_date, 'YYYY-MM-DD') AS date,
             duration_minutes, distance,
             COALESCE(calories_applied, calories_burned) AS calories,
-            avg_heart_rate, notes
+            avg_heart_rate, notes, modality, category, load_convention
        FROM public.exercise_entries
       WHERE ${entryFilter} AND user_id = $2
       ORDER BY sort_order, created_at`,
@@ -218,7 +224,7 @@ async function workout(
   if (!first) throw notFound('Workout');
   const ids = entries.map((e) => e.id);
   const { rows: sets } = await db.query<SetRow>(
-    `SELECT s.exercise_entry_id, s.set_type, s.reps, s.weight, s.is_pr
+    `SELECT s.exercise_entry_id, s.set_type, s.reps, s.weight, s.is_pr, s.side
        FROM public.exercise_entry_sets s
       WHERE s.exercise_entry_id = ANY($1::uuid[])
       ORDER BY s.exercise_entry_id, s.set_number`,
@@ -226,10 +232,21 @@ async function workout(
   );
 
   const working = sets.filter((s) => !/warm/i.test(s.set_type ?? ''));
-  const volume = working.reduce(
-    (sum, s) => sum + number(s.weight) * number(s.reps),
-    0
-  );
+  const entryById = new Map(entries.map((e) => [e.id, e]));
+  // No body weight is read: a bodyweight set counts what was added to it, so
+  // the volume never gives away what the person weighs.
+  const volume = working.reduce((sum, s) => {
+    const entry = entryById.get(s.exercise_entry_id);
+    return (
+      sum +
+      setVolumeKg(
+        { weight: number(s.weight), reps: number(s.reps), side: s.side },
+        resolveExerciseModality(entry?.modality, entry?.category),
+        null,
+        entry?.load_convention
+      )
+    );
+  }, 0);
   const sum = (pick: (e: EntryRow) => unknown) =>
     entries.reduce((total, e) => total + number(pick(e)), 0);
   const distance = sum((e) => e.distance);
