@@ -286,3 +286,69 @@ describe('draftExercisesReducer REPLACE_EXERCISE machine (#3990)', () => {
     expect(next[0].machine).toBeNull();
   });
 });
+
+describe('an exercise with its own distance unit (#4307)', () => {
+  const rower = {
+    id: 'rower',
+    name: 'Rowing machine',
+    category: 'cardio',
+    modality: 'duration_distance',
+    distance_unit: 'm',
+  } as Exercise;
+
+  const withRower = (distance: string) =>
+    draftExercisesReducer([], {
+      type: 'ADD_EXERCISE',
+      exercise: rower,
+      exerciseClientId: 'ex-row',
+      setClientId: 'set-row',
+      serverId: 'entry-row',
+    }).map((exercise) => ({
+      ...exercise,
+      sets: exercise.sets.map((set) => ({ ...set, distance })),
+    }));
+
+  it('saves metres as km, whatever the account uses', () => {
+    const [saved] = buildPresetExercisesPayload(
+      withRower('2000'),
+      'kg',
+      'miles'
+    );
+    expect(saved.sets[0].distance).toBe(2);
+  });
+
+  it('is left alone by the workout-wide switch', () => {
+    const run: WorkoutDraftExercise = {
+      ...withRower('5')[0],
+      clientId: 'ex-run',
+      ownDistanceUnit: null,
+    };
+    const [row, switchedRun] = draftExercisesReducer(
+      [...withRower('2000'), run],
+      {
+        type: 'SWITCH_EXERCISE_UNIT',
+        clientId: 'ex-run',
+        kind: 'distance',
+        preferred: { weight: 'kg', distance: 'km' },
+      }
+    );
+    expect(row.sets[0].distance).toBe('2000');
+    expect(
+      buildPresetExercisesPayload([row], 'kg', 'km')[0].sets[0].distance
+    ).toBe(2);
+    expect(switchedRun.sets[0].distance).toBe('3.11');
+  });
+
+  it('clears kept distances when the replacement uses another unit', () => {
+    const [replaced] = draftExercisesReducer(withRower('2000'), {
+      type: 'REPLACE_EXERCISE',
+      clientId: 'ex-row',
+      exercise: { ...rower, id: 'run', distance_unit: null },
+      setClientId: 'new-set',
+      serverId: 'new-entry',
+      preserveSets: true,
+    });
+    expect(replaced.sets[0].clientId).toBe('set-row');
+    expect(replaced.sets[0].distance).toBe('');
+  });
+});

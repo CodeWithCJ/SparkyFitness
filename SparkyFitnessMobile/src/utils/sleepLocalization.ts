@@ -11,10 +11,11 @@ import type { SleepStageLane } from '../types/sleep';
  */
 export const localizeSleepStage = (
   t: TFunction,
-  lane: SleepStageLane
+  lane: SleepStageLane | 'restless'
 ): string => {
-  const names: Record<SleepStageLane, string> = {
+  const names: Record<SleepStageLane | 'restless', string> = {
     awake: t('sleep.stage.awake', { defaultValue: 'Awake' }),
+    restless: t('sleep.stage.restless', { defaultValue: 'Restlessness' }),
     asleep: t('sleep.stage.asleep', {
       defaultValue: 'Asleep (unspecified)',
     }),

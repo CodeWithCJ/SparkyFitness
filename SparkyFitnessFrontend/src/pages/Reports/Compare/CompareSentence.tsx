@@ -1,55 +1,32 @@
 import { useTranslation } from 'react-i18next';
 import {
-  COMPARE_METRIC_KEYS,
   COMPARE_METRICS,
-  type CompareMetricDef,
   type CompareMetricKey,
   type CompareMode,
   type CompareQuestion,
   type CompareTimingChoice,
   isAskable,
-  isCompareMetricShown,
-  offeredInMode,
   questionForMode,
   timingOf,
 } from '@workspace/shared';
-import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { metricName, questionParts } from './compareCopy';
-import {
-  COMPARE_GROUP_LABELS,
-  COMPARE_METRIC_LABELS,
-} from './compareMetricLabels';
+import { CompareMetricPicker, CompareTimingPicker } from './ComparePickers';
 
 interface CompareSentenceProps {
   question: Partial<CompareQuestion>;
   onChange: (question: Partial<CompareQuestion>) => void;
+  /** "Since a medication" was picked as the timing. */
+  onPickMedication?: () => void;
 }
 
 type Slot = 'a' | 'b';
 
-const GROUP_ORDER: readonly CompareMetricDef['group'][] = [
-  'feelings',
-  'sleep',
-  'meditation',
-  'food',
-  'training',
-  'body',
-];
-
-export function CompareSentence({ question, onChange }: CompareSentenceProps) {
+export function CompareSentence({
+  question,
+  onChange,
+  onPickMedication,
+}: CompareSentenceProps) {
   const { t } = useTranslation();
-  // The metrics of a feature turned off here (meditation while mindfulness is
-  // off) leave the pickers; a question already picked keeps its label.
-  const { isShown } = useWebFeatures();
   const mode: CompareMode = question.choice
     ? timingOf(question.choice).mode
     : 'day';
@@ -73,108 +50,27 @@ export function CompareSentence({ question, onChange }: CompareSentenceProps) {
     <span className="text-lg text-foreground">{text}</span>
   );
 
-  const metricPicker = (slot: Slot) => {
-    const key = question[slot];
-    const exclude = question[slot === 'a' ? 'b' : 'a'];
-    const title =
-      slot === 'a'
-        ? t('compareReport.sentence.firstTitle', 'First thing')
-        : t('compareReport.sentence.secondTitle', 'Second thing');
-    const label =
-      parts[slot] ?? t('compareReport.sentence.something', 'something');
-    return (
-      <Select
-        value={key ?? ''}
-        onValueChange={(value) => chooseMetric(slot, value as CompareMetricKey)}
-      >
-        <SelectTrigger
-          aria-label={`${title}: ${label}`}
-          className={`h-9 w-auto gap-2 text-lg font-semibold ${
-            key ? 'text-primary' : 'text-muted-foreground'
-          }`}
-        >
-          <SelectValue>{label}</SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {GROUP_ORDER.map((group) => {
-            const keys = COMPARE_METRIC_KEYS.filter((k) => {
-              const def = COMPARE_METRICS[k];
-              return (
-                def.group === group &&
-                k !== exclude &&
-                offeredInMode(k, mode) &&
-                isCompareMetricShown(k, isShown)
-              );
-            });
-            if (keys.length === 0) return null;
-            return (
-              <SelectGroup key={group}>
-                <SelectLabel>{COMPARE_GROUP_LABELS[group](t)}</SelectLabel>
-                {keys.map((k) => (
-                  <SelectItem key={k} value={k}>
-                    {COMPARE_METRIC_LABELS[k](t)}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            );
-          })}
-        </SelectContent>
-      </Select>
-    );
-  };
-
-  const timingTitle = t('compareReport.sentence.timingTitle', 'When');
-  const timingLabel =
-    parts.timing ?? t('compareReport.sentence.sometime', 'some time');
+  const metricPicker = (slot: Slot) => (
+    <CompareMetricPicker
+      metric={question[slot]}
+      label={parts[slot]}
+      title={
+        slot === 'a'
+          ? t('compareReport.sentence.firstTitle', 'First thing')
+          : t('compareReport.sentence.secondTitle', 'Second thing')
+      }
+      mode={mode}
+      exclude={question[slot === 'a' ? 'b' : 'a']}
+      onChange={(key) => chooseMetric(slot, key)}
+    />
+  );
   const timingPicker = (
-    <Select
-      value={question.choice ?? ''}
-      onValueChange={(value) => chooseTiming(value as CompareTimingChoice)}
-    >
-      <SelectTrigger
-        aria-label={`${timingTitle}: ${timingLabel}`}
-        className={`h-9 w-auto gap-2 text-lg font-semibold ${
-          question.choice ? 'text-primary' : 'text-muted-foreground'
-        }`}
-      >
-        <SelectValue>{timingLabel}</SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          <SelectLabel>
-            {t('compareReport.sentence.dayByDay', 'Day by day')}
-          </SelectLabel>
-          <SelectItem value="sameDay">
-            {t('compareReport.sentence.sameDay', 'The same day')}
-          </SelectItem>
-          <SelectItem value="nextDay">
-            {t('compareReport.sentence.nextDay', 'The next day')}
-          </SelectItem>
-          <SelectItem value="dayBefore">
-            {t('compareReport.sentence.dayBefore', 'The day before')}
-          </SelectItem>
-        </SelectGroup>
-        <SelectGroup>
-          <SelectLabel>
-            {t('compareReport.sentence.weekByWeek', 'Week by week')}
-          </SelectLabel>
-          <SelectItem value="sameWeek">
-            {t('compareReport.sentence.sameWeek', 'The same week')}
-          </SelectItem>
-          <SelectItem value="nextWeek">
-            {t('compareReport.sentence.nextWeek', 'The next week')}
-          </SelectItem>
-        </SelectGroup>
-        <SelectGroup>
-          <SelectLabel>
-            {t('compareReport.sentence.sinceHabit', 'Since a habit started')}
-          </SelectLabel>
-          <SelectItem value="sinceHabit">
-            {t('compareReport.sentence.beforeVsSince', 'Before vs. since')}
-          </SelectItem>
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+    <CompareTimingPicker
+      value={question.choice}
+      label={parts.timing}
+      onChange={chooseTiming}
+      onPickMedication={onPickMedication}
+    />
   );
 
   // A weekly question needs both metrics to have a weekly form.

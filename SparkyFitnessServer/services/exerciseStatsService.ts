@@ -15,6 +15,7 @@ import {
   GPS_EFFORT_OPTIONS,
   activitySportLabel,
   isExerciseModality,
+  ONE_REP_MAX_MAX_REPS,
   PR_SPORT_GROUPS,
   POWER_CURVE_DURATIONS,
   powerCurve,
@@ -1296,7 +1297,9 @@ async function getPersonalRecordMatrix(
         JOIN public.exercise_entries e ON s.exercise_entry_id = e.id
         ${bodyWeightJoinSql('e')}
         LEFT JOIN public.exercise_preset_entries epe ON epe.id = e.exercise_preset_entry_id
-        WHERE e.user_id = $1 AND (${setLoadSql('e', 's')}) > 0 AND s.reps > 0
+        WHERE e.user_id = $1 AND (${setLoadSql('e', 's')}) > 0
+          -- Same rep limit as epleyOneRepMaxKg: a longer set has no estimate.
+          AND s.reps BETWEEN 1 AND ${ONE_REP_MAX_MAX_REPS}
           AND NOT ${supersededSetsSql('e')}
           -- Sets done inside interval/WOD sessions aren't comparable strength
           -- efforts; ad-hoc entries (no session) count as standard.

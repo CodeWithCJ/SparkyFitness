@@ -29,6 +29,7 @@ describe('manualSyncRequest', () => {
     ['oura', '/integrations/oura/sync', false],
     ['dexcom', '/integrations/dexcom/sync', false],
     ['garmin', '/integrations/garmin/sync', false],
+    ['garmin_personal', '/integrations/garmin/sync', false],
     ['googlehealth', '/integrations/googlehealth/sync', false],
     ['withings', '/withings/sync', false],
     ['polar', '/integrations/polar/sync', true],
@@ -53,7 +54,7 @@ describe('manualSyncRequest', () => {
   });
 
   it('covers every syncable type', () => {
-    expect(MANUAL_SYNC_PROVIDER_TYPES).toHaveLength(14);
+    expect(MANUAL_SYNC_PROVIDER_TYPES).toHaveLength(15);
   });
 
   it('adds the fullSync query only for Hevy and Liftosaur', () => {
@@ -156,6 +157,16 @@ describe('reading an answer', () => {
         serviceUnreachable: false,
       })
     ).toEqual({ status: 'ok' });
+  });
+
+  it('reads a partial Garmin Personal API sync the same way', () => {
+    expect(
+      readManualSyncResponse('garmin_personal', {
+        failedPhases: ['activities'],
+        serviceUnreachable: false,
+      })
+    ).toMatchObject({ status: 'partial', kind: 'garmin' });
+    expect(canManuallySync(row('garmin_personal'))).toBe(true);
   });
 
   it('reads ZeppBridge counts', () => {

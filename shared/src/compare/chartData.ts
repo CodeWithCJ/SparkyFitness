@@ -145,7 +145,7 @@ export interface SinceChartData {
  * without a since stretch (no start yet).
  */
 export function sinceChartData(
-  response: CompareSinceResponse,
+  response: Pick<CompareSinceResponse, 'outcome' | 'result'>,
   energyUnit: EnergyUnit = 'kcal'
 ): SinceChartData {
   const { result, outcome } = response;

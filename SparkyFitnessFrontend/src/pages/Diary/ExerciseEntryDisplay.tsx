@@ -53,6 +53,9 @@ import LinkedEntriesChip from './LinkedEntriesChip';
 import {
   entryCaloriesCounted,
   resolveExerciseModality,
+  exerciseDistanceFromKm,
+  exerciseDistanceDecimals,
+  ownDistanceUnit,
 } from '@workspace/shared';
 import { entryDurationMinutes } from '@/utils/exerciseDuration';
 import { formatTimeOfDayString } from '@/utils/timeFormatters';
@@ -126,13 +129,16 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
   getEnergyUnitString,
 }) => {
   const { t } = useTranslation();
-  const { weightUnit, distanceUnit, convertDistance, timeFormat } =
-    usePreferences();
+  const { weightUnit, distanceUnit, timeFormat } = usePreferences();
   const snapshot = exerciseEntry.exercise_snapshot;
 
-  // Distances are stored in km; render in the user's display unit.
+  // Distances are stored in km; render in the exercise's own unit (#4307), else
+  // the user's display unit.
+  const entryDistanceUnit = ownDistanceUnit(snapshot) ?? distanceUnit;
   const formatDistance = (km: number) =>
-    `${convertDistance(km, 'km', distanceUnit).toFixed(2)} ${distanceUnit}`;
+    `${exerciseDistanceFromKm(km, entryDistanceUnit).toFixed(
+      exerciseDistanceDecimals(entryDistanceUnit)
+    )} ${entryDistanceUnit}`;
 
   const [imageError, setImageError] = useState(false);
   const sourceBadge = snapshot?.source

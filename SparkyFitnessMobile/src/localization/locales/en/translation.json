@@ -1332,7 +1332,8 @@
     "customReports": "Custom charts",
     "runProgramBrowse": "All programs",
     "aiServiceForm": "AI service",
-    "yearInReview": "Year in Review"
+    "yearInReview": "Year in Review",
+    "runnerRoutines": "For runners"
   },
   "activityShare": {
     "title": "Share Activity",
@@ -3277,6 +3278,13 @@
     "bodyweightPercentage": {
       "label": "Bodyweight %",
       "help": "Percentage of your body weight moved (e.g. 65% for push-ups)."
+    },
+    "exerciseDistanceUnit": {
+      "label": "Distance unit",
+      "account": "Same as my settings",
+      "km": "Kilometers (km)",
+      "miles": "Miles (mi)",
+      "m": "Meters (m)"
     }
   },
   "cycleCard": {
@@ -3961,7 +3969,7 @@
       "arHintFindTable": "Slide the phone slowly side to side over the table",
       "arHintTiltDown": "Tilt the phone to look down",
       "arHintMoveHigher": "Move a little higher",
-      "arScaleFrame": "{{width}} × {{height}} {{unit}} · {{distance}} {{unit}} away",
+      "arScaleDistance": "{{distance}} {{unit}} away",
       "notSetUp": "AI photo estimates aren't set up",
       "setupHelp": "Open SparkyFitness in a browser and visit Settings → AI to add an AI provider, then return here.",
       "logManually": "Log manually"
@@ -4471,6 +4479,7 @@
     "saveNutritionFuture": "Save nutrition for future use"
   },
   "foodPhotoImprove": {
+    "arScaleMissing": "This photo has no table scale, so the AI will judge sizes by eye. Retake it once the badge says ready for a better estimate.",
     "arScaleSent": "Also sent to AI: the photo covers {{width}} × {{height}} {{unit}} of the table.",
     "arScaleSentDistance": "Camera distance: {{distance}} {{unit}}.",
     "grams": "grams",
@@ -6544,6 +6553,7 @@
       "remove": "Remove {{name}}",
       "name": "Name",
       "grams": "Weight (g)",
+      "measuredSize": "Size judged from the table scale: {{length}} × {{width}} {{unit}}, {{height}} {{unit}} high",
       "calories": "Calories",
       "protein": "Protein (g)",
       "carbs": "Carbs (g)",
@@ -6620,7 +6630,7 @@
   "activityAdd": {
     "fields": {
       "activity": "Activity",
-      "duration": "Duration (min)",
+      "durationClock": "Duration (m:ss)",
       "distance": "Distance ({{unit}})",
       "caloriesWithUnit": "Calories ({{unit}})",
       "avgHeartRate": "Avg Heart Rate (bpm)",
@@ -6642,7 +6652,7 @@
       "useToday": "Use today",
       "editActivityName": "Edit activity name",
       "selectExercise": "Select exercise",
-      "duration": "Duration in minutes",
+      "durationClock": "Duration in minutes and seconds",
       "distance": "Distance in {{unit}}",
       "calories": "Calories",
       "avgHeartRate": "Average heart rate in beats per minute",
@@ -7203,10 +7213,10 @@
   },
   "cardioEffort": {
     "effort": "{{name}} effort",
-    "duration": "Duration (min)",
+    "durationClock": "Duration (m:ss)",
     "distance": "Distance ({{unit}})",
     "distanceLabel": "Distance",
-    "durationHint": "Duration in minutes for {{name}}",
+    "durationClockHint": "Duration in minutes and seconds for {{name}}",
     "distanceHint": "Distance in {{unit}} for {{name}}",
     "markIncomplete": "Mark {{name}} incomplete",
     "complete": "Complete {{name}}"
@@ -8398,10 +8408,10 @@
   },
   "foodPhotoIntro": {
     "tableScale": "Table scale",
-    "tableScaleFlat": "Hold flat, 25–35 cm up",
+    "tableScaleFlat": "Hold flat, 35–50 cm up",
     "tableScaleSteep": "Too steep",
     "tableScaleTilted": "Tilted: less accurate",
-    "tableScaleHelp": "Turn it on with the badge at the top of the camera. Point down at the food on a table, from about 25 to 35 cm up, and slide the phone slowly side to side until the scale is ready. The measured size helps judge portions. It is approximate and does not weigh food.",
+    "tableScaleHelp": "Turn it on with the badge at the top of the camera. Point down at the food on a table, from about 35 to 50 cm up, and slide the phone slowly side to side until the scale is ready. The measured size helps judge portions. It is approximate and does not weigh food.",
     "title": "Estimate nutrition from a photo",
     "subtitle": "Turn a meal photo into an editable nutrition estimate.",
     "weight": "Add weight when you know it",
@@ -8526,6 +8536,7 @@
     "percentValue": "{{percent}}%",
     "stage": {
       "awake": "Awake",
+      "restless": "Restlessness",
       "asleep": "Asleep (unspecified)",
       "rem": "REM",
       "light": "Light",
@@ -12303,6 +12314,17 @@
     "perDay": "per day",
     "perWeek": "per week",
     "perMonth": "per month",
+    "marks": {
+      "title": "Medication changes",
+      "choose": "Mark medication changes",
+      "hint": "Draws a line on the day a medication started, changed dose or stopped. Up to {{max}}.",
+      "serverTooOld": "Update your server to mark medication changes.",
+      "started": "Started",
+      "startedAt": "Started {{dose}}",
+      "changed": "Changed",
+      "changedTo": "Changed to {{dose}}",
+      "stopped": "Stopped"
+    },
     "units": {
       "days": "days",
       "sessions": "sessions",
@@ -12316,6 +12338,7 @@
       "severity": "severity",
       "ratio": "ratio"
     },
+    "latest": "Latest {{value}}",
     "low": "Low {{value}}",
     "high": "High {{value}}",
     "change": "Change {{value}}",
@@ -12331,6 +12354,8 @@
     "pinInactive": "Not shown: {{max}} other charts are already on the Dashboard.",
     "new": "New report",
     "edit": {
+      "ownMeasurements": "Your measurements",
+      "serverTooOld": "Your server does not know something in this report. Update it and try again.",
       "chartLine": "Line",
       "chartSmooth": "Smooth line",
       "chartStep": "Steps",
@@ -12412,6 +12437,7 @@
       "bmr": "BMR",
       "systolic": "Blood pressure (top number)",
       "diastolic": "Blood pressure (bottom number)",
+      "cuffPulse": "Pulse (blood pressure cuff)",
       "bloodGlucose": "Blood glucose",
       "bodyTemperature": "Body temperature",
       "fastingHours": "Fasting duration",
@@ -12458,6 +12484,7 @@
       "meditation": "Meditation",
       "food": "Food",
       "training": "Training",
+      "bloodPressure": "Blood pressure",
       "body": "Body"
     },
     "metrics": {
@@ -12582,6 +12609,13 @@
       "alreadyLater": "⚠ {{metric}} was already getting later before you started.",
       "alreadyEarlier": "⚠ {{metric}} was already getting earlier before you started.",
       "caveat": "A lot can change over months; this shows a change since you started, not that {{habit}} caused it.",
+      "changedDetailLastYearDate": "Over the last year, your {{outcome}} averaged {{since}} vs {{before}} in the year before {{start}} ({{diff}}).",
+      "noChangeDetailLastYearDate": "Over the last year, your {{outcome}} averaged {{since}} vs {{before}} in the year before {{start}}, not different enough to rule out chance.",
+      "alreadyChangingDate": "⚠ {{metric}} was already moving this way before that date.",
+      "medicationCaveat": "This shows a change since that date, not that {{medication}} caused it. Don't change a medication because of it; ask your doctor.",
+      "noMedications": "Add a medication and log its doses to use this.",
+      "medicationsFailed": "Couldn't load your medications.",
+      "otherChanges": "The days compared also include: {{changes}}. The averages mix more than one dose.",
       "startLabel": "Since",
       "startTitle": "Start date",
       "suggested": "(suggested)",
@@ -12647,6 +12681,11 @@
       "regularlyHas": "regularly, has",
       "changed": "changed?",
       "sinceHabit": "Since a habit started",
+      "sinceMedication": "Since a medication",
+      "medicationChanged": "Started, changed or stopped",
+      "medicationTitle": "Medication",
+      "aMedication": "a medication",
+      "medicationChangedHas": "started or changed, has",
       "beforeVsSince": "Before vs. since"
     },
     "bars": {
@@ -15439,5 +15478,42 @@
       "templateNotFound": "That repeating plan was not found.",
       "generic": "The meal planner could not be changed."
     }
+  },
+  "runnerRoutines": {
+    "add": "Add",
+    "addError": "Could not add the routine",
+    "addErrorHint": "The exercise database may not be reachable. Please try again.",
+    "added": "Added to your presets",
+    "after_run": {
+      "description": "Calf, hamstring, quad and hip flexor stretches, 30 seconds a side, for after any run.",
+      "name": "After a run"
+    },
+    "before_run": {
+      "description": "Leg swings, walking lunges, ankle circles and high knees to get moving before any run.",
+      "name": "Before a run"
+    },
+    "guidedHint": "Turn on guided mode in Workout settings to have each hold timed and read out for you.",
+    "inPresets": "In your presets",
+    "intro": "Short mobility and strength routines. Each one is saved as a preset you can change.",
+    "minutes": "{{minutes}} min",
+    "mobilityLink": "Mobility",
+    "notes": {
+      "alternate": "Alternate sides: one set left, the next right.",
+      "ankles": "One set for each ankle.",
+      "calfRaise": "Dumbbells are optional. Rise and lower slowly.",
+      "legSwings": "One set for each leg. Hold on to something and swing the leg forward and back.",
+      "lunges": "20 steps in total, 10 for each leg.",
+      "stepUp": "10 for each leg. Pause on one leg at the top to work your balance."
+    },
+    "open": "For runners",
+    "start": "Start",
+    "startError": "Could not start the routine",
+    "strength_balance": {
+      "description": "Bridges, side planks, calf raises and step-ups. Two days a week, not before a hard run.",
+      "name": "Runner's strength and balance"
+    },
+    "stretchNow": "Stretch now · {{minutes}} min",
+    "title": "For runners",
+    "unavailable": "Connect to your server to add or start a routine."
   }
 }

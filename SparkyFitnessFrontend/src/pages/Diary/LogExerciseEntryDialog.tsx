@@ -51,6 +51,8 @@ import {
   resolveExerciseModality,
   setsDurationMinutes,
   userHourMinute,
+  exerciseDistanceToKm,
+  ownDistanceUnit,
 } from '@workspace/shared';
 import {
   defaultSetForModality,
@@ -84,8 +86,14 @@ const LogExerciseEntryDialog: React.FC<LogExerciseEntryDialogProps> = ({
   getEnergyUnitString,
 }) => {
   const { t } = useTranslation();
-  const { loggingLevel, weightUnit, distanceUnit, convertDistance, timezone } =
-    usePreferences();
+  const {
+    loggingLevel,
+    weightUnit,
+    distanceUnit: accountDistanceUnit,
+    timezone,
+  } = usePreferences();
+  // The exercise's own unit (#4307), else the account's.
+  const distanceUnit = ownDistanceUnit(exercise) ?? accountDistanceUnit;
 
   const modality = resolveExerciseModality(
     exercise?.modality,
@@ -263,7 +271,7 @@ const LogExerciseEntryDialog: React.FC<LogExerciseEntryDialogProps> = ({
             distance:
               distanceInput === ''
                 ? null
-                : convertDistance(Number(distanceInput), distanceUnit, 'km'),
+                : exerciseDistanceToKm(Number(distanceInput), distanceUnit),
             rest_time: 0,
           }
         : null;
@@ -288,7 +296,7 @@ const LogExerciseEntryDialog: React.FC<LogExerciseEntryDialogProps> = ({
         distance:
           distanceInput === ''
             ? null
-            : convertDistance(Number(distanceInput), distanceUnit, 'km'),
+            : exerciseDistanceToKm(Number(distanceInput), distanceUnit),
         avg_heart_rate:
           avgHeartRateInput === '' ? null : Number(avgHeartRateInput),
         ...(mappedDetails.length > 0 && { activity_details: mappedDetails }),

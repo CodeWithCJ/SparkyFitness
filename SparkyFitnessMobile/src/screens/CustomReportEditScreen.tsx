@@ -8,20 +8,29 @@ import {
   CUSTOM_REPORT_BUCKETS,
   CUSTOM_REPORT_CHART_TYPES,
   CUSTOM_REPORT_DEFAULT_POLY_ORDER,
+  CUSTOM_REPORT_MAX_MEDICATIONS,
   CUSTOM_REPORT_MAX_POLY_ORDER,
   CUSTOM_REPORT_MAX_SMA_WINDOW,
   CUSTOM_REPORT_MIN_POLY_ORDER,
   CUSTOM_REPORT_MIN_SMA_WINDOW,
   CUSTOM_REPORT_SMOOTHING,
   CUSTOM_REPORT_SMOOTHING_WINDOW,
+  customReportSourceKey,
+  customReportSourceOf,
+  isCustomReportCategory,
+  withoutHiddenCategories,
   type CustomReportBucket,
   type CustomReportChartType,
+  type CustomReportDataSource,
   type CustomReportMetricKey,
   type CustomReportResponse,
   type CustomReportSeries,
   type CustomReportSmoothing,
+  type CustomReportSourceKey,
 } from '@workspace/shared';
-import BottomSheetPicker from '../components/BottomSheetPicker';
+import BottomSheetPicker, {
+  type PickerSection,
+} from '../components/BottomSheetPicker';
 import FormInput from '../components/FormInput';
 import { FooterSaveBar } from '../components/FormScreenChrome';
 import SegmentedControl from '../components/SegmentedControl';
@@ -41,19 +50,22 @@ import {
   useDeleteCustomReport,
   useSaveCustomReport,
 } from '../hooks/useCustomReports';
+import { useCustomCategories } from '../hooks/useCustomMeasurements';
+import { useMedications } from '../hooks/useMedications';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { getApiErrorMessage } from '../services/api/errors';
+import { ApiError, getApiErrorMessage } from '../services/api/errors';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
+import type { CustomCategory } from '../types/customMeasurements';
 import type { RootStackScreenProps } from '../types/navigation';
 import {
   MAX_REPORT_SERIES,
   checkReportDraft,
   formulaProblem,
   newFormulaSeries,
-  newMetricSeries,
-  withSeriesMetric,
+  newDataSeries,
+  withSeriesSource,
 } from '../utils/customReportDraft';
 
 type CustomReportEditScreenProps = RootStackScreenProps<'CustomReportEdit'>;
@@ -66,6 +78,8 @@ interface DraftState {
   name: string;
   bucket: CustomReportBucket;
   series: CustomReportSeries[];
+  /** Undefined until the person has chosen any; an empty list clears a saved choice. */
+  medicationIds?: string[];
 }
 
 const EMPTY_DRAFT: DraftState = { name: '', bucket: 'day', series: [] };
@@ -74,12 +88,74 @@ const draftFromReport = (report: CustomReportResponse): DraftState => ({
   name: report.name,
   bucket: report.config.bucket,
   series: report.config.series,
+  medicationIds: report.config.medicationIds,
 });
 
 const metricsOf = (
   series: readonly CustomReportSeries[]
 ): CustomReportMetricKey[] =>
   series.flatMap((s) => (s.source.kind === 'metric' ? [s.source.metric] : []));
+
+const categoryLabel = (category: CustomCategory): string =>
+  (category.display_name || category.name).slice(0, LABEL_MAX);
+
+const categoryKey = (id: string): CustomReportSourceKey =>
+  customReportSourceKey({ kind: 'category', categoryId: id });
+
+/**
+ * What a series can plot: the metrics, then the person's own numeric measurements. `used`
+ * is an existing series, whose choice stays listed when its feature is off or its category
+ * was deleted.
+ */
+function useSourceOptions(used?: CustomReportSeries) {
+  const { t } = useTranslation();
+  const { isEnabled, hiddenCustomCategories } = useMobileFeatures();
+  const { data } = useCustomCategories();
+  const categories = useMemo(
+    () => (data ?? []).filter(isCustomReportCategory),
+    [data]
+  );
+
+  const sections = useMemo<PickerSection<CustomReportSourceKey>[]>(() => {
+    const own = withoutHiddenCategories(categories, hiddenCustomCategories).map(
+      (category) => ({
+        label: categoryLabel(category),
+        value: categoryKey(category.id),
+      })
+    );
+    if (used?.source.kind === 'category') {
+      const { categoryId } = used.source;
+      const value = categoryKey(categoryId);
+      if (!own.some((option) => option.value === value)) {
+        const category = categories.find((c) => c.id === categoryId);
+        own.push({
+          label: category ? categoryLabel(category) : used.label,
+          value,
+        });
+      }
+    }
+    return [
+      ...customMetricSections(t, isEnabled, used ? metricsOf([used]) : []),
+      ...(own.length > 0
+        ? [
+            {
+              title: t('customReports.edit.ownMeasurements', {
+                defaultValue: 'Your measurements',
+              }),
+              options: own,
+            },
+          ]
+        : []),
+    ];
+  }, [t, isEnabled, hiddenCustomCategories, categories, used]);
+
+  const labelOf = (source: CustomReportDataSource): string | null => {
+    if (source.kind === 'metric') return customMetricLabel(source.metric, t);
+    const category = categories.find((c) => c.id === source.categoryId);
+    return category ? categoryLabel(category) : null;
+  };
+  return { sections, labelOf, categories };
+}
 
 interface SeriesCardProps {
   series: CustomReportSeries;
@@ -99,12 +175,7 @@ const SeriesCard: React.FC<SeriesCardProps> = ({
   onRemove,
 }) => {
   const { t } = useTranslation();
-  const { isEnabled } = useMobileFeatures();
-
-  const sections = useMemo(
-    () => customMetricSections(t, isEnabled, metricsOf([series])),
-    [t, isEnabled, series]
-  );
+  const { sections, labelOf } = useSourceOptions(series);
 
   const chartLabels: Record<CustomReportChartType, string> = {
     line: t('customReports.edit.chartLine', { defaultValue: 'Line' }),
@@ -160,14 +231,15 @@ const SeriesCard: React.FC<SeriesCardProps> = ({
           })
         : null;
 
-  const changeMetric = (metric: CustomReportMetricKey) => {
-    if (series.source.kind !== 'metric') return;
-    const oldLabel = customMetricLabel(series.source.metric, t);
-    const label = customMetricLabel(metric, t);
+  const changeSource = (key: CustomReportSourceKey) => {
+    if (series.source.kind === 'formula') return;
+    const source = customReportSourceOf(key);
+    const oldLabel = labelOf(series.source);
+    const label = labelOf(source) ?? series.label;
     // A label the person typed stays; one that was just the metric's name follows it.
     const keepLabel = series.label !== oldLabel && series.label.trim() !== '';
     onChange(
-      withSeriesMetric(series, metric, keepLabel ? series.label : label)
+      withSeriesSource(series, source, keepLabel ? series.label : label)
     );
   };
 
@@ -211,15 +283,15 @@ const SeriesCard: React.FC<SeriesCardProps> = ({
         onChangeText={(label) => onChange({ ...series, label })}
       />
 
-      {series.source.kind === 'metric' ? (
+      {series.source.kind !== 'formula' ? (
         <>
           <Text className="text-sm font-semibold text-text-secondary mb-1.5 mt-3">
             {t('customReports.edit.metric', { defaultValue: 'Metric' })}
           </Text>
           <BottomSheetPicker
-            value={series.source.metric}
+            value={customReportSourceKey(series.source)}
             sections={sections}
-            onSelect={changeMetric}
+            onSelect={changeSource}
             searchable
             title={t('customReports.edit.metric', { defaultValue: 'Metric' })}
           />
@@ -249,7 +321,8 @@ const SeriesCard: React.FC<SeriesCardProps> = ({
               {t('customReports.edit.formulaHint', {
                 defaultValue:
                   'Use a metric series by its id ({{id}}) or any metric by its name, like resting_heart_rate.',
-                id: all.find((s) => s.source.kind === 'metric')?.id ?? 'weight',
+                id:
+                  all.find((s) => s.source.kind !== 'formula')?.id ?? 'weight',
               })}
             </Text>
           )}
@@ -388,6 +461,68 @@ const SeriesCard: React.FC<SeriesCardProps> = ({
   );
 };
 
+interface MedicationMarksCardProps {
+  value: readonly string[] | undefined;
+  onChange: (next: string[]) => void;
+}
+
+/** Which medications' start, dose changes and stop the chart marks. */
+const MedicationMarksCard: React.FC<MedicationMarksCardProps> = ({
+  value,
+  onChange,
+}) => {
+  const { t } = useTranslation();
+  const { isEnabled } = useMobileFeatures();
+  const shown = isEnabled('medications');
+  const { data: medications } = useMedications({ enabled: shown });
+  if (!shown || !medications || medications.length === 0) return null;
+  // One deleted since it was chosen has no switch here, so it is let go.
+  const chosen = (value ?? []).filter((id) =>
+    medications.some((medication) => medication.id === id)
+  );
+  const full = chosen.length >= CUSTOM_REPORT_MAX_MEDICATIONS;
+  return (
+    <View className="bg-surface rounded-xl p-4 my-2 shadow-sm">
+      <Text className="text-text-primary font-semibold">
+        {t('customReports.marks.choose', {
+          defaultValue: 'Mark medication changes',
+        })}
+      </Text>
+      <Text className="text-xs text-text-muted mt-1">
+        {t('customReports.marks.hint', {
+          defaultValue:
+            'Draws a line on the day a medication started, changed dose or stopped. Up to {{max}}.',
+          max: CUSTOM_REPORT_MAX_MEDICATIONS,
+        })}
+      </Text>
+      {medications.map((medication) => {
+        const name = medication.display_name || medication.name;
+        const on = chosen.includes(medication.id);
+        return (
+          <View key={medication.id} className="flex-row items-center mt-3">
+            <Text className="flex-1 text-text-primary text-sm mr-3">
+              {name}
+            </Text>
+            <Switch
+              testID={`custom-report-medication-${medication.id}`}
+              accessibilityLabel={name}
+              value={on}
+              disabled={!on && full}
+              onValueChange={(next) =>
+                onChange(
+                  next
+                    ? [...chosen, medication.id]
+                    : chosen.filter((id) => id !== medication.id)
+                )
+              }
+            />
+          </View>
+        );
+      })}
+    </View>
+  );
+};
+
 /**
  * Create or edit a saved custom report (#2275): name, bucket and up to six series, each a
  * metric or a formula. What this screen does not show (tab placements, smoothing, markers)
@@ -400,7 +535,7 @@ const CustomReportEditScreen: React.FC<CustomReportEditScreenProps> = ({
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const usesNativeHeader = useNativeIOSHeadersActive();
-  const { isEnabled } = useMobileFeatures();
+  const { sections: addSections, labelOf, categories } = useSourceOptions();
   const reportId = route.params?.reportId;
   const isEditing = reportId !== undefined;
 
@@ -430,10 +565,6 @@ const CustomReportEditScreen: React.FC<CustomReportEditScreenProps> = ({
   );
   const busy = isSaving || isDeleting;
 
-  const addSections = useMemo(
-    () => customMetricSections(t, isEnabled),
-    [t, isEnabled]
-  );
   const canAddSeries = draft.series.length < MAX_REPORT_SERIES;
 
   const updateSeries = (index: number, next: CustomReportSeries) =>
@@ -442,14 +573,19 @@ const CustomReportEditScreen: React.FC<CustomReportEditScreenProps> = ({
       series: current.series.map((s, i) => (i === index ? next : s)),
     }));
 
-  const addMetric = (metric: CustomReportMetricKey) =>
+  const addSource = (key: CustomReportSourceKey) => {
+    const source = customReportSourceOf(key);
+    const units = Object.fromEntries(
+      categories.map((category) => [category.id, category.measurement_type])
+    );
     setDraft((current) => ({
       ...current,
       series: [
         ...current.series,
-        newMetricSeries(metric, customMetricLabel(metric, t), current.series),
+        newDataSeries(source, labelOf(source) ?? '', current.series, units),
       ],
     }));
+  };
 
   const addFormula = () =>
     setDraft((current) => ({
@@ -487,7 +623,8 @@ const CustomReportEditScreen: React.FC<CustomReportEditScreenProps> = ({
       draft.name.trim(),
       draft.bucket,
       draft.series,
-      existing?.config
+      existing?.config,
+      draft.medicationIds
     );
     if (!checked.ok) {
       Toast.show({
@@ -504,7 +641,24 @@ const CustomReportEditScreen: React.FC<CustomReportEditScreenProps> = ({
       return;
     }
     try {
-      await saveReport({ body: checked.body, id: reportId });
+      const saved = await saveReport({ body: checked.body, id: reportId });
+      // A server from before medication marks drops the choice without an error.
+      if (
+        checked.body.config.medicationIds?.length &&
+        saved.config.medicationIds === undefined
+      ) {
+        Toast.show({
+          type: 'info',
+          text1: t('customReports.edit.saved', {
+            defaultValue: 'Report saved',
+          }),
+          text2: t('customReports.marks.serverTooOld', {
+            defaultValue: 'Update your server to mark medication changes.',
+          }),
+        });
+        navigation.goBack();
+        return;
+      }
       Toast.show({
         type: 'success',
         text1: t('customReports.edit.saved', { defaultValue: 'Report saved' }),
@@ -516,9 +670,16 @@ const CustomReportEditScreen: React.FC<CustomReportEditScreenProps> = ({
         text1: t('customReports.edit.saveFailed', {
           defaultValue: 'Failed to save report',
         }),
+        // The report passed this app's own check, so a server that finds it invalid is
+        // from before something in it, a metric or a measurement of the person's own.
         text2:
-          getApiErrorMessage(error) ??
-          t('common.tryAgain', { defaultValue: 'Please try again.' }),
+          error instanceof ApiError && error.statusCode === 400
+            ? t('customReports.edit.serverTooOld', {
+                defaultValue:
+                  'Your server does not know something in this report. Update it and try again.',
+              })
+            : (getApiErrorMessage(error) ??
+              t('common.tryAgain', { defaultValue: 'Please try again.' })),
       });
     }
   };
@@ -666,9 +827,9 @@ const CustomReportEditScreen: React.FC<CustomReportEditScreenProps> = ({
           <View className="flex-row gap-3 mt-2">
             <View className="flex-1">
               <BottomSheetPicker
-                value={'' as CustomReportMetricKey}
+                value={'' as CustomReportSourceKey}
                 sections={addSections}
-                onSelect={addMetric}
+                onSelect={addSource}
                 searchable
                 title={t('customReports.edit.addMetric', {
                   defaultValue: 'Add a metric',
@@ -704,6 +865,13 @@ const CustomReportEditScreen: React.FC<CustomReportEditScreenProps> = ({
             })}
           </Text>
         )}
+
+        <MedicationMarksCard
+          value={draft.medicationIds}
+          onChange={(medicationIds) =>
+            setDraft((current) => ({ ...current, medicationIds }))
+          }
+        />
 
         {isEditing ? (
           <Button

@@ -1,3 +1,10 @@
+import {
+  exerciseDistanceDecimals,
+  fillMinutesSeconds,
+  filledSeconds,
+  formatRaceTime,
+  type ExerciseDistanceUnit,
+} from '@workspace/shared';
 import { LOG_LOCKED_OPACITY, useFocusLogLocked } from './focusLogLock';
 import UnitChip from './UnitChip';
 import type { ExerciseUnitKind } from '../utils/exerciseUnits';
@@ -14,26 +21,32 @@ import {
   type SetRowAccessoryHandle,
 } from './SetRowChrome';
 import type { SetRowState } from './ActiveWorkoutSetRow';
-import { distanceFromKm, distanceToKm } from '../utils/unitConversions';
 import { parseDecimalInput } from '../utils/numericInput';
 import {
+  setDistanceFromKm,
+  setDistanceToKm,
+  setDistanceUnitLabel,
   type AssumedSetValues,
   type WorkoutCardSet,
 } from '../utils/workoutSession';
 import type { ActiveSetPatch } from '../stores/activeWorkoutStore';
 
-function minutesDisplayText(durationSec: number | null | undefined): string {
-  return durationSec != null
-    ? String(parseFloat((durationSec / 60).toFixed(2)))
-    : '';
+function durationDisplayText(durationSec: number | null | undefined): string {
+  return durationSec != null ? formatRaceTime(durationSec) : '';
 }
 
 function distanceDisplayText(
   distanceKm: number | null | undefined,
-  distanceUnit: 'km' | 'miles'
+  distanceUnit: ExerciseDistanceUnit
 ): string {
   return distanceKm != null
-    ? String(parseFloat(distanceFromKm(distanceKm, distanceUnit).toFixed(2)))
+    ? String(
+        parseFloat(
+          setDistanceFromKm(distanceKm, distanceUnit).toFixed(
+            exerciseDistanceDecimals(distanceUnit)
+          )
+        )
+      )
     : '';
 }
 
@@ -45,7 +58,7 @@ interface CardioEffortFormProps {
   set: WorkoutCardSet | null;
   exerciseName: string;
   mode: 'live' | 'view' | 'edit';
-  distanceUnit: 'km' | 'miles';
+  distanceUnit: ExerciseDistanceUnit;
   /**
    * When set, the distance label shows a unit chip that switches this
    * exercise between km and mi (#4049); `unitSwitched` styles it.
@@ -95,8 +108,9 @@ interface CardioEffortFormProps {
 
 /**
  * The Duration+Distance form a cardio (`duration_distance`) exercise renders
- * in place of a set table when it has at most one set. Duration is entered in
- * minutes and stored as integer seconds on the set; distance is entered in
+ * in place of a set table when it has at most one set. Duration is typed as
+ * digits that fill in minutes and seconds (730 is 7:30) and stored as integer
+ * seconds on the set; distance is entered in
  * the user's display unit and stored as km. Multi-set cardio entries (imports,
  * future intervals) keep the duration-style set table instead — see the
  * ≤1-set gate in ActiveWorkoutExerciseCard.
@@ -123,11 +137,11 @@ export default function CardioEffortForm({
     '--color-text-muted',
   ]) as [string, string];
   const completed = state === 'done';
-  const distanceLabel = distanceUnit === 'miles' ? 'mi' : 'km';
+  const distanceLabel = setDistanceUnitLabel(distanceUnit);
 
   const setId = set != null ? String(set.id) : null;
-  const [minutesDraft, setMinutesDraft] = useState(() =>
-    minutesDisplayText(set?.duration)
+  const [durationDraft, setDurationDraft] = useState(() =>
+    durationDisplayText(set?.duration)
   );
   const [distanceDraft, setDistanceDraft] = useState(() =>
     distanceDisplayText(set?.distance, distanceUnit)
@@ -135,9 +149,9 @@ export default function CardioEffortForm({
 
   // Assumed values render as placeholders only while the field is empty, so
   // the gray value an input shows is exactly what logging the set adopts.
-  const assumedMinutesText =
+  const assumedDurationText =
     mode === 'live' && set?.duration == null && assumed?.duration != null
-      ? minutesDisplayText(assumed.duration)
+      ? durationDisplayText(assumed.duration)
       : null;
   const assumedDistanceText =
     mode === 'live' && set?.distance == null && assumed?.distance != null
@@ -160,20 +174,31 @@ export default function CardioEffortForm({
   if (signature !== prevSignature) {
     setPrevSignature(signature);
     if (focusedField !== 'duration')
-      setMinutesDraft(minutesDisplayText(set?.duration));
-    if (focusedField !== 'distance' || unitChanged) {
+      setDurationDraft(durationDisplayText(set?.duration));
+    if (focusedField !== 'distance') {
       setDistanceDraft(distanceDisplayText(set?.distance, distanceUnit));
+    } else if (unitChanged) {
+      // The unit changed under pending text (a late settings response):
+      // convert it so the typed value keeps its meaning instead of losing it.
+      const typed = parseDecimalInput(distanceDraft);
+      setDistanceDraft(
+        Number.isNaN(typed)
+          ? distanceDisplayText(set?.distance, distanceUnit)
+          : distanceDisplayText(
+              setDistanceToKm(typed, prevDistanceUnit),
+              distanceUnit
+            )
+      );
     }
   }
 
-  const commitMinutes = useCallback(
+  const commitDuration = useCallback(
     (text: string) => {
       if (setId == null) return;
       // Skip an unchanged value: the draft is seeded from the stored value's
       // display form, so committing it untouched writes nothing new.
-      if (text === minutesDisplayText(set?.duration)) return;
-      const minutes = parseDecimalInput(text);
-      const seconds = Number.isNaN(minutes) ? null : Math.round(minutes * 60);
+      if (text === durationDisplayText(set?.duration)) return;
+      const seconds = filledSeconds(text);
       if (seconds === (set?.duration ?? null)) return;
       onCommitField?.(setId, { duration: seconds });
     },
@@ -192,21 +217,22 @@ export default function CardioEffortForm({
       // miles round-trip can't drift the value on every save.
       const km = Number.isNaN(value)
         ? null
-        : Math.round(distanceToKm(value, distanceUnit) * 1000) / 1000;
+        : Math.round(setDistanceToKm(value, distanceUnit) * 1000) / 1000;
       if (km === (set?.distance ?? null)) return;
       onCommitField?.(setId, { distance: km });
     },
     [setId, set?.distance, distanceUnit, onCommitField]
   );
 
-  const handleMinutesChange = useCallback(
-    (text: string) => {
-      setMinutesDraft(text);
+  const handleDurationChange = useCallback(
+    (typed: string) => {
+      const text = fillMinutesSeconds(typed);
+      setDurationDraft(text);
       // Edit-mode inputs keep the form reducer current on every keystroke so
       // a header Save that reads it synchronously can never persist stale text.
-      if (mode === 'edit') commitMinutes(text);
+      if (mode === 'edit') commitDuration(text);
     },
-    [mode, commitMinutes]
+    [mode, commitDuration]
   );
 
   const handleDistanceChange = useCallback(
@@ -222,15 +248,15 @@ export default function CardioEffortForm({
   const handleToggleComplete = useCallback(() => {
     if (setId == null) return;
     // Commit in-progress drafts first so completing adopts what's on screen.
-    commitMinutes(minutesDraft);
+    commitDuration(durationDraft);
     commitDistance(distanceDraft);
     if (completed) onUncomplete?.(setId);
     else onComplete?.(setId);
   }, [
     setId,
-    minutesDraft,
+    durationDraft,
     distanceDraft,
-    commitMinutes,
+    commitDuration,
     commitDistance,
     completed,
     onComplete,
@@ -241,14 +267,14 @@ export default function CardioEffortForm({
   // bar only offers Log while the set is uncompleted.
   const handleLog = useCallback(() => {
     if (setId == null) return;
-    commitMinutes(minutesDraft);
+    commitDuration(durationDraft);
     commitDistance(distanceDraft);
     if (!completed) onComplete?.(setId);
   }, [
     setId,
-    minutesDraft,
+    durationDraft,
     distanceDraft,
-    commitMinutes,
+    commitDuration,
     commitDistance,
     completed,
     onComplete,
@@ -292,14 +318,16 @@ export default function CardioEffortForm({
       >
         <View className="flex-1 items-center">
           <Text className="text-center text-xs font-semibold uppercase text-text-muted mb-1">
-            {t('cardioEffort.duration', { defaultValue: 'Duration (min)' })}
+            {t('cardioEffort.durationClock', {
+              defaultValue: 'Duration (m:ss)',
+            })}
           </Text>
           <View className="h-9 w-full items-center justify-center rounded-xl bg-raised">
             <Text
               className="text-center text-[15px] font-semibold text-text-primary"
               style={{ fontVariant: ['tabular-nums'] }}
             >
-              {minutesDisplayText(set?.duration) || '–'}
+              {durationDisplayText(set?.duration) || '–'}
             </Text>
           </View>
         </View>
@@ -327,13 +355,13 @@ export default function CardioEffortForm({
     <View className="mt-2 px-1 pb-2 flex-row items-end gap-3">
       <View className="flex-1 items-center">
         <Text className="text-center text-xs font-semibold uppercase text-text-muted mb-1">
-          {t('cardioEffort.duration', { defaultValue: 'Duration (min)' })}
+          {t('cardioEffort.durationClock', { defaultValue: 'Duration (m:ss)' })}
         </Text>
         <CardioCellInput
           live={mode === 'live'}
           inputRef={durationInputRef}
-          value={minutesDraft}
-          onChangeText={handleMinutesChange}
+          value={durationDraft}
+          onChangeText={handleDurationChange}
           onFocus={() => {
             setFocusedField('duration');
             if (mode === 'live' && setId != null)
@@ -341,20 +369,22 @@ export default function CardioEffortForm({
           }}
           onBlur={() => {
             setFocusedField(null);
-            commitMinutes(minutesDraft);
+            commitDuration(durationDraft);
+            // 0:90 reads 1:30 once typing ends.
+            setDurationDraft(durationDisplayText(filledSeconds(durationDraft)));
           }}
-          keyboardType="decimal-pad"
-          accessibilityLabel={t('cardioEffort.durationHint', {
-            defaultValue: 'Duration in minutes for {{name}}',
+          keyboardType="number-pad"
+          accessibilityLabel={t('cardioEffort.durationClockHint', {
+            defaultValue: 'Duration in minutes and seconds for {{name}}',
             name: exerciseName,
           })}
           className="w-16"
-          placeholder={assumedMinutesText ?? '–'}
+          placeholder={assumedDurationText ?? '–'}
           flat
         />
       </View>
       <View className="flex-1 items-center">
-        {onSwitchUnit ? (
+        {onSwitchUnit && distanceUnit !== 'm' ? (
           <View className="mb-1 flex-row items-center justify-center gap-1">
             <Text className="text-center text-xs font-semibold uppercase text-text-muted">
               {t('cardioEffort.distanceLabel', { defaultValue: 'Distance' })}
@@ -457,7 +487,9 @@ function CardioCellInput({
           onChangeText={props.onChangeText}
           onFocus={props.onFocus}
           onBlur={props.onBlur}
-          keyboardType="decimal-pad"
+          keyboardType={
+            props.keyboardType === 'number-pad' ? 'number-pad' : 'decimal-pad'
+          }
           placeholder={props.placeholder}
           accessibilityLabel={props.accessibilityLabel}
         />

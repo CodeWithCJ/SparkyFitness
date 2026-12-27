@@ -27,6 +27,7 @@ import { useImportWorkoutSplitMutation } from '@/hooks/Exercises/useWorkoutSplit
 import { goalLabel, levelLabel, venueLabel } from '@/utils/workoutSplits';
 import ImportWorkoutProgramDialog from '../ImportWorkoutProgramDialog';
 import ImportWorkoutSplitDialog from './ImportWorkoutSplitDialog';
+import RunnerRoutines from './RunnerRoutines';
 import WorkoutSplitCard from './WorkoutSplitCard';
 
 const ANY = 'any';
@@ -220,6 +221,8 @@ const WorkoutSplits = () => {
           ))}
         </div>
       )}
+
+      <RunnerRoutines />
 
       <ImportWorkoutProgramDialog
         open={importingFile}
