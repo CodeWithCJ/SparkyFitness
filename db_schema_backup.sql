@@ -3653,6 +3653,7 @@ CREATE TABLE public.exercises (
     health_activity_type text,
     load_convention text DEFAULT 'total'::text NOT NULL,
     bodyweight_percentage numeric(5,2) DEFAULT 100 NOT NULL,
+    distance_unit text,
     CONSTRAINT exercises_bodyweight_percentage_check CHECK (((bodyweight_percentage > (0)::numeric) AND (bodyweight_percentage <= (200)::numeric))),
     CONSTRAINT exercises_health_activity_type_format_check CHECK (((health_activity_type IS NULL) OR (health_activity_type ~ '^[a-z][a-z_]{1,39}$'::text))),
     CONSTRAINT exercises_modality_check CHECK ((modality = ANY (ARRAY['weight_reps'::text, 'reps_only'::text, 'bodyweight_reps'::text, 'weight_duration'::text, 'weight_distance'::text, 'duration'::text, 'duration_distance'::text])))
@@ -3671,6 +3672,13 @@ COMMENT ON COLUMN public.exercises.health_activity_type IS 'Apple Health / Healt
 --
 
 COMMENT ON COLUMN public.exercises.load_convention IS 'How logged weight and reps count toward volume: total, per_hand (weight is one of two dumbbells) or per_side (reps are per side).';
+
+
+--
+-- Name: COLUMN exercises.distance_unit; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.exercises.distance_unit IS 'Unit this exercise''s distance is typed and shown in: km, miles or m. NULL = the account''s distance unit. Stored distances stay in km.';
 
 
 --
@@ -8053,8 +8061,16 @@ CREATE TABLE public.workout_plan_assignment_sets (
     rest_time integer,
     notes text,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    distance numeric
 );
+
+
+--
+-- Name: COLUMN workout_plan_assignment_sets.distance; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_plan_assignment_sets.distance IS 'Target distance in km; meaningful on duration_distance and weight_distance sets.';
 
 
 --
@@ -9073,6 +9089,14 @@ ALTER TABLE ONLY public.exercise_movement_guides
 
 ALTER TABLE ONLY public.exercise_preset_entries
     ADD CONSTRAINT exercise_preset_entries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: exercises exercises_distance_unit_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exercises
+    ADD CONSTRAINT exercises_distance_unit_check CHECK ((distance_unit = ANY (ARRAY['km'::text, 'miles'::text, 'm'::text]))) NOT VALID;
 
 
 --

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import {
   COMPARE_METRICS,
   type CompareMetricKey,
-  type CompareSinceResponse,
+  type CompareAnySinceResponse,
   sinceLineOptions,
   sinceStartBounds,
 } from '@workspace/shared';
@@ -16,8 +16,8 @@ import { formatDateWithYear } from '../../utils/dayLabel';
 import { useEnergyUnit } from '../../hooks/useEnergyUnit';
 
 interface CompareSinceRowsProps {
-  /** The latest answer for this habit and outcome, kept while a new start or line loads. */
-  response: CompareSinceResponse | undefined;
+  /** The latest answer for this habit or medication and outcome, kept while a new start or line loads. */
+  response: CompareAnySinceResponse | undefined;
   outcome: CompareMetricKey;
   today: string;
   /** The day the person picked; null until they pick one. */

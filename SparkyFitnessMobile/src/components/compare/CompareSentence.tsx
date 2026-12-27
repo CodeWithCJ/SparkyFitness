@@ -1,44 +1,37 @@
 import React from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
   type CompareMetricKey,
   type CompareMode,
   type CompareQuestion,
   type CompareTimingChoice,
-  isCompareMetricKey,
   questionForMode,
   timingOf,
 } from '@workspace/shared';
 
-import BottomSheetPicker, { type PickerSection } from '../BottomSheetPicker';
-import { compareMetricSections } from '../../constants/compareMetrics';
-import { useMobileFeatures } from '../../hooks/useMobileFeatures';
+import { CompareMetricPicker, CompareTimingPicker } from './ComparePickers';
 import { questionParts } from '../../utils/compareCopy';
 
 interface CompareSentenceProps {
   question: Partial<CompareQuestion>;
   onChange: (question: Partial<CompareQuestion>) => void;
+  /** "Since a medication" was picked as the timing. */
+  onPickMedication?: () => void;
 }
 
-type MetricValue = CompareMetricKey | '';
 type Slot = 'a' | 'b';
 
 const CompareSentence: React.FC<CompareSentenceProps> = ({
   question,
   onChange,
+  onPickMedication,
 }) => {
   const { t } = useTranslation();
-  // A feature turned off here (mindfulness) takes its metrics out of the
-  // picker; a question already picked keeps its words.
-  const { isEnabled: isFeatureOn } = useMobileFeatures();
   const mode: CompareMode = question.choice
     ? timingOf(question.choice).mode
     : 'day';
 
-  const something = t('compareReport.sentence.something', {
-    defaultValue: 'something',
-  });
   // The chips read exactly as sentenceText does once every part is chosen.
   const parts = questionParts(question, t);
 
@@ -56,130 +49,29 @@ const CompareSentence: React.FC<CompareSentenceProps> = ({
     onChange(questionForMode({ ...question, choice }, timingOf(choice).mode));
   };
 
-  const timingSections: PickerSection<CompareTimingChoice>[] = [
-    {
-      title: t('compareReport.sentence.dayByDay', {
-        defaultValue: 'Day by day',
-      }),
-      options: [
-        {
-          value: 'sameDay',
-          label: t('compareReport.sentence.sameDay', {
-            defaultValue: 'The same day',
-          }),
-        },
-        {
-          value: 'nextDay',
-          label: t('compareReport.sentence.nextDay', {
-            defaultValue: 'The next day',
-          }),
-        },
-        {
-          value: 'dayBefore',
-          label: t('compareReport.sentence.dayBefore', {
-            defaultValue: 'The day before',
-          }),
-        },
-      ],
-    },
-    {
-      title: t('compareReport.sentence.weekByWeek', {
-        defaultValue: 'Week by week',
-      }),
-      options: [
-        {
-          value: 'sameWeek',
-          label: t('compareReport.sentence.sameWeek', {
-            defaultValue: 'The same week',
-          }),
-        },
-        {
-          value: 'nextWeek',
-          label: t('compareReport.sentence.nextWeek', {
-            defaultValue: 'The next week',
-          }),
-        },
-      ],
-    },
-    {
-      title: t('compareReport.sentence.sinceHabit', {
-        defaultValue: 'Since a habit started',
-      }),
-      options: [
-        {
-          value: 'sinceHabit',
-          label: t('compareReport.sentence.beforeVsSince', {
-            defaultValue: 'Before vs. since',
-          }),
-        },
-      ],
-    },
-  ];
-
-  const trigger = (
-    label: string,
-    filled: boolean,
-    onPress: () => void,
-    accessibilityLabel: string
-  ) => (
-    <TouchableOpacity
-      onPress={onPress}
-      activeOpacity={0.7}
-      accessibilityRole="button"
-      accessibilityLabel={`${accessibilityLabel}: ${label}`}
-      className="bg-raised rounded-lg px-2.5 py-1 mx-1 my-0.5"
-    >
-      <Text
-        className={`text-lg font-semibold ${
-          filled ? 'text-accent-primary' : 'text-text-muted'
-        }`}
-      >
-        {label}
-      </Text>
-    </TouchableOpacity>
-  );
-
-  const metricPicker = (slot: Slot) => {
-    const key = question[slot];
-    const title =
-      slot === 'a'
-        ? t('compareReport.sentence.firstTitle', {
-            defaultValue: 'First thing',
-          })
-        : t('compareReport.sentence.secondTitle', {
-            defaultValue: 'Second thing',
-          });
-    return (
-      <BottomSheetPicker<MetricValue>
-        value={key ?? ''}
-        sections={compareMetricSections(t, mode, isFeatureOn)}
-        title={title}
-        onSelect={(value) => {
-          if (isCompareMetricKey(value)) chooseMetric(slot, value);
-        }}
-        renderTrigger={({ onPress }) =>
-          trigger(parts[slot] ?? something, !!key, onPress, title)
-        }
-      />
-    );
-  };
-
-  const timingTitle = t('compareReport.sentence.timingTitle', {
-    defaultValue: 'When',
-  });
-  const choice = question.choice;
-  const timingLabel =
-    parts.timing ??
-    t('compareReport.sentence.sometime', { defaultValue: 'some time' });
-  const timingPicker = (
-    <BottomSheetPicker<CompareTimingChoice>
-      value={choice ?? 'sameDay'}
-      sections={timingSections}
-      title={timingTitle}
-      onSelect={chooseTiming}
-      renderTrigger={({ onPress }) =>
-        trigger(timingLabel, !!choice, onPress, timingTitle)
+  const metricPicker = (slot: Slot) => (
+    <CompareMetricPicker
+      metric={question[slot]}
+      label={parts[slot]}
+      title={
+        slot === 'a'
+          ? t('compareReport.sentence.firstTitle', {
+              defaultValue: 'First thing',
+            })
+          : t('compareReport.sentence.secondTitle', {
+              defaultValue: 'Second thing',
+            })
       }
+      mode={mode}
+      onSelect={(key) => chooseMetric(slot, key)}
+    />
+  );
+  const timingPicker = (
+    <CompareTimingPicker
+      value={question.choice}
+      label={parts.timing}
+      onSelect={chooseTiming}
+      onPickMedication={onPickMedication}
     />
   );
   const words = (text: string) => (

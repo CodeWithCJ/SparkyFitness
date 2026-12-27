@@ -30,6 +30,8 @@ export interface WorkoutPresetExercise {
   category?: string;
   modality?: ExerciseModality | null; // Populated from backend join
   load_convention?: string | null; // Populated from backend join
+  /** Own distance unit (#4307); null follows the account. */
+  distance_unit?: string | null;
   /** Library equipment, sent on the preset exercise itself by the presets API. */
   equipment?: string[];
   superset_group?: number | null;
@@ -86,6 +88,7 @@ export interface WorkoutPlanAssignment {
   updated_at?: string;
   category?: string;
   modality?: ExerciseModality | null; // Populated from backend join
+  distance_unit?: string | null; // Populated from backend join
 }
 
 export interface WorkoutPlanTemplate {

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { paginationSchema } from './Pagination.api.zod.ts';
 import {
+  exerciseDistanceUnitSchema,
   exerciseLoadConventionSchema,
   exerciseModalitySchema,
 } from './Exercises.api.zod.ts';
@@ -118,6 +119,11 @@ export const exerciseSnapshotResponseSchema = z
     category: z.string().nullable(),
     modality: exerciseModalitySchema.nullable().optional(),
     load_convention: exerciseLoadConventionSchema.optional(),
+    /**
+     * The library exercise's own distance unit (#4307), read live rather than
+     * copied since it only changes display. Optional: older servers omit it.
+     */
+    distance_unit: exerciseDistanceUnitSchema.nullable().optional(),
     bodyweight_percentage: z.coerce.number().nullable().optional(),
     images: z.array(z.string()).nullable(),
     primary_muscles: z.array(z.string()).nullable(),

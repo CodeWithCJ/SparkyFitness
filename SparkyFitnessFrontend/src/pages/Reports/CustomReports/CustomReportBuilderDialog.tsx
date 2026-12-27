@@ -12,17 +12,24 @@ import {
   CUSTOM_REPORT_PLACEMENTS,
   CUSTOM_REPORT_SERIES_ID_PATTERN,
   CUSTOM_REPORT_SMOOTHING_WINDOW,
+  customReportCategorySeriesId,
   customReportConfigSchema,
   customReportFormulaVariables,
+  customReportSourceKey,
+  customReportSourceOf,
   filterByFeature,
   FORMULA_FUNCTIONS,
+  isCustomReportCategory,
   isFormulaFunction,
   parseFormula,
+  withoutHiddenCategories,
   type CustomReportConfig,
+  type CustomReportDataSource,
   type CustomReportMetricKey,
   type CustomReportPlacement,
   type CustomReportResponse,
   type CustomReportSeries,
+  type CustomReportSourceKey,
   type FeatureKey,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
@@ -53,6 +60,9 @@ import {
   customReportSaveErrorKind,
   useSaveCustomReport,
 } from '@/hooks/Reports/useCustomReports';
+import { useCustomCategories } from '@/hooks/CheckIn/useCheckIn';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
+import { healthMetricLabel } from '@/utils/healthMetricLabels';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { seriesColor } from './customReportPalette';
 import {
@@ -62,6 +72,7 @@ import {
   type MetricOptionGroup,
 } from './customReportLabels';
 import { CUSTOM_REPORT_TEMPLATES } from './customReportTemplates';
+import { CustomReportMedicationPicker } from './CustomReportMedicationMarks';
 import { FormulaInput } from './FormulaInput';
 import { formulaErrorText } from './formulaErrorText';
 
@@ -155,7 +166,7 @@ function SmaWindowInput({
   );
 }
 
-function MetricPicker({
+function MetricPicker<Key extends CustomReportSourceKey>({
   id,
   value,
   groups,
@@ -169,8 +180,8 @@ function MetricPicker({
   onSelect,
 }: {
   id?: string;
-  value: CustomReportMetricKey | '';
-  groups: readonly MetricOptionGroup[];
+  value: Key | '';
+  groups: readonly MetricOptionGroup<Key>[];
   selectedLabelOverride?: string;
   placeholder: string;
   searchPlaceholder: string;
@@ -178,7 +189,7 @@ function MetricPicker({
   showFormulaId?: boolean;
   triggerClassName?: string;
   ariaLabel?: string;
-  onSelect: (metric: CustomReportMetricKey) => void;
+  onSelect: (metric: Key) => void;
 }) {
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState('');
@@ -202,7 +213,7 @@ function MetricPicker({
           (m) =>
             m.label.toLowerCase().includes(q) ||
             group.label.toLowerCase().includes(q) ||
-            seriesIdFromMetric(m.key).toLowerCase().includes(q)
+            Boolean(m.formulaName?.includes(q))
         ),
       }))
       .filter((group) => group.metrics.length > 0);
@@ -271,8 +282,8 @@ function MetricPicker({
                         }}
                       >
                         <span className="truncate">
-                          {showFormulaId
-                            ? `${metric.label} (${seriesIdFromMetric(metric.key)})`
+                          {showFormulaId && metric.formulaName
+                            ? `${metric.label} (${metric.formulaName})`
                             : metric.label}
                         </span>
                         {isSelected && (
@@ -298,7 +309,9 @@ export function CustomReportBuilderDialog({
   onSaved,
 }: CustomReportBuilderDialogProps) {
   const { t } = useTranslation();
-  const { isShown } = useWebFeatures();
+  const { isShown, hiddenCustomCategories } = useWebFeatures();
+  const { activeUserId } = useActiveUser();
+  const { data: categories } = useCustomCategories(open ? activeUserId : null);
   const save = useSaveCustomReport();
 
   const [name, setName] = React.useState('');
@@ -352,10 +365,52 @@ export function CustomReportBuilderDialog({
       ),
     [t, isShown, usedMetricsKey]
   );
+  // The person's own measurements; one of a feature turned off stays if a series uses it.
+  const usedCategoryIds = config.series.flatMap((s) =>
+    s.source.kind === 'category' ? [s.source.categoryId] : []
+  );
+  const ownCategories = (categories ?? []).filter(isCustomReportCategory);
+  const visibleCategoryIds = new Set(
+    withoutHiddenCategories(ownCategories, hiddenCustomCategories).map(
+      (category) => category.id
+    )
+  );
+  const categoryOptions = ownCategories
+    .filter(
+      (category) =>
+        visibleCategoryIds.has(category.id) ||
+        usedCategoryIds.includes(category.id)
+    )
+    .map((category) => ({
+      key: customReportSourceKey({ kind: 'category', categoryId: category.id }),
+      label: healthMetricLabel(category.name, category.display_name, t),
+    }));
+  const sourceGroups: MetricOptionGroup<CustomReportSourceKey>[] = [
+    ...groups,
+    ...(categoryOptions.length > 0
+      ? [
+          {
+            group: 'custom' as const,
+            label: t('reports.custom.ownMeasurements', 'Your measurements'),
+            metrics: categoryOptions,
+          },
+        ]
+      : []),
+  ];
+  /** Null for a category that was deleted. */
+  const sourceLabel = (source: CustomReportDataSource): string | null =>
+    source.kind === 'metric'
+      ? customMetricLabel(source.metric, t)
+      : (categoryOptions.find((o) => o.key === customReportSourceKey(source))
+          ?.label ?? null);
+  const sourceSeriesId = (source: CustomReportDataSource): string =>
+    source.kind === 'metric'
+      ? seriesIdFromMetric(source.metric)
+      : customReportCategorySeriesId(sourceLabel(source) ?? '');
   const formulaVariables = customReportFormulaVariables(config);
   // The report's own series first, then every metric the names do not already cover.
   const ownFields = config.series
-    .filter((s) => s.source.kind === 'metric')
+    .filter((s) => s.source.kind !== 'formula')
     .map((s) => ({
       name: s.id,
       label: s.label,
@@ -436,29 +491,41 @@ export function CustomReportBuilderDialog({
     });
   };
 
-  const chooseMetric = (index: number, metric: CustomReportMetricKey) => {
+  const chooseSource = (index: number, key: CustomReportSourceKey) => {
     const series = config.series[index];
-    if (!series) return;
+    if (!series || series.source.kind === 'formula') return;
+    const source = customReportSourceOf(key);
     // A series still named after its old metric follows the new pick.
+    const oldLabel = sourceLabel(series.source);
     const followsMetric =
-      series.source.kind === 'metric' &&
-      series.label === customMetricLabel(series.source.metric, t);
+      oldLabel !== null && series.label === oldLabel.slice(0, 60);
     const taken = config.series.filter((_, i) => i !== index).map((s) => s.id);
+    // An id a formula names stays, or that formula would lose its variable.
+    // The id is a draft the person may still be typing, so only a valid one is searched for.
+    const named = CUSTOM_REPORT_SERIES_ID_PATTERN.test(series.id)
+      ? new RegExp(`(?<![\\w.])${series.id}(?![\\w.])`)
+      : null;
+    const usedByFormula = config.series.some(
+      (s) =>
+        s.source.kind === 'formula' && named?.test(s.source.expression) === true
+    );
     const followsId =
-      series.source.kind === 'metric' &&
-      series.id === seriesIdFromMetric(series.source.metric);
+      series.id === sourceSeriesId(series.source) && !usedByFormula;
     updateSeries(index, {
-      source: { kind: 'metric', metric },
-      ...(followsMetric ? { label: customMetricLabel(metric, t) } : {}),
-      ...(followsId ? { id: uniqueId(seriesIdFromMetric(metric), taken) } : {}),
+      source,
+      ...(followsMetric
+        ? { label: (sourceLabel(source) ?? series.label).slice(0, 60) }
+        : {}),
+      ...(followsId ? { id: uniqueId(sourceSeriesId(source), taken) } : {}),
     });
   };
 
   const chooseKind = (index: number, kind: 'metric' | 'formula') => {
     const series = config.series[index];
-    if (!series || series.source.kind === kind) return;
+    if (!series || (series.source.kind === 'formula') === (kind === 'formula'))
+      return;
     if (kind === 'formula') {
-      const first = config.series.find((s) => s.source.kind === 'metric');
+      const first = config.series.find((s) => s.source.kind !== 'formula');
       updateSeries(index, {
         source: { kind: 'formula', expression: first ? first.id : '' },
         label: t('reports.custom.formulaDefaultLabel', 'Formula'),
@@ -747,7 +814,9 @@ export function CustomReportBuilderDialog({
                       {t('reports.custom.seriesSource', 'Plots')}
                     </Label>
                     <Select
-                      value={series.source.kind}
+                      value={
+                        series.source.kind === 'formula' ? 'formula' : 'metric'
+                      }
                       onValueChange={(value) =>
                         chooseKind(index, value as 'metric' | 'formula')
                       }
@@ -782,7 +851,7 @@ export function CustomReportBuilderDialog({
                   </div>
                 </div>
 
-                {series.source.kind === 'metric' ? (
+                {series.source.kind !== 'formula' ? (
                   <div className="grid gap-3 sm:grid-cols-[180px_1fr]">
                     <div className="space-y-1">
                       <Label htmlFor={`series-category-${index}`}>
@@ -807,7 +876,7 @@ export function CustomReportBuilderDialog({
                               'All categories'
                             )}
                           </SelectItem>
-                          {groups.map((group) => (
+                          {sourceGroups.map((group) => (
                             <SelectItem key={group.group} value={group.group}>
                               {group.label}
                             </SelectItem>
@@ -821,15 +890,14 @@ export function CustomReportBuilderDialog({
                       </Label>
                       <MetricPicker
                         id={`series-metric-${index}`}
-                        value={series.source.metric}
-                        selectedLabelOverride={customMetricLabel(
-                          series.source.metric,
-                          t
-                        )}
+                        value={customReportSourceKey(series.source)}
+                        selectedLabelOverride={
+                          sourceLabel(series.source) ?? series.label
+                        }
                         groups={
                           (categoryFilterByIndex[index] ?? 'all') === 'all'
-                            ? groups
-                            : groups.filter(
+                            ? sourceGroups
+                            : sourceGroups.filter(
                                 (g) => g.group === categoryFilterByIndex[index]
                               )
                         }
@@ -845,7 +913,7 @@ export function CustomReportBuilderDialog({
                           'reports.custom.noMatchingMetrics',
                           'No matching metrics.'
                         )}
-                        onSelect={(metric) => chooseMetric(index, metric)}
+                        onSelect={(key) => chooseSource(index, key)}
                       />
                     </div>
                   </div>
@@ -892,7 +960,7 @@ export function CustomReportBuilderDialog({
                         }
                       />
                       {config.series
-                        .filter((other) => other.source.kind === 'metric')
+                        .filter((other) => other.source.kind !== 'formula')
                         .map((other) => (
                           <Button
                             key={other.id}
@@ -1205,6 +1273,15 @@ export function CustomReportBuilderDialog({
             <Plus className="mr-1 h-4 w-4" />
             {t('reports.custom.addSeries', 'Add a series')}
           </Button>
+
+          {isShown('medications') && (
+            <CustomReportMedicationPicker
+              value={config.medicationIds}
+              onChange={(medicationIds) =>
+                setConfig((current) => ({ ...current, medicationIds }))
+              }
+            />
+          )}
 
           <fieldset className="space-y-2 border-t pt-3">
             <legend className="text-sm font-medium leading-none">

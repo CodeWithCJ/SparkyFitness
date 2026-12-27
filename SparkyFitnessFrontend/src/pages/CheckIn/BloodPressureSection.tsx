@@ -25,7 +25,6 @@ import {
   todayInZone,
   type BloodPressureArm,
   type BloodPressureBodyPosition,
-  type TimedBloodPressureReading,
 } from '@workspace/shared';
 import {
   Card,
@@ -66,22 +65,16 @@ import {
   useUpdateBloodPressureMutation,
 } from '@/hooks/CheckIn/useBloodPressure';
 import {
+  timedBloodPressureReadings,
+  type LoggedBloodPressure,
+} from '@/utils/bloodPressureReadings';
+import {
   BLOOD_PRESSURE_CATEGORY_CLASSES,
   bloodPressureCategoryLabel,
 } from './bloodPressureCopy';
 
 interface BloodPressureSectionProps {
   selectedDate: string;
-}
-
-interface Reading extends TimedBloodPressureReading {
-  id: string;
-  at: number;
-  pulse: number | null;
-  arm: string | null;
-  bodyPosition: string | null;
-  note: string | null;
-  manual: boolean;
 }
 
 interface FormState {
@@ -176,34 +169,10 @@ export const BloodPressureSection = ({
     }
   }
 
-  const readings = useMemo<Reading[]>(() => {
-    const rows: Reading[] = [];
-    for (const row of data ?? []) {
-      const systolic =
-        row.systolic_mmhg === null ? NaN : Number(row.systolic_mmhg);
-      const diastolic =
-        row.diastolic_mmhg === null ? NaN : Number(row.diastolic_mmhg);
-      if (!Number.isFinite(systolic) || !Number.isFinite(diastolic)) continue;
-      const at = new Date(row.timestamp).getTime();
-      rows.push({
-        id: row.id,
-        at,
-        date: instantToDay(at, timezone),
-        hour: instantHourMinute(at, timezone).hour,
-        systolic,
-        diastolic,
-        pulse:
-          row.pulse_bpm === null || row.pulse_bpm === undefined
-            ? null
-            : Number(row.pulse_bpm),
-        arm: row.arm ?? null,
-        bodyPosition: row.body_position ?? null,
-        note: row.note ?? null,
-        manual: row.source_provider === 'manual',
-      });
-    }
-    return rows.sort((a, b) => a.at - b.at);
-  }, [data, timezone]);
+  const readings = useMemo(
+    () => timedBloodPressureReadings(data ?? [], timezone),
+    [data, timezone]
+  );
 
   const summary = useMemo(() => summarizeBloodPressure(readings), [readings]);
   const home = useMemo(() => homeBloodPressureAverage(readings), [readings]);
@@ -220,7 +189,7 @@ export const BloodPressureSection = ({
     setOriginalForm(null);
   };
 
-  const startEdit = (reading: Reading) => {
+  const startEdit = (reading: LoggedBloodPressure) => {
     const { hour, minute } = instantHourMinute(reading.at, timezone);
     draftVersion.current += 1;
     editSession.current += 1;

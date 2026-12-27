@@ -36,6 +36,7 @@ import { useEstimateFoodPhoto } from '../hooks/useEstimateFoodPhoto';
 import { useHeaderActionColors } from '../hooks/useHeaderActionColors';
 import { activeAiServiceSettingQueryKey } from '../hooks/queryKeys';
 import { addLog } from '../services/LogService';
+import { logArEstimate } from '../services/arScaleLog';
 import { parseDecimalInput, DECIMAL_INPUT_REGEX } from '../utils/numericInput';
 import { mapEstimateError } from '../utils/foodPhotoEstimate';
 import { downscaleFoodPhoto } from '../utils/pickImage';
@@ -65,6 +66,8 @@ type StagedImage = {
   mimeType?: string;
   /** Table size measured by the AR camera for this photo. */
   scale?: FoodPhotoScaleContext;
+  /** Taken with the AR camera, but without a table measurement. */
+  scaleMissing?: boolean;
 };
 
 const SUPPORTED_MIME_TYPES = new Set([
@@ -143,7 +146,7 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const { date, photo, photos } = route.params;
   const mealTypeId = route.params.mealTypeId;
-  const scaleContext = route.params.scaleContext;
+  const { scaleContext, scaleMissing } = route.params;
 
   // The scan screen hands off one or more photos; the user composes the rest
   // of the image set here.
@@ -151,7 +154,7 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
     const initial: StagedImage[] =
       photos && photos.length > 0 ? photos : photo ? [photo] : [];
     return initial.map((img, index) =>
-      index === 0 && scaleContext ? { ...img, scale: scaleContext } : img
+      index === 0 ? { ...img, scale: scaleContext, scaleMissing } : img
     );
   });
   // A scale belongs to the photo it was measured with, so removing that photo
@@ -228,14 +231,16 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
   const appendImage = (
     uri: string,
     mimeType?: string,
-    scale?: FoodPhotoScaleContext
+    arScale?: Pick<StagedImage, 'scale' | 'scaleMissing'>
   ) => {
     // HEIC/HEIF support depends on the *vision* provider, which the mobile app
     // does not fetch. Gating on the active *text* provider's type is wrong once
     // vision can differ, so the server-side guard owns format rejection (it
     // returns UNSUPPORTED_MIME_TYPE, surfaced as "Unexpected image format").
     setImages((prev) =>
-      prev.length >= MAX_IMAGES ? prev : [...prev, { uri, mimeType, scale }]
+      prev.length >= MAX_IMAGES
+        ? prev
+        : [...prev, { uri, mimeType, ...arScale }]
     );
   };
 
@@ -260,10 +265,11 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
     const prepared = await downscaleFoodPhoto({
       uri: captured.imageUri,
     }).catch(() => ({ uri: captured.imageUri }));
+    const scale = scaleMetadataToContext(captured.scaleMetadata);
     appendImage(
       prepared.uri,
       'image/jpeg',
-      scaleMetadataToContext(captured.scaleMetadata) ?? undefined
+      scale ? { scale } : { scaleMissing: true }
     );
   };
 
@@ -513,6 +519,7 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
       {
         onSuccess: (estimate) => {
           abortControllerRef.current = null;
+          if (activeScaleContext) logArEstimate(estimate);
           navigation.navigate('EstimateReview', {
             date,
             estimate,
@@ -696,7 +703,7 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
                 <Image
                   source={{ uri: img.uri }}
                   style={{ width: 96, height: 96 }}
-                  resizeMode="cover"
+                  resizeMode="contain"
                 />
                 {!isPending ? (
                   <Pressable
@@ -754,6 +761,13 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
                     unit: lengthUnit === 'inches' ? 'in' : 'cm',
                   })}`
                 : ''}
+            </Text>
+          ) : images.some((img) => img.scaleMissing) ? (
+            <Text className="text-text-warning text-sm px-4 pt-2">
+              {t('foodPhotoImprove.arScaleMissing', {
+                defaultValue:
+                  'This photo has no table scale, so the AI will judge sizes by eye. Retake it once the badge says ready for a better estimate.',
+              })}
             </Text>
           ) : null}
         </View>

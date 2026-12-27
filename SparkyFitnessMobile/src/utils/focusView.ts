@@ -1,7 +1,5 @@
-import type { TFunction } from 'i18next';
-import type { WorkoutPreset } from '../types/workoutPresets';
-import type { CompletedSetMap } from '../stores/activeWorkoutStore';
 import {
+  type ExerciseDistanceUnit,
   hasMachineStack,
   machineStackWeightsKg,
   stepAlongMachineStackKg,
@@ -10,12 +8,11 @@ import {
   type MachineWeightStack,
   type PresetSessionResponse,
 } from '@workspace/shared';
+import type { TFunction } from 'i18next';
+import type { WorkoutPreset } from '../types/workoutPresets';
+import type { CompletedSetMap } from '../stores/activeWorkoutStore';
 import { formatLocalizedNumber } from '../localization';
-import {
-  distanceFromKm,
-  storedWeightInUnit,
-  weightToKg,
-} from './unitConversions';
+import { storedWeightInUnit, weightToKg } from './unitConversions';
 import {
   effectiveSetDurationSec,
   formatDurationSeconds,
@@ -128,7 +125,7 @@ export function formatLastTimeSets(
   previousSets: readonly ExerciseRecentSessionSet[] | undefined,
   weightUnit: 'kg' | 'lbs',
   modality: ExerciseModality,
-  distanceUnit: 'km' | 'miles' = 'km'
+  distanceUnit: ExerciseDistanceUnit = 'km'
 ): string[] {
   const weightText = (kg: number | null | undefined) =>
     kg == null
@@ -146,7 +143,7 @@ export function formatLastTimeSets(
         );
         const distance =
           isCardioModality(modality) && s.distance != null
-            ? `${formatLocalizedNumber(distanceFromKm(s.distance, distanceUnit), { maximumFractionDigits: 2 })} ${setDistanceUnitLabel(distanceUnit)}`
+            ? `${formatLocalizedNumber(setDistanceFromKm(s.distance, distanceUnit), { maximumFractionDigits: 2 })} ${setDistanceUnitLabel(distanceUnit)}`
             : null;
         return [
           seconds != null ? formatDurationSeconds(seconds) : null,

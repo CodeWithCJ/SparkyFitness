@@ -190,6 +190,9 @@ export function buildExerciseTrend(
       weekStartsOn
     );
     const value = trendValueKg(entry, sets, metric);
+    // An entry with only long sets has no estimated 1RM; skip it rather than
+    // plot a zero that reads as a collapse.
+    if (metric === 'estimated1RM' && value <= 0) continue;
     const previous = byPeriod.get(key);
     byPeriod.set(
       key,

@@ -1,6 +1,7 @@
+import { layoutMarkLabels } from '@workspace/shared';
 import {
   labelsCarryNames,
-  layoutMarkLabels,
+  labelWidth,
   marksNameSeveralMedications,
   medicationDoseMarks,
   medicationMarkLabel,
@@ -198,14 +199,19 @@ describe('layoutMarkLabels', () => {
         { x: 110, label: '20 mg' },
         { x: 250, label: '30 mg' },
       ],
-      area
+      area,
+      labelWidth
     );
     expect(laidOut).toHaveLength(3);
     expect(laidOut.map((m) => m.showLabel)).toEqual([false, true, true]);
   });
 
   it('keeps a label near the right edge inside the chart', () => {
-    const [mark] = layoutMarkLabels([{ x: 298, label: '10 mg' }], area);
+    const [mark] = layoutMarkLabels(
+      [{ x: 298, label: '10 mg' }],
+      area,
+      labelWidth
+    );
     expect(mark?.showLabel).toBe(true);
     expect(mark!.labelX).toBeLessThan(298);
   });

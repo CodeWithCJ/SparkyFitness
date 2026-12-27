@@ -44,6 +44,8 @@ describe('medicationEntryRepository.createEntry — nutrient snapshot', () => {
             dose_unit: 'tablet',
             is_supplement: true,
             nutrients,
+            strength_value: 500,
+            strength_unit: 'mg',
           },
         ],
       }) // medication lookup
@@ -62,16 +64,18 @@ describe('medicationEntryRepository.createEntry — nutrient snapshot', () => {
       expect.stringContaining('m.is_supplement, m.nutrients'),
       [medicationId, userId, null]
     );
-    // The INSERT must persist the snapshot as a JSON string in the last param.
+    // The INSERT must persist the snapshot as a JSON string, then the strength.
     const insertCall = mockClient.query.mock.calls.find((c: unknown[]) =>
       String(c[0]).includes('INSERT INTO medication_entries')
     );
     expect(insertCall).toBeDefined();
     expect(insertCall![0]).toContain('nutrients_snapshot');
     const insertParams = insertCall![1] as unknown[];
-    expect(insertParams[insertParams.length - 1]).toBe(
-      JSON.stringify(nutrients)
-    );
+    expect(insertParams.slice(-3)).toEqual([
+      JSON.stringify(nutrients),
+      500,
+      'mg',
+    ]);
     expect(result.id).toBe(entryId);
   });
 
@@ -103,7 +107,8 @@ describe('medicationEntryRepository.createEntry — nutrient snapshot', () => {
       String(c[0]).includes('INSERT INTO medication_entries')
     );
     const insertParams = insertCall![1] as unknown[];
-    expect(insertParams[insertParams.length - 1]).toBeNull();
+    // Nutrients, then a strength the medication does not have.
+    expect(insertParams.slice(-3)).toEqual([null, null, null]);
   });
 
   it('forces a supplement dose_amount_snapshot from the medication, ignoring a client-supplied value', async () => {

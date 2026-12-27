@@ -1,3 +1,4 @@
+import { epleyOneRepMaxKg } from '@workspace/shared';
 import { useTranslation } from 'react-i18next';
 import { formatDateToYYYYMMDD } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -159,13 +160,19 @@ const WorkoutReportVisualizer = ({
         'kg'
       );
       const reps = step.endConditionValue || 0;
-      const oneRM = weight * (1 + reps / 30);
+      const oneRM = epleyOneRepMaxKg(weight, reps);
 
       if (!prProgressionData[exerciseName]) {
         prProgressionData[exerciseName] = [];
       }
       const existingPr = prProgressionData[exerciseName][0];
-      if (!existingPr || oneRM > existingPr.oneRM) {
+      // A long set has no estimated 1RM (0); it still counts for weight and
+      // reps, and the heavier one stands in when no set has an estimate.
+      if (
+        !existingPr ||
+        oneRM > existingPr.oneRM ||
+        (oneRM === 0 && existingPr.oneRM === 0 && weight > existingPr.weight)
+      ) {
         prProgressionData[exerciseName] = [
           { date: today ?? '', oneRM, weight, reps },
         ];
@@ -362,15 +369,17 @@ const WorkoutReportVisualizer = ({
                     key={index}
                     className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-2"
                   >
-                    <div className="flex flex-col items-center justify-center p-2 border rounded-lg">
-                      <FaTrophy className="h-5 w-5 text-yellow-500 mb-1" />
-                      <span className="text-lg font-bold">
-                        {formatWeight(pr.oneRM, weightUnit)}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {t('workoutReport.estimated1RM', 'Estimated 1RM')}
-                      </span>
-                    </div>
+                    {pr.oneRM > 0 && (
+                      <div className="flex flex-col items-center justify-center p-2 border rounded-lg">
+                        <FaTrophy className="h-5 w-5 text-yellow-500 mb-1" />
+                        <span className="text-lg font-bold">
+                          {formatWeight(pr.oneRM, weightUnit)}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {t('workoutReport.estimated1RM', 'Estimated 1RM')}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex flex-col items-center justify-center p-2 border rounded-lg">
                       <FaWeight className="h-5 w-5 text-red-500 mb-1" />
                       <span className="text-lg font-bold">

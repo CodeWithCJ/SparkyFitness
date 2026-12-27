@@ -91,7 +91,7 @@ describe('CompareSentence', () => {
     expect(screen.getByText('?')).toBeInTheDocument();
   });
 
-  test('the timing picker lists six choices, the last "Before vs. since"', () => {
+  test('the timing picker lists the choices, with "Before vs. since" and the medication one last', () => {
     const onChange = jest.fn();
     render(
       <CompareSentence
@@ -108,6 +108,7 @@ describe('CompareSentence', () => {
       'The same week',
       'The next week',
       'Before vs. since',
+      'Started, changed or stopped',
     ]);
     expect(screen.getByText('Since a habit started')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('option', { name: 'Before vs. since' }));
