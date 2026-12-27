@@ -13,6 +13,7 @@ import {
   getRecentPerformancesWithFeedback,
   type RecentPerformanceRow,
 } from '../models/workoutFeedbackRepository.js';
+import { getTimeOffStateOrNone } from './trainingBreakService.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 
 /**
@@ -148,7 +149,16 @@ export async function getWorkoutCoachingSignals(
     userId,
     authenticatedUserId
   );
-  if (!enabled) return { adaptive_suggestions: false, signals: [] };
+  // The way back from time off is the owner's own business: someone acting for
+  // them gets the usual targets.
+  const { liftEase } =
+    userId === authenticatedUserId
+      ? await getTimeOffStateOrNone(userId)
+      : { liftEase: null };
+  const returning = liftEase ? { return_ease: liftEase } : {};
+  if (!enabled) {
+    return { adaptive_suggestions: false, signals: [], ...returning };
+  }
 
   const tz = await loadUserTimezone(userId);
   const today = todayInZone(tz);
@@ -194,5 +204,5 @@ export async function getWorkoutCoachingSignals(
     );
     if (signal) signals.push(signal);
   }
-  return { adaptive_suggestions: true, signals };
+  return { adaptive_suggestions: true, signals, ...returning };
 }

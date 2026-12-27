@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
   getDailyWalkingLoads: vi.fn(),
 }));
 
+vi.mock('../models/trainingBreakRepository.js', () => ({
+  listTrainingBreaks: async () => [],
+}));
 vi.mock('../models/reportRepository.js', () => ({
   default: {
     getCalendarEntries: mocks.getCalendarEntries,

@@ -23,6 +23,9 @@ vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
 }));
 
+vi.mock('../models/trainingBreakRepository.js', () => ({
+  listTrainingBreaks: async () => [],
+}));
 vi.mock('../models/runProgramRepository.js', () => {
   class UnknownRunProgramError extends Error {}
   return {

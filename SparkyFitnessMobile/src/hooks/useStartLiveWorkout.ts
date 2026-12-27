@@ -1,3 +1,4 @@
+import { easeStartExercises } from './useTrainingBreaks';
 import { useCallback, useRef, useState } from 'react';
 import { featureOnState } from '../utils/featureOnState';
 import { useTranslation } from 'react-i18next';
@@ -1215,8 +1216,14 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
           throw new Error('Active server configuration unavailable');
         }
         assertStartStillValid();
+        // Fewer sets of a saved workout on the way back from time off.
+        const startExercises =
+          sourcePresetId == null
+            ? exercises
+            : await easeStartExercises(exercises, workoutFormat);
+        assertStartStillValid();
         const resolvedExercises = expandTimedFormatSets(
-          exercises,
+          startExercises,
           workoutFormat,
           timeCapSeconds
         );

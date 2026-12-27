@@ -226,6 +226,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     pregnancy_photos: 'owner',
     run_programs: 'owner',
     run_goals: 'owner',
+    training_breaks: 'owner',
     routes: 'owner',
     user_cycle_display_preferences: 'owner',
     user_fasting_preferences: 'owner',

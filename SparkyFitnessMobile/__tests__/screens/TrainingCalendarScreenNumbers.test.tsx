@@ -7,6 +7,7 @@ import { initializeI18n } from '../../src/localization/i18n';
 
 // Stands in for a locale with its own digits: every number the screen shows
 // must go through the app's number formatter.
+jest.mock('../../src/components/timeOff/TimeOffCard', () => () => null);
 jest.mock('../../src/localization', () => ({
   ...jest.requireActual('../../src/localization'),
   formatLocalizedNumber: (value: number) => `‹${value}›`,

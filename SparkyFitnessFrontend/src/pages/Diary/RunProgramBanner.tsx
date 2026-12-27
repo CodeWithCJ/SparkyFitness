@@ -57,6 +57,7 @@ const RunProgramBanner = ({ date }: RunProgramBannerProps) => {
       runDays: schedule.days,
       startDay: schedule.startDay,
       endDay: schedule.endDay,
+      pauses: schedule.pauses,
     },
     doneDay,
     today,

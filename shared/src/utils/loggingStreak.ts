@@ -1,3 +1,4 @@
+import { isPausedDay, type DayPause } from './dayPauses.ts';
 import { addDays } from './timezone.ts';
 
 /**
@@ -9,21 +10,37 @@ export function loggingStreak(
   daysNewestFirst: readonly string[],
   today: string
 ): number {
-  let start = 0;
-  while (start < daysNewestFirst.length && daysNewestFirst[start]! > today) {
-    start++;
+  return loggingStreakWithTimeOff(daysNewestFirst, today, []).days;
+}
+
+/**
+ * {@link loggingStreak} that time off does not break: a day off with nothing
+ * logged is skipped, not added, and `daysOff` says how many were, so a streak
+ * never hides them.
+ */
+export function loggingStreakWithTimeOff(
+  daysNewestFirst: readonly string[],
+  today: string,
+  pauses: readonly DayPause[]
+): { days: number; daysOff: number } {
+  const logged = new Set(daysNewestFirst);
+  const oldest = daysNewestFirst.at(-1);
+  if (oldest === undefined) return { days: 0, daysOff: 0 };
+  let days = 0;
+  let daysOff = 0;
+  let skipped = 0;
+  // Today is still open, so an empty one does not end the streak.
+  let day = logged.has(today) ? today : addDays(today, -1);
+  for (; day >= oldest; day = addDays(day, -1)) {
+    if (logged.has(day)) {
+      days++;
+      daysOff += skipped;
+      skipped = 0;
+    } else if (isPausedDay(day, pauses)) {
+      skipped++;
+    } else {
+      break;
+    }
   }
-  const first = daysNewestFirst[start];
-  if (first === undefined) return 0;
-  if (first !== today && first !== addDays(today, -1)) return 0;
-  let streak = 1;
-  for (
-    let i = 1;
-    start + i < daysNewestFirst.length &&
-    daysNewestFirst[start + i] === addDays(first, -i);
-    i++
-  ) {
-    streak++;
-  }
-  return streak;
+  return { days, daysOff };
 }

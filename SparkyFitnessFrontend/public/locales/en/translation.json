@@ -10422,6 +10422,7 @@
   },
   "adaptiveCoaching": {
     "reasons": {
+      "timeOff": "Lighter for now: you are coming back after time off.",
       "painReported": "Lighter today: you reported pain here last time.",
       "painRepeated": "Lighter today: pain here two sessions running. Consider an alternative.",
       "sessionPain": "Holding weight: you reported discomfort in your last workout.",
@@ -10869,6 +10870,7 @@
     "weeks_other": "{{count}} weeks",
     "days_one": "{{count}} day",
     "days_other": "{{count}} days",
+    "weeksWithOff": "{{weeks}}, {{off}} off",
     "daysPerWeek_one": "Workout days per week, last {{count}} week",
     "daysPerWeek_other": "Workout days per week, last {{count}} weeks",
     "chartLabel": "Workout days per week",
@@ -12007,6 +12009,83 @@
       "preview_one": "{{weights}} {{unit}} · {{count}} weight",
       "preview_other": "{{weights}} {{unit}} · {{count}} weights"
     }
+  },
+  "timeOff": {
+    "line": {
+      "stillOff": "Still taking time off?",
+      "until": "Time off until {{date}}",
+      "since": "Time off since {{date}}",
+      "easy": "Easy training only, when you feel like it.",
+      "better": "No fever for a day, and feeling better?",
+      "welcome": "Welcome back. Take it gently at first?",
+      "returning": "Easing back into training",
+      "liftsUntil": "Lighter strength sessions until {{date}}.",
+      "planned": "Time off planned: {{from}} to {{until}}",
+      "plannedFrom": "Time off planned from {{from}}",
+      "ask": "Taking a break?",
+      "newPlanBelow": "After this long, starting a new plan below is a fair choice too.",
+      "newPlan": "Or start a new plan"
+    },
+    "actions": {
+      "back": "I'm back",
+      "stillOff": "Still off",
+      "extend": "Extend",
+      "change": "Change",
+      "better": "Yes, feeling better",
+      "notYet": "Not yet",
+      "ease": "Come back gently",
+      "skip": "Carry on as planned",
+      "cancel": "Cancel time off",
+      "take": "Take time off",
+      "no": "No"
+    },
+    "past": {
+      "row": "{{from}} to {{until}} · {{reason}}",
+      "remove": "Remove this time off"
+    },
+    "dialog": {
+      "changeTitle": "Change time off",
+      "title": "Take time off",
+      "intro": "Training waits for you and your streak is kept. Food, water and medication carry on as usual.",
+      "why": "Why",
+      "private": "Only you see the reason. People you share with see the days off.",
+      "from": "First day off",
+      "until": "Last day off",
+      "sickRest": "Rest while you are sick. No training is offered until you say you feel better.",
+      "during": "During it",
+      "nothing": "Nothing",
+      "easy": "Easy only",
+      "finishMoves": "Your program stays where it is. It would finish on {{after}} instead of {{before}}.",
+      "placeKept": "Your program stays where it is until you are back.",
+      "raceInside": "Your goal date falls inside this time off, and it does not move.",
+      "pastRace": "Your goal date does not move, so the last workouts no longer fit before it. The program page shows your options.",
+      "garmin": "Workouts already sent to Garmin stay on its calendar.",
+      "save": "Save",
+      "start": "Take time off",
+      "notSure_one": "Not sure yet. Ask me again every {{count}} day.",
+      "notSure_other": "Not sure yet. Ask me again every {{count}} days."
+    },
+    "reason": {
+      "sick": "Sick",
+      "away": "Away",
+      "break": "Just need a break"
+    },
+    "plan": {
+      "oneSetFewer": "Your first strength session has one set fewer.",
+      "halfSetsLighter": "Strength sessions have about half the sets at {{percent}}% of the weight for {{days}} days.",
+      "halfSets": "Strength sessions have about half the sets for {{days}} days.",
+      "runsShorterEasy_one": "Your next workout is {{percent}}% shorter, with no hard parts.",
+      "runsShorterEasy_other": "Your next {{count}} workouts are {{percent}}% shorter, with no hard parts.",
+      "runsShorter_one": "Your next workout is {{percent}}% shorter.",
+      "runsShorter_other": "Your next {{count}} workouts are {{percent}}% shorter.",
+      "runsEasy_one": "Your next workout is an easy one.",
+      "runsEasy_other": "Your next {{count}} workouts are easy ones."
+    },
+    "errors": {
+      "overlap": "You already have time off on some of these days.",
+      "save": "Could not save your time off. Please try again."
+    },
+    "day": "Time off"
   },
   "trainingPrograms": {
     "banner": {

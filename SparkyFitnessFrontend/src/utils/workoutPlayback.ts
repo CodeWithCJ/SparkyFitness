@@ -987,6 +987,8 @@ export interface DraftTargetOptions {
   workoutFormat: WorkoutFormat;
   /** The plate inventory, for a barbell exercise's empty bar. */
   inventory: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null;
+  /** Lighter lifting on the way back from time off, while it lasts. */
+  returnEase?: LiveAssumeSources['returnEase'];
 }
 
 /** One exercise's targets, with and without adaptive coaching. */
@@ -1145,6 +1147,7 @@ export function resolveDraftExerciseTargets(
       exercise.exercise_id != null
         ? { [exercise.exercise_id]: history.signal ?? null }
         : {},
+    returnEase: options.returnEase ?? null,
   };
   const earlierSessions = history.earlierSessions ?? [];
   const adapted = resolveLiveSetTargets(

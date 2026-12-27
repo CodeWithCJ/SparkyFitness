@@ -655,6 +655,8 @@ export const runningRecordsQueryKey = () =>
 
 /** The person's run program and place in it (server-backed). */
 export const runProgramQueryKey = ['runProgram'] as const;
+/** Time off from training (owner only). */
+export const trainingBreaksQueryKey = ['trainingBreaks'] as const;
 /** The person's running fitness tests and the paces they gave (server-backed). */
 export const fitnessTestsQueryKey = ['fitnessTests'] as const;
 /** The tests one recorded run can count as; under the tests key so a save refreshes it. */

@@ -1,4 +1,5 @@
 import { addDays, compareDays, dayOfWeek } from './timezone.ts';
+import { isPausedDay, nextOpenDay, type DayPause } from './dayPauses.ts';
 
 /**
  * When a run program's workouts fall, from the person's place in it and the
@@ -13,6 +14,11 @@ export interface ProgramSchedule {
   startDay: string | null;
   /** The person's goal day, or null. Nothing is scheduled after it. */
   endDay: string | null;
+  /**
+   * Time off: nothing falls on these days, and everything after moves along.
+   * An open-ended one leaves nothing to schedule until it ends.
+   */
+  pauses?: readonly DayPause[];
 }
 
 export interface ScheduledRun {
@@ -20,6 +26,20 @@ export interface ScheduledRun {
   index: number;
   /** The day (YYYY-MM-DD) it falls on. */
   day: string;
+}
+
+/** The first chosen weekday from `from` on that is not time off. */
+function nextRunDay(
+  from: string,
+  days: ReadonlySet<number>,
+  pauses: readonly DayPause[] | undefined
+): string | null {
+  let cursor = nextOpenDay(from, pauses);
+  while (cursor !== null) {
+    if (days.has(dayOfWeek(cursor))) return cursor;
+    cursor = nextOpenDay(addDays(cursor, 1), pauses);
+  }
+  return null;
 }
 
 /**
@@ -52,10 +72,9 @@ export function projectRuns({
   }
   const runs: ScheduledRun[] = [];
   for (let index = next; index < total && runs.length < limit; index++) {
-    // At most a week to the next chosen weekday.
-    for (let step = 0; step < 7 && !days.has(dayOfWeek(cursor)); step++) {
-      cursor = addDays(cursor, 1);
-    }
+    const day = nextRunDay(cursor, days, schedule.pauses);
+    if (day === null) break;
+    cursor = day;
     if (schedule.endDay && compareDays(cursor, schedule.endDay) > 0) break;
     runs.push({ index, day: cursor });
     cursor = addDays(cursor, 1);
@@ -66,7 +85,7 @@ export function projectRuns({
 /**
  * The day the last workout falls on, ignoring the goal day, so a goal that is
  * too close can be told apart from one with room to spare. Null when no
- * weekdays are chosen or nothing is left.
+ * weekdays are chosen, nothing is left, or time off has no end date yet.
  */
 export function projectedFinishDay({
   total,
@@ -89,6 +108,9 @@ export function projectedFinishDay({
     today,
     doneToday,
   });
+  // Open-ended time off leaves the rest without a day, so there is no finish
+  // to name yet.
+  if (runs.length < total - next) return null;
   return runs.at(-1)?.day ?? null;
 }
 
@@ -120,7 +142,9 @@ export function countRunSlots({
     compareDays(cursor, schedule.endDay) <= 0 &&
     count < MAX_COUNTED_SLOTS
   ) {
-    if (days.has(dayOfWeek(cursor))) count++;
+    if (days.has(dayOfWeek(cursor)) && !isPausedDay(cursor, schedule.pauses)) {
+      count++;
+    }
     cursor = addDays(cursor, 1);
   }
   return count;
@@ -163,6 +187,7 @@ export function programRunForDate({
   const doneToday = doneDay === today;
   if (schedule.runDays.length === 0) {
     if (date !== today || doneToday) return null;
+    if (isPausedDay(today, schedule.pauses)) return null;
     if (schedule.startDay && compareDays(today, schedule.startDay) < 0) {
       return null;
     }

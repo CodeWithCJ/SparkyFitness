@@ -20,6 +20,7 @@ import {
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import {
+  easeExercisesForReturn,
   earlierSessionSetsOf,
   inventoryConfigFrom,
   workoutWeightUnit,
@@ -303,7 +304,16 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
             workoutWeightUnit(weightUnit)
           );
 
-      const adjustedExercises = draft.exercises.map((exercise) => {
+      // Fewer sets on the way back from time off (none once a set is done).
+      const returnEase = signalsResponse?.return_ease ?? null;
+      const startExercises = resumed
+        ? draft.exercises
+        : easeExercisesForReturn(
+            draft.exercises,
+            workoutFormat,
+            draft.exercises.every(notStarted) ? returnEase : null
+          );
+      const adjustedExercises = startExercises.map((exercise) => {
         if (!notStarted(exercise)) return exercise;
         const signal =
           exercise.exercise_id != null
@@ -324,7 +334,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
               : undefined),
             signal: signal ?? null,
           },
-          { weightUnit, workoutFormat, inventory: plateInventory }
+          { weightUnit, workoutFormat, inventory: plateInventory, returnEase }
         );
         const adaptive = targets.adaptive;
         // Nothing to show when the engine is already stepping up.

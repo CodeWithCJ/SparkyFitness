@@ -8,6 +8,7 @@ import {
   projectRuns,
   projectedFinishDay,
   type ProgramStatus,
+  type TimeOffDays,
 } from '@workspace/shared';
 import { formatDayLabel } from '../../utils/dayLabel';
 import {
@@ -42,6 +43,7 @@ const RunProgramCalendar: React.FC<{
     days: number[];
     startDay: string | null;
     endDay: string | null;
+    pauses?: readonly TimeOffDays[];
   };
   doneDay: string | null;
   /** Today, YYYY-MM-DD. */
@@ -69,6 +71,7 @@ const RunProgramCalendar: React.FC<{
     runDays: schedule.days,
     startDay: schedule.startDay,
     endDay: schedule.endDay,
+    pauses: schedule.pauses,
   };
   const runs = projectRuns({ ...base, schedule: plan });
   const finish = projectedFinishDay({ ...base, schedule: plan });

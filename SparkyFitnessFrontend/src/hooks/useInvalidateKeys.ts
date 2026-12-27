@@ -4,6 +4,7 @@ import {
   exerciseEntryKeys,
   exerciseKeys,
   presetKeys,
+  workoutCoachingKeys,
 } from '@/api/keys/exercises';
 import {
   bloodAlcoholKeys,
@@ -171,6 +172,21 @@ export const useRunProgramInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: exerciseEntryKeys.all });
     queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
   }, [queryClient]);
+};
+
+/**
+ * Time off moves the program's dates, the week streak and the suggested
+ * weights, so everything drawn from them refreshes with it.
+ */
+export const useTrainingBreakInvalidation = () => {
+  const queryClient = useQueryClient();
+  const invalidateProgram = useRunProgramInvalidation();
+
+  return useCallback(() => {
+    invalidateProgram();
+    queryClient.invalidateQueries({ queryKey: reportKeys.all });
+    queryClient.invalidateQueries({ queryKey: workoutCoachingKeys.all });
+  }, [queryClient, invalidateProgram]);
 };
 
 export const useAiConfigInvalidation = () => {

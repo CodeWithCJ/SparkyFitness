@@ -225,6 +225,7 @@ const ICON_MAP = {
   // Sleep
   'sleep-wake-up': { sf: 'alarm.fill', ion: 'alarm' },
   'sleep-nap': { sf: 'zzz', ion: 'moon-outline' },
+  'time-off': { sf: 'beach.umbrella', ion: 'umbrella-outline' },
   'sleep-bedtime': { sf: 'bed.double.fill', ion: 'bed' },
   'sleep-score': { sf: 'star.fill', ion: 'star' },
   spo2: { sf: 'lungs.fill', ion: 'pulse' },

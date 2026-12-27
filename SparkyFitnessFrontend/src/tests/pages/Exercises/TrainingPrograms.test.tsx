@@ -20,6 +20,10 @@ import {
   makeRunProgram,
 } from '@/tests/mocks/runProgramFixture';
 
+jest.mock('@/pages/Exercises/TimeOff/TimeOffCard', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );

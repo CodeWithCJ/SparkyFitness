@@ -12,7 +12,7 @@ import {
 } from '@workspace/shared';
 import heartRateZoneService from './heartRateZoneService.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
-import { getRunProgram } from '../models/runProgramRepository.js';
+import { getRunProgramWithTimeOff } from './trainingBreakService.js';
 import { getWorkoutPresetById } from '../models/workoutPresetRepository.js';
 import {
   getActiveWorkoutPlanForDate,
@@ -140,7 +140,7 @@ export async function pushNextRunWorkoutToGarmin(
   date?: string,
   indoor = false
 ): Promise<PushNextRunWorkoutResult> {
-  const program = await getRunProgram(userId, authenticatedUserId);
+  const program = await getRunProgramWithTimeOff(userId, authenticatedUserId);
   const due = program?.enabled ? program.workouts[program.next_index] : null;
   if (!program || !due) return { status: 'no_workout' };
 
@@ -206,7 +206,7 @@ export async function pushRunProgramWeekToGarmin(
   scope: PushRunScope = 'week',
   linkSession?: GarminLinkSession
 ): Promise<PushRunWeekResult> {
-  const program = await getRunProgram(userId, authenticatedUserId);
+  const program = await getRunProgramWithTimeOff(userId, authenticatedUserId);
   if (!program?.enabled || program.next_index >= program.workouts.length) {
     return { status: 'no_workout' };
   }
@@ -223,6 +223,7 @@ export async function pushRunProgramWeekToGarmin(
             runDays: program.run_days,
             startDay: program.start_date,
             endDay: program.end_date,
+            pauses: program.pauses,
           },
           today,
           doneToday: program.last_done_date === today,

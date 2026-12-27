@@ -33,6 +33,7 @@ import {
   type RunProgram,
   type RunProgramAdjustment,
   programRunForDate,
+  type TimeOffDays,
 } from '@workspace/shared';
 
 /** A program's name: the person's own for a custom one, else the built-in's. */
@@ -396,6 +397,8 @@ export interface RunSchedule {
   days: number[];
   startDay: string | null;
   endDay: string | null;
+  /** Time off: nothing falls on these days. */
+  pauses?: readonly TimeOffDays[];
 }
 
 interface Props {
@@ -590,6 +593,7 @@ const RunProgramCard: React.FC<Props> = ({
         runDays: schedule.days,
         startDay: schedule.startDay,
         endDay: schedule.endDay,
+        pauses: schedule.pauses,
       },
       doneDay,
       today,

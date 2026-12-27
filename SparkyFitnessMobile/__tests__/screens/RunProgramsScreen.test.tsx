@@ -38,6 +38,7 @@ const renderScreen = (props: React.ComponentProps<typeof RunProgramsScreen>) =>
     </SafeAreaProvider>
   );
 
+jest.mock('../../src/components/timeOff/TimeOffCard', () => () => null);
 jest.mock('../../src/services/runProgramService', () => ({
   useRunProgram: jest.fn(),
   useCustomRunPrograms: jest.fn(() => ({

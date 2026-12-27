@@ -24,6 +24,7 @@ import {
   useSaveRunProgramMutation,
 } from '@/hooks/Exercises/useRunProgram';
 
+import TimeOffCard from '@/pages/Exercises/TimeOff/TimeOffCard';
 import StartProgramDialog from './StartProgramDialog';
 import TrainingProgramCalendar from './TrainingProgramCalendar';
 import TrainingProgramCard from './TrainingProgramCard';
@@ -147,6 +148,7 @@ const TrainingPrograms = () => {
                   save.mutate(scheduleBody(program, { endDay }))
                 }
               />
+              <TimeOffCard variant="page" />
               <TrainingProgramCalendar
                 program={program}
                 status={status}
@@ -168,7 +170,9 @@ const TrainingPrograms = () => {
                 </p>
               </div>
             </>
-          ) : null}
+          ) : (
+            <TimeOffCard variant="page" />
+          )}
           <TrainingProgramPicker
             storedProgramId={program?.program_id ?? null}
             customPrograms={customPrograms}

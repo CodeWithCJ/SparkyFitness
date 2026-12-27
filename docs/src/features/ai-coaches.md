@@ -43,7 +43,7 @@ On the website, **Clear today's messages** removes today's coach messages from t
 | **Training** | Your lifts and your workout plan | Two lifts have stopped progressing; plan changes you can apply. |
 | **Habits** | One habit you pick | A gentle evening "did you do it?", and your streaks. |
 
-Open a coach's **When it speaks up** section to switch single rules off or change their numbers. **Would it speak right now?** checks today's data against the rules. It uses no AI and sends nothing. The weekly review and the training coach run on the weekday you choose, at the first check-in that runs that day; if the server missed your first check-in time, the next one takes its place.
+Open a coach's **When it speaks up** section to switch single rules off or change their numbers. **Would it speak right now?** checks today's data against the rules. It uses no AI and sends nothing. The weekly review and the training coach run on the weekday you choose, at the first check-in that runs that day; if the server missed your first check-in time, the next one takes its place. While you have [time off from training](/features/exercises/time-off), the training coach rests.
 
 ### Your own coaches
 

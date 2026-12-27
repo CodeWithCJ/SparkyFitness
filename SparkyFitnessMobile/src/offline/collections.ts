@@ -47,6 +47,7 @@ export const CACHE_COLLECTIONS = {
   mealTypes: 'meal_types',
   /** The person's run program and place in it (one document). */
   runProgram: 'run_program',
+  trainingBreaks: 'training_breaks',
   /** The person's own training programs (one document). */
   customRunPrograms: 'custom_run_programs',
   /** The training calendar for a range, keyed `<start>_<end>`. */

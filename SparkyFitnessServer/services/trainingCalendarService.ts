@@ -7,6 +7,7 @@ import { getRunProgram } from '../models/runProgramRepository.js';
 import heartRateZoneService from './heartRateZoneService.js';
 import { getDailyWalkingLoads } from './walkingLoadService.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { getTimeOffDays } from './trainingBreakService.js';
 import { log } from '../config/logging.js';
 import {
   addDays,
@@ -123,7 +124,7 @@ async function getTrainingCalendar(
         ? Number(rawFirstDay)
         : 0;
 
-    const [rows, templates, program, zones, curveSessions, walking] =
+    const [rows, templates, program, zones, curveSessions, walking, pauses] =
       await Promise.all([
         reportRepository.getCalendarEntries(targetUserId, matchStart, matchEnd),
         workoutPlanTemplateRepository.getPlanTemplatesForCalendar(
@@ -145,6 +146,8 @@ async function getTrainingCalendar(
           today,
           timezone
         ),
+        // Dates only: the route has checked that this person may see them.
+        getTimeOffDays(targetUserId, today),
       ]);
 
     // Which diary entry each finished program workout was done as, and on
@@ -184,6 +187,7 @@ async function getTrainingCalendar(
               runDays: program.run_days,
               startDay: program.start_date,
               endDay: program.end_date,
+              pauses,
             },
             doneDay: program.last_done_date,
             completions,
@@ -238,7 +242,7 @@ async function getTrainingCalendar(
     }
     slots.push(...sequentialPlanSlots(plans, entries, today, nextByPlan));
 
-    const matched = matchPlan(slots, entries, today, zones.floors);
+    const matched = matchPlan(slots, entries, today, zones.floors, pauses);
     // The margin only served matching: what is shown and totalled is the range.
     const planned = matched.planned.filter((item) => inRange(item.day));
     const completed = matched.completed.filter((item) => inRange(item.day));
@@ -254,6 +258,11 @@ async function getTrainingCalendar(
       start,
       end,
       today,
+      timeOff: pauses.filter(
+        (pause) =>
+          compareDays(pause.start, end) <= 0 &&
+          (pause.end === null || compareDays(pause.end, start) >= 0)
+      ),
       planned,
       completed,
       weeks: weeklyTotals(planned, completed, start, end, firstDayOfWeek),

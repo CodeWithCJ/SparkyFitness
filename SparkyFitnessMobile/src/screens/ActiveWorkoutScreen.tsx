@@ -170,6 +170,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
   );
   const exerciseConfigs = useActiveWorkoutStore((s) => s.exerciseConfigs);
   const coachingSignals = useActiveWorkoutStore((s) => s.coachingSignals);
+  const returnEase = useActiveWorkoutStore((s) => s.returnEase);
   const declinedAdaptive = useActiveWorkoutStore((s) => s.declinedAdaptive);
   const exerciseUnits = useActiveWorkoutStore((s) => s.exerciseUnits);
   // Only the rest state's transitions reach the screen; the countdown itself
@@ -1171,6 +1172,7 @@ function ActiveWorkoutScreen({ navigation, route }: Props) {
     exerciseUnits,
     workoutFormat,
     coachingSignals,
+    returnEase,
     declinedAdaptive,
   });
   const restNextSetText =

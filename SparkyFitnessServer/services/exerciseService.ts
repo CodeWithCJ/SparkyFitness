@@ -1,3 +1,4 @@
+import { getLightDaysOrNone, type LightDays } from './trainingBreakService.js';
 import type { PoolClient } from 'pg';
 import {
   captureSessionCalorieLinkWithClient,
@@ -351,15 +352,59 @@ function mapRecentSessionRow(row: RecentSessionRow) {
     })),
   };
 }
+/** Most light sessions of one exercise on the way back from time off. */
+const LIGHT_SESSIONS_SKIPPED = 14;
+
+/**
+ * Sessions done light on purpose after time off are not what someone lifts, so
+ * they never become the next target. Kept when there is nothing else.
+ */
+function withoutLightSessions(
+  rows: RecentSessionRow[],
+  lightDays: readonly LightDays[]
+): RecentSessionRow[] {
+  const usual = rows.filter(
+    (row) =>
+      !lightDays.some(
+        (light) => row.entry_date >= light.start && row.entry_date <= light.end
+      )
+  );
+  return (usual.length > 0 ? usual : rows).slice(
+    0,
+    PROGRESSION_HISTORY_SESSIONS
+  );
+}
+
+async function usualRecentSessions(
+  userId: string,
+  exerciseId: string,
+  excludePresetEntryId: string | null,
+  presetId: number | null,
+  knownLightDays?: readonly LightDays[]
+): Promise<RecentSessionRow[]> {
+  const lightDays = knownLightDays ?? (await getLightDaysOrNone(userId));
+  const rows = await exerciseEntryDb.getRecentSessionsForExercise(
+    userId,
+    exerciseId,
+    excludePresetEntryId,
+    PROGRESSION_HISTORY_SESSIONS +
+      (lightDays.length > 0 ? LIGHT_SESSIONS_SKIPPED : 0),
+    presetId
+  );
+  return withoutLightSessions(rows, lightDays);
+}
+
 async function getExerciseStats(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   exerciseId: any,
   excludePresetEntryId: string | null = null,
-  presetId: number | null = null
+  presetId: number | null = null,
+  // Read once by a caller asking for many exercises.
+  knownLightDays?: readonly LightDays[]
 ) {
-  const [bestRow, lastRow, recentRows] = await Promise.all([
+  const [bestRow, lastRow, recentSessions] = await Promise.all([
     // Best/last stay exercise-global across presets by design: a heavier lift
     // is a PR regardless of which preset it was performed under. Best alone
     // skips sets done inside interval/WOD sessions — it is also the live PR
@@ -380,18 +425,18 @@ async function getExerciseStats(
     // reflect this preset's own history instead of a different preset's.
     // Enough of them are returned for progression to count consecutive
     // failed sessions (#3834).
-    exerciseEntryDb.getRecentSessionsForExercise(
+    usualRecentSessions(
       userId,
       exerciseId,
       excludePresetEntryId,
-      PROGRESSION_HISTORY_SESSIONS,
-      presetId
+      presetId,
+      knownLightDays
     ),
   ]);
   return {
     bestSet: bestRow ? mapSetStatsRow(bestRow) : null,
     lastSet: lastRow ? mapSetStatsRow(lastRow) : null,
-    recentSessions: recentRows.map(mapRecentSessionRow),
+    recentSessions: recentSessions.map(mapRecentSessionRow),
   };
 }
 
@@ -419,6 +464,7 @@ async function getExerciseStatsBatch(
     presetId: number | null;
     stats: Awaited<ReturnType<typeof getExerciseStats>>;
   }> = [];
+  const lightDays = await getLightDaysOrNone(userId);
   for (
     let start = 0;
     start < unique.length;
@@ -433,7 +479,8 @@ async function getExerciseStatsBatch(
           userId,
           item.exerciseId,
           null,
-          item.presetId ?? null
+          item.presetId ?? null,
+          lightDays
         ),
       }))
     );

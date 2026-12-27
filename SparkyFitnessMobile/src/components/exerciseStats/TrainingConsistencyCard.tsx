@@ -89,6 +89,16 @@ const TrainingConsistencyCard: React.FC<TrainingConsistencyCardProps> = ({
       defaultValue_other: '{{formattedCount}} weeks',
     });
 
+  // A streak that skips weeks says so.
+  const streakLabel = (weeks: number, off: number | undefined) =>
+    off
+      ? t('exerciseStatistics.consistency.weeksWithOff', {
+          weeks: weeksLabel(weeks),
+          off: weeksLabel(off),
+          defaultValue: '{{weeks}}, {{off}} off',
+        })
+      : weeksLabel(weeks);
+
   const renderBody = () => {
     if (isLoading) return <StatusView inline loading />;
     if (!data) {
@@ -108,13 +118,19 @@ const TrainingConsistencyCard: React.FC<TrainingConsistencyCardProps> = ({
             label={t('exerciseStatistics.consistency.streak', {
               defaultValue: 'Week streak',
             })}
-            value={weeksLabel(data.weeklyStreak.current)}
+            value={streakLabel(
+              data.weeklyStreak.current,
+              data.weeklyStreak.currentWeeksOff
+            )}
           />
           <Stat
             label={t('exerciseStatistics.consistency.longest', {
               defaultValue: 'Longest',
             })}
-            value={weeksLabel(data.weeklyStreak.longest)}
+            value={streakLabel(
+              data.weeklyStreak.longest,
+              data.weeklyStreak.longestWeeksOff
+            )}
           />
           <Stat
             label={t('exerciseStatistics.consistency.thisWeek', {

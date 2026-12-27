@@ -1,3 +1,7 @@
+import {
+  getTimeOffDays,
+  getTimeOffStateOrNone,
+} from './trainingBreakService.js';
 import reportRepository from '../models/reportRepository.js';
 import measurementRepository from '../models/measurementRepository.js';
 import measurementService from './measurementService.js';
@@ -1004,6 +1008,7 @@ async function getTrainingConsistency(
     );
     // Synced calorie summaries are logged as exercise entries but are not
     // workouts, the same exclusion the exercise dashboard makes.
+    const pauses = await getTimeOffDays(targetUserId, today);
     return buildTrainingConsistency(
       filterEntriesByModality(
         entries.filter(
@@ -1014,7 +1019,8 @@ async function getTrainingConsistency(
       ),
       today,
       TRAINING_CONSISTENCY_WEEKS,
-      firstDayOfWeek
+      firstDayOfWeek,
+      pauses
     );
   } catch (error) {
     log(
@@ -1268,6 +1274,18 @@ async function getStrengthVolume(
         })
     );
     const volume = buildMuscleVolume(entries, today, firstDayOfWeek);
+    // Time off and the way back already ease the training, and sessions done
+    // light on purpose are not a sign of tiredness.
+    const timeOff = await getTimeOffStateOrNone(targetUserId);
+    const deloadEntries = timeOff.quiet
+      ? []
+      : entries.filter(
+          (entry: { entry_date: string }) =>
+            !timeOff.lightDays.some(
+              (light) =>
+                entry.entry_date >= light.start && entry.entry_date <= light.end
+            )
+        );
     return {
       today,
       firstDayOfWeek,
@@ -1276,7 +1294,7 @@ async function getStrengthVolume(
       range: { min: WEEKLY_HARD_SETS_MIN, max: WEEKLY_HARD_SETS_MAX },
       muscles: volume.rows,
       deload: suggestDeload({
-        entries: entries.map(
+        entries: deloadEntries.map(
           (
             entry: PlannedCheckEntry & {
               bodyweight_percentage?: number | null;
