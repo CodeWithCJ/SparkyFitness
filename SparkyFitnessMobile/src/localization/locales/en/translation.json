@@ -12492,6 +12492,17 @@
         "without_one": "{{name}} needs {{count}} more day without it.",
         "days_other": "{{name}} needs {{count}} more days of data.",
         "days_one": "{{name}} needs {{count}} more day of data."
+      },
+      "quickLog": {
+        "title": "Quick log",
+        "today": "Today",
+        "yesterday": "Yesterday",
+        "lateMeal": "Late meal",
+        "screenInBed": "Screen in bed",
+        "nap": "Nap",
+        "name": "Something to track",
+        "add": "Track",
+        "addError": "Could not add it. The name may already be in use."
       }
     },
     "groups": {

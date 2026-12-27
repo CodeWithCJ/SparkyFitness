@@ -56,6 +56,8 @@ export interface ComposeCoachMessageInput {
   templateSubkey?: string;
   /** Words a change this message proposes, for the AI to mention. */
   proposes?: string;
+  /** A new "What affects me" finding the message may mention (AI text only). */
+  pattern?: string;
   /** Absolute epoch-ms deadline for the delivery (pre-dispatch awaits + AI call). */
   deadlineMs?: number;
   /** Optional abort signal (e.g. server shutdown) to cut off retries promptly. */
@@ -284,6 +286,9 @@ export async function composeCoachMessage(
     `Facts:\n${factsOf(input.because, input.extraFacts).join('\n')}`,
     input.proposes
       ? `You are also offering this change, which the person can apply with one tap: ${input.proposes}`
+      : '',
+    input.pattern
+      ? `A new pattern from their own logs, which you may mention in one sentence: ${input.pattern} Say only that these go together, never that one causes the other, and give no medical advice.`
       : '',
   ]
     .filter(Boolean)

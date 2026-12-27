@@ -14,6 +14,7 @@ import {
   neededText,
   outcomeValueText,
 } from './insightCopy';
+import { CompareQuickLog } from './CompareQuickLog';
 
 interface CompareInsightsProps {
   onPick: (question: CompareQuestion) => void;
@@ -116,6 +117,8 @@ export function CompareInsights({ onPick }: CompareInsightsProps) {
             )}
           </p>
         )}
+
+        <CompareQuickLog />
       </CardContent>
     </Card>
   );

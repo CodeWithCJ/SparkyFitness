@@ -37,6 +37,9 @@ jest.mock('react-i18next', () => {
 jest.mock('@/hooks/Reports/useInsights', () => ({
   useInsights: (enabled: boolean) => mockUseInsights(enabled),
 }));
+jest.mock('@/pages/Reports/Compare/CompareQuickLog', () => ({
+  CompareQuickLog: () => null,
+}));
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ isActingOnBehalf: mockActingOnBehalf }),
 }));

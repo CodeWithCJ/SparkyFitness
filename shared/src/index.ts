@@ -16,6 +16,7 @@ export * from './integrations/manualSync.ts';
 export * from './schemas/api/CustomCategories.api.zod.ts';
 export * from './schemas/api/Routines.api.zod.ts';
 export * from './routines/schedule.ts';
+export * from './routines/quickLog.ts';
 export * from './schemas/api/CustomMeasurements.api.zod.ts';
 export * from './schemas/api/LatestCustomEntries.api.zod.ts';
 export * from './schemas/api/CheckInMeasurements.api.zod.ts';

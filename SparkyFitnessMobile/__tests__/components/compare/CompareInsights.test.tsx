@@ -10,6 +10,11 @@ jest.mock('../../../src/hooks/useInsights', () => ({
   useInsights: () => mockUseInsights(),
 }));
 
+jest.mock('../../../src/components/compare/CompareQuickLog', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+
 const routineFinding: InsightFinding = {
   thing: { kind: 'routine', id: 'r1', name: 'Evening stretch' },
   outcome: 'timeAsleep',

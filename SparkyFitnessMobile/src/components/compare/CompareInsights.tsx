@@ -14,6 +14,7 @@ import {
   neededText,
   outcomeValueText,
 } from '../../utils/insightCopy';
+import CompareQuickLog from './CompareQuickLog';
 
 interface CompareInsightsProps {
   onPick: (question: CompareQuestion) => void;
@@ -127,6 +128,8 @@ const CompareInsights: React.FC<CompareInsightsProps> = ({ onPick }) => {
           })}
         </Text>
       )}
+
+      <CompareQuickLog />
     </View>
   );
 };

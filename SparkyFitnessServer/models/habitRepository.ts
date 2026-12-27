@@ -195,20 +195,24 @@ async function getRoutinesForDay(
 
     const categoryIds = categories.map((category) => category.id);
     // No lower bound: a streak must not be capped at a year. Boolean habits
-    // store at most one row per category and day, so true rows are cheap.
+    // store at most one row per category and day, so true rows are cheap. The
+    // day's own rows also come back when false, to tell a No from no answer.
     const measurementsResult = await client.query(
       `SELECT category_id, entry_date::TEXT AS entry_date, value
        FROM custom_measurements
        WHERE user_id = $1
          AND category_id = ANY($2::uuid[])
-         AND value::text = 'true'
+         AND (value::text = 'true' OR entry_date = $3)
          AND entry_date <= $3`,
       [userId, categoryIds, date]
     );
     const doneDatesByCategory = new Map<string, Set<string>>();
+    const answeredNo = new Set<string>();
     for (const row of measurementsResult.rows as RoutineMeasurementRow[]) {
-      const isDone = row.value === true || String(row.value) === 'true';
-      if (!isDone) continue;
+      if (String(row.value) !== 'true') {
+        if (row.entry_date === date) answeredNo.add(row.category_id);
+        continue;
+      }
       let dates = doneDatesByCategory.get(row.category_id);
       if (!dates) {
         dates = new Set<string>();
@@ -221,7 +225,8 @@ async function getRoutinesForDay(
       routineItemFrom(
         category,
         doneDatesByCategory.get(category.id) ?? new Set<string>(),
-        date
+        date,
+        answeredNo.has(category.id)
       )
     );
   } finally {
@@ -232,7 +237,8 @@ async function getRoutinesForDay(
 function routineItemFrom(
   category: RoutineCategoryRow,
   doneDates: ReadonlySet<string>,
-  date: string
+  date: string,
+  answeredNo: boolean
 ): RoutineItem {
   return {
     id: category.id,
@@ -246,7 +252,7 @@ function routineItemFrom(
     schedule_start_date: category.schedule_start_date,
     reminder_times: category.reminder_times,
     due: isRoutineDueOn(category, date),
-    done: doneDates.has(date) ? true : null,
+    done: doneDates.has(date) ? true : answeredNo ? false : null,
     streak: routineStreak(doneDates, category, date),
   };
 }
@@ -274,20 +280,29 @@ async function getRoutineForDay(
     const category = categoryResult.rows[0] as RoutineCategoryRow | undefined;
     if (!category) return null;
     const measurementsResult = await client.query(
-      `SELECT entry_date::TEXT AS entry_date
+      `SELECT entry_date::TEXT AS entry_date, value
        FROM custom_measurements
        WHERE user_id = $1
          AND category_id = $2
-         AND value::text = 'true'
+         AND (value::text = 'true' OR entry_date = $3)
          AND entry_date <= $3`,
       [userId, routineId, date]
     );
+    const rows = measurementsResult.rows as Array<{
+      entry_date: string;
+      value: string | boolean | null;
+    }>;
     const doneDates = new Set<string>(
-      (measurementsResult.rows as Array<{ entry_date: string }>).map(
-        (row) => row.entry_date
-      )
+      rows
+        .filter((row) => String(row.value) === 'true')
+        .map((row) => row.entry_date)
     );
-    return routineItemFrom(category, doneDates, date);
+    return routineItemFrom(
+      category,
+      doneDates,
+      date,
+      !doneDates.has(date) && rows.some((row) => row.entry_date === date)
+    );
   } finally {
     client.release();
   }
