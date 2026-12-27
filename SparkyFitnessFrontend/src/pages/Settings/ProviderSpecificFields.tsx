@@ -650,7 +650,7 @@ export const ProviderSpecificFields = ({
           <p className="text-sm text-muted-foreground col-span-2">
             <Trans
               i18nKey="settings.providerSpecificFields.garminPersonalApiKeyHelp"
-              defaults="Create a key in Garmin Connect under <link>Settings, Personal API Token</link>. Garmin's official API is read-only and has fewer metrics than Garmin (unofficial): sending workouts to the watch is not available."
+              defaults="Create a key in Garmin Connect under <link>Settings, Personal API Token</link>. Garmin's official API is read-only and has fewer metrics than Garmin Connect (unofficial): sending workouts to the watch is not available."
               components={{
                 link: (
                   <a

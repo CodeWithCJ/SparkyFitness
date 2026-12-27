@@ -3957,7 +3957,7 @@
       "stravaCallbackNote": "Note: Strava callback URL on the server is configured to: <strong>{{value}}</strong>",
       "garminPersonalApiKey": "Personal API key",
       "enterGarminPersonalApiKey": "Paste your Garmin Personal API key",
-      "garminPersonalApiKeyHelp": "Create a key in Garmin Connect under <link>Settings, Personal API Token</link>. Garmin's official API is read-only and has fewer metrics than Garmin (unofficial): sending workouts to the watch is not available."
+      "garminPersonalApiKeyHelp": "Create a key in Garmin Connect under <link>Settings, Personal API Token</link>. Garmin's official API is read-only and has fewer metrics than Garmin Connect (unofficial): sending workouts to the watch is not available."
     },
     "waterContainerManager": {
       "food": "Food",

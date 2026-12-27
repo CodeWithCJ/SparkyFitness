@@ -87,13 +87,28 @@ class PersonalApiRateLimitError(PersonalApiError, GarminConnectTooManyRequestsEr
     """Garmin's rate limit was hit."""
 
 
-def _raise_for_status(response: requests.Response, what: str) -> None:
+class PersonalApiForbiddenError(PersonalApiError):
+    """Garmin refused one data request (403) while the token itself is fine.
+
+    A 403 on a metric or an activity file means that item is not available to
+    this key, not that the token is bad, so a new token would not help. Callers
+    skip the item; only the key exchange treats a 403 as a rejected key.
+    """
+
+
+def _raise_for_status(
+    response: requests.Response, what: str, key_exchange: bool = False
+) -> None:
     if response.ok:
         return
     status = response.status_code
     # Garmin's error bodies are not logged or returned: they can echo the request.
-    if status in (401, 403):
+    # On a data read only a 401 means the token is bad; a 403 refuses that one
+    # item. On the key exchange a 403 means the key itself was refused.
+    if status == 401 or (status == 403 and key_exchange):
         raise PersonalApiAuthError(f"{what} was refused by Garmin ({status}).", status)
+    if status == 403:
+        raise PersonalApiForbiddenError(f"{what} was refused by Garmin (403).", status)
     if status == 429:
         raise PersonalApiRateLimitError(f"{what} hit Garmin's rate limit.", status)
     raise PersonalApiError(f"{what} failed with HTTP {status}.", status)
@@ -123,7 +138,7 @@ def exchange_api_key(api_key: str, session: requests.Session | None = None) -> d
         )
     except requests.RequestException as exc:
         raise PersonalApiError(f"Could not reach Garmin: {type(exc).__name__}") from exc
-    _raise_for_status(response, "The Personal API key exchange")
+    _raise_for_status(response, "The Personal API key exchange", key_exchange=True)
     access_token = response.text.strip()
     expires_at = _jwt_expiry(access_token)
     return {

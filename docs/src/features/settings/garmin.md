@@ -1,6 +1,6 @@
 # Garmin
 
-Connects SparkyFitness to Garmin Connect with a Personal API key, which you make on Garmin's site. You don't give SparkyFitness your Garmin password, and Garmin's sign-in checks never block a sync. **Garmin (unofficial)** is still there and signs in with your Garmin email and password. Use one or the other, not both. Adding a Personal API key replaces an existing **Garmin (unofficial)** connection and clears its sign-in tokens, so to send workouts to Garmin afterward you need to sign in again.
+Connects SparkyFitness to Garmin Connect with a Personal API key, which you make on Garmin's site. You don't give SparkyFitness your Garmin password, and Garmin's sign-in checks never block a sync. **Garmin Connect (unofficial)** is still there and signs in with your Garmin email and password. Use one or the other, not both. Adding a Personal API key replaces an existing **Garmin Connect (unofficial)** connection and clears its sign-in tokens, so to send workouts to Garmin afterward you need to sign in again.
 
 ## Connect
 
@@ -24,7 +24,7 @@ Only Garmin's global site works. Garmin China accounts can't use a key.
 
 Workouts, plus sleep, steps, weight and the daily health summary. Laps, the route, heart rate zones and sets are imported when a usable original activity file contains them. If the file can't be downloaded or read, the activity summary is kept without those details.
 
-The key only reads data, so **Send to Garmin** for workouts isn't offered while this connection is in use. Use **Garmin (unofficial)** if you need it.
+The key only reads data, so **Send to Garmin** for workouts isn't offered while this connection is in use. Use **Garmin Connect (unofficial)** if you need it.
 
 ## Privacy
 

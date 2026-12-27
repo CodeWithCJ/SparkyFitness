@@ -547,7 +547,7 @@ async function getDecryptedGarminTokens(userId: string): Promise<string> {
   if (provider?.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE) {
     throw Object.assign(
       new Error(
-        'Sending to Garmin needs the Garmin (unofficial) sign-in. A Garmin Personal API key can only read data.'
+        'Sending to Garmin needs the Garmin Connect (unofficial) sign-in. A Garmin Personal API key can only read data.'
       ),
       { statusCode: 409 }
     );
@@ -604,11 +604,13 @@ async function exchangeGarminPersonalApiKey(
  */
 async function connectGarminPersonalApi(userId: string, apiKey: string) {
   const token = await exchangeGarminPersonalApiKey(userId, apiKey);
-  const provider = await saveGarminPersonalApiConnection(userId, apiKey, token);
   // A key does not say which Garmin account it belongs to, and it cannot send
   // water, so the push opt-in and the ledger of water Sparky sent to the
   // previous connection are dropped rather than carried over to this one.
+  // Done before the connection is saved, as handleGarminTokens does: a failure
+  // leaves the old connection, and a retry resets again.
   await resetWaterPushForNewAccount(userId);
+  const provider = await saveGarminPersonalApiConnection(userId, apiKey, token);
   log('info', `Connected Garmin with a Personal API key for user ${userId}.`);
   return provider;
 }

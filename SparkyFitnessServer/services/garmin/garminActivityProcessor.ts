@@ -420,6 +420,18 @@ export async function processActivitiesAndWorkouts(
             timezone,
             writes
           );
+        } else if (
+          act.activity &&
+          (await keepStoredWorkoutSession(
+            client,
+            userId,
+            act.activity['activityId'],
+            writes
+          ))
+        ) {
+          // A summary with no sets (the detail request or the original file
+          // failed this time) says nothing about the sets stored earlier: the
+          // session and its entries stay as they are.
         } else if (act.activity) {
           await processGarminSimpleActivity(
             userId,
@@ -498,6 +510,37 @@ export async function processActivitiesAndWorkouts(
     }
   }
   return { processedEntries: processedCount, failedDefinitions };
+}
+
+/**
+ * Keeps the workout session stored for an activity whose payload carries no
+ * sets this time, with its entries (and what the person edited on them), so
+ * the cleanup after the writes does not delete it. Returns false when there
+ * is no such session and the activity is written as a simple one.
+ */
+async function keepStoredWorkoutSession(
+  client: PoolClient,
+  userId: string,
+  activityId: unknown,
+  writes: GarminSyncWrites
+): Promise<boolean> {
+  if (activityId === undefined || activityId === null) return false;
+  const sessions = await client.query<{ id: string }>(
+    `SELECT id FROM exercise_preset_entries
+     WHERE user_id = $1 AND source = $2 AND source_id = $3
+     FOR UPDATE`,
+    [userId, GARMIN_SOURCE, String(activityId)]
+  );
+  if (!sessions.rows || sessions.rows.length === 0) return false;
+  const sessionIds = sessions.rows.map((row) => row.id);
+  const entries = await client.query<{ id: string }>(
+    `SELECT id FROM exercise_entries
+     WHERE user_id = $1 AND exercise_preset_entry_id = ANY($2::uuid[])`,
+    [userId, sessionIds]
+  );
+  writes.sessionIds.push(...sessionIds);
+  writes.entryIds.push(...(entries.rows ?? []).map((row) => row.id));
+  return true;
 }
 
 export async function processGarminWorkoutSession(

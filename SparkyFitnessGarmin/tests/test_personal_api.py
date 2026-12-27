@@ -87,6 +87,11 @@ class KeyExchangeTests(unittest.TestCase):
         with self.assertRaises(PersonalApiAuthError):
             exchange_api_key("expired", session=session)
 
+    def test_a_forbidden_key_exchange_is_an_auth_error(self):
+        session = FakeSession(post_answer=FakeResponse(403, text="nope"))
+        with self.assertRaises(PersonalApiAuthError):
+            exchange_api_key("revoked", session=session)
+
     def test_a_rate_limit_is_its_own_error(self):
         session = FakeSession(post_answer=FakeResponse(429))
         with self.assertRaises(PersonalApiRateLimitError):
@@ -199,6 +204,18 @@ class FacadeTests(unittest.TestCase):
     def test_a_revoked_token_is_an_auth_error(self):
         garmin, _ = self.client({"/hrv-service/hrv/2026-12-01": FakeResponse(401)})
         with self.assertRaises(routes.GarminConnectAuthenticationError):
+            garmin.get_hrv_data("2026-12-01")
+
+
+    def test_a_forbidden_data_read_is_not_an_auth_error(self):
+        garmin, _ = self.client({"/hrv-service/hrv/2026-12-01": FakeResponse(403)})
+        with self.assertRaises(personal_api.PersonalApiForbiddenError) as caught:
+            garmin.get_hrv_data("2026-12-01")
+        self.assertNotIsInstance(caught.exception, PersonalApiAuthError)
+
+    def test_a_rate_limited_data_read_is_a_rate_limit_error(self):
+        garmin, _ = self.client({"/hrv-service/hrv/2026-12-01": FakeResponse(429)})
+        with self.assertRaises(PersonalApiRateLimitError):
             garmin.get_hrv_data("2026-12-01")
 
 
@@ -329,6 +346,27 @@ class PersonalApiRouteTests(unittest.TestCase):
         [entry] = result["activities"]
         self.assertEqual(entry["activity"]["activityId"], 7)
         self.assertNotIn("original_file", entry)
+
+    def test_a_forbidden_activity_file_skips_only_that_activity_file(self):
+        FakePersonalGarmin.original_file = personal_api.PersonalApiForbiddenError(
+            "refused", 403
+        )
+        result = asyncio.run(routes.get_activities_and_workouts(self.activities_request()))
+        [entry] = result["activities"]
+        self.assertEqual(entry["activity"]["activityId"], 7)
+        self.assertNotIn("original_file", entry)
+
+    def test_a_revoked_token_on_an_activity_file_fails_the_request(self):
+        FakePersonalGarmin.original_file = PersonalApiAuthError("revoked", 401)
+        with self.assertRaises(HTTPException) as caught:
+            asyncio.run(routes.get_activities_and_workouts(self.activities_request()))
+        self.assertEqual(caught.exception.status_code, 401)
+
+    def test_a_rate_limit_on_an_activity_file_fails_the_request(self):
+        FakePersonalGarmin.original_file = PersonalApiRateLimitError("slow", 429)
+        with self.assertRaises(HTTPException) as caught:
+            asyncio.run(routes.get_activities_and_workouts(self.activities_request()))
+        self.assertEqual(caught.exception.status_code, 429)
 
     def test_a_request_with_neither_credential_is_refused(self):
         request = HealthAndWellnessRequest(

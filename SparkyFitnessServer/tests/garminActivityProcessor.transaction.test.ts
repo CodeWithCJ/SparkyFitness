@@ -117,7 +117,11 @@ describe('processActivitiesAndWorkouts transaction boundary', () => {
     );
 
     expect(result).toEqual({ processedEntries: 1, failedDefinitions: 0 });
-    expect(issuedStatements()).toEqual(['BEGIN', 'COMMIT']);
+    expect(issuedStatements()).toEqual([
+      'BEGIN',
+      expect.stringContaining('FROM exercise_preset_entries'),
+      'COMMIT',
+    ]);
     expect(
       exerciseEntryRepository.deleteExerciseEntriesByEntrySourceAndDateWithClient
     ).toHaveBeenCalledWith(
@@ -159,6 +163,68 @@ describe('processActivitiesAndWorkouts transaction boundary', () => {
     ).mock.invocationCallOrder[0];
     expect(createOrder).toBeLessThan(deleteOrder);
     expect(clientRelease).toHaveBeenCalled();
+  });
+
+  it('keeps a stored strength session and its edited entries when a re-sync carries only the summary', async () => {
+    // The first sync imported the activity with its sets and the person then
+    // edited an entry. This sync has no sets (the original file timed out),
+    // so the activity would take the simple path and the cleanup would delete
+    // the session with its entries. It keeps both instead.
+    clientQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM exercise_preset_entries')) {
+        return { rows: [{ id: 'session-1' }] };
+      }
+      if (sql.includes('FROM exercise_entries')) {
+        return { rows: [{ id: 'edited-entry-1' }, { id: 'entry-2' }] };
+      }
+      return { rows: [] };
+    });
+    const summaryOnly = {
+      activity: {
+        activityName: 'Leg Day',
+        startTimeLocal: '2026-08-01T07:00:00.0',
+        activityId: 42,
+        activityType: { typeKey: 'strength_training' },
+      },
+    };
+
+    const result = await processActivitiesAndWorkouts(
+      UID,
+      { activities: [summaryOnly] },
+      '2026-08-01',
+      '2026-08-02',
+      'UTC'
+    );
+
+    expect(result.processedEntries).toBe(1);
+    expect(
+      exerciseEntryRepository._createExerciseEntryWithClient
+    ).not.toHaveBeenCalled();
+    expect(
+      exerciseEntryRepository.deleteExerciseEntriesByEntrySourceAndDateWithClient
+    ).toHaveBeenCalledWith(
+      fakeClient,
+      UID,
+      '2026-08-01',
+      '2026-08-02',
+      'garmin',
+      'Active Calories',
+      undefined,
+      undefined,
+      ['edited-entry-1', 'entry-2']
+    );
+    expect(
+      exercisePresetEntryRepository.deleteExercisePresetEntriesByEntrySourceAndDateWithClient
+    ).toHaveBeenCalledWith(
+      fakeClient,
+      UID,
+      '2026-08-01',
+      '2026-08-02',
+      'garmin',
+      ['session-1']
+    );
+    clientQuery.mockReset();
+    clientQuery.mockResolvedValue({ rows: [] });
   });
 
   it('replaces the activity detail instead of adding another copy', async () => {

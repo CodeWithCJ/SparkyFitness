@@ -1,5 +1,6 @@
 import { resolveMockDataOptions } from '../utils/mockDataOptions.js';
 import express from 'express';
+import { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
 import requireSelfActor from '../middleware/requireSelfMiddleware.js';
@@ -68,6 +69,9 @@ interface GarminStatusResponse {
 
 /** Garmin Personal API keys are long opaque strings; this only bounds them. */
 const PERSONAL_API_KEY_MAX_LENGTH = 4096;
+const personalApiConnectSchema = z.object({
+  api_key: z.string().trim().min(1).max(PERSONAL_API_KEY_MAX_LENGTH),
+});
 /**
  * A sealed sign-in can be answered again after a wrong code until it expires,
  * so cap the codes a user can try in that window; Garmin's own throttling is
@@ -181,16 +185,15 @@ router.post(
   async (req, res, next) => {
     try {
       const userId = req.userId;
-      const apiKey =
-        typeof req.body?.api_key === 'string' ? req.body.api_key.trim() : '';
-      if (!apiKey || apiKey.length > PERSONAL_API_KEY_MAX_LENGTH) {
+      const input = personalApiConnectSchema.safeParse(req.body);
+      if (!input.success) {
         return res
           .status(400)
           .json({ error: 'A Garmin Personal API key is required.' });
       }
       const provider = await garminConnectService.connectGarminPersonalApi(
         userId,
-        apiKey
+        input.data.api_key
       );
       res.status(200).json({ status: 'success', provider });
     } catch (error) {

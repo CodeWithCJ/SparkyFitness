@@ -25,5 +25,5 @@ WHERE id = 'garmin_personal';
 -- The sign-in connection imitates the Garmin Connect app; name it so the two
 -- are told apart in the provider list.
 UPDATE public.external_provider_types
-SET display_name = 'Garmin (unofficial)'
-WHERE id = 'garmin' AND display_name IS DISTINCT FROM 'Garmin (unofficial)';
+SET display_name = 'Garmin Connect (unofficial)'
+WHERE id = 'garmin' AND display_name IS DISTINCT FROM 'Garmin Connect (unofficial)';

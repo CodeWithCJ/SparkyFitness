@@ -153,6 +153,18 @@ describe('intervalsService.syncIntervalsData', () => {
     ).toHaveBeenCalledWith('user-1', 'user-1', [], true);
   });
 
+  it('counts only a Garmin connection as Garmin being connected', async () => {
+    await intervalsService.syncIntervalsData('user-1', 'user-1', 'provider-1');
+
+    // Any provider can be named `garmin`; it must be a Garmin type as well.
+    const garminLookup = query.mock.calls
+      .map(([sql]) => String(sql))
+      .find((sql) => sql.includes("provider_name = 'garmin'"));
+    expect(garminLookup).toContain(
+      "provider_type IN ('garmin', 'garmin_personal')"
+    );
+  });
+
   it('waits out a 429 once using Retry-After', async () => {
     vi.useFakeTimers();
     vi.mocked(axios.get)
