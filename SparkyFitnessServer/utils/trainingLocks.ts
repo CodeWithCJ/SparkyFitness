@@ -7,6 +7,38 @@ export function trainingLockKey(userId: string): string {
   return `training_week:${userId}`;
 }
 
+// The lock holder keeps one pooled connection and its work checks out more, so
+// admission is bounded before any connection is taken: one holder per person at
+// a time, and only a few at once, with the rest waiting here in memory.
+const MAX_CONCURRENT_TRAINING_LOCKS = 3;
+let activeHolders = 0;
+const slotWaiters: Array<() => void> = [];
+const userTails = new Map<string, Promise<void>>();
+
+async function enter(userId: string): Promise<() => void> {
+  const previous = userTails.get(userId) ?? Promise.resolve();
+  let endTurn = () => {};
+  const turn = new Promise<void>((resolve) => {
+    endTurn = resolve;
+  });
+  const tail = previous.then(() => turn);
+  userTails.set(userId, tail);
+  await previous;
+  while (activeHolders >= MAX_CONCURRENT_TRAINING_LOCKS) {
+    await new Promise<void>((resolve) => slotWaiters.push(resolve));
+  }
+  activeHolders += 1;
+  let left = false;
+  return () => {
+    if (left) return;
+    left = true;
+    activeHolders = Math.max(0, activeHolders - 1);
+    slotWaiters.shift()?.();
+    if (userTails.get(userId) === tail) userTails.delete(userId);
+    endTurn();
+  };
+}
+
 /**
  * Serializes a change of the run program with applying a better week: apply
  * works the suggestion out again and saves it under this lock, and the run
@@ -18,24 +50,29 @@ export async function withTrainingLock<T>(
   run: () => Promise<T>
 ): Promise<T> {
   const key = trainingLockKey(userId);
-  const client = await getClient(userId);
-  let locked = false;
-  let discard = false;
+  const leave = await enter(userId);
   try {
-    await client.query('SELECT pg_advisory_lock(hashtext($1))', [key]);
-    locked = true;
-    return await run();
-  } finally {
-    if (locked) {
-      try {
-        await releaseWorkoutPresetLocks(client, [key]);
-      } catch (error) {
-        // A lock that could not be released must not outlive its connection.
-        discard = true;
-        log('error', 'Failed to release the training advisory lock:', error);
+    const client = await getClient(userId);
+    let locked = false;
+    let discard = false;
+    try {
+      await client.query('SELECT pg_advisory_lock(hashtext($1))', [key]);
+      locked = true;
+      return await run();
+    } finally {
+      if (locked) {
+        try {
+          await releaseWorkoutPresetLocks(client, [key]);
+        } catch (error) {
+          // A lock that could not be released must not outlive its connection.
+          discard = true;
+          log('error', 'Failed to release the training advisory lock:', error);
+        }
       }
+      if (discard) client.release(true);
+      else client.release();
     }
-    if (discard) client.release(true);
-    else client.release();
+  } finally {
+    leave();
   }
 }

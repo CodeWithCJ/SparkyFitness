@@ -83,6 +83,7 @@ async function suggestTrainingWeek(
         slots: training.slots,
         planned: training.matched.planned,
         end: training.planEnd,
+        loggedToday: training.loggedToday.has(String(plan.id)),
         today,
         firstDayOfWeek,
       }),
@@ -145,24 +146,31 @@ function movedPlan(
   };
 }
 
+/** What the plan service says when the plan is gone, as the routes expect. */
+const PLAN_NOT_FOUND = 'Workout plan template not found.';
+
 async function save(
   userId: string,
   { planId, updatedAt }: ApplyTrainingWeekBody,
   moves: readonly TrainingWeekMove[],
   added: readonly number[] = []
 ): Promise<ApplyTrainingWeekResponse> {
-  const updated = await workoutPlanTemplateService.updateWorkoutPlanTemplate(
-    userId,
-    planId,
-    (stored) => {
+  const updated = await workoutPlanTemplateService
+    .updateWorkoutPlanTemplate(userId, planId, (stored) => {
       const update =
         stored && instant(stored.updated_at) === instant(updatedAt)
           ? movedPlan(stored, moves, added)
           : null;
       if (!update) throw new TrainingWeekChangedError();
       return update;
-    }
-  );
+    })
+    .catch((error: unknown) => {
+      // A plan deleted since is a change too: nothing was written.
+      if (error instanceof Error && error.message === PLAN_NOT_FOUND) {
+        throw new TrainingWeekChangedError();
+      }
+      throw error;
+    });
   return {
     planId: String(planId),
     updatedAt: instant(updated.updated_at),

@@ -46,6 +46,11 @@ export interface TrainingWeekInput {
   end: string;
   today: string;
   firstDayOfWeek: number;
+  /**
+   * Today's session of a rotating plan is already in the diary, started or
+   * not: the rotation has moved on, so it cannot be moved back.
+   */
+  loggedToday?: boolean;
 }
 
 /** One day of the plan and where it would go; null drops it. */
@@ -199,12 +204,13 @@ export function suggestTrainingWeek(
     slot.id.startsWith(`workoutPlan:${plan.id}:`);
 
   // Today can still move, unless something of this plan was done today.
-  const startedToday = input.slots.some(
+  const doneToday = input.slots.some(
     (slot) =>
       isOwn(slot) &&
       slot.day === today &&
       ['done', 'partial'].includes(status.get(slot.id) ?? '')
   );
+  const startedToday = input.loggedToday === true || doneToday;
   const from = startedToday ? addDays(today, 1) : today;
   const movable = (slot: PlanSlot) =>
     isOwn(slot) && compareDays(slot.day, from) >= 0;

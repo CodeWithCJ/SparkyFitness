@@ -242,10 +242,20 @@ export async function loadPlannedTraining(
       );
     }
   }
+  // The plans whose session for today is already in the diary, started or not.
+  const loggedToday = new Set<string>();
   const slotsBetween = (from: string, to: string): PlanSlot[] => [
     ...(programInput ? programSlots(programInput, today, from, to) : []),
     ...weeklyPlanSlots(plans, from, to),
-    ...sequentialSlots(plans, entries, today, from, to, nextByPlan),
+    ...sequentialSlots(
+      plans,
+      entries,
+      today,
+      from,
+      to,
+      nextByPlan,
+      loggedToday
+    ),
   ];
 
   const matched = matchPlan(
@@ -262,6 +272,7 @@ export async function loadPlannedTraining(
     planEnd,
     plans,
     nextByPlan,
+    loggedToday,
     /** When each plan was last saved. */
     updatedAt: new Map(
       templates.map((t) => [String(t.id), t.updated_at ?? null])
@@ -281,12 +292,12 @@ function sequentialSlots(
   today: string,
   start: string,
   end: string,
-  nextByPlan: ReadonlyMap<string, readonly (number | string)[]>
+  nextByPlan: ReadonlyMap<string, readonly (number | string)[]>,
+  loggedToday: Set<string> = new Set()
 ): PlanSlot[] {
   const todayInRange =
     compareDays(today, start) >= 0 && compareDays(today, end) <= 0;
   const slots = new Map<string, PlanSlot>();
-  const loggedToday = new Set<string>();
   for (const plan of plans) {
     if (plan.scheduleType !== 'sequential') continue;
     const sessions = new Map<number, PlanAssignmentInput[]>();

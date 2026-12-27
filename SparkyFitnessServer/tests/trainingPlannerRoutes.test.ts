@@ -193,6 +193,19 @@ describe('training planner', () => {
     });
   });
 
+  it('answers 409 when the plan was deleted before the save', async () => {
+    const suggestion = await suggest();
+    mocks.updateWorkoutPlanTemplate.mockRejectedValueOnce(
+      new Error('Workout plan template not found.')
+    );
+    const res = await post('apply', {
+      planId: '7',
+      updatedAt: UPDATED,
+      moves: suggestion.move.changes,
+    });
+    expect(res.status).toBe(409);
+  });
+
   it('checks and saves a better week while the run program is held still', async () => {
     mocks.withTrainingLock.mockClear();
     const suggestion = await suggest();

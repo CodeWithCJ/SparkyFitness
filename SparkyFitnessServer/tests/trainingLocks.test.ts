@@ -73,4 +73,31 @@ describe('withTrainingLock', () => {
 
     expect(client.release).toHaveBeenCalledWith(true);
   });
+
+  it('runs one person at a time', async () => {
+    const client = {
+      query: vi.fn(async () => ({ rows: [] })),
+      release: vi.fn(),
+    };
+    vi.mocked(getClient).mockResolvedValue(client as never);
+    const order: string[] = [];
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+
+    const first = withTrainingLock('u1', async () => {
+      order.push('first starts');
+      await gate;
+      order.push('first ends');
+    });
+    const second = withTrainingLock('u1', async () => {
+      order.push('second starts');
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(order).toEqual(['first starts']);
+    open();
+    await Promise.all([first, second]);
+    expect(order).toEqual(['first starts', 'first ends', 'second starts']);
+  });
 });

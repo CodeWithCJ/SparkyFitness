@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
+import { workoutPlanTemplateLockKey } from '../utils/workoutPresetLocks.js';
 import {
   EXERCISE_ENTRY_MAX_SETS,
   MAX_CALENDAR_PLANS,
@@ -831,6 +832,12 @@ async function updatePlannedSetWeights(
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
+    // The plan's own lock, so a better week being saved cannot put back the
+    // weights it read earlier; the new timestamp also refuses one already read.
+    await client.query("SET LOCAL lock_timeout = '2s'");
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      workoutPlanTemplateLockKey(templateId),
+    ]);
     const result = await client.query(
       `UPDATE workout_plan_assignment_sets s
        SET weight = c.weight
@@ -852,6 +859,10 @@ async function updatePlannedSetWeights(
         `Only ${updated} of ${changes.length} planned set weights were updated; the plan may have changed. Review the plan and try again.`
       );
     }
+    await client.query(
+      'UPDATE workout_plan_templates SET updated_at = now() WHERE id = $1',
+      [templateId]
+    );
     await client.query(
       `UPDATE workout_plan_template_assignments
        SET proposals_applied_at = now()
