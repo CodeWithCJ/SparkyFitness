@@ -431,11 +431,7 @@ describe('GET /integrations/garmin/status', () => {
         ...provider,
         provider_type: 'garmin_personal',
         token_expires_at: tokenExpiresAt,
-      } as Awaited<
-        ReturnType<
-          typeof externalProviderRepository.getExternalDataProviderByUserIdAndProviderName
-        >
-      >);
+      } as never);
       vi.mocked(
         garminConnectService.checkGarminMicroserviceHealth
       ).mockResolvedValue(true);
