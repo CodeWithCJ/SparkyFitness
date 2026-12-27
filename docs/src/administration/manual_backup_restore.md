@@ -96,14 +96,7 @@ This process is for situations where the SparkyFitness application or its Docker
     This will extract `sparkyfitness_db_backup_YYYYMMDD_HHMMSS.sql.gz` and `sparkyfitness_uploads_backup_YYYYMMDD_HHMMSS.tar.gz` into the backup volume.
 
 5.  **Clear Existing Database and Uploads Data:**
-    **This step is destructive.** Ensure you have stopped the services and are confident in your backup.
-
-    *   **Clear `uploads` directory:**
-        Identify the Docker volume for your `SparkyFitnessServer`'s `uploads` directory (e.g., `sparkyfitness_server_uploads_data`).
-        ```bash
-        # Example: Assuming uploads volume is sparkyfitness_server_uploads_data
-        docker run --rm -v sparkyfitness_server_uploads_data:/uploads_volume ubuntu:latest rm -rf /uploads_volume/*
-        ```
+    **This step is destructive.** Ensure you have stopped the services and are confident in your backup. Clear the database first: its checks can stop you before anything is changed.
 
     *   **Clear PostgreSQL Database:**
         You need to drop and recreate the database. You can use a temporary PostgreSQL client container.
@@ -147,6 +140,13 @@ This process is for situations where the SparkyFitness application or its Docker
         docker run --rm --network ${DB_NETWORK} -e PGPASSWORD=${DB_PASSWORD} postgres:latest psql -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} -d ${DB_NAME} -c 'DROP OWNED BY CURRENT_USER'
         ```
 
+    *   **Set the current uploads aside:**
+        Only once the database is cleared, so a check above that stops you leaves the files in place. Identify the Docker volume for your `SparkyFitnessServer`'s `uploads` directory (e.g., `sparkyfitness_server_uploads_data`) and move its contents into a `_previous` folder in it, which you delete once the restore works (step 9):
+        ```bash
+        # Example: Assuming uploads volume is sparkyfitness_server_uploads_data
+        docker run --rm -v sparkyfitness_server_uploads_data:/uploads_volume ubuntu:latest sh -c 'mkdir /uploads_volume/_previous && find /uploads_volume -mindepth 1 -maxdepth 1 ! -name _previous -exec mv {} /uploads_volume/_previous/ \;'
+        ```
+
 6.  **Restore Database from Dump:**
     Use the `psql` command to restore the database from the extracted `.sql.gz` file.
 
@@ -188,6 +188,12 @@ This process is for situations where the SparkyFitness application or its Docker
 
     ```bash
     docker compose up -d
+    ```
+
+    Once the app shows the restored data and pictures, delete the uploads you set aside in step 5:
+
+    ```bash
+    docker run --rm -v sparkyfitness_server_uploads_data:/uploads_volume ubuntu:latest rm -rf /uploads_volume/_previous
     ```
 
 Your SparkyFitness instance should now be restored to the state of your chosen backup. Open the app and check that your diary shows the expected day.
