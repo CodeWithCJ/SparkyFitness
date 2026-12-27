@@ -799,6 +799,42 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
     fs.rmSync(retired, { recursive: true });
   });
 
+  it('leaves nothing under the staged name when removing it is cut short', async () => {
+    await resetLive();
+    const staged = fs.mkdtempSync(path.join(root, 'staged-'));
+    const retired = path.join(root, `retired-${Date.now()}`);
+    fs.mkdirSync(path.join(staged, 'food_images'));
+    fs.writeFileSync(path.join(staged, 'food_images', 'new.jpg'), 'new');
+    // The removal gets as far as the marker, then the process stops.
+    const rm = vi
+      .spyOn(fs.promises, 'rm')
+      .mockImplementationOnce(async (target) => {
+        for (const entry of fs.readdirSync(target as string)) {
+          fs.rmSync(path.join(target as string, entry), { recursive: true });
+        }
+        throw new Error('stopped');
+      });
+    try {
+      await expect(
+        backupService.swapUploads(staged, retired, async () => true)
+      ).rejects.toThrow('stopped');
+    } finally {
+      rm.mockRestore();
+    }
+
+    // Nothing a move taken up again would start over from.
+    expect(fs.existsSync(staged)).toBe(false);
+    expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+      'new.jpg',
+    ]);
+    for (const entry of fs.readdirSync(root)) {
+      if (entry.startsWith('restore-done-')) {
+        fs.rmSync(path.join(root, entry), { recursive: true });
+      }
+    }
+    fs.rmSync(retired, { recursive: true });
+  });
+
   it('takes a move stopped while moving restored entries in up where it stopped', async () => {
     await resetLive();
     const staged = fs.mkdtempSync(path.join(root, 'staged-'));

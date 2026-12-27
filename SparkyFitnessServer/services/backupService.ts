@@ -1108,7 +1108,15 @@ async function swapUploads(
       await fsp.rename(path.join(staged, entry), target);
     }
   }
-  await fsp.rm(staged, { recursive: true, force: true });
+  // Away from its name in one step first: a removal cut short could leave the
+  // folder without its marker, and a move taken up then would set the
+  // restored entries aside. A later restore clears what is left of it.
+  const done = path.join(
+    path.dirname(staged),
+    `${UPLOADS_STAGING_PREFIX}done-${randomBytes(6).toString('hex')}`
+  );
+  await fsp.rename(staged, done);
+  await fsp.rm(done, { recursive: true, force: true });
 }
 
 async function pathExists(file: string): Promise<boolean> {
