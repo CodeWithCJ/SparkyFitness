@@ -910,8 +910,10 @@ async function loadDump(
   );
   // Wait for psql in every case, so nothing goes on while it still runs.
   const [load, exit] = await Promise.allSettled([loaded, exited]);
-  if (load.status === 'rejected') throw load.reason;
+  // psql failing comes first: once it stopped, writing the rest of the dump
+  // fails too (EPIPE), which would hide psql's error.
   if (exit.status === 'rejected') throw exit.reason;
+  if (load.status === 'rejected') throw load.reason;
 }
 
 /**

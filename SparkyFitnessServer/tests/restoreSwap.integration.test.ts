@@ -1190,8 +1190,17 @@ exit $code
       const elsewhere = `${DB_NAME}_late_grant`;
       await admin.query(`CREATE DATABASE ${elsewhere} OWNER ${APP}`);
       try {
+        // Larger than a pipe holds, so psql stops while the dump is still
+        // being written to it, as with a real backup.
         const restoring = backupService.performRestore(
-          restoredArchive('in-place-late-grant.tar.gz')
+          archive(
+            'in-place-late-grant.tar.gz',
+            dump(
+              "CREATE TABLE t (v text);\nINSERT INTO t VALUES ('restored');\n" +
+                `-- ${'x'.repeat(100)}\n`.repeat(50_000)
+            ),
+            { 'food_images/new.jpg': 'new' }
+          )
         );
         // The restore unpacks the archive once the up-front check passed.
         while (
