@@ -114,7 +114,10 @@ function renderInChild(
       serialization: 'advanced',
       stdio: 'ignore',
     });
+    let settled = false;
     const finish = (result: PdfPageImagesResult) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       clearInterval(memoryCheck);
       child.kill('SIGKILL');
@@ -128,7 +131,10 @@ function renderInChild(
     }, MEMORY_CHECK_MS);
     child.once('message', (result) => finish(result as PdfPageImagesResult));
     child.once('error', failed);
-    child.once('exit', failed);
+    // Not 'exit': the child can be reaped while a large result is still being
+    // read from the pipe. The channel closes only once that has been read, so
+    // a message that was sent has arrived by now.
+    child.once('disconnect', failed);
     child.send(request, (error) => {
       if (error) failed();
     });
