@@ -34,6 +34,22 @@ While a live, interactive OpenAPI documentation (like Swagger UI) might be avail
 
 ## Detailed API Endpoints
 
+### Delete selected diary entries
+
+Send one `POST /api/food-entries/delete-selected` with diary write access. Use the calendar date shown in the diary and at least one ID. Put standalone diary entries in `foodEntryIds` and whole logged meals in `loggedMealIds`. Use the logged meal ID once for all its ingredients. Omitted arrays default to empty and duplicate IDs count once.
+
+```json
+{
+  "sourceDate": "2026-12-23",
+  "foodEntryIds": ["dbb049df-2ed5-4328-bf99-1af6a787b11e"],
+  "loggedMealIds": ["a1cc1ac8-deb4-4954-81a9-f11b028ddae0"]
+}
+```
+
+A `204` means the whole selection, including meal ingredients and linked drinks, was deleted and affected water totals were rebuilt. The food and recipe libraries stay unchanged. A missing entry, a date mismatch or a meal ingredient submitted on its own returns `409` and deletes nothing. An empty or malformed selection returns `400`.
+
+After a timeout, reload the diary before retrying. A repeated request for entries that were already deleted returns `409`. Older servers may return `404` for this route. Avoid falling back to a series of individual deletes, which can leave only part of the selection deleted.
+
 ### Copy meals within one diary
 
 **Breaking change.** The four older POST routes below have been removed. Update older mobile apps before upgrading the server. Integrations should send `POST /api/v2/meal-copies` with diary write access. Family copies between two diaries have separate routes and are unchanged.

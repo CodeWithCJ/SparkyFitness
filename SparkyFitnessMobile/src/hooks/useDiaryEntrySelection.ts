@@ -18,14 +18,12 @@ import { subscribeAccountChanged } from '../offline/events';
 import { isPendingEntryId } from '../offline/foodEntryHandOver';
 import { dropSupersededUpdate } from '../offline/foodEntryUpdateHandOver';
 import {
-  deleteFoodEntry,
+  deleteDiaryEntries,
   moveDiaryEntries,
   updateFoodEntry,
 } from '../services/api/foodEntriesApi';
-import {
-  deleteFoodEntryMeal,
-  updateFoodEntryMeal,
-} from '../services/api/foodEntryMealsApi';
+import { ApiError } from '../services/api/errors';
+import { updateFoodEntryMeal } from '../services/api/foodEntryMealsApi';
 import type { FoodEntry } from '../types/foodEntries';
 import { invalidateFoodCache } from './invalidateFoodCache';
 import {
@@ -47,6 +45,11 @@ function selectionKey(entry: FoodEntry) {
   return entry.food_entry_meal_id
     ? `meal:${entry.food_entry_meal_id}`
     : entry.id;
+}
+
+// A logged meal can appear once per ingredient in the diary response.
+function uniqueRows(entries: readonly FoodEntry[]) {
+  return new Map(entries.map((entry) => [selectionKey(entry), entry]));
 }
 
 type Action =
@@ -104,8 +107,12 @@ export function useDiaryEntrySelection({
   const moveEntries =
     enabled && moveSelection?.scope === scope ? moveSelection.entries : null;
   const selectedEntries = activeKeys
-    ? entries.filter(
-        (entry) => selectable(entry) && activeKeys.has(selectionKey(entry))
+    ? Array.from(
+        uniqueRows(
+          entries.filter(
+            (entry) => selectable(entry) && activeKeys.has(selectionKey(entry))
+          )
+        ).values()
       )
     : [];
 
@@ -153,9 +160,7 @@ export function useDiaryEntrySelection({
     if (busy.current || generation !== accountGeneration()) return;
     busy.current = true;
     setIsPending(true);
-    const uniqueEntries = new Map(
-      action.entries.map((entry) => [selectionKey(entry), entry])
-    );
+    const uniqueEntries = uniqueRows(action.entries);
     const foodEntryIds: string[] = [];
     const loggedMealIds: string[] = [];
     for (const entry of uniqueEntries.values()) {
@@ -218,18 +223,10 @@ export function useDiaryEntrySelection({
           }
         }
       } else {
-        for (const [key, entry] of uniqueEntries) {
-          if (generation !== accountGeneration()) return;
-          try {
-            if (entry.food_entry_meal_id) {
-              await deleteFoodEntryMeal(entry.food_entry_meal_id, serverConfig);
-            } else {
-              await deleteFoodEntry(entry.id, serverConfig);
-            }
-          } catch {
-            failed.add(key);
-          }
-        }
+        await deleteDiaryEntries(
+          { sourceDate: date, foodEntryIds, loggedMealIds },
+          serverConfig
+        );
       }
 
       if (generation !== accountGeneration()) return;
@@ -237,16 +234,23 @@ export function useDiaryEntrySelection({
         setSelection({ scope, keys: failed });
         Toast.show({
           type: 'error',
-          text1: t('diarySelection.deleteFailed', {
-            defaultValue: 'Some entries could not be deleted',
+          text1: t('diarySelection.timeFailed', {
+            defaultValue: 'Some times could not be updated',
           }),
           text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
         });
       } else {
         cancelSelection();
       }
-    } catch {
+    } catch (error) {
       if (generation === accountGeneration()) {
+        const unsupported =
+          action.kind === 'delete' &&
+          error instanceof ApiError &&
+          error.statusCode === 404 &&
+          error.body?.includes(
+            '<pre>Cannot POST /api/food-entries/delete-selected</pre>'
+          );
         Toast.show({
           type: 'error',
           text1:
@@ -254,10 +258,22 @@ export function useDiaryEntrySelection({
               ? t('diarySelection.moveFailed', {
                   defaultValue: 'Could not move entries',
                 })
-              : t('foodEntryView.errors.deleteFailed', {
-                  defaultValue: 'Failed to delete',
-                }),
-          text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
+              : action.kind === 'time'
+                ? t('diarySelection.timeFailed', {
+                    defaultValue: 'Some times could not be updated',
+                  })
+                : t('diarySelection.deleteUnconfirmed', {
+                    defaultValue: 'Could not confirm deletion',
+                  }),
+          text2: unsupported
+            ? t('diarySelection.deleteNeedsUpdate', {
+                defaultValue: 'Update the server to delete selected entries.',
+              })
+            : action.kind === 'delete'
+              ? t('diarySelection.checkDiary', {
+                  defaultValue: 'Check the diary before trying again.',
+                })
+              : t('common.tryAgain', { defaultValue: 'Please try again.' }),
         });
       }
     } finally {
@@ -265,6 +281,11 @@ export function useDiaryEntrySelection({
         invalidateFoodCache(queryClient, date);
         if (action.kind === 'move' && action.date !== date) {
           invalidateFoodCache(queryClient, action.date);
+        }
+        if (
+          action.kind === 'delete' ||
+          (action.kind === 'move' && action.date !== date)
+        ) {
           void queryClient.invalidateQueries({
             queryKey: waterIntakeRangeRootQueryKey,
           });

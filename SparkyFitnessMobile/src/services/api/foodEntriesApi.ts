@@ -2,6 +2,7 @@ import {
   supportsMealCopies,
   type MealCopyRequest,
   type LastCookedFoodEntry,
+  type DeleteDiaryEntriesBody,
   type MoveDiaryEntriesBody,
   type LastCookedFoodEntryResponse,
   type CopyReviewedFoodEntriesFromUserPayload,
@@ -224,6 +225,21 @@ export const deleteFoodEntry = async (
     serverConfig,
   });
 };
+
+export async function deleteDiaryEntries(
+  body: DeleteDiaryEntriesBody,
+  serverConfig: ServerConfig
+): Promise<void> {
+  await apiFetch<void>({
+    endpoint: '/api/food-entries/delete-selected',
+    serviceName: 'Food Entries API',
+    operation: 'delete selected diary entries',
+    method: 'POST',
+    body,
+    logResponseBody: false,
+    serverConfig,
+  });
+}
 
 export async function moveDiaryEntries(
   body: MoveDiaryEntriesBody,
