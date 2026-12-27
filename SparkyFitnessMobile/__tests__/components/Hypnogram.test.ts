@@ -3,6 +3,7 @@ import {
   buildRestlessSegments,
   getHypnogramWindow,
   hypnogramLanesToShow,
+  restlessSecondsInStages,
 } from '../../src/components/Hypnogram';
 import { buildStageEvent } from '../helpers/sleepFixtures';
 
@@ -259,6 +260,17 @@ describe('buildHypnogramSegments', () => {
         'awake',
       ]);
     });
+  });
+});
+
+describe('restlessSecondsInStages', () => {
+  test('counts only the part inside the stages, 0 when none is', () => {
+    const before = { t: '2026-08-22T22:00:00Z', end: '2026-08-22T22:02:00Z' };
+    const across = { t: '2026-08-22T22:59:00Z', end: '2026-08-22T23:01:00Z' };
+    expect(restlessSecondsInStages([before], contiguousStages())).toBe(0);
+    expect(restlessSecondsInStages([before, across], contiguousStages())).toBe(
+      60
+    );
   });
 });
 

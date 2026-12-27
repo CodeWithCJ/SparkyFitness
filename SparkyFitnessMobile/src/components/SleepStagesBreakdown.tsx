@@ -8,6 +8,7 @@ import { unstagedSleepSeconds } from '@workspace/shared';
 import type { SleepEntry } from '../types/sleep';
 import { formatSleepDuration } from '../utils/sleepDay';
 import { localizeSleepStage } from '../utils/sleepLocalization';
+import { restlessSecondsInStages } from './Hypnogram';
 
 interface StageDefinition {
   key: 'deep' | 'light' | 'rem' | 'asleep' | 'awake';
@@ -123,13 +124,6 @@ export const buildStageShares = (entry: SleepEntry): StageShare[] => {
   return shares;
 };
 
-/** Total restless time, or 0. Not a share: it happens during the other stages. */
-const restlessSeconds = (entry: SleepEntry): number =>
-  (entry.restless_segments ?? []).reduce((sum, span) => {
-    const ms = new Date(span.end).getTime() - new Date(span.t).getTime();
-    return ms > 0 ? sum + ms / 1000 : sum;
-  }, 0);
-
 const formatPercent = (percent: number, t: TFunction): string =>
   t('sleep.percentValue', { defaultValue: '{{percent}}%', percent });
 
@@ -151,7 +145,11 @@ const SleepStagesBreakdown: React.FC<SleepStagesBreakdownProps> = ({
   const restlessColor = useCSSVariable('--color-cat-amber') as string;
 
   const shares = buildStageShares(entry);
-  const restless = restlessSeconds(entry);
+  // Not a share of the night: it happens during the other stages.
+  const restless = restlessSecondsInStages(
+    entry.restless_segments,
+    entry.stage_events
+  );
   if (shares.length === 0) return null;
 
   return (

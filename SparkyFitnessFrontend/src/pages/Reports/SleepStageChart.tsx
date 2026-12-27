@@ -1,4 +1,5 @@
 import React from 'react';
+import { restlessSpansInWindow } from '@workspace/shared';
 import { useTranslation } from 'react-i18next';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { type SleepChartData, SLEEP_STAGE_COLORS } from '@/types';
@@ -113,15 +114,31 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
     );
   }
 
-  const restlessSegments = (sleepChartData.restless ?? [])
-    // Also drops a span whose dates do not parse.
-    .filter((span) => new Date(span.end).getTime() > new Date(span.t).getTime())
-    .map((span) => ({
-      id: `restless-${span.t}`,
-      stage_type: 'restless',
-      start_time: span.t,
-      end_time: span.end,
-    }));
+  const sortedSegments = sleepChartData.segments
+    .filter((segment) => STAGE_ROWS.includes(segment.stage_type)) // Filter out unknown stages
+    .sort(
+      (a, b) =>
+        new Date(a.start_time).getTime() - new Date(b.start_time).getTime()
+    );
+
+  const minTime = Math.min(
+    ...sortedSegments.map((s) => new Date(s.start_time).getTime())
+  );
+  const maxTime = Math.max(
+    ...sortedSegments.map((s) => new Date(s.end_time).getTime())
+  );
+  const totalDurationMs = maxTime - minTime;
+
+  const restlessSegments = restlessSpansInWindow(
+    sleepChartData.restless,
+    minTime,
+    maxTime
+  ).map(({ startMs, endMs }) => ({
+    id: `restless-${startMs}`,
+    stage_type: 'restless',
+    start_time: new Date(startMs).toISOString(),
+    end_time: new Date(endMs).toISOString(),
+  }));
   const rows = STAGE_ROWS.filter((stage) => {
     if (stage === 'restless') return restlessSegments.length > 0;
     return (
@@ -140,23 +157,8 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
     ])
   );
 
-  const sortedSegments = sleepChartData.segments
-    .filter((segment) => stageYPositions[segment.stage_type] !== undefined) // Filter out unknown stages
-    .sort(
-      (a, b) =>
-        new Date(a.start_time).getTime() - new Date(b.start_time).getTime()
-    );
-
   // Everything drawn as a bar; the axis and connecting lines use stages only.
   const barSegments = [...sortedSegments, ...restlessSegments];
-
-  const minTime = Math.min(
-    ...sortedSegments.map((s) => new Date(s.start_time).getTime())
-  );
-  const maxTime = Math.max(
-    ...sortedSegments.map((s) => new Date(s.end_time).getTime())
-  );
-  const totalDurationMs = maxTime - minTime;
 
   // Use a fixed width for the SVG to allow for zooming, similar to the Recharts approach
   const SVG_BASE_WIDTH = 800; // Base width for calculations, will be scaled by ResponsiveContainer

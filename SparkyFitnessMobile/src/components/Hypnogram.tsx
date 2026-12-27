@@ -1,5 +1,5 @@
 import { Canvas, RoundedRect } from '@shopify/react-native-skia';
-import type { RecordZone } from '@workspace/shared';
+import { restlessSpansInWindow, type RecordZone } from '@workspace/shared';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -176,18 +176,25 @@ export const buildRestlessSegments = (
   if (!window || window.endMs <= window.startMs || bounds.width <= 0) return [];
   const pixelsPerMs = bounds.width / (window.endMs - window.startMs);
 
-  return restless.flatMap((span) => {
-    const startMs = Math.max(new Date(span.t).getTime(), window.startMs);
-    const endMs = Math.min(new Date(span.end).getTime(), window.endMs);
-    // Also false when either instant did not parse.
-    if (!(endMs > startMs)) return [];
-    return [
-      {
-        x: (startMs - window.startMs) * pixelsPerMs,
-        width: Math.max(MIN_SEGMENT_WIDTH, (endMs - startMs) * pixelsPerMs),
-      },
-    ];
-  });
+  return restlessSpansInWindow(restless, window.startMs, window.endMs).map(
+    ({ startMs, endMs }) => ({
+      x: (startMs - window.startMs) * pixelsPerMs,
+      width: Math.max(MIN_SEGMENT_WIDTH, (endMs - startMs) * pixelsPerMs),
+    })
+  );
+};
+
+/** Restless seconds inside the stage window: what the chart draws and the total shows. */
+export const restlessSecondsInStages = (
+  restless: RestlessSegment[] | null | undefined,
+  stages: SleepStageEvent[]
+): number => {
+  const window = getHypnogramWindow(stages);
+  if (!window) return 0;
+  return restlessSpansInWindow(restless, window.startMs, window.endMs).reduce(
+    (sum, span) => sum + (span.endMs - span.startMs) / 1000,
+    0
+  );
 };
 
 const LANE_HEIGHT = 22;
@@ -230,7 +237,7 @@ const Hypnogram: React.FC<HypnogramProps> = ({ stages, restless, zone }) => {
   const { preferences } = usePreferences();
   const [chartWidth, setChartWidth] = useState(0);
 
-  const hasRestless = (restless?.length ?? 0) > 0;
+  const hasRestless = restlessSecondsInStages(restless, stages) > 0;
   const visibleLanes = useMemo(
     () =>
       hypnogramLanesToShow(stages).flatMap(

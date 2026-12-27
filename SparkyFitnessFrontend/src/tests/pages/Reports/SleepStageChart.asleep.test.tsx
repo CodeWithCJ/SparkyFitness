@@ -143,6 +143,25 @@ describe('SleepStageChart, restlessness', () => {
     expect(screen.queryByText(/Restlessness/)).toBeNull();
   });
 
+  it('keeps only the part of a span inside the stage window', () => {
+    const { container } = render(
+      <SleepStageChart
+        sleepChartData={{
+          ...chart(night),
+          restless: [
+            // Outside the edited night, then half inside it.
+            { t: '2026-10-23T22:00:00Z', end: '2026-10-23T22:05:00Z' },
+            { t: '2026-10-23T22:58:00Z', end: '2026-10-23T23:02:00Z' },
+          ],
+        }}
+      />
+    );
+    const bars = container.querySelectorAll('rect[fill="#FBBF24"]');
+    expect(bars.length).toBe(1);
+    expect(bars[0]?.getAttribute('x')).toBe('0');
+    expect(screen.getByText('0h 2m')).toBeInTheDocument();
+  });
+
   it('has no Restlessness row for a night without any', () => {
     render(<SleepStageChart sleepChartData={chart(night)} />);
     expect(screen.queryByText(/Restlessness/)).toBeNull();
