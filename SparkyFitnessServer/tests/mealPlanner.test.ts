@@ -246,7 +246,8 @@ describe('mealPlannerService', () => {
       'owner',
       'p1',
       { foodEntryMealId: 'fem1' },
-      'owner'
+      'owner',
+      expect.objectContaining({ planDate: expect.any(String) })
     );
   });
 
@@ -290,7 +291,8 @@ describe('mealPlannerService', () => {
       'owner',
       'p1',
       { foodEntryId: 'fe1' },
-      'delegate'
+      'delegate',
+      expect.objectContaining({ planDate: expect.any(String) })
     );
   });
 

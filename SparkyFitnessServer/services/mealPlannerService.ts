@@ -287,6 +287,15 @@ export async function deletePlannerLine(
   if (!(await deletePlannerRow(userId, id, actorId))) throw notFound();
 }
 
+/** The plan the diary entry was written from; the link only sticks to it. */
+function loggedVersion(row: {
+  plan_date: string;
+  quantity: number | null;
+  unit: string | null;
+}) {
+  return { planDate: row.plan_date, quantity: row.quantity, unit: row.unit };
+}
+
 /**
  * Logs a planned meal or food to the diary on its planned date. The line is
  * marked after the diary entry is made, only while still unlogged; if another
@@ -330,7 +339,8 @@ export async function logPlannerLine(
         userId,
         id,
         { foodEntryMealId: loggedId },
-        actorId
+        actorId,
+        loggedVersion(row)
       );
     } catch (error) {
       // The diary entry is not left without its planner link.
@@ -371,7 +381,8 @@ export async function logPlannerLine(
         userId,
         id,
         { foodEntryId: loggedId },
-        actorId
+        actorId,
+        loggedVersion(row)
       );
     } catch (error) {
       await foodEntryService.deleteFoodEntry(userId, loggedId);
