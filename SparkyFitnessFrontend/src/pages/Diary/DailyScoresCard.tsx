@@ -476,8 +476,10 @@ export const DailyScoresView = ({
           ? t('dailyScores.sparkySleepContributors', 'Sparky sleep breakdown')
           : t('dailyScores.sleepContributors', 'Your sleep contributors'),
       qualifier:
-        sleep.scoreSource === 'device' && sleep.score != null
-          ? t('dailyScores.sleepDeviceShort', 'Device score')
+        sleep.score != null && sleep.scoreSource
+          ? sleep.scoreSource === 'device'
+            ? t('dailyScores.sleepDeviceShort', 'Device score')
+            : t('dailyScores.sparkyScore', 'Sparky score')
           : undefined,
       metrics: sleep.parts.length > 0 ? sleepMetrics : [],
     },

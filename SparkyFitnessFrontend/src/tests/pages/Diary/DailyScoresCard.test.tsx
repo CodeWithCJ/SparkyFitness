@@ -161,6 +161,29 @@ describe('DailyScoresView', () => {
     expect(screen.getAllByText('Daily scores')).toHaveLength(1);
   });
 
+  it('identifies Sparky as the source of a calculated sleep score', () => {
+    const { sleep } = data();
+    render(
+      <DailyScoresView
+        data={data({
+          sleep: {
+            ...sleep,
+            score: 79,
+            scoreSource: 'sparky',
+            deviceScore: null,
+          },
+        })}
+      />
+    );
+
+    const card = within(screen.getByTestId('score-card-sleep'));
+    expect(card.getByText('Solid night')).toBeVisible();
+    expect(card.getByText('Sparky score')).toBeVisible();
+    expect(card.getByRole('button')).toHaveAccessibleDescription(
+      '79 out of 100. Solid night · Sparky score · Level 4 of 5'
+    );
+  });
+
   it('keeps a zero activity contribution visible', () => {
     const { strain } = data();
     render(
