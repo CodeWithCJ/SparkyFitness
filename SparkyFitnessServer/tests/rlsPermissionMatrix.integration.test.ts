@@ -17,17 +17,16 @@
  *
  * HOW TO RUN
  * ----------
- * It runs automatically whenever a database is actually reachable — locally as
- * part of `pnpm test` (creds from ../.env) and in the CI migration-check job —
- * so RLS regressions are caught before a PR. It uses the same DB env the server
+ * `pnpm run test:db` runs it locally (creds from ../.env), and so does the CI
+ * migration-check job. It uses the same DB env the server
  * uses (SPARKY_FITNESS_DB_* and SPARKY_FITNESS_APP_DB_*), pointed at a database
  * with the schema + `db/rls_policies.sql` applied (the server applies these on
  * boot). It seeds and deletes only its own synthetic `@example.test` users, but
  * still — do NOT point it at production data.
  *
  * The gate below does a real, short-timeout connection probe (not just an env
- * check), so it SKIPS cleanly when the database is missing OR not running — the
- * mocked unit suite, a contributor without a DB, or a stopped local Postgres —
+ * check), so it SKIPS cleanly when the database is missing OR not running — a
+ * contributor without a DB, or a stopped local Postgres —
  * instead of failing to connect. Set SKIP_RLS_MATRIX=1 to force-skip even when
  * a database is up.
  */
