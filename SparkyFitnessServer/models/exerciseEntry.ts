@@ -2,15 +2,10 @@ import {
   canReplaceMeasurement,
   CALORIE_BURN_DEDUP_MAX_ENTRIES_PER_DAY,
   EXERCISE_ENTRY_MAX_SETS,
-  compareByEntryTime,
-  deriveWorkoutSessionStatus,
   DEFAULT_EXERCISE_LOAD_CONVENTION,
-  earliestEntryTime,
   isAppLoggedWorkoutSource,
   type ExerciseEntryHrZonesInitializer,
-  type ExercisePresetEntries,
   type HeartRateSource,
-  type WorkoutSessionStatusSet,
   classifyActivitySport,
 } from '@workspace/shared';
 import { exerciseLockKey } from '../utils/exerciseLockKey.js';
@@ -2150,247 +2145,6 @@ async function deleteExerciseEntry(id: any, userId: any) {
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-/**
- * Row shape of the preset SELECT in the V1 diary path, taken from the shared
- * database schema so the columns stay in sync with it (#1995 phase 1). The
- * lifecycle columns must ride along so the status can be derived from the
- * same rows that define it.
- */
-type DiaryPresetEntryRow = Pick<
-  ExercisePresetEntries,
-  | 'id'
-  | 'workout_preset_id'
-  | 'name'
-  | 'description'
-  | 'notes'
-  | 'location'
-  | 'created_at'
-  | 'entry_date'
-  | 'source'
-  | 'finished_at'
-  | 'revision'
->;
-
-/**
- * Session child fields the status derivation reads on the V1 diary path. The
- * children are loosely shaped legacy rows; only the fields the derivation
- * touches are declared.
- */
-interface DiaryPresetChildExercise {
-  workout_plan_assignment_id?: string | null;
-  sets?: WorkoutSessionStatusSet[] | null;
-}
-
-async function getExerciseEntriesByDate(userId: any, selectedDate: any) {
-  const client = await getClient(userId);
-  try {
-    // 1. Fetch all exercise preset entries for the given date and user
-    const presetEntriesResult = await client.query(
-      `SELECT id, workout_preset_id, name, description, notes, created_at, source, location,
-              entry_date, finished_at, revision
-       FROM exercise_preset_entries
-       WHERE user_id = $1 AND entry_date = $2
-       ORDER BY created_at ASC`,
-      [userId, selectedDate]
-    );
-    const presetEntries = presetEntriesResult.rows;
-    // 2. Fetch all individual exercise entries for the given date and user
-    const individualEntriesResult = await client.query(
-      `SELECT
-         ee.*,
-         COALESCE(
-           (SELECT json_agg(set_data ORDER BY set_data.set_number)
-            FROM (
-              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
-              FROM exercise_entry_sets ees
-              WHERE ees.exercise_entry_id = ee.id
-            ) AS set_data
-           ), '[]'::json
-          ) AS sets,
-          ee.distance,
-          ee.avg_heart_rate
-        FROM exercise_entries ee
-        WHERE ee.user_id = $1 AND ee.entry_date = $2
-        ORDER BY ee.sort_order ASC, ee.created_at ASC`,
-      [userId, selectedDate]
-    );
-    const allExerciseEntries = individualEntriesResult.rows;
-    // Map to store grouped exercises
-    const groupedEntries = new Map();
-    // Initialize grouped entries with preset entries
-    presetEntries.forEach((preset: DiaryPresetEntryRow) => {
-      groupedEntries.set(preset.id, {
-        type: 'preset',
-        id: preset.id,
-        workout_preset_id: preset.workout_preset_id,
-        name: preset.name,
-        description: preset.description,
-        notes: preset.notes,
-        location: preset.location ?? null,
-        created_at: preset.created_at,
-        entry_date: preset.entry_date,
-        source: preset.source,
-        finished_at: preset.finished_at,
-        revision: preset.revision,
-        exercises: [], // This will hold the individual exercise entries
-        total_duration_minutes: 0, // Initialize total duration for the preset
-      });
-    });
-    // Batched lookup of activity details for every entry/preset on this day in one
-    // query, instead of one query per entry. Raw provider sync dumps (Garmin's
-    // full_activity_data/full_workout_data) come back with detail_data stripped —
-    // the diary only needs to know a raw dump exists (to offer it as an on-demand
-    // reference), not ship it inline; calculations must use the relational columns.
-    const {
-      byEntryId: activityDetailsByEntryId,
-      byPresetEntryId: activityDetailsByPresetId,
-    } =
-      await activityDetailsRepository.getActivityDetailsSummaryForEntriesAndPresets(
-        userId,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        allExerciseEntries.map((row: any) => row.id),
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        presetEntries.map((preset: any) => preset.id)
-      );
-
-    // Process individual exercise entries
-    const entriesWithDetails =
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      allExerciseEntries.map((row: any) => {
-        const activityDetails = activityDetailsByEntryId.get(row.id) || [];
-
-        const {
-          exercise_name,
-          category,
-          modality,
-          load_convention,
-          bodyweight_percentage,
-          calories_per_hour,
-          source,
-          source_id,
-          force,
-          level,
-          mechanic,
-          equipment,
-          primary_muscles,
-          secondary_muscles,
-          instructions,
-          images,
-          ...entryData
-        } = row;
-
-        return {
-          ...entryData,
-          image_url: row.image_url,
-          name: exercise_name,
-          exercise_snapshot: {
-            // Renamed from 'exercises' to 'exercise_snapshot' to avoid confusion with the grouping
-            id: entryData.exercise_id, // Add the exercise_id here
-            name: exercise_name,
-            category: category,
-            modality: modality,
-            load_convention: load_convention,
-            bodyweight_percentage: bodyweight_percentage,
-            calories_per_hour: calories_per_hour,
-            source: source,
-            source_id: source_id,
-            force: force,
-            level: level,
-            mechanic: mechanic,
-            equipment: equipment,
-            primary_muscles: primary_muscles,
-            secondary_muscles: secondary_muscles,
-            instructions: instructions,
-            images: images,
-          },
-          activity_details: activityDetails,
-        };
-      });
-    // Group exercises under their respective preset entries or as individual entries
-    const finalEntriesMap = new Map(); // Use a Map to ensure unique top-level entries
-    // Process individual exercise entries first, associating them with presets
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    entriesWithDetails.forEach((entry: any) => {
-      if (
-        entry.exercise_preset_entry_id &&
-        groupedEntries.has(entry.exercise_preset_entry_id)
-      ) {
-        const preset = groupedEntries.get(entry.exercise_preset_entry_id);
-        preset.exercises.push(entry);
-        preset.exercises.sort(
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (a: any, b: any) =>
-            (a.sort_order || 0) - (b.sort_order || 0) ||
-            // @ts-expect-error TS(2362): The left-hand side of an arithmetic operation must... Remove this comment to see the full error message
-            new Date(a.created_at) - new Date(b.created_at)
-        ); // Ensure sub-exercises are sorted
-        preset.total_duration_minutes += entry.duration_minutes || 0; // Sum duration for the preset
-      } else {
-        // Add individual exercises that are not part of any preset
-        finalEntriesMap.set(entry.id, {
-          type: 'individual',
-          ...entry,
-        });
-      }
-    });
-    // Now add the preset entries (which now contain their associated exercises) to the final list
-    for (const preset of groupedEntries.values()) {
-      preset.activity_details = activityDetailsByPresetId.get(preset.id) || [];
-      // #1995 phase 1 lifecycle: derive the session status from the same rows
-      // that define it. Never stored, so it can never drift from the data.
-      const finishedAt =
-        preset.finished_at instanceof Date
-          ? preset.finished_at.toISOString()
-          : preset.finished_at
-            ? String(preset.finished_at)
-            : null;
-      preset.finished_at = finishedAt;
-      preset.revision = Number(preset.revision ?? 1);
-      preset.status = deriveWorkoutSessionStatus({
-        source: preset.source,
-        finishedAt,
-        hasPlanAssignment: (preset.exercises || []).some(
-          (exercise: DiaryPresetChildExercise) =>
-            (exercise.workout_plan_assignment_id ?? null) !== null
-        ),
-        sets: (preset.exercises || []).flatMap(
-          (exercise: DiaryPresetChildExercise) => exercise.sets || []
-        ),
-      });
-      finalEntriesMap.set(preset.id, preset); // Add preset to map, overwriting if already present (shouldn't happen for presets)
-    }
-    const finalEntries = Array.from(finalEntriesMap.values()); // Convert map values to an array
-
-    const getEntryTime = (entry: any) => {
-      if (entry.type === 'individual') {
-        return entry.entry_time || null;
-      }
-      if (entry.type === 'preset') {
-        return earliestEntryTime(entry.exercises || []);
-      }
-      return null;
-    };
-
-    // Entries with a time sort chronologically first; the rest keep the old
-    // sort_order + created_at ordering
-    finalEntries.sort(
-      (a, b) =>
-        compareByEntryTime(getEntryTime(a), getEntryTime(b)) ||
-        (a.sort_order || 0) - (b.sort_order || 0) ||
-        // @ts-expect-error TS(2362): Date arithmetic
-        new Date(a.created_at) - new Date(b.created_at)
-    );
-    log(
-      'debug',
-      `getExerciseEntriesByDate: Returning grouped entries for user ${userId} on ${selectedDate}:`,
-      finalEntries
-    );
-    return finalEntries;
-  } finally {
-    client.release();
-  }
-}
 
 /** A route, laps or time in zone: what the web activity card draws. */
 const hasCardDataSql = (alias: string) => `(
@@ -3344,7 +3098,6 @@ export { updateExerciseEntriesDateByPresetEntryIdWithClient };
 export { getWorkoutPlanAssignmentIdByPresetEntryIdWithClient };
 export { deleteExerciseEntriesByPresetEntryIdWithClient };
 export { deleteExerciseEntry };
-export { getExerciseEntriesByDate };
 export { getExerciseProgressData };
 export { getExerciseHistory };
 export { getBestSetForExercise };
@@ -3384,7 +3137,6 @@ export default {
   getWorkoutPlanAssignmentIdByPresetEntryIdWithClient,
   deleteExerciseEntriesByPresetEntryIdWithClient,
   deleteExerciseEntry,
-  getExerciseEntriesByDate,
   getExerciseProgressData,
   getExerciseHistory,
   getBestSetForExercise,
