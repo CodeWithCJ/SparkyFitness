@@ -22,6 +22,11 @@ import { hasVisibleScores } from './dailyScoresVisibility';
 import { useDailyScores } from '@/hooks/Reports/useReports';
 import ChallengeStandingsCard from './ChallengeStandingsCard';
 import MealCard from './MealCard';
+import DiarySelectionActions from './DiarySelectionActions';
+import {
+  type DiarySelection,
+  rowKey,
+} from '@/hooks/Diary/useDiarySelectionActions';
 import ExerciseCard from './ExerciseCard';
 import DailyCompletenessBar from './DailyCompletenessBar';
 import DiaryWidgetGrid, { type DiaryWidget } from './DiaryWidgetGrid';
@@ -418,6 +423,34 @@ const Diary = () => {
     [availableMealTypes]
   );
 
+  const [selection, setSelection] = useState<DiarySelection>({
+    rows: null,
+    busy: false,
+  });
+  useOnChange([activeUserId, selectedDate], () =>
+    setSelection({ rows: null, busy: false })
+  );
+  // Keep the checked rows in sync with refetches and changes to visible meals.
+  if (selection.rows && !selection.busy) {
+    const remaining = new Map(
+      [...selection.rows].filter(([key, row]) => {
+        const entries = row.meal ? foodEntryMeals : foodEntries;
+        return (
+          visibleMealTypes.some((type) => type.id === row.typeId) &&
+          entries?.some(
+            (entry) =>
+              rowKey(entry.id, row.meal) === key &&
+              (!entry.meal_type_id || entry.meal_type_id === row.typeId)
+          )
+        );
+      })
+    );
+    if (remaining.size !== selection.rows.size)
+      setSelection((previous) =>
+        previous === selection ? { rows: remaining, busy: false } : previous
+      );
+  }
+
   // Some Garmin sync fields (e.g. lactate_threshold, fitness_age) can create a
   // daily_health_metrics row for a date even when none of the metrics this
   // card actually displays came back populated (no real wearable, FIT-only
@@ -549,6 +582,8 @@ const Diary = () => {
         seamless: true,
         render: () => (
           <MealCard
+            selection={selection}
+            onSelectionChange={setSelection}
             copyTimeChoice={copyTimeChoice}
             onEditCopyPreference={() => setEditingCopyFor(activeUserId)}
             meal={{
@@ -656,6 +691,7 @@ const Diary = () => {
     summaryData?.calorieBalance,
     calorieGoalPreference,
     visibleMealTypes,
+    selection,
     availableMealTypes,
     activeUserId,
     copyTimeChoice,
@@ -703,6 +739,16 @@ const Diary = () => {
         </div>
       </div>
 
+      {selection.rows && (
+        <DiarySelectionActions
+          key={JSON.stringify([activeUserId, selectedDate])}
+          rows={selection.rows}
+          busy={selection.busy}
+          sourceDate={selectedDate}
+          timeChoice={dateCopyChoice}
+          update={setSelection}
+        />
+      )}
       <YearInReviewCard />
 
       <DailyCompletenessBar date={selectedDate} />

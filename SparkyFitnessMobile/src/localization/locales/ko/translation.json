@@ -1925,7 +1925,6 @@
     "journalOptional": "일기 (선택)",
     "journalPlaceholder": "추가하고 싶은 생각이나 감정이 있나요?",
     "reminderOfferTitle": "매일 알려 드릴까요?",
-    "reminderOfferBody": "매일 저녁 체크인 알림을 받아요. 시간 변경이나 알림 추가는 설정 → 앱 설정 → 알림에서 할 수 있어요.",
     "reminderOfferAccept": "알림 받기",
     "ratingsUnsupported": "서버가 아직 에너지와 집중력을 저장하지 않아요. 저장하려면 SparkyFitness를 업데이트하세요.",
     "loggingForDate": "{{date}} 기록 중",
@@ -4982,7 +4981,6 @@
       "exercise": "운동",
       "workoutPreset": "운동 프리셋",
       "exerciseRoutine": "운동 루틴",
-      "browse": "둘러보기",
       "foods": "음식",
       "meals": "식사",
       "mealPlans": "식단 계획",
@@ -9343,14 +9341,9 @@
     "numberOfBabies": "태아 수"
   },
   "foodEntryCopy": {
-    "success": "식사를 복사했어요",
     "failed": "식사를 복사하지 못했어요",
     "foodSuccess": "음식을 복사했어요",
-    "foodFailed": "음식을 복사하지 못했어요",
-    "successDays_other": "식사를 {{count}}개 날짜에 복사했어요",
-    "failedDaysList": "복사되지 않음: {{days}}",
-    "confirmedDays_other": "{{count}}일 중 {{copied}}일 확인됨",
-    "checkDays": "다시 시도하기 전에 일지를 확인하세요: {{days}}"
+    "foodFailed": "음식을 복사하지 못했어요"
   },
   "copyFromYesterday": {
     "title": "어제 기록 복사",
@@ -13391,12 +13384,9 @@
     "now": "현재 시간 사용",
     "times": "원래 시간 유지",
     "warning": "원래 복사가 이미 저장됐을 수 있어요. 안전하게 다시 시도하거나, 현재 선택한 항목으로 새 복사를 시작하세요. 새로 복사하면 같은 음식이 한 번 더 추가될 수 있어요.",
-    "legacyTitle": "이전 버전 서버 감지됨",
-    "legacy": "이 서버는 선택한 항목의 일부만 복사할 수 있어요. 다시 시도하면 중복 항목이 추가될 수 있어요. 다시 복사하기 전에 일지를 확인하세요.",
     "all": "모든 식사",
     "retry": "원래 복사 다시 시도",
     "new": "새 복사 시작",
-    "continue": "계속",
     "replayed": "이미 저장되어 있어요. 추가된 항목은 없어요.",
     "result": "{{copied}}개 복사됨 · 빈 식사 {{skipped}}개 건너뜀",
     "uncertain": "일지를 확인하거나 원래 복사를 다시 시도하세요.",

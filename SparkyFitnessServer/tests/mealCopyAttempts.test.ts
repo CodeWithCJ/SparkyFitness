@@ -58,6 +58,62 @@ function fixture() {
 }
 
 describe('atomic copy retries', () => {
+  it('allows separate batches and keeps the original IDs when a selection overlaps a lost copy', async () => {
+    const { run, lose, choose, submit } = fixture();
+    const selection = {
+      kind: 'entries' as const,
+      sourceDate,
+      targetDate,
+      targetMealTypeId: breakfast,
+      foodEntryIds: [randomUUID()],
+      loggedMealIds: [randomUUID()],
+      useCurrentTime: true,
+    };
+    const original = await lose(selection);
+    selection.foodEntryIds.length = 0;
+    await run({
+      ...selection,
+      foodEntryIds: [randomUUID()],
+      loggedMealIds: [],
+    });
+    expect(choose).not.toHaveBeenCalled();
+    await run(selection);
+    expect(choose).toHaveBeenCalledWith(original);
+    expect(submit).toHaveBeenLastCalledWith(original);
+  });
+
+  it('requires row support when replacing an uncertain whole meal with selected entries', async () => {
+    const { run, lose, action, choose, submit } = fixture();
+    await lose();
+    choose.mockResolvedValueOnce('new');
+    action.supportsAtomic.mockResolvedValueOnce(false);
+    await expect(
+      run({
+        kind: 'entries',
+        sourceDate,
+        targetDate,
+        targetMealTypeId: breakfast,
+        foodEntryIds: [randomUUID()],
+        loggedMealIds: [],
+        useCurrentTime: true,
+      })
+    ).rejects.toThrow(MealCopyUpgradeRequired);
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks the entries capability separately from whole meals', async () => {
+    const previous = async () => ({ atomic: true });
+    expect(await supportsMealCopies(previous, String)).toBe(true);
+    expect(await supportsMealCopies(previous, String, true)).toBe(false);
+    expect(
+      await supportsMealCopies(
+        async () => ({ atomic: true, entries: true }),
+        String,
+        true
+      )
+    ).toBe(true);
+  });
+
   it('remembers the complete selection across tools, changes of time, and rejected retries', async () => {
     const { run, submit, choose, lose, action } = fixture();
     const dates = [...meal.targetDates].reverse();

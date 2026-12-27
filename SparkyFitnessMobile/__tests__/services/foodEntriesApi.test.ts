@@ -1,6 +1,7 @@
 import {
   createFoodEntry,
   updateFoodEntry,
+  deleteDiaryEntries,
   deleteFoodEntry,
   canCopyMealsAtomically,
   copyReviewedFoodEntriesFromUser,
@@ -480,6 +481,30 @@ describe('foodEntriesApi', () => {
     });
   });
 
+  it('posts the complete diary selection to the displayed server without a per-row fallback', async () => {
+    const server = { id: 'test', url: 'https://example.com', apiKey: 'key' };
+    const body = {
+      sourceDate: '2026-11-24',
+      foodEntryIds: ['oats'],
+      loggedMealIds: ['shake'],
+    };
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 404,
+      headers: { get: () => null },
+      text: async () => 'Not found',
+    });
+
+    await expect(deleteDiaryEntries(body, server)).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch).toHaveBeenCalledWith(
+      'https://example.com/api/food-entries/delete-selected',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(body) })
+    );
+  });
+
   describe('deleteFoodEntry', () => {
     const testConfig: ServerConfig = {
       id: 'test-id',
@@ -555,6 +580,26 @@ describe('foodEntriesApi', () => {
       expect(mockFetch).toHaveBeenCalledWith(
         'https://example.com/api/v2/meal-copies/capabilities',
         expect.objectContaining({ method: 'GET' })
+      );
+    });
+
+    test('requires explicit selected-entry support only for selected copies', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ atomic: true }),
+      });
+      await expect(canCopyMealsAtomically(testConfig)).resolves.toBe(true);
+      await expect(canCopyMealsAtomically(testConfig, true)).resolves.toBe(
+        false
+      );
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ atomic: true, entries: true }),
+      });
+      await expect(canCopyMealsAtomically(testConfig, true)).resolves.toBe(
+        true
       );
     });
 
