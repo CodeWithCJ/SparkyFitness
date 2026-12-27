@@ -34,6 +34,22 @@ While a live, interactive OpenAPI documentation (like Swagger UI) might be avail
 
 ## Detailed API Endpoints
 
+### Delete selected diary entries
+
+Send one `POST /api/food-entries/delete-selected` with diary write access. Use the calendar date shown in the diary and at least one ID. Put standalone diary entries in `foodEntryIds` and whole logged meals in `loggedMealIds`. Use the logged meal ID once for all its ingredients. Omitted arrays default to empty and duplicate IDs count once.
+
+```json
+{
+  "sourceDate": "2026-12-23",
+  "foodEntryIds": ["dbb049df-2ed5-4328-bf99-1af6a787b11e"],
+  "loggedMealIds": ["a1cc1ac8-deb4-4954-81a9-f11b028ddae0"]
+}
+```
+
+A `204` means the whole selection, including meal ingredients and linked drinks, was deleted and affected water totals were rebuilt. The food and recipe libraries stay unchanged. A missing entry, a date mismatch or a meal ingredient submitted on its own returns `409` and deletes nothing. An empty or malformed selection returns `400`.
+
+After a timeout, reload the diary before retrying. A repeated request for entries that were already deleted returns `409`. Older servers may return `404` for this route. Avoid falling back to a series of individual deletes, which can leave only part of the selection deleted.
+
 ### Copy meals within one diary
 
 **Breaking change.** The four older POST routes below have been removed. Update older mobile apps before upgrading the server. Integrations should send `POST /api/v2/meal-copies` with diary write access. Family copies between two diaries have separate routes and are unchanged.
@@ -61,6 +77,24 @@ For a yesterday copy, set `sourceDate` to the calendar day before the destinatio
 
 To use the current time, set `useCurrentTime` to `true` with a single destination. Optionally provide an IANA time zone in `copyTimezone`.
 
+#### Copy selected diary rows
+
+Check that `GET /api/v2/meal-copies/capabilities` returns `entries: true` before offering individual rows. Select at least one standalone food entry or logged meal from the source date. A logged meal is copied with all its ingredients and counts as one row. An unavailable row or a meal ingredient submitted on its own returns `409` and nothing is copied.
+
+```json
+{
+  "client_id": "e4097390-1198-4df2-b186-e84eb4eab67e",
+  "expectedOwnerId": "a75f8943-0c63-4da6-8b3e-753890dbb4d8",
+  "kind": "entries",
+  "sourceDate": "2026-10-01",
+  "foodEntryIds": ["8bc8ed0f-ba33-403b-9c93-a129ce9a3643"],
+  "loggedMealIds": ["74a615dc-28c8-4a95-892d-dfe7bb88b01c"],
+  "targetDate": "2026-10-02",
+  "targetMealTypeId": "729469d2-37ee-484f-81a7-459591d32fd5",
+  "useCurrentTime": true
+}
+```
+
 #### Copy a day
 
 ```json
@@ -73,7 +107,7 @@ To use the current time, set `useCurrentTime` to `true` with a single destinatio
 }
 ```
 
-The server commits the whole selection together. A new copy returns `201` with counts of destination meals, for example `{"copied":1,"skippedEmpty":0,"replayed":false}`. If the response is lost, resend the same request including its original IDs. A committed retry returns `200` with the original counts and `replayed: true`. A changed selection under the same ID or a different active diary returns `409`. Check the diary before starting a new copy.
+The server commits the whole selection together. A new copy returns `201` with counts of selected rows for `entries` or destination meals for `meal` and `day`, for example `{"copied":1,"skippedEmpty":0,"replayed":false}`. If the response is lost, resend the same request including its original IDs. A committed retry returns `200` with the original counts and `replayed: true`. A changed selection under the same ID or a different active diary returns `409`. Check the diary before starting a new copy.
 
 ### Goals API migration
 
@@ -86,6 +120,27 @@ The `/api/user-goals` alias has been removed. Otherwise authorized requests to t
 | `POST /api/user-goals/manage-timeline` | `POST /api/goals/manage-timeline` |
 
 Keep the same credentials, query parameters (including `end_date` and `adjust`) and JSON body. Response formats are unchanged.
+
+### Exercise diary migration
+
+Before upgrading, replace `GET /api/exercise-entries/by-date` with `GET /api/v2/exercise-entries/by-date?selectedDate=2026-12-25`. The old path returns `404` without a redirect. Keep the same credentials, the required `selectedDate` (`YYYY-MM-DD`) and the optional `userId` (a UUID for a diary you can access).
+
+Both versions return a JSON array of sessions. For `type: "individual"`, read the entry directly. For `type: "preset"`, read the workout summary and iterate its `exercises` array. An empty day returns `[]`.
+
+- Read each child's name from `exercise_snapshot.name`. If the saved name is missing, `exercise_snapshot` is null and the entry still includes its sets. Snapshot lists such as `primary_muscles` are parsed arrays or null. Use the entry's `source` instead of `exercise_snapshot.source`.
+- Use `exerciseSessionResponseSchema` in `shared/src/schemas/api/ExerciseEntries.api.zod.ts` for the v2 fields. Extra database columns such as `user_id` and `sort_order` are omitted. When calorie deduplication is active, entries may include `calorie_counted` and `deduplicated_by`.
+- Sessions with a time come first, using the earliest child time for a workout. Creation time breaks ties and orders untimed sessions.
+
+### Food and exercise deletion migration
+
+For `DELETE /api/foods/{id}` and `DELETE /api/exercises/{id}`, replace `forceDelete` with `mode` before upgrading. Any request that includes `forceDelete` now returns `400` without changing the library or diary, even if it also includes a valid `mode`.
+
+| Previous query | Current query | Effect |
+| --- | --- | --- |
+| `forceDelete=false` or no flag | `mode=delete` (default) | Remove the library item and keep past diary entries. |
+| `forceDelete=true` | `mode=delete_with_history` | Also remove the caller's own diary entries for that item. |
+
+Use `mode=hide` to remove an item from search while keeping it in existing meals, plans and workouts. If another user still references the item, deletion falls back to hiding it. Check the response's `status` for the operation performed.
 
 ### Food Assistant State
 

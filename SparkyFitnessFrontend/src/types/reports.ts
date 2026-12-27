@@ -125,7 +125,7 @@ export interface ExerciseDashboardData extends ExerciseDashboardSummary {
   prProgressionData: {
     [exerciseName: string]: {
       date: string;
-      oneRM: number;
+      oneRM: number | null;
       maxWeight: number;
       maxReps: number;
     }[];

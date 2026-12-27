@@ -39,11 +39,7 @@ import WorkoutNotesField from './WorkoutNotesField';
 import { measureAnchoredMenuTrigger, type AnchorRect } from './AnchoredMenu';
 import { useExerciseStats } from '../hooks/useExerciseStats';
 import type { GetImageSource } from '../hooks/useExerciseImageSource';
-import {
-  distanceFromKm,
-  storedWeightInUnit,
-  weightToKg,
-} from '../utils/unitConversions';
+import { storedWeightInUnit, weightToKg } from '../utils/unitConversions';
 import { formatLocalizedNumber } from '../localization';
 import { parseDecimalInput } from '../utils/numericInput';
 import {
@@ -59,6 +55,7 @@ import {
   isMetricClampedToRpe,
   isWeightDistanceModality,
   isWeightDurationModality,
+  setDistanceFromKm,
   setDistanceUnitLabel,
   plateTargetKg,
   rendersCardioEffortForm,
@@ -83,6 +80,7 @@ import {
   isBodyweightModality,
   usesBarbell,
   type GymMachineResponse,
+  ownDistanceUnit,
 } from '@workspace/shared';
 import { useBodyWeightKg } from '../hooks/useBodyWeightKg';
 import {
@@ -370,7 +368,7 @@ function ActiveWorkoutExerciseCard({
   metricColumn,
   weightUnit,
   entryDate,
-  distanceUnit = 'km',
+  distanceUnit: workoutDistanceUnit = 'km',
   onSwitchUnit,
   unitSwitched,
   cardioFormEnabled = true,
@@ -462,6 +460,9 @@ function ActiveWorkoutExerciseCard({
     isBodyweightModality(modality)
   );
   const durationLike = isDurationModality(modality);
+  // The exercise's own distance unit (#4307) wins over the workout's switch.
+  const ownUnit = ownDistanceUnit(exercise.exercise_snapshot);
+  const distanceUnit = ownUnit ?? workoutDistanceUnit;
   const cardioForm =
     cardioFormEnabled &&
     rendersCardioEffortForm(exercise.exercise_snapshot, exercise.sets.length);
@@ -887,16 +888,14 @@ function ActiveWorkoutExerciseCard({
     if (cardioForm) {
       const firstCardioSet = exercise.sets[0];
       if (firstCardioSet?.duration != null) {
-        cardioParts.push(
-          `${formatLocalizedNumber(firstCardioSet.duration / 60, { maximumFractionDigits: 1 })} min`
-        );
+        cardioParts.push(formatDurationSeconds(firstCardioSet.duration));
       }
       if (firstCardioSet?.distance != null) {
         const dist = formatLocalizedNumber(
-          distanceFromKm(firstCardioSet.distance, distanceUnit),
+          setDistanceFromKm(firstCardioSet.distance, distanceUnit),
           { maximumFractionDigits: 2 }
         );
-        cardioParts.push(`${dist} ${distanceUnit === 'miles' ? 'mi' : 'km'}`);
+        cardioParts.push(`${dist} ${setDistanceUnitLabel(distanceUnit)}`);
       }
     }
     const totalDurationSec = durationLike
@@ -1973,7 +1972,9 @@ function ActiveWorkoutExerciseCard({
             exerciseName={name}
             mode={mode}
             distanceUnit={distanceUnit}
-            onSwitchUnit={readOnly ? undefined : onSwitchUnit}
+            onSwitchUnit={
+              readOnly || ownUnit != null ? undefined : onSwitchUnit
+            }
             unitSwitched={unitSwitched?.distance}
             assumed={assumedSetValues?.[0] ?? null}
             state={((): SetRowState => {
@@ -2023,9 +2024,7 @@ function ActiveWorkoutExerciseCard({
                 </Text>
                 {(readOnly || isLive) && modality === 'duration_distance' && (
                   <Text className="flex-1 text-center text-xs font-semibold uppercase text-text-muted">
-                    {distanceUnit === 'miles'
-                      ? t('workout.mi', { defaultValue: 'mi' })
-                      : t('workout.km', { defaultValue: 'km' })}
+                    {setDistanceUnitLabel(distanceUnit)}
                   </Text>
                 )}
               </>
@@ -2036,7 +2035,7 @@ function ActiveWorkoutExerciseCard({
                     <UnitChip
                       kind="weight"
                       weightUnit={weightUnit}
-                      distanceUnit={distanceUnit}
+                      distanceUnit={workoutDistanceUnit}
                       carry={weightDistance}
                       switched={unitSwitched?.weight ?? false}
                       onPress={() => onSwitchUnit('weight')}
@@ -2051,7 +2050,7 @@ function ActiveWorkoutExerciseCard({
                   <UnitChip
                     kind="distance"
                     weightUnit={weightUnit}
-                    distanceUnit={distanceUnit}
+                    distanceUnit={workoutDistanceUnit}
                     carry
                     switched={unitSwitched?.distance ?? false}
                     onPress={() => onSwitchUnit('distance')}

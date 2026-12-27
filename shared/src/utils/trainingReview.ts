@@ -1,7 +1,7 @@
 import { normalizeMuscleList } from '../constants/exerciseTaxonomy.ts';
 import { addDays } from './timezone.ts';
 import { isWarmupSetType } from './dropSetCalculator.ts';
-import { epleyOneRepMaxKg } from './exerciseLoad.ts';
+import { ONE_REP_MAX_MAX_REPS, epleyOneRepMaxKg } from './exerciseLoad.ts';
 import { ADAPTIVE_HIGH_RPE, ADAPTIVE_LOW_RIR } from './adaptiveCoaching.ts';
 import {
   primaryMusclesOf,
@@ -71,8 +71,6 @@ export interface TrainingReview {
 export const STALL_IMPROVEMENT_RATIO = 1.01;
 /** Consecutive non-improving sessions before a lift is reported as stalled. */
 export const STALL_MIN_SESSIONS = 2;
-/** Estimated 1RM from very high reps is unreliable, so those sets are ignored. */
-const MAX_REPS_FOR_ESTIMATE = 12;
 /** Fewer sessions than this is not a trend. */
 export const TRAINING_REVIEW_MIN_SESSIONS = 3;
 
@@ -125,7 +123,7 @@ export function bestSetOneRepMaxKg(
   for (const set of sets) {
     if (isWarmupSetType(set.set_type)) continue;
     const reps = Number(set.reps) || 0;
-    if (reps <= 0 || reps > MAX_REPS_FOR_ESTIMATE) continue;
+    if (reps <= 0 || reps > ONE_REP_MAX_MAX_REPS) continue;
     best = Math.max(best, epleyOneRepMaxKg(loadOf(set), reps));
   }
   return best;

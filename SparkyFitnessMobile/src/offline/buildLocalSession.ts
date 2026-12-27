@@ -16,6 +16,7 @@ function snapshotOf(exercise: Exercise): SessionSnapshot {
     name: exercise.name,
     category: exercise.category ?? null,
     modality: exercise.modality ?? null,
+    distance_unit: exercise.distance_unit ?? null,
     images: exercise.images ?? null,
     primary_muscles: exercise.primary_muscles ?? null,
     secondary_muscles: exercise.secondary_muscles ?? null,

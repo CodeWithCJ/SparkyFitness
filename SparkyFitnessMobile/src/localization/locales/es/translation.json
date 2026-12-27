@@ -634,7 +634,9 @@
     "lunch": "Almuerzo",
     "snacks": "Tentempiés",
     "dinner": "Cena",
-    "other": "Otro"
+    "other": "Otro",
+    "defaultLabel": "{{name}} (por defecto)",
+    "customLabel": "{{name}} (personalizado)"
   },
   "mealTypeSettings": {
     "reorder": "Reordenar {{name}}",
@@ -846,7 +848,6 @@
       "exercise": "Ejercicio",
       "workoutPreset": "Plantilla de entrenamiento",
       "exerciseRoutine": "Rutina de ejercicio",
-      "browse": "Explorar",
       "foods": "Alimentos",
       "meals": "Comidas",
       "exercises": "Ejercicios",
@@ -978,7 +979,8 @@
     "saturatedFatCompact": "Grasa sat",
     "alcohol": "Alcohol",
     "caffeine": "Cafeína",
-    "waterContent": "Contenido de agua"
+    "waterContent": "Contenido de agua",
+    "addedSugars": "Azúcares añadidos"
   },
   "nutrition": {
     "protein": "proteínas",
@@ -1588,7 +1590,6 @@
     }
   },
   "foodEntryCopy": {
-    "success": "Comida copiada",
     "failed": "No se pudo copiar la comida",
     "foodSuccess": "Alimento copiado",
     "foodFailed": "No se pudo copiar el alimento"
@@ -3558,6 +3559,10 @@
       "qid": "4 veces al día (QID)",
       "prn": "Según sea necesario",
       "custom": "Personalizado"
+    },
+    "stock": {
+      "servings": "porciones",
+      "units": "unidades"
     }
   },
   "pregnancy": {
@@ -8084,7 +8089,6 @@
     "energyOutOfFive": "Energía {{value}}/5",
     "focusOutOfFive": "Concentración {{value}}/5",
     "reminderOfferTitle": "¿Recordarme a diario?",
-    "reminderOfferBody": "Recibe un recordatorio cada noche para hacer tu registro. Puedes cambiar la hora o añadir más en Ajustes → Ajustes de la aplicación → Notificaciones.",
     "reminderOfferAccept": "Recordarme"
   },
   "customNutrients": {
@@ -10966,7 +10970,7 @@
     "recipeYield_many": "Esta receta produce {{servings}} porciones",
     "recipeYield_other": "Esta receta produce {{servings}} porciones",
     "removeIngredient": "Quitar {{name}}",
-    "confirmAllSuggested": "Confirmar todas las sugerencias",
+    "confirmAllSuggested": "Confirmar todo lo sugerido",
     "perServingPreview": "Por ración",
     "macroProteinShort": "P {{value}} g",
     "macroCarbsShort": "C {{value}} g",
@@ -10976,7 +10980,8 @@
     "macroFatVerbose": "{{value}} g grasa",
     "perServingSuffix": "per ración",
     "matchingProgress": "Coincidente {{done}}/{{total}}…",
-    "suggestingProgress": "Sugerido {{done}}/{{total}}…"
+    "suggestingProgress": "Sugerido {{done}}/{{total}}…",
+    "syncAddedSugars": "Azúcares añadidos"
   },
   "toolfallback": {
     "used": "Herramienta usada",
@@ -12395,5 +12400,15 @@
     "include": "Usar en estimación de VO2 máx",
     "hint": "Desactiva esto para una carrera de competición, trail o con lectura errónea de frecuencia cardíaca. Se seguirá contando como carrera en todo lo demás.",
     "saveFailed": "Error al actualizar la estimación de VO2 máx"
+  },
+  "mealCopy": {
+    "retryTitle": "¿Reintentar la copia original?",
+    "now": "Usar la hora actual",
+    "times": "Mantener las horas originales",
+    "new": "Iniciar nueva copia",
+    "all": "Todas las comidas"
+  },
+  "mfaSetup": {
+    "continue": "Continuar"
   }
 }

@@ -848,6 +848,10 @@ async function getSleepEntriesByUserIdAndDateRange(
             se.record_utc_offset_minutes,
             se.created_at,
             se.updated_at,
+            jsonb_path_query_array(
+                se.overnight_series,
+                '$.restless[*] ? (exists(@.end))'
+            ) AS restless_segments,
             COALESCE(
                 json_agg(sse.* ORDER BY sse.start_time) FILTER (WHERE sse.id IS NOT NULL),
                 '[]'::json

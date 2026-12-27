@@ -15,7 +15,9 @@
     "symptoms": "Síntomas",
     "sparkyFitnessV": "SparkyFitness v{{version}}",
     "labs": "Resultados de laboratorio",
-    "challenges": "Desafíos"
+    "challenges": "Desafíos",
+    "immunizations": "Vacunas",
+    "journal": "Diario"
   },
   "aboutDialog": {
     "title": "Sobre SparkyFitness",
@@ -1006,7 +1008,6 @@
       "addDialogTitle": "Añadir acceso familiar",
       "familyMemberEmail": "Correo electrónico del familiar",
       "emailPlaceholder": "Introduce el correo electrónico del familiar",
-      "accountHint": "Obtendrán acceso una vez que creen una cuenta en SparkyFitness (si aún no tienen una)",
       "accessPermissions": "Permisos de acceso",
       "canManageDiary": "Puede gestionar el diario",
       "canManageDiaryHelp": "Permite al delegado registrar comidas, entrenamientos, agua y objetivos en tu nombre. Los registros de bienestar (sueño, estado de ánimo, ayuno) están bloqueados. Otorga acceso al perfil en modo de solo lectura.",
@@ -1762,10 +1763,7 @@
       "enable": "Activar",
       "enterCode": "Introduce el código de 6 dígitos",
       "enterPassword": "Introduce la contraseña",
-      "generateNewCodes": "Generar nuevos códigos de recuperación",
       "passwordRequired": "Introduce la contraseña de tu cuenta para modificar los ajustes de seguridad.",
-      "recoveryCodesTitle": "Códigos de recuperación",
-      "saveCodesWarning": "IMPORTANTE: Guarda estos códigos en un lugar seguro. No se volverán a mostrar.",
       "scanQr": "Escanea el código QR con tu aplicación de autenticación e introduce el código generado para verificar.",
       "title": "Autenticación de múltiples factores (MFA)",
       "totp": "Aplicación de autenticación (TOTP)",
@@ -1773,8 +1771,6 @@
       "totpEnabled": "La aplicación de autenticación está activada actualmente.",
       "verificationCode": "Código de verificación",
       "verify": "Verificar y activar",
-      "yourRecoveryCodes": "Tus códigos de recuperación",
-      "recoveryCodesInfo": "Los códigos de recuperación se pueden usar para acceder a tu cuenta si pierdes el acceso a tus métodos principales de MFA.",
       "passwordSsoHint": "Déjalo en blanco si inicias sesión con SSO."
     },
     "passkey": {
@@ -1787,7 +1783,10 @@
       "title": "Claves de acceso",
       "unnamed": "Clave de acceso sin nombre",
       "yourPasskeys": "Tus claves de acceso registradas",
-      "addedOn2": "Añadido el {{format}}"
+      "addedOn2": "Añadido el {{format}}",
+      "reauth": {
+        "continue": "Continuar"
+      }
     },
     "tabs": {
       "developerIntegrations": "Desarrollador e integraciones",
@@ -2092,7 +2091,6 @@
       "passwordIsRequired": "La contraseña es obligatoria.",
       "scanQRCodeToVerify": "Escanea el código QR para verificar.",
       "totpDisabled": "TOTP desactivado.",
-      "backupCodesGenerated": "Códigos de respaldo generados.",
       "failedToPerformAction": "No se pudo realizar la acción",
       "totpVerifiedAndEnabled": "¡TOTP verificado y activado!",
       "failedToVerifyTOTP": "Error al verificar TOTP: {{message}}",
@@ -3154,7 +3152,6 @@
     "copyFamilyToSuccess": "Entradas copiadas a la familia con éxito.",
     "copySourceTitleFamily": "Origen (Familia)",
     "copySourceTitleSelf": "Origen (Tú)",
-    "copySuccess": "Entradas copiadas con éxito.",
     "copyTargetTitleFamily": "Destino (Familia)",
     "copyTargetTitleSelf": "Destino (Tú)",
     "deleteError": "Error al eliminar la entrada.",
@@ -5228,7 +5225,8 @@
     "abv": "Graduación alcohólica (%)",
     "alcohol": "Alcohol",
     "caffeine": "Cafeína",
-    "waterContent": "Contenido de agua"
+    "waterContent": "Contenido de agua",
+    "addedSugars": "Azúcares añadidos"
   },
   "calculationSettings": {
     "showNetCarbs": "Mostrar carbohidratos netos (carboh menos fibra)",
@@ -5516,7 +5514,8 @@
     "showAllRows": "Mostrar todas las filas ({{count}})",
     "filterMissingDefault": "Mostrar valor predeterminado faltante ({{count}})",
     "reparsePendingTitle": "Por favor, espera",
-    "reparsePendingDescription": "Aún se está procesando un cambio de formato. Inténtalo de nuevo en un momento."
+    "reparsePendingDescription": "Aún se está procesando un cambio de formato. Inténtalo de nuevo en un momento.",
+    "categoryUnset": "No definido"
   },
   "foods": {
     "providerVerified": "Alimentos verificados",
@@ -5560,6 +5559,18 @@
       "editMeal": "Editar {{name}}",
       "addMealToPlan": "Añadir {{name}} al plan de comidas",
       "editQuantityFor": "Editar la cantidad de {{name}}."
+    },
+    "healthScore": {
+      "nutriScoreProvider": "Nutri-Score {{grade}} (de Open Food Facts)",
+      "nutriScoreComputed": "Nutri-Score {{grade}} (calculado a partir de sus nutrientes)",
+      "warnings": {
+        "calories": "Alto en calorías",
+        "sugars": "Alto en azúcares",
+        "added_sugars": "Alto en azúcares añadidos",
+        "saturated_fat": "Alto en grasas saturadas",
+        "trans_fat": "Alto en grasas trans",
+        "sodium": "Alto en sodio"
+      }
     }
   },
   "medications": {
@@ -5614,7 +5625,9 @@
       "reset": "Restablecer",
       "custom": "Personalizado",
       "clear": "Borrar",
-      "inactive": "Inactivo"
+      "inactive": "Inactivo",
+      "appleHealth": "Apple Health",
+      "appleHealthHint": "Importado de Apple Health. Los cambios aquí no se reflejarán en Apple Health."
     },
     "today": {
       "noIntake": "Hoy aún no se ha registrado ninguna entrada.",
@@ -6249,6 +6262,10 @@
       "qid": "4 veces al día (QID)",
       "prn": "Según sea necesario",
       "custom": "Personalizado"
+    },
+    "stock": {
+      "servings": "porciones",
+      "units": "unidades"
     }
   },
   "layout": {
@@ -6288,7 +6305,13 @@
     "skinTemp": "Temperatura de la piel",
     "trainingLoad": "Carga de entrenamiento",
     "weekly": "semanal",
-    "low2": "(bajo: {{val}})"
+    "low2": "(bajo: {{val}})",
+    "race5k": "5K",
+    "race10k": "10K",
+    "raceMarathon": "Maratón",
+    "bpmUnit": "lpm",
+    "enduranceScore": "Resistencia",
+    "hillScore": "Colina"
   },
   "food": {
     "imagesReorderHint": "Arrastra para reordenar. La primera imagen se utilizará como miniatura.",
@@ -7382,6 +7405,9 @@
       "unknownScopeDescription": "Solicitar el permiso «{{scope}}».",
       "unverifiedClient": "Aplicación no verificada",
       "unverifiedClientDescription": "SparkyFitness no ha verificado la identidad de esta aplicación. Su nombre y sitio web fueron proporcionados por la propia aplicación."
+    },
+    "mfaSetupRequired": {
+      "continue": "Continuar"
     }
   },
   "copied": "¡Copiado!",
@@ -10279,7 +10305,8 @@
     "loading": "Comprobando en otras fuentes…",
     "alternativesFailed": "No se han podido cargar otras fuentes.",
     "noAlternatives": "No hay más fuentes disponibles.",
-    "useSource": "Usar esta fuente"
+    "useSource": "Usar esta fuente",
+    "codeNotLinked": "Este código aún no está enlazado a un alimento. Agrega un alimento con este código, o agrégalo a uno de tus alimentos, y el próximo escaneo lo encontrará."
   },
   "numericInput": {
     "mathHint": "Soporta +, -, *, / y paréntesis, p. ej. 30*5.",
@@ -11210,7 +11237,7 @@
     "removeIngredient": "Quitar {{name}}",
     "columnActions": "Acciones",
     "columnIngredient": "Ingrediente de receta",
-    "confirmAllSuggested": "Confirmar todas las sugerencias",
+    "confirmAllSuggested": "Confirmar todo lo sugerido",
     "hideAlternatives": "Ocultar otras coincidencias",
     "ingredientCount_one": "{{count}} ingrediente",
     "ingredientCount_other": "{{count}} ingredientes",
@@ -11230,7 +11257,8 @@
     "columnMatched": "Comida y cantidad adecuada",
     "weightHelpLabel": "Peso cocinado aproximado",
     "matchingProgress": "Coincidente {{done}}/{{total}}…",
-    "suggestingProgress": "Sugerido {{done}}/{{total}}…"
+    "suggestingProgress": "Sugerido {{done}}/{{total}}…",
+    "syncAddedSugars": "Azúcares añadidos"
   },
   "healthActivityTypes": {
     "american_football": "Fútbol americano",
@@ -11946,7 +11974,7 @@
         }
       },
       "weekly_review": {
-        "weekly": "Tu semana: cumpliste tu objetivo aproximadamente el {{followed_target_percent}}% del tiempo a lo largo de {{days_logged}} días registrados."
+        "weekly": "Tu semana: cumpliste tu objetivo aproximadamente el {{average_intake_percent_of_target}}% del tiempo a lo largo de {{days_logged}} días registrados."
       },
       "training": {
         "weekly_plan_review": "Una mirada semanal a tu plan de entrenamiento.",
@@ -12124,5 +12152,18 @@
       "save": "No se pudo guardar la lectura.",
       "delete": "No se pudo eliminar la lectura."
     }
+  },
+  "mealTypes": {
+    "defaultLabel": "{{name}} (por defecto)",
+    "customLabel": "{{name}} (personalizado)"
+  },
+  "mealCopy": {
+    "retryTitle": "¿Reintentar la copia original?",
+    "now": "Usar la hora actual",
+    "times": "Mantener las horas originales",
+    "new": "Iniciar nueva copia",
+    "refreshDiary": "Actualiza tu diario antes de iniciar una nueva copia.",
+    "all": "Todas las comidas",
+    "uncertain": "Copia no confirmada. Verifica tu diario o reintenta la copia original."
   }
 }

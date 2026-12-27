@@ -131,7 +131,7 @@ The **All Workouts** view brings everything together: the **Exercise Volume & In
 - **Key stats:** a summary of the headline numbers for the range.
 - **Volume Trend:** total training volume over time.
 - **Max Weight Trend:** how your top weights progress.
-- **Estimated 1RM Trend:** your estimated one-rep max over time.
+- **Estimated 1RM Trend:** your estimated one-rep max over time, from sets of 12 reps or fewer.
 - **Best Set by Rep Range** and **Reps vs Weight:** how your strongest sets shift across rep ranges.
 - **Set Performance Analysis** and **Time Under Tension Trend:** per-set intensity metrics.
 - **PR Progression** and **Personal Records:** your bests and how they've evolved.
@@ -155,6 +155,7 @@ When data is available you get:
 
 - **Sleep charts:** sleep stage breakdown (hypnogram), heart rate during sleep, respiration rate, blood oxygen (SpO2), and HRV across the range.
 - **Sleep History & Analytics:** a table of every night in the range, with bedtime, wake time, duration, time asleep, sleep score, efficiency, sleep debt, awake periods, data source, and a plain-language insight for the night (**Good Sleep**, **Needs Improvement**, or **High Debt**).
+- **Restlessness:** nights synced from Google Health show the short restless moments in their own row of the hypnogram, with their total time. They happen during the other stages, so they do not change your sleep totals. Sync an older night again to see them.
 - **Sleep without stages is shown as Asleep (unspecified).** When a source says you slept but not in which stage (a phone's sleep estimate, an older band, Health Connect's "sleeping" or Apple Health's unspecified sleep), that time counts toward time asleep and appears as **Asleep (unspecified)** in a grey row of the hypnogram, never as light sleep. Nights recorded before this change keep the stages they were saved with.
 - **The same night from two sources counts once.** If two sources record one night (for example Google Health and Health Connect both carrying a Fitbit night, or two watches), the report, the charts, sleep debt, Compare, custom reports, the coaches, the sleep score and the mobile app's sleep screens use the more detailed record: the one with sleep stages, then the one with more measures such as HRV or resting heart rate. A record that covers only part of the night never replaces the whole night, and in the report a nap from another source that doesn't overlap the night still adds to the day.
 - **Export to CSV:** a button next to the table downloads the full history for your own analysis.

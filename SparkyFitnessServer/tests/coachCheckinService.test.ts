@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   composeCoachMessage: vi.fn(),
   judgeCustomCoach: vi.fn(),
   buildSuggestion: vi.fn(),
+  findCoachCompareLink: vi.fn(),
   getEntriesCreatedSince: vi.fn(),
   describeWorkout: vi.fn(),
   getPersonalRecordMatrix: vi.fn(),
@@ -40,6 +41,10 @@ vi.mock('../services/coachMessageService.js', () => ({
     text: `ask ${question}`,
     key: `coaches.questions.${question}.ask`,
   }),
+}));
+vi.mock('../services/coachCompareService.js', () => ({
+  findCoachCompareLink: mocks.findCoachCompareLink,
+  compareLinkFacts: () => ({ finding: 'Steps and sleep', days_compared: 62 }),
 }));
 vi.mock('../services/coachSuggestionService.js', () => ({
   buildSuggestion: mocks.buildSuggestion,
@@ -136,6 +141,7 @@ beforeEach(() => {
   mocks.shutdownController = new AbortController();
   mocks.buildSuggestion.mockResolvedValue({ suggestion: null, facts: {} });
   mocks.judgeCustomCoach.mockResolvedValue(null);
+  mocks.findCoachCompareLink.mockResolvedValue(null);
   mocks.getEntriesCreatedSince.mockResolvedValue([]);
   mocks.getPersonalRecordMatrix.mockResolvedValue({
     cardioPRs: [],
@@ -541,6 +547,86 @@ describe('runCoachCheckins', () => {
       });
       await runCoachCheckins(new Date('2026-11-25T12:05:00Z'));
       expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledOnce();
+    });
+
+    describe('patterns', () => {
+      const morning = new Date('2026-11-25T07:05:00Z'); // a Wednesday
+      const patterns = (extra: object = {}) =>
+        coach('patterns', 'c-patterns', {
+          settings: { weekday: 3 },
+          ...extra,
+        });
+      const link = {
+        questionId: 'steps_sleep',
+        sign: 'positive',
+        days: 62,
+        p: 0.001,
+      };
+
+      it('tells one link and keeps its direction, whoever worded it', async () => {
+        mocks.repo.listCoaches.mockResolvedValue([patterns()]);
+        mocks.findCoachCompareLink.mockResolvedValue(link);
+        await runCoachCheckins(morning);
+        expect(mocks.composeCoachMessage).toHaveBeenCalledWith(
+          expect.objectContaining({
+            coachKey: 'patterns',
+            ruleId: 'steps_sleep',
+            templateSubkey: 'positive',
+            extraFacts: { finding: 'Steps and sleep', days_compared: 62 },
+          })
+        );
+        expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledOnce();
+        const [, nudge, chat] =
+          mocks.repo.insertNudgeWithChatMessage.mock.calls[0];
+        expect(nudge).toMatchObject({
+          ruleKey: 'steps_sleep',
+          because: [],
+          templateKey: null,
+          templateParams: { sign: 'positive' },
+        });
+        expect(chat.metadata.custom.coach.templateKey).toBeUndefined();
+      });
+
+      it('stays quiet, with no AI call, when Compare has no clear answer', async () => {
+        mocks.repo.listCoaches.mockResolvedValue([patterns()]);
+        await runCoachCheckins(morning);
+        expect(mocks.findCoachCompareLink).toHaveBeenCalledOnce();
+        expect(mocks.composeCoachMessage).not.toHaveBeenCalled();
+        expect(mocks.repo.insertNudgeWithChatMessage).not.toHaveBeenCalled();
+      });
+
+      it('asks Compare only on its weekday, and only what is switched on', async () => {
+        mocks.repo.listCoaches.mockResolvedValue([
+          patterns({ settings: { weekday: 1 } }),
+        ]);
+        await runCoachCheckins(morning);
+        expect(mocks.findCoachCompareLink).not.toHaveBeenCalled();
+
+        mocks.repo.listCoaches.mockResolvedValue([
+          patterns({
+            rules: {
+              version: 1,
+              rules: [{ id: 'steps_sleep', enabled: false }],
+            },
+          }),
+        ]);
+        await runCoachCheckins(morning);
+        const ruleIds = mocks.findCoachCompareLink.mock.calls[0][2];
+        expect(ruleIds).toHaveLength(6);
+        expect(ruleIds).not.toContain('steps_sleep');
+      });
+
+      it('respects features switched off, on a check-in asked for too', async () => {
+        const off = { aiCoaches: true, mindfulness: false };
+        mocks.getUserPreferences.mockResolvedValue({
+          language: 'en',
+          feature_choices: { web: off, mobile: off },
+        });
+        mocks.repo.listCoaches.mockResolvedValue([patterns()]);
+        await runCheckinNow('u1', morning);
+        const isShown = mocks.findCoachCompareLink.mock.calls[0][4];
+        expect(isShown('mindfulness')).toBe(false);
+      });
     });
 
     it('works out goal streaks for a custom rule that reads them', async () => {
