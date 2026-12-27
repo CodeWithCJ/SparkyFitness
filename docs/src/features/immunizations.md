@@ -35,7 +35,7 @@ Each row shows the vaccine and the dose number, the date it was given, who gave 
 
 ## Importing
 
-**Import from a record** reads digital and scanned PDFs, and photos. A scanned PDF can have up to 20 scanned pages with about 15 MB of images, and it needs an AI service that can read images. The pages go to the service you chose for images. If it cannot take them, only the PDF's own text is read, and the review says so. Check then that no vaccine is missing. Handwriting is harder to read than print: a stronger AI model gets more dates right.
+**Import from a record** reads digital and scanned PDFs, and photos. A scanned PDF can have up to 20 scanned pages with about 15 MB of images, and it needs an AI service that can read images. The pages go to the service you chose for images. If the pages cannot be drawn, or the service is not set up for images or turns them down, and the PDF has enough text of its own, only that text is read and the review says so. Check then that no vaccine is missing. Without enough text, the import shows an error instead. Handwriting is harder to read than print: a stronger AI model gets more dates right.
 
 Both import dialogs show what they read before anything is saved. Nothing is saved until you confirm, and the file is not kept.
 
