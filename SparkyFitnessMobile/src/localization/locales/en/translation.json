@@ -10261,7 +10261,8 @@
       "milestoneHalfMarathon": "Half marathon distance. Amazing.",
       "milestoneMarathon": "Marathon distance. Incredible.",
       "customProgramStart": "Workout {{workout}}. {{time}}.",
-      "customProgramDone": "Workout {{done}} of {{total}} done. Next up, workout {{next}}."
+      "customProgramDone": "Workout {{done}} of {{total}} done. Next up, workout {{next}}.",
+      "programPlaceRide": "Week {{week}}, ride {{day}}"
     },
     "autoPause": {
       "title": "Auto-pause",
@@ -10355,7 +10356,9 @@
         "tenKToHalf": "10K to half marathon",
         "fasterHalf": "Faster half marathon",
         "beginnerMarathon": "Beginner marathon",
-        "advancedMarathon": "Advanced marathon"
+        "advancedMarathon": "Advanced marathon",
+        "startRiding": "Start riding",
+        "buildEndurance": "Build endurance"
       },
       "beginner5kDescription": "Beginner 5K: nine weeks, three runs a week. You alternate running and walking, and build up to 30 minutes of running.",
       "workoutLabel": "{{name}} · Week {{week}}, run {{run}}",
@@ -10437,7 +10440,12 @@
       "switchConfirm": "Switch",
       "startDayPast": "Started {{date}}. Your next workout is scheduled from today.",
       "customWorkoutLabel": "{{name}} · {{workout}}",
-      "goalUseRaceDay": "Use race day ({{date}})"
+      "goalUseRaceDay": "Use race day ({{date}})",
+      "startRidingDescription": "Start riding: eight weeks, three rides a week, for getting going on a bike. Mostly easy riding with one harder day, building to rides of an hour. You do not need a power meter.",
+      "buildEnduranceDescription": "Build endurance: eight weeks, three rides a week, for when you can ride an hour. Mostly easy riding with one harder day, and a long ride that grows to two hours. You do not need a power meter.",
+      "workoutLabelRide": "{{name}} · Week {{week}}, ride {{ride}}",
+      "pickOptionRide": "{{mark}}Ride {{ride}} · {{minutes}} min",
+      "outlineRide": "Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of riding."
     },
     "watch": {
       "title": "Record with",
@@ -11235,7 +11243,9 @@
         "tenKToHalf": "Each week has a short run, a middle run and a long run. The long run builds from 65 to 115 minutes, weeks 4 and 8 are lighter, and the last two weeks taper before race day.",
         "fasterHalf": "Each week has a speed session, an easy run and a long run. The long run builds from 70 to 110 minutes, tempo runs of 25 and 30 minutes replace the speed session in weeks 6 and 8, and the last two weeks taper.",
         "beginnerMarathon": "Each week has a short run, a middle run and a long run. The long run builds from 70 minutes to 2½ hours, every fourth week is lighter, and the last three weeks taper before race day.",
-        "advancedMarathon": "Most weeks have two easy runs, a speed, hill or tempo session, a middle run and a long run. Most easy runs from week 3 end with strides. From week 9 the long run includes a block at marathon pace, except in the lighter weeks. The long run builds from 90 minutes to three hours, every fourth week is lighter, and the last two weeks taper before race day."
+        "advancedMarathon": "Most weeks have two easy runs, a speed, hill or tempo session, a middle run and a long run. Most easy runs from week 3 end with strides. From week 9 the long run includes a block at marathon pace, except in the lighter weeks. The long run builds from 90 minutes to three hours, every fourth week is lighter, and the last two weeks taper before race day.",
+        "startRiding": "Each week has a short easy ride, a ride with a few tempo efforts and a longer easy ride. The longest ride grows from 35 to 60 minutes, and week 4 is lighter.",
+        "buildEndurance": "Each week has an easy ride, a ride with tempo or harder efforts and a long easy ride. The long ride grows from 70 minutes to two hours, weeks 4 and 8 are lighter, and weeks 5 to 7 use harder efforts."
       },
       "rest": {
         "title": "Rest days",
@@ -11277,6 +11287,12 @@
       "pace": {
         "title": "Pace ranges",
         "body": "Enter a recent race time under Your race pace and the Record screen can suggest a pace range for each kind of stretch. They are estimates: heat, hills or a tired week will change them, so use them as a guide and go by effort when the two disagree."
+      },
+      "ride": {
+        "workout": "A ride starts with 10 minutes of easy spinning, then its steps in order, then a 10 minute cool-down. The app tells you when to switch. Weeks are not tied to the calendar: if you miss a workout, the same one stays due.",
+        "effortTitle": "How hard to ride",
+        "effort": "Easy riding is heart rate zone 2: you can talk in full sentences. Tempo is comfortably hard, in zone 3. The harder efforts are zone 4, where only a few words come easily. With a threshold power set or estimated, each step also shows watts. Without a heart rate or power reading, go by effort.",
+        "rest": "Leave a day between rides where you can, and keep the day before the longest ride easy or free."
       }
     },
     "start": "Start program",
@@ -11314,7 +11330,9 @@
       "start": "Start",
       "title": "Week {{week}}, run {{run}} · {{minutes}} min",
       "titleWalk": "Week {{week}}, walk {{walk}} · {{minutes}} min",
-      "titleCustom": "{{title}} · {{minutes}} min"
+      "titleCustom": "{{title}} · {{minutes}} min",
+      "titleRide": "Week {{week}}, ride {{ride}} · {{minutes}} min",
+      "loggedRide": "You logged a ride today. Count it as this workout?"
     },
     "calendar": {
       "title": "Schedule",
@@ -11422,7 +11440,11 @@
       "viewRun": "View your run",
       "start": "Start this workout",
       "repeat": "Repeat this workout",
-      "jump": "Make this the next workout"
+      "jump": "Make this the next workout",
+      "workoutTitleRide": "Week {{week}}, ride {{ride}}",
+      "stepTargetWatts": "Heart rate zone {{zone}} · {{min}}–{{max}} W",
+      "stepTarget": "Heart rate zone {{zone}}",
+      "rideTime": "Riding"
     },
     "custom": {
       "workoutNumber": "Workout {{number}}",
@@ -11617,7 +11639,8 @@
       "hideWeeks": "Hide the weeks",
       "week": "Week {{week}}",
       "workoutRun": "Run {{number}} · {{total}} min, {{effort}} min of effort",
-      "workoutWalk": "Walk {{number}} · {{total}} min, {{effort}} min brisk"
+      "workoutWalk": "Walk {{number}} · {{total}} min, {{effort}} min brisk",
+      "workoutRide": "Ride {{number}} · {{total}} min, {{effort}} min of riding"
     }
   },
   "speechVoice": {

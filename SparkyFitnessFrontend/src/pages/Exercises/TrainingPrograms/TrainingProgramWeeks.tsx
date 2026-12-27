@@ -58,25 +58,35 @@ const TrainingProgramWeeks = ({ program }: TrainingProgramWeeksProps) => {
                 {workouts.map(
                   ({ index, workout, totalMinutes, effortMinutes }) => (
                     <li key={index}>
-                      {program.activity === 'walk'
+                      {program.activity === 'ride'
                         ? t(
-                            'trainingPrograms.picker.workoutWalk',
-                            'Walk {{number}} · {{total}} min, {{effort}} min brisk',
+                            'trainingPrograms.picker.workoutRide',
+                            'Ride {{number}} · {{total}} min, {{effort}} min of riding',
                             {
                               number: workout.day + 1,
                               total: totalMinutes,
                               effort: effortMinutes,
                             }
                           )
-                        : t(
-                            'trainingPrograms.picker.workoutRun',
-                            'Run {{number}} · {{total}} min, {{effort}} min of effort',
-                            {
-                              number: workout.day + 1,
-                              total: totalMinutes,
-                              effort: effortMinutes,
-                            }
-                          )}
+                        : program.activity === 'walk'
+                          ? t(
+                              'trainingPrograms.picker.workoutWalk',
+                              'Walk {{number}} · {{total}} min, {{effort}} min brisk',
+                              {
+                                number: workout.day + 1,
+                                total: totalMinutes,
+                                effort: effortMinutes,
+                              }
+                            )
+                          : t(
+                              'trainingPrograms.picker.workoutRun',
+                              'Run {{number}} · {{total}} min, {{effort}} min of effort',
+                              {
+                                number: workout.day + 1,
+                                total: totalMinutes,
+                                effort: effortMinutes,
+                              }
+                            )}
                     </li>
                   )
                 )}

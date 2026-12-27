@@ -12069,7 +12069,10 @@
       "switchHint": "Follow a plan that builds up week by week.",
       "title": "Training program",
       "use": "Use a training program",
-      "week": "Week {{week}}"
+      "week": "Week {{week}}",
+      "pickRide": "Ride {{number}}",
+      "stepTargetWatts": "Heart rate zone {{zone}} · {{min}}–{{max}} W",
+      "stepTarget": "Heart rate zone {{zone}}"
     },
     "custom": {
       "intro": "Plans you wrote or built in the mobile app. Start one to follow it like any program.",
@@ -12108,7 +12111,9 @@
       "hideWeeks": "Hide the weeks",
       "week": "Week {{week}}",
       "workoutRun": "Run {{number}} · {{total}} min, {{effort}} min of effort",
-      "workoutWalk": "Walk {{number}} · {{total}} min, {{effort}} min brisk"
+      "workoutWalk": "Walk {{number}} · {{total}} min, {{effort}} min brisk",
+      "outlineRide": "Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of riding.",
+      "workoutRide": "Ride {{number}} · {{total}} min, {{effort}} min of riding"
     },
     "programs": {
       "advancedMarathon": {
@@ -12215,6 +12220,16 @@
         "description": "Zone 2 base: ten weeks, four easy runs a week held to your Zone 2 heart rate (or the talk test), building time in zone with a long run of up to 70 minutes. For when you can run 30 minutes.",
         "name": "Zone 2 base (4 runs a week)",
         "structure": "Each week has two short runs, a middle run and a long run, all easy and held to Zone 2. Time in zone grows from 130 to 190 minutes a week, the long run from 40 to 70 minutes, and weeks 4 and 8 are lighter. Weeks 6, 7 and 9 end the first run with four relaxed strides. The middle run of weeks 4, 8 and 10 is a zone check."
+      },
+      "startRiding": {
+        "name": "Start riding",
+        "description": "Start riding: eight weeks, three rides a week, for getting going on a bike. Mostly easy riding with one harder day, building to rides of an hour. You do not need a power meter.",
+        "structure": "Each week has a short easy ride, a ride with a few tempo efforts and a longer easy ride. The longest ride grows from 35 to 60 minutes, and week 4 is lighter."
+      },
+      "buildEndurance": {
+        "name": "Build endurance",
+        "description": "Build endurance: eight weeks, three rides a week, for when you can ride an hour. Mostly easy riding with one harder day, and a long ride that grows to two hours. You do not need a power meter.",
+        "structure": "Each week has an easy ride, a ride with tempo or harder efforts and a long easy ride. The long ride grows from 70 minutes to two hours, weeks 4 and 8 are lighter, and weeks 5 to 7 use harder efforts."
       }
     },
     "start": {
@@ -12233,7 +12248,8 @@
       "label": "{{name}} · {{workout}}",
       "number": "Workout {{number}}",
       "titleRun": "Week {{week}}, run {{run}}",
-      "titleWalk": "Week {{week}}, walk {{walk}}"
+      "titleWalk": "Week {{week}}, walk {{walk}}",
+      "titleRide": "Week {{week}}, ride {{ride}}"
     }
   },
   "compareReport": {

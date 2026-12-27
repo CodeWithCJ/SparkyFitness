@@ -91,6 +91,9 @@ const weekday = z.number().int().min(0).max(6);
 /** What a program's workouts are recorded as. */
 export const runProgramActivitySchema = z.enum(['run', 'walk']);
 
+/** What the due workout is recorded as; only built-in programs include rides. */
+export const programActivitySchema = z.enum(['run', 'walk', 'ride']);
+
 export const runProgramResponseSchema = z.object({
   id: z.string(),
   program_id: z.string(),
@@ -130,7 +133,7 @@ export const runProgramNextResponseSchema = z.object({
     .object({
       program_id: z.string(),
       program_name: z.string().nullable(),
-      activity: runProgramActivitySchema,
+      activity: programActivitySchema,
       /** Index into the program's workouts; send it back to `/complete`. */
       index: z.number().int().min(0),
       total: z.number().int().min(1),

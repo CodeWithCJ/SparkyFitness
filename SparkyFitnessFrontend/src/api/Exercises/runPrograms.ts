@@ -8,7 +8,7 @@ import type {
 
 /** The person's run program and place in it, or `{ program: null }`. */
 export const getRunProgram = (): Promise<GetRunProgramResponse> =>
-  apiCall('/v2/run-program', { method: 'GET' });
+  apiCall('/v2/run-program?rides=1', { method: 'GET' });
 
 /** Starts the program, switches it on or off, or moves within it. */
 export const saveRunProgram = (

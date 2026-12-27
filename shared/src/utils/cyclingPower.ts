@@ -13,6 +13,7 @@ import {
   weightedMean,
 } from './powerSeries.ts';
 import { powerCurve, type PowerSample } from './powerCurve.ts';
+import type { IntervalStep } from './runIntervals.ts';
 
 export const MIN_CYCLING_FTP_WATTS = 50;
 export const MAX_CYCLING_FTP_WATTS = 600;
@@ -171,6 +172,27 @@ export function estimateCyclingFtp(
 export type ResolvedCyclingFtp =
   | { watts: number; source: 'set' }
   | { watts: number; source: 'estimated'; entryDate: string };
+
+/** The power zone (1 to 4) a ride program's step is ridden in. */
+export function rideStepZone(
+  step: Pick<IntervalStep, 'kind' | 'effort'>
+): 1 | 2 | 3 | 4 {
+  if (step.effort === 'zone2') return 2;
+  if (step.kind !== 'work') return 1;
+  return step.effort === 'tempo' ? 3 : 4;
+}
+
+/**
+ * The watts a ride program's step sits at for a threshold, from the same zones.
+ */
+export function rideStepWatts(
+  step: Pick<IntervalStep, 'kind' | 'effort'>,
+  ftp: number
+): { minWatts: number; maxWatts: number } {
+  const floors = cyclingPowerZoneFloors(ftp);
+  const index = rideStepZone(step) - 1;
+  return { minWatts: floors[index]!, maxWatts: floors[index + 1]! - 1 };
+}
 
 export interface CyclingTestResult {
   /** Best average power over 20 minutes of this ride. */

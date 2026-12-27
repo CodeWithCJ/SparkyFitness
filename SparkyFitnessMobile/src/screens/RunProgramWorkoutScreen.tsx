@@ -15,6 +15,7 @@ import {
   workoutTitle,
 } from '../components/recording/RunProgramCard';
 import { usePreferences } from '../hooks/usePreferences';
+import RideStepTarget from '../components/recording/RideStepTarget';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { fetchExerciseEntry } from '../services/api/exerciseStatsApi';
 import { addLog } from '../services/LogService';
@@ -256,11 +257,15 @@ const RunProgramWorkoutScreen: React.FC<Props> = ({ navigation, route }) => {
           </View>
           <View className="flex-1 bg-surface rounded-xl p-3">
             <Text className="text-text-muted text-xs">
-              {status.program.activity === 'walk'
-                ? t('runPrograms.detail.briskTime', {
-                    defaultValue: 'Brisk walking',
-                  })
-                : t('runPrograms.detail.runTime', { defaultValue: 'Running' })}
+              {status.program.activity === 'ride'
+                ? t('runPrograms.detail.rideTime', { defaultValue: 'Riding' })
+                : status.program.activity === 'walk'
+                  ? t('runPrograms.detail.briskTime', {
+                      defaultValue: 'Brisk walking',
+                    })
+                  : t('runPrograms.detail.runTime', {
+                      defaultValue: 'Running',
+                    })}
             </Text>
             <Text className="text-text-primary text-lg font-bold">
               {t('runPrograms.calendarScreen.minutes', {
@@ -299,14 +304,19 @@ const RunProgramWorkoutScreen: React.FC<Props> = ({ navigation, route }) => {
               key={`${stepIndex}-${step.kind}`}
               className="flex-row justify-between py-1.5 border-b border-border-subtle"
             >
-              <Text className="text-text-primary text-sm">
-                {intervalStepName(
-                  t,
-                  step.kind,
-                  workout.plan.style,
-                  step.effort
-                )}
-              </Text>
+              <View className="flex-1 mr-3">
+                <Text className="text-text-primary text-sm">
+                  {intervalStepName(
+                    t,
+                    step.kind,
+                    workout.plan.style,
+                    step.effort
+                  )}
+                </Text>
+                {status.program.activity === 'ride' ? (
+                  <RideStepTarget step={step} />
+                ) : null}
+              </View>
               <Text className="text-text-secondary text-sm">
                 {formatClock(step.seconds)}
               </Text>

@@ -8,6 +8,7 @@ import {
   type IntervalStyle,
   type PaceAlertKind,
   type StepDistanceUnit,
+  type ProgramActivity,
 } from '@workspace/shared';
 
 /** Miles to two decimals at most: 0.25, 0.5, 1, 1.5. */
@@ -484,8 +485,15 @@ export function checkInCue(
 /** "Week 2, run 3" or "Week 2, walk 3", spoken. */
 function spokenProgramPlace(
   t: TFunction,
-  options: { activity: 'run' | 'walk'; week: number; day: number }
+  options: { activity: ProgramActivity; week: number; day: number }
 ): string {
+  if (options.activity === 'ride') {
+    return t('recordActivity.cues.programPlaceRide', {
+      week: options.week,
+      day: options.day,
+      defaultValue: 'Week {{week}}, ride {{day}}',
+    });
+  }
   return options.activity === 'walk'
     ? t('recordActivity.cues.programPlaceWalk', {
         week: options.week,
@@ -506,7 +514,7 @@ function spokenProgramPlace(
 export function programStartCue(
   t: TFunction,
   options: {
-    activity: 'run' | 'walk';
+    activity: ProgramActivity;
     week: number;
     day: number;
     totalSeconds: number;
@@ -565,7 +573,7 @@ export function customProgramDoneCue(
 export function programDoneCue(
   t: TFunction,
   options: {
-    activity: 'run' | 'walk';
+    activity: ProgramActivity;
     done: number;
     total: number;
     next: { week: number; day: number } | null;

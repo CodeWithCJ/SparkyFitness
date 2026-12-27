@@ -296,7 +296,7 @@ const TrainingProgramCalendar = ({
                 'A workout you miss is not skipped: the dates after it move along.'
               )}
             </p>
-            {garminLinked ? (
+            {garminLinked && status.program.activity !== 'ride' ? (
               <div
                 className="flex flex-wrap items-center gap-2 pt-1"
                 data-testid="training-program-send-garmin"
