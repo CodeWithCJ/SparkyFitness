@@ -4,7 +4,8 @@ import { getClient } from '../db/poolManager.js';
  * One night's device details and overnight series
  * (`sleep_entries.device_details` / `overnight_series`), and the health metric
  * samples recorded around it. Kept apart from sleepRepository's list readers
- * on purpose: those name their columns and never load the series.
+ * on purpose: those name their columns and never load the series, except the
+ * restless spans that have an end (`restless_segments`), for the hypnogram.
  */
 
 export interface SleepNightRow {

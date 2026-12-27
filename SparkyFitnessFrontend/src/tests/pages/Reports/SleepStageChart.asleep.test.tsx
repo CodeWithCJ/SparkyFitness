@@ -91,3 +91,32 @@ describe('SleepStageChart, asleep stage unspecified (#4126)', () => {
     }
   });
 });
+
+describe('SleepStageChart, restlessness', () => {
+  const night = [
+    segment('light', '2026-10-23T23:00:00Z', '2026-10-24T05:00:00Z'),
+    segment('deep', '2026-10-24T05:00:00Z', '2026-10-24T06:00:00Z'),
+  ];
+
+  it('draws restless spans in their own row without changing stage totals', () => {
+    render(
+      <SleepStageChart
+        sleepChartData={{
+          ...chart(night),
+          restless: [
+            { t: '2026-10-24T01:00:00Z', end: '2026-10-24T01:02:00Z' },
+            { t: '2026-10-24T03:00:00Z', end: '2026-10-24T03:01:00Z' },
+          ],
+        }}
+      />
+    );
+    expect(screen.getAllByText(/Restlessness/).length).toBe(2);
+    expect(screen.getByText('0h 3m')).toBeInTheDocument();
+    expect(screen.getByText('6h 0m')).toBeInTheDocument();
+  });
+
+  it('has no Restlessness row for a night without any', () => {
+    render(<SleepStageChart sleepChartData={chart(night)} />);
+    expect(screen.queryByText(/Restlessness/)).toBeNull();
+  });
+});

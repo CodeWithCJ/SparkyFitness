@@ -7372,6 +7372,7 @@
     "light": "Light",
     "awake": "Awake",
     "asleep": "Asleep (unspecified)",
+    "restless": "Restlessness",
     "core": "Core",
     "sleepConsistency": "Sleep Consistency",
     "bedtime": "Bedtime",

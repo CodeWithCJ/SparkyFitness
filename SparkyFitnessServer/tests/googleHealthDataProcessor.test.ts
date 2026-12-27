@@ -43,6 +43,9 @@ vi.mock('../models/sleepRepository.js', () => ({
     upsertSleepStageEvent: vi.fn().mockResolvedValue(undefined),
   },
 }));
+vi.mock('../services/sleepNightService.js', () => ({
+  storeSleepDeviceDetails: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
 import {
@@ -60,6 +63,7 @@ import {
 } from '../integrations/googlehealth/googleHealthDataProcessor.js';
 import measurementRepository from '../models/measurementRepository.js';
 import sleepRepository from '../models/sleepRepository.js';
+import { storeSleepDeviceDetails } from '../services/sleepNightService.js';
 import exerciseRepository from '../models/exercise.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import activityDetailsRepository from '../models/activityDetailsRepository.js';
@@ -443,6 +447,56 @@ describe('processGoogleSleep — stage types', () => {
     expect(types).toEqual(['light', 'asleep', 'asleep']);
     const entry = vi.mocked(sleepRepository.upsertSleepEntry).mock.calls[0][2];
     expect(entry.light_sleep_seconds).toBe(7200);
+  });
+});
+
+describe('processGoogleSleep — restlessness', () => {
+  it('keeps shortAwakenings apart from the stages', async () => {
+    const point = sleepPoint('2026-05-01T23:00:00Z', '2026-05-02T07:00:00Z');
+    point.sleep.stages = [
+      {
+        type: 'LIGHT',
+        startTime: '2026-05-01T23:00:00Z',
+        endTime: '2026-05-02T07:00:00Z',
+      },
+    ] as never[];
+    Object.assign(point.sleep, {
+      shortAwakenings: [
+        {
+          type: 'LIGHT',
+          startTime: '2026-05-02T01:00:00Z',
+          endTime: '2026-05-02T01:02:00Z',
+        },
+      ],
+    });
+    await processGoogleSleep(UID, CID, dataPoints(point));
+
+    const entry = vi.mocked(sleepRepository.upsertSleepEntry).mock.calls[0][2];
+    expect(entry.restless_moments_count).toBe(1);
+    expect(entry.light_sleep_seconds).toBe(8 * 3600);
+    expect(sleepRepository.upsertSleepStageEvent).toHaveBeenCalledTimes(1);
+    const [, , entryId, details, series] = vi.mocked(storeSleepDeviceDetails)
+      .mock.calls[0];
+    expect(entryId).toBe('sleep-1');
+    expect(details).toBeNull();
+    const { restless } = series as { restless: { t: string; end: string }[] };
+    expect(
+      restless.map(({ t, end }) => [Date.parse(t), Date.parse(end)])
+    ).toEqual([
+      [Date.parse('2026-05-02T01:00:00Z'), Date.parse('2026-05-02T01:02:00Z')],
+    ]);
+  });
+
+  it('still saves the night when storing restlessness fails', async () => {
+    vi.mocked(storeSleepDeviceDetails).mockRejectedValueOnce(new Error('db'));
+    await expect(
+      processGoogleSleep(
+        UID,
+        CID,
+        dataPoints(sleepPoint('2026-05-01T23:00:00Z', '2026-05-02T07:00:00Z'))
+      )
+    ).resolves.toBeUndefined();
+    expect(sleepRepository.upsertSleepEntry).toHaveBeenCalledTimes(1);
   });
 });
 
