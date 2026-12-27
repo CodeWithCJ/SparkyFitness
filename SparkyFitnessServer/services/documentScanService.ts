@@ -221,12 +221,18 @@ async function readPdfText(base64: string): Promise<PdfTextResult> {
 
 /**
  * Whether a PDF holds no images at all, so its text is everything there is.
- * Images are streams of their own, whose type is never compressed away.
+ * Images are streams of their own, whose type is never compressed away, but a
+ * name can be written with `#xx` escapes. When in doubt it says no.
  */
-const hasNoImages = (base64: string): boolean =>
-  !/\/Subtype\s*\/Image\b/.test(
-    Buffer.from(base64, 'base64').toString('latin1')
-  );
+function hasNoImages(base64: string): boolean {
+  const pdf = Buffer.from(base64, 'base64')
+    .toString('latin1')
+    .replace(/#([0-9a-f]{2})/gi, (_, hex: string) =>
+      String.fromCharCode(parseInt(hex, 16))
+    );
+  // `/Subtype 5 0 R` points to the type instead of naming it.
+  return !/\/Image\b|\/Subtype\s+\d/.test(pdf);
+}
 
 /** Tells the model which pages it sees, and how far to trust the text. */
 function scannedPagesPrompt(

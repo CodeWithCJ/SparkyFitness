@@ -216,5 +216,13 @@ describe('extractDocumentJson with scanned pages', () => {
     expect(await scan(withText)).toMatchObject({ success: true });
     expect(requests()[0]!.images).toBeUndefined();
     expect(await scan(withoutText)).toMatchObject({ category: 'busy' });
+    for (const type of ['/Im#61ge', '/#49mage', ' 5 0 R']) {
+      const disguised = Buffer.from(withTextAndImage, 'base64')
+        .toString('latin1')
+        .replace('/Subtype /Image', `/Subtype ${type}`);
+      expect(
+        await scan(Buffer.from(disguised, 'latin1').toString('base64'))
+      ).toMatchObject({ category: 'busy' });
+    }
   });
 });
