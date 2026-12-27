@@ -836,6 +836,11 @@ async function assertOnlyFilesAndDirectories(root: string) {
   }
 }
 
+/** A value for a libpq connection string, quoted. */
+function conninfoValue(value: string): string {
+  return `'${value.replace(/[\\']/g, (c) => `\\${c}`)}'`;
+}
+
 async function loadDump(
   dumpPath: string,
   database: string,
@@ -853,7 +858,11 @@ async function loadDump(
       '-U',
       process.env.SPARKY_FITNESS_DB_USER!,
       '-d',
-      database,
+      // In place, the connection string names the session too: it outranks
+      // PGAPPNAME and a service file, so the session is found by that name.
+      inPlace
+        ? `dbname=${conninfoValue(database)} application_name=${conninfoValue(inPlace.session)}`
+        : database,
       // Without it psql skips a failing statement and exits 0, and a partly
       // loaded copy would replace the live database.
       '-v',
@@ -865,7 +874,6 @@ async function loadDump(
       env: {
         PGPASSWORD: process.env.SPARKY_FITNESS_DB_PASSWORD,
         ...process.env,
-        ...(inPlace ? { PGAPPNAME: inPlace.session } : {}),
       },
       stdio: ['pipe', 'ignore', 'pipe'],
     }

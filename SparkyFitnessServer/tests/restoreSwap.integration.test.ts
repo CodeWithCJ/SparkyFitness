@@ -940,11 +940,14 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       // A psql that reports a failure while its session waits right before
       // the COMMIT, on a lock the test holds, and commits once the test lets
       // it: as when psql dies after sending the COMMIT and the server
-      // finishes it.
+      // finishes it. A service file names sessions otherwise, as an
+      // inherited PGSERVICE could.
       const barrier = 'restore-late-commit-barrier';
       const bin = fs.mkdtempSync(path.join(root, 'bin-'));
       const input = path.join(bin, 'input.sql');
       const reached = path.join(bin, 'reached');
+      const services = path.join(bin, 'pg_service.conf');
+      fs.writeFileSync(services, '[elsewhere]\napplication_name=elsewhere\n');
       const realPsql = execFileSync('sh', ['-c', 'command -v psql'])
         .toString()
         .trim();
@@ -963,8 +966,14 @@ exit 2
 `,
         { mode: 0o755 }
       );
-      const saved = { PATH: process.env.PATH };
+      const saved = {
+        PATH: process.env.PATH,
+        PGSERVICEFILE: process.env.PGSERVICEFILE,
+        PGSERVICE: process.env.PGSERVICE,
+      };
       process.env.PATH = `${bin}:${saved.PATH}`;
+      process.env.PGSERVICEFILE = services;
+      process.env.PGSERVICE = 'elsewhere';
       // Advisory locks are per database: held in the one the load runs in,
       // by a superuser session, which the load leaves alone.
       const holder = new pg.Client({ ...target, database: DB_NAME });
