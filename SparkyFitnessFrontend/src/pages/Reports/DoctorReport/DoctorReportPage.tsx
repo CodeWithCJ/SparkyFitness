@@ -283,10 +283,19 @@ const Comparisons = ({
  */
 const currentDoses = (medication: Medication, today: string): string[] => {
   const schedules = (medication.schedules ?? []) as MedicationSchedule[];
-  const current = schedules.filter(
-    (schedule) => !schedule.end_date || schedule.end_date.slice(0, 10) >= today
-  );
-  const doses = (current.length > 0 ? current : [undefined]).map((schedule) =>
+  // A medication with no schedule at all takes its default dose; one whose
+  // schedules are all off, not started or ended has no dose to show.
+  const current =
+    schedules.length === 0
+      ? [undefined]
+      : schedules.filter(
+          (schedule) =>
+            schedule.active !== false &&
+            (!schedule.start_date ||
+              schedule.start_date.slice(0, 10) <= today) &&
+            (!schedule.end_date || schedule.end_date.slice(0, 10) >= today)
+        );
+  const doses = current.map((schedule) =>
     formatDoseWithTotal(medication, schedule)
   );
   return [...new Set(doses.filter((d): d is string => d !== null))];

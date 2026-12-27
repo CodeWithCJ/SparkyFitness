@@ -162,6 +162,37 @@ describe.skipIf(!reachable)('dose strength snapshot (PostgreSQL)', () => {
     expect(await strengthOf(old.id)).toEqual({ value: null, unit: null });
   });
 
+  it('keeps the strength for a dose taken before an unrelated medication edit', async () => {
+    await setStrength(30, 'mg');
+    const taken = new Date(Date.now() + 1000);
+    await db.query(
+      `UPDATE medications SET strength_changed_at = $2 WHERE id = $1`,
+      [medicationId, new Date(taken.getTime() - 60_000)]
+    );
+    // Metadata writes such as a sync of the same medication move updated_at only.
+    await db.query('UPDATE medications SET notes = $2 WHERE id = $1', [
+      medicationId,
+      'synced',
+    ]);
+    const kept = await medicationEntryRepository.upsertSyncedEntry(userId, {
+      medication_id: medicationId,
+      status: 'taken',
+      taken_at: taken.toISOString(),
+      scheduled_for: null,
+      entry_date: taken.toISOString().slice(0, 10),
+      med_name_snapshot: 'Test tablet',
+      dose_amount_snapshot: 1,
+      dose_amount_from_provider: true,
+      dose_unit_snapshot: 'tablet',
+      dose_unit_from_provider: false,
+      nutrients_snapshot: null,
+      notes: null,
+      source: SYNCED_MEDICATION_SOURCE,
+      source_id: randomUUID(),
+    });
+    expect(await strengthOf(kept.id)).toEqual({ value: 30, unit: 'mg' });
+  });
+
   it('leaves an unknown strength unknown when a logged dose joins an imported one', async () => {
     await setStrength(null, null);
     const imported = await medicationEntryRepository.upsertSyncedEntry(userId, {

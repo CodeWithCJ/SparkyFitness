@@ -256,12 +256,14 @@ it("shows each current schedule's own dose, not the medication default", async (
         { id: 's1', dose_amount: 2, end_date: null },
         { id: 's2', dose_amount: null, end_date: '2026-12-01' },
         { id: 's3', dose_amount: 3, end_date: '2026-12-20' },
+        { id: 's4', dose_amount: 4, end_date: null, active: false },
+        { id: 's5', dose_amount: 5, start_date: '2027-01-05', end_date: null },
       ],
     },
   ];
   const dialog = await open();
   const row = await dialog.findByRole('row', { name: /^Lisinopril 20 mg/ });
-  // s1 overrides the default of 1; the schedules that ended are not current.
+  // s1 overrides the default of 1; ended, disabled and future ones are not current.
   expect(within(row).getByText('2 tablet (40 mg)')).toBeInTheDocument();
   expect(within(row).queryByText(/1 tablet/)).not.toBeInTheDocument();
 });
@@ -287,4 +289,16 @@ it('leaves a finished course out of Taking now, though it is still switched on',
     dialog.queryByRole('columnheader', { name: 'Taking now' })
   ).not.toBeInTheDocument();
   expect(dialog.queryByRole('row', { name: /^Lisinopril 20 mg/ })).toBeNull();
+});
+
+it('shows no dose when every schedule is off or not started', async () => {
+  mockMedications = [
+    {
+      ...LISINOPRIL,
+      schedules: [{ id: 's1', dose_amount: 2, start_date: '2027-01-05' }],
+    },
+  ];
+  const dialog = await open();
+  const row = await dialog.findByRole('row', { name: /^Lisinopril 20 mg/ });
+  expect(within(row).queryByText(/tablet/)).not.toBeInTheDocument();
 });

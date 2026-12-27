@@ -240,6 +240,19 @@ describe('schedulesEnded', () => {
     expect(ended('2026-12-01T00:00:00Z', '2026-12-10')).toBe(true);
   });
 
+  it('ignores a schedule that is switched off', () => {
+    const med = {
+      id: 'a',
+      name: 'A',
+      display_name: null,
+      schedules: [
+        { end_date: '2026-12-01', active: true },
+        { end_date: null, active: false },
+      ],
+    };
+    expect(schedulesEnded(med, '2026-12-26')).toBe(true);
+  });
+
   it('is false for an open-ended, current or missing schedule', () => {
     expect(ended()).toBe(false);
     expect(ended('2026-12-01', null)).toBe(false);

@@ -43,7 +43,7 @@ export type DoseMarkMedication = Pick<
 > & {
   is_active?: boolean;
   schedules?: readonly Partial<
-    Pick<MedicationSchedule, 'start_date' | 'end_date'>
+    Pick<MedicationSchedule, 'start_date' | 'end_date' | 'active'>
   >[];
 };
 
@@ -186,7 +186,9 @@ function lastScheduleEnd(
   medication: DoseMarkMedication,
   today: string
 ): string | null {
-  const ends = (medication.schedules ?? []).map((s) => dayOf(s.end_date));
+  const ends = (medication.schedules ?? [])
+    .filter((s) => s.active !== false)
+    .map((s) => dayOf(s.end_date));
   const past = ends.filter((d): d is string => d !== null && d < today).sort();
   const last = past[past.length - 1];
   return last !== undefined && past.length === ends.length ? last : null;

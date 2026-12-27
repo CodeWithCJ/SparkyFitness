@@ -834,9 +834,9 @@ async function upsertSyncedEntry(
          nutrients_snapshot, source_id, strength_value_snapshot, strength_unit_snapshot)
        VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
          '{}'::jsonb, $12, $13,
-         (SELECT CASE WHEN updated_at <= $4::timestamptz THEN strength_value END
+         (SELECT CASE WHEN strength_changed_at <= $4::timestamptz THEN strength_value END
             FROM medications WHERE id = $1 AND user_id = $2),
-         (SELECT CASE WHEN updated_at <= $4::timestamptz THEN strength_unit END
+         (SELECT CASE WHEN strength_changed_at <= $4::timestamptz THEN strength_unit END
             FROM medications WHERE id = $1 AND user_id = $2))
        ON CONFLICT (user_id, source, source_id)
          WHERE source IS NOT NULL AND source_id IS NOT NULL
@@ -868,7 +868,7 @@ async function upsertSyncedEntry(
            EXCLUDED.nutrients_snapshot
          ),
          -- The strength is the one the dose was first imported with; one older
-         -- than the medication's last edit got none (see the insert). Only a
+         -- than the medication's last strength change got none (see the insert). Only a
          -- row the provider moved to another medication takes that one's.
          strength_value_snapshot = CASE
            WHEN medication_entries.medication_id IS DISTINCT FROM EXCLUDED.medication_id
