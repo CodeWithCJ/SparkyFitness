@@ -40,7 +40,10 @@ jest.mock('@gorhom/bottom-sheet', () => {
 
   return {
     BottomSheetModal: React.forwardRef(
-      ({ children, onDismiss, onAnimate, onChange }: any, ref) => {
+      (
+        { children, onDismiss, onAnimate, onChange, backdropComponent }: any,
+        ref
+      ) => {
         // Test mock stashes the latest handlers for assertions; writing to the
         // module-scoped controls during the mock's render is intentional.
         mockBottomSheetControls.onDismiss = onDismiss;
@@ -55,6 +58,7 @@ jest.mock('@gorhom/bottom-sheet', () => {
         return React.createElement(
           View,
           { testID: 'add-sheet-modal' },
+          backdropComponent ? backdropComponent({}) : null,
           children
         );
       }
@@ -492,7 +496,7 @@ describe('AddSheet', () => {
       expect(mockBottomSheetControls.dismiss).toHaveBeenCalledTimes(1);
       act(() => mockBottomSheetControls.onDismiss?.());
 
-      expect(mockBottomSheetControls.openCount).toBe(1);
+      expect(mockBottomSheetControls.openCount).toBe(2);
       expect(getByText('Workout')).toBeTruthy();
       __resetAppPreferencesStoreForTests();
     });
@@ -504,6 +508,19 @@ describe('AddSheet', () => {
       act(() => mockBottomSheetControls.onDismiss?.());
 
       expect(mockBottomSheetControls.openCount).toBe(2);
+    });
+
+    it('stays closed when the backdrop is tapped during the reopen', () => {
+      const onDismissWithoutAction = jest.fn();
+      const view = renderAddSheet({ onDismissWithoutAction });
+      act(() => view.ref.current?.present());
+      act(() => mockBottomSheetControls.onAnimate?.(-1, 0));
+      setWindow(landscape);
+      fireEvent.press(view.getByTestId('add-sheet-rotation-backdrop'));
+      act(() => mockBottomSheetControls.onDismiss?.());
+
+      expect(mockBottomSheetControls.openCount).toBe(1);
+      expect(onDismissWithoutAction).toHaveBeenCalledTimes(1);
     });
 
     it('stays closed when Done is pressed during the reopen', () => {

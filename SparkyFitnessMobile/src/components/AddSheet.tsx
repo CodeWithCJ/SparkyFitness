@@ -14,7 +14,10 @@ import {
   StyleSheet,
   useWindowDimensions,
 } from 'react-native';
-import { BottomSheetModal } from '@gorhom/bottom-sheet';
+import {
+  BottomSheetModal,
+  type BottomSheetBackdropProps,
+} from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import { useTranslation } from 'react-i18next';
@@ -159,6 +162,9 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     const pendingInitialMenuRef = useRef<'exercise' | null>(null);
     const presentFrameRef = useRef<number | null>(null);
     const [showExerciseMenu, setShowExerciseMenu] = useState(false);
+    // The close that a rotation starts is not the person's: while it runs, a
+    // tap on the backdrop is theirs and must cancel the reopen.
+    const [isRotationReopening, setIsRotationReopening] = useState(false);
     // A rotation with the sheet open can leave it at the height and position
     // it had in the other orientation (cut off below the screen after going
     // back to portrait). Opening the sheet measures it from scratch in either
@@ -173,6 +179,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       pendingPresentRef.current = true;
       pendingInitialMenuRef.current = showExerciseMenu ? 'exercise' : null;
       isDismissingRef.current = true;
+      setIsRotationReopening(true);
       bottomSheetRef.current?.dismiss();
     }, [isLandscape, showExerciseMenu]);
     const addMenuCards = useAppPreferencesStore((st) => st.addMenuCards);
@@ -242,6 +249,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     }, [clearScheduledPresent]);
 
     const dismissSheet = useCallback(() => {
+      setIsRotationReopening(false);
       pendingPresentRef.current = false;
       pendingInitialMenuRef.current = null;
       isPresentingRef.current = false;
@@ -285,7 +293,23 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       };
     }, [clearScheduledPresent]);
 
-    const renderBackdrop = useSheetBackdrop();
+    const renderSheetBackdrop = useSheetBackdrop();
+    const renderBackdrop = useCallback(
+      (props: BottomSheetBackdropProps) => (
+        <>
+          {renderSheetBackdrop(props)}
+          {isRotationReopening ? (
+            <Pressable
+              testID="add-sheet-rotation-backdrop"
+              accessible={false}
+              style={StyleSheet.absoluteFill}
+              onPress={dismissSheet}
+            />
+          ) : null}
+        </>
+      ),
+      [renderSheetBackdrop, isRotationReopening, dismissSheet]
+    );
 
     const handleAction = useCallback(
       (action?: () => void) => {
@@ -302,6 +326,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     );
 
     const handleDismiss = useCallback(() => {
+      setIsRotationReopening(false);
       isDismissingRef.current = false;
       isOpenRef.current = false;
       setIsOpen(false);
