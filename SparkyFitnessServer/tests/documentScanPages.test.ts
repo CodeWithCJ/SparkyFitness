@@ -30,6 +30,9 @@ import { buildPdf } from './helpers/buildPdf.js';
 const TEXT = 'Tdap 2026-05-04 Lot AB1';
 const withText = buildPdf([{ text: TEXT }]);
 const withoutText = buildPdf([{}]);
+const withTextAndImage = buildPdf([
+  { text: TEXT, jpeg: { data: Buffer.from('jpeg'), width: 1, height: 1 } },
+]);
 const image = { base64: 'cGFnZQ==', mimeType: 'image/jpeg' as const };
 
 const scan = (base64Document: string, sendScannedPages = true) =>
@@ -153,6 +156,21 @@ describe('extractDocumentJson with scanned pages', () => {
     }
   );
 
+  it.each([
+    'unsupported_provider',
+    'api_key_missing',
+    'custom_url_missing',
+  ] as const)(
+    'asks the text service when the image service has a %s',
+    async (category) => {
+      answer({ ok: false, category, detail: category }, ok);
+
+      expect(await scan(withText)).toMatchObject({ success: true });
+
+      expect(requests()[1]!.provider.model_name).toBe('text');
+    }
+  );
+
   it.each([401, 429, 503])(
     'reports a %i instead of quietly reading the worse text',
     async (status) => {
@@ -182,7 +200,7 @@ describe('extractDocumentJson with scanned pages', () => {
     async (kind, category, message) => {
       vi.mocked(renderScannedPages).mockResolvedValue({ kind });
 
-      expect(await scan(withText)).toEqual({
+      expect(await scan(withTextAndImage)).toEqual({
         success: false,
         category,
         error: expect.stringContaining(message),
@@ -190,4 +208,13 @@ describe('extractDocumentJson with scanned pages', () => {
       expect(requests()).toHaveLength(0);
     }
   );
+
+  it('reads a PDF without images while rendering is busy', async () => {
+    vi.mocked(renderScannedPages).mockResolvedValue({ kind: 'busy' });
+    answer(ok);
+
+    expect(await scan(withText)).toMatchObject({ success: true });
+    expect(requests()[0]!.images).toBeUndefined();
+    expect(await scan(withoutText)).toMatchObject({ category: 'busy' });
+  });
 });

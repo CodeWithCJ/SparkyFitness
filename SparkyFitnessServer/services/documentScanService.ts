@@ -219,6 +219,15 @@ async function readPdfText(base64: string): Promise<PdfTextResult> {
   }
 }
 
+/**
+ * Whether a PDF holds no images at all, so its text is everything there is.
+ * Images are streams of their own, whose type is never compressed away.
+ */
+const hasNoImages = (base64: string): boolean =>
+  !/\/Subtype\s*\/Image\b/.test(
+    Buffer.from(base64, 'base64').toString('latin1')
+  );
+
 /** Tells the model which pages it sees, and how far to trust the text. */
 function scannedPagesPrompt(
   images: PdfPageImage[],
@@ -236,15 +245,24 @@ function scannedPagesPrompt(
   );
 }
 
+// The image service was never asked because its settings are incomplete.
+const NOT_SET_UP: DispatchErrorCategory[] = [
+  'unsupported_provider',
+  'api_key_missing',
+  'custom_url_missing',
+];
+
 /**
- * Whether the provider turned the request down in a way that sending no
- * images may fix, as a text-only model does (a 4xx, or a 500 from some local
- * servers). An overloaded, slow or misconfigured service is reported instead.
+ * Whether the PDF's text alone may still get through: the image service is not
+ * fully set up, or turned the request down as a text-only model does (a 4xx,
+ * or a 500 from some local servers). An overloaded or slow service, or a wrong
+ * key, is reported instead.
  */
-function mayBeRefusingImages(
+function mayWorkWithoutImages(
   result: Extract<DispatchResult, { ok: false }>
 ): boolean {
   if (
+    NOT_SET_UP.includes(result.category) ||
     result.category === 'unsupported_media' ||
     result.category === 'image_too_large'
   ) {
@@ -407,7 +425,10 @@ export async function extractDocumentJson({
         error: `The scanned pages of this PDF come to more than ${MAX_IMAGE_DATA_MB} MB of images. Send just the pages with ${items}.`,
       };
     }
-    if (pages?.kind === 'busy') {
+    if (
+      pages?.kind === 'busy' &&
+      !(textOnlyPrompt && hasNoImages(base64Document))
+    ) {
       return {
         success: false,
         category: 'busy',
@@ -437,11 +458,11 @@ export async function extractDocumentJson({
     textOnlyPrompt &&
     call.configured &&
     !call.result.ok &&
-    mayBeRefusingImages(call.result)
+    mayWorkWithoutImages(call.result)
   ) {
     log(
       'warn',
-      `${logLabel}: ${call.serviceType} refused the page images for user ${userId} (${call.result.category}); using the PDF text only`
+      `${logLabel}: ${call.serviceType} did not take the page images for user ${userId} (${call.result.category}); using the PDF text only`
     );
     call = await askProvider(userId, actorIsAdmin, textOnlyPrompt, []);
   }
