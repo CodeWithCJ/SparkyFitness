@@ -281,6 +281,60 @@ const RESPONSE_SCHEMA: JsonSchemaNode = {
   ],
 };
 
+const MEASURED_SIZE_PROPERTIES: Record<string, JsonSchemaNode> = {
+  length_cm: {
+    type: 'number',
+    description:
+      "The item's longest side in cm, measured with the camera scale reference and corrected for its height above the table",
+  },
+  width_cm: {
+    type: 'number',
+    description:
+      "The item's shorter side in cm, measured and corrected the same way",
+  },
+  height_cm: {
+    type: 'number',
+    description:
+      "The item's likely average height or thickness in cm. For food in a bowl or cup, the depth of the food.",
+  },
+};
+
+/**
+ * The response schema for a photo with a table scale. The size comes right
+ * before estimated_grams, so the model has written it down before it commits
+ * to a weight, and a wrong weight can be traced to a wrong size.
+ */
+function withMeasuredSize(schema: JsonSchemaNode): JsonSchemaNode {
+  const itemsNode = schema.properties?.items as JsonSchemaNode;
+  const item = itemsNode.items as JsonSchemaNode;
+  const sizeKeys = Object.keys(MEASURED_SIZE_PROPERTIES);
+  const insertSize = (keys: string[] = []) =>
+    keys.flatMap((key) =>
+      key === 'estimated_grams' ? [...sizeKeys, key] : [key]
+    );
+  const required = insertSize(item.required);
+  const sources = { ...item.properties, ...MEASURED_SIZE_PROPERTIES };
+  return {
+    ...schema,
+    properties: {
+      ...schema.properties,
+      items: {
+        ...itemsNode,
+        items: {
+          ...item,
+          properties: Object.fromEntries(
+            required.map((key) => [key, sources[key]])
+          ),
+          required,
+          propertyOrdering: insertSize(item.propertyOrdering),
+        },
+      },
+    },
+  };
+}
+
+const SCALED_RESPONSE_SCHEMA = withMeasuredSize(RESPONSE_SCHEMA);
+
 // Anthropic tool name / OpenAI json_schema name passed to the dispatch helper.
 // The helper keys both its request builder and its tool_use extractor off this
 // single value, so it only needs to be internally consistent.
@@ -338,15 +392,24 @@ function formatScaleReference(
   if (scaleContext.cameraDistanceCm !== undefined) {
     line += ` The table plane is approximately ${cm(scaleContext.cameraDistanceCm)} cm from the camera.`;
   }
+  // Under this the scale changes by only a few percent across the food.
+  if (
+    scaleContext.tiltDegrees !== undefined &&
+    scaleContext.tiltDegrees >= 10
+  ) {
+    line += ` The camera was tilted ${Math.round(scaleContext.tiltDegrees)}° from straight down, so the scale is exact only across the middle of the photo: food nearer the camera looks larger and food further away looks smaller.`;
+  }
   return `${line} Use it to measure the food instead of assuming a typical portion:
-    - For each item, compare its width in the photo with the frame width to get
-      its size in cm, and include that size in "portion_description"
+    - For each item, compare its length and width in the photo with the frame
+      size to get its size in cm. Include that size in "portion_description"
       (e.g. "1 mandarin, about 6 cm wide").
     - The scale is exact only at the table. Food standing above it is closer to
       the camera and looks larger, so reduce the measured size: multiply it by
       (camera distance - height of the food's widest point) / camera distance.
-    - Work out "estimated_grams" from the corrected size, the likely height or
-      thickness, and the food's density. Do not fall back to a standard serving
+    - Put the corrected size in "length_cm" and "width_cm", and the likely
+      height or thickness in "height_cm".
+    - Work out "estimated_grams" from those three sizes, the item's shape (a
+      round or domed item fills much less than its box) and the food's density. Do not fall back to a standard serving
       weight when the measured size disagrees with it.
     - "estimated_grams" and the nutrition cover only the part that is eaten.
       When peel, shell, pit or bone is left out, say so in "assumptions" with
@@ -833,7 +896,10 @@ async function estimateFoodPhotoNutrition(
       input.scaleContext
     ),
     images,
-    jsonSchema: RESPONSE_SCHEMA,
+    jsonSchema:
+      input.scaleContext && !textOnly
+        ? SCALED_RESPONSE_SCHEMA
+        : RESPONSE_SCHEMA,
     schemaName: SCHEMA_NAME,
   });
 
@@ -851,7 +917,7 @@ async function estimateFoodPhotoNutrition(
   if (!parsed.success) {
     log(
       'error',
-      `Food-photo estimation: ${provider.service_type} JSON failed schema validation for user ${userId}. Raw response: ${result.text.slice(0, 2000)}`,
+      `Food-photo estimation: ${provider.service_type} JSON failed schema validation for user ${userId}. Response length: ${result.text.length} characters`,
       parsed.error.issues
     );
     return {
@@ -865,9 +931,24 @@ async function estimateFoodPhotoNutrition(
   // therefore what an older client displays, are never touched. A matching
   // failure is swallowed inside the service so it can never cost the user an
   // estimate they already paid an AI call for.
+  // Sizes only mean something against a table scale: without one, drop any
+  // the model volunteered, so the app never credits them to a scale.
+  const scaled = Boolean(input.scaleContext) && !textOnly;
+  const estimateData = scaled
+    ? parsed.data
+    : {
+        ...parsed.data,
+        items: parsed.data.items.map((item) => {
+          const copy = { ...item };
+          delete copy.length_cm;
+          delete copy.width_cm;
+          delete copy.height_cm;
+          return copy;
+        }),
+      };
   const enriched = await attachFoodMatches(
     userId,
-    withDerivedTotalMicros(parsed.data)
+    withDerivedTotalMicros(estimateData)
   );
   // After matching, so the search terms the matcher sees are the model's own.
   return { success: true, estimate: titleCaseItemNames(enriched) };

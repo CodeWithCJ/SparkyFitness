@@ -242,7 +242,7 @@ describe('POST /food-crud/estimate-food-photo', () => {
     );
   });
 
-  it('keeps which photo the scale was measured on', async () => {
+  it('keeps the camera angle and which photo the scale was measured on', async () => {
     // @ts-expect-error mocked
     foodPhotoEstimationService.estimateFoodPhotoNutrition.mockResolvedValue({
       success: true,
@@ -252,6 +252,7 @@ describe('POST /food-crud/estimate-food-photo', () => {
     const scaleContext = {
       frameWidthCm: 40,
       frameHeightCm: 30,
+      tiltDegrees: 12.5,
       imageNumber: 2,
     };
     const res = await request(app)
