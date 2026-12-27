@@ -1,5 +1,6 @@
 import {
   buildHypnogramSegments,
+  buildRestlessSegments,
   getHypnogramWindow,
   hypnogramLanesToShow,
 } from '../../src/components/Hypnogram';
@@ -258,5 +259,31 @@ describe('buildHypnogramSegments', () => {
         'awake',
       ]);
     });
+  });
+});
+
+describe('buildRestlessSegments', () => {
+  test('places spans on the stage timeline and drops those outside it', () => {
+    const segments = buildRestlessSegments(
+      [
+        { t: '2026-08-22T23:30:00Z', end: '2026-08-22T23:32:00Z' },
+        { t: '2026-08-23T03:00:00Z', end: '2026-08-23T03:01:00Z' },
+        { t: 'not a date', end: '2026-08-23T00:01:00Z' },
+      ],
+      contiguousStages(),
+      BOUNDS
+    );
+    // 23:00 to 01:00 over 300 px: 2.5 px a minute.
+    expect(segments).toEqual([{ x: 75, width: 5 }]);
+  });
+
+  test('draws nothing without stages', () => {
+    expect(
+      buildRestlessSegments(
+        [{ t: '2026-08-22T23:30:00Z', end: '2026-08-22T23:32:00Z' }],
+        [],
+        BOUNDS
+      )
+    ).toEqual([]);
   });
 });

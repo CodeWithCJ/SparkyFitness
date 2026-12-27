@@ -205,7 +205,11 @@ const SleepDetailScreen: React.FC<Props> = ({ route }) => {
       >
         <SleepDetailTitle entryDate={entry.entry_date} />
         <SleepDetailHeader entry={entry} zone={zone} />
-        <Hypnogram stages={stages} zone={zone} />
+        <Hypnogram
+          stages={stages}
+          restless={entry.restless_segments}
+          zone={zone}
+        />
         <SleepStagesBreakdown entry={entry} />
         <SleepBiometrics
           entry={entry}

@@ -8466,6 +8466,7 @@
     "percentValue": "{{percent}}%",
     "stage": {
       "awake": "Awake",
+      "restless": "Restlessness",
       "asleep": "Asleep (unspecified)",
       "rem": "REM",
       "light": "Light",
