@@ -14,6 +14,7 @@ import {
 } from '@/hooks/Exercises/useExercises';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useExerciseEquipmentLinkChoice } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
+import { useSubmitGuard } from '@/hooks/useSubmitGuard';
 import { useAuth } from '@/hooks/useAuth';
 import {
   isExerciseDistanceUnit,
@@ -164,7 +165,11 @@ export function useEditExerciseForm() {
     setEditExerciseName(`${exercise.name} ${copySuffix}`.trim());
   };
 
-  const handleEditExercise = async () => {
+  const { isSubmitting, run: runSubmit } = useSubmitGuard();
+
+  const handleEditExercise = () => runSubmit(editExercise);
+
+  const editExercise = async () => {
     if (!selectedExercise) return;
     try {
       const formData = new FormData();
@@ -347,6 +352,7 @@ export function useEditExerciseForm() {
     draggedImageIndex,
     setDraggedImageIndex,
     handleEditExercise,
+    isSubmitting,
     handleDrop,
     handleImageFileChange,
     removeExistingImage,

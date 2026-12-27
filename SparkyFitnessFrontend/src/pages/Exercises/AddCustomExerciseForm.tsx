@@ -83,6 +83,7 @@ export default function AddCustomExerciseForm({
     setNewExerciseInstructions,
     newExerciseImageUrls,
     handleAddCustomExercise,
+    isSubmitting,
     handleImageChange,
     handleRemoveImage,
     handleDragStart,
@@ -502,7 +503,7 @@ export default function AddCustomExerciseForm({
         </div>
       </div>
 
-      <Button onClick={handleAddCustomExercise}>
+      <Button onClick={handleAddCustomExercise} disabled={isSubmitting}>
         {t('exercise.addExerciseDialog.addButton', 'Add Exercise')}
       </Button>
     </div>

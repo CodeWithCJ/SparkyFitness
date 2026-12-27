@@ -4,6 +4,7 @@
 // working.
 export {
   WORKOUT_UNITS_KEY,
+  calculatorInventoryForExerciseUnit,
   exerciseDistanceUnit,
   exerciseWeightUnit,
   inventoryForExerciseUnit,

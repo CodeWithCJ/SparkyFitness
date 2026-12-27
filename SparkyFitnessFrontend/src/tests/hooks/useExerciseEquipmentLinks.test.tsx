@@ -65,6 +65,28 @@ describe('useExerciseEquipmentLinkChoice', () => {
     expect(clearExerciseEquipmentLink).toHaveBeenCalledWith('e1');
   });
 
+  it('says whether the link was saved', async () => {
+    const { result } = renderHook(() => useExerciseEquipmentLinkChoice(), {
+      wrapper,
+    });
+    act(() => result.current.edit('e1'));
+    await waitFor(() => expect(result.current.choice).toBe('bar:ssb'));
+    // Nothing to save counts as saved.
+    let saved: boolean | undefined;
+    await act(async () => {
+      saved = await result.current.save('e1');
+    });
+    expect(saved).toBe(true);
+    (setExerciseEquipmentLink as jest.Mock).mockRejectedValueOnce(
+      new Error('offline')
+    );
+    act(() => result.current.setChoice('machine:m1'));
+    await act(async () => {
+      saved = await result.current.save('e1');
+    });
+    expect(saved).toBe(false);
+  });
+
   it('saves Automatic picked before the links load', async () => {
     (fetchExerciseEquipmentLinks as jest.Mock).mockReturnValue(
       new Promise(() => {})

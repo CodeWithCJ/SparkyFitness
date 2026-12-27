@@ -140,7 +140,9 @@ const linkFromChoice = (
  * of the exercise being edited (`edit(id)`, or `edit(null)` for a new one)
  * until the person picks something, and `save(id)` writes a changed choice
  * after the exercise itself is saved; `copyTo` saves it for a copy. A failed
- * link save is reported by the mutation and never undoes the exercise save.
+ * link save is reported by the mutation and never undoes the exercise save;
+ * both resolve to false then, and to true when the link was saved or nothing
+ * needed saving.
  */
 export const useExerciseEquipmentLinkChoice = () => {
   const queryClient = useQueryClient();
@@ -161,31 +163,33 @@ export const useExerciseEquipmentLinkChoice = () => {
     async (exerciseId: string, next: EquipmentLinkChoice) => {
       try {
         await mutateAsync({ exerciseId, link: linkFromChoice(next) });
+        return true;
       } catch {
         // The mutation's error toast says so; the exercise is saved.
+        return false;
       }
     },
     [mutateAsync]
   );
 
   const save = useCallback(
-    async (exerciseId: string) => {
-      if (picked == null || isActingOnBehalf) return;
+    async (exerciseId: string): Promise<boolean> => {
+      if (picked == null || isActingOnBehalf) return true;
       // Until the links load, `saved` is only the Automatic default, so an
       // explicit pick is written whatever it is.
-      if (links != null && picked === saved) return;
-      await write(exerciseId, picked);
+      if (links != null && picked === saved) return true;
+      return write(exerciseId, picked);
     },
     [picked, saved, links, isActingOnBehalf, write]
   );
 
   const copyTo = useCallback(
-    async (exerciseId: string) => {
+    async (exerciseId: string): Promise<boolean> => {
       let next = picked;
       if (next == null) {
         // Nothing picked: the copy keeps the original's link, which may not
         // have loaded yet when the copy is saved, so read it first.
-        if (!editing || isActingOnBehalf) return;
+        if (!editing || isActingOnBehalf) return true;
         try {
           const data = await queryClient.ensureQueryData({
             queryKey: exerciseEquipmentLinkKeys.all,
@@ -195,11 +199,11 @@ export const useExerciseEquipmentLinkChoice = () => {
             data.links.find((link) => link.exercise_id === editing)
           );
         } catch {
-          return;
+          return false;
         }
       }
-      if (next === 'automatic') return;
-      await write(exerciseId, next);
+      if (next === 'automatic') return true;
+      return write(exerciseId, next);
     },
     [picked, editing, isActingOnBehalf, queryClient, write]
   );

@@ -45,6 +45,12 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 
+beforeEach(() => {
+  mockCreateExercise.mockReset();
+  mockLinkSave.mockReset();
+  mockLinkSave.mockResolvedValue(true);
+});
+
 const renderForm = () =>
   renderHook(() => useAddCustomExerciseForm(jest.fn(), jest.fn()));
 
@@ -89,6 +95,49 @@ describe('useAddCustomExerciseForm bar or machine', () => {
     act(() => result.current.setNewExerciseName('SSB squat'));
     await act(() => result.current.handleAddCustomExercise());
     expect(mockLinkSave).toHaveBeenCalledWith('new-1');
+  });
+
+  it('keeps the link error on screen when the bar or machine was not saved', async () => {
+    mockCreateExercise.mockResolvedValueOnce({ id: 'new-1', name: 'SSB' });
+    mockLinkSave.mockResolvedValueOnce(false);
+    const onAdded = jest.fn();
+    const { result } = renderHook(() =>
+      useAddCustomExerciseForm(onAdded, jest.fn())
+    );
+    act(() => result.current.setNewExerciseName('SSB'));
+    jest.mocked(toast).mockClear();
+    await act(() => result.current.handleAddCustomExercise());
+    // The exercise is added; no success toast replaces the link error.
+    expect(onAdded).toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('runs one save at a time until the link is saved too', async () => {
+    mockCreateExercise.mockResolvedValueOnce({ id: 'new-1', name: 'SSB' });
+    let finishLink!: (saved: boolean) => void;
+    mockLinkSave.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        finishLink = resolve;
+      })
+    );
+    const { result } = renderForm();
+    act(() => result.current.setNewExerciseName('SSB'));
+    let first!: Promise<void>;
+    act(() => {
+      first = result.current.handleAddCustomExercise();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.isSubmitting).toBe(true);
+    // A second click while the link is still being saved does nothing.
+    await act(() => result.current.handleAddCustomExercise());
+    expect(mockCreateExercise).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finishLink(true);
+      await first;
+    });
+    expect(result.current.isSubmitting).toBe(false);
   });
 });
 

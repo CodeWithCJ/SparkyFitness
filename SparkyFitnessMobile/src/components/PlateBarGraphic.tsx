@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { inventoryForExerciseUnit } from '../utils/exerciseUnits';
+import { calculatorInventoryForExerciseUnit } from '../utils/exerciseUnits';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import {
@@ -98,17 +98,18 @@ export function usePlateLoad(
     equipmentFailed,
   } = usePlateSetup(weightUnit, presetMachine, exerciseId);
   // A switched exercise loads from the standard plates of its unit when the
-  // saved plates are in the other one.
+  // saved plates are in the other one, keeping the bar remembered for it.
   const inventory = useMemo(
     () =>
       preferredWeightUnit == null
         ? savedInventory
-        : inventoryForExerciseUnit(
+        : calculatorInventoryForExerciseUnit(
             savedInventory,
             weightUnit,
-            preferredWeightUnit
+            preferredWeightUnit,
+            link
           ),
-    [savedInventory, weightUnit, preferredWeightUnit]
+    [savedInventory, weightUnit, preferredWeightUnit, link]
   );
   const bar = machine ? null : barForExercise(equipment, link, inventory.bars);
 

@@ -536,7 +536,7 @@ export default function EditExerciseDialog({ form }: EditExerciseDialogProps) {
           </div>
         )}
 
-        <Button onClick={form.handleEditExercise}>
+        <Button onClick={form.handleEditExercise} disabled={form.isSubmitting}>
           {isDuplicate
             ? t('exercise.databaseManager.saveCopy', 'Save Copy')
             : t('common.saveChanges', 'Save Changes')}

@@ -244,6 +244,32 @@ describe('PlateCalculatorSheet', () => {
       expect(mockSaveLink).not.toHaveBeenCalled();
     });
 
+    it('loads the remembered bar, converted, on a switched exercise', () => {
+      // Saved kg plates with a remembered 30 kg bar; the lb exercise loads the
+      // standard lb plates on that bar, as its warm-ups do.
+      mockInventory({
+        ...presetInventory('kg'),
+        bars: [{ id: 'bar-ssb', name: 'SSB', kind: 'barbell', weight: 30 }],
+      });
+      mockLink = { bar_id: 'bar-ssb', gym_machine_id: null };
+      renderSheet({
+        targetWeight: 135,
+        weightUnit: 'lbs',
+        preferredWeightUnit: 'kg',
+        exerciseId: 'e1',
+      });
+      // The remembered bar is in the lb set, at its own weight.
+      expect(screen.getByText('SSB 66.139 lb')).toBeTruthy();
+      expect(screen.queryByText('45 · 45 lb per side')).toBeNull();
+      const remember = screen.getByLabelText('Remember for this exercise');
+      expect(remember.props.value).toBe(true);
+      fireEvent(remember, 'valueChange', false);
+      expect(mockSaveLink).toHaveBeenCalledWith(
+        { exerciseId: 'e1', link: null },
+        expect.anything()
+      );
+    });
+
     it('is not offered without an exercise or for a preset machine', () => {
       renderSheet({ targetWeight: 82.5 });
       expect(screen.queryByLabelText('Remember for this exercise')).toBeNull();

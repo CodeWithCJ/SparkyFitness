@@ -50,6 +50,7 @@ import BodyweightPercentageField from '@/pages/Exercises/BodyweightPercentageFie
 import { TagInput } from '@/components/ui/TagInput';
 import { ExerciseEquipmentLinkField } from '@/pages/Exercises/ExerciseEquipmentLinkField';
 import { useExerciseEquipmentLinkChoice } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
+import { useSubmitGuard } from '@/hooks/useSubmitGuard';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 
 interface EditExerciseDatabaseDialogProps {
@@ -124,7 +125,12 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
     setImageUrls([]);
   }
 
-  const handleSaveExerciseDatabaseEdit = async () => {
+  const { isSubmitting, run: runSubmit } = useSubmitGuard();
+
+  const handleSaveExerciseDatabaseEdit = () =>
+    runSubmit(saveExerciseDatabaseEdit);
+
+  const saveExerciseDatabaseEdit = async () => {
     if (!exerciseToEdit) return;
 
     try {
@@ -580,7 +586,10 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
           </div>
         </div>
 
-        <Button onClick={handleSaveExerciseDatabaseEdit}>
+        <Button
+          onClick={handleSaveExerciseDatabaseEdit}
+          disabled={isSubmitting}
+        >
           {t('exerciseCard.saveChanges', 'Save Changes')}
         </Button>
       </DialogContent>

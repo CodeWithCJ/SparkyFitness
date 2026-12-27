@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { inventoryForExerciseUnit } from '../utils/exerciseUnits';
+import { calculatorInventoryForExerciseUnit } from '../utils/exerciseUnits';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import Toast from 'react-native-toast-message';
@@ -86,15 +86,17 @@ export default function PlateCalculatorSheet({
     equipmentLoading,
   } = usePlateSetup(weightUnit, presetMachine, exerciseId);
   // A switched exercise (#4049) loads from the standard plates of its own unit
-  // when the saved plates are in the other one.
+  // when the saved plates are in the other one, keeping the bar remembered for
+  // it, as its warm-ups do.
   const inventory = useMemo(
     () =>
-      inventoryForExerciseUnit(
+      calculatorInventoryForExerciseUnit(
         savedInventory,
         weightUnit,
-        preferredWeightUnit ?? weightUnit
+        preferredWeightUnit ?? weightUnit,
+        link
       ),
-    [savedInventory, weightUnit, preferredWeightUnit]
+    [savedInventory, weightUnit, preferredWeightUnit, link]
   );
   const { machines } = useGymMachines();
   const saveLink = useSetExerciseEquipmentLinkMutation();
@@ -153,11 +155,13 @@ export default function PlateCalculatorSheet({
       : null;
   // A bar of the other unit's standard set (a switched exercise) is not one
   // the person has, even when a saved bar shares its id, so it cannot be
-  // remembered.
+  // remembered; the bar already remembered (kept in that set) can be cleared.
   const canRemember =
     exerciseId != null &&
     shownKey != null &&
-    (pickedMachine != null || (bar != null && inventory === savedInventory));
+    (pickedMachine != null ||
+      (bar != null &&
+        (inventory === savedInventory || bar.id === link?.bar_id)));
   const remembered = linkedKey != null && linkedKey === shownKey;
   const rememberLabel = t('plates.rememberForExercise', {
     defaultValue: 'Remember for this exercise',
