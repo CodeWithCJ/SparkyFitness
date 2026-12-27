@@ -127,6 +127,9 @@ jobs:
                 && context.payload.changes && context.payload.changes.body
                 && previous !== 'App Store');
             const hasLabel = (issue.labels || []).some(l => l.name === LABEL);
+            // Later edits stop here, so a label a maintainer removed stays removed.
+            // A rerun of the same event still passes and finishes what failed.
+            if (!justChosen) return;
 
             // The notice carries a hidden marker, so a rerun after a failed step
             // neither posts it twice nor skips it because the label already exists.
@@ -138,8 +141,6 @@ jobs:
             const noticed = comments.some(c => c.user
               && c.user.login === 'github-actions[bot]'
               && (c.body || '').includes(MARKER));
-            if (!noticed && !justChosen) return;
-
             if (!noticed) {
               await github.rest.issues.createComment({
                 owner,
