@@ -169,10 +169,9 @@ This process is for situations where the SparkyFitness application or its Docker
     Extract the `uploads` tar archive into the `SparkyFitnessServer`'s `uploads` volume.
 
     ```bash
-    # Example: Assuming uploads volume is sparkyfitness_server_uploads_data
-    UPLOADS_TAR_FILE="/var/lib/docker/volumes/sparkyfitness_server_backup_data/_data/sparkyfitness_uploads_backup_YYYYMMDD_HHMMSS.tar.gz"
-
-    docker run --rm -v sparkyfitness_server_uploads_data:/uploads_volume ubuntu:latest tar -xzf ${UPLOADS_TAR_FILE} -C /uploads_volume
+    # Example: Assuming uploads volume is sparkyfitness_server_uploads_data.
+    # The archive is read from the backup volume, mounted beside the uploads one.
+    docker run --rm -v sparkyfitness_server_backup_data:/backup_volume -v sparkyfitness_server_uploads_data:/uploads_volume ubuntu:latest tar -xzf /backup_volume/sparkyfitness_uploads_backup_YYYYMMDD_HHMMSS.tar.gz -C /uploads_volume
     ```
 
 8.  **Clean Up Temporary Files:**
