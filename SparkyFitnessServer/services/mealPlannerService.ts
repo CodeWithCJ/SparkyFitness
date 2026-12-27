@@ -246,19 +246,40 @@ async function withMealUnits(
   );
 }
 
+/** The most lines one request may write (a copy or fill can expand a lot). */
+const MAX_LINES_PER_REQUEST = 300;
+/** How many written lines are read back at once. */
+const READ_BACK_BATCH = 10;
+
 export async function addPlannerLines(
   userId: string,
   lines: readonly CreateMealPlannerEntryBody[],
   actorId?: string
 ): Promise<MealPlannerEntry[]> {
   if (lines.length === 0) return [];
+  if (lines.length > MAX_LINES_PER_REQUEST) {
+    throw new MealPlannerError(
+      400,
+      'TOO_MANY_LINES',
+      `That would add more than ${MAX_LINES_PER_REQUEST} lines at once.`
+    );
+  }
   await checkTargets(userId, lines);
   const ids = await insertPlannerRows(
     userId,
     await withMealUnits(userId, lines),
     actorId
   );
-  return Promise.all(ids.map((id) => entryById(userId, id, actorId)));
+  // Read back a few at a time so one request cannot fill the database pool.
+  const entries: MealPlannerEntry[] = [];
+  for (let i = 0; i < ids.length; i += READ_BACK_BATCH) {
+    entries.push(
+      ...(await Promise.all(
+        ids.slice(i, i + READ_BACK_BATCH).map((id) => entryById(userId, id, actorId))
+      ))
+    );
+  }
+  return entries;
 }
 
 export async function updatePlannerLine(
