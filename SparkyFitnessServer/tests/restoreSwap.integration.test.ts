@@ -937,11 +937,14 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
 
     it('keeps the uploads following when the commit finishes after psql failed', async () => {
       await resetLive();
-      // A psql that reports a failure while its session, right before the
-      // COMMIT, still runs and commits a moment later, as when psql dies
-      // after sending the COMMIT and the server finishes it.
+      // A psql that reports a failure while its session waits right before
+      // the COMMIT, on a lock the test holds, and commits once the test lets
+      // it: as when psql dies after sending the COMMIT and the server
+      // finishes it.
+      const barrier = 'restore-late-commit-barrier';
       const bin = fs.mkdtempSync(path.join(root, 'bin-'));
       const input = path.join(bin, 'input.sql');
+      const reached = path.join(bin, 'reached');
       const realPsql = execFileSync('sh', ['-c', 'command -v psql'])
         .toString()
         .trim();
@@ -950,25 +953,58 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
         `#!/bin/sh
 if [ "$1" = "--version" ]; then exec "${realPsql}" "$@"; fi
 cat > "${input}"
-sed 's/^COMMIT;$/SELECT pg_sleep(1.5);\\nCOMMIT;/' "${input}" | "${realPsql}" "$@" >/dev/null 2>&1 &
+sed "s/^COMMIT;$/SELECT pg_advisory_lock(hashtext('${barrier}'));\\nCOMMIT;/" "${input}" | "${realPsql}" "$@" >/dev/null 2>&1 &
 n=0
-until "${realPsql}" "$@" -tAc "SELECT 1 FROM pg_stat_activity WHERE state = 'active' AND query = 'SELECT pg_sleep(1.5);'" | grep -q 1; do
-  n=$((n + 1)); [ $n -gt 200 ] && break; sleep 0.05
+until "${realPsql}" "$@" -tAc "SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted" | grep -q 1; do
+  n=$((n + 1)); [ $n -gt 400 ] && exit 3; sleep 0.05
 done
+touch "${reached}"
 exit 2
 `,
         { mode: 0o755 }
       );
-      const savedPath = process.env.PATH;
-      process.env.PATH = `${bin}:${savedPath}`;
+      const saved = { PATH: process.env.PATH };
+      process.env.PATH = `${bin}:${saved.PATH}`;
+      // Advisory locks are per database: held in the one the load runs in,
+      // by a superuser session, which the load leaves alone.
+      const holder = new pg.Client({ ...target, database: DB_NAME });
+      await holder.connect();
+      await holder.query('SELECT pg_advisory_lock(hashtext($1))', [barrier]);
+      let restoring:
+        ReturnType<typeof backupService.performRestore> | undefined;
+      let unlocked = false;
       try {
-        const result = await backupService.performRestore(
+        restoring = backupService.performRestore(
           restoredArchive('in-place-late-commit.tar.gz')
         );
+        await untilReady(() => fs.existsSync(reached), restoring);
+        // psql has failed while the COMMIT cannot finish yet: the restore
+        // must wait for its session rather than decide now.
+        let ended = false;
+        void restoring.then(
+          () => (ended = true),
+          () => (ended = true)
+        );
+        await new Promise((r) => setTimeout(r, 1000));
+        expect(ended).toBe(false);
+        await holder.query('SELECT pg_advisory_unlock(hashtext($1))', [
+          barrier,
+        ]);
+        unlocked = true;
 
-        expect(result).toEqual({ success: true });
+        expect(await restoring).toEqual({ success: true });
       } finally {
-        process.env.PATH = savedPath;
+        if (!unlocked) {
+          await holder.query('SELECT pg_advisory_unlock(hashtext($1))', [
+            barrier,
+          ]);
+        }
+        await holder.end();
+        await restoring?.catch(() => {});
+        for (const [name, value] of Object.entries(saved)) {
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+        }
       }
       expect(await liveRows()).toEqual(['restored']);
       expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
