@@ -1267,6 +1267,38 @@ exit $code
       await request(fencedApp()).post('/write').expect(200);
     }, 180_000);
 
+    it('sets the current uploads aside when finishing a restore of a backup without any', async () => {
+      await resetLive();
+      const psql = psqlPausingAfterLoad();
+      let restoring:
+        ReturnType<typeof backupService.performRestore> | undefined;
+      try {
+        restoring = backupService.performRestore(
+          archive(
+            'in-place-no-uploads.tar.gz',
+            dump(
+              "CREATE TABLE t (v text);\nINSERT INTO t VALUES ('restored');\n"
+            ),
+            {}
+          )
+        );
+        await psql.afterLoad(restoring, endRestoreLockSession);
+        expect((await restoring).success).toBe(false);
+      } finally {
+        psql.restore();
+        await restoring?.catch(() => {});
+      }
+      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+        'old.jpg',
+      ]);
+
+      await backupService.finishInterruptedRestore();
+
+      // The backup had no uploads, so none of the previous ones stay.
+      expect(fs.readdirSync(uploads)).toEqual(['_staging']);
+      expect(await writesRefused()).toBe(false);
+    }, 180_000);
+
     it('gives up, changing nothing, when a table stays locked', async () => {
       await resetLive();
       // A role the owner may not end, so its lock stays.

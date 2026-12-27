@@ -1121,18 +1121,6 @@ async function pathExists(file: string): Promise<boolean> {
   );
 }
 
-/** Whether a staged uploads folder still holds restored entries to move in. */
-async function holdsRestoredEntries(staged: string): Promise<boolean> {
-  try {
-    return (await fsp.readdir(staged)).some(
-      (entry) => entry !== OLD_UPLOADS_SET_ASIDE && entry !== UPLOAD_STAGING_DIR
-    );
-  } catch (error) {
-    if (isNotFound(error)) return false;
-    throw error;
-  }
-}
-
 let finishing: Promise<void> | undefined;
 
 /**
@@ -1169,7 +1157,10 @@ async function finishUnderLock() {
     if (!unfinished) return;
     log('warn', `Finishing the restore of ${dbName} that was left unfinished.`);
     const staged = path.join(uploadsStagingRoot(), unfinished.stagedUploads);
-    if (await holdsRestoredEntries(staged)) {
+    // The folder goes only once the move is done, so while it is there the
+    // move runs, or goes on where it stopped; even empty, as from a backup
+    // without uploads, the current ones still have to be set aside.
+    if (await pathExists(staged)) {
       const retired = path.join(
         uploadsStagingRoot(),
         unfinished.stagedUploads.replace(/^restored-/, 'pre-restore-')
@@ -1179,8 +1170,6 @@ async function finishUnderLock() {
         'info',
         `Uploads replaced; the previous ones are kept in ${retired}.`
       );
-    } else {
-      await fsp.rm(staged, { recursive: true, force: true });
     }
     await upgradeRestoredDatabase(dbName);
     await client.query(
