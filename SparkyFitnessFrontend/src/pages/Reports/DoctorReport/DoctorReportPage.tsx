@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   averageBloodPressure,
+  formatDoseWithTotal,
   homeBloodPressureAverage,
   SINCE_STRETCH_MIN_DAYS,
   SINCE_STRETCH_MIN_VALUES,
@@ -17,6 +18,7 @@ import type {
 } from '@/hooks/Reports/useDoctorReport';
 import { useMarkChangeText } from '@/hooks/Reports/useMarkLabel';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
+import type { Medication, MedicationSchedule } from '@/types/medications';
 import type { LoggedBloodPressure } from '@/utils/bloodPressureReadings';
 import { latestWeek, type DoctorReportSections } from './doctorReportData';
 import { DoctorReportChart } from './DoctorReportChart';
@@ -275,15 +277,35 @@ const Comparisons = ({
   );
 };
 
-const Medications = ({
-  medications,
-  changes,
-}: Pick<DoctorReportContent, 'medications' | 'changes'>) => {
+/**
+ * What each current schedule has the person take. A schedule's own dose
+ * overrides the medication's default, as it does when a dose is logged.
+ */
+const currentDoses = (medication: Medication, today: string): string[] => {
+  const schedules = (medication.schedules ?? []) as MedicationSchedule[];
+  const current = schedules.filter(
+    (schedule) => !schedule.end_date || schedule.end_date.slice(0, 10) >= today
+  );
+  const doses = (current.length > 0 ? current : [undefined]).map((schedule) =>
+    formatDoseWithTotal(medication, schedule)
+  );
+  return [...new Set(doses.filter((d): d is string => d !== null))];
+};
+
+type MedicationsProps = Pick<DoctorReportContent, 'medications' | 'changes'> & {
+  today: string;
+};
+
+const Medications = ({ medications, changes, today }: MedicationsProps) => {
   const { t } = useTranslation();
   const { formatDateInUserTimezone } = usePreferences();
   const changeText = useMarkChangeText();
   const amount = (value: number | null, unit: string | null) =>
     value === null ? '—' : [Number(value), unit].filter(Boolean).join(' ');
+  const doses = (medication: Medication) => {
+    const texts = currentDoses(medication, today);
+    return texts.length > 0 ? texts.join(', ') : '—';
+  };
   return (
     <>
       {medications.length > 0 && (
@@ -306,9 +328,7 @@ const Medications = ({
                 <td className={CELL}>
                   {amount(medication.strength_value, medication.strength_unit)}
                 </td>
-                <td className={CELL}>
-                  {amount(medication.dose_amount, medication.dose_unit)}
-                </td>
+                <td className={CELL}>{doses(medication)}</td>
               </tr>
             ))}
           </tbody>
@@ -427,6 +447,7 @@ export function DoctorReportPage({
               <Medications
                 medications={report.medications}
                 changes={report.changes}
+                today={endDate}
               />
             </Section>
           )}

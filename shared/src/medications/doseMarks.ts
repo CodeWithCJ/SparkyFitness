@@ -181,16 +181,33 @@ const takenStamp = (value: unknown): string =>
 const dayOf = (value: string | null | undefined): string | null =>
   value ? value.slice(0, 10) : null;
 
+/** The last day of a medication whose schedules have all ended before `today`. */
+function lastScheduleEnd(
+  medication: DoseMarkMedication,
+  today: string
+): string | null {
+  const ends = (medication.schedules ?? []).map((s) => dayOf(s.end_date));
+  const past = ends.filter((d): d is string => d !== null && d < today).sort();
+  const last = past[past.length - 1];
+  return last !== undefined && past.length === ends.length ? last : null;
+}
+
+/** Whether every schedule of the medication ended before `today`, so the course is over. */
+export function schedulesEnded(
+  medication: DoseMarkMedication,
+  today: string
+): boolean {
+  return lastScheduleEnd(medication, today) !== null;
+}
+
 /** The day a medication ended: its schedules ran out, or it was turned off. */
 function stopDay(
   medication: DoseMarkMedication,
   lastDose: string | null,
   today: string
 ): string | null {
-  const ends = (medication.schedules ?? []).map((s) => dayOf(s.end_date));
-  const past = ends.filter((d): d is string => d !== null && d < today).sort();
-  const lastEnd = past[past.length - 1];
-  if (lastEnd !== undefined && past.length === ends.length) {
+  const lastEnd = lastScheduleEnd(medication, today);
+  if (lastEnd !== null) {
     return lastDose !== null && lastDose > lastEnd ? lastDose : lastEnd;
   }
   // Turning a medication off keeps no date of its own; the last dose is the evidence.

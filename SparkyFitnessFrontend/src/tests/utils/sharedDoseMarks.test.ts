@@ -2,6 +2,7 @@ import {
   customReportConfigSchema,
   customReportMarkDay,
   medicationDoseMarks,
+  schedulesEnded,
   type DoseMarkEntry,
   type DoseMarkMedication,
 } from '@workspace/shared';
@@ -220,4 +221,28 @@ it('accepts up to six different medications on a report, or none', () => {
   expect(config([0, 1, 2, 3, 4, 5, 6].map(id))).toBe(false);
   expect(config([id(1), id(1)])).toBe(false);
   expect(config(['nope'])).toBe(false);
+});
+
+describe('schedulesEnded', () => {
+  const ended = (...ends: (string | null)[]) =>
+    schedulesEnded(
+      {
+        id: 'a',
+        name: 'A',
+        display_name: null,
+        schedules: ends.map((end_date) => ({ end_date })),
+      },
+      '2026-12-26'
+    );
+
+  it('is true only when every schedule ended before today', () => {
+    expect(ended('2026-12-01')).toBe(true);
+    expect(ended('2026-12-01T00:00:00Z', '2026-12-10')).toBe(true);
+  });
+
+  it('is false for an open-ended, current or missing schedule', () => {
+    expect(ended()).toBe(false);
+    expect(ended('2026-12-01', null)).toBe(false);
+    expect(ended('2026-12-26')).toBe(false);
+  });
 });

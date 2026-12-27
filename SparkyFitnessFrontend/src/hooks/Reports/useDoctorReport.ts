@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import {
   medicationDoseMarks,
+  schedulesEnded,
   type CompareMetricKey,
   type CompareSinceMedicationQuery,
   type CompareSinceMedicationResponse,
@@ -122,7 +123,10 @@ export function useDoctorReport(
     isLoading: asked.some((query) => query.isLoading),
     isError: asked.some((query) => query.isError && !query.data),
     readings,
-    medications: (medications.data ?? []).filter((m) => m.is_active),
+    // A course whose schedules have all ended is on the timeline as stopped.
+    medications: (medications.data ?? []).filter(
+      (m) => m.is_active && !schedulesEnded(m, endDate)
+    ),
     changes,
     comparisons: compared.map((change, i) => ({
       change,

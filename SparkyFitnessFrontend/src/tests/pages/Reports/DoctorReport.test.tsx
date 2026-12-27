@@ -37,22 +37,20 @@ const dose = (id: string, day: string, strength: number) => ({
   strength_value_snapshot: strength,
   strength_unit_snapshot: 'mg',
 });
+const LISINOPRIL = {
+  id: 'm1',
+  name: 'Lisinopril',
+  display_name: null,
+  strength_value: 20,
+  strength_unit: 'mg',
+  dose_amount: 1,
+  dose_unit: 'tablet',
+  is_active: true,
+  schedules: [] as object[],
+};
+let mockMedications: object[] = [LISINOPRIL];
 jest.mock('@/hooks/useMedications', () => ({
-  useMedications: () => ({
-    data: [
-      {
-        id: 'm1',
-        name: 'Lisinopril',
-        display_name: null,
-        strength_value: 20,
-        strength_unit: 'mg',
-        dose_amount: 1,
-        dose_unit: 'tablet',
-        is_active: true,
-        schedules: [],
-      },
-    ],
-  }),
+  useMedications: () => ({ data: mockMedications }),
   useMedicationEntries: () => ({
     data: [
       dose('m1', '2026-06-01', 10),
@@ -112,6 +110,7 @@ const since = (mean: number, extra: object = {}) => ({
 
 beforeEach(() => {
   mockActing = false;
+  mockMedications = [LISINOPRIL];
   mockShown.mockReset().mockReturnValue(true);
   mockVitals.mockReset().mockReturnValue({ data: READINGS });
   mockGetSince
@@ -247,4 +246,45 @@ it('numbers every change in the range and takes the week from the last reading',
   expect(
     latestWeek(timedBloodPressureReadings(READINGS, 'UTC')).map((r) => r.date)
   ).toEqual(['2026-12-24', '2026-12-24']);
+});
+
+it("shows each current schedule's own dose, not the medication default", async () => {
+  mockMedications = [
+    {
+      ...LISINOPRIL,
+      schedules: [
+        { id: 's1', dose_amount: 2, end_date: null },
+        { id: 's2', dose_amount: null, end_date: '2026-12-01' },
+        { id: 's3', dose_amount: 3, end_date: '2026-12-20' },
+      ],
+    },
+  ];
+  const dialog = await open();
+  const row = dialog.getByRole('row', { name: /^Lisinopril 20 mg/ });
+  // s1 overrides the default of 1; the schedules that ended are not current.
+  expect(within(row).getByText('2 tablet (40 mg)')).toBeInTheDocument();
+  expect(within(row).queryByText(/1 tablet/)).not.toBeInTheDocument();
+});
+
+it('falls back to the default dose when a current schedule has none', async () => {
+  mockMedications = [
+    { ...LISINOPRIL, schedules: [{ id: 's1', dose_amount: null }] },
+  ];
+  const dialog = await open();
+  const row = dialog.getByRole('row', { name: /^Lisinopril 20 mg/ });
+  expect(within(row).getByText('1 tablet (20 mg)')).toBeInTheDocument();
+});
+
+it('leaves a finished course out of Taking now, though it is still switched on', async () => {
+  mockMedications = [
+    {
+      ...LISINOPRIL,
+      schedules: [{ id: 's1', dose_amount: 1, end_date: '2026-12-10' }],
+    },
+  ];
+  const dialog = await open();
+  expect(
+    dialog.queryByRole('columnheader', { name: 'Taking now' })
+  ).not.toBeInTheDocument();
+  expect(dialog.queryByRole('row', { name: /^Lisinopril 20 mg/ })).toBeNull();
 });
