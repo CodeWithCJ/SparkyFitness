@@ -223,9 +223,19 @@ router.get(
       }
       const targetUserId =
         target && target !== 'undefined' ? target : req.userId;
+      const today = todayInZone(await loadUserTimezone(targetUserId));
+      // The calculation needs a few nights around today; a far date would only
+      // widen the history read.
+      if (
+        date !== undefined &&
+        Math.abs(Date.parse(date) - Date.parse(today)) > 7 * 86_400_000
+      ) {
+        res.status(400).json({ error: 'Expected a date within 7 days.' });
+        return;
+      }
       const data = await sleepScienceService.getBedtime(
         targetUserId,
-        date ?? todayInZone(await loadUserTimezone(targetUserId))
+        date ?? today
       );
       res.status(200).json(data);
     } catch (error) {

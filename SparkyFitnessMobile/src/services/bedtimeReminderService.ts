@@ -49,8 +49,15 @@ async function scheduledReminders() {
   );
 }
 
-async function cancelAll(): Promise<void> {
+async function cancelAll(unlessEnabled = false): Promise<void> {
   const scheduled = await scheduledReminders();
+  // Turned back on while the list was read: the new run owns the alerts.
+  if (
+    unlessEnabled &&
+    useAppPreferencesStore.getState().bedtimeReminderEnabled
+  ) {
+    return;
+  }
   await Promise.all(
     scheduled.map((n) =>
       Notifications.cancelScheduledNotificationAsync(n.identifier)
@@ -204,7 +211,7 @@ export function syncBedtimeReminders(): Promise<void> {
   if (!prefs.bedtimeReminderEnabled || !prefs.notificationsEnabled) {
     // Cancel now rather than behind a run that is still reading the network.
     epoch += 1;
-    void cancelAll().catch((error: unknown) => {
+    void cancelAll(true).catch((error: unknown) => {
       addLog(`Bedtime reminder cancel failed: ${String(error)}`, 'ERROR');
     });
   }

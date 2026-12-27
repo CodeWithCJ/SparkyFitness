@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import {
   useBedtimeQuery,
@@ -43,7 +44,8 @@ const SleepScienceSection: React.FC<SleepScienceSectionProps> = ({
     targetUserId
   );
 
-  const { data: bedtime } = useBedtimeQuery(targetUserId);
+  const { data: bedtime, isLoading: bedtimeLoading } =
+    useBedtimeQuery(targetUserId);
 
   const baselineMutation = useCalculateBaselineMutation();
 
@@ -130,6 +132,8 @@ const SleepScienceSection: React.FC<SleepScienceSectionProps> = ({
           canChangeSetting={!targetUserId && !isActingOnBehalf}
         />
       )}
+
+      {bedtimeLoading && <Skeleton className="h-28 w-full" />}
 
       {/* No Data State */}
       {!isLoading && !hasData && (

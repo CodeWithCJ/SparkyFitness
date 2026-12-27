@@ -190,6 +190,8 @@ const performBackgroundSyncInternal = async (taskId: string): Promise<void> => {
     await whenPreferencesHydrated();
     const bedtimePrefs = useAppPreferencesStore.getState();
     if (bedtimePrefs.bedtimeReminderEnabled) {
+      // Not before an identity change has cleared the previous session.
+      await waitForCoachIdentityReady();
       await ensureI18nInitialized(bedtimePrefs.languagePreference);
     }
     await syncBedtimeReminders();
