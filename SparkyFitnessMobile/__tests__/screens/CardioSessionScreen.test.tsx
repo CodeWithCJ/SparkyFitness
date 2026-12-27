@@ -67,6 +67,15 @@ jest.mock('../../src/components/exerciseStats/RunningPowerCard', () => {
     ),
   };
 });
+jest.mock('../../src/components/exerciseStats/CyclingPowerCard', () => {
+  const { Text } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ points }: { points: unknown[] }) => (
+      <Text>{`ride power card: ${points.length} points`}</Text>
+    ),
+  };
+});
 jest.mock('../../src/components/exerciseStats/RunningDynamicsCard', () => {
   const { Text } = require('react-native');
   return {

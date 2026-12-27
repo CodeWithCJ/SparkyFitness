@@ -319,6 +319,21 @@ A chart of power over the run sits under the figures.
 
 On the web, each reading has its own chart over the run. The mobile dynamics card charts ground contact time.
 
+## Cycling power
+
+A ride with at least a minute of power adds a **Cycling Power** section on the cardio session screen (mobile) and the activity report (web). The power comes from a bike computer or watch sync; the app does not connect to a power meter itself.
+
+| Shown                           | What it means                                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Average, Max                    | Power in watts. Zeros while coasting count toward the average.                                          |
+| Normalized                      | The same surge-weighted average as for a run.                                                           |
+| Intensity                       | Normalized power divided by your threshold power. 1.00 is riding at threshold.                          |
+| Average W/kg                    | Average power divided by your weight on the ride's day. Hidden with no weight logged.                   |
+| Power zones                     | Time in seven zones: under 56% of threshold, 56-75%, 76-90%, 91-105%, 106-120%, 121-150% and over 150%. |
+| Set / Change my threshold power | Whole watts from 50 to 600. **Use the estimate** clears it.                                             |
+
+**Threshold power (FTP)** is your own value when you have set it. Otherwise it is estimated as 95% of your best 20 minutes on rides in the last 90 days, and the card says which day that ride was. With neither, no zones or intensity are shown. The zones and intensity on an older ride use your threshold as it is today. Cycling threshold power and running critical power are separate settings; neither is ever used for the other.
+
 ## Cadence and stride length
 
 For a run, the app also works out your **cadence** (steps per minute while you were moving) and **stride length** (distance divided by steps) from your phone's step count, so you can check your form. They show on the activity in your diary and on the summary screen after you save, in steps per minute (spm) and metres, or feet with the miles setting. Treadmill runs count as well as outdoor ones.

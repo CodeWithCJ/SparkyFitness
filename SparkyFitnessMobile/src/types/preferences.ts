@@ -39,6 +39,7 @@ export interface UserPreferences {
   /** The runner's own critical power in watts (50 to 600); null or absent
    *  means power zones are estimated from the run. */
   running_critical_power_watts?: number | null;
+  cycling_ftp_watts?: number | null;
   /** How the weight trend on charts is smoothed. Display only; absent from servers older
    *  than the setting, which read as the long-standing 7-day average. */
   weight_trend_smoothing?: WeightTrendMethod;

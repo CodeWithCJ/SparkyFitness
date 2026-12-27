@@ -6793,6 +6793,17 @@
       "groundContactMs": "Ground Contact Time (ms)",
       "verticalOscillationMm": "Vertical Oscillation (mm)",
       "strideLengthCm": "Stride Length (cm)",
+      "ridePower": {
+        "title": "Cycling Power",
+        "intensity": "Intensity",
+        "wattsPerKg": "Average W/kg",
+        "threshold": "Threshold power (FTP)",
+        "setThreshold": "Set my threshold power",
+        "changeThreshold": "Change my threshold power",
+        "zonesBasisSet": "Zones from your threshold power of {{watts}} W.",
+        "zonesBasis": "Zones from a threshold power of {{watts}} W, estimated as 95% of your best 20 minutes in the last 90 days (ridden {{date}}).",
+        "noThreshold": "Power zones need your threshold power. Set it, or record a ride with 20 minutes of power."
+      },
       "runPower": {
         "title": "Running Power",
         "average": "Average",

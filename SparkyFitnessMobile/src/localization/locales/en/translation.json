@@ -9379,6 +9379,19 @@
       "fromTypical_other": "Estimated from your last {{formattedCount}} runs, so less precise. A hard run of 3 km or more sharpens it.",
       "fromTest": "Set by your latest fitness test. Threshold pace is about {{pace}} {{unit}}."
     },
+    "ridePower": {
+      "title": "Cycling Power",
+      "intensity": "Intensity",
+      "wattsPerKg": "Average power to weight",
+      "wattsPerKgValue": "{{value}} W/kg",
+      "threshold": "Threshold power (FTP)",
+      "setThreshold": "Set my threshold power",
+      "changeThreshold": "Change my threshold power",
+      "saveFailed": "Could not save threshold power.",
+      "zonesBasisSet": "Zones from your threshold power of {{value}} W.",
+      "zonesBasis": "Zones from a threshold power of {{value}} W, estimated as 95% of your best 20 minutes in the last 90 days (ridden {{date}}).",
+      "noThreshold": "Power zones need your threshold power. Set it, or record a ride with 20 minutes of power."
+    },
     "runPower": {
       "title": "Running Power",
       "watts": "{{value}} W",

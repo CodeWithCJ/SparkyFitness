@@ -56,6 +56,7 @@ import { lapRows } from '../utils/activityLaps';
 import RunBestEfforts from '../components/exerciseStats/RunBestEfforts';
 import HeartRateZones from '../components/exerciseStats/HeartRateZones';
 import RunningPowerCard from '../components/exerciseStats/RunningPowerCard';
+import CyclingPowerCard from '../components/exerciseStats/CyclingPowerCard';
 import RunningDynamicsCard from '../components/exerciseStats/RunningDynamicsCard';
 import ProgramWorkoutBadge from '../components/recording/ProgramWorkoutBadge';
 import FitnessTestBadge from '../components/recording/FitnessTestBadge';
@@ -626,6 +627,12 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
         ) : null}
 
         {isRun ? <RunningPowerCard points={mergedTrack} /> : null}
+        {isRide ? (
+          <CyclingPowerCard
+            points={mergedTrack}
+            entryDate={session.entryDate.slice(0, 10)}
+          />
+        ) : null}
         {isRun ? (
           <RunningDynamicsCard
             points={mergedTrack}
