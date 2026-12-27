@@ -608,6 +608,15 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       // still the latest restore before moving the uploads in.
       expect(result.error).toContain(`while ${DB_NAME}_pre_restore_`);
       expect(result.error).toContain('is the newest');
+      expect(result.error).toContain('has no database comment');
+      const {
+        rows: [{ comment }],
+      } = await admin.query(
+        `SELECT shobj_description(oid, 'pg_database') AS comment
+           FROM pg_database WHERE datname = $1`,
+        [DB_NAME]
+      );
+      expect(comment).toBeNull();
       expect(await liveRows()).toEqual(['restored']);
       expect(staged).toHaveLength(1);
       expect(

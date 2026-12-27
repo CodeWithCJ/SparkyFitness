@@ -1435,7 +1435,7 @@ async function restoreHoldingLock(
     // How an operator tells that the live database is still this restore's.
     const manualMove = committedComment
       ? `Move them in by hand only while the database comment still reads "${committedComment}".`
-      : `Move them in by hand only while ${retiredDb} is the newest ${dbName}_pre_restore_* database.`;
+      : `Move them in by hand only while ${retiredDb} is the newest ${dbName}_pre_restore_* database and ${dbName} has no database comment (a restore in place since sets one).`;
     // Past the database change, a failure leaves the staged uploads for an
     // operator instead of removing them.
     uploadsStaging = undefined;
