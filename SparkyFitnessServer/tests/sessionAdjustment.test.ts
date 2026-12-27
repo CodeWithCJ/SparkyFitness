@@ -42,7 +42,7 @@ function lift(
     exercise_name: name,
     primary_muscles: [muscle],
     equipment: ['barbell'],
-    modality: 'reps_weight',
+    modality: 'weight_reps',
     progression_mode: 'rep_goal',
     sets: Array.from({ length: count }, () => ({ set_type: 'normal' })),
     ...rest,
@@ -173,29 +173,78 @@ describe('planSessionAdjustment', () => {
     expect(result.fits_time).toBe(false);
   });
 
-  it('shortens from the end, never the two main lifts', () => {
+  it('does fewer accessory sets from the end when that is enough', () => {
     const result = plan({ minutes: 40 });
-    expect(summary(result)).toEqual([[4, 'skip', 'short_on_time', null]]);
+    expect(result.changes).toEqual([
+      expect.objectContaining({
+        position: 4,
+        kind: 'fewer_sets',
+        reason: 'short_on_time',
+        sets: 2,
+        planned_sets: 3,
+      }),
+    ]);
     expect(result.fits_time).toBe(true);
+  });
+
+  it('skips from the end only until fewer sets are enough', () => {
+    const result = plan({ minutes: 32 });
+    expect(summary(result)).toEqual([
+      [2, 'fewer_sets', 'short_on_time', null],
+      [3, 'fewer_sets', 'short_on_time', null],
+      [4, 'skip', 'short_on_time', null],
+    ]);
+    expect(result.fits_time).toBe(true);
+  });
+
+  it('keeps a tired main lift with half its sets when nothing replaces it', () => {
+    const exercises = [lift('bench', 'chest', { count: 5 }), ...DAY.slice(1)];
+    expect(
+      plan({ exercises, recovery: recovery({ chest: 'tired' }) }).changes
+    ).toEqual([
+      expect.objectContaining({
+        position: 0,
+        kind: 'fewer_sets',
+        reason: 'muscle_tired',
+        sets: 3,
+        planned_sets: 5,
+      }),
+    ]);
+  });
+
+  it('never cuts sets of cardio', () => {
+    const exercises = [
+      ...DAY.slice(0, 4),
+      lift('rower', 'lats', { modality: 'duration_distance' }),
+    ];
+    expect(plan({ exercises, minutes: 40 }).changes).toEqual([
+      expect.objectContaining({ position: 3, kind: 'fewer_sets' }),
+    ]);
   });
 
   it('keeps three exercises and says when it still does not fit', () => {
     const result = plan({ minutes: 10 });
-    expect(result.changes.map((c) => c.position)).toEqual([3, 4]);
+    expect(summary(result)).toEqual([
+      [2, 'fewer_sets', 'short_on_time', null],
+      [3, 'skip', 'short_on_time', null],
+      [4, 'skip', 'short_on_time', null],
+    ]);
     expect(result.fits_time).toBe(false);
   });
 
-  it('keeps a session of two or three whole', () => {
+  it('never leaves an exercise out of a session of two or three', () => {
     const labels = recovery({ chest: 'tired', calves: 'tired' });
     for (const size of [1, 2, 3]) {
-      expect(
-        plan({ exercises: DAY.slice(0, size), recovery: labels, minutes: 10 })
-          .changes
-      ).toEqual([]);
+      const { changes } = plan({
+        exercises: DAY.slice(0, size),
+        recovery: labels,
+        minutes: 10,
+      });
+      expect(changes.every((c) => c.kind === 'fewer_sets')).toBe(true);
     }
   });
 
-  it('never changes a set count: warm-ups are left out of the time', () => {
+  it('leaves warm-ups out of the time', () => {
     const exercises = DAY.map((e) => ({
       ...e,
       sets: [{ set_type: 'warmup' }, ...e.sets],
@@ -271,6 +320,71 @@ describe('applying and undoing changes', () => {
         applied(4, 'x'),
       ]).map((e) => e.exercise_id)
     ).toEqual(['a', 'c', 'd', 'e', 'added']);
+  });
+
+  describe('fewer sets', () => {
+    const withSets = (exercise_id: string, types: string[]) => ({
+      ...ex(exercise_id),
+      sets: types.map((set_type, index) => ({
+        set_number: index + 1,
+        set_type,
+      })),
+    });
+    const full = [
+      withSets('a', ['warmup', 'normal', 'normal', 'drop', 'normal', 'normal']),
+      withSets('b', ['normal', 'normal']),
+    ];
+    const { exercises, applied: remembered } = adjustSession(full, [
+      {
+        position: 0,
+        exercise_id: 'a',
+        kind: 'fewer_sets',
+        replacement: null,
+        sets: 2,
+      },
+    ]);
+    const types = (e?: { sets: { set_type: string }[] }) =>
+      e?.sets.map((s) => s.set_type);
+
+    it('keep the warm-ups and drop sets of the first ones, and the plan', () => {
+      expect(types(exercises[0])).toEqual([
+        'warmup',
+        'normal',
+        'normal',
+        'drop',
+      ]);
+      expect(exercises[0]?.planned_set_count).toBe(4);
+      expect(exercises[1]).toEqual(full[1]);
+      expect(remembered).toEqual([
+        { position: 0, replacementExerciseId: null, fewerSets: true },
+      ]);
+    });
+
+    it('come back before a preset update is offered', () => {
+      const undone = undoSessionAdjustment(exercises, full, remembered);
+      expect(undone.map((e) => e.sets)).toEqual(full.map((e) => e.sets));
+    });
+
+    it('stay out of it when the person did the sets after all, or more', () => {
+      const did = (extra: number) =>
+        undoSessionAdjustment(
+          [
+            {
+              ...full[0]!,
+              sets: [
+                ...exercises[0]!.sets,
+                ...Array.from({ length: extra }, (_, i) => ({
+                  set_number: 5 + i,
+                  set_type: 'normal',
+                })),
+              ],
+            },
+          ],
+          full,
+          remembered
+        )[0]?.sets.length;
+      expect([1, 2, 3].map(did)).toEqual([6, 6, 7]);
+    });
   });
 
   it('ignores a change the saved workout no longer has', () => {

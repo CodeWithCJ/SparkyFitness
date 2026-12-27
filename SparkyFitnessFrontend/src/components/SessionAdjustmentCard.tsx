@@ -91,18 +91,28 @@ const SessionAdjustmentCard = ({
               >
                 <div>
                   <p>
-                    {change.replacement
+                    {change.kind === 'fewer_sets'
                       ? t(
-                          'sessionAdjustment.replace',
-                          '{{name}} → {{replacement}}',
+                          'sessionAdjustment.fewerSets',
+                          '{{name}}: {{sets}} sets instead of {{planned}}',
                           {
                             name: change.exercise_name,
-                            replacement: change.replacement.exercise_name,
+                            sets: change.sets,
+                            planned: change.planned_sets,
                           }
                         )
-                      : t('sessionAdjustment.skip', 'Skip {{name}}', {
-                          name: change.exercise_name,
-                        })}
+                      : change.replacement
+                        ? t(
+                            'sessionAdjustment.replace',
+                            '{{name}} → {{replacement}}',
+                            {
+                              name: change.exercise_name,
+                              replacement: change.replacement.exercise_name,
+                            }
+                          )
+                        : t('sessionAdjustment.skip', 'Skip {{name}}', {
+                            name: change.exercise_name,
+                          })}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {reasonText(t, change)}

@@ -65,6 +65,20 @@ describe('describePresetChanges', () => {
     ).toEqual(['Bench Press 4 sets, was 3.']);
   });
 
+  it('does not report sets we left out', () => {
+    const session = {
+      exercises: [exercise('bench', 'Bench Press', 2)],
+    } as unknown as PresetSessionResponse;
+    const preset = {
+      exercises: [presetExercise('bench', 'Bench Press', 4)],
+    } as unknown as WorkoutPreset;
+    const changes = [
+      { position: 0, replacementExerciseId: null, fewerSets: true as const },
+    ];
+    expect(describePresetChanges(session, preset, t, {}, changes)).toEqual([]);
+    expect(describePresetChanges(session, preset, t, {})).toHaveLength(1);
+  });
+
   it('is empty when the structure matches', () => {
     const session = {
       exercises: [exercise('bench', 'Bench Press', 3)],

@@ -190,6 +190,11 @@ export interface PendingSessionCreate {
   entryDate: string;
   workoutPresetId: number | null;
   workoutPlanAssignmentId: number | null;
+  /**
+   * By exercise entry id: working sets planned, when started with fewer.
+   * Replacing an exercise keeps its entry id, so the exercise is named too.
+   */
+  plannedSetCounts?: Record<string, { exerciseId: string; count: number }>;
 }
 
 const CLIENT_ENTRY_UUID_RE =

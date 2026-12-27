@@ -623,6 +623,20 @@ describe('sparky_get_exercise_stats', () => {
             muscle: 'calves',
             cause: 'running',
             replacement: null,
+            sets: null,
+            planned_sets: null,
+          },
+          {
+            position: 3,
+            exercise_id: 'y',
+            exercise_name: 'Curl',
+            kind: 'fewer_sets',
+            reason: 'short_on_time',
+            muscle: null,
+            cause: null,
+            replacement: null,
+            sets: 2,
+            planned_sets: 4,
           },
         ],
         fits_time: false,
@@ -634,6 +648,9 @@ describe('sparky_get_exercise_stats', () => {
       )) as string;
       expect(result).toContain(
         'Skip **Calf Raise** (calves still tired from running)'
+      );
+      expect(result).toContain(
+        '**Curl**: 2 working sets instead of 4 (short on time)'
       );
       expect(result).toContain('still does not fit');
       expect(result).toContain('nothing was saved');

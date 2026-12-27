@@ -48,6 +48,8 @@ export interface WorkoutPresetExercise {
   /** The linked machine as the presets API returns it. */
   machine?: PresetExerciseMachine | null;
   workout_plan_assignment_id?: string | number | null;
+  /** Set only on a workout being started: its working sets before we cut some. */
+  planned_set_count?: number;
 }
 
 export interface WorkoutPreset {

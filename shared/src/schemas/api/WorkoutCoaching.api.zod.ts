@@ -284,13 +284,16 @@ export const sessionAdjustmentChangeSchema = z.object({
   position: z.number().int().min(0),
   exercise_id: z.string(),
   exercise_name: z.string(),
-  kind: z.enum(['replace', 'skip']),
+  kind: z.enum(['replace', 'skip', 'fewer_sets']),
   reason: z.enum(['muscle_tired', 'short_on_time']),
   /** The tired muscle and what tired it; null for time. */
   muscle: z.enum(CANONICAL_MUSCLES).nullable(),
   cause: muscleRecoveryCauseSchema.nullable(),
   /** The exercise to do instead, in the shape of a saved workout's. */
   replacement: workoutPresetExerciseResponseSchema.nullable(),
+  /** For `fewer_sets`: working sets to do, and how many the plan has. */
+  sets: z.number().int().min(1).nullable(),
+  planned_sets: z.number().int().min(1).nullable(),
 });
 export type SessionAdjustmentChange = z.infer<
   typeof sessionAdjustmentChangeSchema

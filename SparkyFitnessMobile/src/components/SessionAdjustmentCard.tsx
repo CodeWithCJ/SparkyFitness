@@ -42,6 +42,14 @@ function reasonText(t: TFunction, change: SessionAdjustmentChange): string {
 }
 
 function changeText(t: TFunction, change: SessionAdjustmentChange): string {
+  if (change.kind === 'fewer_sets') {
+    return t('sessionAdjustment.fewerSets', {
+      defaultValue: '{{name}}: {{sets}} sets instead of {{planned}}',
+      name: change.exercise_name,
+      sets: change.sets,
+      planned: change.planned_sets,
+    });
+  }
   return change.replacement
     ? t('sessionAdjustment.replace', {
         defaultValue: '{{name}} → {{replacement}}',

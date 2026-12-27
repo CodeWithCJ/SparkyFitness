@@ -82,6 +82,8 @@ export interface WorkoutPlaybackExerciseDraft {
   started_at?: string | null;
   ended_at?: string | null;
   workout_plan_assignment_id?: string | number | null;
+  /** Working sets planned, when started with fewer on purpose. */
+  planned_set_count?: number;
   // Progression fields
   progression_mode?:
     | 'rep_goal'
@@ -518,6 +520,9 @@ export function createWorkoutPlaybackDraftFromPreset(
             : null,
         started_at: null,
         ended_at: null,
+        ...(exercise.planned_set_count !== undefined
+          ? { planned_set_count: exercise.planned_set_count }
+          : {}),
         workout_plan_assignment_id:
           'workout_plan_assignment_id' in exercise
             ? ((exercise as { workout_plan_assignment_id?: number | null })
@@ -1604,6 +1609,10 @@ function buildSessionExercisesFromDraft(
         notes: exercise.notes ?? null,
         entry_time: entryTime,
         workout_plan_assignment_id: exercise.workout_plan_assignment_id ?? null,
+        // Only for one started with fewer sets, as older servers refuse the key.
+        ...(exercise.planned_set_count !== undefined
+          ? { planned_set_count: exercise.planned_set_count }
+          : {}),
         sets: completedSets.map((set, setIndex) => ({
           // A resumed set keeps its stored row (and so its side) on finish.
           ...(set.id != null ? { id: set.id } : {}),

@@ -253,6 +253,18 @@ export const presetSessionExerciseRequestSchema = z
     calories_burned: z.number().min(0).optional(),
     notes: z.string().nullable().optional(),
     superset_group: z.number().int().nullable().optional(),
+    /**
+     * Working sets the saved workout had, when this one was started with fewer
+     * on purpose. Progression then counts it as neither a miss nor a success.
+     * Read when the entry is created; an older server refuses the key, so it
+     * is sent only for such an exercise.
+     */
+    planned_set_count: z
+      .number()
+      .int()
+      .min(1)
+      .max(EXERCISE_ENTRY_MAX_SETS)
+      .optional(),
     // Progression & Equipment Fields
     progression_mode: z
       .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])

@@ -9,14 +9,18 @@ import type {
   MuscleRecoveryResponse,
   SessionAdjustmentChange,
 } from '../schemas/api/WorkoutCoaching.api.zod.ts';
-import { isWarmupSetType } from './dropSetCalculator.ts';
+import { isWarmupOrDropSetType, isWarmupSetType } from './dropSetCalculator.ts';
+import {
+  isCardioModality,
+  type ExerciseModality,
+} from '../constants/exercise.ts';
 import { WEEKLY_HARD_SETS_MIN } from './muscleVolume.ts';
 import { estimateMinutesForSets, setsForMinutes } from './workoutTrainer.ts';
 
 /**
- * Suggested changes to one planned session (a single saved workout): replace or
- * skip an exercise whose main muscle is still tired, and skip accessories when
- * time is short. Rules only, and only suggestions: nothing here is saved, and
+ * Suggested changes to one planned session (a single saved workout): replace,
+ * skip or shorten an exercise whose main muscle is still tired, and do fewer
+ * sets of the accessories or skip them when time is short. Rules only, and only suggestions: nothing here is saved, and
  * the saved workout never changes. A change names the exercise by its position
  * in the saved workout, so any of them can be undone on its own.
  */
@@ -25,6 +29,8 @@ import { estimateMinutesForSets, setsForMinutes } from './workoutTrainer.ts';
 export const ADJUSTMENT_MAIN_LIFTS = 2;
 /** A session is never cut below this many exercises. */
 export const ADJUSTMENT_MIN_EXERCISES = 3;
+/** An exercise done with fewer sets keeps at least this many. */
+export const ADJUSTMENT_MIN_SETS = 2;
 
 /** What the rules need to know about an exercise. */
 export interface AdjustableExercise {
@@ -32,7 +38,7 @@ export interface AdjustableExercise {
   exercise_name: string;
   primary_muscles: readonly string[];
   equipment: readonly string[];
-  modality: string;
+  modality: ExerciseModality;
   progression_mode?: string | null;
   sets: readonly { set_type?: string | null }[];
 }
@@ -69,6 +75,25 @@ function workingSets(exercise: Pick<AdjustableExercise, 'sets'>): number {
   return exercise.sets.filter((set) => !isWarmupSetType(set.set_type)).length;
 }
 
+interface TypedSet {
+  set_type?: string | null;
+}
+
+/** The sets a goal is judged on: no warm-ups, no drop sets. */
+function goalSetCount(sets: readonly TypedSet[]): number {
+  return sets.filter((set) => !isWarmupOrDropSetType(set.set_type)).length;
+}
+
+/** The first `count` goal sets with their drop sets, and every warm-up. */
+function keepSets<S extends TypedSet>(sets: readonly S[], count: number): S[] {
+  let seen = 0;
+  return sets.filter((set) => {
+    if (isWarmupSetType(set.set_type)) return true;
+    if (!isWarmupOrDropSetType(set.set_type)) seen += 1;
+    return seen <= count;
+  });
+}
+
 /** A lift that adds weight every session (a linear 5x5) is never changed. */
 function isFixedLift(exercise: AdjustableExercise): boolean {
   return exercise.progression_mode === 'fixed';
@@ -95,6 +120,32 @@ export function planSessionAdjustment<T>({
   const changes = new Map<number, Change<T>>();
   const setCounts = exercises.map(workingSets);
   let remaining = exercises.length;
+
+  /** Working sets left when only `count` goal sets of an exercise are done. */
+  const setsWhenKept = (exercise: AdjustableExercise, count: number) =>
+    workingSets({ sets: keepSets(exercise.sets, count) });
+  const canShorten = (exercise: AdjustableExercise) =>
+    !isFixedLift(exercise) &&
+    !isCardioModality(exercise.modality) &&
+    goalSetCount(exercise.sets) > ADJUSTMENT_MIN_SETS;
+  const shorten = (
+    position: number,
+    count: number,
+    why: Pick<Change<T>, 'reason' | 'muscle' | 'cause'>
+  ) => {
+    const exercise = exercises[position]!;
+    setCounts[position] = setsWhenKept(exercise, count);
+    changes.set(position, {
+      ...why,
+      position,
+      exercise_id: exercise.exercise_id,
+      exercise_name: exercise.exercise_name,
+      kind: 'fewer_sets',
+      replacement: null,
+      sets: count,
+      planned_sets: goalSetCount(exercise.sets),
+    });
+  };
 
   /** How far the candidate's neediest main muscle is below the weekly minimum. */
   const shortfall = (muscles: readonly string[]) =>
@@ -141,6 +192,8 @@ export function planSessionAdjustment<T>({
       reason: 'muscle_tired' as const,
       muscle,
       cause: rows.get(muscle)?.cause ?? null,
+      sets: null,
+      planned_sets: null,
     };
     const found = findReplacement(exercise);
     if (found) {
@@ -151,6 +204,17 @@ export function planSessionAdjustment<T>({
         kind: 'replace',
         replacement: found.replacement,
       });
+    } else if (
+      canShorten(exercise) &&
+      // A main lift stays in the session, and so does the last one that must.
+      (position < ADJUSTMENT_MAIN_LIFTS || remaining <= minimum)
+    ) {
+      const planned = goalSetCount(exercise.sets);
+      shorten(
+        position,
+        Math.max(ADJUSTMENT_MIN_SETS, Math.ceil(planned / 2)),
+        base
+      );
     } else if (remaining > minimum) {
       remaining -= 1;
       setCounts[position] = 0;
@@ -160,13 +224,46 @@ export function planSessionAdjustment<T>({
 
   const total = () => setCounts.reduce((sum, count) => sum + count, 0);
   const budget = minutes == null ? null : setsForMinutes(minutes);
+  /** Fewer sets of the untouched accessories, from the end, until it fits. */
+  const shortenAccessories = (limit: number) => {
+    for (
+      let position = exercises.length - 1;
+      position >= ADJUSTMENT_MAIN_LIFTS && total() > limit;
+      position -= 1
+    ) {
+      const exercise = exercises[position]!;
+      if (changes.has(position) || !canShorten(exercise)) continue;
+      let count = goalSetCount(exercise.sets);
+      while (count > ADJUSTMENT_MIN_SETS && total() > limit) {
+        count -= 1;
+        shorten(position, count, {
+          reason: 'short_on_time',
+          muscle: null,
+          cause: null,
+        });
+      }
+    }
+  };
+  const mostSaved = () =>
+    exercises.reduce(
+      (sum, exercise, position) =>
+        position < ADJUSTMENT_MAIN_LIFTS ||
+        changes.has(position) ||
+        !canShorten(exercise)
+          ? sum
+          : sum +
+            workingSets(exercise) -
+            setsWhenKept(exercise, ADJUSTMENT_MIN_SETS),
+      0
+    );
+  // Whole exercises go only until fewer sets of the others are enough.
   if (budget !== null) {
     for (
       let position = exercises.length - 1;
       position >= ADJUSTMENT_MAIN_LIFTS;
       position -= 1
     ) {
-      if (total() <= budget || remaining <= minimum) break;
+      if (total() - mostSaved() <= budget || remaining <= minimum) break;
       const exercise = exercises[position];
       if (
         !exercise ||
@@ -186,9 +283,12 @@ export function planSessionAdjustment<T>({
         muscle: null,
         cause: null,
         replacement: null,
+        sets: null,
+        planned_sets: null,
       });
     }
   }
+  if (budget !== null) shortenAccessories(budget);
 
   return {
     changes: [...changes.values()].sort((a, b) => a.position - b.position),
@@ -201,7 +301,11 @@ interface GroupedExercise {
   exercise_id: string | null;
   superset_group?: number | null;
   workout_plan_assignment_id?: string | number | null;
+  sets?: readonly TypedSet[];
 }
+
+/** An exercise as it is started; marked when it has fewer sets than planned. */
+export type AdjustedExercise<T> = T & { planned_set_count?: number };
 
 /** A superset is a run of two or more; one left alone is an ordinary exercise. */
 function withoutLoneSupersets<T extends GroupedExercise>(exercises: T[]): T[] {
@@ -220,44 +324,60 @@ function withoutLoneSupersets<T extends GroupedExercise>(exercises: T[]): T[] {
 
 /**
  * The saved workout's exercises with the accepted changes. A replacement takes
- * the original's place: its row id, superset and plan assignment.
+ * the original's place: its row id, superset and plan assignment. One done with
+ * fewer sets keeps its warm-ups and first sets, and remembers the planned count.
  */
 export function applySessionAdjustment<T extends GroupedExercise>(
   exercises: readonly T[],
   changes: readonly (Pick<SessionAdjustmentChange, 'position' | 'kind'> & {
     replacement: T | null;
+    sets?: number | null;
   })[]
-): T[] {
+): AdjustedExercise<T>[] {
   if (changes.length === 0) return [...exercises];
   const byPosition = new Map(changes.map((c) => [c.position, c]));
-  const adjusted = exercises.flatMap((exercise, position): T[] => {
-    const change = byPosition.get(position);
-    if (!change) return [exercise];
-    if (change.kind === 'skip') return [];
-    return change.replacement
-      ? [
+  const adjusted = exercises.flatMap(
+    (exercise, position): AdjustedExercise<T>[] => {
+      const change = byPosition.get(position);
+      if (!change) return [exercise];
+      if (change.kind === 'skip') return [];
+      if (change.kind === 'fewer_sets') {
+        if (change.sets == null || !exercise.sets) return [exercise];
+        return [
           {
-            ...change.replacement,
-            ...('id' in exercise ? { id: exercise.id } : {}),
-            ...('workout_plan_assignment_id' in exercise
-              ? {
-                  workout_plan_assignment_id:
-                    exercise.workout_plan_assignment_id,
-                }
-              : {}),
-            superset_group: exercise.superset_group ?? null,
+            ...exercise,
+            sets: keepSets(exercise.sets, change.sets),
+            planned_set_count: goalSetCount(exercise.sets),
           },
-        ]
-      : [exercise];
-  });
+        ];
+      }
+      return change.replacement
+        ? [
+            {
+              ...change.replacement,
+              ...('id' in exercise ? { id: exercise.id } : {}),
+              ...('workout_plan_assignment_id' in exercise
+                ? {
+                    workout_plan_assignment_id:
+                      exercise.workout_plan_assignment_id,
+                  }
+                : {}),
+              superset_group: exercise.superset_group ?? null,
+            },
+          ]
+        : [exercise];
+    }
+  );
   return withoutLoneSupersets(adjusted);
 }
 
 /** What a started workout remembers of its accepted changes. */
 export interface AppliedSessionChange {
   position: number;
-  /** The exercise done instead; null when it was skipped. */
+  /** The exercise done instead; null when it was skipped or shortened. */
   replacementExerciseId: string | null;
+  /** Done, with fewer sets than the saved workout has. */
+  fewerSets?: true;
 }
 
 /**
@@ -270,27 +390,45 @@ export function adjustSession<T extends GroupedExercise>(
   accepted: readonly (Pick<
     SessionAdjustmentChange,
     'position' | 'kind' | 'exercise_id'
-  > & { replacement: T | null })[]
-): { exercises: T[]; applied: AppliedSessionChange[] } {
+  > & { replacement: T | null; sets?: number | null })[]
+): { exercises: AdjustedExercise<T>[]; applied: AppliedSessionChange[] } {
   const changes = accepted.filter(
     (change) =>
       exercises[change.position]?.exercise_id === change.exercise_id &&
-      (change.kind === 'skip' || change.replacement !== null)
+      (change.kind !== 'replace' || change.replacement !== null)
   );
   return {
     exercises: applySessionAdjustment(exercises, changes),
     applied: changes.map((change) => ({
       position: change.position,
       replacementExerciseId: change.replacement?.exercise_id ?? null,
+      ...(change.kind === 'fewer_sets' ? { fewerSets: true as const } : {}),
     })),
+  };
+}
+
+/** The performed exercise filled up with the saved sets it is short of. */
+function withSavedSets<T extends GroupedExercise>(performed: T, saved: T): T {
+  const missing =
+    workingSets({ sets: saved.sets ?? [] }) -
+    workingSets({ sets: performed.sets ?? [] });
+  if (missing <= 0) return performed;
+  const rest = (saved.sets ?? [])
+    .filter((set) => !isWarmupSetType(set.set_type))
+    .slice(-missing);
+  return {
+    ...performed,
+    sets: [...(performed.sets ?? []), ...rest].map((set, index) =>
+      'set_number' in set ? { ...set, set_number: index + 1 } : set
+    ),
   };
 }
 
 /**
  * The finished workout as it would look without our changes, so "Update
  * preset?" only offers what the person changed: replaced and skipped exercises
- * go back to the saved ones and their superset is restored. Every other edit
- * stays.
+ * go back to the saved ones, their superset is restored, and the sets we left
+ * out come back. Every other edit stays.
  */
 export function undoSessionAdjustment<T extends GroupedExercise>(
   performed: readonly T[],
@@ -298,8 +436,14 @@ export function undoSessionAdjustment<T extends GroupedExercise>(
   changes: readonly AppliedSessionChange[]
 ): T[] {
   if (changes.length === 0) return [...performed];
-  const valid = [...changes]
-    .filter((change) => saved[change.position] !== undefined)
+  const known = changes.filter(
+    (change) => saved[change.position] !== undefined
+  );
+  const shortened = new Set(
+    known.filter((change) => change.fewerSets).map((change) => change.position)
+  );
+  const valid = known
+    .filter((change) => !change.fewerSets)
     .sort((a, b) => a.position - b.position);
   const changedPositions = new Set(valid.map((change) => change.position));
   const result = performed.map((exercise) => ({
@@ -355,7 +499,13 @@ export function undoSessionAdjustment<T extends GroupedExercise>(
       .filter((change) => change.replacementExerciseId === null)
       .map(({ position }) => saved[position]?.superset_group ?? null)
   );
-  return result.map(({ exercise, position }) => {
+  return result.map((item) => {
+    const { position } = item;
+    const original = position === null ? undefined : saved[position];
+    const exercise =
+      original && position !== null && shortened.has(position)
+        ? withSavedSets(item.exercise, original)
+        : item.exercise;
     const group =
       position === null ? null : (saved[position]?.superset_group ?? null);
     return group !== null &&

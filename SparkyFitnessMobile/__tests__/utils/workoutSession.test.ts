@@ -7348,6 +7348,43 @@ describe('workoutSession', () => {
         ).toBeNull();
       });
 
+      it('are never offered when the exercise had fewer sets', () => {
+        const session = makePreset({
+          exercises: [
+            makeSessionExercise({
+              id: 'e1',
+              exercise_id: EX_A,
+              sets: [makeSessionSet({ id: 101 })],
+            }),
+          ],
+        });
+        const saved = makeTargetPresetExercise();
+        const target = makeTargetPreset({
+          exercises: [
+            {
+              ...saved,
+              sets: [1, 2, 3].map((n) => ({
+                ...saved.sets[0]!,
+                id: n,
+                set_number: n,
+              })),
+            },
+          ],
+        });
+        const opts = { ...allCompleted(session), structureOnly: true };
+        expect(
+          buildPresetUpdateExercises(session, target, opts)?.[0]?.sets
+        ).toHaveLength(1);
+        expect(
+          buildPresetUpdateExercises(session, target, {
+            ...opts,
+            sessionChanges: [
+              { position: 0, replacementExerciseId: null, fewerSets: true },
+            ],
+          })
+        ).toBeNull();
+      });
+
       it('do not travel with an edit the lifter made', () => {
         const session = performed([
           makeSessionSet({ id: 103 }),

@@ -34,6 +34,8 @@ const change = (
   muscle: 'calves',
   cause: 'running',
   replacement: null,
+  sets: null,
+  planned_sets: null,
   ...overrides,
 });
 
@@ -80,6 +82,14 @@ describe('SessionAdjustmentCard', () => {
     expect(accepted()).toEqual([]);
     fireEvent.click(screen.getByText('Use this'));
     expect(accepted()).toEqual([2, 3]);
+  });
+
+  it('says how many sets are left', () => {
+    answer({
+      changes: [change(2, { kind: 'fewer_sets', sets: 2, planned_sets: 4 })],
+    });
+    render(<Host />);
+    expect(screen.getByText('Lift 2: 2 sets instead of 4')).toBeInTheDocument();
   });
 
   it('undoes one change and keeps the other', () => {

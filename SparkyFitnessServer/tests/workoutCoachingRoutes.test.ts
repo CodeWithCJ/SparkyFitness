@@ -325,6 +325,8 @@ describe('session adjustment', () => {
         muscle: 'calves' as const,
         cause: 'running' as const,
         replacement: null,
+        sets: null,
+        planned_sets: null,
       },
     ],
     fits_time: null,

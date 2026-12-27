@@ -1191,6 +1191,11 @@ async function _updateExerciseEntryWithClient(
           THEN $${35 + EXERCISE_ENTRY_TELEMETRY_COLUMNS.length}::text
         ELSE health_activity_type
       END,
+      -- Another exercise in its place was not the one that was shortened.
+      planned_set_count = CASE
+        WHEN exercise_id IS DISTINCT FROM $1::uuid THEN NULL
+        ELSE planned_set_count
+      END,
       updated_at = now()
     WHERE id = $28 AND user_id = $29
     RETURNING id`,
@@ -1397,6 +1402,7 @@ interface ExerciseEntryCreateInput {
   steps?: number | null;
   water_estimated?: number | null;
   superset_group?: string | number | null;
+  planned_set_count?: number | null;
   entry_time?: string | null;
   record_timezone?: string | null;
   /** A pair the caller chose; left out, a new run gets the default pair. */
@@ -1696,6 +1702,7 @@ async function _createExerciseEntryWithClient(
         ),
         await bikeForNewEntryWithClient(client, userId, entryData, snapshot),
         snapshot.bodyweight_percentage ?? 100,
+        entryData.planned_set_count ?? null,
       ];
       const hasClientId = entryData.id !== undefined && entryData.id !== null;
       const idColumn = hasClientId ? ', id' : '';
@@ -1707,7 +1714,7 @@ async function _createExerciseEntryWithClient(
         'equipment, primary_muscles, secondary_muscles, instructions, images, ' +
         'distance, avg_heart_rate, exercise_preset_entry_id, sort_order, steps, water_estimated, ' +
         'superset_group, entry_time, modality, load_convention';
-      const allColumns = `${baseColumns}, ${EXERCISE_ENTRY_TELEMETRY_COLUMNS.join(', ')}, record_timezone, health_activity_type, shoe_id, bike_id, bodyweight_percentage${idColumn}`;
+      const allColumns = `${baseColumns}, ${EXERCISE_ENTRY_TELEMETRY_COLUMNS.join(', ')}, record_timezone, health_activity_type, shoe_id, bike_id, bodyweight_percentage, planned_set_count${idColumn}`;
       const placeholders = entryValues
         .map((_, index) => `$${index + 1}`)
         .join(', ');
@@ -2600,6 +2607,20 @@ export interface RecentSessionRow {
       }[]
     | null;
 }
+/**
+ * An entry started with fewer sets than planned on purpose, and still short of
+ * the plan. Progression reads recent sessions, so leaving it out makes it
+ * neither a missed session nor a successful one, in every client.
+ */
+function shortenedOnPurposeSql(entry: string): string {
+  return `(${entry}.planned_set_count IS NOT NULL
+    AND ${entry}.planned_set_count > (
+      SELECT COUNT(*) FROM exercise_entry_sets done
+       WHERE done.exercise_entry_id = ${entry}.id
+         AND (done.weight IS NOT NULL OR done.reps IS NOT NULL OR done.duration IS NOT NULL OR done.distance IS NOT NULL)
+         AND regexp_replace(LOWER(COALESCE(done.set_type, '')), '[^a-z0-9]', '', 'g') !~ '^(warmup|drop)'
+    ))`;
+}
 async function getRecentSessionsForExercise(
   userId: string,
   exerciseId: string,
@@ -2639,6 +2660,7 @@ async function getRecentSessionsForExercise(
                      AND (ees.weight IS NOT NULL OR ees.reps IS NOT NULL OR ees.duration IS NOT NULL OR ees.distance IS NOT NULL)
                 )
                 AND NOT ${supersededSetsSql('ee')}
+                AND NOT ${shortenedOnPurposeSql('ee')}
            ) THEN $5::integer
            ELSE NULL
          END AS preset_id
@@ -2673,6 +2695,7 @@ async function getRecentSessionsForExercise(
               AND (ees.weight IS NOT NULL OR ees.reps IS NOT NULL OR ees.duration IS NOT NULL OR ees.distance IS NOT NULL)
          )
          AND NOT ${supersededSetsSql('ee')}
+         AND NOT ${shortenedOnPurposeSql('ee')}
        ORDER BY ee.entry_date DESC, ee.created_at DESC, ee.id DESC
        LIMIT $4`,
       [userId, exerciseId, excludePresetEntryId, limit, presetId]

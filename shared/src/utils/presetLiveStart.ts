@@ -64,7 +64,12 @@ export function makeDefaultStartSet(
  * exercise without sets gets.
  */
 export function buildPresetStartExercises(
-  preset: Pick<WorkoutPresetResponse, 'exercises' | 'workout_format'>,
+  preset: Pick<WorkoutPresetResponse, 'workout_format'> & {
+    /** `planned_set_count` marks one shortened by `adjustSession`. */
+    exercises: readonly (WorkoutPresetResponse['exercises'][number] & {
+      planned_set_count?: number;
+    })[];
+  },
   defaultRestSec: number
 ): PresetSessionExerciseRequest[] {
   // Interval presets schedule rest after each cardio work phase, so a cardio
@@ -82,6 +87,9 @@ export function buildPresetStartExercises(
       notes: null,
       // Live sessions started from a preset inherit its superset grouping.
       superset_group: exercise.superset_group ?? null,
+      ...(exercise.planned_set_count !== undefined
+        ? { planned_set_count: exercise.planned_set_count }
+        : {}),
       sets:
         exercise.sets.length === 0
           ? [makeDefaultStartSet(1, modality, defaultRestSec)]

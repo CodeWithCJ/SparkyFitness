@@ -93,7 +93,12 @@ export function buildActiveWorkoutCreateBody(
     entry_date: pending.entryDate,
     source: 'sparky',
     location: body.location,
-    exercises: body.exercises,
+    exercises: body.exercises?.map((exercise) => {
+      const planned = pending.plannedSetCounts?.[exercise.id ?? ''];
+      return planned?.exerciseId === exercise.exercise_id
+        ? { ...exercise, planned_set_count: planned.count }
+        : exercise;
+    }),
     activity_details: body.activity_details,
     ...(pending.workoutPresetId != null
       ? { workout_preset_id: pending.workoutPresetId }

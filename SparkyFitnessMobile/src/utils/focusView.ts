@@ -207,11 +207,13 @@ export function describePresetChanges(
       .map((logged) => ({
         exercise_id: logged.exercise_id,
         superset_group: logged.superset_group ?? null,
+        sets: logged.sets.map(({ set_type }) => ({ set_type })),
         logged: logged as typeof logged | null,
       })),
     preset.exercises.map((saved) => ({
       exercise_id: saved.exercise_id,
       superset_group: saved.superset_group ?? null,
+      sets: (saved.sets ?? []).map(({ set_type }) => ({ set_type })),
       logged: null,
     })),
     sessionChanges
@@ -246,20 +248,20 @@ export function describePresetChanges(
       exercise.sets,
       completedSetIds
     );
-    if (before !== exercise.sets.length && !placeholderOnly) {
+    if (before !== item.sets.length && !placeholderOnly) {
       lines.push(
         t('workoutComplete.changes.sets', {
           defaultValue: '{{name}} {{count}} sets, was {{before}}.',
           defaultValue_one: '{{name}} {{count}} set, was {{before}}.',
           defaultValue_other: '{{name}} {{count}} sets, was {{before}}.',
           name,
-          count: exercise.sets.length,
+          count: item.sets.length,
           before,
         })
       );
     } else if (
       !placeholderOnly &&
-      exercise.sets.some(
+      item.sets.some(
         (set, i) =>
           (set.set_type ?? null) !== (match.sets?.[i]?.set_type ?? null)
       )

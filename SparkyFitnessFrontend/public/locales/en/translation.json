@@ -15109,6 +15109,7 @@
     "acceptedTitle": "Changed for this workout",
     "replace": "{{name}} → {{replacement}}",
     "skip": "Skip {{name}}",
+    "fewerSets": "{{name}}: {{sets}} sets instead of {{planned}}",
     "reasons": {
       "time": "To fit your time",
       "tired": "{{muscle}}: still tired",

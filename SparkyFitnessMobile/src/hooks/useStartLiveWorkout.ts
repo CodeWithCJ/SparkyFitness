@@ -1299,10 +1299,22 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
             throw new Error(`offline start refused: ${offline.reason}`);
           }
           session = offline.session;
+          const shortened = offline.session.exercises.flatMap(
+            (exercise, index) => {
+              const count = resolvedExercises[index]?.planned_set_count;
+              const exerciseId = exercise.exercise_id;
+              return count === undefined || exerciseId == null
+                ? []
+                : [[exercise.id, { exerciseId, count }] as const];
+            }
+          );
           pendingCreate = {
             entryDate,
             workoutPresetId: sourcePresetId ?? null,
             workoutPlanAssignmentId: workoutPlanAssignmentId ?? null,
+            ...(shortened.length > 0
+              ? { plannedSetCounts: Object.fromEntries(shortened) }
+              : {}),
           };
           startedOffline = true;
         }
