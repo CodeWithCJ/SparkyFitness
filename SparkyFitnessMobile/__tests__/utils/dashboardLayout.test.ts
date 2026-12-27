@@ -9,10 +9,92 @@ import {
   newDashboardCard,
   openingDashboardPage,
   reconcileDashboardLayout,
+  reorderDashboardCards,
   snapDashboardCard,
 } from '../../src/utils/dashboardLayout';
 
 describe('Dashboard layout', () => {
+  it('inserts a card directly above occupied rows and moves it down again', () => {
+    const first = newDashboardCard('hydration', 0);
+    const second = newDashboardCard('macros', 1);
+    const third = newDashboardCard('mood', 2);
+    const cards = [first, second, third];
+    const visible = new Set(cards.map(({ id }) => id));
+
+    const reordered = reorderDashboardCards(
+      cards,
+      { ...third, row: 0 },
+      visible
+    );
+    expect(reordered).toEqual([
+      { ...first, row: 1 },
+      { ...second, row: 2 },
+      { ...third, row: 0 },
+    ]);
+    expect(reorderDashboardCards(reordered!, third, visible)).toEqual(cards);
+  });
+
+  it('reorders mixed sizes without moving cards next to the drop', () => {
+    const size = { columnSpan: 2, rowSpan: 1 };
+    const left = newDashboardCard('layoutDemo', 0, size);
+    const right = { ...newDashboardCard('layoutDemo', 0, size), column: 2 };
+    const wide = newDashboardCard('hydration', 2);
+    const cards = [left, right, wide];
+    const visible = new Set(cards.map(({ id }) => id));
+
+    const reordered = reorderDashboardCards(
+      cards,
+      { ...wide, row: 0 },
+      visible
+    );
+    expect(reordered).toEqual([
+      { ...left, row: 1 },
+      { ...right, row: 1 },
+      { ...wide, row: 0 },
+    ]);
+    expect(reorderDashboardCards(cards, { ...left, row: 2 }, visible)).toEqual([
+      { ...left, row: 2 },
+      right,
+      { ...wide, row: 1 },
+    ]);
+  });
+
+  it('keeps hidden card positions reserved during a reorder', () => {
+    const first = newDashboardCard('hydration', 0);
+    const hidden = newDashboardCard('mood', 1);
+    const last = newDashboardCard('macros', 2);
+    const cards = [first, hidden, last];
+    const visible = new Set([first.id, last.id]);
+
+    expect(
+      reorderDashboardCards(cards, { ...last, row: 1 }, visible)
+    ).toBeUndefined();
+    expect(reorderDashboardCards(cards, { ...last, row: 0 }, visible)).toEqual([
+      { ...first, row: 2 },
+      hidden,
+      { ...last, row: 0 },
+    ]);
+  });
+
+  it('inserts above or below a tall card without leaving an empty row', () => {
+    const tall = newDashboardCard('layoutDemo', 0, {
+      columnSpan: 4,
+      rowSpan: 2,
+    });
+    const short = newDashboardCard('hydration', 2);
+    const cards = [tall, short];
+    const visible = new Set(cards.map(({ id }) => id));
+
+    const above = reorderDashboardCards(cards, { ...short, row: 1 }, visible);
+    expect(above).toEqual([
+      { ...tall, row: 1 },
+      { ...short, row: 0 },
+    ]);
+    expect(
+      reorderDashboardCards(above!, { ...short, row: 1 }, visible)
+    ).toEqual(cards);
+  });
+
   it('uses the previous default visibility and order for new installs and untouched upgrades', () => {
     const defaults = defaultDashboardLayout();
     expect(defaults.pages).toHaveLength(1);

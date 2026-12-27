@@ -46,6 +46,7 @@ import {
   HOME_ICON,
   moveDashboardCard,
   newDashboardCard,
+  reorderDashboardCards,
   type DashboardCardInstance,
   type DashboardPage,
 } from '../utils/dashboardLayout';
@@ -238,6 +239,22 @@ export default function DashboardPageEditorScreen({
         : current
     );
   };
+  const reorderCard = (target: DashboardCardInstance) => {
+    setPage((current) => {
+      const visibleIds = new Set(
+        current.cards
+          .filter(({ cardKey }) =>
+            isShownByFeature(
+              dashboardCardDefinition(cardKey).feature,
+              isEnabled
+            )
+          )
+          .map(({ id }) => id)
+      );
+      const cards = reorderDashboardCards(current.cards, target, visibleIds);
+      return cards ? { ...current, cards } : current;
+    });
+  };
   const addCard = (key: DashboardInstanceKey) => {
     if (!canAddDashboardCard(key, page, destinations)) return;
     const placement = firstFree(newDashboardCard(key), page.cards);
@@ -298,6 +315,7 @@ export default function DashboardPageEditorScreen({
         renderCard={renderCard}
         selected={selected}
         onCommit={modifyCard}
+        onReorder={reorderCard}
         onSelect={(id, settings) => {
           setSelected(id);
           if (settings) setSheet('settings');

@@ -116,6 +116,62 @@ export function gridEnd(cards: readonly Position[]) {
   return cards.reduce((end, card) => Math.max(end, card.row + card.rowSpan), 0);
 }
 
+export function reorderDashboardCards(
+  cards: readonly DashboardCardInstance[],
+  drop: DashboardCardInstance,
+  visibleIds: ReadonlySet<string>
+) {
+  const source = cards.find(({ id }) => id === drop.id);
+  const reserved = cards.filter(({ id }) => !visibleIds.has(id));
+  if (!source || !visibleIds.has(drop.id) || !canPlace(drop, reserved))
+    return undefined;
+  if (source.row === drop.row && source.column === drop.column)
+    return undefined;
+  if (canPlace(drop, cards))
+    return cards.map((card) => (card.id === drop.id ? drop : card));
+
+  const movable = cards.filter(
+    ({ id }) => id !== drop.id && visibleIds.has(id)
+  );
+  const down = drop.row > source.row;
+  const hit = movable.filter((card) => overlaps(card, { ...drop, rowSpan: 1 }));
+  // Align with the edge of the occupied slot so a tall card can take part
+  // in a reorder without leaving an empty row between the two cards.
+  let target = drop;
+  if (hit.length && drop.row !== source.row) {
+    const row = down
+      ? Math.max(source.row + 1, gridEnd(hit) - drop.rowSpan)
+      : Math.min(...hit.map((card) => card.row));
+    const aligned = { ...drop, row };
+    if (canPlace(aligned, reserved)) target = aligned;
+  }
+  const shift = (direction: -1 | 1) => {
+    const placed = new Map([[target.id, target]]);
+    const ordered = [...movable].sort((a, b) =>
+      direction === 1 ? a.row - b.row : b.row + b.rowSpan - a.row - a.rowSpan
+    );
+    for (const card of ordered) {
+      let next = card;
+      // Move only cards in the way, keeping their columns and dimensions.
+      while (true) {
+        const collisions = [...reserved, ...placed.values()].filter((item) =>
+          overlaps(next, item)
+        );
+        if (!collisions.length) break;
+        const row =
+          direction === 1
+            ? Math.max(...collisions.map((item) => item.row + item.rowSpan))
+            : Math.min(...collisions.map((item) => item.row - card.rowSpan));
+        next = { ...card, row };
+      }
+      if (next !== card && !canPlace(next, reserved)) return undefined;
+      placed.set(card.id, next);
+    }
+    return cards.map((card) => placed.get(card.id) ?? card);
+  };
+  return down ? (shift(-1) ?? shift(1)) : shift(1);
+}
+
 export function firstFree(
   card: DashboardCardInstance,
   cards: readonly DashboardCardInstance[]
