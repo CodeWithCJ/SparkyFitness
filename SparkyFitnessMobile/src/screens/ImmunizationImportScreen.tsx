@@ -4,12 +4,22 @@ import {
   ScrollView,
   Switch,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
-import type { ImmunizationScanRecord } from '@workspace/shared';
+import {
+  immunizationImportBody,
+  immunizationImportProblem,
+  isStillRecorded,
+  planImmunizationImport,
+  type ImmunizationImportRow,
+} from '@workspace/shared';
+import CalendarSheet, {
+  type CalendarSheetRef,
+} from '../components/CalendarSheet';
 import { FooterSaveBar } from '../components/FormScreenChrome';
 import Button from '../components/ui/Button';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
@@ -25,14 +35,15 @@ import {
   pickLabReportPdf,
   type PickedLabReport,
 } from '../services/labReportPicker';
+import { useToday } from '../hooks/useDeviceClock';
 import { accountGeneration } from '../offline/accountGeneration';
 import { formatDateLabel } from '../utils/dateUtils';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'ImmunizationImport'>;
 
-const rowKey = (record: ImmunizationScanRecord, index: number) =>
-  `${index}|${record.vaccine_name}|${record.administered_on}`;
+const INPUT_CLASS =
+  'bg-background border border-border rounded-xl px-3.5 py-2.5 text-sm text-text-primary';
 
 /** Reads a vaccine record with the user's AI and saves the vaccines they keep. */
 const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
@@ -42,8 +53,12 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
   const scan = useScanImmunizations();
   const importRecords = useImportImmunizations();
 
-  const [records, setRecords] = useState<ImmunizationScanRecord[] | null>(null);
-  const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
+  const today = useToday();
+  const dateSheet = useRef<CalendarSheetRef>(null);
+
+  const [rows, setRows] = useState<ImmunizationImportRow[] | null>(null);
+  // The row whose date the calendar sets.
+  const [datingKey, setDatingKey] = useState<string | null>(null);
   const [pickMessage, setPickMessage] = useState<string | null>(null);
   // The account the records were read under; a save under another is refused.
   const scannedUnder = useRef<number | null>(null);
@@ -83,27 +98,18 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
         document: picked.document,
         mimeType: picked.mimeType,
       });
-      // A vaccine already recorded on that day starts off, so a second import
-      // of the same record does not add it twice.
-      setExcluded(
-        new Set(
-          response.records
-            .map((record, index) => [record, index] as const)
-            .filter(([record]) => record.already_recorded)
-            .map(([record, index]) => rowKey(record, index))
-        )
-      );
       scannedUnder.current = startedUnder;
-      setRecords(response.records);
+      setRows(planImmunizationImport(response.records));
     } catch {
       // The error text is shown from scan.error below.
     }
   };
 
-  const chosen = (records ?? []).filter(
-    (record, index) => !excluded.has(rowKey(record, index))
-  );
-  const canSave = chosen.length > 0 && !importRecords.isPending;
+  const chosen = (rows ?? []).filter((row) => row.included);
+  const canSave =
+    chosen.length > 0 &&
+    !chosen.some((row) => immunizationImportProblem(row, today)) &&
+    !importRecords.isPending;
 
   const handleSave = async () => {
     if (!canSave) return;
@@ -119,9 +125,9 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
     }
     let created: number;
     try {
-      const result = await importRecords.mutateAsync({
-        records: chosen.map(({ already_recorded: _skip, ...record }) => record),
-      });
+      const result = await importRecords.mutateAsync(
+        immunizationImportBody(chosen)
+      );
       created = result.created;
     } catch {
       Toast.show({
@@ -173,13 +179,25 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
     ],
   });
 
-  const toggleRow = (key: string, on: boolean) =>
-    setExcluded((prev) => {
-      const next = new Set(prev);
-      if (on) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  const edit = (key: string, change: Partial<ImmunizationImportRow>) =>
+    setRows(
+      (current) =>
+        current?.map((row) =>
+          row.key === key ? { ...row, ...change } : row
+        ) ?? null
+    );
+
+  const problemText = {
+    name: t('immunizations.nameRequired', {
+      defaultValue: 'Enter the vaccine name.',
+    }),
+    date: t('immunizations.dateRequired', {
+      defaultValue: 'Enter the date it was given.',
+    }),
+    future: t('immunizations.dateFuture', {
+      defaultValue: 'The date given cannot be in the future.',
+    }),
+  };
 
   return (
     <View className="flex-1 bg-background">
@@ -187,6 +205,7 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
       <ScrollView
         className="flex-1 px-4 py-3"
         contentContainerClassName="gap-4 pb-6"
+        keyboardShouldPersistTaps="handled"
       >
         {scan.isPending ? (
           <View className="items-center py-12 gap-3">
@@ -197,7 +216,7 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
               })}
             </Text>
           </View>
-        ) : records === null ? (
+        ) : rows === null ? (
           <View className="gap-3">
             <Text className="text-text-secondary text-sm">
               {t('immunizations.import.intro', {
@@ -246,14 +265,40 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
         ) : (
           <>
             <Text className="text-xs text-text-muted">
-              {t('immunizations.import.reviewHint', {
+              {t('immunizations.import.editHint', {
                 defaultValue:
-                  'Check the vaccines against your record. Ones you already have on that day start off.',
+                  'Compare the names and dates with your record and correct them here. Vaccines you already have, and ones marked for a check, start off.',
               })}
             </Text>
             <View className="bg-surface rounded-xl overflow-hidden">
-              {records.map((record, index) => {
-                const key = rowKey(record, index);
+              {rows.map((row, index) => {
+                const { key, record } = row;
+                const problem = row.included
+                  ? immunizationImportProblem(row, today)
+                  : null;
+                const details = [
+                  record.dose_number &&
+                    t('immunizations.doseShort', {
+                      defaultValue: 'Dose {{n}}',
+                      n: record.dose_number,
+                    }),
+                  record.administered_by,
+                ].filter(Boolean);
+                const reasons = [
+                  record.administered_on === null &&
+                    t('immunizations.import.reason.noDate', {
+                      defaultValue: 'No date could be read.',
+                    }),
+                  record.review_reasons?.includes('hard_to_read') &&
+                    t('immunizations.import.reason.hardToRead', {
+                      defaultValue: 'Hard to read. Check the name and date.',
+                    }),
+                  record.review_reasons?.includes('out_of_order') &&
+                    t('immunizations.import.reason.outOfOrder', {
+                      defaultValue:
+                        'This date is out of order with the entries around it.',
+                    }),
+                ].filter(Boolean);
                 return (
                   <View
                     key={key}
@@ -261,36 +306,70 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
                       index > 0 ? 'border-t border-border-subtle' : ''
                     }`}
                   >
-                    <View className="flex-1 mr-3">
-                      <Text className="text-base font-semibold text-text-primary">
-                        {record.vaccine_name}
-                        {record.dose_number
-                          ? ` · ${t('immunizations.doseShort', {
-                              defaultValue: 'Dose {{n}}',
-                              n: record.dose_number,
-                            })}`
-                          : ''}
-                      </Text>
-                      <Text className="text-xs text-text-muted mt-0.5">
-                        {formatDateLabel(record.administered_on, t, dateLocale)}
-                        {record.administered_by
-                          ? ` · ${record.administered_by}`
-                          : ''}
-                      </Text>
-                      {record.already_recorded && (
-                        <Text className="text-xs text-warning mt-0.5">
+                    <View className="flex-1 mr-3 gap-1.5">
+                      <TextInput
+                        value={row.name}
+                        onChangeText={(name) => edit(key, { name })}
+                        maxLength={200}
+                        className={INPUT_CLASS}
+                        accessibilityLabel={t('immunizations.import.nameFor', {
+                          defaultValue: 'Vaccine name for {{name}}',
+                          name: record.vaccine_name,
+                        })}
+                      />
+                      <TouchableOpacity
+                        onPress={() => {
+                          setDatingKey(key);
+                          dateSheet.current?.present();
+                        }}
+                        className={INPUT_CLASS}
+                        accessibilityRole="button"
+                        accessibilityLabel={t('immunizations.import.dateFor', {
+                          defaultValue: 'Date given for {{name}}',
+                          name: record.vaccine_name,
+                        })}
+                        accessibilityValue={{ text: row.date }}
+                      >
+                        <Text className="text-sm text-text-primary">
+                          {row.date
+                            ? formatDateLabel(row.date, t, dateLocale)
+                            : t('immunizations.notSet', {
+                                defaultValue: 'Not set',
+                              })}
+                        </Text>
+                      </TouchableOpacity>
+                      {details.length > 0 && (
+                        <Text className="text-xs text-text-muted">
+                          {details.join(' · ')}
+                        </Text>
+                      )}
+                      {isStillRecorded(row) && (
+                        <Text className="text-xs text-warning">
                           {t('immunizations.import.alreadyRecorded', {
                             defaultValue: 'Already recorded',
                           })}
                         </Text>
                       )}
+                      {reasons.map((reason) => (
+                        <Text
+                          key={String(reason)}
+                          className="text-xs text-warning"
+                        >
+                          {reason}
+                        </Text>
+                      ))}
+                      {problem && (
+                        <Text className="text-xs text-text-danger-subtle">
+                          {problemText[problem]}
+                        </Text>
+                      )}
                     </View>
                     <Switch
-                      value={!excluded.has(key)}
-                      onValueChange={(on) => toggleRow(key, on)}
+                      value={row.included}
+                      onValueChange={(included) => edit(key, { included })}
                       accessibilityLabel={t('immunizations.import.include', {
                         defaultValue: 'Include {{name}}',
-                        name: record.vaccine_name,
+                        name: row.name.trim() || record.vaccine_name,
                       })}
                     />
                   </View>
@@ -299,7 +378,7 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
             </View>
             <TouchableOpacity
               onPress={() => {
-                setRecords(null);
+                setRows(null);
                 scan.reset();
               }}
               accessibilityRole="button"
@@ -313,7 +392,16 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
           </>
         )}
       </ScrollView>
-      {records !== null && !usesNativeHeader && (
+      <CalendarSheet
+        ref={dateSheet}
+        selectedDate={rows?.find((row) => row.key === datingKey)?.date || today}
+        maxDate={today}
+        onSelectDate={(date) => {
+          if (datingKey !== null) edit(datingKey, { date });
+          dateSheet.current?.dismiss();
+        }}
+      />
+      {rows !== null && !usesNativeHeader && (
         <FooterSaveBar
           onPress={handleSave}
           busy={importRecords.isPending}

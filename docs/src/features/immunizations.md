@@ -37,7 +37,16 @@ Each row shows the vaccine and the dose number, the date it was given, who gave 
 
 **Import from a record** reads digital and scanned PDFs, and photos. A scanned PDF can have up to 20 scanned pages with about 15 MB of images, and it needs an AI service that can read images. The pages go to the service you chose for images. If it cannot take them, only the PDF's own text is read, so check that no vaccine is missing. Handwriting is harder to read than print: a stronger AI model gets more dates right.
 
-Both import dialogs show what they read before anything is saved. Check each row, then confirm. Nothing is saved until you confirm, and the file is not kept.
+Both import dialogs show what they read before anything is saved. Nothing is saved until you confirm, and the file is not kept.
+
+In **Import from a record** you can correct the vaccine name and the date of each row. These rows start unchecked, with the reason below them:
+
+| Reason | What to do |
+| --- | --- |
+| Already recorded | Leave it unchecked |
+| No date could be read | Enter the date, then check the row |
+| Hard to read | Compare the name and date with your record, then check the row |
+| Out of order | The date does not fit the rows around it. Compare it, then check the row |
 
 **Settings → Features → Immunizations** hides the tab while it is off. Your records stay.
 

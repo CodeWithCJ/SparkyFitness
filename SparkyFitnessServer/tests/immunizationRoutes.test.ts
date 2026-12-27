@@ -268,6 +268,32 @@ describe('Immunization routes (v2)', () => {
       expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     });
 
+    it('asks for undated vaccines only when the app can show them', async () => {
+      vi.mocked(extractImmunizations).mockResolvedValue({
+        success: true,
+        extraction: {
+          records: [{ ...extraction.records[0]!, administered_on: null }],
+        },
+      });
+      vi.mocked(repo.listImmunizations).mockResolvedValue([]);
+      const scan = (body: object) =>
+        request(app)
+          .post('/api/v2/immunizations/scan')
+          .send({ document: 'abc', mime_type: 'application/pdf', ...body });
+
+      await scan({});
+      const res = await scan({ include_undated: true });
+
+      const flags = vi
+        .mocked(extractImmunizations)
+        .mock.calls.map((call) => call[5]);
+      expect(flags).toEqual([undefined, true]);
+      expect(res.body.records[0]).toMatchObject({
+        administered_on: null,
+        already_recorded: false,
+      });
+    });
+
     it('maps a scan failure to its status', async () => {
       vi.mocked(extractImmunizations).mockResolvedValue({
         success: false,

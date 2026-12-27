@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import Toast from 'react-native-toast-message';
 import ImmunizationImportScreen from '../../src/screens/ImmunizationImportScreen';
 import {
@@ -15,6 +15,10 @@ jest.mock('../../src/offline/accountGeneration', () => ({
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+jest.mock('../../src/components/CalendarSheet', () => 'CalendarSheet');
+jest.mock('../../src/hooks/useDeviceClock', () => ({
+  useToday: () => '2026-12-27',
 }));
 jest.mock('react-native-toast-message', () => ({ show: jest.fn() }));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
@@ -118,7 +122,7 @@ describe('ImmunizationImportScreen', () => {
       <ImmunizationImportScreen navigation={navigation} route={route} />
     );
     await pickPdf(screen);
-    await waitFor(() => expect(screen.getByText('Tdap')).toBeTruthy());
+    await waitFor(() => expect(screen.getByDisplayValue('Tdap')).toBeTruthy());
     expect(scanAsync).toHaveBeenCalledWith({
       document: 'b64',
       mimeType: 'application/pdf',
@@ -154,7 +158,9 @@ describe('ImmunizationImportScreen', () => {
       <ImmunizationImportScreen navigation={navigation} route={route} />
     );
     await pickPdf(screen);
-    await waitFor(() => expect(screen.getByText('Influenza')).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByDisplayValue('Influenza')).toBeTruthy()
+    );
     fireEvent.press(screen.getByText('Save 1 immunization'));
     await waitFor(() =>
       expect(Toast.show).toHaveBeenCalledWith(
@@ -174,7 +180,9 @@ describe('ImmunizationImportScreen', () => {
       <ImmunizationImportScreen navigation={navigation} route={route} />
     );
     await pickPdf(screen);
-    await waitFor(() => expect(screen.getByText('Influenza')).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByDisplayValue('Influenza')).toBeTruthy()
+    );
     jest.mocked(accountGeneration).mockReturnValue(1);
     fireEvent.press(screen.getByText('Save 1 immunization'));
     await waitFor(() =>
@@ -197,7 +205,9 @@ describe('ImmunizationImportScreen', () => {
       <ImmunizationImportScreen navigation={navigation} route={route} />
     );
     await pickPdf(screen);
-    await waitFor(() => expect(screen.getByText('Influenza')).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByDisplayValue('Influenza')).toBeTruthy()
+    );
     fireEvent.press(screen.getByText('Save 1 immunization'));
     await waitFor(() =>
       expect(Toast.show).toHaveBeenCalledWith(
@@ -227,5 +237,52 @@ describe('ImmunizationImportScreen', () => {
       ).toBeTruthy()
     );
     expect(scanAsync).not.toHaveBeenCalled();
+  });
+
+  it('saves a corrected name and date', async () => {
+    scanAsync.mockResolvedValue({ records: [record()] });
+    importAsync.mockResolvedValue({ created: 1 });
+    const screen = render(
+      <ImmunizationImportScreen navigation={navigation} route={route} />
+    );
+    await pickPdf(screen);
+    fireEvent.changeText(
+      await screen.findByLabelText('Vaccine name for Influenza'),
+      ' Vaxigrip '
+    );
+    fireEvent.press(screen.getByLabelText('Date given for Influenza'));
+    act(() =>
+      screen
+        .UNSAFE_getByType('CalendarSheet' as never)
+        .props.onSelectDate('2025-10-07')
+    );
+    fireEvent.press(screen.getByText('Save 1 immunization'));
+    await waitFor(() => expect(importAsync).toHaveBeenCalled());
+    expect(importAsync.mock.calls[0][0].records[0]).toMatchObject({
+      vaccine_name: 'Vaxigrip',
+      administered_on: '2025-10-07',
+    });
+  });
+
+  it('starts marked vaccines off, says why, and asks for a missing date', async () => {
+    scanAsync.mockResolvedValue({
+      records: [
+        record({ review_reasons: ['hard_to_read', 'out_of_order'] }),
+        record({ vaccine_name: 'Tdap', administered_on: null }),
+      ],
+    });
+    const screen = render(
+      <ImmunizationImportScreen navigation={navigation} route={route} />
+    );
+    await pickPdf(screen);
+    expect(await screen.findByText(/^Hard to read/)).toBeTruthy();
+    expect(screen.getByText(/out of order/)).toBeTruthy();
+    expect(screen.getByText('No date could be read.')).toBeTruthy();
+    expect(screen.getByText('Save 0 immunizations')).toBeTruthy();
+
+    fireEvent(screen.getByLabelText('Include Tdap'), 'valueChange', true);
+    expect(screen.getByText('Enter the date it was given.')).toBeTruthy();
+    fireEvent.press(screen.getByText('Save 1 immunization'));
+    expect(importAsync).not.toHaveBeenCalled();
   });
 });

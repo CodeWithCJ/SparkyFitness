@@ -14554,7 +14554,6 @@
       "nothingNew": "Nothing new was saved. Those immunizations were already recorded.",
       "pickFailed": "Could not open that file.",
       "reading": "Reading your record...",
-      "reviewHint": "Check the vaccines against your record. Ones you already have on that day start off.",
       "saveCount_one": "Save {{count}} immunization",
       "saveCount_other": "Save {{count}} immunizations",
       "saveFailed": "Could not confirm the records were saved. Check your immunizations list before trying again.",
@@ -14562,8 +14561,18 @@
       "saved_other": "Saved {{count}} immunizations",
       "scanFailed": "Could not read that record.",
       "takePhoto": "Take a photo",
-      "tooLarge": "That PDF is too large to read (limit 14 MB)."
-    }
+      "tooLarge": "That PDF is too large to read (limit 14 MB).",
+      "editHint": "Compare the names and dates with your record and correct them here. Vaccines you already have, and ones marked for a check, start off.",
+      "nameFor": "Vaccine name for {{name}}",
+      "dateFor": "Date given for {{name}}",
+      "reason": {
+        "noDate": "No date could be read.",
+        "hardToRead": "Hard to read. Check the name and date.",
+        "outOfOrder": "This date is out of order with the entries around it."
+      }
+    },
+    "nameRequired": "Enter the vaccine name.",
+    "dateRequired": "Enter the date it was given."
   },
   "garminPush": {
     "alreadySent": "This program is already on your Garmin calendar.",
