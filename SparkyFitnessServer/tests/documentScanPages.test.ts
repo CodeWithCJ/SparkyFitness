@@ -219,7 +219,12 @@ describe('extractDocumentJson with scanned pages', () => {
     vi.mocked(renderScannedPages).mockResolvedValue({ kind: 'busy' });
     answer(ok);
 
-    expect(await scan(withText)).toMatchObject({ success: true });
+    // Said to be text only, since an image the quick check missed was not
+    // looked at.
+    expect(await scan(withText)).toMatchObject({
+      success: true,
+      textOnly: true,
+    });
     expect(requests()[0]!.images).toBeUndefined();
     expect(await scan(withoutText)).toMatchObject({ category: 'busy' });
     for (const type of ['/Im#61ge', '/#49mage', ' 5 0 R']) {

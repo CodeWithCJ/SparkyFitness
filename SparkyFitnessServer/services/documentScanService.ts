@@ -451,7 +451,9 @@ export async function extractDocumentJson({
       prompt = `${basePrompt}\n\n${scannedPagesPrompt(pages.images, pages.totalPages, textHeading, text)}`;
     } else if (textOnlyPrompt) {
       prompt = textOnlyPrompt;
-      isTextOnly = pages?.kind === 'failed';
+      // Busy: the no-image check is a quick look at the file, so whether
+      // the pages would have been sent is not known.
+      isTextOnly = pages?.kind === 'failed' || pages?.kind === 'busy';
     } else {
       return {
         success: false,
