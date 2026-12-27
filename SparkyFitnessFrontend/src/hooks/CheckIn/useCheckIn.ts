@@ -225,13 +225,23 @@ export const useSaveCheckInMeasurementsMutation = () => {
   const { t } = useTranslation();
   return useMutation({
     mutationFn: saveCheckInMeasurements,
-    onMutate: ({ entry_date }) =>
-      queryClient.getQueryState(checkInKeys.dayCheckIn(entry_date)),
+    onMutate: ({ entry_date }) => {
+      const query = queryClient.getQueryCache().find({
+        queryKey: checkInKeys.dayCheckIn(entry_date),
+      });
+      return query && { query, dataUpdateCount: query.state.dataUpdateCount };
+    },
     onSuccess: (saved, { entry_date }, previous) => {
       const dayKey = checkInKeys.dayCheckIn(entry_date);
-      // Keep the confirmed row if the following read fails. Never repopulate
-      // a cleared cache or overwrite a query refreshed during the write.
-      if (saved && previous && queryClient.getQueryState(dayKey) === previous) {
+      const current = queryClient.getQueryCache().find({ queryKey: dayKey });
+      // A failed read changes query state without replacing the data. A profile
+      // switch can recreate the same date key with the same count on a new query.
+      if (
+        saved &&
+        previous &&
+        current === previous.query &&
+        current.state.dataUpdateCount === previous.dataUpdateCount
+      ) {
         queryClient.setQueryData(dayKey, saved);
       }
       queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });

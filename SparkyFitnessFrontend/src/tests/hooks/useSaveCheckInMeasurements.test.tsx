@@ -12,6 +12,7 @@ jest.mock('@/api/api', () => ({ apiCall: jest.fn() }));
 
 const request = jest.mocked(apiCall);
 const date = '2026-05-15';
+const dayKey = checkInKeys.dayCheckIn(date);
 const row = {
   entry_date: date,
   id: 'row',
@@ -28,7 +29,7 @@ function setup() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  client.setQueryData(checkInKeys.dayCheckIn(date), row);
+  client.setQueryData(dayKey, row);
   const { result } = renderHook(
     () => ({
       day: useCheckInMeasurementsForDate(date),
@@ -76,7 +77,9 @@ it('keeps the confirmed row if the follow-up read fails', async () => {
   expect(result.current.day.data?.waist).toBe(91);
 });
 
-it('does not replace a newer reading that arrived during the POST if refetch fails', async () => {
+// Hold the POST open so the day cache can change before the server replies.
+// Fail subsequent reads so a successful refetch cannot mask a stale cache.
+async function startPendingSave() {
   const { client, result, submit } = setup();
   let finish!: (response: typeof saved) => void;
   request
@@ -85,14 +88,52 @@ it('does not replace a newer reading that arrived during the POST if refetch fai
         finish = resolve;
       })
     )
-    .mockRejectedValueOnce(new Error('Read failed'));
+    .mockRejectedValue(new Error('Read failed'));
   const saving = submit();
   await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
-  await act(async () => {
-    client.setQueryData(checkInKeys.dayCheckIn(date), { ...row, waist: 92 });
-    finish(saved);
-    await saving;
+  const confirm = () =>
+    act(async () => {
+      finish(saved);
+      await saving;
+    });
+  return { client, result, confirm };
+}
+
+it('does not replace a newer reading that arrived during the POST if refetch fails', async () => {
+  const { client, result, confirm } = await startPendingSave();
+  act(() => {
+    client.setQueryData(dayKey, { ...row, waist: 92 });
   });
+  await confirm();
   await waitFor(() => expect(result.current.day.isRefetchError).toBe(true));
   expect(result.current.day.data?.waist).toBe(92);
+});
+
+it('keeps the confirmed row when reads fail both during and after the POST', async () => {
+  const { client, confirm } = await startPendingSave();
+  await act(async () => {
+    await client.refetchQueries({ queryKey: dayKey });
+  });
+  expect(client.getQueryState(dayKey)?.status).toBe('error');
+
+  await confirm();
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(client.getQueryData(dayKey)).toEqual(saved);
+});
+
+it('does not write the previous profile’s response into a replacement query with the same update count', async () => {
+  const { client, confirm } = await startPendingSave();
+  const before = client.getQueryState(dayKey);
+  const other = { ...row, id: 'other-row', user_id: 'other-user', waist: 77 };
+  act(() => {
+    // Switching profiles clears the cache. The date key can be reused.
+    client.clear();
+    client.setQueryData(dayKey, other);
+  });
+  expect(client.getQueryState(dayKey)?.dataUpdateCount).toBe(
+    before?.dataUpdateCount
+  );
+
+  await confirm();
+  expect(client.getQueryData(dayKey)).toEqual(other);
 });
