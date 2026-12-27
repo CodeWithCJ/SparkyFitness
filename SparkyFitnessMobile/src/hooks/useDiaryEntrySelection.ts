@@ -247,7 +247,10 @@ export function useDiaryEntrySelection({
         const unsupported =
           action.kind === 'delete' &&
           error instanceof ApiError &&
-          error.statusCode === 404;
+          error.statusCode === 404 &&
+          error.body?.includes(
+            '<pre>Cannot POST /api/food-entries/delete-selected</pre>'
+          );
         Toast.show({
           type: 'error',
           text1:
