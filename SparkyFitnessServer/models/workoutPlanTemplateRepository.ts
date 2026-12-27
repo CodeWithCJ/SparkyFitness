@@ -360,7 +360,8 @@ async function updateWorkoutPlanTemplateWithClient(
         a.id !== undefined &&
         a.id !== '' &&
         !isNaN(Number(a.id)) &&
-        Number.isInteger(Number(a.id))
+        Number.isInteger(Number(a.id)) &&
+        existingAssignmentIds.includes(Number(a.id))
       ) {
         // This is an existing assignment, so we update it
         await client.query(
