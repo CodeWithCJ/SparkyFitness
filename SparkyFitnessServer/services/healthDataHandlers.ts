@@ -786,7 +786,7 @@ function bodyWaterFromWeight(
 // Shared batched write for the check-in family (steps/weight/body_fat/height):
 // all valid records go through one bulkUpsertCheckInMeasurements call (one
 // client + one transaction), with same-date records merged server-side
-// (later record wins per column, matching the old sequential upserts).
+// (highest steps, last eligible value for each other column).
 /**
  * Sources whose BMR is a running daily total rather than a rate, so a value read
  * before the day ends is only part of it.
