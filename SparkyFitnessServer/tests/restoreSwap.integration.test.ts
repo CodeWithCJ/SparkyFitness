@@ -176,6 +176,26 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
 
   const dump = (sql: string) => zlib.gzipSync(Buffer.from(sql));
 
+  /** Waits for ready(), failing at once when the restore ends first. */
+  async function untilReady(
+    ready: () => boolean,
+    restoring: Promise<unknown>
+  ): Promise<void> {
+    let ended: { result: unknown } | undefined;
+    void restoring.then(
+      (result) => (ended = { result }),
+      (result: unknown) => (ended = { result })
+    );
+    while (!ready()) {
+      if (ended) {
+        throw new Error(
+          `The restore ended before the test step: ${JSON.stringify(ended.result)}`
+        );
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  }
+
   beforeAll(async () => {
     admin = new pg.Client({ ...target, database: 'postgres' });
     await admin.connect();
@@ -944,9 +964,7 @@ exec "${realPsql}" "$@" < "${input}"
         restoring = backupService.performRestore(
           restoredArchive('in-place-lock-lost.tar.gz')
         );
-        while (!fs.existsSync(input)) {
-          await new Promise((r) => setTimeout(r, 20));
-        }
+        await untilReady(() => fs.existsSync(input), restoring);
         const { rowCount } = await admin.query(
           `SELECT pg_terminate_backend(l.pid) FROM pg_locks l
             WHERE l.locktype = 'advisory' AND l.objsubid = 1 AND l.granted
@@ -1001,10 +1019,11 @@ exit $code
         restore: () => {
           process.env.PATH = savedPath;
         },
-        async afterLoad(during: () => Promise<void>) {
-          while (!fs.existsSync(loaded)) {
-            await new Promise((r) => setTimeout(r, 20));
-          }
+        async afterLoad(
+          restoring: Promise<unknown>,
+          during: () => Promise<void>
+        ) {
+          await untilReady(() => fs.existsSync(loaded), restoring);
           try {
             await during();
           } finally {
@@ -1034,7 +1053,7 @@ exit $code
         restoring = backupService.performRestore(
           restoredArchive('in-place-relock.tar.gz')
         );
-        await psql.afterLoad(endRestoreLockSession);
+        await psql.afterLoad(restoring, endRestoreLockSession);
 
         expect(await restoring).toEqual({ success: true });
       } finally {
@@ -1058,7 +1077,7 @@ exit $code
         restoring = backupService.performRestore(
           restoredArchive('in-place-relock-taken.tar.gz')
         );
-        await psql.afterLoad(async () => {
+        await psql.afterLoad(restoring, async () => {
           await endRestoreLockSession();
           // As another instance starting a restore would.
           await admin.query(
@@ -1212,11 +1231,11 @@ exit $code
           )
         );
         // The restore unpacks the archive once the up-front check passed.
-        while (
-          !fs.readdirSync(backups).some((f) => f.startsWith('restore_temp_'))
-        ) {
-          await new Promise((r) => setTimeout(r, 10));
-        }
+        await untilReady(
+          () =>
+            fs.readdirSync(backups).some((f) => f.startsWith('restore_temp_')),
+          restoring
+        );
         await grantAsApp(elsewhere);
 
         const result = await restoring;
