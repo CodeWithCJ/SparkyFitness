@@ -314,7 +314,7 @@ async function updateWorkoutPlanTemplateWithClient(
   if (shouldUnlinkHistoricalEntries) {
     await unlinkExerciseEntriesByTemplateId(templateId, userId, client);
   }
-  await client.query(
+  const updated = await client.query(
     `UPDATE workout_plan_templates SET
               plan_name = $1, description = $2, start_date = $3, end_date = $4, is_active = $5,
               schedule_type = COALESCE($6, schedule_type),
@@ -335,6 +335,11 @@ async function updateWorkoutPlanTemplateWithClient(
       updateData.training_days ?? null,
     ]
   );
+  // Row-level security can filter the plan out (a delegate, another person's
+  // plan) without an error; nothing below may change its rows then.
+  if (updated.rows.length === 0) {
+    throw new Error('Workout plan template not found.');
+  }
   // Instead of deleting and recreating, we will update the assignments
   if (updateData.assignments) {
     // First, get the existing assignments
