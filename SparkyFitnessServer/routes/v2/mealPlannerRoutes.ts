@@ -10,6 +10,7 @@ import {
 } from '@workspace/shared';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
 import requireSelfActor from '../../middleware/requireSelfMiddleware.js';
+import { ShoppingListFullError } from '../../models/shoppingListRepository.js';
 import {
   MealPlannerError,
   addPlannerLines,
@@ -45,6 +46,11 @@ function plannerError(
     return res
       .status(error.status)
       .json({ error: error.message, code: error.code });
+  }
+  if (error instanceof ShoppingListFullError) {
+    return res
+      .status(409)
+      .json({ error: 'The shopping list is full.', code: 'LIST_FULL' });
   }
   return next(error);
 }

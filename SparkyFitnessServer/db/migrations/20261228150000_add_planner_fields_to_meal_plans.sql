@@ -29,8 +29,18 @@ ALTER TABLE public.meal_plans ADD CONSTRAINT chk_meal_or_food CHECK (
 );
 
 ALTER TABLE public.meal_plans DROP CONSTRAINT IF EXISTS chk_meal_plans_quantity;
+-- NOT VALID: rows written before the planner (the old weekly template
+-- lines) are not checked, so an old out-of-range amount cannot stop the
+-- migration; every new or changed row is.
 ALTER TABLE public.meal_plans ADD CONSTRAINT chk_meal_plans_quantity
-    CHECK (quantity IS NULL OR (quantity > 0 AND quantity < 100000));
+    CHECK (quantity IS NULL OR (quantity > 0 AND quantity < 100000)) NOT VALID;
+
+-- A planned food needs its serving (chk_meal_or_food), so deleting a serving
+-- removes the lines planned with it instead of nulling variant_id, which the
+-- check refuses and which made the serving impossible to delete.
+ALTER TABLE public.meal_plans DROP CONSTRAINT IF EXISTS meal_plans_variant_id_fkey;
+ALTER TABLE public.meal_plans ADD CONSTRAINT meal_plans_variant_id_fkey
+    FOREIGN KEY (variant_id) REFERENCES public.food_variants(id) ON DELETE CASCADE;
 
 CREATE INDEX IF NOT EXISTS idx_meal_plans_user_plan_date
     ON public.meal_plans (user_id, plan_date);

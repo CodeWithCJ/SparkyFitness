@@ -21,7 +21,10 @@ import {
   updatePlannerRow,
   type PlannerRow,
 } from '../models/mealPlannerRepository.js';
-import { addShoppingItems } from '../models/shoppingListRepository.js';
+import {
+  addShoppingItems,
+  listShoppingItems,
+} from '../models/shoppingListRepository.js';
 import { buildFoodEntrySnapshot } from '../utils/foodEntrySnapshot.js';
 import foodEntryService from './foodEntryService.js';
 import { shoppingItemsForMeal } from './shoppingListService.js';
@@ -198,6 +201,34 @@ async function checkTargets(
   }
 }
 
+/**
+ * A planned meal's amount and unit are stored together: an amount sent
+ * without a unit is in the meal's own unit, and a unit without an amount is
+ * dropped (one serving).
+ */
+async function withMealUnits(
+  userId: string,
+  lines: readonly CreateMealPlannerEntryBody[]
+): Promise<CreateMealPlannerEntryBody[]> {
+  const loadMeal = mealLoader(userId);
+  return Promise.all(
+    lines.map(async (line) => {
+      if (line.kind !== 'meal') return line;
+      if (line.quantity === undefined) {
+        return {
+          kind: 'meal' as const,
+          plan_date: line.plan_date,
+          meal_type_id: line.meal_type_id,
+          meal_id: line.meal_id,
+        };
+      }
+      if (line.unit) return line;
+      const meal = await loadMeal(line.meal_id);
+      return { ...line, unit: meal?.serving_unit || 'serving' };
+    })
+  );
+}
+
 export async function addPlannerLines(
   userId: string,
   lines: readonly CreateMealPlannerEntryBody[],
@@ -205,7 +236,11 @@ export async function addPlannerLines(
 ): Promise<MealPlannerEntry[]> {
   if (lines.length === 0) return [];
   await checkTargets(userId, lines);
-  const ids = await insertPlannerRows(userId, lines, actorId);
+  const ids = await insertPlannerRows(
+    userId,
+    await withMealUnits(userId, lines),
+    actorId
+  );
   return Promise.all(ids.map((id) => entryById(userId, id, actorId)));
 }
 
@@ -281,7 +316,7 @@ export async function logPlannerLine(
         actorId
       ))
     ) {
-      await foodEntryService.deleteFoodEntryMeal(actorId, loggedId);
+      await foodEntryService.deleteFoodEntryMeal(userId, loggedId);
       throw new MealPlannerError(409, 'ALREADY_LOGGED', 'Already logged.');
     }
   } else if (row.kind === 'food' && row.food_id && row.variant_id) {
@@ -316,7 +351,7 @@ export async function logPlannerLine(
         actorId
       ))
     ) {
-      await foodEntryService.deleteFoodEntry(actorId, loggedId);
+      await foodEntryService.deleteFoodEntry(userId, loggedId);
       throw new MealPlannerError(409, 'ALREADY_LOGGED', 'Already logged.');
     }
   }
@@ -429,6 +464,8 @@ export async function shopForPlannerRange(
       });
     }
   }
-  if (items.length === 0) return [];
+  // The answer is always the whole list, so a range with nothing to add
+  // does not leave the apps showing an empty one.
+  if (items.length === 0) return listShoppingItems(userId, userId);
   return addShoppingItems(userId, items, userId);
 }
