@@ -11,12 +11,17 @@ const ALTERNATIVES_STALE_MS = 5 * 60 * 1000;
 export const useExerciseAlternatives = (
   exerciseId: string | null | undefined,
   mode: ExerciseAlternativeMode,
-  excludeIds: readonly string[]
+  excludeIds: readonly string[],
+  gymId?: string
 ) => {
   const { t } = useTranslation();
   return useQuery({
-    queryKey: exerciseKeys.alternatives(exerciseId ?? '', mode, excludeIds),
-    queryFn: () => getExerciseAlternatives(exerciseId!, mode, excludeIds),
+    queryKey: [
+      ...exerciseKeys.alternatives(exerciseId ?? '', mode, excludeIds),
+      gymId ?? null,
+    ],
+    queryFn: () =>
+      getExerciseAlternatives(exerciseId!, mode, excludeIds, gymId),
     enabled: !!exerciseId,
     staleTime: ALTERNATIVES_STALE_MS,
     meta: {

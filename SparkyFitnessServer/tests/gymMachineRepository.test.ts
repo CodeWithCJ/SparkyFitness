@@ -21,6 +21,7 @@ const row = {
   image_url: null as string | null,
   weight_stack: null as unknown,
   preset_count: '2',
+  gym_id: null as string | null,
   created_at: '2026-12-01T00:00:00Z',
   updated_at: '2026-12-02T00:00:00Z',
 };
@@ -59,6 +60,7 @@ describe('gymMachineRepository', () => {
         image_url: null,
         weight_stack: null,
         preset_count: 2,
+        gym_id: null,
         created_at: '2026-12-01T00:00:00.000Z',
         updated_at: '2026-12-02T00:00:00.000Z',
       },
@@ -82,6 +84,7 @@ describe('gymMachineRepository', () => {
       null,
       null,
       'delegate-1',
+      null,
     ]);
     // One statement: the INSERT returns the machine, no second lookup.
     expect(query).toHaveBeenCalledTimes(1);
@@ -105,6 +108,8 @@ describe('gymMachineRepository', () => {
       false,
       null,
       'user-1',
+      false,
+      null,
     ]);
   });
 

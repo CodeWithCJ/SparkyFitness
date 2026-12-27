@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { GymResponse } from '@workspace/shared';
 import {
   Dialog,
   DialogContent,
@@ -33,6 +34,8 @@ interface AddExerciseDialogProps {
     'suggested' | 'my-exercises' | 'workout-preset' | 'online' | 'custom';
   /** Set when replacing an exercise: adds a ranked "Suggested" tab. */
   replaceFor?: ExerciseReplaceContext;
+  /** The gym of the workout in progress: choices are judged against it. */
+  gym?: GymResponse | null;
 }
 
 type AddExerciseDialogTab = NonNullable<AddExerciseDialogProps['initialTab']>;
@@ -45,6 +48,7 @@ const AddExerciseDialog = ({
   onWorkoutPresetSelected,
   initialTab,
   replaceFor,
+  gym,
 }: AddExerciseDialogProps) => {
   const { t } = useTranslation();
   // Created and imported exercises come back as stored, with JSON-text array
@@ -148,6 +152,7 @@ const AddExerciseDialog = ({
               <div className="pt-4">
                 <ExerciseAlternativesPanel
                   replaceFor={replaceFor}
+                  gym={gym}
                   onSelect={handleExerciseSelect}
                   onSearchAll={() => setActiveTab('my-exercises')}
                 />
@@ -162,6 +167,7 @@ const AddExerciseDialog = ({
                     handleExerciseSelect(exercise, source)
                   }
                   disableTabs={true}
+                  gym={gym}
                   initialSearchSource="internal"
                 />
               </div>
@@ -174,6 +180,7 @@ const AddExerciseDialog = ({
                   handleExerciseSelect(exercise, source)
                 }
                 disableTabs={true}
+                gym={gym}
                 initialSearchSource="external"
               />
             </div>

@@ -29,6 +29,10 @@ import { getWorkout, updateWorkout } from '../../src/services/api/exerciseApi';
 
 // Reading the real feature choices asks for the active server, which the
 // preset guard tests count.
+jest.mock('../../src/hooks/useGyms', () => ({
+  useGyms: () => ({ gyms: [] }),
+}));
+
 jest.mock('../../src/hooks/useMobileFeatures', () => ({
   useMobileFeatures: () => ({ isEnabled: () => false }),
 }));

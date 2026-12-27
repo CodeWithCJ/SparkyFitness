@@ -4,6 +4,7 @@ import { Dumbbell, Loader2 } from 'lucide-react';
 import type {
   ExerciseAlternative,
   ExerciseAlternativeMode,
+  GymResponse,
 } from '@workspace/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -24,6 +25,7 @@ import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 
 interface ExerciseAlternativesPanelProps {
   replaceFor: ExerciseReplaceContext;
+  gym?: GymResponse | null;
   onSelect: (exercise: Exercise, sourceMode: 'internal' | 'external') => void;
   onSearchAll: () => void;
 }
@@ -53,16 +55,19 @@ function AlternativeThumbnail({ images }: { images: string[] }) {
 
 const ExerciseAlternativesPanel = ({
   replaceFor,
+  gym,
   onSelect,
   onSearchAll,
 }: ExerciseAlternativesPanelProps) => {
   const { t } = useTranslation();
   const [mode, setMode] = useState<ExerciseAlternativeMode>('similar');
+  const [fitsGym, setFitsGym] = useState(true);
   const [importingId, setImportingId] = useState<string | null>(null);
   const { data, isLoading, isError, refetch } = useExerciseAlternatives(
     replaceFor.exerciseId,
     mode,
-    replaceFor.excludeIds
+    replaceFor.excludeIds,
+    gym && fitsGym ? gym.id : undefined
   );
   const { mutateAsync: importExercise } = useAddExerciseMutation();
 
@@ -171,6 +176,11 @@ const ExerciseAlternativesPanel = ({
                         {t('exercise.alternatives.newBadge', 'New')}
                       </Badge>
                     )}
+                    {alternative.gym_fit === 'unknown' && (
+                      <Badge variant="outline">
+                        {t('gyms.equipmentNotSet', 'Equipment not set')}
+                      </Badge>
+                    )}
                     {alternative.reasons
                       .slice(0, MAX_REASON_CHIPS)
                       .map((reason) => (
@@ -210,6 +220,17 @@ const ExerciseAlternativesPanel = ({
           })}
         </p>
         <div className="flex gap-1" role="group">
+          {gym && (
+            <Button
+              type="button"
+              size="sm"
+              variant={fitsGym ? 'default' : 'outline'}
+              aria-pressed={fitsGym}
+              onClick={() => setFitsGym((value) => !value)}
+            >
+              {t('gyms.fitsGym', 'Fits {{gym}}', { gym: gym.name })}
+            </Button>
+          )}
           {(
             [
               ['similar', t('exercise.alternatives.modes.similar', 'Similar')],

@@ -19,13 +19,19 @@ const presetCountSql = (alias: string) => `(
 const MACHINE_SELECT = `
   SELECT
     gm.id, gm.user_id, gm.name, gm.label, gm.brand, gm.notes, gm.image_url,
-    gm.weight_stack, gm.created_at, gm.updated_at,
+    gm.weight_stack, gm.gym_id, gm.created_at, gm.updated_at,
     ${presetCountSql('gm')} AS preset_count
   FROM gym_machines gm`;
 
 function toIso(value: unknown): string {
   return new Date(value as string | Date).toISOString();
 }
+
+// A gym id is only stored when it names one of this person's gyms: the
+// foreign key alone would accept someone else's. `param` and `owner` are
+// placeholders written in this file, never input.
+const ownGymSql = (param: string, owner: string) =>
+  `(SELECT g.id FROM gyms g WHERE g.id = ${param} AND g.user_id = ${owner})`;
 
 function textOrNull(value: unknown): string | null {
   return value === null || value === undefined ? null : String(value);
@@ -42,6 +48,7 @@ function mapRow(row: Record<string, unknown>): GymMachineResponse {
     image_url: textOrNull(row.image_url),
     weight_stack: parseMachineWeightStack(row.weight_stack),
     preset_count: Number(row.preset_count ?? 0),
+    gym_id: textOrNull(row.gym_id),
     created_at: toIso(row.created_at),
     updated_at: toIso(row.updated_at),
   };
@@ -104,10 +111,10 @@ export async function createGymMachine(
     const inserted = await client.query(
       `INSERT INTO gym_machines (
          user_id, name, label, brand, notes, weight_stack,
-         created_by_user_id, updated_by_user_id
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+         created_by_user_id, updated_by_user_id, gym_id
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $7, ${ownGymSql('$8', '$1')})
        RETURNING id, user_id, name, label, brand, notes, image_url,
-         weight_stack, created_at, updated_at, 0 AS preset_count`,
+         weight_stack, gym_id, created_at, updated_at, 0 AS preset_count`,
       [
         userId,
         data.name,
@@ -116,6 +123,7 @@ export async function createGymMachine(
         data.notes ?? null,
         data.weight_stack ? JSON.stringify(data.weight_stack) : null,
         actor,
+        data.gym_id ?? null,
       ]
     );
     return mapRow(inserted.rows[0]);
@@ -141,6 +149,8 @@ export async function updateGymMachine(
          notes = CASE WHEN $9::boolean THEN $10 ELSE notes END,
          weight_stack = CASE WHEN $11::boolean THEN $12::jsonb
                              ELSE weight_stack END,
+         gym_id = CASE WHEN $14::boolean THEN ${ownGymSql('$15', '$2')}
+                       ELSE gym_id END,
          updated_by_user_id = $13,
          updated_at = NOW()
        WHERE id = $1 AND user_id = $2
@@ -159,6 +169,8 @@ export async function updateGymMachine(
         data.weight_stack !== undefined,
         data.weight_stack ? JSON.stringify(data.weight_stack) : null,
         authenticatedUserId ?? userId,
+        data.gym_id !== undefined,
+        data.gym_id ?? null,
       ]
     );
     if (result.rowCount === 0) return null;
@@ -221,7 +233,7 @@ export async function setGymMachineImage(
          FROM previous
          WHERE gm.id = $1 AND gm.user_id = $2
          RETURNING gm.id, gm.user_id, gm.name, gm.label, gm.brand, gm.notes,
-           gm.image_url, gm.weight_stack, gm.created_at, gm.updated_at,
+           gm.image_url, gm.weight_stack, gm.gym_id, gm.created_at, gm.updated_at,
            previous.image_url AS previous_image_url
        )
        SELECT updated.*,

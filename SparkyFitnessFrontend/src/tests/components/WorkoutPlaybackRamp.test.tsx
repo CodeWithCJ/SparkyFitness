@@ -10,6 +10,10 @@ let mockLocationState: {
   ownerId?: string;
 } | null = null;
 
+jest.mock('@/hooks/Gyms/useGyms', () => ({
+  useGyms: () => ({ data: undefined }),
+}));
+
 jest.mock('@/hooks/Exercises/useWorkoutCoaching', () => ({
   useWorkoutCoachingSettings: () => ({ data: undefined }),
   fetchWorkoutCoachingSettings: () =>

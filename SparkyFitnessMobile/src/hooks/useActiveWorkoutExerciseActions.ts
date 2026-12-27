@@ -51,7 +51,10 @@ export function useActiveWorkoutExerciseActions({
   const handleAddExercise = useCallback(() => {
     replaceTargetEntryIdRef.current = null;
     runNavigationAction(() => {
-      navigation.navigate('ExerciseSearch', { returnKey: route.key });
+      navigation.navigate('ExerciseSearch', {
+        returnKey: route.key,
+        atWorkoutGym: true,
+      });
     });
   }, [navigation, route.key, runNavigationAction]);
 
@@ -74,6 +77,7 @@ export function useActiveWorkoutExerciseActions({
           returnKey: route.key,
           replaceFor,
           focusStyle: true,
+          atWorkoutGym: true,
         });
       });
     },

@@ -2325,6 +2325,7 @@ async function createGroupedWorkoutSession(
             entry_date,
             notes,
             location: location ?? null,
+            gym_id: sessionData.gym_id ?? null,
             source,
             finished_at: sessionData.finished_at ?? null,
           },
@@ -2361,6 +2362,7 @@ async function createGroupedWorkoutSession(
             entry_date,
             notes: notes ?? null,
             location: location ?? null,
+            gym_id: sessionData.gym_id ?? null,
             source,
             finished_at: sessionData.finished_at ?? null,
           },
@@ -2510,6 +2512,7 @@ async function updateGroupedWorkoutSession(
           description: updateData.description,
           notes: updateData.notes,
           location: updateData.location,
+          gym_id: updateData.gym_id,
           entry_date: updateData.entry_date,
           // Lifecycle transition (see migration 20261110120000): a timestamp
           // ends the session, null reopens a partial one, absent leaves it.

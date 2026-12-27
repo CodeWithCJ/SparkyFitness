@@ -11,11 +11,18 @@ export function useExerciseAlternatives(
   exerciseId: string | null | undefined,
   mode: ExerciseAlternativeMode,
   excludeIds: readonly string[],
-  enabled = true
+  enabled = true,
+  gymId?: string
 ) {
   return useQuery({
-    queryKey: exerciseAlternativesQueryKey(exerciseId ?? '', mode, excludeIds),
-    queryFn: () => fetchExerciseAlternatives(exerciseId!, mode, excludeIds),
+    queryKey: exerciseAlternativesQueryKey(
+      exerciseId ?? '',
+      mode,
+      excludeIds,
+      gymId
+    ),
+    queryFn: () =>
+      fetchExerciseAlternatives(exerciseId!, mode, excludeIds, gymId),
     enabled: enabled && !!exerciseId,
     staleTime: ALTERNATIVES_STALE_MS,
   });

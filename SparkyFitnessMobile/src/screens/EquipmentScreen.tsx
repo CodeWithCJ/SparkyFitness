@@ -35,6 +35,15 @@ const EquipmentScreen: React.FC<Props> = ({ navigation }) => {
       >
         <SettingsRowGroup>
           <SettingsRow
+            icon="location"
+            title={t('gyms.title', { defaultValue: 'Gyms' })}
+            subtitle={t('equipmentHub.gymsSubtitle', {
+              defaultValue: 'The places you train and what each one has',
+            })}
+            onPress={() => navigation.navigate('Gyms')}
+            testID="equipment-gyms"
+          />
+          <SettingsRow
             icon="exercise-running"
             title={t('shoes.title', { defaultValue: 'Shoes' })}
             subtitle={t('equipmentHub.shoesSubtitle', {

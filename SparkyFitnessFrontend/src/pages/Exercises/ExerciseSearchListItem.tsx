@@ -20,6 +20,8 @@ import { useTranslation } from 'react-i18next';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 
 import i18n from 'i18next';
+import { gymExerciseFit, type GymResponse } from '@workspace/shared';
+import { gymMissingList } from '@/utils/gyms';
 import { LinkifiedText } from '@/components/LinkifiedText';
 type ExerciseCategory = keyof typeof EXERCISE_CATEGORY_META;
 
@@ -28,6 +30,8 @@ interface ExerciseListItemProps {
   onAction: (exercise: Exercise) => void | Promise<void>;
   actionText: string;
   actionIcon?: ElementType;
+  /** Marks the exercise when this gym cannot do it. */
+  gym?: GymResponse;
 }
 
 const SOURCE_BADGES: Record<string, { label: string; className: string }> = {
@@ -57,12 +61,14 @@ export const ExerciseSearchListItem = ({
   onAction,
   actionText,
   actionIcon: ActionIcon,
+  gym,
 }: ExerciseListItemProps) => {
   const { t } = useTranslation();
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [isActioning, setIsActioning] = useState(false);
   const { energyUnit, convertEnergy } = usePreferences();
   const [imageError, setImageError] = useState(false);
+  const gymFit = gym ? gymExerciseFit(exercise, gym) : null;
   const validImages = filterValidExerciseImages(exercise.images);
   const imageCount = validImages.length;
   const handleNextImage = () =>
@@ -168,6 +174,16 @@ export const ExerciseSearchListItem = ({
             </Badge>
           ))}
         </div>
+
+        {gymFit && gymFit.status !== 'fits' && (
+          <div className="mb-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+            {gymFit.status === 'unknown'
+              ? t('gyms.equipmentNotSet', 'Equipment not set')
+              : t('gyms.needs', 'Needs {{missing}}', {
+                  missing: gymMissingList(t, gymFit),
+                })}
+          </div>
+        )}
 
         {/* Category + calories row */}
         <div className="flex items-center gap-2 flex-wrap text-xs text-gray-500 dark:text-gray-400 mb-1">

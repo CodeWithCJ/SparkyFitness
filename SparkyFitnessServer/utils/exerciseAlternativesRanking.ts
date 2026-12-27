@@ -1,4 +1,5 @@
 import {
+  gymExerciseFit,
   normalizeEquipmentList,
   normalizeMuscleList,
   type CanonicalEquipment,
@@ -6,6 +7,7 @@ import {
   type ExerciseAlternativeMode,
   type ExerciseAlternativeReason,
   type ExerciseModality,
+  type GymGear,
 } from '@workspace/shared';
 
 /**
@@ -42,6 +44,11 @@ export interface AlternativeRankingOptions {
   mode: ExerciseAlternativeMode;
   /** When non-empty, a candidate may only need equipment from this list. */
   availableEquipment?: readonly string[];
+  /**
+   * A saved gym: candidates it cannot do are dropped, and those with no
+   * equipment recorded come after the ones known to fit.
+   */
+  gym?: GymGear;
   /** A candidate working any of these muscles (primary or secondary) is dropped. */
   excludeMuscles?: readonly string[];
 }
@@ -50,6 +57,8 @@ export interface RankedAlternative<T extends AlternativeCandidate> {
   candidate: T;
   score: number;
   reasons: ExerciseAlternativeReason[];
+  /** Set when ranking for a gym. */
+  gymFit?: 'fits' | 'unknown';
 }
 
 // Weights, in points. Muscles dominate: a substitute that trains something
@@ -140,6 +149,10 @@ export function rankAlternatives<T extends AlternativeCandidate>(
     if (available && ![...equipment].every((item) => available.has(item))) {
       continue;
     }
+    const fit = options.gym
+      ? gymExerciseFit(candidate, options.gym).status
+      : undefined;
+    if (fit === 'missing') continue;
 
     const reasons: ExerciseAlternativeReason[] = [];
     const primaryScore = jaccard(primary, sourcePrimary);
@@ -185,11 +198,13 @@ export function rankAlternatives<T extends AlternativeCandidate>(
       candidate,
       score: Math.round(score * 10) / 10,
       reasons,
+      ...(fit ? { gymFit: fit } : {}),
     });
   }
 
   return ranked.sort(
     (a, b) =>
+      Number(a.gymFit === 'unknown') - Number(b.gymFit === 'unknown') ||
       b.score - a.score ||
       a.candidate.name.localeCompare(b.candidate.name) ||
       a.candidate.key.localeCompare(b.candidate.key)

@@ -46,6 +46,7 @@ export function serverSessionMatchesSent(
     description?: string | null;
     entry_date?: string;
     location?: string | null;
+    gym_id?: string | null;
     /** A timestamp is compared as an instant; an explicit null (a resume) too. */
     finished_at?: string | null;
   }
@@ -54,6 +55,13 @@ export function serverSessionMatchesSent(
     if (
       fields.location !== undefined &&
       (server.location ?? null) !== (fields.location ?? null)
+    ) {
+      return false;
+    }
+    if (
+      fields.gym_id !== undefined &&
+      server.type === 'preset' &&
+      (server.gym_id ?? null) !== (fields.gym_id ?? null)
     ) {
       return false;
     }

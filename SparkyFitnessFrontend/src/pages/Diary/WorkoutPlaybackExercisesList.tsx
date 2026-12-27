@@ -6,6 +6,7 @@ import {
   DEFAULT_DROP_SET_PERCENT,
   findDropSetBaseIndex,
   gymMachineTitle,
+  type GymResponse,
   usesBarbell,
   ownDistanceUnit,
 } from '@workspace/shared';
@@ -19,6 +20,7 @@ import {
 } from '@/utils/workoutPlayback';
 import WorkoutPlaybackSetRow from './WorkoutPlaybackSetRow';
 import AdaptiveSuggestionNotice from './AdaptiveSuggestionNotice';
+import GymFitNotice from './GymFitNotice';
 import ImageLightbox from '@/components/ImageLightbox';
 import { resolveFoodImageSrc } from '@/utils/foodImages';
 import { PlateCalculatorDialog } from '@/components/PlateCalculator/PlateCalculatorDialog';
@@ -52,6 +54,9 @@ interface WorkoutPlaybackExercisesListProps {
   weightUnit: WeightUnit;
   /** The account's distance unit, for cardio with no unit of its own. */
   distanceUnit: 'km' | 'miles';
+  /** The gym this workout is at; exercises it cannot do are marked. */
+  gym?: GymResponse | null;
+  onKeepAtGym?: (exerciseIndex: number) => void;
 }
 
 const WorkoutPlaybackExercisesList = ({
@@ -71,6 +76,8 @@ const WorkoutPlaybackExercisesList = ({
   variationSuggestionsOn = true,
   weightUnit,
   distanceUnit,
+  gym,
+  onKeepAtGym,
 }: WorkoutPlaybackExercisesListProps) => {
   const { t } = useTranslation();
   const [expandedCompletedExercises, setExpandedCompletedExercises] = useState<
@@ -250,6 +257,23 @@ const WorkoutPlaybackExercisesList = ({
                 </button>
               </div>
             </CardHeader>
+            {gym && !exercise.gym_fit_kept && !isComplete && (
+              <div className="px-3 pb-2 empty:hidden">
+                <GymFitNotice
+                  gym={gym}
+                  exercise={{
+                    name: exercise.exercise_name,
+                    equipment: exercise.equipment,
+                  }}
+                  onSwap={
+                    onReplaceExercise
+                      ? () => onReplaceExercise(exerciseIndex)
+                      : undefined
+                  }
+                  onKeep={() => onKeepAtGym?.(exerciseIndex)}
+                />
+              </div>
+            )}
             {(exercise.adaptive ||
               (exercise.suggest_variation && variationSuggestionsOn)) && (
               <div className="px-3 pb-2">

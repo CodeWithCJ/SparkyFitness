@@ -17,6 +17,7 @@ import { Exercise } from '@/types/exercises';
 import { ExerciseSearchListItem } from './ExerciseSearchListItem';
 import { useExerciseSearchHook } from '@/hooks/Exercises/useExerciseSearchHook';
 import { localizeEquipment } from '@/utils/exerciseTaxonomy';
+import { sortByGymFit, type GymResponse } from '@workspace/shared';
 
 interface OwnershipFields {
   user_id?: string | null;
@@ -69,6 +70,8 @@ interface ExerciseSearchProps {
   onLogSuccess?: () => void;
   disableTabs?: boolean;
   initialSearchSource?: 'internal' | 'external';
+  /** The gym of the workout in progress: its chip starts switched on. */
+  gym?: GymResponse | null;
 }
 
 const ExerciseSearch = ({
@@ -76,6 +79,7 @@ const ExerciseSearch = ({
   showInternalTab = true,
   disableTabs = false,
   initialSearchSource,
+  gym,
 }: ExerciseSearchProps) => {
   const { t } = useTranslation();
   const {
@@ -108,6 +112,7 @@ const ExerciseSearch = ({
   });
 
   const { user } = useAuth();
+  const [fitsGym, setFitsGym] = useState(true);
   const [ownershipFilter, setOwnershipFilter] = useState<
     'all' | 'mine' | 'family' | 'public'
   >('all');
@@ -135,10 +140,15 @@ const ExerciseSearch = ({
     type: 'internal' | 'external',
     isAdd = false
   ) =>
-    list.map((exercise) => (
+    // What fits comes first and the rest is marked; nothing is left out.
+    (gym && fitsGym
+      ? sortByGymFit(list, gym, (exercise) => exercise)
+      : list
+    ).map((exercise) => (
       <ExerciseSearchListItem
         key={`${type}-${exercise.id}`}
         exercise={exercise}
+        gym={gym && fitsGym ? gym : undefined}
         actionText={
           isAdd
             ? t('exercise.exerciseSearch.add', 'Add')
@@ -287,6 +297,22 @@ const ExerciseSearch = ({
             </button>
           ))}
         </div>
+      )}
+
+      {gym && (
+        <button
+          type="button"
+          aria-pressed={fitsGym}
+          onClick={() => setFitsGym((value) => !value)}
+          className={`text-xs px-2.5 py-1 rounded-full border font-medium transition-colors
+            ${
+              fitsGym
+                ? 'bg-blue-600 border-blue-600 text-white'
+                : 'bg-white dark:bg-gray-900 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-blue-400 hover:text-blue-600'
+            }`}
+        >
+          {t('gyms.fitsGym', 'Fits {{gym}}', { gym: gym.name })}
+        </button>
       )}
 
       {/* Body map */}

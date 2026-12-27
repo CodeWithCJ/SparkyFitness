@@ -10,6 +10,10 @@ let mockLocationState: {
   ownerId?: string;
 } | null = null;
 
+jest.mock('@/hooks/Gyms/useGyms', () => ({
+  useGyms: () => ({ data: undefined }),
+}));
+
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );

@@ -16,6 +16,7 @@ import exerciseService from '../../services/exerciseService.js';
 import {
   ExerciseNotFoundError,
   getExerciseAlternatives,
+  GymNotFoundError,
 } from '../../services/exerciseAlternativesService.js';
 import { log } from '../../config/logging.js';
 
@@ -380,6 +381,12 @@ router.post(
  *           minimum: 1
  *           maximum: 50
  *           default: 20
+ *       - in: query
+ *         name: gymId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: A saved gym; leaves out what it cannot do and lists exercises with no equipment recorded last.
  *     responses:
  *       200:
  *         description: Ranked alternatives. `rankable` is false when the source has no recognisable primary muscle.
@@ -421,16 +428,28 @@ const alternativesHandler: RequestHandler = async (req, res, next) => {
       excludeIds,
       includeCatalog,
       limit,
+      gymId,
     } = parsedQuery.data;
     const result = await getExerciseAlternatives(
       req.userId,
       req.authenticatedUserId,
       parsed.data.exerciseId,
-      { mode, equipment, excludeMuscles, excludeIds, includeCatalog, limit }
+      {
+        mode,
+        equipment,
+        excludeMuscles,
+        excludeIds,
+        includeCatalog,
+        limit,
+        gymId,
+      }
     );
     res.status(200).json(exerciseAlternativesResponseSchema.parse(result));
   } catch (error: unknown) {
-    if (error instanceof ExerciseNotFoundError) {
+    if (
+      error instanceof ExerciseNotFoundError ||
+      error instanceof GymNotFoundError
+    ) {
       res.status(404).json({ error: error.message });
       return;
     }

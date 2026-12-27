@@ -16,6 +16,8 @@ import {
 } from '@workspace/shared';
 
 import FormInput from '../components/FormInput';
+import GymPicker from '../components/GymPicker';
+import { useGyms } from '../hooks/useGyms';
 import FoodImagePicker from '../components/FoodImagePicker';
 import MachineWeightStackEditor from '../components/MachineWeightStackEditor';
 import StatusView from '../components/StatusView';
@@ -70,6 +72,11 @@ const MachineForm: React.FC<{
   const [label, setLabel] = useState(machine?.label ?? '');
   const [brand, setBrand] = useState(machine?.brand ?? '');
   const [notes, setNotes] = useState(machine?.notes ?? '');
+  const { gyms } = useGyms();
+  // Undefined until touched: an untouched machine keeps what it has, and a
+  // server without gyms is never sent the field.
+  const [pickedGym, setPickedGym] = useState<string | null | undefined>();
+  const gymId = pickedGym !== undefined ? pickedGym : (machine?.gym_id ?? null);
   // One photo per machine; a picked photo is uploaded when the form is saved.
   const [photos, setPhotos] = useState<PickerImage[]>(() =>
     toSavedImages(machine?.image_url ? [machine.image_url] : [])
@@ -138,6 +145,7 @@ const MachineForm: React.FC<{
       brand: optionalText(brand),
       notes: optionalText(notes),
       weight_stack: stack,
+      ...(gyms.length > 0 ? { gym_id: gymId } : {}),
     };
     let savedId: string;
     try {
@@ -239,6 +247,12 @@ const MachineForm: React.FC<{
             accessibilityLabel={t('machines.brand', { defaultValue: 'Brand' })}
           />
         </View>
+        {gyms.length > 0 && (
+          <View className="mt-4">
+            <FieldLabel title={t('machines.gym', { defaultValue: 'Gym' })} />
+            <GymPicker gyms={gyms} gymId={gymId} onSelect={setPickedGym} />
+          </View>
+        )}
         <View className="mt-4">
           <FieldLabel
             title={t('machines.notes', { defaultValue: 'Settings & notes' })}

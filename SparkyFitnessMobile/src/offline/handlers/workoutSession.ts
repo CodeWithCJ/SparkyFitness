@@ -32,6 +32,7 @@ function updateBodyFromCreate(payload: CreatePresetSessionRequest) {
   return {
     ...(payload.name ? { name: payload.name } : {}),
     location: payload.location,
+    ...(payload.gym_id !== undefined ? { gym_id: payload.gym_id } : {}),
     exercises: payload.exercises,
     activity_details: payload.activity_details,
     ...(payload.finished_at !== undefined

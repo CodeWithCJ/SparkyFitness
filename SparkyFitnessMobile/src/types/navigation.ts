@@ -497,6 +497,8 @@ export type RootStackParamList = {
     | undefined;
   ExerciseSearch: {
     returnKey: string;
+    /** Opened from the live workout: offer only what fits its gym. */
+    atWorkoutGym?: boolean;
     /** Set when replacing an exercise: opens on ranked alternatives. */
     replaceFor?: ExerciseReplaceContext;
     /** Opened from the focus view: draws the suggestions as the Replace page's cards. */
@@ -639,6 +641,8 @@ export type RootStackParamList = {
   MovementReview: { exerciseId?: string; exerciseName: string };
   Machines: undefined;
   MachineForm: { machineId?: string };
+  Gyms: undefined;
+  GymForm: { gymId?: string };
   FoodSettings: SettingsTargetParams;
   CustomNutrients: undefined;
   CustomNutrientForm: { nutrientId?: string } | undefined;

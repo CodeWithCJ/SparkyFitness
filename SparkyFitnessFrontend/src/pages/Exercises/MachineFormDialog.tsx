@@ -25,6 +25,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { useGyms } from '@/hooks/Gyms/useGyms';
 import { FoodImagePicker } from '@/components/FoodSearch/FoodImagePicker';
 import { toSavedImages, type PickerImage } from '@/utils/imagePickerItems';
 import { MachineWeightStackFields } from './MachineWeightStackFields';
@@ -62,6 +70,16 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
   const [label, setLabel] = useState('');
   const [brand, setBrand] = useState('');
   const [notes, setNotes] = useState('');
+  const { data: gyms } = useGyms({ enabled: open });
+  // Undefined until picked: an edit keeps the machine's gym, a new machine
+  // goes to the default one.
+  const [pickedGym, setPickedGym] = useState<string | null | undefined>();
+  const gymId =
+    pickedGym !== undefined
+      ? pickedGym
+      : machine
+        ? (machine.gym_id ?? null)
+        : (gyms?.find((gym) => gym.is_default)?.id ?? null);
   // One photo per machine; a picked file is uploaded when the form is saved.
   const [photos, setPhotos] = useState<PickerImage[]>([]);
   // The weight stack (#3990), as typed; a new one starts in the lifter's unit.
@@ -88,6 +106,7 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
     setLabel(machine?.label ?? '');
     setBrand(machine?.brand ?? '');
     setNotes(machine?.notes ?? '');
+    setPickedGym(undefined);
     setPhotos(toSavedImages(machine?.image_url ? [machine.image_url] : []));
     setStackDraft(machineStackToDraft(machine?.weight_stack, defaultStackUnit));
   });
@@ -113,6 +132,7 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
           brand: optionalText(brand),
           notes: optionalText(notes),
           weight_stack: stack,
+          ...(gyms && gyms.length > 0 ? { gym_id: gymId } : {}),
         },
         photoChange
       );
@@ -176,6 +196,31 @@ export const MachineFormDialog: React.FC<MachineFormDialogProps> = ({
               onChange={(e) => setBrand(e.target.value)}
             />
           </div>
+          {gyms && gyms.length > 0 && (
+            <div className="space-y-2">
+              <Label htmlFor="machine-gym">{t('machines.gym', 'Gym')}</Label>
+              <Select
+                value={gymId ?? 'none'}
+                onValueChange={(value) =>
+                  setPickedGym(value === 'none' ? null : value)
+                }
+              >
+                <SelectTrigger id="machine-gym">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">
+                    {t('gyms.noGym', 'No gym')}
+                  </SelectItem>
+                  {gyms.map((gym) => (
+                    <SelectItem key={gym.id} value={gym.id}>
+                      {gym.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           <div className="space-y-2">
             <Label htmlFor="machine-notes">
               {t('machines.notes', 'Settings & notes')}

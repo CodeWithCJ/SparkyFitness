@@ -1,6 +1,6 @@
 # AGENTS.md
 
-*Last updated: 2026-12-26*
+*Last updated: 2026-12-27*
 
 This is the repo-root monorepo guide for SparkyFitness. Use it to choose the right package, understand shared repo-level rules, and find the next guide to read.
 
@@ -84,6 +84,10 @@ Sharing is consent-based: a new share waits until the other person accepts, the 
 ## Recipe Book
 
 A recipe is an ordinary saved meal: `meals` carries optional `prep_minutes`, `cook_minutes`, `source_url`, `tags` (text[]) and `recipe_steps` (jsonb array of `{text, section, timer_seconds}`), added by `20261128120000_add_recipe_fields_to_meals.sql`; ingredients and nutrition stay `meal_foods`, so logging, plans and sharing are unchanged. Never add a separate recipe table. The contract is `shared/src/schemas/api/Recipe.api.zod.ts` (`mealRecipeFieldsSchema`, `RECIPE_LIMITS`, `normalizeRecipeTags`, `hasRecipeDetails`); the editor draft both apps use is `shared/src/utils/recipeDraft.ts`, and recipe times from sources are read by `parseRecipeDurationMinutes`. On create and update an omitted key is left as stored, `null` clears a time or the source, `[]` clears tags or steps. Mealie imports fill them through `SparkyFitnessServer/integrations/mealie/mealieRecipeDetails.ts`. The recipe library's chips are shared (`shared/src/utils/recipeLibrary.ts`); the optional `recipesTab` feature (app only) puts the library in the Library tab's place. Ingredient amounts scale to another yield for display only (`shared/src/utils/recipeScale.ts`). Reading a recipe from a web link, pasted text or a photo is `POST /api/v2/recipe-imports/source` (`SparkyFitnessServer/services/recipeSourceService.ts`: schema.org JSON-LD first through a guarded fetch that rechecks each redirect, then the user's AI service for pages without it and for text and photos; contract `shared/src/schemas/api/RecipeSource.api.zod.ts`, ingredient lines parsed by `shared/src/utils/ingredientLine.ts`). It saves nothing: both apps open the meal editor with the recipe and an "Ingredients to match" list (web `MealBuilder` `importedRecipe`, mobile `MealAdd` `importedRecipe` param). Cook mode (mobile `CookModeScreen`, web `CookModeDialog`) steps through `recipe_steps` with timers from shared `utils/cookMode.ts` (`stepTimerSeconds`: the saved timer, else one read from the step text) and saves nothing. The shopping list is one owner-only `shopping_list_items` table behind `/api/v2/shopping-list` (contract `shared/src/schemas/api/ShoppingList.api.zod.ts`; lines merge by food or name and unit through shared `planShoppingListAdd`; a recipe adds its ingredients scaled to the servings asked for). Not built yet: AI/MCP recipe tools.
+
+## Saved gyms
+
+`gyms` holds what each place a person trains has (`/api/v2/gyms`, `diary` permission, contract `shared/src/schemas/api/Gyms.api.zod.ts`); `gym_machines.gym_id` and `exercise_preset_entries.gym_id` point at one. Whether an exercise fits is only ever decided by `shared/src/utils/gymFit.ts`. A gym marks and offers swaps, never removes an exercise, and never changes a preset or plan. With no gym saved, nothing shows. Plates per gym are not built yet.
 
 ## Recipe Ingredient Imports
 

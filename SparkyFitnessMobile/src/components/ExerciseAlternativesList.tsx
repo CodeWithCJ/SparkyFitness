@@ -37,6 +37,8 @@ interface ExerciseAlternativesListProps {
   onSearchAll: () => void;
   /** The focus view's Replace page look (Phone-Replace board): card rows, a Replace button each. */
   cards?: boolean;
+  /** Offer only what this gym can do. */
+  gymId?: string;
 }
 
 // A row shows at most this many reasons; the first ones are the strongest.
@@ -86,6 +88,7 @@ const ExerciseAlternativesList: React.FC<ExerciseAlternativesListProps> = ({
   onPreview,
   onSearchAll,
   cards = false,
+  gymId,
 }) => {
   const { t } = useTranslation();
   const [accentColor, textMuted] = useCSSVariable([
@@ -98,7 +101,9 @@ const ExerciseAlternativesList: React.FC<ExerciseAlternativesListProps> = ({
   const { data, isLoading, isError, refetch } = useExerciseAlternatives(
     replaceFor.exerciseId,
     mode,
-    replaceFor.excludeIds
+    replaceFor.excludeIds,
+    true,
+    gymId
   );
 
   const modes = useMemo(

@@ -20,6 +20,7 @@ import {
   type AlternativeExerciseRow,
   type ExerciseUsage,
 } from '../models/exerciseAlternativesRepository.js';
+import { getGymById } from '../models/gymRepository.js';
 import { describeError } from '../utils/errors.js';
 import { normalizeToStringArray } from '../utils/exerciseJsonFields.js';
 import {
@@ -46,6 +47,8 @@ export interface ExerciseAlternativesOptions {
   excludeIds: string[];
   includeCatalog: boolean;
   limit: number;
+  /** A saved gym to choose for. */
+  gymId?: string;
 }
 
 interface Candidate extends AlternativeCandidate {
@@ -56,6 +59,13 @@ export class ExerciseNotFoundError extends Error {
   constructor() {
     super('Exercise not found');
     this.name = 'ExerciseNotFoundError';
+  }
+}
+
+export class GymNotFoundError extends Error {
+  constructor() {
+    super('Gym not found');
+    this.name = 'GymNotFoundError';
   }
 }
 
@@ -175,6 +185,10 @@ export async function getExerciseAlternatives(
     exerciseId
   );
   if (!source) throw new ExerciseNotFoundError();
+  const gym = options.gymId
+    ? await getGymById(userId, options.gymId, authenticatedUserId)
+    : null;
+  if (options.gymId && !gym) throw new GymNotFoundError();
 
   const sourceView = {
     modality: resolveExerciseModality(source.modality, source.category),
@@ -266,14 +280,16 @@ export async function getExerciseAlternatives(
     mode: options.mode,
     availableEquipment: options.equipment,
     excludeMuscles: options.excludeMuscles,
+    gym: gym ?? undefined,
   }).slice(0, options.limit);
 
   return {
     source: sourceSummary,
-    alternatives: ranked.map(({ candidate, score, reasons }) => ({
+    alternatives: ranked.map(({ candidate, score, reasons, gymFit }) => ({
       ...candidate.alternative,
       score,
       reasons,
+      ...(gymFit ? { gym_fit: gymFit } : {}),
     })),
     rankable: true,
     catalog_available: !wantCatalog || catalog !== null,

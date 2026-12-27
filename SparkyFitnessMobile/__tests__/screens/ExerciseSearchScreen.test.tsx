@@ -632,7 +632,9 @@ describe('ExerciseSearchScreen', () => {
       expect(mockUseExerciseAlternatives).toHaveBeenCalledWith(
         localExercise.id,
         'similar',
-        ['other-id']
+        ['other-id'],
+        true,
+        undefined
       );
     });
 
@@ -651,7 +653,9 @@ describe('ExerciseSearchScreen', () => {
       expect(mockUseExerciseAlternatives).toHaveBeenLastCalledWith(
         localExercise.id,
         'different_equipment',
-        ['other-id']
+        ['other-id'],
+        true,
+        undefined
       );
     });
 
