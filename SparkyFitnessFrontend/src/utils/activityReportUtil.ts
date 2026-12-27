@@ -101,7 +101,8 @@ export const getActivityIcon = (
     textToSearch.includes('dumbbell')
   )
     return '🏋️';
-  if (textToSearch.includes('yoga')) return '🧘';
+  if (textToSearch.includes('yoga') || textToSearch.includes('stretch'))
+    return '🧘';
   if (textToSearch.includes('rowing') || textToSearch.includes('row'))
     return '🚣';
   if (

@@ -20,6 +20,7 @@ import type {
   ExerciseDistanceUnit,
 } from '@workspace/shared';
 import {
+  mergeLinkedSessions,
   HEART_RATE_SOURCES,
   isWarmupOrDropSetType,
   setTypeKind,
@@ -278,7 +279,6 @@ export function calculateExerciseStats(
 
     if (session.type === 'preset') {
       otherExerciseCalories += sessionCals;
-      durationMinutes += session.total_duration_minutes;
     } else {
       const isActiveCals =
         session.exercise_snapshot?.name === 'Active Calories';
@@ -286,8 +286,18 @@ export function calculateExerciseStats(
         activeCalories += entryCaloriesCounted(session);
       } else {
         otherExerciseCalories += sessionCals;
-        durationMinutes += session.duration_minutes ?? 0;
       }
+    }
+  }
+
+  // A linked pair was one workout, so its time counts once.
+  for (const { session, linked } of mergeLinkedSessions(sessions)) {
+    if (linked) {
+      durationMinutes += linked.stats.duration_minutes;
+    } else if (session.type === 'preset') {
+      durationMinutes += session.total_duration_minutes;
+    } else if (session.exercise_snapshot?.name !== 'Active Calories') {
+      durationMinutes += session.duration_minutes ?? 0;
     }
   }
 
