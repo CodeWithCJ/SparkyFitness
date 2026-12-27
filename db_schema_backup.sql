@@ -3298,11 +3298,13 @@ CREATE TABLE public.exercise_entries (
     calorie_link_role text,
     bike_id uuid,
     bodyweight_percentage numeric(5,2) DEFAULT 100 NOT NULL,
+    link_supplies text[],
     CONSTRAINT chk_exercise_entries_calorie_link_resolution CHECK (((calorie_link_resolution IS NULL) OR (calorie_link_resolution = ANY (ARRAY['sparkyfitness'::text, 'synced'::text, 'higher'::text, 'lower'::text, 'average'::text, 'custom'::text])))),
     CONSTRAINT chk_exercise_entries_calories_applied CHECK (((calories_applied IS NULL) OR (calories_applied >= (0)::numeric))),
     CONSTRAINT chk_exercise_entries_workout_effort CHECK (((workout_effort IS NULL) OR ((workout_effort >= 1) AND (workout_effort <= 10)))),
     CONSTRAINT exercise_entries_health_activity_type_format_check CHECK (((health_activity_type IS NULL) OR (health_activity_type ~ '^[a-z][a-z_]{1,39}$'::text))),
     CONSTRAINT exercise_entries_hr_source_check CHECK (((hr_source IS NULL) OR (hr_source = ANY (ARRAY['watch'::text, 'headphones'::text])))),
+    CONSTRAINT exercise_entries_link_supplies_check CHECK ((link_supplies <@ ARRAY['exercises'::text, 'route'::text, 'heart_rate'::text])),
     CONSTRAINT exercise_entries_modality_check CHECK ((modality = ANY (ARRAY['weight_reps'::text, 'reps_only'::text, 'bodyweight_reps'::text, 'weight_duration'::text, 'weight_distance'::text, 'duration'::text, 'duration_distance'::text])))
 );
 
@@ -8019,6 +8021,24 @@ COMMENT ON COLUMN public.workout_feedback.pain_note IS 'Free-text pain/discomfor
 
 
 --
+-- Name: workout_link_memories; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.workout_link_memories (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    surviving_entry_id uuid NOT NULL,
+    source text NOT NULL,
+    source_ids text[] NOT NULL,
+    entry_date date NOT NULL,
+    resolution text NOT NULL,
+    custom_calories numeric,
+    surviving_supplies text[],
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: workout_plan_assignment_sets; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -10528,6 +10548,22 @@ ALTER TABLE ONLY public.workout_feedback
 
 
 --
+-- Name: workout_link_memories workout_link_memories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workout_link_memories
+    ADD CONSTRAINT workout_link_memories_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: workout_link_memories workout_link_memories_survivor_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workout_link_memories
+    ADD CONSTRAINT workout_link_memories_survivor_key UNIQUE (surviving_entry_id);
+
+
+--
 -- Name: workout_plan_assignment_sets workout_plan_assignment_sets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12311,6 +12347,13 @@ CREATE UNIQUE INDEX idx_water_intake_entries_user_source_source_id ON public.wat
 --
 
 CREATE INDEX idx_wie_food_entry_meal_id ON public.water_intake_entries USING btree (food_entry_meal_id) WHERE (food_entry_meal_id IS NOT NULL);
+
+
+--
+-- Name: idx_workout_link_memories_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_workout_link_memories_user ON public.workout_link_memories USING btree (user_id);
 
 
 --
@@ -15917,6 +15960,22 @@ ALTER TABLE ONLY public.workout_feedback
 
 
 --
+-- Name: workout_link_memories workout_link_memories_surviving_entry_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workout_link_memories
+    ADD CONSTRAINT workout_link_memories_surviving_entry_id_fkey FOREIGN KEY (surviving_entry_id) REFERENCES public.exercise_entries(id) ON DELETE CASCADE;
+
+
+--
+-- Name: workout_link_memories workout_link_memories_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workout_link_memories
+    ADD CONSTRAINT workout_link_memories_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: workout_plan_assignment_sets workout_plan_assignment_sets_assignment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -17450,6 +17509,13 @@ CREATE POLICY modify_policy ON public.workout_feedback USING (public.has_diary_a
 
 
 --
+-- Name: workout_link_memories modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.workout_link_memories USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
+
+
+--
 -- Name: workout_plan_templates modify_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -18779,6 +18845,13 @@ CREATE POLICY select_policy ON public.workout_feedback FOR SELECT USING (public.
 
 
 --
+-- Name: workout_link_memories select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.workout_link_memories FOR SELECT USING (public.has_diary_read_access(user_id));
+
+
+--
 -- Name: workout_plan_templates select_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -19147,6 +19220,12 @@ ALTER TABLE public.weekly_goal_plans ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.workout_feedback ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: workout_link_memories; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.workout_link_memories ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: workout_plan_assignment_sets; Type: ROW SECURITY; Schema: public; Owner: -
@@ -21191,6 +21270,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.weekly_goal_plans TO sparky_ap
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.workout_feedback TO sparky_app;
+
+
+--
+-- Name: TABLE workout_link_memories; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.workout_link_memories TO sparky_app;
 
 
 --
