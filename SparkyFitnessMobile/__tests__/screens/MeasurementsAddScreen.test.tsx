@@ -479,6 +479,22 @@ describe('MeasurementsAddScreen — omitted vs null save semantics', () => {
     expect(savedPayload()).toEqual({ entryDate: ENTRY_DATE, waist: 86 });
   });
 
+  test('a matching refresh releases weight for subsequent scale readings', async () => {
+    setMeasurements({ weight: 80 });
+    const screen = renderScreen();
+    fireEvent.changeText(getInput(screen, 'weight'), '82');
+
+    setMeasurements({ weight: 82 });
+    rerenderScreen(screen);
+    setMeasurements({ weight: 83 });
+    rerenderScreen(screen);
+
+    expect(getInput(screen, 'weight').props.value).toBe('83');
+    fireEvent.changeText(getInput(screen, 'waist'), '85');
+    await pressSave(screen);
+    expect(savedPayload()).toEqual({ entryDate: ENTRY_DATE, waist: 85 });
+  });
+
   test.each(['kg', 'st_lbs'] as const)(
     'reverted %s edits follow refreshed scale readings',
     async (unit) => {

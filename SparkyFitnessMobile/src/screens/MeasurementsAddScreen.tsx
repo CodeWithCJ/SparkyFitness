@@ -172,6 +172,17 @@ function isDailyCustomCategory(category: {
   return category.frequency === 'Daily' && !isRawSeriesCategory(category);
 }
 
+// Compound measurements (such as stones and pounds) are one edit.
+function fieldDiffers(
+  key: FieldKey,
+  form: FormState,
+  baseline: Partial<FormState>
+): boolean {
+  return FIELD_FORM_KEYS[key].some(
+    (part) => form[part].trim() !== (baseline[part] ?? '').trim()
+  );
+}
+
 const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const fieldLabel = React.useCallback(
@@ -235,8 +246,11 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const [prefilledKeys, setPrefilledKeys] = useState<Set<FieldKey>>(
     () => new Set()
   );
-  // Once the user starts editing we stop syncing the form from refetched
-  // measurements for that field, so a background refresh can't clobber their input.
+  // Let a refresh compare against the latest input without syncing on each keystroke.
+  const formRef = useRef(form);
+  useEffect(() => {
+    formRef.current = form;
+  }, [form]);
   const dirtyFieldsRef = useRef<Set<FieldKey>>(new Set());
   const lastDateRef = useRef<string | null>(null);
 
@@ -425,16 +439,12 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   }
 
-  // Sync the form to the latest measurements snapshot. Re-runs on every
-  // measurements change (including background refetches) so cached-then-fresh
-  // updates land in the form, but bails out once the user has touched it.
+  // Preserve outstanding edits when a background refresh updates the form.
   useEffect(() => {
     if (lastDateRef.current !== selectedDate) {
       lastDateRef.current = selectedDate;
       dirtyFieldsRef.current = new Set();
     }
-
-    const dirtyFields = new Set(dirtyFieldsRef.current);
 
     if (isLoading || isPreferencesLoading) return;
 
@@ -443,6 +453,13 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       units
     );
     const next: FormState = { ...EMPTY_FORM, ...values };
+    // Once the server matches an edit, later readings must be free to replace it.
+    for (const key of dirtyFieldsRef.current) {
+      if (!fieldDiffers(key, formRef.current, next)) {
+        dirtyFieldsRef.current.delete(key);
+      }
+    }
+    const dirtyFields = new Set(dirtyFieldsRef.current);
     setForm((current) => {
       if (dirtyFields.size === 0) return next;
 
@@ -481,10 +498,10 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   // Compare both parts together for compound units and adopted suggestions.
   const updateStandardField = useCallback(
     (field: FieldKey, patch: Partial<FormState>) => {
-      const changed = FIELD_FORM_KEYS[field].some(
-        (part) =>
-          (patch[part] ?? form[part]).trim() !==
-          (selectedDayValues[part] ?? '').trim()
+      const changed = fieldDiffers(
+        field,
+        { ...form, ...patch },
+        selectedDayValues
       );
       if (changed) dirtyFieldsRef.current.add(field);
       else dirtyFieldsRef.current.delete(field);
@@ -759,9 +776,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     // could change its precision or overwrite a more recent device reading.
     const hasEdit = (key: FieldKey) =>
       dirtyFieldsRef.current.has(key) &&
-      FIELD_FORM_KEYS[key].some(
-        (part) => form[part].trim() !== (selectedDayValues[part] ?? '').trim()
-      );
+      fieldDiffers(key, form, selectedDayValues);
 
     const evaluateField = (
       key: FieldKey,
