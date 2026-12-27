@@ -1,5 +1,6 @@
 import type { ChatWriteMode } from '@workspace/shared';
 import { randomUUID } from 'node:crypto';
+import { withTransaction } from '../db/clientScope.js';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import type {
   CoachBecause,
@@ -661,31 +662,22 @@ async function changeCoachRules(
   coachId: string,
   change: (coach: UserCoachRow) => CoachRules | CoachRuleOverrides | null
 ): Promise<boolean> {
-  const client = await getClient(userId);
-  try {
-    await client.query('BEGIN');
-    const locked = await client.query(
+  return withTransaction({ targetUserId: userId }, async (client) => {
+    const locked = await client.query<UserCoachRow>(
       `SELECT ${COACH_COLUMNS} FROM user_coaches
        WHERE user_id = $1 AND id = $2 FOR UPDATE`,
       [userId, coachId]
     );
-    const coach = locked.rows[0] as UserCoachRow | undefined;
+    const coach = locked.rows[0];
     const rules = coach ? change(coach) : null;
-    if (rules) {
-      await client.query(
-        `UPDATE user_coaches SET rules = $3::jsonb, updated_at = now()
-         WHERE user_id = $1 AND id = $2`,
-        [userId, coachId, JSON.stringify(rules)]
-      );
-    }
-    await client.query('COMMIT');
-    return rules !== null;
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw error;
-  } finally {
-    client.release();
-  }
+    if (!rules) return false;
+    await client.query(
+      `UPDATE user_coaches SET rules = $3::jsonb, updated_at = now()
+       WHERE user_id = $1 AND id = $2`,
+      [userId, coachId, JSON.stringify(rules)]
+    );
+    return true;
+  });
 }
 
 async function deleteCustomCoach(userId: string, id: string): Promise<boolean> {

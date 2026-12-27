@@ -177,4 +177,20 @@ describe('changeCoachRules', () => {
     expect(sqls().at(-1)).toBe('ROLLBACK');
     expect(mocks.client.release).toHaveBeenCalledOnce();
   });
+
+  it('drops the connection when the rollback fails too', async () => {
+    mocks.client.query.mockImplementation(async (sql: string) => {
+      if (sql.startsWith('UPDATE') || sql === 'ROLLBACK') {
+        throw new Error(sql === 'ROLLBACK' ? 'gone' : 'boom');
+      }
+      return { rows: [coach] };
+    });
+    await expect(
+      aiCoachRepository.changeCoachRules('u1', 'c1', () => ({
+        version: 1,
+        rules: [],
+      }))
+    ).rejects.toThrow('boom');
+    expect(mocks.client.release).toHaveBeenCalledWith(true);
+  });
 });
