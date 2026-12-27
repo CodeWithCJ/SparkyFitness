@@ -278,6 +278,52 @@ describe('SymptomHistoryScreen day list', () => {
     expect(screen.getByText('Nausea')).toBeTruthy();
   });
 
+  it('matches an unlinked snapshot to display_name before falling back to name', () => {
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [
+        {
+          id: 'migraine-definition',
+          name: 'migraine',
+          display_name: 'Aura',
+          is_pinned: false,
+        },
+        {
+          id: 'custom-definition',
+          name: 'custom_migraine',
+          display_name: 'migraine',
+          is_pinned: false,
+        },
+      ],
+      isLoaded: true,
+    });
+    const unlinkedSnapshot = entry({
+      id: 'ep-unlinked-collision',
+      symptom_id: null,
+      symptom_name_snapshot: 'migraine',
+      entry_date: '2026-10-16',
+      started_at: '2026-10-16T08:00:00.000Z',
+      ended_at: '2026-10-16T09:00:00.000Z',
+      context_text: 'Unlinked lowercase snapshot',
+    });
+    mockEntriesDetailed.mockReturnValue({
+      entries: [migraine, unlinkedSnapshot],
+      isLoading: false,
+      refetch: jest.fn(),
+    } as unknown as ReturnType<typeof useSymptomEntriesDetailed>);
+    const screen = renderScreen();
+
+    // Selecting "Aura" (name: "migraine") should show only the linked migraine entry,
+    // not the unlinked snapshot owned by the definition whose display_name is "migraine".
+    fireEvent.press(screen.getByText('Aura'));
+    expect(screen.getByText('Migraine')).toBeTruthy();
+    expect(screen.queryByText('"Unlinked lowercase snapshot"')).toBeNull();
+
+    // Selecting "migraine" (display_name: "migraine") should match the unlinked snapshot.
+    fireEvent.press(screen.getAllByText('migraine')[0]);
+    expect(screen.queryByText('Migraine')).toBeNull();
+    expect(screen.getByText('"Unlinked lowercase snapshot"')).toBeTruthy();
+  });
+
   it('lists an episode on a later day it covers, from the month the calendar shows', () => {
     const screen = renderScreen();
 

@@ -189,13 +189,20 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
     setSelectedSymptomFilter(null);
   }
 
+  const resolveUnlinkedDefinitionId = (snapshot: string | null | undefined) => {
+    if (!snapshot) return null;
+    const matched =
+      definitions.find((d) => d.display_name === snapshot) ??
+      definitions.find((d) => d.name === snapshot);
+    return matched?.id ?? null;
+  };
   const filteredEntries = selectedSymptomFilter
     ? selectedDefinition
       ? dayEntries.filter((e) =>
           e.symptom_id
             ? e.symptom_id === selectedDefinition.id
-            : e.symptom_name_snapshot === selectedDefinition.name ||
-              e.symptom_name_snapshot === selectedDefinition.display_name
+            : resolveUnlinkedDefinitionId(e.symptom_name_snapshot) ===
+              selectedDefinition.id
         )
       : []
     : dayEntries;
