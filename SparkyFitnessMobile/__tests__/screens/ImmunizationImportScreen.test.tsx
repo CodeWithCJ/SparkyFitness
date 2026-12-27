@@ -294,6 +294,7 @@ describe('ImmunizationImportScreen', () => {
         .props.onSelectDate('2025-10-07')
     );
     expect(screen.getByText('Oct 1, 2026')).toBeTruthy();
+    expect(screen.getByText('Choose a different record')).toBeDisabled();
   });
 
   it('starts marked vaccines off, says why, and asks for a missing date', async () => {

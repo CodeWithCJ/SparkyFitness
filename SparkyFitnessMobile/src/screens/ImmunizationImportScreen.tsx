@@ -386,6 +386,8 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
               })}
             </View>
             <TouchableOpacity
+              activeOpacity={0.7}
+              disabled={isSaving}
               onPress={() => {
                 setRows(null);
                 scan.reset();
