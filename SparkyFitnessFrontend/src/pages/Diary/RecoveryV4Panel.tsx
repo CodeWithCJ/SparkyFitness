@@ -134,6 +134,14 @@ export default function RecoveryV4Panel({ end, userId }: Props) {
             : morningRecoveryAssessment(t, displayScore)
         }
       />
+      {displayScore != null && (
+        <p className="max-w-prose text-sm text-muted-foreground">
+          {t(
+            'dailyScores.morningRecovery.scaleExplanation',
+            'Around 50 is normal for you. Higher scores indicate better recovery than usual, and lower scores indicate less recovery than usual.'
+          )}
+        </p>
+      )}
       <RecoveryMeasurements
         inputs={measurements}
         latest={

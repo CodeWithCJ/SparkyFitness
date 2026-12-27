@@ -24,6 +24,8 @@ Missing measurements are marked as unavailable. An actual zero is shown as a sco
 
 ## Morning recovery
 
+Around 50 is normal for you. Higher scores indicate better recovery than usual, and lower scores indicate less recovery than usual. Morning Recovery and the seven-night trend use different scales, so their scores cannot be compared directly.
+
 The morning ring uses the last night's sleep and compares its HRV and resting heart rate with your own readings from the same source. The reference takes up to 60 nights and leaves out the most recent seven. The score needs at least 28 reference nights and four of the previous seven with both heart measurements. Sleep shortfall, available night vitals and a morning check-in can also affect the score.
 
 The overview groups the three rings above the available vital readings. Wider web widgets also show a short breakdown below the rings. Open a score for its full breakdown and history. In the breakdown, select a contribution to read how it was worked out.

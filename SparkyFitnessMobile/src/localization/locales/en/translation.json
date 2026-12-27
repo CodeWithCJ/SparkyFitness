@@ -11730,6 +11730,7 @@
     "loadFailed": "Could not load your daily scores.",
     "recovery": "Recovery",
     "morningRecovery": "Morning recovery",
+    "morningScaleExplanation": "Around 50 is normal for you. Higher scores indicate better recovery than usual, and lower scores indicate less recovery than usual.",
     "weeklyRecovery": "7-night recovery",
     "morningLoadFailed": "Morning recovery unavailable",
     "morningAwaiting": "Awaiting data",

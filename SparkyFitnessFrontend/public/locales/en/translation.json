@@ -11823,6 +11823,7 @@
       "calculated": "Calculated from your sleep",
       "syncing": "May update as sleep data syncs.",
       "details": "Morning recovery details",
+      "scaleExplanation": "Around 50 is normal for you. Higher scores indicate better recovery than usual, and lower scores indicate less recovery than usual.",
       "saved": "Saved morning score",
       "savedAt": "Morning score saved at {{time}}",
       "fromLatestData": "Calculated from latest data",

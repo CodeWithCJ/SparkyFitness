@@ -156,6 +156,7 @@ describe('DailyScoresDetailScreen', () => {
     expect(screen.getByRole('tab', { name: 'Recovery' })).toBeTruthy();
     expect(screen.getByText('81')).toBeTruthy();
     expect(screen.getByText('Ready to go')).toBeTruthy();
+    expect(screen.getByText(/Around 50 is normal for you/)).toBeTruthy();
     expect(
       screen.getByText('This value may change while sleep data syncs.')
     ).toBeTruthy();
@@ -416,6 +417,7 @@ describe('DailyScoresDetailScreen', () => {
       screen.getByText('Morning recovery is still building your baseline.')
     ).toBeTruthy();
     expect(screen.getByText('Morning measurements')).toBeTruthy();
+    expect(screen.queryByText(/Around 50 is normal for you/)).toBeNull();
     expect(screen.getByText('55 ms')).toBeTruthy();
     expect(useDailyScoresRange).toHaveBeenLastCalledWith('2026-11-02', 7, true);
   });

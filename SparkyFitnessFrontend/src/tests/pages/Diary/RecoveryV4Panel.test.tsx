@@ -109,6 +109,7 @@ it('keeps a zero score and labels recalculated history', () => {
   expect(
     screen.getByRole('img', { name: /0 out of 100.*Morning recovery/ })
   ).toHaveTextContent('0');
+  expect(screen.getByText(/Around 50 is normal for you/)).toBeVisible();
   expect(screen.getByText('Missing data: Check-in')).toBeInTheDocument();
   expect(
     within(screen.getByRole('list')).getByText('Calculated from latest data')
@@ -377,6 +378,9 @@ it('shows available night readings while the morning score is pending', () => {
     screen.getByText('Building your personal reference (38 nights).')
   ).toBeInTheDocument();
   expect(screen.queryByText('Heart score')).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(/Around 50 is normal for you/)
+  ).not.toBeInTheDocument();
 });
 
 it('labels day averages separately when one arrived after the morning was saved', () => {

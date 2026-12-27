@@ -337,6 +337,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
     morningDay?.morning.state === 'fixed'
       ? snapshot?.source
       : morningDay?.source;
+  const morningScore = morningRecoveryScore(morningDay);
   const recoverySourceLabel = recoverySource
     ? t('dailyScores.recoverySourceLabel', {
         defaultValue: 'Sleep source · {{source}}',
@@ -522,7 +523,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
                     color={scoreColors.recovery}
                     tone="recovery"
                     title={recoveryTitle(t, false)}
-                    value={morningRecoveryScore(morningDay)}
+                    value={morningScore}
                     label={morningRecoverySubLabel(t, morningDay, morning)}
                     sub={
                       morningDay?.morning.state === 'historical' &&
@@ -531,6 +532,14 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
                         : ''
                     }
                   />
+                  {morningScore !== null && (
+                    <Text className="mb-3 text-sm text-text-secondary">
+                      {t('dailyScores.morningScaleExplanation', {
+                        defaultValue:
+                          'Around 50 is normal for you. Higher scores indicate better recovery than usual, and lower scores indicate less recovery than usual.',
+                      })}
+                    </Text>
+                  )}
                   {morningDay?.morning.state === 'provisional' ? (
                     <Text className="text-sm text-text-secondary mb-3">
                       {t('dailyScores.morningProvisionalExplain', {
