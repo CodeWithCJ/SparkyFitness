@@ -272,7 +272,8 @@ describe('ImmunizationImportScreen', () => {
       <ImmunizationImportScreen navigation={navigation} route={route} />
     );
     await pickPdf(screen);
-    await screen.findByLabelText('Vaccine name for Influenza');
+    // The calendar is open for this row when the save starts.
+    fireEvent.press(await screen.findByLabelText('Date given for Influenza'));
     jest.mocked(useImportImmunizations).mockReturnValue({
       mutateAsync: importAsync,
       isPending: true,
