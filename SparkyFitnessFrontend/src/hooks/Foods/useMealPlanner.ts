@@ -1,8 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import i18n from 'i18next';
-import { useEffect, useRef } from 'react';
 import { HttpApiError } from '@/api/api';
-import { useActiveUser } from '@/contexts/ActiveUserContext';
 import * as plannerApi from '@/api/Foods/mealPlannerService';
 import { useFoodEntryInvalidation } from '@/hooks/useInvalidateKeys';
 import { shoppingListKey } from '@/hooks/Foods/useShoppingList';
@@ -12,6 +10,8 @@ import type {
   FillMealPlannerBody,
   UpdateMealPlannerEntryBody,
 } from '@workspace/shared';
+
+const accountMarkerKey = ['mealPlannerAccountMarker'] as const;
 
 export const mealPlannerKeys = {
   all: ['mealPlanner'] as const,
@@ -62,11 +62,6 @@ export const useMealPlanner = (start: string, end: string, enabled: boolean) =>
 
 export function useMealPlannerMutations() {
   const queryClient = useQueryClient();
-  const { activeUserId } = useActiveUser();
-  const accountRef = useRef(activeUserId);
-  useEffect(() => {
-    accountRef.current = activeUserId;
-  }, [activeUserId]);
   const invalidateDiary = useFoodEntryInvalidation();
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: mealPlannerKeys.all });
@@ -133,9 +128,16 @@ export function useMealPlannerMutations() {
     mutationFn: ({ start, end }: { start: string; end: string }) =>
       plannerApi.shopForMealPlanner(start, end),
     // A request that settles after an account switch must not fill the next
-    // account's list with the previous account's.
-    onSuccess: (list) => {
-      if (accountRef.current === activeUserId) {
+    // account's list with the previous account's. Signing out or switching
+    // clears the whole query cache, which removes this marker, and that holds
+    // whether or not the planner is still mounted.
+    onMutate: () => {
+      const marker = {};
+      queryClient.setQueryData(accountMarkerKey, marker);
+      return { marker };
+    },
+    onSuccess: (list, _variables, context) => {
+      if (queryClient.getQueryData(accountMarkerKey) === context?.marker) {
         queryClient.setQueryData(shoppingListKey, list);
       }
     },

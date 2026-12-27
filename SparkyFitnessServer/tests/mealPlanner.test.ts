@@ -17,6 +17,7 @@ vi.mock('../models/mealPlannerRepository.js', () => ({
   updatePlannerRow: vi.fn(),
   deletePlannerRow: vi.fn(),
   markPlannerRowLogged: vi.fn(),
+  plannerLineLoggedOn: vi.fn().mockResolvedValue(false),
   getRepeatingPlanLines: vi.fn(),
 }));
 vi.mock('../models/mealRepository.js', () => ({ getMealById: vi.fn() }));

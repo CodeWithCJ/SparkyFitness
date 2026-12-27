@@ -69,6 +69,8 @@ export const MealPlannerAddDialog: React.FC<MealPlannerAddDialogProps> = ({
   // choice is kept until the write succeeds, so a failed write loses nothing.
   const submitting = useRef(false);
   const submit = (body: CreateMealPlannerEntryBody) => {
+    // A second press while the first write is pending must not add a second line.
+    if (submitting.current) return;
     submitting.current = true;
     add.mutate(body, {
       onSuccess: onClose,

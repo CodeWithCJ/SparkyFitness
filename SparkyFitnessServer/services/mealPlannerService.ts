@@ -18,6 +18,7 @@ import {
   insertPlannerRows,
   listPlannerRows,
   markPlannerRowLogged,
+  plannerLineLoggedOn,
   updatePlannerRow,
   type PlannerRow,
 } from '../models/mealPlannerRepository.js';
@@ -290,10 +291,16 @@ export async function deletePlannerLine(
 /** The plan the diary entry was written from; the link only sticks to it. */
 function loggedVersion(row: {
   plan_date: string;
+  meal_type_id: string;
   quantity: number | null;
   unit: string | null;
 }) {
-  return { planDate: row.plan_date, quantity: row.quantity, unit: row.unit };
+  return {
+    planDate: row.plan_date,
+    mealTypeId: row.meal_type_id,
+    quantity: row.quantity,
+    unit: row.unit,
+  };
 }
 
 /**
@@ -315,7 +322,11 @@ export async function logPlannerLine(
       'A note has nothing to log.'
     );
   }
-  if (row.logged_food_entry_id || row.logged_food_entry_meal_id) {
+  if (
+    row.logged_food_entry_id ||
+    row.logged_food_entry_meal_id ||
+    (await plannerLineLoggedOn(userId, id, row.plan_date, actorId))
+  ) {
     throw new MealPlannerError(409, 'ALREADY_LOGGED', 'Already logged.');
   }
 

@@ -212,7 +212,12 @@ export function markPlannerRowLogged(
   id: string,
   logged: { foodEntryId?: string; foodEntryMealId?: string },
   actorId?: string,
-  version?: { planDate: string; quantity: number | null; unit: string | null }
+  version?: {
+    planDate: string;
+    mealTypeId: string;
+    quantity: number | null;
+    unit: string | null;
+  }
 ): Promise<boolean> {
   return withClient(userId, actorId, async (client) => {
     const result = await client.query(
@@ -223,6 +228,7 @@ export function markPlannerRowLogged(
          AND logged_food_entry_id IS NULL AND logged_food_entry_meal_id IS NULL
          AND ($5::date IS NULL OR (
            plan_date = $5::date
+           AND meal_type_id = $8
            AND quantity IS NOT DISTINCT FROM $6::numeric
            AND unit IS NOT DISTINCT FROM $7::text))`,
       [
@@ -233,7 +239,37 @@ export function markPlannerRowLogged(
         version?.planDate ?? null,
         version?.quantity ?? null,
         version?.unit ?? null,
+        version?.mealTypeId ?? null,
       ]
+    );
+    return (result.rowCount ?? 0) > 0;
+  });
+}
+
+/**
+ * Whether a planner line already has a diary entry on a date: through the
+ * planner (its link is set, and it logs on the planned date) or through the
+ * older day logger (its diary entries carry the line's id). Logging the same
+ * line to a different date is not a duplicate.
+ */
+export function plannerLineLoggedOn(
+  userId: string,
+  id: string,
+  date: string,
+  actorId?: string
+): Promise<boolean> {
+  return withClient(userId, actorId, async (client) => {
+    const result = await client.query(
+      `SELECT 1 FROM meal_plans
+         WHERE id = $1 AND user_id = $2
+           AND plan_date = $3::date
+           AND (logged_food_entry_id IS NOT NULL
+                OR logged_food_entry_meal_id IS NOT NULL)
+       UNION ALL
+       SELECT 1 FROM food_entries
+         WHERE meal_plan_id = $1 AND user_id = $2 AND entry_date = $3::date
+       LIMIT 1`,
+      [id, userId, date]
     );
     return (result.rowCount ?? 0) > 0;
   });

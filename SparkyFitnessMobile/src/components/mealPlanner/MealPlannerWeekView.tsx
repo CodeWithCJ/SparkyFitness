@@ -64,11 +64,11 @@ export default function MealPlannerWeekView({
   const { preferences } = usePreferences();
   const firstDay = toWeekStart(preferences?.first_day_of_week);
   const today = useToday();
-  // Any day of the shown week. The week itself follows the saved first day of
-  // the week, so it adjusts when the preference loads after the view mounts.
-  const [anchor, setAnchor] = useState(today);
-  const weekStart = weekStartOf(anchor, firstDay);
+  // The shown week is the one holding the selected day, and follows the saved
+  // first day of the week, so the selection stays inside the fetched range
+  // even when the preference loads after the view mounts.
   const [selected, setSelected] = useState(today);
+  const weekStart = weekStartOf(selected, firstDay);
   const weekEnd = addDays(weekStart, 6);
   const days = useMemo(
     () => plannerDays(weekStart, weekEnd),
@@ -144,7 +144,6 @@ export default function MealPlannerWeekView({
 
   const moveWeek = (offset: number) => {
     const next = addDays(weekStart, offset);
-    setAnchor(next);
     setSelected(next);
   };
 
@@ -209,7 +208,6 @@ export default function MealPlannerWeekView({
         </TouchableOpacity>
         <TouchableOpacity
           onPress={() => {
-            setAnchor(today);
             setSelected(today);
           }}
           accessibilityRole="button"
