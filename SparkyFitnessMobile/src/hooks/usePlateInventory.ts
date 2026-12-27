@@ -121,7 +121,8 @@ export function useUsesPlates(
  * plate-loaded machine (its preset's, or the one linked to it), else a bar,
  * for which `link` names the bar the person chose (`barForExercise`).
  * `equipmentLoading` is true while the exercise's link, or the machine it
- * names, is still being read for the first time.
+ * names, is still being read for the first time, and `equipmentFailed` when
+ * that first read failed, so what to load is unknown until a read succeeds.
  */
 export function usePlateSetup(
   weightUnit: PlateUnit,
@@ -129,12 +130,29 @@ export function usePlateSetup(
   exerciseId: string | null | undefined
 ) {
   const plateInventory = usePlateInventory(weightUnit);
-  const { machines, isLoading: machinesLoading } = useGymMachines();
-  const { links, isLoading: linksLoading } = useExerciseEquipmentLinks();
+  const {
+    machines,
+    isLoading: machinesLoading,
+    isLoadingError: machinesFailed,
+  } = useGymMachines();
+  const {
+    links,
+    isLoading: linksLoading,
+    isLoadingError: linksFailed,
+  } = useExerciseEquipmentLinks();
   const link = exerciseId ? (links.get(exerciseId) ?? null) : null;
   const machine = plateMachineFor(presetMachine, link, machines);
   const equipmentLoading =
     exerciseId != null &&
     (linksLoading || (link?.gym_machine_id != null && machinesLoading));
-  return { ...plateInventory, machine, link, equipmentLoading };
+  const equipmentFailed =
+    exerciseId != null &&
+    (linksFailed || (link?.gym_machine_id != null && machinesFailed));
+  return {
+    ...plateInventory,
+    machine,
+    link,
+    equipmentLoading,
+    equipmentFailed,
+  };
 }

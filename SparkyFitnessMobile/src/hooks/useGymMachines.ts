@@ -30,6 +30,8 @@ export function useGymMachines(options?: { enabled?: boolean }) {
     machines: query.data ?? [],
     isLoading: query.isLoading,
     isError: query.isError,
+    /** The first read failed, so the list is unknown (not empty). */
+    isLoadingError: query.isLoadingError,
     /** Set by a read in flight; a cached list may be older than it. */
     isFetching: query.isFetching,
     isSuccess: query.isSuccess,

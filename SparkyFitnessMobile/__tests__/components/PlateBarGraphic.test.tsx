@@ -9,6 +9,7 @@ import { initializeI18n } from '../../src/localization/i18n';
 // `machine` a test passes (no saved machine list here).
 let mockPlateMachines: { name: string; plate_loaded: boolean }[] = [];
 let mockEquipmentLoading = false;
+let mockEquipmentFailed = false;
 jest.mock('../../src/hooks/usePlateInventory', () => {
   const usePlateInventory = jest.fn();
   const { plateMachineFor } = jest.requireActual('@workspace/shared');
@@ -22,6 +23,7 @@ jest.mock('../../src/hooks/usePlateInventory', () => {
       ...usePlateInventory(unit),
       machine: plateMachineFor(equipment, machine, mockPlateMachines),
       equipmentLoading: mockEquipmentLoading,
+      equipmentFailed: mockEquipmentFailed,
     }),
   };
 });
@@ -40,6 +42,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   mockEquipmentLoading = false;
+  mockEquipmentFailed = false;
   mockInventory();
 });
 
@@ -93,6 +96,20 @@ describe('PlateBarGraphic', () => {
 
   it('draws nothing until the exercise link is read', () => {
     mockEquipmentLoading = true;
+    render(
+      <PlateBarGraphic
+        targetWeight={100}
+        weightUnit="kg"
+        equipment={['barbell']}
+        exerciseId="ex-1"
+      />
+    );
+    expect(screen.queryByLabelText(/per side on a/)).toBeNull();
+    expect(screen.queryByText(/Plates:/)).toBeNull();
+  });
+
+  it('draws nothing while the exercise link could not be read', () => {
+    mockEquipmentFailed = true;
     render(
       <PlateBarGraphic
         targetWeight={100}

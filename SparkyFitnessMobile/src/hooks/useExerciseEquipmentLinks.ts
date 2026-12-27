@@ -28,7 +28,13 @@ export function useExerciseEquipmentLinks() {
       ),
     [query.data]
   );
-  return { links, isLoading: query.isLoading, isSuccess: query.isSuccess };
+  return {
+    links,
+    isLoading: query.isLoading,
+    isSuccess: query.isSuccess,
+    /** The first read failed, so the links are unknown (not "none"). */
+    isLoadingError: query.isLoadingError,
+  };
 }
 
 /**

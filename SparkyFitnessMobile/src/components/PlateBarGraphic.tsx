@@ -95,6 +95,7 @@ export function usePlateLoad(
     machine,
     link,
     equipmentLoading,
+    equipmentFailed,
   } = usePlateSetup(weightUnit, presetMachine, exerciseId);
   // A switched exercise loads from the standard plates of its unit when the
   // saved plates are in the other one.
@@ -125,9 +126,9 @@ export function usePlateLoad(
   }, [inventory, bar, machine, targetWeight, weightUnit]);
 
   if ((isLoading || isError) && !hasSaved) return null;
-  // Until the exercise's link is read, the bar it names is unknown, so the
-  // automatic bar would show the wrong plates.
-  if (equipmentLoading) return null;
+  // Until the exercise's link is read, or while that read has failed, the bar
+  // it names is unknown, so the automatic bar would show the wrong plates.
+  if (equipmentLoading || equipmentFailed) return null;
   if (!result) return null;
   return { result, unit: inventory.unit, isMachine: machine != null };
 }
