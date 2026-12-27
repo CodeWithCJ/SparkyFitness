@@ -1789,6 +1789,23 @@ $$;
 
 
 --
+-- Name: set_medication_strength_changed_at(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_medication_strength_changed_at() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NEW.strength_value IS DISTINCT FROM OLD.strength_value
+     OR NEW.strength_unit IS DISTINCT FROM OLD.strength_unit THEN
+    NEW.strength_changed_at := now();
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: set_openfoodfacts_backfill_on_global_enable(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -5143,6 +5160,8 @@ CREATE TABLE public.medication_entries (
     nutrients_snapshot jsonb,
     source_id text,
     client_id uuid,
+    strength_value_snapshot numeric,
+    strength_unit_snapshot character varying(20),
     CONSTRAINT medication_entries_nutrients_snapshot_is_object CHECK (((nutrients_snapshot IS NULL) OR (jsonb_typeof(nutrients_snapshot) = 'object'::text)))
 );
 
@@ -5166,6 +5185,20 @@ COMMENT ON COLUMN public.medication_entries.source_id IS 'Provider-stable record
 --
 
 COMMENT ON COLUMN public.medication_entries.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for entries not created through a replayable client.';
+
+
+--
+-- Name: COLUMN medication_entries.strength_value_snapshot; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.medication_entries.strength_value_snapshot IS 'Strength of one unit when the dose was logged, copied by the server from the medication. NULL when not known.';
+
+
+--
+-- Name: COLUMN medication_entries.strength_unit_snapshot; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.medication_entries.strength_unit_snapshot IS 'Unit of strength_value_snapshot, such as mg.';
 
 
 --
@@ -5331,6 +5364,7 @@ CREATE TABLE public.medications (
     low_stock_threshold numeric,
     low_stock_days integer,
     refill_ids uuid[] DEFAULT '{}'::uuid[] NOT NULL,
+    strength_changed_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT medications_nutrients_is_object CHECK ((jsonb_typeof(nutrients) = 'object'::text))
 );
 
@@ -5354,6 +5388,13 @@ COMMENT ON COLUMN public.medications.source_id IS 'Provider-stable record id for
 --
 
 COMMENT ON COLUMN public.medications.refill_ids IS 'Client-minted keys of recent stock refills, newest first, so a repeated upload is not added twice.';
+
+
+--
+-- Name: COLUMN medications.strength_changed_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.medications.strength_changed_at IS 'When strength_value or strength_unit last changed, set by a trigger.';
 
 
 --
@@ -12731,6 +12772,13 @@ CREATE TRIGGER seed_global_providers_on_first_admin AFTER INSERT OR UPDATE OF ro
 
 
 --
+-- Name: medications set_medication_strength_changed_at_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_medication_strength_changed_at_trigger BEFORE UPDATE ON public.medications FOR EACH ROW EXECUTE FUNCTION public.set_medication_strength_changed_at();
+
+
+--
 -- Name: cycle_daily_entries set_timestamp; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -19761,6 +19809,13 @@ GRANT ALL ON FUNCTION public.set_app_context(p_user_id uuid, p_authenticated_use
 --
 
 GRANT ALL ON FUNCTION public.set_first_user_as_admin() TO sparky_app;
+
+
+--
+-- Name: FUNCTION set_medication_strength_changed_at(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.set_medication_strength_changed_at() TO sparky_app;
 
 
 --
