@@ -369,7 +369,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
 
     const handleChange = useCallback(
       (index: number) => {
-        if (index >= 0) {
+        if (index >= 0 && !pendingPresentRef.current) {
           markOpen();
         }
       },
@@ -961,7 +961,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
                     defaultValue: 'Done',
                   })}
                   hitSlop={10}
-                  onPress={() => bottomSheetRef.current?.dismiss()}
+                  onPress={dismissSheet}
                 >
                   <Text
                     className="text-base font-semibold"
