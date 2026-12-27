@@ -4,7 +4,7 @@ import exerciseRepository from '../../models/exercise.js';
 import sleepRepository from '../../models/sleepRepository.js';
 import { log } from '../../config/logging.js';
 import { saveDailyVo2Max } from '../../utils/vo2MaxDailySummary.js';
-import { storeSleepDeviceDetails } from '../../services/sleepNightService.js';
+import { saveSleepRestlessness } from '../../models/sleepNightRepository.js';
 import {
   todayInZone,
   instantToDay,
@@ -782,7 +782,6 @@ async function processGoogleSleep(
       createdByUserId,
       {
         ...entryData,
-        restless_moments_count: restless.length || null,
         avg_overnight_hrv: biometrics.hrvByDate?.get(sleepDate),
         resting_heart_rate: biometrics.restingHrByDate?.get(sleepDate),
       },
@@ -793,12 +792,11 @@ async function processGoogleSleep(
       // Optional extra: the night is saved, so a failure here is only logged
       // and the next sync writes it again.
       try {
-        await storeSleepDeviceDetails(
+        await saveSleepRestlessness(
           userId,
           createdByUserId,
           result.id,
-          null,
-          restless.length > 0 ? { restless } : null
+          restless
         );
         if (restless.length > 0) {
           log(

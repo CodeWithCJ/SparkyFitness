@@ -52,6 +52,35 @@ export async function saveSleepDeviceDetails(
   }
 }
 
+/**
+ * Stores a night's restless spans and their count in one statement, so the two
+ * never disagree. No spans clears both.
+ */
+export async function saveSleepRestlessness(
+  userId: string,
+  actingUserId: string,
+  entryId: string,
+  restless: { t: string; end: string }[]
+): Promise<void> {
+  const client = await getClient(userId, actingUserId);
+  try {
+    await client.query(
+      `UPDATE sleep_entries
+          SET restless_moments_count = $3,
+              overnight_series = $4::jsonb
+        WHERE id = $1 AND user_id = $2`,
+      [
+        entryId,
+        userId,
+        restless.length || null,
+        restless.length > 0 ? JSON.stringify({ restless }) : null,
+      ]
+    );
+  } finally {
+    client.release();
+  }
+}
+
 /** The night itself, or null when it is not this person's. */
 export async function getSleepNightRow(
   userId: string,

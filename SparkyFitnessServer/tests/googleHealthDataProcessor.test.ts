@@ -43,8 +43,8 @@ vi.mock('../models/sleepRepository.js', () => ({
     upsertSleepStageEvent: vi.fn().mockResolvedValue(undefined),
   },
 }));
-vi.mock('../services/sleepNightService.js', () => ({
-  storeSleepDeviceDetails: vi.fn().mockResolvedValue(undefined),
+vi.mock('../models/sleepNightRepository.js', () => ({
+  saveSleepRestlessness: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
@@ -63,7 +63,7 @@ import {
 } from '../integrations/googlehealth/googleHealthDataProcessor.js';
 import measurementRepository from '../models/measurementRepository.js';
 import sleepRepository from '../models/sleepRepository.js';
-import { storeSleepDeviceDetails } from '../services/sleepNightService.js';
+import { saveSleepRestlessness } from '../models/sleepNightRepository.js';
 import exerciseRepository from '../models/exercise.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import activityDetailsRepository from '../models/activityDetailsRepository.js';
@@ -472,14 +472,13 @@ describe('processGoogleSleep — restlessness', () => {
     await processGoogleSleep(UID, CID, dataPoints(point));
 
     const entry = vi.mocked(sleepRepository.upsertSleepEntry).mock.calls[0][2];
-    expect(entry.restless_moments_count).toBe(1);
+    // The count is written with the spans, never on its own.
+    expect(entry).not.toHaveProperty('restless_moments_count');
     expect(entry.light_sleep_seconds).toBe(8 * 3600);
     expect(sleepRepository.upsertSleepStageEvent).toHaveBeenCalledTimes(1);
-    const [, , entryId, details, series] = vi.mocked(storeSleepDeviceDetails)
-      .mock.calls[0];
+    const [, , entryId, restless] = vi.mocked(saveSleepRestlessness).mock
+      .calls[0];
     expect(entryId).toBe('sleep-1');
-    expect(details).toBeNull();
-    const { restless } = series as { restless: { t: string; end: string }[] };
     expect(
       restless.map(({ t, end }) => [Date.parse(t), Date.parse(end)])
     ).toEqual([
@@ -488,7 +487,7 @@ describe('processGoogleSleep — restlessness', () => {
   });
 
   it('still saves the night when storing restlessness fails', async () => {
-    vi.mocked(storeSleepDeviceDetails).mockRejectedValueOnce(new Error('db'));
+    vi.mocked(saveSleepRestlessness).mockRejectedValueOnce(new Error('db'));
     await expect(
       processGoogleSleep(
         UID,
