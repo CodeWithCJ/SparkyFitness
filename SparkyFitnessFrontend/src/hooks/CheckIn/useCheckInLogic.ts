@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { parseISO } from 'date-fns';
 import { toast } from '@/hooks/use-toast';
@@ -292,6 +292,12 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     {}
   );
   const draft = drafts[dayKey] ?? {};
+  const pendingDrafts = useRef(
+    new Map<
+      string,
+      { submitted: Partial<StandardForm>; latest: StandardForm }
+    >()
+  );
   const loaded: StandardForm = {
     weight: existingCheckIn?.weight?.toString() ?? '',
     neck: existingCheckIn?.neck?.toString() ?? '',
@@ -306,6 +312,11 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       existingCheckIn?.body_water_percentage?.toString() ?? '',
     bmr: existingCheckIn?.bmr?.toString() ?? '',
   };
+  // A background sync can change the baseline while the POST is in flight.
+  useEffect(() => {
+    const pending = pendingDrafts.current.get(dayKey);
+    if (pending) pending.latest = loaded;
+  });
   const {
     weight,
     neck,
@@ -319,15 +330,20 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     bodyWaterPercentage,
     bmr,
   } = { ...loaded, ...draft };
-  const edit = (key: keyof StandardForm) => (value: string) => {
+  const edit = (key: keyof StandardForm, value: string) => {
+    // While this field is being saved, even typing the displayed baseline
+    // is an edit. The pending write may replace that baseline.
+    const pending =
+      pendingDrafts.current.get(dayKey)?.submitted[key] !== undefined;
     setDrafts((prev) => {
       const next = { ...prev[dayKey] };
-      if (value === loaded[key]) delete next[key];
+      if (!pending && value === loaded[key]) delete next[key];
       else next[key] = value;
       return { ...prev, [dayKey]: next };
     });
   };
-  const setBodyFatPercentage = edit('bodyFatPercentage');
+  const setBodyFatPercentage = (value: string) =>
+    edit('bodyFatPercentage', value);
 
   const { derivedCustomValues, derivedCustomNotes } = useMemo(() => {
     const newCustomValues: Record<string, string> = {};
@@ -704,7 +720,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   const handleSubmit = async (e: Pick<React.SubmitEvent, 'preventDefault'>) => {
     e.preventDefault();
 
-    if (!currentUserId) return;
+    if (!currentUserId || pendingDrafts.current.has(dayKey)) return;
 
     try {
       const measurementData = buildCheckInMeasurementsPayload(
@@ -712,16 +728,32 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
         draft,
         existingCheckIn
       );
+      const pending = { submitted: draft, latest: loaded };
       if (Object.keys(measurementData).some((key) => key !== 'entry_date')) {
-        await saveCheckInMeasurements(measurementData);
+        pendingDrafts.current.set(dayKey, pending);
+        try {
+          await saveCheckInMeasurements(measurementData);
+        } finally {
+          pendingDrafts.current.delete(dayKey);
+        }
+      }
+
+      // A numerically equivalent edit (1600.0 vs 1600) needs no POST but
+      // must still release the field. A rejected POST skips this cleanup.
+      const submitted = Object.keys(draft) as (keyof StandardForm)[];
+      if (submitted.length) {
+        const { latest } = pending;
         setDrafts((prev) => {
-          // Preserve edits typed while this request was in flight.
           const next = { ...prev[dayKey] };
-          for (const key of Object.keys(draft) as (keyof StandardForm)[]) {
-            // Removing a submitted field from the draft means the user
-            // reverted it while saving. Keep that edit across the refetch.
-            if (next[key] === undefined) next[key] = loaded[key];
-            else if (next[key] === draft[key]) delete next[key];
+          for (const key of submitted) {
+            // Preserve an intentional revert to the pre-save value. A match
+            // against a newer reading can follow the server again.
+            if (
+              next[key] === draft[key] ||
+              (latest[key] !== loaded[key] && next[key] === latest[key])
+            ) {
+              delete next[key];
+            }
           }
           return { ...prev, [dayKey]: next };
         });
@@ -879,20 +911,21 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     recentMeasurements,
     selectedDate,
     setBodyFatPercentage,
-    setBoneMassKg: edit('boneMassKg'),
-    setBodyWaterPercentage: edit('bodyWaterPercentage'),
-    setMuscleMassKg: edit('muscleMassKg'),
-    setBmr: edit('bmr'),
+    setBoneMassKg: (value: string) => edit('boneMassKg', value),
+    setBodyWaterPercentage: (value: string) =>
+      edit('bodyWaterPercentage', value),
+    setMuscleMassKg: (value: string) => edit('muscleMassKg', value),
+    setBmr: (value: string) => edit('bmr', value),
     setCustomNotes,
     setCustomValues,
-    setHeight: edit('height'),
-    setHips: edit('hips'),
-    setNeck: edit('neck'),
+    setHeight: (value: string) => edit('height', value),
+    setHips: (value: string) => edit('hips', value),
+    setNeck: (value: string) => edit('neck', value),
     setSelectedDate,
-    setSteps: edit('steps'),
+    setSteps: (value: string) => edit('steps', value),
     setUseMostRecentForCalculation,
-    setWaist: edit('waist'),
-    setWeight: edit('weight'),
+    setWaist: (value: string) => edit('waist', value),
+    setWeight: (value: string) => edit('weight', value),
     shouldConvertCustomMeasurement,
     steps,
     useMostRecentForCalculation,
