@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCSSVariable } from 'uniwind';
 
+import InjuryCheckinSection from '../components/InjuryCheckinSection';
 import Icon, { type IconName } from '../components/Icon';
 import Button from '../components/ui/Button';
 import WorkoutCompleteHero from '../components/WorkoutCompleteHero';
@@ -385,6 +386,10 @@ function WorkoutCompleteScreen({ navigation, route }: Props) {
             exercises={feedbackExercises}
             effort={effort}
           />
+
+          {session.entry_date != null ? (
+            <InjuryCheckinSection date={session.entry_date.slice(0, 10)} />
+          ) : null}
         </View>
 
         <WorkoutCompleteExerciseList

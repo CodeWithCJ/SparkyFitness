@@ -20,6 +20,8 @@ import { learnFromWatchRun } from '../../src/services/stepDistance';
 import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
 import type { RunSummaryParams } from '../../src/utils/runSummary';
 
+// The injury question has its own test.
+jest.mock('../../src/components/InjuryCheckinSection', () => () => null);
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: jest.fn(() => null),
 }));

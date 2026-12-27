@@ -188,6 +188,7 @@ const ICON_MAP = {
   'feature-settings': { sf: 'switch.2', ion: 'toggle-outline' },
   'lab-results': { sf: 'flask', ion: 'flask-outline' },
   immunizations: { sf: 'syringe', ion: 'medkit-outline' },
+  injuries: { sf: 'bandage', ion: 'bandage-outline' },
   'blood-pressure': {
     sf: 'gauge.with.dots.needle.bottom.50percent',
     ion: 'speedometer-outline',

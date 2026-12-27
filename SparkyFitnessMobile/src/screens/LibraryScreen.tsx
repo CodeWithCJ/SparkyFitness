@@ -593,6 +593,14 @@ const LibraryScreen: React.FC<LibraryScreenProps> = ({
             }),
             onPress: () => navigation.navigate('LabResults'),
           },
+          isFeatureOn('injuries') && {
+            key: 'injuries',
+            title: t('injuries.title', { defaultValue: 'Injuries' }),
+            subtitle: t('screens.library.injuriesSubtitle', {
+              defaultValue: 'Pain ratings beside your running and lifting',
+            }),
+            onPress: () => navigation.navigate('Injuries'),
+          },
           isFeatureOn('immunizations') && {
             key: 'immunizations',
             title: t('screens.library.immunizations', {

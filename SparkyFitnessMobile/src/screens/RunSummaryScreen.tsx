@@ -3,6 +3,7 @@ import Toast from 'react-native-toast-message';
 import { ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import InjuryCheckinSection from '../components/InjuryCheckinSection';
 import Button from '../components/ui/Button';
 import FormInput from '../components/FormInput';
 import Icon from '../components/Icon';
@@ -700,6 +701,8 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
             )}
           </View>
         ) : null}
+
+        <InjuryCheckinSection date={summary.entryDate} />
 
         <Button onPress={done}>
           {t('runSummary.done', { defaultValue: 'Done' })}
