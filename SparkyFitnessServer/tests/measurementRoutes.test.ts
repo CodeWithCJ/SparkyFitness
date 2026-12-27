@@ -13,6 +13,8 @@ vi.mock('../services/measurementService.js', () => ({
     getWaterIntake: vi.fn(),
     getWaterIntakeByDateRange: vi.fn(),
     getCheckInMeasurements: vi.fn(),
+    updateCheckInMeasurements: vi.fn(),
+    deleteCheckInMeasurements: vi.fn(),
     getLatestCheckInMeasurementsOnOrBeforeDate: vi.fn(),
     getCustomMeasurementEntriesByDate: vi.fn(),
     getCustomMeasurementTimelineEntries: vi.fn(),
@@ -892,5 +894,67 @@ describe('Measurement Routes - routines', () => {
       .put(`/api/measurements/routines/${ROUTINE_ID}/log`)
       .send({ date: '2026-06-26', done: false });
     expect(forbidden.statusCode).toBe(403);
+  });
+});
+
+describe('check-in row identity', () => {
+  const id = '3ceff154-638e-47e1-b3f2-2c9aedfbcc13';
+  const url = `/api/measurements/check-in/${id}`;
+  const day = '2026-09-24';
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('passes the URL id through to the edit and returns 404 for a stale id', async () => {
+    vi.mocked(
+      measurementService.updateCheckInMeasurements
+    ).mockRejectedValueOnce(
+      new Error('Check-in measurement not found or not authorized to update.')
+    );
+    await request(app)
+      .put(url)
+      .send({ entry_date: day, weight: 75 })
+      .expect(404);
+    expect(measurementService.getCheckInMeasurements).not.toHaveBeenCalled();
+    expect(measurementService.updateCheckInMeasurements).toHaveBeenCalledWith(
+      'test-user-id',
+      'test-user-id',
+      day,
+      { weight: 75 },
+      id
+    );
+  });
+
+  it('requires the day before attempting the edit', async () => {
+    await request(app).put(url).send({ weight: 75 }).expect(400);
+    expect(measurementService.updateCheckInMeasurements).not.toHaveBeenCalled();
+  });
+
+  it('keeps forbidden edits and deletes distinct from missing records', async () => {
+    const denied = new Error('Forbidden: check-in access denied');
+    vi.mocked(
+      measurementService.updateCheckInMeasurements
+    ).mockRejectedValueOnce(denied);
+    vi.mocked(
+      measurementService.deleteCheckInMeasurements
+    ).mockRejectedValueOnce(denied);
+    await request(app)
+      .put(url)
+      .send({ entry_date: day, weight: 75 })
+      .expect(403);
+    await request(app).delete(url).expect(403);
+  });
+
+  it('passes the actor to the scoped delete', async () => {
+    vi.mocked(
+      measurementService.deleteCheckInMeasurements
+    ).mockResolvedValueOnce({ message: 'Deleted' });
+    await request(app).delete(url).expect(200);
+    expect(measurementService.deleteCheckInMeasurements).toHaveBeenCalledWith(
+      'test-user-id',
+      id,
+      'test-user-id'
+    );
   });
 });
