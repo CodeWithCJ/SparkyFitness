@@ -1,5 +1,9 @@
+const account = {
+  key: (name: string) => name,
+  current: () => true,
+  check: () => {},
+};
 import {
-  deleteRecordsByTimeRange,
   deleteRecordsByUuids,
   insertRecords,
   readRecords,
@@ -14,7 +18,7 @@ import type { WorkoutWrite } from '../../../src/services/shared/exerciseWritebac
 // Jest resolves platform files to .ios by default; require the Android ones.
 const {
   buildExerciseRecords,
-  removeExerciseData,
+
   segmentsFor,
   writeExerciseForDate,
   zoneOffsetAt,
@@ -36,7 +40,7 @@ jest.mock('../../../src/services/LogService', () => ({ addLog: jest.fn() }));
 
 const mockInsert = insertRecords as jest.Mock;
 const mockDelete = deleteRecordsByUuids as jest.Mock;
-const mockDeleteRange = deleteRecordsByTimeRange as jest.Mock;
+
 const mockRead = readRecords as jest.Mock;
 
 let store: Record<string, unknown> = {};
@@ -178,7 +182,7 @@ describe('buildExerciseRecords', () => {
 
 describe('writeExerciseForDate', () => {
   it('writes a walk as a session, energy and distance, tracking their ids', async () => {
-    await writeExerciseForDate(DAY, [walk()], 1, context());
+    await writeExerciseForDate(account, DAY, [walk()], 1, context());
     const types = mockInsert.mock.calls.map(
       ([records]) => records[0].recordType
     );
@@ -195,9 +199,15 @@ describe('writeExerciseForDate', () => {
   });
 
   it('replaces the previous run by deleting its ids first', async () => {
-    await writeExerciseForDate(DAY, [walk()], 1, context());
+    await writeExerciseForDate(account, DAY, [walk()], 1, context());
     mockInsert.mockClear();
-    await writeExerciseForDate(DAY, [walk({ distance: 3 })], 2, context());
+    await writeExerciseForDate(
+      account,
+      DAY,
+      [walk({ distance: 3 })],
+      2,
+      context()
+    );
     expect(mockDelete).toHaveBeenCalledWith(
       'ExerciseSession',
       [],
@@ -207,10 +217,10 @@ describe('writeExerciseForDate', () => {
   });
 
   it('skips an unchanged day', async () => {
-    await writeExerciseForDate(DAY, [walk()], 1, context());
+    await writeExerciseForDate(account, DAY, [walk()], 1, context());
     mockInsert.mockClear();
     mockDelete.mockClear();
-    await writeExerciseForDate(DAY, [walk()], 2, context());
+    await writeExerciseForDate(account, DAY, [walk()], 2, context());
     expect(mockInsert).not.toHaveBeenCalled();
     expect(mockDelete).not.toHaveBeenCalled();
   });
@@ -225,7 +235,7 @@ describe('writeExerciseForDate', () => {
         },
       ],
     });
-    await writeExerciseForDate(DAY, [walk()], 1, context());
+    await writeExerciseForDate(account, DAY, [walk()], 1, context());
     expect(mockInsert).not.toHaveBeenCalled();
   });
 
@@ -241,12 +251,13 @@ describe('writeExerciseForDate', () => {
         },
       ],
     });
-    await writeExerciseForDate(DAY, [walk()], 2, context());
+    await writeExerciseForDate(account, DAY, [walk()], 2, context());
     expect(mockInsert).toHaveBeenCalled();
   });
 
   it('writes nothing without permission to read sessions', async () => {
     await writeExerciseForDate(
+      account,
       DAY,
       [walk()],
       1,
@@ -256,10 +267,11 @@ describe('writeExerciseForDate', () => {
   });
 
   it('clears the signature before deleting, so a failed insert is retried', async () => {
-    await writeExerciseForDate(DAY, [walk()], 1, context());
+    await writeExerciseForDate(account, DAY, [walk()], 1, context());
     expect(store[`writebackExerciseSig:${DAY}`]).toEqual(expect.any(String));
     mockInsert.mockRejectedValueOnce(new Error('quota'));
     await writeExerciseForDate(
+      account,
       DAY,
       [walk({ distance: 3 })],
       2,
@@ -271,12 +283,15 @@ describe('writeExerciseForDate', () => {
 
   it('marks own writes for filtering before the first insert', async () => {
     mockInsert.mockRejectedValueOnce(new Error('quota'));
-    await writeExerciseForDate(DAY, [walk()], 1, context()).catch(() => {});
+    await writeExerciseForDate(account, DAY, [walk()], 1, context()).catch(
+      () => {}
+    );
     expect(store.writebackExerciseFilterOwn).toBe(true);
   });
 
   it('still writes the session when energy and distance were declined', async () => {
     await writeExerciseForDate(
+      account,
       DAY,
       [walk()],
       1,
@@ -285,20 +300,5 @@ describe('writeExerciseForDate', () => {
     expect(
       mockInsert.mock.calls.map(([records]) => records[0].recordType)
     ).toEqual(['ExerciseSession']);
-  });
-});
-
-describe('removeExerciseData', () => {
-  it('deletes sessions, energy and distance by range', async () => {
-    const ok = await removeExerciseData({
-      operator: 'before',
-      endTime: '2026-06-02T00:00:00Z',
-    });
-    expect(ok).toBe(true);
-    expect(mockDeleteRange.mock.calls.map(([type]) => type)).toEqual([
-      'ExerciseSession',
-      'ActiveCaloriesBurned',
-      'Distance',
-    ]);
   });
 });

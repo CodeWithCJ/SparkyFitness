@@ -2,6 +2,10 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import HealthDataWriteback from '../../src/components/HealthDataWriteback';
+import DateRangeSheet from '../../src/components/DateRangeSheet';
+import { notifyAccountChanged } from '../../src/offline/events';
+import { removeWrittenData } from '../../src/services/writeback';
 import SyncScreen from '../../src/screens/SyncScreen';
 import { HEALTH_METRICS } from '../../src/HealthMetrics';
 import { healthMetricPermissions } from '../../src/utils/healthPermissionGrants';
@@ -257,6 +261,36 @@ describe('SyncScreen Enable All with a declined write-back permission', () => {
     mockLoadPreference.mockResolvedValue(false);
   });
 
+  test('ignores a range confirmation after changing accounts', async () => {
+    const panel = () => screen.UNSAFE_getByType(HealthDataWriteback).props;
+    panel().onRemoveDateRange();
+    await act(async () => {
+      notifyAccountChanged();
+    });
+    const sheet = screen.UNSAFE_getByType(DateRangeSheet);
+    await act(async () => {
+      sheet.props.onConfirm('2026-01-01', '2026-01-02');
+    });
+    expect(removeWrittenData).not.toHaveBeenCalled();
+    panel().onRemoveDateRange();
+    await act(async () => {
+      sheet.props.onConfirm('2026-01-01', '2026-01-02');
+    });
+    expect(removeWrittenData).toHaveBeenCalledTimes(1);
+  });
+
+  test('reloads switches when removal fails before turning writeback off', async () => {
+    const panel = () => screen.UNSAFE_getByType(HealthDataWriteback).props;
+    (removeWrittenData as jest.Mock).mockResolvedValueOnce({ ok: false });
+    panel().onRemoveAllData();
+    const buttons = alertSpy.mock.calls.at(-1)?.[2];
+    await act(async () => {
+      await buttons.at(-1).onPress();
+    });
+    expect(removeWrittenData).toHaveBeenCalledTimes(1);
+    expect(panel().writebackStates.nutrition).toBe(true);
+  });
+
   test('says only write-back was declined and keeps every read metric on', async () => {
     mockRequestGranted.mockResolvedValue(allPermissions());
 
@@ -377,3 +411,10 @@ describe('SyncScreen optional workout enrichment permissions', () => {
     expect(metricSwitch('Weight').props.value).toBe(true);
   });
 });
+
+jest.mock('../../src/services/shared/writebackAccount', () => ({
+  writebackAccount: async () => ({
+    key: (name: string) => name,
+    current: () => true,
+  }),
+}));

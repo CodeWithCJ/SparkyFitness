@@ -1,3 +1,4 @@
+import type { WritebackAccount } from '../shared/writebackAccount';
 import {
   saveQuantitySample,
   deleteObjects,
@@ -120,6 +121,7 @@ export const bodyUuidsKeyPrefixFor = (identifier: string): string | null => {
  * next run tries again rather than leaving a stray sample.
  */
 export const writeBodyMetricForDate = async (
+  account: WritebackAccount,
   metric: HealthKitBodyMetricId,
   date: string,
   row: CheckInMeasurementRange | undefined,
@@ -136,7 +138,8 @@ export const writeBodyMetricForDate = async (
 
   const signature = bodyWriteSignature(value, time);
   if (
-    signature === (await loadHealthPreference<string>(sigKey(metric, date)))
+    signature ===
+    (await loadHealthPreference<string>(account.key(sigKey(metric, date))))
   ) {
     addLog(`${label}: unchanged — skipped`, 'DEBUG');
     return;
@@ -144,7 +147,7 @@ export const writeBodyMetricForDate = async (
   // The stored signature describes the last complete write. Drop it before the
   // old sample is touched, so a failure part way never leaves it matching a
   // sample that is gone: a later restore of that value must save again.
-  await saveHealthPreference(sigKey(metric, date), '');
+  await saveHealthPreference(account.key(sigKey(metric, date)), '');
 
   let save = value !== null && time !== null;
   if (save && value !== null) {
@@ -165,9 +168,12 @@ export const writeBodyMetricForDate = async (
   }
 
   const previous =
-    (await loadHealthPreference<string[]>(uuidsKey(metric, date))) ?? [];
+    (await loadHealthPreference<string[]>(
+      account.key(uuidsKey(metric, date))
+    )) ?? [];
   if (previous.length > 0) {
     try {
+      account.check();
       await deleteObjects(IDENTIFIER[metric], { uuids: previous });
     } catch (error) {
       addLog(
@@ -176,13 +182,14 @@ export const writeBodyMetricForDate = async (
       );
       return;
     }
-    await saveHealthPreference(uuidsKey(metric, date), []);
+    await saveHealthPreference(account.key(uuidsKey(metric, date)), []);
   }
 
   const tracked: string[] = [];
   let saved = true;
   if (save && value !== null && time !== null) {
     const { unit, quantity } = bodyQuantityFor(metric, value);
+    account.check();
     const result = await saveQuantitySample(
       IDENTIFIER[metric],
       unit,
@@ -195,7 +202,8 @@ export const writeBodyMetricForDate = async (
     else saved = false;
   }
 
-  await saveHealthPreference(uuidsKey(metric, date), tracked);
-  if (saved) await saveHealthPreference(sigKey(metric, date), signature);
+  await saveHealthPreference(account.key(uuidsKey(metric, date)), tracked);
+  if (saved)
+    await saveHealthPreference(account.key(sigKey(metric, date)), signature);
   addLog(`${label}: wrote ${tracked.length} sample(s)`, 'INFO');
 };

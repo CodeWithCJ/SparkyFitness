@@ -1,3 +1,4 @@
+import type { WritebackAccount } from '../shared/writebackAccount';
 import {
   insertRecords,
   deleteRecordsByUuids,
@@ -90,6 +91,7 @@ export const VO2_IDS_KEY_PREFIX = 'writebackVo2MaxIds:';
  * on a quota error.
  */
 export const writeVo2MaxForDate = async (
+  account: WritebackAccount,
   date: string,
   value: number | null,
   version: number,
@@ -119,34 +121,40 @@ export const writeVo2MaxForDate = async (
   }
 
   const signature = bodyWriteSignature(target, target === null ? null : time);
-  if (signature === (await loadHealthPreference<string>(sigKey(date)))) {
+  if (
+    signature ===
+    (await loadHealthPreference<string>(account.key(sigKey(date))))
+  ) {
     addLog(`${label}: unchanged — skipped`, 'DEBUG');
     return;
   }
   // The stored signature describes the last complete write. Drop it before the
   // old record is touched, so a failure part way never leaves it matching a
   // record that is gone.
-  await saveHealthPreference(sigKey(date), '');
+  await saveHealthPreference(account.key(sigKey(date)), '');
 
   const records: HealthConnectRecord[] = [];
   if (target !== null && time !== null) {
     records.push(vo2ValueToRecord(date, target, time, version));
   }
 
-  const previous = (await loadHealthPreference<string[]>(idsKey(date))) ?? [];
+  const previous =
+    (await loadHealthPreference<string[]>(account.key(idsKey(date)))) ?? [];
   if (previous.length > 0) {
+    account.check();
     await deleteRecordsByUuids(VO2_RECORD_TYPE, [], previous);
-    await saveHealthPreference(idsKey(date), []);
+    await saveHealthPreference(account.key(idsKey(date)), []);
   }
   if (records.length > 0) {
+    account.check();
     await insertRecords(records);
   }
   await saveHealthPreference(
-    idsKey(date),
+    account.key(idsKey(date)),
     records
       .map((r) => r.metadata?.clientRecordId)
       .filter((id): id is string => id != null)
   );
-  await saveHealthPreference(sigKey(date), signature);
+  await saveHealthPreference(account.key(sigKey(date)), signature);
   addLog(`${label}: wrote ${records.length} record(s)`, 'INFO');
 };

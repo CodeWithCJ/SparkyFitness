@@ -38,6 +38,9 @@ export const createPreferenceFunctions = (
         JSON.stringify(value)
       );
     } catch (error) {
+      // A purge must not proceed if the next sync could put the data back.
+      if (key.startsWith('wb:') && key.endsWith('Enabled'))
+        throw new Error('Could not save writeback preference');
       const message = error instanceof Error ? error.message : String(error);
       addLog(`${logTag} Failed to save preference ${key}: ${message}`, 'ERROR');
     }

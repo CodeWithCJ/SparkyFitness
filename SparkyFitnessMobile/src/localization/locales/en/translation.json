@@ -1681,15 +1681,17 @@
       "write": "Please grant {{metric}} write permission in {{settings}}.",
       "writeRequired": "Please grant the permissions {{metric}} needs in {{settings}}."
     },
+    "writebackSaveError": "Could not save the writeback setting. Please try again.",
+    "retryWritebackAccount": "Unable to verify the account for writeback. Tap to retry.",
     "removal": {
       "removed": "Removed",
-      "deleted": "Deleted SparkyFitness data from {{store}}.",
+      "deleted": "Removed tracked records for this account from {{store}}.",
       "partial": "Partially removed",
       "partialMessage": "Some records couldn't be deleted from {{store}}.",
       "errorMessage": "Could not remove data from {{store}}.",
-      "confirmTitle": "Remove all {{store}} data",
+      "confirmTitle": "Remove records from {{store}}",
       "confirmMessage": "Delete every nutrition and hydration record SparkyFitness wrote to {{store}}, and turn writeback off? Your SparkyFitness diary and records from other apps are not affected.",
-      "confirmMessageAll": "Delete every record SparkyFitness wrote to {{store}} (nutrition, hydration, workouts and the rest), and turn writeback off? Your SparkyFitness diary and records from other apps are not affected."
+      "confirmMessageAll": "Turn off writeback and remove the {{store}} records tracked for this account on this device? Older records without account information will stay."
     },
     "range": {
       "title": "Sync Range",

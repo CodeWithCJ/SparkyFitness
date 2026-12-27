@@ -1,3 +1,4 @@
+import type { WritebackAccount } from '../shared/writebackAccount';
 import {
   saveQuantitySample,
   deleteObjects,
@@ -56,6 +57,7 @@ export const VO2_UUIDS_KEY_PREFIX = 'writebackVo2MaxUuids:';
  * signature, so the next run tries again rather than leaving a stray sample.
  */
 export const writeVo2MaxForDate = async (
+  account: WritebackAccount,
   date: string,
   value: number | null,
   version: number,
@@ -91,18 +93,23 @@ export const writeVo2MaxForDate = async (
   }
 
   const signature = bodyWriteSignature(target, target === null ? null : time);
-  if (signature === (await loadHealthPreference<string>(sigKey(date)))) {
+  if (
+    signature ===
+    (await loadHealthPreference<string>(account.key(sigKey(date))))
+  ) {
     addLog(`${label}: unchanged — skipped`, 'DEBUG');
     return;
   }
   // The stored signature describes the last complete write. Drop it before the
   // old sample is touched, so a failure part way never leaves it matching a
   // sample that is gone.
-  await saveHealthPreference(sigKey(date), '');
+  await saveHealthPreference(account.key(sigKey(date)), '');
 
-  const previous = (await loadHealthPreference<string[]>(uuidsKey(date))) ?? [];
+  const previous =
+    (await loadHealthPreference<string[]>(account.key(uuidsKey(date)))) ?? [];
   if (previous.length > 0) {
     try {
+      account.check();
       await deleteObjects(VO2_IDENTIFIER, { uuids: previous });
     } catch (error) {
       addLog(
@@ -111,12 +118,13 @@ export const writeVo2MaxForDate = async (
       );
       return;
     }
-    await saveHealthPreference(uuidsKey(date), []);
+    await saveHealthPreference(account.key(uuidsKey(date)), []);
   }
 
   const tracked: string[] = [];
   let saved = true;
   if (target !== null && time !== null) {
+    account.check();
     const result = await saveQuantitySample(
       VO2_IDENTIFIER,
       VO2_UNIT,
@@ -129,7 +137,7 @@ export const writeVo2MaxForDate = async (
     else saved = false;
   }
 
-  await saveHealthPreference(uuidsKey(date), tracked);
-  if (saved) await saveHealthPreference(sigKey(date), signature);
+  await saveHealthPreference(account.key(uuidsKey(date)), tracked);
+  if (saved) await saveHealthPreference(account.key(sigKey(date)), signature);
   addLog(`${label}: wrote ${tracked.length} sample(s)`, 'INFO');
 };

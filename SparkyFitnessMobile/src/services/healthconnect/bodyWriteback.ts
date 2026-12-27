@@ -1,3 +1,4 @@
+import type { WritebackAccount } from '../shared/writebackAccount';
 import {
   insertRecords,
   deleteRecordsByUuids,
@@ -200,6 +201,7 @@ export const bodyIdsKeyPrefixFor = (recordType: string): string | null => {
  * on a quota error.
  */
 export const writeBodyMetricForDate = async (
+  account: WritebackAccount,
   metric: HealthConnectBodyMetricId,
   date: string,
   row: CheckInMeasurementRange | undefined,
@@ -217,7 +219,8 @@ export const writeBodyMetricForDate = async (
 
   const signature = bodyWriteSignature(value, time);
   if (
-    signature === (await loadHealthPreference<string>(sigKey(metric, date)))
+    signature ===
+    (await loadHealthPreference<string>(account.key(sigKey(metric, date))))
   ) {
     addLog(`${label}: unchanged — skipped`, 'DEBUG');
     return;
@@ -225,7 +228,7 @@ export const writeBodyMetricForDate = async (
   // The stored signature describes the last complete write. Drop it before the
   // old record is touched, so a failure part way never leaves it matching a
   // record that is gone: a later restore of that value must write again.
-  await saveHealthPreference(sigKey(metric, date), '');
+  await saveHealthPreference(account.key(sigKey(metric, date)), '');
 
   const records: HealthConnectRecord[] = [];
   if (value !== null && time !== null) {
@@ -240,20 +243,23 @@ export const writeBodyMetricForDate = async (
   }
 
   const previous =
-    (await loadHealthPreference<string[]>(idsKey(metric, date))) ?? [];
+    (await loadHealthPreference<string[]>(account.key(idsKey(metric, date)))) ??
+    [];
   if (previous.length > 0) {
+    account.check();
     await deleteRecordsByUuids(RECORD_TYPE[metric], [], previous);
-    await saveHealthPreference(idsKey(metric, date), []);
+    await saveHealthPreference(account.key(idsKey(metric, date)), []);
   }
   if (records.length > 0) {
+    account.check();
     await insertRecords(records);
   }
   await saveHealthPreference(
-    idsKey(metric, date),
+    account.key(idsKey(metric, date)),
     records
       .map((r) => r.metadata?.clientRecordId)
       .filter((id): id is string => id != null)
   );
-  await saveHealthPreference(sigKey(metric, date), signature);
+  await saveHealthPreference(account.key(sigKey(metric, date)), signature);
   addLog(`${label}: wrote ${records.length} record(s)`, 'INFO');
 };

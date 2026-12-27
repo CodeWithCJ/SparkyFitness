@@ -1,4 +1,9 @@
 import { transformHealthRecords } from '../../../src/services/healthconnect/dataTransformation';
+const account = {
+  key: (name: string) => name,
+  current: () => true,
+  check: () => {},
+};
 import {
   insertRecords,
   deleteRecordsByUuids,
@@ -99,6 +104,7 @@ describe('bodyValueToRecord', () => {
 describe('writeBodyMetricForDate', () => {
   it('writes the day value once and skips an unchanged day', async () => {
     await writeBodyMetricForDate(
+      account,
       'weight',
       DATE,
       row({ weight: 80 }),
@@ -112,6 +118,7 @@ describe('writeBodyMetricForDate', () => {
     ]);
 
     await writeBodyMetricForDate(
+      account,
       'weight',
       DATE,
       row({ weight: 80 }),
@@ -124,6 +131,7 @@ describe('writeBodyMetricForDate', () => {
 
   it('replaces the earlier record when the value changes', async () => {
     await writeBodyMetricForDate(
+      account,
       'weight',
       DATE,
       row({ weight: 80 }),
@@ -132,6 +140,7 @@ describe('writeBodyMetricForDate', () => {
       AFTER
     );
     await writeBodyMetricForDate(
+      account,
       'weight',
       DATE,
       row({ weight: 79.5 }),
@@ -151,6 +160,7 @@ describe('writeBodyMetricForDate', () => {
 
   it('writes again when a value is restored after a replacement failed', async () => {
     await writeBodyMetricForDate(
+      account,
       'weight',
       DATE,
       row({ weight: 80 }),
@@ -161,6 +171,7 @@ describe('writeBodyMetricForDate', () => {
     mockInsert.mockRejectedValueOnce(new Error('insert failed'));
     await expect(
       writeBodyMetricForDate(
+        account,
         'weight',
         DATE,
         row({ weight: 81 }),
@@ -173,6 +184,7 @@ describe('writeBodyMetricForDate', () => {
     // taken for an unchanged day.
     mockInsert.mockClear();
     await writeBodyMetricForDate(
+      account,
       'weight',
       DATE,
       row({ weight: 80 }),
@@ -186,6 +198,7 @@ describe('writeBodyMetricForDate', () => {
 
   it('removes the earlier record when the value is cleared', async () => {
     await writeBodyMetricForDate(
+      account,
       'weight',
       DATE,
       row({ weight: 80 }),
@@ -194,6 +207,7 @@ describe('writeBodyMetricForDate', () => {
       AFTER
     );
     await writeBodyMetricForDate(
+      account,
       'weight',
       DATE,
       row({ weight: null }),
@@ -217,6 +231,7 @@ describe('writeBodyMetricForDate', () => {
       ],
     });
     await writeBodyMetricForDate(
+      account,
       'weight',
       DATE,
       row({ weight: 80 }),
@@ -252,6 +267,7 @@ describe('writeBodyMetricForDate', () => {
       }));
 
       await writeBodyMetricForDate(
+        account,
         'weight',
         DATE,
         row({ weight: 80 }),
@@ -274,6 +290,7 @@ describe('writeBodyMetricForDate', () => {
       ],
     });
     await writeBodyMetricForDate(
+      account,
       'weight',
       DATE,
       row({ weight: 80 }),
@@ -295,6 +312,7 @@ describe('writeBodyMetricForDate', () => {
       ],
     });
     await writeBodyMetricForDate(
+      account,
       'weight',
       DATE,
       row({ weight: 80 }),
@@ -307,6 +325,7 @@ describe('writeBodyMetricForDate', () => {
 
   it('writes without reading other apps when it has no read access', async () => {
     await writeBodyMetricForDate(
+      account,
       'weight',
       DATE,
       row({ weight: 80 }),
@@ -320,6 +339,7 @@ describe('writeBodyMetricForDate', () => {
 
   it('waits until noon for today', async () => {
     await writeBodyMetricForDate(
+      account,
       'weight',
       DATE,
       row({ weight: 80 }),

@@ -10,7 +10,12 @@ import {
   type ObjectTypeIdentifier,
   type SampleTypeIdentifierWriteable,
 } from '@kingstinct/react-native-healthkit';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  enqueueWriteback,
+  recordIds as trackedIds,
+  removeTracked,
+  type WritebackAccount,
+} from '../shared/writebackAccount';
 import { addLog } from '../LogService';
 import { fetchDailySummary } from '../api/dailySummaryApi';
 import {
@@ -46,16 +51,12 @@ import { getMealTypeLabel } from '../../constants/meals';
 import i18n from '../../localization/i18n';
 import { runTasksInBatches } from '../../utils/concurrency';
 import {
-  EXERCISE_FILTER_OWN_PREF,
   WORKOUT_TYPE,
-  removeExerciseData,
+  deleteByKey,
   writeExerciseForDate,
 } from './exerciseWriteback';
 import { loadExerciseWritebackContext } from '../shared/exerciseWritebackContext';
-import {
-  checkInRowsByDate,
-  keysNamingTrackedRecords,
-} from '../shared/bodyWriteback';
+import { checkInRowsByDate } from '../shared/bodyWriteback';
 import {
   HEALTHKIT_BODY_IDENTIFIERS,
   bodyIdentifierFor,
@@ -189,12 +190,14 @@ const hydrationSignature = (descriptors: WaterSampleDescriptor[]): string => {
 // UUIDs that failed are returned (grouped by type) so the caller can carry them forward
 // and retry, rather than orphaning those samples in HealthKit.
 const deleteTrackedByType = async (
+  account: WritebackAccount,
   tracked: Record<string, string[]>
 ): Promise<Record<string, string[]>> => {
   const failed: Record<string, string[]> = {};
   for (const [type, uuids] of Object.entries(tracked)) {
     if (uuids.length === 0) continue;
     try {
+      account.check();
       await deleteObjects(type as SampleTypeIdentifierWriteable, { uuids });
     } catch (error) {
       addLog(
@@ -211,6 +214,7 @@ const deleteTrackedByType = async (
 // correlation UUID + the contained samples' UUIDs) or undefined on failure/undefined
 // result — the caller treats undefined as a failed write.
 const saveFoodCorrelation = async (
+  account: WritebackAccount,
   descriptor: NutrientSampleDescriptor,
   version: number
 ): Promise<CorrelationSample | undefined> => {
@@ -242,6 +246,7 @@ const saveFoodCorrelation = async (
   if (mealLabel) metadata.Meal = mealLabel;
   const samples = descriptor.samples.map((sample) => ({ ...sample, metadata }));
   try {
+    account.check();
     const result = await saveCorrelationSample(
       FOOD_CORRELATION_TYPE,
       samples,
@@ -266,10 +271,12 @@ const saveFoodCorrelation = async (
 };
 
 const saveWaterSample = async (
+  account: WritebackAccount,
   descriptor: WaterSampleDescriptor,
   version: number
 ): Promise<QuantitySample | undefined> => {
   try {
+    account.check();
     const result = await saveQuantitySample(
       descriptor.identifier,
       descriptor.unit,
@@ -292,6 +299,7 @@ const saveWaterSample = async (
 };
 
 const writeNutritionForDate = async (
+  account: WritebackAccount,
   date: string,
   summary: DailySummary,
   version: number
@@ -319,7 +327,8 @@ const writeNutritionForDate = async (
 
   const signature = nutritionSignature(descriptors);
   if (
-    signature === (await loadHealthPreference<string>(nutritionSigKey(date)))
+    signature ===
+    (await loadHealthPreference<string>(account.key(nutritionSigKey(date))))
   ) {
     addLog(`[Writeback] Nutrition ${date}: unchanged — skipped`, 'DEBUG');
     return;
@@ -327,16 +336,16 @@ const writeNutritionForDate = async (
 
   const previous =
     (await loadHealthPreference<Record<string, string[]>>(
-      nutritionUuidsKey(date)
+      account.key(nutritionUuidsKey(date))
     )) ?? {};
-  const failedDeletes = await deleteTrackedByType(previous);
+  const failedDeletes = await deleteTrackedByType(account, previous);
 
   const tracked: Record<string, string[]> = {};
   // A failed delete means an old sample still exists in HealthKit, so the date isn't fully
   // done — start "not succeeded" so the signature is withheld and the next run retries.
   let allSucceeded = Object.keys(failedDeletes).length === 0;
   for (const descriptor of descriptors) {
-    const saved = await saveFoodCorrelation(descriptor, version);
+    const saved = await saveFoodCorrelation(account, descriptor, version);
     if (!saved) {
       allSucceeded = false;
       continue;
@@ -360,9 +369,9 @@ const writeNutritionForDate = async (
   // Always persist the UUID map so the next run can delete what we wrote plus anything we
   // failed to delete. Persist the signature only when every save AND delete succeeded, so
   // a partial failure isn't treated as "done" — the cursor's 1-day overlap reconciles it.
-  await saveHealthPreference(nutritionUuidsKey(date), tracked);
+  await saveHealthPreference(account.key(nutritionUuidsKey(date)), tracked);
   if (allSucceeded) {
-    await saveHealthPreference(nutritionSigKey(date), signature);
+    await saveHealthPreference(account.key(nutritionSigKey(date)), signature);
   }
   addLog(
     `[Writeback] Nutrition ${date}: wrote ${descriptors.length} food(s)`,
@@ -418,6 +427,7 @@ const buildHydrationDescriptors = async (
 };
 
 const writeHydrationForDate = async (
+  account: WritebackAccount,
   date: string,
   summary: DailySummary,
   version: number
@@ -450,18 +460,22 @@ const writeHydrationForDate = async (
 
   const signature = hydrationSignature(descriptors);
   if (
-    signature === (await loadHealthPreference<string>(hydrationSigKey(date)))
+    signature ===
+    (await loadHealthPreference<string>(account.key(hydrationSigKey(date))))
   ) {
     addLog(`[Writeback] Hydration ${date}: unchanged — skipped`, 'DEBUG');
     return;
   }
 
   const previous =
-    (await loadHealthPreference<string[]>(hydrationUuidsKey(date))) ?? [];
+    (await loadHealthPreference<string[]>(
+      account.key(hydrationUuidsKey(date))
+    )) ?? [];
   const tracked: string[] = [];
   let allSucceeded = true;
   if (previous.length > 0) {
     try {
+      account.check();
       await deleteObjects(DIETARY_WATER_IDENTIFIER, { uuids: previous });
     } catch (error) {
       addLog(
@@ -476,14 +490,14 @@ const writeHydrationForDate = async (
   }
 
   for (const descriptor of descriptors) {
-    const saved = await saveWaterSample(descriptor, version);
+    const saved = await saveWaterSample(account, descriptor, version);
     if (saved) tracked.push(saved.uuid);
     else allSucceeded = false;
   }
 
-  await saveHealthPreference(hydrationUuidsKey(date), tracked);
+  await saveHealthPreference(account.key(hydrationUuidsKey(date)), tracked);
   if (allSucceeded) {
-    await saveHealthPreference(hydrationSigKey(date), signature);
+    await saveHealthPreference(account.key(hydrationSigKey(date)), signature);
   }
   addLog(
     `[Writeback] Hydration ${date}: ${descriptors.length} entry(ies) -> wrote ${tracked.length} record(s)`,
@@ -529,6 +543,7 @@ const brushSignature = (descriptors: BrushDescriptor[]): string =>
   );
 
 const writeToothbrushingForDate = async (
+  account: WritebackAccount,
   date: string,
   version: number
 ): Promise<void> => {
@@ -546,18 +561,21 @@ const writeToothbrushingForDate = async (
   const signature = brushSignature(descriptors);
   if (
     signature ===
-    (await loadHealthPreference<string>(toothbrushingSigKey(date)))
+    (await loadHealthPreference<string>(account.key(toothbrushingSigKey(date))))
   ) {
     addLog(`[Writeback] Toothbrushing ${date}: unchanged — skipped`, 'DEBUG');
     return;
   }
 
   const previous =
-    (await loadHealthPreference<string[]>(toothbrushingUuidsKey(date))) ?? [];
+    (await loadHealthPreference<string[]>(
+      account.key(toothbrushingUuidsKey(date))
+    )) ?? [];
   const tracked: string[] = [];
   let allSucceeded = true;
   if (previous.length > 0) {
     try {
+      account.check();
       await deleteObjects(TOOTHBRUSHING_IDENTIFIER, { uuids: previous });
     } catch (error) {
       addLog(
@@ -571,6 +589,7 @@ const writeToothbrushingForDate = async (
 
   for (const descriptor of descriptors) {
     try {
+      account.check();
       const saved = await saveCategorySample(
         TOOTHBRUSHING_IDENTIFIER,
         TOOTHBRUSHING_NOT_APPLICABLE,
@@ -586,9 +605,12 @@ const writeToothbrushingForDate = async (
     }
   }
 
-  await saveHealthPreference(toothbrushingUuidsKey(date), tracked);
+  await saveHealthPreference(account.key(toothbrushingUuidsKey(date)), tracked);
   if (allSucceeded) {
-    await saveHealthPreference(toothbrushingSigKey(date), signature);
+    await saveHealthPreference(
+      account.key(toothbrushingSigKey(date)),
+      signature
+    );
   }
   addLog(
     `[Writeback] Toothbrushing ${date}: ${descriptors.length} brush(es) -> tracking ${tracked.length} record(s)`,
@@ -632,9 +654,14 @@ const writableMetrics = (metrics: WritebackMetric[]): WritebackMetric[] =>
  * other per-date failures are logged and reconciled by the cursor's 1-day overlap. A metric the user hasn't granted is skipped
  * without holding the cursor.
  */
-export const writebackPhase = async (dates: string[]): Promise<boolean> => {
+const runWritebackPhase = async (
+  account: WritebackAccount,
+  dates: string[]
+): Promise<boolean> => {
   const enabled = await Promise.all(
-    WRITEBACK_METRICS.map((m) => loadHealthPreference<boolean>(m.preferenceKey))
+    WRITEBACK_METRICS.map((m) =>
+      loadHealthPreference<boolean>(account.key(m.preferenceKey))
+    )
   );
   const active = WRITEBACK_METRICS.filter((_, i) => enabled[i] === true);
   if (active.length === 0) return true;
@@ -697,7 +724,7 @@ export const writebackPhase = async (dates: string[]): Promise<boolean> => {
     // summary load never holds it back.
     if (writable.some((m) => m.id === 'toothbrushing')) {
       try {
-        await writeToothbrushingForDate(date, version);
+        await writeToothbrushingForDate(account, date, version);
       } catch (error) {
         addLog(
           `[Writeback] Failed Toothbrushing for ${date}: ${message(error)}`,
@@ -707,7 +734,12 @@ export const writebackPhase = async (dates: string[]): Promise<boolean> => {
     }
     if (vo2Metric && vo2Series) {
       try {
-        await writeVo2MaxForDate(date, vo2Series.get(date) ?? null, version);
+        await writeVo2MaxForDate(
+          account,
+          date,
+          vo2Series.get(date) ?? null,
+          version
+        );
       } catch (error) {
         addLog(
           `[Writeback] Failed ${vo2Metric.defaultLabel} for ${date}: ${message(error)}`,
@@ -720,6 +752,7 @@ export const writebackPhase = async (dates: string[]): Promise<boolean> => {
         if (!isHealthKitBodyMetric(metric.id)) continue;
         try {
           await writeBodyMetricForDate(
+            account,
             metric.id,
             date,
             checkIns.get(date),
@@ -753,10 +786,11 @@ export const writebackPhase = async (dates: string[]): Promise<boolean> => {
     for (const metric of diaryMetrics) {
       try {
         if (metric.id === 'nutrition') {
-          await writeNutritionForDate(date, summary, version);
+          await writeNutritionForDate(account, date, summary, version);
         } else if (metric.id === 'exercise') {
           if (exerciseContext) {
             await writeExerciseForDate(
+              account,
               date,
               summary.exerciseSessions ?? [],
               version,
@@ -767,7 +801,7 @@ export const writebackPhase = async (dates: string[]): Promise<boolean> => {
             );
           }
         } else {
-          await writeHydrationForDate(date, summary, version);
+          await writeHydrationForDate(account, date, summary, version);
         }
       } catch (error) {
         addLog(
@@ -782,142 +816,83 @@ export const writebackPhase = async (dates: string[]): Promise<boolean> => {
   return !bodyReadFailed;
 };
 
-/**
- * Cursor-aware entry point called from the sync engine. Computes the date window, runs
- * the writeback phase, and advances the cursor. Callers wrap this in their own
- * try/catch so writeback can't block inbound sync.
- */
-export const runWriteback = async (): Promise<void> => {
-  const dates = computeWritebackDates(await loadLastWritebackTime());
-  const completed = await writebackPhase(dates);
-  if (completed) await saveLastWritebackTime();
-};
+export const writebackPhase = (dates: string[]) =>
+  enqueueWriteback(
+    false,
+    async (account) =>
+      (await runWritebackPhase(account, dates)) && account.current()
+  );
 
-// Every HealthKit sample type writeback creates: the nutrient quantity types, water,
-// and the food correlation itself (deleteObjects is scoped to one type per call).
-const WRITEBACK_DELETE_TYPES: SampleTypeIdentifierWriteable[] = [
-  ...new Set<SampleTypeIdentifierWriteable>([
-    ...DIETARY_WRITE_IDENTIFIERS,
-    DIETARY_WATER_IDENTIFIER,
-    FOOD_CORRELATION_TYPE as SampleTypeIdentifierWriteable,
-    TOOTHBRUSHING_IDENTIFIER,
-  ]),
-];
-
-// Our per-date tracking keys (writeback{Type}{Uuids,Sig}:{YYYY-MM-DD}), optionally
-// restricted to a date range by the key's trailing day.
-const trackingKeysToClear = (
-  keys: readonly string[],
-  range: WritebackDateRange | null
-): string[] =>
-  keys.filter((k) => {
-    if (!k.startsWith(`${HEALTH_PREFERENCE_PREFIX}:writeback`)) return false;
-    if (!k.includes('Uuids:') && !k.includes('Sig:') && !k.includes('Keys:'))
-      return false;
-    if (!range) return true;
-    const day = k.slice(k.lastIndexOf(':') + 1);
-    return day >= range.from && day <= range.to;
+export const runWriteback = () =>
+  enqueueWriteback<void>(undefined, async (account) => {
+    const dates = computeWritebackDates(
+      await loadLastWritebackTime(account.key(''))
+    );
+    if (
+      account.current() &&
+      (await runWritebackPhase(account, dates)) &&
+      account.current()
+    )
+      await saveLastWritebackTime(account.key(''));
   });
 
-const localDayDate = (day: string, endOfDay: boolean): Date => {
-  const [y, m, d] = day.split('-').map(Number);
-  return endOfDay
-    ? new Date(y, m - 1, d, 23, 59, 59, 999)
-    : new Date(y, m - 1, d, 0, 0, 0, 0);
-};
+export const removeWrittenData = (
+  range: WritebackDateRange | null,
+  expected?: WritebackAccount
+) =>
+  enqueueWriteback<WritebackRemovalResult>(
+    { ok: false },
+    async (account) => {
+      if (!range)
+        await Promise.all(
+          WRITEBACK_METRICS.map((m) =>
+            saveHealthPreference(account.key(m.preferenceKey), false)
+          )
+        );
 
-/**
- * Delete samples SparkyFitness wrote to HealthKit. `range` null = full purge (all
- * time) — also turns writeback off, a true rollback; a date range removes just that
- * window and leaves writeback on. Deletes by date range per sample type (a predicate
- * delete, like Health Connect) rather than tracked UUIDs, so it also reaches records
- * orphaned by a lost tracking key (per review). HealthKit only deletes samples we
- * saved, so other apps' and manual data are untouched. Best-effort per type; returns
- * ok=false if any delete failed. Clearing the tracking keys is required, else
- * change-detection would treat a later re-write as "unchanged".
- */
-export const removeWrittenData = async (
-  range: WritebackDateRange | null
-): Promise<WritebackRemovalResult> => {
-  const dateFilter = range
-    ? {
-        startDate: localDayDate(range.from, false),
-        endDate: localDayDate(range.to, true),
-      }
-    : { endDate: new Date() };
-
-  const exerciseRemoved = await removeExerciseData(dateFilter);
-  let ok = exerciseRemoved;
-  // Body measurements (#2465): HealthKit deletes only this app's samples, and
-  // only for a type it may write, so a type never turned on is left out rather
-  // than reported as a failed removal.
-  const deleteTypes: SampleTypeIdentifierWriteable[] = [
-    ...WRITEBACK_DELETE_TYPES,
-    ...HEALTHKIT_BODY_IDENTIFIERS.filter(isAuthorized),
-    ...(isAuthorized(VO2_IDENTIFIER) ? [VO2_IDENTIFIER] : []),
-  ];
-  // A body type without sharing permission cannot be deleted here; the samples
-  // it may hold stay until the permission is back.
-  const skippedBodyUuidPrefixes = [
-    ...HEALTHKIT_BODY_IDENTIFIERS.filter((type) => !isAuthorized(type)).flatMap(
-      (type) => bodyUuidsKeyPrefixFor(type) ?? []
-    ),
-    ...(isAuthorized(VO2_IDENTIFIER) ? [] : [VO2_UUIDS_KEY_PREFIX]),
-  ];
-  const failedBodyUuidPrefixes: string[] = [];
-  for (const type of deleteTypes) {
-    try {
-      await deleteObjects(type, { date: dateFilter });
-    } catch (error) {
-      ok = false;
-      const bodyPrefix =
-        type === VO2_IDENTIFIER
-          ? VO2_UUIDS_KEY_PREFIX
-          : bodyUuidsKeyPrefixFor(type);
-      if (bodyPrefix) failedBodyUuidPrefixes.push(bodyPrefix);
-      addLog(
-        `[Writeback] Failed to delete ${type} records: ${message(error)}`,
-        'WARNING'
+      const ok = await removeTracked(
+        account,
+        HEALTH_PREFERENCE_PREFIX,
+        range,
+        async (name, value) => {
+          if (name === 'NutritionUuids') {
+            if (!value || typeof value !== 'object' || Array.isArray(value))
+              return false;
+            const byType = Object.fromEntries(
+              Object.entries(value).map(([type, ids]) => [
+                type,
+                trackedIds(ids),
+              ])
+            );
+            return (
+              Object.keys(await deleteTrackedByType(account, byType)).length ===
+              0
+            );
+          }
+          const ids = trackedIds(value);
+          if (!ids.length) return true;
+          if (name === 'ExerciseKeys') {
+            for (const key of ids)
+              if (!(await deleteByKey(account, key))) return false;
+            return true;
+          }
+          const type =
+            name === 'HydrationUuids'
+              ? DIETARY_WATER_IDENTIFIER
+              : name === 'ToothbrushingUuids'
+                ? TOOTHBRUSHING_IDENTIFIER
+                : VO2_UUIDS_KEY_PREFIX === `writeback${name}:`
+                  ? VO2_IDENTIFIER
+                  : HEALTHKIT_BODY_IDENTIFIERS.find(
+                      (t) => bodyUuidsKeyPrefixFor(t) === `writeback${name}:`
+                    );
+          if (!type || !isAuthorized(type)) return false;
+          account.check();
+          await deleteObjects(type, { uuids: ids });
+          return true;
+        }
       );
-    }
-  }
-
-  const keys = await AsyncStorage.getAllKeys();
-  // When removing written workouts failed, keep their per-day key lists: they
-  // are what the next sync deletes before rewriting a day, so dropping them
-  // would leave the surviving workouts beside new copies. Signatures are still
-  // cleared, so that sync re-checks the day. Body measurements follow the same
-  // rule per sample type: a type whose delete failed keeps its UUID lists.
-  const candidates = trackingKeysToClear(keys, range);
-  // Skipped body types that still have tracked samples keep those lists, and the
-  // removal is reported incomplete; ones that never held any are a no-op.
-  const survivors = new Set(
-    await keysNamingTrackedRecords(
-      candidates.filter((k) =>
-        skippedBodyUuidPrefixes.some((prefix) => k.includes(prefix))
-      ),
-      (k) => AsyncStorage.getItem(k)
-    )
+      return { ok };
+    },
+    expected
   );
-  const toClear = candidates.filter(
-    (k) =>
-      (exerciseRemoved || !k.includes('writebackExerciseKeys:')) &&
-      !failedBodyUuidPrefixes.some((prefix) => k.includes(prefix)) &&
-      !survivors.has(k)
-  );
-  if (toClear.length > 0) await AsyncStorage.multiRemove(toClear);
-
-  if (!range) {
-    await Promise.all(
-      WRITEBACK_METRICS.map((m) => saveHealthPreference(m.preferenceKey, false))
-    );
-    // Nothing written is left, so the daily totals stop filtering for it.
-    if (ok) await saveHealthPreference(EXERCISE_FILTER_OWN_PREF, false);
-  }
-
-  addLog(
-    `[Writeback] Removed SparkyFitness data from Apple Health (${range ? `${range.from}..${range.to}` : 'all time'})`,
-    'INFO'
-  );
-  return { ok: ok && survivors.size === 0 };
-};

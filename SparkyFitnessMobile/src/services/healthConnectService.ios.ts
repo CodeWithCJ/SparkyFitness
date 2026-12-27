@@ -1,3 +1,4 @@
+import { writebackAccount } from './shared/writebackAccount';
 import { currentAppSource } from '@kingstinct/react-native-healthkit';
 import * as HealthKit from './healthkit/index';
 import * as HealthKitAggregation from './healthkit/dataAggregation';
@@ -143,8 +144,18 @@ export const refreshEnabledMetricPermissions = async (
 };
 
 /** Every permission currently enabled (read metrics + writeback), read from storage. */
-export const loadAllEnabledPermissions = (): Promise<PermissionRequest[]> =>
-  loadAllEnabledPermissionsShared(loadHealthPreference);
+export const loadAllEnabledPermissions = async (): Promise<
+  PermissionRequest[]
+> => {
+  const account = await writebackAccount();
+  return loadAllEnabledPermissionsShared(<T>(key: string) =>
+    key.startsWith('writeback')
+      ? account?.current()
+        ? loadHealthPreference<T>(account.key(key))
+        : Promise.resolve(null)
+      : loadHealthPreference<T>(key)
+  );
+};
 
 // Background delivery (iOS only)
 export {

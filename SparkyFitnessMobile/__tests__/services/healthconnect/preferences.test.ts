@@ -17,6 +17,13 @@ jest.mock('../../../src/services/LogService', () => ({
 const mockAsyncStorage = AsyncStorage as jest.Mocked<typeof AsyncStorage>;
 const mockAddLog = addLog as jest.Mock;
 
+it('reports an unpersisted opt-out so a purge cannot claim success', async () => {
+  mockAsyncStorage.setItem.mockRejectedValueOnce(new Error('Storage full'));
+  await expect(
+    saveHealthPreference('wb:owner:writebackWeightEnabled', false)
+  ).rejects.toThrow('Could not save writeback preference');
+});
+
 describe('preferences', () => {
   beforeEach(async () => {
     jest.clearAllMocks();

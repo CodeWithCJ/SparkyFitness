@@ -1,3 +1,4 @@
+import { writebackAccount } from './shared/writebackAccount';
 import * as HealthConnect from './healthconnect/index';
 import * as HealthConnectAggregation from './healthconnect/dataAggregation';
 import * as HealthConnectTransformation from './healthconnect/dataTransformation';
@@ -127,8 +128,18 @@ export const refreshEnabledMetricPermissions = async (
   });
 
 /** Every permission currently enabled (read metrics + writeback), read from storage. */
-export const loadAllEnabledPermissions = (): Promise<PermissionRequest[]> =>
-  loadAllEnabledPermissionsShared(loadHealthPreference);
+export const loadAllEnabledPermissions = async (): Promise<
+  PermissionRequest[]
+> => {
+  const account = await writebackAccount();
+  return loadAllEnabledPermissionsShared(<T>(key: string) =>
+    key.startsWith('writeback')
+      ? account?.current()
+        ? loadHealthPreference<T>(account.key(key))
+        : Promise.resolve(null)
+      : loadHealthPreference<T>(key)
+  );
+};
 
 // Locked-device detection stubs for Android (iOS-only feature)
 export const resetDatabaseInaccessibleCount = (): void => {};

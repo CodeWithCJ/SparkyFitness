@@ -1,5 +1,5 @@
+import type { WritebackAccount } from '../shared/writebackAccount';
 import {
-  deleteRecordsByTimeRange,
   deleteRecordsByUuids,
   insertRecords,
   readRecords,
@@ -47,9 +47,6 @@ export const EXERCISE_RECORD_TYPES = [
   'Distance',
 ] as const;
 type ExerciseRecordType = (typeof EXERCISE_RECORD_TYPES)[number];
-
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
 
 /** The UTC offset `timezone` has at `instant`, as Health Connect's { totalSeconds }. */
 export const zoneOffsetAt = (
@@ -300,6 +297,7 @@ const isGranted = (
  * previous ids tracked, so the next run replaces them.
  */
 export const writeExerciseForDate = async (
+  account: WritebackAccount,
   date: string,
   sessions: readonly ExerciseSessionResponse[],
   version: number,
@@ -345,7 +343,10 @@ export const writeExerciseForDate = async (
       ...exerciseWritesProjection(writes),
     ].join('|')
   );
-  if (signature === (await loadHealthPreference<string>(sigKey(date)))) {
+  if (
+    signature ===
+    (await loadHealthPreference<string>(account.key(sigKey(date))))
+  ) {
     addLog(`[Writeback] Exercise ${date}: unchanged — skipped`, 'DEBUG');
     return;
   }
@@ -364,7 +365,7 @@ export const writeExerciseForDate = async (
   // The stored signature stops describing Health Connect once anything below
   // is deleted, so clear it first: a failed insert then leaves the day to be
   // rewritten next run instead of looking unchanged.
-  await saveHealthPreference(sigKey(date), null);
+  await saveHealthPreference(account.key(sigKey(date)), null);
   // Set before inserting: records that land while a later insert fails must
   // already be left out of the daily totals.
   if (writes.length > 0) {
@@ -372,10 +373,12 @@ export const writeExerciseForDate = async (
   }
   for (const type of EXERCISE_RECORD_TYPES) {
     const previous =
-      (await loadHealthPreference<string[]>(idsKey(type, date))) ?? [];
+      (await loadHealthPreference<string[]>(account.key(idsKey(type, date)))) ??
+      [];
     if (previous.length > 0) {
+      account.check();
       await deleteRecordsByUuids(type, [], previous);
-      await saveHealthPreference(idsKey(type, date), []);
+      await saveHealthPreference(account.key(idsKey(type, date)), []);
     }
   }
   for (const type of EXERCISE_RECORD_TYPES) {
@@ -389,44 +392,18 @@ export const writeExerciseForDate = async (
     ) {
       continue;
     }
+    account.check();
     await insertRecords(records);
     await saveHealthPreference(
-      idsKey(type, date),
+      account.key(idsKey(type, date)),
       records
         .map((r) => r.metadata?.clientRecordId)
         .filter((id): id is string => id != null)
     );
   }
-  await saveHealthPreference(sigKey(date), signature);
+  await saveHealthPreference(account.key(sigKey(date)), signature);
   addLog(
     `[Writeback] Exercise ${date}: wrote ${writes.length} session(s)`,
     'INFO'
   );
-};
-
-/**
- * Remove written sessions, energy and distance. Health Connect only deletes
- * records this app authored. Returns false if any delete failed.
- */
-export const removeExerciseData = async (filter: {
-  operator: 'between' | 'before';
-  startTime?: string;
-  endTime: string;
-}): Promise<boolean> => {
-  let ok = true;
-  for (const type of EXERCISE_RECORD_TYPES) {
-    try {
-      await deleteRecordsByTimeRange(
-        type,
-        filter as Parameters<typeof deleteRecordsByTimeRange>[1]
-      );
-    } catch (error) {
-      ok = false;
-      addLog(
-        `[Writeback] Failed to delete written ${type} records: ${message(error)}`,
-        'ERROR'
-      );
-    }
-  }
-  return ok;
 };

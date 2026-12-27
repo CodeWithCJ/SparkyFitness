@@ -488,202 +488,58 @@ describe('runWriteback (cursor)', () => {
   });
 });
 
-describe('removeWrittenData (body measurements)', () => {
-  it('keeps tracked UUIDs of a body type whose sharing permission is gone, and reports it incomplete', async () => {
+describe('removeWrittenData', () => {
+  const key = '@HealthKit:writebackBodyWeightUuids:2026-06-01';
+  beforeEach(async () => {
     await AsyncStorage.clear();
+    await AsyncStorage.setItem(key, JSON.stringify(['mine']));
     await AsyncStorage.setItem(
-      '@HealthKit:writebackBodyWeightUuids:2026-06-01',
-      JSON.stringify(['uuid-weight'])
+      key.replace('06-01', '06-02'),
+      JSON.stringify(['tomorrow'])
     );
     await AsyncStorage.setItem(
-      '@HealthKit:writebackBodyWeightSig:2026-06-01',
-      '"sig"'
+      key.replace(':writeback', ':someone-else:writeback'),
+      JSON.stringify(['theirs'])
     );
-    // Height was never turned on: an empty list is not a sample left behind.
-    await AsyncStorage.setItem(
-      '@HealthKit:writebackBodyHeightUuids:2026-06-01',
-      JSON.stringify([])
-    );
-    mockAuthStatus.mockReturnValue(SHARING_DENIED); // sharing taken away
-
-    const result = await removeWrittenData(null);
-    expect(result).toEqual({ ok: false });
-    expect(mockDeleteObjects).not.toHaveBeenCalledWith(
-      'HKQuantityTypeIdentifierBodyMass',
-      expect.anything()
-    );
-
-    const remaining = await AsyncStorage.getAllKeys();
-    expect(remaining).toContain(
-      '@HealthKit:writebackBodyWeightUuids:2026-06-01'
-    );
-    expect(remaining).not.toContain(
-      '@HealthKit:writebackBodyWeightSig:2026-06-01'
-    );
-    expect(remaining).not.toContain(
-      '@HealthKit:writebackBodyHeightUuids:2026-06-01'
-    );
+    mockAuthStatus.mockReturnValue(SHARING_AUTHORIZED);
   });
-
-  it('keeps UUID lists when deleting that type fails, and clears only its signature', async () => {
-    await AsyncStorage.clear();
-    await AsyncStorage.setItem(
-      '@HealthKit:writebackBodyWeightUuids:2026-06-01',
-      JSON.stringify(['uuid-weight'])
-    );
-    await AsyncStorage.setItem(
-      '@HealthKit:writebackBodyWeightSig:2026-06-01',
-      '"sig"'
-    );
-    await AsyncStorage.setItem(
-      '@HealthKit:writebackBodyBodyFatUuids:2026-06-01',
-      JSON.stringify(['uuid-fat'])
-    );
-    mockDeleteObjects.mockImplementation((type: string) =>
-      type === 'HKQuantityTypeIdentifierBodyMass'
-        ? Promise.reject(new Error('denied'))
-        : Promise.resolve(1)
-    );
-
-    const result = await removeWrittenData(null);
-    expect(result).toEqual({ ok: false });
-
-    const remaining = await AsyncStorage.getAllKeys();
-    // Weight failed: the next write still needs the UUIDs to delete the survivor.
-    expect(remaining).toContain(
-      '@HealthKit:writebackBodyWeightUuids:2026-06-01'
-    );
-    expect(remaining).not.toContain(
-      '@HealthKit:writebackBodyWeightSig:2026-06-01'
-    );
-    // Body fat succeeded: both keys go.
-    expect(remaining).not.toContain(
-      '@HealthKit:writebackBodyBodyFatUuids:2026-06-01'
-    );
-    mockDeleteObjects.mockReset();
-    mockDeleteObjects.mockResolvedValue(1);
-  });
-});
-
-describe('removeWrittenData (cleanup)', () => {
-  it('keeps exercise key lists when deleting written workouts fails', async () => {
-    await AsyncStorage.clear();
-    await AsyncStorage.setItem(
-      '@HealthKit:writebackExerciseKeys:2026-06-01',
-      JSON.stringify(['sparky-exercise-individual-e1'])
-    );
-    await AsyncStorage.setItem(
-      '@HealthKit:writebackExerciseSig:2026-06-01',
-      '"sig"'
-    );
-    // The exercise removal deletes by marker (an AND filter); fail those.
-    mockDeleteObjects.mockImplementation((_type: string, filter: object) =>
-      'AND' in filter ? Promise.reject(new Error('locked')) : Promise.resolve(0)
-    );
-
-    const result = await removeWrittenData(null);
-    expect(result).toEqual({ ok: false });
-
-    const remaining = await AsyncStorage.getAllKeys();
-    expect(remaining).toContain('@HealthKit:writebackExerciseKeys:2026-06-01');
-    expect(remaining).not.toContain(
-      '@HealthKit:writebackExerciseSig:2026-06-01'
-    );
-    mockDeleteObjects.mockReset();
-    mockDeleteObjects.mockResolvedValue(0);
-  });
-
-  it('full purge: range-deletes each type all-time, clears tracking, disables writeback', async () => {
-    await AsyncStorage.clear();
-    await AsyncStorage.setItem(
-      '@HealthKit:writebackNutritionUuids:2026-06-01',
-      JSON.stringify({ [ENERGY]: ['u1'] })
-    );
-    await AsyncStorage.setItem(
-      '@HealthKit:writebackHydrationSig:2026-06-15',
-      '"sig"'
-    );
-    await AsyncStorage.setItem('@HealthKit:syncDuration', '"daily"'); // unrelated — must survive
-
-    const result = await removeWrittenData(null);
-    expect(result).toEqual({ ok: true });
-
-    // Predicate (range) delete per sample type — catches orphans, not just tracked UUIDs.
-    const allTime = {
-      date: expect.objectContaining({ endDate: expect.any(Date) }),
-    };
-    expect(mockDeleteObjects).toHaveBeenCalledWith(ENERGY, allTime);
-    expect(mockDeleteObjects).toHaveBeenCalledWith(WATER, allTime);
-    expect(mockDeleteObjects).toHaveBeenCalledWith(FOOD_CORRELATION, allTime);
-    // Body types are removed only where the app may write them (all here).
+  it('limits removal to tracked IDs within the day range and leaves switches enabled', async () => {
+    expect(
+      await removeWrittenData({ from: '2026-06-01', to: '2026-06-01' })
+    ).toEqual({ ok: true });
     expect(mockDeleteObjects).toHaveBeenCalledWith(
       'HKQuantityTypeIdentifierBodyMass',
-      allTime
+      { uuids: ['mine'] }
     );
-
-    const remaining = await AsyncStorage.getAllKeys();
-    expect(remaining).not.toContain(
-      '@HealthKit:writebackNutritionUuids:2026-06-01'
-    );
-    expect(remaining).not.toContain(
-      '@HealthKit:writebackHydrationSig:2026-06-15'
-    );
-    expect(remaining).toContain('@HealthKit:syncDuration');
-
-    expect(mockSavePref).toHaveBeenCalledWith(
-      'writebackNutritionEnabled',
-      false
-    );
-    expect(mockSavePref).toHaveBeenCalledWith(
-      'writebackHydrationEnabled',
-      false
-    );
-  });
-
-  it('date range: range-deletes with start+end, clears only in-range tracking, keeps writeback on', async () => {
-    await AsyncStorage.clear();
-    await AsyncStorage.setItem(
-      '@HealthKit:writebackNutritionUuids:2026-06-10',
-      JSON.stringify({ [ENERGY]: ['in'] })
-    );
-    await AsyncStorage.setItem(
-      '@HealthKit:writebackNutritionUuids:2026-06-20',
-      JSON.stringify({ [ENERGY]: ['out'] })
-    );
-
-    const result = await removeWrittenData({
-      from: '2026-06-08',
-      to: '2026-06-12',
-    });
-    expect(result).toEqual({ ok: true });
-    expect(mockDeleteObjects).toHaveBeenCalledWith(WATER, {
-      date: expect.objectContaining({
-        startDate: expect.any(Date),
-        endDate: expect.any(Date),
-      }),
-    });
-
-    const remaining = await AsyncStorage.getAllKeys();
-    expect(remaining).not.toContain(
-      '@HealthKit:writebackNutritionUuids:2026-06-10'
-    ); // in range → cleared
-    expect(remaining).toContain(
-      '@HealthKit:writebackNutritionUuids:2026-06-20'
-    ); // out of range → kept
+    expect(await AsyncStorage.getItem(key)).toBeNull();
+    expect(
+      await AsyncStorage.getItem(key.replace('06-01', '06-02'))
+    ).not.toBeNull();
+    expect(
+      await AsyncStorage.getItem(
+        key.replace(':writeback', ':someone-else:writeback')
+      )
+    ).not.toBeNull();
     expect(mockSavePref).not.toHaveBeenCalledWith(
-      'writebackNutritionEnabled',
+      'writebackWeightEnabled',
       false
     );
   });
-
-  it('reports partial failure (ok=false) when a delete throws', async () => {
-    await AsyncStorage.clear();
+  it('keeps failed IDs for retry, clears stale signatures and disables switches on full removal', async () => {
+    const sig = key.replace('Uuids:', 'Sig:');
+    await AsyncStorage.setItem(sig, JSON.stringify('last'));
     mockDeleteObjects.mockRejectedValueOnce(new Error('denied'));
-    const result = await removeWrittenData(null);
-    expect(result).toEqual({ ok: false });
+    expect(await removeWrittenData(null)).toEqual({ ok: false });
+    expect(await AsyncStorage.getItem(key)).not.toBeNull();
+    expect(await AsyncStorage.getItem(sig)).toBeNull();
+    expect(mockSavePref).toHaveBeenCalledWith('writebackWeightEnabled', false);
+  });
+  it('does not discard tracked records after write permission is revoked', async () => {
+    mockAuthStatus.mockReturnValue(SHARING_DENIED);
+    expect(await removeWrittenData(null)).toEqual({ ok: false });
+    expect(await AsyncStorage.getItem(key)).not.toBeNull();
   });
 });
-
 describe('toothbrushing writeback', () => {
   const {
     fetchOralCareSessions,
@@ -761,13 +617,6 @@ describe('toothbrushing writeback', () => {
     await writebackPhase(['2026-06-01']);
     expect(mockSaveCategory).not.toHaveBeenCalled();
   });
-
-  it('removes written brushes with the rest of the written data', async () => {
-    prefs({});
-    (AsyncStorage.getAllKeys as jest.Mock).mockResolvedValue([]);
-    await removeWrittenData(null);
-    expect(mockDeleteObjects).toHaveBeenCalledWith(BRUSH, expect.anything());
-  });
 });
 
 describe('estimated VO2 max write-back', () => {
@@ -843,39 +692,10 @@ describe('estimated VO2 max write-back', () => {
     expect(mockDeleteObjects).toHaveBeenCalledWith(VO2, { uuids: ['vo2-1'] });
     expect(mockSaveQuantity).toHaveBeenCalledTimes(1);
   });
-
-  it('removal deletes the VO2 max samples it may delete', async () => {
-    prefs({});
-    (AsyncStorage.getAllKeys as jest.Mock).mockResolvedValue([]);
-    await removeWrittenData(null);
-    expect(mockDeleteObjects).toHaveBeenCalledWith(VO2, expect.anything());
-  });
-
-  it('removal keeps tracked UUIDs of a VO2 max type whose sharing permission is gone', async () => {
-    await AsyncStorage.clear();
-    await AsyncStorage.setItem(
-      '@HealthKit:writebackVo2MaxUuids:2026-06-01',
-      JSON.stringify(['vo2-1'])
-    );
-    await AsyncStorage.setItem(
-      '@HealthKit:writebackVo2MaxSig:2026-06-01',
-      '"sig"'
-    );
-    // An earlier test leaves getAllKeys stubbed empty; name the keys here.
-    (AsyncStorage.getAllKeys as jest.Mock).mockResolvedValueOnce([
-      '@HealthKit:writebackVo2MaxUuids:2026-06-01',
-      '@HealthKit:writebackVo2MaxSig:2026-06-01',
-    ]);
-    mockAuthStatus.mockReturnValue(SHARING_DENIED);
-    const result = await removeWrittenData(null);
-    expect(result).toEqual({ ok: false });
-    expect(mockDeleteObjects).not.toHaveBeenCalledWith(VO2, expect.anything());
-    // The UUID list is kept for the next write; only the signature is cleared.
-    expect(
-      await AsyncStorage.getItem('@HealthKit:writebackVo2MaxUuids:2026-06-01')
-    ).toBe(JSON.stringify(['vo2-1']));
-    expect(
-      await AsyncStorage.getItem('@HealthKit:writebackVo2MaxSig:2026-06-01')
-    ).toBeNull();
-  });
 });
+
+jest.mock('../../../src/services/shared/writebackAccount', () => ({
+  ...jest.requireActual('../../../src/services/shared/writebackAccount'),
+  enqueueWriteback: (_skip: unknown, run: (arg: unknown) => unknown) =>
+    run({ key: (name: string) => name, current: () => true, check: () => {} }),
+}));

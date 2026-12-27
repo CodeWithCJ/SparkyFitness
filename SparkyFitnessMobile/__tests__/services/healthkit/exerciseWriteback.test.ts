@@ -1,3 +1,8 @@
+const account = {
+  key: (name: string) => name,
+  current: () => true,
+  check: () => {},
+};
 import {
   authorizationStatusFor,
   deleteObjects,
@@ -12,7 +17,6 @@ import {
 import {
   buildWorkoutSave,
   exerciseWriteTypes,
-  removeExerciseData,
   writeExerciseForDate,
 } from '../../../src/services/healthkit/exerciseWriteback';
 import { EXERCISE_WRITEBACK_METADATA_KEY } from '../../../src/services/healthkit/dataTransformation';
@@ -139,7 +143,7 @@ describe('buildWorkoutSave', () => {
 
 describe('writeExerciseForDate', () => {
   it('saves a logged walk and tracks its key', async () => {
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
     expect(mockSave).toHaveBeenCalledTimes(1);
     expect(store[`writebackExerciseKeys:${DAY}`]).toEqual([
       `sparky-exercise-individual-e1@${DAY}`,
@@ -148,18 +152,24 @@ describe('writeExerciseForDate', () => {
   });
 
   it('skips an unchanged day without touching Apple Health', async () => {
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
     mockSave.mockClear();
     mockDelete.mockClear();
-    await writeExerciseForDate(DAY, [walk()], 2, context);
+    await writeExerciseForDate(account, DAY, [walk()], 2, context);
     expect(mockSave).not.toHaveBeenCalled();
     expect(mockDelete).not.toHaveBeenCalled();
   });
 
   it('replaces an edited session by deleting its marker first', async () => {
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
     mockSave.mockClear();
-    await writeExerciseForDate(DAY, [walk({ distance: 3 })], 2, context);
+    await writeExerciseForDate(
+      account,
+      DAY,
+      [walk({ distance: 3 })],
+      2,
+      context
+    );
     expect(mockDelete).toHaveBeenCalledWith(
       'HKWorkoutTypeIdentifier',
       expect.objectContaining({
@@ -173,9 +183,9 @@ describe('writeExerciseForDate', () => {
   });
 
   it('removes a session deleted in Sparky', async () => {
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
     mockSave.mockClear();
-    await writeExerciseForDate(DAY, [], 2, context);
+    await writeExerciseForDate(account, DAY, [], 2, context);
     expect(mockDelete).toHaveBeenCalled();
     expect(mockSave).not.toHaveBeenCalled();
     expect(store[`writebackExerciseKeys:${DAY}`]).toEqual([]);
@@ -190,7 +200,7 @@ describe('writeExerciseForDate', () => {
         sourceRevision: { source: { name: 'SparkyFitness Watch' } },
       },
     ]);
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
     expect(mockSave).not.toHaveBeenCalled();
   });
 
@@ -204,7 +214,7 @@ describe('writeExerciseForDate', () => {
         sourceRevision: { source: { name: 'SparkyFitness' } },
       },
     ]);
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
     expect(mockSave).not.toHaveBeenCalled();
   });
 
@@ -217,7 +227,7 @@ describe('writeExerciseForDate', () => {
         sourceRevision: { source: { name: 'SparkyFitness' } },
       },
     ]);
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
     expect(mockSave).toHaveBeenCalledTimes(1);
   });
 
@@ -225,7 +235,7 @@ describe('writeExerciseForDate', () => {
     store.writebackWatchRunEntryIds = ['e1'];
     // The watch's own workout has not reached this phone's Health yet.
     mockQuery.mockResolvedValue([]);
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
     expect(mockSave).not.toHaveBeenCalled();
   });
 
@@ -235,14 +245,15 @@ describe('writeExerciseForDate', () => {
       store.writebackWatchRunEntryIds = ['e1'];
       return Promise.resolve([]);
     });
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    const scoped = { ...account, key: (name: string) => 'wb:owner:' + name };
+    await writeExerciseForDate(scoped, DAY, [walk()], 1, context);
     expect(mockSave).not.toHaveBeenCalled();
-    expect(store[`writebackExerciseKeys:${DAY}`]).toEqual([]);
+    expect(store[scoped.key(`writebackExerciseKeys:${DAY}`)]).toEqual([]);
   });
 
   it('still writes a walk logged on the phone when a watch run is remembered', async () => {
     store.writebackWatchRunEntryIds = ['some-other-entry'];
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
     expect(mockSave).toHaveBeenCalledTimes(1);
   });
 
@@ -256,21 +267,21 @@ describe('writeExerciseForDate', () => {
         },
       },
     ]);
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
     expect(mockSave).toHaveBeenCalledTimes(1);
   });
 
   it('writes nothing when Apple Health workouts cannot be read', async () => {
     mockQuery.mockRejectedValue(new Error('locked'));
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
     expect(mockSave).not.toHaveBeenCalled();
     expect(store[`writebackExerciseSig:${DAY}`]).toBeUndefined();
   });
 
   it('keeps a key whose delete failed so the next run retries it', async () => {
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
     mockDelete.mockRejectedValue(new Error('nope'));
-    await writeExerciseForDate(DAY, [], 2, context);
+    await writeExerciseForDate(account, DAY, [], 2, context);
     expect(store[`writebackExerciseKeys:${DAY}`]).toEqual([
       `sparky-exercise-individual-e1@${DAY}`,
     ]);
@@ -279,7 +290,7 @@ describe('writeExerciseForDate', () => {
     mockAuthStatus.mockImplementation((type: string) =>
       type === 'HKQuantityTypeIdentifierActiveEnergyBurned' ? 1 : 2
     );
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
     const types = (mockSave.mock.calls[0][1] as { quantityType: string }[]).map(
       (q) => q.quantityType
     );
@@ -288,16 +299,17 @@ describe('writeExerciseForDate', () => {
 
     mockSave.mockClear();
     mockAuthStatus.mockReturnValue(2);
-    await writeExerciseForDate(DAY, [walk()], 2, context);
+    await writeExerciseForDate(account, DAY, [walk()], 2, context);
     expect(mockSave).toHaveBeenCalledTimes(1);
   });
 
   it('scopes the marker to the day, so a move never deletes the new copy', async () => {
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
     expect(store[`writebackExerciseKeys:${DAY}`]).toEqual([
       `sparky-exercise-individual-e1@${DAY}`,
     ]);
     await writeExerciseForDate(
+      account,
       '2026-06-02',
       [walk({ entry_date: '2026-06-02' })],
       1,
@@ -309,30 +321,23 @@ describe('writeExerciseForDate', () => {
   });
 
   it('clears the signature before deleting, so a failed save is retried', async () => {
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
     expect(store[`writebackExerciseSig:${DAY}`]).toEqual(expect.any(String));
     mockSave.mockRejectedValue(new Error('locked'));
-    await writeExerciseForDate(DAY, [walk({ distance: 3 })], 2, context);
+    await writeExerciseForDate(
+      account,
+      DAY,
+      [walk({ distance: 3 })],
+      2,
+      context
+    );
     expect(mockDelete).toHaveBeenCalled();
     expect(store[`writebackExerciseSig:${DAY}`]).toBeNull();
   });
 
   it('marks own writes for filtering before the save is attempted', async () => {
     mockSave.mockRejectedValue(new Error('locked'));
-    await writeExerciseForDate(DAY, [walk()], 1, context);
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
     expect(store.writebackExerciseFilterOwn).toBe(true);
-  });
-});
-
-describe('removeExerciseData', () => {
-  it('deletes only objects carrying the write-back marker', async () => {
-    await removeExerciseData({ endDate: new Date() });
-    for (const [, filter] of mockDelete.mock.calls) {
-      expect(filter.AND).toEqual(
-        expect.arrayContaining([
-          { metadata: { withMetadataKey: EXERCISE_WRITEBACK_METADATA_KEY } },
-        ])
-      );
-    }
   });
 });

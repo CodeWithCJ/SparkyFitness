@@ -1,8 +1,12 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  enqueueWriteback,
+  recordIds as trackedIds,
+  removeTracked,
+  type WritebackAccount,
+} from '../shared/writebackAccount';
 import {
   insertRecords,
   deleteRecordsByUuids,
-  deleteRecordsByTimeRange,
   getGrantedPermissions,
   MindfulnessSessionType as HcMindfulnessSessionType,
   type HealthConnectRecord,
@@ -35,15 +39,11 @@ import {
   type WritebackRemovalResult,
 } from '../../WritebackMetrics';
 import {
-  EXERCISE_FILTER_OWN_PREF,
-  removeExerciseData,
+  EXERCISE_RECORD_TYPES,
   writeExerciseForDate,
 } from './exerciseWriteback';
 import { loadExerciseWritebackContext } from '../shared/exerciseWritebackContext';
-import {
-  checkInRowsByDate,
-  keysNamingTrackedRecords,
-} from '../shared/bodyWriteback';
+import { checkInRowsByDate } from '../shared/bodyWriteback';
 import {
   HEALTH_CONNECT_BODY_RECORD_TYPES,
   bodyIdsKeyPrefixFor,
@@ -75,19 +75,24 @@ const writtenIdsKey = (recordType: string, date: string): string =>
   `writeback${recordType}Ids:${date}`;
 
 const loadWrittenIds = async (
+  account: WritebackAccount,
   recordType: string,
   date: string
 ): Promise<string[]> =>
-  (await loadHealthPreference<string[]>(writtenIdsKey(recordType, date))) ?? [];
+  (await loadHealthPreference<string[]>(
+    account.key(writtenIdsKey(recordType, date))
+  )) ?? [];
 
 // Persisted AFTER the insert resolves. A crash in that gap orphans the just-written
 // records (the next run can't find them to delete) — a rare, self-correcting-on-edit
 // tradeoff we accept rather than a write-ahead log.
 const saveWrittenIds = (
+  account: WritebackAccount,
   recordType: string,
   date: string,
   ids: string[]
-): Promise<void> => saveHealthPreference(writtenIdsKey(recordType, date), ids);
+): Promise<void> =>
+  saveHealthPreference(account.key(writtenIdsKey(recordType, date)), ids);
 
 // Content signature of the last successful write for a date, so an unchanged day can
 // be skipped entirely (no delete/insert) — Health Connect rate-limits writes, and
@@ -96,17 +101,24 @@ const writtenSignatureKey = (recordType: string, date: string): string =>
   `writeback${recordType}Sig:${date}`;
 
 const loadWrittenSignature = (
+  account: WritebackAccount,
   recordType: string,
   date: string
 ): Promise<string | null> =>
-  loadHealthPreference<string>(writtenSignatureKey(recordType, date));
+  loadHealthPreference<string>(
+    account.key(writtenSignatureKey(recordType, date))
+  );
 
 const saveWrittenSignature = (
+  account: WritebackAccount,
   recordType: string,
   date: string,
   signature: string
 ): Promise<void> =>
-  saveHealthPreference(writtenSignatureKey(recordType, date), signature);
+  saveHealthPreference(
+    account.key(writtenSignatureKey(recordType, date)),
+    signature
+  );
 
 // Deterministic replace: delete the exact ids we wrote last run, then insert this
 // run's records (which carry brand-new, version-suffixed clientRecordIds — see
@@ -115,14 +127,17 @@ const saveWrittenSignature = (
 // a stable id we just deleted is rejected (HC tombstones deleted clientRecordIds).
 // Fresh ids each run sidestep both. Mirrors the read/Garmin provider pattern.
 const replaceTrackedRecords = async (
+  account: WritebackAccount,
   previousIds: string[],
   recordType: 'Nutrition' | 'Hydration' | 'MindfulnessSession',
   records: HealthConnectRecord[]
 ): Promise<void> => {
   if (previousIds.length > 0) {
+    account.check();
     await deleteRecordsByUuids(recordType, [], previousIds);
   }
   if (records.length > 0) {
+    account.check();
     await insertRecords(records);
   }
 };
@@ -175,6 +190,7 @@ const writableMetrics = (
   });
 
 const writeNutritionForDate = async (
+  account: WritebackAccount,
   date: string,
   summary: DailySummary,
   version: number
@@ -190,18 +206,19 @@ const writeNutritionForDate = async (
     .filter((r): r is NonNullable<typeof r> => r !== null);
 
   const signature = recordsSignature(records);
-  if (signature === (await loadWrittenSignature('Nutrition', date))) {
+  if (signature === (await loadWrittenSignature(account, 'Nutrition', date))) {
     addLog(`[Writeback] Nutrition ${date}: unchanged — skipped`, 'DEBUG');
     return;
   }
 
   await replaceTrackedRecords(
-    await loadWrittenIds('Nutrition', date),
+    account,
+    await loadWrittenIds(account, 'Nutrition', date),
     'Nutrition',
     records
   );
-  await saveWrittenIds('Nutrition', date, recordIds(records));
-  await saveWrittenSignature('Nutrition', date, signature);
+  await saveWrittenIds(account, 'Nutrition', date, recordIds(records));
+  await saveWrittenSignature(account, 'Nutrition', date, signature);
   addLog(
     `[Writeback] Nutrition ${date}: wrote ${records.length} record(s)`,
     'INFO'
@@ -250,6 +267,7 @@ const buildHydrationRecords = async (
 };
 
 const writeHydrationForDate = async (
+  account: WritebackAccount,
   date: string,
   summary: DailySummary,
   version: number
@@ -279,18 +297,19 @@ const writeHydrationForDate = async (
   }
 
   const signature = recordsSignature(records);
-  if (signature === (await loadWrittenSignature('Hydration', date))) {
+  if (signature === (await loadWrittenSignature(account, 'Hydration', date))) {
     addLog(`[Writeback] Hydration ${date}: unchanged — skipped`, 'DEBUG');
     return;
   }
 
   await replaceTrackedRecords(
-    await loadWrittenIds('Hydration', date),
+    account,
+    await loadWrittenIds(account, 'Hydration', date),
     'Hydration',
     records
   );
-  await saveWrittenIds('Hydration', date, recordIds(records));
-  await saveWrittenSignature('Hydration', date, signature);
+  await saveWrittenIds(account, 'Hydration', date, recordIds(records));
+  await saveWrittenSignature(account, 'Hydration', date, signature);
   addLog(
     `[Writeback] Hydration ${date}: wrote ${records.length} record(s)`,
     'INFO'
@@ -328,6 +347,7 @@ const mapSparkyMindfulnessTypeToHc = (sessionType?: string | null): number => {
 };
 
 const writeMindfulnessForDate = async (
+  account: WritebackAccount,
   date: string,
   version: number
 ): Promise<void> => {
@@ -413,29 +433,37 @@ const writeMindfulnessForDate = async (
       };
     })
   );
-  const previousSig = await loadWrittenSignature('MindfulnessSession', date);
+  const previousSig = await loadWrittenSignature(
+    account,
+    'MindfulnessSession',
+    date
+  );
   if (previousSig === sig) {
     addLog(`[Writeback] Mindfulness ${date}: unchanged — skipped`, 'DEBUG');
     return;
   }
 
-  const previousIds = await loadWrittenIds('MindfulnessSession', date);
-  await replaceTrackedRecords(previousIds, 'MindfulnessSession', records);
+  const previousIds = await loadWrittenIds(account, 'MindfulnessSession', date);
+  await replaceTrackedRecords(
+    account,
+    previousIds,
+    'MindfulnessSession',
+    records
+  );
   await saveWrittenIds(
+    account,
     'MindfulnessSession',
     date,
     records
       .map((r) => r.metadata?.clientRecordId)
       .filter((id): id is string => typeof id === 'string')
   );
-  await saveWrittenSignature('MindfulnessSession', date, sig);
+  await saveWrittenSignature(account, 'MindfulnessSession', date, sig);
   addLog(
     `[Writeback] Mindfulness ${date}: wrote ${records.length} record(s)`,
     'INFO'
   );
 };
-
-let writebackPhaseQueue: Promise<boolean> = Promise.resolve(true);
 
 /**
  * Runs the outbound phase across `dates`. Returns true when every enabled metric
@@ -448,18 +476,14 @@ let writebackPhaseQueue: Promise<boolean> = Promise.resolve(true);
  * Serialized through a module-level queue so overlapping foreground/background
  * syncs never race on loadWrittenIds / saveWrittenIds and duplicate records (#3413).
  */
-export const writebackPhase = (dates: string[]): Promise<boolean> => {
-  const next = writebackPhaseQueue.then(
-    () => runWritebackPhase(dates),
-    () => runWritebackPhase(dates)
-  );
-  writebackPhaseQueue = next;
-  return next;
-};
-
-const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
+const runWritebackPhase = async (
+  account: WritebackAccount,
+  dates: string[]
+): Promise<boolean> => {
   const enabled = await Promise.all(
-    WRITEBACK_METRICS.map((m) => loadHealthPreference<boolean>(m.preferenceKey))
+    WRITEBACK_METRICS.map((m) =>
+      loadHealthPreference<boolean>(account.key(m.preferenceKey))
+    )
   );
   const active = WRITEBACK_METRICS.filter((_, i) => enabled[i] === true);
   if (active.length === 0) return true;
@@ -530,6 +554,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
     if (vo2Metric && vo2Series) {
       try {
         await writeVo2MaxForDate(
+          account,
           date,
           vo2Series.get(date) ?? null,
           version,
@@ -556,6 +581,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
         if (!isHealthConnectBodyMetric(metric.id)) continue;
         try {
           await writeBodyMetricForDate(
+            account,
             metric.id,
             date,
             checkIns.get(date),
@@ -582,7 +608,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
     }
     if (mindfulnessMetric) {
       try {
-        await writeMindfulnessForDate(date, version);
+        await writeMindfulnessForDate(account, date, version);
       } catch (error) {
         if (isQuotaExceededError(error)) {
           addLog(
@@ -612,10 +638,11 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
     for (const metric of diaryMetrics) {
       try {
         if (metric.id === 'nutrition') {
-          await writeNutritionForDate(date, summary, version);
+          await writeNutritionForDate(account, date, summary, version);
         } else if (metric.id === 'exercise') {
           if (exerciseContext) {
             await writeExerciseForDate(
+              account,
               date,
               summary.exerciseSessions ?? [],
               version,
@@ -627,7 +654,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
             );
           }
         } else {
-          await writeHydrationForDate(date, summary, version);
+          await writeHydrationForDate(account, date, summary, version);
         }
       } catch (error) {
         if (isQuotaExceededError(error)) {
@@ -646,42 +673,6 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
   }
   return !bodyReadFailed && !mindfulnessFailed;
 };
-
-/**
- * Cursor-aware entry point called from the sync engine. Computes the date window,
- * runs the writeback phase, and advances the cursor only on a complete run (a
- * quota-stopped run keeps the cursor so the unwritten dates retry next sync).
- * Callers wrap this in their own try/catch so writeback can't block inbound sync.
- */
-export const runWriteback = async (): Promise<void> => {
-  const dates = computeWritebackDates(await loadLastWritebackTime());
-  const completed = await writebackPhase(dates);
-  if (completed) await saveLastWritebackTime();
-};
-
-// Local-calendar-day bounds, as instants, for a Health Connect between-filter.
-const dayStartInstant = (day: string): string => {
-  const [y, m, d] = day.split('-').map(Number);
-  return new Date(y, m - 1, d, 0, 0, 0, 0).toISOString();
-};
-const dayEndInstant = (day: string): string => {
-  const [y, m, d] = day.split('-').map(Number);
-  return new Date(y, m - 1, d, 23, 59, 59, 999).toISOString();
-};
-
-// Our per-date tracking keys (writeback{Type}Ids/Sig:{YYYY-MM-DD}), optionally
-// restricted to a date range by the key's trailing day.
-const trackingKeysToClear = (
-  keys: readonly string[],
-  range: WritebackDateRange | null
-): string[] =>
-  keys.filter((k) => {
-    if (!k.startsWith(`${HEALTH_PREFERENCE_PREFIX}:writeback`)) return false;
-    if (!k.includes('Ids:') && !k.includes('Sig:')) return false;
-    if (!range) return true;
-    const day = k.slice(k.lastIndexOf(':') + 1);
-    return day >= range.from && day <= range.to;
-  });
 
 /** The record types written under their own switch: body measurements and the VO2 max estimate. */
 const OPT_IN_RECORD_TYPES = [
@@ -717,115 +708,65 @@ const bodyTypesWithWriteAccess = async (): Promise<
   }
 };
 
-/**
- * Delete records SparkyFitness wrote to Health Connect. `range` null = full purge
- * (all time) — also turns writeback off, a true rollback; a date range removes just
- * that window and leaves writeback on. Health Connect only lets an app delete records
- * it authored (by dataOrigin), so other apps' and manual data are never touched, and
- * the 30-day window is read-only so historic records are reached. Clearing the tracking
- * keys is required, else change-detection would treat a later re-write as "unchanged".
- * Best-effort per record type; returns ok=false if any delete failed (partial).
- */
-export const removeWrittenData = (
-  range: WritebackDateRange | null
-): Promise<WritebackRemovalResult> => {
-  const result = writebackPhaseQueue.then(
-    () => runRemoveWrittenData(range),
-    () => runRemoveWrittenData(range)
+export const writebackPhase = (dates: string[]) =>
+  enqueueWriteback(
+    false,
+    async (account) =>
+      (await runWritebackPhase(account, dates)) && account.current()
   );
-  writebackPhaseQueue = result.then(
-    () => true,
-    () => true
-  );
-  return result;
-};
 
-const runRemoveWrittenData = async (
-  range: WritebackDateRange | null
-): Promise<WritebackRemovalResult> => {
-  // Toothbrushing is iOS-only (Health Connect has no record for it), so it is
-  // never in this platform's WRITEBACK_METRICS; the guard narrows the type.
-  const writableBodyTypes = await bodyTypesWithWriteAccess();
-  // A body type without its write permission cannot be deleted here; the records
-  // it may hold stay until the permission is back.
-  const skippedBodyIdPrefixes = OPT_IN_RECORD_TYPES.filter(
-    (type) => !writableBodyTypes.includes(type)
-  ).flatMap((type) => idsKeyPrefixFor(type) ?? []);
-  const recordTypes = [
-    ...new Set(
-      WRITEBACK_METRICS.map((m) => m.recordType).filter(
-        (t): t is 'Nutrition' | 'Hydration' =>
-          t === 'Nutrition' || t === 'Hydration'
-      )
-    ),
-    // Body measurements (#2465). Health Connect deletes only this app's own
-    // records, so other apps' and hand-entered body data stay.
-    ...writableBodyTypes,
-  ];
-  const filter = range
-    ? {
-        operator: 'between' as const,
-        startTime: dayStartInstant(range.from),
-        endTime: dayEndInstant(range.to),
-      }
-    : { operator: 'before' as const, endTime: new Date().toISOString() };
-
-  // Exercise write-back writes sessions plus energy and distance records.
-  const exerciseRemoved = WRITEBACK_METRICS.some((m) => m.id === 'exercise')
-    ? await removeExerciseData(filter)
-    : true;
-  let ok = exerciseRemoved;
-  const failedBodyIdPrefixes: string[] = [];
-  for (const recordType of recordTypes) {
-    try {
-      await deleteRecordsByTimeRange(recordType, filter);
-    } catch (error) {
-      ok = false;
-      const bodyPrefix = idsKeyPrefixFor(recordType);
-      if (bodyPrefix) failedBodyIdPrefixes.push(bodyPrefix);
-      addLog(
-        `[Writeback] Failed to delete ${recordType} records: ${message(error)}`,
-        'ERROR'
-      );
-    }
-  }
-
-  const keys = await AsyncStorage.getAllKeys();
-  // When removing written workouts failed, keep their per-day id lists: they
-  // are what the next sync deletes before rewriting a day, so dropping them
-  // would leave the surviving records beside new copies. Signatures are still
-  // cleared, so that sync re-checks the day. Body measurements follow the same
-  // rule per record type: a type whose delete failed keeps its id lists.
-  const candidates = trackingKeysToClear(keys, range);
-  // Skipped body types that still have tracked records keep those lists, and the
-  // removal is reported incomplete; ones that never held any are a no-op.
-  const survivors = new Set(
-    await keysNamingTrackedRecords(
-      candidates.filter((k) =>
-        skippedBodyIdPrefixes.some((prefix) => k.includes(prefix))
-      ),
-      (k) => AsyncStorage.getItem(k)
-    )
-  );
-  const toClear = candidates.filter(
-    (k) =>
-      (exerciseRemoved || !/writebackExercise\w+Ids:/.test(k)) &&
-      !failedBodyIdPrefixes.some((prefix) => k.includes(prefix)) &&
-      !survivors.has(k)
-  );
-  if (toClear.length > 0) await AsyncStorage.multiRemove(toClear);
-
-  if (!range) {
-    await Promise.all(
-      WRITEBACK_METRICS.map((m) => saveHealthPreference(m.preferenceKey, false))
+export const runWriteback = () =>
+  enqueueWriteback<void>(undefined, async (account) => {
+    const dates = computeWritebackDates(
+      await loadLastWritebackTime(account.key(''))
     );
-    // Nothing written is left, so the daily totals stop filtering for it.
-    if (ok) await saveHealthPreference(EXERCISE_FILTER_OWN_PREF, false);
-  }
+    if (
+      account.current() &&
+      (await runWritebackPhase(account, dates)) &&
+      account.current()
+    )
+      await saveLastWritebackTime(account.key(''));
+  });
 
-  addLog(
-    `[Writeback] Removed SparkyFitness data from Health Connect (${range ? `${range.from}..${range.to}` : 'all time'})`,
-    'INFO'
+export const removeWrittenData = (
+  range: WritebackDateRange | null,
+  expected?: WritebackAccount
+) =>
+  enqueueWriteback<WritebackRemovalResult>(
+    { ok: false },
+    async (account) => {
+      if (!range)
+        await Promise.all(
+          WRITEBACK_METRICS.map((m) =>
+            saveHealthPreference(account.key(m.preferenceKey), false)
+          )
+        );
+
+      const writable = await bodyTypesWithWriteAccess();
+      const ok = await removeTracked(
+        account,
+        HEALTH_PREFERENCE_PREFIX,
+        range,
+        async (name, value) => {
+          const ids = trackedIds(value);
+          if (!ids.length) return true;
+          const type = OPT_IN_RECORD_TYPES.find(
+            (t) => idsKeyPrefixFor(t) === `writeback${name}:`
+          );
+          if (type && !writable.includes(type)) return false;
+          const recordType =
+            type ??
+            EXERCISE_RECORD_TYPES.find((t) => name === `Exercise${t}Ids`) ??
+            (['Nutrition', 'Hydration'] as const).find(
+              (t) => name === `${t}Ids`
+            );
+          if (!recordType) return false;
+          account.check();
+          await deleteRecordsByUuids(recordType, [], ids);
+          return true;
+        }
+      );
+      return { ok };
+    },
+    expected
   );
-  return { ok: ok && survivors.size === 0 };
-};

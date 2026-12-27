@@ -1,3 +1,4 @@
+import type { WritebackAccount } from '../shared/writebackAccount';
 import {
   authorizationStatusFor,
   deleteObjects,
@@ -208,10 +209,14 @@ const hashString = (value: string): string => {
 const EXERCISE_WRITE_SCHEMA = 'workout-v3'; // v2: gym activities marked indoor
 
 /** Delete everything written for one session key, per type. Returns false if any delete failed. */
-const deleteByKey = async (key: string): Promise<boolean> => {
+export const deleteByKey = async (
+  account: WritebackAccount,
+  key: string
+): Promise<boolean> => {
   let ok = true;
   for (const type of exerciseWriteTypes()) {
     try {
+      account.check();
       await deleteObjects(type, {
         metadata: {
           withMetadataKey: EXERCISE_WRITEBACK_METADATA_KEY,
@@ -331,6 +336,7 @@ export interface ExerciseWriteContext {
 }
 
 export const writeExerciseForDate = async (
+  account: WritebackAccount,
   date: string,
   sessions: readonly ExerciseSessionResponse[],
   version: number,
@@ -375,7 +381,10 @@ export const writeExerciseForDate = async (
   // moved to another day is never deleted by the old day's worker after the
   // new day saved it (dates run concurrently). Keys saved before carried no
   // day; they are still in the tracked lists and are deleted as written.
-  writes = writes.map((write) => ({ ...write, key: `${write.key}@${date}` }));
+  writes = writes.map((write) => ({
+    ...write,
+    key: `${write.key}@${date}`,
+  }));
 
   // Energy and distance are attached only when sharing them is allowed; a
   // single denied sample type fails the whole save. The grants are part of
@@ -389,7 +398,8 @@ export const writeExerciseForDate = async (
     ].join('|')
   );
   if (
-    signature === (await loadHealthPreference<string>(exerciseSigKey(date)))
+    signature ===
+    (await loadHealthPreference<string>(account.key(exerciseSigKey(date))))
   ) {
     addLog(`[Writeback] Exercise ${date}: unchanged — skipped`, 'DEBUG');
     return;
@@ -398,13 +408,15 @@ export const writeExerciseForDate = async (
   // The stored signature stops describing Apple Health once anything below
   // is deleted, so clear it first: a failed save then leaves the day to be
   // rewritten next run instead of looking unchanged.
-  await saveHealthPreference(exerciseSigKey(date), null);
+  await saveHealthPreference(account.key(exerciseSigKey(date)), null);
   const previous =
-    (await loadHealthPreference<string[]>(exerciseKeysKey(date))) ?? [];
+    (await loadHealthPreference<string[]>(
+      account.key(exerciseKeysKey(date))
+    )) ?? [];
   const tracked = new Set<string>();
   let allSucceeded = true;
   for (const key of previous) {
-    if (!(await deleteByKey(key))) {
+    if (!(await deleteByKey(account, key))) {
       tracked.add(key); // retried next run, never orphaned
       allSucceeded = false;
     }
@@ -421,7 +433,9 @@ export const writeExerciseForDate = async (
       );
       continue;
     }
-    const save = buildWorkoutSave(write, version, context.timezone);
+    // Keep the session ID readable until the final Watch check above.
+    const key = account.key(write.key);
+    const save = buildWorkoutSave({ ...write, key }, version, context.timezone);
     const quantities = save.quantities.filter((q) =>
       grantedTypes.includes(q.quantityType as SampleTypeIdentifierWriteable)
     );
@@ -429,6 +443,7 @@ export const writeExerciseForDate = async (
       // Set before saving: a workout that lands while a later step fails must
       // already be left out of the daily totals.
       await saveHealthPreference(EXERCISE_FILTER_OWN_PREF, true);
+      account.check();
       await saveWorkoutSample(
         save.activityType as Parameters<typeof saveWorkoutSample>[0],
         quantities,
@@ -437,7 +452,7 @@ export const writeExerciseForDate = async (
         undefined,
         save.metadata
       );
-      tracked.add(write.key);
+      tracked.add(key);
     } catch (error) {
       addLog(
         `[Writeback] Failed to save workout "${write.title}" for ${date}: ${message(error)}`,
@@ -447,40 +462,11 @@ export const writeExerciseForDate = async (
     }
   }
 
-  await saveHealthPreference(exerciseKeysKey(date), [...tracked]);
-  if (allSucceeded) await saveHealthPreference(exerciseSigKey(date), signature);
+  await saveHealthPreference(account.key(exerciseKeysKey(date)), [...tracked]);
+  if (allSucceeded)
+    await saveHealthPreference(account.key(exerciseSigKey(date)), signature);
   addLog(
     `[Writeback] Exercise ${date}: ${writes.length} workout(s) -> tracking ${tracked.size}`,
     'INFO'
   );
-};
-
-/**
- * Remove written workouts and their samples. Scoped by our metadata marker as
- * well as the date, so a predicate can never reach a workout this write-back
- * did not save (the Apple Watch app's sessions come from another source and
- * carry no marker).
- */
-export const removeExerciseData = async (dateFilter: {
-  startDate?: Date;
-  endDate?: Date;
-}): Promise<boolean> => {
-  let ok = true;
-  for (const type of exerciseWriteTypes()) {
-    try {
-      await deleteObjects(type, {
-        AND: [
-          { date: dateFilter },
-          { metadata: { withMetadataKey: EXERCISE_WRITEBACK_METADATA_KEY } },
-        ],
-      });
-    } catch (error) {
-      ok = false;
-      addLog(
-        `[Writeback] Failed to delete written ${type} records: ${message(error)}`,
-        'WARNING'
-      );
-    }
-  }
-  return ok;
 };
