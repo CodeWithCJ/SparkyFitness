@@ -121,6 +121,27 @@ The `/api/user-goals` alias has been removed. Otherwise authorized requests to t
 
 Keep the same credentials, query parameters (including `end_date` and `adjust`) and JSON body. Response formats are unchanged.
 
+### Exercise diary migration
+
+Before upgrading, replace `GET /api/exercise-entries/by-date` with `GET /api/v2/exercise-entries/by-date?selectedDate=2026-12-25`. The old path returns `404` without a redirect. Keep the same credentials, the required `selectedDate` (`YYYY-MM-DD`) and the optional `userId` (a UUID for a diary you can access).
+
+Both versions return a JSON array of sessions. For `type: "individual"`, read the entry directly. For `type: "preset"`, read the workout summary and iterate its `exercises` array. An empty day returns `[]`.
+
+- Read each child's name from `exercise_snapshot.name`. If the saved name is missing, `exercise_snapshot` is null and the entry still includes its sets. Snapshot lists such as `primary_muscles` are parsed arrays or null. Use the entry's `source` instead of `exercise_snapshot.source`.
+- Use `exerciseSessionResponseSchema` in `shared/src/schemas/api/ExerciseEntries.api.zod.ts` for the v2 fields. Extra database columns such as `user_id` and `sort_order` are omitted. When calorie deduplication is active, entries may include `calorie_counted` and `deduplicated_by`.
+- Sessions with a time come first, using the earliest child time for a workout. Creation time breaks ties and orders untimed sessions.
+
+### Food and exercise deletion migration
+
+For `DELETE /api/foods/{id}` and `DELETE /api/exercises/{id}`, replace `forceDelete` with `mode` before upgrading. Any request that includes `forceDelete` now returns `400` without changing the library or diary, even if it also includes a valid `mode`.
+
+| Previous query | Current query | Effect |
+| --- | --- | --- |
+| `forceDelete=false` or no flag | `mode=delete` (default) | Remove the library item and keep past diary entries. |
+| `forceDelete=true` | `mode=delete_with_history` | Also remove the caller's own diary entries for that item. |
+
+Use `mode=hide` to remove an item from search while keeping it in existing meals, plans and workouts. If another user still references the item, deletion falls back to hiding it. Check the response's `status` for the operation performed.
+
 ### Food Assistant State
 
 These additive routes are authenticated and owner-only, using the signed-in actor rather than a selected family diary. The shared `FoodAssistant.api.zod.ts` and `FoodAssistant.zod.ts` contracts define their bodies and responses.

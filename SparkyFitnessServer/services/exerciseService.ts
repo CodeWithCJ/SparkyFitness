@@ -16,6 +16,7 @@ import preferenceRepository from '../models/preferenceRepository.js';
 import workoutPresetRepository from '../models/workoutPresetRepository.js';
 import { v4 as uuidv4 } from 'uuid';
 import { log } from '../config/logging.js';
+import type { LibraryDeleteMode } from '../utils/libraryDeleteMode.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import { noteExerciseAdopted } from '../utils/exerciseImportOwnership.js';
 import wgerService from '../integrations/wger/wgerService.js';
@@ -1038,19 +1039,10 @@ async function updateExercise(
  *
  * In every mode another user's diary is left alone.
  */
-type ExerciseDeleteMode = 'hide' | 'delete' | 'delete_with_history';
-const EXERCISE_DELETE_MODES: ExerciseDeleteMode[] = [
-  'hide',
-  'delete',
-  'delete_with_history',
-];
-function isExerciseDeleteMode(value: unknown): value is ExerciseDeleteMode {
-  return EXERCISE_DELETE_MODES.includes(value as ExerciseDeleteMode);
-}
 async function deleteExercise(
   authenticatedUserId: string,
   exerciseId: string,
-  mode: ExerciseDeleteMode = 'delete',
+  mode: LibraryDeleteMode = 'delete',
   currentClientDate?: string
 ) {
   log(
@@ -1150,48 +1142,6 @@ async function deleteExercise(
     log(
       'error',
       `Error deleting exercise ${exerciseId} by user ${authenticatedUserId} in exerciseService:`,
-      error
-    );
-    throw error;
-  }
-}
-async function getExerciseEntriesByDate(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  targetUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  selectedDate: any
-) {
-  try {
-    if (!targetUserId) {
-      log(
-        'error',
-        'getExerciseEntriesByDate: targetUserId is undefined. Returning empty array.'
-      );
-      return [];
-    }
-    // Use the exerciseEntryDb directly to avoid circular dependency where exerciseRepository
-    // may not have fully exported its properties yet at runtime.
-    const entries = await exerciseEntryDb.getExerciseEntriesByDate(
-      targetUserId,
-      selectedDate
-    );
-    if (!entries || entries.length === 0) {
-      return [];
-    }
-    // exerciseEntryDb.getExerciseEntriesByDate already attaches `activity_details` per
-    // entry/preset via a single batched query, with raw provider sync dumps
-    // (full_activity_data/full_workout_data) stripped of their payload. Previously this
-    // function re-fetched activity details per entry (N+1 queries) and, worse, used
-    // getActivityDetailsByEntryOrPresetId — which does NOT strip the raw dump — so it
-    // silently re-inflated every diary response with the full Garmin JSON blob this
-    // fix removes. Do not re-fetch here.
-    return entries;
-  } catch (error) {
-    log(
-      'error',
-      `Error fetching exercise entries for user ${targetUserId} on ${selectedDate} by ${authenticatedUserId}:`,
       error
     );
     throw error;
@@ -3278,9 +3228,7 @@ export { updateExerciseEntry };
 export { deleteExerciseEntry };
 export { updateExercise };
 export { deleteExercise };
-export { isExerciseDeleteMode };
-export type { ExerciseDeleteMode };
-export { getExerciseEntriesByDate };
+export type { LibraryDeleteMode as ExerciseDeleteMode };
 export { addFreeExerciseDBExerciseToUserExercises };
 export { getSuggestedExercises };
 export { searchExternalExercises };
@@ -3319,8 +3267,6 @@ export default {
   deleteExerciseEntry,
   updateExercise,
   deleteExercise,
-  isExerciseDeleteMode,
-  getExerciseEntriesByDate,
   addFreeExerciseDBExerciseToUserExercises,
   getSuggestedExercises,
   searchExternalExercises,
