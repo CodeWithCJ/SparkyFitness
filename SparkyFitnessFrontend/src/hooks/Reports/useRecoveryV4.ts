@@ -1,6 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { reportKeys } from '@/api/keys/reports';
-import { getRecoveryV4 } from '@/api/Reports/recoveryV4Api';
+import {
+  getLatestAppleHealthNight,
+  getRecoveryV4,
+} from '@/api/Reports/recoveryV4Api';
 
 export type { RecoveryMeasurements } from '@/api/Reports/recoveryV4Api';
 
@@ -27,5 +30,25 @@ export function useRecoveryV4(
         ? 60_000
         : false;
     },
+  });
+}
+
+export function useAppleHealthNight(
+  start: string,
+  end: string,
+  userId: string | null | undefined,
+  enabled: boolean
+) {
+  return useQuery({
+    queryKey: [
+      ...reportKeys.dailyScoresAll,
+      'latestAppleHealthNight',
+      start,
+      end,
+      { userId },
+    ],
+    enabled,
+    queryFn: ({ signal }) =>
+      getLatestAppleHealthNight(start, end, userId, signal),
   });
 }

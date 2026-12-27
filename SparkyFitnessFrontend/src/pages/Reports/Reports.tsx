@@ -554,13 +554,15 @@ const Reports = () => {
                 measurementsData={customMeasurementsData}
               />
             </ChartErrorBoundary>
-            <ChartErrorBoundary>
-              <AppleHealthNightCard
-                start={startDate}
-                end={endDate}
-                userId={activeUserId}
-              />
-            </ChartErrorBoundary>
+            {!isActingOnBehalf && (
+              <ChartErrorBoundary>
+                <AppleHealthNightCard
+                  start={startDate}
+                  end={endDate}
+                  userId={activeUserId}
+                />
+              </ChartErrorBoundary>
+            )}
             <ChartErrorBoundary>
               <RespirationCard
                 categories={customCategories}

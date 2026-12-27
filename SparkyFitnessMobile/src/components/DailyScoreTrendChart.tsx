@@ -198,7 +198,7 @@ const DailyScoreTrendChart: React.FC<DailyScoreTrendChartProps> = ({
         accessibilityRole="button"
         accessibilityState={{ expanded: valuesOpen }}
         onPress={() => setValuesOpen((open) => !open)}
-        className="min-h-11 justify-center"
+        className="min-h-11 justify-center active:opacity-70"
       >
         <Text className="text-sm font-semibold text-accent-primary">
           {valuesOpen

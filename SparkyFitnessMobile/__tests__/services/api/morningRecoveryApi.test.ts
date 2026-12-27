@@ -30,6 +30,17 @@ describe('fetchMorningRecovery', () => {
     await expect(fetchMorningRecovery('2026-11-02', 7)).resolves.toBeNull();
   });
 
+  it('keeps the learning status when there is no calculated score yet', async () => {
+    const row = {
+      date: '2026-11-02',
+      score: null,
+      status: 'learning',
+      morning: { state: 'historical', score: null, fixedAt: null },
+    };
+    mockApiFetch.mockResolvedValueOnce({ rows: [row] });
+    await expect(fetchMorningRecovery('2026-11-02', 7)).resolves.toEqual([row]);
+  });
+
   it('keeps saved and current measurements separate with range and source information', async () => {
     const savedInputs = {
       wakeAt: '2026-11-02T07:30:00Z',

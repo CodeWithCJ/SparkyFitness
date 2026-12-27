@@ -25,15 +25,16 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useDailyScores } from '../hooks/useDailyScores';
 import { useDailyScoresRange } from '../hooks/useDailyScoresRange';
 import { useMorningRecovery } from '../hooks/useMorningRecovery';
+import { usePreferences } from '../hooks/usePreferences';
 import DailyScoreTrendChart, {
   type DailyScoreTrendRange,
 } from '../components/DailyScoreTrendChart';
 import { useToday } from '../hooks/useDeviceClock';
 import { formatDateLabel } from '../utils/dateUtils';
+import { formatDateToTimeLabel } from '../utils/entryTimeDisplay';
 import { formatLocalizedNumber, useAppLocale } from '../localization';
 import {
   DAILY_SCORE_COLOR_VARS,
-  DAILY_SCORE_HIGHLIGHTS,
   morningRecoveryScore,
   morningRecoveryHistoryLabel,
   morningRecoverySubLabel,
@@ -75,6 +76,7 @@ const BarRow: React.FC<BarRowProps> = ({
     <View className="mb-2">
       <TouchableOpacity
         onPress={() => setExpanded(!expanded)}
+        activeOpacity={0.7}
         accessibilityRole="button"
         accessibilityState={{ expanded }}
         className="min-h-11 flex-row flex-wrap items-center justify-between gap-2"
@@ -134,7 +136,7 @@ const HeroBanner: React.FC<HeroBannerProps> = ({
   <View className="mb-3 gap-2 rounded-xl bg-raised p-3">
     <DailyScoreSummary
       color={color}
-      highlight={DAILY_SCORE_HIGHLIGHTS[tone]}
+      tone={tone}
       value={value}
       title={title}
       status={label}
@@ -281,6 +283,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
   const stackTabs = width < 360 || fontScale > 1.15;
   const date = route.params?.date ?? today;
   const dateLocale = useAppLocale();
+  const { preferences } = usePreferences();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const textSecondary = useCSSVariable('--color-text-secondary') as string;
   const textMuted = useCSSVariable('--color-text-muted') as string;
@@ -473,6 +476,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
               {segments.map((segment) => (
                 <TouchableOpacity
                   key={segment.key}
+                  activeOpacity={0.7}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: tab === segment.key }}
                   onPress={() => setTab(segment.key)}
@@ -530,12 +534,11 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
                     <Text className="text-sm text-text-secondary mb-3">
                       {t('dailyScores.morningFixedAt', {
                         defaultValue: 'Fixed at {{time}}',
-                        time: new Date(
-                          morningDay.morning.fixedAt
-                        ).toLocaleTimeString(dateLocale, {
-                          hour: 'numeric',
-                          minute: '2-digit',
-                        }),
+                        time: formatDateToTimeLabel(
+                          new Date(morningDay.morning.fixedAt),
+                          preferences?.time_format,
+                          dateLocale
+                        ),
                       })}
                     </Text>
                   ) : null}
@@ -563,6 +566,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
                   ) : null}
                   <TouchableOpacity
                     onPress={() => setWeeklyOpen((open) => !open)}
+                    activeOpacity={0.7}
                     accessibilityRole="button"
                     accessibilityState={{ expanded: weeklyOpen }}
                     className="mt-3 min-h-11 flex-row items-center justify-between gap-2 border-t border-border-subtle py-3"

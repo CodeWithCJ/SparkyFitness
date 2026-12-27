@@ -31,13 +31,15 @@ export function morningRecoverySubLabel(
   if (!day && status?.isLoading) {
     return t('common.loading', { defaultValue: 'Loading...' });
   }
-  if (day?.morning.state === 'historical' && day.score === null) {
+  const score = morningRecoveryScore(day);
+  if (score !== null) return morningRecoveryAssessment(t, score);
+  if (day?.status === 'learning') {
+    return t('dailyScores.learning', { defaultValue: 'Learning' });
+  }
+  if (day?.morning.state === 'historical') {
     return t('dailyScores.noData', { defaultValue: 'No data' });
   }
-  const score = morningRecoveryScore(day);
-  return score === null
-    ? t('dailyScores.morningAwaiting', { defaultValue: 'Awaiting data' })
-    : morningRecoveryAssessment(t, score);
+  return t('dailyScores.morningAwaiting', { defaultValue: 'Awaiting data' });
 }
 
 export function morningRecoveryHistoryLabel(
@@ -64,10 +66,10 @@ export const DAILY_SCORE_COLOR_VARS: Record<DailyScoreTone, string> = {
   sleep: '--color-cat-violet',
 };
 
-export const DAILY_SCORE_HIGHLIGHTS: Record<DailyScoreTone, string> = {
-  recovery: '#229974',
-  strain: '#cb6b28',
-  sleep: '#8872d1',
+export const DAILY_SCORE_HIGHLIGHT_VARS: Record<DailyScoreTone, string> = {
+  recovery: '--color-daily-score-recovery-highlight',
+  strain: '--color-daily-score-strain-highlight',
+  sleep: '--color-daily-score-sleep-highlight',
 };
 
 export const recoverySubLabel = (

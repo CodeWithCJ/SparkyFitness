@@ -2,17 +2,53 @@ import {
   recoveryV4MorningSnapshotsSchema,
   type RecoveryV4MorningSnapshot,
 } from '@workspace/shared';
-import type { PoolClient } from 'pg';
-import { getClient } from '../db/poolManager.js';
+import {
+  withClient,
+  withTransaction,
+  type TransactionClient,
+} from '../db/clientScope.js';
 
 /** Serialize snapshot insertion with an explicit provider-data purge. */
 export async function lockRecoveryV4Snapshots(
-  client: PoolClient,
+  client: TransactionClient,
   userId: string
 ) {
+  if (client.getTransactionStatus() !== 'T') {
+    throw new Error('Recovery snapshot locks require an active transaction');
+  }
   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
     `recovery-v4-snapshots:${userId}`,
   ]);
+}
+
+/**
+ * Older server builds replace the public policy set during startup. Fail
+ * closed instead of treating inaccessible snapshots as an empty result.
+ */
+export async function assertRecoveryV4SnapshotPolicies(
+  client: TransactionClient
+): Promise<void> {
+  // Keep the table lock until the caller finishes reading or purging.
+  await client.query(
+    'LOCK TABLE public.recovery_v4_morning_snapshots IN ACCESS SHARE MODE'
+  );
+  const { rows } = await client.query<{ ready: boolean }>(
+    `SELECT c.relrowsecurity AND (
+       SELECT COUNT(*) = 3
+       FROM pg_catalog.pg_policy p
+       WHERE p.polrelid = c.oid
+         AND (p.polname, p.polcmd) IN (
+           ('owner_select_policy', 'r'),
+           ('owner_insert_policy', 'a'),
+           ('owner_delete_policy', 'd')
+         )
+     ) AS ready
+     FROM pg_catalog.pg_class c
+     WHERE c.oid = 'public.recovery_v4_morning_snapshots'::regclass`
+  );
+  if (!rows[0]?.ready) {
+    throw new Error('Morning Recovery database policies are not installed');
+  }
 }
 
 export type FixedRecoveryV4Point = RecoveryV4MorningSnapshot['snapshot'];
@@ -22,8 +58,8 @@ export async function getRecoveryV4Mornings(
   first: string,
   last: string
 ): Promise<RecoveryV4MorningSnapshot[]> {
-  const client: PoolClient = await getClient(userId);
-  try {
+  return withTransaction({ targetUserId: userId }, async (client) => {
+    await assertRecoveryV4SnapshotPolicies(client);
     const { rows } = await client.query(
       `SELECT user_id, wake_date, snapshot, finalized_at
        FROM recovery_v4_morning_snapshots
@@ -31,9 +67,7 @@ export async function getRecoveryV4Mornings(
       [userId, first, last]
     );
     return rows.map((row) => recoveryV4MorningSnapshotsSchema.parse(row));
-  } finally {
-    client.release();
-  }
+  });
 }
 
 // Compare the values read by the recovery night query. An identical write
@@ -61,16 +95,13 @@ const sleepRevision = `(
 )`;
 
 export async function getRecoveryV4SleepRevision(userId: string, date: string) {
-  const client: PoolClient = await getClient(userId);
-  try {
+  return withClient({ targetUserId: userId }, async (client) => {
     const { rows } = await client.query<{ revision: string }>(
       `SELECT ${sleepRevision} AS revision`,
       [userId, date]
     );
     return rows[0]!.revision;
-  } finally {
-    client.release();
-  }
+  });
 }
 
 export async function saveRecoveryV4Morning(
@@ -79,9 +110,7 @@ export async function saveRecoveryV4Morning(
   revision: string,
   timeZone: string
 ): Promise<boolean> {
-  const client: PoolClient = await getClient(userId);
-  try {
-    await client.query('BEGIN');
+  return withTransaction({ targetUserId: userId }, async (client) => {
     await lockRecoveryV4Snapshots(client, userId);
     // Defer saving if a sleep change committed before the insert statement.
     // The conflict target makes concurrent finalizers converge on one record.
@@ -93,12 +122,6 @@ export async function saveRecoveryV4Morning(
        ON CONFLICT (user_id, wake_date) DO NOTHING`,
       [userId, point.date, JSON.stringify(point), revision, timeZone]
     );
-    await client.query('COMMIT');
     return rowCount === 1;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }

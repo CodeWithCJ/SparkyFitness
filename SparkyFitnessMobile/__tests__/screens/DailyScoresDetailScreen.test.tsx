@@ -24,6 +24,10 @@ jest.mock('../../src/hooks/useMorningRecovery', () => ({
   useMorningRecovery: jest.fn(),
 }));
 
+jest.mock('../../src/hooks/usePreferences', () => ({
+  usePreferences: () => ({ preferences: { time_format: 'HH:mm' } }),
+}));
+
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
 }));
@@ -330,6 +334,29 @@ describe('DailyScoresDetailScreen', () => {
     expect(screen.getByText('Recalculated')).toBeTruthy();
   });
 
+  it('distinguishes a historical day still building its reference', () => {
+    jest.mocked(useMorningRecovery).mockReturnValue({
+      rows: [
+        {
+          date: '2026-11-02',
+          score: null,
+          status: 'learning',
+          morning: { state: 'historical', score: null, fixedAt: null },
+        },
+      ],
+      isUnsupported: false,
+      isLoading: false,
+      isError: false,
+    });
+    render(
+      <DailyScoresDetailScreen
+        {...props}
+        route={{ ...props.route, params: { date: '2026-11-02' } }}
+      />
+    );
+    expect(screen.getByText('Learning')).toBeTruthy();
+  });
+
   it('reveals fixed and recalculated daily values without requiring a chart gesture', () => {
     jest.mocked(useMorningRecovery).mockReturnValue({
       rows: [
@@ -344,7 +371,7 @@ describe('DailyScoresDetailScreen', () => {
           morning: {
             state: 'fixed',
             score: 58,
-            fixedAt: '2026-11-02T08:30:00Z',
+            fixedAt: new Date(2026, 10, 2, 15, 15).toISOString(),
           },
         },
       ],
@@ -358,6 +385,7 @@ describe('DailyScoresDetailScreen', () => {
         route={{ ...props.route, params: { date: '2026-11-02' } }}
       />
     );
+    expect(screen.getByText('Fixed at 15:15')).toBeTruthy();
     fireEvent.press(
       screen.getByRole('button', { name: 'Show daily values', expanded: false })
     );

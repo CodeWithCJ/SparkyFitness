@@ -71,12 +71,21 @@ const point: RecoveryData['rows'][number] = {
   },
 };
 
-function mockRecoveryData(rows: RecoveryData['rows']) {
-  const result = {
-    data: { end: point.date, days: 7, rows },
+function successfulRecoveryQuery(
+  rows: RecoveryData['rows'],
+  days = 7,
+  dataUpdatedAt = 0
+) {
+  return {
+    data: { end: point.date, days, rows },
+    dataUpdatedAt,
     isLoading: false,
     isError: false,
   } as RecoveryQuery;
+}
+
+function mockRecoveryData(rows: RecoveryData['rows']) {
+  const result = successfulRecoveryQuery(rows);
   jest.mocked(useRecoveryV4).mockReturnValue(result);
   return result;
 }
@@ -102,12 +111,7 @@ it('keeps a zero score and labels recalculated history', () => {
     within(screen.getByRole('list')).getByText('Calculated from latest data')
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '90 days' }));
-  expect(useRecoveryV4).toHaveBeenLastCalledWith(
-    point.date,
-    90,
-    'test-user',
-    true
-  );
+  expect(useRecoveryV4).toHaveBeenCalledWith(point.date, 90, 'test-user', true);
 });
 
 it.each([
@@ -203,6 +207,78 @@ it('keeps the morning score and measurements when expanded history fails', () =>
     screen.getByRole('img', { name: /0 out of 100.*Morning recovery/ })
   ).toHaveTextContent('0');
   expect(screen.getByText('46 ms')).toBeInTheDocument();
+});
+
+it('keeps the fixed score from another range and uses the freshest recalculation', () => {
+  const saved = {
+    state: 'fixed',
+    score: 0,
+    point,
+    fixedAt: '2000-01-03T10:00:00Z',
+    readyAt: null,
+  } as const;
+  let recent = successfulRecoveryQuery(
+    [
+      {
+        ...point,
+        score: 15,
+        morning: {
+          state: 'provisional',
+          score: 15,
+          fixedAt: null,
+          readyAt: null,
+        },
+      },
+    ],
+    7,
+    1
+  );
+  let quarter = successfulRecoveryQuery(
+    [{ ...point, score: 32, morning: saved }],
+    90,
+    2
+  );
+  jest.mocked(useRecoveryV4).mockImplementation((end, days, userId) => {
+    if (end !== point.date || userId !== 'test-user')
+      return { data: undefined } as RecoveryQuery;
+    return days === 90 ? quarter : recent;
+  });
+  const { rerender } = render(
+    <RecoveryV4Panel end={point.date} userId="test-user" />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '90 days' }));
+  fireEvent.click(screen.getByRole('button', { name: '7 days' }));
+
+  expect(
+    screen.getByRole('img', { name: /0 out of 100.*Morning recovery/ })
+  ).toHaveTextContent('0');
+  expect(
+    screen.getByText(/Later sleep updates would give 32/)
+  ).toBeInTheDocument();
+
+  recent = successfulRecoveryQuery(
+    [{ ...point, score: 43, morning: saved }],
+    7,
+    3
+  );
+  rerender(<RecoveryV4Panel end={point.date} userId="test-user" />);
+  expect(
+    screen.getByText(/Later sleep updates would give 43/)
+  ).toBeInTheDocument();
+  quarter = successfulRecoveryQuery(
+    [{ ...point, score: 52, morning: saved }],
+    90,
+    4
+  );
+  rerender(<RecoveryV4Panel end={point.date} userId="test-user" />);
+  expect(
+    screen.getByText(/Later sleep updates would give 52/)
+  ).toBeInTheDocument();
+
+  rerender(<RecoveryV4Panel end={point.date} userId="other-user" />);
+  expect(
+    screen.queryByText(/Your morning score is saved/)
+  ).not.toBeInTheDocument();
 });
 
 it('shows only the saved night inputs when later data differs and labels mixed history', () => {

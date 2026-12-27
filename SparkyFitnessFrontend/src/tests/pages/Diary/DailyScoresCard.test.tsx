@@ -150,6 +150,7 @@ describe('DailyScoresView', () => {
     expect(sleep.getByText('84')).toBeInTheDocument();
     expect(sleep.getByText('Restorative')).toBeInTheDocument();
     expect(sleep.getByText('5/5')).toBeVisible();
+    expect(sleep.getByText('Device score')).toBeInTheDocument();
     expect(sleep.queryByText('Garmin')).not.toBeInTheDocument();
     const sleepBreakdown = within(
       sleep.getByRole('region', { name: 'Sparky sleep breakdown' })
@@ -378,7 +379,12 @@ it.each([
     expect(
       recovery.getByText(`${Math.min(5, Math.floor(score / 20) + 1)}/5`)
     ).toBeVisible();
-    expect(recovery.queryByText('Provisional')).not.toBeInTheDocument();
+    expect(
+      recovery.getByText('Provisional', { selector: 'span:not(.sr-only *)' })
+    ).toBeVisible();
+    expect(
+      recovery.getByRole('button', { name: 'View Morning recovery breakdown' })
+    ).toHaveAccessibleDescription(new RegExp(`${label} · Provisional`));
   }
 );
 
@@ -422,6 +428,23 @@ it('keeps the recovery tile in the same position while a previous day has no sco
   const recovery = within(screen.getByTestId('score-card-recovery'));
   expect(recovery.getByText('No data')).toBeInTheDocument();
   expect(recovery.queryByText('Morning score pending')).not.toBeInTheDocument();
+});
+
+it('explains why a past morning with measurements has no score yet', () => {
+  render(
+    <DailyScoresView
+      data={emptyData()}
+      morningRecovery={{
+        score: null,
+        state: 'historical',
+        status: 'learning',
+        loading: false,
+      }}
+    />
+  );
+  const recovery = within(screen.getByTestId('score-card-recovery'));
+  expect(recovery.getByText('Building baseline')).toBeVisible();
+  expect(recovery.queryByText('No data')).not.toBeInTheDocument();
 });
 
 it('shows a compact row of scores, reported vitals, and desktop contributions', () => {

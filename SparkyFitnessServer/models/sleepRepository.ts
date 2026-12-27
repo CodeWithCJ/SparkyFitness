@@ -1,4 +1,5 @@
 import { getClient } from '../db/poolManager.js';
+import { withTransaction } from '../db/clientScope.js';
 import { log } from '../config/logging.js';
 import { rescoreSleepEntry } from './sleepScoreRepository.js';
 import {
@@ -686,6 +687,11 @@ async function mergeSleepStageEvents(
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
+    // Serialize stage changes in parent-first order, just like edits and deletion.
+    await client.query(
+      'SELECT id FROM sleep_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE',
+      [entryId, userId]
+    );
     const normalizedEvents = sleepStageEvents.map((event) =>
       normalizeSleepStageEventData(event, userId)
     );
@@ -1149,34 +1155,38 @@ async function updateSleepEntryUnscored(
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteSleepStageEventsByEntryId(userId: any, entryId: any) {
-  const client = await getClient(userId);
+async function deleteSleepStageEventsByEntryId(
+  userId: string,
+  entryId: string
+) {
+  const message = `Deleted all sleep stage events for entry ${entryId} for user ${userId}.`;
   try {
-    await client.query('BEGIN');
-    const query = `
-            DELETE FROM sleep_entry_stages
-            WHERE entry_id = $1 AND user_id = $2;
-        `;
-    await client.query(query, [entryId, userId]);
-    await client.query('COMMIT');
-    log(
-      'info',
-      `Deleted all sleep stage events for entry ${entryId} for user ${userId}.`
-    );
-    return {
-      message: `Deleted all sleep stage events for entry ${entryId} for user ${userId}.`,
-    };
+    await withTransaction({ targetUserId: userId }, async (client) => {
+      // Match the parent-first lock order used when changing sleep stages.
+      await client.query(
+        'SELECT id FROM sleep_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE',
+        [entryId, userId]
+      );
+      const { rowCount } = await client.query(
+        'DELETE FROM sleep_entry_stages WHERE entry_id = $1 AND user_id = $2',
+        [entryId, userId]
+      );
+      if (rowCount) {
+        await client.query(
+          'UPDATE sleep_entries SET updated_at = statement_timestamp() WHERE id = $1 AND user_id = $2',
+          [entryId, userId]
+        );
+      }
+    });
+    log('info', message);
+    return { message };
   } catch (error) {
-    await client.query('ROLLBACK');
     log(
       'error',
       `Error deleting sleep stage events for entry ${entryId} for user ${userId}: `,
       error
     );
     throw error;
-  } finally {
-    client.release();
   }
 }
 async function deleteSleepEntriesByEntrySourceAndDate(
@@ -1303,13 +1313,10 @@ async function getSleepEntriesWithAllDetailsByUserIdAndDateRange(
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteSleepEntry(userId: any, entryId: any) {
+async function deleteSleepEntry(userId: string, entryId: string) {
   const client = await getClient(userId);
   try {
-    await client.query('BEGIN');
-    // First, delete associated sleep stage events
-    await deleteSleepStageEventsByEntryId(userId, entryId);
+    // The stage foreign key cascades in the same statement.
     const deleteQuery = `
             DELETE FROM sleep_entries
             WHERE id = $1 AND user_id = $2
@@ -1321,11 +1328,9 @@ async function deleteSleepEntry(userId: any, entryId: any) {
         `Sleep entry with ID ${entryId} not found for user ${userId}.`
       );
     }
-    await client.query('COMMIT');
     log('info', `Deleted sleep entry ${entryId} for user ${userId}.`);
     return { message: `Sleep entry ${entryId} deleted successfully.` };
   } catch (error) {
-    await client.query('ROLLBACK');
     log(
       'error',
       `Error deleting sleep entry ${entryId} for user ${userId}: `,

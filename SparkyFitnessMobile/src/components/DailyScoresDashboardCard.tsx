@@ -22,7 +22,6 @@ import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import {
   DAILY_SCORE_COLOR_VARS,
-  DAILY_SCORE_HIGHLIGHTS,
   morningRecoveryAssessment,
   morningRecoveryScore,
   morningRecoverySubLabel,
@@ -60,6 +59,8 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
   const sleepColor = useCSSVariable(DAILY_SCORE_COLOR_VARS.sleep) as string;
   const { recovery, strain, sleep } = scores;
   const morningDay = morning.rows?.find((row) => row.date === scores.date);
+  const morningScore = morningRecoveryScore(morningDay);
+  const morningLabel = morningRecoverySubLabel(t, morningDay, morning);
 
   const { width, fontScale } = useWindowDimensions();
   const [contentWidth, setContentWidth] = useState(0);
@@ -69,25 +70,26 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
     {
       key: 'recovery',
       label: recoveryTitle(t, morning.isUnsupported),
-      value: morning.isUnsupported
-        ? recovery.score
-        : morningRecoveryScore(morningDay),
+      value: morning.isUnsupported ? recovery.score : morningScore,
       color: recoveryColor,
-      surface:
-        'border-emerald-200/60 bg-emerald-50 dark:border-emerald-900/70 dark:bg-emerald-950/40',
+      surface: 'bg-daily-score-recovery-surface',
       sub: morning.isUnsupported
         ? recovery.score === null
           ? recoverySubLabel(t, recovery)
           : morningRecoveryAssessment(t, recovery.score)
-        : morningRecoverySubLabel(t, morningDay, morning),
+        : morningDay?.morning.state === 'provisional' && morningScore !== null
+          ? t('dailyScores.morningProvisionalAssessment', {
+              defaultValue: '{{assessment}} · Provisional',
+              assessment: morningLabel,
+            })
+          : morningLabel,
     },
     {
       key: 'strain',
       label: t('dailyScores.strain', { defaultValue: 'Strain' }),
       value: strain.score,
       color: strainColor,
-      surface:
-        'border-orange-200/60 bg-orange-50 dark:border-orange-900/70 dark:bg-orange-950/40',
+      surface: 'bg-daily-score-strain-surface',
       sub: strainSubLabel(t, strain),
     },
     {
@@ -95,8 +97,7 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
       label: t('dailyScores.sleep', { defaultValue: 'Sleep' }),
       value: sleep.score,
       color: sleepColor,
-      surface:
-        'border-indigo-200/60 bg-indigo-50 dark:border-indigo-900/70 dark:bg-indigo-950/40',
+      surface: 'bg-daily-score-sleep-surface',
       sub: sleepAssessment(t, sleep.score),
     },
   ] as const;
@@ -118,6 +119,7 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
         </Text>
         <TouchableOpacity
           testID="daily-scores-open-details"
+          activeOpacity={0.7}
           onPress={onPressDetails ? () => onPressDetails() : undefined}
           disabled={!onPressDetails}
           accessibilityRole="button"
@@ -151,6 +153,7 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
             <TouchableOpacity
               key={card.key}
               testID={`daily-score-card-${card.key}`}
+              activeOpacity={0.7}
               onPress={
                 onPressDetails ? () => onPressDetails(card.key) : undefined
               }
@@ -169,7 +172,7 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
                         score: formatLocalizedNumber(Math.round(card.value)),
                       })}, ${card.sub}, ${stageDescription}`,
               }}
-              className={`min-h-11 min-w-0 rounded-xl border px-1.5 py-2.5 ${card.surface} ${inline ? 'flex-1' : ''}`}
+              className={`min-h-11 min-w-0 rounded-xl border border-border-subtle px-1.5 py-2.5 ${card.surface} ${inline ? 'flex-1' : ''}`}
             >
               <DailyScoreSummary
                 title={
@@ -180,7 +183,7 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
                 value={card.value}
                 status={card.sub}
                 color={card.color}
-                highlight={DAILY_SCORE_HIGHLIGHTS[card.key]}
+                tone={card.key}
                 vertical={inline}
                 navigable={!inline && Boolean(onPressDetails)}
               />

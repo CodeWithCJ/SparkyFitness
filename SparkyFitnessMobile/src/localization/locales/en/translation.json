@@ -11716,6 +11716,7 @@
     "morningFixedAt": "Fixed at {{time}}",
     "morningRecalculated": "Recalculated",
     "morningProvisional": "Provisional",
+    "morningProvisionalAssessment": "{{assessment}} · Provisional",
     "morningProvisionalExplain": "This value may change while sleep data syncs.",
     "morningHistoryExplain": "Days without a saved value are recalculated from the latest synced data.",
     "strain": "Strain",

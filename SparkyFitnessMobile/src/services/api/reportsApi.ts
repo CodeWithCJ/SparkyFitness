@@ -115,7 +115,7 @@ export const fetchDailyScoresRange = (
     operation: 'fetch daily scores range',
   });
 
-// The app only needs the snapshot state and the score used for history.
+// The app displays both the saved morning and the latest calculation.
 const recoveryScore = z.number().min(0).max(100).nullable();
 const recoveryPointMeasurements = z.object({
   source: z.string().nullable().optional(),
@@ -127,6 +127,7 @@ const morningRecoveryResponseSchema = z.object({
       recoveryPointMeasurements.extend({
         date: z.iso.date(),
         score: recoveryScore,
+        status: z.enum(['ok', 'learning', 'noData']).optional(),
         morning: z.object({
           state: z.enum(['fixed', 'provisional', 'historical']),
           score: recoveryScore,

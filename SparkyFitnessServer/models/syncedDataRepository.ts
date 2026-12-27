@@ -3,8 +3,12 @@ import {
   isUserOriginatedSource,
 } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
+import { withTransaction } from '../db/clientScope.js';
 import { log } from '../config/logging.js';
-import { lockRecoveryV4Snapshots } from './recoveryV4MorningRepository.js';
+import {
+  assertRecoveryV4SnapshotPolicies,
+  lockRecoveryV4Snapshots,
+} from './recoveryV4MorningRepository.js';
 import {
   clearCalorieLinksOfEntriesWithClient,
   lockCalorieLinkParticipantsWithClient,
@@ -105,8 +109,8 @@ export interface SyncedSourceSummary {
 async function getSyncedSourceSummary(
   userId: string
 ): Promise<SyncedSourceSummary[]> {
-  const client = await getClient(userId);
-  try {
+  return withTransaction({ targetUserId: userId }, async (client) => {
+    await assertRecoveryV4SnapshotPolicies(client);
     const summary = new Map<string, SyncedSourceSummary>();
     for (const [table, column] of SYNCED_TABLE_COLUMNS) {
       const writtenAtSql =
@@ -153,9 +157,7 @@ async function getSyncedSourceSummary(
     return Array.from(summary.values()).sort(
       (a, b) => b.totalCount - a.totalCount
     );
-  } finally {
-    client.release();
-  }
+  });
 }
 
 // Deletes every row across the synced entry tables that carries the given
@@ -175,6 +177,7 @@ async function deleteSyncedDataBySource(
   try {
     await client.query('BEGIN');
     await lockRecoveryV4Snapshots(client, userId);
+    await assertRecoveryV4SnapshotPolicies(client);
     // A linked workout among them must hand its calories back to the other
     // side first. Session children are included: they go by cascade.
     const removed = `e.user_id = $1

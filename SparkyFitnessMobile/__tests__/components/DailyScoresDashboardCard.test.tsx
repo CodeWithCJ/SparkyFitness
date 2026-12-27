@@ -1,4 +1,5 @@
 import React from 'react';
+import { Dimensions } from 'react-native';
 import {
   fireEvent,
   render,
@@ -17,7 +18,12 @@ import { useDiaryDateStore } from '../../src/stores/diaryDateStore';
 
 jest.mock('../../src/components/ProgressRing', () => {
   const { View } = require('react-native');
-  return { __esModule: true, default: () => <View testID="progress-ring" /> };
+  return {
+    __esModule: true,
+    default: ({ size }: { size: number }) => (
+      <View testID="progress-ring" style={{ width: size, height: size }} />
+    ),
+  };
 });
 
 jest.mock('../../src/components/Icon', () => {
@@ -398,6 +404,77 @@ describe('DailyScoresView', () => {
     expect(screen.queryByText('72')).toBeNull();
     expect(screen.getByText('55')).toBeTruthy();
     expect(screen.getByText('84')).toBeTruthy();
+  });
+
+  it('shows a provisional score alongside its recovery assessment', () => {
+    render(
+      <DailyScoresView
+        scores={scores()}
+        morning={{
+          ...legacyMorning,
+          isUnsupported: false,
+          rows: [
+            {
+              date: '2026-11-02',
+              score: 81,
+              morning: { state: 'provisional', score: 81, fixedAt: null },
+            },
+          ],
+        }}
+        onPressDetails={jest.fn()}
+      />
+    );
+    expect(screen.getByText('Ready to go · Provisional')).toBeTruthy();
+    expect(
+      screen.getByTestId('daily-score-card-recovery')
+    ).toHaveAccessibilityValue({
+      text: /Ready to go · Provisional/,
+    });
+  });
+
+  it('lets recovery scores follow large text settings and grows the ring', () => {
+    const dimensions = jest.spyOn(Dimensions, 'get').mockReturnValue({
+      width: 360,
+      height: 800,
+      scale: 2,
+      fontScale: 2.5,
+    });
+    try {
+      render(<DailyScoresView scores={scores()} morning={legacyMorning} />);
+      const card = within(screen.getByTestId('daily-score-card-recovery'));
+      expect(card.getByText('72').props.maxFontSizeMultiplier).toBeUndefined();
+      expect(card.getByTestId('progress-ring')).toHaveStyle({
+        width: 135,
+        height: 135,
+      });
+    } finally {
+      dimensions.mockRestore();
+    }
+  });
+
+  it.each([
+    ['historical', 'learning', 'Learning'],
+    ['historical', 'noData', 'No data'],
+    ['provisional', 'learning', 'Learning'],
+  ] as const)('shows %s recovery with %s as %s', (state, status, label) => {
+    render(
+      <DailyScoresView
+        scores={scores()}
+        morning={{
+          ...legacyMorning,
+          isUnsupported: false,
+          rows: [
+            {
+              date: '2026-11-02',
+              score: null,
+              status,
+              morning: { state, score: null, fixedAt: null },
+            },
+          ],
+        }}
+      />
+    );
+    expect(screen.getByText(label)).toBeTruthy();
   });
 
   it('reports a morning request failure without substituting the weekly score', () => {

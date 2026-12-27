@@ -14,6 +14,7 @@ import {
   deleteSyncedDataBySource,
   getSyncedSourceSummary,
 } from '../models/syncedDataRepository.js';
+import { deleteSleepStageEventsByEntryId } from '../models/sleepRepository.js';
 import { getRecoveryV4Nights } from '../models/recoveryV4Repository.js';
 import { processSleepEntry } from '../services/measurementService.js';
 
@@ -152,6 +153,24 @@ describe.skipIf(!ready)('sleep import freshness (PostgreSQL)', () => {
 
     await importStages(changed, 42);
     expect(await night()).toMatchObject({ hrv: 42, sleepMinutes: 480 });
+  });
+
+  it('records a stage deletion even when no replacement arrives', async () => {
+    const sleep = await importStages(stages);
+    await db.query(
+      'UPDATE sleep_entries SET created_at = $2, updated_at = $2 WHERE id = $1',
+      [sleep.id, originalImport]
+    );
+    const removeStages = () =>
+      withFixedActor(userId, () =>
+        deleteSleepStageEventsByEntryId(userId, sleep.id)
+      );
+    await removeStages();
+    const changedAt = (await night()).sleepChangedAt;
+    expect(changedAt!.getTime()).toBeGreaterThan(originalImport.getTime());
+
+    await removeStages();
+    expect((await night()).sleepChangedAt).toEqual(changedAt);
   });
 
   it('uses the check-in after the main night rather than after an aggregated nap', async () => {

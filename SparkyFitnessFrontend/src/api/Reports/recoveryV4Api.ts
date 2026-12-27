@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { recoveryNightInputsSchema } from '@workspace/shared';
+import {
+  addDays,
+  daysBetween,
+  recoveryNightInputsSchema,
+} from '@workspace/shared';
 import { apiCall } from '@/api/api';
 
 const score = z.number().min(0).max(100).nullable();
@@ -44,13 +48,39 @@ const responseSchema = z.object({
 export async function getRecoveryV4(
   end: string,
   days: 7 | 30 | 90,
-  userId?: string | null
+  userId?: string | null,
+  signal?: AbortSignal
 ) {
   const params = new URLSearchParams({ end, days: String(days) });
   if (userId) params.set('userId', userId);
   const response = await apiCall(`/reports/recovery-v4?${params}`, {
     method: 'GET',
     suppress404Toast: true,
+    signal,
   });
   return response === null ? null : responseSchema.parse(response);
+}
+
+/** Scan newest to oldest in the report API's supported lookback windows. */
+export async function getLatestAppleHealthNight(
+  start: string,
+  end: string,
+  userId: string | null | undefined,
+  signal: AbortSignal
+) {
+  while (end >= start) {
+    const span = daysBetween(start, end) + 1;
+    const days = span <= 7 ? 7 : span <= 30 ? 30 : 90;
+    const report = await getRecoveryV4(end, days, userId, signal);
+    if (!report) return null;
+    const night = [...report.rows]
+      .reverse()
+      .find(
+        (row) => row.date >= start && row.date <= end && row.appleHealthNight
+      );
+    if (night?.appleHealthNight)
+      return { date: night.date, measurements: night.appleHealthNight };
+    end = addDays(end, -days);
+  }
+  return null;
 }

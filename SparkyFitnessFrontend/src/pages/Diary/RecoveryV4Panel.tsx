@@ -40,36 +40,34 @@ export default function RecoveryV4Panel({ end, userId }: Props) {
   const today = todayInZone(timezone);
   const eligible = end <= today;
   const recent = useRecoveryV4(end, 7, userId, eligible, end === today);
-  const expanded = useRecoveryV4(end, range, userId, eligible && range !== 7);
-  const { data, isLoading, isError } = range === 7 ? recent : expanded;
-  const recentEnd = recent.data?.rows.find((row) => row.date === end);
-  const expandedEnd =
-    range === 7
-      ? undefined
-      : expanded.data?.rows.find((row) => row.date === end);
-  // A fixed snapshot can first arrive in either response. Its score is
-  // immutable, so an older provisional response must not supersede it.
-  const current =
-    expandedEnd?.morning?.state === 'fixed' &&
-    recentEnd?.morning?.state !== 'fixed'
-      ? expandedEnd
-      : (recentEnd ?? expandedEnd);
-  const morning = current?.morning;
-  const fixed = morning?.state === 'fixed' ? morning : undefined;
+  // Keep the other range caches subscribed without fetching until selected.
+  const month = useRecoveryV4(end, 30, userId, eligible && range === 30);
+  const quarter = useRecoveryV4(end, 90, userId, eligible && range === 90);
+  const { data, isLoading, isError } =
+    range === 7 ? recent : range === 30 ? month : quarter;
+  const endpointRows = [recent, month, quarter]
+    .sort((a, b) => b.dataUpdatedAt - a.dataUpdatedAt)
+    .map((query) => query.data?.rows.find((row) => row.date === end));
+  const current = endpointRows.find((row) => row !== undefined);
+  // A fixed score may come from an older response than the recalculation.
+  const fixed = endpointRows.find(
+    (row) => row?.morning?.state === 'fixed'
+  )?.morning;
+  const morning = fixed ?? current?.morning;
   const displayPoint = fixed ? fixed.point : current;
   const displayScore = fixed ? fixed.score : current?.score;
   const points = (data?.rows ?? []).map((historyRow) => {
-    // The actively refreshed morning is also the endpoint of longer ranges.
     const row = historyRow.date === end ? (current ?? historyRow) : historyRow;
+    const historyMorning = row.date === end ? morning : row.morning;
     const state: HistoryState =
-      row.morning?.state === 'fixed'
+      historyMorning?.state === 'fixed'
         ? 'fixed'
-        : row.morning?.state === 'provisional'
+        : historyMorning?.state === 'provisional'
           ? 'provisional'
           : 'recalculated';
     return {
       date: row.date,
-      score: state === 'fixed' ? row.morning?.score : row.score,
+      score: state === 'fixed' ? historyMorning?.score : row.score,
       state,
     };
   });

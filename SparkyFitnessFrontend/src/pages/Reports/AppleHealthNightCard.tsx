@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
-import { todayInZone } from '@workspace/shared';
+import { isDayString, todayInZone } from '@workspace/shared';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { useRecoveryV4 } from '@/hooks/Reports/useRecoveryV4';
+import { useAppleHealthNight } from '@/hooks/Reports/useRecoveryV4';
 
 export default function AppleHealthNightCard({
   start,
@@ -14,14 +14,22 @@ export default function AppleHealthNightCard({
 }) {
   const { t, i18n } = useTranslation();
   const { formatDate, timezone } = usePreferences();
-  const eligible = Boolean(userId) && end <= todayInZone(timezone);
-  const { data } = useRecoveryV4(end, 7, userId, eligible);
-  const recent = [...(data?.rows ?? [])]
-    .reverse()
-    .find((row) => row.date >= start && row.appleHealthNight);
+  const today = todayInZone(timezone);
+  const through = end > today ? today : end;
+  const eligible =
+    Boolean(userId) &&
+    isDayString(start) &&
+    isDayString(end) &&
+    start <= through;
+  const { data: recent } = useAppleHealthNight(
+    start,
+    through,
+    userId,
+    eligible
+  );
 
-  if (!eligible || !recent?.appleHealthNight) return null;
-  const { sleepMinutes, hrv, rhr, wrist } = recent.appleHealthNight;
+  if (!eligible || !recent) return null;
+  const { sleepMinutes, hrv, rhr, wrist } = recent.measurements;
   const format = (value: number | null, unit: string) =>
     value === null
       ? '—'

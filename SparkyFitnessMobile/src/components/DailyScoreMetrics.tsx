@@ -407,6 +407,7 @@ export function RecoveryScoreMetrics({
       {onOpen ? (
         <TouchableOpacity
           onPress={onOpen}
+          activeOpacity={0.7}
           accessibilityRole="button"
           accessibilityLabel={t('dailyScores.openVitals', {
             defaultValue: 'Open vital measurements',

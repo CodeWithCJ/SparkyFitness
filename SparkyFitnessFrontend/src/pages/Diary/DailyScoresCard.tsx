@@ -52,6 +52,7 @@ import { hasRecoveryReadings, visibleScores } from './dailyScoresVisibility';
 interface MorningRecovery {
   score: number | null;
   state?: 'provisional' | 'fixed' | 'historical';
+  status?: 'ok' | 'learning' | 'noData';
   loading: boolean;
   failed?: boolean;
   future?: boolean;
@@ -80,6 +81,7 @@ interface ScoreCardProps {
   value: number | null;
   label: string;
   shortLabel?: string;
+  qualifier?: string;
   heading: string;
   metrics: ScoreMetric[];
   shortTitle?: string;
@@ -93,6 +95,7 @@ const ScoreColumn = ({
   value,
   label,
   shortLabel,
+  qualifier,
   heading,
   metrics,
   shortTitle,
@@ -163,6 +166,12 @@ const ScoreColumn = ({
               score: Math.round(value),
               status: label,
             })}
+            {qualifier && (
+              <span>
+                {' · '}
+                {qualifier}
+              </span>
+            )}
             {stage !== null && (
               <span>
                 {' · '}
@@ -188,6 +197,12 @@ const ScoreColumn = ({
             </>
           ) : (
             label
+          )}
+          {qualifier && (
+            <span className="text-muted-foreground">
+              {' · '}
+              <span>{qualifier}</span>
+            </span>
           )}
         </span>
         {stage !== null && (
@@ -362,6 +377,7 @@ export const DailyScoresView = ({
   const hasScores =
     visibleScores(data).length > 0 ||
     morningRecovery?.score != null ||
+    morningRecovery?.status === 'learning' ||
     hasRecoveryReadings(morningRecovery?.inputs);
   const sleepMinutes = morningRecovery?.inputs?.sleepMinutes;
   const rw = recoveryWords(t, recovery);
@@ -373,11 +389,16 @@ export const DailyScoresView = ({
         'dailyScores.morningRecovery.loadFailed',
         'Could not load morning recovery'
       );
-    if (morningRecovery?.score == null)
-      return morningRecovery?.future || morningRecovery?.state === 'historical'
-        ? t('dailyScores.noData', 'No data')
-        : t('dailyScores.morningRecovery.unavailable', 'Morning score pending');
-    return morningRecoveryAssessment(t, morningRecovery.score);
+    if (morningRecovery?.score != null)
+      return morningRecoveryAssessment(t, morningRecovery.score);
+    if (morningRecovery?.status === 'learning')
+      return t(
+        'dailyScores.morningRecovery.learningShort',
+        'Building baseline'
+      );
+    return morningRecovery?.future || morningRecovery?.state === 'historical'
+      ? t('dailyScores.noData', 'No data')
+      : t('dailyScores.morningRecovery.unavailable', 'Morning score pending');
   };
 
   const cards: {
@@ -387,6 +408,7 @@ export const DailyScoresView = ({
     value: number | null;
     label: string;
     shortLabel?: string;
+    qualifier?: string;
     heading: string;
     metrics: ScoreMetric[];
   }[] = [
@@ -402,6 +424,11 @@ export const DailyScoresView = ({
         : recovery.score === null
           ? rw.label
           : morningRecoveryAssessment(t, recovery.score),
+      qualifier:
+        morningRecovery?.state === 'provisional' &&
+        morningRecovery.score != null
+          ? t('dailyScores.morningRecovery.provisional', 'Provisional')
+          : undefined,
       heading: t('dailyScores.recoveryContributors', 'Recovery contributors'),
       metrics: !morningRecovery
         ? recoveryMetrics
@@ -448,6 +475,10 @@ export const DailyScoresView = ({
         sleep.scoreSource === 'device'
           ? t('dailyScores.sparkySleepContributors', 'Sparky sleep breakdown')
           : t('dailyScores.sleepContributors', 'Your sleep contributors'),
+      qualifier:
+        sleep.scoreSource === 'device' && sleep.score != null
+          ? t('dailyScores.sleepDeviceShort', 'Device score')
+          : undefined,
       metrics: sleep.parts.length > 0 ? sleepMetrics : [],
     },
   ];
@@ -483,6 +514,7 @@ export const DailyScoresView = ({
               value={c.value}
               label={c.label}
               shortLabel={c.shortLabel}
+              qualifier={c.qualifier}
               heading={c.heading}
               metrics={c.metrics}
               shortTitle={
@@ -566,6 +598,7 @@ const DailyScoresCard = ({ date, userId }: DailyScoresCardProps): ReactNode => {
             : {
                 score: value ?? null,
                 state,
+                status: overnight?.status,
                 loading: morning.isLoading,
                 failed: morning.isError,
                 inputs:

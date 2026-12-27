@@ -8,6 +8,7 @@ const { getClient, query, release } = vi.hoisted(() => ({
 vi.mock('../db/poolManager.js', () => ({ getClient }));
 
 import {
+  getRecoveryV4Mornings,
   getRecoveryV4SleepRevision,
   saveRecoveryV4Morning,
   type FixedRecoveryV4Point,
@@ -30,7 +31,11 @@ const point: FixedRecoveryV4Point = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  getClient.mockResolvedValue({ query, release });
+  getClient.mockResolvedValue({
+    query,
+    release,
+    getTransactionStatus: vi.fn().mockReturnValueOnce('I').mockReturnValue('T'),
+  });
 });
 
 it('guards the insert with the same sleep and stage revision used before calculating', async () => {
@@ -50,7 +55,7 @@ it('guards the insert with the same sleep and stage revision used before calcula
     .mockResolvedValueOnce({})
     .mockResolvedValueOnce({})
     .mockResolvedValueOnce({ rowCount: 0 })
-    .mockResolvedValueOnce({});
+    .mockResolvedValueOnce({ command: 'COMMIT' });
   await expect(
     saveRecoveryV4Morning(user, point, revision, 'UTC')
   ).resolves.toBe(false);
@@ -78,4 +83,12 @@ it('guards the insert with the same sleep and stage revision used before calcula
   ]);
   expect(query.mock.calls[4]?.[0]).toBe('COMMIT');
   expect(release).toHaveBeenCalledTimes(2);
+});
+
+it('does not interpret missing snapshot policies as an empty history', async () => {
+  query.mockResolvedValue({ rows: [{ ready: false }] });
+  await expect(getRecoveryV4Mornings(user, date, date)).rejects.toThrow(
+    'Morning Recovery database policies are not installed'
+  );
+  expect(query).toHaveBeenLastCalledWith('ROLLBACK');
 });

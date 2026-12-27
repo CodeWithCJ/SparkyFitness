@@ -1,17 +1,21 @@
-import { Text, View } from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
 
 import Icon from './Icon';
 import ProgressRing from './ProgressRing';
 import { formatLocalizedNumber } from '../localization';
+import {
+  DAILY_SCORE_HIGHLIGHT_VARS,
+  type DailyScoreTone,
+} from '../utils/dailyScoreCopy';
 
 interface Props {
   title: string;
   value: number | null;
   status: string;
   color: string;
-  highlight?: string;
+  tone: DailyScoreTone;
   large?: boolean;
   vertical?: boolean;
   navigable?: boolean;
@@ -23,7 +27,7 @@ export default function DailyScoreSummary({
   value,
   status,
   color,
-  highlight,
+  tone,
   large = false,
   vertical = false,
   navigable = false,
@@ -31,12 +35,17 @@ export default function DailyScoreSummary({
   const { t } = useTranslation();
   const track = useCSSVariable('--color-progress-track') as string;
   const muted = useCSSVariable('--color-text-muted') as string;
-  const size = large ? 72 : vertical ? 66 : 54;
+  const highlight = useCSSVariable(DAILY_SCORE_HIGHLIGHT_VARS[tone]) as string;
+  const { width, fontScale } = useWindowDimensions();
+  const centered = vertical || width / fontScale < 185;
+  const size = Math.round(
+    (large ? 72 : vertical ? 66 : 54) * Math.max(1, fontScale)
+  );
 
   return (
     <View
       className={
-        vertical ? 'items-center gap-1.5' : 'flex-row items-center gap-3'
+        centered ? 'items-center gap-1.5' : 'flex-row items-center gap-3'
       }
     >
       <View
@@ -52,7 +61,6 @@ export default function DailyScoreSummary({
           backgroundColor={track}
         />
         <Text
-          maxFontSizeMultiplier={1.2}
           className={`absolute font-bold tabular-nums text-text-primary ${large ? 'text-2xl' : 'text-lg'}`}
           accessibilityLabel={
             value === null
@@ -66,20 +74,20 @@ export default function DailyScoreSummary({
           {value === null ? '–' : formatLocalizedNumber(Math.round(value))}
         </Text>
       </View>
-      <View className={vertical ? 'w-full gap-0.5' : 'min-w-0 flex-1 gap-0.5'}>
+      <View className={centered ? 'w-full gap-0.5' : 'min-w-0 flex-1 gap-0.5'}>
         <Text
-          className={`font-semibold text-text-primary ${vertical ? 'text-center text-sm' : ''}`}
+          className={`font-semibold text-text-primary ${centered ? 'text-center text-sm' : ''}`}
           accessibilityRole="header"
         >
           {title}
         </Text>
         <Text
-          className={`text-xs leading-snug text-text-secondary ${vertical ? 'text-center' : ''}`}
+          className={`text-xs leading-snug text-text-secondary ${centered ? 'text-center' : ''}`}
         >
           {status}
         </Text>
       </View>
-      {navigable ? (
+      {navigable && !centered ? (
         <Icon name="chevron-forward" size={15} color={muted} />
       ) : null}
     </View>
