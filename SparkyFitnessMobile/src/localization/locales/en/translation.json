@@ -355,7 +355,8 @@
         "guidedMode": "voice coach cues",
         "guidedVoice": "spoken guided speech",
         "guidedRate": "guided speech speed",
-        "guidedCountdown": "guided count in"
+        "guidedCountdown": "guided count in",
+        "bedtimeReminder": "sleep, wind down, bedtime"
       }
     },
     "rows": {
@@ -544,7 +545,8 @@
       "challenges": "Challenges",
       "coaches": "Coaches",
       "immunizations": "Vaccine reminders",
-      "cooking": "Cooking timers"
+      "cooking": "Cooking timers",
+      "bedtime": "Bedtime reminders"
     },
     "moodCheckin": {
       "title": "How are you feeling?",
@@ -639,6 +641,11 @@
       "title": "Running low",
       "body": "Time to refill {{name}}.",
       "bodyHidden": "Time to refill a medication."
+    },
+    "bedtime": {
+      "title": "Wind down",
+      "suggestionBody": "Suggested bedtime tonight: {{time}}.",
+      "targetBody": "The bedtime in your settings is {{time}}."
     }
   },
   "activeWorkout": {
@@ -2114,7 +2121,18 @@
     "challenges": "Challenges",
     "immunizations": "Vaccines",
     "immunizationReminders": "Vaccine reminders",
-    "immunizationRemindersSubtitle": "A reminder a week before a vaccine is due, and on the day"
+    "immunizationRemindersSubtitle": "A reminder a week before a vaccine is due, and on the day",
+    "bedtime": "Sleep",
+    "bedtimeReminder": "Bedtime reminder",
+    "bedtimeReminderSubtitle": "A nudge to wind down before bed",
+    "bedtimeLead": "How long before",
+    "bedtimeLeadOption": "{{minutes}}m",
+    "bedtimeSource": "Remind me before",
+    "bedtimeSourceSuggestion": "Suggestion",
+    "bedtimeSourceTarget": "My setting",
+    "bedtimeSourceSuggestionHint": "No reminder until 7 recent nights have bed and wake times.",
+    "bedtimeInSettings": "Bedtime in your settings",
+    "bedtimeSaveFailed": "Couldn't save your bedtime."
   },
   "workoutSettings": {
     "variationSuggestions": "Variation suggestions",
@@ -10957,7 +10975,15 @@
     "insightWeekendShorter": "You sleep {{hours}} less on weekends than on weeknights.",
     "insightFullNights": "{{full}} of {{total}} nights reached 7 hours.",
     "insightIrregular": "Your bedtime varies by about ±{{minutes}} min.",
-    "insightDurationChange": "Time asleep is {{change}} on the previous period."
+    "insightDurationChange": "Time asleep is {{change}} on the previous period.",
+    "bedtimeTonight": "Bedtime tonight",
+    "bedtimeSuggested": "Suggested",
+    "bedtimeReasonWeekday": "To wake at {{wake}}, your usual time on that day, with {{hours}} h {{minutes}} min of sleep and {{settling}} min to settle.",
+    "bedtimeReasonOverall": "To wake at {{wake}}, your usual time, with {{hours}} h {{minutes}} min of sleep and {{settling}} min to settle.",
+    "bedtimeSmallStep": "A small step earlier than usual.",
+    "bedtimeNotEnough": "Not enough nights yet: {{nightsUsed}} of {{nightsNeeded}} recent nights have bed and wake times.",
+    "bedtimeInSettings": "Bedtime in your settings",
+    "bedtimeChangeHint": "Change it under Settings > Notifications"
   },
   "reportsSettings": {
     "reset": "Reset",

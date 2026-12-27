@@ -1,6 +1,7 @@
 import { sleepScienceKeys } from '@/api/keys/sleepScience';
 import {
   calculateBaseline,
+  getBedtime,
   getChronotype,
   getDailyNeed,
   getDataSufficiency,
@@ -26,6 +27,15 @@ export const useDailyNeedQuery = (date?: string, targetUserId?: string) => {
     ),
     queryFn: () => getDailyNeed(date, targetUserId),
     staleTime: 5 * 60 * 1000,
+  });
+};
+
+export const useBedtimeQuery = (targetUserId?: string) => {
+  return useQuery({
+    queryKey: sleepScienceKeys.bedtime(targetUserId),
+    queryFn: () => getBedtime(targetUserId),
+    // The bedtime in settings is part of the answer and can just have changed.
+    staleTime: 0,
   });
 };
 

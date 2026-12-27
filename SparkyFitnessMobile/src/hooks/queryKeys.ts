@@ -224,6 +224,7 @@ export const waterIntakeRangeQueryKey = (startDate: string, endDate: string) =>
 export const sleepRangeQueryKeyRoot = ['sleepRange'] as const;
 /** Tonight's sleep need; it moves with both synced sleep and logged workouts. */
 export const sleepNeedQueryKey = ['sleepNeed'] as const;
+export const bedtimeQueryKey = ['bedtime'] as const;
 export const sleepRangeQueryKey = (startDate: string, endDate: string) =>
   [...sleepRangeQueryKeyRoot, startDate, endDate] as const;
 

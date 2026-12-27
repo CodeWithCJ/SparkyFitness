@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
+  useBedtimeQuery,
   useCalculateBaselineMutation,
   useChronotypeQuery,
   useDailyNeedQuery,
@@ -11,6 +12,7 @@ import {
 import { AlertTriangle, Brain, RefreshCw } from 'lucide-react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
+import BedtimeCard from './BedtimeCard';
 import ChronotypeCard from './ChronotypeCard';
 import EnergySchedule from './EnergySchedule';
 import SleepDebtHistory from './SleepDebtHistory';
@@ -38,6 +40,8 @@ const SleepScienceSection: React.FC<SleepScienceSectionProps> = ({
     undefined,
     targetUserId
   );
+
+  const { data: bedtime } = useBedtimeQuery(targetUserId);
 
   const baselineMutation = useCalculateBaselineMutation();
 
@@ -138,6 +142,12 @@ const SleepScienceSection: React.FC<SleepScienceSectionProps> = ({
       {/* Main Content Grid */}
       {hasData && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {bedtime && (
+            <div className="md:col-span-2">
+              <BedtimeCard data={bedtime} canChangeSetting={!targetUserId} />
+            </div>
+          )}
+
           {/* Sleep Debt Ring */}
           {sleepDebt && (
             <Card>

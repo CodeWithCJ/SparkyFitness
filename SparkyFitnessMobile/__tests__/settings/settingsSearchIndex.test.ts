@@ -33,6 +33,7 @@ const screensDir = path.join(__dirname, '../../src/screens');
 const SECTIONS: Record<string, string[]> = {
   AiSettings: ['AiServicesSection'],
   WorkoutSettings: ['GuidedWorkoutSettingsSection'],
+  NotificationSettings: ['BedtimeReminderSettings'],
 };
 const screenSource = (route: string) =>
   [

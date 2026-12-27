@@ -112,6 +112,8 @@ export interface UserPreferences {
   timezone?: string | null;
   /** Clock display preference: 'HH:mm' (24-hour), 'h:mm A'/'h:mm a' (12-hour). */
   time_format?: 'HH:mm' | 'h:mm A' | 'h:mm a';
+  /** `HH:MM` or `HH:MM:SS`; the database fills in 22:30. */
+  target_bedtime?: string;
   item_display_limit?: number;
   language?: string;
   first_day_of_week?: number;
