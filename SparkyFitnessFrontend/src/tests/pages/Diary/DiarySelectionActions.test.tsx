@@ -220,24 +220,27 @@ it('moves selected rows together without changing their times', async () => {
     },
   });
 });
-it('requires confirmation and retains only the unconfirmed rows on a partial delete', async () => {
+it('confirms one atomic delete and keeps the full selection on failure', async () => {
   select();
   api
-    .mockResolvedValueOnce(undefined)
-    .mockRejectedValueOnce(new Error('failed'));
+    .mockRejectedValueOnce(new Error('failed'))
+    .mockResolvedValueOnce(undefined);
   fireEvent.click(button('Delete'));
   confirm('Cancel');
   expect(api).not.toHaveBeenCalled();
   fireEvent.click(button('Delete'));
   confirm('Delete');
-  await waitFor(() => expect(checkbox('Oats')).not.toBeChecked());
+  await waitFor(() => expect(checkbox('Oats')).toBeEnabled());
+  expect(checkbox('Oats')).toBeChecked();
   expect(checkbox('Shake')).toBeChecked();
-  expect(api.mock.calls.map(([url]) => url)).toEqual([
-    '/food-entries/' + food,
-    '/food-entry-meals/' + logged,
-  ]);
+  expect(api).toHaveBeenCalledTimes(1);
+  expect(api).toHaveBeenCalledWith('/food-entries/delete-selected', {
+    method: 'POST',
+    body: { sourceDate, foodEntryIds: [food], loggedMealIds: [logged] },
+  });
   fireEvent.click(button('Delete'));
   confirm('Delete');
   expect(await screen.findByRole('button', { name: 'Select' })).toBeEnabled();
-  expect(api).toHaveBeenCalledTimes(3);
+  expect(api).toHaveBeenCalledTimes(2);
+  expect(api.mock.calls[1]).toEqual(api.mock.calls[0]);
 });

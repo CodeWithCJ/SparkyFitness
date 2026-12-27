@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { MoveDiaryEntriesBody } from '@workspace/shared';
 import {
-  deleteFoodEntryMeal,
+  deleteDiaryEntries,
   moveDiaryEntries,
-  removeFoodEntry,
 } from '@/api/Diary/foodEntryService';
 import { useMealCopy } from '@/hooks/Diary/useMealCopy';
 import { useFoodEntryInvalidation } from '@/hooks/useInvalidateKeys';
@@ -89,23 +88,15 @@ export function useDiarySelectionActions({
     }
   };
 
-  // Each delete is a separate existing diary operation. Only retain rows
-  // whose removal has not been confirmed, including after a partial failure.
   const remove = async () => {
     if (busy || !rows.size) return;
     setAction(null);
     update({ rows, busy: true });
-    const remaining = new Map(rows);
     try {
-      for (const [key, row] of rows) {
-        if (!active.current) return;
-        if (row.meal) await deleteFoodEntryMeal(row.id);
-        else await removeFoodEntry(row.id);
-        remaining.delete(key);
-      }
+      await deleteDiaryEntries({ sourceDate, ...ids });
       finish(null);
     } catch {
-      finish(remaining);
+      finish(rows);
     } finally {
       invalidate();
     }

@@ -7,6 +7,7 @@ import type {
 } from '@workspace/shared';
 import { batchFoodDiaryImportRows } from '@workspace/shared';
 import {
+  type DeleteDiaryEntriesBody,
   type MealCopyRequest,
   type MoveDiaryEntriesBody,
   supportsMealCopies,
@@ -216,6 +217,9 @@ export const loadDiaryGoals = async (
 
 export const moveDiaryEntries = (body: MoveDiaryEntriesBody) =>
   apiCall<void>('/food-entries/move', { method: 'POST', body });
+
+export const deleteDiaryEntries = (body: DeleteDiaryEntriesBody) =>
+  apiCall<void>('/food-entries/delete-selected', { method: 'POST', body });
 
 export const canCopyMealsAtomically = (requireEntries = false) =>
   supportsMealCopies(
