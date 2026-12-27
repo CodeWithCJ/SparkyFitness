@@ -91,6 +91,66 @@ describe('exerciseEquipmentLinkRepository', () => {
     expect(lockAt).toBeLessThan(barAt);
   });
 
+  it('locks an inventory another save made after the first lock found none', async () => {
+    // The first lock finds no inventory row; by the bar check another save
+    // has committed the inventory with the bar.
+    let inventoryLocks = 0;
+    answer(
+      exerciseVisible,
+      (sql) => {
+        if (
+          !sql.includes('FROM plate_inventories WHERE user_id = $1 FOR SHARE')
+        )
+          return undefined;
+        inventoryLocks += 1;
+        return inventoryLocks === 1 ? { rows: [], rowCount: 0 } : found();
+      },
+      (sql) => (sql.includes('FROM plate_bars') ? found() : undefined),
+      savedLink
+    );
+    const link = await setExerciseEquipmentLink('user-1', EXERCISE, {
+      bar_id: 'ssb',
+    });
+    expect(link?.bar_id).toBe('ssb');
+    expect(inventoryLocks).toBe(2);
+    // The bar is checked again once the row is locked.
+    const order = sqls().filter(
+      (sql) =>
+        sql.includes('FOR SHARE') || sql.includes('SELECT 1 FROM plate_bars')
+    );
+    expect(order.map((sql) => sql.includes('FOR SHARE'))).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  it('refuses a bar a save removed before the new inventory was locked', async () => {
+    let inventoryLocks = 0;
+    let barReads = 0;
+    answer(
+      exerciseVisible,
+      (sql) => {
+        if (
+          !sql.includes('FROM plate_inventories WHERE user_id = $1 FOR SHARE')
+        )
+          return undefined;
+        inventoryLocks += 1;
+        return inventoryLocks === 1 ? { rows: [], rowCount: 0 } : found();
+      },
+      (sql) => {
+        if (!sql.includes('FROM plate_bars')) return undefined;
+        barReads += 1;
+        return barReads === 1 ? found() : { rows: [], rowCount: 0 };
+      }
+    );
+    await expect(
+      setExerciseEquipmentLink('user-1', EXERCISE, { bar_id: 'ssb' })
+    ).rejects.toThrow('not in your plate inventory');
+    expect(sqls().at(-1)).toBe('ROLLBACK');
+  });
+
   it('answers null for an exercise the person cannot see', async () => {
     answer();
     expect(

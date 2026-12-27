@@ -58,8 +58,7 @@ async function ensureBar(
   barId: string,
   actor: string
 ): Promise<void> {
-  await lockInventory(client, userId);
-  if (await barExists(client, userId, barId)) return;
+  if (await lockedBarExists(client, userId, barId)) return;
   if (barId.startsWith('preset-')) {
     const preference = await client.query<{ default_weight_unit: string }>(
       'SELECT default_weight_unit FROM user_preferences WHERE user_id = $1',
@@ -75,29 +74,46 @@ async function ensureBar(
         actor
       );
       if (created) return;
-      // Another save made the inventory after the lock above found no row,
-      // so lock the row it made before trusting the bar in it.
-      await lockInventory(client, userId);
-      if (await barExists(client, userId, barId)) return;
+      // Another save made the inventory after the first lock found no row.
+      if (await lockedBarExists(client, userId, barId)) return;
     }
   }
   throw new ValidationError('That bar is not in your plate inventory');
 }
 
 /**
- * Waits for a plates-and-bars save in progress, and holds it off until this
- * link commits, so a save never deletes a bar under a link it did not see
- * (see savePlateInventoryWithClient). Locks nothing while there is no
- * inventory row.
+ * Whether the bar is in the person's inventory, and if so with the inventory
+ * row share-locked, so a plates-and-bars save waits for this link to commit
+ * and never deletes a bar under a link it did not see (see
+ * savePlateInventoryWithClient). When the lock found no row but the bar is
+ * there, another save made the inventory in between: lock the row it made (a
+ * bar always has one) and check the bar again.
+ */
+async function lockedBarExists(
+  client: PoolClient,
+  userId: string,
+  barId: string
+): Promise<boolean> {
+  const locked = await lockInventory(client, userId);
+  if (!(await barExists(client, userId, barId))) return false;
+  if (locked) return true;
+  await lockInventory(client, userId);
+  return barExists(client, userId, barId);
+}
+
+/**
+ * Takes the share lock on the inventory row, waiting for a save in progress.
+ * False when there is no inventory row, so nothing was locked.
  */
 async function lockInventory(
   client: PoolClient,
   userId: string
-): Promise<void> {
-  await client.query(
+): Promise<boolean> {
+  const result = await client.query(
     'SELECT 1 FROM plate_inventories WHERE user_id = $1 FOR SHARE',
     [userId]
   );
+  return (result.rowCount ?? 0) > 0;
 }
 
 async function barExists(
