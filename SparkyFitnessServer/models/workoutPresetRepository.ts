@@ -994,7 +994,7 @@ async function getOwnPresetSourceIds(
               array_agg(CASE WHEN e.source = $2 THEN e.source_id END) AS "sourceIds"
          FROM workout_presets wp
          JOIN workout_preset_exercises wpe ON wpe.workout_preset_id = wp.id
-         JOIN exercises e ON e.id = wpe.exercise_id
+         LEFT JOIN exercises e ON e.id = wpe.exercise_id
         WHERE wp.user_id = $1
         GROUP BY wp.id
         ORDER BY wp.id`,

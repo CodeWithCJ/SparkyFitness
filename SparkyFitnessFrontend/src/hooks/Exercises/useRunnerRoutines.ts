@@ -11,10 +11,10 @@ import {
 import { presetKeys } from '@/api/keys/exercises';
 import { useExerciseInvalidation } from '@/hooks/useInvalidateKeys';
 
-/** Under the preset keys, so deleting or editing a preset refreshes it. */
+/** Under the preset list keys, so deleting or editing a preset refreshes it. */
 export const useRunnerRoutinesQuery = () =>
   useQuery({
-    queryKey: [...presetKeys.all, 'runnerRoutines'],
+    queryKey: [...presetKeys.lists(), 'runnerRoutines'],
     queryFn: fetchRunnerRoutines,
   });
 

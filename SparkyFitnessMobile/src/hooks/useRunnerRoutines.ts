@@ -6,6 +6,7 @@ import type {
   RunnerRoutineId,
 } from '@workspace/shared';
 import i18n from '../localization/i18n';
+import { accountGeneration } from '../offline/accountGeneration';
 import {
   addRunnerRoutine,
   fetchRunnerRoutines,
@@ -80,7 +81,10 @@ export function useStartRunnerRoutine(
     async (presetId: number) => {
       setIsLoading(true);
       try {
+        const generation = accountGeneration();
         const preset = await getWorkoutPresetById(presetId);
+        // The account changed mid-request: do not start under the new one.
+        if (accountGeneration() !== generation) return;
         await startLiveWorkout({
           name: preset.name,
           exercises: buildPresetStartExercisesPayload(preset),
