@@ -91,6 +91,9 @@ const PowerCurveChart: React.FC<PowerCurveChartProps> = ({
           data={data}
           xKey="x"
           yKeys={['main', 'other']}
+          // Without this the range stops at the last labelled duration and the
+          // longest efforts fall off the chart.
+          domain={{ x: [0, durations.length - 1] }}
           domainPadding={{ left: 8, right: 8, top: 10, bottom: 4 }}
           xAxis={{
             font,
