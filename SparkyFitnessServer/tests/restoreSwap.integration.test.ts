@@ -1132,30 +1132,7 @@ exit $code
       expect(rowCount).toBe(1);
     };
 
-    it('takes the lock back to move the uploads when it is lost after the commit', async () => {
-      await resetLive();
-      const psql = psqlPausingAfterLoad();
-      let restoring:
-        ReturnType<typeof backupService.performRestore> | undefined;
-      try {
-        restoring = backupService.performRestore(
-          restoredArchive('in-place-relock.tar.gz')
-        );
-        await psql.afterLoad(restoring, endRestoreLockSession);
-
-        expect(await restoring).toEqual({ success: true });
-      } finally {
-        psql.restore();
-        // Settled also when a step failed, so it never outlives the test.
-        await restoring?.catch(() => {});
-      }
-      expect(await liveRows()).toEqual(['restored']);
-      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
-        'new.jpg',
-      ]);
-    }, 120_000);
-
-    it('leaves the uploads staged when another holds the lock by then', async () => {
+    it('neither upgrades nor moves the uploads when the lock is lost after the commit', async () => {
       await resetLive();
       const psql = psqlPausingAfterLoad();
       let result: Awaited<ReturnType<typeof backupService.performRestore>>;
@@ -1163,39 +1140,51 @@ exit $code
         ReturnType<typeof backupService.performRestore> | undefined;
       try {
         restoring = backupService.performRestore(
-          restoredArchive('in-place-relock-taken.tar.gz')
+          restoredArchive('in-place-lock-lost-after.tar.gz')
         );
-        await psql.afterLoad(restoring, async () => {
-          await endRestoreLockSession();
-          // As another instance starting a restore would.
-          await admin.query(
-            'SELECT pg_advisory_lock(hashtextextended($1, 0))',
-            [restoreLock.restoreLockKey(DB_NAME)]
-          );
-        });
+        // Once another instance could take the lock and start a restore.
+        await psql.afterLoad(restoring, endRestoreLockSession);
         result = await restoring;
       } finally {
         psql.restore();
         await restoring?.catch(() => {});
-        await admin.query(
-          'SELECT pg_advisory_unlock(hashtextextended($1, 0))',
-          [restoreLock.restoreLockKey(DB_NAME)]
-        );
       }
 
       expect(result.success).toBe(false);
       expect(result.error).toContain('uploads were not moved');
+      expect(result.error).toContain('Restart the server');
       expect(result.error).toContain('database comment still reads');
       expect(await liveRows()).toEqual(['restored']);
+      // The upgrade is left to the next start.
+      expect(
+        await ownerQuery(
+          "SELECT to_regclass('system.rls_policy_state') IS NOT NULL AS ok"
+        )
+      ).toEqual([{ ok: false }]);
       expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
         'old.jpg',
       ]);
-      expect(
-        fs
-          .readdirSync(path.join(uploads, '_staging'))
-          .some((f) => f.startsWith('restored-'))
-      ).toBe(true);
-    }, 120_000);
+      const staging = path.join(uploads, '_staging');
+      const staged = fs
+        .readdirSync(staging)
+        .filter((f) => f.startsWith('restored-'));
+      expect(staged).toHaveLength(1);
+      for (const entry of staged) {
+        fs.rmSync(path.join(staging, entry), { recursive: true });
+      }
+      // As the next start does, which the tests after this one rely on.
+      const live = asOwner();
+      await live.connect();
+      try {
+        const { applyMigrations } = await import('../utils/dbMigrations.js');
+        const { applyRlsPolicies } =
+          await import('../utils/applyRlsPolicies.js');
+        await applyMigrations(live as unknown as pg.PoolClient);
+        await applyRlsPolicies(live as unknown as pg.PoolClient);
+      } finally {
+        await live.end();
+      }
+    }, 180_000);
 
     it('gives up, changing nothing, when a table stays locked', async () => {
       await resetLive();
