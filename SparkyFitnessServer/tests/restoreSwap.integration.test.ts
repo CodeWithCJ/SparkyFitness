@@ -624,11 +624,8 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain(staged[0]);
       expect(result.error).toContain('resetting the connection pools failed');
-      // Names the database the swap retired, so an operator can tell it is
-      // still the latest restore before moving the uploads in.
-      expect(result.error).toContain(`while ${DB_NAME}_pre_restore_`);
-      expect(result.error).toContain('is the newest');
-      expect(result.error).toContain('has no database comment');
+      // Names the comment the swap set, so an operator can tell the live
+      // database is still this restore's before moving the uploads in.
       const {
         rows: [{ comment }],
       } = await admin.query(
@@ -636,7 +633,10 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
            FROM pg_database WHERE datname = $1`,
         [DB_NAME]
       );
-      expect(comment).toBeNull();
+      expect(comment).toMatch(/^SparkyFitness restore /);
+      expect(result.error).toContain(
+        `database comment still reads "${comment}"`
+      );
       expect(await liveRows()).toEqual(['restored']);
       expect(staged).toHaveLength(1);
       expect(

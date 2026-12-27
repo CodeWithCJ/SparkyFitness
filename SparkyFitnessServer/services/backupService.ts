@@ -1435,7 +1435,7 @@ async function restoreHoldingLock(
           const kept = uploadsStaging;
           uploadsStaging = undefined;
           throw new Error(
-            `Loading the backup failed, and whether the database was replaced could not be checked. The restored uploads are kept in ${kept}; the data from before is in ${safetyBackup}.`,
+            `Loading the backup failed, and whether the database was replaced could not be checked. The restored uploads are kept in ${kept}; the data from before is in ${safetyBackup}. If the database comment reads "${statements.comment}", it was replaced and the uploads can be moved in by hand; otherwise it was not, and the folder can be deleted.`,
             { cause: error }
           );
         }
@@ -1461,6 +1461,14 @@ async function restoreHoldingLock(
         log('error', 'Upgrading the database restored in place failed:', error);
       });
     } else {
+      // Its own comment, so an operator finishing the uploads by hand can
+      // tell it is still the live database, as after a restore in place.
+      committedComment = restoreGenerationComment(
+        randomBytes(8).toString('hex')
+      );
+      await client.query(
+        `COMMENT ON DATABASE ${client.escapeIdentifier(stagingDb!)} IS ${client.escapeLiteral(committedComment)}`
+      );
       log('warn', `Swapping the restored database in as ${dbName}...`);
       await swapDatabases(client, dbName, stagingDb!, retiredDb!);
       stagingDb = undefined;
@@ -1471,9 +1479,7 @@ async function restoreHoldingLock(
     }
     const staged = uploadsStaging;
     // How an operator tells that the live database is still this restore's.
-    const manualMove = committedComment
-      ? `Move them in by hand only while the database comment still reads "${committedComment}".`
-      : `Move them in by hand only while ${retiredDb} is the newest ${dbName}_pre_restore_* database and ${dbName} has no database comment (a restore in place since sets one).`;
+    const manualMove = `Move them in by hand only while the database comment still reads "${committedComment}".`;
     // Past the database change, a failure leaves the staged uploads for an
     // operator instead of removing them.
     uploadsStaging = undefined;
@@ -1502,7 +1508,7 @@ async function restoreHoldingLock(
       await swapUploads(staged, retiredUploads, () => stillHolds(client));
     } catch (error) {
       throw new Error(
-        `The database was restored, but moving the uploads failed (${describeError(error)}). The restored uploads are in ${staged}, the previous ones in ${retiredUploads}.`,
+        `The database was restored, but moving the uploads failed (${describeError(error)}). The restored uploads are in ${staged}, the previous ones in ${retiredUploads}. ${manualMove}`,
         { cause: error }
       );
     }
