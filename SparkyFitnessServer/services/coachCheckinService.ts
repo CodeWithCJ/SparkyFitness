@@ -41,6 +41,11 @@ import {
   judgeCustomCoach,
   type ComposedCoachMessage,
 } from './coachMessageService.js';
+import {
+  compareLinkFacts,
+  findCoachCompareLink,
+  type CoachCompareLink,
+} from './coachCompareService.js';
 import { buildSuggestion } from './coachSuggestionService.js';
 import {
   describeWorkout,
@@ -147,6 +152,8 @@ interface Planned {
   because: CoachBecause[];
   rule?: ReturnType<typeof evaluateCoachRules>[number]['rule'];
   judge?: boolean;
+  /** The link a patterns message is about. */
+  link?: CoachCompareLink;
 }
 
 const PRIORITY: Record<CoachRuleKind, number> = { outlook: 0, gap: 1, win: 2 };
@@ -197,6 +204,8 @@ async function send(
     kind: CoachNudgeKind;
     because: CoachBecause[];
     composed: ComposedCoachMessage;
+    /** Kept with the message whoever worded it, to know later what was said. */
+    keep?: Record<string, number | string>;
     suggestion?: Parameters<
       typeof aiCoachRepository.insertNudgeWithChatMessage
     >[1]['suggestion'];
@@ -220,7 +229,9 @@ async function send(
       because: details.because,
       source: details.composed.source,
       templateKey: details.composed.templateKey,
-      templateParams: details.composed.templateParams,
+      templateParams: details.keep
+        ? { ...details.composed.templateParams, ...details.keep }
+        : details.composed.templateParams,
       suggestion: details.suggestion,
       question: details.question,
       questionRef: details.questionRef,
@@ -342,6 +353,10 @@ async function deliver(
     facts = { ...facts, verdict: outlook.verdict };
     subkey = outlook.verdict;
   }
+  if (planned.link) {
+    facts = { ...facts, ...compareLinkFacts(planned.link) };
+    subkey = planned.link.sign;
+  }
   if (rule?.suggest) {
     const built = await buildSuggestion(userId, tz, rule.suggest);
     facts = { ...facts, ...built.facts };
@@ -374,6 +389,7 @@ async function deliver(
     because,
     composed,
     suggestion,
+    ...(planned.link ? { keep: { sign: planned.link.sign } } : {}),
   });
 }
 
@@ -481,6 +497,33 @@ async function runCheckinForUser(
         dayOfWeek(slot.day) ===
         (typeof weekday === 'number' ? weekday : DEFAULT_WEEKDAY),
     }).filter((match) => !nudgeKeys.has(`${coach.id}:${match.ruleId}`));
+    if (coach.builtin_key === 'patterns') {
+      // Its rules only name the questions; Compare says if one has an answer.
+      const link =
+        matches.length > 0
+          ? await findCoachCompareLink(
+              userId,
+              coach.id,
+              matches.map((match) => match.ruleId),
+              slot.day,
+              (feature) =>
+                isFeatureEnabledAnywhere(feature, {
+                  choices: candidate.feature_choices,
+                  cycleEnabled: null,
+                })
+            )
+          : null;
+      if (link) {
+        planned.push({
+          coach,
+          ruleId: link.questionId,
+          kind: 'gap',
+          because: [],
+          link,
+        });
+      }
+      continue;
+    }
     // One message per coach per check-in: its most useful match.
     const best = [...matches].sort(
       (a, b) => PRIORITY[a.rule.kind ?? 'gap'] - PRIORITY[b.rule.kind ?? 'gap']
@@ -893,7 +936,7 @@ export async function runCheckinNow(
     max_messages_per_day: limit,
     paused_until: null,
     last_checkin_at: profile?.last_checkin_at ?? null,
-    feature_choices: null,
+    feature_choices: preferences?.feature_choices ?? null,
   };
   // Shows as the last check-in, and a scheduled slot already behind us is not
   // run again.
