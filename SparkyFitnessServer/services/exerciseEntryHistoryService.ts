@@ -107,9 +107,7 @@ interface ActivityDetailRow {
 
 // Raw provider sync dumps (Garmin's full_activity_data/full_workout_data) are large
 // (can include thousands of GPS points) and are meant to be fetched on demand for a
-// single entry, never inlined into a list/history response — see
-// activityDetailsRepository.getActivityDetailsSummaryForEntriesAndPresets, which this
-// mirrors for the hand-written queries in this file.
+// single entry, never inlined into a list/history response.
 const RAW_PROVIDER_DUMP_DETAIL_TYPES = [
   'full_activity_data',
   'full_workout_data',
@@ -217,8 +215,10 @@ function _buildExerciseEntryWithSnapshot(
       null,
     calorie_link_role:
       (entryData.calorie_link_role as CalorieLinkRole | null) ?? null,
+    link_supplies: (entryData.link_supplies as string[] | null) ?? null,
     entry_date: _dateToString(entryData.entry_date),
     entry_time: (entryData.entry_time as string) ?? null,
+    record_timezone: (entryData.record_timezone as string | null) ?? null,
     notes: (entryData.notes as string) ?? null,
     distance: (entryData.distance as number) ?? null,
     avg_heart_rate: (entryData.avg_heart_rate as number) ?? null,
@@ -243,23 +243,30 @@ function _buildExerciseEntryWithSnapshot(
     ...telemetryText,
     // Not a telemetry column; a missing value (older row) means included.
     exclude_from_vo2_estimate: entryData.exclude_from_vo2_estimate === true,
-    exercise_snapshot: {
-      id: entryData.exercise_id as string,
-      name: exercise_name as string,
-      category: (category as string) ?? null,
-      modality: (modality as ExerciseModality) ?? null,
-      ...(isExerciseLoadConvention(load_convention) ? { load_convention } : {}),
-      images: _parseJsonArray(images),
-      primary_muscles: _parseJsonArray(primary_muscles),
-      secondary_muscles: _parseJsonArray(secondary_muscles),
-      equipment: _parseJsonArray(equipment),
-      instructions: _parseJsonArray(instructions),
-      force: (force as string) ?? null,
-      level: (level as string) ?? null,
-      mechanic: (mechanic as string) ?? null,
-      health_activity_type:
-        (resolved_health_activity_type as string | null) ?? null,
-    },
+    // Some diary rows have no exercise name. A snapshot needs a name, but
+    // the entry and its sets still belong in the day's sessions.
+    exercise_snapshot:
+      typeof exercise_name === 'string'
+        ? {
+            id: entryData.exercise_id as string | null,
+            name: exercise_name,
+            category: (category as string) ?? null,
+            modality: (modality as ExerciseModality) ?? null,
+            ...(isExerciseLoadConvention(load_convention)
+              ? { load_convention }
+              : {}),
+            images: _parseJsonArray(images),
+            primary_muscles: _parseJsonArray(primary_muscles),
+            secondary_muscles: _parseJsonArray(secondary_muscles),
+            equipment: _parseJsonArray(equipment),
+            instructions: _parseJsonArray(instructions),
+            force: (force as string) ?? null,
+            level: (level as string) ?? null,
+            mechanic: (mechanic as string) ?? null,
+            health_activity_type:
+              (resolved_health_activity_type as string | null) ?? null,
+          }
+        : null,
     activity_details: [] as ActivityDetailResponse[],
   } satisfies ExerciseEntryResponse;
 }
@@ -674,7 +681,6 @@ export async function getExerciseEntryHistory(
 
 /**
  * Get exercise sessions for a specific date, with properly parsed snapshots.
- * V2 replacement for the legacy getExerciseEntriesByDate in exerciseEntry.js.
  */
 export async function getExerciseEntriesByDateV2(
   targetUserId: string,

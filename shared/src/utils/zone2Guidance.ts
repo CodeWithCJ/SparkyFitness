@@ -25,6 +25,26 @@ export function zone2HeartRateBand(
   });
 }
 
+/**
+ * The Zone 2 range a run may be held to: null as well for percent-of-maximum
+ * zones built on the fixed fallback maximum, a typical figure that says
+ * nothing about this person. Custom and reserve zones do not depend on it.
+ */
+export function zone2TargetBand(
+  resolved: Pick<
+    ResolvedHeartRateZones,
+    'zones' | 'maxHr' | 'maxHrSource' | 'effectiveMethod'
+  >
+): HeartRateBand | null {
+  if (
+    resolved.maxHrSource === 'fallback' &&
+    resolved.effectiveMethod === 'percent_max'
+  ) {
+    return null;
+  }
+  return zone2HeartRateBand(resolved);
+}
+
 /** How far past Zone 2's top edge heart rate may drift on a long steady run. */
 export const ZONE2_DRIFT_MAX_BPM = 5;
 /** Drift is not allowed for before this long into a Zone 2 stretch... */

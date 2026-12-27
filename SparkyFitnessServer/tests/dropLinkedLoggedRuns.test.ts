@@ -59,6 +59,11 @@ describe('dropLinkedLoggedRuns, two synced workouts', () => {
     expect(row).toMatchObject({ avgHeartRate: 142 });
   });
 
+  it('keeps both runs of a logged session when only its side has runs', () => {
+    const run = { ...base, logged: true };
+    expect(dropLinkedLoggedRuns([run, { ...run }])).toHaveLength(2);
+  });
+
   it('leaves rows of different links, and a lone row, alone', () => {
     const other = { ...base, linkKey: 'link-2|2026-12-09' };
     expect(dropLinkedLoggedRuns([base, other])).toHaveLength(2);

@@ -1,9 +1,11 @@
 import type { PoolClient } from 'pg';
+import type { MealCopyRequest } from '@workspace/shared';
 import type { SourceMealContainer } from './foodEntry.js';
 import type { FoodEntryInput } from '../types/nutrition.js';
 
 export type MealDestination = { targetDate: string; targetMealTypeId: string };
 export type MealCopySource = FoodEntryInput & {
+  id: string;
   food_id: string | null;
   variant_id: string | null;
   meal_type_id: string;
@@ -89,6 +91,34 @@ export async function readMealCopySource(
         AND ($3::uuid[] IS NULL OR e.meal_type_id = ANY($3))
       ORDER BY e.created_at, e.id`,
     [owner, sourceDate, ids ?? null]
+  );
+  return rows;
+}
+
+export async function readSelectedMealCopySource(
+  client: PoolClient,
+  owner: string,
+  {
+    sourceDate,
+    foodEntryIds,
+    loggedMealIds,
+  }: Extract<MealCopyRequest, { kind: 'entries' }>
+) {
+  // Fetch every component by group ID, even on other dates. Filtering by
+  // ingredient date first would make a split meal look complete.
+  const { rows } = await client.query<
+    MealCopySource & { on_source_day: boolean }
+  >(
+    `SELECT e.*, to_jsonb(m) AS source_meal,
+            e.entry_date = $2 AND (e.food_entry_meal_id IS NULL OR m.id IS NOT NULL) AS on_source_day
+       FROM food_entries e
+       LEFT JOIN food_entry_meals m ON m.id = e.food_entry_meal_id
+            AND m.user_id = e.user_id AND m.entry_date = $2
+      WHERE e.user_id = $1
+        AND ((e.food_entry_meal_id IS NULL AND e.id = ANY($3::uuid[]))
+             OR e.food_entry_meal_id = ANY($4::uuid[]))
+      ORDER BY e.created_at, e.id`,
+    [owner, sourceDate, foodEntryIds, loggedMealIds]
   );
   return rows;
 }

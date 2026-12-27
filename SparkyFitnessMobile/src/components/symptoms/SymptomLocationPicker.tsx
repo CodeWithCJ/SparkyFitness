@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import Svg, { Rect, Circle, Ellipse, Path, G } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
+import { useAppLocale } from '../../localization';
 import {
   getBuiltInSymptomLabels,
+  sortBySymptomLabel,
   translateBuiltInSymptomLabel,
 } from '../../utils/symptomLabels';
 import {
@@ -28,12 +30,16 @@ export default function SymptomLocationPicker({
   onToggle,
 }: SymptomLocationPickerProps) {
   const { t } = useTranslation();
+  const locale = useAppLocale();
   const builtInLabels = getBuiltInSymptomLabels(t);
   const [view, setView] = useState<MapView>('front');
 
   const regions: SymptomRegion[] =
     kind === 'head' ? HEAD_REGIONS : BODY_REGIONS;
   const visibleRegions = regions.filter((r) => r.view === view);
+  const labelFor = (region: SymptomRegion) =>
+    translateBuiltInSymptomLabel(builtInLabels, region.label);
+  const sortedRegions = sortBySymptomLabel(regions, labelFor, locale);
   const shapes = REGION_SHAPES[kind];
   const viewBox = kind === 'head' ? '0 0 120 144' : '0 0 120 264';
   const width = 160;
@@ -213,7 +219,7 @@ export default function SymptomLocationPicker({
 
       {/* Fallback Chip list for accessibility & quick toggling */}
       <View className="flex-row flex-wrap gap-1.5 pt-2">
-        {regions.map((region) => {
+        {sortedRegions.map((region) => {
           const highlighted = isSelected(region.label);
           return (
             <TouchableOpacity
@@ -230,7 +236,7 @@ export default function SymptomLocationPicker({
                   highlighted ? 'text-accent-primary' : 'text-text-primary'
                 }`}
               >
-                {translateBuiltInSymptomLabel(builtInLabels, region.label)}
+                {labelFor(region)}
               </Text>
             </TouchableOpacity>
           );

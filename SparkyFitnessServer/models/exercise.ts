@@ -1293,6 +1293,24 @@ async function deleteExerciseAndDependencies(
         )
         .filter(Boolean);
 
+      // A planned workout can be linked to a synced one; release that first.
+      const linkedResult = await client.query(
+        `
+        SELECT id FROM exercise_entries
+        WHERE exercise_id = $1
+          AND user_id = $2
+          AND entry_date >= $3
+          AND workout_plan_assignment_id IS NOT NULL
+          AND calorie_link_id IS NOT NULL
+      `,
+        [exerciseId, userId, today]
+      );
+      const linkedIds = linkedResult.rows.map((row: { id: string }) => row.id);
+      if (linkedIds.length > 0) {
+        await lockCalorieLinkParticipantsWithClient(client, userId, linkedIds);
+        await clearCalorieLinksOfEntriesWithClient(client, userId, linkedIds);
+      }
+
       await client.query(
         `
         DELETE FROM exercise_entries
@@ -1402,7 +1420,28 @@ export { getDistinctMuscleGroups };
 export { searchExercises };
 export { searchExercisesPaginated };
 export { createExercise };
+async function restoreExerciseModalityIfBodyweight(
+  id: string,
+  userId: string,
+  previousModality: string | null | undefined
+): Promise<boolean> {
+  if (!previousModality) return false;
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `UPDATE exercises
+       SET modality = $1, updated_at = NOW()
+       WHERE id = $2 AND user_id = $3 AND modality = 'bodyweight_reps'`,
+      [previousModality, id, userId]
+    );
+    return (result.rowCount ?? 0) > 0;
+  } finally {
+    client.release();
+  }
+}
+
 export { updateExercise };
+export { restoreExerciseModalityIfBodyweight };
 export { deleteExercise };
 export { getRecentExercises };
 export { getTopExercises };
@@ -1424,6 +1463,7 @@ export default {
   searchExercisesPaginated,
   createExercise,
   updateExercise,
+  restoreExerciseModalityIfBodyweight,
   fillEmptyMuscles,
   deleteExercise,
   getRecentExercises,

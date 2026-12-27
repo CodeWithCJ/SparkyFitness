@@ -139,71 +139,79 @@ const MedicationsCard: React.FC<MedicationsCardProps> = ({ navigation }) => {
                 undefined,
                 preferences?.time_format
               )
-            : undefined;
+            : t('medications.timeGroups.noTime', {
+                defaultValue: 'No set time',
+              });
+        const groupKey = group.time ?? 'no-time';
         // A dose of this group being written by another surface makes the
         // group's batch inert until that write reconciles.
         const anySlotInFlight = group.pending.some((due) =>
           isSlotInFlight(due)
         );
         return (
-          <View key={group.time ?? 'no-time'}>
-            {group.time != null && (
-              <View className="flex-row items-center justify-between pt-2 pb-1">
-                <View className="flex-1 mr-2">
-                  <Text
-                    className="text-base font-medium text-text-primary"
-                    style={{ fontVariant: ['tabular-nums'] }}
-                  >
-                    {timeLabel}
+          <View key={groupKey}>
+            <View className="flex-row items-center justify-between pt-2 pb-1">
+              <View className="flex-1 mr-2">
+                <Text
+                  className="text-base font-medium text-text-primary"
+                  style={{ fontVariant: ['tabular-nums'] }}
+                >
+                  {timeLabel}
+                </Text>
+                {pendingCount > 0 && (
+                  <Text className="text-xs text-text-muted mt-0.5">
+                    {t('medications.timeGroups.pendingCount', {
+                      defaultValue: '{{count}} doses pending',
+                      defaultValue_one: '{{count}} dose pending',
+                      count: pendingCount,
+                    })}
                   </Text>
-                  {pendingCount > 0 && (
-                    <Text className="text-xs text-text-muted mt-0.5">
-                      {t('medications.timeGroups.pendingCount', {
-                        defaultValue: '{{count}} doses pending',
-                        defaultValue_one: '{{count}} dose pending',
-                        count: pendingCount,
+                )}
+              </View>
+              {/* An entry read that failed leaves the history unknown: the
+                    batch must not offer on a guess that every dose is pending. */}
+              {pendingCount > 0 && entries !== undefined && (
+                <TouchableOpacity
+                  onPress={() => void markAll(group)}
+                  disabled={busyTime !== null || anySlotInFlight}
+                  activeOpacity={0.6}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    group.time != null
+                      ? t('medications.timeGroups.markAllA11y', {
+                          defaultValue:
+                            'Mark all {{count}} doses at {{time}} as taken',
+                          defaultValue_one:
+                            'Mark all {{count}} dose at {{time}} as taken',
+                          count: pendingCount,
+                          time: timeLabel,
+                        })
+                      : t('medications.timeGroups.markAllNoTimeA11y', {
+                          defaultValue:
+                            'Mark all {{count}} doses with no set time as taken',
+                          defaultValue_one:
+                            'Mark all {{count}} dose with no set time as taken',
+                          count: pendingCount,
+                        })
+                  }
+                  className="rounded-full px-3 py-1 bg-raised"
+                  testID={`dashboard-time-group-mark-all-${groupKey}`}
+                >
+                  {busyTime === groupKey ? (
+                    <ActivityIndicator size="small" color={accentPrimary} />
+                  ) : (
+                    <Text
+                      className="text-sm font-semibold"
+                      style={{ color: accentPrimary }}
+                    >
+                      {t('medications.timeGroups.markAll', {
+                        defaultValue: 'Mark all as taken',
                       })}
                     </Text>
                   )}
-                </View>
-                {/* An entry read that failed leaves the history unknown: the
-                    batch must not offer on a guess that every dose is pending. */}
-                {pendingCount > 0 && entries !== undefined && (
-                  <TouchableOpacity
-                    onPress={() => void markAll(group)}
-                    disabled={busyTime !== null || anySlotInFlight}
-                    activeOpacity={0.6}
-                    accessibilityRole="button"
-                    accessibilityLabel={t(
-                      'medications.timeGroups.markAllA11y',
-                      {
-                        defaultValue:
-                          'Mark all {{count}} doses at {{time}} as taken',
-                        defaultValue_one:
-                          'Mark all {{count}} dose at {{time}} as taken',
-                        count: pendingCount,
-                        time: timeLabel,
-                      }
-                    )}
-                    className="rounded-full px-3 py-1 bg-raised"
-                    testID={`dashboard-time-group-mark-all-${group.time}`}
-                  >
-                    {busyTime === group.time ? (
-                      <ActivityIndicator size="small" color={accentPrimary} />
-                    ) : (
-                      <Text
-                        className="text-sm font-semibold"
-                        style={{ color: accentPrimary }}
-                      >
-                        {t('medications.timeGroups.markAll', {
-                          defaultValue: 'Mark all as taken',
-                        })}
-                      </Text>
-                    )}
-                  </TouchableOpacity>
-                )}
-              </View>
-            )}
+                </TouchableOpacity>
+              )}
+            </View>
             {group.dues.map((due) => {
               const med = due.medication;
               const subtitle = medicationDoseSubtitle(med, due.schedule, t);
@@ -230,6 +238,13 @@ const MedicationsCard: React.FC<MedicationsCardProps> = ({ navigation }) => {
         );
       })}
 
+      {/* As-needed medications have no time: without their own header they read
+          as pending doses of the last time group that its batch left out. */}
+      {prnMeds.length > 0 && (
+        <Text className="text-base font-medium text-text-primary pt-2 pb-1">
+          {t('medications.today.asNeeded', { defaultValue: 'As needed' })}
+        </Text>
+      )}
       {prnMeds.map((med) => {
         const prnCount =
           entries?.filter(

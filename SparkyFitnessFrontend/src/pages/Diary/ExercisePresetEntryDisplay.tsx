@@ -13,16 +13,19 @@ import {
 import {
   Trash2,
   Link2,
+  ListPlus,
   ChevronDown,
   Flame,
   Clock,
   Activity,
-  Gauge,
   Layers,
+  Ruler,
   MapPin,
   Play,
   Copy,
 } from 'lucide-react';
+import StatCell from './StatCell';
+import LinkedEntriesChip from './LinkedEntriesChip';
 import ExerciseEntryDisplay from './ExerciseEntryDisplay';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import {
@@ -35,8 +38,10 @@ import {
   earliestEntryTime,
   entryCaloriesCounted,
   formatWorkoutAsText,
-  isCalorieLinkWorkoutSource,
+  canOpenWorkoutLink,
+  isLoggedWorkoutSource,
   workoutWeightUnit,
+  type LinkedWorkoutStats,
 } from '@workspace/shared';
 import { entryDurationMinutes } from '@/utils/exerciseDuration';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
@@ -77,6 +82,10 @@ const SESSION_STATUS_FALLBACK_LABELS: Record<string, string> = {
 
 interface ExercisePresetEntryDisplayProps {
   presetEntry: PresetSessionEntry;
+  /** For a merged workout: time and heart rate from the copies that supply them. */
+  linkedStats?: LinkedWorkoutStats;
+  /** Set on a merged workout: how many linked entries make it up. */
+  linkedEntries?: number;
   currentUserId: string | undefined;
   handleDelete: (presetEntryId: string) => void;
   handleDeleteExerciseEntry: (entryId: string) => void;
@@ -84,6 +93,8 @@ interface ExercisePresetEntryDisplayProps {
   handleEditExerciseDatabase: (exerciseId: string) => void;
   /** Opens the dialog that links this session to a synced workout; omitted when the diary is read-only. */
   onLink?: (entryId: string) => void;
+  /** Adds exercises to a synced workout that is not linked yet (#3262). */
+  onAddExercises?: (entryId: string) => void;
   setExerciseToPlay: (exercise: Exercise | null) => void;
   setIsPlaybackModalOpen: (isOpen: boolean) => void;
   energyUnit: 'kcal' | 'kJ';
@@ -97,12 +108,15 @@ interface ExercisePresetEntryDisplayProps {
 
 const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
   presetEntry,
+  linkedStats,
+  linkedEntries,
   currentUserId,
   handleDelete,
   handleDeleteExerciseEntry,
   handleEdit,
   handleEditExerciseDatabase,
   onLink,
+  onAddExercises,
   setExerciseToPlay,
   setIsPlaybackModalOpen,
   energyUnit,
@@ -110,7 +124,8 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
   getEnergyUnitString,
 }) => {
   const { t, i18n } = useTranslation();
-  const { timeFormat, weightUnit, distanceUnit, formatDate } = usePreferences();
+  const { timeFormat, weightUnit, distanceUnit, convertDistance, formatDate } =
+    usePreferences();
   const [isExpanded, setIsExpanded] = useState(false);
   // The feedback panel autosaves, so only people who can write the diary
   // get it (#1560); report-only viewers can't save and don't see it here.
@@ -244,8 +259,15 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
   // Linking works on the whole session, so any of its exercises will do.
   const linkableEntry = presetEntry.exercises?.[0];
   const linkableEntryId =
-    linkableEntry && isCalorieLinkWorkoutSource(linkableEntry.source)
+    linkableEntry && canOpenWorkoutLink(linkableEntry)
       ? linkableEntry.id
+      : null;
+  // Only a synced session on its own can have exercises added to it.
+  const addableEntryId =
+    linkableEntry &&
+    !isLoggedWorkoutSource(linkableEntry.source) &&
+    !linkableEntry.calorie_link_id
+      ? linkableEntryId
       : null;
 
   const toggleExpansion = useCallback(() => {
@@ -259,12 +281,15 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
     ) ?? 0;
 
   const totalMinutes =
+    linkedStats?.duration_minutes ??
     presetEntry.exercises?.reduce(
       (sum, ex) => sum + entryDurationMinutes(ex),
       0
-    ) ?? 0;
+    ) ??
+    0;
 
   const avgHR = (() => {
+    if (linkedStats) return linkedStats.avg_heart_rate ?? 0;
     const withHR =
       presetEntry.exercises?.filter((ex) => ex.avg_heart_rate) ?? [];
     return withHR.length > 0
@@ -279,10 +304,13 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
   // workout (synced workouts carry no source). Both are named if a workout
   // used the watch for some exercises and headphones for others.
   const hrSourceLabel = (() => {
-    const sources = new Set(
-      (presetEntry.exercises ?? [])
-        .filter((ex) => ex.avg_heart_rate && ex.hr_source)
-        .map((ex) => ex.hr_source)
+    // A linked workout names what measured the heart rate it shows.
+    const sources = new Set<string | null | undefined>(
+      linkedStats
+        ? linkedStats.hr_sources
+        : (presetEntry.exercises ?? [])
+            .filter((ex) => ex.avg_heart_rate && ex.hr_source)
+            .map((ex) => ex.hr_source)
     );
     const labels = [
       sources.has('watch')
@@ -294,6 +322,14 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
     ].filter((label): label is string => label != null);
     return labels.length > 0 ? labels.join(' + ') : undefined;
   })();
+
+  const totalDistanceKm =
+    linkedStats?.distance ??
+    presetEntry.exercises?.reduce(
+      (sum, ex) => sum + (Number(ex.distance) || 0),
+      0
+    ) ??
+    0;
 
   // A strength session stores the person's rating on every exercise, so any
   // one that has it speaks for the session.
@@ -379,6 +415,15 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
                       {exerciseCount === 1 ? 'exercise' : 'exercises'}
                     </span>
                   )}
+                  {effort != null && (
+                    <span className="flex-shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">
+                      {t('exerciseCard.effortValue', {
+                        defaultValue: 'Effort {{rating}}/10',
+                        rating: effort,
+                      })}
+                    </span>
+                  )}
+                  {linkedEntries && <LinkedEntriesChip count={linkedEntries} />}
                   {(() => {
                     const wodDetail = presetEntry.activity_details?.find(
                       (d) => d.detail_type === 'wod_score'
@@ -476,6 +521,18 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
+            )}
+            {onAddExercises && addableEntryId && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={t('exercise.addToSynced.title', 'Add exercises')}
+                title={t('exercise.addToSynced.title', 'Add exercises')}
+                onClick={() => onAddExercises(addableEntryId)}
+                className="flex-shrink-0 h-8 w-8 text-gray-400 hover:text-emerald-600"
+              >
+                <ListPlus className="w-3.5 h-3.5" />
+              </Button>
             )}
             {onLink && linkableEntryId && (
               <TooltipProvider>
@@ -588,9 +645,7 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
 
           {/* Stats strip */}
           {hasExercises && (
-            <div
-              className={`mx-4 mb-4 mt-1 grid ${effort != null ? 'grid-cols-5' : 'grid-cols-4'} divide-x divide-gray-100 dark:divide-gray-800 bg-gray-50 dark:bg-gray-800/60 rounded-lg overflow-hidden`}
-            >
+            <div className="mx-4 mb-4 mt-1 grid grid-cols-5 divide-x divide-gray-100 dark:divide-gray-800 bg-gray-50 dark:bg-gray-800/60 rounded-lg overflow-hidden">
               <StatCell
                 icon={<Layers className="w-3 h-3" />}
                 value={String(totalSets)}
@@ -604,23 +659,22 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
                 color="text-indigo-600 dark:text-indigo-400"
               />
               <StatCell
+                icon={<Ruler className="w-3 h-3" />}
+                value={
+                  totalDistanceKm > 0
+                    ? `${convertDistance(totalDistanceKm, 'km', distanceUnit).toFixed(2)} ${distanceUnit}`
+                    : '—'
+                }
+                label={t('exercise.linkedWorkout.partDistance', 'Distance')}
+                color="text-emerald-600 dark:text-emerald-400"
+              />
+              <StatCell
                 icon={<Activity className="w-3 h-3" />}
                 value={avgHR > 0 ? String(avgHR) : '—'}
                 label={t('common.avgHrUnit', 'Avg HR')}
                 sublabel={avgHR > 0 ? hrSourceLabel : undefined}
                 color="text-rose-500 dark:text-rose-400"
               />
-              {effort != null && (
-                <StatCell
-                  icon={<Gauge className="w-3 h-3" />}
-                  value={t('exerciseCard.effortOutOf', {
-                    defaultValue: '{{rating}}/10',
-                    rating: effort,
-                  })}
-                  label={t('exerciseCard.effort', 'Effort')}
-                  color="text-purple-600 dark:text-purple-400"
-                />
-              )}
               <StatCell
                 icon={<Flame className="w-3 h-3" />}
                 value={String(totalCalories)}
@@ -641,6 +695,7 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
                 <ExerciseEntryDisplay
                   key={exerciseEntry.id}
                   exerciseEntry={exerciseEntry}
+                  inWorkout
                   currentUserId={currentUserId}
                   handleEdit={handleEdit}
                   handleDelete={handleDeleteExerciseEntry}
@@ -675,32 +730,5 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
     </Card>
   );
 };
-
-// Small reusable stat cell
-const StatCell: React.FC<{
-  icon: React.ReactNode;
-  value: string;
-  label: string;
-  /** Smaller line under the label, such as where a figure came from. */
-  sublabel?: string;
-  color: string;
-}> = ({ icon, value, label, sublabel, color }) => (
-  <div className="flex flex-col items-center justify-center py-2.5 px-1 gap-0.5">
-    <span className={`${color} flex items-center gap-1`}>
-      {icon}
-      <span className="font-bold text-sm text-gray-800 dark:text-gray-100">
-        {value}
-      </span>
-    </span>
-    <span className="text-[10px] text-gray-400 dark:text-gray-500 uppercase tracking-wide font-medium">
-      {label}
-    </span>
-    {sublabel && (
-      <span className="text-[10px] text-gray-400 dark:text-gray-500 text-center leading-tight">
-        {sublabel}
-      </span>
-    )}
-  </div>
-);
 
 export default ExercisePresetEntryDisplay;
