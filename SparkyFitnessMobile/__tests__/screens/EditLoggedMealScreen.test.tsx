@@ -53,7 +53,12 @@ jest.mock('../../src/hooks/useDeleteFoodEntryMeal', () => ({
   useDeleteFoodEntryMeal: jest.fn(),
 }));
 
-const mockUseTemplateMeal = jest.fn(() => ({ meal: null as unknown }));
+const mockUseTemplateMeal = jest.fn(
+  (): { meal: unknown; isLoading?: boolean } => ({
+    meal: null,
+    isLoading: false,
+  })
+);
 jest.mock('../../src/hooks/useMeals', () => ({
   useMeal: () => mockUseTemplateMeal(),
 }));
@@ -1094,5 +1099,111 @@ describe('EditLoggedMealScreen', () => {
       }),
       expect.anything()
     );
+  });
+
+  it('rejects non-finite batch weights so Save stays disabled instead of sending null entry_total_servings', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+      isLoading: false,
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'g',
+      quantity: 250,
+      entry_total_servings: 500,
+    });
+
+    const screen = renderScreen();
+    fireEvent.changeText(
+      screen.getByLabelText('Total dish weight (g)'),
+      '9'.repeat(310)
+    );
+
+    pressAction(screen, navigation, 'Save');
+    expect(mockUpdateMeal).not.toHaveBeenCalled();
+  });
+
+  it('keeps the original logged unit available after switching to grams when the template unit changed', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'piece',
+        total_servings: 4,
+      },
+      isLoading: false,
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'serving',
+      quantity: 1,
+      entry_total_servings: 4,
+    });
+
+    const screen = renderScreen();
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+
+    expect(screen.getByTestId('mealtype-serving')).toBeTruthy();
+    expect(screen.getByTestId('mealtype-piece')).toBeTruthy();
+  });
+
+  it('defers unit switching while a linked non-legacy entry without stored yield is still loading its template', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: undefined,
+      isLoading: true,
+    });
+    mockMeal({
+      ...baseMeal,
+      meal_template_id: 'tpl-1',
+      unit: 'serving',
+      quantity: 1,
+      entry_total_servings: null,
+      legacy_serving_unit_math: false,
+      foods: [{ ...chicken, quantity: 400, unit: 'g' }],
+    });
+
+    const screen = renderScreen();
+    const trigger = screen.getByLabelText('Select Unit');
+    expect(trigger.props.accessibilityState?.disabled).toBe(true);
+
+    // Trying to switch while template yield is still loading must be ignored.
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('1');
+
+    // Once the template resolves (4 servings), switching to grams converts 1/4 of 400g = 100g.
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+      isLoading: false,
+    });
+    screen.rerender(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <EditLoggedMealScreen
+          navigation={navigation}
+          route={
+            {
+              key: 'k',
+              name: 'EditLoggedMeal',
+              params: { foodEntryMealId: 'fem-1' },
+            } as RootStackScreenProps<'EditLoggedMeal'>['route']
+          }
+        />
+      </SafeAreaProvider>
+    );
+
+    expect(
+      screen.getByLabelText('Select Unit').props.accessibilityState?.disabled
+    ).toBe(false);
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('100');
   });
 });

@@ -784,7 +784,10 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         : 0,
     [effectiveMealFoods]
   );
-  const parsedMealBatchWeight = parseDecimalInput(mealBatchWeightText) || 0;
+  const rawMealBatchWeight = parseDecimalInput(mealBatchWeightText) || 0;
+  const parsedMealBatchWeight = Number.isFinite(rawMealBatchWeight)
+    ? rawMealBatchWeight
+    : 0;
   const isWeightLoggingMeal =
     canLogMealByWeight && isMealWeightUnit(mealLogUnit);
   const mealWeightIncomplete =
@@ -3508,7 +3511,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
                 setMealBatchWeightSource(source);
                 const parsed = parseDecimalInput(text);
                 setRetainedMealBatchWeight(
-                  parsed !== null && parsed > 0
+                  Number.isFinite(parsed) && parsed > 0
                     ? {
                         grams: convertMealWeight(parsed, mealLogUnit, 'g'),
                         source,

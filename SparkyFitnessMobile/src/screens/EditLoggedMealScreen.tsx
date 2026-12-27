@@ -147,9 +147,12 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const showNetCarbs =
     preferences?.show_net_carbs === true ||
     preferences?.carb_display_basis === 'excluding_fiber';
-  const { meal: templateMeal } = useMeal(meal?.meal_template_id ?? undefined, {
-    enabled: !!meal?.meal_template_id,
-  });
+  const { meal: templateMeal, isLoading: isTemplateMealLoading } = useMeal(
+    meal?.meal_template_id ?? undefined,
+    {
+      enabled: !!meal?.meal_template_id,
+    }
+  );
 
   const [name, setName] = useState<string | null>(null);
   // null means "untouched", matching the other fields on this screen.
@@ -259,7 +262,10 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
     (meal?.entry_total_servings != null && isWeightUnit
       ? String(meal.entry_total_servings)
       : '');
-  const parsedBatchWeight = parseDecimalInput(effectiveBatchWeightText) || 0;
+  const rawBatchWeight = parseDecimalInput(effectiveBatchWeightText) || 0;
+  const parsedBatchWeight = Number.isFinite(rawBatchWeight)
+    ? rawBatchWeight
+    : 0;
   const effectiveEntryTotal = isWeightUnit
     ? parsedBatchWeight > 0
       ? parsedBatchWeight
@@ -272,6 +278,13 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
     meal?.meal_template_id || meal?.entry_total_servings
   );
   const isLegacyServingMath = meal?.legacy_serving_unit_math === true;
+  const awaitingTemplateYield = Boolean(
+    meal?.meal_template_id &&
+    !(meal.entry_total_servings != null && meal.entry_total_servings > 0) &&
+    !(isLegacyServingMath && meal.unit === 'serving') &&
+    !templateMeal &&
+    isTemplateMealLoading
+  );
   const originalEntryTotal =
     meal?.entry_total_servings && meal.entry_total_servings > 0
       ? meal.entry_total_servings
@@ -315,13 +328,17 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
     () => calculateMealIngredientsWeightGrams(ingredients),
     [ingredients]
   );
+  const loggedUnit = meal?.unit;
   const unitPickerOptions = useMemo(() => {
     const opts = mealLoggingUnitOptions(templateUnit, foodServingUnit);
+    if (loggedUnit && !opts.includes(loggedUnit)) {
+      opts.push(loggedUnit);
+    }
     if (effectiveUnit && !opts.includes(effectiveUnit)) {
       opts.push(effectiveUnit);
     }
     return opts;
-  }, [templateUnit, foodServingUnit, effectiveUnit]);
+  }, [templateUnit, foodServingUnit, loggedUnit, effectiveUnit]);
   const activeBatchWeight = useMemo(() => {
     if (!isWeightUnit) return null;
     return resolveMealBatchWeight({
@@ -462,7 +479,7 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   };
 
   const handleUnitChange = (nextUnit: string) => {
-    if (nextUnit === effectiveUnit) return;
+    if (nextUnit === effectiveUnit || awaitingTemplateYield) return;
     const fromUnit = effectiveUnit;
     const currentUnitTotal =
       effectiveEntryTotal && effectiveEntryTotal > 0
@@ -849,12 +866,14 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
               renderTrigger={({ onPress }) => (
                 <TouchableOpacity
                   onPress={onPress}
+                  disabled={awaitingTemplateYield}
                   activeOpacity={0.7}
                   accessibilityRole="button"
+                  accessibilityState={{ disabled: awaitingTemplateYield }}
                   accessibilityLabel={t('mealWeight.selectUnit', {
                     defaultValue: 'Select Unit',
                   })}
-                  className="flex-1 flex-row items-center justify-between bg-raised border border-border-subtle rounded-lg px-3 py-3 ml-2 gap-2"
+                  className={`flex-1 flex-row items-center justify-between bg-raised border border-border-subtle rounded-lg px-3 py-3 ml-2 gap-2${awaitingTemplateYield ? ' opacity-50' : ''}`}
                 >
                   <Text className="text-text-primary text-base font-medium flex-1">
                     {localizeFoodUnit(effectiveUnit, t)}
@@ -879,7 +898,7 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
                 setBatchWeightSource(source);
                 const parsed = parseDecimalInput(text);
                 setRetainedBatchWeight(
-                  parsed !== null && parsed > 0
+                  Number.isFinite(parsed) && parsed > 0
                     ? {
                         grams: convertMealWeight(parsed, effectiveUnit, 'g'),
                         source,
