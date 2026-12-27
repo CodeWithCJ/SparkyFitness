@@ -69,12 +69,22 @@ jest.mock('@/hooks/usePregnancy', () => ({
 // Nothing recorded on the day itself; weight and height carried forward.
 const mockLatestBase = { weight: 90, height: 175 };
 let mockLatest: Record<string, number>;
+const mockSaveDay = jest.fn();
+const mockSaveCustom = jest.fn();
+const mockCategories = [
+  {
+    id: 'grip',
+    name: 'Grip strength',
+    data_type: 'numeric',
+    frequency: 'Daily',
+  },
+];
 let mockDay: Record<string, number> | undefined;
 jest.mock('@/hooks/CheckIn/useCheckIn', () => {
   const query = () => ({ data: undefined });
   const mutation = () => ({ mutateAsync: jest.fn(), isPending: false });
   return {
-    useCustomCategories: query,
+    useCustomCategories: () => ({ data: mockCategories }),
     useRecentCustomMeasurements: query,
     useRecentStandardMeasurements: query,
     useLatestCheckInMeasurements: () => ({ data: mockLatest }),
@@ -83,8 +93,14 @@ jest.mock('@/hooks/CheckIn/useCheckIn', () => {
     useLatestManualCustomEntriesOnOrBefore: query,
     useDeleteCustomMeasurementMutation: mutation,
     useUpdateCheckInMeasurementFieldMutation: mutation,
-    useSaveCheckInMeasurementsMutation: mutation,
-    useSaveCustomMeasurementMutation: mutation,
+    useSaveCheckInMeasurementsMutation: () => ({
+      mutateAsync: mockSaveDay,
+      isPending: false,
+    }),
+    useSaveCustomMeasurementMutation: () => ({
+      mutateAsync: mockSaveCustom,
+      isPending: false,
+    }),
   };
 });
 jest.mock('@/hooks/CheckIn/useMood', () => {
@@ -107,6 +123,8 @@ const derived = () =>
 describe('useCheckInLogic derived indices', () => {
   beforeEach(() => {
     mockUsePregnancyOverview.mockClear();
+    mockSaveDay.mockClear();
+    mockSaveCustom.mockClear();
     mockGender = 'male';
     mockDateOfBirth = '1990-01-01';
     mockActingOnBehalf = false;
@@ -115,6 +133,81 @@ describe('useCheckInLogic derived indices', () => {
     mockDay = undefined;
     mockPregnancyOverview = undefined;
   });
+
+  it('saves a custom value without writing any standard measurements', async () => {
+    mockDay = { weight: 80, body_fat_percentage: 21.17 };
+    const { result } = renderHook(() => useCheckInLogic('u1'));
+    act(() => result.current.setCustomValues({ grip: '42' }));
+    await act(async () => {
+      await result.current.handleSubmit({ preventDefault: jest.fn() });
+    });
+    expect(mockSaveCustom).toHaveBeenCalledWith(
+      expect.objectContaining({ category_id: 'grip', value: '42' })
+    );
+    expect(mockSaveDay).not.toHaveBeenCalled();
+  });
+
+  it('does not resubmit a saved edit over a later scale reading', async () => {
+    mockDay = { weight: 80, waist: 90 };
+    const { result, rerender } = renderHook(() => useCheckInLogic('u1'));
+    const submit = () =>
+      act(async () => {
+        await result.current.handleSubmit({
+          preventDefault: jest.fn(),
+        });
+      });
+    await submit();
+    expect(mockSaveDay).not.toHaveBeenCalled();
+    act(() => result.current.setWeight('81'));
+    await submit();
+    expect(mockSaveDay).toHaveBeenCalledWith({
+      entry_date: '2026-05-15',
+      weight: 81,
+    });
+    mockDay = { weight: 82, waist: 90 };
+    rerender();
+    expect(result.current.weight).toBe('82');
+    act(() => result.current.setWaist('91'));
+    await submit();
+    expect(mockSaveDay).toHaveBeenLastCalledWith({
+      entry_date: '2026-05-15',
+      waist: 91,
+    });
+  });
+
+  it.each([
+    ['', null],
+    ['90', 90],
+  ] as const)(
+    'keeps an edit to %s made during a pending save',
+    async (edit, expected) => {
+      mockDay = { weight: 80, waist: 90 };
+      const { result, rerender } = renderHook(() => useCheckInLogic('u1'));
+      const submit = () =>
+        result.current.handleSubmit({ preventDefault: jest.fn() });
+      let finish!: () => void;
+      mockSaveDay.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
+      );
+      act(() => result.current.setWaist('91'));
+      const saving = submit();
+      act(() => result.current.setWaist(edit));
+      await act(async () => {
+        finish();
+        await saving;
+      });
+      mockDay = { weight: 82, waist: 91 };
+      rerender();
+      expect(result.current.waist).toBe(edit);
+      await act(submit);
+      expect(mockSaveDay).toHaveBeenLastCalledWith({
+        entry_date: '2026-05-15',
+        waist: expected,
+      });
+    }
+  );
 
   it('uses the last recorded value for an empty field, and the typed one otherwise', () => {
     const { result } = renderHook(() => useCheckInLogic('u1'));
