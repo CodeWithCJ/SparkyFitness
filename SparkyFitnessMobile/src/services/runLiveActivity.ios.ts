@@ -24,7 +24,6 @@ import {
 import {
   currentPaceSecondsPerUnit,
   formatClock,
-  formatPace,
   METERS_PER_KM,
   METERS_PER_MILE,
   paceSecondsPerUnit,
@@ -32,6 +31,7 @@ import {
   type DiaryActivity,
 } from '../utils/gpsRecording';
 import { intervalStepName } from '../utils/recordingCues';
+import { rateDisplay } from '../utils/rideSpeed';
 import { notificationText } from '../utils/recordingNotification';
 import { createConcurrencyLimiter } from '../utils/concurrency';
 import RunLiveActivityFactory, {
@@ -119,10 +119,6 @@ function unitLabels(ctx: Context) {
   return {
     unitMeters: ctx.distanceUnit === 'miles' ? METERS_PER_MILE : METERS_PER_KM,
     unit,
-    perUnit: ctx.t('recordActivity.perUnit', {
-      defaultValue: '/{{unit}}',
-      unit,
-    }),
   };
 }
 
@@ -134,8 +130,12 @@ function distanceText(ctx: Context, meters: number): string {
   })} ${unit}`;
 }
 
-function paceText(ctx: Context, secondsPerUnit: number | null): string {
-  return `${formatPace(secondsPerUnit)} ${unitLabels(ctx).perUnit}`;
+function paceText(
+  ctx: Context,
+  secondsPerUnit: number | null,
+  isRide = false
+): string {
+  return rateDisplay(ctx.t, isRide, ctx.distanceUnit).text(secondsPerUnit);
 }
 
 function heartRateText(ctx: Context, bpm: number): string {
@@ -217,7 +217,9 @@ export function computeRecordingProps(
     distanceLabel: hasDistance
       ? distanceText(ctx, summary.distanceMeters)
       : null,
-    paceLabel: hasDistance ? paceText(ctx, pace) : null,
+    paceLabel: hasDistance
+      ? paceText(ctx, pace, session.activity === 'ride')
+      : null,
     heartRateLabel: liveHr != null ? heartRateText(ctx, liveHr) : null,
     stepLabel,
     canLap: !session.indoor || status === 'running',

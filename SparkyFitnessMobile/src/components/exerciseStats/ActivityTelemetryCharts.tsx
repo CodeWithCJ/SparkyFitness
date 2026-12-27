@@ -25,6 +25,11 @@ import ActivityMetricChart, {
 import { distanceTickDigits } from '../charts/chartFormatting';
 import { formatLocalizedNumber } from '../../localization';
 import { formatClock, formatPace } from '../../utils/gpsRecording';
+import {
+  formatSpeedNumber,
+  speedFromPace,
+  speedUnitLabel,
+} from '../../utils/rideSpeed';
 import { lapAtTime, lapBands, type LapRow } from '../../utils/activityLaps';
 import {
   FEET_PER_METER,
@@ -260,6 +265,11 @@ const ActivityTelemetryCharts: React.FC<ActivityTelemetryChartsProps> = ({
       ? t('exerciseStatistics.cardio.perMile', { defaultValue: '/mi' })
       : t('exerciseStatistics.cardio.perKm', { defaultValue: '/km' });
   const { heartRate, elevation, cadence, power } = streams.ranges;
+  // A ride reads as speed: the same series, the other way up.
+  const isRide = sport === 'cycling';
+  const speedUnit = speedUnitLabel(t, distanceUnit);
+  const speedReading = (value: number) =>
+    `${formatSpeedNumber(value)} ${speedUnit}`;
 
   const gradeAdjustedSeconds = useMemo(
     () =>
@@ -300,19 +310,28 @@ const ActivityTelemetryCharts: React.FC<ActivityTelemetryChartsProps> = ({
 
   const descriptors: Record<ActivityStreamMetric, MetricDescriptor> = {
     pace: {
-      label: t('exerciseStatistics.cardio.pace', { defaultValue: 'Pace' }),
+      label: isRide
+        ? t('exerciseStatistics.cardio.speed', { defaultValue: 'Speed' })
+        : t('exerciseStatistics.cardio.pace', { defaultValue: 'Pace' }),
       color: paceColor,
-      inverted: true,
-      read: (point) => activityStreamPace(point.speed, unitMeters),
-      unit: 'pace',
-      formatValue: formatPace,
-      reading: (value) => `${formatPace(value)} ${paceUnitLabel}`,
+      inverted: !isRide,
+      read: (point) => {
+        const pace = activityStreamPace(point.speed, unitMeters);
+        return isRide ? speedFromPace(pace) : pace;
+      },
+      unit: isRide ? 'speed' : 'pace',
+      formatValue: isRide ? formatSpeedNumber : formatPace,
+      reading: isRide
+        ? speedReading
+        : (value) => `${formatPace(value)} ${paceUnitLabel}`,
       summary: [
         ...(bestPaceSeconds != null
           ? [
               t('exerciseStatistics.cardio.bestPace', {
                 defaultValue: 'Best {{value}}',
-                value: `${formatPace(bestPaceSeconds)} ${paceUnitLabel}`,
+                value: isRide
+                  ? speedReading(speedFromPace(bestPaceSeconds) ?? 0)
+                  : `${formatPace(bestPaceSeconds)} ${paceUnitLabel}`,
               }),
             ]
           : []),

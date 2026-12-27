@@ -10262,7 +10262,11 @@
       "milestoneMarathon": "Marathon distance. Incredible.",
       "customProgramStart": "Workout {{workout}}. {{time}}.",
       "customProgramDone": "Workout {{done}} of {{total}} done. Next up, workout {{next}}.",
-      "programPlaceRide": "Week {{week}}, ride {{day}}"
+      "programPlaceRide": "Week {{week}}, ride {{day}}",
+      "splitKmRide": "{{distance}}. Time {{time}}. Last kilometer at {{speed}} kilometers per hour.",
+      "splitMilesRide": "{{distance}}. Time {{time}}. Last mile at {{speed}} miles per hour.",
+      "checkInKmRide": "{{time}}. {{distance}}. Average speed {{speed}} kilometers per hour.",
+      "checkInMilesRide": "{{time}}. {{distance}}. Average speed {{speed}} miles per hour."
     },
     "autoPause": {
       "title": "Auto-pause",
@@ -10543,7 +10547,11 @@
       "heartRateSourceUser": "From your maximum heart rate of {{max}} bpm.",
       "heartRateSourceReserve": "From your heart rate reserve zones, with a maximum of {{max}} bpm.",
       "heartRateSourceCustom": "From your custom heart rate zones."
-    }
+    },
+    "avgSpeed": "Avg speed",
+    "speed": "Speed",
+    "kmh": "km/h",
+    "mph": "mph"
   },
   "goals": {
     "title": "Goals",

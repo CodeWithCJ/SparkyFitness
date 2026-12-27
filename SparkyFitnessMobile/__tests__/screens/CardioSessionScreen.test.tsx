@@ -1319,7 +1319,9 @@ describe('CardioSessionScreen', () => {
       }));
       mockDetail.mockReturnValue(detail({ route: [], track }));
       const screen = render(<CardioSessionScreen {...props(indoorRide)} />);
-      expect(screen.getByText('Speed')).toBeTruthy();
+      // The stat tile and the chart are both headed Speed.
+      expect(screen.getAllByText('Speed')).toHaveLength(2);
+      expect(screen.queryByText('Pace')).toBeNull();
       expect(screen.getByText('7.2 km/h')).toBeTruthy();
     });
 
@@ -1344,7 +1346,9 @@ describe('CardioSessionScreen', () => {
       ];
       mockDetail.mockReturnValue(detail({ route: [], track }));
       const screen = render(<CardioSessionScreen {...props(ride)} />);
-      expect(screen.getByText('Speed')).toBeTruthy();
+      // The stat tile and the chart are both headed Speed.
+      expect(screen.getAllByText('Speed')).toHaveLength(2);
+      expect(screen.queryByText('Pace')).toBeNull();
       // 3960 m / 780 s = 5.077 m/s = 18.3 km/h (not 16.6 km/h from bucket 0's end distance).
       expect(screen.getByText('18.3 km/h')).toBeTruthy();
       expect(screen.queryByText('16.6 km/h')).toBeNull();

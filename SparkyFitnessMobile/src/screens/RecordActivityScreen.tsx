@@ -34,6 +34,7 @@ import CheckInCard from '../components/recording/CheckInCard';
 import SegmentedControl from '../components/SegmentedControl';
 import { SplitRow, Stat } from '../components/recording/SplitRow';
 import SplitsTable from '../components/recording/SplitsTable';
+import { rateDisplay } from '../utils/rideSpeed';
 import RunProgramSelect from '../components/recording/RunProgramSelect';
 import FitnessTestCard, {
   FitnessTestFinishedCard,
@@ -172,7 +173,6 @@ import {
   computeSplits,
   currentPaceSecondsPerUnit,
   formatClock,
-  formatPace,
   METERS_PER_KM,
   METERS_PER_MILE,
   paceSecondsPerUnit,
@@ -2054,10 +2054,8 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
       distanceUnit === 'miles'
         ? t('recordActivity.unitFt', { defaultValue: 'ft' })
         : t('recordActivity.unitM', { defaultValue: 'm' });
-    const paceUnit = t('recordActivity.perUnit', {
-      defaultValue: '/{{unit}}',
-      unit: unitLabel,
-    });
+    const isRide = session.activity === 'ride';
+    const rate = rateDisplay(t, isRide, distanceUnit);
     const finished = session.status === 'finished';
     const intervalPos = session.intervals
       ? intervalPosition(session.intervals.plan, active, {
@@ -2199,11 +2197,15 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                 unit={unitLabel}
               />
               <Stat
-                label={t('recordActivity.avgPace', {
-                  defaultValue: 'Avg pace',
-                })}
-                value={formatPace(avgPace)}
-                unit={paceUnit}
+                label={
+                  isRide
+                    ? t('recordActivity.avgSpeed', {
+                        defaultValue: 'Avg speed',
+                      })
+                    : t('recordActivity.avgPace', { defaultValue: 'Avg pace' })
+                }
+                value={rate.format(avgPace)}
+                unit={rate.unit}
               />
             </View>
             <View className="flex-row mb-4">
@@ -2222,11 +2224,15 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                 />
               ) : (
                 <Stat
-                  label={t('recordActivity.currentPace', {
-                    defaultValue: 'Pace',
-                  })}
-                  value={formatPace(currentPace)}
-                  unit={paceUnit}
+                  label={
+                    isRide
+                      ? t('recordActivity.speed', { defaultValue: 'Speed' })
+                      : t('recordActivity.currentPace', {
+                          defaultValue: 'Pace',
+                        })
+                  }
+                  value={rate.format(currentPace)}
+                  unit={rate.unit}
                 />
               )}
               <Stat
@@ -2274,13 +2280,13 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
                   number: lap.index,
                 })}
                 detail={`${number(lap.distanceMeters / unitMeters, 2)} ${unitLabel} · ${formatClock(lap.durationSeconds)}`}
-                pace={`${formatPace(
+                pace={rate.text(
                   paceSecondsPerUnit(
                     lap.distanceMeters,
                     lap.durationSeconds,
                     unitMeters
                   )
-                )} ${paceUnit}`}
+                )}
                 fraction={lapBarsFor[i].fraction}
                 fastest={lapBarsFor[i].fastest}
                 fastestLabel={t('recordActivity.fastest', {
@@ -2299,6 +2305,7 @@ const RecordActivityScreen: React.FC<Props> = ({ navigation, route }) => {
               splits={splits}
               unitMeters={unitMeters}
               unit={distanceUnit}
+              asSpeed={isRide}
             />
           </View>
         ) : null}

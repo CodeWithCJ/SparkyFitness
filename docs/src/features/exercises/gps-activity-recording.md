@@ -21,7 +21,7 @@ If you leave the screen mid-recording, it doesn't disappear. A bar appears above
 
 The saved activity is an ordinary diary entry with its route, distance, elevation gain and loss, and splits. It appears in Exercise Statistics and opens in the same cardio session view as activities imported from Garmin, Apple Health or Health Connect.
 
-Distance, pace and splits follow your distance unit (kilometres or miles).
+Distance, pace and splits follow your distance unit (kilometres or miles). On the phone a ride shows speed (km/h or mph) wherever a walk or run shows pace: while you record, in the voice cues, in the splits and laps, on the summary and in the saved activity's chart.
 
 ---
 

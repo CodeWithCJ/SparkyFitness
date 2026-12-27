@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { formatSpeedNumber, speedFromPace } from './rideSpeed';
 import { formatClock, METERS_PER_KM, METERS_PER_MILE } from './gpsRecording';
 import { formatLocalizedNumber } from '../localization';
 import {
@@ -126,12 +127,31 @@ export function splitCue(
     /** How long the split before took; adds a faster or slower note when it differs enough. */
     previousSplitSeconds?: number;
     unit: CueUnit;
+    /** A ride: the last split is said as a speed. */
+    isRide?: boolean;
   }
 ): string {
   const time = spokenDuration(t, options.totalSeconds);
   const distance = spokenDistance(t, options.completed, options.unit);
   const split = spokenDuration(t, options.splitSeconds);
-  const base =
+  const speed = formatSpeedNumber(speedFromPace(options.splitSeconds));
+  const rideBase =
+    options.unit === 'miles'
+      ? t('recordActivity.cues.splitMilesRide', {
+          distance,
+          time,
+          speed,
+          defaultValue:
+            '{{distance}}. Time {{time}}. Last mile at {{speed}} miles per hour.',
+        })
+      : t('recordActivity.cues.splitKmRide', {
+          distance,
+          time,
+          speed,
+          defaultValue:
+            '{{distance}}. Time {{time}}. Last kilometer at {{speed}} kilometers per hour.',
+        });
+  const footBase =
     options.unit === 'miles'
       ? t('recordActivity.cues.splitMiles', {
           distance,
@@ -146,6 +166,7 @@ export function splitCue(
           defaultValue:
             '{{distance}}. Time {{time}}. Last kilometer {{split}}.',
         });
+  const base = options.isRide ? rideBase : footBase;
   const trend = splitTrendNote(
     t,
     options.splitSeconds,
@@ -443,6 +464,8 @@ export function checkInCue(
     distanceMeters: number | null;
     secondsPerUnit: number | null;
     unit: CueUnit;
+    /** A ride: the average is said as a speed. */
+    isRide?: boolean;
   }
 ): string {
   const time = spokenDuration(t, options.totalSeconds);
@@ -464,6 +487,24 @@ export function checkInCue(
       distance,
       defaultValue: '{{time}}. {{distance}}.',
     });
+  }
+  if (options.isRide) {
+    const speed = formatSpeedNumber(speedFromPace(options.secondsPerUnit));
+    return options.unit === 'miles'
+      ? t('recordActivity.cues.checkInMilesRide', {
+          time,
+          distance,
+          speed,
+          defaultValue:
+            '{{time}}. {{distance}}. Average speed {{speed}} miles per hour.',
+        })
+      : t('recordActivity.cues.checkInKmRide', {
+          time,
+          distance,
+          speed,
+          defaultValue:
+            '{{time}}. {{distance}}. Average speed {{speed}} kilometers per hour.',
+        });
   }
   const pace = spokenDuration(t, Math.round(options.secondsPerUnit));
   return options.unit === 'miles'
