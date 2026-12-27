@@ -324,6 +324,7 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
                         })}
                       />
                       <TouchableOpacity
+                        activeOpacity={0.7}
                         disabled={isSaving}
                         onPress={() => {
                           setDatingKey(key);
