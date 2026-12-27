@@ -95,6 +95,11 @@ import {
   setsDurationMinutes,
   toHourMinute,
   userHourMinute,
+  exerciseDistanceFromKm,
+  exerciseDistanceToKm,
+  exerciseDistanceDecimals,
+  ownDistanceUnit,
+  type ExerciseDistanceUnit,
 } from '@workspace/shared';
 import { kcalFromEnergyInput, shownEnergyInput } from '@/utils/energyInput';
 import { shouldRederiveDurationFromSets } from '@/utils/exerciseDuration';
@@ -111,15 +116,19 @@ const RAW_PROVIDER_TYPES = [
   'fit_file_data',
 ];
 
-// The form shows some stored values rounded: distance to one decimal in the
-// user's unit, duration to two decimals. These are the values it starts with,
+// The form shows some stored values rounded: distance in the exercise's
+// unit, duration to two decimals. These are the values it starts with,
 // so saving can tell a field the user left alone from one they edited.
 const seedDistanceInput = (
   entry: ExerciseEntry,
-  toDisplayUnit: (km: number) => number
+  unit: ExerciseDistanceUnit
 ): number | '' =>
   entry.distance !== undefined && entry.distance !== null
-    ? Number(toDisplayUnit(entry.distance).toFixed(1))
+    ? Number(
+        exerciseDistanceFromKm(Number(entry.distance), unit).toFixed(
+          exerciseDistanceDecimals(unit)
+        )
+      )
     : '';
 
 const seedDurationInput = (entry: ExerciseEntry): number | '' =>
@@ -293,12 +302,14 @@ const EditExerciseEntryDialog = ({
   const {
     loggingLevel,
     weightUnit,
-    distanceUnit,
-    convertDistance,
+    distanceUnit: accountDistanceUnit,
     timezone,
     energyUnit,
     getEnergyUnitString,
   } = usePreferences();
+  // The exercise's own unit (#4307), else the account's.
+  const distanceUnit =
+    ownDistanceUnit(entry.exercise_snapshot) ?? accountDistanceUnit;
   // Energy fields keep kcal in state and show the account's unit
   // (`shownEnergyInput` / `kcalFromEnergyInput`).
   const energyLabel = getEnergyUnitString(energyUnit);
@@ -362,7 +373,7 @@ const EditExerciseEntryDialog = ({
     entry.calories_applied ?? ''
   );
   const [distanceInput, setDistanceInput] = useState<number | ''>(() =>
-    seedDistanceInput(entry, (km) => convertDistance(km, 'km', distanceUnit))
+    seedDistanceInput(entry, distanceUnit)
   );
   const [shoeId, setShoeId] = useState<string | null>(entry.shoe_id ?? null);
   const [bikeId, setBikeId] = useState<string | null>(entry.bike_id ?? null);
@@ -809,10 +820,7 @@ const EditExerciseEntryDialog = ({
       // count the rounding as the user's edit and keep the field from every
       // later sync. An empty duration keeps deriving from the sets.
       const distanceUntouched =
-        distanceInput ===
-        seedDistanceInput(entry, (km) =>
-          convertDistance(km, 'km', distanceUnit)
-        );
+        distanceInput === seedDistanceInput(entry, distanceUnit);
       const seededDuration = seedDurationInput(entry);
       const durationUntouched =
         seededDuration !== '' && durationInput === seededDuration;
@@ -830,7 +838,7 @@ const EditExerciseEntryDialog = ({
         ? (entry.distance ?? null)
         : distanceInput === ''
           ? null
-          : convertDistance(Number(distanceInput), distanceUnit, 'km');
+          : exerciseDistanceToKm(Number(distanceInput), distanceUnit);
 
       // Cardio performance also lives on its single backing set (issue
       // #1903): duration in seconds + distance in km, no between-set rest.

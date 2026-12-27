@@ -4,7 +4,10 @@ import { ActivityIndicator, Text, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import type { CustomReportResponse } from '@workspace/shared';
 
-import { useCustomReportRows } from '../../hooks/useCustomReports';
+import {
+  useCustomReportMedicationMarks,
+  useCustomReportRows,
+} from '../../hooks/useCustomReports';
 import { useToday } from '../../hooks/useDeviceClock';
 import type { HealthTrendDateRange } from '../../types/healthTrends';
 import { customReportUnitsById } from '../../utils/customReportUnits';
@@ -33,9 +36,14 @@ const CustomReportTrendPage: React.FC<CustomReportTrendPageProps> = ({
     [range, today]
   );
   const data = useCustomReportRows({ report, startDate, endDate });
+  const medicationMarks = useCustomReportMedicationMarks({
+    report,
+    startDate,
+    endDate,
+  });
   const unitById = useMemo(
-    () => customReportUnitsById(report.config, data.units, t),
-    [report.config, data.units, t]
+    () => customReportUnitsById(report.config, data.units, t, data.categories),
+    [report.config, data.units, t, data.categories]
   );
 
   const message = data.serverTooOld
@@ -77,6 +85,8 @@ const CustomReportTrendPage: React.FC<CustomReportTrendPageProps> = ({
           config={report.config}
           rows={data.rows}
           unitById={unitById}
+          medicationMarks={medicationMarks}
+          firstDayOfWeek={data.firstDayOfWeek}
           compact
         />
       )}

@@ -21,6 +21,7 @@ import {
   testZeppBridge,
   ZeppBridgeSyncResult,
   loginGarmin,
+  connectGarminPersonalApi,
   GarminLoginPayload,
 } from '@/api/Integrations/integrations';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -610,6 +611,31 @@ export const useLoginGarminMutation = () => {
   });
 };
 
+export const useConnectGarminPersonalApiMutation = () => {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (apiKey: string) => connectGarminPersonalApi(apiKey),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: garminKeys.status });
+      return queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      });
+    },
+    meta: {
+      errorMessage: t(
+        'integrations.garminPersonalApiConnectError',
+        'Garmin did not accept this Personal API key.'
+      ),
+      successMessage: t(
+        'integrations.garminLoginSuccess',
+        'Garmin connected successfully.'
+      ),
+    },
+  });
+};
+
 export const useConnectWithingsMutation = () => {
   return useMutation({
     mutationFn: handleConnectWithings,
@@ -648,6 +674,9 @@ export const useDisconnectGarminMutation = () => {
     mutationFn: handleDisconnectGarmin,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: garminKeys.status });
+      void queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      });
     },
   });
 };

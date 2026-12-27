@@ -56,6 +56,9 @@ it('limits discovery, then runs the finalizer under each user and releases the s
     [null, null, 24]
   );
   expect(String(query.mock.calls[0]?.[0])).toContain('NOT EXISTS');
+  expect(String(query.mock.calls[0]?.[0])).toContain(
+    "n.wake_time BETWEEN CURRENT_TIMESTAMP - INTERVAL '26 hours'"
+  );
   expect(withFixedActor.mock.calls.map(([id]) => id)).toEqual([
     first.user_id,
     second.user_id,

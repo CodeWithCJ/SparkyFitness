@@ -17,6 +17,10 @@ describe('arScaleLabel', () => {
       'tiltDown',
     ],
     [
+      { planeDetected: false, tiltDegrees: 35, cameraDistanceCm: null },
+      'tiltDown',
+    ],
+    [
       { planeDetected: true, tiltDegrees: 5, cameraDistanceCm: 15 },
       'moveHigher',
     ],

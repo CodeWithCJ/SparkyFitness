@@ -47,9 +47,24 @@ describe('effectiveLoadKg', () => {
     expect(setVolumeKg({ weight: 10, reps: 5 }, 'bodyweight_reps', 70)).toBe(
       400
     );
-    expect(epleyOneRepMaxKg(100, 30)).toBe(200);
+    expect(epleyOneRepMaxKg(100, 6)).toBe(120);
     expect(epleyOneRepMaxKg(0, 5)).toBe(0);
     expect(epleyOneRepMaxKg(100, 0)).toBe(0);
+  });
+});
+
+describe('estimated 1RM rep limit (#3544)', () => {
+  it('has no estimate above 12 reps', () => {
+    expect(epleyOneRepMaxKg(100, 12)).toBe(140);
+    expect(epleyOneRepMaxKg(100, 13)).toBe(0);
+    expect(epleyOneRepMaxKg(61.2, 55)).toBe(0);
+  });
+
+  it('limits the reps performed, not the reps left in the tank', () => {
+    expect(effortAdjustedOneRepMaxKg(100, 12, 8)).toBeCloseTo(
+      100 * (1 + 14 / 30)
+    );
+    expect(effortAdjustedOneRepMaxKg(100, 13, 10)).toBe(0);
   });
 });
 

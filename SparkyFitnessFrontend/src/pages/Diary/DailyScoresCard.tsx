@@ -383,6 +383,7 @@ export const DailyScoresView = ({
     hasRecoveryReadings(morningRecovery?.inputs);
   const showMorning =
     morningRecovery != null &&
+    !morningRecovery.future &&
     !(morningRecovery.useWeeklyIfAvailable && recovery.score !== null);
   const sleepMinutes = morningRecovery?.inputs?.sleepMinutes;
   const rw = recoveryWords(t, recovery);
@@ -401,7 +402,7 @@ export const DailyScoresView = ({
         'dailyScores.morningRecovery.learningShort',
         'Building baseline'
       );
-    return morningRecovery?.future || morningRecovery?.state === 'historical'
+    return morningRecovery?.state === 'historical'
       ? t('dailyScores.noData', 'No data')
       : t('dailyScores.morningRecovery.unavailable', 'Morning score pending');
   };

@@ -18,6 +18,7 @@ import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { useIsMobile } from '@/hooks/use-mobile';
 import ZoomableChart from '@/components/ZoomableChart';
 import ReportsControls from '@/pages/Reports/ReportsControls';
+import { DoctorReportButton } from '@/pages/Reports/DoctorReport/DoctorReportButton';
 import { YearInReviewButton } from '@/pages/Reports/YearInReview/YearInReviewButton';
 import WidgetGrid from '@/components/widgets/WidgetGrid';
 import {
@@ -75,6 +76,7 @@ import { useDailyGoalsRange } from '@/hooks/Goals/useGoals';
 import { useSearchParams } from 'react-router-dom';
 import { CompareReport } from '@/pages/Reports/Compare/CompareReport';
 import CustomReportsTab from '@/pages/Reports/CustomReports/CustomReportsTab';
+import { customReportWidgetKey } from '@/utils/dashboardLayout';
 import { CustomReportWidget } from '@/pages/Reports/CustomReports/CustomReportWidget';
 import { useCustomReportList } from '@/hooks/Reports/useCustomReports';
 
@@ -322,7 +324,7 @@ const Reports = () => {
     const pinned = customReports
       .filter((r) => r.config.placements?.includes('measurements'))
       .map((report) => ({
-        key: `custom-report:${report.id}`,
+        key: customReportWidgetKey(report.id),
         title: report.name,
         icon: BarChart3,
         render: () => (
@@ -349,7 +351,7 @@ const Reports = () => {
     const pinned = customReports
       .filter((r) => r.config.placements?.includes('nutrition'))
       .map((report) => ({
-        key: `custom-report:${report.id}`,
+        key: customReportWidgetKey(report.id),
         title: report.name,
         icon: BarChart3,
         render: () => (
@@ -806,7 +808,12 @@ const Reports = () => {
           activeTab={activeTab}
           onTabChange={handleTabChange}
           showDateRange={activeTab !== 'compare'}
-          action={<YearInReviewButton />}
+          action={
+            <>
+              <DoctorReportButton />
+              <YearInReviewButton />
+            </>
+          }
           allTimeStart={
             activeTab === 'measurements' ? firstMeasurementDay : null
           }

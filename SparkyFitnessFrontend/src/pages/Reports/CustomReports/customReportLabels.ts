@@ -1,18 +1,25 @@
+import type { TFunction } from 'i18next';
 import {
   COMPARE_METRICS,
   CUSTOM_REPORT_EXTRA_METRICS,
   CUSTOM_REPORT_METRIC_KEYS,
   customReportFormulaName,
+  customReportSeriesUnit,
   isCustomReportExtraMetric,
   isCustomReportMetricShown,
   isCompareMetricShown,
   type CompareMetricDef,
   type CompareMetricKey,
+  type CustomReportCategoryData,
+  type CustomReportConfig,
+  type CustomReportDisplayUnits,
   type CustomReportExtraMetricKey,
   type CustomReportMetricKey,
+  type CustomReportSourceKey,
   type FeatureKey,
 } from '@workspace/shared';
 import type { Translator } from '@/pages/Reports/Compare/compareCopy';
+import { healthMetricUnitLabel } from '@/utils/healthMetricLabels';
 import {
   COMPARE_GROUP_LABELS,
   COMPARE_METRIC_LABELS,
@@ -75,14 +82,6 @@ const EXTRA_METRIC_LABELS: Record<
   bodyWater: (t) =>
     t('reports.custom.metrics.bodyWater', { defaultValue: 'Body water' }),
   bmr: (t) => t('reports.custom.metrics.bmr', { defaultValue: 'BMR' }),
-  systolic: (t) =>
-    t('reports.custom.metrics.systolic', {
-      defaultValue: 'Blood pressure (top number)',
-    }),
-  diastolic: (t) =>
-    t('reports.custom.metrics.diastolic', {
-      defaultValue: 'Blood pressure (bottom number)',
-    }),
   bloodGlucose: (t) =>
     t('reports.custom.metrics.bloodGlucose', {
       defaultValue: 'Blood glucose',
@@ -253,10 +252,18 @@ export function customGroupLabel(group: MetricGroup, t: Translator): string {
   return COMPARE_GROUP_LABELS[group](t);
 }
 
-export interface MetricOptionGroup {
-  group: MetricGroup;
+export interface MetricOptionGroup<
+  Key extends CustomReportSourceKey = CustomReportMetricKey,
+> {
+  /** `custom` is the person's own measurement categories. */
+  group: MetricGroup | 'custom';
   label: string;
-  metrics: { key: CustomReportMetricKey; label: string }[];
+  metrics: {
+    key: Key;
+    label: string;
+    /** What a formula calls it; one of the person's own is only named through its series. */
+    formulaName?: string;
+  }[];
 }
 
 /**
@@ -285,7 +292,11 @@ export function metricOptionGroups(
       label: customGroupLabel(group, t),
       metrics: [],
     };
-    entry.metrics.push({ key, label: customMetricLabel(key, t) });
+    entry.metrics.push({
+      key,
+      label: customMetricLabel(key, t),
+      formulaName: customReportFormulaName(key),
+    });
     groups.set(group, entry);
   }
   return [...groups.values()];
@@ -293,3 +304,29 @@ export function metricOptionGroups(
 
 /** A series id from a metric key, the same name a formula uses for that metric. */
 export const seriesIdFromMetric = customReportFormulaName;
+
+/** The unit text of each series by id, empty for a formula. */
+export function customReportUnitsById(
+  config: Pick<CustomReportConfig, 'series' | 'bucket'>,
+  units: CustomReportDisplayUnits,
+  categories: Readonly<Record<string, CustomReportCategoryData>> | undefined,
+  t: TFunction
+): Record<string, string> {
+  return Object.fromEntries(
+    config.series.map((series) => {
+      const unit = customReportSeriesUnit(
+        series,
+        units,
+        config.bucket,
+        categories
+      );
+      if (series.source.kind === 'category')
+        return [series.id, unit && healthMetricUnitLabel(unit, t)];
+      // The one unit that is a word rather than a symbol, so it is translated here.
+      return [
+        series.id,
+        unit === 'days' ? t('reports.custom.daysUnit', 'days') : unit,
+      ];
+    })
+  );
+}

@@ -1,5 +1,6 @@
 import type { ChatToolCategorySlug } from '../constants/chatToolCategories.ts';
 import type { CoachRule } from './rules.ts';
+import { COACH_COMPARE_QUESTION_IDS } from './compareQuestions.ts';
 
 /**
  * The built-in coaches. Adding one later is one entry here, its strings in
@@ -243,6 +244,20 @@ export const BUILTIN_COACHES = [
         kind: 'win',
       },
     ],
+  },
+  {
+    key: 'patterns',
+    toolCategories: ['reports', 'checkin'],
+    sortOrder: 80,
+    settings: ['weekday'],
+    // One rule per Compare question; the server asks Compare which of them
+    // has a clear answer (`coachCompareService`).
+    defaultRules: COACH_COMPARE_QUESTION_IDS.map((id) => ({
+      id,
+      enabled: true,
+      when: 'weekday' as const,
+      conditions: [],
+    })),
   },
 ] as const satisfies readonly BuiltinCoach[];
 

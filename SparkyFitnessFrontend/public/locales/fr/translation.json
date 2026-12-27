@@ -214,7 +214,6 @@
       "addDialogTitle": "Ajouter un accès familial",
       "familyMemberEmail": "E-mail du membre de la famille",
       "emailPlaceholder": "Saisissez l'e-mail du membre de la famille",
-      "accountHint": "Il aura accès dès qu'il aura créé un compte SparkyFitness (s'il n'en a pas déjà un)",
       "accessPermissions": "Autorisations d'accès",
       "canManageDiary": "Peut gérer le journal",
       "canManageDiaryHelp": "Permet au membre délégué d'enregistrer repas, séances, eau et objectifs en votre nom. Les suivis bien-être (sommeil, humeur, jeûne) sont bloqués. Donne un accès en lecture seule au profil.",
@@ -289,7 +288,8 @@
         "saveError": "Vérifiez le réglage du serveur et la connexion du compte, puis réessayez.",
         "adminTitle": "Contributions à Open Food Facts",
         "serverGateLabel": "Autoriser les contributions à Open Food Facts sur ce serveur",
-        "serverGateHelp": "Ce commutateur de serveur rend les contributions manuelles disponibles. Chaque utilisateur doit prévisualiser et confirmer un produit et sa propre photo avant publication. Les identifiants globaux sont un repli facultatif pour les utilisateurs sans compte personnel."
+        "serverGateHelp": "Ce commutateur de serveur rend les contributions manuelles disponibles. Chaque utilisateur doit prévisualiser et confirmer un produit et sa propre photo avant publication. Les identifiants globaux sont un repli facultatif pour les utilisateurs sans compte personnel.",
+        "onlyDataYouEnteredFrom2": "Seules les données saisies depuis un emballage physique peuvent être envoyées. Open Food Facts publie les données structurées sous ODbL et Database Contents License, et vos propres photos sous CC BY-SA. Chaque contribution demande des confirmations distinctes des droits sur les données et sur les photos. <site>Conditions des contributeurs</site>"
       },
       "yazio": {
         "unofficialApiTitle": "⚠️ API non officielle — à utiliser à vos risques",
@@ -312,7 +312,8 @@
         "fitbit": "Tableau de bord développeur Fitbit",
         "oura": "Portail développeur Oura",
         "googlehealth": "Console Google Cloud",
-        "polar": "Administration Polar AccessLink"
+        "polar": "Administration Polar AccessLink",
+        "huawei": "Console HUAWEI Developers"
       },
       "coros": {
         "regionLabel": "Région COROS",
@@ -823,7 +824,7 @@
       "dynamicGoalYourCalorieGoal": "<span>Objectif dynamique :</span> votre objectif calorique s'ajuste chaque jour selon votre niveau d'activité (exercice, pas…). Idéal pour les personnes actives ou dont l'activité varie d'un jour à l'autre.",
       "fixedGoalYourCalorieGoal": "<span>Objectif fixe :</span> votre objectif calorique reste le même, quelle que soit votre activité du jour. Adapté aux personnes dont l'activité est régulière ou qui préfèrent une cible stable.",
       "percentageEarnBackOnlyEarn": "<span>Récupération en pourcentage :</span> vous ne récupérez qu'un pourcentage défini de vos calories d'exercice. Par exemple, 50 % crée une marge de sécurité pour éviter de trop manger à cause de dépenses surestimées.",
-      "deviceProjectionUsesHealthConnect": "<span>Projection de l'appareil :</span> utilise les calories totales de l'appareil (Health Connect, Garmin ou Polar) quand elles sont disponibles, projette la dépense actuelle jusqu'à minuit et applique directement le mode d'objectif à ce TDEE. À défaut de total fourni par l'appareil, repli sur le BMR plus les calories actives.",
+      "deviceProjectionUsesHealthConnect": "<span>Projection de l'appareil :</span> utilise les calories totales de l'appareil (Health Connect, Garmin ou Polar) lorsqu'elles sont disponibles. Pour aujourd'hui, compte votre dépense au repos sur toute la journée, vos séances jusqu'ici, et votre activité quotidienne jusqu'ici ou votre niveau habituel, selon le plus élevé. Le mode d'objectif est appliqué directement à ce TDEE. Votre BMR remplace la dépense au repos lorsque l'appareil ne la fournit pas avec son total.",
       "bodyRecomposition10": "Recomposition corporelle (-10%)",
       "cut15": "Sèche (-15%)",
       "highCut20": "Sèche intense (-20%)",
@@ -873,11 +874,7 @@
       "enable": "Activer",
       "enterCode": "Entrez le code à 6 chiffres",
       "enterPassword": "Entrez votre mot de passe",
-      "generateNewCodes": "Générer de nouveaux codes de récupération",
       "passwordRequired": "Veuillez saisir le mot de passe de votre compte pour modifier les paramètres de sécurité.",
-      "recoveryCodesInfo": "Les codes de récupération permettent d'accéder à votre compte si vous perdez l'accès à vos méthodes MFA principales.",
-      "recoveryCodesTitle": "Codes de récupération",
-      "saveCodesWarning": "IMPORTANT : conservez ces codes en lieu sûr. Ils ne seront plus affichés.",
       "scanQr": "Scannez le QR code avec votre application d'authentification et saisissez le code généré pour vérifier.",
       "title": "Authentification multifacteur (MFA)",
       "totp": "Application d'authentification (TOTP)",
@@ -885,8 +882,8 @@
       "totpEnabled": "L'application d'authentification est actuellement activée.",
       "verificationCode": "Code de vérification",
       "verify": "Vérifier et activer",
-      "yourRecoveryCodes": "Vos codes de récupération",
-      "passwordSsoHint": "Laissez vide si vous vous connectez par SSO."
+      "passwordSsoHint": "Laissez vide si vous vous connectez par SSO.",
+      "emailUnavailable": "Les codes par e-mail ne sont pas disponibles : ce serveur ne peut pas envoyer d'e-mails. Son administrateur doit configurer l'hôte, l'utilisateur et le mot de passe de messagerie."
     },
     "nutrientAlgorithms": {
       "title": "Algorithmes de calcul des nutriments",
@@ -973,8 +970,8 @@
       "percentageGoalDescription": "Ne récupérez qu'un pourcentage défini de vos calories d'exercice. Par exemple, 50 % crée une marge de sécurité pour éviter de trop manger à cause de dépenses surestimées.",
       "percentageLabel": "Pourcentage récupéré :",
       "tdeeGoal": "Projection de l'appareil",
-      "tdeeActivityHint": "Le niveau d'activité n'est utilisé que par le repli BMR + calories actives, lorsqu'aucun total de l'appareil n'est disponible.",
-      "tdeeGoalDescription": "Utilise les calories totales de l'appareil (Health Connect, Garmin ou Polar) lorsqu'elles sont disponibles, projette la dépense actuelle jusqu'à minuit et applique directement le mode d'objectif à ce TDEE. Se replie sur BMR + calories actives lorsqu'aucun total de l'appareil n'est disponible.",
+      "tdeeActivityHint": "Le niveau d'activité fixe l'activité quotidienne attendue aujourd'hui tant que vous n'avez pas une semaine de données à vous, ainsi que le repli BMR + calories actives lorsqu'aucun total de l'appareil n'est disponible.",
+      "tdeeGoalDescription": "Utilise les calories totales de l'appareil (Health Connect, Garmin ou Polar) lorsqu'elles sont disponibles. Pour aujourd'hui, compte votre dépense au repos sur toute la journée, vos séances jusqu'ici, et votre activité quotidienne jusqu'ici ou votre niveau habituel, selon le plus élevé, puis applique directement le mode d'objectif à ce TDEE. Se replie sur BMR + calories actives lorsqu'aucun total de l'appareil n'est disponible.",
       "title": "Ajustement de l'objectif calorique quotidien",
       "adaptiveEarnBack": "Les objectifs adaptatifs incluent déjà l'activité. Les calories restantes correspondent à l'objectif moins ce qui a été consommé. La récupération des calories d'exercice ne s'applique qu'aux objectifs manuels.",
       "cardAdaptive": "Adaptatif",
@@ -986,7 +983,7 @@
       "cardPercentage": "Récupération en pourcentage",
       "cardPercentageSummary": "Rajoute une partie de vos calories d'exercice",
       "cardDevice": "Projection de l'appareil",
-      "cardDeviceSummary": "Projette la dépense totale de votre appareil jusqu'à minuit",
+      "cardDeviceSummary": "Calcule la dépense du jour à partir des chiffres de votre appareil",
       "cardDynamicAdaptiveSummary": "L'activité est déjà comprise dans votre objectif Adaptatif"
     },
     "breakdown": {
@@ -1210,7 +1207,6 @@
       "passwordIsRequired": "Le mot de passe est requis.",
       "scanQRCodeToVerify": "Scannez le QR code pour vérifier.",
       "totpDisabled": "TOTP désactivé.",
-      "backupCodesGenerated": "Codes de secours générés.",
       "failedToPerformAction": "Échec de l'action",
       "totpVerifiedAndEnabled": "TOTP vérifié et activé !",
       "failedToVerifyTOTP": "Échec de la vérification du TOTP : {{message}}",
@@ -1338,7 +1334,25 @@
       "garminServiceUnreachable": "Service Garmin injoignable",
       "garminServiceUnreachableDescription": "SparkyFitness ne parvient pas à joindre le service Garmin : les données Garmin ne peuvent pas être synchronisées. Vérifiez que le microservice Garmin est en cours d'exécution.",
       "hevyDaily": "Tous les jours à 21 h",
-      "hevyDailyHelp": "La synchronisation quotidienne de Hevy s'exécute à partir de 21 h, dans le fuseau horaire de SparkyFitness. Seule une synchronisation réussie à partir de 21 h compte pour la soirée. La synchronisation automatique nécessite un fournisseur actif."
+      "hevyDailyHelp": "La synchronisation quotidienne de Hevy s'exécute à partir de 21 h, dans le fuseau horaire de SparkyFitness. Seule une synchronisation réussie à partir de 21 h compte pour la soirée. La synchronisation automatique nécessite un fournisseur actif.",
+      "enterHuaweiClientID": "Saisissez l'ID client Huawei",
+      "enterHuaweiClientSecret": "Saisissez le secret client Huawei",
+      "copyCallbackUrl": "Copier l'URL de rappel",
+      "openFoodFactsIsA3": "Open Food Facts est une base de données collaborative qui prend en charge la localisation. Sparky interroge automatiquement les produits dans la langue active de SparkyFitness. Pour en savoir plus, consultez le <site>portail Open Food Facts</site> ou la prise en charge des langues sur le <link2>wiki des traductions Open Food Facts</link2>.",
+      "getYourAppIDAnd3": "Obtenez votre App ID et votre App Key sur le <site>portail développeur Nutritionix</site>.",
+      "getYourClientIDAnd3": "Obtenez votre Client ID et votre Client Secret sur le <site>tableau de bord Fatsecret Platform</site>, dans <strong>REST API OAuth 2.0 Credentials</strong> (et non la Consumer Key/Secret OAuth 1.0).",
+      "getYourAPIKeyFrom4": "Obtenez votre clé API dans le <site>guide de l'API USDA FoodData Central</site>.",
+      "withingsIntegrationUsesOAuth2You3": "L'intégration Withings utilise OAuth2. Vous serez redirigé vers Withings pour autoriser l'accès après avoir ajouté le fournisseur.<br/>Dans votre <site>tableau de bord développeur Withings</site>, vous devez définir l'URL de rappel sur :",
+      "fitbitIntegrationUsesOAuth2You3": "L'intégration Fitbit utilise OAuth2. Vous serez redirigé vers Fitbit pour autoriser l'accès après avoir ajouté le fournisseur.<br/>Dans votre <site>tableau de bord développeur Fitbit</site>, vous devez définir l'URL de rappel sur :",
+      "ouraIntegrationUsesOAuth2You3": "L'intégration Oura utilise OAuth2. Vous serez redirigé vers Oura pour autoriser l'accès après avoir ajouté le fournisseur.<br/>Dans votre <site>portail développeur Oura</site>, vous devez définir l'URL de rappel sur :",
+      "huaweiIntegrationUsesOAuth2You": "Huawei Health utilise votre propre application Huawei. Vous serez redirigé vers Huawei pour autoriser l'accès après avoir ajouté le fournisseur.<br/>Dans la <site>console HUAWEI Developers</site>, l'URL de rappel de votre application doit être exactement :",
+      "stravaIntegrationUsesOAuth2You3": "L'intégration Strava utilise OAuth2. Vous serez redirigé vers Strava pour autoriser l'accès après avoir ajouté ou mis à jour le fournisseur.<br/>Dans votre <site>tableau de bord API Strava</site>, vous devez régler le « Authorization Callback Domain » sur :",
+      "googleHealthIntegrationUsesOAuth23": "L'intégration Google Health utilise OAuth2. Après l'enregistrement, cliquez sur <strong>Connecter</strong> sur la carte du fournisseur pour autoriser l'accès.<br/>Dans votre <site>Google Cloud Console</site>, votre client OAuth 2.0 de type application Web doit avoir cette URL de rappel :",
+      "ifYourActiveLanguageIn3": "Si votre langue active dans SparkyFitness n'est pas prise en charge, les requêtes à l'API se font en anglais. Pour en savoir plus, consultez le portail officiel de la <site>base de données suisse des valeurs nutritives</site>.",
+      "theCanadianNutrientFileCNF3": "Le Fichier canadien sur les éléments nutritifs (FCEN) contient des informations publiées par Santé Canada sous la <site>Licence du gouvernement ouvert – Canada</site>. Il est gratuit, public et ne demande aucun identifiant. Les langues prises en charge sont <strong>l'anglais (en)</strong> et <strong2>le français (fr)</strong2>.",
+      "forMoreDetailsSeeThe3": "Pour en savoir plus, consultez le portail officiel du <site>Fichier canadien sur les éléments nutritifs (Santé Canada)</site>.",
+      "theFreeExerciseDBProvider3": "Le fournisseur Free Exercise DB est public, gratuit et ne demande aucun identifiant. Il récupère les exercices directement depuis le dépôt communautaire <site>yuhonas/free-exercise-db sur GitHub</site>.",
+      "theWgerProviderIsPublic3": "Le fournisseur wger est public, gratuit et ne demande aucun identifiant. Il récupère les séances et les exercices directement depuis le <site>site officiel du projet wger</site>."
     },
     "externalProviderList": {
       "dragToReorderProvider": "Faire glisser pour réordonner le fournisseur",
@@ -1416,7 +1430,13 @@
       "mcpServerToolCount_one": "Le chat peut utiliser {{count}} outil",
       "mcpServerToolCount_many": "Le chat peut utiliser {{count}} outils",
       "mcpServerToolCount_other": "Le chat peut utiliser {{count}} outils",
-      "mcpServerSendsUserId": "Indique au serveur qui utilise le chat"
+      "mcpServerSendsUserId": "Indique au serveur qui utilise le chat",
+      "importingCatalogFoodsUnknownTotal": "Import du catalogue : {{processed}} aliments traités",
+      "mcpServerTrustsResults": "Ajoute des aliments à partir de ses résultats sans demander",
+      "supportedLanguagesEnglishEnGerman2": "Langues prises en charge : <strong>anglais (en)</strong>, <strong2>allemand (de)</strong2>, <strong3>français (fr)</strong3> et <strong4>italien (it)</strong4>. Anglais par défaut si votre langue active n'est pas prise en charge. <site>Base de données suisse des valeurs nutritives</site>",
+      "fetchesExerciseDataDirectlyFrom3": "Récupère les exercices directement depuis le dépôt communautaire <site>yuhonas/free-exercise-db sur GitHub</site>.",
+      "theWgerProviderIsPublic3": "Le fournisseur wger est public, gratuit et ne demande aucun identifiant. Il récupère les séances et les exercices directement depuis le <site>site officiel du projet wger</site>.",
+      "forMoreDetailsOrTo3": "Pour en savoir plus ou gérer votre intégration, consultez le <site>{{label}}</site>."
     },
     "providerSpecificFields": {
       "appURL": "URL de l'app",
@@ -1447,7 +1467,16 @@
       "europeMcpeuCorosComNot": "Europe (mcpeu.coros.com) <span>(pas encore testé)</span>",
       "mainlandChinaMcpcnCorosCom": "Chine continentale (mcpcn.coros.com) <span>(pas encore testé)</span>",
       "ensureLocalUrl": "Vérifiez aussi que votre URL locale est correcte si vous testez en local.",
-      "stravaCallbackNote": "Remarque : l'URL de rappel Strava configurée sur le serveur est : <strong>{{value}}</strong>"
+      "stravaCallbackNote": "Remarque : l'URL de rappel Strava configurée sur le serveur est : <strong>{{value}}</strong>",
+      "openFoodFactsIsA3": "Open Food Facts est une base de données collaborative qui prend en charge la localisation. Sparky interroge automatiquement les produits dans la langue active de SparkyFitness. Pour en savoir plus, consultez le <site>portail Open Food Facts</site> ou la prise en charge des langues sur le <link2>wiki des traductions Open Food Facts</link2>.",
+      "thisIntegrationUsesOAuth2You3": "Cette intégration utilise OAuth2. Vous serez redirigé vers le fournisseur pour autoriser l'accès après avoir ajouté ou mis à jour le fournisseur.<br/>Dans votre <site>{{dashboard}}</site>, vous devez définir l'URL de rappel sur :",
+      "stravaIntegrationUsesOAuth2You3": "L'intégration Strava utilise OAuth2. Vous serez redirigé vers Strava pour autoriser l'accès après avoir ajouté ou mis à jour le fournisseur.<br/>Dans votre <site>tableau de bord API Strava</site>, vous devez régler le « Authorization Callback Domain » sur :",
+      "getYourAppIDAnd3": "Obtenez votre App ID et votre App Key sur le <site>portail développeur Nutritionix</site>.",
+      "noteForFatsecretYouNeed3": "Remarque : pour Fatsecret, vous devez autoriser <strong>votre IP publique</strong> (liste blanche) dans votre compte développeur Fatsecret. Cette opération peut prendre jusqu'à 24 heures.<br/>Obtenez votre Client ID et votre Client Secret sur le <site>tableau de bord Fatsecret Platform</site>, dans <strong2>REST API OAuth 2.0 Credentials</strong2> (et non la Consumer Key/Secret OAuth 1.0).",
+      "getYourAPIKeyFrom4": "Obtenez votre clé API dans le <site>guide de l'API USDA FoodData Central</site>.",
+      "ifYourActiveLanguageIn3": "Si votre langue active dans SparkyFitness n'est pas prise en charge, les requêtes à l'API se font en anglais. Pour en savoir plus, consultez le portail officiel de la <site>base de données suisse des valeurs nutritives</site>.",
+      "theFreeExerciseDBProvider3": "Le fournisseur Free Exercise DB est public, gratuit et ne demande aucun identifiant. Il récupère les exercices directement depuis le dépôt communautaire <site>yuhonas/free-exercise-db sur GitHub</site>.",
+      "theWgerProviderIsPublic3": "Le fournisseur wger est public, gratuit et ne demande aucun identifiant. Il récupère les séances et les exercices directement depuis le <site>site officiel du projet wger</site>."
     },
     "waterContainerManager": {
       "food": "Aliment",
@@ -1648,6 +1677,13 @@
       },
       "routines": {
         "description": "Des routines de soins personnels planifiées à cocher chaque jour, avec séries et rappels dans l'application mobile."
+      },
+      "recipesTab": {
+        "label": "Onglet Recettes"
+      },
+      "seasonal": {
+        "title": "Effets saisonniers",
+        "description": "De la neige autour de Noël, des feux d'artifice autour du Nouvel An, et votre bilan de l'année dans le Journal pendant cette période."
       }
     },
     "chatMcp": {
@@ -1686,7 +1722,7 @@
       "sendUserIdLabel": "Indiquer au serveur qui utilise le chat",
       "sendUserIdHelp": "Envoie l'identifiant de la personne connectée dans l'en-tête {{header}}, pour un serveur qui conserve des données par personne.",
       "details": "Détails",
-      "urlHelp": "Changer l'URL décoche tous les outils.",
+      "urlHelp": "Changer l'URL décoche les outils et retire la confiance.",
       "urlCleared": "Les outils ont été décochés, car l'URL a changé. Chargez les outils et cochez-les de nouveau.",
       "limit": "Vous avez coché le nombre maximal d'outils ({{max}}). Décochez-en un pour en ajouter un autre.",
       "noneTicked": "Aucun outil n'est encore coché : Sparky ne peut donc pas utiliser ce serveur.",
@@ -1704,7 +1740,9 @@
       "changedSummary_other": "{{count}} outils ont changé depuis l'enregistrement et ont été décochés. Vérifiez-les ci-dessous.",
       "goneSummary_one": "{{count}} outil n'est plus sur le serveur.",
       "goneSummary_many": "{{count}} outils ne sont plus sur le serveur.",
-      "goneSummary_other": "{{count}} outils ne sont plus sur le serveur."
+      "goneSummary_other": "{{count}} outils ne sont plus sur le serveur.",
+      "trustResultsLabel": "Faire confiance aux résultats de ce serveur",
+      "trustResultsHelp": "Le chat peut ajouter des aliments et de l'eau à partir de ce que renvoie ce serveur, sans demander d'abord. Les modifications et les suppressions demandent toujours confirmation, tout comme ce qui suit des résultats d'un serveur auquel vous n'avez pas fait confiance."
     },
     "foodProviders": {
       "common": {
@@ -1778,6 +1816,61 @@
       "test": "Tester",
       "testSuccess": "Test du webhook réussi.",
       "testFailed": "Échec du test du webhook."
+    },
+    "bls": {
+      "dialogTitle": "Base de données nutritionnelle allemande (BLS) : import en masse",
+      "dialogDescription": "Importez ou mettez à jour le catalogue d'aliments de la base de données nutritionnelle allemande (BLS) sur cette instance, pour pouvoir y chercher comme dans n'importe quel autre fournisseur d'aliments.",
+      "importingProgress": "Import du catalogue en cours…",
+      "processed2": "Traités : <processed>{{processed}}</processed> / <total>{{total}}</total>",
+      "processedOnly": "Traités : <processed>{{processed}}</processed>",
+      "importedUpdated": "Importés : <imported>{{imported}}</imported> | Mis à jour : <updated>{{updated}}</updated>",
+      "lastImportSuccess": "Dernier import terminé avec succès ({{imported}} ajoutés, {{updated}} mis à jour).",
+      "lastImportFailed": "Échec du dernier import : {{error}}",
+      "unknownError": "Erreur inconnue",
+      "catalogSummary": "Version {{version}} · {{foodCount}} aliments",
+      "importedAt": "Importé le {{date}}",
+      "noCatalog": "Aucune version du BLS n'a encore été importée sur cette instance.",
+      "sourceLabel": "Source",
+      "officialSource": "Télécharger depuis la source officielle (par défaut)",
+      "uploadZip": "Téléverser une archive ZIP locale",
+      "zipFileLabel": "Archive ZIP du BLS",
+      "uploadHelp": "Sélectionnez une archive ZIP du BLS téléchargée sur blsdb.de.",
+      "catalogBusy": "Le catalogue termine son traitement. Lancer l'import et Supprimer seront de nouveau disponibles dans un instant.",
+      "licenceNotice": "Données alimentaires du Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS), sous licence <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>.",
+      "providerCardLicence": "Bundeslebensmittelschlüssel (BLS), publié par le Max Rubner-Institut sous licence <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Langues prises en charge : <3>allemand (de)</3> et <5>anglais (en)</5>.",
+      "clearCatalog": "Supprimer le catalogue BLS",
+      "startImport": "Lancer l'import",
+      "confirmDeleteTitle": "Supprimer le catalogue BLS ?",
+      "confirmDeleteDesc": "Cela retire la version importée du BLS de cette instance. Les aliments déjà notés dans les journaux sont conservés tels quels.",
+      "importFailedToStart": "Échec du lancement de l'import.",
+      "deleteFailed": "Échec de la suppression du catalogue.",
+      "needArchive": "Vous n'avez pas le fichier ?",
+      "downloadArchiveLink": "Télécharger le ZIP officiel du BLS (14 Mo)",
+      "providerSpecificDescription": "La base de données nutritionnelle allemande (Bundeslebensmittelschlüssel, BLS) est publiée par le Max Rubner-Institut sous licence <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Elle est gratuite, publique et ne demande aucun identifiant. Les langues prises en charge sont <3>l'allemand (de)</3> et <5>l'anglais (en)</5>.",
+      "providerSpecificPortal": "Pour en savoir plus, consultez le <1>site officiel du BLS du Max Rubner-Institut</1>."
+    },
+    "chatWrite": {
+      "title": "Quand Sparky veut modifier vos données",
+      "modes": {
+        "always_allow": "Toujours autoriser",
+        "ask_for_edit_delete": "Demander avant de remplacer ou de supprimer",
+        "always_ask": "Demander avant chaque modification",
+        "read_only": "Lecture seule"
+      },
+      "hints": {
+        "always_allow": "Sparky ajoute, modifie et supprime immédiatement, sans demander.",
+        "ask_for_edit_delete": "Les nouveaux aliments, l'eau et les séances sont enregistrés immédiatement. Modifier ou supprimer quelque chose que vous avez déjà attend votre « Autoriser ».",
+        "always_ask": "Chaque modification attend votre « Autoriser », y compris les nouveaux aliments et l'eau.",
+        "read_only": "Sparky peut consulter vos données et répondre à vos questions."
+      },
+      "limits": {
+        "always_allow": "Aucune étape Autoriser ou Refuser pour vos données, et aucun bouton d'annulation. Sparky demande quand même avant de modifier les données d'un membre de la famille que vous n'avez pas nommé, ou après avoir lu le web ou un outil externe.",
+        "ask_for_edit_delete": "Ne demande pas avant d'ajouter. Les habitudes cochées, les favoris et les notes de séance sont aussi enregistrés sans demander.",
+        "always_ask": "Ne demande pas pour simplement lire vos données ou répondre à vos questions.",
+        "read_only": "Impossible d'ajouter, de modifier ou de supprimer quoi que ce soit. Les boutons sur lesquels vous appuyez vous-même fonctionnent toujours."
+      },
+      "loadError": "Impossible de charger ce réglage du chat.",
+      "saveError": "Impossible d'enregistrer ce réglage du chat."
     }
   },
   "aboutDialog": {
@@ -1808,7 +1901,9 @@
     "nodeJs": "Node.js",
     "express": "Express",
     "postgreSQL": "PostgreSQL",
-    "applicationVersion2": "Version de l'application : <strong>{{version}}</strong>"
+    "applicationVersion2": "Version de l'application : <strong>{{version}}</strong>",
+    "joinOurCommunityOnDiscord2": "Rejoignez notre communauté sur Discord : <site>discord.gg/vcnMT5cPEA</site>",
+    "forMoreInformationVisitThe2": "Pour plus d'informations, consultez le <site>dépôt GitHub</site>."
   },
   "exercise": {
     "title": "Exercices",
@@ -1956,7 +2051,22 @@
       "surplusEstimate": "Surplus estimé : {{surplus}} {{energyUnit}}",
       "deficitEstimateNote": "Inclut la dépense au repos. Estimation approximative sur la base de {{kcalPerKg}} kcal par kg. Pas un avis médical.",
       "deficitEstimateTodayNote": "Inclut la dépense au repos. Estimation sur la journée entière si vous ne mangez plus rien aujourd'hui. Estimation approximative sur la base de {{kcalPerKg}} kcal par kg. Pas un avis médical.",
-      "deficitEstimateInfoLabel": "À propos de cette estimation"
+      "deficitEstimateInfoLabel": "À propos de cette estimation",
+      "projectionResting": "Au repos, toute la journée",
+      "projectionRestingDevice": "Selon votre appareil",
+      "projectionRestingBmr": "Votre BMR",
+      "projectionWorkouts": "Séances jusqu'ici",
+      "projectionEveryday": "Activité quotidienne",
+      "projectionEverydaySoFar": "Jusqu'ici",
+      "projectionEverydayUsual": "Votre niveau habituel, {{soFar}} jusqu'ici",
+      "projectionEverydayLevel": "Prévue pour votre niveau d'activité, {{soFar}} jusqu'ici",
+      "projectionDeviceAhead": "Votre appareil a déjà compté {{burned}} : c'est cette valeur qui est utilisée.",
+      "maintenanceLeft": "{{value}} {{energyUnit}} avant le niveau de maintien",
+      "maintenanceUnder": "{{value}} {{energyUnit}} sous le niveau de maintien",
+      "maintenanceOver": "{{value}} {{energyUnit}} au-dessus du niveau de maintien",
+      "maintenanceInfoLabel": "À propos du niveau de maintien",
+      "maintenanceAboutDay": "Le niveau de maintien est votre dépense de toute la journée, {{maintenance}} {{energyUnit}} : métabolisme au repos, séances et activité quotidienne. Manger autant devrait garder votre poids stable.",
+      "maintenanceAboutAdaptive": "Le niveau de maintien est votre TDEE adaptatif, {{maintenance}} {{energyUnit}}, calculé à partir de la tendance de votre poids et de ce que vous saisissez. Manger autant devrait garder votre poids stable."
     },
     "editExerciseEntryDialog": {
       "setLabel": "Série",
@@ -2849,17 +2959,17 @@
       "resetMfaConfirm": "Réinitialiser la MFA de {{userName}} ?",
       "emailMFA": "MFA par e-mail",
       "seedSampleData": "Réinitialiser les données d'exemple",
-      "seedSampleDataConfirm": "Réinitialiser les données d'exemple du compte de {{userName}} ? Cela supprime les enregistrements d'alimentation, d'eau, de séances, de sommeil, de poids, de médicaments, de cycle et de jeûne du compte, puis écrit un nouveau jeu de trois semaines. Le compte et ses identifiants sont conservés. La configuration du cycle et les choix d'affichage reviennent à leurs valeurs par défaut.",
+      "seedSampleDataConfirm": "Réinitialiser les données d'exemple du compte de {{userName}} ? Cela supprime les enregistrements d'alimentation, d'eau, de séances, de sommeil, de poids, de médicaments, de cycle, de jeûne, d'analyses de laboratoire, de vaccinations, de symptômes, d'humeur, de santé bucco-dentaire, de carnet et de chat du compte, puis écrit un nouveau jeu de 120 jours. Le compte et ses identifiants sont conservés. La configuration du cycle, les réglages d'objectifs et les choix d'affichage reviennent à leurs valeurs par défaut.",
       "seedSampleDataSuccess": "Données d'exemple réinitialisées pour {{userName}}.",
       "removeSampleData": "Supprimer les données d'exemple",
-      "removeSampleDataConfirm": "Supprimer tous les enregistrements d'alimentation, d'eau, de séances, de sommeil, de poids, de médicaments, de cycle et de jeûne du compte de {{userName}} ? Cette action est irréversible. Le compte et ses identifiants sont conservés. La configuration du cycle et les choix d'affichage reviennent à leurs valeurs par défaut.",
+      "removeSampleDataConfirm": "Supprimer tous les enregistrements d'alimentation, d'eau, de séances, de sommeil, de poids, de médicaments, de cycle, de jeûne, d'analyses de laboratoire, de vaccinations, de symptômes, d'humeur, de santé bucco-dentaire, de carnet et de chat du compte de {{userName}} ? Cette action est irréversible. Le compte et ses identifiants sont conservés. La configuration du cycle, les réglages d'objectifs et les choix d'affichage reviennent à leurs valeurs par défaut.",
       "removeSampleDataSuccess": "Données d'exemple supprimées du compte de {{userName}}.",
       "selectedCount": "{{count}} sélectionné(s)",
       "selectAll": "Tout sélectionner",
       "selectUser": "Sélectionner l'utilisateur",
       "clearSelection": "Effacer",
-      "bulkSeedConfirm": "Réinitialiser les données d'exemple de {{count}} comptes ? Cela supprime leurs enregistrements d'alimentation, d'eau, de séances, de sommeil, de poids, de médicaments, de cycle et de jeûne, puis écrit un nouveau jeu de trois semaines. Les comptes et leurs identifiants sont conservés. La configuration du cycle et les choix d'affichage reviennent à leurs valeurs par défaut.",
-      "bulkRemoveConfirm": "Supprimer toutes les entrées de journal et données de santé de {{count}} comptes ? Cette action est irréversible. Les comptes et leurs identifiants sont conservés. La configuration du cycle et les choix d'affichage reviennent à leurs valeurs par défaut.",
+      "bulkSeedConfirm": "Réinitialiser les données d'exemple de {{count}} comptes ? Cela supprime leurs enregistrements d'alimentation, d'eau, de séances, de sommeil, de poids, de médicaments, de cycle, de jeûne, d'analyses de laboratoire, de vaccinations, de symptômes, d'humeur, de santé bucco-dentaire, de carnet et de chat, puis écrit un nouveau jeu de 120 jours. Les comptes et leurs identifiants sont conservés. La configuration du cycle, les réglages d'objectifs et les choix d'affichage reviennent à leurs valeurs par défaut.",
+      "bulkRemoveConfirm": "Supprimer toutes les entrées de journal et données de santé de {{count}} comptes ? Cette action est irréversible. Les comptes et leurs identifiants sont conservés. La configuration du cycle, les réglages d'objectifs et les choix d'affichage reviennent à leurs valeurs par défaut.",
       "bulkResetPasswordConfirm": "Envoyer un e-mail de réinitialisation du mot de passe à {{count}} utilisateurs ?",
       "bulkResetMfaConfirm": "Réinitialiser l'authentification multi-facteurs de {{count}} utilisateurs ? Chacun se connectera uniquement avec son mot de passe la prochaine fois.",
       "bulkDisableConfirm": "Désactiver {{count}} utilisateurs ? Ils ne pourront pas se connecter tant qu'ils seront désactivés.",
@@ -3367,7 +3477,6 @@
     "copyFamilyToSuccess": "Entrées copiées vers la famille avec succès.",
     "copySourceTitleFamily": "Source (famille)",
     "copySourceTitleSelf": "Source (vous)",
-    "copySuccess": "Entrées copiées avec succès.",
     "copyTargetTitleFamily": "Cible (famille)",
     "copyTargetTitleSelf": "Cible (vous)",
     "deleteError": "Échec de la suppression de l'entrée.",
@@ -3486,7 +3595,7 @@
       "intakeWindow": "(moyenne de {{logged}} jours renseignés entre {{start}} et {{end}} ; les jours sous 200 kcal sont exclus, et non comptés comme zéro)",
       "adaptivePlausibilityBand": "Limites de plausibilité selon votre niveau d'activité (×{{multiplier}}) : {{min}}–{{max}} {{unit}}. L'estimation se situe dans cette plage, elle est donc utilisée telle quelle.",
       "adjustmentMode": "Ajustement de l'objectif calorique quotidien : {{mode}}",
-      "deviceProjectionCaveat": "Dans ce mode, l'objectif de votre journal provient des calories totales de votre appareil projetées jusqu'à minuit, qui ne sont pas connues ici. Les valeurs ci-dessous sont dérivées de l'objectif enregistré et différeront de celles affichées dans le journal.",
+      "deviceProjectionCaveat": "Dans ce mode, l'objectif de votre journal provient des chiffres de votre appareil pour aujourd'hui, qui ne sont pas connus ici. Les valeurs ci-dessous sont dérivées de l'objectif enregistré et différeront de celles affichées dans le journal.",
       "modeAdaptive": "Objectif adaptatif",
       "modeDynamic": "Objectif dynamique",
       "modeFixed": "Objectif fixe",
@@ -3871,7 +3980,7 @@
     "enterHeight": "Entrer la taille en",
     "bodyFatPercentage": "Pourcentage de masse grasse %",
     "useRecent": "Utiliser récent",
-    "useMostRecentForCalculation": "Utiliser les mesures les plus récentes de Poids, Taille, Tour de taille, Cou et Hanches pour le calcul de la masse grasse",
+    "useMostRecentForCalculation": "Compléter Poids, Taille, Tour de taille, Cou et Hanches vides avec vos dernières valeurs enregistrées pour le calcul de la masse grasse",
     "enterBodyFatPercentage": "Entrer le pourcentage de masse grasse",
     "calculate": "Calculer",
     "notesOptional": "Notes (optionnel)",
@@ -4015,7 +4124,32 @@
     "mindfulnessSection": {
       "hrvMs": "VFC {{hrv_rmssd}} ms"
     },
-    "failedToCalculateBodyFatWithError": "Échec du calcul de la masse grasse : {{error}}"
+    "failedToCalculateBodyFatWithError": "Échec du calcul de la masse grasse : {{error}}",
+    "derivedIndices": {
+      "title": "Indices calculés",
+      "hint": "Calculés à partir des mesures ci-dessus, avec votre dernière valeur enregistrée pour un champ vide. Les valeurs de masse grasse sont des estimations.",
+      "bmi": "IMC",
+      "waistToHeight": "Rapport tour de taille / taille",
+      "waistToHip": "Rapport tour de taille / tour de hanches",
+      "relativeFatMass": "Masse grasse relative",
+      "navyBodyFat": "Masse grasse % (estimation Navy)",
+      "bodyFatBmiEstimate": "Masse grasse % (estimation par l'IMC)",
+      "estimate": "Estimation",
+      "waistToHeightReference": "Référence {{reference}}",
+      "waistToHipReference": "Référence inférieure à {{threshold}}",
+      "missingInputs": "Saisissez le poids et la taille (et le tour de taille ou de hanches si nécessaire) pour voir les indices calculés.",
+      "bmiCategory": {
+        "underweight": "Insuffisance pondérale",
+        "normal": "Normal",
+        "overweight": "Surpoids",
+        "obesity_1": "Obésité de classe I",
+        "obesity_2": "Obésité de classe II",
+        "obesity_3": "Obésité de classe III"
+      },
+      "recordedBodyFat": "Ce jour a déjà une valeur de masse grasse : aucune estimation n'est affichée. Les calculs utilisent votre valeur enregistrée."
+    },
+    "bodyFatProfileRequired": "Renseignez votre sexe dans votre profil pour utiliser ce calcul.",
+    "bodyFatUncomputable": "Ces mesures ne donnent pas de pourcentage de masse grasse valable. Vérifiez le tour de taille, le tour de cou, la taille et le tour de hanches."
   },
   "sleepTimelineEditor": {
     "sleepTimeline": "Chronologie du sommeil",
@@ -4366,7 +4500,8 @@
     "totalDishAmount2": "Quantité totale du plat ({{servingUnit}})",
     "quantityConsumed": "Quantité consommée ({{servingUnit}})",
     "loadingIngredients": "Chargement des ingrédients du repas…",
-    "retryLoad": "Réessayer de charger le repas"
+    "retryLoad": "Réessayer de charger le repas",
+    "macroGrams": "{{value}} g"
   },
   "mealPlanCalendar": {
     "title": "Menus",
@@ -4760,7 +4895,11 @@
         "verticalRatio": "Rapport vertical",
         "groundContactDrift": "Évolution du contact au sol, du début à la fin",
         "note": "Un rapport vertical plus faible signifie qu'une moindre part de chaque foulée part vers le haut plutôt que vers l'avant. Un temps de contact au sol qui augmente au fil d'une sortie longue est un signe de fatigue."
-      }
+      },
+      "avgSpeed": "Vitesse moy",
+      "minHrValue": "Min {{bpm}} bpm",
+      "avgHrValue": "Moy {{bpm}} bpm",
+      "maxHrValue": "Max {{bpm}} bpm"
     },
     "bodyBattery": "Batterie corporelle",
     "charged": "Chargée",
@@ -5262,7 +5401,18 @@
       "suggestionAdaptive": "TDEE adaptatif : si votre objectif calorique est adaptatif, il est peut-être encore en train de s'ajuster à vos données récentes.",
       "suggestionNoise": "Eau et variations de la balance : le sel, les glucides, l'entraînement, le sommeil et les hormones peuvent masquer un changement pendant une semaine ou deux.",
       "suggestionMaintenance": "Période au niveau de maintien : une phase planifiée aux calories de maintien est aussi un choix raisonnable."
-    }
+    },
+    "trackingFilterOff": "Désactivé",
+    "trackingFilter": "Exclure les jours saisis en dessous de cette part de leur objectif calorique",
+    "averagedDays": "{{included}} jours sur {{total}} dans la moyenne",
+    "excludedIntake": "Jours exclus · Marquez Alimentation comme complet ou partiel dans le journal pour remplacer l'estimation du suivi.",
+    "statusUnavailable": "Statut quotidien indisponible. Seules les calories enregistrées sont utilisées.",
+    "goalDataUnavailable": "Données d'objectif indisponibles. Désactivez le filtre pour voir les graphiques avec les calories enregistrées.",
+    "bmi": "IMC",
+    "waistToHeightRatio": "Rapport tour de taille / taille",
+    "waistToHipRatio": "Rapport tour de taille / tour de hanches",
+    "relativeFatMass": "Masse grasse relative (estimation)",
+    "referenceLine": "Référence"
   },
   "sleepHealth": {
     "hrvStatus": "Statut de la VFC",
@@ -5924,7 +6074,26 @@
       "long": "Utilisez {{max}} caractères au maximum.",
       "duplicate": "Cet aliment a déjà cette unité.",
       "chars": "N'utilisez pas de parenthèses."
-    }
+    },
+    "sourceSyncTitle": "Synchroniser depuis la source ?",
+    "sourceSyncDescription": "Chaque portion reprend les valeurs nutritionnelles de la source, et les portions indiquées par la source sont ajoutées. Vos portions, votre portion par défaut et le nom sont conservés. L'enregistrement est immédiat ; les modifications non enregistrées de ce formulaire sont perdues.",
+    "sourceSyncConfirm": "Synchroniser",
+    "sourceSyncUpdated": "Synchronisé depuis la source",
+    "sourceSyncUnchanged": "Déjà identique à la source",
+    "sourceSyncReloadFailed": "L'aliment a été enregistré, mais ce formulaire n'a pas pu charger les nouvelles valeurs. Fermez-le et rouvrez-le avant toute modification.",
+    "sourceSyncFailedReloaded": "Le formulaire affiche maintenant ce qui est enregistré.",
+    "sourceSyncReopen": "Ce formulaire n'a pas pu charger les valeurs synchronisées. Fermez-le et rouvrez-le avant toute modification.",
+    "sourceSyncFailedReloadFailed": "Une partie de la synchronisation a peut-être été enregistrée, mais ce formulaire n'a pas pu la charger. Fermez-le et rouvrez-le avant toute modification.",
+    "sourceSyncSkipped": "Non synchronisé",
+    "sourceSyncServingsUpdated_one": "{{count}} portion mise à jour",
+    "sourceSyncServingsUpdated_other": "{{count}} portions mises à jour",
+    "sourceSyncServingsUpdated_many": "{{count}} portions mises à jour",
+    "sourceSyncServingsAdded_one": "{{count}} ajoutée",
+    "sourceSyncServingsAdded_other": "{{count}} ajoutées",
+    "sourceSyncServingsAdded_many": "{{count}} ajoutées",
+    "sourceSyncDiaryEntries_one": "{{count}} entrée du journal mise à jour",
+    "sourceSyncDiaryEntries_other": "{{count}} entrées du journal mises à jour",
+    "sourceSyncDiaryEntries_many": "{{count}} entrées du journal mises à jour"
   },
   "customMeasurements": {
     "title": "Mesures personnalisées - {{date}}",
@@ -6904,6 +7073,27 @@
       "qid": "4 fois par jour (QID)",
       "prn": "Au besoin",
       "custom": "Personnalisée"
+    },
+    "stock": {
+      "title": "Stock",
+      "low": "Stock bas",
+      "out": "Rupture de stock",
+      "servings": "portions",
+      "units": "unités",
+      "daysLeft_one": "Environ {{count}} jour restant",
+      "daysLeft_other": "Environ {{count}} jours restants",
+      "daysLeft_many": "Environ {{count}} jours restants",
+      "notTracked": "Comptez ce que vous avez : Sparky déduit chaque dose que vous notez comme prise.",
+      "refill": "Réapprovisionner",
+      "edit": "Modifier le stock",
+      "track": "Suivre le stock",
+      "onHand": "Disponible ({{unit}})",
+      "unitsPerDose": "Utilisé par dose",
+      "lowThreshold": "Seuil de stock bas ({{unit}})",
+      "lowDays": "Stock bas à partir de (jours restants)",
+      "stop": "Arrêter le suivi",
+      "added": "Quantité ajoutée ({{unit}})",
+      "unitsPerDoseHint": "Quantité de ce que vous avez compté utilisée par une dose. Vide signifie 1."
     }
   },
   "chat": {
@@ -7318,7 +7508,23 @@
       "calorieBuyback2": "Calories d'exercice récupérées : <span>{{addBurnedCalories}}</span>",
       "perDay": "{{unit}} / jour"
     },
-    "sexCycleHint": "Terminer avec « Femme » active aussi le suivi du cycle. Vous pouvez le désactiver dans Paramètres → Fonctionnalités."
+    "sexCycleHint": "Terminer avec « Femme » active aussi le suivi du cycle. Vous pouvez le désactiver dans Paramètres → Fonctionnalités.",
+    "tracking": {
+      "title": "Que voulez-vous suivre ?",
+      "description": "Décochez ce dont vous n'avez pas besoin. C'est alors masqué sur ce site et dans l'application mobile, et ses rappels sur le téléphone s'arrêtent à la prochaine ouverture de l'application. Rien n'est supprimé, et vous pouvez changer cela à tout moment dans Paramètres → Fonctionnalités, séparément pour chaque application.",
+      "medications": "Médicaments, compléments et doses de GLP-1",
+      "labResults": "Valeurs d'analyses sanguines dans le temps",
+      "immunizations": "Vos vaccins et la date du prochain",
+      "bloodPressure": "Les mesures et leur tendance",
+      "oralCare": "Brossage et fil dentaire",
+      "routines": "Soins personnels à cocher chaque jour",
+      "symptoms": "Comment vous vous sentez, et ce qui le déclenche",
+      "fasting": "Un minuteur et un historique de jeûne",
+      "mindfulness": "Respiration et méditation",
+      "offInMobileApp": "Actuellement désactivé dans l'application mobile",
+      "offOnWebsite": "Actuellement désactivé sur le site web",
+      "skip": "Passer cette étape"
+    }
   },
   "cycle": {
     "hub": "Centre cycle et grossesse",
@@ -8495,7 +8701,7 @@
       "sessionsHint": "Touchez une séance pour voir son tracé et sa fréquence cardiaque.",
       "noSessions": "Aucune séance de cardio sur cette période.",
       "moreSessions": "Séances plus anciennes",
-      "noRoute": "Aucun tracé GPS enregistré. Les séances en intérieur n'en ont pas. Une marche en extérieur n'a de tracé que si Apple Health l'a partagé lors de la synchronisation.",
+      "noRoute": "Aucun tracé GPS enregistré. Les séances en intérieur n'en ont pas, et une séance synchronisée depuis une autre application n'a de tracé que si cette application l'a partagé.",
       "avgHeartRate": "Fréquence cardiaque moyenne {{bpm}} bpm. Les mesures battement par battement n'ont pas été enregistrées.",
       "noHeartRate": "Aucune mesure de fréquence cardiaque pour cette séance.",
       "trends": {
@@ -8716,7 +8922,21 @@
     "garminWeightPushNow": "Envoyer maintenant",
     "garminWeightPushResult": "Envoyés : {{sent}}, déjà sur Garmin : {{skipped}}",
     "garminWeightPushRunError": "Impossible d'envoyer votre poids vers Garmin.",
-    "garminWeightPushToggleError": "Impossible d'enregistrer le réglage du poids Garmin."
+    "garminWeightPushToggleError": "Impossible d'enregistrer le réglage du poids Garmin.",
+    "garminWaterPushHint": "Toutes les heures, l'eau que vous notez ici pour les trois derniers jours est envoyée. L'eau venant de Garmin ou d'une autre appli n'est jamais renvoyée.",
+    "garminWaterPushLabel": "Envoyer mon eau vers Garmin Connect",
+    "garminWaterPushNow": "Envoyer l'eau maintenant",
+    "garminWaterPushResult": "Jours envoyés : {{count}}",
+    "garminWaterPushRunError": "Impossible d'envoyer votre eau vers Garmin.",
+    "garminWaterPushToggleError": "Impossible d'enregistrer le réglage d'eau Garmin.",
+    "huaweiLinkError": "Échec de la liaison du compte Huawei Health.",
+    "huaweiLinkSuccess": "Compte Huawei Health lié avec succès !",
+    "huaweiCallback": {
+      "processing": "Traitement de l'autorisation Huawei Health…",
+      "cancelled": "L'autorisation Huawei a été annulée.",
+      "missingAuthorizationCodeInCallback": "Huawei n'a pas autorisé l'application. Vérifiez que votre application dans HUAWEI Developers est approuvée pour chaque autorisation indiquée dans le guide.",
+      "huaweiOAuthError": "Erreur OAuth Huawei Health"
+    }
   },
   "fasting": {
     "checklistTitle": "Minuteur de jeûne",
@@ -9007,7 +9227,14 @@
     "resendVerificationFailed": "Échec du renvoi de l'e-mail de vérification.",
     "checkInbox": "Compte créé ! Consultez vos e-mails et cliquez sur le lien de vérification avant de vous connecter.",
     "continueToApp": "Continuer vers l'application",
-    "backToLogin": "Retour à la connexion"
+    "backToLogin": "Retour à la connexion",
+    "mfaSetupRequired": {
+      "title": "Configurer la connexion en deux étapes",
+      "description": "Votre serveur exige la connexion en deux étapes pour tous les comptes. Configurez ci-dessous une application d'authentification ou les codes par e-mail pour continuer.",
+      "signOut": "Se déconnecter",
+      "continue": "Continuer",
+      "done": "La connexion en deux étapes est activée. Conservez vos codes de récupération ci-dessous, puis continuez."
+    }
   },
   "mfaChallenge": {
     "challengeTitle": "Vérification MFA",
@@ -9478,7 +9705,8 @@
       "today": "Aujourd'hui",
       "tomorrow": "Demain"
     },
-    "titleFood": "Copier {{food}}"
+    "titleFood": "Copier {{food}}",
+    "sameMeal": "Choisissez une autre date ou un autre type de repas."
   },
   "customNutrients": {
     "failedToAddNutrient": "Échec de l'ajout du nutriment.",
@@ -9856,7 +10084,7 @@
       "factor": {
         "short_sleep": "Moins de 6 heures de sommeil la nuit précédente",
         "low_water": "Moins de 1,5 L d'eau la veille",
-        "alcohol": "Alcool dans les noms d'aliments",
+        "alcohol": "Alcool dans les aliments ou les boissons",
         "caffeine": "Caféine dans les noms d'aliments",
         "menstrual_phase": "Pendant la phase menstruelle"
       },
@@ -10381,7 +10609,7 @@
       "aliasAdded": "Alias ajouté",
       "willNowImportInto": "« {{label}} » sera désormais importé dans {{name}}.",
       "failedToAddAliasPlease": "Échec de l'ajout de l'alias. Veuillez réessayer.",
-      "nutrientFieldsReportedBy": "Champs nutritionnels fournis par {{providerLabel}} ( {{length}})",
+      "nutrientFieldsReportedBy": "Champs nutritionnels fournis par {{providerLabel}} ({{length}})",
       "theseAreTheExactField": "Voici les noms de champs exacts utilisés par {{providerLabel}}. Ajoutez-en un comme alias pour qu'il soit importé dans votre nutriment personnalisé. La correspondance ignore la casse et la ponctuation.",
       "viewThisFoodOn": "Voir cet aliment sur {{providerLabel}}",
       "standard": "Standard : {{standardLabel}}",
@@ -11061,7 +11289,9 @@
       "couldNotDeleteSchedule": "Impossible de supprimer le programme.",
       "scheduleDeleted": "Programme supprimé.",
       "couldNotUpdateSchedule": "Impossible de mettre à jour le programme.",
-      "scheduleUpdated": "Programme mis à jour."
+      "scheduleUpdated": "Programme mis à jour.",
+      "couldNotUpdateStock": "Impossible de mettre à jour le stock.",
+      "stockUpdated": "Stock mis à jour."
     },
     "usePregnancy": {
       "failedToLoadAppointments": "Échec du chargement des rendez-vous.",
@@ -11120,6 +11350,14 @@
     },
     "useVo2MaxReadings": {
       "failedToLoad": "Échec du chargement des mesures de VO2 max."
+    },
+    "useBls": {
+      "blsImport": "Import BLS",
+      "importStartedSuccessfully": "L'import s'exécute en arrière-plan. Attendez qu'il apparaisse comme terminé.",
+      "importError": "Erreur d'import",
+      "blsCatalogDeleted": "Catalogue BLS supprimé",
+      "catalogRemovedSuccessfully": "Le catalogue BLS a été retiré de cette instance.",
+      "deletionError": "Erreur de suppression"
     }
   },
   "draggableChatbotButton": {
@@ -11233,7 +11471,8 @@
     "donTShowAgainFor": "Ne plus afficher pour cette version",
     "published2": "Publiée le : {{value}}",
     "iAcknowledgeThatThisRelease2": "Je reconnais que cette version contient un <span>CHANGEMENT INCOMPATIBLE</span> et j'ai lu les modifications.",
-    "toConfirmYouUnderstandPlease2": "Pour confirmer que vous avez compris, tapez <strong>BREAKING</strong> ci-dessous :"
+    "toConfirmYouUnderstandPlease2": "Pour confirmer que vous avez compris, tapez <strong>BREAKING</strong> ci-dessous :",
+    "viewOnGitHub3": "Voir sur GitHub : <site>{{htmlUrl}}</site>"
   },
   "oidcCallback": {
     "completingSecureLogin": "Finalisation de la connexion sécurisée…",
@@ -13112,6 +13351,10 @@
       "resetConfirmTitle": "Effacer les messages du coach d'aujourd'hui ?",
       "resetConfirmDescription": "Les messages du coach d'aujourd'hui sont retirés de la discussion, avec les suggestions ou questions qu'ils contiennent, et le compteur du jour repart de zéro. Les changements que vous avez déjà appliqués sont conservés.",
       "resetConfirm": "Effacer"
+    },
+    "writeMode": {
+      "title": "Modifications de vos données",
+      "same": "Comme Sparky"
     }
   },
   "bloodPressure": {
@@ -13961,7 +14204,8 @@
     "hideNotes": "Masquer les notes",
     "errors": {
       "save": "Impossible d'enregistrer la routine."
-    }
+    },
+    "empty2": "Aucune routine pour l'instant. Marquez une catégorie oui/non comme routine dans <site>Paramètres → Catégories personnalisées</site>."
   },
   "fueling": {
     "title": "Plan de ravitaillement",
@@ -14023,5 +14267,266 @@
       "high": "C'est beaucoup de liquide par heure. Boire plus que ce que vous perdez peut être dangereux.",
       "printLine": "Boisson : {{summary}}"
     }
+  },
+  "seasonal": {
+    "posterLabel": "Joyeux Noël et bonne année de la part de SparkyFitness"
+  },
+  "yearInReview": {
+    "summarySleep": "Sommeil moyen",
+    "volume": "{{amount}} soulevés",
+    "distance": "{{amount}} parcourus",
+    "bestMonth": "Meilleur mois : {{month}}",
+    "favouriteWeekday": "Jour préféré : {{day}}",
+    "topFoods": "Aliments les plus notés",
+    "summary": "Votre année en chiffres",
+    "summaryVolume": "Charge soulevée",
+    "summaryDistance": "Distance",
+    "summaryStreak": "Plus longue série",
+    "summaryFoodDays": "Jours avec repas notés",
+    "summarySteps": "Pas",
+    "previousYear": "Année précédente",
+    "nextYear": "Année suivante",
+    "open": "Bilan de l'année",
+    "title": "Votre année {{year}}",
+    "titleSoFar": "Votre année {{year}} jusqu'ici",
+    "description": "Vos séances, séries, repas, pas et sommeil de l'année",
+    "loadError": "Impossible de charger votre année.",
+    "empty": "Pas encore assez de données enregistrées pour cette année.",
+    "previous": "Diapositive précédente",
+    "next": "Diapositive suivante",
+    "cardTitle": "Votre bilan {{year}}",
+    "dismiss": "Masquer",
+    "workouts": "Séances",
+    "workoutsLabel_one": "séance enregistrée",
+    "workoutsLabel_other": "séances enregistrées",
+    "workoutsLabel_many": "séances enregistrées",
+    "activeHours_one": "{{hours}} heure active",
+    "activeHours_other": "{{hours}} heures actives",
+    "activeHours_many": "{{hours}} heures actives",
+    "consistency": "Régularité",
+    "streakLabel_one": "jour d'affilée, votre plus longue série",
+    "streakLabel_other": "jours d'affilée, votre plus longue série",
+    "streakLabel_many": "jours d'affilée, votre plus longue série",
+    "trainedDays_one": "Entraînement sur {{count}} jour",
+    "trainedDays_other": "Entraînement sur {{count}} jours",
+    "trainedDays_many": "Entraînement sur {{count}} jours",
+    "favourites": "Exercices préférés",
+    "onDays_one": "sur {{count}} jour",
+    "onDays_other": "sur {{count}} jours",
+    "onDays_many": "sur {{count}} jours",
+    "food": "Journal alimentaire",
+    "foodLabel_one": "jour avec des repas notés",
+    "foodLabel_other": "jours avec des repas notés",
+    "foodLabel_many": "jours avec des repas notés",
+    "stepsAndSleep": "Pas et sommeil",
+    "stepsLabel_one": "pas effectué",
+    "stepsLabel_other": "pas effectués",
+    "stepsLabel_many": "pas effectués",
+    "hoursMinutes": "{{hours}} h {{minutes}} min",
+    "sleepLabel": "de sommeil en moyenne",
+    "view": "Voir"
+  },
+  "recipes": {
+    "prepTime": "Préparation (min)",
+    "cookTime": "Cuisson (min)",
+    "tags": "Étiquettes",
+    "sourceUrl": "Lien vers la source",
+    "steps": "Étapes",
+    "stepNumber": "Étape {{number}}",
+    "editor": {
+      "title": "Recette (facultatif)",
+      "description": "Ajoutez des étapes, des durées et des étiquettes pour conserver ce repas comme recette. Les valeurs nutritionnelles viennent toujours des ingrédients ci-dessus.",
+      "tagsPlaceholder": "ex. dîner, végétarien, rapide",
+      "noSteps": "Aucune étape pour l'instant.",
+      "moveUp": "Monter l'étape",
+      "moveDown": "Descendre l'étape",
+      "removeStep": "Supprimer l'étape",
+      "stepPlaceholder": "Ce qu'il faut faire à cette étape",
+      "section": "Partie",
+      "timer": "Minuteur (min)",
+      "addStep": "Ajouter une étape",
+      "sectionPlaceholder": "Partie (facultatif), ex. Sauce",
+      "timerPlaceholder": "Minuteur en minutes (facultatif)"
+    },
+    "view": {
+      "prep": "Préparation {{minutes}} min",
+      "cook": "Cuisson {{minutes}} min",
+      "total": "Total {{minutes}} min",
+      "timer": "{{minutes}} min {{seconds}} s",
+      "timerMinutes": "{{minutes}} min",
+      "openSource": "Ouvrir la recette d'origine"
+    },
+    "errors": {
+      "prepMinutes": "Le temps de préparation doit être un nombre entier de minutes, une semaine au maximum.",
+      "cookMinutes": "Le temps de cuisson doit être un nombre entier de minutes, une semaine au maximum.",
+      "sourceUrl": "Le lien vers la source doit commencer par http:// ou https://.",
+      "timer": "Le minuteur d'une étape doit être un nombre de minutes, une journée au maximum.",
+      "steps": "Une des étapes de la recette est trop longue, ou il y a trop d'étapes."
+    },
+    "scaler": {
+      "title": "Cuisiner pour",
+      "fewer": "Moins de portions",
+      "more": "Plus de portions",
+      "servings_one": "{{servings}} portion",
+      "servings_other": "{{servings}} portions",
+      "servings_many": "{{servings}} portions",
+      "note": "Quantités pour la cuisine uniquement. La recette enregistrée et ses valeurs nutritionnelles par portion ne changent pas.",
+      "reset": "Réinitialiser"
+    },
+    "import": {
+      "title": "Importer une recette",
+      "description": "Lisez une recette depuis une page web, un texte ou une photo. Vous associez ensuite chaque ingrédient à un aliment avant d'enregistrer.",
+      "tabUrl": "Lien web",
+      "tabText": "Coller du texte",
+      "tabPhoto": "Photo",
+      "urlLabel": "Adresse web de la recette",
+      "urlHint": "C'est votre serveur qui ouvre la page : le site de recettes voit donc votre serveur et non votre navigateur. Les pages sans données de recette sont lues par votre service d'IA, s'il y en a un de configuré.",
+      "textLabel": "Texte de la recette",
+      "textPlaceholder": "Collez les ingrédients et les étapes",
+      "aiHint": "Lu par votre service d'IA.",
+      "photoLabel": "Photo d'une recette",
+      "photoTooLarge": "Cette photo dépasse 10 Mo.",
+      "submit": "Lire la recette",
+      "matchDescription": "Trouvez l'aliment correspondant à chaque ligne de la recette. Les valeurs nutritionnelles viennent des aliments choisis ; les lignes ignorées ne sont pas comptées.",
+      "findFood": "Trouver l'aliment",
+      "skipLine": "Ignorer « {{line}} »",
+      "errors": {
+        "INVALID_URL": "Saisissez une adresse web commençant par http:// ou https://.",
+        "URL_BLOCKED": "Cette adresse se trouve sur un réseau privé et ne peut pas être lue.",
+        "FETCH_FAILED": "Impossible d'atteindre la page. Vérifiez l'adresse et réessayez.",
+        "NOT_HTML": "Cette adresse n'est pas une page web.",
+        "TOO_LARGE": "Cette page est trop volumineuse pour être lue.",
+        "NO_RECIPE_FOUND": "Aucune recette n'a été trouvée à cette adresse.",
+        "AI_UNAVAILABLE": "Configurez un service d'IA dans les Paramètres pour lire des recettes depuis un texte ou une photo.",
+        "AI_FAILED": "Le service d'IA n'a pas pu lire la recette. Réessayez.",
+        "IMAGE_UNREADABLE": "Impossible de lire cette photo. Essayez un JPEG, PNG ou WebP plus petit.",
+        "generic": "Impossible de lire la recette. Réessayez."
+      },
+      "button": "Importer une recette",
+      "photoType": "Choisissez une photo JPEG, PNG, WebP ou HEIC.",
+      "photoFailed": "Impossible de lire cette photo.",
+      "matchTitle": "Ingrédients à associer ({{count}})"
+    },
+    "cook": {
+      "start": "Commencer à cuisiner",
+      "stepsTab": "Étapes",
+      "ingredientsTab": "Ingrédients",
+      "noSteps": "Cette recette n'a encore aucune étape.",
+      "stepOf": "Étape {{step}} sur {{total}}",
+      "startTimer": "Lancer le minuteur",
+      "stopTimer": "Arrêter le minuteur",
+      "timerDone": "Temps écoulé",
+      "timerChipShort": "Étape {{step}} · {{time}}",
+      "previous": "Précédente",
+      "next": "Suivante",
+      "finish": "Cuisine terminée",
+      "description": "Cuisinez une étape à la fois."
+    },
+    "badge": "Recette",
+    "filterAll": "Toutes",
+    "filterQuick": "Rapides (20 min ou moins)",
+    "filterHighProtein": "Riches en protéines",
+    "filterLabel": "Filtrer les recettes"
+  },
+  "mealCopy": {
+    "retryTitle": "Relancer la copie d'origine ?",
+    "now": "Utiliser l'heure actuelle",
+    "times": "Garder les heures d'origine",
+    "warning": "La copie d'origine est peut-être déjà enregistrée. Relancez-la sans risque ou démarrez une nouvelle copie avec votre sélection actuelle. Une nouvelle copie peut ajouter une portion de plus.",
+    "all": "Tous les repas",
+    "retry": "Relancer la copie d'origine",
+    "new": "Démarrer une nouvelle copie",
+    "replayed": "Déjà enregistré. Aucune entrée supplémentaire n'a été ajoutée.",
+    "toDate": "Copier le repas vers une date",
+    "refreshDiary": "Actualisez votre journal avant de copier à nouveau.",
+    "result": "Repas copiés : {{copied}} · Repas vides ignorés : {{skipped}}",
+    "uncertain": "Copie non confirmée. Vérifiez votre journal ou relancez la copie d'origine."
+  },
+  "mealTypes": {
+    "defaultLabel": "{{name}} (par défaut)",
+    "customLabel": "{{name}} (personnalisé)"
+  },
+  "foodSourceSync": {
+    "syncFromSource": "Synchroniser depuis la source",
+    "title": "Synchroniser depuis la source",
+    "description": "Actualise les aliments sélectionnés depuis le fournisseur dont ils viennent. Chaque portion reprend les valeurs nutritionnelles du fournisseur, et les portions qu'il propose mais qui manquent à un aliment sont ajoutées. Les noms, marques, tailles de portion et la portion par défaut restent tels que vous les avez définis. Les photos ne sont ajoutées que si l'aliment n'en a pas.",
+    "selectedFoods": "Aliments sélectionnés à synchroniser : {{count}}",
+    "tooManySelected": "Sélectionnez au plus {{max}} aliments à synchroniser à la fois. {{selected}} sont sélectionnés.",
+    "noEligibleFoods": "Aucun des aliments sélectionnés n'a de source liée. Sélectionnez des aliments importés depuis un fournisseur.",
+    "optionsTitle": "Mettre aussi à jour",
+    "updateDiaryEntries": "Mettre à jour les entrées passées du journal",
+    "updateDiaryEntriesHint": "Réécrit les entrées du journal de ces aliments avec le nom, la marque et les valeurs nutritionnelles actualisés. Désactivé par défaut.",
+    "syncDiaryPhotos": "Remplacer aussi les photos des entrées du journal",
+    "syncDiaryPhotosHint": "Applique aussi les photos actuelles de chaque aliment à ces entrées, en remplaçant les photos définies dans le journal. Désactivé par défaut.",
+    "mealsNote": "Vos propres repas qui utilisent ces aliments affichent toujours les valeurs nutritionnelles actualisées. Les plans de repas, les modèles, les repas des autres personnes et les entrées du journal ne changent pas, sauf si vous l'activez ci-dessus.",
+    "startSync": "Lancer la synchronisation",
+    "startFailed": "Impossible de lancer la synchronisation.",
+    "cancelSync": "Annuler la synchronisation",
+    "cancelling": "Annulation…",
+    "cancelFailed": "Impossible d'annuler la synchronisation.",
+    "inProgress": "Synchronisation en cours",
+    "completedTitle": "Synchronisation terminée",
+    "failedTitle": "Échec de la synchronisation",
+    "cancelledTitle": "Synchronisation annulée",
+    "progressCount": "{{processed}} aliments sur {{total}}",
+    "itemPending": "En attente",
+    "itemProcessing": "Actualisation…",
+    "updated": "Mis à jour",
+    "unchanged": "Aucun changement",
+    "skipped": "Ignoré",
+    "failed": "Échec",
+    "cancelled": "Annulé",
+    "updatedCount": "Mis à jour : {{count}}",
+    "unchangedCount": "Inchangés : {{count}}",
+    "skippedCount": "Ignorés : {{count}}",
+    "failedCount": "En échec : {{count}}",
+    "diaryEntriesUpdated": "Entrées du journal mises à jour : {{count}}",
+    "finishedNote": "Les entrées du journal ont été mises à jour pour les aliments choisis.",
+    "finishedNoteWithPhotos": "Les entrées et les photos du journal ont été mises à jour pour les aliments choisis.",
+    "syncAgain": "Synchroniser à nouveau",
+    "warnings": {
+      "no_unit_conversion": "Certaines portions n'ont pas pu être converties et n'ont pas été modifiées.",
+      "meal_serving_conversion": "Certains ingrédients de repas n'ont pas pu être convertis dans leur portion enregistrée et n'ont pas été modifiés.",
+      "diary_sync_superseded": "Certaines entrées du journal n'ont pas été actualisées, car l'aliment a changé pendant la synchronisation.",
+      "meal_update_failed": "Impossible de mettre à jour vos repas qui utilisent cet aliment.",
+      "diary_update_failed": "Impossible de mettre à jour les entrées passées du journal."
+    },
+    "reasons": {
+      "no_source": "Aucune source liée",
+      "food_not_found": "Aliment introuvable dans votre bibliothèque",
+      "no_active_provider": "Aucun fournisseur actif n'est configuré",
+      "source_not_found": "Introuvable à la source",
+      "source_changed": "Le lien vers la source a changé pendant la synchronisation",
+      "missing_core_nutrition": "La source n'a pas de valeurs nutritionnelles de base",
+      "no_unit_conversion": "L'unité de portion ne peut pas être convertie",
+      "missing_variant": "L'aliment n'a aucune portion à mettre à jour",
+      "provider_error": "Impossible de lire les données du fournisseur",
+      "update_failed": "Impossible d'enregistrer l'aliment actualisé",
+      "worker_timeout": "Délai de traitement dépassé"
+    }
+  },
+  "shoppingList": {
+    "title": "Liste de courses",
+    "addPlaceholder": "Ajouter un article, ex. 2 l de lait",
+    "addLabel": "Ajouter un article",
+    "add": "Ajouter",
+    "inBasket": "Dans le panier ({{number}})",
+    "clearTicked": "Retirer les articles cochés",
+    "clearAll": "Vider la liste",
+    "fromRecipe": "Pour {{recipe}}",
+    "remove": "Retirer {{name}}",
+    "addRecipe": "Ajouter les ingrédients à la liste de courses",
+    "addedRecipe": "Ajouté à votre liste de courses",
+    "errors": {
+      "full": "Votre liste de courses est pleine.",
+      "generic": "Impossible de modifier la liste de courses.",
+      "tooLarge": "Cette quantité est trop grande pour la liste.",
+      "unavailable": "Un ingrédient de cette recette est illisible."
+    },
+    "description": "Ajoutez une recette depuis sa fiche, ou saisissez un article ici.",
+    "loadError": "Impossible de charger la liste de courses.",
+    "empty": "Rien à acheter. Ajoutez des articles ici, ou ajoutez une recette depuis sa fiche.",
+    "clearAllConfirm": "Vider toute la liste, articles cochés ou non ?",
+    "retry": "Réessayer"
   }
 }

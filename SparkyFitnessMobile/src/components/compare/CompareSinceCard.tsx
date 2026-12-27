@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text, View } from 'react-native';
-import type { CompareSinceResponse } from '@workspace/shared';
+import type { CompareAnySinceResponse } from '@workspace/shared';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -11,7 +11,9 @@ import {
 import { useEnergyUnit } from '../../hooks/useEnergyUnit';
 
 interface CompareSinceCardProps {
-  response: CompareSinceResponse;
+  response: CompareAnySinceResponse;
+  /** A line under the details, such as another dose change among the days. */
+  note?: string | null;
 }
 
 /**
@@ -19,7 +21,10 @@ interface CompareSinceCardProps {
  * the numbers behind it, and always the reminder that it is a change since
  * the start, not proof the habit caused it.
  */
-const CompareSinceCard: React.FC<CompareSinceCardProps> = ({ response }) => {
+const CompareSinceCard: React.FC<CompareSinceCardProps> = ({
+  response,
+  note = null,
+}) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const { headline, detail } = sinceVerdictCopy(response, t, energyUnit);
@@ -29,11 +34,9 @@ const CompareSinceCard: React.FC<CompareSinceCardProps> = ({ response }) => {
     details.aboveLine,
     details.regularity,
     details.alreadyChanging,
+    note,
   ].filter((line): line is string => line !== null);
-  const caveat = sinceCaveat(
-    { a: response.habit.key, b: response.outcome.key },
-    t
-  );
+  const caveat = sinceCaveat(response, t);
 
   return (
     <View className="bg-surface rounded-xl p-4 my-2 shadow-sm">

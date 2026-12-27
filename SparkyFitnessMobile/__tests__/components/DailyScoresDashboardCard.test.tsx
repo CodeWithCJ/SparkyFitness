@@ -549,6 +549,16 @@ describe('DailyScoresView', () => {
                 missing: [...night.missing],
                 date: '2026-11-02',
                 score: null,
+                nightInputs: {
+                  wakeAt: '2026-11-02T06:00:00Z',
+                  sleepMinutes: 459,
+                  sleepGoalMinutes: 480,
+                  hrv: night.status === 'learning' ? 55 : null,
+                  rhr: 60,
+                  wrist: null,
+                  resp: null,
+                  spo2: null,
+                },
                 morning: { state: 'provisional', score: null, fixedAt: null },
               },
             ],
@@ -559,6 +569,14 @@ describe('DailyScoresView', () => {
       expect(card.getByText('72')).toBeTruthy();
       expect(card.getByText('7-night recovery')).toBeTruthy();
       expect(card.queryByText('Morning recovery')).toBeNull();
+      expect(
+        screen.getByText(
+          night.status === 'learning'
+            ? 'Morning recovery is still building your baseline.'
+            : 'Morning recovery needs HRV and resting heart rate.'
+        )
+      ).toBeTruthy();
+      expect(screen.getByText('Vitals')).toBeTruthy();
     }
   );
 

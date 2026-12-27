@@ -28,6 +28,7 @@ import {
   DAILY_SCORE_COLOR_VARS,
   morningRecoveryAssessment,
   morningRecoveryScore,
+  morningFallbackReason,
   morningRecoverySubLabel,
   recoverySubLabel,
   recoveryTitle,
@@ -63,12 +64,18 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
   const strainColor = useCSSVariable(DAILY_SCORE_COLOR_VARS.strain) as string;
   const sleepColor = useCSSVariable(DAILY_SCORE_COLOR_VARS.sleep) as string;
   const { recovery, strain, sleep } = scores;
-  const morningDay = morning.rows?.find((row) => row.date === scores.date);
+  const morningDay =
+    morning.isFuture || morning.isUnsupported
+      ? undefined
+      : morning.rows?.find((row) => row.date === scores.date);
   const useLegacyRecovery = shouldShowWeeklyRecovery(
     recovery.score,
     morningDay,
     morning
   );
+  const fallbackReason = useLegacyRecovery
+    ? morningFallbackReason(t, morningDay)
+    : undefined;
   const morningScore = morningRecoveryScore(morningDay);
   const morningLabel = morningRecoverySubLabel(t, morningDay, morning);
 
@@ -241,8 +248,13 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
           );
         })}
       </View>
+      {fallbackReason && (
+        <Text className="mt-2 text-xs text-text-secondary">
+          {fallbackReason}
+        </Text>
+      )}
       <RecoveryScoreMetrics
-        day={useLegacyRecovery ? undefined : morningDay}
+        day={morningDay}
         availableWidth={availableWidth}
         onOpen={onPressDetails ? () => onPressDetails('recovery') : undefined}
       />

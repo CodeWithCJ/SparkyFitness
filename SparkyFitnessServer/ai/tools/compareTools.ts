@@ -11,15 +11,19 @@ import {
   DEFAULT_COMPARE_SPAN,
   hasActiveDays,
   compareQuerySchema,
+  compareSinceMedicationQuerySchema,
   compareSinceQuerySchema,
   isSleepMetric,
   offeredInMode,
+  otherMarksCompared,
   SINCE_STRETCH_MIN_DAYS,
   SINCE_STRETCH_MIN_VALUES,
   todayInZone,
+  type CompareMedicationMark,
   type CompareMetricKey,
   type CompareResponse,
   type CompareResult,
+  type CompareSinceMedicationResponse,
   type CompareSinceResponse,
   type CompareSinceStretch,
 } from '@workspace/shared';
@@ -27,6 +31,7 @@ import { log } from '../../config/logging.js';
 import compareService from '../../services/compareService.js';
 import { ERRORS, formatZodError } from './errors.js';
 import { normalizeActionArgs } from './dates.js';
+import { resolveMedicationId } from './medicationTools.js';
 import {
   COMPARE_TOOL_ACTIONS,
   COMPARE_TOOL_FIELDS,
@@ -70,6 +75,9 @@ const METRIC_NAMES: Record<CompareMetricKey, string> = {
   cardioMinutes: 'Cardio minutes',
   strengthVolume: 'Strength volume',
   trainingLoad: 'Training load',
+  systolic: 'Blood pressure (systolic)',
+  diastolic: 'Blood pressure (diastolic)',
+  cuffPulse: 'Pulse (blood pressure cuff)',
   weightTrend: 'Weight trend',
   steps: 'Steps',
   vo2Max: 'VO2 max',
@@ -555,8 +563,19 @@ function renderSince(
   }
   lines.push(
     startLine(habit, result, given),
-    `- Outcome: ${lowerName(outcome)}, before the start against since`
+    `- Outcome: ${lowerName(outcome)}, before the start against since`,
+    ...sinceAnswerLines(result, outcome, 'the habit')
   );
+  return lines.join('\n');
+}
+
+/** The answer and the numbers behind it, whatever began on the start day (`cause`). */
+function sinceAnswerLines(
+  result: CompareSinceResponse['result'],
+  outcome: CompareMetricKey,
+  cause: string
+): string[] {
+  const lines: string[] = [];
   if (result.status === 'not_enough') {
     const isBefore = result.reason === 'fewBefore';
     const stretch = isBefore ? result.before : result.since;
@@ -566,7 +585,7 @@ function renderSince(
     lines.push(
       `- Answer: Not enough days ${isBefore ? 'before' : 'since'} the start: ${has}, and each side needs ${SINCE_STRETCH_MIN_VALUES} days with a value over at least ${SINCE_STRETCH_MIN_DAYS} days.`
     );
-    return lines.join('\n');
+    return lines;
   }
   lines.push(
     result.changed
@@ -596,12 +615,55 @@ function renderSince(
   }
   if (result.alreadyChanging) {
     lines.push(
-      `- Caution: ${lowerName(outcome)} ${was(outcome)} already moving this way before the start, so the change may not be down to the habit.`
+      `- Caution: ${lowerName(outcome)} ${was(outcome)} already moving this way before the start, so the change may not be down to ${cause}.`
     );
   }
   lines.push(
     '',
-    `Before and since are compared on ${lowerName(outcome)}'s own scale. Other things changed over the same time too, so this shows a change, not that the habit caused it.`
+    `Before and since are compared on ${lowerName(outcome)}'s own scale. Other things changed over the same time too, so this shows a change, not that ${cause} caused it.`
+  );
+  return lines;
+}
+
+const MARK_WORDS: Record<CompareMedicationMark['kind'], string> = {
+  start: 'started',
+  change: 'dose changed',
+  stop: 'stopped',
+};
+
+function markText(mark: CompareMedicationMark): string {
+  const dose = mark.dose ? ` (${mark.dose})` : '';
+  return `${MARK_WORDS[mark.kind]} ${mark.date}${dose}`;
+}
+
+function renderSinceMedication(
+  response: CompareSinceMedicationResponse
+): string {
+  const { medication, outcome, result } = response;
+  const { marks } = medication;
+  const lines = [`# Since: ${medication.name} and ${name(outcome.key)}`, ''];
+  if (marks.length > 0) {
+    lines.push(`- Days on record: ${marks.map(markText).join('; ')}`);
+  }
+  if (result.start === null) {
+    lines.push(
+      '- Answer: No dose or schedule shows when this medication started or changed. Ask the person for the day.'
+    );
+    return lines.join('\n');
+  }
+  const mark = marks.find((m) => m.date === result.start);
+  lines.push(
+    `- Compared around: ${result.start}${mark ? ` (${MARK_WORDS[mark.kind]})` : ''}`
+  );
+  const others = otherMarksCompared(marks, result, medication.earlierMarks);
+  if (others.length > 0) {
+    lines.push(
+      `- Caution: the days compared also include ${others.map(markText).join('; ')}, so they mix more than one dose.`
+    );
+  }
+  lines.push(...sinceAnswerLines(result, outcome.key, medication.name));
+  lines.push(
+    'Never suggest starting, stopping or changing a medication from this; that is for the person and their doctor.'
   );
   return lines.join('\n');
 }
@@ -650,6 +712,7 @@ function ownFields(args: unknown): unknown {
 }
 
 function inferAction(args: Record<string, unknown>): string | undefined {
+  if (args.medication !== undefined) return 'since_medication';
   if (args.habit_start_date !== undefined) return 'since';
   if (args.a !== undefined || args.b !== undefined) return 'compare';
   return 'list_metrics';
@@ -709,6 +772,28 @@ async function runSince(
   );
 }
 
+async function runSinceMedication(
+  userId: string,
+  args: Extract<CompareToolInput, { action: 'since_medication' }>
+): Promise<string> {
+  const medicationId = await resolveMedicationId(userId, args.medication);
+  if (!medicationId) {
+    return ERRORS.VALIDATION(
+      `No medication is called '${args.medication}'. List the person's medications to find its name.`
+    );
+  }
+  const parsed = compareSinceMedicationQuerySchema.safeParse({
+    mode: 'sinceMedication',
+    medicationId,
+    b: args.b,
+    habitStart: args.habit_start_date,
+  });
+  if (!parsed.success) return formatZodError(parsed.error, TOOL_FIELD_NAMES);
+  return renderSinceMedication(
+    await compareService.getCompareSinceMedication(userId, parsed.data)
+  );
+}
+
 export function buildCompareTools(userId: string, tz: string) {
   return {
     sparky_compare_metrics: tool({
@@ -716,6 +801,7 @@ export function buildCompareTools(userId: string, tz: string) {
         "Does one tracked thing go with another? The same statistics as the app's Compare report: each day (or week) is measured against the person's own normal, with an honest p-value and 95% range, plus checks for which comes first and for weekends. " +
         "compare: does A go with B by day or week, optionally with B a day after A. Sleep metrics are dated by the day the person woke up, so same_day pairs a day with the night before it; caffeine or alcohol with that night's sleep is a_then_b. " +
         'since: has outcome B changed since habit A started; a start is suggested only for habits done on some days (workouts, meditation), otherwise pass habit_start_date. ' +
+        'since_medication: has outcome B (such as systolic) changed since a medication started, changed dose or stopped; the day comes from the logged doses unless habit_start_date is given. ' +
         'list_metrics: the metric keys. Weight trend cannot be a since question. Today is never counted. Describe a link as a link, never as proof of cause.',
       inputSchema: compareToolInput,
       execute: async (rawArgs) => {
@@ -734,6 +820,8 @@ export function buildCompareTools(userId: string, tz: string) {
               return await runCompare(userId, tz, args);
             case 'since':
               return await runSince(userId, args);
+            case 'since_medication':
+              return await runSinceMedication(userId, args);
             case 'list_metrics':
               return renderMetricList();
             default:

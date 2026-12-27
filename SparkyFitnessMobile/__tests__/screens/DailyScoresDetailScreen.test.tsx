@@ -386,6 +386,16 @@ describe('DailyScoresDetailScreen', () => {
           source: 'healthkit',
           referenceNights: 20,
           missing: ['reference'],
+          nightInputs: {
+            wakeAt: '2026-11-02T06:00:00Z',
+            sleepMinutes: 459,
+            sleepGoalMinutes: 480,
+            hrv: 55,
+            rhr: 60,
+            resp: null,
+            spo2: null,
+            wrist: null,
+          },
           morning: { state: 'historical', score: null, fixedAt: null },
         },
       ],
@@ -402,7 +412,11 @@ describe('DailyScoresDetailScreen', () => {
     );
     expect(screen.getByRole('tab', { name: '7-night recovery' })).toBeTruthy();
     expect(screen.getByText('97')).toBeTruthy();
-    expect(screen.queryByText('Learning')).toBeNull();
+    expect(
+      screen.getByText('Morning recovery is still building your baseline.')
+    ).toBeTruthy();
+    expect(screen.getByText('Morning measurements')).toBeTruthy();
+    expect(screen.getByText('55 ms')).toBeTruthy();
     expect(useDailyScoresRange).toHaveBeenLastCalledWith('2026-11-02', 7, true);
   });
 

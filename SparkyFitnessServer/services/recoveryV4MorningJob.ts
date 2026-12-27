@@ -20,12 +20,13 @@ let after: Candidate | undefined;
 async function listCandidates(): Promise<Candidate[]> {
   const client: PoolClient = await getSystemClient();
   try {
+    // Include two-hour DST shifts. The finalizer checks the user’s local date.
     const { rows } = await client.query<Candidate>(
       `SELECT DISTINCT n.user_id, n.entry_date AS wake_date
        FROM sleep_entries n
        WHERE n.entry_date BETWEEN (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date - 1
                               AND (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date + 1
-         AND n.wake_time BETWEEN CURRENT_TIMESTAMP - INTERVAL '24 hours'
+         AND n.wake_time BETWEEN CURRENT_TIMESTAMP - INTERVAL '26 hours'
                              AND CURRENT_TIMESTAMP - INTERVAL '90 minutes'
          AND GREATEST(n.updated_at, n.created_at, n.wake_time)
                <= CURRENT_TIMESTAMP - INTERVAL '30 minutes'

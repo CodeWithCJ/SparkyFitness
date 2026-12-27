@@ -540,6 +540,30 @@ it('shows a compact row of scores, reported vitals, and desktop contributions', 
   ).toBeInTheDocument();
 });
 
+it('shows available weekly recovery on a future date without requesting morning recovery', () => {
+  const date = addDays(todayInZone('UTC'), 1);
+  jest.mocked(useDailyScores).mockReturnValueOnce({
+    data: data({ date }),
+    isLoading: false,
+    isError: false,
+  } as ReturnType<typeof useDailyScores>);
+
+  render(<DailyScoresCard date={date} userId="subject" />);
+
+  const recovery = within(screen.getByTestId('score-card-recovery'));
+  expect(recovery.getByText('72')).toBeVisible();
+  expect(
+    recovery.getByText('7-night score', { selector: 'span:not(.sr-only *)' })
+  ).toBeVisible();
+  expect(useRecoveryV4).toHaveBeenLastCalledWith(
+    date,
+    7,
+    'subject',
+    false,
+    true
+  );
+});
+
 it.each([
   { source: 'withings', hrv: null, nights: 40, status: 'noData' },
   { source: 'garmin', hrv: 55, nights: 28, status: 'learning' },

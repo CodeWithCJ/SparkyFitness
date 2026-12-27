@@ -291,9 +291,14 @@ describe.skipIf(!ready)('sleep import freshness (PostgreSQL)', () => {
     });
   });
 
-  it.each(['corrected', 'replaced'])(
-    'clears a saved reading when its %s sleep entry is explicitly deleted',
-    async (change) => {
+  it.each([
+    { source: 'HealthKit', replacement: 'none' },
+    { source: 'Oura', replacement: 'overlapping window' },
+    { source: 'Oura', replacement: 'same window' },
+  ])(
+    'invalidates only a linked reading on delegated $source sleep deletion (replacement: $replacement)',
+    async ({ source, replacement }) => {
+      const replacesOriginal = replacement !== 'none';
       const morning = '2026-03-15';
       const nextMorning = addDays(morning, 1);
       const owner = randomUUID();
@@ -310,20 +315,23 @@ describe.skipIf(!ready)('sleep import freshness (PostgreSQL)', () => {
          VALUES ($1, $2, $3, '{"can_manage_checkin":true}', true, 'active')`,
           [owner, delegate, email]
         );
-        const insertNight = async () => {
+        const insertNight = async (
+          start = '2026-03-14T22:00Z',
+          end = '2026-03-15T06:00Z'
+        ) => {
           const { rows } = await db.query<{ id: string }>(
             `INSERT INTO public.sleep_entries
            (user_id, entry_date, source, bedtime, wake_time, duration_in_seconds)
-         VALUES ($1, $2, 'HealthKit', '2026-03-14T22:00Z', '2026-03-15T06:00Z', 28800)
+         VALUES ($1, $2, $3, $4, $5, 28800)
          RETURNING id`,
-            [owner, morning]
+            [owner, morning, source, start, end]
           );
           return rows[0]!.id;
         };
         let entryId = await insertNight();
-        for (const [date, source, ids] of [
-          [morning, 'HealthKit', [entryId]],
-          [nextMorning, 'HealthKit', []],
+        for (const [date, ids] of [
+          [morning, [entryId]],
+          [nextMorning, []],
         ] as const) {
           const snapshot: FixedRecoveryV4Point = {
             date,
@@ -364,7 +372,7 @@ describe.skipIf(!ready)('sleep import freshness (PostgreSQL)', () => {
         await withFixedActor(delegate, () =>
           deleteSleepEntry(owner, overlappingEntry)
         );
-        if (change === 'corrected') {
+        if (!replacesOriginal) {
           await db.query(
             'UPDATE public.sleep_entries SET entry_date = $2, bedtime = $3, wake_time = $4 WHERE id = $1',
             [
@@ -378,7 +386,10 @@ describe.skipIf(!ready)('sleep import freshness (PostgreSQL)', () => {
           await db.query('DELETE FROM public.sleep_entries WHERE id = $1', [
             entryId,
           ]);
-          entryId = await insertNight();
+          entryId =
+            replacement === 'same window'
+              ? await insertNight()
+              : await insertNight('2026-03-14T23:00Z', '2026-03-15T07:00Z');
         }
         const before = await withFixedActor(owner, () =>
           getRecoveryV4Mornings(owner, morning, nextMorning)
@@ -388,7 +399,11 @@ describe.skipIf(!ready)('sleep import freshness (PostgreSQL)', () => {
         const remaining = await withFixedActor(owner, () =>
           getRecoveryV4Mornings(owner, morning, nextMorning)
         );
-        expect(remaining.map((row) => row.wake_date)).toEqual([nextMorning]);
+        if (replacesOriginal)
+          expect(remaining).toEqual(expect.arrayContaining(before));
+        expect(remaining.map((row) => row.wake_date).sort()).toEqual(
+          replacesOriginal ? [morning, nextMorning] : [nextMorning]
+        );
         expect(
           (
             await db.query(

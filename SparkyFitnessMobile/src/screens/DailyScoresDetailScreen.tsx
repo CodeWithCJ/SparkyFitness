@@ -37,6 +37,7 @@ import {
   DAILY_SCORE_COLOR_VARS,
   morningRecoveryScore,
   morningRecoveryHistoryLabel,
+  morningFallbackReason,
   morningRecoverySubLabel,
   recoverySubLabel,
   recoveryTitle,
@@ -309,12 +310,18 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
   const [weeklyOpen, setWeeklyOpen] = useState(false);
   const numberOfDays = trendRange === '7d' ? 7 : 30;
   const morning = useMorningRecovery(date, 7, tab === 'recovery');
-  const morningDay = morning.rows?.find((row) => row.date === date);
+  const morningDay =
+    morning.isFuture || morning.isUnsupported
+      ? undefined
+      : morning.rows?.find((row) => row.date === date);
   const useLegacyRecovery = shouldShowWeeklyRecovery(
     scores?.recovery.score ?? null,
     morningDay,
     morning
   );
+  const fallbackReason = useLegacyRecovery
+    ? morningFallbackReason(t, morningDay)
+    : undefined;
   const useMorningTrend = tab === 'recovery' && !useLegacyRecovery;
   const expandedMorning = useMorningRecovery(
     date,
@@ -330,6 +337,12 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
     morningDay?.morning.state === 'fixed'
       ? snapshot?.source
       : morningDay?.source;
+  const recoverySourceLabel = recoverySource
+    ? t('dailyScores.recoverySourceLabel', {
+        defaultValue: 'Sleep source · {{source}}',
+        source: sourceDisplayName(recoverySource),
+      })
+    : null;
   const history = useDailyScoresRange(date, numberOfDays, !useMorningTrend);
   const trendPoints = useMemo(
     () =>
@@ -538,12 +551,9 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
                       })}
                     </Text>
                   ) : null}
-                  {recoverySource ? (
+                  {recoverySourceLabel ? (
                     <Text className="text-xs text-text-secondary">
-                      {t('dailyScores.recoverySourceLabel', {
-                        defaultValue: 'Sleep source · {{source}}',
-                        source: sourceDisplayName(recoverySource),
-                      })}
+                      {recoverySourceLabel}
                     </Text>
                   ) : null}
                   <RecoveryScoreMetrics day={morningDay} detailed />
@@ -584,6 +594,24 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
                   color={scoreColors.recovery}
                 />
               ) : null}
+              {fallbackReason && (
+                <View className="mt-3 border-t border-border-subtle pt-3">
+                  <Text className="text-sm font-semibold text-text-primary">
+                    {t('dailyScores.morningMeasurements', {
+                      defaultValue: 'Morning measurements',
+                    })}
+                  </Text>
+                  <Text className="text-sm text-text-secondary">
+                    {fallbackReason}
+                  </Text>
+                  {recoverySourceLabel ? (
+                    <Text className="text-xs text-text-secondary">
+                      {recoverySourceLabel}
+                    </Text>
+                  ) : null}
+                  <RecoveryScoreMetrics day={morningDay} detailed />
+                </View>
+              )}
             </View>
           ) : null}
 

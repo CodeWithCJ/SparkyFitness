@@ -3277,6 +3277,13 @@
     "bodyweightPercentage": {
       "label": "Bodyweight %",
       "help": "Percentage of your body weight moved (e.g. 65% for push-ups)."
+    },
+    "exerciseDistanceUnit": {
+      "label": "Distance unit",
+      "account": "Same as my settings",
+      "km": "Kilometers (km)",
+      "miles": "Miles (mi)",
+      "m": "Meters (m)"
     }
   },
   "cycleCard": {
@@ -3961,7 +3968,7 @@
       "arHintFindTable": "Slide the phone slowly side to side over the table",
       "arHintTiltDown": "Tilt the phone to look down",
       "arHintMoveHigher": "Move a little higher",
-      "arScaleFrame": "{{width}} × {{height}} {{unit}} · {{distance}} {{unit}} away",
+      "arScaleDistance": "{{distance}} {{unit}} away",
       "notSetUp": "AI photo estimates aren't set up",
       "setupHelp": "Open SparkyFitness in a browser and visit Settings → AI to add an AI provider, then return here.",
       "logManually": "Log manually"
@@ -4471,6 +4478,7 @@
     "saveNutritionFuture": "Save nutrition for future use"
   },
   "foodPhotoImprove": {
+    "arScaleMissing": "This photo has no table scale, so the AI will judge sizes by eye. Retake it once the badge says ready for a better estimate.",
     "arScaleSent": "Also sent to AI: the photo covers {{width}} × {{height}} {{unit}} of the table.",
     "arScaleSentDistance": "Camera distance: {{distance}} {{unit}}.",
     "grams": "grams",
@@ -6544,6 +6552,7 @@
       "remove": "Remove {{name}}",
       "name": "Name",
       "grams": "Weight (g)",
+      "measuredSize": "Size judged from the table scale: {{length}} × {{width}} {{unit}}, {{height}} {{unit}} high",
       "calories": "Calories",
       "protein": "Protein (g)",
       "carbs": "Carbs (g)",
@@ -6620,7 +6629,7 @@
   "activityAdd": {
     "fields": {
       "activity": "Activity",
-      "duration": "Duration (min)",
+      "durationClock": "Duration (m:ss)",
       "distance": "Distance ({{unit}})",
       "caloriesWithUnit": "Calories ({{unit}})",
       "avgHeartRate": "Avg Heart Rate (bpm)",
@@ -6642,7 +6651,7 @@
       "useToday": "Use today",
       "editActivityName": "Edit activity name",
       "selectExercise": "Select exercise",
-      "duration": "Duration in minutes",
+      "durationClock": "Duration in minutes and seconds",
       "distance": "Distance in {{unit}}",
       "calories": "Calories",
       "avgHeartRate": "Average heart rate in beats per minute",
@@ -7203,10 +7212,10 @@
   },
   "cardioEffort": {
     "effort": "{{name}} effort",
-    "duration": "Duration (min)",
+    "durationClock": "Duration (m:ss)",
     "distance": "Distance ({{unit}})",
     "distanceLabel": "Distance",
-    "durationHint": "Duration in minutes for {{name}}",
+    "durationClockHint": "Duration in minutes and seconds for {{name}}",
     "distanceHint": "Distance in {{unit}} for {{name}}",
     "markIncomplete": "Mark {{name}} incomplete",
     "complete": "Complete {{name}}"
@@ -8398,10 +8407,10 @@
   },
   "foodPhotoIntro": {
     "tableScale": "Table scale",
-    "tableScaleFlat": "Hold flat, 25–35 cm up",
+    "tableScaleFlat": "Hold flat, 35–50 cm up",
     "tableScaleSteep": "Too steep",
     "tableScaleTilted": "Tilted: less accurate",
-    "tableScaleHelp": "Turn it on with the badge at the top of the camera. Point down at the food on a table, from about 25 to 35 cm up, and slide the phone slowly side to side until the scale is ready. The measured size helps judge portions. It is approximate and does not weigh food.",
+    "tableScaleHelp": "Turn it on with the badge at the top of the camera. Point down at the food on a table, from about 35 to 50 cm up, and slide the phone slowly side to side until the scale is ready. The measured size helps judge portions. It is approximate and does not weigh food.",
     "title": "Estimate nutrition from a photo",
     "subtitle": "Turn a meal photo into an editable nutrition estimate.",
     "weight": "Add weight when you know it",
@@ -8526,6 +8535,7 @@
     "percentValue": "{{percent}}%",
     "stage": {
       "awake": "Awake",
+      "restless": "Restlessness",
       "asleep": "Asleep (unspecified)",
       "rem": "REM",
       "light": "Light",
@@ -11723,6 +11733,9 @@
     "weeklyRecovery": "7-night recovery",
     "morningLoadFailed": "Morning recovery unavailable",
     "morningAwaiting": "Awaiting data",
+    "morningMeasurements": "Morning measurements",
+    "morningFallbackLearning": "Morning recovery is still building your baseline.",
+    "morningFallbackMissing": "Morning recovery needs HRV and resting heart rate.",
     "morningFixed": "Fixed",
     "morningFixedAt": "Fixed at {{time}}",
     "morningRecalculated": "Recalculated",
@@ -12375,6 +12388,17 @@
     "perDay": "per day",
     "perWeek": "per week",
     "perMonth": "per month",
+    "marks": {
+      "title": "Medication changes",
+      "choose": "Mark medication changes",
+      "hint": "Draws a line on the day a medication started, changed dose or stopped. Up to {{max}}.",
+      "serverTooOld": "Update your server to mark medication changes.",
+      "started": "Started",
+      "startedAt": "Started {{dose}}",
+      "changed": "Changed",
+      "changedTo": "Changed to {{dose}}",
+      "stopped": "Stopped"
+    },
     "units": {
       "days": "days",
       "sessions": "sessions",
@@ -12388,6 +12412,7 @@
       "severity": "severity",
       "ratio": "ratio"
     },
+    "latest": "Latest {{value}}",
     "low": "Low {{value}}",
     "high": "High {{value}}",
     "change": "Change {{value}}",
@@ -12403,6 +12428,8 @@
     "pinInactive": "Not shown: {{max}} other charts are already on the Dashboard.",
     "new": "New report",
     "edit": {
+      "ownMeasurements": "Your measurements",
+      "serverTooOld": "Your server does not know something in this report. Update it and try again.",
       "chartLine": "Line",
       "chartSmooth": "Smooth line",
       "chartStep": "Steps",
@@ -12484,6 +12511,7 @@
       "bmr": "BMR",
       "systolic": "Blood pressure (top number)",
       "diastolic": "Blood pressure (bottom number)",
+      "cuffPulse": "Pulse (blood pressure cuff)",
       "bloodGlucose": "Blood glucose",
       "bodyTemperature": "Body temperature",
       "fastingHours": "Fasting duration",
@@ -12530,6 +12558,7 @@
       "meditation": "Meditation",
       "food": "Food",
       "training": "Training",
+      "bloodPressure": "Blood pressure",
       "body": "Body"
     },
     "metrics": {
@@ -12654,6 +12683,13 @@
       "alreadyLater": "⚠ {{metric}} was already getting later before you started.",
       "alreadyEarlier": "⚠ {{metric}} was already getting earlier before you started.",
       "caveat": "A lot can change over months; this shows a change since you started, not that {{habit}} caused it.",
+      "changedDetailLastYearDate": "Over the last year, your {{outcome}} averaged {{since}} vs {{before}} in the year before {{start}} ({{diff}}).",
+      "noChangeDetailLastYearDate": "Over the last year, your {{outcome}} averaged {{since}} vs {{before}} in the year before {{start}}, not different enough to rule out chance.",
+      "alreadyChangingDate": "⚠ {{metric}} was already moving this way before that date.",
+      "medicationCaveat": "This shows a change since that date, not that {{medication}} caused it. Don't change a medication because of it; ask your doctor.",
+      "noMedications": "Add a medication and log its doses to use this.",
+      "medicationsFailed": "Couldn't load your medications.",
+      "otherChanges": "The days compared also include: {{changes}}. The averages mix more than one dose.",
       "startLabel": "Since",
       "startTitle": "Start date",
       "suggested": "(suggested)",
@@ -12719,6 +12755,11 @@
       "regularlyHas": "regularly, has",
       "changed": "changed?",
       "sinceHabit": "Since a habit started",
+      "sinceMedication": "Since a medication",
+      "medicationChanged": "Started, changed or stopped",
+      "medicationTitle": "Medication",
+      "aMedication": "a medication",
+      "medicationChangedHas": "started or changed, has",
       "beforeVsSince": "Before vs. since"
     },
     "bars": {
@@ -13964,7 +14005,8 @@
       "daily_outlook": "Daily outlook",
       "weekly_review": "Weekly review",
       "training": "Training",
-      "habits": "Habits"
+      "habits": "Habits",
+      "patterns": "Patterns"
     },
     "descriptions": {
       "recovery": "Watches training and food together, so you eat enough protein and carbs after hard sessions.",
@@ -13974,7 +14016,8 @@
       "daily_outlook": "Each morning: push, normal or take it easy today, from your sleep and recent training.",
       "weekly_review": "Once a week: how the week went and, if your weight trend says so, a new calorie target to apply.",
       "training": "Looks at your lifts, and offers plan changes when weights could step up or ease off.",
-      "habits": "Helps with one small habit at a time, with a gentle evening check."
+      "habits": "Helps with one small habit at a time, with a gentle evening check.",
+      "patterns": "Once a week: checks a few questions, such as steps and sleep, against your last 90 days, and speaks up only when the answer is clear."
     },
     "when": {
       "morning": "Morning",
@@ -14075,6 +14118,15 @@
       "habits": {
         "not_done_evening": "Habit not done yet today",
         "streak_win": "Habit streak"
+      },
+      "patterns": {
+        "sleep_energy": "Sleep and your energy",
+        "sleep_mood": "Sleep and your mood",
+        "meditation_mood": "Meditation and your mood",
+        "caffeine_sleep": "Caffeine and that night's sleep",
+        "steps_sleep": "Steps and that night's sleep",
+        "training_hrv": "Training load and overnight HRV",
+        "training_calories": "Workout time and calories eaten"
       }
     },
     "templates": {
@@ -14119,7 +14171,37 @@
       "habits": {
         "streak_win": "{{focus_habit_streak_days}} days in a row on your focus habit. Keep it going."
       },
-      "custom": {}
+      "custom": {},
+      "patterns": {
+        "sleep_energy": {
+          "positive": "After nights you slept longer than usual, your energy tended to be higher. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "After nights you slept longer than usual, your energy tended to be lower. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "sleep_mood": {
+          "positive": "After nights you slept longer than usual, your mood tended to be better. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "After nights you slept longer than usual, your mood tended to be lower. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "meditation_mood": {
+          "positive": "On days you meditated, your mood tended to be better. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "On days you meditated, your mood tended to be lower. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "caffeine_sleep": {
+          "positive": "On days with more caffeine than usual, you tended to sleep longer that night. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "On days with more caffeine than usual, you tended to sleep less that night. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "steps_sleep": {
+          "positive": "On days with more steps than usual, you tended to sleep longer that night. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "On days with more steps than usual, you tended to sleep less that night. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "training_hrv": {
+          "positive": "After days with a higher training load than usual, your overnight HRV tended to be higher. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "After days with a higher training load than usual, your overnight HRV tended to be lower. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "training_calories": {
+          "positive": "On days you trained longer than usual, you tended to eat more. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "On days you trained longer than usual, you tended to eat less. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        }
+      }
     },
     "answerFailed": "Could not save your answer.",
     "kind": {

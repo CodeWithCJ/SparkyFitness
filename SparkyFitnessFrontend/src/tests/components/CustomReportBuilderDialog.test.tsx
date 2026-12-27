@@ -15,6 +15,53 @@ let mockOff = new Set<FeatureKey>();
 jest.mock('@/hooks/Settings/useWebFeatures', () => ({
   useWebFeatures: () => ({
     isShown: (key: FeatureKey) => !mockOff.has(key),
+    hiddenCustomCategories: new Set<string>(),
+  }),
+}));
+jest.mock('@/contexts/ActiveUserContext', () => ({
+  useActiveUser: () => ({ activeUserId: 'u1', isActingOnBehalf: false }),
+}));
+jest.mock('@/hooks/CheckIn/useCheckIn', () => ({
+  useCustomCategories: () => ({
+    data: [
+      {
+        id: '7b0f3c52-1d3e-4c1f-8a51-5a1a53c0a111',
+        name: 'Peak flow',
+        display_name: null,
+        measurement_type: 'L/min',
+        data_type: 'numeric',
+      },
+      {
+        id: '7b0f3c52-1d3e-4c1f-8a51-5a1a53c0a112',
+        name: 'Diary note',
+        display_name: null,
+        measurement_type: 'text',
+        data_type: 'text',
+      },
+      {
+        id: '7b0f3c52-1d3e-4c1f-8a51-5a1a53c0a113',
+        name: 'Old weight',
+        display_name: null,
+        measurement_type: 'lbs',
+        data_type: 'numeric',
+      },
+    ],
+  }),
+}));
+jest.mock('@/hooks/useMedications', () => ({
+  useMedications: () => ({
+    data: [
+      {
+        id: '46741981-1314-482b-9ef2-222bce625d5c',
+        name: 'Lisinopril',
+        display_name: null,
+      },
+      {
+        id: '96f8482d-3dad-4e35-931c-d4d6172a99fd',
+        name: 'amlodipine besylate',
+        display_name: 'Amlodipine',
+      },
+    ],
   }),
 }));
 const mutateAsync = jest.fn();
@@ -69,6 +116,25 @@ beforeEach(() => {
 });
 
 describe('CustomReportBuilderDialog', () => {
+  it("plots one of the person's own measurements, usable in a formula", async () => {
+    renderDialog(saved);
+    fireEvent.click(screen.getByLabelText('Metric'));
+    expect(screen.getByText('Your measurements')).toBeInTheDocument();
+    expect(screen.queryByText('Diary note')).not.toBeInTheDocument();
+    expect(screen.queryByText('Old weight')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Peak flow' }));
+    fireEvent.click(save());
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    expect(mutateAsync.mock.calls[0][0].body.config.series[0]).toMatchObject({
+      id: 'peak_flow',
+      label: 'Calories eaten',
+      source: {
+        kind: 'category',
+        categoryId: '7b0f3c52-1d3e-4c1f-8a51-5a1a53c0a111',
+      },
+    });
+  });
+
   it('cannot be saved until the report has a name', () => {
     renderDialog();
     expect(save()).toBeDisabled();
@@ -319,5 +385,34 @@ describe('CustomReportBuilderDialog', () => {
     expect(
       screen.queryByRole('option', { name: /symptom/i })
     ).not.toBeInTheDocument();
+  });
+
+  it('saves the medications to mark, and an empty list when they are unticked', async () => {
+    const chosen = {
+      ...saved,
+      config: {
+        ...saved.config,
+        medicationIds: ['46741981-1314-482b-9ef2-222bce625d5c'],
+      },
+    };
+    renderDialog(chosen);
+    expect(screen.getByLabelText('Lisinopril')).toBeChecked();
+    expect(screen.getByLabelText('Amlodipine')).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText('Lisinopril'));
+    fireEvent.click(save());
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync.mock.calls[0][0].body.config.medicationIds).toEqual([]);
+  });
+
+  it('hides the medications while the feature is off and keeps the choice', async () => {
+    mockOff = new Set<FeatureKey>(['medications']);
+    const medicationIds = ['46741981-1314-482b-9ef2-222bce625d5c'];
+    renderDialog({ ...saved, config: { ...saved.config, medicationIds } });
+    expect(screen.queryByLabelText('Lisinopril')).not.toBeInTheDocument();
+    fireEvent.click(save());
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync.mock.calls[0][0].body.config.medicationIds).toEqual(
+      medicationIds
+    );
   });
 });

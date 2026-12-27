@@ -36,6 +36,17 @@ export function shouldShowWeeklyRecovery(
   );
 }
 
+export function morningFallbackReason(t: TFunction, day?: MorningRecoveryDay) {
+  if (!day) return undefined;
+  return day.status === 'learning'
+    ? t('dailyScores.morningFallbackLearning', {
+        defaultValue: 'Morning recovery is still building your baseline.',
+      })
+    : t('dailyScores.morningFallbackMissing', {
+        defaultValue: 'Morning recovery needs HRV and resting heart rate.',
+      });
+}
+
 export function morningRecoverySubLabel(
   t: TFunction,
   day: MorningRecoveryDay | undefined,
