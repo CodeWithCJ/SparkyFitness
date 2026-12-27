@@ -416,6 +416,11 @@ export const workoutSessionQueryKey = (sessionId: string) =>
 
 export const workoutPresetsQueryKey = ['workoutPresets'] as const;
 
+/** Under the preset keys, so changing a preset refreshes it. */
+export const runnerRoutinesQueryKey = [
+  'workoutPresets',
+  'runnerRoutines',
+] as const;
 export const workoutPresetSearchQueryKey = (searchTerm: string) =>
   ['workoutPresetSearch', searchTerm] as const;
 

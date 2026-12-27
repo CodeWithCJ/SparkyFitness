@@ -40,6 +40,7 @@ jest.mock('../../src/services/watchIndoorScale', () => ({
 jest.mock('../../src/hooks/usePersonalRecords', () => ({
   usePersonalRecords: jest.fn(() => ({ records: [] })),
 }));
+jest.mock('../../src/components/StretchNowButton', () => () => null);
 jest.mock('../../src/utils/routeMapSupport', () => ({
   canShowRouteMap: () => false,
 }));

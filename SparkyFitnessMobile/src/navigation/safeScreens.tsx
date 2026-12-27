@@ -38,6 +38,7 @@ import WorkoutProgramImportScreen from '../screens/WorkoutProgramImportScreen';
 import WorkoutFinderScreen from '../screens/WorkoutFinderScreen';
 import WorkoutSplitImportScreen from '../screens/WorkoutSplitImportScreen';
 import WorkoutSplitsScreen from '../screens/WorkoutSplitsScreen';
+import RunnerRoutinesScreen from '../screens/RunnerRoutinesScreen';
 import SocialScreen from '../screens/SocialScreen';
 import SocialPostScreen from '../screens/SocialPostScreen';
 import SocialComposerScreen from '../screens/SocialComposerScreen';
@@ -232,6 +233,7 @@ export const SafeTrainingCalendar = withErrorBoundary(TrainingCalendarScreen, 'T
 export const SafeRunPrograms = withErrorBoundary(RunProgramsScreen, 'RunPrograms', { canGoBack: true });
 export const SafeFuelingPlan = withErrorBoundary(FuelingPlanScreen, 'FuelingPlan', { canGoBack: true });
 export const SafeWorkoutSplits = withErrorBoundary(WorkoutSplitsScreen, 'WorkoutSplits', { canGoBack: true });
+export const SafeRunnerRoutines = withErrorBoundary(RunnerRoutinesScreen, 'RunnerRoutines', { canGoBack: true });
 export const SafeWorkoutFinder = withErrorBoundary(WorkoutFinderScreen, 'WorkoutFinder', { canGoBack: true });
 export const SafeWorkoutSplitImport = withErrorBoundary(WorkoutSplitImportScreen, 'WorkoutSplitImport', { canGoBack: true });
 export const SafeWorkoutProgramImport = withErrorBoundary(WorkoutProgramImportScreen, 'WorkoutProgramImport', { canGoBack: true });
