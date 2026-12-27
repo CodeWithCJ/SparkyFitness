@@ -98,6 +98,25 @@ describe('Recovery V4 morning results', () => {
     expect(saveRecoveryV4Morning).not.toHaveBeenCalled();
   });
 
+  it('shows no readiness time and skips saving when legacy phases exceed the budget', async () => {
+    vi.setSystemTime(new Date(`${today}T12:00:00Z`));
+    mockNights[0]!.stagesOverflowed = true;
+    const value = await getNativeRecoveryV4(owner, 7, today, readOptions);
+    expect(value?.rows.at(-1)?.morning).toMatchObject({
+      state: 'provisional',
+      readyAt: null,
+    });
+
+    getRecoveryV4Nights.mockClear();
+    getRecoveryV4SleepRevision.mockResolvedValueOnce(null);
+    expect(await finalizeNativeRecoveryV4(owner, today)).toEqual({
+      state: 'provisional',
+      readyAt: null,
+    });
+    expect(getRecoveryV4Nights).not.toHaveBeenCalled();
+    expect(saveRecoveryV4Morning).not.toHaveBeenCalled();
+  });
+
   it('keeps GET read-only and waits for both wake and synchronization windows', async () => {
     vi.setSystemTime(new Date(`${today}T07:40:00Z`));
     mockNights[0]!.sleepChangedAt = new Date(`${today}T07:35:00Z`);

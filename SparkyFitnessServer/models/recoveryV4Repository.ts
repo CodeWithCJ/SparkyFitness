@@ -5,6 +5,7 @@ import {
   type NativeRecoveryNight,
 } from '@workspace/shared';
 import { withClient } from '../db/clientScope.js';
+import { MAX_SLEEP_STAGES_PER_ENTRY } from '../utils/sleepStageLimits.js';
 
 interface SleepRow {
   id?: string;
@@ -16,6 +17,7 @@ interface SleepRow {
   hrv: number | null;
   rhr: number | null;
   sleep_seconds: number;
+  stages_overflowed?: boolean;
   resp: number | null;
   spo2: number | null;
   deep_sleep_seconds?: number | null;
@@ -35,6 +37,7 @@ interface SleepRow {
 export interface RecoveryV4NightObservation extends NativeRecoveryNight {
   wakeAt: Date;
   sleepChangedAt: Date | null;
+  stagesOverflowed?: boolean;
   sleepProvenance?: { entryIds: string[]; start: Date; end: Date };
   daily?: HealthKitDailyVitals;
 }
@@ -130,16 +133,23 @@ function measuredStages(row: SleepRow) {
 }
 
 function subtractAwake(asleep: Interval[], awake: Interval[]): Interval[] {
-  let intervals = merge(asleep);
-  for (const [start, end] of merge(awake)) {
-    intervals = intervals.flatMap(([a, b]) => {
-      const remaining: Interval[] = [];
-      if (a < Math.min(start, b)) remaining.push([a, Math.min(start, b)]);
-      if (Math.max(end, a) < b) remaining.push([Math.max(end, a), b]);
-      return remaining;
-    });
+  const awakeIntervals = merge(awake);
+  const remaining: Interval[] = [];
+  let awakeIndex = 0;
+  for (const [start, end] of merge(asleep)) {
+    let cursor = start;
+    while (awakeIndex < awakeIntervals.length) {
+      const [awakeStart, awakeEnd] = awakeIntervals[awakeIndex]!;
+      if (awakeStart >= end) break;
+      if (cursor < awakeStart) remaining.push([cursor, awakeStart]);
+      cursor = Math.max(cursor, awakeEnd);
+      // An awake interval can cover the start of the next sleep interval.
+      if (awakeEnd >= end) break;
+      awakeIndex++;
+    }
+    if (cursor < end) remaining.push([cursor, end]);
   }
-  return intervals;
+  return remaining;
 }
 
 interface SleepBlock {
@@ -148,12 +158,14 @@ interface SleepBlock {
   asleep: Interval[];
   awake: Interval[];
   sleepSeconds: number;
+  effectiveAsleep: Interval[];
 }
 
 function sleepBlocks(row: SleepRow): SleepBlock[] {
   const { asleep, awake } = measuredStages(row);
   const groups: Interval[][] = [];
-  for (const interval of subtractAwake(asleep, awake)) {
+  const effectiveAsleep = subtractAwake(asleep, awake);
+  for (const interval of effectiveAsleep) {
     const group = groups.at(-1);
     if (group && interval[0] <= group.at(-1)![1] + twoHours) {
       group.push(interval);
@@ -169,6 +181,7 @@ function sleepBlocks(row: SleepRow): SleepBlock[] {
         asleep,
         awake,
         sleepSeconds: row.sleep_seconds,
+        effectiveAsleep,
       },
     ];
   }
@@ -178,6 +191,7 @@ function sleepBlocks(row: SleepRow): SleepBlock[] {
     row,
     bounds: [group[0]![0], group.at(-1)![1]],
     asleep: group,
+    effectiveAsleep: group,
     awake,
     sleepSeconds: group.reduce(
       (seconds, [a, b]) => seconds + (b - a) / 1000,
@@ -216,10 +230,13 @@ function mainNight(rows: SleepRow[]) {
     boundary = Math.max(boundary, wake);
   }
   const timed = cluster.filter(({ asleep }) => asleep.length);
-  const intervals = subtractAwake(
-    timed.flatMap(({ asleep }) => asleep),
-    timed.flatMap(({ awake }) => awake)
-  );
+  const intervals =
+    timed.length === 1
+      ? timed[0]!.effectiveAsleep
+      : subtractAwake(
+          timed.flatMap(({ asleep }) => asleep),
+          [...new Set(timed.map(({ awake }) => awake))].flat()
+        );
   let duration = intervals.reduce((sum, [a, b]) => sum + b - a, 0);
   let used = duration ? timed : [];
   // A duration summary with no timestamped sleep can only add to disjoint
@@ -254,10 +271,11 @@ function mainNight(rows: SleepRow[]) {
   );
   // Provider averages have no stage-level provenance. Use only a row whose
   // measured blocks belong to the selected night, never a night-plus-nap mean.
+  const selectedBlocks = new Set(cluster);
   const excludedRows = new Set(
-    blocks.filter((block) => !cluster.includes(block)).map(({ row }) => row)
+    blocks.filter((block) => !selectedBlocks.has(block)).map(({ row }) => row)
   );
-  for (const { row } of cluster) {
+  for (const row of new Set(cluster.map((block) => block.row))) {
     // The importer can save a primary cluster's bounds while keeping stages
     // from a disjoint nap on the same row. Those stages are clipped for
     // duration, but still rule out using the row's combined averages.
@@ -351,6 +369,9 @@ export function prepareRecoveryV4Nights(
   const wristByDay = new Map(
     temperatures.map(({ date, samples }) => [date, samples])
   );
+  const overflowDates = new Set(
+    rows.filter((row) => row.stages_overflowed).map((row) => row.date)
+  );
   const sessions = new Map<string, SleepRow[]>();
   const dailyByDay = dailyVitalsByDay(dailyVitals);
   for (const row of rows) {
@@ -404,6 +425,7 @@ export function prepareRecoveryV4Nights(
       mainNightCandidate: candidates.has(row),
       wakeAt: row.wake_time,
       sleepChangedAt: row.changed_at ?? null,
+      ...(overflowDates.has(row.date) && { stagesOverflowed: true }),
       sleepProvenance: {
         entryIds: row.entryIds,
         start: row.bedtime,
@@ -428,13 +450,22 @@ const sleepColumns = `SELECT n.id, n.entry_date AS date, n.source, n.bedtime, n.
               n.body_battery_change,
               COALESCE(n.time_asleep_in_seconds, n.duration_in_seconds) AS sleep_seconds,
               GREATEST(n.created_at, n.updated_at, stage.changed_at) AS changed_at,
-              stage.stages`;
+              stage.stages, stage.stages_overflowed`;
+// Oversized legacy rows use the stored duration and stay provisional.
 const sleepStages = `LEFT JOIN LATERAL (
-         SELECT JSONB_AGG(JSONB_BUILD_OBJECT(
-           'kind', stage_type, 'start', start_time, 'end', end_time
-         )) AS stages, MAX(GREATEST(created_at, updated_at)) AS changed_at
-         FROM sleep_entry_stages
-         WHERE user_id = $1 AND entry_id = n.id
+         SELECT CASE WHEN COUNT(*) <= ${MAX_SLEEP_STAGES_PER_ENTRY} THEN
+           JSONB_AGG(JSONB_BUILD_OBJECT(
+             'kind', stage_type, 'start', start_time, 'end', end_time
+           ))
+         END AS stages,
+         MAX(GREATEST(created_at, updated_at)) AS changed_at,
+         COUNT(*) > ${MAX_SLEEP_STAGES_PER_ENTRY} AS stages_overflowed
+         FROM (
+           SELECT stage_type, start_time, end_time, created_at, updated_at
+           FROM sleep_entry_stages
+           WHERE user_id = $1 AND entry_id = n.id
+           LIMIT ${MAX_SLEEP_STAGES_PER_ENTRY + 1}
+         ) bounded_stages
        ) stage ON TRUE`;
 const validSleep = `n.wake_time > n.bedtime AND n.wake_time <= CURRENT_TIMESTAMP
          AND EXTRACT(EPOCH FROM (n.wake_time - n.bedtime)) <= 86400

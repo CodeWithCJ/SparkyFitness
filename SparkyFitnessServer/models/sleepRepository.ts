@@ -11,6 +11,10 @@ import {
   sleepStageMergeWindow,
   scoredStageRemaindersOutsideWindow,
 } from '../utils/sleepStageAggregates.js';
+import {
+  assertSleepStageCount,
+  MAX_SLEEP_STAGES_PER_ENTRY,
+} from '../utils/sleepStageLimits.js';
 
 /** The day's main sleep order (#4126); see `utils/mainSleepOrderSql.ts`. */
 export { MAIN_SLEEP_ORDER_SQL } from '../utils/mainSleepOrderSql.js';
@@ -521,6 +525,22 @@ async function upsertSleepStageEventWithClient(
   return { id: sleepStageEventId, ...restOfData };
 }
 
+/** Check the persisted budget under the same parent lock as the write. */
+async function assertStoredSleepStageBudget(
+  client: TransactionClient,
+  userId: string,
+  entryId: string
+): Promise<void> {
+  const { rows } = await client.query(
+    `SELECT 1
+     FROM sleep_entry_stages
+     WHERE entry_id = $1 AND user_id = $2
+     LIMIT 1 OFFSET $3`,
+    [entryId, userId, MAX_SLEEP_STAGES_PER_ENTRY]
+  );
+  if (rows.length) assertSleepStageCount(MAX_SLEEP_STAGES_PER_ENTRY + 1);
+}
+
 async function upsertSleepStageEvent(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
@@ -690,12 +710,16 @@ async function mergeSleepStageEvents(
   if (!Array.isArray(sleepStageEvents) || sleepStageEvents.length === 0) {
     return [];
   }
+  assertSleepStageCount(sleepStageEvents.length);
   const merge = async (client: TransactionClient) => {
     // Serialize stage changes in parent-first order, just like edits and deletion.
     await client.query(
       'SELECT id FROM sleep_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE',
       [entryId, userId]
     );
+    // Legacy oversized entries can be replaced explicitly without scanning
+    // them as part of a detailed merge.
+    await assertStoredSleepStageBudget(client, userId, entryId);
     const normalizedEvents = sleepStageEvents.map((event) =>
       normalizeSleepStageEventData(event, userId)
     );
@@ -722,6 +746,9 @@ async function mergeSleepStageEvents(
         )
       );
     }
+    // Count after reconciliation so retries, corrections and window trimming
+    // are limited by the actual surviving rows, not their incoming count.
+    await assertStoredSleepStageBudget(client, userId, entryId);
     return results;
   };
   return client
@@ -770,9 +797,12 @@ async function getSleepStageEventsByEntryId(
     `SELECT id, stage_type, start_time, end_time, duration_in_seconds
        FROM sleep_entry_stages
        WHERE entry_id = $1 AND user_id = $2
-       ORDER BY start_time ASC`,
-    [entryId, userId]
+       ORDER BY start_time ASC
+       LIMIT $3`,
+    [entryId, userId, MAX_SLEEP_STAGES_PER_ENTRY + 1]
   );
+  // Do not calculate totals from a truncated legacy entry.
+  assertSleepStageCount(result.rows.length);
   return result.rows;
 }
 
@@ -1072,27 +1102,21 @@ async function updateSleepEntryUnscored(
       }
     }
     // Handle stage_events if provided
+    assertSleepStageCount(stage_events?.length ?? 0);
     if (stage_events && stage_events.length > 0) {
       // Delete existing stage events for this entry
       await client.query(
         'DELETE FROM sleep_entry_stages WHERE entry_id = $1 AND user_id = $2',
         [entryId, userId]
       );
-      // Insert new stage events with audit columns
-      const stageEventInsertQuery = `
-                INSERT INTO sleep_entry_stages(entry_id, user_id, stage_type, start_time, end_time, duration_in_seconds, created_by_user_id, updated_by_user_id)
-        VALUES($1, $2, $3, $4, $5, $6, $7, $7);
-        `;
       for (const event of stage_events) {
-        await client.query(stageEventInsertQuery, [
-          entryId,
+        await upsertSleepStageEventWithClient(
+          client,
           userId,
-          event.stage_type,
-          event.start_time,
-          event.end_time,
-          event.duration_in_seconds,
-          actingUserId, // Use actingUserId for creation/update
-        ]);
+          entryId,
+          event,
+          actingUserId
+        );
       }
       log('info', `Updated sleep stage events for entry ${entryId}.`);
     } else if (stage_events && stage_events.length === 0) {
@@ -1107,7 +1131,8 @@ async function updateSleepEntryUnscored(
       );
     }
     await client.query('COMMIT');
-    return { id: entryId, ...updateData };
+    const { stage_events: _stageEvents, ...updatedEntry } = updateData;
+    return { id: entryId, ...updatedEntry };
   } catch (error) {
     await client.query('ROLLBACK');
     log(

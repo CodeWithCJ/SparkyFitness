@@ -13,6 +13,7 @@ import {
   getRecoveryV4Nights,
 } from '../models/recoveryV4Repository.js';
 import { calculateNativeRecoveryV4 } from '@workspace/shared';
+import { MAX_SLEEP_STAGES_PER_ENTRY } from '../utils/sleepStageLimits.js';
 
 beforeEach(() => {
   query.mockReset();
@@ -361,6 +362,28 @@ it('unions timed overlapping blocks and subtracts awake stages', async () => {
   expect(result[0]?.sleepMinutes).toBe(345);
 });
 
+it('subtracts an awake interval spanning two disjoint sleep intervals', async () => {
+  const part = (kind: string, start: string, end: string) => ({
+    kind,
+    start: `2024-02-29T${start}:00Z`,
+    end: `2024-02-29T${end}:00Z`,
+  });
+  query.mockResolvedValueOnce({
+    rows: [
+      {
+        ...block('2024-02-29T00:00:00Z', '2024-02-29T06:00:00Z', 21600),
+        stages: [
+          part('core', '02:30', '06:00'),
+          part('awake', '01:30', '03:00'),
+          part('deep', '00:00', '02:00'),
+        ],
+      },
+    ],
+  });
+  const result = await getRecoveryV4Nights('user-x', date, date);
+  expect(result[0]?.sleepMinutes).toBe(270);
+});
+
 it('does not silently move a block from a different stored wake date', async () => {
   query.mockResolvedValueOnce({
     rows: [
@@ -490,6 +513,11 @@ it('looks up only the newest Apple Health day with its stages and wrist samples 
   expect(sql).toContain("LOWER(n.source) = 'healthkit'");
   expect(sql).toMatch(/ORDER BY n.entry_date DESC\s+LIMIT 1/);
   expect(sql).toContain('wrist.user_id = n.user_id');
+  expect(sql).toContain(`LIMIT ${MAX_SLEEP_STAGES_PER_ENTRY + 1}`);
+  expect(sql).toContain(`COUNT(*) <= ${MAX_SLEEP_STAGES_PER_ENTRY}`);
+  expect(sql).toContain(
+    `COUNT(*) > ${MAX_SLEEP_STAGES_PER_ENTRY} AS stages_overflowed`
+  );
   expect(sql).toContain('n.entry_date BETWEEN $2::date AND $3::date');
   expect(release).toHaveBeenCalledOnce();
 });

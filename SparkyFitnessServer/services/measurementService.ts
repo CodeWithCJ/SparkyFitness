@@ -87,6 +87,7 @@ import {
   invalidWorkoutReason,
 } from './healthDataHandlers.js';
 import { HEALTH_TYPE_DISPLAY_NAMES } from '../utils/healthCategoryDisplayNames.js';
+import { assertSleepStageCount } from '../utils/sleepStageLimits.js';
 import { isUserOriginatedSource } from '../models/syncedDataRepository.js';
 import type {
   HandleBatchFn,
@@ -2104,6 +2105,7 @@ async function processSleepEntry(
   },
   options: SleepEntryUpsertOptions = {}
 ): Promise<{ id: string } & Record<string, unknown>> {
+  assertSleepStageCount(sleepEntryData.stage_events?.length ?? 0);
   log(
     'debug',
     `[processSleepEntry] Received sleepEntryData: ${JSON.stringify(sleepEntryData)}`
@@ -2304,6 +2306,7 @@ async function updateSleepEntry(
       entry_date,
       ...entryDetails
     } = updateData;
+    assertSleepStageCount(stage_events?.length ?? 0);
     // Web edit path: derive time asleep the same way as sync (excludes awake/in_bed/
     // unknown) so editing a synced entry never re-inflates it with the in-bed envelope.
     const timeAsleepInSeconds = sumAsleepSeconds(stage_events);
@@ -2314,37 +2317,16 @@ async function updateSleepEntry(
       wake_time: wake_time ? new Date(wake_time) : undefined,
       duration_in_seconds: duration_in_seconds,
       time_asleep_in_seconds: timeAsleepInSeconds, // Populate time_asleep_in_seconds
+      stage_events,
     };
-    log(
-      'debug',
-      '[updateSleepEntry] updatedEntryDetails before update:',
-      updatedEntryDetails
-    );
-    // Update the main sleep entry details
-    // Pass actingUserId provided in the arguments
-    const updatedEntry = await sleepRepository.updateSleepEntry(
+    // Replace stages and update the parent in one transaction. Scoring follows
+    // the committed update, and readers never see a partially edited entry.
+    return await sleepRepository.updateSleepEntry(
       userId,
       entryId,
       actingUserId,
       updatedEntryDetails
     );
-    // Handle stage events if provided
-    if (stage_events !== undefined) {
-      // First, delete all existing stage events for this sleep entry
-      await sleepRepository.deleteSleepStageEventsByEntryId(userId, entryId);
-      // Then, insert the new stage events
-      if (stage_events.length > 0) {
-        for (const stageEvent of stage_events) {
-          await sleepRepository.upsertSleepStageEvent(
-            userId,
-            entryId,
-            stageEvent,
-            actingUserId
-          );
-        }
-      }
-    }
-    return updatedEntry;
   } catch (error) {
     log(
       'error',

@@ -29,7 +29,13 @@ function readyAt(
   point: NativeRecoveryPoint | undefined,
   night: RecoveryV4NightObservation | undefined
 ) {
-  if (!point || point.score === null || point.status !== 'ok' || !night) {
+  if (
+    !point ||
+    point.score === null ||
+    point.status !== 'ok' ||
+    !night ||
+    night.stagesOverflowed
+  ) {
     return null;
   }
   const wakeAt = night.wakeAt.getTime();
@@ -153,6 +159,8 @@ export async function finalizeNativeRecoveryV4(userId: string, date: string) {
   if (fixed.length) return { state: 'fixed' as const, readyAt: null };
 
   const revision = await getRecoveryV4SleepRevision(userId, date);
+  if (revision === null)
+    return { state: 'provisional' as const, readyAt: null };
   const { points, nights } = await calculateReport(userId, 7, date);
   const point = points.at(-1);
   const night = selectedNight(nights, point);

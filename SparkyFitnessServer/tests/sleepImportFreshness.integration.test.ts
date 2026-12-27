@@ -23,6 +23,7 @@ import {
   getRecoveryV4Nights,
 } from '../models/recoveryV4Repository.js';
 import { processSleepEntry } from '../services/measurementService.js';
+import { MAX_SLEEP_STAGES_PER_ENTRY } from '../utils/sleepStageLimits.js';
 
 const userId = randomUUID();
 const day = '2026-03-02';
@@ -221,6 +222,97 @@ describe.skipIf(!ready)('sleep import freshness (PostgreSQL)', () => {
       [userId]
     );
     expect(rows.map((row) => row.stage_type)).toEqual(['light', 'rem']);
+  });
+
+  it('accepts a stage correction at the stored budget and rolls back an excess merge', async () => {
+    const start = '2026-03-06T00:00:00Z';
+    const { rows } = await db.query<{ id: string }>(
+      `INSERT INTO public.sleep_entries
+        (user_id, entry_date, source, bedtime, wake_time, duration_in_seconds)
+       VALUES ($1, '2026-03-06', 'HealthKit', $2, '2026-03-07T00:00:00Z', 86400)
+       RETURNING id`,
+      [userId, start]
+    );
+    const entryId = rows[0]!.id;
+    try {
+      await db.query(
+        `INSERT INTO public.sleep_entry_stages
+          (entry_id, user_id, stage_type, start_time, end_time, duration_in_seconds)
+         SELECT $1, $2, 'light', $3::timestamptz + n * INTERVAL '30 seconds',
+                $3::timestamptz + (n + 1) * INTERVAL '30 seconds', 30
+         FROM generate_series(0, $4::integer - 1) AS n`,
+        [entryId, userId, start, MAX_SLEEP_STAGES_PER_ENTRY]
+      );
+
+      const merge = (startTime: string, endTime: string) =>
+        withFixedActor(userId, () =>
+          sleepRepository.mergeSleepStageEvents(userId, entryId, [
+            {
+              stage_type: 'rem',
+              start_time: startTime,
+              end_time: endTime,
+              duration_in_seconds: 30,
+            },
+          ])
+        );
+      await expect(merge(start, '2026-03-06T00:00:30Z')).resolves.toHaveLength(
+        1
+      );
+      await expect(
+        merge('2026-03-07T00:00:00Z', '2026-03-07T00:00:30Z')
+      ).rejects.toMatchObject({ name: 'ValidationError' });
+      const stored = await db.query<{ count: number; corrected: number }>(
+        `SELECT count(*)::int AS count,
+                count(*) FILTER (WHERE stage_type = 'rem')::int AS corrected
+         FROM public.sleep_entry_stages WHERE entry_id = $1`,
+        [entryId]
+      );
+      expect(stored.rows).toEqual([
+        { count: MAX_SLEEP_STAGES_PER_ENTRY, corrected: 1 },
+      ]);
+
+      // Model a legacy database that already contains one extra phase.
+      await db.query(
+        `INSERT INTO public.sleep_entry_stages
+           (entry_id, user_id, stage_type, start_time, end_time, duration_in_seconds)
+         VALUES ($1, $2, 'awake', '2026-03-06T00:00:00Z', '2026-03-06T00:00:15Z', 15)`,
+        [entryId, userId]
+      );
+      await expect(
+        withFixedActor(userId, () =>
+          getRecoveryV4SleepRevision(userId, '2026-03-06')
+        )
+      ).resolves.toBeNull();
+      const legacy = await withFixedActor(userId, () =>
+        getRecoveryV4Nights(userId, '2026-03-06', '2026-03-06')
+      );
+      expect(legacy[0]).toMatchObject({
+        stagesOverflowed: true,
+        sleepMinutes: 1440,
+      });
+
+      await withFixedActor(userId, () =>
+        sleepRepository.updateSleepEntry(userId, entryId, userId, {
+          stage_events: [
+            {
+              stage_type: 'asleep',
+              start_time: start,
+              end_time: '2026-03-06T00:00:30Z',
+              duration_in_seconds: 30,
+            },
+          ],
+        })
+      );
+      const replacement = await db.query(
+        'SELECT stage_type FROM public.sleep_entry_stages WHERE entry_id = $1',
+        [entryId]
+      );
+      expect(replacement.rows).toEqual([{ stage_type: 'asleep' }]);
+    } finally {
+      await db.query('DELETE FROM public.sleep_entries WHERE id = $1', [
+        entryId,
+      ]);
+    }
   });
 
   it('records a stage deletion even when no replacement arrives', async () => {
@@ -466,6 +558,8 @@ describe.skipIf(!ready)('sleep import freshness (PostgreSQL)', () => {
     const beforeDelete = await asOwner(() =>
       getRecoveryV4SleepRevision(userId, today)
     );
+    if (beforeDelete === null)
+      throw new Error('Expected a bounded sleep revision');
     expect(
       await asOwner(() =>
         saveRecoveryV4Morning(userId, point, beforeDelete, 'UTC')

@@ -7,6 +7,7 @@ import {
   withTransaction,
   type TransactionClient,
 } from '../db/clientScope.js';
+import { MAX_SLEEP_STAGES_PER_ENTRY } from '../utils/sleepStageLimits.js';
 
 /** Serialize snapshot insertion with an explicit provider-data purge. */
 export async function lockRecoveryV4Snapshots(
@@ -73,30 +74,42 @@ export async function getRecoveryV4Mornings(
 // Compare the values read by the recovery night query. An identical write
 // or sleep-score refresh can replace a PostgreSQL tuple without changing
 // recovery. Use the same date-scoped, canonical expression on both reads.
+// An oversized legacy entry produces no revision, so the insert comparison
+// fails even if the entry exceeded the budget after the initial read.
 const sleepRevision = `(
-  SELECT encode(sha256(convert_to(COALESCE(jsonb_agg(
-    jsonb_build_array(
-      n.id, n.source, n.bedtime, n.wake_time,
-      COALESCE(n.time_asleep_in_seconds, n.duration_in_seconds),
-      n.avg_overnight_hrv, n.resting_heart_rate,
-      n.average_respiration_value, n.average_spo2_value,
-      GREATEST(n.created_at, n.updated_at), (
-      SELECT jsonb_agg(
-        jsonb_build_array(s.id, s.stage_type, s.start_time, s.end_time,
-                          GREATEST(s.created_at, s.updated_at))
-        ORDER BY s.id
+  SELECT CASE WHEN bool_or(stage.overflowed) THEN NULL ELSE
+    encode(sha256(convert_to(COALESCE(jsonb_agg(
+      jsonb_build_array(
+        n.id, n.source, n.bedtime, n.wake_time,
+        COALESCE(n.time_asleep_in_seconds, n.duration_in_seconds),
+        n.avg_overnight_hrv, n.resting_heart_rate,
+        n.average_respiration_value, n.average_spo2_value,
+        GREATEST(n.created_at, n.updated_at), stage.revision
       )
-      FROM sleep_entry_stages s WHERE s.user_id = $1 AND s.entry_id = n.id
-    ))
-    ORDER BY n.id
-  )::text, '[]'), 'UTF8')), 'hex')
+      ORDER BY n.id
+    )::text, '[]'), 'UTF8')), 'hex')
+  END
   FROM sleep_entries n
+  CROSS JOIN LATERAL (
+    SELECT COUNT(*) > ${MAX_SLEEP_STAGES_PER_ENTRY} AS overflowed,
+           jsonb_agg(
+             jsonb_build_array(s.id, s.stage_type, s.start_time, s.end_time,
+                               GREATEST(s.created_at, s.updated_at))
+             ORDER BY s.id
+           ) AS revision
+    FROM (
+      SELECT id, stage_type, start_time, end_time, created_at, updated_at
+      FROM sleep_entry_stages
+      WHERE user_id = $1 AND entry_id = n.id
+      LIMIT ${MAX_SLEEP_STAGES_PER_ENTRY + 1}
+    ) s
+  ) stage
   WHERE n.user_id = $1 AND n.entry_date = $2::date
 )`;
 
 export async function getRecoveryV4SleepRevision(userId: string, date: string) {
   return withClient({ targetUserId: userId }, async (client) => {
-    const { rows } = await client.query<{ revision: string }>(
+    const { rows } = await client.query<{ revision: string | null }>(
       `SELECT ${sleepRevision} AS revision`,
       [userId, date]
     );

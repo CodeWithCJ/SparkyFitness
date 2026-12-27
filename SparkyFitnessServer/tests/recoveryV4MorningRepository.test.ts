@@ -41,6 +41,7 @@ beforeEach(() => {
 it('guards the insert with the same sleep and stage revision used before calculating', async () => {
   query.mockResolvedValueOnce({ rows: [{ revision: 'sleep-revision' }] });
   const revision = await getRecoveryV4SleepRevision(user, date);
+  if (revision === null) throw new Error('Expected a bounded sleep revision');
   expect(query.mock.calls[0]?.[1]).toEqual([user, date]);
   const readSql = query.mock.calls[0]?.[0] as string;
   const canonicalRevision = readSql.slice(
@@ -49,6 +50,9 @@ it('guards the insert with the same sleep and stage revision used before calcula
   );
   expect(canonicalRevision).toContain('n.avg_overnight_hrv');
   expect(canonicalRevision).toContain('s.stage_type');
+  expect(canonicalRevision).toContain(
+    'WHEN bool_or(stage.overflowed) THEN NULL'
+  );
   expect(canonicalRevision).not.toContain('xmin');
 
   query
