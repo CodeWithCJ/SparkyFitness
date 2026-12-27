@@ -977,12 +977,13 @@ exit 2
       // Advisory locks are per database: held in the one the load runs in,
       // by a superuser session, which the load leaves alone.
       const holder = new pg.Client({ ...target, database: DB_NAME });
-      await holder.connect();
-      await holder.query('SELECT pg_advisory_lock(hashtext($1))', [barrier]);
       let restoring:
         ReturnType<typeof backupService.performRestore> | undefined;
-      let unlocked = false;
+      let locked = false;
       try {
+        await holder.connect();
+        await holder.query('SELECT pg_advisory_lock(hashtext($1))', [barrier]);
+        locked = true;
         restoring = backupService.performRestore(
           restoredArchive('in-place-late-commit.tar.gz')
         );
@@ -999,21 +1000,22 @@ exit 2
         await holder.query('SELECT pg_advisory_unlock(hashtext($1))', [
           barrier,
         ]);
-        unlocked = true;
+        locked = false;
 
         expect(await restoring).toEqual({ success: true });
       } finally {
-        if (!unlocked) {
-          await holder.query('SELECT pg_advisory_unlock(hashtext($1))', [
-            barrier,
-          ]);
-        }
-        await holder.end();
-        await restoring?.catch(() => {});
+        // The environment first, so later tests never inherit it.
         for (const [name, value] of Object.entries(saved)) {
           if (value === undefined) delete process.env[name];
           else process.env[name] = value;
         }
+        if (locked) {
+          await holder
+            .query('SELECT pg_advisory_unlock(hashtext($1))', [barrier])
+            .catch(() => {});
+        }
+        await holder.end().catch(() => {});
+        await restoring?.catch(() => {});
       }
       expect(await liveRows()).toEqual(['restored']);
       expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
