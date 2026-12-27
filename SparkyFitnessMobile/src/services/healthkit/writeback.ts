@@ -1,4 +1,8 @@
 import {
+  retryBodyWrites,
+  type WritebackOutcome,
+} from '../shared/bodyWritebackRecovery';
+import {
   ATTEMPT_KEY,
   deleteTrackedSamples,
   pendingPrefix,
@@ -615,18 +619,22 @@ const writableMetrics = (metrics: WritebackMetric[]): WritebackMetric[] =>
 // phase can advance the account's cursor past dates outside the overlap.
 const runWritebackPhase = async (
   account: WritebackAccount,
-  dates: string[]
-): Promise<boolean> => {
+  dates: string[],
+  retryMetrics?: Set<string>
+): Promise<WritebackOutcome> => {
+  const candidates = retryMetrics
+    ? WRITEBACK_METRICS.filter((m) => retryMetrics.has(m.id))
+    : WRITEBACK_METRICS;
   const enabled = await Promise.all(
-    WRITEBACK_METRICS.map((m) =>
+    candidates.map((m) =>
       loadHealthPreference<boolean>(account.key(m.preferenceKey))
     )
   );
-  const active = WRITEBACK_METRICS.filter((_, i) => enabled[i] === true);
-  if (active.length === 0) return true;
+  const active = candidates.filter((_, i) => enabled[i] === true);
+  if (active.length === 0) return 'complete';
 
   const writable = writableMetrics(active);
-  if (writable.length === 0) return true;
+  if (writable.length === 0) return 'complete';
 
   // Traceability marker stamped into written samples' metadata (no clientRecordId on iOS).
   const version = Date.now();
@@ -777,14 +785,27 @@ const runWritebackPhase = async (
   };
 
   await runTasksInBatches(dates, WRITEBACK_DATE_CONCURRENCY, writeForDate);
-  return !failed;
+  // Only the outer window scans for pending days. A failed day must not
+  // prevent the other days from running or let the cursor advance.
+  if (!retryMetrics && bodyMetrics.length && account.current()) {
+    const recovered = await retryBodyWrites(
+      account,
+      HEALTH_PREFERENCE_PREFIX,
+      dates,
+      bodyMetrics.map((m) => m.id),
+      (day, metrics) => runWritebackPhase(account, [day], metrics)
+    );
+    if (recovered !== 'complete') return recovered;
+  }
+  return failed ? 'failed' : 'complete';
 };
 
 export const writebackPhase = (dates: string[]) =>
   enqueueWriteback(
     false,
     async (account) =>
-      (await runWritebackPhase(account, dates)) && account.current()
+      (await runWritebackPhase(account, dates)) === 'complete' &&
+      account.current()
   );
 
 export const runWriteback = () =>
@@ -794,7 +815,7 @@ export const runWriteback = () =>
     );
     if (
       account.current() &&
-      (await runWritebackPhase(account, dates)) &&
+      (await runWritebackPhase(account, dates)) === 'complete' &&
       account.current()
     )
       await saveLastWritebackTime(account.key(''));

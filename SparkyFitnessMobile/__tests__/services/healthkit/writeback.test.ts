@@ -469,6 +469,24 @@ describe('runWriteback (cursor)', () => {
     expect(mockSaveCursor).toHaveBeenCalled();
   });
 
+  it('retries an interrupted weight replacement outside the capped window without replaying the diary', async () => {
+    await AsyncStorage.clear();
+    const day = '2021-06-01';
+    const key = `@HealthKit:writebackBodyWeightSig:${day}`;
+    prefs({ writebackWeightEnabled: true, writebackNutritionEnabled: true });
+    mockAuthStatus.mockReturnValue(SHARING_AUTHORIZED);
+    const range = fetchMeasurementsRange as jest.Mock;
+    range.mockImplementation(async (start: string) =>
+      start === day ? [{ entry_date: day, weight: 80 }] : []
+    );
+    await AsyncStorage.setItem(key, JSON.stringify(''));
+    await runWriteback();
+    expect(range).toHaveBeenCalledWith(day, day);
+    expect(fetchDailySummary).not.toHaveBeenCalledWith(day);
+    expect(mockSaveCursor).toHaveBeenCalled();
+    await AsyncStorage.clear();
+  });
+
   it('does not advance the cursor when a native body replacement fails', async () => {
     prefs({ writebackWeightEnabled: true });
     mockAuthStatus.mockReturnValue(SHARING_AUTHORIZED);
