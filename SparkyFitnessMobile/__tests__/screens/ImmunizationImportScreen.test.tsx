@@ -266,6 +266,35 @@ describe('ImmunizationImportScreen', () => {
     });
   });
 
+  it('keeps the review as it was sent while it saves', async () => {
+    scanAsync.mockResolvedValue({ records: [record()] });
+    const screen = render(
+      <ImmunizationImportScreen navigation={navigation} route={route} />
+    );
+    await pickPdf(screen);
+    await screen.findByLabelText('Vaccine name for Influenza');
+    jest.mocked(useImportImmunizations).mockReturnValue({
+      mutateAsync: importAsync,
+      isPending: true,
+    } as never);
+    screen.rerender(
+      <ImmunizationImportScreen navigation={navigation} route={route} />
+    );
+    expect(
+      screen.getByLabelText('Vaccine name for Influenza').props.editable
+    ).toBe(false);
+    expect(screen.getByLabelText('Date given for Influenza')).toBeDisabled();
+    expect(screen.getByLabelText('Include Influenza').props.disabled).toBe(
+      true
+    );
+    act(() =>
+      screen
+        .UNSAFE_getByType('CalendarSheet' as never)
+        .props.onSelectDate('2025-10-07')
+    );
+    expect(screen.getByText('Oct 1, 2026')).toBeTruthy();
+  });
+
   it('starts marked vaccines off, says why, and asks for a missing date', async () => {
     scanAsync.mockResolvedValue({
       records: [

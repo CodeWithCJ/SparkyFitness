@@ -123,6 +123,8 @@ const ImmunizationImportDialog = ({
 
   const today = todayInZone(timezone);
   const chosen = (rows ?? []).filter((row) => row.included);
+  // What is being saved is what was sent; a change now would be lost.
+  const isSaving = importRecords.isPending;
   const invalid = chosen.some((row) => immunizationImportProblem(row, today));
 
   const edit = (key: string, change: Partial<ImmunizationImportRow>) =>
@@ -241,6 +243,7 @@ const ImmunizationImportDialog = ({
                   <Checkbox
                     className="mt-3"
                     checked={row.included}
+                    disabled={isSaving}
                     onCheckedChange={(checked) =>
                       edit(key, { included: checked === true })
                     }
@@ -255,6 +258,7 @@ const ImmunizationImportDialog = ({
                       <Input
                         className="min-w-40 flex-1"
                         maxLength={200}
+                        disabled={isSaving}
                         value={row.name}
                         onChange={(e) => edit(key, { name: e.target.value })}
                         aria-label={t(
@@ -269,6 +273,7 @@ const ImmunizationImportDialog = ({
                         type="date"
                         className="w-40"
                         max={today}
+                        disabled={isSaving}
                         value={row.date}
                         onChange={(e) => edit(key, { date: e.target.value })}
                         aria-label={t(

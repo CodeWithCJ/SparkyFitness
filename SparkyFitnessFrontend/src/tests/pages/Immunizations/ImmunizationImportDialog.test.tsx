@@ -125,6 +125,19 @@ describe('ImmunizationImportDialog', () => {
     );
   });
 
+  it('keeps the review as it was sent while it saves', async () => {
+    api.scanImmunizations.mockResolvedValue({ records: [record()] });
+    api.importImmunizations.mockReturnValue(new Promise(() => {}));
+    renderDialog();
+    pick();
+    fireEvent.click(await screen.findByText('Save 1 immunization'));
+    await waitFor(() =>
+      expect(screen.getByLabelText(/^Vaccine name for/)).toBeDisabled()
+    );
+    expect(screen.getByLabelText(/^Date given for/)).toBeDisabled();
+    expect(screen.getByRole('checkbox')).toBeDisabled();
+  });
+
   it('starts marked vaccines unchecked and says why', async () => {
     api.scanImmunizations.mockResolvedValue({
       records: [

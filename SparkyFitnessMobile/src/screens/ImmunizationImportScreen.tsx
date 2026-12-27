@@ -105,6 +105,8 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   const chosen = (rows ?? []).filter((row) => row.included);
+  // What is being saved is what was sent; a change now would be lost.
+  const isSaving = importRecords.isPending;
   const canSave =
     chosen.length > 0 &&
     !chosen.some((row) => immunizationImportProblem(row, today)) &&
@@ -318,6 +320,7 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
                         value={row.name}
                         onChangeText={(name) => edit(key, { name })}
                         maxLength={200}
+                        editable={!isSaving}
                         className={INPUT_CLASS}
                         accessibilityLabel={t('immunizations.import.nameFor', {
                           defaultValue: 'Vaccine name for {{name}}',
@@ -325,6 +328,7 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
                         })}
                       />
                       <TouchableOpacity
+                        disabled={isSaving}
                         onPress={() => {
                           setDatingKey(key);
                           dateSheet.current?.present();
@@ -373,6 +377,7 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
                     </View>
                     <Switch
                       value={row.included}
+                      disabled={isSaving}
                       onValueChange={(included) => edit(key, { included })}
                       accessibilityLabel={t('immunizations.import.include', {
                         defaultValue: 'Include {{name}}',
@@ -404,7 +409,7 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
         selectedDate={rows?.find((row) => row.key === datingKey)?.date || today}
         maxDate={today}
         onSelectDate={(date) => {
-          if (datingKey !== null) edit(datingKey, { date });
+          if (datingKey !== null && !isSaving) edit(datingKey, { date });
           dateSheet.current?.dismiss();
         }}
       />
