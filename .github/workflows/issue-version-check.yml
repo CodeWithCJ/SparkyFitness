@@ -134,7 +134,10 @@ jobs:
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner, repo, issue_number: issue.number, per_page: 100,
             });
-            const noticed = comments.some(c => (c.body || '').includes(MARKER));
+            // Only the workflow's own comment counts: anyone can paste the marker.
+            const noticed = comments.some(c => c.user
+              && c.user.login === 'github-actions[bot]'
+              && (c.body || '').includes(MARKER));
             if (!noticed && !justChosen) return;
 
             if (!noticed) {
