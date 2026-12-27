@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'supertest'
 import request from 'supertest';
-import express from 'express';
+import { createTestApp, getSession } from './helpers/createTestApp.js';
 
-const state = vi.hoisted(() => ({ viaApiKey: false }));
 const mocks = vi.hoisted(() => ({
   updateUserEmail: vi.fn(),
   updateShare: vi.fn(),
@@ -11,40 +10,37 @@ const mocks = vi.hoisted(() => ({
   deleteShare: vi.fn(),
 }));
 
-vi.mock('../middleware/authMiddleware.js', () => ({
-  authenticate: (
-    req: express.Request,
-    _res: express.Response,
-    next: express.NextFunction
-  ) => {
-    req.authenticatedUserId = 'person';
-    req.userId = 'person';
-    req.viaApiKey = state.viaApiKey;
-    next();
-  },
+vi.mock('../models/apiKeyRepository.js', () => ({
+  getApiKeyAccess: vi.fn(async () => ({
+    permissions: null,
+    expires_at: null,
+  })),
 }));
-vi.mock('../services/authService.js', () => ({
-  default: { updateUserEmail: mocks.updateUserEmail },
-}));
-vi.mock('../services/familyShareService.js', () => ({
+vi.mock('../services/authService.js', async (original) => {
+  const actual = await original<typeof import('../services/authService.js')>();
+  return {
+    ...actual,
+    default: { ...actual.default, updateUserEmail: mocks.updateUserEmail },
+  };
+});
+vi.mock('../services/familyShareService.js', async (original) => ({
+  ...(await original<typeof import('../services/familyShareService.js')>()),
   updateShare: mocks.updateShare,
   requestShare: mocks.requestShare,
   deleteShare: mocks.deleteShare,
 }));
 
-import userProfileRoutes from '../routes/auth/userProfileRoutes.js';
-import familyAccessRoutes from '../routes/auth/familyAccessRoutes.js';
-
-const app = express();
-app.use(express.json());
-app.use('/api/identity', userProfileRoutes, familyAccessRoutes);
+const app = createTestApp();
 
 const shareUrl =
   '/api/identity/family-access/11111111-1111-4111-8111-111111111111';
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.viaApiKey = false;
+  getSession.mockResolvedValue({
+    user: { id: 'person', lastLoginAt: new Date() },
+    session: { id: 'session', createdAt: new Date() },
+  });
   mocks.updateUserEmail.mockResolvedValue(true);
   mocks.updateShare.mockResolvedValue({ id: 'share' });
 });
@@ -56,8 +52,10 @@ describe('routes that need an interactive session', () => {
     ['post', '/api/identity/family-access', { family_email: 'a@example.com' }],
     ['put', shareUrl, { access_permissions: { can_manage_diary: true } }],
   ] as const)('refuses an API key on %s %s', async (method, url, body) => {
-    state.viaApiKey = true;
-    const res = await request(app)[method](url).send(body);
+    const agent = request(app);
+    const res = await agent[method](url)
+      .set('x-api-key', 'a-full-access-key')
+      .send(body);
     expect(res.status).toBe(403);
     expect(res.body.error).toMatch(/API key/);
     expect(mocks.updateUserEmail).not.toHaveBeenCalled();

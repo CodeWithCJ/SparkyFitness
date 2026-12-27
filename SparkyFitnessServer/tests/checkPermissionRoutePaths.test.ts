@@ -37,6 +37,7 @@ describe('checkin permission by route path', () => {
     ['get', '/api/measurements/check-in/2026-12-27', 'checkin_read'],
     ['get', '/api/measurements/check-in?x=/water-intake', 'checkin_read'],
     ['get', '/api/measurements/water-intake/2026-12-27', 'water'],
+    ['head', '/api/measurements/water-intake/2026-12-27', 'water'],
     ['get', '/api/v2/measurements/Water-Intake/2026-12-27', 'water'],
     ['get', '/api/measurements/water-intake-range/a/b', 'water'],
     ['post', '/api/measurements/water-intake', 'diary'],

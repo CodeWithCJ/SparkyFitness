@@ -59,7 +59,9 @@ const checkPermissionMiddleware = (permissionType: any) => {
       } else if (permissionType === 'checkin') {
         // Water logs are diary data served from the measurement routes.
         if (WATER_ROUTE.test(routePath)) {
-          resolvedPermission = req.method === 'GET' ? 'water' : 'diary';
+          // Express answers HEAD with the GET handler, so it is a read too.
+          resolvedPermission =
+            req.method === 'GET' || req.method === 'HEAD' ? 'water' : 'diary';
         } else if (
           req.method === 'GET' &&
           !routePath.includes('/check-in-photos') &&
