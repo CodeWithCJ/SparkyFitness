@@ -311,10 +311,19 @@ function loggedVersion(row: {
 export async function logPlannerLine(
   userId: string,
   actorId: string,
-  id: string
+  id: string,
+  expectedDate?: string
 ): Promise<MealPlannerEntry> {
   const row = await getPlannerRow(userId, id, actorId);
   if (!row) throw notFound();
+  // A day batch only logs lines that are still on the day it selected.
+  if (expectedDate && row.plan_date !== expectedDate) {
+    throw new MealPlannerError(
+      409,
+      'PLAN_CHANGED',
+      'The line moved to another day.'
+    );
+  }
   if (row.kind === 'note') {
     throw new MealPlannerError(
       400,
@@ -425,7 +434,7 @@ export async function logPlannerDay(
       continue;
     }
     try {
-      await logPlannerLine(userId, actorId, row.id);
+      await logPlannerLine(userId, actorId, row.id, date);
       logged += 1;
     } catch (error) {
       if (error instanceof MealPlannerError) skipped += 1;
