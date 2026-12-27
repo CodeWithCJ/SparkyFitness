@@ -57,6 +57,10 @@ Two short sessions a week (about 35 minutes) to go beside a [run program](/featu
 | **I am new to lifting** | On, there are no jumps for the first three weeks. Off, they start in week 1. |
 | **How it runs** | The dates of each part, worked out from your race day. |
 
+In the app, open it from **Training programs** or **Workout programs**. The sessions then show in the training calendar beside your runs:
+
+![Strength for runners in the app: the suggestion, the program list, the add screen and the training calendar](/screenshots/exercises/cards/runner-strength-mobile.png)
+
 The program is added as one plan for each part, so it changes by itself on those dates:
 
 - **First weeks:** three weeks of easy sets of 8 to learn the lifts.
