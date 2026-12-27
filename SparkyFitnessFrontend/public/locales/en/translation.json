@@ -1955,7 +1955,8 @@
       "volume": "Volume",
       "replaceExercise": "Replace exercise",
       "replaceExerciseNamed": "Replace {{name}}",
-      "sets": "{{completedSets}}/{{totalSets}} sets"
+      "sets": "{{completedSets}}/{{totalSets}} sets",
+      "columnTimeDistance": "Time and distance"
     },
     "workoutFinishSummary": {
       "title": "Workout complete",
@@ -1988,6 +1989,14 @@
       "empty": "No alternatives found",
       "retry": "Retry",
       "catalogUnavailable": "Free Exercise DB is unavailable, so only your library is shown."
+    },
+    "distanceUnit": {
+      "label": "Distance unit",
+      "account": "Same as my settings",
+      "km": "Kilometers (km)",
+      "miles": "Miles (mi)",
+      "m": "Meters (m)",
+      "hint": "This exercise's distance is typed and shown in this unit. Logged distances do not change."
     },
     "linkedWorkout": {
       "bpm": "{{value}} bpm",
@@ -9709,7 +9718,10 @@
     "stopTimer": "Stop timer",
     "type": "Type",
     "weight": "weight",
-    "distance2": "Distance ({{distanceUnit}})"
+    "distance2": "Distance ({{distanceUnit}})",
+    "durationClock": "Duration (m:ss)",
+    "durationClockPlaceholder": "m:ss",
+    "distanceSet": "Distance set {{setNumber}} ({{distanceUnit}})"
   },
   "food": {
     "imagesLabel": "Images",

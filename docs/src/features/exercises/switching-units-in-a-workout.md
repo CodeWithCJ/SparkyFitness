@@ -10,16 +10,37 @@ Log a workout in lb while your setting says kg, or a run in miles on a kilometre
 2. Tap the unit in the column header of any exercise, such as **KG**. It turns to **LB** in the accent colour with a small swap arrow, on every exercise.
 3. Type your numbers in that unit.
 
-| Control | What it does |
-| --- | --- |
-| **KG / LB** chip | Switches every exercise in the workout between kilograms and pounds. The rows, **Prev** column, grey suggestions, warm-ups, plates, progression and 1RM follow |
-| **KM / MI** chip | Switches the distance of every exercise between kilometres and miles |
-| **Carries** | The weight and the distance switch together: kg and metres, or lb and yards. Either chip does both |
-| Exercises you add later | Start in the unit the workout is in now. Replacing an exercise keeps it |
-| Switched marker | The accent colour and the arrow show that the workout differs from your setting |
-| Back to the setting | Tap the chip again, on any exercise. In a form, a value you did not touch returns to exactly what it was |
+| Control                       | What it does                                                                                                                                                   |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **KG / LB** chip              | Switches every exercise in the workout between kilograms and pounds. The rows, **Prev** column, grey suggestions, warm-ups, plates, progression and 1RM follow |
+| **KM / MI** chip              | Switches the distance of every exercise between kilometres and miles                                                                                           |
+| **Carries**                   | The weight and the distance switch together: kg and metres, or lb and yards. Either chip does both                                                             |
+| Exercises with their own unit | Have no **KM / MI** chip and stay in that unit. See below                                                                                                      |
+| Exercises you add later       | Start in the unit the workout is in now. Replacing an exercise keeps it                                                                                        |
+| Switched marker               | The accent colour and the arrow show that the workout differs from your setting                                                                                |
+| Back to the setting           | Tap the chip again, on any exercise. In a form, a value you did not touch returns to exactly what it was                                                       |
 
 Converting a typed value keeps it the same weight: 60 kg becomes 132.3 lb, and back to 60 kg. A value you change after switching is read in the new unit.
+
+## Give one exercise its own distance unit
+
+A rowing machine that counts metres and a treadmill that counts miles can each keep their unit, whatever your setting says. This works on the website and in the app, for exercises that log a duration and a distance.
+
+1. Open the exercise in your library and edit it. For an exercise you do not own, duplicate it first.
+2. Set **Distance unit** to **Kilometers (km)**, **Miles (mi)** or **Meters (m)**, and save.
+
+**Same as my settings** goes back to your account's unit. Distances are still saved in km, so workouts you already logged only look different.
+
+## Type a time as minutes and seconds
+
+Cardio durations read as minutes and seconds, such as **7:30**, or **1:02:30** past an hour.
+
+- **Website**: type `7:30`. A plain number is still minutes, so `7` is 7:00 and `7.5` is 7:30.
+- **App**: type only the digits, which fill in from the right. `730` is 7:30 and `3000` is 30:00.
+
+## Set a target distance in a preset
+
+In a workout preset or a plan, a cardio exercise has a **Distance** field beside its duration. The workout you start from it opens with that distance filled in, ready to keep or correct.
 
 ## What the switch does not change
 

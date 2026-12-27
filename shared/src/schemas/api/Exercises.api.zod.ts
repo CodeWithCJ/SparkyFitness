@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { paginationSchema } from './Pagination.api.zod.ts';
 import {
+  EXERCISE_DISTANCE_UNITS,
   EXERCISE_LOAD_CONVENTIONS,
   EXERCISE_MODALITIES,
 } from '../../constants/exercise.ts';
@@ -18,6 +19,8 @@ export const exerciseModalitySchema = z.enum(EXERCISE_MODALITIES);
  * clients treat a missing value as `total`.
  */
 export const exerciseLoadConventionSchema = z.enum(EXERCISE_LOAD_CONVENTIONS);
+/** Unit the exercise's distance is typed and shown in; null follows the account. */
+export const exerciseDistanceUnitSchema = z.enum(EXERCISE_DISTANCE_UNITS);
 
 // --- Query contracts ---
 
@@ -101,6 +104,8 @@ export const exerciseLibraryItemSchema = z
     /** Health activity type override (#1750); null is Automatic. Optional: older servers omit it. */
     health_activity_type: z.string().nullable().optional(),
     load_convention: exerciseLoadConventionSchema.optional(),
+    /** Own distance unit (#4307). Optional: older servers omit it. */
+    distance_unit: exerciseDistanceUnitSchema.nullable().optional(),
     bodyweight_percentage: z.coerce.number().nullable().optional(),
     images: z.array(z.string()),
     calories_per_hour: z.number().nullable(),

@@ -131,7 +131,7 @@ The **All Workouts** view brings everything together: the **Exercise Volume & In
 - **Key stats:** a summary of the headline numbers for the range.
 - **Volume Trend:** total training volume over time.
 - **Max Weight Trend:** how your top weights progress.
-- **Estimated 1RM Trend:** your estimated one-rep max over time.
+- **Estimated 1RM Trend:** your estimated one-rep max over time, from sets of 12 reps or fewer.
 - **Best Set by Rep Range** and **Reps vs Weight:** how your strongest sets shift across rep ranges.
 - **Set Performance Analysis** and **Time Under Tension Trend:** per-set intensity metrics.
 - **PR Progression** and **Personal Records:** your bests and how they've evolved.

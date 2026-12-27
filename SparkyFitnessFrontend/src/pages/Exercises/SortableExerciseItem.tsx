@@ -64,6 +64,9 @@ import {
   resolveExerciseModality,
   type GymMachineResponse,
   type PresetExerciseMachine,
+  exerciseDistanceFromKm,
+  exerciseDistanceToKm,
+  ownDistanceUnit,
 } from '@workspace/shared';
 import { SetColumnHeaders } from './SetHeader';
 import { toSetTableModality } from '@/constants/exercises';
@@ -261,7 +264,7 @@ export const SortableExerciseItem = ({
   const { t } = useTranslation();
   const [isExpanded, setIsExpanded] = useState(true);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
-  const { distanceUnit } = usePreferences();
+  const { distanceUnit: accountDistanceUnit } = usePreferences();
 
   // Local React State
   const [progressionMode, setProgressionMode] = useState<
@@ -331,6 +334,16 @@ export const SortableExerciseItem = ({
     ex.category
   );
   const isCardio = modality === 'duration_distance';
+  const exerciseInfo =
+    ('exercise_snapshot' in ex ? ex.exercise_snapshot : undefined) ??
+    ('exercise' in ex ? ex.exercise : undefined);
+  const cardioDistanceUnit =
+    ownDistanceUnit({
+      distance_unit:
+        ('distance_unit' in ex ? ex.distance_unit : undefined) ??
+        exerciseInfo?.distance_unit,
+      modality,
+    }) ?? accountDistanceUnit;
   const setTableModality = toSetTableModality(modality);
   const hasSets = Array.isArray(ex.sets) && ex.sets.length > 0;
 
@@ -361,7 +374,12 @@ export const SortableExerciseItem = ({
     ('duration_minutes' in ex ? ex.duration_minutes : undefined) ??
     (cardioSet?.duration != null ? cardioSet.duration / 60 : undefined) ??
     '';
-  const cardioDistance = ('distance' in ex ? ex.distance : undefined) ?? '';
+  const cardioDistanceKm =
+    cardioSet?.distance ?? ('distance' in ex ? ex.distance : undefined);
+  const cardioDistance =
+    cardioDistanceKm != null
+      ? exerciseDistanceFromKm(Number(cardioDistanceKm), cardioDistanceUnit)
+      : '';
   const cardioCalories =
     ('calories_burned' in ex ? ex.calories_burned : undefined) ?? '';
   const cardioHr =
@@ -1246,11 +1264,11 @@ export const SortableExerciseItem = ({
         <CardioLog
           simplified={simplified}
           durationMinutes={cardioDuration as number | ''}
-          distance={cardioDistance as number | ''}
+          distance={cardioDistance}
           caloriesBurned={cardioCalories as number | ''}
           avgHeartRate={cardioHr as number | ''}
           rpe={cardioRpe as number | ''}
-          distanceUnit={distanceUnit}
+          distanceUnit={cardioDistanceUnit}
           onDurationChange={(v) =>
             handleCardioSetChange(
               'duration',
@@ -1259,8 +1277,10 @@ export const SortableExerciseItem = ({
           }
           onDistanceChange={(v) =>
             handleCardioSetChange(
-              'distance' as SetFieldKey,
-              v === '' ? null : Number(v)
+              'distance',
+              v === ''
+                ? null
+                : exerciseDistanceToKm(Number(v), cardioDistanceUnit)
             )
           }
           onCaloriesChange={(v) =>

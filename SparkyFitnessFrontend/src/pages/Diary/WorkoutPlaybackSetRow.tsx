@@ -1,3 +1,12 @@
+import { DurationInput } from '@/components/DurationInput';
+import { NumericInput } from '@/components/NumericInput';
+import {
+  exerciseDistanceFromKm,
+  exerciseDistanceToKm,
+  exerciseDistanceDecimals,
+  exerciseDistanceUnitLabel,
+  type ExerciseDistanceUnit,
+} from '@workspace/shared';
 import { useTranslation } from 'react-i18next';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import type { WeightUnit } from '@/contexts/PreferencesContext';
@@ -59,6 +68,10 @@ interface WorkoutPlaybackSetRowProps {
   reps: number | null | undefined;
   weight: number | null | undefined;
   duration: number | null | undefined;
+  /** Target or logged distance (km) of a cardio set. */
+  distanceKm?: number | null;
+  /** The unit a cardio set's distance is shown in; null when not cardio. */
+  distanceUnit?: ExerciseDistanceUnit | null;
   /** Epoch ms the set's stopwatch started; null when not running. */
   timerStartedAtMs: number | null;
   restTime: number | null | undefined;
@@ -94,6 +107,8 @@ const WorkoutPlaybackSetRow = ({
   reps,
   weight,
   duration,
+  distanceKm,
+  distanceUnit = null,
   timerStartedAtMs,
   restTime,
   notes,
@@ -235,35 +250,59 @@ const WorkoutPlaybackSetRow = ({
           </Select>
 
           {isTimedExercise ? (
-            <div className="col-span-2 flex items-center gap-1.5 sm:col-start-3 sm:col-span-2">
-              <Input
-                id={`set-duration-${exerciseIndex}-${setIndex}`}
-                type="number"
-                inputMode="numeric"
-                min={0}
-                step={1}
-                aria-label={t(
-                  'workout.durationSet',
-                  'Duration set {{setNumber}}',
-                  { setNumber }
-                )}
-                value={
-                  stopwatchStartedAt != null
-                    ? stopwatchElapsedSec
-                    : (duration ?? '')
-                }
-                readOnly={stopwatchStartedAt != null}
-                onClick={(event) => event.stopPropagation()}
-                onChange={(event) =>
-                  onSetFieldChange(
-                    pointer,
-                    'duration',
-                    parseNullableInteger(event.target.value)
-                  )
-                }
-                placeholder={t('workout.durationSecShort', 'Sec')}
-                className="w-full focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
-              />
+            <div
+              className={`${distanceUnit ? 'col-span-4' : 'col-span-2'} flex items-center gap-1.5 sm:col-start-3 sm:col-span-2`}
+            >
+              {distanceUnit ? (
+                <DurationInput
+                  id={`set-duration-${exerciseIndex}-${setIndex}`}
+                  aria-label={t(
+                    'workout.durationSet',
+                    'Duration set {{setNumber}}',
+                    { setNumber }
+                  )}
+                  seconds={
+                    stopwatchStartedAt != null
+                      ? stopwatchElapsedSec
+                      : (duration ?? null)
+                  }
+                  readOnly={stopwatchStartedAt != null}
+                  onClick={(event) => event.stopPropagation()}
+                  onSecondsChange={(value) =>
+                    onSetFieldChange(pointer, 'duration', value)
+                  }
+                  className="w-full min-w-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+                />
+              ) : (
+                <Input
+                  id={`set-duration-${exerciseIndex}-${setIndex}`}
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  step={1}
+                  aria-label={t(
+                    'workout.durationSet',
+                    'Duration set {{setNumber}}',
+                    { setNumber }
+                  )}
+                  value={
+                    stopwatchStartedAt != null
+                      ? stopwatchElapsedSec
+                      : (duration ?? '')
+                  }
+                  readOnly={stopwatchStartedAt != null}
+                  onClick={(event) => event.stopPropagation()}
+                  onChange={(event) =>
+                    onSetFieldChange(
+                      pointer,
+                      'duration',
+                      parseNullableInteger(event.target.value)
+                    )
+                  }
+                  placeholder={t('workout.durationSecShort', 'Sec')}
+                  className="w-full focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+                />
+              )}
               {!completed && (
                 <Button
                   type="button"
@@ -288,6 +327,44 @@ const WorkoutPlaybackSetRow = ({
                     <Play className="h-3.5 w-3.5 fill-current" />
                   )}
                 </Button>
+              )}
+              {distanceUnit && (
+                <NumericInput
+                  id={`set-distance-${exerciseIndex}-${setIndex}`}
+                  aria-label={t(
+                    'workout.distanceSet',
+                    'Distance set {{setNumber}} ({{distanceUnit}})',
+                    {
+                      setNumber,
+                      distanceUnit: exerciseDistanceUnitLabel(distanceUnit),
+                    }
+                  )}
+                  min={0}
+                  step={distanceUnit === 'm' ? 1 : 0.01}
+                  decimals={exerciseDistanceDecimals(distanceUnit)}
+                  placeholder={exerciseDistanceUnitLabel(distanceUnit)}
+                  value={
+                    distanceKm == null
+                      ? null
+                      : exerciseDistanceFromKm(distanceKm, distanceUnit)
+                  }
+                  onClick={(event) => event.stopPropagation()}
+                  onValueChange={(value) =>
+                    onSetFieldChange(
+                      pointer,
+                      'distance',
+                      value === undefined
+                        ? null
+                        : exerciseDistanceToKm(value, distanceUnit)
+                    )
+                  }
+                  className="w-full min-w-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+                />
+              )}
+              {distanceUnit && (
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {exerciseDistanceUnitLabel(distanceUnit)}
+                </span>
               )}
             </div>
           ) : (
