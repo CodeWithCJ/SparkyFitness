@@ -1404,6 +1404,32 @@ interface CalendarEntryRow {
 const MAX_CALENDAR_ENTRIES = 5000;
 
 /**
+ * The plan assignments a workout was logged from on one local day, whatever
+ * its length: a session written from a plan before it is timed counts as
+ * started for a rotation, though the calendar leaves it out until it has a
+ * length.
+ */
+async function getPlanAssignmentsLoggedOn(
+  userId: string,
+  day: string
+): Promise<number[]> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT DISTINCT workout_plan_assignment_id AS id
+       FROM exercise_entries
+       WHERE user_id = $1 AND entry_date = $2
+         AND workout_plan_assignment_id IS NOT NULL
+         AND exercise_name != 'Active Calories'`,
+      [userId, day]
+    );
+    return result.rows.map((row: { id: string | number }) => Number(row.id));
+  } finally {
+    client.release();
+  }
+}
+
+/**
  * Every workout with a length logged between two local days (the same entries
  * and length as the training-load report), with the names the shared sport
  * detection reads and the plan assignment it was logged from.
@@ -2032,6 +2058,7 @@ export {
 export { getDayWorkoutClocks, getWorkoutClocks };
 export type { WorkoutClockRow };
 export { getCalendarEntries };
+export { getPlanAssignmentsLoggedOn };
 export { getEntryDays };
 export type { CalendarEntryRow };
 export { getReadinessVitals };
@@ -2060,6 +2087,7 @@ export default {
   getDayWorkoutClocks,
   getWorkoutClocks,
   getCalendarEntries,
+  getPlanAssignmentsLoggedOn,
   getEntryDays,
   getReadinessVitals,
   getRunCandidates,

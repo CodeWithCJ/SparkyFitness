@@ -63,6 +63,8 @@ interface Counts {
   legsOnLongRun: number;
   /** Any session of the plan on the day of a long run. */
   liftsOnLongRun: number;
+  /** The long-run days that carry heavy legs, as `day` strings. */
+  legDays: string[];
 }
 
 interface Scored extends Counts {
@@ -240,6 +242,8 @@ export function suggestTrainingWeek(
   // What the rules see of each day of a weekly plan, so days that look alike
   // to them are scored once.
   const kindOfDay = new Map<number, string>();
+  // The same plus how many sessions and how many demanding ones, for the key.
+  const shapeOfDay = new Map<number, string>();
   const runDays = new Set<number>();
   if (!sequential) {
     for (let i = 0; i < 7; i += 1) {
@@ -249,6 +253,9 @@ export function suggestTrainingWeek(
         day,
         day
       );
+      const lifts = own.filter((s) => s.sport !== 'walking');
+      const heavy = lifts.filter((s) => s.demanding);
+      shapeOfDay.set(dayOfWeek(day), `${lifts.length}/${heavy.length}`);
       kindOfDay.set(
         dayOfWeek(day),
         own.some((s) => s.demanding && s.sport !== 'walking')
@@ -273,7 +280,7 @@ export function suggestTrainingWeek(
   const score = (placements: Placement[]): Scored => {
     const key = placements
       .flatMap((p) =>
-        p.to === null ? [] : [`${p.to}${kindOfDay.get(p.from) ?? ''}`]
+        p.to === null ? [] : [`${p.to}${shapeOfDay.get(p.from) ?? ''}`]
       )
       .sort()
       .join();
@@ -293,6 +300,11 @@ export function suggestTrainingWeek(
         suggestions: conflicts.length - warnings,
         legsOnLongRun: onLongRun.filter((slot) => slot.demanding).length,
         liftsOnLongRun: onLongRun.length,
+        legDays: [
+          ...new Set(
+            onLongRun.filter((slot) => slot.demanding).map((slot) => slot.day)
+          ),
+        ],
       };
       seen.set(key, counts);
     }
@@ -330,6 +342,11 @@ export function suggestTrainingWeek(
       // As many clashes as the day before the long run, so the other rules
       // could tip the choice here. It is never a day to move heavy legs to.
       if (option.legsOnLongRun > current.legsOnLongRun) continue;
+      // Nor a long-run day that had no heavy legs before, even when another
+      // one lost its legs and the total stays level.
+      if (option.legDays.some((day) => !current.legDays.includes(day))) {
+        continue;
+      }
       if (!best || compare(option, best) < 0) best = option;
     }
     return best;
