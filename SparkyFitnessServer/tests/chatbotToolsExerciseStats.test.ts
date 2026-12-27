@@ -638,6 +638,18 @@ describe('sparky_get_exercise_stats', () => {
             sets: 2,
             planned_sets: 4,
           },
+          {
+            position: 0,
+            exercise_id: 'z',
+            exercise_name: 'Bench',
+            kind: 'fewer_sets',
+            reason: 'low_readiness',
+            muscle: null,
+            cause: null,
+            replacement: null,
+            sets: 3,
+            planned_sets: 4,
+          },
         ],
         fits_time: false,
         estimated_minutes: 45,
@@ -652,6 +664,7 @@ describe('sparky_get_exercise_stats', () => {
       expect(result).toContain(
         '**Curl**: 2 working sets instead of 4 (short on time)'
       );
+      expect(result).toContain('(Recovery score is low today)');
       expect(result).toContain('still does not fit');
       expect(result).toContain('nothing was saved');
     });

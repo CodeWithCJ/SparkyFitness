@@ -21,12 +21,14 @@ import {
   type ExerciseFacts,
   type PerformedExerciseRow,
 } from '../models/sessionAdjustmentRepository.js';
+import { log } from '../config/logging.js';
 import { getAdaptiveSuggestionsSetting } from '../models/workoutFeedbackRepository.js';
 import workoutPlanTemplateRepository from '../models/workoutPlanTemplateRepository.js';
 import workoutPresetRepository from '../models/workoutPresetRepository.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { ALTERNATIVES_RECENCY_DAYS } from './exerciseAlternativesService.js';
 import { loadMuscleRecovery } from './muscleRecoveryService.js';
+import { buildFitnessFatigue } from './reportService.js';
 
 export class PlannedWorkoutNotFoundError extends Error {
   constructor() {
@@ -102,6 +104,27 @@ function historyCandidate(
 }
 
 /**
+ * Whether the person's own Recovery score is low today. It comes from sleep
+ * and heart data that a diary permission does not cover, so for someone acting
+ * for them it is not even read: a suggestion alone would give it away.
+ */
+async function hasLowReadiness(
+  userId: string,
+  authenticatedUserId: string,
+  today: string
+): Promise<boolean> {
+  if (userId !== authenticatedUserId) return false;
+  try {
+    const { readiness } = await buildFitnessFatigue(userId, today);
+    return readiness.level === 'low';
+  } catch (error) {
+    // The other suggestions do not depend on it.
+    log('warn', 'Session adjustment: could not read readiness:', error);
+    return false;
+  }
+}
+
+/**
  * Suggested changes to one planned workout. This only loads what the shared
  * rules (`utils/sessionAdjustment.ts`) read; it saves nothing. A session made
  * of several plan assignments is left alone, because a rotating plan needs
@@ -157,20 +180,22 @@ export async function getSessionAdjustment(
   const planExercises = otherPresets
     .filter((other) => (other?.workout_format ?? 'standard') === 'standard')
     .flatMap((other) => other?.exercises ?? []);
-  const [{ recovery, entries }, performed, factRows] = await Promise.all([
-    loadMuscleRecovery(userId, authenticatedUserId, now),
-    getPerformedExercises(
-      userId,
-      authenticatedUserId,
-      addDays(today, -ALTERNATIVES_RECENCY_DAYS),
-      today
-    ),
-    getExerciseFacts(userId, authenticatedUserId, [
-      ...new Set(
-        [...preset.exercises, ...planExercises].map((e) => e.exercise_id)
+  const [{ recovery, entries }, performed, factRows, lowReadiness] =
+    await Promise.all([
+      loadMuscleRecovery(userId, authenticatedUserId, now),
+      getPerformedExercises(
+        userId,
+        authenticatedUserId,
+        addDays(today, -ALTERNATIVES_RECENCY_DAYS),
+        today
       ),
-    ]),
-  ]);
+      getExerciseFacts(userId, authenticatedUserId, [
+        ...new Set(
+          [...preset.exercises, ...planExercises].map((e) => e.exercise_id)
+        ),
+      ]),
+      hasLowReadiness(userId, authenticatedUserId, today),
+    ]);
   const facts = new Map(factRows.map((row) => [row.id, row]));
   const latest = new Map<string, PerformedExerciseRow>();
   for (const row of performed) {
@@ -191,6 +216,7 @@ export async function getSessionAdjustment(
     recovery: withRecoveryCorrections(recovery, request.corrections ?? {}),
     weeklySets: hardSetsByMuscle(entries),
     minutes: request.minutes,
+    lowReadiness,
   });
   return { available: true, changes, fits_time, estimated_minutes };
 }

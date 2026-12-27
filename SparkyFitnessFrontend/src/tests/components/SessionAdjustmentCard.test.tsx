@@ -92,6 +92,25 @@ describe('SessionAdjustmentCard', () => {
     expect(screen.getByText('Lift 2: 2 sets instead of 4')).toBeInTheDocument();
   });
 
+  it('says when a low Recovery score is the reason', () => {
+    answer({
+      changes: [
+        change(0, {
+          kind: 'fewer_sets',
+          reason: 'low_readiness',
+          muscle: null,
+          cause: null,
+          sets: 3,
+          planned_sets: 4,
+        }),
+      ],
+    });
+    render(<Host />);
+    expect(
+      screen.getByText('Your Recovery score is low today')
+    ).toBeInTheDocument();
+  });
+
   it('undoes one change and keeps the other', () => {
     answer();
     render(<Host />);

@@ -285,8 +285,9 @@ export const sessionAdjustmentChangeSchema = z.object({
   exercise_id: z.string(),
   exercise_name: z.string(),
   kind: z.enum(['replace', 'skip', 'fewer_sets']),
-  reason: z.enum(['muscle_tired', 'short_on_time']),
-  /** The tired muscle and what tired it; null for time. */
+  /** `low_readiness` is only ever sent to the owner, not to a delegate. */
+  reason: z.enum(['muscle_tired', 'low_readiness', 'short_on_time']),
+  /** The tired muscle and what tired it; null for any other reason. */
   muscle: z.enum(CANONICAL_MUSCLES).nullable(),
   cause: muscleRecoveryCauseSchema.nullable(),
   /** The exercise to do instead, in the shape of a saved workout's. */

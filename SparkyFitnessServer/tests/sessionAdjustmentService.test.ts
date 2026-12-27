@@ -13,6 +13,7 @@ import {
 import { getAdaptiveSuggestionsSetting } from '../models/workoutFeedbackRepository.js';
 import workoutPresetRepository from '../models/workoutPresetRepository.js';
 import { loadMuscleRecovery } from '../services/muscleRecoveryService.js';
+import { buildFitnessFatigue } from '../services/reportService.js';
 import {
   PlannedWorkoutNotFoundError,
   getSessionAdjustment,
@@ -31,6 +32,9 @@ vi.mock('../services/exerciseAlternativesService.js', () => ({
 }));
 vi.mock('../services/muscleRecoveryService.js', () => ({
   loadMuscleRecovery: vi.fn(),
+}));
+vi.mock('../services/reportService.js', () => ({
+  buildFitnessFatigue: vi.fn(),
 }));
 vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn(async () => 'America/New_York'),
@@ -194,6 +198,52 @@ describe('getSessionAdjustment', () => {
     ]);
     const result = await adjust({ workout_preset_id: 1 });
     expect(result.changes[0]?.kind).toBe('skip');
+  });
+
+  describe('low readiness', () => {
+    const readiness = (level: 'low' | 'moderate' | 'noData') =>
+      vi.mocked(buildFitnessFatigue).mockResolvedValue({
+        readiness: { level },
+      } as Awaited<ReturnType<typeof buildFitnessFatigue>>);
+    const reasons = async (actor: string) =>
+      (
+        await getSessionAdjustment(
+          'owner-1',
+          actor,
+          { workout_preset_id: 1 },
+          NOW
+        )
+      ).changes.map((c) => c.reason);
+
+    it('suggests holding back to the owner, for their own day', async () => {
+      readiness('low');
+      expect(await reasons('owner-1')).toEqual([
+        'low_readiness',
+        'low_readiness',
+        'muscle_tired',
+        'low_readiness',
+      ]);
+      expect(buildFitnessFatigue).toHaveBeenCalledWith('owner-1', '2026-12-20');
+    });
+
+    it('is neither read nor hinted at for someone acting for them', async () => {
+      readiness('low');
+      expect(await reasons('delegate-1')).toEqual(['muscle_tired']);
+      expect(buildFitnessFatigue).not.toHaveBeenCalled();
+    });
+
+    it.each(['moderate', 'noData'] as const)(
+      'changes nothing when it is %s',
+      async (level) => {
+        readiness(level);
+        expect(await reasons('owner-1')).toEqual(['muscle_tired']);
+      }
+    );
+
+    it('keeps the other suggestions when it cannot be read', async () => {
+      vi.mocked(buildFitnessFatigue).mockRejectedValue(new Error('boom'));
+      expect(await reasons('owner-1')).toEqual(['muscle_tired']);
+    });
   });
 
   it("applies today's corrections", async () => {

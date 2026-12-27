@@ -212,6 +212,64 @@ describe('planSessionAdjustment', () => {
     ]);
   });
 
+  describe('on a day of low readiness', () => {
+    const sets = (result: ReturnType<typeof plan>) =>
+      result.changes.map((c) => [c.position, c.kind, c.reason, c.sets]);
+
+    it('holds back a little on every lift, main ones too, never below two', () => {
+      const exercises = [5, 4, 3, 2].map((count, i) =>
+        lift(`l${i}`, 'chest', { count })
+      );
+      expect(sets(plan({ exercises, lowReadiness: true }))).toEqual([
+        [0, 'fewer_sets', 'low_readiness', 4],
+        [1, 'fewer_sets', 'low_readiness', 3],
+        [2, 'fewer_sets', 'low_readiness', 2],
+      ]);
+    });
+
+    it('leaves fixed lifts, cardio and tired-muscle changes as they were', () => {
+      const exercises = [
+        lift('squat', 'quadriceps', { progression_mode: 'fixed', count: 5 }),
+        DAY[1]!,
+        DAY[2]!,
+        lift('rower', 'lats', { modality: 'duration_distance' }),
+      ];
+      expect(
+        sets(
+          plan({
+            exercises,
+            recovery: recovery({ calves: 'tired' }),
+            lowReadiness: true,
+          })
+        )
+      ).toEqual([
+        [1, 'fewer_sets', 'low_readiness', 2],
+        [2, 'skip', 'muscle_tired', null],
+      ]);
+    });
+
+    it('can still take more sets off for time', () => {
+      const exercises = DAY.map((e) => ({
+        ...e,
+        sets: Array.from({ length: 6 }, () => ({ set_type: 'normal' })),
+      }));
+      const held = plan({ exercises, lowReadiness: true });
+      const result = plan({
+        exercises,
+        lowReadiness: true,
+        minutes: held.estimated_minutes - 5,
+      });
+      expect(sets(result)).toEqual([
+        [0, 'fewer_sets', 'low_readiness', 4],
+        [1, 'fewer_sets', 'low_readiness', 4],
+        [2, 'fewer_sets', 'low_readiness', 4],
+        [3, 'fewer_sets', 'low_readiness', 4],
+        [4, 'fewer_sets', 'short_on_time', 2],
+      ]);
+      expect(result.fits_time).toBe(true);
+    });
+  });
+
   it('never cuts sets of cardio', () => {
     const exercises = [
       ...DAY.slice(0, 4),

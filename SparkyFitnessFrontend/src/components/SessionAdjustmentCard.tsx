@@ -15,6 +15,12 @@ function reasonText(t: TFunction, change: SessionAdjustmentChange): string {
   if (change.reason === 'short_on_time') {
     return t('sessionAdjustment.reasons.time', 'To fit your time');
   }
+  if (change.reason === 'low_readiness') {
+    return t(
+      'sessionAdjustment.reasons.lowReadiness',
+      'Your Recovery score is low today'
+    );
+  }
   const muscle = localizeMuscle(t, change.muscle);
   if (change.cause === 'running') {
     return t(

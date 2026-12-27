@@ -20,7 +20,8 @@ import { estimateMinutesForSets, setsForMinutes } from './workoutTrainer.ts';
 /**
  * Suggested changes to one planned session (a single saved workout): replace,
  * skip or shorten an exercise whose main muscle is still tired, and do fewer
- * sets of the accessories or skip them when time is short. Rules only, and only suggestions: nothing here is saved, and
+ * sets of the accessories or skip them when time is short. On a day the
+ * Recovery score is low, what is left gets fewer sets too. Rules only, and only suggestions: nothing here is saved, and
  * the saved workout never changes. A change names the exercise by its position
  * in the saved workout, so any of them can be undone on its own.
  */
@@ -31,6 +32,8 @@ export const ADJUSTMENT_MAIN_LIFTS = 2;
 export const ADJUSTMENT_MIN_EXERCISES = 3;
 /** An exercise done with fewer sets keeps at least this many. */
 export const ADJUSTMENT_MIN_SETS = 2;
+/** The share of its sets an exercise keeps on a day of low readiness. */
+export const LOW_READINESS_SET_SHARE = 2 / 3;
 
 /** What the rules need to know about an exercise. */
 export interface AdjustableExercise {
@@ -58,6 +61,8 @@ export interface SessionAdjustmentInput<T> {
   /** Hard sets per muscle in the last week. */
   weeklySets: Readonly<Record<string, number>>;
   minutes?: number | null;
+  /** Today's Recovery score is low. Only ever set for the owner. */
+  lowReadiness?: boolean;
 }
 
 type Change<T> = Omit<SessionAdjustmentChange, 'replacement'> & {
@@ -105,6 +110,7 @@ export function planSessionAdjustment<T>({
   recovery,
   weeklySets,
   minutes,
+  lowReadiness = false,
 }: SessionAdjustmentInput<T>): SessionAdjustmentPlan<T> {
   const rows = new Map(recovery.muscles.map((row) => [row.muscle, row]));
   const labelOf = (muscle: CanonicalMuscle): MuscleRecoveryLabel | undefined =>
@@ -222,9 +228,33 @@ export function planSessionAdjustment<T>({
     }
   });
 
+  // Holding back: a little less of everything not already changed.
+  if (lowReadiness) {
+    exercises.forEach((exercise, position) => {
+      if (changes.has(position) || !canShorten(exercise)) return;
+      shorten(
+        position,
+        Math.max(
+          ADJUSTMENT_MIN_SETS,
+          Math.ceil(goalSetCount(exercise.sets) * LOW_READINESS_SET_SHARE)
+        ),
+        { reason: 'low_readiness', muscle: null, cause: null }
+      );
+    });
+  }
+
+  /** Whether time may still take sets off: untouched, or only held back. */
+  const canTrimForTime = (position: number) => {
+    const change = changes.get(position);
+    return (
+      position >= ADJUSTMENT_MAIN_LIFTS &&
+      (!change || change.reason === 'low_readiness') &&
+      canShorten(exercises[position]!)
+    );
+  };
   const total = () => setCounts.reduce((sum, count) => sum + count, 0);
   const budget = minutes == null ? null : setsForMinutes(minutes);
-  /** Fewer sets of the untouched accessories, from the end, until it fits. */
+  /** Fewer sets of the accessories, from the end, until it fits. */
   const shortenAccessories = (limit: number) => {
     for (
       let position = exercises.length - 1;
@@ -232,8 +262,8 @@ export function planSessionAdjustment<T>({
       position -= 1
     ) {
       const exercise = exercises[position]!;
-      if (changes.has(position) || !canShorten(exercise)) continue;
-      let count = goalSetCount(exercise.sets);
+      if (!canTrimForTime(position)) continue;
+      let count = changes.get(position)?.sets ?? goalSetCount(exercise.sets);
       while (count > ADJUSTMENT_MIN_SETS && total() > limit) {
         count -= 1;
         shorten(position, count, {
@@ -247,13 +277,11 @@ export function planSessionAdjustment<T>({
   const mostSaved = () =>
     exercises.reduce(
       (sum, exercise, position) =>
-        position < ADJUSTMENT_MAIN_LIFTS ||
-        changes.has(position) ||
-        !canShorten(exercise)
-          ? sum
-          : sum +
-            workingSets(exercise) -
-            setsWhenKept(exercise, ADJUSTMENT_MIN_SETS),
+        canTrimForTime(position)
+          ? sum +
+            setCounts[position]! -
+            setsWhenKept(exercise, ADJUSTMENT_MIN_SETS)
+          : sum,
       0
     );
   // Whole exercises go only until fewer sets of the others are enough.

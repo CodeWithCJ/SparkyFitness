@@ -18,6 +18,11 @@ function reasonText(t: TFunction, change: SessionAdjustmentChange): string {
       defaultValue: 'To fit your time',
     });
   }
+  if (change.reason === 'low_readiness') {
+    return t('sessionAdjustment.reasons.lowReadiness', {
+      defaultValue: 'Your Recovery score is low today',
+    });
+  }
   const muscle = localizeExerciseTaxonomyValue(
     t,
     'muscle',

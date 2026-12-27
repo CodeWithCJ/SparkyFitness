@@ -143,7 +143,7 @@ The labels are a rough guide from what you logged. They don't know how you slept
 
 ![Suggested for today, in the diary's plan banner: one exercise swapped for another and two with fewer sets, each with the reason](/screenshots/exercises/cards/adjust-todays-workout.png)
 
-Before you start a planned workout, the app checks it against your muscle recovery. If an exercise works a tired muscle, it suggests another one, fewer sets or leaving it out, and says why. Your saved workout and plan never change.
+Before you start a planned workout, the app checks it against your muscle recovery. If an exercise works a tired muscle, it suggests another one, fewer sets or leaving it out, and says why. It also suggests holding back on a day your Recovery score is low. Your saved workout and plan never change.
 
 | Platform | Where |
 | :--- | :--- |
@@ -160,12 +160,15 @@ Before you start a planned workout, the app checks it against your muscle recove
 | **I have time** | Goes back to the full workout |
 
 - The first two exercises are your main lifts. They only change when their muscle is tired, never to save time. With nothing to swap in, a tired main lift gets about half its sets instead of being left out. A lift that adds weight every session, such as a 5x5, is never changed.
+- On a day your [Recovery score](/features/daily-scores) is low, every other lift gets about a third fewer sets, main lifts included. Only you see this. Someone who manages your diary for you gets no sign of it.
 - A replacement works only fresh muscles, uses equipment already in the workout, and comes from your plan's other workouts first, then from what you logged in the last 90 days.
 - Fewer sets never means fewer than two, and your warm-up sets stay.
 - An exercise with fewer sets on purpose doesn't count as a missed goal or as a success: your next weight suggestion looks at the workouts before it. If you do all your usual sets anyway, it counts as normal.
 - At least three exercises stay in. If the workout still takes longer than you have, the card says so.
 - After the workout, **Update preset?** leaves these changes out and only offers the ones you made yourself.
 - You won't see the card for interval, WOD, Tabata or EMOM workouts, on days with several workouts in one session, without a connection, for a workout started on the watch, or with **Adaptive suggestions** turned off.
+
+![On a day of low Recovery: each lift with three sets instead of four, and the reason](/screenshots/exercises/cards/adjust-todays-workout-low-recovery.png)
 
 The [AI assistant](/features/mcp-server) can tell you the same: ask "How should I adjust today's workout?" It only suggests; it changes nothing.
 

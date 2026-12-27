@@ -15112,6 +15112,7 @@
     "fewerSets": "{{name}}: {{sets}} sets instead of {{planned}}",
     "reasons": {
       "time": "To fit your time",
+      "lowReadiness": "Your Recovery score is low today",
       "tired": "{{muscle}}: still tired",
       "tiredRunning": "{{muscle}}: still tired from running",
       "tiredLifting": "{{muscle}}: still tired from lifting"

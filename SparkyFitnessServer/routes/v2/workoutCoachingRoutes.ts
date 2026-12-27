@@ -366,8 +366,9 @@ router.get('/recovery', checkPermissionMiddleware('diary'), getRecoveryHandler);
  *     summary: Suggested changes to a planned workout
  *     tags: [Exercise & Workouts]
  *     description: |
- *       Suggests replacing or skipping exercises whose main muscle is still tired and, when `minutes` is sent,
- *       skipping accessories until the workout fits. Nothing is saved and the saved workout never changes.
+ *       Suggests replacing, shortening or skipping exercises whose main muscle is still tired and, when `minutes`
+ *       is sent, shortening or skipping accessories until the workout fits. When the owner's own Recovery score is
+ *       low today, they are also offered fewer sets of the rest; someone acting for them never sees that. Nothing is saved and the saved workout never changes.
  *       `available` is false when the person turned adaptive suggestions off, for timed formats (EMOM, Tabata,
  *       AMRAP, intervals) and for a planned session made of several plan assignments.
  *     security:
