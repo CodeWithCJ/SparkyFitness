@@ -78,6 +78,7 @@ describe('loadDump restricted mode', () => {
       before: 'SELECT 1;\n',
       after: 'SELECT 2;\n',
       comment: 'restored',
+      session: 'sparkyfitness-restore-test',
     });
     const { stdin } = mocks.spawned[0]!;
     expect(stdin).toMatch(restrictLine);

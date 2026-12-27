@@ -759,6 +759,8 @@ interface InPlaceLoad {
   after: string;
   /** The database comment `after` sets, which tells that it committed. */
   comment: string;
+  /** psql's application_name, which finds its session on the server. */
+  session: string;
 }
 
 /**
@@ -863,6 +865,7 @@ async function loadDump(
       env: {
         PGPASSWORD: process.env.SPARKY_FITNESS_DB_PASSWORD,
         ...process.env,
+        ...(inPlace ? { PGAPPNAME: inPlace.session } : {}),
       },
       stdio: ['pipe', 'ignore', 'pipe'],
     }
@@ -1164,6 +1167,7 @@ function inPlaceStatements(
   const lockKey = client.escapeLiteral(restoreLockKey(dbName));
   return {
     comment,
+    session: `sparkyfitness-restore-${randomBytes(6).toString('hex')}`,
     // The owner's own sessions (and those of roles it inherits) are ended
     // first, as a swap ends them: a client held across the restore (an import
     // keeps one while it downloads) would otherwise write into the restored
@@ -1215,14 +1219,32 @@ COMMENT ON DATABASE ${client.escapeIdentifier(dbName)} IS ${client.escapeLiteral
   };
 }
 
-/** Whether the database has the comment, or undefined when it cannot tell. */
+const LOAD_SESSION_END_WAIT_MS = 30_000;
+
+/**
+ * Whether the database has the comment, or undefined when it cannot tell.
+ * Given the load's session, it first waits for that session to end.
+ */
 async function carriesComment(
   dbName: string,
-  comment: string
+  comment: string,
+  session?: string
 ): Promise<boolean | undefined> {
   try {
     const db = await openOwnerClient(dbName);
     try {
+      // psql can exit while the server still finishes a COMMIT it was sent,
+      // so the comment tells only once the load's session is gone.
+      const deadline = Date.now() + LOAD_SESSION_END_WAIT_MS;
+      while (session) {
+        const { rowCount } = await db.query(
+          'SELECT 1 FROM pg_stat_activity WHERE application_name = $1',
+          [session]
+        );
+        if (!rowCount) break;
+        if (Date.now() > deadline) return undefined;
+        await new Promise((r) => setTimeout(r, 100));
+      }
       const { rows } = await db.query<{ comment: string | null }>(
         `SELECT shobj_description(oid, 'pg_database') AS comment
            FROM pg_database WHERE datname = current_database()`
@@ -1400,7 +1422,11 @@ async function restoreHoldingLock(
       } catch (error) {
         // psql can fail after the server committed (the connection lost
         // before the acknowledgment), and then the uploads must follow.
-        const committed = await carriesComment(dbName, statements.comment);
+        const committed = await carriesComment(
+          dbName,
+          statements.comment,
+          statements.session
+        );
         if (committed === false) throw error;
         if (committed === undefined) {
           const kept = uploadsStaging;

@@ -935,6 +935,47 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       ]);
     }, 120_000);
 
+    it('keeps the uploads following when the commit finishes after psql failed', async () => {
+      await resetLive();
+      // A psql that reports a failure while its session, right before the
+      // COMMIT, still runs and commits a moment later, as when psql dies
+      // after sending the COMMIT and the server finishes it.
+      const bin = fs.mkdtempSync(path.join(root, 'bin-'));
+      const input = path.join(bin, 'input.sql');
+      const realPsql = execFileSync('sh', ['-c', 'command -v psql'])
+        .toString()
+        .trim();
+      fs.writeFileSync(
+        path.join(bin, 'psql'),
+        `#!/bin/sh
+if [ "$1" = "--version" ]; then exec "${realPsql}" "$@"; fi
+cat > "${input}"
+sed 's/^COMMIT;$/SELECT pg_sleep(1.5);\\nCOMMIT;/' "${input}" | "${realPsql}" "$@" >/dev/null 2>&1 &
+n=0
+until "${realPsql}" "$@" -tAc "SELECT 1 FROM pg_stat_activity WHERE state = 'active' AND query = 'SELECT pg_sleep(1.5);'" | grep -q 1; do
+  n=$((n + 1)); [ $n -gt 200 ] && break; sleep 0.05
+done
+exit 2
+`,
+        { mode: 0o755 }
+      );
+      const savedPath = process.env.PATH;
+      process.env.PATH = `${bin}:${savedPath}`;
+      try {
+        const result = await backupService.performRestore(
+          restoredArchive('in-place-late-commit.tar.gz')
+        );
+
+        expect(result).toEqual({ success: true });
+      } finally {
+        process.env.PATH = savedPath;
+      }
+      expect(await liveRows()).toEqual(['restored']);
+      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+        'new.jpg',
+      ]);
+    }, 120_000);
+
     it('rolls back when the restore lock is lost after the whole dump was sent', async () => {
       await resetLive();
       // A psql that takes all of its input, COMMIT included, then waits to
