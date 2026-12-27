@@ -1076,3 +1076,15 @@ jest.mock('expo-screen-orientation', () => ({
   unlockAsync: jest.fn(() => Promise.resolve()),
   OrientationLock: { PORTRAIT_UP: 3, LANDSCAPE: 5 },
 }));
+
+// Social is off unless a test says otherwise: its status is a query, and most
+// screens that show a way into Social are rendered without a QueryClient.
+jest.mock('./src/hooks/useSocial', () => ({
+  useSocialStatus: () => ({
+    status: null,
+    isAvailable: false,
+    isLoading: false,
+    isError: false,
+    refetch: jest.fn(),
+  }),
+}));

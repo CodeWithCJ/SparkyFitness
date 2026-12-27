@@ -121,12 +121,16 @@ export function buildSettingsSearchIndex(
     bloodPressure: t('featureSettings.bloodPressure.title', {
       defaultValue: 'Blood pressure',
     }),
+    social: t('featureSettings.social.title', { defaultValue: 'Social' }),
     immunizations: t('featureSettings.immunizations.title', {
       defaultValue: 'Immunizations',
     }),
     symptoms: t('featureSettings.symptoms.title', { defaultValue: 'Symptoms' }),
     seasonal: t('featureSettings.seasonal.title', {
       defaultValue: 'Seasonal effects',
+    }),
+    repCounting: t('featureSettings.repCounting.title', {
+      defaultValue: 'Rep counting (beta)',
     }),
   };
 

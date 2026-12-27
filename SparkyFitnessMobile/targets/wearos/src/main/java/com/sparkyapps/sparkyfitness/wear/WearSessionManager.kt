@@ -1391,6 +1391,16 @@ class WearSessionManager private constructor(private val appContext: Context) :
     workoutStore.sensors = sensorsController
     workoutStore.checkInStore = checkInStore
     workoutStore.demoStore = demoStore
+    MotionRepRecorder(appContext, workoutStore) { setId, reps ->
+      val sessionId = workoutStore.plan.value?.sessionId ?: return@MotionRepRecorder
+      sendLiveOnly(
+        JSONObject()
+          .put("type", "liveReps")
+          .put("sessionId", sessionId)
+          .put("setId", setId)
+          .put("reps", reps)
+      )
+    }.start()
     recordingStore.session = this
     recordingStore.sensors = sensorsController
     recordingStore.checkInStore = checkInStore

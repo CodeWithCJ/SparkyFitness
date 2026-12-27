@@ -1050,6 +1050,7 @@ async function getExerciseBySourceAndSourceId(
 }
 
 interface ExerciseReferences {
+  guides?: string | number;
   entries: string;
   plans: string;
   presets: string;
@@ -1068,7 +1069,8 @@ async function otherExerciseReferences(exerciseId: string, userId: string) {
             WHERE a.exercise_id = $1 AND t.user_id != $2) AS plans,
          (SELECT count(*) FROM workout_preset_exercises e
             JOIN workout_presets p ON e.workout_preset_id = p.id
-            WHERE e.exercise_id = $1 AND p.user_id != $2) AS presets`,
+            WHERE e.exercise_id = $1 AND p.user_id != $2) AS presets,
+         (SELECT count(*) FROM exercise_movement_guides WHERE exercise_id = $1 AND user_id != $2) AS guides`,
       [exerciseId, userId]
     );
     return counts;
@@ -1122,7 +1124,8 @@ async function getExerciseDeletionImpact(
   const references = (counts: ExerciseReferences) =>
     Number(counts.entries) + Number(counts.plans) + Number(counts.presets);
   const currentUserReferences = references(own);
-  const otherUserReferences = references(other);
+  // Someone else's saved movement guide keeps the exercise too.
+  const otherUserReferences = references(other) + Number(other.guides ?? 0);
   return {
     exerciseEntriesCount: Number(own.entries) + Number(other.entries),
     workoutPlansCount: Number(own.plans) + Number(other.plans),
@@ -1290,6 +1293,24 @@ async function deleteExerciseAndDependencies(
         )
         .filter(Boolean);
 
+      // A planned workout can be linked to a synced one; release that first.
+      const linkedResult = await client.query(
+        `
+        SELECT id FROM exercise_entries
+        WHERE exercise_id = $1
+          AND user_id = $2
+          AND entry_date >= $3
+          AND workout_plan_assignment_id IS NOT NULL
+          AND calorie_link_id IS NOT NULL
+      `,
+        [exerciseId, userId, today]
+      );
+      const linkedIds = linkedResult.rows.map((row: { id: string }) => row.id);
+      if (linkedIds.length > 0) {
+        await lockCalorieLinkParticipantsWithClient(client, userId, linkedIds);
+        await clearCalorieLinksOfEntriesWithClient(client, userId, linkedIds);
+      }
+
       await client.query(
         `
         DELETE FROM exercise_entries
@@ -1399,7 +1420,28 @@ export { getDistinctMuscleGroups };
 export { searchExercises };
 export { searchExercisesPaginated };
 export { createExercise };
+async function restoreExerciseModalityIfBodyweight(
+  id: string,
+  userId: string,
+  previousModality: string | null | undefined
+): Promise<boolean> {
+  if (!previousModality) return false;
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `UPDATE exercises
+       SET modality = $1, updated_at = NOW()
+       WHERE id = $2 AND user_id = $3 AND modality = 'bodyweight_reps'`,
+      [previousModality, id, userId]
+    );
+    return (result.rowCount ?? 0) > 0;
+  } finally {
+    client.release();
+  }
+}
+
 export { updateExercise };
+export { restoreExerciseModalityIfBodyweight };
 export { deleteExercise };
 export { getRecentExercises };
 export { getTopExercises };
@@ -1421,6 +1463,7 @@ export default {
   searchExercisesPaginated,
   createExercise,
   updateExercise,
+  restoreExerciseModalityIfBodyweight,
   fillEmptyMuscles,
   deleteExercise,
   getRecentExercises,

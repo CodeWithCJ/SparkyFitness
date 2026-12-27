@@ -121,6 +121,7 @@ import heartRateZoneRoutesV2 from './routes/v2/heartRateZoneRoutes.js';
 import recipeImportRoutesV2 from './routes/v2/recipeImportRoutes.js';
 import foodProviderImageRoutesV2 from './routes/v2/foodProviderImageRoutes.js';
 import clinicalRecordRoutesV2 from './routes/v2/clinicalRecordRoutes.js';
+import googleTakeoutRoutesV2 from './routes/v2/googleTakeoutRoutes.js';
 import runProgramRoutesV2 from './routes/v2/runProgramRoutes.js';
 import fitnessTestRoutesV2 from './routes/v2/fitnessTestRoutes.js';
 import runGoalRoutesV2 from './routes/v2/runGoalRoutes.js';
@@ -132,6 +133,7 @@ import shoeRoutesV2 from './routes/v2/shoeRoutes.js';
 import bikeRoutesV2 from './routes/v2/bikeRoutes.js';
 import gymMachineRoutesV2 from './routes/v2/gymMachineRoutes.js';
 import plateInventoryRoutesV2 from './routes/v2/plateInventoryRoutes.js';
+import movementGuideRoutesV2 from './routes/v2/movementGuideRoutes.js';
 import weatherRoutesV2 from './routes/v2/weatherRoutes.js';
 import customReportRoutesV2 from './routes/v2/customReportRoutes.js';
 import webhookRoutesV2 from './routes/v2/webhookRoutes.js';
@@ -140,6 +142,7 @@ import routeRoutesV2 from './routes/v2/routeRoutes.js';
 import challengeRoutesV2 from './routes/v2/challengeRoutes.js';
 import dailyCompletenessRoutesV2 from './routes/v2/dailyCompletenessRoutes.js';
 import journalRoutesV2 from './routes/v2/journalRoutes.js';
+import socialRoutesV2 from './routes/v2/socialRoutes.js';
 import accountRoutesV2 from './routes/v2/accountRoutes.js';
 import accountPublicRoutesV2 from './routes/v2/accountPublicRoutes.js';
 import backupRoutes from './routes/backupRoutes.js';
@@ -630,6 +633,7 @@ export function createApp(): express.Express {
     'journal',
     'pregnancy',
     'symptoms',
+    'social',
   ]);
   app.use(['/uploads', '/api/uploads'], (req, res, next) => {
     // Match the path the way serve-static resolves it, not the way it was
@@ -971,6 +975,7 @@ export function createApp(): express.Express {
   app.use('/api/v2/recipe-imports', recipeImportRoutesV2);
   app.use('/api/v2/food-provider-images', foodProviderImageRoutesV2);
   app.use('/api/v2/clinical-records', clinicalRecordRoutesV2);
+  app.use('/api/v2/google-takeout', googleTakeoutRoutesV2);
   app.use('/api/v2/run-program', runProgramRoutesV2);
   app.use('/api/v2/fitness-tests', fitnessTestRoutesV2);
   app.use('/api/v2/run-goals', runGoalRoutesV2);
@@ -982,6 +987,7 @@ export function createApp(): express.Express {
   app.use('/api/v2/bikes', bikeRoutesV2);
   app.use('/api/v2/gym-machines', gymMachineRoutesV2);
   app.use('/api/v2/plate-inventory', plateInventoryRoutesV2);
+  app.use('/api/v2/exercise-movement-guides', movementGuideRoutesV2);
   app.use('/api/v2/weather', weatherRoutesV2);
   app.use('/api/v2/custom-reports', customReportRoutesV2);
   app.use('/api/v2/webhooks', webhookRoutesV2);
@@ -990,6 +996,7 @@ export function createApp(): express.Express {
   app.use('/api/v2/challenges', challengeRoutesV2);
   app.use('/api/v2/daily-completeness', dailyCompletenessRoutesV2);
   app.use('/api/v2/journal', journalRoutesV2);
+  app.use('/api/v2/social', socialRoutesV2);
   app.use('/api/workout-presets', workoutPresetRoutes);
   app.use('/api/workout-plan-templates', workoutPlanTemplateRoutes);
   app.use('/api/review', reviewRoutes);

@@ -31,6 +31,7 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
     var onHeartRateBatch: (([String: Any]) -> Void)?
     /// The reading on the wrist now. Live messages only, never queued.
     var onLiveHeartRate: (([String: Any]) -> Void)?
+    var onLiveReps: (([String: Any]) -> Void)?
     /// The wearer ended the workout on the watch.
     var onWorkoutStop: (([String: Any]) -> Void)?
     /// How hard the wearer rated a finished strength workout (1-10).
@@ -162,6 +163,8 @@ private class WatchSessionDelegateHandler: NSObject, WCSessionDelegate {
             onSetTimerStopped?(payload)
         case "heartRateBatch":
             onHeartRateBatch?(payload)
+        case "liveReps":
+            onLiveReps?(payload)
         case "liveHeartRate":
             onLiveHeartRate?(payload)
         case "workoutStop":
@@ -362,6 +365,7 @@ public class WatchConnectivityModule: Module {
             "onSetTimerStopped",
             "onHeartRateBatch",
             "onLiveHeartRate",
+            "onLiveReps",
             "onWorkoutStop",
             "onWorkoutEffort",
             "onWorkoutDiscard",
@@ -510,6 +514,14 @@ public class WatchConnectivityModule: Module {
                     return event
                 }
                 self.sendEvent("onHeartRateBatch", event)
+            }
+            self.delegateHandler.onLiveReps = { [weak self] payload in
+                guard let reps = (payload["reps"] as? NSNumber)?.intValue else { return }
+                self?.sendEvent("onLiveReps", [
+                    "sessionId": payload["sessionId"] as? String ?? "",
+                    "setId": payload["setId"] as? String ?? "",
+                    "reps": reps,
+                ])
             }
             self.delegateHandler.onLiveHeartRate = { [weak self] payload in
                 guard let bpm = (payload["bpm"] as? NSNumber)?.doubleValue,
