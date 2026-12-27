@@ -50,7 +50,7 @@ const sources = files.map((file) => fs.readFileSync(file, 'utf8')).join('\n');
 
 /** Files whose fields are filled in to add or import something, not settings. */
 const FORMS =
-  /(ServiceForm|AddExternalProviderForm|ProviderSpecificFields|EditProviderForm|GarminConnectSettings|DexcomRegionField|SyncRangeDialog|PasskeyReauthDialog|BulkImportDialog|DeleteMealTypeDialog|FamilyAccessManager|CustomNutrientsSettings|CustomCategoryManager|MealTypeManager|WaterContainerManager|WebhooksSettings|ApiSettings|CoachEditorDialog|ImportCSV|ImportFromCSV|ImportFit|CycleHistoryImport|HealthDataImportCSV|UnitSelector|FoodSearch|CookedWeightSection)/;
+  /(ServiceForm|AddExternalProviderForm|ProviderSpecificFields|EditProviderForm|GarminConnectSettings|DexcomRegionField|SyncRangeDialog|PasskeyReauthDialog|BulkImportDialog|DeleteMealTypeDialog|FamilyAccessManager|CustomNutrientsSettings|CustomCategoryManager|MealTypeManager|WaterContainerManager|WebhooksSettings|ApiSettings|CoachEditorDialog|ImportCSV|ImportFromCSV|ImportFit|CycleHistoryImport|HealthDataImportCSV|GoogleTakeoutImportDialog|UnitSelector|FoodSearch|CookedWeightSection)/;
 
 /** Single fields search does not list, and why. */
 const NOT_LISTED: Record<string, string> = {
