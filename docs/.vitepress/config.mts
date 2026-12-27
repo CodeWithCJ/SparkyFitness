@@ -162,6 +162,7 @@ export default defineConfig({
             { text: 'Water Intake', link: '/features/diary/water-intake' },
             { text: 'Caffeine', link: '/features/diary/caffeine' },
             { text: 'Estimated Blood Alcohol', link: '/features/diary/blood-alcohol' },
+            { text: 'Report Charts', link: '/features/diary/custom-report' },
             { text: 'Meals & Logging', link: '/features/diary/meals' },
             { text: 'Adding Food', link: '/features/diary/adding-food' },
             { text: 'Exercise Diary', link: '/features/diary/exercise' },

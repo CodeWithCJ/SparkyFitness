@@ -5,7 +5,10 @@ import {
   Line as SkiaLine,
   Rect,
 } from '@shopify/react-native-skia';
-import { type CompareSinceResponse, sinceChartData } from '@workspace/shared';
+import {
+  type CompareAnySinceResponse,
+  sinceChartData,
+} from '@workspace/shared';
 import { useTranslation } from 'react-i18next';
 import { CartesianChart, Line } from 'victory-native';
 import { useCSSVariable } from 'uniwind';
@@ -22,7 +25,7 @@ import {
 import { useEnergyUnit } from '../../hooks/useEnergyUnit';
 
 interface CompareSinceChartProps {
-  response: CompareSinceResponse;
+  response: CompareAnySinceResponse;
 }
 
 const CHART_HEIGHT = 200;

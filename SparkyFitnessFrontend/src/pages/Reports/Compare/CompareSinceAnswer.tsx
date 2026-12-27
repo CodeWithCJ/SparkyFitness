@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import type { CompareSinceResponse } from '@workspace/shared';
+import type { CompareAnySinceResponse } from '@workspace/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { CompareHowSure } from './CompareHowSure';
@@ -14,12 +14,16 @@ import {
 } from './compareSinceCopy';
 
 interface CompareSinceAnswerProps {
-  response: CompareSinceResponse;
+  response: CompareAnySinceResponse;
+  /** A line under the verdict, such as another dose change among the days. */
+  note?: string | null;
 }
 
 const CELL = 'py-1.5 pr-3 align-top';
 
-const StretchTable = ({ response }: CompareSinceAnswerProps) => {
+const StretchTable = ({
+  response,
+}: Pick<CompareSinceAnswerProps, 'response'>) => {
   const { t } = useTranslation();
   const { formatDateInUserTimezone, timeFormat, energyUnit } = usePreferences();
   const rows = sinceStretchRows(
@@ -116,7 +120,10 @@ const StretchTable = ({ response }: CompareSinceAnswerProps) => {
  * once there is an answer, the before-and-since table, the kept-up line and how
  * sure. One element, so it fills one cell of the page's two-column grid.
  */
-export const CompareSinceAnswer = ({ response }: CompareSinceAnswerProps) => {
+export const CompareSinceAnswer = ({
+  response,
+  note = null,
+}: CompareSinceAnswerProps) => {
   const { t } = useTranslation();
   const { formatDateInUserTimezone, timeFormat, energyUnit } = usePreferences();
   const { headline, detail } = sinceVerdictCopy(
@@ -127,10 +134,7 @@ export const CompareSinceAnswer = ({ response }: CompareSinceAnswerProps) => {
     energyUnit
   );
   const alreadyChanging = sinceAlreadyChangingLine(response, t);
-  const caveat = sinceCaveat(
-    { a: response.habit.key, b: response.outcome.key },
-    t
-  );
+  const caveat = sinceCaveat(response, t);
   const ok = response.result.status === 'ok';
   const regularity = ok ? sinceRegularityLine(response.result, t) : null;
 
@@ -147,6 +151,7 @@ export const CompareSinceAnswer = ({ response }: CompareSinceAnswerProps) => {
               {alreadyChanging}
             </p>
           )}
+          {note && <p className="mt-3 text-sm text-muted-foreground">{note}</p>}
           <p className="mt-3 text-xs text-muted-foreground">{caveat}</p>
         </CardContent>
       </Card>

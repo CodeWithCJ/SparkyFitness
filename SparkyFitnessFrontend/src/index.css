@@ -294,3 +294,24 @@
     transform: translate3d(var(--sway), 0, 0) rotate(90deg);
   }
 }
+
+/* The doctor report prints on its own: the app behind its dialog stays out. */
+.doctor-report-print {
+  display: none;
+}
+
+@media print {
+  body.printing-doctor-report {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  body.printing-doctor-report > :not(.doctor-report-print) {
+    display: none !important;
+  }
+
+  body.printing-doctor-report > .doctor-report-print {
+    display: block;
+  }
+}
