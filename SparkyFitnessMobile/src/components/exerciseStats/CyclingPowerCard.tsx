@@ -8,6 +8,7 @@ import {
   computeTimeInCyclingPowerZones,
   cyclingIntensity,
   cyclingPowerZoneFloors,
+  cyclingTestResult,
   estimateCyclingFtp,
   resolveCyclingFtp,
   summarizeCyclingPower,
@@ -20,6 +21,7 @@ import { usePreferences } from '../../hooks/usePreferences';
 import { usePowerCurve } from '../../hooks/usePowerCurve';
 import { useLatestMeasurementsOnOrBefore } from '../../hooks/useMeasurements';
 import { formatDateWithYear } from '../../utils/dayLabel';
+import CyclingFtpTest from './CyclingFtpTest';
 import { PowerStat, PowerThresholdEditor, PowerZoneList } from './PowerParts';
 
 interface CyclingPowerCardProps {
@@ -40,6 +42,7 @@ const RideCard: React.FC<
   const { latestMeasurements } = useLatestMeasurementsOnOrBefore({
     date: entryDate,
   });
+  const testResult = useMemo(() => cyclingTestResult(points), [points]);
   const resolved = resolveCyclingFtp(setWatts, estimateCyclingFtp(powerBests));
   const ftp = resolved?.watts ?? null;
   const zones = ftp ? computeTimeInCyclingPowerZones(points, ftp) : null;
@@ -171,6 +174,11 @@ const RideCard: React.FC<
           })}
         />
       ) : null}
+      <CyclingFtpTest
+        result={testResult}
+        setWatts={setWatts}
+        canSave={canSave}
+      />
     </View>
   );
 };

@@ -6794,6 +6794,17 @@
       "verticalOscillationMm": "Vertical Oscillation (mm)",
       "strideLengthCm": "Stride Length (cm)",
       "ridePower": {
+        "test": {
+          "title": "20-minute test",
+          "result": "Best 20 minutes of this ride: {{best}} W, which suggests a threshold power of {{watts}} W.",
+          "current": "This is your threshold power now.",
+          "use": "Use {{watts}} W",
+          "how": "How to do the test",
+          "needs": "This app cannot read a power meter itself. Record the ride on a watch or bike computer that does, then sync it.",
+          "warmUp": "Warm up: 15 to 20 minutes of easy riding, with a few short efforts.",
+          "effort": "Ride 20 minutes as hard as you can hold evenly, without stopping.",
+          "coolDown": "Cool down: 10 minutes or more of easy riding."
+        },
         "title": "Cycling Power",
         "intensity": "Intensity",
         "wattsPerKg": "Average W/kg",

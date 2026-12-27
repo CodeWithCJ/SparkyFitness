@@ -96,4 +96,18 @@ describe('ActivityCyclingPowerCard', () => {
     fireEvent.click(screen.getByTestId('activity-cycling-ftp-clear'));
     expect(mockSave).toHaveBeenCalledWith(null, expect.any(Function));
   });
+
+  it('offers the 20 minute result, and saves it only when asked', () => {
+    renderCard(track(1200, 256));
+    expect(mockSave).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('cycling-ftp-test-use'));
+    expect(mockSave).toHaveBeenCalledWith(243);
+  });
+
+  it('shows the steps but no result for a short ride', () => {
+    renderCard(track(600, 256));
+    expect(screen.queryByTestId('cycling-ftp-test-result')).toBeNull();
+    fireEvent.click(screen.getByTestId('cycling-ftp-test-how'));
+    expect(screen.getByTestId('cycling-ftp-test-steps')).toBeInTheDocument();
+  });
 });

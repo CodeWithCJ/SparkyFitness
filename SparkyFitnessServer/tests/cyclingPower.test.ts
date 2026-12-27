@@ -4,6 +4,7 @@ import {
   cyclingIntensity,
   cyclingPowerZoneFloors,
   cyclingPowerZoneIndex,
+  cyclingTestResult,
   estimateCyclingFtp,
   powerCurve,
   resolveCyclingFtp,
@@ -108,5 +109,21 @@ describe('cycling threshold', () => {
       source: 'estimated',
     });
     expect(resolveCyclingFtp(null, null)).toBeNull();
+  });
+});
+
+describe('20 minute test', () => {
+  it('suggests 95% of the best 20 minutes of the ride', () => {
+    const points = [...ride(600, 120), ...ride(1200, 256, 600)];
+    expect(cyclingTestResult(points)).toEqual({
+      bestWatts: 256,
+      ftpWatts: 243,
+    });
+  });
+
+  it('gives no result without 20 unbroken minutes', () => {
+    const paused = [...ride(700, 256), ...ride(700, 256, 1000)];
+    expect(cyclingTestResult(paused)).toBeNull();
+    expect(cyclingTestResult(ride(600, 256))).toBeNull();
   });
 });

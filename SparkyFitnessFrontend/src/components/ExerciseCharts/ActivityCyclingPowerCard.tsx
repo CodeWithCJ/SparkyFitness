@@ -7,6 +7,7 @@ import {
   computeTimeInCyclingPowerZones,
   cyclingIntensity,
   cyclingPowerZoneFloors,
+  cyclingTestResult,
   resolveCyclingFtp,
   summarizeCyclingPower,
   wattsPerKilogram,
@@ -18,6 +19,7 @@ import {
   PowerThresholdEditor,
   PowerZoneList,
 } from '@/components/ExerciseCharts/PowerParts';
+import { CyclingFtpTest } from '@/components/ExerciseCharts/CyclingFtpTest';
 import { useCyclingFtp } from '@/hooks/Settings/usePreferences';
 import {
   useCyclingFtpEstimate,
@@ -52,6 +54,7 @@ const CyclingPowerCard = ({
   const { watts: setWatts, isSaving, save } = useCyclingFtp();
   const estimate = useCyclingFtpEstimate();
   const weightKg = useWeightOnDay(entryDate);
+  const testResult = useMemo(() => cyclingTestResult(points), [points]);
   const resolved = resolveCyclingFtp(setWatts, estimate);
   const ftp = resolved?.watts ?? null;
   const zones = ftp ? computeTimeInCyclingPowerZones(points, ftp) : null;
@@ -134,6 +137,12 @@ const CyclingPowerCard = ({
           inputLabel={t('reports.activityReport.ridePower.threshold')}
           setLabel={t('reports.activityReport.ridePower.setThreshold')}
           changeLabel={t('reports.activityReport.ridePower.changeThreshold')}
+        />
+        <CyclingFtpTest
+          result={testResult}
+          setWatts={setWatts}
+          isSaving={isSaving}
+          save={save}
         />
       </CardContent>
     </Card>

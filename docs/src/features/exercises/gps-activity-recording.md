@@ -334,6 +334,16 @@ A ride with at least a minute of power adds a **Cycling Power** section on the c
 
 **Threshold power (FTP)** is your own value when you have set it. Otherwise it is estimated as 95% of your best 20 minutes on rides in the last 90 days, and the card says which day that ride was. With neither, no zones or intensity are shown. The zones and intensity on an older ride use your threshold as it is today. Cycling threshold power and running critical power are separate settings; neither is ever used for the other.
 
+### 20-minute test
+
+Under the ride's figures, **20-minute test** reads your threshold power from one hard effort. The app cannot read a power meter itself, so record the ride on a watch or bike computer that does, then sync it.
+
+| Control | What it does |
+| --- | --- |
+| Result line | Shown on any ride with 20 unbroken minutes of power: the best 20 minutes and 95% of it. |
+| **Use … W** | Saves that figure as your threshold power. Nothing changes unless you tap it. |
+| **How to do the test** | The steps: warm up 15 to 20 minutes, ride 20 minutes as hard as you can hold evenly, cool down. |
+
 ## Cadence and stride length
 
 For a run, the app also works out your **cadence** (steps per minute while you were moving) and **stride length** (distance divided by steps) from your phone's step count, so you can check your form. They show on the activity in your diary and on the summary screen after you save, in steps per minute (spm) and metres, or feet with the miles setting. Treadmill runs count as well as outdoor ones.

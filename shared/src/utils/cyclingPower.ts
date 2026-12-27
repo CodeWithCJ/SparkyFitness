@@ -12,7 +12,7 @@ import {
   timedSeries,
   weightedMean,
 } from './powerSeries.ts';
-import type { PowerSample } from './powerCurve.ts';
+import { powerCurve, type PowerSample } from './powerCurve.ts';
 
 export const MIN_CYCLING_FTP_WATTS = 50;
 export const MAX_CYCLING_FTP_WATTS = 600;
@@ -171,6 +171,27 @@ export function estimateCyclingFtp(
 export type ResolvedCyclingFtp =
   | { watts: number; source: 'set' }
   | { watts: number; source: 'estimated'; entryDate: string };
+
+export interface CyclingTestResult {
+  /** Best average power over 20 minutes of this ride. */
+  bestWatts: number;
+  /** The threshold power it suggests: 95% of that. */
+  ftpWatts: number;
+}
+
+/**
+ * What one ride says about threshold power, as the 20-minute test reads it.
+ * Null without 20 minutes of power, or when the result is out of range. It is
+ * only ever offered to the person, never saved by itself.
+ */
+export function cyclingTestResult(
+  points: readonly PowerSample[]
+): CyclingTestResult | null {
+  const best = powerCurve(points, [CYCLING_FTP_WINDOW_SECONDS])[0];
+  if (best === null || best === undefined) return null;
+  const ftpWatts = Math.round(best * CYCLING_FTP_FRACTION);
+  return isValidFtp(ftpWatts) ? { bestWatts: best, ftpWatts } : null;
+}
 
 /** The person's own threshold when set and in range, else the estimate. */
 export function resolveCyclingFtp(

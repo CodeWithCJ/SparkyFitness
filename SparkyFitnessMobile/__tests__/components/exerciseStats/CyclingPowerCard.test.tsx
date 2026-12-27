@@ -102,6 +102,17 @@ describe('CyclingPowerCard', () => {
     );
   });
 
+  it('offers the 20 minute result, and saves it only when asked', async () => {
+    const screen = renderCard(track(1200, 256));
+    expect(mockUpdatePreferences).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByTestId('ride-power-test-use'));
+    await waitFor(() =>
+      expect(mockUpdatePreferences.mock.calls[0]?.[0]).toEqual({
+        cycling_ftp_watts: 243,
+      })
+    );
+  });
+
   it('offers no editor on a server without the setting', () => {
     delete mockPreferences.cycling_ftp_watts;
     const screen = renderCard(track(600, 200));
