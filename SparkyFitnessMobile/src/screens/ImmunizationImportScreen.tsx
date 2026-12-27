@@ -4,7 +4,6 @@ import {
   ScrollView,
   Switch,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -17,6 +16,7 @@ import {
   planImmunizationImport,
   type ImmunizationImportRow,
 } from '@workspace/shared';
+import FormInput from '../components/FormInput';
 import CalendarSheet, {
   type CalendarSheetRef,
 } from '../components/CalendarSheet';
@@ -41,9 +41,6 @@ import { formatCalendarDay } from '../utils/dayLabel';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'ImmunizationImport'>;
-
-const INPUT_CLASS =
-  'bg-background border border-border rounded-xl px-3.5 py-2.5 text-sm text-text-primary';
 
 /** Reads a vaccine record with the user's AI and saves the vaccines they keep. */
 const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
@@ -316,12 +313,11 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
                     }`}
                   >
                     <View className="flex-1 mr-3 gap-1.5">
-                      <TextInput
+                      <FormInput
                         value={row.name}
                         onChangeText={(name) => edit(key, { name })}
                         maxLength={200}
                         editable={!isSaving}
-                        className={INPUT_CLASS}
                         accessibilityLabel={t('immunizations.import.nameFor', {
                           defaultValue: 'Vaccine name for {{name}}',
                           name: record.vaccine_name,
@@ -333,7 +329,7 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
                           setDatingKey(key);
                           dateSheet.current?.present();
                         }}
-                        className={INPUT_CLASS}
+                        className="flex-row items-center px-3 py-2.5 rounded-lg border border-border-subtle bg-raised min-h-11"
                         accessibilityRole="button"
                         accessibilityLabel={t('immunizations.import.dateFor', {
                           defaultValue: 'Date given for {{name}}',
@@ -341,7 +337,7 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
                         })}
                         accessibilityValue={{ text: row.date }}
                       >
-                        <Text className="text-sm text-text-primary">
+                        <Text className="text-base text-text-primary">
                           {row.date
                             ? formatCalendarDay(row.date)
                             : t('immunizations.notSet', {
