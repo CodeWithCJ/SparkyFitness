@@ -66,7 +66,9 @@ function asDose(value: unknown): number | null {
  * Which dates do not fit between the dated records printed just before and
  * after. Records mostly run oldest to newest or the other way round, but a
  * booklet starts over with each section, so a date is only suspect when its
- * neighbors run in the document's direction and it lies outside them.
+ * neighbors run in the document's direction and it lies outside them. The
+ * first and last date have one neighbor, so they are suspect when they go
+ * against the direction the next two dates run in.
  */
 function outOfOrder(dates: (string | null)[]): Set<number> {
   const dated = dates.flatMap((date, index) => (date ? [{ date, index }] : []));
@@ -75,16 +77,43 @@ function outOfOrder(dates: (string | null)[]): Set<number> {
     .map(({ date }, i) => date.localeCompare(dated[i]!.date));
   const rises = steps.filter((step) => step > 0).length;
   const falls = steps.filter((step) => step < 0).length;
+  // Oldest first, whichever way the document runs.
+  const run = falls > rises ? [...dated].reverse() : dated;
   const suspects = new Set<number>();
-  for (let i = 1; i < dated.length - 1; i += 1) {
-    const [before, after] =
-      falls > rises
-        ? [dated[i + 1]!.date, dated[i - 1]!.date]
-        : [dated[i - 1]!.date, dated[i + 1]!.date];
-    const { date, index } = dated[i]!;
+  for (let i = 1; i < run.length - 1; i += 1) {
+    const before = run[i - 1]!.date;
+    const after = run[i + 1]!.date;
+    const { date, index } = run[i]!;
     if (before <= after && (date < before || date > after)) suspects.add(index);
   }
+  if (run.length >= 3) {
+    const [first, second, third] = run as [Dated, Dated, Dated];
+    if (
+      first.date > second.date &&
+      second.date <= third.date &&
+      !suspects.has(second.index)
+    ) {
+      suspects.add(first.index);
+    }
+    const [last, previous, beforePrevious] = run.slice(-3).reverse() as [
+      Dated,
+      Dated,
+      Dated,
+    ];
+    if (
+      last.date < previous.date &&
+      beforePrevious.date <= previous.date &&
+      !suspects.has(previous.index)
+    ) {
+      suspects.add(last.index);
+    }
+  }
   return suspects;
+}
+
+interface Dated {
+  date: string;
+  index: number;
 }
 
 /**

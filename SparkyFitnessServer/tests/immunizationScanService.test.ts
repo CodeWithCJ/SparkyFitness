@@ -293,6 +293,13 @@ describe('normalizeImmunizations review reasons', () => {
     expect(suspects([...dates].reverse())).toEqual([1]);
   });
 
+  it('marks a misread year in the first or last row', () => {
+    const dates = ['2001-03-22', '2001-04-27', '2002-02-18', '2000-01-08'];
+    expect(suspects(dates)).toEqual([3]);
+    expect(suspects([...dates].reverse())).toEqual([0]);
+    expect(suspects(['2009-05-01', '2001-04-27', '2002-02-18'])).toEqual([0]);
+  });
+
   it('compares across an undated vaccine', () => {
     expect(
       suspects(['2001-04-27', null, '2004-01-08', '2002-02-18', '2003-07-23'])
