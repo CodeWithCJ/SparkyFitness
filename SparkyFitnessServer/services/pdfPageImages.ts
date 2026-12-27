@@ -1,15 +1,15 @@
-import { setImmediate as nextTick } from 'node:timers/promises';
-import {
-  getDocumentProxy,
-  inspectPages,
-  renderPageAsImage,
-  type PageInspection,
-} from 'unpdf';
+import { fork } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import type { RenderRequest } from './pdfPageImages.child.js';
 
 /**
  * Renders the scanned pages of a PDF to JPEG, for AI providers that take
  * images but not PDFs. A page with a proper text layer is left out: its text
  * is exact and already goes along as text.
+ *
+ * The PDF is a stranger's file and drawing a page cannot be interrupted, so
+ * the work is done in a child process with a time and a memory limit.
  */
 
 export interface PdfPageImage {
@@ -25,82 +25,100 @@ export type PdfPageImagesResult =
   | { kind: 'too_many'; hasVisibleText: boolean }
   | { kind: 'failed' };
 
+export interface RenderLimits {
+  timeoutMs: number;
+  maxMemoryBytes: number;
+}
+
 // Anthropic lowers its size limit per image past 20 images in one request.
 export const MAX_SCANNED_PAGES = 20;
 // Gemini refuses an inline request over about 20 MB, prompt included.
 const MAX_TOTAL_BASE64_CHARS = 15_000_000;
-// The long edge the dispatcher caps images at, so no page is resized twice.
-const PAGE_LONG_EDGE_PX = 2048;
-const JPEG_QUALITY = 0.85;
-// The same 50 megapixels a photo may have. pdf.js leaves a larger image out.
-const MAX_EMBEDDED_IMAGE_PIXELS = 50_000_000;
-// Rendering runs on the server's only thread. A page takes about 0.3 s; this
-// stops a document built to be slow, between two pages.
-const RENDER_BUDGET_MS = 30_000;
-// Above a logo or a letterhead, below a card pasted into a page.
-const MIN_SCAN_COVERAGE = 0.3;
+// A page takes about 0.3 s, so 20 of them fit with room for a slow machine.
+const DEFAULT_LIMITS: RenderLimits = {
+  timeoutMs: 30_000,
+  maxMemoryBytes: 1024 * 1024 * 1024,
+};
+const MEMORY_CHECK_MS = 100;
+// How many PDFs are rendered at once; the others wait for their turn.
+const MAX_CONCURRENT = 2;
+const LINUX_PAGE_BYTES = 4096;
 
-const visibleTextLength = (page: PageInspection): number =>
-  page.textLength - page.invisibleTextLength;
+const CHILD_PATH = fileURLToPath(
+  new URL('./pdfPageImages.child.ts', import.meta.url)
+);
 
-/**
- * A page is a scan when images cover much of it, or when it has no real text
- * but could still show something: any image, or anything at all in a document
- * without text (letters drawn as shapes). An empty back page of a digital
- * document is not one.
- */
-const isScannedPage = (page: PageInspection, hasVisibleText: boolean) =>
-  page.imageCoverage >= MIN_SCAN_COVERAGE ||
-  (visibleTextLength(page) <= 0 && (page.imageCount > 0 || !hasVisibleText));
+let running = 0;
+const waiting: (() => void)[] = [];
 
-export async function renderScannedPages(
-  base64: string
-): Promise<PdfPageImagesResult> {
-  let pdf: Awaited<ReturnType<typeof getDocumentProxy>> | undefined;
+async function withSlot<T>(work: () => Promise<T>): Promise<T> {
+  if (running < MAX_CONCURRENT) running += 1;
+  else await new Promise<void>((resolve) => waiting.push(resolve));
   try {
-    pdf = await getDocumentProxy(
-      new Uint8Array(Buffer.from(base64, 'base64')),
-      { maxImageSize: MAX_EMBEDDED_IMAGE_PIXELS }
-    );
-    const deadline = Date.now() + RENDER_BUDGET_MS;
-    const { pages } = await inspectPages(pdf);
-    const hasVisibleText = pages.some((page) => visibleTextLength(page) > 0);
-    const scanned = pages.flatMap((page, index) =>
-      isScannedPage(page, hasVisibleText) ? [index + 1] : []
-    );
-    if (scanned.length > MAX_SCANNED_PAGES) {
-      return { kind: 'too_many', hasVisibleText };
-    }
-
-    const images: PdfPageImage[] = [];
-    let total = 0;
-    for (const pageNumber of scanned) {
-      if (Date.now() > deadline) return { kind: 'failed' };
-      const page = await pdf.getPage(pageNumber);
-      const { width, height } = page.getViewport({ scale: 1 });
-      const jpeg = await renderPageAsImage(pdf, pageNumber, {
-        canvasImport: () => import('@napi-rs/canvas'),
-        ...(width > height
-          ? { width: PAGE_LONG_EDGE_PX }
-          : { height: PAGE_LONG_EDGE_PX }),
-        format: 'jpeg',
-        quality: JPEG_QUALITY,
-      });
-      page.cleanup();
-      const image = Buffer.from(jpeg).toString('base64');
-      total += image.length;
-      if (total > MAX_TOTAL_BASE64_CHARS) {
-        return { kind: 'too_many', hasVisibleText };
-      }
-      images.push({ pageNumber, base64: image, mimeType: 'image/jpeg' });
-      // Lets other requests in between two pages.
-      await nextTick();
-    }
-    return { kind: 'images', images, totalPages: pages.length };
-  } catch {
-    // Also when the canvas binary is missing on this platform.
-    return { kind: 'failed' };
+    return await work();
   } finally {
-    await pdf?.loadingTask.destroy().catch(() => undefined);
+    // A waiting PDF takes over the slot; otherwise it is free again.
+    const next = waiting.shift();
+    if (next) next();
+    else running -= 1;
   }
+}
+
+/** Memory a process holds. Null off Linux, where only the time limit applies. */
+async function residentBytes(pid: number): Promise<number | null> {
+  try {
+    const statm = await readFile(`/proc/${pid}/statm`, 'utf8');
+    return Number(statm.split(' ')[1]) * LINUX_PAGE_BYTES;
+  } catch {
+    return null;
+  }
+}
+
+function renderInChild(
+  request: RenderRequest,
+  { timeoutMs, maxMemoryBytes }: RenderLimits
+): Promise<PdfPageImagesResult> {
+  return new Promise((resolve) => {
+    const child = fork(CHILD_PATH, {
+      // None of the server's environment, which holds its secrets.
+      env: { NODE_ENV: 'production' },
+      execArgv: ['--max-old-space-size=512'],
+      serialization: 'advanced',
+      stdio: 'ignore',
+    });
+    const finish = (result: PdfPageImagesResult) => {
+      clearTimeout(timer);
+      clearInterval(memoryCheck);
+      child.kill('SIGKILL');
+      resolve(result);
+    };
+    const failed = () => finish({ kind: 'failed' });
+    const timer = setTimeout(failed, timeoutMs);
+    const memoryCheck = setInterval(async () => {
+      const bytes = child.pid ? await residentBytes(child.pid) : null;
+      if (bytes !== null && bytes > maxMemoryBytes) failed();
+    }, MEMORY_CHECK_MS);
+    child.once('message', (result) => finish(result as PdfPageImagesResult));
+    child.once('error', failed);
+    child.once('exit', failed);
+    child.send(request, (error) => {
+      if (error) failed();
+    });
+  });
+}
+
+export function renderScannedPages(
+  base64: string,
+  limits: RenderLimits = DEFAULT_LIMITS
+): Promise<PdfPageImagesResult> {
+  return withSlot(() =>
+    renderInChild(
+      {
+        pdf: Buffer.from(base64, 'base64'),
+        maxScannedPages: MAX_SCANNED_PAGES,
+        maxTotalBase64Chars: MAX_TOTAL_BASE64_CHARS,
+      },
+      limits
+    )
+  );
 }

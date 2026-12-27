@@ -72,4 +72,29 @@ describe('renderScannedPages', () => {
       await renderScannedPages(Buffer.from('nope').toString('base64'))
     ).toEqual({ kind: 'failed' });
   });
+
+  it('ends a render that takes too long or too much memory', async () => {
+    const pdf = buildPdf([{ jpeg: scan }]);
+    const limits = { timeoutMs: 30_000, maxMemoryBytes: 2 ** 30 };
+
+    expect(await renderScannedPages(pdf, { ...limits, timeoutMs: 1 })).toEqual({
+      kind: 'failed',
+    });
+    if (process.platform === 'linux') {
+      expect(
+        await renderScannedPages(pdf, { ...limits, maxMemoryBytes: 1 })
+      ).toEqual({ kind: 'failed' });
+    }
+  });
+
+  it('serves every PDF when more arrive than run at once', async () => {
+    const pdf = buildPdf([{ jpeg: scan }, { jpeg: scan }]);
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () => renderScannedPages(pdf))
+    );
+
+    expect(results.map((result) => result.kind)).toEqual(
+      Array(4).fill('images')
+    );
+  });
 });
