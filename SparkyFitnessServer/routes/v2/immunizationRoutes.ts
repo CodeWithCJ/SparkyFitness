@@ -95,8 +95,8 @@ const notFound = (res: Response) =>
  *       Nothing is saved. The record is read in memory and the vaccines found
  *       are returned for review, each flagged when the same vaccine on the same
  *       day is already recorded (a second shot of the same vaccine that day with a
- *       different lot or dose is not flagged). A PDF must have a text layer; a scanned PDF is
- *       rejected and should be sent as a photo instead.
+ *       different lot or dose is not flagged). The scanned pages of a PDF (up to 20) go to
+ *       the provider as images, together with the PDF's text.
  *     tags: [Wellness & Metrics]
  *     security: [{ cookieAuth: [] }]
  *     requestBody:

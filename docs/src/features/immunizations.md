@@ -35,6 +35,8 @@ Each row shows the vaccine and the dose number, the date it was given, who gave 
 
 ## Importing
 
+**Import from a record** reads digital and scanned PDFs, and photos. A scanned PDF can have up to 20 scanned pages, and it needs an AI service that can read images. Handwriting is harder to read than print: a stronger AI model gets more dates right.
+
 Both import dialogs show what they read before anything is saved. Check each row, then confirm. Nothing is saved until you confirm, and the file is not kept.
 
 **Settings → Features → Immunizations** hides the tab while it is off. Your records stay.

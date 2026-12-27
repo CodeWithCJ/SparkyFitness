@@ -206,6 +206,8 @@ describe('extractImmunizations', () => {
     expect(options?.logLabel).toBe('Immunization scan');
     // A one-line vaccine PDF must not be refused as a scan.
     expect(options?.minPdfTextChars).toBe(20);
+    // Booklets are often scans, so their pages go along as images.
+    expect(options?.sendScannedPages).toBe(true);
   });
 
   it('hands the day it was given to the normalizer', async () => {

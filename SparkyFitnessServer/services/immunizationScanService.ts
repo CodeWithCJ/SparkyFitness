@@ -131,6 +131,8 @@ export async function extractImmunizations(
     items: 'vaccines',
     logLabel: 'Immunization scan',
     minPdfTextChars: MIN_VACCINE_PDF_TEXT_CHARS,
+    // Vaccination booklets are often scans with handwritten dates.
+    sendScannedPages: true,
   });
   if (!read.success) return read;
   const extraction = normalizeImmunizations(read.json, today);
