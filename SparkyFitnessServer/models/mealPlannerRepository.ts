@@ -247,10 +247,10 @@ export function markPlannerRowLogged(
 }
 
 /**
- * Whether a planner line already has a diary entry on a date: through the
- * planner (its link is set, and it logs on the planned date) or through the
- * older day logger (its diary entries carry the line's id). Logging the same
- * line to a different date is not a duplicate.
+ * Whether the planner already logged a line on a date (its link is set, and it
+ * logs on the planned date). Logging the same line to a different date is not
+ * a duplicate. The older day logger keeps no link on its diary entries, so a
+ * line it logged cannot be recognised here.
  */
 export function plannerLineLoggedOn(
   userId: string,
@@ -265,10 +265,7 @@ export function plannerLineLoggedOn(
            AND plan_date = $3::date
            AND (logged_food_entry_id IS NOT NULL
                 OR logged_food_entry_meal_id IS NOT NULL)
-       UNION ALL
-       SELECT 1 FROM food_entries
-         WHERE meal_plan_id = $1 AND user_id = $2 AND entry_date = $3::date
-       LIMIT 1`,
+         LIMIT 1`,
       [id, userId, date]
     );
     return (result.rowCount ?? 0) > 0;

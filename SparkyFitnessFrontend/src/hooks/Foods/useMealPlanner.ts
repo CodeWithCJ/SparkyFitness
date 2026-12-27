@@ -12,6 +12,7 @@ import type {
 } from '@workspace/shared';
 
 const accountMarkerKey = ['mealPlannerAccountMarker'] as const;
+let shopRequestSequence = 0;
 
 export const mealPlannerKeys = {
   all: ['mealPlanner'] as const,
@@ -132,7 +133,9 @@ export function useMealPlannerMutations() {
     // clears the whole query cache, which removes this marker, and that holds
     // whether or not the planner is still mounted.
     onMutate: () => {
-      const marker = {};
+      // A number, so structural sharing cannot keep an equal marker from an
+      // earlier request.
+      const marker = ++shopRequestSequence;
       queryClient.setQueryData(accountMarkerKey, marker);
       return { marker };
     },
