@@ -293,7 +293,60 @@ async function getRoutineForDay(
   }
 }
 
+/** A routine with its schedule, and the day it was first answered (null: never). */
+export interface RoutineAnswerCategory extends RoutineCategoryRow {
+  first_answer_date: string | null;
+}
+
+/** Every routine, and every answer (yes or no) to any of them in from..to. */
+async function getRoutineAnswers(
+  userId: string,
+  from: string,
+  to: string
+): Promise<{
+  routines: RoutineAnswerCategory[];
+  answers: RoutineMeasurementRow[];
+}> {
+  const client = await getClient(userId);
+  try {
+    const categoriesResult = await client.query(
+      `SELECT c.id, c.name, c.display_name, c.is_routine, c.routine_group,
+              c.notes, c.schedule_type, c.schedule_days_of_week,
+              c.schedule_interval_days,
+              c.schedule_start_date::TEXT AS schedule_start_date,
+              c.reminder_times,
+              (SELECT MIN(m.entry_date)::TEXT FROM custom_measurements m
+                WHERE m.user_id = $1 AND m.category_id = c.id)
+                AS first_answer_date
+       FROM custom_categories c
+       WHERE c.user_id = $1
+         AND c.is_routine = true
+         AND c.data_type = 'boolean'
+         AND c.name <> ALL($2::text[])
+       ORDER BY c.name ASC`,
+      [userId, OWNER_ONLY_CUSTOM_CATEGORY_NAMES]
+    );
+    const routines = categoriesResult.rows as RoutineAnswerCategory[];
+    if (routines.length === 0) return { routines, answers: [] };
+    const answersResult = await client.query(
+      `SELECT category_id, entry_date::TEXT AS entry_date, value
+       FROM custom_measurements
+       WHERE user_id = $1
+         AND category_id = ANY($2::uuid[])
+         AND entry_date BETWEEN $3 AND $4`,
+      [userId, routines.map((routine) => routine.id), from, to]
+    );
+    return {
+      routines,
+      answers: answersResult.rows as RoutineMeasurementRow[],
+    };
+  } finally {
+    client.release();
+  }
+}
+
 export {
+  getRoutineAnswers,
   listHabits,
   upsertHabitLog,
   getHabitHistory,
@@ -301,6 +354,7 @@ export {
   getRoutineForDay,
 };
 export default {
+  getRoutineAnswers,
   listHabits,
   upsertHabitLog,
   getHabitHistory,
