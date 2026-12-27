@@ -1430,6 +1430,10 @@ async function restoreHoldingLock(
       );
     }
     const staged = uploadsStaging;
+    // How an operator tells that the live database is still this restore's.
+    const manualMove = committedComment
+      ? `Move them in by hand only while the database comment still reads "${committedComment}".`
+      : `Move them in by hand only while ${retiredDb} is the newest ${dbName}_pre_restore_* database.`;
     // Past the database change, a failure leaves the staged uploads for an
     // operator instead of removing them.
     uploadsStaging = undefined;
@@ -1443,7 +1447,7 @@ async function restoreHoldingLock(
       await resetPool();
     } catch (error) {
       throw new Error(
-        `The database was restored, but resetting the connection pools failed, so the uploads were not moved. The restored uploads are in ${staged}; the previous ones are still in place.${committedComment ? ` Move them in by hand only while the database comment still reads "${committedComment}".` : ''}`,
+        `The database was restored, but resetting the connection pools failed, so the uploads were not moved. The restored uploads are in ${staged}; the previous ones are still in place. ${manualMove}`,
         { cause: error }
       );
     }
@@ -1459,7 +1463,7 @@ async function restoreHoldingLock(
         : undefined;
       if (!relocked) {
         throw new Error(
-          `The database was restored, but the connection holding the restore lock was lost and the lock could not be taken back for this restore, so the uploads were not moved. The restored uploads are in ${staged}; the previous ones are still in place. Move them in by hand only while the database comment still reads "${committedComment}".`
+          `The database was restored, but the connection holding the restore lock was lost and the lock could not be taken back for this restore, so the uploads were not moved. The restored uploads are in ${staged}; the previous ones are still in place. ${manualMove}`
         );
       }
       log('warn', 'Took the restore lock back after its connection was lost.');

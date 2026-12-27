@@ -604,6 +604,10 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain(staged[0]);
       expect(result.error).toContain('resetting the connection pools failed');
+      // Names the database the swap retired, so an operator can tell it is
+      // still the latest restore before moving the uploads in.
+      expect(result.error).toContain(`while ${DB_NAME}_pre_restore_`);
+      expect(result.error).toContain('is the newest');
       expect(await liveRows()).toEqual(['restored']);
       expect(staged).toHaveLength(1);
       expect(
