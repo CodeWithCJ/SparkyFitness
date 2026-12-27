@@ -10,7 +10,8 @@ import { reactClickToComponent } from 'vite-plugin-react-click-to-component';
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   const backendHost = process.env.VITE_BACKEND_HOST || 'localhost';
-  const target = `http://${backendHost}:3010`;
+  const backendPort = process.env.VITE_BACKEND_PORT || '3010';
+  const target = `http://${backendHost}:${backendPort}`;
   const localesDir = path.resolve(__dirname, 'public/locales');
   const availableLocales = fs.existsSync(localesDir)
     ? fs
