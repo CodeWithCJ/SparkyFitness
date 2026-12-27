@@ -14,6 +14,7 @@ import { getMealById } from '../models/mealRepository.js';
 import {
   deletePlannerRow,
   getPlannerRow,
+  getActivePlanCoverage,
   getRepeatingPlanLines,
   insertPlannerRows,
   listPlannerRows,
@@ -504,11 +505,16 @@ export async function fillFromRepeatingPlan(
       'Repeating plan not found.'
     );
   }
-  return addPlannerLines(
-    userId,
-    linesFromRepeatingPlan(lines, start, end),
-    actorId
+  // An active plan already writes its own diary entries for its dates, so
+  // planning those dates again would make Log day count the meals twice.
+  const covered = await getActivePlanCoverage(userId, templateId, actorId);
+  const planned = linesFromRepeatingPlan(lines, start, end).filter(
+    (line) =>
+      !covered ||
+      line.plan_date < covered.start ||
+      (covered.end !== null && line.plan_date > covered.end)
   );
+  return addPlannerLines(userId, planned, actorId);
 }
 
 /**

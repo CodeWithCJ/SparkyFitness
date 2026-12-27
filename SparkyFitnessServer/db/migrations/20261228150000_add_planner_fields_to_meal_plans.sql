@@ -44,3 +44,12 @@ ALTER TABLE public.meal_plans ADD CONSTRAINT meal_plans_variant_id_fkey
 
 CREATE INDEX IF NOT EXISTS idx_meal_plans_user_plan_date
     ON public.meal_plans (user_id, plan_date);
+
+-- The two diary links are ON DELETE SET NULL, so without these indexes each
+-- deleted food_entries or food_entry_meals row scans all of meal_plans.
+CREATE INDEX IF NOT EXISTS idx_meal_plans_logged_food_entry_id
+    ON public.meal_plans (logged_food_entry_id)
+    WHERE logged_food_entry_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_meal_plans_logged_food_entry_meal_id
+    ON public.meal_plans (logged_food_entry_meal_id)
+    WHERE logged_food_entry_meal_id IS NOT NULL;

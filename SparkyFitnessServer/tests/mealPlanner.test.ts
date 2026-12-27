@@ -19,6 +19,7 @@ vi.mock('../models/mealPlannerRepository.js', () => ({
   markPlannerRowLogged: vi.fn(),
   plannerLineLoggedOn: vi.fn().mockResolvedValue(false),
   getRepeatingPlanLines: vi.fn(),
+  getActivePlanCoverage: vi.fn().mockResolvedValue(null),
 }));
 vi.mock('../models/mealRepository.js', () => ({ getMealById: vi.fn() }));
 vi.mock('../models/foodRepository.js', () => ({
@@ -365,6 +366,33 @@ describe('mealPlannerService', () => {
     await expect(
       service.fillFromRepeatingPlan('owner', 'tpl', '2026-12-01', '2026-12-07')
     ).rejects.toMatchObject({ code: 'TEMPLATE_NOT_FOUND' });
+  });
+
+  it('skips the dates an active repeating plan already covers', async () => {
+    vi.mocked(repo.getRepeatingPlanLines).mockResolvedValue([
+      {
+        day_of_week: 0,
+        meal_type_id: 'mt',
+        item_type: 'meal',
+        meal_id: 'm1',
+        food_id: null,
+        variant_id: null,
+        quantity: null,
+        unit: null,
+      },
+    ]);
+    vi.mocked(repo.getActivePlanCoverage).mockResolvedValue({
+      start: '2026-12-01',
+      end: null,
+    });
+    const added = await service.fillFromRepeatingPlan(
+      'owner',
+      'tpl',
+      '2026-12-01',
+      '2026-12-31'
+    );
+    expect(added).toEqual([]);
+    vi.mocked(repo.getActivePlanCoverage).mockResolvedValue(null);
   });
 });
 

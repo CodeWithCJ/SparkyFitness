@@ -273,6 +273,30 @@ export function plannerLineLoggedOn(
 }
 
 /**
+ * The dates an active repeating plan already writes to the diary: from its
+ * start date to its end date (open-ended when it has none). Null when the
+ * plan is not active or not this person's.
+ */
+export function getActivePlanCoverage(
+  userId: string,
+  templateId: string,
+  actorId?: string
+): Promise<{ start: string; end: string | null } | null> {
+  return withClient(userId, actorId, async (client) => {
+    const result = await client.query(
+      `SELECT to_char(start_date, 'YYYY-MM-DD') AS start,
+              to_char(end_date, 'YYYY-MM-DD') AS "end"
+         FROM meal_plan_templates
+        WHERE id = $1 AND user_id = $2 AND is_active = TRUE`,
+      [templateId, userId]
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return { start: String(row.start), end: textOrNull(row.end) };
+  });
+}
+
+/**
  * A repeating plan's weekday lines, or null when the plan is not this
  * person's.
  */
