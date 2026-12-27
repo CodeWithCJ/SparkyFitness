@@ -34,6 +34,7 @@ import {
   setExerciseEntryEffortRequestSchema,
   setExerciseEntryVo2EstimateRequestSchema,
   setCalorieLinkRequestSchema,
+  createLoggedWorkoutRequestSchema,
   EXERCISE_IMPORT_MAX_ROWS,
   EXERCISE_ENTRY_MAX_SETS,
   EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS,
@@ -48,6 +49,7 @@ import exerciseCalorieLinkService, {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+import { createLoggedWorkoutForEntry } from '../services/loggedWorkoutForEntryService.js';
 const router = express.Router();
 const exerciseImportRateLimiter = createUserRateLimiter(5, 10 * 60_000);
 const enforceExerciseImportRateLimit: express.RequestHandler = (
@@ -1782,6 +1784,60 @@ const sendCalorieLinkError = (
   }
   next(error);
 };
+
+/**
+ * @swagger
+ * /exercise-entries/{id}/logged-workout:
+ *   post:
+ *     summary: Add exercises to a synced workout
+ *     tags: [Fitness & Workouts]
+ *     description: >
+ *       Creates a logged workout session on the synced workout's day and links
+ *       the two in one transaction. A repeat with the same client id answers
+ *       200 with the session already made.
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       201:
+ *         description: Created and linked.
+ *       200:
+ *         description: Already created by an earlier request.
+ *       400:
+ *         description: The entry is not a synced workout.
+ *       409:
+ *         description: The synced workout is already linked.
+ */
+router.post(
+  '/:id/logged-workout',
+  authenticate,
+  demoGuard,
+  async (req, res, next) => {
+    const { id } = req.params;
+    if (!id || typeof id !== 'string' || !isValidUuid(id)) {
+      return res.status(400).json({
+        error: 'Exercise Entry ID is required and must be a valid UUID.',
+      });
+    }
+    const parsed = createLoggedWorkoutRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.message });
+    }
+    try {
+      const { session, replayed } = await createLoggedWorkoutForEntry(
+        req.userId,
+        req.originalUserId || req.userId,
+        id,
+        parsed.data
+      );
+      res.status(replayed ? 200 : 201).json(session);
+    } catch (error) {
+      sendCalorieLinkError(error, res, next);
+    }
+  }
+);
 
 router.get(
   '/:id/calorie-link/suggestions',

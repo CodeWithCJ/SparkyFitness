@@ -1620,7 +1620,8 @@
       "linkError": "Failed to link the workouts.",
       "unlinked": "Workouts unlinked. Each counts its own calories again.",
       "unlinkError": "Failed to unlink the workouts.",
-      "loadError": "Could not load synced workouts."
+      "loadError": "Could not load synced workouts.",
+      "replaceWarning": "This replaces the current link. The workout linked now is shown and counted on its own again."
     },
     "editExerciseEntryDialog": {
       "setLabel": "Set",
@@ -1969,6 +1970,46 @@
       "empty": "No alternatives found",
       "retry": "Retry",
       "catalogUnavailable": "Free Exercise DB is unavailable, so only your library is shown."
+    },
+    "linkedWorkout": {
+      "bpm": "{{value}} bpm",
+      "editLink": "Edit link",
+      "groupExercises": "Exercises and sets",
+      "groupRoute": "Time, distance and route",
+      "groupHeartRate": "Heart rate",
+      "hasRoute": "route",
+      "thisWorkout": "This workout",
+      "noOverlap": "These two do not overlap in time. Check they are the same workout.",
+      "takeFrom": "Take from",
+      "added": "Added automatically",
+      "partSets": "Sets",
+      "partHeartRate": "Heart rate",
+      "partCalories": "Calories",
+      "givesNothing": "Not used",
+      "showEntries": "View linked entries",
+      "hideEntries": "Hide linked entries",
+      "partExercises": "Exercises",
+      "partTime": "Time",
+      "partDistance": "Distance",
+      "chip_one": "{{count}} linked entry",
+      "chip_other": "{{count}} linked entries",
+      "avgHeartRate": "{{value}} avg HR",
+      "more": "More",
+      "originals": "Original entries",
+      "shownAsOne": "Shown as one workout",
+      "sets_one": "{{count}} set",
+      "sets_other": "{{count}} sets",
+      "editEntry": "Edit {{name}}",
+      "deleteEntry": "Delete {{name}}"
+    },
+    "addToSynced": {
+      "title": "Add exercises",
+      "description": "Saved as your own workout and linked to the synced one. Calories stay as the watch measured them.",
+      "template": "Start from a template",
+      "noTemplate": "No template",
+      "save": "Add to workout",
+      "success": "Exercises added.",
+      "error": "Failed to add the exercises."
     }
   },
   "workoutPresetsManager": {
@@ -10153,7 +10194,8 @@
     "activityLogs": {
       "strength": "Strength Workout Activity Logs",
       "cardio": "Cardio & GPS Activity Maps",
-      "all": "Workout Activity History & Maps"
+      "all": "Workout Activity History & Maps",
+      "showMore": "Show more workouts ({{count}} left)"
     }
   },
   "exerciseDisplayNames": {

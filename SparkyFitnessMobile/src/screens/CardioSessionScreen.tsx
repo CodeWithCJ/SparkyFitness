@@ -119,9 +119,12 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
                 cardioSessionDetailQueryKey('entry', session.id)
               );
               navigation.replace('ActivityDetail', {
-                session: cached
-                  ? { ...diaryEntry, notes: cached.notes }
-                  : diaryEntry,
+                // A linked workout can show another copy's recording; its
+                // notes stay with that copy.
+                session:
+                  cached && diaryEntry.id === session.id
+                    ? { ...diaryEntry, notes: cached.notes }
+                    : diaryEntry,
               });
             },
             accessibilityLabel: t('activityDetail.accessibility.edit', {

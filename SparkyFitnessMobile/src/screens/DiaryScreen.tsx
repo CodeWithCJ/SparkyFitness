@@ -714,7 +714,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     activePlans,
   ]);
 
-  const openWorkout = (session: ExerciseSessionResponse) => {
+  const openWorkout = (
+    session: ExerciseSessionResponse,
+    recording?: ExerciseSessionResponse
+  ) => {
     if (session.type === 'preset') {
       // The live workout's surface is the active screen; detail is
       // for reviewing past or planned sessions.
@@ -737,6 +740,28 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
           }),
         });
         return;
+      }
+      // A linked workout shows the map and charts of the copy that recorded
+      // them; Edit still opens the copy the row stands for.
+      if (
+        recording?.type === 'individual' &&
+        // Not for a logged strength exercise, which opens with its sets.
+        cardioSessionFromDiaryEntry(session, distanceUnit, {
+          allowInApp: true,
+        }) &&
+        ((recording.distance ?? 0) > 0 || recording.avg_heart_rate != null)
+      ) {
+        const recorded = cardioSessionFromDiaryEntry(recording, distanceUnit, {
+          allowInApp: true,
+        });
+        if (recorded) {
+          navigation.navigate('CardioSession', {
+            session: recorded,
+            distanceUnit,
+            diaryEntry: session,
+          });
+          return;
+        }
       }
       const synced = cardioSessionFromDiaryEntry(session, distanceUnit);
       if (synced) {
