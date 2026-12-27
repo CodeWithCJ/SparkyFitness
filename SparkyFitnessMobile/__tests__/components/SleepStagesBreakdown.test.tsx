@@ -172,4 +172,43 @@ describe('SleepStagesBreakdown', () => {
       expect(queryByTestId('sleep-stage-asleep')).toBeNull();
     });
   });
+
+  test('restlessness is listed with its time and no share of the night', () => {
+    const { getByTestId, getByText, queryAllByText } = render(
+      <SleepStagesBreakdown
+        entry={buildSleepEntry({
+          deep_sleep_seconds: 3600,
+          light_sleep_seconds: 3600,
+          rem_sleep_seconds: 3600,
+          awake_sleep_seconds: 3600,
+          stage_events: [
+            buildStageEvent({
+              start_time: '2026-08-22T23:00:00+00:00',
+              end_time: '2026-08-23T06:00:00+00:00',
+            }),
+          ],
+          restless_segments: [
+            // Before the stages, as after editing the night: not counted.
+            { t: '2026-08-22T22:00:00Z', end: '2026-08-22T22:05:00Z' },
+            { t: '2026-08-23T01:00:00Z', end: '2026-08-23T01:02:00Z' },
+            { t: '2026-08-23T02:00:00Z', end: '2026-08-23T02:01:00Z' },
+          ],
+        })}
+      />
+    );
+
+    expect(getByTestId('sleep-stage-restless')).toBeTruthy();
+    expect(getByText('Restlessness')).toBeTruthy();
+    expect(getByText('3m')).toBeTruthy();
+    expect(renderedPercents(queryAllByText)).toEqual([25, 25, 25, 25]);
+  });
+
+  test('a night without restless spans has no Restlessness row', () => {
+    const { queryByTestId } = render(
+      <SleepStagesBreakdown
+        entry={buildSleepEntry({ restless_segments: [] })}
+      />
+    );
+    expect(queryByTestId('sleep-stage-restless')).toBeNull();
+  });
 });

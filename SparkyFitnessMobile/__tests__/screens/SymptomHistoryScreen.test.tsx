@@ -73,6 +73,7 @@ const entry = (fields: Partial<SymptomEntryResponse>) =>
 // month: the migraine ran from the 12th to the 14th, the nausea is still going.
 const migraine = entry({
   id: 'migraine',
+  symptom_id: 'migraine-definition',
   symptom_name_snapshot: 'Migraine',
   entry_date: '2026-10-12',
   started_at: '2026-10-12T21:00:00.000Z',
@@ -132,7 +133,10 @@ describe('SymptomHistoryScreen day list', () => {
       episodes: [],
       isLoading: false,
     });
-    (useSymptomDefinitions as jest.Mock).mockReturnValue({ definitions: [] });
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [],
+      isLoaded: true,
+    });
     (useSymptomFreeDays as jest.Mock).mockReturnValue({
       freeDays: [],
       isLoading: false,
@@ -145,6 +149,179 @@ describe('SymptomHistoryScreen day list', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('sorts filter chips by display name and filters renamed and unlinked symptoms', () => {
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [
+        {
+          id: 'nausea-definition',
+          name: 'nausea',
+          display_name: 'Vertigo',
+          is_pinned: false,
+        },
+        {
+          id: 'migraine-definition',
+          name: 'migraine',
+          display_name: 'aura',
+          is_pinned: false,
+        },
+      ],
+      isLoaded: true,
+    });
+    const legacyDisplay = entry({
+      id: 'ep-legacy-display',
+      symptom_id: null,
+      symptom_name_snapshot: 'aura',
+      entry_date: '2026-10-14',
+      started_at: '2026-10-14T08:00:00.000Z',
+      ended_at: '2026-10-14T09:00:00.000Z',
+    });
+    const legacyName = entry({
+      id: 'ep-legacy-name',
+      symptom_id: null,
+      symptom_name_snapshot: 'migraine',
+      entry_date: '2026-10-15',
+      started_at: '2026-10-15T08:00:00.000Z',
+      ended_at: '2026-10-15T09:00:00.000Z',
+    });
+    mockEntriesDetailed.mockReturnValue({
+      entries: [migraine, nausea, legacyDisplay, legacyName],
+      isLoading: false,
+      refetch: jest.fn(),
+    } as unknown as ReturnType<typeof useSymptomEntriesDetailed>);
+    const screen = renderScreen();
+
+    expect(
+      screen
+        .getAllByText(/^(All|aura|Vertigo)$/)
+        .slice(0, 3)
+        .map((chip) => chip.props.children)
+    ).toEqual(['All', 'aura', 'Vertigo']);
+    fireEvent.press(screen.getAllByText('aura')[0]);
+    expect(screen.getByText('Migraine')).toBeTruthy();
+    expect(screen.getAllByText('aura').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('migraine')).toBeTruthy();
+    expect(screen.queryByText('Nausea')).toBeNull();
+  });
+
+  it('clears the selected filter when a loaded definitions refresh removes it', () => {
+    const initialDefinitions = [
+      {
+        id: 'nausea-definition',
+        name: 'nausea',
+        display_name: 'Nausea',
+        is_pinned: false,
+      },
+      {
+        id: 'migraine-definition',
+        name: 'migraine',
+        display_name: 'Migraine',
+        is_pinned: false,
+      },
+    ];
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: initialDefinitions,
+      isLoaded: true,
+    });
+    const screen = renderScreen();
+    const renderTree = () => (
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <SymptomHistoryScreen
+          navigation={mockNavigation}
+          route={{
+            key: 'SymptomHistory',
+            name: 'SymptomHistory',
+            params: undefined,
+          }}
+        />
+      </SafeAreaProvider>
+    );
+
+    fireEvent.press(screen.getAllByText('Migraine')[0]);
+    expect(screen.getAllByText('Migraine').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Nausea')).toHaveLength(1);
+
+    // A failed/unloaded read should not discard the active filter.
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [],
+      isLoaded: false,
+    });
+    screen.rerender(renderTree());
+    expect(screen.queryByText('Nausea')).toBeNull();
+
+    // Recovering the same loaded definitions keeps the selection intact.
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: initialDefinitions,
+      isLoaded: true,
+    });
+    screen.rerender(renderTree());
+    expect(screen.getAllByText('Migraine').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Nausea')).toHaveLength(1);
+
+    // Once definitions load without the selected ID, reset back to All.
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [initialDefinitions[0]],
+      isLoaded: true,
+    });
+    screen.rerender(renderTree());
+    expect(screen.getByText('Migraine')).toBeTruthy();
+    expect(screen.getAllByText('Nausea').length).toBeGreaterThanOrEqual(2);
+
+    // Stay cleared even if a later read fails or the list changes again.
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [],
+      isLoaded: false,
+    });
+    screen.rerender(renderTree());
+    expect(screen.getByText('Migraine')).toBeTruthy();
+    expect(screen.getByText('Nausea')).toBeTruthy();
+  });
+
+  it('matches an unlinked snapshot to display_name before falling back to name', () => {
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      definitions: [
+        {
+          id: 'migraine-definition',
+          name: 'migraine',
+          display_name: 'Aura',
+          is_pinned: false,
+        },
+        {
+          id: 'custom-definition',
+          name: 'custom_migraine',
+          display_name: 'migraine',
+          is_pinned: false,
+        },
+      ],
+      isLoaded: true,
+    });
+    const unlinkedSnapshot = entry({
+      id: 'ep-unlinked-collision',
+      symptom_id: null,
+      symptom_name_snapshot: 'migraine',
+      entry_date: '2026-10-16',
+      started_at: '2026-10-16T08:00:00.000Z',
+      ended_at: '2026-10-16T09:00:00.000Z',
+      context_text: 'Unlinked lowercase snapshot',
+    });
+    mockEntriesDetailed.mockReturnValue({
+      entries: [migraine, unlinkedSnapshot],
+      isLoading: false,
+      refetch: jest.fn(),
+    } as unknown as ReturnType<typeof useSymptomEntriesDetailed>);
+    const screen = renderScreen();
+
+    // Selecting "Aura" (name: "migraine") should show only the linked migraine entry,
+    // not the unlinked snapshot owned by the definition whose display_name is "migraine".
+    fireEvent.press(screen.getByText('Aura'));
+    expect(screen.getByText('Migraine')).toBeTruthy();
+    expect(screen.queryByText('"Unlinked lowercase snapshot"')).toBeNull();
+
+    // Selecting "migraine" (display_name: "migraine") should match the unlinked snapshot.
+    fireEvent.press(screen.getAllByText('migraine')[0]);
+    expect(screen.queryByText('Migraine')).toBeNull();
+    expect(screen.getByText('"Unlinked lowercase snapshot"')).toBeTruthy();
   });
 
   it('lists an episode on a later day it covers, from the month the calendar shows', () => {
