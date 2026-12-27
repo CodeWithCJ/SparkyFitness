@@ -18,6 +18,7 @@ vi.mock('../utils/applyRlsPolicies.js', () => ({
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../services/restoreLock.js', () => ({
   reopenAfterInterruptedRestore: vi.fn(async () => {}),
+  finishUnfinishedRestore: vi.fn(async () => {}),
 }));
 
 const keepalives =

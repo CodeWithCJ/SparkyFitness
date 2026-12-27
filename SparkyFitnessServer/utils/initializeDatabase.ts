@@ -3,7 +3,10 @@ import { log } from '../config/logging.js';
 import { getRawOwnerPool } from '../db/poolManager.js';
 import { applyMigrations } from './dbMigrations.js';
 import { applyRlsPolicies } from './applyRlsPolicies.js';
-import { reopenAfterInterruptedRestore } from '../services/restoreLock.js';
+import {
+  finishUnfinishedRestore,
+  reopenAfterInterruptedRestore,
+} from '../services/restoreLock.js';
 import {
   retryOnConnectionError,
   type ConnectRetryOptions,
@@ -65,6 +68,13 @@ async function initializeDatabase(): Promise<void> {
   } finally {
     client.release(destroyClient);
   }
+  // A restore whose lock was lost after its data went in keeps every instance
+  // from writing until one finishes it; a start does so at the latest. Best
+  // effort, as above: while the mark stays, the restore check retries it and
+  // logs why it failed.
+  await finishUnfinishedRestore().catch((error) =>
+    log('debug', 'Skipped finishing an unfinished restore:', error)
+  );
 }
 
 export { initializeDatabase };

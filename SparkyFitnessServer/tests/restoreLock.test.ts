@@ -18,6 +18,11 @@ vi.mock('pg', () => ({
   },
 }));
 
+const finishInterruptedRestore = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('../services/backupService.js', () => ({
+  finishInterruptedRestore,
+}));
+
 import {
   isRestoreRunning,
   isWriteRequest,
@@ -27,6 +32,8 @@ import {
   restoredSinceAdmitted,
   restoreInProgress,
   runAsWriteRequest,
+  unfinishedRestoreComment,
+  unfinishedRestoreOf,
 } from '../services/restoreLock.js';
 
 const withCode = (message: string, code: string) =>
@@ -62,11 +69,70 @@ describe('restoreInProgress', () => {
     expect(await restoreInProgress()).toBe(true);
   });
 
+  it('reports a restore left unfinished, and has it finished, once no restore holds the lock', async () => {
+    finishInterruptedRestore.mockClear();
+    const comment = unfinishedRestoreComment(
+      '0123456789abcdef',
+      'restored-20261227_101500'
+    );
+    query.mockResolvedValueOnce({
+      rows: [{ active: false, database_id: '1', comment }],
+    });
+    expect(await restoreInProgress()).toBe(true);
+    await vi.waitFor(() =>
+      expect(finishInterruptedRestore).toHaveBeenCalledTimes(1)
+    );
+  });
+
+  it('leaves an unfinished restore alone while a restore holds the lock', async () => {
+    finishInterruptedRestore.mockClear();
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          active: true,
+          database_id: '1',
+          comment: unfinishedRestoreComment(
+            '0123456789abcdef',
+            'restored-20261227_101500'
+          ),
+        },
+      ],
+    });
+    expect(await restoreInProgress()).toBe(true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(finishInterruptedRestore).not.toHaveBeenCalled();
+  });
+
   it('reports a restore when the check fails any other way', async () => {
     query.mockRejectedValueOnce(
       withCode('permission denied for view pg_locks', '42501')
     );
     expect(await restoreInProgress()).toBe(true);
+  });
+});
+
+describe('unfinishedRestoreOf', () => {
+  it('reads back what unfinishedRestoreComment wrote', () => {
+    expect(
+      unfinishedRestoreOf(
+        unfinishedRestoreComment('0123456789abcdef', 'restored-20261227_101500')
+      )
+    ).toEqual({
+      generation: '0123456789abcdef',
+      stagedUploads: 'restored-20261227_101500',
+    });
+  });
+
+  it('takes a finished restore, a comment of its own or a folder outside staging for none', () => {
+    for (const comment of [
+      null,
+      'SparkyFitness restore 0123456789abcdef',
+      'Our production database',
+      'SparkyFitness restore 0123456789abcdef, unfinished: uploads in ../../etc',
+      'SparkyFitness restore 0123456789abcdef, unfinished: uploads in restored-20261227_101500/../x',
+    ]) {
+      expect(unfinishedRestoreOf(comment)).toBeNull();
+    }
   });
 });
 

@@ -24,6 +24,8 @@ import {
   markRestoreRunning,
   outsideWriteRequest,
   restoreGenerationComment,
+  unfinishedRestoreComment,
+  unfinishedRestoreOf,
 } from './restoreLock.js';
 import { runOutsideAbortScope } from '../utils/abortScope.js';
 import { UPLOAD_STAGING_DIR } from '../utils/uploadsPath.js';
@@ -1051,11 +1053,17 @@ async function removeStaleUploadStaging() {
   }
 }
 
+// Left in the staged folder once the current uploads are set aside, so a move
+// taken up again (finishInterruptedRestore) does not set restored entries
+// aside as well.
+const OLD_UPLOADS_SET_ASIDE = '.sparkyfitness-old-uploads-set-aside';
+
 /**
  * Moves the current uploads into `retired` and the restored ones into place,
  * entry by entry, leaving request staging alone. `holding` is asked before
  * each entry: once the restore lock is lost another restore may be moving
- * the same folders, so the move stops where it is.
+ * the same folders, so the move stops where it is, and can be taken up again
+ * with the same folders.
  */
 async function swapUploads(
   staged: string,
@@ -1077,12 +1085,18 @@ async function swapUploads(
       path.join(retired, `${entry}-${randomBytes(4).toString('hex')}`)
     );
   };
-  for (const entry of await fsp.readdir(UPLOADS_BASE_DIR)) {
-    if (entry !== UPLOAD_STAGING_DIR) await retire(entry);
+  const setAside = path.join(staged, OLD_UPLOADS_SET_ASIDE);
+  if (!(await pathExists(setAside))) {
+    for (const entry of await fsp.readdir(UPLOADS_BASE_DIR)) {
+      if (entry !== UPLOAD_STAGING_DIR) await retire(entry);
+    }
+    await fsp.writeFile(setAside, '');
   }
   for (const entry of await fsp.readdir(staged)) {
     // A request staging directory in the archive is never restored.
-    if (entry === UPLOAD_STAGING_DIR) continue;
+    if (entry === UPLOAD_STAGING_DIR || entry === OLD_UPLOADS_SET_ASIDE) {
+      continue;
+    }
     const target = path.join(UPLOADS_BASE_DIR, entry);
     await underLock();
     try {
@@ -1095,6 +1109,88 @@ async function swapUploads(
     }
   }
   await fsp.rm(staged, { recursive: true, force: true });
+}
+
+async function pathExists(file: string): Promise<boolean> {
+  return fsp.access(file).then(
+    () => true,
+    (error: unknown) => {
+      if (isNotFound(error)) return false;
+      throw error;
+    }
+  );
+}
+
+/** Whether a staged uploads folder still holds restored entries to move in. */
+async function holdsRestoredEntries(staged: string): Promise<boolean> {
+  try {
+    return (await fsp.readdir(staged)).some(
+      (entry) => entry !== OLD_UPLOADS_SET_ASIDE && entry !== UPLOAD_STAGING_DIR
+    );
+  } catch (error) {
+    if (isNotFound(error)) return false;
+    throw error;
+  }
+}
+
+let finishing: Promise<void> | undefined;
+
+/**
+ * Finishes a restore whose data is in but whose uploads or upgrade are not,
+ * as its comment marks it (restoreLock.unfinishedRestoreComment), because
+ * its lock was lost or a step after the commit failed. Under the restore
+ * lock, so never beside a restore or another instance finishing it: moves the
+ * restored uploads in if they still wait, upgrades the data, then clears the
+ * mark, which lets writes, jobs and backups go on again. Does nothing while a
+ * restore holds the lock or when nothing is unfinished.
+ */
+function finishInterruptedRestore(): Promise<void> {
+  finishing ??= finishUnderLock().finally(() => {
+    finishing = undefined;
+  });
+  return finishing;
+}
+
+async function finishUnderLock() {
+  const dbName = process.env.SPARKY_FITNESS_DB_NAME!;
+  const client = await openOwnerClient();
+  try {
+    const { rows: lock } = await client.query<{ locked: boolean }>(
+      'SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked',
+      [restoreLockKey(dbName)]
+    );
+    if (!lock[0]?.locked) return;
+    const { rows } = await client.query<{ comment: string | null }>(
+      `SELECT shobj_description(oid, 'pg_database') AS comment
+         FROM pg_database WHERE datname = $1`,
+      [dbName]
+    );
+    const unfinished = unfinishedRestoreOf(rows[0]?.comment);
+    if (!unfinished) return;
+    log('warn', `Finishing the restore of ${dbName} that was left unfinished.`);
+    const staged = path.join(uploadsStagingRoot(), unfinished.stagedUploads);
+    if (await holdsRestoredEntries(staged)) {
+      const retired = path.join(
+        uploadsStagingRoot(),
+        unfinished.stagedUploads.replace(/^restored-/, 'pre-restore-')
+      );
+      await swapUploads(staged, retired, () => stillHolds(client));
+      log(
+        'info',
+        `Uploads replaced; the previous ones are kept in ${retired}.`
+      );
+    } else {
+      await fsp.rm(staged, { recursive: true, force: true });
+    }
+    await upgradeRestoredDatabase(dbName);
+    await client.query(
+      `COMMENT ON DATABASE ${client.escapeIdentifier(dbName)} IS ${client.escapeLiteral(restoreGenerationComment(unfinished.generation))}`
+    );
+    log('info', `Finished the restore of ${dbName}.`);
+  } finally {
+    // Ending the session frees the lock if it was taken.
+    await client.end().catch(() => {});
+  }
 }
 
 /**
@@ -1150,16 +1246,17 @@ const IN_PLACE_LOCK_TIMEOUT = '15s';
 /**
  * The statements around the dump of a restore in place. DROP OWNED clears
  * what the owner owns, so the dump loads as into an empty database; the
- * comment marks the database as restored in the same transaction (see
- * restoreLock.liveDatabaseId).
+ * comment marks the database as restored, and the restore as unfinished, in
+ * the same transaction (see restoreLock.liveDatabaseId and
+ * restoreLock.unfinishedRestoreComment).
  */
 function inPlaceStatements(
   client: pg.Client,
   dbName: string,
   blockersQuery: string,
-  lockPid: number
+  lockPid: number,
+  comment: string
 ): InPlaceLoad {
-  const comment = restoreGenerationComment(randomBytes(8).toString('hex'));
   const lockKey = client.escapeLiteral(restoreLockKey(dbName));
   return {
     comment,
@@ -1297,6 +1394,10 @@ async function stillHolds(client: pg.Client): Promise<boolean> {
   );
 }
 
+// What every failure after the restored data went in tells the person.
+const FINISHES_ON_ITS_OWN =
+  'Changes stay refused until the restore is finished, which the server does on its own as soon as no other restore holds the lock.';
+
 async function restoreHoldingLock(
   client: pg.Client,
   backupFilePath: string,
@@ -1307,7 +1408,6 @@ async function restoreHoldingLock(
   let stagingDb: string | undefined;
   let uploadsStaging: string | undefined;
   let endRestoreMark: (() => void) | undefined;
-  let committedComment: string | undefined;
   try {
     await fsp.access(backupFilePath, fsp.constants.R_OK);
     await assertPsqlCanRestrict();
@@ -1405,6 +1505,14 @@ async function restoreHoldingLock(
     const promoted = path.join(uploadsStagingRoot(), `restored-${stamp}`);
     await fsp.rename(uploadsStaging, promoted);
     uploadsStaging = promoted;
+    // The restored database carries this from its first moment live, so
+    // every instance keeps writes, jobs and backups paused until the uploads
+    // are in and the data is upgraded, even once the lock is gone.
+    const generation = randomBytes(8).toString('hex');
+    const committedComment = unfinishedRestoreComment(
+      generation,
+      path.basename(promoted)
+    );
     endRestoreMark = markRestoreRunning();
     let upgradeError: unknown;
     if (inPlace) {
@@ -1417,9 +1525,9 @@ async function restoreHoldingLock(
         client,
         dbName,
         blockersQuery!,
-        lockPid
+        lockPid,
+        committedComment
       );
-      committedComment = statements.comment;
       try {
         await loadDump(dumpPath, dbName, roles, statements);
       } catch (error) {
@@ -1435,7 +1543,7 @@ async function restoreHoldingLock(
           const kept = uploadsStaging;
           uploadsStaging = undefined;
           throw new Error(
-            `Loading the backup failed, and whether the database was replaced could not be checked. The restored uploads are kept in ${kept}; the data from before is in ${safetyBackup}. If the database comment reads "${statements.comment}", it was replaced and the uploads can be moved in by hand; otherwise it was not, and the folder can be deleted.`,
+            `Loading the backup failed, and whether the database was replaced could not be checked. If the database comment reads "${statements.comment}", it was: the server then finishes the restore on its own. Otherwise it was not, and the restored uploads in ${kept} can be deleted. The data from before is in ${safetyBackup}.`,
             { cause: error }
           );
         }
@@ -1446,26 +1554,22 @@ async function restoreHoldingLock(
         `Database restored in place; the data from before is in ${safetyBackup}.`
       );
       // Without the lock another restore may already be loading: neither the
-      // upgrade nor the uploads go on, and the next start upgrades.
+      // upgrade nor the uploads go on here, and whichever instance takes the
+      // lock next finishes them, unless another restore replaced the data.
       if (!(await stillHolds(client))) {
-        const kept = uploadsStaging;
         uploadsStaging = undefined;
         throw new Error(
-          `The database was restored, but the connection holding the restore lock was lost, so it was not brought to this version and the uploads were not moved. Restart the server, which applies the missing migrations. The restored uploads are in ${kept}; the previous ones are still in place. Move them in by hand only while the database comment still reads "${statements.comment}".`
+          `The database was restored, but the connection holding the restore lock was lost, so it was not brought to this version and the uploads were not moved. ${FINISHES_ON_ITS_OWN}`
         );
       }
-      // The data is replaced either way; a failed upgrade is retried by the
-      // next start, so the uploads still follow the database.
+      // The data is replaced either way; a failed upgrade is retried by
+      // finishInterruptedRestore, so the uploads still follow the database.
       await upgradeRestoredDatabase(dbName).catch((error: unknown) => {
         upgradeError = error;
         log('error', 'Upgrading the database restored in place failed:', error);
       });
     } else {
-      // Its own comment, so an operator finishing the uploads by hand can
-      // tell it is still the live database, as after a restore in place.
-      committedComment = restoreGenerationComment(
-        randomBytes(8).toString('hex')
-      );
+      // The unfinished mark goes live with the database.
       await client.query(
         `COMMENT ON DATABASE ${client.escapeIdentifier(stagingDb!)} IS ${client.escapeLiteral(committedComment)}`
       );
@@ -1478,10 +1582,8 @@ async function restoreHoldingLock(
       );
     }
     const staged = uploadsStaging;
-    // How an operator tells that the live database is still this restore's.
-    const manualMove = `Move them in by hand only while the database comment still reads "${committedComment}".`;
-    // Past the database change, a failure leaves the staged uploads for an
-    // operator instead of removing them.
+    // Past the database change, a failure leaves the staged uploads for
+    // finishInterruptedRestore instead of removing them.
     uploadsStaging = undefined;
     const retiredUploads = path.join(
       uploadsStagingRoot(),
@@ -1493,7 +1595,7 @@ async function restoreHoldingLock(
       await resetPool();
     } catch (error) {
       throw new Error(
-        `The database was restored, but resetting the connection pools failed, so the uploads were not moved. The restored uploads are in ${staged}; the previous ones are still in place. ${manualMove}`,
+        `The database was restored, but resetting the connection pools failed, so the uploads were not moved. ${FINISHES_ON_ITS_OWN}`,
         { cause: error }
       );
     }
@@ -1501,14 +1603,14 @@ async function restoreHoldingLock(
     // instance may start a restore, so the uploads move only under the lock.
     if (!(await stillHolds(client))) {
       throw new Error(
-        `The database was restored, but the connection holding the restore lock was lost, so the uploads were not moved. The restored uploads are in ${staged}; the previous ones are still in place. ${manualMove}`
+        `The database was restored, but the connection holding the restore lock was lost, so the uploads were not moved. ${FINISHES_ON_ITS_OWN}`
       );
     }
     try {
       await swapUploads(staged, retiredUploads, () => stillHolds(client));
     } catch (error) {
       throw new Error(
-        `The database was restored, but moving the uploads failed (${describeError(error)}). The restored uploads are in ${staged}, the previous ones in ${retiredUploads}. ${manualMove}`,
+        `The database was restored, but moving the uploads failed (${describeError(error)}). The restored uploads are in ${staged}, the previous ones in ${retiredUploads}. ${FINISHES_ON_ITS_OWN}`,
         { cause: error }
       );
     }
@@ -1519,9 +1621,20 @@ async function restoreHoldingLock(
     if (upgradeError) {
       return {
         success: false,
-        error: `The backup was restored, but bringing it to this version failed: ${describeError(upgradeError)}. The server applies the missing migrations when it next starts, so restart it. The data from before the restore is in the backup ${safetyBackup}.`,
+        error: `The backup was restored, but bringing it to this version failed: ${describeError(upgradeError)}. Changes stay refused until it succeeds; the server tries again on its own and when it starts. The data from before the restore is in the backup ${safetyBackup}.`,
       };
     }
+    await client
+      .query(
+        `COMMENT ON DATABASE ${client.escapeIdentifier(dbName)} IS ${client.escapeLiteral(restoreGenerationComment(generation))}`
+      )
+      .catch((error: unknown) =>
+        log(
+          'warn',
+          'Could not clear the unfinished mark; the server clears it on its own:',
+          error
+        )
+      );
     return { success: true };
   } catch (error) {
     log('error', 'Restore failed:', error);
@@ -1555,7 +1668,7 @@ async function restoreHoldingLock(
   }
 }
 
-export { performBackup };
+export { performBackup, finishInterruptedRestore };
 export { applyRetentionPolicy };
 export {
   performRestore,
