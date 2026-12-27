@@ -21,12 +21,15 @@ export const useBloodPressureRange = (startDate: string, endDate: string) =>
   });
 
 // A write changes every range that includes it, so the whole family refreshes, and so do
-// the doctor report's before and after averages, which are read from the same readings.
+// the comparisons (Compare, Since, and the doctor report's before and after averages)
+// that read the same readings.
 const useInvalidateBloodPressure = () => {
   const queryClient = useQueryClient();
   return () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: bloodPressureKeys.all }),
+      queryClient.invalidateQueries({ queryKey: reportKeys.compareAll }),
+      queryClient.invalidateQueries({ queryKey: reportKeys.compareSinceAll }),
       queryClient.invalidateQueries({
         queryKey: reportKeys.compareSinceMedicationAll,
       }),

@@ -26,19 +26,26 @@ function client() {
 }
 
 async function isDbReachable(): Promise<boolean> {
-  if (!process.env.SPARKY_FITNESS_DB_HOST) return false;
+  const required = process.env.REQUIRE_TEST_DB === '1';
+  if (!process.env.SPARKY_FITNESS_DB_HOST) {
+    if (required) {
+      throw new Error('REQUIRE_TEST_DB=1 needs SPARKY_FITNESS_DB_HOST.');
+    }
+    return false;
+  }
   const probe = client();
   try {
     try {
       await probe.connect();
-    } catch {
+    } catch (error) {
+      if (required) throw error;
       return false;
     }
     try {
       await probe.query('SELECT 1 FROM public.custom_measurements LIMIT 0');
       return true;
     } catch (error) {
-      if (process.env.CI === 'true') throw error;
+      if (required || process.env.CI === 'true') throw error;
       return false;
     }
   } finally {

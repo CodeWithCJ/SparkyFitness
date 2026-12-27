@@ -423,15 +423,16 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
             `UPDATE medication_entries
                 SET status = $2,
                     taken_at = COALESCE($3::timestamptz, NOW()),
-                    -- A dose taken now has the strength of now, not the one the
-                    -- snooze saw; a skipped one keeps it. A pair, so a value
-                    -- never sits beside another unit.
+                    -- A dose taken now has the strength of now (unknown when the
+                    -- medication has none), not the one the snooze saw; a skipped
+                    -- one keeps it. A pair, so a value never sits beside another
+                    -- unit.
                     strength_value_snapshot = CASE
-                      WHEN $7::boolean AND $8::numeric IS NOT NULL THEN $8::numeric
+                      WHEN $7::boolean THEN $8::numeric
                       ELSE strength_value_snapshot
                     END,
                     strength_unit_snapshot = CASE
-                      WHEN $7::boolean AND $8::numeric IS NOT NULL THEN $9::varchar
+                      WHEN $7::boolean THEN $9::varchar
                       ELSE strength_unit_snapshot
                     END,
                     updated_at = NOW()

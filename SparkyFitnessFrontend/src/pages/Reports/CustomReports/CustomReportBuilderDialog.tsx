@@ -501,9 +501,13 @@ export function CustomReportBuilderDialog({
       oldLabel !== null && series.label === oldLabel.slice(0, 60);
     const taken = config.series.filter((_, i) => i !== index).map((s) => s.id);
     // An id a formula names stays, or that formula would lose its variable.
-    const named = new RegExp(`(?<![\\w.])${series.id}(?![\\w.])`);
+    // The id is a draft the person may still be typing, so only a valid one is searched for.
+    const named = CUSTOM_REPORT_SERIES_ID_PATTERN.test(series.id)
+      ? new RegExp(`(?<![\\w.])${series.id}(?![\\w.])`)
+      : null;
     const usedByFormula = config.series.some(
-      (s) => s.source.kind === 'formula' && named.test(s.source.expression)
+      (s) =>
+        s.source.kind === 'formula' && named?.test(s.source.expression) === true
     );
     const followsId =
       series.id === sourceSeriesId(series.source) && !usedByFormula;

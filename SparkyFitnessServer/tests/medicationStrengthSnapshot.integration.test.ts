@@ -35,13 +35,22 @@ function client() {
 }
 
 async function isDbReachable(): Promise<boolean> {
-  if (!process.env.SPARKY_FITNESS_DB_HOST) return false;
+  // CI provisions the database for this file: a missing host or a failed probe
+  // is a failure there, not a reason to skip.
+  const required = process.env.REQUIRE_TEST_DB === '1';
+  if (!process.env.SPARKY_FITNESS_DB_HOST) {
+    if (required) {
+      throw new Error('REQUIRE_TEST_DB=1 needs SPARKY_FITNESS_DB_HOST.');
+    }
+    return false;
+  }
   const probe = client();
   try {
     await probe.connect();
     await probe.query('SELECT 1 FROM public.medication_entries LIMIT 0');
     return true;
-  } catch {
+  } catch (error) {
+    if (required) throw error;
     return false;
   } finally {
     await probe.end().catch(() => {});
