@@ -45,7 +45,7 @@ function assertSessionNames(
   }
 }
 
-function presetExercise(
+export function presetExercise(
   exercise: WorkoutSplitExercise
 ): WorkoutProgramPreset['exercises'][number] {
   const timed = exercise.durationSeconds !== undefined;

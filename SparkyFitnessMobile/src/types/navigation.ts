@@ -154,6 +154,7 @@ export type RootStackParamList = {
   FuelingPlan: undefined;
   WorkoutSplits: undefined;
   WorkoutFinder: undefined;
+  RunnerRoutines: undefined;
   WorkoutSplitImport: { splitId: string; trainer?: TrainerOptions };
   /** A shared workout file, already checked against the shared schema. */
   WorkoutProgramImport: { program: WorkoutProgramFile };

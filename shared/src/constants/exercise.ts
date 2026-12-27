@@ -176,7 +176,7 @@ export function isBodyweightModality(modality: ExerciseModality): boolean {
  * ordinary weight. A bench is an ignored accessory and does not.
  */
 const DURATION_HOLD_NAME_RE =
-  /\b(planks?|wall sit|hollow(?:\s+body)?\s+hold|superman\s+hold|dead\s+hang|l-sit|bridge\s+hold|isometric)\b/i;
+  /\b(planks?|wall sit|hollow(?:\s+body)?\s+hold|superman\s+hold|dead\s+hang|l-sit|bridge\s+hold|side\s+bridge|isometric)\b/i;
 const DYNAMIC_PLANK_RE =
   /\b(plank\s+(?:jack|jacks|row|rows|tap|taps|shoulder|push|to|walk|hop|hops|twist|up|ups|reach))\b/i;
 

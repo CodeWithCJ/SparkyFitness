@@ -1,3 +1,4 @@
+import { withClient } from '../db/clientScope.js';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import { rescoreSleepEntry } from './sleepScoreRepository.js';
@@ -1103,34 +1104,27 @@ async function updateSleepEntryUnscored(
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteSleepStageEventsByEntryId(userId: any, entryId: any) {
-  const client = await getClient(userId);
+async function deleteSleepStageEventsByEntryId(
+  userId: string,
+  entryId: string
+) {
   try {
-    await client.query('BEGIN');
-    const query = `
-            DELETE FROM sleep_entry_stages
-            WHERE entry_id = $1 AND user_id = $2;
-        `;
-    await client.query(query, [entryId, userId]);
-    await client.query('COMMIT');
-    log(
-      'info',
-      `Deleted all sleep stage events for entry ${entryId} for user ${userId}.`
+    await withClient({ targetUserId: userId }, (client) =>
+      client.query(
+        'DELETE FROM sleep_entry_stages WHERE entry_id = $1 AND user_id = $2',
+        [entryId, userId]
+      )
     );
-    return {
-      message: `Deleted all sleep stage events for entry ${entryId} for user ${userId}.`,
-    };
+    const message = `Deleted all sleep stage events for entry ${entryId} for user ${userId}.`;
+    log('info', message);
+    return { message };
   } catch (error) {
-    await client.query('ROLLBACK');
     log(
       'error',
       `Error deleting sleep stage events for entry ${entryId} for user ${userId}: `,
       error
     );
     throw error;
-  } finally {
-    client.release();
   }
 }
 async function deleteSleepEntriesByEntrySourceAndDate(
@@ -1257,37 +1251,30 @@ async function getSleepEntriesWithAllDetailsByUserIdAndDateRange(
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteSleepEntry(userId: any, entryId: any) {
-  const client = await getClient(userId);
+async function deleteSleepEntry(userId: string, entryId: string) {
   try {
-    await client.query('BEGIN');
-    // First, delete associated sleep stage events
-    await deleteSleepStageEventsByEntryId(userId, entryId);
-    const deleteQuery = `
-            DELETE FROM sleep_entries
-            WHERE id = $1 AND user_id = $2
-            RETURNING id;
-        `;
-    const result = await client.query(deleteQuery, [entryId, userId]);
+    // sleep_entry_stages.entry_id has ON DELETE CASCADE. A single statement
+    // removes both or neither, including when RLS hides the parent.
+    const result = await withClient({ targetUserId: userId }, (client) =>
+      client.query(
+        'DELETE FROM sleep_entries WHERE id = $1 AND user_id = $2 RETURNING id',
+        [entryId, userId]
+      )
+    );
     if (result.rows.length === 0) {
       throw new Error(
         `Sleep entry with ID ${entryId} not found for user ${userId}.`
       );
     }
-    await client.query('COMMIT');
     log('info', `Deleted sleep entry ${entryId} for user ${userId}.`);
     return { message: `Sleep entry ${entryId} deleted successfully.` };
   } catch (error) {
-    await client.query('ROLLBACK');
     log(
       'error',
       `Error deleting sleep entry ${entryId} for user ${userId}: `,
       error
     );
     throw error;
-  } finally {
-    client.release();
   }
 }
 /**

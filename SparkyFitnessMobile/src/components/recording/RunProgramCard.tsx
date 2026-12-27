@@ -421,6 +421,8 @@ interface Props {
   /** Label for the button that uses today's workout; defaults to the Record screen's wording. */
   startLabel?: string;
   onRestart: () => void;
+  /** Opens the runner mobility routines; they never count toward the program. */
+  onMobility?: () => void;
   /** Fill the start button, for the screen whose main job is starting it. */
   prominent?: boolean;
 }
@@ -461,6 +463,7 @@ const RunProgramCard: React.FC<Props> = ({
   onSelect,
   startLabel,
   onRestart,
+  onMobility,
   prominent = false,
 }) => {
   const { t } = useTranslation();
@@ -794,6 +797,14 @@ const RunProgramCard: React.FC<Props> = ({
               }))}
         </Button>
       </View>
+
+      {onMobility ? (
+        <View className="flex-row mt-3">
+          <InlineLink testID="run-program-mobility" onPress={onMobility}>
+            {t('runnerRoutines.mobilityLink', { defaultValue: 'Mobility' })}
+          </InlineLink>
+        </View>
+      ) : null}
 
       <View className="mt-5 pt-4 border-t border-border-subtle">
         <View className="flex-row items-center justify-between">

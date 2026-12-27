@@ -89,6 +89,23 @@ You can change anything afterwards. The presets and plan are ordinary ones, so e
 The exercises come from the free exercise database. If it cannot be reached, nothing is added and you see an error. Try again once you are connected; exercises already added are not added twice.
 :::
 
+## For runners
+
+Three short mobility and strength routines. Find them under **For runners** on **Workout programs** (on mobile, or from the **Mobility** link on your training program card).
+
+| Routine | About | When | What is in it |
+| :--- | :--- | :--- | :--- |
+| Before a run | 5 min | Before any run | Leg swings, walking lunges, ankle circles, high knees |
+| After a run | 8 min | After any run | Calf, hamstring, quad and hip flexor stretches, 30 seconds a side |
+| Runner's strength and balance | 15 min | 2 days a week, not before a hard run | Glute bridges, side planks, calf raises, step-ups |
+
+- **Add** saves the routine as an ordinary workout preset you can change. Adding it again gives you the one you already have, unless you have added or removed an exercise.
+- **Start** (mobile) opens it as a normal live workout. Turn on guided mode in Workout settings to have each hold timed and read out.
+- **Stretch now** (mobile) shows after you save a recorded run, once you have added **After a run**.
+- The routines are not part of a training program: finishing one does not complete or move a program workout.
+
+Stretches count in the Mobility view of Exercise Statistics. Strength moves count toward muscle volume.
+
 ## Sharing your own workouts
 
 You can send a workout preset or a whole plan to a friend, a client or another SparkyFitness server as a file.
