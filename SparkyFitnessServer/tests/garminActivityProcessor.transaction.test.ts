@@ -238,6 +238,43 @@ describe('processActivitiesAndWorkouts transaction boundary', () => {
     clientQuery.mockResolvedValue({ rows: [] });
   });
 
+  it('applies the summary rating to kept entries that have none when the sets are missing', async () => {
+    clientQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM exercise_preset_entries')) {
+        return { rows: [{ id: 'session-1' }] };
+      }
+      if (sql.includes('FROM exercise_entries')) {
+        return { rows: [{ id: 'entry-1' }] };
+      }
+      return { rows: [] };
+    });
+    const summaryOnly = {
+      activity: {
+        activityName: 'Leg Day',
+        startTimeLocal: '2026-08-01T07:00:00.0',
+        activityId: 42,
+        activityType: { typeKey: 'strength_training' },
+        workout_effort: 7,
+      },
+    };
+
+    await processActivitiesAndWorkouts(
+      UID,
+      { activities: [summaryOnly] },
+      '2026-08-01',
+      '2026-08-02',
+      'UTC'
+    );
+
+    const update = clientQuery.mock.calls.find(([sql]) =>
+      String(sql).includes('UPDATE exercise_entries SET workout_effort')
+    );
+    expect(update?.[0]).toContain('workout_effort IS NULL');
+    expect(update?.[1]).toEqual([7, ['entry-1'], UID]);
+    clientQuery.mockReset();
+    clientQuery.mockResolvedValue({ rows: [] });
+  });
+
   it('keeps a stored strength session and its edited entries when a re-sync carries only the summary', async () => {
     // The first sync imported the activity with its sets and the person then
     // edited an entry. This sync has no sets (the original file timed out),
