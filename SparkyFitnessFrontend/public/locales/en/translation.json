@@ -6745,7 +6745,9 @@
       "avgHRBpm": "Avg HR (bpm)",
       "maxHRBpm": "Max HR (bpm)",
       "avgCadenceSpm": "Avg Cadence (spm)",
-      "maxCadenceSpm": "Max Cadence (spm)"
+      "maxCadenceSpm": "Max Cadence (spm)",
+      "avgCadenceRpm": "Avg Cadence (rpm)",
+      "maxCadenceRpm": "Max Cadence (rpm)"
     },
     "noMapDataAvailable": "No map data available.",
     "activityReport": {
@@ -6875,7 +6877,8 @@
       "weather": "Weather",
       "hrZonesMethod": "Zones: {{method}}. Changing your zone settings does not change past workouts.",
       "hrZonesMixed": "Zones were worked out with more than one method. Changing your zone settings does not change past workouts.",
-      "hrZonesDevice": "Zones set by your watch or device."
+      "hrZonesDevice": "Zones set by your watch or device.",
+      "rideCadenceRpm": "Cadence (rpm)"
     },
     "bodyBattery": "Body Battery",
     "charged": "Charged",

@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 import { rateDisplay, speedFromPace } from '../../src/utils/rideSpeed';
+import { cadenceText } from '../../src/utils/cardioSessionStats';
 import { checkInCue, splitCue } from '../../src/utils/recordingCues';
 
 const t = ((_key: string, options: Record<string, unknown>) =>
@@ -39,5 +40,12 @@ describe('ride speed', () => {
       isRide: true,
     });
     expect(checkIn).toContain('Average speed 24.0 kilometers per hour');
+  });
+});
+
+describe('cadenceText', () => {
+  it('reads a ride in rpm and a run in spm', () => {
+    expect(cadenceText(t, 88, true)).toBe('88 rpm');
+    expect(cadenceText(t, 172, false)).toBe('172 spm');
   });
 });

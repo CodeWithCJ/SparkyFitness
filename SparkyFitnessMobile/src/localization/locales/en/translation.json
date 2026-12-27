@@ -9231,7 +9231,8 @@
       "exportGpx": "Export GPX",
       "exportGpxFailed": "Could not export the route",
       "shareImage": "Share as image",
-      "effort": "Effort"
+      "effort": "Effort",
+      "rpm": "{{value}} rpm"
     },
     "load": {
       "title": "Training Load",

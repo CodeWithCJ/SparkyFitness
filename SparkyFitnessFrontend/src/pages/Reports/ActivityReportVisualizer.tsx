@@ -581,7 +581,7 @@ const ActivityReportVisualizer = ({
 
   const cadenceFormatted =
     stats.cadence != null && stats.cadence > 0
-      ? `${stats.cadence.toFixed(0)} spm`
+      ? `${stats.cadence.toFixed(0)} ${isCycling ? 'rpm' : 'spm'}`
       : null;
 
   const waterLossFormatted =
@@ -933,6 +933,7 @@ const ActivityReportVisualizer = ({
         )}
         {runCadenceData && runCadenceData.length > 0 && (
           <ActivityCadenceChart
+            isCycling={isCycling}
             data={runCadenceData}
             xAxisMode={effectiveXAxisMode}
             getXAxisDataKey={getXAxisDataKey}
@@ -1047,6 +1048,7 @@ const ActivityReportVisualizer = ({
           <ZoomableChart title={t('reports.activityReport.lapsTable')}>
             {(isMaximized, zoomLevel) => (
               <ActivityReportLapTable
+                isCycling={isCycling}
                 lapDTOs={effectiveLaps}
                 isMaximized={isMaximized}
                 zoomLevel={zoomLevel}

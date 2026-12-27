@@ -7,6 +7,7 @@ import {
   FaWalking,
   FaFire,
   FaHeartbeat,
+  FaBicycle,
   FaRunning,
   FaRoad,
   FaHourglassHalf,
@@ -20,6 +21,8 @@ interface LapTableProps {
   lapDTOs: LapDTO[];
   isMaximized?: boolean;
   zoomLevel?: number;
+  /** A ride: cadence columns read in rpm. */
+  isCycling?: boolean;
 }
 
 interface ProcessedLap {
@@ -44,8 +47,10 @@ const ActivityReportLapTable: React.FC<LapTableProps> = ({
   lapDTOs,
   isMaximized,
   zoomLevel = 1,
+  isCycling = false,
 }) => {
   const { t } = useTranslation();
+  const CadenceIcon = isCycling ? FaBicycle : FaRunning;
   const [sortColumn, setSortColumn] = useState<string>('lapIndex');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const {
@@ -361,22 +366,32 @@ const ActivityReportLapTable: React.FC<LapTableProps> = ({
                     className="py-3 px-4 text-center text-sm font-bold text-muted-foreground cursor-pointer"
                     onClick={() => handleSort('averageRunCadence')}
                   >
-                    {t(
-                      'reports.activityReportLapTable.avgCadenceSpm',
-                      'Avg Cadence (spm)'
-                    )}
-                    <FaRunning className="block text-orange-500 mx-auto" />
+                    {isCycling
+                      ? t(
+                          'reports.activityReportLapTable.avgCadenceRpm',
+                          'Avg Cadence (rpm)'
+                        )
+                      : t(
+                          'reports.activityReportLapTable.avgCadenceSpm',
+                          'Avg Cadence (spm)'
+                        )}
+                    <CadenceIcon className="block text-orange-500 mx-auto" />
                     <span>{getSortIndicator('averageRunCadence')}</span>
                   </th>
                   <th
                     className="py-3 px-4 text-center text-sm font-bold text-muted-foreground cursor-pointer"
                     onClick={() => handleSort('maxRunCadence')}
                   >
-                    {t(
-                      'reports.activityReportLapTable.maxCadenceSpm',
-                      'Max Cadence (spm)'
-                    )}
-                    <FaRunning className="block text-orange-500 mx-auto" />
+                    {isCycling
+                      ? t(
+                          'reports.activityReportLapTable.maxCadenceRpm',
+                          'Max Cadence (rpm)'
+                        )
+                      : t(
+                          'reports.activityReportLapTable.maxCadenceSpm',
+                          'Max Cadence (spm)'
+                        )}
+                    <CadenceIcon className="block text-orange-500 mx-auto" />
                     <span>{getSortIndicator('maxRunCadence')}</span>
                   </th>
                 </>

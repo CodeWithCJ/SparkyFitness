@@ -34,7 +34,7 @@ import { lapAtTime, lapBands, type LapRow } from '../../utils/activityLaps';
 import {
   FEET_PER_METER,
   bpmText,
-  spmText,
+  cadenceText,
 } from '../../utils/cardioSessionStats';
 import {
   activityChartOverlay,
@@ -434,9 +434,12 @@ const ActivityTelemetryCharts: React.FC<ActivityTelemetryChartsProps> = ({
       color: cadenceColor,
       read: (point) => point.cadence,
       formatValue: wholeNumber,
-      reading: (value) => spmText(t, value),
+      reading: (value) => cadenceText(t, value, isRide),
       summary: cadence
-        ? [average(spmText(t, cadence.average)), peak(spmText(t, cadence.max))]
+        ? [
+            average(cadenceText(t, cadence.average, isRide)),
+            peak(cadenceText(t, cadence.max, isRide)),
+          ]
         : [],
     },
     power: {
