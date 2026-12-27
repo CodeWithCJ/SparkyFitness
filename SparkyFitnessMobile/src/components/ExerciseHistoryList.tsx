@@ -3,20 +3,20 @@ import { useTranslation } from 'react-i18next';
 import { View, Text, ActivityIndicator, Pressable } from 'react-native';
 import type { TFunction } from 'i18next';
 import { useCSSVariable } from 'uniwind';
-import type {
-  ExerciseEntryResponse,
-  ExerciseEntrySetResponse,
-  ExerciseModality,
-  ExerciseSessionResponse,
-  ExerciseSetStats,
-  EnergyUnit,
-} from '@workspace/shared';
 import {
   entryCaloriesCounted,
+  type ExerciseEntryResponse,
+  type ExerciseEntrySetResponse,
+  type ExerciseModality,
+  type ExerciseSessionResponse,
+  type ExerciseSetStats,
+  type EnergyUnit,
   isBodyweightModality,
   isCardioModality,
   isWeightDistanceModality,
   isWeightDurationModality,
+  ownDistanceUnit,
+  type ExerciseDistanceUnit,
 } from '@workspace/shared';
 import Button from './ui/Button';
 import { useExerciseHistory } from '../hooks/useExerciseHistory';
@@ -136,7 +136,7 @@ const SetRow: React.FC<{
   setLabel: string;
   shaded: boolean;
   weightUnit: 'kg' | 'lbs';
-  distanceUnit: 'km' | 'miles';
+  distanceUnit: ExerciseDistanceUnit;
   modality?: ExerciseModality;
   bestSet?: ExerciseSetStats | null;
 }> = ({
@@ -299,7 +299,9 @@ const SessionCard: React.FC<{
         setLabel={label}
         shaded={index % 2 === 1}
         weightUnit={weightUnit}
-        distanceUnit={distanceUnit}
+        distanceUnit={
+          ownDistanceUnit(entries[0]?.exercise_snapshot) ?? distanceUnit
+        }
         modality={modality}
         bestSet={bestSet}
       />

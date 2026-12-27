@@ -444,8 +444,38 @@ describe('FoodPhotoImproveScreen', () => {
           frameWidthCm: 20,
           frameHeightCm: 37,
           cameraDistanceCm: 30,
+          tiltDegrees: 3,
           imageNumber: 2,
         });
+        expect(screen.queryByText(/has no table scale/)).toBeNull();
+      } finally {
+        mockArSupported = false;
+      }
+    });
+
+    it('says so when an AR photo could not be measured', async () => {
+      mockArSupported = true;
+      try {
+        jest.mocked(captureArFoodPhoto).mockResolvedValueOnce({
+          imageUri: 'file:///ar.jpg',
+          scaleMetadata: {
+            planeDetected: false,
+            cameraDistanceCm: null,
+            frameWidthCm: null,
+            frameHeightCm: null,
+            tiltDegrees: 40,
+          },
+        });
+        mockCameraPermission.mockResolvedValueOnce({ granted: true });
+        const screen = openAddSheet();
+        fireEvent.press(screen.getByText('Take photo'));
+        await act(async () => mockAddSheet.finishDismiss());
+        await act(async () => {
+          fireEvent.press(screen.getByLabelText('Take meal photo'));
+        });
+        expect(screen.getByText(/has no table scale/)).toBeTruthy();
+        expect(await sentImages(screen)).toHaveLength(2);
+        expect(mockMutate.mock.calls[0][0].scaleContext).toBeUndefined();
       } finally {
         mockArSupported = false;
       }

@@ -63,6 +63,30 @@ describe('CopyFoodEntryDialog', () => {
     mockHideBreakfast = false;
   });
 
+  it('requires a destination for mixed rows and lets Now choose one without changing the saved time setting', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2027-01-01T08:30:00Z'));
+    const change = jest.fn();
+    const onCopy = jest.fn();
+    render(
+      <CopyFoodEntryDialog
+        isOpen
+        selectionAction="copy"
+        multipleSources
+        sourceMealTypeId="l"
+        copyTimeChoice={{ enabled: false, change }}
+        onClose={jest.fn()}
+        onCopy={onCopy}
+      />
+    );
+    const submit = screen.getByRole('button', { name: 'Copy' });
+    expect(submit).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Now' }));
+    expect(screen.getByRole('switch')).toBeChecked();
+    expect(change).not.toHaveBeenCalled();
+    fireEvent.click(submit);
+    expect(onCopy).toHaveBeenCalledWith('2027-01-01', 'b', 'now');
+  });
+
   it.each([
     [
       'America/Los_Angeles',

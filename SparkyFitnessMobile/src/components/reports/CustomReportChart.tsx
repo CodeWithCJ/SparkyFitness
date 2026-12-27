@@ -4,7 +4,11 @@ import { Text, View } from 'react-native';
 import { DashPathEffect } from '@shopify/react-native-skia';
 import { Area, Bar, CartesianChart, Line, Scatter } from 'victory-native';
 import { useCSSVariable } from 'uniwind';
-import type { CustomReportConfig, CustomReportRow } from '@workspace/shared';
+import type {
+  CustomReportConfig,
+  CustomReportRow,
+  MedicationDoseMark,
+} from '@workspace/shared';
 import ChartTouchOverlay, {
   ChartLayoutReporter,
   EMPTY_CHART_TOUCH_LAYOUT,
@@ -28,6 +32,11 @@ import {
   trendKey,
   type CustomReportAxisPlan,
 } from '../../utils/customReportChart';
+import { placeReportMarks } from '../../utils/customReportMarks';
+import {
+  CustomReportMarkLines,
+  CustomReportMarkList,
+} from './CustomReportMarkLines';
 
 type Series = CustomReportConfig['series'][number];
 
@@ -36,10 +45,15 @@ interface CustomReportChartProps {
   rows: readonly CustomReportRow[];
   /** The unit text of each series by id, empty for a formula. */
   unitById: Readonly<Record<string, string>>;
-  /** Fits a Dashboard page: a shorter plot. */
+  /** Days a chosen medication started, changed dose or stopped. */
+  medicationMarks?: readonly MedicationDoseMark[];
+  /** 0 is Sunday; which week a mark after the last week's first day belongs to. */
+  firstDayOfWeek?: number;
+  /** Fits a Dashboard page: a shorter plot, without the list of medication changes. */
   compact?: boolean;
 }
 
+const NO_MARKS: readonly MedicationDoseMark[] = [];
 const PLOT_HEIGHT = 240;
 const COMPACT_PLOT_HEIGHT = 165;
 const TREND_DASH = [6, 4];
@@ -60,11 +74,14 @@ const CustomReportChart: React.FC<CustomReportChartProps> = ({
   config,
   rows,
   unitById,
+  medicationMarks = NO_MARKS,
+  firstDayOfWeek = 0,
   compact = false,
 }) => {
   const { t } = useTranslation();
   const font = useChartFont(CHART_LABEL_FONT_SIZE);
   const textMuted = useCSSVariable('--color-text-muted') as string;
+  const markColor = useCSSVariable('--color-text-secondary') as string;
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [touchLayout, setTouchLayout] = useState<ChartTouchLayout>(
     EMPTY_CHART_TOUCH_LAYOUT
@@ -73,6 +90,12 @@ const CustomReportChart: React.FC<CustomReportChartProps> = ({
   const plan = useMemo(
     () => buildCustomReportChartPlan(config, rows),
     [config, rows]
+  );
+
+  const placedMarks = useMemo(
+    () =>
+      placeReportMarks(medicationMarks, rows, config.bucket, firstDayOfWeek),
+    [medicationMarks, rows, config.bucket, firstDayOfWeek]
   );
 
   // A selection belongs to the rows it was made on.
@@ -167,7 +190,7 @@ const CustomReportChart: React.FC<CustomReportChartProps> = ({
           }}
           yAxis={[...yAxis('left', plan.left), ...yAxis('right', plan.right)]}
         >
-          {({ points, chartBounds }) => {
+          {({ points, chartBounds, xScale }) => {
             const reporterKey = plan.left?.keys[0] ?? plan.right?.keys[0];
             return (
               <>
@@ -176,6 +199,16 @@ const CustomReportChart: React.FC<CustomReportChartProps> = ({
                     chartBounds={chartBounds}
                     points={points[reporterKey]}
                     onChange={handleLayout}
+                  />
+                )}
+                {placedMarks.length > 0 && (
+                  <CustomReportMarkLines
+                    marks={placedMarks}
+                    xScale={xScale}
+                    bounds={chartBounds}
+                    font={font}
+                    color={markColor}
+                    withNames={compact}
                   />
                 )}
                 {config.series.map((series) => {
@@ -330,6 +363,7 @@ const CustomReportChart: React.FC<CustomReportChartProps> = ({
           </View>
         ))}
       </View>
+      {!compact && <CustomReportMarkList marks={medicationMarks} />}
     </View>
   );
 };

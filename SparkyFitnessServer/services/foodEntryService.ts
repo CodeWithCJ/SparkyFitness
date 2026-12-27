@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { StoredMealComponent } from '../models/foodEntry.js';
 import type { PoolClient } from 'pg';
+import { deleteDiaryEntries } from '../models/foodEntryDelete.js';
 import foodRepository from '../models/foodRepository.js';
 import {
   moveDiaryEntries,
@@ -4469,6 +4470,7 @@ export { copySelectedFoodEntriesToUser };
 export { importFoodDiaryEntriesInBulk };
 export { getLastLoggedPortion };
 export default {
+  deleteDiaryEntries,
   moveDiaryEntries,
   getLastCookedFoodEntry,
   createFoodEntry,

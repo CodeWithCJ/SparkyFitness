@@ -1789,6 +1789,23 @@ $$;
 
 
 --
+-- Name: set_medication_strength_changed_at(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_medication_strength_changed_at() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NEW.strength_value IS DISTINCT FROM OLD.strength_value
+     OR NEW.strength_unit IS DISTINCT FROM OLD.strength_unit THEN
+    NEW.strength_changed_at := now();
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: set_openfoodfacts_backfill_on_global_enable(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3653,6 +3670,7 @@ CREATE TABLE public.exercises (
     health_activity_type text,
     load_convention text DEFAULT 'total'::text NOT NULL,
     bodyweight_percentage numeric(5,2) DEFAULT 100 NOT NULL,
+    distance_unit text,
     CONSTRAINT exercises_bodyweight_percentage_check CHECK (((bodyweight_percentage > (0)::numeric) AND (bodyweight_percentage <= (200)::numeric))),
     CONSTRAINT exercises_health_activity_type_format_check CHECK (((health_activity_type IS NULL) OR (health_activity_type ~ '^[a-z][a-z_]{1,39}$'::text))),
     CONSTRAINT exercises_modality_check CHECK ((modality = ANY (ARRAY['weight_reps'::text, 'reps_only'::text, 'bodyweight_reps'::text, 'weight_duration'::text, 'weight_distance'::text, 'duration'::text, 'duration_distance'::text])))
@@ -3671,6 +3689,13 @@ COMMENT ON COLUMN public.exercises.health_activity_type IS 'Apple Health / Healt
 --
 
 COMMENT ON COLUMN public.exercises.load_convention IS 'How logged weight and reps count toward volume: total, per_hand (weight is one of two dumbbells) or per_side (reps are per side).';
+
+
+--
+-- Name: COLUMN exercises.distance_unit; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.exercises.distance_unit IS 'Unit this exercise''s distance is typed and shown in: km, miles or m. NULL = the account''s distance unit. Stored distances stay in km.';
 
 
 --
@@ -5135,6 +5160,8 @@ CREATE TABLE public.medication_entries (
     nutrients_snapshot jsonb,
     source_id text,
     client_id uuid,
+    strength_value_snapshot numeric,
+    strength_unit_snapshot character varying(20),
     CONSTRAINT medication_entries_nutrients_snapshot_is_object CHECK (((nutrients_snapshot IS NULL) OR (jsonb_typeof(nutrients_snapshot) = 'object'::text)))
 );
 
@@ -5158,6 +5185,20 @@ COMMENT ON COLUMN public.medication_entries.source_id IS 'Provider-stable record
 --
 
 COMMENT ON COLUMN public.medication_entries.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for entries not created through a replayable client.';
+
+
+--
+-- Name: COLUMN medication_entries.strength_value_snapshot; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.medication_entries.strength_value_snapshot IS 'Strength of one unit when the dose was logged, copied by the server from the medication. NULL when not known.';
+
+
+--
+-- Name: COLUMN medication_entries.strength_unit_snapshot; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.medication_entries.strength_unit_snapshot IS 'Unit of strength_value_snapshot, such as mg.';
 
 
 --
@@ -5323,6 +5364,7 @@ CREATE TABLE public.medications (
     low_stock_threshold numeric,
     low_stock_days integer,
     refill_ids uuid[] DEFAULT '{}'::uuid[] NOT NULL,
+    strength_changed_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT medications_nutrients_is_object CHECK ((jsonb_typeof(nutrients) = 'object'::text))
 );
 
@@ -5346,6 +5388,13 @@ COMMENT ON COLUMN public.medications.source_id IS 'Provider-stable record id for
 --
 
 COMMENT ON COLUMN public.medications.refill_ids IS 'Client-minted keys of recent stock refills, newest first, so a repeated upload is not added twice.';
+
+
+--
+-- Name: COLUMN medications.strength_changed_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.medications.strength_changed_at IS 'When strength_value or strength_unit last changed, set by a trigger.';
 
 
 --
@@ -8053,8 +8102,16 @@ CREATE TABLE public.workout_plan_assignment_sets (
     rest_time integer,
     notes text,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    distance numeric
 );
+
+
+--
+-- Name: COLUMN workout_plan_assignment_sets.distance; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_plan_assignment_sets.distance IS 'Target distance in km; meaningful on duration_distance and weight_distance sets.';
 
 
 --
@@ -9073,6 +9130,14 @@ ALTER TABLE ONLY public.exercise_movement_guides
 
 ALTER TABLE ONLY public.exercise_preset_entries
     ADD CONSTRAINT exercise_preset_entries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: exercises exercises_distance_unit_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exercises
+    ADD CONSTRAINT exercises_distance_unit_check CHECK ((distance_unit = ANY (ARRAY['km'::text, 'miles'::text, 'm'::text]))) NOT VALID;
 
 
 --
@@ -12704,6 +12769,13 @@ CREATE TRIGGER record_calorie_rule_change_on_insert AFTER INSERT ON public.user_
 --
 
 CREATE TRIGGER seed_global_providers_on_first_admin AFTER INSERT OR UPDATE OF role ON public."user" FOR EACH ROW EXECUTE FUNCTION public.seed_global_providers_for_first_admin();
+
+
+--
+-- Name: medications set_medication_strength_changed_at_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_medication_strength_changed_at_trigger BEFORE UPDATE ON public.medications FOR EACH ROW EXECUTE FUNCTION public.set_medication_strength_changed_at();
 
 
 --
@@ -19737,6 +19809,13 @@ GRANT ALL ON FUNCTION public.set_app_context(p_user_id uuid, p_authenticated_use
 --
 
 GRANT ALL ON FUNCTION public.set_first_user_as_admin() TO sparky_app;
+
+
+--
+-- Name: FUNCTION set_medication_strength_changed_at(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.set_medication_strength_changed_at() TO sparky_app;
 
 
 --

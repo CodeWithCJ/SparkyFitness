@@ -99,7 +99,11 @@ export async function createCustomReport(
   }
 }
 
-/** Replaces a report's name and definition; null when the person has no such report. */
+/**
+ * Replaces a report's name and definition; null when the person has no such report. An
+ * app from before medication markers sends no `medicationIds`, so an omitted key keeps
+ * the stored ones; an empty list clears them.
+ */
 export async function updateCustomReport(
   userId: string,
   id: string,
@@ -110,7 +114,14 @@ export async function updateCustomReport(
   try {
     const result = await client.query(
       `UPDATE custom_reports
-       SET name = $3, config = $4::jsonb, updated_at = NOW()
+       SET name = $3,
+           config = CASE
+             WHEN $4::jsonb ? 'medicationIds' OR NOT config ? 'medicationIds'
+               THEN $4::jsonb
+             ELSE $4::jsonb
+               || jsonb_build_object('medicationIds', config->'medicationIds')
+           END,
+           updated_at = NOW()
        WHERE id = $1 AND user_id = $2
        RETURNING ${COLUMNS}`,
       [id, userId, data.name, JSON.stringify(data.config)]

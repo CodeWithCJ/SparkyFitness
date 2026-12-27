@@ -1950,7 +1950,6 @@
       "exercise": "运动",
       "workoutPreset": "训练预设",
       "exerciseRoutine": "运动例程",
-      "browse": "浏览",
       "foods": "食物",
       "meals": "餐食",
       "mealPlans": "餐食计划",
@@ -6419,14 +6418,9 @@
     "numberOfBabies": "宝宝数量"
   },
   "foodEntryCopy": {
-    "success": "餐食已复制",
     "failed": "复制餐食失败",
     "foodSuccess": "食物已复制",
     "foodFailed": "复制食物失败",
-    "successDays_other": "餐食已复制到 {{count}} 天",
-    "failedDaysList": "未复制：{{days}}",
-    "confirmedDays_other": "已确认 {{count}} 天中的 {{copied}} 天",
-    "checkDays": "重试前请检查日记：{{days}}",
     "jumpTitle": "前往 {{day}}？",
     "jumpMessage": "打开你复制到的日期，或留在这里复制其他内容。",
     "jumpStay": "留在这里",
@@ -8659,7 +8653,6 @@
     "energyOutOfFive": "能量 {{value}}/5",
     "focusOutOfFive": "专注度 {{value}}/5",
     "reminderOfferTitle": "每天提醒你？",
-    "reminderOfferBody": "每天晚上提醒你打卡。时间可在「设置 → App 设置 → 通知」更改或添加更多。",
     "reminderOfferAccept": "提醒我"
   },
   "customNutrients": {
@@ -14393,12 +14386,9 @@
     "now": "使用当前时间",
     "times": "保留原来的时间",
     "warning": "原来的复制可能已经保存。可以安全地重试，或用当前的选择开始新的复制。新的复制会再加一份分量。",
-    "legacyTitle": "检测到较旧的服务器",
-    "legacy": "这个服务器可能只复制你选择的一部分。重试可能产生重复项目。再次复制前，请先查看日记。",
     "all": "所有餐次",
     "retry": "重试原来的复制",
     "new": "开始新的复制",
-    "continue": "继续",
     "replayed": "已经保存，没有新增任何项目。",
     "result": "已复制 {{copied}} · 跳过 {{skipped}} 个空白",
     "uncertain": "请查看你的日记，或重试原来的复制。"

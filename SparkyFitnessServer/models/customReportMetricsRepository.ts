@@ -1,7 +1,9 @@
 import { getClient } from '../db/poolManager.js';
 import {
+  isCustomReportCategory,
   isPlannedEntryRow,
   oralCareSessionsCoveredBySync,
+  type CustomReportCategoryData,
   type DaySeries,
   type PlannedEntryRowInput,
 } from '@workspace/shared';
@@ -113,23 +115,29 @@ export async function getBodyMeasurementDays(
   return out;
 }
 
+const CUFF_COLUMNS = {
+  systolic: { column: 'systolic_mmhg', min: 30, max: 300 },
+  diastolic: { column: 'diastolic_mmhg', min: 30, max: 300 },
+  cuffPulse: { column: 'pulse_bpm', min: 25, max: 250 },
+} as const;
+
 /**
- * Systolic or diastolic pressure by day: the mean of the day's readings, manual and
+ * Systolic pressure, diastolic pressure or the cuff's pulse by day: the mean of the day's readings, manual and
  * synced together. A value outside what a person can have (a device glitch) is left out.
  */
 export async function getBloodPressureDays(
   userId: string,
-  part: 'systolic' | 'diastolic',
+  part: keyof typeof CUFF_COLUMNS,
   from: string,
   to: string
 ): Promise<DaySeries> {
-  const column = part === 'systolic' ? 'systolic_mmhg' : 'diastolic_mmhg';
+  const { column, min, max } = CUFF_COLUMNS[part];
   const rows = await query<{ day: string; value: Numeric | null }>(
     userId,
     `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day, AVG(${column}) AS value
        FROM vitals_entries
       WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
-        AND ${column} BETWEEN 30 AND 300
+        AND ${column} BETWEEN ${min} AND ${max}
       GROUP BY entry_date
       ORDER BY entry_date ASC`,
     [userId, from, to]
@@ -138,6 +146,54 @@ export async function getBloodPressureDays(
   for (const row of rows) {
     const value = finite(row.value);
     if (value !== null) out[row.day] = value;
+  }
+  return out;
+}
+
+/**
+ * The person's own numeric categories by day: the mean of the day's entries, in the unit
+ * the category records. A category that is not theirs, is not a number, or whose stored
+ * unit is uncertain (`isCustomReportCategory`) is left out, as is text that is no number.
+ */
+export async function getCustomCategoryDays(
+  userId: string,
+  categoryIds: readonly string[],
+  from: string,
+  to: string
+): Promise<Record<string, CustomReportCategoryData>> {
+  const rows = await query<{
+    id: string;
+    unit: string;
+    data_type: string | null;
+    day: string | null;
+    value: Numeric | null;
+  }>(
+    userId,
+    `SELECT cc.id, cc.measurement_type AS unit, cc.data_type,
+            TO_CHAR(cm.entry_date, 'YYYY-MM-DD') AS day,
+            AVG(CASE WHEN BTRIM(cm.value) ~ '^[-+]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][-+]?[0-9]{1,3})?$'
+                     THEN BTRIM(cm.value)::numeric END) AS value
+       FROM custom_categories cc
+       LEFT JOIN custom_measurements cm
+         ON cm.category_id = cc.id AND cm.user_id = cc.user_id
+        AND cm.entry_date BETWEEN $3 AND $4
+      WHERE cc.user_id = $1 AND cc.id = ANY($2::uuid[])
+      GROUP BY cc.id, cc.measurement_type, cc.data_type, cm.entry_date
+      ORDER BY cc.id, cm.entry_date ASC`,
+    [userId, categoryIds, from, to]
+  );
+  const out: Record<string, CustomReportCategoryData> = {};
+  for (const row of rows) {
+    if (
+      !isCustomReportCategory({
+        data_type: row.data_type,
+        measurement_type: row.unit,
+      })
+    )
+      continue;
+    const category = (out[row.id] ??= { unit: row.unit, days: {} });
+    const value = finite(row.value);
+    if (row.day !== null && value !== null) category.days[row.day] = value;
   }
   return out;
 }

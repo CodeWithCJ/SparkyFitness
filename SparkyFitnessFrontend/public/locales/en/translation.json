@@ -1,5 +1,21 @@
 {
+  "diarySelection": {
+    "select": "Select",
+    "selectEntry": "Select {{name}}",
+    "count": "{{count}} selected",
+    "copyTitle": "Copy selected entries",
+    "move": "Move",
+    "moveTitle": "Move selected entries",
+    "moveDescription": "Choose a date and meal. Eaten times will stay the same.",
+    "moveTo": "Move to",
+    "moved": "Entries moved",
+    "deleteTitle": "Delete selected entries?",
+    "deleteDescription": "{{count}} selected. This cannot be undone."
+  },
   "mealCopy": {
+    "selectedEntries": "Selected entries",
+    "entriesResult": "Entries copied: {{copied}}",
+    "updateEntries": "Update your server to copy selected diary entries.",
     "toDate": "Copy meal to date",
     "retryTitle": "Retry original copy?",
     "now": "Use current time",
@@ -378,6 +394,34 @@
       "cancel": "Cancel",
       "clear": "Clear"
     }
+  },
+  "runnerRoutines": {
+    "add": "Add",
+    "added": "Added. Find it under your presets.",
+    "after_run": {
+      "description": "Calf, hamstring, quad and hip flexor stretches, 30 seconds a side, for after any run.",
+      "name": "After a run"
+    },
+    "before_run": {
+      "description": "Leg swings, walking lunges, ankle circles and high knees to get moving before any run.",
+      "name": "Before a run"
+    },
+    "inPresets": "In your presets",
+    "intro": "Short mobility and strength routines. Each one is saved as a preset you can change.",
+    "minutes": "{{minutes}} min",
+    "notes": {
+      "alternate": "Alternate sides: one set left, the next right.",
+      "ankles": "One set for each ankle.",
+      "calfRaise": "Dumbbells are optional. Rise and lower slowly.",
+      "legSwings": "One set for each leg. Hold on to something and swing the leg forward and back.",
+      "lunges": "20 steps in total, 10 for each leg.",
+      "stepUp": "10 for each leg. Pause on one leg at the top to work your balance."
+    },
+    "strength_balance": {
+      "description": "Bridges, side planks, calf raises and step-ups. Two days a week, not before a hard run.",
+      "name": "Runner's strength and balance"
+    },
+    "title": "For runners"
   },
   "workoutLaps": {
     "title": "Workout Split Intervals & Laps",
@@ -1824,6 +1868,7 @@
       "pastePlaceholder": "Or paste CSV content here...",
       "parseText": "Parse Text",
       "rowsRejected": "{{failed}} of {{total}} rows could not be imported — see details below.",
+      "rowsSkippedWarning": "{{count}} row(s) could not be parsed and were skipped.",
       "headersMapped": "Headers Mapped",
       "mapRequiredFields": "Your CSV headers do not match the required format. Please map the fields to continue.",
       "addEmptyEntry": "Add Empty Entry",
@@ -1833,7 +1878,8 @@
       "copyTooltip": "Copy '{{value}}'",
       "customFieldsInfo": "Activity Field & Value are custom fields you can add to each exercise entry.",
       "dataCleared": "All parsed data cleared.",
-      "description": "Upload a CSV file containing your historical exercise entries. The system will create new exercises or presets if they don't exist, and import your entries, sets, and activity details.",
+      "description": "Upload a CSV file containing your historical exercise entries or an export from Hevy, FitNotes, Strong, StrongLifts 5x5, Fitbod, JEFIT, or Liftosaur. The system will auto-detect the format, create new exercises or presets if they don't exist, and import your entries, sets, and activity details.",
+      "detectedAppHint": "Detected {{app}} export. Adjust weight/distance units or date format below if needed before importing.",
       "downloadTemplate": "Download Template",
       "emptyEntryAdded": "New empty entry added. Please fill in the details.",
       "emptyFile": "The selected file is empty.",
@@ -1937,7 +1983,8 @@
       "volume": "Volume",
       "replaceExercise": "Replace exercise",
       "replaceExerciseNamed": "Replace {{name}}",
-      "sets": "{{completedSets}}/{{totalSets}} sets"
+      "sets": "{{completedSets}}/{{totalSets}} sets",
+      "columnTimeDistance": "Time and distance"
     },
     "workoutFinishSummary": {
       "title": "Workout complete",
@@ -1970,6 +2017,14 @@
       "empty": "No alternatives found",
       "retry": "Retry",
       "catalogUnavailable": "Free Exercise DB is unavailable, so only your library is shown."
+    },
+    "distanceUnit": {
+      "label": "Distance unit",
+      "account": "Same as my settings",
+      "km": "Kilometers (km)",
+      "miles": "Miles (mi)",
+      "m": "Meters (m)",
+      "hint": "This exercise's distance is typed and shown in this unit. Logged distances do not change."
     },
     "linkedWorkout": {
       "bpm": "{{value}} bpm",
@@ -3240,7 +3295,7 @@
         "title": "Exercise Database (CSV)"
       },
       "exerciseHistory": {
-        "description": "Import past workouts, sets, reps, and weights.",
+        "description": "Import past workouts, sets, reps, and weights (supports SparkyFitness CSV, Hevy, FitNotes, Strong, StrongLifts 5×5, Fitbod, JEFIT, and Liftosaur).",
         "title": "Workout History (CSV)"
       },
       "food": {
@@ -3250,6 +3305,58 @@
       "garminFit": {
         "description": "Import workouts and activity data from binary .fit files.",
         "title": "Workout Activities (FIT)"
+      },
+      "googleTakeout": {
+        "categories": {
+          "calories": "Total Daily Calories",
+          "heartRate": "Heart Rate, Blood Pressure & Temperature",
+          "hydration": "Hydration / Water",
+          "measurements": "Body Measurements (Weight, Body Fat, Height, BMR)",
+          "sleep": "Sleep Sessions & Stages",
+          "steps": "Daily Steps",
+          "workouts": "Workouts & TCX Activities"
+        },
+        "categoryResultCounts": "{{imported}} imported, {{skipped}} skipped",
+        "chunkFailedError": "Batch {{current}} of {{total}} failed: {{message}}",
+        "conflictLabel": "If a day already has data",
+        "dialogDescription": "Upload your Google Takeout .zip archive or extracted Fit / Google Health files. Your archive is extracted locally in your browser before uploading.",
+        "dialogTitle": "Import Google Takeout (Google Fit / Health)",
+        "endDate": "To date",
+        "filesSummary": "{{recognized}} recognized files ({{minDate}} – {{maxDate}})",
+        "importErrorTitle": "Import failed",
+        "importPartialTitle": "Google Takeout import completed with errors",
+        "importSuccessDescription": "Your historical Google Fit / Google Health data has been imported.",
+        "importSuccessTitle": "Google Takeout import complete",
+        "launcherDescription": "Import all past steps, weight, body composition, sleep, workouts, TCX activity summaries, heart rate, and hydration from a Google Takeout .zip archive.",
+        "launcherTitle": "Google Takeout (Google Fit / Health)",
+        "moreWarnings": "+{{count}} more warning(s)",
+        "noFilesDescription": "Please choose a Google Takeout .zip archive or extracted .json, .csv, or .tcx files.",
+        "noFilesTitle": "No supported files found",
+        "oversizedRequestEntry": "Skipped {{file}} because it exceeds the 7.5 MB upload batch limit.",
+        "oversizedZipEntry": "Skipped {{file}} ({{size}} MB exceeds the 15 MB per-file limit).",
+        "overwriteTakeout": "Update previous Google Takeout imports",
+        "parseErrorTitle": "Could not read Takeout archive",
+        "readingArchive": "Reading archive...",
+        "resultsTitle": "Import Results",
+        "skipExisting": "Skip existing days (keeps your manual and synced records safe)",
+        "startDate": "From date",
+        "startImport": "Import Data"
+      },
+      "workoutApps": {
+        "description": "Upload a CSV export from Hevy, FitNotes (Android or iOS), Strong, StrongLifts 5×5, Fitbod, JEFIT, or Liftosaur. The app format is detected automatically.",
+        "done": "Successfully imported {{count}} entries.",
+        "importButton": "Import {{count}} Entries",
+        "importErrorTitle": "Import failed",
+        "importSuccessDescription": "Imported {{count}} exercise entries from {{app}}.",
+        "importSuccessTitle": "Workout history imported",
+        "launcherDescription": "Auto-detect and import workout history CSV exports from Hevy, FitNotes, Strong, StrongLifts 5×5, Fitbod, JEFIT, or Liftosaur.",
+        "sourceDistanceUnit": "Source file distance unit",
+        "sourceExercise": "Source Exercise",
+        "sourceWeightUnit": "Source file weight unit",
+        "summary": "{{entries}} exercise entries, {{sets}} sets, {{exercises}} unique exercises",
+        "targetExercise": "SparkyFitness Exercise Name (editable)",
+        "title": "Workout Apps (Hevy, FitNotes, Strong, Liftosaur...)",
+        "unrecognized": "Could not recognize a supported workout app CSV format. Try the generic Workout History (CSV) importer for custom columns."
       },
       "clinical": {
         "launcherTitle": "C-CDA Health Records",
@@ -3719,7 +3826,11 @@
       "europeMcpeuCorosComNot": "Europe (mcpeu.coros.com) <span>(not yet tested)</span>",
       "mainlandChinaMcpcnCorosCom": "Mainland China (mcpcn.coros.com) <span>(not yet tested)</span>",
       "ensureLocalUrl": "Also ensure your local URL is correct if testing locally.",
-      "stravaCallbackNote": "Note: Strava callback URL on the server is configured to: <strong>{{value}}</strong>"
+      "stravaCallbackNote": "Note: Strava callback URL on the server is configured to: <strong>{{value}}</strong>",
+      "garminPersonalApiKeyRefused": "Garmin no longer accepts this key",
+      "garminPersonalApiStatusUnavailable": "Garmin connection status is unavailable right now",
+      "connectedToGarminWithApiKey": "Connected to Garmin with a Personal API key",
+      "garminPersonalApiKeyReplace": "The key is stored encrypted and is never shown again. To use a new key, disconnect first and add Garmin again."
     },
     "externalProviderList": {
       "dragToReorderProvider": "Drag to reorder provider",
@@ -3828,6 +3939,7 @@
       "mcpServerToolCount_one": "Chat may use {{count}} tool",
       "mcpServerToolCount_other": "Chat may use {{count}} tools",
       "mcpServerSendsUserId": "Tells the server who is chatting",
+      "garminPersonalApiKeyRefused": "Garmin no longer accepts this Personal API key. Disconnect, create a new key in Garmin Connect and add Garmin again.",
       "mcpServerTrustsResults": "Adds food from its results without asking"
     },
     "zeppBridgeProvider": {
@@ -3949,7 +4061,10 @@
       "europeMcpeuCorosComNot": "Europe (mcpeu.coros.com) <span>(not yet tested)</span>",
       "mainlandChinaMcpcnCorosCom": "Mainland China (mcpcn.coros.com) <span>(not yet tested)</span>",
       "ensureLocalUrl": "Also ensure your local URL is correct if testing locally.",
-      "stravaCallbackNote": "Note: Strava callback URL on the server is configured to: <strong>{{value}}</strong>"
+      "stravaCallbackNote": "Note: Strava callback URL on the server is configured to: <strong>{{value}}</strong>",
+      "garminPersonalApiKey": "Personal API key",
+      "enterGarminPersonalApiKey": "Paste your Garmin Personal API key",
+      "garminPersonalApiKeyHelp": "Create a key in Garmin Connect under <link>Settings, Personal API Token</link>. Garmin's official API is read-only and has fewer metrics than Garmin Connect (unofficial): sending workouts to the watch is not available."
     },
     "waterContainerManager": {
       "food": "Food",
@@ -4948,6 +5063,11 @@
     "apply": "Apply"
   },
   "diary": {
+    "customReport": {
+      "days": "Days shown",
+      "dayCount_one": "{{count}} day",
+      "dayCount_other": "{{count}} days"
+    },
     "completeness": {
       "title": "Day completeness",
       "loadError": "Failed to load daily completeness.",
@@ -6464,6 +6584,7 @@
         "bmr": "BMR",
         "systolic": "Blood pressure (top number)",
         "diastolic": "Blood pressure (bottom number)",
+        "cuffPulse": "Pulse (blood pressure cuff)",
         "bloodGlucose": "Blood glucose",
         "bodyTemperature": "Body temperature",
         "fastingHours": "Fasting duration",
@@ -6502,6 +6623,7 @@
       "summary": {
         "title": "Summary",
         "series": "Series",
+        "latest": "Latest",
         "average": "Average",
         "lowest": "Lowest",
         "highest": "Highest",
@@ -6561,6 +6683,7 @@
       "insertMetric": "Insert a metric",
       "searchMetrics": "Search metrics...",
       "noMatchingMetrics": "No matching metrics.",
+      "ownMeasurements": "Your measurements",
       "axis": "Scale",
       "axisLeft": "Left scale",
       "axisRight": "Right scale",
@@ -6583,6 +6706,14 @@
       "markersAuto": "Auto (≤ 40 points)",
       "markersAlways": "Always show",
       "markersHide": "Hide",
+      "markMedications": "Mark medication changes",
+      "markMedicationsHint": "Draws a line on the day a medication started, changed dose or stopped. Up to {{max}}.",
+      "medicationChanges": "Medication changes",
+      "medStarted": "Started",
+      "medStartedAt": "Started {{dose}}",
+      "medChanged": "Changed",
+      "medChangedTo": "Changed to {{dose}}",
+      "medStopped": "Stopped",
       "alsoShowIn": "Also show in report tabs",
       "idInFormulas": "Name in formulas",
       "idInvalid": "Use lower case letters, digits and underscores, starting with a letter (up to 24).",
@@ -7441,6 +7572,7 @@
     "light": "Light",
     "awake": "Awake",
     "asleep": "Asleep (unspecified)",
+    "restless": "Restlessness",
     "core": "Core",
     "sleepConsistency": "Sleep Consistency",
     "bedtime": "Bedtime",
@@ -9330,7 +9462,8 @@
     "withingsCallback": {
       "withingsOAuthError": "Withings OAuth Error",
       "missingOAuthCodeOrState": "Missing OAuth code or state in callback."
-    }
+    },
+    "garminPersonalApiConnectError": "Garmin did not accept this Personal API key."
   },
   "mealCreation": {
     "convertToMeal": "Create Meal from Diary",
@@ -9636,7 +9769,10 @@
     "stopTimer": "Stop timer",
     "type": "Type",
     "weight": "weight",
-    "distance2": "Distance ({{distanceUnit}})"
+    "distance2": "Distance ({{distanceUnit}})",
+    "durationClock": "Duration (m:ss)",
+    "durationClockPlaceholder": "m:ss",
+    "distanceSet": "Distance set {{setNumber}} ({{distanceUnit}})"
   },
   "food": {
     "imagesLabel": "Images",
@@ -12234,6 +12370,7 @@
       "meditation": "Meditation",
       "food": "Food",
       "training": "Training",
+      "bloodPressure": "Blood pressure",
       "body": "Body"
     },
     "metrics": {
@@ -12398,6 +12535,12 @@
       "alreadyLater": "⚠ {{metric}} was already getting later before you started.",
       "alreadyEarlier": "⚠ {{metric}} was already getting earlier before you started.",
       "caveat": "A lot can change over months; this shows a change since you started, not that {{habit}} caused it.",
+      "changedDetailLastYearDate": "Over the last year, your {{outcome}} averaged {{since}} vs {{before}} in the year before {{start}} ({{diff}}).",
+      "noChangeDetailLastYearDate": "Over the last year, your {{outcome}} averaged {{since}} vs {{before}} in the year before {{start}}, not different enough to rule out chance.",
+      "alreadyChangingDate": "⚠ {{metric}} was already moving this way before that date.",
+      "medicationCaveat": "This shows a change since that date, not that {{medication}} caused it. Don't change a medication because of it; ask your doctor.",
+      "noMedications": "Add a medication and log its doses to use this.",
+      "otherChanges": "The days compared also include: {{changes}}. The averages mix more than one dose.",
       "startLabel": "Since",
       "startTitle": "Start date",
       "suggested": "(suggested)",
@@ -12506,6 +12649,11 @@
       "regularlyHas": "regularly, has",
       "changed": "changed?",
       "sinceHabit": "Since a habit started",
+      "sinceMedication": "Since a medication",
+      "medicationChanged": "Started, changed or stopped",
+      "medicationTitle": "Medication",
+      "aMedication": "a medication",
+      "medicationChangedHas": "started or changed, has",
       "beforeVsSince": "Before vs. since"
     },
     "span": {
@@ -13637,7 +13785,8 @@
       "daily_outlook": "Daily outlook",
       "weekly_review": "Weekly review",
       "training": "Training",
-      "habits": "Habits"
+      "habits": "Habits",
+      "patterns": "Patterns"
     },
     "descriptions": {
       "recovery": "Watches training and food together, so you eat enough protein and carbs after hard sessions.",
@@ -13647,7 +13796,8 @@
       "daily_outlook": "Each morning: push, normal or take it easy today, from your sleep and recent training.",
       "weekly_review": "Once a week: how the week went and, if your weight trend says so, a new calorie target to apply.",
       "training": "Looks at your lifts, and offers plan changes when weights could step up or ease off.",
-      "habits": "Helps with one small habit at a time, with a gentle evening check."
+      "habits": "Helps with one small habit at a time, with a gentle evening check.",
+      "patterns": "Once a week: checks a few questions, such as steps and sleep, against your last 90 days, and speaks up only when the answer is clear."
     },
     "when": {
       "morning": "Morning",
@@ -13753,6 +13903,15 @@
       "habits": {
         "not_done_evening": "Habit not done yet today",
         "streak_win": "Habit streak"
+      },
+      "patterns": {
+        "sleep_energy": "Sleep and your energy",
+        "sleep_mood": "Sleep and your mood",
+        "meditation_mood": "Meditation and your mood",
+        "caffeine_sleep": "Caffeine and that night's sleep",
+        "steps_sleep": "Steps and that night's sleep",
+        "training_hrv": "Training load and overnight HRV",
+        "training_calories": "Workout time and calories eaten"
       }
     },
     "templates": {
@@ -13797,7 +13956,37 @@
       "habits": {
         "streak_win": "{{focus_habit_streak_days}} days in a row on your focus habit. Keep it going."
       },
-      "custom": {}
+      "custom": {},
+      "patterns": {
+        "sleep_energy": {
+          "positive": "After nights you slept longer than usual, your energy tended to be higher. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "After nights you slept longer than usual, your energy tended to be lower. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "sleep_mood": {
+          "positive": "After nights you slept longer than usual, your mood tended to be better. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "After nights you slept longer than usual, your mood tended to be lower. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "meditation_mood": {
+          "positive": "On days you meditated, your mood tended to be better. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "On days you meditated, your mood tended to be lower. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "caffeine_sleep": {
+          "positive": "On days with more caffeine than usual, you tended to sleep longer that night. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "On days with more caffeine than usual, you tended to sleep less that night. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "steps_sleep": {
+          "positive": "On days with more steps than usual, you tended to sleep longer that night. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "On days with more steps than usual, you tended to sleep less that night. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "training_hrv": {
+          "positive": "After days with a higher training load than usual, your overnight HRV tended to be higher. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "After days with a higher training load than usual, your overnight HRV tended to be lower. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "training_calories": {
+          "positive": "On days you trained longer than usual, you tended to eat more. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "On days you trained longer than usual, you tended to eat less. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        }
+      }
     },
     "answerFailed": "Could not save your answer.",
     "kind": {
@@ -14042,6 +14231,53 @@
       "unavailable": "An ingredient of this recipe is not readable.",
       "generic": "The shopping list could not be changed."
     }
+  },
+  "doctorReport": {
+    "open": "Doctor report",
+    "title": "Health report for a doctor visit",
+    "description": "Print this for a visit, or choose \"Save as PDF\" in the print window.",
+    "days": "Days covered",
+    "dayCount_one": "{{count}} day",
+    "dayCount_other": "{{count}} days",
+    "print": "Print or save as PDF",
+    "sections": {
+      "bloodPressure": "Blood pressure",
+      "medications": "Medications",
+      "associations": "Before and after each change"
+    },
+    "latestWeek": "Latest 7 days",
+    "wholeRange": "All days",
+    "averages": "Average, mmHg",
+    "all": "All readings",
+    "morning": "Morning",
+    "evening": "Evening",
+    "readings": "Readings",
+    "highestLowest": "Highest {{highest}}, lowest {{lowest}}.",
+    "averagesNote": "Morning is before 12:00 and evening is from 17:00. Readings are the ones logged or synced to the app.",
+    "tooFew": "Too few readings",
+    "noClearChange": "no clear change",
+    "alreadyMoving": "was already moving this way before",
+    "associationNotice": "This table shows what blood pressure averaged before and after each change. It doesn't show that the medication caused the difference: sleep, food, exercise, other medications and chance can all play a part.",
+    "noComparisons": "No medication change in these days to compare.",
+    "change": "Change",
+    "systolic": "Systolic, before → after",
+    "diastolic": "Diastolic, before → after",
+    "readingDays": "Days with readings, before / after",
+    "associationMethod": "Averages of daily values in mmHg. The days before are as many as the days since the change, up to a year, and can reach back past the start of this report; another change can fall among them. Each side needs {{values}} days with a reading over at least {{days}} days.",
+    "notCompared": "Only the latest {{shown}} changes are compared.",
+    "takingNow": "Taking now",
+    "strength": "Strength",
+    "dose": "Dose",
+    "noChanges": "No medication started, changed dose or stopped in these days.",
+    "date": "Date",
+    "medication": "Medication",
+    "whatChanged": "What changed",
+    "medicationsNote": "Changes come from the doses logged in the app, so a dose that was not logged is missing here.",
+    "loadFailed": "Couldn't load everything for this report. Close it and try again.",
+    "noReadings": "No blood pressure readings in these days.",
+    "footer": "Self-reported data from SparkyFitness. Not a diagnosis.",
+    "chartCaption": "Each day's average, mmHg.",
+    "chartMarks": "A numbered line is a medication change, listed below by its number."
   },
   "bloodPressure": {
     "addTitle": "Log a reading",

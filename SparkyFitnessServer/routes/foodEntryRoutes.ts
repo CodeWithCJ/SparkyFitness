@@ -16,6 +16,7 @@ import {
   isEntryTimeString,
   isValidCookedQuantity,
   lastCookedFoodEntryQuerySchema,
+  deleteDiaryEntriesBodySchema,
   moveDiaryEntriesBodySchema,
   type LastCookedFoodEntryResponse,
   FOOD_DIARY_IMPORT_MAX_ROWS,
@@ -77,6 +78,53 @@ function registerActorScopedCopyRoute<T extends { familyUserId: string }>(
     }
   });
 }
+
+/**
+ * @swagger
+ * /food-entries/delete-selected:
+ *   post:
+ *     summary: Delete selected standalone foods and whole logged meals in one transaction
+ *     tags: [Nutrition & Meals]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [sourceDate]
+ *             description: Supply at least one food or logged meal ID from the source day.
+ *             properties:
+ *               sourceDate: { type: string, format: date }
+ *               foodEntryIds: { type: array, items: { type: string, format: uuid } }
+ *               loggedMealIds: { type: array, items: { type: string, format: uuid } }
+ *     responses:
+ *       204: { description: Selection deleted. }
+ *       400: { description: Invalid or empty selection. }
+ *       403: { description: Diary write access required. }
+ *       409: { description: Selection unavailable or changed. Nothing deleted. }
+ */
+router.post('/delete-selected', authenticate, async (req, res, next) => {
+  const parsed = deleteDiaryEntriesBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Invalid diary selection',
+      details: parsed.error.flatten(),
+    });
+    return;
+  }
+
+  try {
+    const userId = req.userId;
+    const actorId = req.originalUserId || req.authenticatedUserId || userId;
+    await foodEntryService.deleteDiaryEntries(userId, actorId, parsed.data);
+    clearUserTdeeCache(userId);
+    res.sendStatus(204);
+  } catch (error) {
+    next(error);
+  }
+});
 
 router.post('/move', authenticate, async (req, res, next) => {
   const parsed = moveDiaryEntriesBodySchema.safeParse(req.body);

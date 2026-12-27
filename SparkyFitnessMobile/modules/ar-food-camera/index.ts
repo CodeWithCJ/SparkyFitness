@@ -16,12 +16,30 @@ import { Platform, View, type StyleProp, type ViewStyle } from 'react-native';
  * keeps using the standard camera.
  */
 
+/** How the scale was read, for the log. Absent in builds made before it. */
+export interface ArScaleDiagnostics {
+  /** `ready`, or the first thing that stops the scale. */
+  state: string;
+  source: 'plane' | 'points' | null;
+  planesInView: number;
+  trackedPoints: number;
+  readings: number;
+  spreadMm: number | null;
+  travelCm: number | null;
+  tableBelowCm: number | null;
+  /** Set on a photo. */
+  photo: 'still' | 'video' | null;
+  photoPixels: string | null;
+  error: string | null;
+}
+
 export interface ArScaleMetadata {
   planeDetected: boolean;
   cameraDistanceCm: number | null;
   frameWidthCm: number | null;
   frameHeightCm: number | null;
   tiltDegrees: number | null;
+  diagnostics?: ArScaleDiagnostics;
 }
 
 export interface ArScaleStatus extends ArScaleMetadata {
@@ -32,6 +50,7 @@ export interface ArScaleContext {
   frameWidthCm: number;
   frameHeightCm: number;
   cameraDistanceCm?: number;
+  tiltDegrees?: number;
 }
 
 export interface ArFoodPhotoCapture {
@@ -70,11 +89,13 @@ export function isArScaleSupported(): boolean {
 }
 
 /**
- * Captures the current AR camera frame as a JPEG in the cache directory and
- * returns it with the latest table measurements. Null when unsupported, not
+ * Takes a photo with the AR camera, saved as a JPEG in the cache directory, and
+ * returns it with its table measurements. Null when unsupported, not
  * running or capture fails.
  */
-export async function captureArFoodPhoto(): Promise<ArFoodPhotoCapture | null> {
+export async function captureArFoodPhoto(
+  onError?: (error: unknown) => void
+): Promise<ArFoodPhotoCapture | null> {
   if (!isArScaleSupported() || !ArFoodCameraNative) return null;
   try {
     const capture = await ArFoodCameraNative.capture();
@@ -86,7 +107,8 @@ export async function captureArFoodPhoto(): Promise<ArFoodPhotoCapture | null> {
       return null;
     }
     return capture;
-  } catch {
+  } catch (error) {
+    onError?.(error);
     return null;
   }
 }
@@ -100,7 +122,8 @@ export function scaleMetadataToContext(
   metadata: ArScaleMetadata | null | undefined
 ): ArScaleContext | null {
   if (!metadata || !metadata.planeDetected) return null;
-  const { frameWidthCm, frameHeightCm, cameraDistanceCm } = metadata;
+  const { frameWidthCm, frameHeightCm, cameraDistanceCm, tiltDegrees } =
+    metadata;
   if (
     typeof frameWidthCm !== 'number' ||
     !Number.isFinite(frameWidthCm) ||
@@ -122,6 +145,9 @@ export function scaleMetadataToContext(
     cameraDistanceCm > 0
   ) {
     context.cameraDistanceCm = cameraDistanceCm;
+  }
+  if (typeof tiltDegrees === 'number' && Number.isFinite(tiltDegrees)) {
+    context.tiltDegrees = tiltDegrees;
   }
   return context;
 }

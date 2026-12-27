@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import '@testing-library/jest-dom';
 import WorkoutPlaybackSetRow from '@/pages/Diary/WorkoutPlaybackSetRow';
 
 const renderRow = (
@@ -62,5 +63,31 @@ describe('WorkoutPlaybackSetRow plate calculator action', () => {
     expect(
       screen.queryByRole('button', { name: /Plate calculator/ })
     ).toBeNull();
+  });
+});
+
+describe('WorkoutPlaybackSetRow cardio set (#4344)', () => {
+  it('shows the target time and distance and stores edits in seconds and km', () => {
+    const onSetFieldChange = jest.fn();
+    renderRow({
+      isTimedExercise: true,
+      reps: null,
+      weight: null,
+      duration: 450,
+      distanceKm: 2,
+      distanceUnit: 'm',
+      onSetFieldChange,
+    });
+    const pointer = { exerciseIndex: 0, setIndex: 2 };
+
+    const duration = screen.getByLabelText('Duration set 3');
+    expect(duration).toHaveValue('7:30');
+    fireEvent.change(duration, { target: { value: '8:15' } });
+    expect(onSetFieldChange).toHaveBeenLastCalledWith(pointer, 'duration', 495);
+
+    const distance = screen.getByLabelText('Distance set 3 (m)');
+    expect(distance).toHaveValue(2000);
+    fireEvent.change(distance, { target: { value: '1500' } });
+    expect(onSetFieldChange).toHaveBeenLastCalledWith(pointer, 'distance', 1.5);
   });
 });

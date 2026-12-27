@@ -1,4 +1,5 @@
 import { usePlotArea, useXAxisScale } from 'recharts';
+import { layoutMarkLabels } from '@workspace/shared';
 import {
   dateAxisPosition,
   datedAxisPoints,
@@ -6,7 +7,7 @@ import {
 } from '@/utils/yearBoundaryLines';
 import {
   labelsCarryNames,
-  layoutMarkLabels,
+  labelWidth,
   marksNameSeveralMedications,
   medicationMarkLabel,
   type MedicationMark,
@@ -23,10 +24,13 @@ export function MedicationMarkLines({
   points,
   marks,
   mode,
+  labelOf = medicationMarkLabel,
 }: {
   points: readonly DateAxisPoint[];
   marks: readonly MedicationMark[];
   mode: 'time' | 'point';
+  /** The words above a mark; the dose alone unless the chart says otherwise. */
+  labelOf?: (mark: MedicationMark, withNames: boolean) => string;
 }) {
   const scale = useXAxisScale();
   const area = usePlotArea();
@@ -59,9 +63,10 @@ export function MedicationMarkLines({
     placed.map(({ mark, x }) => ({
       date: mark.date,
       x,
-      label: medicationMarkLabel(mark, withNames),
+      label: labelOf(mark, withNames),
     })),
-    area
+    area,
+    labelWidth
   );
 
   return (

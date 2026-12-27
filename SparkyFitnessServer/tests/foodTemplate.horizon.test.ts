@@ -18,7 +18,9 @@ import {
 vi.mock('../db/poolManager.js', () => ({ getClient: vi.fn() }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../models/foodEntryMealRepository.js', () => ({
-  default: { createFoodEntryMeal: vi.fn(async () => ({ id: 'entry-meal-1' })) },
+  default: {
+    createFoodEntryMealWithClient: vi.fn(async () => ({ id: 'entry-meal-1' })),
+  },
 }));
 vi.mock('pg-format', () => ({ default: vi.fn(() => 'INSERT') }));
 
@@ -135,6 +137,55 @@ describe('createFoodEntriesFromTemplate bounds', () => {
     expect(insertedRows()).toHaveLength(MAX_TEMPLATE_FOOD_ENTRIES);
   });
 
+  it('creates no empty parent if the last component variant disappears', async () => {
+    stubQueries(TODAY, everyDayAssignments(1, MEAL_ITEM), [
+      [
+        {
+          meal_id: MEAL_ID,
+          food_id: FOOD_ID,
+          variant_id: VARIANT_ID,
+          quantity: 1,
+          unit: 'g',
+        },
+      ],
+      [{ id: MEAL_ID, name: 'Bowl' }],
+      [],
+    ]);
+    await createFoodEntriesFromTemplate(TEMPLATE_ID, USER_ID, TODAY);
+    expect(
+      foodEntryMealRepository.createFoodEntryMealWithClient
+    ).not.toHaveBeenCalled();
+    expect(format).not.toHaveBeenCalled();
+  });
+
+  it('passes the preceding generated meal ID only within the same day', async () => {
+    const meals = ['Bowl', 'Porridge'].map((name) => ({ id: name, name }));
+    const assignments = meals.flatMap(({ id }) =>
+      everyDayAssignments(1, { ...MEAL_ITEM, meal_id: id })
+    );
+    stubQueries('2026-12-18', assignments, [
+      meals.map(({ id }) => ({ ...FOOD_ITEM, meal_id: id })),
+      meals,
+      [VARIANT_ROW],
+    ]);
+    const create = vi.mocked(
+      foodEntryMealRepository.createFoodEntryMealWithClient
+    );
+    create
+      .mockResolvedValueOnce({ id: 'first' })
+      .mockResolvedValueOnce({ id: 'second' })
+      .mockResolvedValueOnce({ id: 'third' });
+
+    await createFoodEntriesFromTemplate(TEMPLATE_ID, USER_ID, TODAY);
+
+    expect(create.mock.calls.map((call) => call[3])).toEqual([
+      null,
+      'first',
+      null,
+      'third',
+    ]);
+  });
+
   it('skips the meal that would pass the row cap without creating its parent', async () => {
     const components = 7;
     stubQueries('2027-12-31', everyDayAssignments(20, MEAL_ITEM), [
@@ -145,7 +196,6 @@ describe('createFoodEntriesFromTemplate bounds', () => {
         quantity: 1,
         unit: 'g',
       })),
-      [FOOD_ROW],
       [{ id: MEAL_ID, name: 'Bowl' }],
       [VARIANT_ROW],
     ]);
@@ -154,7 +204,7 @@ describe('createFoodEntriesFromTemplate bounds', () => {
 
     const mealsThatFit = Math.floor(MAX_TEMPLATE_FOOD_ENTRIES / components);
     expect(
-      vi.mocked(foodEntryMealRepository.createFoodEntryMeal)
+      vi.mocked(foodEntryMealRepository.createFoodEntryMealWithClient)
     ).toHaveBeenCalledTimes(mealsThatFit);
     expect(insertedRows()).toHaveLength(mealsThatFit * components);
   });

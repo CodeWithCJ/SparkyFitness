@@ -1,7 +1,16 @@
 import { useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -22,10 +31,22 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import type { WorkoutAppId } from '@workspace/shared';
 import {
   useExerciseHistoryImport,
   requiredHeaders,
 } from '@/hooks/Exercises/useExerciseHistoryImport';
+
+const WORKOUT_APP_LABELS: Record<WorkoutAppId, string> = {
+  hevy: 'Hevy',
+  fitnotes_android: 'FitNotes (Android)',
+  fitnotes_ios: 'FitNotes 2 (iOS)',
+  strong: 'Strong',
+  stronglifts: 'StrongLifts 5×5',
+  fitbod: 'Fitbod',
+  jefit: 'JEFIT',
+  liftosaur: 'Liftosaur',
+};
 import { useCsvFormat } from '@/hooks/useCsvFormat';
 import CsvFormatBar from '@/components/CsvImport/CsvFormatBar';
 import CsvFormatPreview from '@/components/CsvImport/CsvFormatPreview';
@@ -52,6 +73,10 @@ const ExerciseEntryHistoryImportCSV = ({
     loadedText,
     groupedEntries,
     result,
+    detectedWorkoutApp,
+    appFallbackWeightUnit,
+    appFallbackDistanceUnit,
+    handleAppFallbackUnitsChange,
     dropdownOptions,
     numericColumns,
     showMapping,
@@ -103,7 +128,7 @@ const ExerciseEntryHistoryImportCSV = ({
         <p className="mb-4">
           {t(
             'exercise.importHistoryCSV.description',
-            "Upload a CSV file containing your historical exercise entries. The system will create new exercises or presets if they don't exist, and import your entries, sets, and activity details."
+            "Upload a CSV file containing your historical exercise entries (or an export from Hevy, FitNotes, Strong, StrongLifts 5×5, Fitbod, JEFIT, or Liftosaur). The system will auto-detect supported app formats, create new exercises or presets if they don't exist, and import your entries, sets, and activity details."
           )}
         </p>
         <p className="mb-4">
@@ -271,6 +296,73 @@ const ExerciseEntryHistoryImportCSV = ({
                 'Download Template'
               )}
             </Button>
+            {detectedWorkoutApp && (
+              <div className="mb-4 space-y-3 rounded-md border bg-muted/30 p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge>{WORKOUT_APP_LABELS[detectedWorkoutApp]}</Badge>
+                  <span className="text-sm text-muted-foreground">
+                    {t(
+                      'exercise.importHistoryCSV.detectedAppHint',
+                      'Auto-detected {{app}} export. Review or edit entries below before importing.',
+                      { app: WORKOUT_APP_LABELS[detectedWorkoutApp] }
+                    )}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label>
+                      {t(
+                        'settings.dataImport.workoutApps.sourceWeightUnit',
+                        'Source file weight unit'
+                      )}
+                    </Label>
+                    <Select
+                      value={appFallbackWeightUnit}
+                      onValueChange={(v) =>
+                        handleAppFallbackUnitsChange(
+                          v as 'kg' | 'lbs',
+                          appFallbackDistanceUnit
+                        )
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="kg">kg</SelectItem>
+                        <SelectItem value="lbs">lbs</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label>
+                      {t(
+                        'settings.dataImport.workoutApps.sourceDistanceUnit',
+                        'Source file distance unit'
+                      )}
+                    </Label>
+                    <Select
+                      value={appFallbackDistanceUnit}
+                      onValueChange={(v) =>
+                        handleAppFallbackUnitsChange(
+                          appFallbackWeightUnit,
+                          v as 'km' | 'miles'
+                        )
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="km">km</SelectItem>
+                        <SelectItem value="miles">miles</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {groupedEntries.length > 0 && (
               <Button
                 type="button"
@@ -304,6 +396,73 @@ const ExerciseEntryHistoryImportCSV = ({
             onCancel={handleCancelMapping}
           />
         </div>
+
+        {detectedWorkoutApp && (
+          <div className="mb-4 space-y-3 rounded-md border bg-muted/30 p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge>{WORKOUT_APP_LABELS[detectedWorkoutApp]}</Badge>
+              <span className="text-sm text-muted-foreground">
+                {t(
+                  'exercise.importHistoryCSV.detectedAppHint',
+                  'Auto-detected {{app}} export. Review or edit entries below before importing.',
+                  { app: WORKOUT_APP_LABELS[detectedWorkoutApp] }
+                )}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label>
+                  {t(
+                    'settings.dataImport.workoutApps.sourceWeightUnit',
+                    'Source file weight unit'
+                  )}
+                </Label>
+                <Select
+                  value={appFallbackWeightUnit}
+                  onValueChange={(v) =>
+                    handleAppFallbackUnitsChange(
+                      v as 'kg' | 'lbs',
+                      appFallbackDistanceUnit
+                    )
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="kg">kg</SelectItem>
+                    <SelectItem value="lbs">lbs</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label>
+                  {t(
+                    'settings.dataImport.workoutApps.sourceDistanceUnit',
+                    'Source file distance unit'
+                  )}
+                </Label>
+                <Select
+                  value={appFallbackDistanceUnit}
+                  onValueChange={(v) =>
+                    handleAppFallbackUnitsChange(
+                      appFallbackWeightUnit,
+                      v as 'km' | 'miles'
+                    )
+                  }
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="km">km</SelectItem>
+                    <SelectItem value="miles">miles</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </div>
+        )}
 
         {groupedEntries.length > 0 && (
           <div className="mb-6">
