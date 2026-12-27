@@ -19,7 +19,6 @@ import {
   Text,
   TouchableOpacity,
   ActivityIndicator,
-  Keyboard,
   Platform,
   StyleSheet,
 } from 'react-native';
@@ -207,11 +206,11 @@ import {
 type FoodEntryAddScreenProps = RootStackScreenProps<'FoodEntryAdd'>;
 
 /**
- * Estimated height of {@link QuantityOperatorChipBar} until its
+ * Estimated height of {@link QuantityOperatorChipBar}'s chip row until its
  * first layout reports the real one. Added to the scroll view's
  * `bottomOffset` so the quantity field clears the bar while it is up.
  */
-const QUANTITY_CHIP_BAR_HEIGHT = 104;
+const QUANTITY_CHIP_BAR_HEIGHT = 56;
 
 /**
  * Keyboard progress below which the bar stays transparent, so the first
@@ -231,9 +230,6 @@ interface QuantityOperatorChipBarProps {
   visible: boolean;
   /** Appends the operator to the quantity text. */
   onAppend: (operator: string) => void;
-  onConfirm: () => void;
-  height: number;
-  onMeasure: (height: number) => void;
 }
 
 /**
@@ -243,20 +239,20 @@ interface QuantityOperatorChipBarProps {
  * keyboard's top edge when it opens, so the operators sit at the bottom of the
  * visible viewport, directly above the digits-only `decimal-pad`.
  *
- * When `visible` is false the bar is parked below the screen, untappable,
- * and hidden from accessibility.
+ * The content is a fixed set of six chips, so there is no held-content state
+ * to manage: when `visible` is false the bar is unparked, untappable, and
+ * hidden from accessibility.
  */
 const QuantityOperatorChipBar = memo(function QuantityOperatorChipBar({
   visible,
   onAppend,
-  onConfirm,
-  height,
-  onMeasure,
 }: QuantityOperatorChipBarProps) {
   const { t } = useTranslation();
   const keyboardVisible = useKeyboardState((state) => state.isVisible);
   const { progress } = useReanimatedKeyboardAnimation();
-  const offset = useMemo(() => ({ closed: height, opened: 0 }), [height]);
+  const [barHeight, setBarHeight] = useState(QUANTITY_CHIP_BAR_HEIGHT);
+
+  const offset = useMemo(() => ({ closed: barHeight, opened: 0 }), [barHeight]);
   const guardStyle = useAnimatedStyle(() => ({
     opacity: progress.value < QUANTITY_CHIP_OPACITY_GUARD_PROGRESS ? 0 : 1,
   }));
@@ -279,7 +275,7 @@ const QuantityOperatorChipBar = memo(function QuantityOperatorChipBar({
         // An empty bar lays out at zero; keep the last real height so the
         // next open is parked by the right amount from its first frame.
         const height = Math.ceil(e.nativeEvent.layout.height);
-        if (height > 0) onMeasure(height);
+        if (height > 0) setBarHeight(height);
       }}
     >
       <Animated.View style={guardStyle}>
@@ -290,96 +286,89 @@ const QuantityOperatorChipBar = memo(function QuantityOperatorChipBar({
             accessibilityLabel={t('foodEntryAdd.quantity.chips.toolbar', {
               defaultValue: 'Quantity operators',
             })}
-            className="bg-surface border-border-subtle px-3 py-1"
-            style={{ borderTopWidth: StyleSheet.hairlineWidth }}
+            className={
+              Platform.OS === 'android'
+                ? 'bg-surface border-border-subtle flex-row items-center px-3'
+                : 'flex-row items-center px-3'
+            }
+            style={
+              Platform.OS === 'android'
+                ? { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 4 }
+                : undefined
+            }
           >
             <Button
               variant="secondary"
-              onPress={onConfirm}
+              onPress={() => onAppend('+')}
               accessibilityRole="button"
-              className="mx-1 mb-1 min-h-11 self-end py-1.5"
-            >
-              {t('foodEntryAdd.quantity.chips.confirm', {
-                defaultValue: 'Confirm',
+              accessibilityLabel={t('foodEntryAdd.quantity.chips.plus', {
+                defaultValue: 'Plus',
               })}
+              className="flex-1 mx-1 py-2.5"
+              textClassName="text-base font-bold"
+            >
+              {'+'}
             </Button>
-            <View className="flex-row items-center">
-              <Button
-                variant="secondary"
-                onPress={() => onAppend('+')}
-                accessibilityRole="button"
-                accessibilityLabel={t('foodEntryAdd.quantity.chips.plus', {
-                  defaultValue: 'Plus',
-                })}
-                className="flex-1 mx-1 py-2.5"
-                textClassName="text-base font-bold"
-              >
-                {'+'}
-              </Button>
-              <Button
-                variant="secondary"
-                onPress={() => onAppend('-')}
-                accessibilityRole="button"
-                accessibilityLabel={t('foodEntryAdd.quantity.chips.minus', {
-                  defaultValue: 'Minus',
-                })}
-                className="flex-1 mx-1 py-2.5"
-                textClassName="text-base font-bold"
-              >
-                {'−'}
-              </Button>
-              <Button
-                variant="secondary"
-                onPress={() => onAppend('*')}
-                accessibilityRole="button"
-                accessibilityLabel={t('foodEntryAdd.quantity.chips.multiply', {
-                  defaultValue: 'Multiply',
-                })}
-                className="flex-1 mx-1 py-2.5"
-                textClassName="text-base font-bold"
-              >
-                {'×'}
-              </Button>
-              <Button
-                variant="secondary"
-                onPress={() => onAppend('/')}
-                accessibilityRole="button"
-                accessibilityLabel={t('foodEntryAdd.quantity.chips.divide', {
-                  defaultValue: 'Divide',
-                })}
-                className="flex-1 mx-1 py-2.5"
-                textClassName="text-base font-bold"
-              >
-                {'÷'}
-              </Button>
-              <Button
-                variant="secondary"
-                onPress={() => onAppend('(')}
-                accessibilityRole="button"
-                accessibilityLabel={t('foodEntryAdd.quantity.chips.parenOpen', {
-                  defaultValue: 'Open parenthesis',
-                })}
-                className="flex-1 mx-1 py-2.5"
-                textClassName="text-base font-bold"
-              >
-                {'('}
-              </Button>
-              <Button
-                variant="secondary"
-                onPress={() => onAppend(')')}
-                accessibilityRole="button"
-                accessibilityLabel={t(
-                  'foodEntryAdd.quantity.chips.parenClose',
-                  {
-                    defaultValue: 'Close parenthesis',
-                  }
-                )}
-                className="flex-1 mx-1 py-2.5"
-                textClassName="text-base font-bold"
-              >
-                {')'}
-              </Button>
-            </View>
+            <Button
+              variant="secondary"
+              onPress={() => onAppend('-')}
+              accessibilityRole="button"
+              accessibilityLabel={t('foodEntryAdd.quantity.chips.minus', {
+                defaultValue: 'Minus',
+              })}
+              className="flex-1 mx-1 py-2.5"
+              textClassName="text-base font-bold"
+            >
+              {'−'}
+            </Button>
+            <Button
+              variant="secondary"
+              onPress={() => onAppend('*')}
+              accessibilityRole="button"
+              accessibilityLabel={t('foodEntryAdd.quantity.chips.multiply', {
+                defaultValue: 'Multiply',
+              })}
+              className="flex-1 mx-1 py-2.5"
+              textClassName="text-base font-bold"
+            >
+              {'×'}
+            </Button>
+            <Button
+              variant="secondary"
+              onPress={() => onAppend('/')}
+              accessibilityRole="button"
+              accessibilityLabel={t('foodEntryAdd.quantity.chips.divide', {
+                defaultValue: 'Divide',
+              })}
+              className="flex-1 mx-1 py-2.5"
+              textClassName="text-base font-bold"
+            >
+              {'÷'}
+            </Button>
+            <Button
+              variant="secondary"
+              onPress={() => onAppend('(')}
+              accessibilityRole="button"
+              accessibilityLabel={t('foodEntryAdd.quantity.chips.parenOpen', {
+                defaultValue: 'Open parenthesis',
+              })}
+              className="flex-1 mx-1 py-2.5"
+              textClassName="text-base font-bold"
+            >
+              {'('}
+            </Button>
+            <Button
+              variant="secondary"
+              onPress={() => onAppend(')')}
+              accessibilityRole="button"
+              accessibilityLabel={t('foodEntryAdd.quantity.chips.parenClose', {
+                defaultValue: 'Close parenthesis',
+              })}
+              className="flex-1 mx-1 py-2.5"
+              textClassName="text-base font-bold"
+            >
+              {')'}
+            </Button>
           </View>
         )}
       </Animated.View>
@@ -1977,21 +1966,6 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   };
 
   const [quantityFieldFocused, setQuantityFieldFocused] = useState(false);
-  const [quantityBarHeight, setQuantityBarHeight] = useState(
-    QUANTITY_CHIP_BAR_HEIGHT
-  );
-
-  const confirmQuantity = () => {
-    if (quantityLocked) return;
-    if (hasOperator(quantityText) && quantity > 0) {
-      const decimal = String(quantity);
-      // Extreme results may stringify as scientific notation. Keep a valid
-      // expression if replacing it would change what the decimal field parses.
-      if (parseDecimalInput(decimal) === quantity) setQuantityText(decimal);
-    }
-    setQuantityFieldFocused(false);
-    Keyboard.dismiss();
-  };
 
   const appendQuantityOperator = (operator: string) => {
     if (quantityLocked) return;
@@ -3034,7 +3008,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         // The operator chip bar sits above the keyboard while the quantity
         // field is focused; clear it from the scroll bottom.
         bottomOffset={
-          quantityFieldFocused && !quantityLocked ? quantityBarHeight + 16 : 0
+          quantityFieldFocused && !quantityLocked
+            ? QUANTITY_CHIP_BAR_HEIGHT + 16
+            : 0
         }
       >
         {recipeImportTarget && (
@@ -3147,8 +3123,6 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
                 editable: !quantityLocked,
                 onFocus: () => setQuantityFieldFocused(true),
                 onBlur: () => setQuantityFieldFocused(false),
-                returnKeyType: Platform.OS === 'android' ? 'done' : undefined,
-                onSubmitEditing: confirmQuantity,
               }}
             />
             {variantPickerOptions.length > 1 ||
@@ -3670,9 +3644,6 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       <QuantityOperatorChipBar
         visible={quantityFieldFocused && !quantityLocked}
         onAppend={appendQuantityOperator}
-        onConfirm={confirmQuantity}
-        height={quantityBarHeight}
-        onMeasure={setQuantityBarHeight}
       />
 
       {/* Sticky footer */}

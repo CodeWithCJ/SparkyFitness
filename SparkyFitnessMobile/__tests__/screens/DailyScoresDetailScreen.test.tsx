@@ -87,6 +87,7 @@ describe('DailyScoresDetailScreen', () => {
       rows: undefined,
       isLoading: false,
       isError: false,
+      isFuture: false,
       isUnsupported: true,
     });
     jest.mocked(useDailyScores).mockReturnValue({
@@ -127,6 +128,7 @@ describe('DailyScoresDetailScreen', () => {
     jest.mocked(useMorningRecovery).mockReturnValue({
       isLoading: false,
       isError: false,
+      isFuture: false,
       isUnsupported: false,
       rows: [
         {
@@ -179,6 +181,7 @@ describe('DailyScoresDetailScreen', () => {
     const recent: ReturnType<typeof useMorningRecovery> = {
       isLoading: false,
       isError: false,
+      isFuture: false,
       isUnsupported: false,
       rows: [
         {
@@ -201,6 +204,7 @@ describe('DailyScoresDetailScreen', () => {
         : {
             isLoading: false,
             isError: true,
+            isFuture: false,
             isUnsupported: false,
             rows: undefined,
           }
@@ -312,6 +316,43 @@ describe('DailyScoresDetailScreen', () => {
     expect(screen.getByText('No scores for this period yet.')).toBeTruthy();
   });
 
+  it('keeps seven-night history available when the selected day is in the future', () => {
+    jest.mocked(useMorningRecovery).mockReturnValue({
+      rows: undefined,
+      isLoading: false,
+      isError: false,
+      isFuture: true,
+      isUnsupported: false,
+    });
+
+    render(
+      <DailyScoresDetailScreen
+        {...props}
+        route={{ ...props.route, params: { date: '2026-11-03' } }}
+      />
+    );
+
+    expect(useDailyScoresRange).toHaveBeenLastCalledWith('2026-11-03', 7, true);
+    expect(screen.getByRole('tab', { name: '7-night recovery' })).toBeTruthy();
+    fireEvent.press(
+      screen.getByRole('button', { name: 'Show daily values', expanded: false })
+    );
+    expect(screen.getByText(/· 80$/)).toBeTruthy();
+    expect(screen.queryByText('No scores for this period yet.')).toBeNull();
+
+    fireEvent.press(screen.getByRole('tab', { name: '30d' }));
+    expect(useDailyScoresRange).toHaveBeenLastCalledWith(
+      '2026-11-03',
+      30,
+      true
+    );
+    expect(useMorningRecovery).toHaveBeenLastCalledWith(
+      '2026-11-03',
+      30,
+      false
+    );
+  });
+
   it('labels a selected historical result as recalculated', () => {
     jest.mocked(useMorningRecovery).mockReturnValue({
       rows: [
@@ -322,6 +363,7 @@ describe('DailyScoresDetailScreen', () => {
         },
       ],
       isUnsupported: false,
+      isFuture: false,
       isLoading: false,
       isError: false,
     });
@@ -345,6 +387,7 @@ describe('DailyScoresDetailScreen', () => {
         },
       ],
       isUnsupported: false,
+      isFuture: false,
       isLoading: false,
       isError: false,
     });
@@ -376,6 +419,7 @@ describe('DailyScoresDetailScreen', () => {
         },
       ],
       isUnsupported: false,
+      isFuture: false,
       isLoading: false,
       isError: false,
     });

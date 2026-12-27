@@ -5404,7 +5404,6 @@
     "quantity": {
       "chips": {
         "toolbar": "Quantity operators",
-        "confirm": "Confirm",
         "plus": "Plus",
         "minus": "Minus",
         "multiply": "Multiply",

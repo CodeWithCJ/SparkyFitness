@@ -43,6 +43,7 @@ jest.mock('../../src/hooks/useMorningRecovery', () => ({
 }));
 
 const legacyMorning = {
+  isFuture: false,
   rows: undefined,
   isLoading: false,
   isError: false,

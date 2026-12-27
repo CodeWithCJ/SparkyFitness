@@ -21,7 +21,8 @@ export function useMorningRecovery(
       : 'UTC';
   const today = useTodayInZone(timeZone);
   const end = date ?? today;
-  const canLoad = enabled && end <= today;
+  const isFuture = end > today;
+  const canLoad = enabled && !isFuture;
   const query = useQuery({
     queryKey: morningRecoveryQueryKey(end, days),
     queryFn: ({ signal }) => fetchMorningRecovery(end, days, signal),
@@ -38,6 +39,7 @@ export function useMorningRecovery(
 
   return {
     rows: query.data ?? undefined,
+    isFuture,
     isUnsupported: query.data === null,
     isLoading: query.isLoading,
     isError: query.isError,

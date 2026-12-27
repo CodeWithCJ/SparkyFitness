@@ -62,9 +62,20 @@ When you change an environment variable and redeploy one instance at a time, old
 
 Once every instance runs the new configuration, they all agree again.
 
-
 ### First upgrade to Morning Recovery
 
 Back up the database, then stop all old server instances before starting the version that saves Morning Recovery. For this upgrade, use a stop-and-start rollout (for Helm, set `server.strategy.type: Recreate`). Old instances do not include saved mornings in provider-data cleanup, and an old instance starting against the upgraded database can replace the newer database access policies.
 
-To roll back across this version boundary, restore the pre-upgrade backup before starting the old version. If an old instance accidentally starts on the upgraded database, stop it and restart a current instance to restore the policies. Repeat any provider-data cleanup that ran on an old instance using the current version.
+To roll back **this release to the immediately preceding version**, keep the current database so acknowledged deletions and later writes are preserved. This rollback permanently discards all saved morning readings across every account. If you need to retain those readings, keep the current database and repair the upgrade instead.
+
+Stop all server instances and use a database administrator connection to clear the saved readings:
+
+```sql
+TRUNCATE TABLE public.recovery_v4_morning_snapshots;
+```
+
+Confirm the table is empty before starting the older server. This leaves sleep records and the migration in place. The older server ignores the empty table. After upgrading again, a current server restores its access policies and shows historical recalculations where the saved readings were discarded.
+
+If an old instance ran unexpectedly against the upgraded database, stop it before returning to the current release. If you cannot account for every provider cleanup handled by the old instance, clear the saved morning readings as above before reopening the service. When the affected accounts and providers are known, keep the service unavailable until those deletions have been reapplied on the current release.
+
+If an unrelated incident requires restoring a backup, keep the restored database out of service until deletions made after the backup have been reconciled. A backup may still contain previously deleted provider data.

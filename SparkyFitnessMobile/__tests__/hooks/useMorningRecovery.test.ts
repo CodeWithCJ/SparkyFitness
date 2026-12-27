@@ -29,11 +29,11 @@ jest.mock('../../src/services/api/reportsApi', () => ({
 
 it('uses the account date and waits if the device date is already tomorrow', () => {
   const query = jest.mocked(useQuery);
-  useMorningRecovery('2026-12-25');
+  expect(useMorningRecovery('2026-12-25').isFuture).toBe(true);
   expect(useTodayInZone).toHaveBeenCalledWith('Europe/Berlin');
   expect(query.mock.lastCall?.[0].enabled).toBe(false);
 
-  useMorningRecovery();
+  expect(useMorningRecovery().isFuture).toBe(false);
   expect(query.mock.lastCall?.[0].enabled).toBe(true);
   expect(query.mock.lastCall?.[0].queryKey).toEqual([
     'dailyScores',

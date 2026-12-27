@@ -318,14 +318,15 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
   const [weeklyOpen, setWeeklyOpen] = useState(false);
   const numberOfDays = trendRange === '7d' ? 7 : 30;
   const morning = useMorningRecovery(date, 7, tab === 'recovery');
+  const useLegacyRecovery = morning.isFuture || morning.isUnsupported;
+  const useMorningTrend = tab === 'recovery' && !useLegacyRecovery;
   const expandedMorning = useMorningRecovery(
     date,
     30,
-    tab === 'recovery' && trendRange === '30d' && !morning.isUnsupported
+    useMorningTrend && trendRange === '30d'
   );
   const morningHistory = trendRange === '7d' ? morning : expandedMorning;
   const morningDay = morning.rows?.find((row) => row.date === date);
-  const useMorningTrend = tab === 'recovery' && !morning.isUnsupported;
   const snapshot =
     morningDay?.morning.state === 'fixed'
       ? morningDay.morning.point
@@ -363,7 +364,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
   const segments: Segment<DailyScoreTone>[] = [
     {
       key: 'recovery',
-      label: morning.isUnsupported
+      label: useLegacyRecovery
         ? recoveryTitle(t, true)
         : t('dailyScores.recovery', { defaultValue: 'Recovery' }),
       color: scoreColors.recovery,
@@ -507,7 +508,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
         >
           {tab === 'recovery' ? (
             <View>
-              {!morning.isUnsupported ? (
+              {!useLegacyRecovery ? (
                 <>
                   <HeroBanner
                     color={scoreColors.recovery}
@@ -582,7 +583,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
                   </TouchableOpacity>
                 </>
               ) : null}
-              {weeklyOpen || morning.isUnsupported ? (
+              {weeklyOpen || useLegacyRecovery ? (
                 <WeeklyRecoveryDetails
                   recovery={recovery}
                   color={scoreColors.recovery}
