@@ -9,6 +9,8 @@ Connects SparkyFitness to Garmin Connect with a Personal API key, which you make
 3. Enter a **Provider Name**, paste the key in **Personal API key** and press **Add Provider**. Connecting activates the provider.
 4. To sync on a schedule, edit the card and choose a **Sync Frequency**.
 
+![Add New Data Provider with Garmin and a Personal API key](/screenshots/settings/garmin-add-provider.jpg)
+
 Only Garmin's global site works. Garmin China accounts can't use a key.
 
 | Control                                         | What it does                                                                                                                       |
