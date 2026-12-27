@@ -225,13 +225,21 @@ export const useSaveCheckInMeasurementsMutation = () => {
   const { t } = useTranslation();
   return useMutation({
     mutationFn: saveCheckInMeasurements,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: checkInKeys.all });
+    onMutate: ({ entry_date }) =>
+      queryClient.getQueryState(checkInKeys.dayCheckIn(entry_date)),
+    onSuccess: (saved, { entry_date }, previous) => {
+      const dayKey = checkInKeys.dayCheckIn(entry_date);
+      // Keep the confirmed row if the following read fails. Never repopulate
+      // a cleared cache or overwrite a query refreshed during the write.
+      if (saved && previous && queryClient.getQueryState(dayKey) === previous) {
+        queryClient.setQueryData(dayKey, saved);
+      }
       queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
       queryClient.invalidateQueries({ queryKey: reportKeys.all });
       queryClient.invalidateQueries({
         queryKey: onboardingKeys.goalWeightPlan(),
       });
+      return queryClient.invalidateQueries({ queryKey: checkInKeys.all });
     },
     meta: {
       errorMessage: t(
