@@ -148,7 +148,11 @@ export function conflictRange(
     DEMANDING_DAYS_IN_A_ROW - 1
   );
   return {
-    start: weekStartOf(addDays(start, -reach), firstDayOfWeek),
+    // Two days more than the week, for the days a streak looks back over.
+    start: addDays(
+      weekStartOf(addDays(start, -reach), firstDayOfWeek),
+      -reach
+    ),
     end: addDays(weekStartOf(addDays(end, reach), firstDayOfWeek), 6),
   };
 }
@@ -250,31 +254,44 @@ export function detectTrainingConflicts(
     }
   }
 
-  let streak: string[] = [];
-  const closeStreak = () => {
-    const last = streak.at(-1);
-    if (
-      last !== undefined &&
-      streak.length >= DEMANDING_DAYS_IN_A_ROW &&
-      upcoming(demandingOn(last)).length > 0
-    ) {
-      conflicts.push({
-        kind: 'demandingDays',
-        level: 'suggestion',
-        day: last,
-        days: streak,
-        itemIds: ids(streak.flatMap(demandingOn)),
-      });
-    }
-    streak = [];
+  // A day is in a streak once the two days before it are demanding too. A
+  // streak is reported once per calendar week, over the part of it that falls
+  // in that week and the two days before, so every week is judged from the
+  // weeks loaded around it and not from where the loaded range happens to end.
+  const demanding = new Set(sorted.filter((d) => demandingOn(d).length > 0));
+  const inStreak = (d: string) =>
+    demanding.has(d) &&
+    demanding.has(addDays(d, -1)) &&
+    demanding.has(addDays(d, -2));
+  const streakDays = sorted.filter(inStreak);
+  const reportStreak = (run: string[]) => {
+    const first = run[0]!;
+    const last = run.at(-1)!;
+    if (upcoming(demandingOn(last)).length === 0) return;
+    const span = [addDays(first, -2), addDays(first, -1), ...run];
+    conflicts.push({
+      kind: 'demandingDays',
+      level: 'suggestion',
+      day: last,
+      days: span,
+      itemIds: ids(span.flatMap(demandingOn)),
+    });
   };
-  for (const day of sorted) {
-    if (demandingOn(day).length === 0) continue;
-    const last = streak.at(-1);
-    if (last !== undefined && daysBetween(last, day) !== 1) closeStreak();
-    streak.push(day);
+  let run: string[] = [];
+  for (const day of streakDays) {
+    const previous = run.at(-1);
+    const continues =
+      previous !== undefined &&
+      daysBetween(previous, day) === 1 &&
+      weekStartOf(previous, firstDayOfWeek) ===
+        weekStartOf(day, firstDayOfWeek);
+    if (previous !== undefined && !continues) {
+      reportStreak(run);
+      run = [];
+    }
+    run.push(day);
   }
-  closeStreak();
+  if (run.length > 0) reportStreak(run);
 
   const weeks = new Map<string, string[]>();
   for (const day of sorted) {

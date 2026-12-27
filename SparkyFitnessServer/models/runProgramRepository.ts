@@ -1,4 +1,5 @@
 import { getClient } from '../db/poolManager.js';
+import { withTrainingLock } from '../utils/trainingLocks.js';
 import {
   CUSTOM_PROGRAM_PREFIX,
   customProgramId,
@@ -110,7 +111,9 @@ export async function upsertRunProgram(
   authenticatedUserId?: string
 ): Promise<RunProgramResponse> {
   try {
-    return await saveRunProgram(userId, body, authenticatedUserId);
+    return await withTrainingLock(userId, () =>
+      saveRunProgram(userId, body, authenticatedUserId)
+    );
   } catch (error) {
     // The request body only checks a pair sent together; the table checks the
     // new value against the stored one (e.g. a goal day set before the start).
@@ -371,7 +374,18 @@ export async function rateRunProgramWorkout(
  * and place, and saves them with a log entry. `change` may throw to refuse.
  * Returns null when the person has no program.
  */
-export async function adjustRunProgram(
+export function adjustRunProgram(
+  userId: string,
+  source: RunProgramAdjustment['source'],
+  change: Parameters<typeof adjustRunProgramLocked>[2],
+  authenticatedUserId?: string
+): Promise<RunProgramResponse | null> {
+  return withTrainingLock(userId, () =>
+    adjustRunProgramLocked(userId, source, change, authenticatedUserId)
+  );
+}
+
+async function adjustRunProgramLocked(
   userId: string,
   source: RunProgramAdjustment['source'],
   change: (

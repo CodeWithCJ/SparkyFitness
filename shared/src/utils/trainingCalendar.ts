@@ -89,6 +89,11 @@ export interface CalendarEntry {
    * from the entry's duration and average heart rate.
    */
   load?: number;
+  /**
+   * A plan session written to the diary ahead of time, with no set started or
+   * checked off yet. On or after today it is still to come, not done.
+   */
+  untouched?: boolean;
 }
 
 /** Shortest entry that counts as a workout session, in minutes. */
@@ -210,6 +215,7 @@ export function groupPresetEntries(
           : null,
       linkKey: links[0] ?? null,
       alsoLinked: links.slice(1),
+      untouched: group.every((e) => e.untouched === true),
       // Each exercise is weighted by its own heart rate; the averaged heart
       // rate above is for display only.
       load: group.reduce((sum, e) => sum + sessionLoad(e, zoneFloors), 0),
@@ -264,7 +270,12 @@ export function matchPlan(
     (a, b) => compareDays(a.day, b.day) || a.id.localeCompare(b.id)
   );
   const free = entries
-    .filter((entry) => !isPassiveEntry(entry))
+    // A session written ahead and not started is still to come.
+    .filter(
+      (entry) =>
+        !isPassiveEntry(entry) &&
+        !(entry.untouched && compareDays(entry.day, today) >= 0)
+    )
     .sort((a, b) => compareDays(a.day, b.day) || a.id.localeCompare(b.id));
   // Indexes, so matching costs about the number of slots plus entries rather
   // than their product.

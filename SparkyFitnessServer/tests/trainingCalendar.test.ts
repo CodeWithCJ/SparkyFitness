@@ -140,6 +140,19 @@ describe('matchPlan links', () => {
     expect(result.completed[0]?.plannedItemId).toBe('a');
   });
 
+  it('keeps a session written ahead and not started as still to come', () => {
+    const planned = slot('a', 2, { linkKeys: ['plan:1'] });
+    const ahead = entry('x', 2, { linkKey: 'plan:1', untouched: true });
+    expect(statusOf([planned], [ahead])).toBe('upcoming');
+    expect(matchPlan([planned], [ahead], TODAY).completed).toEqual([]);
+    // Once a set has been started it is logged work like any other.
+    expect(statusOf([planned], [{ ...ahead, untouched: false }])).toBe('done');
+    // And a past day, which can no longer be to come, still counts.
+    const past = slot('b', -2, { linkKeys: ['plan:2'] });
+    const earlier = entry('y', -2, { linkKey: 'plan:2', untouched: true });
+    expect(statusOf([past], [earlier])).toBe('done');
+  });
+
   it('ignores a link more than three days away', () => {
     const result = matchPlan(
       [slot('a', -6, { linkKeys: ['plan:7'] })],

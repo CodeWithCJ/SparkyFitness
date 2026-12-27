@@ -12,6 +12,7 @@ import {
   type TrainingWeekMove,
 } from '@workspace/shared';
 import type { WorkoutPlanTemplateRow } from '../models/workoutPlanTemplateRepository.js';
+import { withTrainingLock } from '../utils/trainingLocks.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import {
   loadFirstDayOfWeek,
@@ -178,12 +179,15 @@ async function applyTrainingWeek(
   userId: string,
   body: ApplyTrainingWeekBody
 ): Promise<ApplyTrainingWeekResponse> {
-  const suggestion = await suggestTrainingWeek(userId, body.planId);
-  const offered = [suggestion?.move, suggestion?.fewer].some(
-    (option) => option && sameTrainingWeekMoves(option.changes, body.moves)
-  );
-  if (!offered) throw new TrainingWeekChangedError();
-  return save(userId, body, body.moves);
+  // The run program is held still from the check to the save.
+  return withTrainingLock(userId, async () => {
+    const suggestion = await suggestTrainingWeek(userId, body.planId);
+    const offered = [suggestion?.move, suggestion?.fewer].some(
+      (option) => option && sameTrainingWeekMoves(option.changes, body.moves)
+    );
+    if (!offered) throw new TrainingWeekChangedError();
+    return save(userId, body, body.moves);
+  });
 }
 
 /** Puts back the days that applying `moves` changed, if nothing did since. */

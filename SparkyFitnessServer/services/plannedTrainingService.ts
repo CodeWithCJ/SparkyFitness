@@ -78,6 +78,7 @@ function toEntry(
     avgHeartRate: row.avgHeartRate,
     presetEntryId: row.presetEntryId,
     presetName: row.presetName,
+    untouched: row.untouched,
     // An entry can be both a program workout and a plan item; it keeps both
     // links so each planned item can find it.
     linkKey: links[0] ?? null,

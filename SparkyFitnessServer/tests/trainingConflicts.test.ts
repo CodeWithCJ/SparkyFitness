@@ -151,6 +151,24 @@ describe('detectTrainingConflicts', () => {
     ]);
     expect(kinds([lift(12), lift(13), lift(15)])).toEqual([]);
   });
+  it('reports a long streak the same whichever weeks are loaded', () => {
+    const streak = [12, 13, 14, 15, 16, 17, 18, 19, 20].map((n) => lift(n));
+    const days = (slots: PlanSlot[]) =>
+      detect(slots)
+        .filter((c) => c.kind === 'demandingDays')
+        .map((c) => [c.day, c.days]);
+    // A week at a time: Wed-Sun of the first week, Mon-Tue of the next.
+    const whole = days(streak);
+    expect(whole).toEqual([
+      [day(18), [12, 13, 14, 15, 16, 17, 18].map(day)],
+      [day(20), [17, 18, 19, 20].map(day)],
+    ]);
+    // Loading only the first week leaves the first week's tip as it was.
+    expect(days(streak.slice(0, 7))).toEqual([whole[0]]);
+  });
+  it('keeps a long run that is also a hard run in the hard-run rule', () => {
+    expect(kinds([lift(12), run(14, 75, true)])).toEqual(['legsBeforeHardRun']);
+  });
   it('points out a calendar week with no rest day, walks aside', () => {
     const week = [12, 13, 14, 15, 16, 17, 18].map((n) => lift(n, false));
     expect(kinds(week)).toEqual(['noRestDay']);
@@ -179,11 +197,11 @@ describe('detectTrainingConflicts', () => {
 
 it('reads whole weeks around the range', () => {
   expect(conflictRange(day(14), day(14), 1)).toEqual({
-    start: day(12),
+    start: day(10),
     end: day(18),
   });
   expect(conflictRange(day(13), day(17), 1)).toEqual({
-    start: day(5),
+    start: day(3),
     end: day(25),
   });
 });

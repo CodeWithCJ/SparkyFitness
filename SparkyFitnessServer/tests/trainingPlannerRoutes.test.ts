@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
   getActiveWorkoutPlanForDate: vi.fn(),
   getRunProgram: vi.fn(),
   updateWorkoutPlanTemplate: vi.fn(),
+  withTrainingLock: vi.fn(
+    async (_userId: string, run: () => Promise<unknown>) => run()
+  ),
 }));
 vi.mock('../models/reportRepository.js', () => ({
   default: {
@@ -38,6 +41,9 @@ vi.mock('../services/heartRateZoneService.js', () => ({
 }));
 vi.mock('../services/workoutPlanTemplateService.js', () => ({
   default: { updateWorkoutPlanTemplate: mocks.updateWorkoutPlanTemplate },
+}));
+vi.mock('../utils/trainingLocks.js', () => ({
+  withTrainingLock: mocks.withTrainingLock,
 }));
 vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn(async () => 'UTC'),
@@ -185,6 +191,22 @@ describe('training planner', () => {
         expect.objectContaining({ id: 2, day_of_week: 3, sets }),
       ],
     });
+  });
+
+  it('checks and saves a better week while the run program is held still', async () => {
+    mocks.withTrainingLock.mockClear();
+    const suggestion = await suggest();
+    expect(mocks.withTrainingLock).not.toHaveBeenCalled();
+    await post('apply', {
+      planId: '7',
+      updatedAt: UPDATED,
+      moves: suggestion.move.changes,
+    });
+    expect(mocks.withTrainingLock).toHaveBeenCalledTimes(1);
+    expect(mocks.withTrainingLock).toHaveBeenCalledWith(
+      'owner',
+      expect.any(Function)
+    );
   });
 
   it('refuses changes that are not what it suggests now', async () => {
