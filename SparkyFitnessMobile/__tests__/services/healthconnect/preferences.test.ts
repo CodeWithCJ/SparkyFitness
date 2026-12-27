@@ -256,3 +256,17 @@ describe('preferences', () => {
     });
   });
 });
+
+it.each(['Ids', 'Uuids', 'Sig'])(
+  'distinguishes absent and unreadable body %s tracking',
+  async (kind) => {
+    const key = `wb:owner:writebackBodyWeight${kind}:2026-06-01`;
+    expect(await loadHealthPreference(key)).toBeNull();
+    mockAsyncStorage.getItem.mockRejectedValueOnce(new Error('locked'));
+    await expect(loadHealthPreference(key)).rejects.toThrow();
+    await AsyncStorage.setItem('@HealthConnect:' + key, '{}');
+    await expect(loadHealthPreference(key)).rejects.toThrow();
+    mockAsyncStorage.setItem.mockRejectedValueOnce(new Error('full'));
+    await expect(saveHealthPreference(key, [])).rejects.toThrow();
+  }
+);

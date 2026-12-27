@@ -193,7 +193,14 @@ describe('writeBodyMetricForDate', () => {
       AFTER
     );
     expect(mockInsert).toHaveBeenCalledTimes(1);
-    expect(mockDelete).toHaveBeenCalledTimes(1);
+    // An insert can fail after the native store commits. Retire its reserved
+    // client ID as well as the original before restoring the value.
+    expect(mockDelete).toHaveBeenCalledTimes(2);
+    expect(mockDelete).toHaveBeenLastCalledWith(
+      'Weight',
+      [],
+      [`sparky-body-weight-${DATE}-2`]
+    );
   });
 
   it('removes the earlier record when the value is cleared', async () => {
@@ -350,4 +357,49 @@ describe('writeBodyMetricForDate', () => {
     expect(mockInsert).not.toHaveBeenCalled();
     expect(store[`writebackBodyWeightSig:${DATE}`]).toBeUndefined();
   });
+});
+
+it('stores the deletion handle before inserting and recovers after an interrupted insert', async () => {
+  const write = (version: number) =>
+    writeBodyMetricForDate(
+      account,
+      'weight',
+      DATE,
+      row({ weight: 80 }),
+      version,
+      false,
+      AFTER
+    );
+  mockInsert.mockImplementationOnce(async (records) => {
+    expect(store[`writebackBodyWeightIds:${DATE}`]).toEqual([
+      records[0].metadata.clientRecordId,
+    ]);
+    throw new Error('lost response');
+  });
+  await expect(write(1)).rejects.toThrow('lost response');
+  await write(2);
+  expect(mockDelete).toHaveBeenCalledWith(
+    'Weight',
+    [],
+    [`sparky-body-weight-${DATE}-1`]
+  );
+  expect(mockInsert).toHaveBeenCalledTimes(2);
+});
+
+it('refuses to insert if the tracking write failed', async () => {
+  (saveHealthPreference as jest.Mock)
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error('disk full'));
+  await expect(
+    writeBodyMetricForDate(
+      account,
+      'weight',
+      DATE,
+      row({ weight: 80 }),
+      1,
+      false,
+      AFTER
+    )
+  ).rejects.toThrow('disk full');
+  expect(mockInsert).not.toHaveBeenCalled();
 });

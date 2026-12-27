@@ -215,14 +215,16 @@ describe('writeBodyMetricForDate', () => {
       AFTER
     );
     mockDelete.mockRejectedValueOnce(new Error('denied'));
-    await writeBodyMetricForDate(
-      account,
-      'weight',
-      DATE,
-      row({ weight: 79 }),
-      2,
-      AFTER
-    );
+    await expect(
+      writeBodyMetricForDate(
+        account,
+        'weight',
+        DATE,
+        row({ weight: 79 }),
+        2,
+        AFTER
+      )
+    ).rejects.toThrow('denied');
     expect(mockSave).toHaveBeenCalledTimes(1);
     expect(store[`writebackBodyWeightUuids:${DATE}`]).toEqual(['u1']);
   });
@@ -235,3 +237,41 @@ it('recognises samples body write-back saved', () => {
   expect(isOwnWrittenBodySample({ metadata: {} })).toBe(false);
   expect(isOwnWrittenBodySample({})).toBe(false);
 });
+
+it.each(['missing UUID', 'failed persistence'])(
+  'uses the saved marker to recover after %s',
+  async (failure) => {
+    const write = (version: number) =>
+      writeBodyMetricForDate(
+        account,
+        'weight',
+        DATE,
+        row({ weight: 80 }),
+        version,
+        AFTER
+      );
+    if (failure === 'missing UUID') mockSave.mockResolvedValueOnce(undefined);
+    else
+      mockSave.mockImplementationOnce(async () => {
+        (saveHealthPreference as jest.Mock).mockRejectedValueOnce(
+          new Error('disk full')
+        );
+        return { uuid: 'lost' };
+      });
+    await expect(write(1)).rejects.toThrow();
+    expect(store[`writebackBodyWeightUuids:${DATE}`]).toEqual([
+      `pending:weight-${DATE}-1`,
+    ]);
+    await write(2);
+    expect(mockDelete).toHaveBeenCalledWith(
+      'HKQuantityTypeIdentifierBodyMass',
+      {
+        metadata: {
+          withMetadataKey: 'SparkyBodyWriteback',
+          value: `weight-${DATE}-1`,
+        },
+      }
+    );
+    expect(store[`writebackBodyWeightUuids:${DATE}`]).toEqual(['u1']);
+  }
+);

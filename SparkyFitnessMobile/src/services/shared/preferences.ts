@@ -5,6 +5,11 @@ import { SyncDuration, SyncInterval } from '../../utils/syncUtils';
 // Re-export types for convenience
 export { SyncDuration, SyncInterval };
 
+// A missing tracking key means nothing has been written. A failed read does
+// not: treating it as missing can strand a record in the native store.
+const bodyTrackingKey = (key: string) =>
+  /^wb:[^:]+:writebackBody\w+(Ids|Uuids|Sig):/.test(key);
+
 export interface PreferenceFunctions {
   saveHealthPreference: <T>(key: string, value: T) => Promise<void>;
   loadHealthPreference: <T>(key: string) => Promise<T | null>;
@@ -41,6 +46,8 @@ export const createPreferenceFunctions = (
       // A purge must not proceed if the next sync could put the data back.
       if (key.startsWith('wb:') && key.endsWith('Enabled'))
         throw new Error('Could not save writeback preference');
+      if (bodyTrackingKey(key))
+        throw new Error('Body writeback tracking unavailable');
       const message = error instanceof Error ? error.message : String(error);
       addLog(`${logTag} Failed to save preference ${key}: ${message}`, 'ERROR');
     }
@@ -50,10 +57,22 @@ export const createPreferenceFunctions = (
     try {
       const value = await AsyncStorage.getItem(`${storagePrefix}:${key}`);
       if (value !== null) {
-        return JSON.parse(value) as T;
+        const data: unknown = JSON.parse(value);
+        if (
+          bodyTrackingKey(key) &&
+          (key.includes('Sig:')
+            ? typeof data !== 'string'
+            : !Array.isArray(data) ||
+              data.some((id) => typeof id !== 'string' || !id))
+        ) {
+          throw new Error('Invalid body writeback tracking');
+        }
+        return data as T;
       }
       return null;
     } catch (error) {
+      if (bodyTrackingKey(key))
+        throw new Error('Body writeback tracking unavailable');
       const message = error instanceof Error ? error.message : String(error);
       addLog(`${logTag} Failed to load preference ${key}: ${message}`, 'ERROR');
       return null;

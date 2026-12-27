@@ -112,6 +112,30 @@ export const bodyUuidsKeyPrefixFor = (identifier: string): string | null => {
   return metric ? `writebackBody${capitalized(metric)}Uuids:` : null;
 };
 
+// HealthKit assigns the UUID only after saving. Until it is durable we
+// can still undo this one attempt using its exact metadata marker.
+const pendingPrefix = 'pending:';
+export async function deleteTrackedBodySamples(
+  account: WritebackAccount,
+  type: BodyIdentifier,
+  ids: string[]
+) {
+  for (const id of ids) {
+    account.check();
+    if (id.startsWith(pendingPrefix)) {
+      const marker = id.slice(pendingPrefix.length);
+      if (!marker || !marker.startsWith(account.key('')))
+        throw new Error('Invalid body sample marker');
+      await deleteObjects(type, {
+        metadata: {
+          withMetadataKey: BODY_WRITEBACK_METADATA_KEY,
+          value: marker,
+        },
+      });
+    } else await deleteObjects(type, { uuids: [id] });
+  }
+}
+
 /**
  * Write one body metric for one day. Skips an unchanged day, waits for noon on
  * today, saves nothing when another app already has the same value (HealthKit
@@ -172,23 +196,17 @@ export const writeBodyMetricForDate = async (
       account.key(uuidsKey(metric, date))
     )) ?? [];
   if (previous.length > 0) {
-    try {
-      account.check();
-      await deleteObjects(IDENTIFIER[metric], { uuids: previous });
-    } catch (error) {
-      addLog(
-        `${label}: failed to delete the previous sample: ${error instanceof Error ? error.message : String(error)}`,
-        'WARNING'
-      );
-      return;
-    }
+    await deleteTrackedBodySamples(account, IDENTIFIER[metric], previous);
     await saveHealthPreference(account.key(uuidsKey(metric, date)), []);
   }
 
-  const tracked: string[] = [];
-  let saved = true;
   if (save && value !== null && time !== null) {
     const { unit, quantity } = bodyQuantityFor(metric, value);
+    account.check();
+    const marker = account.key(`${metric}-${date}-${version}`);
+    await saveHealthPreference(account.key(uuidsKey(metric, date)), [
+      pendingPrefix + marker,
+    ]);
     account.check();
     const result = await saveQuantitySample(
       IDENTIFIER[metric],
@@ -196,14 +214,13 @@ export const writeBodyMetricForDate = async (
       quantity,
       time,
       time,
-      { [BODY_WRITEBACK_METADATA_KEY]: `${metric}-${date}-${version}` }
+      { [BODY_WRITEBACK_METADATA_KEY]: marker }
     );
-    if (result?.uuid) tracked.push(result.uuid);
-    else saved = false;
+    if (!result?.uuid) throw new Error('Missing body sample UUID');
+    await saveHealthPreference(account.key(uuidsKey(metric, date)), [
+      result.uuid,
+    ]);
   }
-
-  await saveHealthPreference(account.key(uuidsKey(metric, date)), tracked);
-  if (saved)
-    await saveHealthPreference(account.key(sigKey(metric, date)), signature);
-  addLog(`${label}: wrote ${tracked.length} sample(s)`, 'INFO');
+  await saveHealthPreference(account.key(sigKey(metric, date)), signature);
+  addLog(`${label}: wrote ${save ? 1 : 0} sample(s)`, 'INFO');
 };

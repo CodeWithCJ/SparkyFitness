@@ -60,6 +60,7 @@ import { checkInRowsByDate } from '../shared/bodyWriteback';
 import {
   HEALTHKIT_BODY_IDENTIFIERS,
   bodyIdentifierFor,
+  deleteTrackedBodySamples,
   bodyUuidsKeyPrefixFor,
   isHealthKitBodyMetric,
   writeBodyMetricForDate,
@@ -876,6 +877,14 @@ export const removeWrittenData = (
               if (!(await deleteByKey(account, key))) return false;
             return true;
           }
+          const bodyType = HEALTHKIT_BODY_IDENTIFIERS.find(
+            (t) => bodyUuidsKeyPrefixFor(t) === `writeback${name}:`
+          );
+          if (bodyType) {
+            if (!isAuthorized(bodyType)) return false;
+            await deleteTrackedBodySamples(account, bodyType, ids);
+            return true;
+          }
           const type =
             name === 'HydrationUuids'
               ? DIETARY_WATER_IDENTIFIER
@@ -883,9 +892,7 @@ export const removeWrittenData = (
                 ? TOOTHBRUSHING_IDENTIFIER
                 : VO2_UUIDS_KEY_PREFIX === `writeback${name}:`
                   ? VO2_IDENTIFIER
-                  : HEALTHKIT_BODY_IDENTIFIERS.find(
-                      (t) => bodyUuidsKeyPrefixFor(t) === `writeback${name}:`
-                    );
+                  : undefined;
           if (!type || !isAuthorized(type)) return false;
           account.check();
           await deleteObjects(type, { uuids: ids });

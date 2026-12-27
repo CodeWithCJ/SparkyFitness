@@ -251,15 +251,15 @@ export const writeBodyMetricForDate = async (
     await saveHealthPreference(account.key(idsKey(metric, date)), []);
   }
   if (records.length > 0) {
+    // Our client IDs are known before insertion. Persist them first so a
+    // crash after the native call cannot leave a record we cannot delete.
+    const ids = records.map((record) => record.metadata?.clientRecordId);
+    if (ids.some((id) => !id)) throw new Error('Missing body record ID');
+    account.check();
+    await saveHealthPreference(account.key(idsKey(metric, date)), ids);
     account.check();
     await insertRecords(records);
   }
-  await saveHealthPreference(
-    account.key(idsKey(metric, date)),
-    records
-      .map((r) => r.metadata?.clientRecordId)
-      .filter((id): id is string => id != null)
-  );
   await saveHealthPreference(account.key(sigKey(metric, date)), signature);
   addLog(`${label}: wrote ${records.length} record(s)`, 'INFO');
 };
