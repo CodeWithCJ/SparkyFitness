@@ -2,13 +2,11 @@ import {
   BodyFatAlgorithm,
   calculateBodyFatBmi,
   calculateBodyFatNavy,
-  type BodyFatGender,
-} from '@workspace/shared';
-import {
   calculateBodyFatPercentage,
   resolveBodyFatInputs,
+  type BodyFatGender,
   type BodyFatMeasurementInputs,
-} from '../../src/utils/bodyFatCalculator';
+} from '@workspace/shared';
 
 const emptyInputs: BodyFatMeasurementInputs = {
   weightKg: null,
@@ -247,8 +245,7 @@ describe('calculateBodyFatPercentage — validation', () => {
   });
 
   it('reports a domain error as uncomputable rather than writing a zero', () => {
-    // Web passes this through: the formula returns 0 and the field would be
-    // filled with 0.00, which is not a body fat percentage.
+    // The formula returns 0 here, which is not a body fat percentage.
     const sharedResult = calculateBodyFatNavy('male', 180, 40, 40);
     expect(sharedResult).toBe(0);
 
@@ -317,43 +314,38 @@ describe('resolveBodyFatInputs', () => {
     ).toEqual(formValues);
   });
 
-  it('prefers each recent value, like the web toggle', () => {
+  const recentValues = {
+    weightKg: 70,
+    heightCm: 170,
+    waistCm: 80,
+    neckCm: 35,
+    hipsCm: 95,
+  };
+
+  it('keeps every form value over a recent one', () => {
     expect(
-      resolveBodyFatInputs({
-        useRecent: true,
-        formValues,
-        recentValues: {
-          weightKg: 70,
-          heightCm: 170,
-          waistCm: 80,
-          neckCm: 35,
-          hipsCm: 95,
-        },
-      })
-    ).toEqual({
-      weightKg: 70,
-      heightCm: 170,
-      waistCm: 80,
-      neckCm: 35,
-      hipsCm: 95,
-    });
+      resolveBodyFatInputs({ useRecent: true, formValues, recentValues })
+    ).toEqual(formValues);
   });
 
-  it('falls back per field when a recent value is missing', () => {
+  it('fills only the empty fields from recent values', () => {
     expect(
       resolveBodyFatInputs({
         useRecent: true,
-        formValues,
+        formValues: { ...formValues, heightCm: null, neckCm: null },
+        recentValues,
+      })
+    ).toEqual({ ...formValues, heightCm: 170, neckCm: 35 });
+  });
+
+  it('leaves a field empty when neither has a value', () => {
+    expect(
+      resolveBodyFatInputs({
+        useRecent: true,
+        formValues: emptyInputs,
         recentValues: { weightKg: 70, hipsCm: null },
       })
-    ).toEqual({
-      weightKg: 70,
-      // Nothing recorded for these, so the form's own value is used.
-      heightCm: 180,
-      waistCm: 90,
-      neckCm: 40,
-      hipsCm: 100,
-    });
+    ).toEqual({ ...emptyInputs, weightKg: 70 });
   });
 
   it('treats absent recent keys as no recent value', () => {

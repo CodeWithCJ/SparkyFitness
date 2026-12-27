@@ -5,6 +5,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import {
   calculateAge,
   entryCaloriesCounted,
+  countedActivitySteps,
   isUsableMeasuredBmr,
   todayInZone,
 } from '@workspace/shared';
@@ -53,7 +54,6 @@ export const useDailyExerciseStats = (date: string) => {
     select: (data) => {
       let activeCalories = 0;
       let otherCalories = 0;
-      let activitySteps = 0;
 
       data.forEach((groupedEntry) => {
         if (groupedEntry.type === 'preset' && groupedEntry.exercises) {
@@ -65,7 +65,6 @@ export const useDailyExerciseStats = (date: string) => {
                 otherCalories += Number(entryCaloriesCounted(entry));
               }
             }
-            activitySteps += Number(entry.steps || 0);
           });
         } else if (groupedEntry.type === 'individual') {
           if (groupedEntry.calorie_counted !== false) {
@@ -75,7 +74,6 @@ export const useDailyExerciseStats = (date: string) => {
               otherCalories += Number(entryCaloriesCounted(groupedEntry));
             }
           }
-          activitySteps += Number(groupedEntry.steps || 0);
         }
       });
 
@@ -83,7 +81,7 @@ export const useDailyExerciseStats = (date: string) => {
         entries: data,
         activeCalories,
         otherCalories,
-        activitySteps,
+        activitySteps: countedActivitySteps(data),
       };
     },
     meta: {

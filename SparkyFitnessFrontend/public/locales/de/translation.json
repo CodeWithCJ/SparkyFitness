@@ -289,8 +289,7 @@
         "saveError": "Bitte überprüfe die Servereinstellung und die Kontoverbindung und versuche es erneut.",
         "adminTitle": "Open-Food-Facts-Beiträge",
         "serverGateLabel": "Open-Food-Facts-Beiträge auf diesem Server zulassen",
-        "serverGateHelp": "Dieser Serverschalter macht manuelle Beiträge verfügbar. Jeder Nutzer muss ein Produkt und sein eigenes Foto ansehen und bestätigen, bevor veröffentlicht wird. Globale Zugangsdaten sind ein optionaler Ersatz für Nutzer ohne eigenes Konto.",
-        "onlyDataYouEnteredFrom": "Nur Daten, die du von einer physischen Verpackung übernommen hast, sind zulässig. Open Food Facts veröffentlicht strukturierte Daten unter der ODbL und der Database Contents License und deine eigenen Fotos unter CC BY-SA. Jeder Beitrag erfordert getrennte Bestätigungen der Rechte an Daten und Fotos. <link>Bedingungen für Beitragende</link>"
+        "serverGateHelp": "Dieser Serverschalter macht manuelle Beiträge verfügbar. Jeder Nutzer muss ein Produkt und sein eigenes Foto ansehen und bestätigen, bevor veröffentlicht wird. Globale Zugangsdaten sind ein optionaler Ersatz für Nutzer ohne eigenes Konto."
       },
       "yazio": {
         "unofficialApiTitle": "⚠️ Inoffizielle API – Nutzung auf eigenes Risiko",
@@ -831,9 +830,9 @@
       "percentageGoalDescription": "Lass dir nur einen festgelegten Prozentsatz deiner Trainingskalorien gutschreiben. Beispielsweise schafft 50 % einen Sicherheitspuffer, um übermäßiges Essen aufgrund eines überschätzten Kalorienverbrauchs zu vermeiden.",
       "percentageLabel": "Anrechnung in Prozent:",
       "tdeeGoal": "Geräteprojektion",
-      "tdeeGoalDescription": "Verwendet die Gesamtkalorien des Geräts (Health Connect, Garmin oder Polar), sofern verfügbar, rechnet den aktuellen Verbrauch bis Mitternacht hoch und wendet den Zielmodus direkt auf diesen TDEE an. Ist kein Gesamtwert des Geräts verfügbar, werden Grundumsatz plus aktive Kalorien verwendet.",
+      "tdeeGoalDescription": "Verwendet die Gesamtkalorien des Geräts (Health Connect, Garmin oder Polar), sofern verfügbar. Für heute zählen dein Ruheverbrauch für den ganzen Tag, deine bisherigen Trainings und deine Alltagsaktivität (bisheriger oder üblicher Wert, je nachdem, welcher höher ist). Der Zielmodus wird direkt auf diesen TDEE angewendet. Ist kein Geräte-Gesamtwert verfügbar, werden BMR plus aktive Kalorien verwendet.",
       "title": "Tägliche Kalorienzielanpassung",
-      "tdeeActivityHint": "Das Aktivitätsniveau wird nur dann vom Fallback-Mechanismus „BMR + aktive Kalorien“ verwendet, wenn keine Gesamtwerte des Geräts verfügbar sind.",
+      "tdeeActivityHint": "Das Aktivitätsniveau bestimmt die heute erwartete Alltagsaktivität, bis eine Woche mit eigenen Daten vorliegt. Außerdem gilt es für den Ersatz aus BMR + aktiven Kalorien, wenn kein Geräte-Gesamtwert verfügbar ist.",
       "adaptiveEarnBack": "Adaptive Ziele enthalten die Aktivität bereits. Verbleibende Kalorien sind Ziel minus Gegessen. Die Anrechnung von Trainingskalorien gilt nur für manuelle Ziele.",
       "cardAdaptive": "Adaptiv",
       "cardAdaptiveSummary": "Lernt aus deiner Zufuhr und deinem Gewichtstrend",
@@ -1311,26 +1310,12 @@
       "daily": "Täglich",
       "selectRegion": "Region auswählen",
       "activateThisProvider": "Diesen Anbieter aktivieren",
-      "openFoodFactsIsA2": "Open Food Facts ist eine von der Community gepflegte Datenbank mit Unterstützung für Lokalisierung. Sparky fragt Produkte automatisch in der Sprache ab, die du in SparkyFitness eingestellt hast. Weitere Informationen findest du im <link>Open Food Facts Portal</link>, zur Sprachunterstützung im <link2>Open Food Facts Translations Wiki</link2>.",
       "noteForFatsecretYouNeed2": "Hinweis: Für Fatsecret musst du in deinem Fatsecret-Entwicklerkonto <strong>deine öffentliche IP</strong> auf die Whitelist setzen. Das kann bis zu 24 Stunden dauern.",
       "yazioIntegrationUsesAnUnofficial": "Die YAZIO-Integration nutzt eine <strong>inoffizielle, undokumentierte API</strong>, die von YAZIO weder bereitgestellt noch unterstützt wird. Bei der Nutzung <strong2>riskierst du eine Sperrung deines YAZIO-Kontos</strong2>. Außerdem kann die API <strong3>jederzeit ohne Vorankündigung ausfallen</strong3>, wenn YAZIO sein Backend ändert.",
       "forMoreInformationClientCredentials2": "Weitere Informationen und Client-Zugangsdaten findest du unter <1>saganos/yazio_public_api</1>.",
-      "getYourAppIDAnd2": "App-ID und App-Schlüssel erhältst du im <link>Nutritionix Developer Portal</link>.",
-      "getYourClientIDAnd2": "Client-ID und Client-Geheimnis findest du im <link>Fatsecret Platform Dashboard</link> unter <strong>REST API OAuth 2.0 Credentials</strong> (nicht OAuth 1.0 Consumer Key/Secret).",
-      "getYourAPIKeyFrom3": "Deinen API-Schlüssel erhältst du über den <link>USDA FoodData Central API Guide</link>.",
-      "withingsIntegrationUsesOAuth2You2": "Die Withings-Integration nutzt OAuth2. Nach dem Hinzufügen des Anbieters wirst du zu Withings weitergeleitet, um den Zugriff zu autorisieren.<br/>In deinem <link>Withings Developer Dashboard</link> musst du folgende Callback-URL eintragen:",
       "noteGarminConnectIntegrationIs2": "Hinweis: Die Garmin-Connect-Integration ist nur mit wenigen Messwerten getestet. Stelle sicher, dass deine Docker-Compose-Datei den Garmin-Abschnitt enthält.<br/>SparkyFitness speichert deine Garmin-E-Mail und dein Passwort nicht. Sie werden nur bei der Anmeldung verwendet, um sichere Tokens zu erhalten.",
-      "fitbitIntegrationUsesOAuth2You2": "Die Fitbit-Integration nutzt OAuth2. Nach dem Hinzufügen des Anbieters wirst du zu Fitbit weitergeleitet, um den Zugriff zu autorisieren.<br/>In deinem <link>Fitbit Developer Dashboard</link> musst du folgende Callback-URL eintragen:",
-      "ouraIntegrationUsesOAuth2You2": "Die Oura-Integration nutzt OAuth2. Nach dem Hinzufügen des Anbieters wirst du zu Oura weitergeleitet, um den Zugriff zu autorisieren.<br/>In deinem <link>Oura Developer Portal</link> musst du folgende Callback-URL eintragen:",
-      "stravaIntegrationUsesOAuth2You2": "Die Strava-Integration nutzt OAuth2. Nach dem Hinzufügen oder Aktualisieren des Anbieters wirst du zu Strava weitergeleitet, um den Zugriff zu autorisieren.<br/>In deinem <link>Strava API Dashboard</link> musst du die „Authorization Callback Domain“ auf folgenden Wert setzen:",
-      "googleHealthIntegrationUsesOAuth22": "Die Google-Health-Integration nutzt OAuth2. Klicke nach dem Speichern auf der Anbieterkarte auf <strong>Verbinden</strong>, um den Zugriff zu autorisieren.<br/>In deiner <link>Google Cloud Console</link> muss dein OAuth-2.0-Webanwendungs-Client diese Callback-URL haben:",
       "generateAnAPIKeyIn2": "Erzeuge einen API-Schlüssel in der Liftosaur-App: Einstellungen > API-Schlüssel (beginnt mit <span>lftsk_</span>). Für die Liftosaur-API ist ein Liftosaur-Pro-Abo erforderlich.",
       "theSwissFoodCompositionDatabase2": "Die API der Swiss Food Composition Database ist kostenlos, öffentlich und erfordert keine Zugangsdaten. Unterstützte Sprachen für Suchen und Nährwertbezeichnungen sind <strong>Englisch (en)</strong>, <strong2>Deutsch (de)</strong2>, <strong3>Französisch (fr)</strong3> und <strong4>Italienisch (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "Wird deine in SparkyFitness eingestellte Sprache nicht unterstützt, fragt die API auf Englisch ab. Weitere Details findest du im offiziellen Portal unter <link>Swiss Food Composition Database</link>.",
-      "theCanadianNutrientFileCNF2": "Das Canadian Nutrient File (CNF) enthält Informationen, die von Health Canada unter der <link>Open Government Licence – Canada</link> veröffentlicht wurden. Es ist kostenlos, öffentlich und erfordert keine Zugangsdaten. Unterstützte Sprachen sind <strong>Englisch (en)</strong> und <strong2>Französisch (fr)</strong2>.",
-      "forMoreDetailsSeeThe2": "Weitere Details findest du im offiziellen Portal unter <link>Canadian Nutrient File (Health Canada)</link>.",
-      "theFreeExerciseDBProvider2": "Der Anbieter Free Exercise DB ist öffentlich, kostenlos und erfordert keine Zugangsdaten. Er lädt Übungsdaten direkt aus dem Community-Repository <link>yuhonas/free-exercise-db auf GitHub</link>.",
-      "theWgerProviderIsPublic2": "Der Anbieter wger ist öffentlich, kostenlos und erfordert keine Zugangsdaten. Er lädt Trainings- und Übungsdaten direkt von der offiziellen <link>Website des wger-Projekts</link>.",
       "europeMcpeuCorosComNot": "Europa (mcpeu.coros.com) <span>(noch nicht getestet)</span>",
       "mainlandChinaMcpcnCorosCom": "Festlandchina (mcpcn.coros.com) <span>(noch nicht getestet)</span>",
       "ensureLocalUrl": "Prüfe beim lokalen Testen außerdem, ob deine lokale URL stimmt.",
@@ -1416,11 +1401,7 @@
       "updated": "{{updated}} aktualisiert",
       "howToImproveThis": "Wie kann ich helfen?",
       "helpImproveThisIntegrationBy": "Hilf mit, diese Integration zu verbessern, indem du anonymisierte Beispieldaten teilst!",
-      "supportedLanguagesEnglishEnGerman": "Unterstützte Sprachen: <strong>Englisch (en)</strong>, <strong2>Deutsch (de)</strong2>, <strong3>Französisch (fr)</strong3> und <strong4>Italienisch (it)</strong4>. Wird deine eingestellte Sprache nicht unterstützt, wird Englisch verwendet. <link>Swiss Food Composition Database</link>",
       "importingCatalogFoods": "Katalog wird importiert: {{processed}} / {{total}} Lebensmittel",
-      "fetchesExerciseDataDirectlyFrom2": "Lädt Übungsdaten direkt aus dem Community-Repository <link>yuhonas/free-exercise-db auf GitHub</link>.",
-      "theWgerProviderIsPublic2": "Der Anbieter wger ist öffentlich, kostenlos und erfordert keine Zugangsdaten. Er lädt Trainings- und Übungsdaten direkt von der offiziellen <link>Website des wger-Projekts</link>.",
-      "forMoreDetailsOrTo2": "Weitere Details und die Verwaltung deiner Integration findest du unter <link>{{label}}</link>.",
       "lastSync2": "Letzte Synchronisierung: {{value}}",
       "tokenExpires2": "Token läuft ab: {{value}}",
       "noteFromCodewithCJIDon": "<strong>Hinweis von CodewithCJ:</strong> Ich besitze kein {{provider_name}}-Gerät bzw. -Abo.",
@@ -1459,18 +1440,9 @@
       "getYourAPIKeyFrom": "Deinen API-Schlüssel findest du in Hevy unter Einstellungen > API-Schlüssel.",
       "syncEntireHistoryOnConnect": "Beim Verbinden den gesamten Verlauf synchronisieren",
       "selectRegion": "Region auswählen",
-      "openFoodFactsIsA2": "Open Food Facts ist eine von der Community gepflegte Datenbank mit Unterstützung für Lokalisierung. Sparky fragt Produkte automatisch in der Sprache ab, die du in SparkyFitness eingestellt hast. Weitere Informationen findest du im <link>Open Food Facts Portal</link>, zur Sprachunterstützung im <link2>Open Food Facts Translations Wiki</link2>.",
-      "thisIntegrationUsesOAuth2You2": "Diese Integration nutzt OAuth2. Nach dem Hinzufügen oder Aktualisieren des Anbieters wirst du zum Anbieter weitergeleitet, um den Zugriff zu autorisieren.<br/>In deinem <link>{{dashboard}}</link> musst du folgende Callback-URL eintragen:",
-      "stravaIntegrationUsesOAuth2You2": "Die Strava-Integration nutzt OAuth2. Nach dem Hinzufügen oder Aktualisieren des Anbieters wirst du zu Strava weitergeleitet, um den Zugriff zu autorisieren.<br/>In deinem <link>Strava API Dashboard</link> musst du die „Authorization Callback Domain“ auf folgenden Wert setzen:",
       "noteGarminConnectIntegrationIs2": "Hinweis: Die Garmin-Connect-Integration ist nur mit wenigen Messwerten getestet. Stelle sicher, dass deine Docker-Compose-Datei den Garmin-Abschnitt enthält.<br/>SparkyFitness speichert deine Garmin-E-Mail und dein Passwort nicht. Sie werden nur bei der Anmeldung verwendet, um sichere Tokens zu erhalten.",
       "generateAnAPIKeyIn2": "Erzeuge einen API-Schlüssel in der Liftosaur-App: Einstellungen > API-Schlüssel (beginnt mit <span>lftsk_</span>). Für die Liftosaur-API ist ein Liftosaur-Pro-Abo erforderlich.",
-      "getYourAppIDAnd2": "App-ID und App-Schlüssel erhältst du im <link>Nutritionix Developer Portal</link>.",
-      "noteForFatsecretYouNeed2": "Hinweis: Für Fatsecret musst du in deinem Fatsecret-Entwicklerkonto <strong>deine öffentliche IP</strong> auf die Whitelist setzen. Das kann bis zu 24 Stunden dauern.<br/>Client-ID und Client-Geheimnis findest du im <link>Fatsecret Platform Dashboard</link> unter <strong2>REST API OAuth 2.0 Credentials</strong2> (nicht OAuth 1.0 Consumer Key/Secret).",
-      "getYourAPIKeyFrom3": "Deinen API-Schlüssel erhältst du über den <link>USDA FoodData Central API Guide</link>.",
       "theSwissFoodCompositionDatabase2": "Die API der Swiss Food Composition Database ist kostenlos, öffentlich und erfordert keine Zugangsdaten. Unterstützte Sprachen für Suchen und Nährwertbezeichnungen sind <strong>Englisch (en)</strong>, <strong2>Deutsch (de)</strong2>, <strong3>Französisch (fr)</strong3> und <strong4>Italienisch (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "Wird deine in SparkyFitness eingestellte Sprache nicht unterstützt, fragt die API auf Englisch ab. Weitere Details findest du im offiziellen Portal unter <link>Swiss Food Composition Database</link>.",
-      "theFreeExerciseDBProvider2": "Der Anbieter Free Exercise DB ist öffentlich, kostenlos und erfordert keine Zugangsdaten. Er lädt Übungsdaten direkt aus dem Community-Repository <link>yuhonas/free-exercise-db auf GitHub</link>.",
-      "theWgerProviderIsPublic2": "Der Anbieter wger ist öffentlich, kostenlos und erfordert keine Zugangsdaten. Er lädt Trainings- und Übungsdaten direkt von der offiziellen <link>Website des wger-Projekts</link>.",
       "europeMcpeuCorosComNot": "Europa (mcpeu.coros.com) <span>(noch nicht getestet)</span>",
       "mainlandChinaMcpcnCorosCom": "Festlandchina (mcpcn.coros.com) <span>(noch nicht getestet)</span>",
       "ensureLocalUrl": "Prüfe beim lokalen Testen außerdem, ob deine lokale URL stimmt.",
@@ -1833,9 +1805,7 @@
     "nodeJs": "Node.js",
     "express": "Express",
     "postgreSQL": "PostgreSQL",
-    "applicationVersion2": "Anwendungsversion: <strong>{{version}}</strong>",
-    "joinOurCommunityOnDiscord": "Tritt unserer Community auf Discord bei: <link>discord.gg/vcnMT5cPEA</link>",
-    "forMoreInformationVisitThe": "Weitere Informationen findest du im <link>GitHub-Repository</link>."
+    "applicationVersion2": "Anwendungsversion: <strong>{{version}}</strong>"
   },
   "exercise": {
     "title": "Übungen",
@@ -3649,7 +3619,7 @@
       "intakeWindow": "(Mittelwert aus {{logged}} erfassten Tagen zwischen {{start}} und {{end}}; Tage unter 200 kcal werden ausgeschlossen, nicht als Null gezählt)",
       "adaptivePlausibilityBand": "Plausibilitätsgrenzen aus deinem Aktivitätsniveau (×{{multiplier}}): {{min}}–{{max}} {{unit}}. Die Schätzung liegt innerhalb dieses Bereichs und wird daher wie berechnet verwendet.",
       "adjustmentMode": "Anpassung des täglichen Kalorienziels: {{mode}}",
-      "deviceProjectionCaveat": "In diesem Modus stammt dein Tagebuchziel aus den auf Mitternacht hochgerechneten Gesamtkalorien deines Geräts, die hier nicht bekannt sind. Die untenstehenden Werte sind die Herleitung des gespeicherten Ziels und weichen von der Anzeige im Tagebuch ab.",
+      "deviceProjectionCaveat": "In diesem Modus stammt dein Tagebuchziel aus den heutigen Werten deines Geräts, die hier nicht bekannt sind. Die untenstehenden Werte sind die Herleitung des gespeicherten Ziels und weichen von der Anzeige im Tagebuch ab.",
       "modeAdaptive": "Adaptives Ziel",
       "modeDynamic": "Dynamisches Ziel",
       "modeFixed": "Festes Ziel",
@@ -8981,7 +8951,7 @@
       "sessionsHint": "Tippe auf ein Training, um Route und Herzfrequenz zu sehen.",
       "noSessions": "Keine Cardio-Trainings in diesem Zeitraum.",
       "moreSessions": "Ältere Einheiten",
-      "noRoute": "Keine GPS-Route gespeichert. Indoor-Trainings haben keine. Ein Spaziergang im Freien hat nur dann eine Route, wenn Apple Health sie bei der Synchronisierung des Trainings geteilt hat.",
+      "noRoute": "Keine GPS-Route gespeichert. Indoor-Trainings haben keine, und ein aus einer anderen App synchronisiertes Training hat nur dann eine Route, wenn diese App sie geteilt hat.",
       "avgHeartRate": "Durchschnittliche Herzfrequenz {{bpm}} bpm. Einzelne Herzschlagwerte wurden nicht gespeichert.",
       "noHeartRate": "Keine Herzfrequenzwerte für dieses Training.",
       "trends": {
@@ -10020,7 +9990,7 @@
       "factor": {
         "short_sleep": "In der Nacht davor weniger als 6 Stunden geschlafen",
         "low_water": "Am Vortag weniger als 1,5 l Wasser",
-        "alcohol": "Alkohol in den Lebensmittelnamen",
+        "alcohol": "Alkohol in Lebensmitteln oder Getränken",
         "caffeine": "Koffein in den Lebensmittelnamen",
         "menstrual_phase": "Während der Menstruationsphase"
       },
@@ -10792,8 +10762,7 @@
     "donTShowAgainFor": "Für diese Version nicht mehr anzeigen",
     "published2": "Veröffentlicht: {{value}}",
     "iAcknowledgeThatThisRelease2": "Ich bestätige, dass diese Version einen <span>BREAKING CHANGE</span> enthält, und habe die Änderungen gelesen.",
-    "toConfirmYouUnderstandPlease2": "Gib zur Bestätigung unten <strong>BREAKING</strong> ein:",
-    "viewOnGitHub2": "Auf GitHub ansehen: <link>{{htmlUrl}}</link>"
+    "toConfirmYouUnderstandPlease2": "Gib zur Bestätigung unten <strong>BREAKING</strong> ein:"
   },
   "oidcCallback": {
     "completingSecureLogin": "Sichere Anmeldung wird abgeschlossen...",
@@ -13894,7 +13863,6 @@
   },
   "routines": {
     "title": "Routinen",
-    "empty": "Noch keine Routinen. Markiere eine Ja/Nein-Kategorie als Routine unter <link>Einstellungen → Eigene Kategorien</link>.",
     "noneDue": "An diesem Tag sind keine Routinen fällig.",
     "ungrouped": "Weitere Routinen",
     "notDueToday": "Heute nicht fällig ({{count}})",
@@ -13965,6 +13933,78 @@
       "summary": "Alle {{interval}} min {{ml}} ml, das sind {{perHour}} ml pro Stunde.",
       "high": "Das ist viel Flüssigkeit pro Stunde. Mehr zu trinken, als du verlierst, kann schädlich sein.",
       "printLine": "Trinken: {{summary}}"
+    }
+  },
+  "recipes": {
+    "prepTime": "Vorbereitung (Min.)",
+    "cookTime": "Zubereitung (Min.)",
+    "tags": "Schlagwörter",
+    "sourceUrl": "Quelllink",
+    "steps": "Schritte",
+    "stepNumber": "Schritt {{number}}",
+    "editor": {
+      "title": "Rezept (optional)",
+      "description": "Füge Schritte, Zeiten und Schlagwörter hinzu, um diese Mahlzeit als Rezept zu speichern. Die Nährwerte stammen weiter aus den Zutaten oben.",
+      "tagsPlaceholder": "z. B. Abendessen, vegetarisch, schnell",
+      "noSteps": "Noch keine Schritte.",
+      "moveUp": "Schritt nach oben",
+      "moveDown": "Schritt nach unten",
+      "removeStep": "Schritt entfernen",
+      "stepPlaceholder": "Anleitung für diesen Schritt",
+      "section": "Abschnitt",
+      "timer": "Timer (Min.)",
+      "addStep": "Schritt hinzufügen"
+    },
+    "view": {
+      "prep": "Vorbereitung: {{minutes}} Min.",
+      "cook": "Zubereitung: {{minutes}} Min.",
+      "total": "Gesamt: {{minutes}} Min.",
+      "timer": "{{minutes}} Min. {{seconds}} s",
+      "timerMinutes": "{{minutes}} Min.",
+      "openSource": "Originalrezept öffnen"
+    },
+    "errors": {
+      "prepMinutes": "Die Vorbereitungszeit muss eine ganze Minutenzahl sein (max. eine Woche).",
+      "cookMinutes": "Die Zubereitungszeit muss eine ganze Minutenzahl sein (max. eine Woche).",
+      "sourceUrl": "Der Quelllink muss mit http:// oder https:// beginnen.",
+      "timer": "Ein Schritt-Timer muss eine Minutenzahl sein (max. ein Tag).",
+      "steps": "Ein Rezeptschritt ist zu lang oder es gibt zu viele Schritte."
+    },
+    "scaler": {
+      "title": "Kochen für",
+      "fewer": "Weniger Portionen",
+      "more": "Mehr Portionen",
+      "note": "Mengen nur zum Kochen. Das gespeicherte Rezept und die Nährwerte pro Portion bleiben unverändert."
+    },
+    "import": {
+      "title": "Rezept importieren",
+      "description": "Rezept von einer Webseite, aus Text oder einem Foto importieren. Danach ordnest du jede Zutat vor dem Speichern einem Lebensmittel zu.",
+      "tabUrl": "Weblink",
+      "tabText": "Text einfügen",
+      "tabPhoto": "Foto",
+      "urlLabel": "Webadresse des Rezepts",
+      "urlHint": "Dein Server ruft die Seite auf, sodass die Rezeptseite deinen Server statt deines Browsers sieht. Seiten ohne Rezeptdaten werden – falls eingerichtet – von deinem KI-Dienst gelesen.",
+      "textLabel": "Rezepttext",
+      "textPlaceholder": "Zutaten und Schritte einfügen",
+      "aiHint": "Wird von deinem KI-Dienst gelesen.",
+      "photoLabel": "Foto eines Rezepts",
+      "photoTooLarge": "Dieses Foto ist größer als 10 MB.",
+      "submit": "Rezept einlesen",
+      "matchDescription": "Suche für jede Rezeptzeile das passende Lebensmittel. Die Nährwerte stammen aus deiner Auswahl; übersprungene Zeilen werden nicht gezählt.",
+      "findFood": "Lebensmittel suchen",
+      "skipLine": "{{line}} überspringen",
+      "errors": {
+        "INVALID_URL": "Gib eine Webadresse ein, die mit http:// oder https:// beginnt.",
+        "URL_BLOCKED": "Diese Adresse liegt in einem privaten Netzwerk und kann nicht gelesen werden.",
+        "FETCH_FAILED": "Die Seite war nicht erreichbar. Prüfe die Adresse und versuche es erneut.",
+        "NOT_HTML": "Diese Adresse ist keine Webseite.",
+        "TOO_LARGE": "Diese Seite ist zu groß zum Lesen.",
+        "NO_RECIPE_FOUND": "Dort wurde kein Rezept gefunden.",
+        "AI_UNAVAILABLE": "Richte in den Einstellungen einen KI-Dienst ein, um Rezepte aus Text oder Fotos zu lesen.",
+        "AI_FAILED": "Der KI-Dienst konnte das Rezept nicht lesen. Versuche es erneut.",
+        "IMAGE_UNREADABLE": "Dieses Foto konnte nicht gelesen werden. Versuche ein kleineres JPEG, PNG oder WebP.",
+        "generic": "Das Rezept konnte nicht gelesen werden. Versuche es erneut."
+      }
     }
   }
 }

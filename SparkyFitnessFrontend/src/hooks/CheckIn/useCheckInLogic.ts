@@ -3,17 +3,17 @@ import { useTranslation } from 'react-i18next';
 import { parseISO } from 'date-fns';
 import { toast } from '@/hooks/use-toast';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { getMostRecentMeasurement } from '@/api/CheckIn/checkInService';
 import {
-  calculateBodyFatBmi,
-  calculateBodyFatNavy,
+  calculateBodyFatPercentage,
   computeDerivedBodyIndices,
+  resolveBodyFatInputs,
+  type BodyFatCalculationFailure,
   type BodyFatGender,
+  type BodyFatMeasurementInputs,
   type DerivedBodyIndices,
 } from '@/services/bodyCompositionService';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { usePregnancyOverview } from '@/hooks/usePregnancy';
-import { userManagementService } from '@/api/Admin/userManagementService';
 import {
   useCustomCategories,
   useDeleteCustomMeasurementMutation,
@@ -53,7 +53,6 @@ import {
   UpdateCheckInMeasurementsRequest,
   UpdateCustomMeasurementsRequest,
   ageFromDateOfBirth,
-  calculateAge,
   isRawSeriesCategory,
   withoutHiddenCategories,
 } from '@workspace/shared';
@@ -434,9 +433,9 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
 
   // Derived body indices (#4440): computed on read from the values in the
   // form, falling back to the latest recorded value (the placeholders) for a
-  // field left empty — the same most-recent convention the body-fat
-  // calculation uses, so a day with only a weight still gets a BMI from the
-  // height recorded earlier. Height has no profile field to fall back to.
+  // field left empty, through the resolver Calculate also uses, so a day with
+  // only a weight still gets a BMI from the height recorded earlier. Height has
+  // no profile field to fall back to.
   // Sex and age-at-the-selected-date come from the profile; age is worked out
   // at the entry's date, not today, so history keeps the age it had then.
   const { data: profile } = useProfileQuery(currentUserId);
@@ -450,11 +449,31 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     enabled: !!profile && couldBePregnant && !isActingOnBehalf,
     silent: true,
   });
-  const derivedIndices: DerivedBodyIndices = useMemo(() => {
-    const effective = (formValue: string, latest: number | null) => {
-      const parsed = formValue.trim() === '' ? NaN : parseFloat(formValue);
-      return Number.isFinite(parsed) ? parsed : latest;
+  const ageYears = ageFromDateOfBirth(profile?.date_of_birth, selectedDate);
+  const formInputs: BodyFatMeasurementInputs = useMemo(() => {
+    const numberOrNull = (formValue: string) => {
+      const parsed = parseFloat(formValue);
+      return Number.isFinite(parsed) ? parsed : null;
     };
+    return {
+      weightKg: numberOrNull(weight),
+      heightCm: numberOrNull(height),
+      waistCm: numberOrNull(waist),
+      neckCm: numberOrNull(neck),
+      hipsCm: numberOrNull(hips),
+    };
+  }, [weight, height, waist, neck, hips]);
+  const recentInputs: BodyFatMeasurementInputs = useMemo(
+    () => ({
+      weightKg: placeholders.weight,
+      heightCm: placeholders.height,
+      waistCm: placeholders.waist,
+      neckCm: placeholders.neck,
+      hipsCm: placeholders.hips,
+    }),
+    [placeholders]
+  );
+  const derivedIndices: DerivedBodyIndices = useMemo(() => {
     const gender: BodyFatGender | null =
       profile?.gender === 'male' || profile?.gender === 'female'
         ? profile.gender
@@ -469,23 +488,20 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
             isWithinPregnancy(pregnancyOverview.pregnancy, selectedDate)
           )));
     return computeDerivedBodyIndices({
-      weightKg: effective(weight, placeholders.weight),
-      heightCm: effective(height, placeholders.height),
-      waistCm: effective(waist, placeholders.waist),
-      hipsCm: effective(hips, placeholders.hips),
-      neckCm: effective(neck, placeholders.neck),
+      ...resolveBodyFatInputs({
+        useRecent: true,
+        formValues: formInputs,
+        recentValues: recentInputs,
+      }),
       gender,
-      ageYears: ageFromDateOfBirth(profile?.date_of_birth, selectedDate),
+      ageYears,
       pregnant: !pregnancyRuledOut,
       bodyFatAlgorithm,
     });
   }, [
-    weight,
-    height,
-    waist,
-    hips,
-    neck,
-    placeholders,
+    formInputs,
+    recentInputs,
+    ageYears,
     profile,
     selectedDate,
     pregnancyOverview,
@@ -809,124 +825,79 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     }
   };
 
-  const handleCalculateBodyFat = async () => {
+  const bodyFatFailureMessage = (reason: BodyFatCalculationFailure): string => {
+    switch (reason) {
+      case 'profile-required':
+        return t(
+          'checkIn.bodyFatProfileRequired',
+          'Set your gender in your profile to use this calculation.'
+        );
+      case 'bmi-required-fields':
+        return t(
+          'checkIn.bmiMethodRequiredFields',
+          'Weight, height, age, and gender are required for BMI Method.'
+        );
+      case 'navy-required-fields':
+        return t(
+          'checkIn.usNavyMethodRequiredFields',
+          'Gender, height, waist, neck, and (if female) hips measurements are required for U.S. Navy Method.'
+        );
+      case 'uncomputable':
+        return t(
+          'checkIn.bodyFatUncomputable',
+          'These measurements do not produce a valid body fat percentage. Check the waist, neck, height, and hips values.'
+        );
+    }
+  };
+
+  // Only fills the field; saving stays with the person.
+  const handleCalculateBodyFat = () => {
     if (!currentUserId) return;
 
-    try {
-      const userProfile = await userManagementService.getUserProfile();
+    if (!profile) {
+      toast({
+        title: t('common.error', 'Error'),
+        description: t(
+          'checkIn.couldNotLoadUserProfileOrPrefs',
+          'Could not load user profile or preferences for calculation.'
+        ),
+        variant: 'destructive',
+      });
+      return;
+    }
 
-      if (!userProfile) {
-        toast({
-          title: t('common.error', 'Error'),
-          description: t(
-            'checkIn.couldNotLoadUserProfileOrPrefs',
-            'Could not load user profile or preferences for calculation.'
-          ),
-          variant: 'destructive',
-        });
-        return;
-      }
+    const result = calculateBodyFatPercentage({
+      algorithm: bodyFatAlgorithm,
+      gender: profile.gender,
+      age: ageYears,
+      inputs: resolveBodyFatInputs({
+        useRecent: useMostRecentForCalculation,
+        formValues: formInputs,
+        recentValues: recentInputs,
+      }),
+    });
 
-      const age = userProfile.date_of_birth
-        ? calculateAge(userProfile.date_of_birth, timezone)
-        : 0;
-      const gender = userProfile.gender;
-
-      let weightKg: number;
-      let heightCm: number;
-      let waistCm: number;
-      let neckCm: number;
-      let hipsCm: number;
-
-      if (useMostRecentForCalculation) {
-        const [
-          recentWeight,
-          recentHeight,
-          recentWaist,
-          recentNeck,
-          recentHips,
-        ] = await Promise.all([
-          getMostRecentMeasurement('weight'),
-          getMostRecentMeasurement('height'),
-          getMostRecentMeasurement('waist'),
-          getMostRecentMeasurement('neck'),
-          getMostRecentMeasurement('hips'),
-        ]);
-
-        weightKg = recentWeight?.weight ?? parseFloat(weight);
-        heightCm = recentHeight?.height ?? parseFloat(height);
-        waistCm = recentWaist?.waist ?? parseFloat(waist);
-        neckCm = recentNeck?.neck ?? parseFloat(neck);
-        hipsCm = recentHips?.hips ?? parseFloat(hips);
-      } else {
-        weightKg = parseFloat(weight);
-        heightCm = parseFloat(height);
-        waistCm = parseFloat(waist);
-        neckCm = parseFloat(neck);
-        hipsCm = parseFloat(hips);
-      }
-
-      let bfp = 0;
-      let errorMessage = '';
-
-      if (bodyFatAlgorithm === 'BMI Method') {
-        if (isNaN(weightKg) || isNaN(heightCm) || age === 0 || !gender) {
-          errorMessage = t(
-            'checkIn.bmiMethodRequiredFields',
-            'Weight, height, age, and gender are required for BMI Method.'
-          );
-        } else {
-          bfp = calculateBodyFatBmi(weightKg, heightCm, age, gender);
-        }
-      } else {
-        if (
-          !gender ||
-          isNaN(heightCm) ||
-          isNaN(waistCm) ||
-          isNaN(neckCm) ||
-          (gender === 'female' && isNaN(hipsCm))
-        ) {
-          errorMessage = t(
-            'checkIn.usNavyMethodRequiredFields',
-            'Gender, height, waist, neck, and (if female) hips measurements are required for U.S. Navy Method.'
-          );
-        } else {
-          bfp = calculateBodyFatNavy(gender, heightCm, waistCm, neckCm, hipsCm);
-        }
-      }
-
-      if (errorMessage) {
-        toast({
-          title: t('common.error', 'Error'),
-          description: t(
-            'checkIn.failedToCalculateBodyFatWithError',
-            'Failed to calculate body fat: {{error}}',
-            { error: errorMessage }
-          ),
-          variant: 'destructive',
-        });
-      } else {
-        setBodyFatPercentage(bfp.toFixed(2));
-        toast({
-          title: t('common.success', 'Success'),
-          description: t(
-            'checkIn.bodyFatCalculated',
-            'Body fat percentage calculated.'
-          ),
-        });
-      }
-    } catch (err: unknown) {
-      const errorMsg = err instanceof Error ? err.message : 'Unknown error';
+    if (!result.ok) {
       toast({
         title: t('common.error', 'Error'),
         description: t(
           'checkIn.failedToCalculateBodyFatWithError',
           'Failed to calculate body fat: {{error}}',
-          { error: errorMsg }
+          { error: bodyFatFailureMessage(result.reason) }
         ),
         variant: 'destructive',
       });
+      return;
     }
+
+    setBodyFatPercentage(result.percentage.toFixed(2));
+    toast({
+      title: t('common.success', 'Success'),
+      description: t(
+        'checkIn.bodyFatCalculated',
+        'Body fat percentage calculated.'
+      ),
+    });
   };
 
   return {
@@ -940,6 +911,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     customPlaceholders,
     customValues,
     derivedIndices,
+    hasRecordedBodyFat: Number(existingCheckIn?.body_fat_percentage) > 0,
     handleCalculateBodyFat,
     handleDeleteMeasurementClick,
     handleSubmit,

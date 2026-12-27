@@ -8874,7 +8874,6 @@
     "daysLogged": "Días registrados",
     "dailyAverages": "Promedios diarios",
     "loadFailed": "No se pudieron cargar los datos de nutrición",
-    "empty": "No hay comida registrada en este período",
     "grams": "{{value}} g",
     "changeHint": "{{change}} vs. los {{days}} días anteriores",
     "onTarget": "A menos del 10% del objetivo",
@@ -11921,9 +11920,6 @@
           "normal": "Un día de entrenamiento normal: el descanso y la carga de entrenamiento se ven estables.",
           "easy": "Tómalo con calma hoy: haber dormido poco o una semana intensa sugieren priorizar la recuperación."
         }
-      },
-      "weekly_review": {
-        "weekly": "Tu semana: cumpliste tu objetivo aproximadamente el {{followed_target_percent}}% del tiempo a lo largo de {{days_logged}} días registrados."
       },
       "training": {
         "weekly_plan_review": "Una mirada semanal a tu plan de entrenamiento.",

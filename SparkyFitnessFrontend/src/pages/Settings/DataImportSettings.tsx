@@ -172,7 +172,7 @@ export const DataImportSettings = () => {
 
   return (
     <div className="flex flex-col gap-2 border-t pt-6">
-      <h3 className="text-lg font-medium">
+      <h3 id="data-import" className="text-lg font-medium">
         {t('settings.dataImport.title', 'Data Import')}
       </h3>
       <p className="text-sm text-muted-foreground">

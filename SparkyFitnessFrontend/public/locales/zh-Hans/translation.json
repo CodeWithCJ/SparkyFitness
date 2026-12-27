@@ -48,8 +48,8 @@
     "express": "Express",
     "postgreSQL": "PostgreSQL",
     "applicationVersion2": "应用版本：<strong>{{version}}</strong>",
-    "joinOurCommunityOnDiscord": "在 Discord 加入我们的社区：<link>discord.gg/vcnMT5cPEA</link>",
-    "forMoreInformationVisitThe": "如需更多信息，请访问<link>GitHub 仓库</link>。"
+    "joinOurCommunityOnDiscord2": "加入我们的 Discord 社群：<site>discord.gg/vcnMT5cPEA</site>",
+    "forMoreInformationVisitThe2": "如需更多信息，请前往 <site>GitHub 仓库</site>。"
   },
   "medications": {
     "tabs": {
@@ -727,6 +727,25 @@
       "qid": "每日四次（QID）",
       "prn": "按需服用",
       "custom": "自定义"
+    },
+    "stock": {
+      "title": "库存",
+      "low": "库存偏低",
+      "out": "已用完",
+      "servings": "份",
+      "units": "单位",
+      "daysLeft_other": "约剩 {{count}} 天",
+      "notTracked": "数一下手头的数量，Sparky 会扣掉你每次记录为已服用的剂量。",
+      "refill": "补充",
+      "edit": "编辑库存",
+      "track": "追踪库存",
+      "onHand": "现有（{{unit}}）",
+      "unitsPerDose": "每次用量",
+      "lowThreshold": "低于或等于（{{unit}}）时提醒",
+      "lowDays": "剩余天数达到时提醒",
+      "stop": "停止追踪",
+      "added": "新增数量（{{unit}}）",
+      "unitsPerDoseHint": "你计数的数量每次使用多少。留空表示 1。"
     }
   },
   "nutrition": {
@@ -999,7 +1018,22 @@
       "surplusEstimate": "估算盈余：{{surplus}} {{energyUnit}}",
       "deficitEstimateNote": "包含静息消耗。按每公斤 {{kcalPerKg}} kcal 粗略估算，非医疗建议。",
       "deficitEstimateTodayNote": "包含静息消耗。如果今天不再进食，即为全天估算。按每公斤 {{kcalPerKg}} kcal 粗略估算，非医疗建议。",
-      "deficitEstimateInfoLabel": "关于此估算"
+      "deficitEstimateInfoLabel": "关于此估算",
+      "projectionResting": "静息消耗，全天",
+      "projectionRestingDevice": "来自你的设备",
+      "projectionRestingBmr": "你的 BMR",
+      "projectionWorkouts": "目前运动消耗",
+      "projectionEveryday": "日常活动",
+      "projectionEverydaySoFar": "至今",
+      "projectionEverydayUsual": "你的日常水平，至今 {{soFar}}",
+      "projectionEverydayLevel": "按你的活动水平预期，至今 {{soFar}}",
+      "projectionDeviceAhead": "你的设备已计入 {{burned}}，故直接采用。",
+      "maintenanceLeft": "距维持热量尚余 {{value}} {{energyUnit}}",
+      "maintenanceUnder": "低于维持热量 {{value}} {{energyUnit}}",
+      "maintenanceOver": "高于维持热量 {{value}} {{energyUnit}}",
+      "maintenanceInfoLabel": "关于维持热量",
+      "maintenanceAboutDay": "维持热量是你全天的消耗，即 {{maintenance}} {{energyUnit}}：静息消耗、运动和日常活动。吃这么多应可保持体重稳定。",
+      "maintenanceAboutAdaptive": "维持热量是你的自适应 TDEE，即 {{maintenance}} {{energyUnit}}，按体重趋势和你的记录计算。吃这么多应可保持体重稳定。"
     },
     "editExerciseEntryDialog": {
       "setLabel": "组数",
@@ -2072,7 +2106,7 @@
         "adminTitle": "Open Food Facts 贡献",
         "serverGateLabel": "允许在此服务器上进行 Open Food Facts 贡献",
         "serverGateHelp": "此服务器开关可启用手动贡献。每位用户在发布前必须预览并确认一个产品和自己的照片。全局凭据是可选的备用方案，供没有个人账户的用户使用.",
-        "onlyDataYouEnteredFrom": "只有你从实体包装输入的数据才符合条件。Open Food Facts 以 ODbL 和数据库内容许可发布结构化数据，你自己的照片以 CC BY-SA 许可。每笔贡献都需要分别确认数据和照片权利。<link>贡献者条款</link>"
+        "onlyDataYouEnteredFrom2": "仅可提交你从实体包装输入的数据。Open Food Facts 以 ODbL 与 Database Contents License 发布结构化数据，你自己的照片则以 CC BY-SA 发布。每次提交都需分别确认数据与照片权利。<site>贡献者条款</site>"
       },
       "yazio": {
         "unofficialApiTitle": "⚠️ 非官方 API — 使用风险自负",
@@ -2095,7 +2129,8 @@
         "fitbit": "Fitbit 开发者控制台",
         "oura": "Oura 开发者门户",
         "googlehealth": "Google Cloud 控制台",
-        "polar": "Polar AccessLink 管理后台"
+        "polar": "Polar AccessLink 管理后台",
+        "huawei": "HUAWEI Developers 控制台"
       },
       "coros": {
         "regionLabel": "COROS 地区",
@@ -2460,8 +2495,8 @@
       "percentageGoalDescription": "只回馈运动消耗的一定百分比。例如，50% 会建立安全缓冲，避免因高估的消耗而过量进食.",
       "percentageLabel": "回馈百分比：",
       "tdeeGoal": "设备预测",
-      "tdeeActivityHint": "活动水平仅用于 BMR + 活动消耗回退（当设备总计值不可用时）.",
-      "tdeeGoalDescription": "有设备总热量（Health Connect、Garmin 或 Polar）时使用，将当前消耗推算至午夜，并直接将目标模式应用于该 TDEE。没有设备总量时，改用 BMR 加活动热量作为备用。",
+      "tdeeActivityHint": "活动水平仅用于 BMR 加活动消耗的回退（当设备总计值不可用时）。",
+      "tdeeGoalDescription": "有设备总热量（Health Connect、Garmin 或 Polar）时使用，将目前消耗推算到午夜，再直接将目标模式应用到该 TDEE。没有设备总量时，以 BMR 加活动热量作为后备。",
       "title": "每日热量目标调整",
       "adaptiveEarnBack": "自适应目标已包含活动量。剩余热量等于目标减去已摄入。运动回补仅适用于手动目标。",
       "cardAdaptive": "自适应",
@@ -2473,7 +2508,7 @@
       "cardPercentage": "百分比赚回",
       "cardPercentageSummary": "加回部分运动热量",
       "cardDevice": "设备推算",
-      "cardDeviceSummary": "推算你设备到午夜的總消耗",
+      "cardDeviceSummary": "推算你设备到午夜的总消耗",
       "cardDynamicAdaptiveSummary": "活动量已包含在你的自适应目标中"
     },
     "dataImport": {
@@ -2649,7 +2684,7 @@
       "dynamicGoalYourCalorieGoal": "<span>动态目标：</span>你的热量目标会根据每日活动量（例如运动、步数）动态调整。适合活动量大或活动量每日变化的使用者。",
       "fixedGoalYourCalorieGoal": "<span>固定目标：</span>你的热量目标将保持固定，不受每日活动量影响。适合活动量稳定或偏好固定目标的使用者。",
       "percentageEarnBackOnlyEarn": "<span>百分比回补：</span>只回补你运动热量的一定百分比。例如 50% 可建立安全缓冲，避免因高估消耗而过度进食。",
-      "deviceProjectionUsesHealthConnect": "<span>设备推算：</span>有设备总热量（Health Connect、Garmin 或 Polar）时使用，将当前消耗推算至午夜，并直接将目标模式应用于该 TDEE。没有设备总量时，改用 BMR 加活动热量作为备用。",
+      "deviceProjectionUsesHealthConnect": "<span>设备推算：</span>有设备总热量（Health Connect、Garmin 或 Polar）时使用，将目前消耗推算到午夜，再直接将目标模式应用到该 TDEE。没有设备总量时，以 BMR 加活动热量作为后备。",
       "bodyRecomposition10": "身体重组（-10%）",
       "cut15": "减脂（-15%）",
       "highCut20": "高度减脂（-20%）",
@@ -2712,7 +2747,8 @@
       "verificationCode": "验证代码",
       "verify": "验证并启用",
       "yourRecoveryCodes": "你的恢复代码",
-      "passwordSsoHint": "若使用 SSO 登录请留空。"
+      "passwordSsoHint": "若使用 SSO 登录请留空。",
+      "emailUnavailable": "电子邮件验证码不可用：此服务器无法发送邮件，管理员需设置邮件主机、用户名和密码。"
     },
     "passkey": {
       "add": "添加密钥",
@@ -2991,26 +3027,12 @@
       "daily": "每日",
       "selectRegion": "选择地区",
       "activateThisProvider": "启用此服务商",
-      "openFoodFactsIsA2": "Open Food Facts 是支持本地化的社区驱动数据库。Sparky 会自动以你在 SparkyFitness 中启用的语言查询产品。如需更多信息，请访问<link>Open Food Facts 门户</link>，或在<link2>Open Food Facts 翻译 Wiki</link2>了解语言支持。",
       "noteForFatsecretYouNeed2": "注意：使用 Fatsecret 时，你需要在 Fatsecret 开发者账户中设置<strong>你的公网 IP</strong>白名单。此过程最多可能需要 24 小时。",
       "yazioIntegrationUsesAnUnofficial": "YAZIO 集成使用一个<strong>非官方、未公开的 API</strong>，并非由 YAZIO 提供或认可。使用它可能<strong2>导致你的 YAZIO 账户被停用</strong2>。若 YAZIO 变更其后端，此 API 也可能<strong3>随时停止运行</strong3>而不另行通知。",
       "forMoreInformationClientCredentials2": "如需更多信息和客户端凭据，请参阅 <1>saganos/yazio_public_api</1>。",
-      "getYourAppIDAnd2": "在<link>Nutritionix 开发者门户</link>获取你的 App ID 和 App Key。",
-      "getYourClientIDAnd2": "在<link>Fatsecret 平台控制台</link>的<strong>REST API OAuth 2.0 凭据</strong>下获取你的 Client ID 和 Client Secret（不是 OAuth 1.0 Consumer Key／Secret）。",
-      "getYourAPIKeyFrom3": "在<link>USDA FoodData Central API 指南</link>中获取你的 API 密钥。",
-      "withingsIntegrationUsesOAuth2You2": "Withings 集成使用 OAuth2。添加服务商后，你将被重定向至 Withings 授权访问。<br/>在<link>Withings 开发者控制台</link>中，你必须将回调 URL 设为：",
       "noteGarminConnectIntegrationIs2": "注意：Garmin Connect 集成仅测试了少数指标。请确保你的 Docker Compose 已更新以包含 Garmin 部分。<br/>Sparky Fitness 不会存储你的 Garmin 邮箱或密码。它们仅在登录期间用于获取安全令牌。",
-      "fitbitIntegrationUsesOAuth2You2": "Fitbit 集成使用 OAuth2。添加服务商后，你将被重定向至 Fitbit 授权访问。<br/>在<link>Fitbit 开发者控制台</link>中，你必须将回调 URL 设为：",
-      "ouraIntegrationUsesOAuth2You2": "Oura 集成使用 OAuth2。添加服务商后，你将被重定向至 Oura 授权访问。<br/>在<link>Oura 开发者门户</link>中，你必须将回调 URL 设为：",
-      "stravaIntegrationUsesOAuth2You2": "Strava 集成使用 OAuth2。添加或更新服务商后，你将被重定向至 Strava 授权访问。<br/>在<link>Strava API 控制台</link>中，你必须将「Authorization Callback Domain」设为：",
-      "googleHealthIntegrationUsesOAuth22": "Google Health 集成使用 OAuth2。保存后，请在服务商卡片上点击<strong>连接</strong>以授权访问。<br/>在<link>Google Cloud 控制台</link>中，你的 OAuth 2.0 Web 应用客户端必须设置此回调 URL：",
       "generateAnAPIKeyIn2": "在 Liftosaur 应用中生成 API 密钥：设置 > API 密钥（以 <span>lftsk_</span> 开头）。使用 Liftosaur API 需要 Liftosaur Pro 订阅。",
       "theSwissFoodCompositionDatabase2": "瑞士食品成分数据库 API 免费、公开，且无需任何凭据。搜索和营养数值标签支持的语言为<strong>英语（en）</strong>、<strong2>德语（de）</strong2>、<strong3>法语（fr）</strong3>和<strong4>意大利语（it）</strong4>。",
-      "ifYourActiveLanguageIn2": "若你在 SparkyFitness 中启用的语言不受支持，API 查询将默认使用英语。更多详情请参阅<link>瑞士食品成分数据库</link>的官方门户。",
-      "theCanadianNutrientFileCNF2": "加拿大营养素档案（CNF）包含由加拿大卫生部依<link>开放政府许可 – 加拿大</link>发布的信息。它免费、公开，且无需任何凭据。支持的语言为<strong>英语（en）</strong>和<strong2>法语（fr）</strong2>。",
-      "forMoreDetailsSeeThe2": "更多详情请参阅<link>加拿大营养素档案（加拿大卫生部）</link>的官方门户。",
-      "theFreeExerciseDBProvider2": "Free Exercise DB 服务商公开、免费，且无需任何凭据。它直接从<link>GitHub 上的 yuhonas/free-exercise-db</link>社区仓库获取动作数据。",
-      "theWgerProviderIsPublic2": "wger 服务商公开、免费，且无需任何凭据。它直接从官方<link>wger 项目网站</link>获取训练和动作数据。",
       "europeMcpeuCorosComNot": "欧洲（mcpeu.coros.com）<span>（尚未测试）</span>",
       "mainlandChinaMcpcnCorosCom": "中国大陆（mcpcn.coros.com）<span>（尚未测试）</span>",
       "ensureLocalUrl": "若在本机测试，也请确保你的本地 URL 正确。",
@@ -3018,7 +3040,25 @@
       "garminServiceUnreachable": "无法连接到 Garmin 服务",
       "garminServiceUnreachableDescription": "SparkyFitness 无法连接到 Garmin 服务，因此无法同步 Garmin 数据。请检查 Garmin 微服务是否正在运行。",
       "hevyDaily": "每日 21:00",
-      "hevyDailyHelp": "每日 Hevy 同步会在你 SparkyFitness 时区 21:00 或之后执行。仅 21:00 或之后成功同步，才计入当晚。自动同步需要提供商启用。"
+      "hevyDailyHelp": "每日 Hevy 同步会在你 SparkyFitness 时区 21:00 或之后执行。仅 21:00 或之后成功同步，才计入当晚。自动同步需要提供商启用。",
+      "enterHuaweiClientID": "输入 Huawei Client ID",
+      "enterHuaweiClientSecret": "输入 Huawei Client Secret",
+      "copyCallbackUrl": "复制回调 URL",
+      "openFoodFactsIsA3": "Open Food Facts 是社区维护的数据库，支持多语言。Sparky 会按你在 SparkyFitness 设置的语言自动查询产品。如需了解更多，请前往 <site>Open Food Facts 门户网站</site>，或参阅 <link2>Open Food Facts 翻译 Wiki</link2> 了解语言支持。",
+      "getYourAppIDAnd3": "请到 <site>Nutritionix 开发者门户</site> 获取你的 App ID 和 App Key。",
+      "getYourClientIDAnd3": "请到 <site>Fatsecret 平台仪表板</site> 的 <strong>REST API OAuth 2.0 凭据</strong> 获取你的 Client ID 和 Client Secret（不是 OAuth 1.0 的 Consumer Key／Secret）。",
+      "getYourAPIKeyFrom4": "请到 <site>USDA FoodData Central API 指南</site> 获取你的 API Key。",
+      "withingsIntegrationUsesOAuth2You3": "Withings 集成使用 OAuth2。添加提供者后会跳转到 Withings 授权。<br/>在你的 <site>Withings 开发者仪表板</site> 中，必须将回调 URL 设为：",
+      "fitbitIntegrationUsesOAuth2You3": "Fitbit 集成使用 OAuth2。添加提供者后会跳转到 Fitbit 授权。<br/>在你的 <site>Fitbit 开发者仪表板</site> 中，必须将回调 URL 设为：",
+      "ouraIntegrationUsesOAuth2You3": "Oura 集成使用 OAuth2。添加提供者后会跳转到 Oura 授权。<br/>在你的 <site>Oura 开发者门户</site> 中，必须将回调 URL 设为：",
+      "huaweiIntegrationUsesOAuth2You": "Huawei Health 使用你自己的 Huawei 应用。添加提供者后会跳转到 Huawei 授权。<br/>在 <site>HUAWEI Developers 控制台</site> 中，必须将应用的回调 URL 设为完全相同：",
+      "stravaIntegrationUsesOAuth2You3": "Strava 集成使用 OAuth2。添加或更新提供者后会跳转到 Strava 授权。<br/>在你的 <site>Strava API 仪表板</site> 中，必须将「Authorization Callback Domain」设为：",
+      "googleHealthIntegrationUsesOAuth23": "Google Health 集成使用 OAuth2。保存后，请在提供者卡片点击 <strong>连接</strong> 授权。<br/>在你的 <site>Google Cloud Console</site> 中，OAuth 2.0 Web 应用客户端必须有这个回调 URL：",
+      "ifYourActiveLanguageIn3": "如果你在 SparkyFitness 的语言不受支持，API 查询将默认使用英文。详情请参阅官方入口 <site>瑞士食物成分数据库</site>。",
+      "theCanadianNutrientFileCNF3": "加拿大营养档案（CNF）包含加拿大卫生部依 <site>加拿大政府开放数据许可</site> 发布的数据。免费、公开，无需凭据。支持语言为 <strong>英语（en）</strong> 和 <strong2>法语（fr）</strong2>。",
+      "forMoreDetailsSeeThe3": "详情请参阅 <site>加拿大营养档案（加拿大卫生部）</site> 官方入口。",
+      "theFreeExerciseDBProvider3": "Free Exercise DB 提供者是公开、免费，且无需凭据。它会直接从 <site>GitHub 上 yuhonas/free-exercise-db</site> 的社区仓库获取动作数据。",
+      "theWgerProviderIsPublic3": "wger 提供者是公开、免费，且无需凭据。它会直接从官方 <site>wger 项目网站</site> 获取运动与动作数据。"
     },
     "externalProviderList": {
       "dragToReorderProvider": "拖拽以重新排序服务商",
@@ -3096,11 +3136,7 @@
       "updated": "已更新 {{updated}} 项",
       "howToImproveThis": "如何改进此功能？",
       "helpImproveThisIntegrationBy": "通过分享匿名模拟数据来帮助改进此集成！",
-      "supportedLanguagesEnglishEnGerman": "支持语言：<strong>英语（en）</strong>、<strong2>德语（de）</strong2>、<strong3>法语（fr）</strong3>和<strong4>意大利语（it）</strong4>。若你启用的语言不受支持，将默认使用英语。<link>瑞士食品成分数据库</link>",
       "importingCatalogFoods": "导入目录中：{{processed}}／{{total}} 种食物",
-      "fetchesExerciseDataDirectlyFrom2": "直接从<link>GitHub 上的 yuhonas/free-exercise-db</link>社区仓库获取动作数据。",
-      "theWgerProviderIsPublic2": "wger 服务商公开、免费，且无需任何凭据。它直接从官方<link>wger 项目网站</link>获取训练和动作数据。",
-      "forMoreDetailsOrTo2": "更多详情或管理你的集成，请访问<link>{{label}}</link>。",
       "lastSync2": "上次同步：{{value}}",
       "tokenExpires2": "令牌到期：{{value}}",
       "noteFromCodewithCJIDon": "<strong>CodewithCJ 的备注：</strong>我不拥有 {{provider_name}} 设备／订阅。",
@@ -3113,7 +3149,13 @@
       "neverSynced": "上次同步：从未",
       "garminServiceUnreachable": "无法连接到 Garmin 服务。无法同步。",
       "mcpServerToolCount_other": "对话可使用 {{count}} 个工具",
-      "mcpServerSendsUserId": "会告知服务器谁在对话"
+      "mcpServerSendsUserId": "会告知服务器谁在对话",
+      "importingCatalogFoodsUnknownTotal": "正在导入目录：已处理 {{processed}} 种食物",
+      "mcpServerTrustsResults": "未经询问即按其结果添加食物",
+      "supportedLanguagesEnglishEnGerman2": "支持语言：<strong>英语（en）</strong>、<strong2>德语（de）</strong2>、<strong3>法语（fr）</strong3> 和 <strong4>意大利语（it）</strong4>。如果你的语言不受支持，将默认使用英文。<site>瑞士食物成分数据库</site>",
+      "fetchesExerciseDataDirectlyFrom3": "直接从 <site>GitHub 上 yuhonas/free-exercise-db</site> 的社区仓库获取动作数据。",
+      "theWgerProviderIsPublic3": "wger 提供者是公开、免费，且无需凭据。它会直接从官方 <site>wger 项目网站</site> 获取运动与动作数据。",
+      "forMoreDetailsOrTo3": "如需更多信息或管理集成，请前往 <site>{{label}}</site>。"
     },
     "providerSpecificFields": {
       "appURL": "App URL",
@@ -3138,22 +3180,22 @@
       "getYourAPIKeyFrom": "在 Hevy 设置 > API 密钥中获取你的 API 密钥。",
       "syncEntireHistoryOnConnect": "连接时同步完整历史",
       "selectRegion": "选择地区",
-      "openFoodFactsIsA2": "Open Food Facts 是支持本地化的社区驱动数据库。Sparky 会自动以你在 SparkyFitness 中启用的语言查询产品。如需更多信息，请访问<link>Open Food Facts 门户</link>，或在<link2>Open Food Facts 翻译 Wiki</link2>了解语言支持。",
-      "thisIntegrationUsesOAuth2You2": "此集成使用 OAuth2。添加或更新服务商后，你将被重定向至服务商授权访问。<br/>在<link>{{dashboard}}</link>中，你必须将回调 URL 设为：",
-      "stravaIntegrationUsesOAuth2You2": "Strava 集成使用 OAuth2。添加或更新服务商后，你将被重定向至 Strava 授权访问。<br/>在<link>Strava API 控制台</link>中，你必须将「Authorization Callback Domain」设为：",
       "noteGarminConnectIntegrationIs2": "注意：Garmin Connect 集成仅测试了少数指标。请确保你的 Docker Compose 已更新以包含 Garmin 部分。<br/>Sparky Fitness 不会存储你的 Garmin 邮箱或密码。它们仅在登录期间用于获取安全令牌。",
       "generateAnAPIKeyIn2": "在 Liftosaur 应用中生成 API 密钥：设置 > API 密钥（以 <span>lftsk_</span> 开头）。使用 Liftosaur API 需要 Liftosaur Pro 订阅。",
-      "getYourAppIDAnd2": "在<link>Nutritionix 开发者门户</link>获取你的 App ID 和 App Key。",
-      "noteForFatsecretYouNeed2": "注意：使用 Fatsecret 时，你需要在 Fatsecret 开发者账户中设置<strong>你的公网 IP</strong>白名单。此过程最多可能需要 24 小时。<br/>在<link>Fatsecret 平台控制台</link>的<strong2>REST API OAuth 2.0 凭据</strong2>下获取你的 Client ID 和 Client Secret（不是 OAuth 1.0 Consumer Key／Secret）。",
-      "getYourAPIKeyFrom3": "在<link>USDA FoodData Central API 指南</link>中获取你的 API 密钥。",
       "theSwissFoodCompositionDatabase2": "瑞士食品成分数据库 API 免费、公开，且无需任何凭据。搜索和营养数值标签支持的语言为<strong>英语（en）</strong>、<strong2>德语（de）</strong2>、<strong3>法语（fr）</strong3>和<strong4>意大利语（it）</strong4>。",
-      "ifYourActiveLanguageIn2": "若你在 SparkyFitness 中启用的语言不受支持，API 查询将默认使用英语。更多详情请参阅<link>瑞士食品成分数据库</link>的官方门户。",
-      "theFreeExerciseDBProvider2": "Free Exercise DB 服务商公开、免费，且无需任何凭据。它直接从<link>GitHub 上的 yuhonas/free-exercise-db</link>社区仓库获取动作数据。",
-      "theWgerProviderIsPublic2": "wger 服务商公开、免费，且无需任何凭据。它直接从官方<link>wger 项目网站</link>获取训练和动作数据。",
       "europeMcpeuCorosComNot": "欧洲（mcpeu.coros.com）<span>（尚未测试）</span>",
       "mainlandChinaMcpcnCorosCom": "中国大陆（mcpcn.coros.com）<span>（尚未测试）</span>",
       "ensureLocalUrl": "若在本机测试，也请确保你的本地 URL 正确。",
-      "stravaCallbackNote": "注意：服务器上的 Strava 回调 URL 设置为：<strong>{{value}}</strong>"
+      "stravaCallbackNote": "注意：服务器上的 Strava 回调 URL 设置为：<strong>{{value}}</strong>",
+      "openFoodFactsIsA3": "Open Food Facts 是社区维护的数据库，支持多语言。Sparky 会按你在 SparkyFitness 设置的语言自动查询产品。如需了解更多，请前往 <site>Open Food Facts 门户网站</site>，或参阅 <link2>Open Food Facts 翻译 Wiki</link2> 了解语言支持。",
+      "thisIntegrationUsesOAuth2You3": "此集成使用 OAuth2。添加或更新提供者后会跳转到提供者授权。<br/>在你的 <site>{{dashboard}}</site> 中，必须将回调 URL 设为：",
+      "stravaIntegrationUsesOAuth2You3": "Strava 集成使用 OAuth2。添加或更新提供者后会跳转到 Strava 授权。<br/>在你的 <site>Strava API 仪表板</site> 中，必须将「Authorization Callback Domain」设为：",
+      "getYourAppIDAnd3": "请到 <site>Nutritionix 开发者门户</site> 获取你的 App ID 和 App Key。",
+      "noteForFatsecretYouNeed3": "注意：Fatsecret 需要在你的 Fatsecret 开发者账户中将 <strong>你的公网 IP</strong> 加入白名单，最多可能需要 24 小时。<br/>请到 <site>Fatsecret 平台仪表板</site> 的 <strong2>REST API OAuth 2.0 凭据</strong2> 获取你的 Client ID 和 Client Secret（不是 OAuth 1.0 的 Consumer Key／Secret）。",
+      "getYourAPIKeyFrom4": "请到 <site>USDA FoodData Central API 指南</site> 获取你的 API Key。",
+      "ifYourActiveLanguageIn3": "如果你在 SparkyFitness 的语言不受支持，API 查询将默认使用英文。详情请参阅官方入口 <site>瑞士食物成分数据库</site>。",
+      "theFreeExerciseDBProvider3": "Free Exercise DB 提供者是公开、免费，且无需凭据。它会直接从 <site>GitHub 上 yuhonas/free-exercise-db</site> 的社区仓库获取动作数据。",
+      "theWgerProviderIsPublic3": "wger 提供者是公开、免费，且无需凭据。它会直接从官方 <site>wger 项目网站</site> 获取运动与动作数据。"
     },
     "waterContainerManager": {
       "food": "食物",
@@ -3282,7 +3324,7 @@
       "sendUserIdLabel": "告知服务器谁在对话",
       "sendUserIdHelp": "在 {{header}} header 发送登录者的 user ID，适用于按人分开存储数据的服务器。",
       "details": "详情",
-      "urlHelp": "更改 URL 会清空已勾选的工具。",
+      "urlHelp": "更改 URL 会清空已勾选的工具并关闭信任。",
       "urlCleared": "因 URL 更改，已勾选的工具已清空。请重新加载工具并再次勾选。",
       "limit": "你已勾选上限（{{max}}）个工具。请取消一个再添加。",
       "noneTicked": "尚未勾选任何工具，因此 Sparky 无法使用该服务器。",
@@ -3296,7 +3338,9 @@
         "unreachable": "无法连接到服务器。请检查 URL。",
         "policy": "网络策略不允许该地址。",
         "other": "服务器未列出工具（{{reason}}）。"
-      }
+      },
+      "trustResultsLabel": "信任此服务器的结果",
+      "trustResultsHelp": "聊天可直接按此服务器返回的结果添加食物和水分，不会先询问；编辑和删除仍会询问，使用未经信任服务器的结果后也会询问。"
     },
     "calorieCycling": {
       "title": "热量循环",
@@ -3406,6 +3450,13 @@
       },
       "routines": {
         "description": "每天要勾选的个人护理习惯，手机 App 会显示连续纪录和提醒。"
+      },
+      "recipesTab": {
+        "label": "食谱分页"
+      },
+      "seasonal": {
+        "title": "季节效果",
+        "description": "圣诞节前后下雪、新年放烟花，以及期间在日记显示的年度回顾。"
       }
     },
     "foodProviders": {
@@ -3480,6 +3531,61 @@
       "test": "测试",
       "testSuccess": "Webhook 测试成功。",
       "testFailed": "Webhook 测试失败。"
+    },
+    "bls": {
+      "dialogTitle": "德国营养数据库（BLS）批量导入",
+      "dialogDescription": "在这个实例导入或更新德国营养数据库（BLS）食物目录，之后即可像其他食物提供者一样搜索。",
+      "importingProgress": "正在导入目录…",
+      "processed2": "已处理：<processed>{{processed}}</processed> / <total>{{total}}</total>",
+      "processedOnly": "已处理：<processed>{{processed}}</processed>",
+      "importedUpdated": "已导入：<imported>{{imported}}</imported> ｜ 已更新：<updated>{{updated}}</updated>",
+      "lastImportSuccess": "上次导入成功（新增 {{imported}} 项，更新 {{updated}} 项）。",
+      "lastImportFailed": "上次导入失败：{{error}}",
+      "unknownError": "未知错误",
+      "catalogSummary": "版本 {{version}} · {{foodCount}} 种食物",
+      "importedAt": "已于 {{date}} 导入",
+      "noCatalog": "此实例尚未导入 BLS 版本。",
+      "sourceLabel": "来源",
+      "officialSource": "从官方来源下载（默认）",
+      "uploadZip": "上传本地 ZIP 压缩包",
+      "zipFileLabel": "BLS ZIP 压缩包",
+      "uploadHelp": "选择从 blsdb.de 下载的 BLS ZIP 压缩包。",
+      "catalogBusy": "目录正在完成处理，稍后即可再次使用“开始导入”和“删除”。",
+      "licenceNotice": "食物数据来自 Max Rubner-Institut（Bundeslebensmittelschlüssel，BLS），采用 <1>知识共享署名 4.0（CC BY 4.0）</1> 许可。",
+      "providerCardLicence": "Bundeslebensmittelschlüssel（BLS）由 Max Rubner-Institut 发布，采用 <1>知识共享 署名 4.0（CC BY 4.0）</1> 授权。支持语言：<3>德语（de）</3> 和 <5>英语（en）</5>。",
+      "clearCatalog": "删除 BLS 目录",
+      "startImport": "开始导入",
+      "confirmDeleteTitle": "删除 BLS 目录？",
+      "confirmDeleteDesc": "会从此实例移除已导入的 BLS 版本；日记中已记录的食物会保留为快照。",
+      "importFailedToStart": "无法开始导入。",
+      "deleteFailed": "无法删除目录。",
+      "needArchive": "没有文件？",
+      "downloadArchiveLink": "下载官方 BLS ZIP（14 MB）",
+      "providerSpecificDescription": "德国营养数据库（Bundeslebensmittelschlüssel，BLS）由 Max Rubner-Institut 发布，采用 <1>知识共享 署名 4.0（CC BY 4.0）</1> 授权。免费、公开，无需凭据。支持语言为 <3>德语（de）</3> 和 <5>英语（en）</5>。",
+      "providerSpecificPortal": "详情请参阅官方 <1>Max Rubner-Institut BLS 网站</1>。"
+    },
+    "chatWrite": {
+      "title": "Sparky 想更改你的数据时",
+      "modes": {
+        "always_allow": "一律允许",
+        "ask_for_edit_delete": "替换或删除前先询问",
+        "always_ask": "每次更改前都询问",
+        "read_only": "仅可读取"
+      },
+      "hints": {
+        "always_allow": "Sparky 会直接新增、更改与删除，不会询问。",
+        "ask_for_edit_delete": "新的食物、饮水与运动会立即保存；更改或删除已有数据则要等你允许。",
+        "always_ask": "每次更改都要等你允许，包括新的食物与饮水。",
+        "read_only": "Sparky 可以查看你的数据并回答问题。"
+      },
+      "limits": {
+        "always_allow": "你的数据不会有允许或拒绝的步骤，也没有撤销按钮。但若要更改你未指名的家庭成员数据，或在读取网页或外部工具之后，仍会询问你。",
+        "ask_for_edit_delete": "新增前不会询问。习惯打勾、收藏与运动评分也会直接保存。",
+        "always_ask": "仅读取你的数据或回答问题时不询问。",
+        "read_only": "无法新增、更改或删除任何内容。你自己点按的按钮仍可正常使用。"
+      },
+      "loadError": "无法加载此对话设置。",
+      "saveError": "无法保存此对话设置。"
     }
   },
   "admin": {
@@ -3680,17 +3786,17 @@
       "resetMfaConfirm": "为 {{userName}} 重置 MFA？",
       "emailMFA": "Email MFA",
       "seedSampleData": "重置示例数据",
-      "seedSampleDataConfirm": "重置 {{userName}} 账户的示例数据？将删除该账户的食物、水分、运动、睡眠、体重、药物、周期和断食记录，再写入一套新的三周数据。账户和登录会保留。周期设置和显示选择将恢复默认。",
+      "seedSampleDataConfirm": "重置 {{userName}} 账户的示例数据？会删除该账户的食物、水分、运动、睡眠、体重、药物、周期、断食、化验、免疫接种、症状、心情、口腔护理、日志和聊天记录，再写入一套新的 120 天数据。账户和登录会保留；周期设置、目标设置和显示选择会恢复默认。",
       "seedSampleDataSuccess": "{{userName}} 的示例数据已重置。",
       "removeSampleData": "移除示例数据",
-      "removeSampleDataConfirm": "删除 {{userName}} 账户所有食物、水分、运动、睡眠、体重、药物、周期和断食记录？删除后无法恢复。账户和登录会保留。周期设置和显示选择将恢复默认。",
+      "removeSampleDataConfirm": "删除 {{userName}} 账户内所有食物、水分、运动、睡眠、体重、药物、周期、断食、化验、免疫接种、症状、心情、口腔护理、日志和聊天记录？此操作无法撤销。账户和登录会保留；周期设置、目标设置和显示选择会恢复默认。",
       "removeSampleDataSuccess": "已从 {{userName}} 的账户移除示例数据。",
       "selectedCount": "已选 {{count}} 个",
       "selectAll": "全选",
       "selectUser": "选择用户",
       "clearSelection": "清除",
-      "bulkSeedConfirm": "重置 {{count}} 个账户的示例数据？将删除其食物、水分、运动、睡眠、体重、药物、周期和断食记录，再写入一套新的三周数据。账户和登录会保留。周期设置和显示选择将恢复默认。",
-      "bulkRemoveConfirm": "删除 {{count}} 个账户所有日记和健康记录？删除后无法恢复。账户和登录会保留。周期设置和显示选择将恢复默认。",
+      "bulkSeedConfirm": "重置 {{count}} 个账户的示例数据？会删除其食物、水分、运动、睡眠、体重、药物、周期、断食、化验、免疫接种、症状、心情、口腔护理、日志和聊天记录，再写入一套新的 120 天数据。账户和登录会保留；周期设置、目标设置和显示选择会恢复默认。",
+      "bulkRemoveConfirm": "删除 {{count}} 个账户的所有日记和健康记录？此操作无法撤销。其账户和登录会保留；周期设置、目标设置和显示选择会恢复默认。",
       "bulkResetPasswordConfirm": "向 {{count}} 位用户发送密码重置邮件？",
       "bulkResetMfaConfirm": "重置 {{count}} 位用户的 MFA？之后每人仅用密码登录。",
       "bulkDisableConfirm": "停用 {{count}} 位用户？停用期间无法登录。",
@@ -4213,7 +4319,7 @@
       "intakeWindow": "（{{start}} 至 {{end}} 之间 {{logged}} 个已记录日子的平均值；低于 200 kcal 的日子会被排除，不会算作零）",
       "adaptivePlausibilityBand": "根据你的活动水平（×{{multiplier}}）得出的合理性上限：{{min}}–{{max}} {{unit}}。估算在此范围内，因此按计算结果采用。",
       "adjustmentMode": "每日热量目标调整：{{mode}}",
-      "deviceProjectionCaveat": "在此模式下，你的日记目标来自设备推算至午夜的总热量，此处无法得知。下方数字为存储目标的推导过程，会与日记显示的内容不同。",
+      "deviceProjectionCaveat": "在此模式下，你的日记目标来自设备推算到午夜的数据，这里并不知道。下方数字是已保存目标的推导过程，会与日记显示的内容不同。",
       "modeAdaptive": "自适应目标",
       "modeDynamic": "动态目标",
       "modeFixed": "固定目标",
@@ -4696,7 +4802,7 @@
     "enterHeight": "填写身高数值，单位",
     "bodyFatPercentage": "体脂率(%)",
     "useRecent": "取用最新测量值",
-    "useMostRecentForCalculation": "使用最新体重、身高、腰围、颈围、臀围数据计算体脂率",
+    "useMostRecentForCalculation": "空白的体重、身高、腰围、颈围与臀围，将使用你上次记录的数值计算体脂",
     "enterBodyFatPercentage": "手动填写体脂百分比数值",
     "calculate": "开始计算",
     "notesOptional": "备注信息（选填）",
@@ -4836,7 +4942,32 @@
     "checkinDeleted": "打卡已删除",
     "deleteCheckinTitle": "删除这个打卡？",
     "deleteCheckinDescription": "这会删除该打卡及其日记条目。",
-    "journalOptional": "日记（可选）"
+    "journalOptional": "日记（可选）",
+    "derivedIndices": {
+      "title": "推算指标",
+      "hint": "由上方身体数据计算，空白字段会使用你上次记录的数值。体脂数值仅为估算。",
+      "bmi": "BMI",
+      "waistToHeight": "腰高比",
+      "waistToHip": "腰臀比",
+      "relativeFatMass": "相对脂肪量",
+      "navyBodyFat": "体脂率（海军法估算）",
+      "bodyFatBmiEstimate": "体脂率（BMI 估算）",
+      "estimate": "估算",
+      "waistToHeightReference": "参考值 {{reference}}",
+      "waistToHipReference": "参考值低于 {{threshold}}",
+      "missingInputs": "输入体重与身高（需要时输入腰围／臀围），即可查看推算指标。",
+      "bmiCategory": {
+        "underweight": "偏瘦",
+        "normal": "正常",
+        "overweight": "超重",
+        "obesity_1": "肥胖一级",
+        "obesity_2": "肥胖二级",
+        "obesity_3": "肥胖三级"
+      },
+      "recordedBodyFat": "此日已有体脂数值，因此不显示估算。计算将使用你记录的数值。"
+    },
+    "bodyFatProfileRequired": "请在个人资料中设置性别以使用此计算。",
+    "bodyFatUncomputable": "这些数据无法算出有效的体脂率。请检查腰围、颈围、身高与臀围数值。"
   },
   "sleepTimelineEditor": {
     "sleepTimeline": "睡眠阶段分布图",
@@ -5187,7 +5318,8 @@
     "totalDishAmount2": "菜肴总量（{{servingUnit}}）",
     "quantityConsumed": "食用份量（{{servingUnit}}）",
     "loadingIngredients": "正在加载餐食食材…",
-    "retryLoad": "重试加载餐食"
+    "retryLoad": "重试加载餐食",
+    "macroGrams": "{{value}} g"
   },
   "mealPlanCalendar": {
     "title": "周期食谱计划",
@@ -5581,7 +5713,11 @@
         "verticalRatio": "垂直比率",
         "groundContactDrift": "着地时间变化，从头到尾",
         "note": "垂直比率越低，每一步向上的比例越少、向前越多。长跑途中着地时间逐渐拉长，是体力下滑的迹象。"
-      }
+      },
+      "avgSpeed": "平均速度",
+      "minHrValue": "最低心率 {{bpm}} bpm",
+      "avgHrValue": "平均心率 {{bpm}} bpm",
+      "maxHrValue": "最高心率 {{bpm}} bpm"
     },
     "bodyBattery": "身体体能储备值",
     "charged": "体能充沛",
@@ -6077,7 +6213,18 @@
       "suggestionNoise": "水分和称重误差：盐、碳水、训练、睡眠和荷尔蒙可能将变化掩盖一两周。",
       "suggestionMaintenance": "维持期：刻意安排一段时间维持热量，也是合理选择。",
       "summary_other": "平滑后的体重趋势在窄幅范围停留了 {{count}} 天（{{weighIns}} 次称重）。"
-    }
+    },
+    "trackingFilterOff": "关闭",
+    "trackingFilter": "排除记录低于热量目标此比例的日子",
+    "averagedDays": "已平均 {{total}} 天中的 {{included}} 天",
+    "excludedIntake": "已排除的日子 · 在日记中将“食物”设为完整或部分，即可覆盖追踪估算。",
+    "statusUnavailable": "无法获取每日状态，仅使用已记录的热量。",
+    "goalDataUnavailable": "无法获取目标数据。关闭筛选即可查看使用已记录热量的图表。",
+    "bmi": "BMI",
+    "waistToHeightRatio": "腰高比",
+    "waistToHipRatio": "腰臀比",
+    "relativeFatMass": "相对脂肪量（估算）",
+    "referenceLine": "参考值"
   },
   "sleepHealth": {
     "hrvStatus": "心率变异性状态",
@@ -6737,7 +6884,20 @@
       "long": "最多使用 {{max}} 个字符。",
       "duplicate": "该食物已有这个单位。",
       "chars": "请勿使用括号。"
-    }
+    },
+    "sourceSyncTitle": "从来源同步？",
+    "sourceSyncDescription": "每份会采用来源营养，并加入来源列出的份数。你的份数、默认份数和名称会保留。此操作会立即保存；此表单未保存的更改会被丢弃。",
+    "sourceSyncConfirm": "立即同步",
+    "sourceSyncUpdated": "已从来源同步",
+    "sourceSyncUnchanged": "已与来源一致",
+    "sourceSyncReloadFailed": "食物已保存，但此表单无法载入新数值；请先关闭再重新打开，然后再更改。",
+    "sourceSyncFailedReloaded": "表单现在显示已保存的内容。",
+    "sourceSyncReopen": "此表单无法载入同步后的数值；请先关闭再重新打开，然后再更改。",
+    "sourceSyncFailedReloadFailed": "部分同步可能已保存，但此表单无法载入；请先关闭再重新打开，然后再更改。",
+    "sourceSyncSkipped": "未同步",
+    "sourceSyncServingsUpdated_other": "{{count}} 份已更新",
+    "sourceSyncServingsAdded_other": "{{count}} 项已加入",
+    "sourceSyncDiaryEntries_other": "{{count}} 个日记条目已更新"
   },
   "customMeasurements": {
     "title": "自定义身体指标记录 - {{date}}",
@@ -7171,7 +7331,23 @@
       "calorieBuyback2": "热量回补：<span>{{addBurnedCalories}}</span>",
       "perDay": "{{unit}}／天"
     },
-    "sexCycleHint": "选择「女性」完成设置会同时开启周期追踪。你可以在设置 → 功能中关闭。"
+    "sexCycleHint": "选择「女性」完成设置会同时开启周期追踪。你可以在设置 → 功能中关闭。",
+    "tracking": {
+      "title": "你想追踪哪些项目？",
+      "description": "取消勾选你不需要的项目。取消后会在此网站与手机应用中隐藏，手机提醒会在你下次打开应用前停止。不会删除任何内容，你可随时在“设置 → 功能”中更改，每个应用分别设置。",
+      "medications": "药物、补充剂与 GLP-1 剂量",
+      "labResults": "血液检验数值变化",
+      "immunizations": "疫苗与下次接种时间",
+      "bloodPressure": "读数与趋势",
+      "oralCare": "刷牙与使用牙线",
+      "routines": "每日勾选的个人护理",
+      "symptoms": "你的感受，以及诱发原因",
+      "fasting": "断食计时器与记录",
+      "mindfulness": "呼吸与冥想",
+      "offInMobileApp": "手机应用当前关闭",
+      "offOnWebsite": "网站当前关闭",
+      "skip": "跳过此步骤"
+    }
   },
   "cycle": {
     "hub": "经期与孕期总面板",
@@ -8227,7 +8403,14 @@
     "resendVerificationFailed": "重新发送验证邮件失败。",
     "checkInbox": "账户已创建！登录前，请检查你的邮箱并点击验证链接。",
     "continueToApp": "继续前往 App",
-    "backToLogin": "返回登录"
+    "backToLogin": "返回登录",
+    "mfaSetupRequired": {
+      "title": "设置两步验证登录",
+      "description": "你的服务器要求每个账户使用两步验证登录。请在下方设置验证器应用或电子邮件验证码以继续。",
+      "signOut": "退出登录",
+      "continue": "继续",
+      "done": "两步验证登录已开启。请先保存下方的恢复代码，然后继续。"
+    }
   },
   "copied": "已复制！",
   "copyFoodEntryDialog": {
@@ -8246,7 +8429,8 @@
       "today": "今天",
       "tomorrow": "明天"
     },
-    "titleFood": "复制{{food}}"
+    "titleFood": "复制{{food}}",
+    "sameMeal": "请选择其他日期或餐次。"
   },
   "customNutrients": {
     "failedToAddNutrient": "添加营养素失败.",
@@ -8528,7 +8712,21 @@
     "garminWeightPushNow": "立即发送",
     "garminWeightPushResult": "已发送 {{sent}}，{{skipped}} 已在 Garmin",
     "garminWeightPushRunError": "无法将你的体重发送到 Garmin。",
-    "garminWeightPushToggleError": "无法保存 Garmin 体重设置。"
+    "garminWeightPushToggleError": "无法保存 Garmin 体重设置。",
+    "garminWaterPushHint": "每小时会发送你在此记录、最近三天的饮水。来自 Garmin 或其他应用的饮水永远不会回传。",
+    "garminWaterPushLabel": "将我的饮水发送到 Garmin Connect",
+    "garminWaterPushNow": "立即发送饮水",
+    "garminWaterPushResult": "已发送 {{count}} 天",
+    "garminWaterPushRunError": "无法将饮水发送到 Garmin。",
+    "garminWaterPushToggleError": "无法保存 Garmin 饮水设置。",
+    "huaweiLinkError": "无法关联 Huawei Health 账户。",
+    "huaweiLinkSuccess": "已成功关联 Huawei Health 账户！",
+    "huaweiCallback": {
+      "processing": "正在处理 Huawei Health 授权...",
+      "cancelled": "Huawei 授权已取消。",
+      "missingAuthorizationCodeInCallback": "Huawei 未授权此应用。请确认你在 HUAWEI Developers 的应用已通过指南列出的所有权限。",
+      "huaweiOAuthError": "Huawei Health OAuth 错误"
+    }
   },
   "mealCreation": {
     "convertToMeal": "从日记创建餐食",
@@ -9318,7 +9516,7 @@
       "sessionsHint": "点击训练可查看其路线与心率。",
       "noSessions": "此日期范围内没有有氧训练。",
       "moreSessions": "较早的时段",
-      "noRoute": "未存储 GPS 路线。室内训练没有路线。户外步行只有在 Apple Health 在同步时分享过，才会有路线。",
+      "noRoute": "没有保存 GPS 路线。室内训练没有路线；从其他应用同步的训练，只有该应用分享路线时才会有。",
       "avgHeartRate": "平均心率 {{bpm}} bpm。未存储逐跳样本。",
       "noHeartRate": "本次训练没有心率样本。",
       "trends": {
@@ -9790,7 +9988,7 @@
       "factor": {
         "short_sleep": "前一晚睡眠少于 6 小时",
         "low_water": "前一天饮水少于 1.5 升",
-        "alcohol": "食物名称含酒精",
+        "alcohol": "食物或饮料含酒精",
         "caffeine": "食物名称含咖啡因",
         "menstrual_phase": "月经期间"
       },
@@ -10354,7 +10552,9 @@
       "couldNotDeleteSchedule": "无法删除时间表。",
       "scheduleDeleted": "时间表已删除。",
       "couldNotUpdateSchedule": "无法更新时间表。",
-      "scheduleUpdated": "时间表已更新。"
+      "scheduleUpdated": "时间表已更新。",
+      "couldNotUpdateStock": "无法更新库存。",
+      "stockUpdated": "库存已更新。"
     },
     "usePregnancy": {
       "failedToLoadAppointments": "无法加载预约。",
@@ -10413,6 +10613,14 @@
     },
     "useVo2MaxReadings": {
       "failedToLoad": "无法加载 VO2 max 读数。"
+    },
+    "useBls": {
+      "blsImport": "BLS 导入",
+      "importStartedSuccessfully": "导入正在后台运行，请等待显示为已完成。",
+      "importError": "导入错误",
+      "blsCatalogDeleted": "BLS 目录已删除",
+      "catalogRemovedSuccessfully": "BLS 目录已从此实例移除。",
+      "deletionError": "删除错误"
     }
   },
   "allergenBadges": {
@@ -10728,7 +10936,7 @@
     "published2": "发布时间：{{value}}",
     "iAcknowledgeThatThisRelease2": "我确认此版本包含<span>破坏性变更</span>，且我已阅读相关变更。",
     "toConfirmYouUnderstandPlease2": "为确认你已了解，请在下方输入<strong>BREAKING</strong>：",
-    "viewOnGitHub2": "在 GitHub 上查看：<link>{{htmlUrl}}</link>"
+    "viewOnGitHub3": "在 GitHub 查看：<site>{{htmlUrl}}</site>"
   },
   "oidcCallback": {
     "completingSecureLogin": "正在完成安全登录…",
@@ -12990,6 +13198,10 @@
       "resetConfirmTitle": "清除今日教练消息？",
       "resetConfirmDescription": "今日教练消息会从对话移除，包括其中的建议或问题，今日计数从零重新开始。你已应用的更改会保留。",
       "resetConfirm": "清除"
+    },
+    "writeMode": {
+      "title": "更改你的数据",
+      "same": "与 Sparky 相同"
     }
   },
   "bloodPressure": {
@@ -13814,13 +14026,13 @@
     "errors": {
       "save": "无法保存习惯。"
     },
-    "empty": "还没有习惯。请在 <link>设置 → 自定义分类</link> 将是／否分类标记为习惯。",
     "noneDue": "今天没有到期的习惯。",
     "ungrouped": "其他习惯",
     "notDueToday": "今日未到期（{{count}}）",
     "streak": "🔥 {{count}}",
     "streakAria": "连续 {{count}} 天",
-    "showNotes": "备注"
+    "showNotes": "备注",
+    "empty2": "尚无日常项目。请在 <site>设置 → 自定义分类</site> 将是／否分类设为日常项目。"
   },
   "fueling": {
     "title": "补给计划",
@@ -13882,5 +14094,253 @@
       "high": "每小时饮用的流体偏多。喝得比流失更多可能有害。",
       "printLine": "饮水：{{summary}}"
     }
+  },
+  "recipes": {
+    "prepTime": "准备时间（分钟）",
+    "cookTime": "烹调时间（分钟）",
+    "tags": "标签",
+    "sourceUrl": "来源链接",
+    "steps": "步骤",
+    "stepNumber": "步骤 {{number}}",
+    "editor": {
+      "title": "食谱（选填）",
+      "description": "加入步骤、时间和标签，将此餐保存为食谱；营养仍由上面的食材计算。",
+      "tagsPlaceholder": "例如：晚餐、素食、快手",
+      "noSteps": "暂无步骤。",
+      "moveUp": "步骤上移",
+      "moveDown": "步骤下移",
+      "removeStep": "移除步骤",
+      "stepPlaceholder": "此步骤要做什么",
+      "section": "分区",
+      "timer": "计时器（分钟）",
+      "addStep": "添加步骤",
+      "sectionPlaceholder": "分区（选填），例如：酱汁",
+      "timerPlaceholder": "计时器分钟数（选填）"
+    },
+    "view": {
+      "prep": "准备 {{minutes}} 分钟",
+      "cook": "烹调 {{minutes}} 分钟",
+      "total": "合计 {{minutes}} 分钟",
+      "timer": "{{minutes}} 分钟 {{seconds}} 秒",
+      "timerMinutes": "{{minutes}} 分钟",
+      "openSource": "打开原始食谱"
+    },
+    "errors": {
+      "prepMinutes": "准备时间必须是整数分钟，最长一周。",
+      "cookMinutes": "烹调时间必须是整数分钟，最长一周。",
+      "sourceUrl": "来源链接必须以 http:// 或 https:// 开头。",
+      "timer": "步骤计时器必须是分钟数，最长一天。",
+      "steps": "其中一个步骤太长，或步骤数量过多。"
+    },
+    "scaler": {
+      "title": "烹调份量",
+      "fewer": "减少份数",
+      "more": "增加份数",
+      "servings_other": "{{servings}} 份",
+      "note": "仅供烹调时换算；已保存的食谱和每份营养不会改变。",
+      "reset": "重置"
+    },
+    "import": {
+      "title": "导入食谱",
+      "description": "从网页、文字或照片读取食谱，再于保存前将每项食材匹配到食物。",
+      "tabUrl": "网络链接",
+      "tabText": "粘贴文字",
+      "tabPhoto": "照片",
+      "urlLabel": "食谱网址",
+      "urlHint": "由你的服务器打开页面，所以食谱网站看到的是服务器而非你的浏览器。若已设置 AI 服务，没有食谱数据的页面会交由 AI 读取。",
+      "textLabel": "食谱文字",
+      "textPlaceholder": "粘贴食材和步骤",
+      "aiHint": "由你的 AI 服务读取。",
+      "photoLabel": "食谱照片",
+      "photoTooLarge": "这张照片大于 10 MB。",
+      "submit": "读取食谱",
+      "matchDescription": "为食谱每一行找出食物。营养来自你选择的食物；跳过的行不会计算。",
+      "findFood": "查找食物",
+      "skipLine": "跳过 {{line}}",
+      "errors": {
+        "INVALID_URL": "请输入以 http:// 或 https:// 开头的网址。",
+        "URL_BLOCKED": "该网址属于私有网络，无法读取。",
+        "FETCH_FAILED": "无法连接页面，请检查网址后再试。",
+        "NOT_HTML": "该网址不是网页。",
+        "TOO_LARGE": "页面太大，无法读取。",
+        "NO_RECIPE_FOUND": "在该处找不到食谱。",
+        "AI_UNAVAILABLE": "请在设置中设置 AI 服务，才能由文字或照片读取食谱。",
+        "AI_FAILED": "AI 服务无法读取食谱，请再试。",
+        "IMAGE_UNREADABLE": "无法读取这张照片，请尝试较小的 JPEG、PNG 或 WebP。",
+        "generic": "无法读取食谱，请再试。"
+      },
+      "button": "导入食谱",
+      "photoType": "请选择 JPEG、PNG、WebP 或 HEIC 照片。",
+      "photoFailed": "无法读取这张照片。",
+      "matchTitle": "要匹配的食材（{{count}}）"
+    },
+    "badge": "食谱",
+    "filterAll": "全部",
+    "filterQuick": "快手（20 分钟以内）",
+    "filterHighProtein": "高蛋白",
+    "filterLabel": "筛选食谱",
+    "cook": {
+      "start": "开始烹饪",
+      "stepsTab": "步骤",
+      "ingredientsTab": "食材",
+      "noSteps": "这个食谱尚无任何步骤。",
+      "stepOf": "第 {{step}} 步，共 {{total}} 步",
+      "startTimer": "开始计时",
+      "stopTimer": "停止计时",
+      "timerDone": "时间到",
+      "timerChipShort": "第 {{step}} 步 · {{time}}",
+      "previous": "上一步",
+      "next": "下一步",
+      "finish": "完成烹饪",
+      "description": "一步一步烹饪。"
+    }
+  },
+  "foodSourceSync": {
+    "syncFromSource": "从来源同步",
+    "title": "从来源同步",
+    "description": "由所属提供者刷新选定的食物。每份会采用提供者营养，并加入提供者列出而此食物缺少的份数；名称、品牌、份量和默认份数保持你的设置。食物没有照片时才会添加照片。",
+    "selectedFoods": "将同步 {{count}} 种选定食物",
+    "tooManySelected": "一次最多可同步 {{max}} 种食物，目前选了 {{selected}} 种。",
+    "noEligibleFoods": "选定食物都没有链接来源，请选择由提供者导入的食物。",
+    "optionsTitle": "同时更新",
+    "updateDiaryEntries": "更新过去日记条目",
+    "updateDiaryEntriesHint": "用刷新后的名称、品牌和营养改写这些食物的日记记录，默认关闭。",
+    "syncDiaryPhotos": "同时替换日记照片",
+    "syncDiaryPhotosHint": "强制将每种食物的现有照片应用到这些条目，替换日记中设置的照片，默认关闭。",
+    "mealsNote": "使用这些食物的自制餐食一定会显示刷新后的营养；餐单、模板、其他人的餐食和日记条目不会改变，除非你在上方选择启用。",
+    "startSync": "开始同步",
+    "startFailed": "无法开始同步。",
+    "cancelSync": "取消同步",
+    "cancelling": "取消中…",
+    "cancelFailed": "无法取消同步。",
+    "inProgress": "同步中",
+    "completedTitle": "同步完成",
+    "failedTitle": "同步失败",
+    "cancelledTitle": "同步已取消",
+    "progressCount": "已处理 {{processed}} / {{total}} 种食物",
+    "itemPending": "等待中",
+    "itemProcessing": "刷新中…",
+    "updated": "已更新",
+    "unchanged": "无变化",
+    "skipped": "已跳过",
+    "failed": "失败",
+    "cancelled": "已取消",
+    "updatedCount": "{{count}} 项已更新",
+    "unchangedCount": "{{count}} 项无变化",
+    "skippedCount": "{{count}} 项已跳过",
+    "failedCount": "{{count}} 项失败",
+    "diaryEntriesUpdated": "{{count}} 个日记条目已更新",
+    "finishedNote": "已为你选择的食物更新日记条目。",
+    "finishedNoteWithPhotos": "已为你选择的食物更新日记条目和照片。",
+    "syncAgain": "再次同步",
+    "warnings": {
+      "no_unit_conversion": "部分份数无法转换，保持不变。",
+      "meal_serving_conversion": "部分餐食食材无法转换为已保存份数，保持不变。",
+      "diary_sync_superseded": "部分日记条目未刷新，因为同步期间食物有变化。",
+      "meal_update_failed": "使用此食物的餐食无法更新。",
+      "diary_update_failed": "过去的日记条目无法更新。"
+    },
+    "reasons": {
+      "no_source": "没有链接来源",
+      "food_not_found": "图库中找不到食物",
+      "no_active_provider": "未设置启用的提供者",
+      "source_not_found": "来源找不到",
+      "source_changed": "同步期间来源链接有变化",
+      "missing_core_nutrition": "来源没有核心营养",
+      "no_unit_conversion": "份数单位无法转换",
+      "missing_variant": "食物没有可更新的份数",
+      "provider_error": "无法读取提供者",
+      "update_failed": "无法保存刷新后的食物",
+      "worker_timeout": "处理超时"
+    }
+  },
+  "mealCopy": {
+    "retryTitle": "重试原来的复制？",
+    "now": "使用当前时间",
+    "times": "保留原来的时间",
+    "warning": "原来的复制可能已经保存。可以安全地重试，或用当前的选择开始新的复制。新的复制会再加一份分量。",
+    "legacyTitle": "检测到较旧的服务器",
+    "legacy": "这个服务器可能只复制你选择的一部分。重试可能产生重复项目。再次复制前，请先查看日记。",
+    "all": "所有餐次",
+    "retry": "重试原来的复制",
+    "new": "开始新的复制",
+    "continue": "继续",
+    "replayed": "已经保存，没有新增任何项目。",
+    "toDate": "将餐次复制到日期",
+    "refreshDiary": "再次复制前，请刷新你的日记。",
+    "result": "已复制餐次：{{copied}} · 已跳过空白餐次：{{skipped}}",
+    "uncertain": "无法确认复制结果。请查看日记，或重试原来的复制。"
+  },
+  "mealTypes": {
+    "defaultLabel": "{{name}}（默认）",
+    "customLabel": "{{name}}（自定义）"
+  },
+  "shoppingList": {
+    "title": "购物清单",
+    "addPlaceholder": "添加项目，例如 2 升牛奶",
+    "addLabel": "添加项目",
+    "add": "添加",
+    "inBasket": "已放入购物篮（{{number}}）",
+    "clearTicked": "清除已勾选",
+    "clearAll": "清空清单",
+    "fromRecipe": "用于 {{recipe}}",
+    "remove": "移除 {{name}}",
+    "addRecipe": "将食材加入购物清单",
+    "addedRecipe": "已加入你的购物清单",
+    "errors": {
+      "full": "你的购物清单已满。",
+      "generic": "无法更改购物清单。",
+      "tooLarge": "此数量对清单而言太大。",
+      "unavailable": "此食谱有食材无法读取。"
+    },
+    "description": "可从食谱页面添加，或在此输入项目。",
+    "loadError": "无法加载购物清单。",
+    "empty": "没有要买的东西。可在此添加项目，或从食谱页面添加。",
+    "clearAllConfirm": "要清空整个清单吗？不论是否已勾选？",
+    "retry": "再试一次"
+  },
+  "seasonal": {
+    "posterLabel": "SparkyFitness 祝你圣诞快乐、新年快乐"
+  },
+  "yearInReview": {
+    "summarySleep": "平均睡眠",
+    "volume": "举起 {{amount}}",
+    "distance": "完成 {{amount}}",
+    "bestMonth": "最佳月份：{{month}}",
+    "favouriteWeekday": "最喜欢的日子：{{day}}",
+    "topFoods": "记录最多",
+    "summary": "你的年度数字",
+    "summaryVolume": "举起重量",
+    "summaryDistance": "距离",
+    "summaryStreak": "最长连续",
+    "summaryFoodDays": "有记录食物的天数",
+    "summarySteps": "步数",
+    "previousYear": "上一年",
+    "nextYear": "下一年",
+    "open": "年度回顾",
+    "title": "你的 {{year}}",
+    "titleSoFar": "你 {{year}} 年至今",
+    "description": "你今年的运动、连续纪录、食物、步数与睡眠",
+    "loadError": "无法加载你的年度数据。",
+    "empty": "今年记录的还不足。",
+    "previous": "上一张",
+    "next": "下一张",
+    "cardTitle": "你的 {{year}} 回顾",
+    "dismiss": "关闭",
+    "workouts": "运动",
+    "workoutsLabel_other": "次运动记录",
+    "activeHours_other": "{{hours}} 小时活动",
+    "consistency": "持续度",
+    "streakLabel_other": "天连续，你的最长纪录",
+    "trainedDays_other": "你在 {{count}} 天有训练",
+    "favourites": "最爱动作",
+    "onDays_other": "于 {{count}} 天",
+    "food": "食物日记",
+    "foodLabel_other": "天有记录食物",
+    "stepsAndSleep": "步数与睡眠",
+    "stepsLabel_other": "步",
+    "hoursMinutes": "{{hours}} 小时 {{minutes}} 分",
+    "sleepLabel": "平均睡眠",
+    "view": "查看"
   }
 }

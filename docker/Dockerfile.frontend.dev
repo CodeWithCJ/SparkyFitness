@@ -23,6 +23,8 @@ RUN pnpm install --filter sparkyfitnessfrontend...
 
 # Copy shared source (frontend imports @workspace/shared)
 COPY shared/ shared/
+# The dev server also serves the body tracking model.
+COPY SparkyFitnessMobile/modules/pose-tracking/assets/ SparkyFitnessMobile/modules/pose-tracking/assets/
 
 # Set working directory to frontend for runtime
 WORKDIR /app/SparkyFitnessFrontend

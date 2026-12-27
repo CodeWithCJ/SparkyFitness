@@ -16,7 +16,10 @@ interface CopyFoodEntryInput {
 }
 
 /** Logs a single diary food again on another day or meal. */
-export function useCopyFoodEntry(options?: { onSuccess?: () => void }) {
+export function useCopyFoodEntry(options?: {
+  /** After the copy is saved, with the day it was copied to. */
+  onSuccess?: (targetDate: string) => void;
+}) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
 
@@ -42,7 +45,7 @@ export function useCopyFoodEntry(options?: { onSuccess?: () => void }) {
         type: 'success',
         text1: t('foodEntryCopy.foodSuccess', { defaultValue: 'Food copied' }),
       });
-      options?.onSuccess?.();
+      options?.onSuccess?.(targetDate);
     },
     onError: () => {
       Toast.show({

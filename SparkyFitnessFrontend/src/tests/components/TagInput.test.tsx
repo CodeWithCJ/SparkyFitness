@@ -40,6 +40,7 @@ describe('TagInput', () => {
     fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
 
     expect(onChange).toHaveBeenCalledWith(['chest', 'quadriceps']);
+    expect(input).toHaveValue('');
   });
 
   it('shows body map hint when non-canonical tag is present', () => {

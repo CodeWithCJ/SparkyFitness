@@ -276,7 +276,11 @@ export const CalorieCyclingSettings = ({
   };
 
   return (
-    <div className="space-y-4" data-testid="calorie-cycling-settings">
+    <div
+      id="calorie-cycling"
+      className="space-y-4"
+      data-testid="calorie-cycling-settings"
+    >
       <div className="space-y-1">
         <Label className="text-base font-semibold">
           {t('settings.calorieCycling.title', 'Calorie cycling')}

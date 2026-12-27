@@ -13,6 +13,8 @@ This folder contains runbooks and architectural docs designed to answer complex 
 **About to write code and want to avoid common pitfalls?** → [`anti-patterns.md`](anti-patterns.md) (10 min)
 - getSystemClient() vs getClient(), cache invalidation, timezone bugs, cross-package contract mistakes
 
+**Changing a server database operation?** → [Database connections](database-connections.md) covers client ownership, transaction boundaries and one-connection tests.
+
 **Understanding permissions and RLS?** → [`architecture-permissions.md`](architecture-permissions.md) (5 min)
 - Delegatable permissions (diary, checkin, medications, reports), owner-only domains (cycle/pregnancy), RLS patterns, domain → permission mapping
 
@@ -44,6 +46,7 @@ This folder contains runbooks and architectural docs designed to answer complex 
 | Doc | Duration | When to Read | Key Takeaway |
 |-----|----------|--------------|--------------|
 | `file-and-domain-reference.md` | 5 min | Finding code by feature or domain | Most features touch Backend routes/services/repos, Frontend pages/api/hooks, Mobile screens/api/hooks, and Shared schemas — but naming is **not** uniform and some layers are absent per domain. Grep the feature name to find the real files. |
+| `database-connections.md` | 2 min | Changing a query or awaited helper | Trace checkouts, pass borrowed clients and test pool pressure |
 | `architecture-permissions.md` | 5 min | Starting new feature or fixing auth bug | Logical permissions (diary, checkin, medications, reports) map onto `family_access` JSONB keys; cycle/pregnancy are owner-only; RLS enforces it |
 | `data-flow-patterns.md` | 5 min | Understanding how packages talk | Frontend → Server → RLS-gated database; shared schemas are the contract |
 | `testing-patterns.md` | 15 min | Writing tests for any layer | Server = Vitest (route tests mount a local app + mock repos); frontend/mobile = Jest; most repository tests mock `poolManager`, one real-DB RLS integration test. Illustrative examples per layer. |

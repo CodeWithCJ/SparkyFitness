@@ -806,7 +806,22 @@
     "unitPickerLabel": "Einheit, {{unit}}",
     "notes": "Notizen (optional)",
     "notesPlaceholder": "z.B. das Rezept, oder wie du es vorbereitest",
-    "linkedMealLoadFailed": "Verknüpfte Mahlzeit konnte nicht geladen werden. Bitte erneut versuchen."
+    "linkedMealLoadFailed": "Verknüpfte Mahlzeit konnte nicht geladen werden. Bitte erneut versuchen.",
+    "nutrition": {
+      "perServing": "Pro Portion",
+      "wholeMeal": "Ganze Mahlzeit",
+      "total": "Gesamt",
+      "protein": "Protein",
+      "carbs": "Kohlenhydrate",
+      "fat": "Fett",
+      "grams": "{{value}} g",
+      "share": "({{percent}})"
+    },
+    "ingredientsTitle": "Zutaten",
+    "noIngredients": "Füge die Lebensmittel für diese Mahlzeit hinzu. Daraus werden die Nährwerte berechnet.",
+    "importRecipe": "Rezept per Link, Text oder Foto importieren",
+    "fewerServings": "Weniger Portionen",
+    "moreServings": "Mehr Portionen"
   },
   "healthMetrics": {
     "basalBodyTemperature": "Basaltemperatur",
@@ -2977,7 +2992,10 @@
       "a11yWeight": "Gewichtseinheit: {{unit}}. Doppeltippen, um für dieses Training {{other}} zu nutzen",
       "a11yDistance": "Distanzeinheit: {{unit}}. Doppeltippen, um für dieses Training {{other}} zu nutzen",
       "switchedHint": "Nur für dieses Training in {{unit}} angezeigt"
-    }
+    },
+    "saveConflictTitle": "Training auf einem anderen Gerät geändert",
+    "saveConflictMessage": "Auf dem Server liegt eine andere Version dieses Trainings. Sätze von diesem Gerät trotzdem speichern oder zum späteren Vergleichen hier behalten?",
+    "savePhonesSets": "Sätze von diesem Gerät speichern"
   },
   "cycleCard": {
     "mode": {
@@ -3725,7 +3743,8 @@
     "glycemicIndexHigh": "Hoch",
     "glycemicIndexVeryHigh": "Sehr hoch",
     "saturatedFatCompact": "Ges. Fett",
-    "addedSugars": "Zugesetzter Zucker"
+    "addedSugars": "Zugesetzter Zucker",
+    "netCarbs_short": "Netto-KH"
   },
   "foodNutrition": {
     "hideExtra": "Zusätzliche Nährstoffe ausblenden ▴",
@@ -3864,7 +3883,36 @@
     "nutriScoreCategoryFatOilNut": "Fett, Öl & Nuss",
     "nutriScoreCategoryCheese": "Käse",
     "nutriScoreCategoryRedMeat": "Rotes Fleisch",
-    "nutriScoreCategoryUnset": "Nicht festgelegt"
+    "nutriScoreCategoryUnset": "Nicht festgelegt",
+    "sourceSync": "Mit Datenquelle abgleichen",
+    "sourceSyncing": "Abgleichen…",
+    "sourceSyncTitle": "Mit Datenquelle abgleichen?",
+    "sourceSyncNow": "Jetzt abgleichen",
+    "sourceSyncNowDesc": "Die Nährwerte deiner vorhandenen Portionen werden aktualisiert. Weitere Portionsgrößen aus der Quelle werden hinzugefügt. Deine eigenen Portionsangaben, die Standardportion und der Lebensmittelname bleiben erhalten. Ungespeicherte Änderungen werden verworfen.",
+    "sourceSyncWithDiary": "Abgleichen und vergangene Tagebucheinträge aktualisieren",
+    "sourceSyncWithDiaryDesc": "Aktualisiert auch die Tagebucheinträge, die du mit diesem Lebensmittel erfasst hast.",
+    "sourceSyncUpdated": "Mit Datenquelle abgeglichen",
+    "sourceSyncUnchanged": "Entspricht bereits der Datenquelle",
+    "sourceSyncNotSynced": "Nicht abgeglichen",
+    "sourceSyncFailed": "Dieses Lebensmittel konnte nicht mit seiner Datenquelle abgeglichen werden.",
+    "sourceSyncUnconfirmed": "Wurde eventuell nur teilweise gespeichert. Öffne das Lebensmittel erneut zur Prüfung.",
+    "sourceSyncWarnings": {
+      "no_unit_conversion": "Einige Portionen passen zu keiner Angabe der Quelle und blieben unverändert.",
+      "meal_serving_conversion": "Einige Mahlzeitenzutaten konnten nicht umgerechnet werden und blieben unverändert.",
+      "diary_sync_superseded": "Einige Tagebucheinträge wurden nicht aktualisiert, weil das Lebensmittel während des Abgleichs geändert wurde.",
+      "meal_update_failed": "Deine Mahlzeiten mit diesem Lebensmittel konnten nicht aktualisiert werden.",
+      "diary_update_failed": "Vergangene Tagebucheinträge konnten nicht aktualisiert werden."
+    },
+    "sourceSyncReasons": {
+      "no_active_provider": "Für die Quelle dieses Lebensmittels ist kein aktiver Anbieter eingerichtet.",
+      "source_not_found": "Die Quelle enthält dieses Lebensmittel nicht mehr.",
+      "source_changed": "Die Quelle des Lebensmittels hat sich während des Abgleichs geändert.",
+      "missing_core_nutrition": "Die Quelle hat keine Kalorien- oder Makroangaben für dieses Lebensmittel.",
+      "no_unit_conversion": "Keine Portion dieses Lebensmittels passt zur Quelle.",
+      "missing_variant": "Dieses Lebensmittel hat keine Portion zum Aktualisieren.",
+      "provider_error": "Quelle konnte nicht gelesen werden.",
+      "food_not_found": "Lebensmittel in deiner Bibliothek nicht gefunden."
+    }
   },
   "exerciseHistory": {
     "noSetData": "Keine Satzdaten",
@@ -4726,7 +4774,9 @@
     "pickers": {
       "selectServing": "Portion auswählen",
       "selectMeal": "Mahlzeit auswählen",
-      "convertTo": "Umrechnen in"
+      "convertTo": "Umrechnen in",
+      "loggedServing": "{{serving}} – Erfasst",
+      "currentServing": "{{serving}} – Aktuell"
     },
     "cooked": {
       "switch": "Gekocht gewogen",
@@ -6318,7 +6368,8 @@
     "severalDays": "Mehrere Tage",
     "targetDays": "Zieltage (bis zu {{max}})",
     "copyToDays_one": "Auf {{count}} Tag kopieren",
-    "copyToDays_other": "Auf {{count}} Tage kopieren"
+    "copyToDays_other": "Auf {{count}} Tage kopieren",
+    "chooseTargetMeal": "Zielmahlzeit wählen"
   },
   "ingredientRow": {
     "lastWarning": "Dies ist die letzte Zutat. Füge eine weitere hinzu, bevor du speichern kannst, oder verwende „Mahlzeit löschen“, um die ganze Mahlzeit zu entfernen.",
@@ -6407,7 +6458,8 @@
     "foodFailed": "Lebensmittel konnte nicht kopiert werden",
     "successDays_one": "Mahlzeit auf {{count}} Tag kopiert",
     "successDays_other": "Mahlzeit auf {{count}} Tage kopiert",
-    "failedDaysList": "Nicht kopiert: {{days}}"
+    "failedDaysList": "Nicht kopiert: {{days}}",
+    "checkDays": "Prüfe vor einem erneuten Versuch dein Tagebuch: {{days}}"
   },
   "foodDelete": {
     "failed": "Lebensmittel konnte nicht gelöscht werden",
@@ -8158,7 +8210,11 @@
         "paceIn": "Pace ({{unit}})",
         "hr": "HF",
         "lapA11y": "Runde {{lap}}, in den Diagrammen anzeigen"
-      }
+      },
+      "speed": "Tempo",
+      "kmh": "{{value}} km/h",
+      "mph": "{{value}} mph",
+      "minimum": "Min. {{value}}"
     },
     "consistency": {
       "title": "Trainingskonstanz",
@@ -9521,7 +9577,6 @@
     "daysLogged": "Erfasste Tage",
     "dailyAverages": "Tagesdurchschnitte",
     "loadFailed": "Ernährungsdaten konnten nicht geladen werden",
-    "empty": "In diesem Zeitraum keine Lebensmittel erfasst",
     "grams": "{{value}} g",
     "changeHint": "{{change}} ggü. den vorherigen {{days}} Tagen",
     "onTarget": "Innerhalb von 10 % des Ziels",
@@ -11206,6 +11261,14 @@
       "outdoor": "Draußen",
       "inclineAdjusted": "Laufband, {{incline}} % Steigung, ausgeglichen",
       "inclineNotAdjusted": "Laufband, {{incline}} % Steigung, nicht ausgeglichen"
+    },
+    "fromActivity": {
+      "title": "Als Fitnesstest verwenden",
+      "intro": "Dieser Lauf enthält einen intensiven Abschnitt, aus dem dein Trainingstempo abgeleitet werden kann. Es zählt der schnellste Abschnitt der nötigen Länge – bei kurzen Läufen kann das Auf- oder Abwärmen enthalten.",
+      "introIndoor": "Dieser Laufbandlauf enthält einen intensiven Abschnitt, aus dem dein Trainingstempo abgeleitet werden kann. Es zählt der schnellste Abschnitt der nötigen Länge – bei kurzen Läufen kann das Auf- oder Abwärmen enthalten. Ohne Steigungsangabe gilt er als Lauf.",
+      "where": "Von {{start}} bis {{end}} im Lauf · Schwellenwert {{threshold}}",
+      "save": "Als Fitnesstest speichern",
+      "saveFailed": "Fitnesstest konnte nicht gespeichert werden. Versuche es erneut."
     }
   },
   "heartRateZones": {
@@ -12125,6 +12188,10 @@
     "routines": {
       "title": "Routinen",
       "description": "Geplante Gewohnheiten zum Abhaken, z. B. Zähneputzen oder Hautpflege, mit Erinnerungen und Serien. Ist die Funktion aus, pausieren die Erinnerungen und sind beim Aktivieren wieder da."
+    },
+    "recipesTab": {
+      "title": "Rezepte-Tab",
+      "description": "Zeigt deine Rezepte anstelle des Bibliothek-Tabs. Lebensmittel, Übungen und der Rest der Bibliothek bleiben mit einem Tipp erreichbar."
     }
   },
   "bloodAlcohol": {
@@ -12930,7 +12997,6 @@
         }
       },
       "weekly_review": {
-        "weekly": "Deine Woche: Du hast dein Ziel an rund {{followed_target_percent}}% der Zeit an {{days_logged}} erfassten Tagen erreicht.",
         "weekly_no_target": "Es ist kein tägliches Kalorienziel gesetzt, daher gibt es keinen Vergleichswert für deine {{days_logged}} erfassten Tage. Lege eines fest, um deine Zieltreue zu sehen."
       },
       "training": {
@@ -14278,5 +14344,155 @@
     "estimating": "Deine Mahlzeit wird geschätzt…",
     "blockedTitle": "Diese Mahlzeit konnte nicht geschätzt werden",
     "blockedMessage": "Der KI-Anbieter hat diese Beschreibung abgelehnt. Formuliere sie um und versuche es erneut."
+  },
+  "recipes": {
+    "title": "Rezept",
+    "prepTime": "Vorbereitung (Min.)",
+    "cookTime": "Zubereitung (Min.)",
+    "tags": "Schlagwörter",
+    "sourceUrl": "Quelllink",
+    "steps": "Schritte",
+    "stepNumber": "Schritt {{number}}",
+    "editor": {
+      "title": "Rezept (optional)",
+      "description": "Füge Schritte, Zeiten und Schlagwörter hinzu, um diese Mahlzeit als Rezept zu speichern. Die Nährwerte stammen weiter aus den Zutaten oben.",
+      "tagsPlaceholder": "z. B. Abendessen, vegetarisch, schnell",
+      "noSteps": "Noch keine Schritte.",
+      "moveUp": "Schritt nach oben",
+      "moveDown": "Schritt nach unten",
+      "removeStep": "Schritt entfernen",
+      "stepPlaceholder": "Anleitung für diesen Schritt",
+      "section": "Abschnitt",
+      "sectionShortPlaceholder": "Abschnitt (optional)",
+      "timer": "Timer (Min.)",
+      "addStep": "Schritt hinzufügen"
+    },
+    "view": {
+      "prep": "Vorbereitung: {{minutes}} Min.",
+      "cook": "Zubereitung: {{minutes}} Min.",
+      "total": "Gesamt: {{minutes}} Min.",
+      "timer": "{{minutes}} Min. {{seconds}} s",
+      "timerMinutes": "{{minutes}} Min.",
+      "openSource": "Originalrezept öffnen"
+    },
+    "errors": {
+      "title": "Rezept prüfen",
+      "prepMinutes": "Die Vorbereitungszeit muss eine ganze Minutenzahl sein (max. eine Woche).",
+      "cookMinutes": "Die Zubereitungszeit muss eine ganze Minutenzahl sein (max. eine Woche).",
+      "sourceUrl": "Der Quelllink muss mit http:// oder https:// beginnen.",
+      "timer": "Ein Schritt-Timer muss eine Minutenzahl sein (max. ein Tag).",
+      "steps": "Ein Rezeptschritt ist zu lang oder es gibt zu viele Schritte."
+    },
+    "tab": {
+      "title": "Rezepte",
+      "newRecipe": "Neues Rezept",
+      "openLibrary": "Bibliothek öffnen"
+    },
+    "library": {
+      "minutes": "{{minutes}} Min.",
+      "protein": "P {{grams}} g",
+      "carbs": "KH {{grams}} g",
+      "fat": "F {{grams}} g",
+      "filterAll": "Alle",
+      "filterQuick": "Schnell (max. 20 Min.)",
+      "filterHighProtein": "Proteinreich",
+      "importTitle": "Rezept importieren",
+      "noFilterMatch": "Kein Rezept passt zu diesem Filter",
+      "showAll": "Alle anzeigen",
+      "importBodySources": "Füge einen Rezeptlink, Text oder ein Foto ein – oder importiere es von deinem Mealie-Server – und ordne die Zutaten deinen Lebensmitteln zu.",
+      "importSource": "Link, Text oder Foto",
+      "importMealie": "Mealie-Zutaten importieren"
+    },
+    "scaler": {
+      "title": "Kochen für",
+      "fewer": "Weniger Portionen",
+      "more": "Mehr Portionen",
+      "note": "Mengen nur zum Kochen. Das gespeicherte Rezept und die Nährwerte pro Portion bleiben unverändert."
+    },
+    "import": {
+      "title": "Rezept importieren",
+      "description": "Rezept von einer Webseite, aus Text oder einem Foto importieren. Danach ordnest du jede Zutat vor dem Speichern einem Lebensmittel zu.",
+      "tabUrl": "Weblink",
+      "tabText": "Text einfügen",
+      "tabPhoto": "Foto",
+      "urlLabel": "Webadresse des Rezepts",
+      "urlHint": "Dein Server ruft die Seite auf, sodass die Rezeptseite deinen Server statt deines Browsers sieht. Seiten ohne Rezeptdaten werden – falls eingerichtet – von deinem KI-Dienst gelesen.",
+      "textLabel": "Rezepttext",
+      "textPlaceholder": "Zutaten und Schritte einfügen",
+      "aiHint": "Wird von deinem KI-Dienst gelesen.",
+      "photoLabel": "Foto eines Rezepts",
+      "takePhoto": "Foto aufnehmen",
+      "choosePhoto": "Foto wählen",
+      "cameraDenied": "Erlaube in den Einstellungen den Kamerazugriff, um ein Foto aufzunehmen.",
+      "photoTooLarge": "Dieses Foto ist größer als 10 MB.",
+      "photoFailed": "Dieses Foto konnte nicht geöffnet werden.",
+      "submit": "Rezept einlesen",
+      "matchDescription": "Suche für jede Rezeptzeile das passende Lebensmittel. Die Nährwerte stammen aus deiner Auswahl; übersprungene Zeilen werden nicht gezählt.",
+      "findFood": "Lebensmittel suchen",
+      "findFoodFor": "Lebensmittel für {{line}} suchen",
+      "skipLine": "{{line}} überspringen",
+      "errors": {
+        "INVALID_URL": "Gib eine Webadresse ein, die mit http:// oder https:// beginnt.",
+        "URL_BLOCKED": "Diese Adresse liegt in einem privaten Netzwerk und kann nicht gelesen werden.",
+        "FETCH_FAILED": "Die Seite war nicht erreichbar. Prüfe die Adresse und versuche es erneut.",
+        "NOT_HTML": "Diese Adresse ist keine Webseite.",
+        "TOO_LARGE": "Diese Seite ist zu groß zum Lesen.",
+        "NO_RECIPE_FOUND": "Dort wurde kein Rezept gefunden.",
+        "AI_UNAVAILABLE": "Richte in den Einstellungen einen KI-Dienst ein, um Rezepte aus Text oder Fotos zu lesen.",
+        "AI_FAILED": "Der KI-Dienst konnte das Rezept nicht lesen. Versuche es erneut.",
+        "IMAGE_UNREADABLE": "Dieses Foto konnte nicht gelesen werden. Versuche ein kleineres JPEG, PNG oder WebP.",
+        "generic": "Das Rezept konnte nicht gelesen werden. Versuche es erneut."
+      }
+    },
+    "addIngredient": {
+      "title": "Zutat hinzufügen",
+      "fromRecipe": "Aus dem Rezept: {{line}}",
+      "change": "Anderes Lebensmittel wählen",
+      "portion": "Portion",
+      "amount": "Menge in {{unit}}",
+      "addToMeal": "Zur Mahlzeit hinzufügen",
+      "searchPlaceholder": "Lebensmittel durchsuchen",
+      "search": "Lebensmittel durchsuchen",
+      "scan": "Barcode scannen",
+      "matching": "Passende Lebensmittel",
+      "recent": "Zuletzt verwendet",
+      "addFood": "{{name}} hinzufügen",
+      "noMatches": "Keines deiner Lebensmittel passt.",
+      "moreSources": "Online-Quellen durchsuchen oder Lebensmittel anlegen",
+      "protein": "P: {{value}} g",
+      "carbs": "KH: {{value}} g",
+      "fat": "F: {{value}} g"
+    }
+  },
+  "mfaRequirement": {
+    "title": "Zweistufige Anmeldung erforderlich",
+    "keyBody": "Dein Server verlangt eine zweistufige Anmeldung; per API-Schlüssel lässt sie sich nicht einrichten. Richte sie auf der Website ein – danach funktioniert dieser Schlüssel wieder.",
+    "openWebsite": "Website öffnen"
+  },
+  "mfaSetup": {
+    "title": "Zweistufige Anmeldung einrichten",
+    "startIntro": "Dein Server verlangt für jedes Konto eine zweistufige Anmeldung. Richte zum Fortfahren eine Authenticator-App ein.",
+    "passwordPlaceholder": "Dein Kontopasswort",
+    "passwordLabel": "Kontopasswort",
+    "setUpAuthenticator": "Authenticator-App einrichten",
+    "useEmailCodes": "Stattdessen E-Mail-Codes nutzen",
+    "openWebsite": "Stattdessen auf der Website einrichten",
+    "couldNotOpenWebsite": "Website konnte nicht geöffnet werden.",
+    "recheck": "Auf der Website eingerichtet",
+    "notSetUpYet": "Für dieses Konto ist noch keine zweistufige Anmeldung eingerichtet.",
+    "authenticatorIntro": "Füge dieses Konto einer Authenticator-App hinzu und gib den angezeigten 6-stelligen Code ein.",
+    "openAuthenticator": "Authenticator-App öffnen",
+    "noAuthenticatorApp": "Keine Authenticator-App gefunden. Kopiere den Schlüssel und füge ihn manuell hinzu.",
+    "keyHint": "Keine App geöffnet? Kopiere diesen Schlüssel und füge ihn manuell ein:",
+    "copyKey": "Schlüssel kopieren",
+    "keyCopied": "Schlüssel kopiert",
+    "codeLabel": "6-stelliger Code",
+    "verify": "Prüfen und aktivieren",
+    "doneIntro": "Zweistufige Anmeldung ist aktiv. Sichere deine Wiederherstellungscodes – sie werden nur einmal angezeigt.",
+    "sessionNotSaved": "Deine Anmeldung konnte nicht gespeichert werden. Du wirst erneut nach einem Code gefragt.",
+    "copyCodes": "Wiederherstellungscodes kopieren",
+    "codesCopied": "Wiederherstellungscodes kopiert",
+    "continue": "Weiter",
+    "failed": "Etwas ist schiefgelaufen. Versuche es erneut."
   }
 }

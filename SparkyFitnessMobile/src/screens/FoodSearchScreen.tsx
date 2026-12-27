@@ -556,7 +556,6 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
   }, [navigation, date, mealTypeId, selectionPickerMode, recipeImportTarget]);
 
   const openFoodScan = useCallback(() => {
-    if (recipeImportTarget) return;
     navigation.navigate('FoodScan', {
       date,
       pickerMode: selectionPickerMode,
@@ -564,6 +563,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
       // Preserve the originating meal type (MealTypeDetail → FoodSearch → scan).
       mealTypeId: mealTypeId ?? undefined,
       mealPlanTarget,
+      ...(recipeImportTarget ? { recipeImportTarget } : {}),
       returnRoute,
       // Deliberately no providerId. The food-search provider is not the barcode
       // provider, and the server treats an explicit providerId as winning over
@@ -1392,7 +1392,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
           >
             <Icon name="close" size={20} color={textMuted} />
           </Button>
-        ) : !recipeImportTarget ? (
+        ) : (
           <>
             {describeMealAvailable && !selectionPickerMode ? (
               <Button
@@ -1419,7 +1419,7 @@ const FoodSearchScreen: React.FC<FoodSearchScreenProps> = ({
               <Icon name="scan" size={20} color={headerActionColor} />
             </Button>
           </>
-        ) : null}
+        )}
       </View>
 
       {multiSelectAvailable && (

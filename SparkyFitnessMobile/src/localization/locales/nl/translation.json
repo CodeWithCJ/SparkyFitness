@@ -9048,7 +9048,6 @@
     "daysLogged": "Dagen geregistreerd",
     "dailyAverages": "Daggemiddelden",
     "loadFailed": "Voedingsgegevens laden mislukt",
-    "empty": "Geen voeding geregistreerd in deze periode",
     "kcalWithUnit": "{{value}} {{unit}}",
     "grams": "{{value}} g",
     "changeHint": "{{change}} t.o.v. vorige {{days}} dagen",
@@ -10103,9 +10102,6 @@
           "normal": "Een normale trainingsdag: slaap en trainingsbelasting zien er stabiel uit.",
           "easy": "Doe het vandaag rustig aan: korte slaap of een zware trainingsweek wijzen op herstel."
         }
-      },
-      "weekly_review": {
-        "weekly": "Uw week: u volgde uw doel ongeveer {{followed_target_percent}}% van de tijd over {{days_logged}} geregistreerde dagen."
       },
       "training": {
         "weekly_plan_review": "Een wekelijkse blik op uw trainingsplan.",

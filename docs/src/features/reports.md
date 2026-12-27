@@ -78,6 +78,7 @@ The nutrient columns and charts you see here are controlled by [Settings → Nut
 The **Measurements** tab shows your body measurements and synced health metrics, each in its own chart widget:
 
 - **Body measurements:** all measurements including your weight, height and BMR are shown as a trend chart.
+- **Derived indices:** BMI, waist-to-height, waist-to-hip, Relative Fat Mass and a body fat estimate can each have a chart. They start hidden; turn them on with **Customize layout**. The body fat chart is named after the formula it uses (Navy or BMI) and is separate from your recorded **Body Fat %**. A day appears only when its own measurements were logged; height alone carries over from earlier days, or from the first height in the range when no earlier one exists.
 - **Your custom measurement categories:** every category you create in [Measurements](/features/measurements) also has a trend chart.
 - **Health sync metrics:** information provided by your health sync provider (e.g. Google Health, Apple Health, etc.) is also reported. This includes steps, distance, heart rate, blood pressure, etc.
 
@@ -268,6 +269,7 @@ The **Table** tab gives you the raw data behind everything above:
 
 - **Table switcher:** select between **All**, **Food Diary**, **Exercise Entries**, **Body Measurements**, and any **custom measurement category** you've created.
 - **Filters:** the **Exercise Entries** table can be filtered by exercise name and by set type.
+- **Rest:** in the **Exercise Entries** table, **Rest (s)** is the planned rest after a set and **Actual rest (s)** is the rest you took before starting the next one. It needs a recorded start: tap **Start** on the next set in the mobile app. Otherwise it shows a dash.
 - **Download (CSV):** every table has a download button, so you can export your food diary, exercise entries, body measurements, or custom measurement data to use in a spreadsheet or any other tool. A cell that starts with a character a spreadsheet reads as a formula (`=`, `+`, `-` or `@`, among others) and is not a single number, such as a food name or a negative sleep debt, is written with an apostrophe in front, so it opens as text instead of running as a formula; some programs, such as LibreOffice, show that apostrophe. The Sleep download works the same way.
 - **Raw Stress Data:** the Garmin stress series is a whole day of readings, so its table shows how many readings each stored series has (for example *Data series, 412 readings*, or *Data series* alone when none can be read) instead of printing them. A copy saved by an older version of the check-in, or a row logged by hand, is listed as its own row. The CSV download keeps the full series.
 

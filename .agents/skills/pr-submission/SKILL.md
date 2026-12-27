@@ -32,7 +32,7 @@ Use this skill whenever opening a pull request for the SparkyFitness repository.
 ## 2. Step-by-Step Submission Procedure
 
 ### Step 1: Pre-Submission Validation
-Run the standard validation commands for all packages touched in the PR:
+Run the standard validation commands **sequentially (one package at a time — never run Server, Frontend, and Mobile test suites in parallel, to avoid hanging the machine)** for all packages touched in the PR:
 
 - **Server (`SparkyFitnessServer/`)**:
   ```bash

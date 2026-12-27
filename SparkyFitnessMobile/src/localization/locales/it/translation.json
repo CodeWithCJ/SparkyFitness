@@ -10396,7 +10396,6 @@
     "daysLogged": "Giorni registrati",
     "dailyAverages": "Medie giornaliere",
     "loadFailed": "Impossibile caricare i dati nutrizionali",
-    "empty": "Nessun alimento registrato in questo periodo",
     "kcalWithUnit": "{{value}} {{unit}}",
     "grams": "{{value}} g",
     "changeHint": "{{change}} rispetto ai {{days}} giorni precedenti",
@@ -13164,7 +13163,6 @@
         }
       },
       "weekly_review": {
-        "weekly": "La tua settimana: hai rispettato il tuo obiettivo per circa il {{followed_target_percent}}% dei {{days_logged}} giorni registrati.",
         "weekly_no_target": "Non hai un obiettivo calorico giornaliero, quindi non c'è nulla con cui confrontare i tuoi {{days_logged}} giorni registrati. Impostane uno per vedere quanto lo rispetti."
       },
       "training": {

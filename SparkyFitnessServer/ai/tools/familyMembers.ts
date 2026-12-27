@@ -5,6 +5,7 @@ import { canActForUser } from '../../utils/actForUser.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import { ERRORS, isToolErrorText } from './errors.js';
 import { OWN_ACCOUNT_ONLY_TOOLS } from './ownAccountOnlyTools.js';
+import { noteAccountAccess } from '../../services/accountEventService.js';
 
 /** Someone who gave the signed-in person access to their account. */
 export interface FamilyMember {
@@ -162,7 +163,7 @@ export function withoutAccount(value: unknown): unknown {
 }
 
 /**
- * Checked before a tool's own schema, which drops fields it doesn't know. A
+ * Checked before a tool's own schema can drop or reject unknown fields. A
  * call that names an account the tool can't work in must fail rather than run
  * in the user's own: an approved delete can resume after the grant has ended.
  */
@@ -173,9 +174,7 @@ export function checkNamedAccount(
 ): unknown {
   const accounts = [...namedAccounts(input)];
   if (accounts.length === 0) return input;
-  if (!accepted && accounts.every((account) => account === OWN_ACCOUNT))
-    return withoutAccount(input);
-  if (!accepted || accounts.length > 1) {
+  if (accounts.length > 1 || (!accepted && accounts[0] !== OWN_ACCOUNT)) {
     ctx.addIssue({
       code: 'custom',
       path: [FAMILY_MEMBER_FIELD],
@@ -185,12 +184,22 @@ export function checkNamedAccount(
     });
     return input;
   }
-  return isRecord(input)
-    ? {
-        ...(withoutAccount(input) as Record<string, unknown>),
-        [FAMILY_MEMBER_FIELD]: accounts[0],
-      }
-    : input;
+  if (!isRecord(input)) return input;
+  const fields = withoutAccount(input) as Record<string, unknown>;
+  // Lifting the account can leave an empty wrapper that strict schemas reject.
+  // Only consume the matching action's wrapper when it held just the account.
+  if (typeof input.action === 'string') {
+    const wrapper = input[input.action];
+    if (
+      isRecord(wrapper) &&
+      Object.hasOwn(wrapper, FAMILY_MEMBER_FIELD) &&
+      Object.keys(wrapper).length === 1
+    ) {
+      delete fields[input.action];
+    }
+  }
+  if (accepted) fields[FAMILY_MEMBER_FIELD] = accounts[0];
+  return fields;
 }
 
 /**
@@ -245,6 +254,8 @@ export function offerFamilyMembers(
         try {
           if (!(await canActForUser(id, actorUserId)))
             return ERRORS.NOT_A_FAMILY_MEMBER();
+          // Shows up in the owner's account history (#3006).
+          noteAccountAccess(id, actorUserId);
         } catch (error) {
           log('error', 'Could not check family access for a chat tool:', error);
           return ERRORS.DB_ERROR(error);

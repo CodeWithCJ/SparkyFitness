@@ -27,6 +27,7 @@ describe('manualSyncRequest', () => {
     ['strava', '/integrations/strava/sync', false],
     ['fitbit', '/integrations/fitbit/sync', false],
     ['oura', '/integrations/oura/sync', false],
+    ['dexcom', '/integrations/dexcom/sync', false],
     ['garmin', '/integrations/garmin/sync', false],
     ['garmin_personal', '/integrations/garmin/sync', false],
     ['googlehealth', '/integrations/googlehealth/sync', false],
@@ -53,7 +54,7 @@ describe('manualSyncRequest', () => {
   });
 
   it('covers every syncable type', () => {
-    expect(MANUAL_SYNC_PROVIDER_TYPES).toHaveLength(13);
+    expect(MANUAL_SYNC_PROVIDER_TYPES).toHaveLength(14);
   });
 
   it('adds the fullSync query only for Hevy and Liftosaur', () => {

@@ -25,6 +25,7 @@ import MealCard from './MealCard';
 import ExerciseCard from './ExerciseCard';
 import DailyCompletenessBar from './DailyCompletenessBar';
 import DiaryWidgetGrid, { type DiaryWidget } from './DiaryWidgetGrid';
+import { YearInReviewCard } from '@/pages/Reports/YearInReview/YearInReviewCard';
 import { mealWidgetKey } from '@/utils/dashboardLayout';
 import {
   Activity,
@@ -701,6 +702,8 @@ const Diary = () => {
           />
         </div>
       </div>
+
+      <YearInReviewCard />
 
       <DailyCompletenessBar date={selectedDate} />
 

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import {
   runMealCopy,
   describeMealCopy,
+  MealCopyUpgradeRequired,
   UnconfirmedMealCopy,
   type MealCopyChoice,
   type MealCopyRequest,
@@ -35,13 +36,12 @@ import { useFoodEntryInvalidation } from '../useInvalidateKeys';
 
 type Prompt = {
   scope: object;
-  original?: MealCopyRequest;
+  original: MealCopyRequest;
   resolve: (choice: MealCopyChoice) => void;
 };
 
 export function useMealCopy<T>(
   selection: (input: T) => MealCopySelection,
-  legacy: (input: T) => Promise<unknown>,
   notify = true
 ) {
   const { t } = useTranslation();
@@ -69,7 +69,7 @@ export function useMealCopy<T>(
     pending.current = null;
     setPrompt(null);
   };
-  const ask = (original?: MealCopyRequest) =>
+  const ask = (original: MealCopyRequest) =>
     new Promise<MealCopyChoice>((resolve) => {
       if (!isActive() || pending.current) return resolve('cancel');
       pending.current = { scope, original, resolve };
@@ -96,8 +96,6 @@ export function useMealCopy<T>(
           supportsAtomic: canCopyMealsAtomically,
           submit: submitMealCopy,
           choose: ask,
-          confirmLegacy: async () => (await ask()) === 'new',
-          legacy: () => legacy(input),
           isCurrent: async () =>
             isActive() && (await sameDiary()) && isActive(),
           status: (error) =>
@@ -118,19 +116,17 @@ export function useMealCopy<T>(
         const verified = await refresh;
         if (!outcome || verified === false || !isActive()) return null;
         const summary = outcome.summary;
-        const title = !summary
-          ? t('diary.copySuccess', 'Entries copied successfully.')
-          : t('mealCopy.result', {
-              defaultValue:
-                'Meals copied: {{copied}} · Empty meals skipped: {{skipped}}',
-              copied: summary.copied,
-              skipped: summary.skippedEmpty,
-            });
+        const title = t('mealCopy.result', {
+          defaultValue:
+            'Meals copied: {{copied}} · Empty meals skipped: {{skipped}}',
+          copied: summary.copied,
+          skipped: summary.skippedEmpty,
+        });
         const notice = {
           title,
           description:
             [
-              summary?.replayed &&
+              summary.replayed &&
                 t(
                   'mealCopy.replayed',
                   'Already saved. No additional entries were added.'
@@ -147,7 +143,17 @@ export function useMealCopy<T>(
         if (notify) toast(notice);
         return notice;
       } catch (error) {
-        if ((await refresh) !== false && isActive())
+        if ((await refresh) === false || !isActive()) return null;
+        if (error instanceof MealCopyUpgradeRequired) {
+          toast({
+            variant: 'destructive',
+            title: t('mealCopy.updateTitle', 'Server update required'),
+            description: t(
+              'mealCopy.updateServer',
+              'Update your server to v1.14.1 or later to copy meals.'
+            ),
+          });
+        } else {
           toast({
             variant: 'destructive',
             title:
@@ -158,6 +164,7 @@ export function useMealCopy<T>(
                   )
                 : t('diary.copyError', 'Failed to copy entries.'),
           });
+        }
         return null;
       }
     },
@@ -169,7 +176,7 @@ export function useMealCopy<T>(
       client.getQueryData<MealTypeDefinition[]>(mealTypeKeys.lists()) ?? [],
       t
     );
-  const dialog = prompt?.scope === scope && (
+  const dialog = original && labels && (
     <Dialog
       open
       onOpenChange={(open) => {
@@ -179,34 +186,19 @@ export function useMealCopy<T>(
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
-            {original
-              ? t('mealCopy.retryTitle', 'Retry original copy?')
-              : t('mealCopy.legacyTitle', 'Older server detected')}
+            {t('mealCopy.retryTitle', 'Retry original copy?')}
           </DialogTitle>
           <DialogDescription className="break-words">
-            {original && labels ? (
-              <>
-                {describeMealCopy(
-                  original,
-                  labels,
-                  t('mealCopy.all', 'All meals')
-                )}
-                <br />
-                {original.kind === 'meal' && original.useCurrentTime
-                  ? t('mealCopy.now', 'Use current time')
-                  : t('mealCopy.times', 'Keep original times')}
-                <br />
-                <br />
-                {t(
-                  'mealCopy.warning',
-                  'The original copy may already be saved. Retry it safely or start a new copy with your current selection. A new copy can add another serving.'
-                )}
-              </>
-            ) : (
-              t(
-                'mealCopy.legacy',
-                'This server may copy only part of your selection. Retrying can add duplicates. Check your diary before repeating a copy.'
-              )
+            {describeMealCopy(original, labels, t('mealCopy.all', 'All meals'))}
+            <br />
+            {original.kind === 'meal' && original.useCurrentTime
+              ? t('mealCopy.now', 'Use current time')
+              : t('mealCopy.times', 'Keep original times')}
+            <br />
+            <br />
+            {t(
+              'mealCopy.warning',
+              'The original copy may already be saved. Retry it safely or start a new copy with your current selection. A new copy can add another serving.'
             )}
           </DialogDescription>
         </DialogHeader>
@@ -214,18 +206,11 @@ export function useMealCopy<T>(
           <Button variant="outline" onClick={() => answer('cancel')}>
             {t('common.cancel', 'Cancel')}
           </Button>
-          {original && (
-            <Button onClick={() => answer('retry')}>
-              {t('mealCopy.retry', 'Retry original copy')}
-            </Button>
-          )}
-          <Button
-            variant={original ? 'outline' : 'default'}
-            onClick={() => answer('new')}
-          >
-            {original
-              ? t('mealCopy.new', 'Start new copy')
-              : t('mealCopy.continue', 'Continue')}
+          <Button onClick={() => answer('retry')}>
+            {t('mealCopy.retry', 'Retry original copy')}
+          </Button>
+          <Button variant="outline" onClick={() => answer('new')}>
+            {t('mealCopy.new', 'Start new copy')}
           </Button>
         </DialogFooter>
       </DialogContent>

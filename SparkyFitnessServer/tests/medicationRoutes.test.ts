@@ -7,7 +7,11 @@ import medicationPenRepository from '../models/medicationPenRepository.js';
 import injectionRepository from '../models/injectionRepository.js';
 import titrationRepository from '../models/titrationRepository.js';
 import medicationEntryRepository from '../models/medicationEntryRepository.js';
-import { MedicationEntryReferenceError } from '../utils/medicationEntryErrors.js';
+import {
+  MedicationEntryConflictError,
+  MedicationEntryDiaryAccessError,
+  MedicationEntryReferenceError,
+} from '../utils/medicationEntryErrors.js';
 import medicationDisplayPreferenceRepository from '../models/medicationDisplayPreferenceRepository.js';
 import glp1Service from '../services/glp1Service.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
@@ -53,6 +57,7 @@ const supplementLookup = { is_supplement: false };
 // Records every statement the subtype resolver runs so a test can assert its shape.
 const executedSql: string[] = [];
 vi.mock('../db/poolManager.js', () => ({
+  signedInUserIdOr: vi.fn((userId: string) => userId),
   getClient: vi.fn(async () => ({
     query: vi.fn(async (sql: string) => {
       executedSql.push(String(sql));
@@ -387,6 +392,111 @@ describe('Medication Routes V2', () => {
         'diary',
         expect.anything()
       );
+    });
+
+    it('resolves an empty entry_date before the slot gate reads it', async () => {
+      supplementLookup.is_supplement = true;
+      vi.mocked(canAccessUserData).mockResolvedValue(true);
+      vi.mocked(medicationEntryRepository.createEntry).mockResolvedValue({
+        id: UID,
+      });
+      const scheduleId = '99999999-9999-4999-9999-999999999999';
+
+      const res = await request(app)
+        .post('/api/v2/medications/entries')
+        .set('Cookie', cookie)
+        .send({
+          medication_id: UID,
+          schedule_id: scheduleId,
+          status: 'taken',
+          entry_date: '',
+        });
+
+      // The schema lets "" through and the handler defaults it to the
+      // owner-local today; the gate must see that same effective day
+      // instead of casting "" to a date.
+      expect(res.statusCode).toBe(201);
+      const today = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/New_York',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+      expect(
+        medicationEntryRepository.slotDecisionRowForGuard
+      ).toHaveBeenCalledWith('testUser', UID, scheduleId, today);
+    });
+
+    it('answers 409 when the shared write loses the transition race', async () => {
+      supplementLookup.is_supplement = false;
+      vi.mocked(medicationEntryRepository.createEntry).mockRejectedValue(
+        new MedicationEntryConflictError('status_conflict')
+      );
+
+      const res = await request(app)
+        .post('/api/v2/medications/entries')
+        .set('Cookie', cookie)
+        .send({ medication_id: UID, status: 'taken' });
+
+      // The POST handler must map the conflict like PUT does - the
+      // centralized handler would otherwise default it to 500.
+      expect(res.statusCode).toBe(409);
+    });
+
+    it('lets a PRN slot write through on a historical snapshot alone', async () => {
+      // PRN schedules never replay: the repository would insert a fresh
+      // row carrying only the current flag, so a reclassified-away med's
+      // stale snapshot must not demand diary access here.
+      supplementLookup.is_supplement = false;
+      vi.mocked(
+        medicationEntryRepository.slotDecisionRowForGuard
+      ).mockResolvedValue({
+        status: 'snoozed',
+        is_supplement: true,
+        is_supplement_current: false,
+        schedule_type: 'prn',
+      });
+      vi.mocked(medicationEntryRepository.createEntry).mockResolvedValue({
+        id: UID,
+      });
+
+      const res = await request(app)
+        .post('/api/v2/medications/entries')
+        .set('Cookie', cookie)
+        .send({
+          medication_id: UID,
+          schedule_id: '99999999-9999-4999-9999-999999999999',
+          status: 'taken',
+        });
+
+      expect(res.statusCode).toBe(201);
+      expect(canAccessUserData).not.toHaveBeenCalled();
+    });
+
+    it('still gates a scheduled slot on the historical snapshot', async () => {
+      supplementLookup.is_supplement = false;
+      vi.mocked(
+        medicationEntryRepository.slotDecisionRowForGuard
+      ).mockResolvedValue({
+        status: 'snoozed',
+        is_supplement: true,
+        is_supplement_current: false,
+        schedule_type: 'standard',
+      });
+      vi.mocked(canAccessUserData).mockResolvedValue(false);
+
+      const res = await request(app)
+        .post('/api/v2/medications/entries')
+        .set('Cookie', cookie)
+        .send({
+          medication_id: UID,
+          schedule_id: '99999999-9999-4999-9999-999999999999',
+          status: 'taken',
+        });
+
+      // A real (non-PRN) snooze transition keeps the historical test.
+      expect(res.statusCode).toBe(403);
+      expect(medicationEntryRepository.createEntry).not.toHaveBeenCalled();
     });
 
     it('rejects a supplement schedule dose change without diary access', async () => {
@@ -1393,12 +1503,33 @@ describe('Medication Routes V2', () => {
       expect(res.statusCode).toBe(400);
     });
 
+    it('answers 403 when updating a counted supplement dose without diary access', async () => {
+      vi.mocked(medicationEntryRepository.updateEntry).mockRejectedValue(
+        new MedicationEntryDiaryAccessError()
+      );
+      const res = await request(app)
+        .put(`/api/v2/medications/entries/${UID}`)
+        .set('Cookie', cookie)
+        .send({ status: 'taken' });
+      expect(res.statusCode).toBe(403);
+    });
+
     it('deletes an entry', async () => {
       vi.mocked(medicationEntryRepository.deleteEntry).mockResolvedValue(true);
       const res = await request(app)
         .delete(`/api/v2/medications/entries/${UID}`)
         .set('Cookie', cookie);
       expect(res.statusCode).toBe(204);
+    });
+
+    it('answers 403 when deleting a counted supplement dose without diary access', async () => {
+      vi.mocked(medicationEntryRepository.deleteEntry).mockRejectedValue(
+        new MedicationEntryDiaryAccessError()
+      );
+      const res = await request(app)
+        .delete(`/api/v2/medications/entries/${UID}`)
+        .set('Cookie', cookie);
+      expect(res.statusCode).toBe(403);
     });
   });
 

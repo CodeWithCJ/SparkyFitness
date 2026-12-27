@@ -8,6 +8,8 @@ export interface TagInputProps {
   id?: string;
   value: string[];
   onChange: (tags: string[]) => void;
+  /** Let a parent retain uncommitted text while this input is unmounted. */
+  pendingInput?: { value: string; onChange: (text: string) => void };
   suggestions?: readonly string[];
   resolveValue?: (input: string) => string;
   getLabel?: (value: string) => string;
@@ -22,6 +24,7 @@ export const TagInput: React.FC<TagInputProps> = ({
   id,
   value,
   onChange,
+  pendingInput,
   suggestions = [],
   resolveValue = (s) => s.trim(),
   getLabel = (s) => s,
@@ -32,7 +35,9 @@ export const TagInput: React.FC<TagInputProps> = ({
   disabled = false,
 }) => {
   const { t } = useTranslation();
-  const [inputValue, setInputValue] = useState('');
+  const [localInput, setLocalInput] = useState('');
+  const inputValue = pendingInput?.value ?? localInput;
+  const setInputValue = pendingInput?.onChange ?? setLocalInput;
   const [isOpen, setIsOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement>(null);

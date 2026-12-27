@@ -1,4 +1,4 @@
-import { calculateBodyFatNavy } from '@/services/bodyCompositionService';
+import { calculateBodyFatNavy } from '@workspace/shared';
 
 describe('calculateBodyFatNavy', () => {
   test('calculates body fat for male correctly', () => {

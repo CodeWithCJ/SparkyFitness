@@ -67,7 +67,7 @@ const ImmunizationsPage = () => {
         <h1 className="text-2xl font-semibold">
           {t('nav.immunizations', 'Immunizations')}
         </h1>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" onClick={() => setImportOpen(true)}>
             <FileUp className="mr-2 h-4 w-4" />
             {t('immunizations.import.cta', 'Import from a record')}

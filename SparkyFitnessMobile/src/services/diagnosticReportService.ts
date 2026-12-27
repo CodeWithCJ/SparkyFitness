@@ -41,16 +41,16 @@ const sanitizeString = (value: string): string => {
     .replace(/api[_-]?key[=:]\s*[^\s"',)}\]]+/gi, '[REDACTED_API_KEY]');
 };
 
-/** Query key prefixes whose trailing arguments contain user search text. */
-const SEARCH_QUERY_KEY_PREFIXES = [
+/** Query keys containing private search terms or server addresses. */
+const PRIVATE_QUERY_KEY_PREFIXES = [
   'foodSearch',
   'mealSearch',
   'externalFoodSearch',
+  'serverVersion',
 ];
 
 /**
- * Redacts user search terms from query key arrays.
- * Keeps the key prefix(es) for diagnostic value but replaces trailing search arguments.
+ * Keep the query family for diagnostics without exporting private arguments.
  */
 export const sanitizeQueryKey = (
   queryKey: readonly unknown[]
@@ -59,7 +59,7 @@ export const sanitizeQueryKey = (
   const prefix = queryKey[0];
   if (
     typeof prefix === 'string' &&
-    SEARCH_QUERY_KEY_PREFIXES.includes(prefix)
+    PRIVATE_QUERY_KEY_PREFIXES.includes(prefix)
   ) {
     return [prefix, ...queryKey.slice(1).map(() => '[REDACTED]')];
   }

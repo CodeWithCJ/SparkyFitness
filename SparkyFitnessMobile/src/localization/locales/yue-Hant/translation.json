@@ -431,7 +431,8 @@
       "barNone": "{{date}}：冇劑量",
       "barTaken": "{{date}}：{{due}} 次中已服 {{taken}} 次",
       "viewingDate": "睇緊 {{date}}",
-      "backToToday": "返去今日"
+      "backToToday": "返去今日",
+      "needsConnection": "連線先睇到之前嘅日子."
     },
     "checklist": {
       "titleToday": "今日清單",
@@ -514,6 +515,36 @@
       "qid": "每日四次（QID）",
       "prn": "有需要時食",
       "custom": "自訂"
+    },
+    "stock": {
+      "title": "存量",
+      "low": "存量偏低",
+      "out": "用晒",
+      "servings": "份",
+      "units": "單位",
+      "daysLeft_other": "仲有大約 {{count}} 日",
+      "notTracked": "數一數手上有幾多，Sparky 會扣返每次你記錄為已服用嘅劑量.",
+      "refill": "補充",
+      "edit": "編輯存量",
+      "track": "追蹤存量",
+      "onHand": "現有（{{unit}}）",
+      "unitsPerDose": "每次用量",
+      "lowThreshold": "低於或等於（{{unit}}）就提示",
+      "lowDays": "剩餘日數到呢個數就提示",
+      "stop": "停止追蹤",
+      "added": "新增數量（{{unit}}）",
+      "saveFailed": "更新唔到存量"
+    },
+    "timeGroups": {
+      "title": "一次過食",
+      "description": "一撳就可以將同一時間所有待服劑量一次過標記.",
+      "pendingCount_other": "有 {{count}} 劑待服用",
+      "markAllA11y_other": "將 {{time}} 嘅全部 {{count}} 劑標記為已服用",
+      "markAll": "全部標記為已服用",
+      "takenFailed": "有啲劑量標記唔到為已服用",
+      "skippedFailed": "有啲劑量標記唔到為已跳過",
+      "takenToast_other": "已將 {{count}} 劑標記為已服用",
+      "skippedToast_other": "已將 {{count}} 劑標記為已跳過"
     }
   },
   "common": {
@@ -956,7 +987,12 @@
       "a11yWeight": "重量單位：{{unit}}。撳兩下會喺呢次運動改用 {{other}}",
       "a11yDistance": "距離單位：{{unit}}。撳兩下會喺呢次運動改用 {{other}}",
       "switchedHint": "只喺呢次運動以 {{unit}} 顯示"
-    }
+    },
+    "saveConflictTitle": "訓練已在其他地方更改",
+    "saveConflictMessage": "伺服器有另一個訓練版本。要保留此手機的組別，還是先保留在此手機以便之後比較？",
+    "savePhonesSets": "儲存此手機的組別",
+    "finishReplacedTitle": "之前嗰個運動未完成",
+    "finishReplacedMessage": "未完成呢個運動之前，已經開始咗另一個運動."
   },
   "healthMetrics": {
     "basalBodyTemperature": "基礎體溫",
@@ -1054,7 +1090,10 @@
       "dutch": "Nederlands",
       "brazilianPortuguese": "Português (Brasil)",
       "russian": "Русский",
-      "turkish": "土耳其文"
+      "turkish": "土耳其文",
+      "korean": "한국어",
+      "czech": "Čeština",
+      "bulgarian": "Български"
     },
     "lastSynced": "上次同步： {{time}}",
     "addServer": "輕按以新增伺服器",
@@ -1261,7 +1300,8 @@
       "coaches": "教練",
       "immunizations": "疫苗提醒",
       "fueling": "補給提醒",
-      "routines": "習慣提醒"
+      "routines": "習慣提醒",
+      "cooking": "煮食計時器"
     },
     "actions": {
       "completeSet": "攪掂一組",
@@ -1349,6 +1389,15 @@
     "routine": {
       "title": "習慣提醒",
       "body": "到 {{name}} 喇"
+    },
+    "cookingTimer": {
+      "title": "計時完成",
+      "body": "SparkyFitness 有個煮食計時器已經完成."
+    },
+    "refill": {
+      "title": "存量偏低",
+      "body": "夠鐘補充 {{name}}.",
+      "bodyHidden": "夠鐘補充藥物."
     }
   },
   "activeWorkout": {
@@ -1942,7 +1991,9 @@
       "workoutSplits": "運動課程",
       "workoutSplitsSubtitle": "現成分拆，例如全身、上／下肢同推／拉／腿",
       "fuelingPlan": "補給計劃",
-      "fuelingPlanSubtitle": "長跑同賽事嘅碳水化合物同提醒"
+      "fuelingPlanSubtitle": "長跑同賽事嘅碳水化合物同提醒",
+      "shoppingList": "購物清單",
+      "shoppingListSubtitle": "煮嘢食要買啲乜"
     },
     "sleep": "瞓覺",
     "healthTrendsSettings": "健康趨勢",
@@ -2017,7 +2068,8 @@
     "customReports": "自訂圖表",
     "runProgramBrowse": "所有計劃",
     "aiServiceForm": "AI 服務",
-    "fuelingPlan": "補給計劃"
+    "fuelingPlan": "補給計劃",
+    "yearInReview": "年度回顧"
   },
   "healthCategories": {
     "Common": "常用",
@@ -2691,7 +2743,9 @@
     "immunizationRemindersSubtitle": "疫苗到期前一星期同日日都有提醒",
     "routines": "習慣",
     "routineReminders": "習慣提醒",
-    "routineRemindersSubtitle": "喺每個習慣預定時間發出提醒"
+    "routineRemindersSubtitle": "喺每個習慣預定時間發出提醒",
+    "fastingLiveTimer": "斷食計時器",
+    "fastingLiveTimerSubtitle": "斷食期間顯示即時計時器."
   },
   "workoutSettings": {
     "title": "訓練設定",
@@ -2733,7 +2787,12 @@
     "variationSuggestionsAccessibility": "變化建議",
     "headphoneHeartRate": "耳機心率",
     "headphoneHeartRateSubtitle": "力量訓練期間顯示 AirPods Pro 3 嘅心率。會喺您部 iPhone 開一個運動 session；如果有配對 Apple Watch，就只有手錶冇送數據時先會開.",
-    "headphoneHeartRateAccessibility": "耳機心率"
+    "headphoneHeartRateAccessibility": "耳機心率",
+    "liveEvents": "即時運動 webhook",
+    "liveEventsHint": "將運動、組數同休息計時事件發送去你伺服器嘅已訂閱 webhook。需要連線.",
+    "exerciseSearchLanguage": "動作搜尋語言",
+    "exerciseSearchLanguageSubtitle": "喺支援語言嘅網上動作資料庫搜尋，同埋用呢個語言命名你加入嘅動作。Free Exercise DB 會保留佢自己目錄嘅名稱.",
+    "exerciseSearchLanguageApp": "同 App 一樣"
   },
   "restPeriod": {
     "title": "休息時間",
@@ -2872,6 +2931,13 @@
       "reachable": "手錶 App 而家連到",
       "notReachable": "手錶 App 唔喺前景",
       "wearOsTitle": "Wear OS"
+    },
+    "season": {
+      "title": "節日效果",
+      "description": "預覽開場畫面同粒子效果。會維持到你撳「停止」或者重新啟動為止.",
+      "christmas": "聖誕節",
+      "newYear": "新年",
+      "stop": "停止"
     }
   },
   "cycleCard": {
@@ -3111,7 +3177,22 @@
     "unitPickerLabel": "單位，{{unit}}",
     "notes": "備註（選填）",
     "notesPlaceholder": "例如食譜，或者您點樣整呢個",
-    "linkedMealLoadFailed": "載入唔到呢個已連結嘅餐。請再試."
+    "linkedMealLoadFailed": "載入唔到呢個已連結嘅餐。請再試.",
+    "nutrition": {
+      "perServing": "每份",
+      "wholeMeal": "整餐",
+      "total": "總計",
+      "protein": "蛋白質",
+      "carbs": "碳水化合物",
+      "fat": "脂肪",
+      "grams": "{{value}} g",
+      "share": "（{{percent}}）"
+    },
+    "ingredientsTitle": "食材",
+    "noIngredients": "加入構成此餐的食物，營養會按食材計算.",
+    "importRecipe": "從連結、文字或照片匯入食譜",
+    "fewerServings": "減少份數",
+    "moreServings": "增加份數"
   },
   "nutrition": {
     "protein": "蛋白質",
@@ -3397,7 +3478,11 @@
       "logManually": "手動記錄",
       "arScaleDetecting": "偵測桌面尺寸…",
       "arScaleReady": "桌面尺寸已就緒",
-      "arScaleOff": "AR 尺寸已關閉"
+      "arScaleOff": "AR 尺寸已關閉",
+      "arHintFindTable": "將手機喺枱面上慢慢左右移動",
+      "arHintTiltDown": "傾斜手機向下望",
+      "arHintMoveHigher": "抬高少少",
+      "arScaleFrame": "{{width}} × {{height}} {{unit}} · 距離 {{distance}} {{unit}}"
     },
     "barcode": {
       "typeInstead": "改為輸入條碼",
@@ -3660,7 +3745,8 @@
     "caffeine": "咖啡因",
     "waterContent": "水份含量",
     "alcohol": "酒精",
-    "addedSugars": "添加糖"
+    "addedSugars": "添加糖",
+    "netCarbs_short": "淨碳水"
   },
   "foodNutrition": {
     "hideExtra": "隱藏更多營養素 ▴",
@@ -3798,7 +3884,39 @@
     "nutriScoreCategoryFatOilNut": "脂肪、油同堅果",
     "nutriScoreCategoryCheese": "芝士",
     "nutriScoreCategoryRedMeat": "紅肉",
-    "nutriScoreCategoryUnset": "未設定"
+    "nutriScoreCategoryUnset": "未設定",
+    "sourceSync": "從來源同步",
+    "sourceSyncing": "同步中…",
+    "sourceSyncTitle": "從來源同步？",
+    "sourceSyncNow": "立即同步",
+    "sourceSyncNowDesc": "每份會採用來源營養，並加入來源列出的份數。您的份數、預設份數同名稱會保留；此畫面未儲存的改動會被捨棄.",
+    "sourceSyncWithDiary": "同步並更新過去日記",
+    "sourceSyncWithDiaryDesc": "亦會改寫您用此食物記錄的日記條目.",
+    "sourceSyncUpdated": "已從來源同步",
+    "sourceSyncUnchanged": "已與來源一致",
+    "sourceSyncNotSynced": "未同步",
+    "sourceSyncFailed": "無法從來源同步此食物.",
+    "sourceSyncUnconfirmed": "可能只儲存了一部分，請重新打開食物檢查.",
+    "sourceSyncServingsUpdated_other": "{{count}} 份已更新",
+    "sourceSyncServingsAdded_other": "{{count}} 項已加入",
+    "sourceSyncDiaryEntries_other": "{{count}} 個日記條目已更新",
+    "sourceSyncWarnings": {
+      "no_unit_conversion": "部分份數在來源找不到對應，維持不變.",
+      "meal_serving_conversion": "部分餐食食材無法轉換，維持不變.",
+      "diary_sync_superseded": "部分日記條目未更新，因為同步期間食物有變.",
+      "meal_update_failed": "使用此食物的餐食無法更新.",
+      "diary_update_failed": "過去的日記條目無法更新."
+    },
+    "sourceSyncReasons": {
+      "no_active_provider": "此食物來源未設定啟用的提供者.",
+      "source_not_found": "來源已沒有此食物.",
+      "source_changed": "同步期間食物來源有變.",
+      "missing_core_nutrition": "來源沒有此食物的熱量或宏量素.",
+      "no_unit_conversion": "此食物所有份數都與來源不相符.",
+      "missing_variant": "此食物沒有可更新的份數.",
+      "provider_error": "無法讀取來源.",
+      "food_not_found": "圖庫中找不到食物."
+    }
   },
   "exerciseHistory": {
     "noSetData": "冇組資料",
@@ -3901,7 +4019,9 @@
     "providerNotAllowedTitle": "AI 提供者唔容許",
     "providerNotAllowedMessage": "呢個 AI 提供者指向一個私人網絡位址，請管理員喺全局設定.",
     "providerUnreachableTitle": "連唔到 AI 提供者",
-    "providerUnreachableMessage": "再試一次，或者手動記錄呢種食材."
+    "providerUnreachableMessage": "再試一次，或者手動記錄呢種食材.",
+    "arScaleSent": "亦會傳送俾 AI：相片覆蓋枱面 {{width}} × {{height}} {{unit}}.",
+    "arScaleSentDistance": "鏡頭距離：{{distance}} {{unit}}."
   },
   "serverSettingsUi": {
     "activeServerChanged": "已切換使用中伺服器",
@@ -4597,7 +4717,9 @@
     "lunch": "午餐",
     "snacks": "小食",
     "dinner": "晚餐",
-    "other": "其他"
+    "other": "其他",
+    "defaultLabel": "{{name}}（預設）",
+    "customLabel": "{{name}}（自訂）"
   },
   "foodEntryAdd": {
     "errors": {
@@ -4649,7 +4771,9 @@
     "pickers": {
       "selectServing": "揀份量",
       "selectMeal": "揀餐膳",
-      "convertTo": "轉做"
+      "convertTo": "轉做",
+      "loggedServing": "{{serving}} — 已記錄",
+      "currentServing": "{{serving}} — 目前"
     },
     "cooked": {
       "switch": "秤咗熟重",
@@ -5190,7 +5314,20 @@
       "sodium": "鈉含量高"
     },
     "nutriScoreProvider": "Nutri-Score 營養評分 {{grade}} 級（來自 Open Food Facts）",
-    "nutriScoreComputed": "Nutri-Score 營養評分 {{grade}} 級（按營養素計算）"
+    "nutriScoreComputed": "Nutri-Score 營養評分 {{grade}} 級（按營養素計算）",
+    "offPhoto": {
+      "title": "呢樣食物未有相片",
+      "find": "喺 Open Food Facts 搵相片",
+      "finding": "搵緊...",
+      "use": "用呢張相",
+      "skip": "唔需要",
+      "added": "已加入相片",
+      "failed": "搵唔到相片",
+      "saveFailed": "儲存唔到相片",
+      "notFound": "Open Food Facts 冇呢件產品嘅相片.",
+      "hasPhoto": "呢樣食物已經有相片。重新打開就睇到.",
+      "unavailable": "連唔到 Open Food Facts。檢查下係咪已經喺食物提供者入面開啟咗."
+    }
   },
   "foodEntryView": {
     "saveChanges": "儲存食材紀錄改動",
@@ -6200,7 +6337,8 @@
     },
     "severalDays": "幾日",
     "targetDays": "目標日數（最多 {{max}}）",
-    "copyToDays_other": "複製到 {{count}} 日"
+    "copyToDays_other": "複製到 {{count}} 日",
+    "chooseTargetMeal": "選擇目標餐食"
   },
   "ingredientRow": {
     "lastWarning": "呢個係最後一種食材，加多一種先可以儲存，或者用刪除餐膳移走成餐.",
@@ -6286,7 +6424,13 @@
     "foodSuccess": "食物已複製",
     "foodFailed": "複製食物失敗",
     "successDays_other": "餐已複製到 {{count}} 日",
-    "failedDaysList": "未複製：{{days}}"
+    "failedDaysList": "未複製：{{days}}",
+    "confirmedDays_other": "已確認 {{count}} 日中的 {{copied}} 日",
+    "checkDays": "重試前請檢查日記：{{days}}",
+    "jumpTitle": "去 {{day}}？",
+    "jumpMessage": "打開你複製到嗰日，或者留喺度複製其他嘢.",
+    "jumpStay": "留喺度",
+    "jumpGo": "去嗰日"
   },
   "foodDelete": {
     "failed": "刪除食材失敗",
@@ -7070,7 +7214,12 @@
     "logManually": "改為手動記錄",
     "weightHelp": "成餐總重量有助估算份量、卡路里同巨量營養.",
     "descriptionHelp": "提提醬汁、油、配料、餐廳名，或者任何睇唔出嘅嘢.",
-    "reviewHelp": "相片估算只係起點，記錄之前所有嘢都可以改."
+    "reviewHelp": "相片估算只係起點，記錄之前所有嘢都可以改.",
+    "tableScale": "枱面比例尺",
+    "tableScaleFlat": "平放，離枱面 25–35 厘米",
+    "tableScaleSteep": "太斜",
+    "tableScaleTilted": "傾斜：準確度較低",
+    "tableScaleHelp": "用相機頂部嘅標記開啟。向下對住枱上嘅食物，離枱面大約 25 至 35 厘米，再慢慢左右移動手機，直到比例尺就緒。量到嘅尺寸可以幫你判斷份量，只係約數，唔會秤重."
   },
   "barcode": {
     "title": "條碼",
@@ -7894,7 +8043,11 @@
         "paceIn": "配速（{{unit}}）",
         "hr": "心率",
         "lapA11y": "第 {{lap}} 圈，喺圖表上顯示"
-      }
+      },
+      "speed": "速度",
+      "kmh": "{{value}} km/h",
+      "mph": "{{value}} mph",
+      "minimum": "最低 {{value}}"
     },
     "consistency": {
       "title": "訓練穩定性",
@@ -8149,6 +8302,28 @@
       "familyOff": "您睇緊其他人嘅資料時，外部工具會關閉.",
       "retry": "再試",
       "loading": "載入緊外部工具…"
+    },
+    "chatWrite": {
+      "title": "Sparky 幾時可以改你嘅資料",
+      "modes": {
+        "always_allow": "永遠允許",
+        "ask_for_edit_delete": "取代或刪除之前先問",
+        "always_ask": "每次改動之前都問",
+        "read_only": "只可讀"
+      },
+      "hints": {
+        "always_allow": "Sparky 會即刻新增、改動同刪除，唔會問你.",
+        "ask_for_edit_delete": "新食物、飲水同運動會即刻儲存；改動或刪除已經有嘅紀錄，就要等你批准.",
+        "always_ask": "每個改動都要等你批准，包括新食物同飲水.",
+        "read_only": "Sparky 可以睇你嘅資料，同埋答你問題."
+      },
+      "limits": {
+        "always_allow": "你嘅資料唔會有允許或者拒絕嘅步驟，亦都冇撤銷掣。不過要改你冇指名嘅家庭成員資料，或者讀過網頁或外部工具之後，佢都仍然會問你.",
+        "ask_for_edit_delete": "新增之前唔會問。習慣打勾、收藏同運動評分都會直接儲存.",
+        "always_ask": "如果只係睇你資料或者答問題，就唔會問.",
+        "read_only": "唔可以新增、改動或者刪除任何嘢。你自己撳嘅掣照樣有效."
+      },
+      "saveError": "儲存唔到，請再試一次."
     }
   },
   "mindfulness": {
@@ -9314,7 +9489,6 @@
     "daysLogged": "已記錄日數",
     "dailyAverages": "每日平均",
     "loadFailed": "載入唔到營養數據",
-    "empty": "呢段時間冇記錄食材",
     "grams": "{{value}} g",
     "changeHint": "{{change}}，比起前 {{days}} 日",
     "onTarget": "喺目標嘅 10% 以內",
@@ -9353,7 +9527,23 @@
     "insightDown": "您嘅平均熱量比上一期少咗 {{pct}}%.",
     "insightWeekday": "{{weekday}} 係您最高熱量嘅一日，平均 {{kcal}}.",
     "insightStreak_other": "您最長嘅記錄連續日數係 {{count}} 日.",
-    "kcalWithUnit": "{{value}} {{unit}}"
+    "kcalWithUnit": "{{value}} {{unit}}",
+    "noCompletedDays": "呢段期間冇日子符合計算平均嘅條件",
+    "daysIncluded": "已計入日數",
+    "coverage": "已平均 {{total}} 日当中嘅 {{included}} 日 · 未計入淡色柱",
+    "reviewDays": "檢視日數同追蹤篩選",
+    "threshold": "排除記錄低過熱量目標呢個比例嘅日子。呢個只係估算記錄完整度.",
+    "included": "已計入",
+    "unlogged": "冇記錄食物",
+    "unfinished": "當日仲未完",
+    "belowGoal": "低於篩選",
+    "partial": "未完整",
+    "complete": "完整",
+    "auto": "自動",
+    "unavailable": "拎唔到每日狀態，只用已記錄嘅熱量.",
+    "comparisonUnavailable": "比唔到上一期，因為兩期嘅每日追蹤狀態都載入唔到.",
+    "saveUnconfirmed": "確認唔到今次改動，最新嘅每日狀態可能仲未得.",
+    "saveFailed": "儲存唔到每日狀態."
   },
   "moodReport": {
     "title": "心情",
@@ -10762,6 +10952,14 @@
     "routines": {
       "title": "習慣",
       "description": "預定要勾嘅習慣，例如刷牙或護膚，附提醒同連續紀錄。關閉期間習慣提醒會停止，開返之後恢復."
+    },
+    "recipesTab": {
+      "title": "食譜分頁",
+      "description": "用您的食譜取代圖庫分頁；食物、動作等仍可一按即達."
+    },
+    "seasonal": {
+      "title": "季節效果",
+      "description": "聖誕節前後落雪、新年放煙花，仲有喺儀表板期間顯示嘅年度回顧."
     }
   },
   "addMenuSettings": {
@@ -11273,6 +11471,14 @@
       "outdoor": "戶外",
       "inclineAdjusted": "跑步機，坡度 {{incline}}%，已調整",
       "inclineNotAdjusted": "跑步機，坡度 {{incline}}%，未調整"
+    },
+    "fromActivity": {
+      "title": "用作體能測試",
+      "intro": "此跑步包含一段高強度區間，可用作設定訓練配速。以所需長度的最快區間計算，所以短跑可能包含熱身或緩和.",
+      "introIndoor": "此室內跑步包含一段高強度區間，可用作設定訓練配速。以所需長度的最快區間計算，所以短跑可能包含熱身或緩和。沒有坡度資料時按跑步計.",
+      "where": "跑步第 {{start}} 至 {{end}} 段 · 閾值 {{threshold}}",
+      "save": "儲存為我的體能測試",
+      "saveFailed": "無法儲存體能測試，請再試."
     }
   },
   "heartRateZones": {
@@ -11603,7 +11809,10 @@
     "unreachableTitle": "連唔到您嘅伺服器",
     "unreachableSubtitle": "檢查連線或者再試.",
     "tryAgain": "再試",
-    "offlineWorkouts": "離線開始已儲存嘅運動"
+    "offlineWorkouts": "離線開始已儲存嘅運動",
+    "updateApp": "建議更新 App",
+    "updateServer": "建議更新伺服器",
+    "versionMismatch": "App {{appVersion}} 同伺服器 {{serverVersion}} 唔一致。有啲功能可能唔係咁正常."
   },
   "waterLog": {
     "title": "飲品",
@@ -12055,7 +12264,7 @@
     "presetUpdateQueued": "連線返就會更新已儲存運動",
     "presetUpdateSkipped": "已儲存運動「{{name}}」冇更新，因為喺其他地方改咗",
     "presetUpdated": "已儲存運動「{{name}}」已更新",
-    "diaryNote": "最近一週嘅食物、運動同跑步可以離線查看。睡眠同其餘條目需要連線.",
+    "diaryNote": "最近一週嘅食物、運動同跑步可以離線查看。藥物、心情、身體數據同症狀可以用 + 掣同日誌頁記錄。睡眠同其餘條目就要連線.",
     "diaryNothingSaved": "呢日冇儲存任何嘢",
     "finishedTitle": "已儲存喺呢部手機",
     "finishedMessage": "連得到您伺服器就會上載.",
@@ -12067,7 +12276,7 @@
     "notReadyMessage": "連一次您嘅伺服器，呢部手機先儲到運動需要嘅嘢.",
     "banner": "離線：顯示緊儲存喺呢部手機嘅數據",
     "bannerHint": "再檢查連線",
-    "intro": "無連線都可以記錄運動、錄影跑步同騎車、食物、餐食、新食物同飲品。內容保留喺此手機，連到伺服器後上傳.",
+    "intro": "冇連線都可以記錄運動、已錄嘅跑步同騎車、食物、餐食、新食物、飲品、藥物、心情、日誌、身體數據同症狀。內容會保留喺呢部手機，連到伺服器之後上傳.",
     "waitingHeading": "等緊上載",
     "nothingWaiting": "冇嘢等緊",
     "nothingWaitingSubtitle": "呢部手機所有嘢都上載咗.",
@@ -12117,7 +12326,18 @@
       "water": "飲品",
       "run": "跑步",
       "watchRun": "手錶跑步",
-      "runFollowUp": "跑步詳情"
+      "runFollowUp": "跑步詳情",
+      "medicationSetup": "藥物",
+      "schedule": "藥物時間表",
+      "pen": "筆型或藥瓶",
+      "titration": "劑量階段",
+      "stock": "藥物存量",
+      "measurement": "身體數據",
+      "journal": "日誌",
+      "mood": "心情記錄",
+      "medication": "藥物劑量",
+      "injection": "注射",
+      "symptom": "症狀記錄"
     },
     "libraryNote": "此手機儲存嘅運動、動作、食物、餐食、訓練計劃同訓練日曆可以離線查看。連線後先可以更改計劃同安排。圖書館其他內容需要連線.",
     "ownerless": {
@@ -12143,7 +12363,24 @@
       "message": "移除呢次跑步會永久刪除。如果已經上傳到伺服器，嗰邊都會一併刪除.",
       "notNow": "已上傳",
       "notNowHint": "再刪一次先會移除."
-    }
+    },
+    "needsConnection": "呢個要連線先得.",
+    "savedTitle": "已儲存喺呢部電話",
+    "savedMessage": "連到伺服器就會上傳.",
+    "dose": {
+      "taken": "已服用",
+      "skipped": "已跳過",
+      "notLogged": "未記錄",
+      "message": "呢部手機上面 {{name}} 係{{status}}，但另一部裝置嘅記錄唔同。你想保留邊一個？",
+      "keepPhone": "保留呢部手機嘅",
+      "keepServer": "保留另一個"
+    },
+    "medicationsHeading": "離線保留嘅藥物",
+    "medicationsIntro": "你嘅藥物、佢哋嘅時間表、最近 90 日嘅劑量，同 GLP-1 嘅注射、筆型藥同劑量計劃都會保留，冇連線都用得。每次連線就會更新.",
+    "medicationsKeptTitle": "藥物",
+    "medicationsKeptValue_other": "{{count}} 種藥物",
+    "doseDaysKeptTitle": "用藥日數",
+    "doseDaysKeptValue_other": "{{count}} 日嘅劑量"
   },
   "copyFromYesterday": {
     "title": "由琴日複製",
@@ -12655,8 +12892,8 @@
         }
       },
       "weekly_review": {
-        "weekly": "您呢個星期：喺 {{days_logged}} 個有記錄嘅日子，大約 {{followed_target_percent}}% 跟到目標.",
-        "weekly_no_target": "未設定每日熱量目標，所以冇得同您已記錄嘅 {{days_logged}} 日比較。設定一個，就睇到您跟得有幾貼."
+        "weekly_no_target": "未設定每日熱量目標，所以冇得同您已記錄嘅 {{days_logged}} 日比較。設定一個，就睇到您跟得有幾貼.",
+        "weekly_average_intake": "你嘅一週：喺 {{days_logged}} 個有記錄嘅日子，加權平均攝取量大約係熱量目標嘅 {{average_intake_percent_of_target}}%."
       },
       "training": {
         "weekly_plan_review": "每週檢視您嘅訓練計劃.",
@@ -12775,6 +13012,10 @@
       "description": "教練寫訊息時會發通知。喺 iPhone 上，通知可能會比檢視時間遲少少.",
       "all": "通知我教練嘅訊息",
       "coach": "通知我 {{name}} 嘅訊息"
+    },
+    "writeMode": {
+      "title": "改動你嘅資料",
+      "same": "同 Sparky 一樣"
     }
   },
   "diarySelection": {
@@ -13974,5 +14215,261 @@
     "suggestionNoise": "水分同磅重誤差：鹽、碳水、訓練、睡眠同荷爾蒙可能將變化掩蓋一兩週.",
     "suggestionMaintenance": "維持期：刻意安排一段時間維持熱量，亦係合理選擇.",
     "summary_other": "平滑後嘅體重趨勢喺窄幅範圍停留咗 {{count}} 日（{{weighIns}} 次磅重）."
+  },
+  "recipes": {
+    "title": "食譜",
+    "prepTime": "準備時間（分鐘）",
+    "cookTime": "烹調時間（分鐘）",
+    "tags": "標籤",
+    "sourceUrl": "來源連結",
+    "steps": "步驟",
+    "stepNumber": "步驟 {{number}}",
+    "editor": {
+      "title": "食譜（選填）",
+      "description": "加入步驟、時間同標籤，將此餐保存為食譜；營養仍由上面的食材計算。",
+      "tagsPlaceholder": "例如：晚餐、素食、快手",
+      "noSteps": "尚無步驟。",
+      "moveUp": "步驟上移",
+      "moveDown": "步驟下移",
+      "removeStep": "移除步驟",
+      "stepPlaceholder": "此步驟要做什麼",
+      "section": "分區",
+      "sectionShortPlaceholder": "分區（選填）",
+      "timer": "計時器（分鐘）",
+      "addStep": "加入步驟"
+    },
+    "view": {
+      "prep": "準備 {{minutes}} 分鐘",
+      "cook": "烹調 {{minutes}} 分鐘",
+      "total": "合計 {{minutes}} 分鐘",
+      "timer": "{{minutes}} 分鐘 {{seconds}} 秒",
+      "timerMinutes": "{{minutes}} 分鐘",
+      "openSource": "開啟原始食譜"
+    },
+    "errors": {
+      "title": "檢查食譜",
+      "prepMinutes": "準備時間必須是整數分鐘，最長一週。",
+      "cookMinutes": "烹調時間必須是整數分鐘，最長一週。",
+      "sourceUrl": "來源連結必須以 http:// 或 https:// 開頭。",
+      "timer": "步驟計時器必須是分鐘數，最長一天。",
+      "steps": "其中一個步驟太長，或步驟數量過多。"
+    },
+    "tab": {
+      "title": "食譜",
+      "newRecipe": "新建食譜",
+      "openLibrary": "開啟圖庫"
+    },
+    "library": {
+      "minutes": "{{minutes}} 分鐘",
+      "servings_other": "{{servings}} 份",
+      "protein": "P {{grams}}g",
+      "carbs": "C {{grams}}g",
+      "fat": "F {{grams}}g",
+      "filterAll": "全部",
+      "filterQuick": "快手（20 分鐘或以內）",
+      "filterHighProtein": "高蛋白",
+      "importTitle": "匯入食譜",
+      "noFilterMatch": "沒有食譜符合此篩選",
+      "showAll": "顯示全部",
+      "importBodySources": "貼上食譜連結、文字或照片，或從 Mealie 伺服器帶入，再將食材配對到您的食物.",
+      "importSource": "連結、文字或照片",
+      "importMealie": "匯入 Mealie 食材"
+    },
+    "scaler": {
+      "title": "烹調份量",
+      "fewer": "減少份數",
+      "more": "增加份數",
+      "servings_other": "{{servings}} 份",
+      "note": "只供烹調時換算；已儲存的食譜同每份營養不會改變。"
+    },
+    "import": {
+      "title": "匯入食譜",
+      "description": "從網頁、文字或照片讀取食譜，再於儲存前將每項食材配對到食物。",
+      "tabUrl": "網絡連結",
+      "tabText": "貼上文字",
+      "tabPhoto": "照片",
+      "urlLabel": "食譜網址",
+      "urlHint": "由您的伺服器開啟頁面，所以食譜網站看到的是伺服器而非您的瀏覽器。若已設定 AI 服務，沒有食譜資料的頁面會交由 AI 讀取。",
+      "textLabel": "食譜文字",
+      "textPlaceholder": "貼上食材同步驟",
+      "aiHint": "由您的 AI 服務讀取。",
+      "photoLabel": "食譜照片",
+      "takePhoto": "影相",
+      "choosePhoto": "選擇照片",
+      "cameraDenied": "請在設定中允許相機存取，先可以影相.",
+      "photoTooLarge": "張相大過 10 MB。",
+      "photoFailed": "無法讀取張相.",
+      "submit": "讀取食譜",
+      "matchTitle_other": "要配對的食材（{{count}}）",
+      "matchDescription": "為食譜每一行搵出食物。營養來自您揀選的食物；跳過的行不會計算。",
+      "findFood": "搵食物",
+      "findFoodFor": "為 {{line}} 搵食物",
+      "skipLine": "跳過 {{line}}",
+      "errors": {
+        "INVALID_URL": "請輸入以 http:// 或 https:// 開頭的網址。",
+        "URL_BLOCKED": "該網址屬於私人網絡，無法讀取。",
+        "FETCH_FAILED": "無法連接頁面，請檢查網址後再試。",
+        "NOT_HTML": "該網址不是網頁。",
+        "TOO_LARGE": "頁面太大，無法讀取。",
+        "NO_RECIPE_FOUND": "喺該處搵唔到食譜。",
+        "AI_UNAVAILABLE": "請在設定中設定 AI 服務，先可以由文字或照片讀取食譜。",
+        "AI_FAILED": "AI 服務無法讀取食譜，請再試。",
+        "IMAGE_UNREADABLE": "無法讀取張相，請試較細的 JPEG、PNG 或 WebP。",
+        "generic": "無法讀取食譜，請再試。"
+      }
+    },
+    "addIngredient": {
+      "title": "加入食材",
+      "fromRecipe": "來自食譜：{{line}}",
+      "change": "揀另一種食物",
+      "portion": "份量",
+      "amount": "數量（{{unit}}）",
+      "addToMeal": "加入餐食",
+      "searchPlaceholder": "搜尋您的食物",
+      "search": "搜尋您的食物",
+      "scan": "掃描條碼",
+      "matching": "配對食物",
+      "recent": "最近食物",
+      "addFood": "加入 {{name}}",
+      "noMatches": "您的食物沒有相符項目.",
+      "moreSources": "搜尋網上來源或建立食物",
+      "protein": "P：{{value}} g",
+      "carbs": "C：{{value}} g",
+      "fat": "F：{{value}} g"
+    },
+    "cook": {
+      "title": "煮嘢",
+      "start": "開始煮",
+      "loading": "載入食譜中...",
+      "loadError": "載入唔到食譜",
+      "stepsTab": "步驟",
+      "ingredientsTab": "材料",
+      "noSteps": "呢個食譜仲未有任何步驟.",
+      "stepOf": "第 {{step}} 步，共 {{total}} 步",
+      "startTimer": "開始計時",
+      "stopTimer": "停止計時",
+      "timerDone": "夠鐘啦",
+      "timerChip": "第 {{step}} 步計時，仲有 {{time}}",
+      "timerChipShort": "第 {{step}} 步 · {{time}}",
+      "previous": "上一步",
+      "next": "下一步",
+      "finish": "煮完"
+    }
+  },
+  "mfaRequirement": {
+    "title": "需要兩步驗證登入",
+    "keyBody": "您的伺服器要求兩步驗證登入，API 金鑰無法設定。請於網站設定；完成後此金鑰即可再次使用.",
+    "openWebsite": "開啟網站"
+  },
+  "mfaSetup": {
+    "title": "設定兩步驗證登入",
+    "startIntro": "您的伺服器要求每個帳戶都使用兩步驗證登入。請設定驗證器應用程式以繼續.",
+    "passwordPlaceholder": "您的帳戶密碼",
+    "passwordLabel": "帳戶密碼",
+    "setUpAuthenticator": "設定驗證器應用程式",
+    "useEmailCodes": "改用電郵驗證碼",
+    "openWebsite": "改於網站設定",
+    "couldNotOpenWebsite": "無法開啟網站.",
+    "recheck": "我已於網站完成設定",
+    "notSetUpYet": "此帳戶尚未設定兩步驗證登入.",
+    "authenticatorIntro": "將此帳戶加入驗證器應用程式，再輸入顯示的 6 位數代碼.",
+    "openAuthenticator": "開啟驗證器應用程式",
+    "noAuthenticatorApp": "搵唔到驗證器應用程式，請複製金鑰並手動加入.",
+    "keyHint": "冇應用程式開啟？複製此金鑰並手動加入：",
+    "copyKey": "複製金鑰",
+    "keyCopied": "金鑰已複製",
+    "codeLabel": "6 位數代碼",
+    "verify": "驗證並開啟",
+    "doneIntro": "兩步驗證登入已開啟。請儲存復原代碼，代碼只會顯示一次.",
+    "sessionNotSaved": "應用程式無法保留您的登入狀態，之後會要求您用代碼重新登入.",
+    "copyCodes": "複製復原代碼",
+    "codesCopied": "復原代碼已複製",
+    "continue": "繼續",
+    "failed": "出咗問題，請再試."
+  },
+  "mealCopy": {
+    "unconfirmed": "確認唔到複製",
+    "retryTitle": "重試原本嗰次複製？",
+    "now": "用目前時間",
+    "times": "保留原本時間",
+    "warning": "原本嗰次複製可能已經儲存咗。可以安全咁重試，或者用而家嘅選擇開一份新複製。新複製會再加一份份量.",
+    "legacyTitle": "偵測到較舊嘅伺服器",
+    "legacy": "呢個伺服器可能只複製到你選擇嘅一部分。重試可能會加多咗重複項目。再複製之前，先睇一睇日誌.",
+    "all": "全部餐次",
+    "retry": "重試原本嗰次複製",
+    "new": "開新嘅複製",
+    "continue": "繼續",
+    "replayed": "已經儲存咗，冇再加到新項目.",
+    "result": "已複製 {{copied}} · 略過 {{skipped}} 個空白",
+    "uncertain": "睇一睇你嘅日誌，或者重試原本嗰次複製."
+  },
+  "shoppingList": {
+    "title": "購物清單",
+    "addPlaceholder": "加一項，例如 2 公升牛奶",
+    "addLabel": "加一項",
+    "add": "加入",
+    "loadError": "載入唔到購物清單",
+    "empty": "冇嘢要買。喺呢度加項目，或者去食譜頁面加入.",
+    "inBasket": "籃入面（{{number}}）",
+    "clearTicked": "清除已打勾",
+    "clearAll": "清空清單",
+    "clearAllTitle": "清空清單？",
+    "clearAllMessage": "每一行都會刪除，唔理有冇打勾.",
+    "fromRecipe": "為 {{recipe}}",
+    "remove": "刪除 {{name}}",
+    "addRecipe": "將材料加入購物清單",
+    "addedRecipe": "已加入你嘅購物清單",
+    "errors": {
+      "full": "你嘅購物清單滿咗.",
+      "generic": "改唔到購物清單."
+    }
+  },
+  "fastingLiveTimer": {
+    "title": "斷食",
+    "goalAt": "目標時間 {{time}}"
+  },
+  "seasonal": {
+    "posterLabel": "SparkyFitness 祝你聖誕快樂、新年快樂"
+  },
+  "yearInReview": {
+    "summarySleep": "平均睡眠",
+    "volume": "舉起 {{amount}}",
+    "distance": "完成 {{amount}}",
+    "bestMonth": "最佳月份：{{month}}",
+    "favouriteWeekday": "最鍾意嘅日子：{{day}}",
+    "topFoods": "記錄最多",
+    "summary": "你嘅年度數字",
+    "summaryVolume": "舉起重量",
+    "summaryDistance": "距離",
+    "summaryStreak": "最長連續",
+    "summaryFoodDays": "有記錄食物嘅日數",
+    "summarySteps": "步數",
+    "previousYear": "上一年",
+    "nextYear": "下一年",
+    "open": "年度回顧",
+    "title": "你嘅 {{year}}",
+    "titleSoFar": "你 {{year}} 年至今",
+    "description": "你今年嘅運動、連續紀錄、食物、步數同睡眠",
+    "loadError": "載入唔到你嘅年度資料.",
+    "empty": "今年仲未記錄夠.",
+    "previous": "上一頁",
+    "next": "下一頁",
+    "cardTitle": "你嘅 {{year}} 回顧",
+    "dismiss": "關閉",
+    "workouts": "運動",
+    "workoutsLabel_other": "次運動記錄",
+    "activeHours_other": "{{hours}} 小時活動",
+    "consistency": "持續度",
+    "streakLabel_other": "日連續，你嘅最長紀錄",
+    "trainedDays_other": "你喺 {{count}} 日有訓練",
+    "favourites": "最愛動作",
+    "onDays_other": "於 {{count}} 日",
+    "food": "食物日誌",
+    "foodLabel_other": "日有記錄食物",
+    "stepsAndSleep": "步數同睡眠",
+    "stepsLabel_other": "步",
+    "hoursMinutes": "{{hours}} 小時 {{minutes}} 分",
+    "sleepLabel": "平均睡眠",
+    "cardHint": "撳一下睇"
   }
 }

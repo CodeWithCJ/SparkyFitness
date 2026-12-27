@@ -26,6 +26,20 @@ export interface WorkoutClockWindow {
 }
 
 /**
+ * True for a daily calorie total ("Active Calories", "Resting Calories") that
+ * some providers log as an exercise entry. It is not a workout, so heart rate
+ * readings are never matched to it.
+ */
+export function isCalorieAggregateEntry(
+  name: string | null | undefined
+): boolean {
+  const lower = String(name ?? '').toLowerCase();
+  return (
+    lower.includes('active calories') || lower.includes('resting calories')
+  );
+}
+
+/**
  * The wall-clock span a workout covers: `entry_time` on `entry_date` in the
  * zone it was recorded in, for `duration_minutes`. Null without a start time
  * or a duration.

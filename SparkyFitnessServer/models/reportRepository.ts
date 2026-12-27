@@ -3,7 +3,7 @@ import {
   addDays,
   baselineStats,
   classifyActivitySport,
-  isCalorieLinkWorkoutSource,
+  calorieLinkSideOf,
   muscularLoad,
   skinTemperatureReadings,
 } from '@workspace/shared';
@@ -19,10 +19,12 @@ import {
   plannedEntryEditedSql,
   plannedSessionJsonSql,
 } from '../utils/plannedEntrySql.js';
+import { CHECK_IN_SOURCES_SQL } from './measurementSourceRepository.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
 import { SPORT_DETAIL_LATERAL_SQL } from './activityDetailsRepository.js';
 import {
   effectiveLinkSql,
+  supersededSetsSql,
   isLinkLoggedEntry,
 } from '../utils/exerciseLoadSql.js';
 import {
@@ -397,7 +399,7 @@ async function getMeasurementData(
   const client = await getClient(userId); // User-specific operation
   try {
     const result = await client.query(
-      "SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS entry_date, weight, neck, waist, hips, steps, height, body_fat_percentage, muscle_mass_kg, bone_mass_kg, body_water_percentage, bmr, resting_heart_rate FROM check_in_measurements WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3 ORDER BY entry_date",
+      `SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS entry_date, weight, neck, waist, hips, steps, height, body_fat_percentage, muscle_mass_kg, bone_mass_kg, body_water_percentage, bmr, resting_heart_rate, ${CHECK_IN_SOURCES_SQL} FROM check_in_measurements WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3 ORDER BY entry_date`,
       [userId, startDate, endDate]
     );
     return result.rows;
@@ -655,6 +657,8 @@ async function getExerciseEntries(
               SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.distance, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at
               FROM exercise_entry_sets ees
               WHERE ees.exercise_entry_id = ee.id
+                -- Sets the other side of a calorie link already provides.
+                AND NOT ${supersededSetsSql('ee')}
             ) AS set_data
            ), '[]'::json
          ) AS sets,
@@ -965,32 +969,36 @@ interface TrainingLoadSessionRow {
 interface LinkableLoadSession extends TrainingLoadSessionRow {
   source: string | null;
   calorieLinkId: string | null;
-  /** `calorie_link_role` of a link between two synced workouts. */
+  /** `calorie_link_role`, stored when the source alone cannot tell the sides apart. */
   calorieLinkRole?: string | null;
+  linkSupplies?: string[] | null;
 }
 
 /**
- * A watch's whole-workout summary and the lifting exercises the user logged
- * inside it (same calorie_link_id, same day) are one session. They become one
- * entry: the synced side's minutes and heart rate, counted once, plus a
- * muscular part, so the load picks whichever says more. A synced session can
- * be several entries (Garmin stores a strength workout as one per exercise,
- * all linked), so the synced side is added up first: minutes and time in zone
- * summed, average heart rate weighted by minutes, sets summed. The muscular
- * part is the larger of that synced set total and the logged lifts' total,
- * never both added. The two sides are told apart the way calorie linking does
- * (`isCalorieLinkWorkoutSource`: app-logged and Hevy entries are the logged
- * side). Only logged entries that survived the query's own filters (a
- * positive length) and carry lifting sets are folded in; without one, the
- * synced entries count on their own as before. Lifts merge only with synced
- * entries of their own day, so a day's load never depends on the range asked
- * for, and the result does not depend on the order of the rows.
+ * A watch's whole-workout summary and what the user logged of the same
+ * workout (same calorie_link_id, same day) are one session, with or without
+ * sets. They become one entry: the synced side's minutes and heart rate,
+ * counted once, plus a muscular part, so the load picks whichever says more.
+ * A synced session can be several entries (Garmin stores a strength workout
+ * as one per exercise, all linked), so the synced side is added up first:
+ * minutes and time in zone summed, average heart rate weighted by minutes,
+ * sets summed. The muscular part is the larger of that synced set total and
+ * the logged lifts' total, never both added. The two sides are told apart the
+ * way calorie linking does (shared `calorieLinkSideOf`: the stored role, else
+ * app-logged and Hevy entries are the logged side). Only logged entries that
+ * survived the query's own filters (a positive length) are folded in; without
+ * one, the synced entries count on their own. Logged entries merge only with
+ * synced entries of their own day, so a day's load never depends on the range
+ * asked for, and the result does not depend on the order of the rows.
  */
 function mergeLinkedWatchSessions(
   allSessions: LinkableLoadSession[]
 ): TrainingLoadSessionRow[] {
-  // Two synced workouts linked to each other (the same run from two sources)
-  // are one session: the primary side is dropped when its secondary is there.
+  // Two copies of one workout from two sources are one session: the primary
+  // side is dropped when its secondary is there, unless it carries the lifts,
+  // which are folded into the secondary below.
+  const carriesLifts = (s: LinkableLoadSession) =>
+    typeof s.muscularLoad === 'number' && s.muscularLoad > 0;
   const secondaryKeys = new Set(
     allSessions
       .filter(
@@ -998,65 +1006,88 @@ function mergeLinkedWatchSessions(
       )
       .map((s) => `${s.calorieLinkId}|${s.day}`)
   );
-  const primaryByKey = new Map<string, LinkableLoadSession>();
+  const linkedSides = new Map<
+    string,
+    { primary: LinkableLoadSession[]; secondary: LinkableLoadSession[] }
+  >();
   for (const s of allSessions) {
-    if (s.calorieLinkRole === 'primary' && s.calorieLinkId !== null) {
-      primaryByKey.set(`${s.calorieLinkId}|${s.day}`, s);
-    }
+    const role = s.calorieLinkRole;
+    if (s.calorieLinkId === null) continue;
+    if (role !== 'primary' && role !== 'secondary') continue;
+    const key = `${s.calorieLinkId}|${s.day}`;
+    const sides = linkedSides.get(key) ?? { primary: [], secondary: [] };
+    sides[role].push(s);
+    linkedSides.set(key, sides);
   }
-  const sessions = allSessions
-    .filter(
-      (s) =>
-        !(
-          s.calorieLinkRole === 'primary' &&
-          s.calorieLinkId !== null &&
-          secondaryKeys.has(`${s.calorieLinkId}|${s.day}`)
-        )
-    )
-    .map((s) => {
-      // The kept side takes the dropped side's heart rate when it has none.
-      const primary =
-        s.calorieLinkRole === 'secondary' && s.calorieLinkId !== null
-          ? primaryByKey.get(`${s.calorieLinkId}|${s.day}`)
-          : undefined;
-      const usableHeartRate = (x: LinkableLoadSession) =>
-        (x.zoneSeconds?.length ?? 0) > 0 ||
-        (x.avgHeartRate !== null && x.avgHeartRate > 0);
-      if (
-        primary === undefined ||
-        usableHeartRate(s) ||
-        !usableHeartRate(primary)
-      ) {
-        return s;
-      }
-      return {
-        ...s,
-        zoneSeconds: primary.zoneSeconds,
-        avgHeartRate: primary.avgHeartRate,
-      };
+  // The kept side takes the dropped side's time and heart rate when the link
+  // says that side supplies them, or heart rate when it has none. Each side is
+  // added up first, so a side of several entries is counted once.
+  const overridden = new Map<string, LinkableLoadSession>();
+  for (const [key, { primary, secondary }] of linkedSides) {
+    if (primary.length === 0 || secondary.length === 0) continue;
+    const takesTime = suppliesGroup(primary, 'route');
+    const takesHeartRate =
+      primary.some(hasLoadHeartRate) &&
+      (suppliesGroup(primary, 'heart_rate') ||
+        !secondary.some(hasLoadHeartRate));
+    if (!takesTime && !takesHeartRate) continue;
+    const kept = combineLinkedSession(secondary, []);
+    const durationMinutes = takesTime
+      ? totalMinutes(primary)
+      : kept.durationMinutes;
+    overridden.set(key, {
+      ...secondary[0]!,
+      ...kept,
+      durationMinutes,
+      ...(takesHeartRate
+        ? {
+            uncoveredHeartRate: null,
+            ...combinedHeartRate(primary, durationMinutes),
+          }
+        : {}),
     });
+  }
+  const replaced = new Set<string>();
+  const sessions = allSessions.flatMap((s) => {
+    const key = `${s.calorieLinkId}|${s.day}`;
+    if (
+      s.calorieLinkRole === 'primary' &&
+      !carriesLifts(s) &&
+      s.calorieLinkId !== null &&
+      secondaryKeys.has(key)
+    ) {
+      return [];
+    }
+    const combined =
+      s.calorieLinkRole === 'secondary' ? overridden.get(key) : undefined;
+    if (combined === undefined) return [s];
+    if (replaced.has(key)) return [];
+    replaced.add(key);
+    return [combined];
+  });
   const groupKey = (s: LinkableLoadSession) =>
     s.calorieLinkId === null ? null : `${s.calorieLinkId}|${s.day}`;
   const isLoggedSide = (s: LinkableLoadSession) =>
-    isCalorieLinkWorkoutSource(s.source);
-  const isLift = (s: LinkableLoadSession) =>
-    isLoggedSide(s) && typeof s.muscularLoad === 'number' && s.muscularLoad > 0;
+    calorieLinkSideOf({
+      source: s.source,
+      calorie_link_role: s.calorieLinkRole,
+    }) === 'manual';
 
   const groups = new Map<
     string,
-    { lifts: LinkableLoadSession[]; synced: LinkableLoadSession[] }
+    { logged: LinkableLoadSession[]; synced: LinkableLoadSession[] }
   >();
   for (const s of sessions) {
     const key = groupKey(s);
     if (key === null) continue;
-    const group = groups.get(key) ?? { lifts: [], synced: [] };
-    if (isLift(s)) group.lifts.push(s);
-    else if (!isLoggedSide(s)) group.synced.push(s);
+    const group = groups.get(key) ?? { logged: [], synced: [] };
+    if (isLoggedSide(s)) group.logged.push(s);
+    else group.synced.push(s);
     groups.set(key, group);
   }
   const mergedKeys = new Set(
     [...groups]
-      .filter(([, g]) => g.lifts.length > 0 && g.synced.length > 0)
+      .filter(([, g]) => g.logged.length > 0 && g.synced.length > 0)
       .map(([key]) => key)
   );
 
@@ -1065,21 +1096,26 @@ function mergeLinkedWatchSessions(
   for (const s of sessions) {
     const key = groupKey(s);
     const group = key === null ? undefined : groups.get(key);
-    const merges =
-      key !== null &&
-      group !== undefined &&
-      mergedKeys.has(key) &&
-      (group.lifts.includes(s) || group.synced.includes(s));
-    if (!merges || group === undefined || key === null) {
+    if (key === null || group === undefined || !mergedKeys.has(key)) {
       out.push(toLoadSessionRow(s));
       continue;
     }
     if (emitted.has(key)) continue;
     emitted.add(key);
-    out.push(combineLinkedSession(group.synced, group.lifts));
+    out.push(combineLinkedSession(group.synced, group.logged));
   }
   return out;
 }
+
+const hasLoadHeartRate = (s: LinkableLoadSession) =>
+  (s.zoneSeconds?.length ?? 0) > 0 ||
+  (s.avgHeartRate !== null && s.avgHeartRate > 0);
+
+const suppliesGroup = (entries: LinkableLoadSession[], group: string) =>
+  entries.some((s) => s.linkSupplies?.includes(group) === true);
+
+const totalMinutes = (entries: LinkableLoadSession[]) =>
+  entries.reduce((sum, s) => sum + s.durationMinutes, 0);
 
 function toLoadSessionRow(s: LinkableLoadSession): TrainingLoadSessionRow {
   return {
@@ -1087,6 +1123,9 @@ function toLoadSessionRow(s: LinkableLoadSession): TrainingLoadSessionRow {
     durationMinutes: s.durationMinutes,
     avgHeartRate: s.avgHeartRate,
     zoneSeconds: s.zoneSeconds,
+    ...(s.uncoveredHeartRate
+      ? { uncoveredHeartRate: s.uncoveredHeartRate }
+      : {}),
     muscularLoad: s.muscularLoad,
     effortAssumed: s.effortAssumed,
   };
@@ -1127,13 +1166,18 @@ function combinedHeartRate(
   const zonesCoverSession =
     zoneMinutes >= durationMinutes * ZONES_COVER_SESSION_SHARE;
   const zoneSeconds = recordedZones.length > 0 ? recordedZones : null;
-  const uncoveredHeartRate =
-    zoneSeconds !== null && !zonesCoverSession && uncoveredEntries.length > 0
-      ? uncoveredEntries.map((s) => ({
+  // An entry that was itself combined keeps what its zones left uncovered.
+  const uncovered = [
+    ...entries.flatMap((s) => s.uncoveredHeartRate ?? []),
+    ...(zonesCoverSession
+      ? []
+      : uncoveredEntries.map((s) => ({
           minutes: s.durationMinutes,
           bpm: s.avgHeartRate ?? 0,
-        }))
-      : null;
+        }))),
+  ];
+  const uncoveredHeartRate =
+    zoneSeconds !== null && uncovered.length > 0 ? uncovered : null;
   const withHr = entries.filter(
     (s) => s.avgHeartRate !== null && s.avgHeartRate > 0
   );
@@ -1151,22 +1195,31 @@ function combinedHeartRate(
   return { zoneSeconds, avgHeartRate, uncoveredHeartRate };
 }
 
-/** One session from a link's synced entries and the lifts logged inside it. */
+/** One session from a link's synced entries and the entries logged in the app. */
 function combineLinkedSession(
   synced: LinkableLoadSession[],
-  lifts: LinkableLoadSession[]
+  logged: LinkableLoadSession[]
 ): TrainingLoadSessionRow {
-  const durationMinutes = synced.reduce((sum, s) => sum + s.durationMinutes, 0);
-  // Heart rate comes from the synced side; when it recorded none (a Garmin
-  // strength upload without a strap), the logged lifts' own heart rate from
-  // a paired watch is used instead. One side only, so it counts once.
-  const syncedHr = combinedHeartRate(synced, durationMinutes);
+  // Links without stored roles keep their choice on the logged entries. A
+  // link with roles was already settled before this, side against side.
+  const chosen = logged.filter((s) => !s.calorieLinkRole);
+  const durationMinutes = totalMinutes(
+    suppliesGroup(chosen, 'route') ? chosen : synced
+  );
+  // Heart rate comes from the synced side unless the link gives it to the
+  // logged one. When that side recorded none (a Garmin strength upload
+  // without a strap), the other's is used. One side only, so it counts once.
+  const loggedSupplies = suppliesGroup(chosen, 'heart_rate');
+  const preferred = combinedHeartRate(
+    loggedSupplies ? logged : synced,
+    durationMinutes
+  );
   const { zoneSeconds, avgHeartRate, uncoveredHeartRate } =
-    syncedHr.zoneSeconds !== null || syncedHr.avgHeartRate !== null
-      ? syncedHr
-      : combinedHeartRate(lifts, durationMinutes);
+    preferred.zoneSeconds !== null || preferred.avgHeartRate !== null
+      ? preferred
+      : combinedHeartRate(loggedSupplies ? synced : logged, durationMinutes);
   const syncedSets = synced.reduce((sum, s) => sum + (s.muscularLoad ?? 0), 0);
-  const loggedSets = lifts.reduce((sum, s) => sum + (s.muscularLoad ?? 0), 0);
+  const loggedSets = logged.reduce((sum, s) => sum + (s.muscularLoad ?? 0), 0);
   const loggedWins = loggedSets > syncedSets;
   return {
     day: synced[0]!.day,
@@ -1176,7 +1229,7 @@ function combineLinkedSession(
     ...(uncoveredHeartRate ? { uncoveredHeartRate } : {}),
     muscularLoad: loggedWins ? loggedSets : syncedSets > 0 ? syncedSets : null,
     effortAssumed: loggedWins
-      ? lifts.some((s) => s.effortAssumed)
+      ? logged.some((s) => s.effortAssumed)
       : synced.some((s) => s.effortAssumed),
   };
 }
@@ -1192,12 +1245,13 @@ async function getTrainingLoadSessions(
       // A workout logged without a duration still has its sets: their timing
       // (seconds, per set) stands in for the length before the positive filter.
       `SELECT day, duration_minutes, avg_heart_rate, zone_seconds, sets, category,
-              source, calorie_link_id, calorie_link_role
+              source, calorie_link_id, calorie_link_role, link_supplies
        FROM (
          SELECT ee.entry_date,
                 ee.source,
                 ee.calorie_link_id,
                 ee.calorie_link_role,
+                ee.link_supplies,
                 TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS day,
                 ${ENTRY_DURATION_SQL} AS duration_minutes,
                 ee.avg_heart_rate,
@@ -1231,6 +1285,7 @@ async function getTrainingLoadSessions(
         source?: string | null;
         calorie_link_id?: string | null;
         calorie_link_role?: string | null;
+        link_supplies?: string[] | null;
       }): LinkableLoadSession => {
         const durationMinutes = Number(row.duration_minutes);
         const muscular =
@@ -1248,6 +1303,7 @@ async function getTrainingLoadSessions(
           source: row.source ?? null,
           calorieLinkId: row.calorie_link_id ?? null,
           calorieLinkRole: row.calorie_link_role ?? null,
+          linkSupplies: row.link_supplies ?? null,
         };
       }
     );
@@ -1812,7 +1868,14 @@ function dropLinkedLoggedRuns(
         Number(isRun(b)) - Number(isRun(a)) ||
         Number(a.logged) - Number(b.logged)
     )[0]!;
-    const others = rows.filter((c) => c !== keeper);
+    // Only the other side repeats it; a logged session's own entries all stay,
+    // while synced copies on one side collapse into one.
+    const bothSides = rows.some((c) => c.logged !== keeper.logged);
+    const others = rows.filter(
+      (c) =>
+        c !== keeper &&
+        (bothSides ? c.logged !== keeper.logged : !keeper.logged)
+    );
     for (const c of others) roleDropped.add(c);
     roleKeeper.set(keeper, others);
   }

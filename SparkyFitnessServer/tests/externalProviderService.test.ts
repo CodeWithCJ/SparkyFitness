@@ -498,6 +498,46 @@ describe('createExternalDataProvider - mutual exclusion', () => {
       expect.objectContaining({ user_id: VIEWER, is_public: false })
     );
   });
+
+  it('refuses a second Dexcom provider for the same user', async () => {
+    vi.mocked(
+      externalProviderRepository.userHasProviderOfType
+    ).mockResolvedValue(true);
+
+    await expectBadRequest(
+      externalProviderService.createExternalDataProvider(OWNER, {
+        provider_type: 'dexcom',
+        provider_name: 'Dexcom 2',
+        base_url: 'us',
+      }),
+      /already have a Dexcom provider/
+    );
+    expect(
+      externalProviderRepository.createExternalDataProvider
+    ).not.toHaveBeenCalled();
+  });
+
+  it('answers the same when a concurrent save won and the index refuses the row', async () => {
+    vi.mocked(
+      externalProviderRepository.userHasProviderOfType
+    ).mockResolvedValue(false);
+    vi.mocked(
+      externalProviderRepository.createExternalDataProvider
+    ).mockRejectedValueOnce(
+      Object.assign(new Error('duplicate key'), {
+        code: '23505',
+        constraint: 'uq_external_data_providers_user_dexcom',
+      })
+    );
+
+    await expectBadRequest(
+      externalProviderService.createExternalDataProvider(OWNER, {
+        provider_type: 'dexcom',
+        provider_name: 'Dexcom 2',
+      }),
+      /already have a Dexcom provider/
+    );
+  });
 });
 
 describe('updateExternalDataProvider - mutual exclusion + invalidation', () => {

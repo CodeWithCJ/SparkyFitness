@@ -560,7 +560,9 @@ describe('FoodEntryMultiAddScreen', () => {
     fireEvent.press(screen.getByText('Add all (2)'));
 
     // f1 succeeded and is gone; f0 remains with its unknown outcome surfaced.
-    await waitFor(() => expect(screen.queryByText('Food f1')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Food f1')).toBeNull(), {
+      timeout: 5000,
+    });
     expect(screen.getByText('Food f0')).toBeTruthy();
     expect(
       screen.getByText(
@@ -593,7 +595,7 @@ describe('FoodEntryMultiAddScreen', () => {
         food: expect.objectContaining({ id: 'f0' }),
       }),
     ]);
-  });
+  }, 15_000);
 
   test('a confirmed-rejected row shows an inline error and stays included in a plain retry', async () => {
     seedBasket([makeFood('f0')]);

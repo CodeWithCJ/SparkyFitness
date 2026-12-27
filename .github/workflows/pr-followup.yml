@@ -13,7 +13,7 @@ name: PR Follow-up
 # GitHub runs schedules on a best-effort basis and drops runs under load, worst at the
 # top of the hour, so the full sweep is offset from :00 and each PR is also re-checked
 # on its own activity:
-#   - a CI Tests, PR Checks or PR Review Activity run finishes (workflow_run runs from
+#   - a CI, PR Checks, review activity or Actions security run finishes (workflow_run runs from
 #     the default branch with this file's permissions, also for fork PRs; it looks only
 #     at the open PRs whose head is the finished run's commit). PR Review Activity is a
 #     no-op relay for reviews and review-thread replies, which on fork PRs only get a
@@ -29,7 +29,7 @@ on:
   schedule:
     - cron: '7,22,37,52 * * * *' # every 15 minutes, away from the top of the hour
   workflow_run:
-    workflows: ['CI Tests', 'PR Checks', 'PR Review Activity']
+    workflows: ['CI Tests', 'PR Checks', 'PR Review Activity', 'GitHub Actions security']
     types: [completed]
   issue_comment:
     types: [created]
@@ -47,12 +47,7 @@ on:
         required: false
         default: ''
 
-permissions:
-  contents: read
-  actions: read
-  pull-requests: write
-  issues: write
-  statuses: write
+permissions: {}
 
 # One queue per target: a pending run for one PR never replaces a pending run for another.
 concurrency:
@@ -62,6 +57,12 @@ concurrency:
 jobs:
   followup:
     name: Remind authors and draft inactive PRs
+    permissions:
+      contents: read
+      actions: read # Inspect CI runs.
+      pull-requests: write # Convert inactive PRs to drafts.
+      issues: write # Manage comments and labels.
+      statuses: write # Report PR Readiness.
     if: >-
       github.repository == 'CodeWithCJ/SparkyFitness' &&
       github.ref_name == github.event.repository.default_branch &&
@@ -79,7 +80,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out follow-up rules
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false

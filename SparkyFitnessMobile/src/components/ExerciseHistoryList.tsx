@@ -12,6 +12,7 @@ import type {
   EnergyUnit,
 } from '@workspace/shared';
 import {
+  entryCaloriesCounted,
   isBodyweightModality,
   isCardioModality,
   isWeightDistanceModality,
@@ -210,10 +211,7 @@ const formatEntrySummary = (
     (sum, e) => sum + (e.duration_minutes ?? 0),
     0
   );
-  const calories = entries.reduce(
-    (sum, e) => sum + (e.calories_burned ?? 0),
-    0
-  );
+  const calories = entries.reduce((sum, e) => sum + entryCaloriesCounted(e), 0);
   const parts: string[] = [];
   if (duration > 0) parts.push(`${Math.round(duration)} min`);
   if (calories > 0)

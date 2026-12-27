@@ -41,7 +41,10 @@ export async function confirmTwoFactorFlag(
   }
 }
 
-/** `hooks.after` in the Better Auth options: see `withNewSessionToken`. */
+/**
+ * `hooks.after` in the Better Auth options: spends a recovery code that passed
+ * the two-factor step, and see `withNewSessionToken`.
+ */
 export const putNewSessionTokenInTotpAnswer = createAuthMiddleware(
   async (ctx) => {
     if (ctx.path !== '/two-factor/verify-totp') return;

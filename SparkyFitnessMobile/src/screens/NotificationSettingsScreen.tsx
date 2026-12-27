@@ -1,6 +1,10 @@
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import React, { useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, ScrollView, Text } from 'react-native';
+import { View, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
@@ -452,7 +456,7 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingBottom: insets.bottom + 80 + activeWorkoutBarPadding,
@@ -461,24 +465,26 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
           usesNativeHeader ? 'automatic' : 'never'
         }
       >
-        <SettingsRow
-          title={t('notificationSettings.allow', {
-            defaultValue: 'Allow Notifications',
-          })}
-          subtitle={t('notificationSettings.allowSubtitle', {
-            defaultValue: 'Master switch for all alerts from SparkyFitness.',
-          })}
-          subtitleNumberOfLines={0}
-          rightAccessory={
-            <Switch
-              accessibilityLabel={t('notificationSettings.allow', {
-                defaultValue: 'Allow Notifications',
-              })}
-              value={notificationsEnabled}
-              onValueChange={handleNotificationsToggle}
-            />
-          }
-        />
+        <SettingsTarget id="allowNotifications" spaced>
+          <SettingsRow
+            title={t('notificationSettings.allow', {
+              defaultValue: 'Allow Notifications',
+            })}
+            subtitle={t('notificationSettings.allowSubtitle', {
+              defaultValue: 'Master switch for all alerts from SparkyFitness.',
+            })}
+            subtitleNumberOfLines={0}
+            rightAccessory={
+              <Switch
+                accessibilityLabel={t('notificationSettings.allow', {
+                  defaultValue: 'Allow Notifications',
+                })}
+                value={notificationsEnabled}
+                onValueChange={handleNotificationsToggle}
+              />
+            }
+          />
+        </SettingsTarget>
 
         <NotificationPermissionBanner ref={bannerRef} />
 
@@ -486,67 +492,76 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
           <SettingsRowGroup
             title={t('notificationSettings.alerts', { defaultValue: 'Alerts' })}
           >
-            <SettingsRow
-              title={t('notificationSettings.restTimer', {
-                defaultValue: 'Rest Timer',
-              })}
-              subtitle={t('notificationSettings.restTimerSubtitle', {
-                defaultValue:
-                  'Alert when a rest period ends, even in the background.',
-              })}
-              subtitleNumberOfLines={0}
-              rightAccessory={
-                <Switch
-                  accessibilityLabel={t('notificationSettings.restTimer', {
-                    defaultValue: 'Rest Timer',
+            <SettingsTarget id="restTimerAlert">
+              <SettingsRow
+                title={t('notificationSettings.restTimer', {
+                  defaultValue: 'Rest Timer',
+                })}
+                subtitle={t('notificationSettings.restTimerSubtitle', {
+                  defaultValue:
+                    'Alert when a rest period ends, even in the background.',
+                })}
+                subtitleNumberOfLines={0}
+                rightAccessory={
+                  <Switch
+                    accessibilityLabel={t('notificationSettings.restTimer', {
+                      defaultValue: 'Rest Timer',
+                    })}
+                    value={restTimerNotificationsEnabled}
+                    onValueChange={(value) =>
+                      void setRestTimerNotificationsEnabled(value)
+                    }
+                  />
+                }
+              />
+            </SettingsTarget>
+            {fastingOn && (
+              <SettingsTarget id="fastingGoals">
+                <SettingsRow
+                  title={t('notificationSettings.fastingGoals', {
+                    defaultValue: 'Fasting Goals',
                   })}
-                  value={restTimerNotificationsEnabled}
-                  onValueChange={(value) =>
-                    void setRestTimerNotificationsEnabled(value)
+                  subtitle={t('notificationSettings.fastingGoalsSubtitle', {
+                    defaultValue: 'Alert when you reach your fasting goal.',
+                  })}
+                  subtitleNumberOfLines={0}
+                  rightAccessory={
+                    <Switch
+                      accessibilityLabel={t(
+                        'notificationSettings.fastingGoals',
+                        {
+                          defaultValue: 'Fasting Goals',
+                        }
+                      )}
+                      value={fastingGoalNotificationsEnabled}
+                      onValueChange={setFastingGoalNotificationsEnabled}
+                    />
                   }
                 />
-              }
-            />
-            {fastingOn && (
-              <SettingsRow
-                title={t('notificationSettings.fastingGoals', {
-                  defaultValue: 'Fasting Goals',
-                })}
-                subtitle={t('notificationSettings.fastingGoalsSubtitle', {
-                  defaultValue: 'Alert when you reach your fasting goal.',
-                })}
-                subtitleNumberOfLines={0}
-                rightAccessory={
-                  <Switch
-                    accessibilityLabel={t('notificationSettings.fastingGoals', {
-                      defaultValue: 'Fasting Goals',
-                    })}
-                    value={fastingGoalNotificationsEnabled}
-                    onValueChange={setFastingGoalNotificationsEnabled}
-                  />
-                }
-              />
+              </SettingsTarget>
             )}
             {fastingOn && (
-              <SettingsRow
-                title={t('notificationSettings.fastingLiveTimer', {
-                  defaultValue: 'Fasting Timer',
-                })}
-                subtitle={t('notificationSettings.fastingLiveTimerSubtitle', {
-                  defaultValue: 'Show a live timer while you are fasting.',
-                })}
-                subtitleNumberOfLines={0}
-                rightAccessory={
-                  <Switch
-                    accessibilityLabel={t(
-                      'notificationSettings.fastingLiveTimer',
-                      { defaultValue: 'Fasting Timer' }
-                    )}
-                    value={fastingLiveTimerEnabled}
-                    onValueChange={setFastingLiveTimerEnabled}
-                  />
-                }
-              />
+              <SettingsTarget id="fastingTimer">
+                <SettingsRow
+                  title={t('notificationSettings.fastingLiveTimer', {
+                    defaultValue: 'Fasting Timer',
+                  })}
+                  subtitle={t('notificationSettings.fastingLiveTimerSubtitle', {
+                    defaultValue: 'Show a live timer while you are fasting.',
+                  })}
+                  subtitleNumberOfLines={0}
+                  rightAccessory={
+                    <Switch
+                      accessibilityLabel={t(
+                        'notificationSettings.fastingLiveTimer',
+                        { defaultValue: 'Fasting Timer' }
+                      )}
+                      value={fastingLiveTimerEnabled}
+                      onValueChange={setFastingLiveTimerEnabled}
+                    />
+                  }
+                />
+              </SettingsTarget>
             )}
           </SettingsRowGroup>
         )}
@@ -565,120 +580,133 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
               defaultValue: 'Medications',
             })}
           >
-            <SettingsRow
-              title={t('notificationSettings.medicationReminders', {
-                defaultValue: 'Medication Reminders',
-              })}
-              subtitle={t('notificationSettings.medicationRemindersSubtitle', {
-                defaultValue: 'Reminders for scheduled medications.',
-              })}
-              subtitleNumberOfLines={0}
-              rightAccessory={
-                <Switch
-                  accessibilityLabel={t(
-                    'notificationSettings.medicationReminders',
-                    { defaultValue: 'Medication Reminders' }
-                  )}
-                  value={medicationRemindersEnabled}
-                  onValueChange={handleMedicationRemindersToggle}
-                />
-              }
-            />
-            {medicationRemindersEnabled && (
+            <SettingsTarget id="medicationReminders">
               <SettingsRow
-                title={t('notificationSettings.repeatReminders', {
-                  defaultValue: 'Repeat Reminders',
-                })}
-                subtitle={t('notificationSettings.repeatRemindersSubtitle', {
-                  defaultValue:
-                    'Repeat each reminder every 10 minutes, up to 3 times, until the dose is logged.',
-                })}
-                subtitleNumberOfLines={0}
-                rightAccessory={
-                  <Switch
-                    accessibilityLabel={t(
-                      'notificationSettings.repeatReminders',
-                      { defaultValue: 'Repeat Reminders' }
-                    )}
-                    value={medicationReminderRepeats}
-                    onValueChange={setMedicationReminderRepeats}
-                  />
-                }
-              />
-            )}
-            {medicationRemindersEnabled && (
-              <SettingsRow
-                title={t('notificationSettings.hideMedicationNames', {
-                  defaultValue: 'Hide Medication Names',
+                title={t('notificationSettings.medicationReminders', {
+                  defaultValue: 'Medication Reminders',
                 })}
                 subtitle={t(
-                  'notificationSettings.hideMedicationNamesSubtitle',
+                  'notificationSettings.medicationRemindersSubtitle',
                   {
-                    defaultValue:
-                      'Show a generic reminder instead of the medication name and dose.',
+                    defaultValue: 'Reminders for scheduled medications.',
                   }
                 )}
                 subtitleNumberOfLines={0}
                 rightAccessory={
                   <Switch
                     accessibilityLabel={t(
-                      'notificationSettings.hideMedicationNames',
-                      { defaultValue: 'Hide Medication Names' }
+                      'notificationSettings.medicationReminders',
+                      { defaultValue: 'Medication Reminders' }
                     )}
-                    value={medicationReminderHideNames}
-                    onValueChange={setMedicationReminderHideNames}
+                    value={medicationRemindersEnabled}
+                    onValueChange={handleMedicationRemindersToggle}
                   />
                 }
               />
-            )}
+            </SettingsTarget>
             {medicationRemindersEnabled && (
-              <SettingsRow
-                title={t('notificationSettings.consolidateReminders', {
-                  defaultValue: 'Consolidate Reminders',
-                })}
-                subtitle={t(
-                  'notificationSettings.consolidateRemindersSubtitle',
-                  {
+              <SettingsTarget id="repeatReminders">
+                <SettingsRow
+                  title={t('notificationSettings.repeatReminders', {
+                    defaultValue: 'Repeat Reminders',
+                  })}
+                  subtitle={t('notificationSettings.repeatRemindersSubtitle', {
                     defaultValue:
-                      'Group medications scheduled for the same time into a single notification.',
-                  }
-                )}
-                subtitleNumberOfLines={0}
-                rightAccessory={
-                  <Switch
-                    accessibilityLabel={t(
-                      'notificationSettings.consolidateReminders',
-                      { defaultValue: 'Consolidate Reminders' }
-                    )}
-                    value={medicationReminderConsolidate}
-                    onValueChange={setMedicationReminderConsolidate}
-                  />
-                }
-              />
-            )}
-            {medicationRemindersEnabled && (
-              <SettingsRow
-                title={t('notificationSettings.medicationSnoozeInterval', {
-                  defaultValue: 'Remind In',
-                })}
-                subtitle={
-                  <View className="mt-2">
-                    <SegmentedControl
-                      segments={snoozeSegments}
-                      activeKey={
-                        String(
-                          medicationReminderSnoozeMinutes
-                        ) as SnoozeMinutesKey
-                      }
-                      onSelect={(key) =>
-                        setMedicationReminderSnoozeMinutes(
-                          Number(key) as MedicationReminderSnoozeMinutes
-                        )
-                      }
+                      'Repeat each reminder every 10 minutes, up to 3 times, until the dose is logged.',
+                  })}
+                  subtitleNumberOfLines={0}
+                  rightAccessory={
+                    <Switch
+                      accessibilityLabel={t(
+                        'notificationSettings.repeatReminders',
+                        { defaultValue: 'Repeat Reminders' }
+                      )}
+                      value={medicationReminderRepeats}
+                      onValueChange={setMedicationReminderRepeats}
                     />
-                  </View>
-                }
-              />
+                  }
+                />
+              </SettingsTarget>
+            )}
+            {medicationRemindersEnabled && (
+              <SettingsTarget id="hideMedicationNames">
+                <SettingsRow
+                  title={t('notificationSettings.hideMedicationNames', {
+                    defaultValue: 'Hide Medication Names',
+                  })}
+                  subtitle={t(
+                    'notificationSettings.hideMedicationNamesSubtitle',
+                    {
+                      defaultValue:
+                        'Show a generic reminder instead of the medication name and dose.',
+                    }
+                  )}
+                  subtitleNumberOfLines={0}
+                  rightAccessory={
+                    <Switch
+                      accessibilityLabel={t(
+                        'notificationSettings.hideMedicationNames',
+                        { defaultValue: 'Hide Medication Names' }
+                      )}
+                      value={medicationReminderHideNames}
+                      onValueChange={setMedicationReminderHideNames}
+                    />
+                  }
+                />
+              </SettingsTarget>
+            )}
+            {medicationRemindersEnabled && (
+              <SettingsTarget id="consolidateReminders">
+                <SettingsRow
+                  title={t('notificationSettings.consolidateReminders', {
+                    defaultValue: 'Consolidate Reminders',
+                  })}
+                  subtitle={t(
+                    'notificationSettings.consolidateRemindersSubtitle',
+                    {
+                      defaultValue:
+                        'Group medications scheduled for the same time into a single notification.',
+                    }
+                  )}
+                  subtitleNumberOfLines={0}
+                  rightAccessory={
+                    <Switch
+                      accessibilityLabel={t(
+                        'notificationSettings.consolidateReminders',
+                        { defaultValue: 'Consolidate Reminders' }
+                      )}
+                      value={medicationReminderConsolidate}
+                      onValueChange={setMedicationReminderConsolidate}
+                    />
+                  }
+                />
+              </SettingsTarget>
+            )}
+            {medicationRemindersEnabled && (
+              <SettingsTarget id="snoozeInterval">
+                <SettingsRow
+                  title={t('notificationSettings.medicationSnoozeInterval', {
+                    defaultValue: 'Remind In',
+                  })}
+                  subtitle={
+                    <View className="mt-2">
+                      <SegmentedControl
+                        segments={snoozeSegments}
+                        activeKey={
+                          String(
+                            medicationReminderSnoozeMinutes
+                          ) as SnoozeMinutesKey
+                        }
+                        onSelect={(key) =>
+                          setMedicationReminderSnoozeMinutes(
+                            Number(key) as MedicationReminderSnoozeMinutes
+                          )
+                        }
+                      />
+                    </View>
+                  }
+                />
+              </SettingsTarget>
             )}
           </SettingsRowGroup>
         )}
@@ -689,76 +717,101 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
               defaultValue: 'Hydration',
             })}
           >
-            <SettingsRow
-              title={t('notificationSettings.waterReminders', {
-                defaultValue: 'Water Reminders',
-              })}
-              subtitle={t('notificationSettings.waterRemindersSubtitle', {
-                defaultValue:
-                  "Remind you to drink when you haven't logged water in a while.",
-              })}
-              subtitleNumberOfLines={0}
-              rightAccessory={
-                <Switch
-                  accessibilityLabel={t('notificationSettings.waterReminders', {
-                    defaultValue: 'Water Reminders',
-                  })}
-                  value={waterReminderEnabled}
-                  onValueChange={handleWaterRemindersToggle}
-                />
+            <SettingsTarget
+              id="waterReminders"
+              standsInFor={
+                waterReminderEnabled
+                  ? []
+                  : [
+                      'waterReminderInterval',
+                      'waterReminderStart',
+                      'waterReminderEnd',
+                    ]
               }
-            />
-            {waterReminderEnabled && (
+            >
               <SettingsRow
-                title={t('notificationSettings.waterReminderInterval', {
-                  defaultValue: 'Remind After',
+                title={t('notificationSettings.waterReminders', {
+                  defaultValue: 'Water Reminders',
                 })}
-                subtitle={
-                  <View className="mt-2">
-                    <SegmentedControl
-                      segments={intervalSegments}
-                      activeKey={
-                        String(waterReminderIntervalHours) as IntervalKey
+                subtitle={t('notificationSettings.waterRemindersSubtitle', {
+                  defaultValue:
+                    "Remind you to drink when you haven't logged water in a while.",
+                })}
+                subtitleNumberOfLines={0}
+                rightAccessory={
+                  <Switch
+                    accessibilityLabel={t(
+                      'notificationSettings.waterReminders',
+                      {
+                        defaultValue: 'Water Reminders',
                       }
-                      onSelect={handleIntervalSelect}
-                    />
-                  </View>
+                    )}
+                    value={waterReminderEnabled}
+                    onValueChange={handleWaterRemindersToggle}
+                  />
                 }
               />
+            </SettingsTarget>
+            {waterReminderEnabled && (
+              <SettingsTarget id="waterReminderInterval">
+                <SettingsRow
+                  title={t('notificationSettings.waterReminderInterval', {
+                    defaultValue: 'Remind After',
+                  })}
+                  subtitle={
+                    <View className="mt-2">
+                      <SegmentedControl
+                        segments={intervalSegments}
+                        activeKey={
+                          String(waterReminderIntervalHours) as IntervalKey
+                        }
+                        onSelect={handleIntervalSelect}
+                      />
+                    </View>
+                  }
+                />
+              </SettingsTarget>
             )}
             {waterReminderEnabled && (
-              <SettingsRow
-                title={t('notificationSettings.waterReminderStart', {
-                  defaultValue: 'Start Time',
-                })}
-                onPress={() => startTimeSheetRef.current?.present()}
-                accessibilityLabel={t(
-                  'notificationSettings.waterReminderStartAccessibility',
-                  { defaultValue: 'Start time, {{time}}', time: startTimeLabel }
-                )}
-                rightAccessory={
-                  <Text className="text-sm text-text-secondary">
-                    {startTimeLabel}
-                  </Text>
-                }
-              />
+              <SettingsTarget id="waterReminderStart">
+                <SettingsRow
+                  title={t('notificationSettings.waterReminderStart', {
+                    defaultValue: 'Start Time',
+                  })}
+                  onPress={() => startTimeSheetRef.current?.present()}
+                  accessibilityLabel={t(
+                    'notificationSettings.waterReminderStartAccessibility',
+                    {
+                      defaultValue: 'Start time, {{time}}',
+                      time: startTimeLabel,
+                    }
+                  )}
+                  rightAccessory={
+                    <Text className="text-sm text-text-secondary">
+                      {startTimeLabel}
+                    </Text>
+                  }
+                />
+              </SettingsTarget>
             )}
             {waterReminderEnabled && (
-              <SettingsRow
-                title={t('notificationSettings.waterReminderEnd', {
-                  defaultValue: 'End Time',
-                })}
-                onPress={() => endTimeSheetRef.current?.present()}
-                accessibilityLabel={t(
-                  'notificationSettings.waterReminderEndAccessibility',
-                  { defaultValue: 'End time, {{time}}', time: endTimeLabel }
-                )}
-                rightAccessory={
-                  <Text className="text-sm text-text-secondary">
-                    {endTimeLabel}
-                  </Text>
-                }
-              />
+              <SettingsTarget id="waterReminderEnd">
+                <SettingsRow
+                  title={t('notificationSettings.waterReminderEnd', {
+                    defaultValue: 'End Time',
+                  })}
+                  onPress={() => endTimeSheetRef.current?.present()}
+                  accessibilityLabel={t(
+                    'notificationSettings.waterReminderEndAccessibility',
+                    { defaultValue: 'End time, {{time}}', time: endTimeLabel }
+                  )}
+                  rightAccessory={
+                    <Text className="text-sm text-text-secondary">
+                      {endTimeLabel}
+                    </Text>
+                  }
+                />
+              </SettingsTarget>
             )}
           </SettingsRowGroup>
         )}
@@ -769,25 +822,30 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
               defaultValue: 'Mood check-ins',
             })}
           >
-            <SettingsRow
-              title={t('notificationSettings.moodCheckinReminders', {
-                defaultValue: 'Check-in reminders',
-              })}
-              subtitle={t('notificationSettings.moodCheckinRemindersSubtitle', {
-                defaultValue: 'A daily nudge to log how you feel',
-              })}
-              subtitleNumberOfLines={0}
-              rightAccessory={
-                <Switch
-                  accessibilityLabel={t(
-                    'notificationSettings.moodCheckinReminders',
-                    { defaultValue: 'Check-in reminders' }
-                  )}
-                  value={checkinRemindersEnabled}
-                  onValueChange={handleCheckinRemindersToggle}
-                />
-              }
-            />
+            <SettingsTarget id="moodReminders">
+              <SettingsRow
+                title={t('notificationSettings.moodCheckinReminders', {
+                  defaultValue: 'Check-in reminders',
+                })}
+                subtitle={t(
+                  'notificationSettings.moodCheckinRemindersSubtitle',
+                  {
+                    defaultValue: 'A daily nudge to log how you feel',
+                  }
+                )}
+                subtitleNumberOfLines={0}
+                rightAccessory={
+                  <Switch
+                    accessibilityLabel={t(
+                      'notificationSettings.moodCheckinReminders',
+                      { defaultValue: 'Check-in reminders' }
+                    )}
+                    value={checkinRemindersEnabled}
+                    onValueChange={handleCheckinRemindersToggle}
+                  />
+                }
+              />
+            </SettingsTarget>
             {checkinRemindersEnabled && checkinReminderRows.rows}
           </SettingsRowGroup>
         )}
@@ -802,25 +860,27 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
               defaultValue: 'Oral care',
             })}
           >
-            <SettingsRow
-              title={t('notificationSettings.oralCareReminders', {
-                defaultValue: 'Brushing reminders',
-              })}
-              subtitle={t('notificationSettings.oralCareRemindersSubtitle', {
-                defaultValue: 'A daily nudge to brush your teeth',
-              })}
-              subtitleNumberOfLines={0}
-              rightAccessory={
-                <Switch
-                  accessibilityLabel={t(
-                    'notificationSettings.oralCareReminders',
-                    { defaultValue: 'Brushing reminders' }
-                  )}
-                  value={oralCareRemindersEnabled}
-                  onValueChange={handleOralCareRemindersToggle}
-                />
-              }
-            />
+            <SettingsTarget id="brushingReminders">
+              <SettingsRow
+                title={t('notificationSettings.oralCareReminders', {
+                  defaultValue: 'Brushing reminders',
+                })}
+                subtitle={t('notificationSettings.oralCareRemindersSubtitle', {
+                  defaultValue: 'A daily nudge to brush your teeth',
+                })}
+                subtitleNumberOfLines={0}
+                rightAccessory={
+                  <Switch
+                    accessibilityLabel={t(
+                      'notificationSettings.oralCareReminders',
+                      { defaultValue: 'Brushing reminders' }
+                    )}
+                    value={oralCareRemindersEnabled}
+                    onValueChange={handleOralCareRemindersToggle}
+                  />
+                }
+              />
+            </SettingsTarget>
             {oralCareRemindersEnabled && oralCareReminderRows.rows}
           </SettingsRowGroup>
         )}
@@ -835,25 +895,27 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
               defaultValue: 'Routines',
             })}
           >
-            <SettingsRow
-              title={t('notificationSettings.routineReminders', {
-                defaultValue: 'Routine reminders',
-              })}
-              subtitle={t('notificationSettings.routineRemindersSubtitle', {
-                defaultValue: "A reminder at each routine's scheduled times",
-              })}
-              subtitleNumberOfLines={0}
-              rightAccessory={
-                <Switch
-                  accessibilityLabel={t(
-                    'notificationSettings.routineReminders',
-                    { defaultValue: 'Routine reminders' }
-                  )}
-                  value={routineRemindersEnabled}
-                  onValueChange={handleRoutineRemindersToggle}
-                />
-              }
-            />
+            <SettingsTarget id="routineReminders">
+              <SettingsRow
+                title={t('notificationSettings.routineReminders', {
+                  defaultValue: 'Routine reminders',
+                })}
+                subtitle={t('notificationSettings.routineRemindersSubtitle', {
+                  defaultValue: "A reminder at each routine's scheduled times",
+                })}
+                subtitleNumberOfLines={0}
+                rightAccessory={
+                  <Switch
+                    accessibilityLabel={t(
+                      'notificationSettings.routineReminders',
+                      { defaultValue: 'Routine reminders' }
+                    )}
+                    value={routineRemindersEnabled}
+                    onValueChange={handleRoutineRemindersToggle}
+                  />
+                }
+              />
+            </SettingsTarget>
           </SettingsRowGroup>
         )}
 
@@ -863,29 +925,31 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
               defaultValue: 'Vaccines',
             })}
           >
-            <SettingsRow
-              title={t('notificationSettings.immunizationReminders', {
-                defaultValue: 'Vaccine reminders',
-              })}
-              subtitle={t(
-                'notificationSettings.immunizationRemindersSubtitle',
-                {
-                  defaultValue:
-                    'A reminder a week before a vaccine is due, and on the day',
+            <SettingsTarget id="vaccineReminders">
+              <SettingsRow
+                title={t('notificationSettings.immunizationReminders', {
+                  defaultValue: 'Vaccine reminders',
+                })}
+                subtitle={t(
+                  'notificationSettings.immunizationRemindersSubtitle',
+                  {
+                    defaultValue:
+                      'A reminder a week before a vaccine is due, and on the day',
+                  }
+                )}
+                subtitleNumberOfLines={0}
+                rightAccessory={
+                  <Switch
+                    accessibilityLabel={t(
+                      'notificationSettings.immunizationReminders',
+                      { defaultValue: 'Vaccine reminders' }
+                    )}
+                    value={immunizationRemindersEnabled}
+                    onValueChange={handleImmunizationRemindersToggle}
+                  />
                 }
-              )}
-              subtitleNumberOfLines={0}
-              rightAccessory={
-                <Switch
-                  accessibilityLabel={t(
-                    'notificationSettings.immunizationReminders',
-                    { defaultValue: 'Vaccine reminders' }
-                  )}
-                  value={immunizationRemindersEnabled}
-                  onValueChange={handleImmunizationRemindersToggle}
-                />
-              }
-            />
+              />
+            </SettingsTarget>
           </SettingsRowGroup>
         )}
 
@@ -895,28 +959,33 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
               defaultValue: 'Challenges',
             })}
           >
-            <SettingsRow
-              title={t('notificationSettings.challengeWeek', {
-                defaultValue: 'Week leader',
-              })}
-              subtitle={t('notificationSettings.challengeWeekSubtitle', {
-                defaultValue:
-                  'The last evening of each challenge week: who leads each weekly challenge you are in',
-              })}
-              subtitleNumberOfLines={0}
-              rightAccessory={
-                <Switch
-                  accessibilityLabel={t('notificationSettings.challengeWeek', {
-                    defaultValue: 'Week leader',
-                  })}
-                  value={challengeWeekNotificationsEnabled}
-                  onValueChange={handleChallengeWeekToggle}
-                />
-              }
-            />
+            <SettingsTarget id="challengeWeek">
+              <SettingsRow
+                title={t('notificationSettings.challengeWeek', {
+                  defaultValue: 'Week leader',
+                })}
+                subtitle={t('notificationSettings.challengeWeekSubtitle', {
+                  defaultValue:
+                    'The last evening of each challenge week: who leads each weekly challenge you are in',
+                })}
+                subtitleNumberOfLines={0}
+                rightAccessory={
+                  <Switch
+                    accessibilityLabel={t(
+                      'notificationSettings.challengeWeek',
+                      {
+                        defaultValue: 'Week leader',
+                      }
+                    )}
+                    value={challengeWeekNotificationsEnabled}
+                    onValueChange={handleChallengeWeekToggle}
+                  />
+                }
+              />
+            </SettingsTarget>
           </SettingsRowGroup>
         )}
-      </ScrollView>
+      </SettingsTargetScrollView>
 
       {checkinReminderRows.sheet}
       {oralCareReminderRows.sheet}

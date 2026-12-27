@@ -27,6 +27,7 @@ export const ssoProviderSchema = z.object({
   saml_config: z.string().nullable(),
   user_id: z.string().nullable(),
   organization_id: z.string().nullable(),
+  trust_email_verified: z.boolean().optional(),
 });
 
 export const ssoProviderInitializerSchema = z.object({
@@ -49,6 +50,7 @@ export const ssoProviderInitializerSchema = z.object({
   saml_config: z.string().optional().nullable(),
   user_id: z.string().optional().nullable(),
   organization_id: z.string().optional().nullable(),
+  trust_email_verified: z.boolean().optional(),
 });
 
 export const ssoProviderMutatorSchema = z.object({
@@ -71,6 +73,7 @@ export const ssoProviderMutatorSchema = z.object({
   saml_config: z.string().optional().nullable(),
   user_id: z.string().optional().nullable(),
   organization_id: z.string().optional().nullable(),
+  trust_email_verified: z.boolean().optional(),
 });
 
 export type SsoProvider = z.infer<typeof ssoProviderSchema>;

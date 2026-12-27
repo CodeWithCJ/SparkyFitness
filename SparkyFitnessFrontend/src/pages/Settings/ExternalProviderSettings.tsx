@@ -18,6 +18,7 @@ import ExternalProviderList from './ExternalProviderList';
 import GarminConnectSettings from './GarminConnectSettings';
 import { OpenFoodFactsContributionSettingsCard } from './OpenFoodFactsContributionSettingsCard';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import MeasurementSourcePriorityCard from './MeasurementSourcePriorityCard';
 import { useExternalProviders } from '@/hooks/Settings/useExternalProviderSettings';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -63,6 +64,8 @@ export interface ExternalDataProvider {
   oura_token_expires?: string | null;
   huawei_last_sync_at?: string | null;
   huawei_token_expires?: string | null;
+  dexcom_last_sync_at?: string | null;
+  dexcom_token_expires?: string | null;
   polar_last_sync_at?: string | null;
   polar_token_expires?: string | null;
   coros_last_sync_at?: string | null;
@@ -290,6 +293,8 @@ const ExternalProviderSettings = () => {
             <ExternalProviderList showAddForm={showAddForm} />
           </CardContent>
         </Card>
+
+        <MeasurementSourcePriorityCard />
       </div>
     </>
   );

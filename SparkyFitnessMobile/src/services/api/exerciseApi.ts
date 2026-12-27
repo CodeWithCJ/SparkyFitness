@@ -43,6 +43,7 @@ import type {
   AttachExerciseEntryGpsTrackRequest,
   AttachExerciseEntryLapsRequest,
   CalorieLinkSuggestionsResponse,
+  CreateLoggedWorkoutRequest,
   SetCalorieLinkRequest,
   SetCalorieLinkResponse,
   Pagination,
@@ -577,6 +578,20 @@ export const createWorkout = async (
     ...(options?.serverConfig != null
       ? { serverConfig: options.serverConfig }
       : {}),
+  });
+};
+
+/** Logs exercises against a synced workout and links the two. */
+export const addLoggedWorkout = async (
+  entryId: string,
+  payload: CreateLoggedWorkoutRequest
+): Promise<PresetSessionResponse> => {
+  return apiFetch<PresetSessionResponse>({
+    endpoint: `/api/exercise-entries/${encodeURIComponent(entryId)}/logged-workout`,
+    serviceName: 'Exercise API',
+    operation: 'add exercises to synced workout',
+    method: 'POST',
+    body: payload,
   });
 };
 

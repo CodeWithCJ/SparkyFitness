@@ -255,3 +255,42 @@
 .recharts-default-tooltip .recharts-tooltip-label {
   color: hsl(var(--foreground));
 }
+
+/* Outside @theme: Tailwind drops theme keyframes that only inline styles use. */
+/* Seasonal snow and sparkles (components/seasonal). */
+@keyframes season-burst {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  2% {
+    opacity: 1;
+  }
+  30% {
+    opacity: 1;
+    transform: translate(var(--dx), var(--dy));
+  }
+  45%,
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), calc(var(--dy) + 14px));
+  }
+}
+
+@keyframes season-fall {
+  from {
+    transform: translate3d(0, -24px, 0);
+  }
+  to {
+    transform: translate3d(0, calc(100vh + 24px), 0);
+  }
+}
+
+@keyframes season-sway {
+  from {
+    transform: translate3d(calc(var(--sway) * -1), 0, 0) rotate(0deg);
+  }
+  to {
+    transform: translate3d(var(--sway), 0, 0) rotate(90deg);
+  }
+}

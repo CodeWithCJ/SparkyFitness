@@ -1,5 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
+import { toast } from '@/hooks/use-toast';
 import { useCheckInLogic } from '@/hooks/CheckIn/useCheckInLogic';
+import { calculateBodyFatBmi } from '@workspace/shared';
 
 // Derived indices (#4440): which values, age and pregnancy state the check-in
 // hands to the shared calculation for the selected date (2026-05-15).
@@ -7,6 +9,7 @@ import { useCheckInLogic } from '@/hooks/CheckIn/useCheckInLogic';
 let mockGender: string | null | undefined;
 let mockDateOfBirth: string;
 let mockActingOnBehalf: boolean;
+let mockAlgorithm: string;
 let mockPregnancyOverview:
   | { pregnancy: { due_date: string; ended_on: string | null } | null }
   | undefined;
@@ -45,7 +48,7 @@ jest.mock('@/contexts/PreferencesContext', () => ({
     weightUnit: 'kg',
     measurementUnit: 'cm',
     formatDateInUserTimezone: (date: string) => date,
-    bodyFatAlgorithm: 'U.S. Navy',
+    bodyFatAlgorithm: mockAlgorithm,
     timezone: 'UTC',
   }),
 }));
@@ -63,14 +66,10 @@ jest.mock('@/hooks/usePregnancy', () => ({
     options?: { enabled?: boolean; silent?: boolean }
   ) => mockUsePregnancyOverview(date, options),
 }));
-jest.mock('@/api/CheckIn/checkInService', () => ({
-  getMostRecentMeasurement: jest.fn(),
-}));
-jest.mock('@/api/Admin/userManagementService', () => ({
-  userManagementService: { getUserProfile: jest.fn() },
-}));
 // Nothing recorded on the day itself; weight and height carried forward.
-const mockLatest = { weight: 90, height: 175 };
+const mockLatestBase = { weight: 90, height: 175 };
+let mockLatest: Record<string, number>;
+let mockDay: Record<string, number> | undefined;
 jest.mock('@/hooks/CheckIn/useCheckIn', () => {
   const query = () => ({ data: undefined });
   const mutation = () => ({ mutateAsync: jest.fn(), isPending: false });
@@ -79,7 +78,7 @@ jest.mock('@/hooks/CheckIn/useCheckIn', () => {
     useRecentCustomMeasurements: query,
     useRecentStandardMeasurements: query,
     useLatestCheckInMeasurements: () => ({ data: mockLatest }),
-    useCheckInMeasurementsForDate: query,
+    useCheckInMeasurementsForDate: () => ({ data: mockDay }),
     useExistingCustomMeasurements: query,
     useLatestManualCustomEntriesOnOrBefore: query,
     useDeleteCustomMeasurementMutation: mutation,
@@ -111,6 +110,9 @@ describe('useCheckInLogic derived indices', () => {
     mockGender = 'male';
     mockDateOfBirth = '1990-01-01';
     mockActingOnBehalf = false;
+    mockAlgorithm = 'U.S. Navy';
+    mockLatest = mockLatestBase;
+    mockDay = undefined;
     mockPregnancyOverview = undefined;
   });
 
@@ -186,5 +188,65 @@ describe('useCheckInLogic derived indices', () => {
     mockGender = undefined;
     expect(derived().bmi).not.toBeNull();
     expect(derived().bmiCategory).toBeNull();
+  });
+
+  describe('Calculate and the body-fat estimate', () => {
+    const TAPE = { weight: 90, height: 175, waist: 84, neck: 38 };
+
+    it('gives the same number from typed values over recorded ones', () => {
+      mockLatest = TAPE;
+      const { result } = renderHook(() => useCheckInLogic('u1'));
+      act(() => result.current.handleCalculateBodyFat());
+      expect(result.current.bodyFatPercentage).toBe('16.20');
+      expect(result.current.derivedIndices.bodyFatEstimate).toBe(16.2);
+
+      act(() => result.current.setWaist('80'));
+      act(() => result.current.handleCalculateBodyFat());
+      expect(result.current.bodyFatPercentage).toBe('12.80');
+      expect(result.current.derivedIndices.bodyFatEstimate).toBe(12.8);
+    });
+
+    it('follows the BMI Method, with the age at the selected date', () => {
+      mockAlgorithm = 'BMI Method';
+      // 29 on 2026-05-15, 30 the day after.
+      mockDateOfBirth = '1996-05-16';
+      const { result } = renderHook(() => useCheckInLogic('u1'));
+      const expected = calculateBodyFatBmi(90, 175, 29, 'male');
+      act(() => result.current.handleCalculateBodyFat());
+      expect(result.current.bodyFatPercentage).toBe(expected.toFixed(2));
+      expect(result.current.derivedIndices.bodyFatEstimate).toBe(expected);
+      expect(result.current.derivedIndices.bodyFatEstimateMethod).toBe('bmi');
+    });
+
+    it('needs every field filled in when Use Recent is off', () => {
+      mockLatest = TAPE;
+      const { result } = renderHook(() => useCheckInLogic('u1'));
+      act(() => result.current.setUseMostRecentForCalculation(false));
+      act(() => result.current.handleCalculateBodyFat());
+      expect(result.current.bodyFatPercentage).toBe('');
+      expect(toast).toHaveBeenLastCalledWith(
+        expect.objectContaining({ variant: 'destructive' })
+      );
+    });
+
+    it('reports measurements that give no valid result instead of filling in 0', () => {
+      mockLatest = { ...TAPE, waist: 38 };
+      const { result } = renderHook(() => useCheckInLogic('u1'));
+      act(() => result.current.handleCalculateBodyFat());
+      expect(result.current.bodyFatPercentage).toBe('');
+    });
+
+    it('knows a saved or synced body fat from one only just calculated', () => {
+      mockLatest = TAPE;
+      const { result } = renderHook(() => useCheckInLogic('u1'));
+      act(() => result.current.handleCalculateBodyFat());
+      expect(result.current.hasRecordedBodyFat).toBe(false);
+
+      mockDay = { body_fat_percentage: 21 };
+      expect(
+        renderHook(() => useCheckInLogic('u1')).result.current
+          .hasRecordedBodyFat
+      ).toBe(true);
+    });
   });
 });

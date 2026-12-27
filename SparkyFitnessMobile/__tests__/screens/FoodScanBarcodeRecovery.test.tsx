@@ -10,6 +10,9 @@ import {
   type BarcodeLookupResult,
 } from '../../src/services/api/externalFoodSearchApi';
 
+jest.mock('../../src/hooks/usePreferences', () => ({
+  usePreferences: () => ({ preferences: undefined }),
+}));
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
   useIsFocused: jest.fn(() => true),

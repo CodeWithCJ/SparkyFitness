@@ -9997,7 +9997,6 @@
     "daysLogged": "Zaznamenané dny",
     "dailyAverages": "Denní průměry",
     "loadFailed": "Nepodařilo se načíst nutriční data",
-    "empty": "V tomto období není zaznamenáno žádné jídlo",
     "kcalWithUnit": "{{value}} {{unit}}",
     "grams": "{{value}} g",
     "changeHint": "{{change}} oproti předchozím {{days}} dnům",

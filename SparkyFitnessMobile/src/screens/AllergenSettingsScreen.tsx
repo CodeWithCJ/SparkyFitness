@@ -1,4 +1,5 @@
 import React, { useCallback, useState } from 'react';
+import { NotSearchable } from '../components/SettingsTarget';
 import { useTranslation } from 'react-i18next';
 import { View, Text, ScrollView, TextInput, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -117,19 +118,21 @@ const AllergenSettingsScreen: React.FC<AllergenSettingsScreenProps> = () => {
             {t('allergenSettings.custom', { defaultValue: 'Custom allergen' })}
           </Text>
           <View className="flex-row items-center gap-2">
-            <TextInput
-              className="flex-1 bg-background rounded-lg px-3 py-2 text-text-primary"
-              value={customAllergen}
-              onChangeText={setCustomAllergen}
-              onSubmitEditing={() => handleAdd(customAllergen)}
-              returnKeyType="done"
-              autoCapitalize="none"
-              placeholder={t('allergenSettings.customPlaceholder', {
-                defaultValue: 'e.g., lupin, molluscs…',
-              })}
-              placeholderTextColor={mutedColor}
-              testID="custom-allergen-input"
-            />
+            <NotSearchable reason="the page itself is the search entry">
+              <TextInput
+                className="flex-1 bg-background rounded-lg px-3 py-2 text-text-primary"
+                value={customAllergen}
+                onChangeText={setCustomAllergen}
+                onSubmitEditing={() => handleAdd(customAllergen)}
+                returnKeyType="done"
+                autoCapitalize="none"
+                placeholder={t('allergenSettings.customPlaceholder', {
+                  defaultValue: 'e.g., lupin, molluscs…',
+                })}
+                placeholderTextColor={mutedColor}
+                testID="custom-allergen-input"
+              />
+            </NotSearchable>
             <Button
               variant="primary"
               onPress={() => handleAdd(customAllergen)}
