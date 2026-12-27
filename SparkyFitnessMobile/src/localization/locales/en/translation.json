@@ -10945,6 +10945,7 @@
     "stageShare": "{{pct}}% of the night",
     "negativeDuration": "-{{duration}}",
     "needLoadFailed": "Couldn't load tonight's sleep need",
+    "bedtimeLoadFailed": "Couldn't load tonight's bedtime",
     "needTonight": "Sleep need tonight",
     "needTotal": "Total",
     "needBaseline": "Baseline",

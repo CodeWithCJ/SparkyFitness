@@ -32,6 +32,8 @@ interface Night {
 }
 
 let queue: Promise<void> = Promise.resolve();
+/** Bumped by every cancellation, so a run already reading cannot reschedule. */
+let epoch = 0;
 
 function enqueue(task: () => Promise<void>): Promise<void> {
   queue = queue.then(task).catch((error: unknown) => {
@@ -96,6 +98,7 @@ async function sync(): Promise<void> {
   const source = prefs.bedtimeReminderSource;
   const lead = prefs.bedtimeReminderLeadMinutes;
   const generation = accountGeneration();
+  const startEpoch = epoch;
   const serverId = await currentServerId();
 
   let nights: Night[];
@@ -147,6 +150,14 @@ async function sync(): Promise<void> {
     });
   }
   for (const { date, bedtime, at } of upcoming) {
+    // Disabled, or the account changed, while the answers were being read.
+    if (
+      epoch !== startEpoch ||
+      accountGeneration() !== generation ||
+      !useAppPreferencesStore.getState().bedtimeReminderEnabled
+    ) {
+      return;
+    }
     const time = formatTimeLabel(bedtime, format) ?? bedtime;
     await Notifications.scheduleNotificationAsync({
       identifier: `bedtime_${date}`,
@@ -189,10 +200,19 @@ async function sync(): Promise<void> {
  * serialized, for the app and the background task alike.
  */
 export function syncBedtimeReminders(): Promise<void> {
+  const prefs = useAppPreferencesStore.getState();
+  if (!prefs.bedtimeReminderEnabled || !prefs.notificationsEnabled) {
+    // Cancel now rather than behind a run that is still reading the network.
+    epoch += 1;
+    void cancelAll().catch((error: unknown) => {
+      addLog(`Bedtime reminder cancel failed: ${String(error)}`, 'ERROR');
+    });
+  }
   return enqueue(sync);
 }
 
 /** Removes the previous account's reminders before anything new is read. */
 export function cancelBedtimeRemindersForAccountChange(): Promise<void> {
+  epoch += 1;
   return enqueue(cancelAll);
 }

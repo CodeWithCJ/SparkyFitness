@@ -31,7 +31,7 @@ The sleep section of [Reports](/features/reports) and the app's **Sleep Analytic
 
 Sleep need includes your sleep debt and the day's workouts, not naps.
 
-In the app, **Settings > Notifications > Bedtime reminder** (off by default) reminds you 15, 30, 45 or 60 minutes before either the suggestion or the bedtime in your settings. The next three nights are scheduled, so reminders keep coming for a while without a connection.
+In the app, **Settings > Notifications > Bedtime reminder** (off by default) reminds you 15, 30, 45 or 60 minutes before either the suggestion or the bedtime in your settings. Up to three upcoming nights are scheduled, so reminders keep coming for a while without a connection.
 
 ## Try it first
 

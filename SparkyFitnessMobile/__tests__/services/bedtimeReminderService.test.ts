@@ -100,6 +100,13 @@ describe('bedtime reminders', () => {
     );
   });
 
+  it('subtracts the lead from the bedtime instant, whatever the zone', () => {
+    const bedtimeAt = new Date(2026, 2, 8, 3, 15).getTime();
+    expect(bedtimeReminderDate('2026-03-07', '03:15', 30).getTime()).toBe(
+      bedtimeAt - 30 * 60_000
+    );
+  });
+
   it('can follow the bedtime in settings instead', async () => {
     useAppPreferencesStore.setState({ bedtimeReminderSource: 'target' });
     await syncBedtimeReminders();

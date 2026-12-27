@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import {
   useBedtimeQuery,
   useCalculateBaselineMutation,
@@ -27,6 +28,7 @@ const SleepScienceSection: React.FC<SleepScienceSectionProps> = ({
   targetUserId,
 }) => {
   const { t } = useTranslation();
+  const { isActingOnBehalf } = useActiveUser();
 
   const { data: sufficiency, isLoading: suffLoading } =
     useDataSufficiencyQuery(targetUserId);
@@ -144,7 +146,10 @@ const SleepScienceSection: React.FC<SleepScienceSectionProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {bedtime && (
             <div className="md:col-span-2">
-              <BedtimeCard data={bedtime} canChangeSetting={!targetUserId} />
+              <BedtimeCard
+                data={bedtime}
+                canChangeSetting={!targetUserId && !isActingOnBehalf}
+              />
             </div>
           )}
 

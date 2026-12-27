@@ -12,11 +12,14 @@ export function bedtimeReminderDate(
 ): Date {
   const [year, month, day] = date.split('-').map(Number);
   const [hours, minutes] = bedtime.split(':').map(Number);
-  return new Date(
+  const bedtimeAt = new Date(
     year,
     month - 1,
     day + (hours < 12 ? 1 : 0),
     hours,
-    minutes - leadMinutes
+    minutes
   );
+  // Subtract the lead from the instant, not the civil time, so a DST change
+  // between the reminder and bedtime cannot put it after bedtime.
+  return new Date(bedtimeAt.getTime() - leadMinutes * 60_000);
 }

@@ -17,7 +17,12 @@ import {
 import { usePreferences } from '../hooks/usePreferences';
 import { bedtimeQueryKey, preferencesQueryKey } from '../hooks/queryKeys';
 import { queryClient } from '../hooks/queryClient';
-import { updatePreferences } from '../services/api/preferencesApi';
+import {
+  rememberPreferences,
+  updatePreferences,
+} from '../services/api/preferencesApi';
+import { accountGeneration } from '../offline/accountGeneration';
+import { getActiveServerConfigId } from '../services/storage';
 import { syncBedtimeReminders } from '../services/bedtimeReminderService';
 import { requestNotificationPermission } from '../services/notifications';
 import { formatTimeLabel } from '../utils/entryTimeDisplay';
@@ -55,8 +60,18 @@ const BedtimeReminderSettings: React.FC = () => {
 
   const saveTargetBedtime = async (time: string) => {
     try {
-      await updatePreferences({ target_bedtime: time });
-      await queryClient.invalidateQueries({ queryKey: preferencesQueryKey });
+      // The account the save belongs to, taken before the request goes out.
+      const generation = accountGeneration();
+      const serverConfigId = await getActiveServerConfigId().catch(() => null);
+      if (accountGeneration() !== generation) return;
+      const saved = await updatePreferences({ target_bedtime: time });
+      if (accountGeneration() !== generation) return;
+      // The server's answer is the source of truth: keep it rather than
+      // refetching, which offline could bring back an older snapshot.
+      await queryClient.cancelQueries({ queryKey: preferencesQueryKey });
+      if (accountGeneration() !== generation) return;
+      queryClient.setQueryData(preferencesQueryKey, saved);
+      if (saved) await rememberPreferences(saved, serverConfigId, generation);
       await queryClient.invalidateQueries({ queryKey: bedtimeQueryKey });
       await syncBedtimeReminders();
     } catch {
